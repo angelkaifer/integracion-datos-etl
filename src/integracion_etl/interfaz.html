@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integración y ETL de datos para pyme</title>
+<style>
+  body { font-family: sans-serif; max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #ccc; padding-bottom: .3rem; }
+  .tarjetas { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .tarjeta { border: 1px solid #ccc; border-radius: .5rem; padding: .75rem 1rem; min-width: 8rem; }
+  .tarjeta strong { display: block; font-size: 1.6rem; }
+  .tarjeta span { color: #555; font-size: .9rem; }
+  button { padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
+  button:disabled { cursor: wait; opacity: .6; }
+  button.principal { background: #14532d; color: #fff; border: 1px solid #14532d; border-radius: .3rem; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ccc; padding: .35rem .6rem; text-align: left; font-size: .95rem; }
+  th { background: #eee; }
+  .mensaje { padding: .6rem 1rem; border-radius: .3rem; margin: .75rem 0; }
+  .mensaje.ok { background: #dcfce7; }
+  .mensaje.error { background: #fee2e2; }
+  .vacio { color: #666; font-style: italic; }
+  a.boton { display: inline-block; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0;
+    border: 1px solid #14532d; border-radius: .3rem; color: #14532d; text-decoration: none; }
+</style>
+</head>
+<body>
+<h1>Integración y ETL de datos para pyme</h1>
+<p>Sincroniza clientes y pedidos desde CSV, JSON y API, los normaliza y
+deduplica, y consulta el resultado aquí, sin comandos. Los datos de
+ejemplo están en <code>examples/</code>: <code>clientes.csv</code> (4
+válidos + 1 con email roto), <code>pedidos.json</code> (5 válidos + 1 con
+importe negativo) y <code>api_simulada.json</code> (3 clientes y 2
+pedidos, uno de ellos en conflicto).</p>
+
+<h2>Estado</h2>
+<div class="tarjetas" id="tarjetas">
+  <div class="tarjeta"><strong id="c-clientes">—</strong><span>clientes</span></div>
+  <div class="tarjeta"><strong id="c-pedidos">—</strong><span>pedidos</span></div>
+  <div class="tarjeta"><strong id="c-ejecuciones">—</strong><span>ejecuciones</span></div>
+  <div class="tarjeta"><strong id="c-conflictos">—</strong><span>conflictos</span></div>
+  <div class="tarjeta"><strong id="c-errores">—</strong><span>errores</span></div>
+</div>
+<p id="ultima">Última ejecución: —</p>
+
+<h2>Sincronizar</h2>
+<p>Importa los ejemplos. Repetir la sincronización no duplica nada: los
+registros ya importados se cuentan como duplicados.</p>
+<button class="principal" id="btn-todo" type="button">Sincronizar todo (CSV + JSON + API)</button>
+<button id="btn-csv" type="button">Solo CSV</button>
+<button id="btn-json" type="button">Solo JSON</button>
+<button id="btn-api" type="button">Solo API simulada</button>
+<button id="btn-actualizar" type="button">Actualizar vista</button>
+<div id="mensaje" role="status"></div>
+<table id="tabla-sincronizacion" hidden>
+  <thead><tr><th>Fuente</th><th>Leídos</th><th>Insertados</th><th>Actualizados</th>
+  <th>Duplicados</th><th>Errores</th><th>Conflictos</th></tr></thead>
+  <tbody></tbody>
+</table>
+
+<h2>Informes</h2>
+<h3>Ventas por mes y canal</h3>
+<div id="ventas"></div>
+<h3>Clientes nuevos por mes</h3>
+<div id="nuevos"></div>
+
+<h2>Datos cargados</h2>
+<h3>Clientes</h3>
+<div id="clientes"></div>
+<h3>Pedidos</h3>
+<div id="pedidos"></div>
+
+<h2>Historial de ejecuciones</h2>
+<div id="ejecuciones"></div>
+
+<h2>Conflictos y errores</h2>
+<h3>Conflictos</h3>
+<div id="conflictos"></div>
+<h3>Errores de importación</h3>
+<div id="errores"></div>
+
+<h2>Exportar</h2>
+<p>Descarga los datos en CSV, listos para abrir en una hoja de cálculo.</p>
+<a class="boton" href="/exportar/clientes.csv" download>Descargar clientes.csv</a>
+<a class="boton" href="/exportar/pedidos.csv" download>Descargar pedidos.csv</a>
+
+<script>
+function esc(valor) {
+  return String(valor ?? "").replace(/[&<>"']/g, function (c) {
+    return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
+  });
+}
+
+function tabla(columnas, filas) {
+  if (!filas.length) return '<p class="vacio">Sin datos todavía.</p>';
+  var thead = "<thead><tr>" + columnas.map(function (c) {
+    return "<th>" + esc(c.etiqueta) + "</th>";
+  }).join("") + "</tr></thead>";
+  var cuerpo = filas.map(function (f) {
+    return "<tr>" + columnas.map(function (c) {
+      return "<td>" + esc(f[c.campo]) + "</td>";
+    }).join("") + "</tr>";
+  }).join("");
+  return "<table>" + thead + "<tbody>" + cuerpo + "</tbody></table>";
+}
+
+async function cargarJson(ruta) {
+  var respuesta = await fetch(ruta);
+  if (!respuesta.ok) throw new Error(ruta + " devolvió " + respuesta.status);
+  return respuesta.json();
+}
+
+async function cargarTodo() {
+  var estado = await cargarJson("/estado");
+  document.getElementById("c-clientes").textContent = estado.clientes;
+  document.getElementById("c-pedidos").textContent = estado.pedidos;
+  document.getElementById("c-ejecuciones").textContent = estado.ejecuciones;
+  document.getElementById("c-conflictos").textContent = estado.conflictos;
+  document.getElementById("c-errores").textContent = estado.errores;
+  var ultima = estado.ultima_ejecucion;
+  document.getElementById("ultima").textContent = ultima
+    ? "Última ejecución: " + ultima.fuente + " · " + ultima.iniciada
+      + " · leídos " + ultima.leidos + ", insertados " + ultima.insertados
+      + ", duplicados " + ultima.duplicados + ", errores " + ultima.errores
+      + ", conflictos " + ultima.conflictos
+    : "Última ejecución: —";
+
+  var ventas = await cargarJson("/informes/ventas-mes");
+  document.getElementById("ventas").innerHTML = tabla(
+    [{campo: "mes", etiqueta: "Mes"}, {campo: "canal", etiqueta: "Canal"},
+     {campo: "pedidos", etiqueta: "Pedidos"}, {campo: "total", etiqueta: "Total (€)"}], ventas);
+
+  var nuevos = await cargarJson("/informes/clientes-nuevos");
+  document.getElementById("nuevos").innerHTML = tabla(
+    [{campo: "mes", etiqueta: "Mes"}, {campo: "clientes_nuevos", etiqueta: "Clientes nuevos"}],
+    nuevos);
+
+  var clientes = await cargarJson("/clientes");
+  document.getElementById("clientes").innerHTML = tabla(
+    [{campo: "nombre", etiqueta: "Nombre"}, {campo: "email", etiqueta: "Email"},
+     {campo: "dni", etiqueta: "DNI"}, {campo: "telefono", etiqueta: "Teléfono"},
+     {campo: "fecha_alta", etiqueta: "Fecha de alta"}], clientes);
+
+  var pedidos = await cargarJson("/pedidos");
+  document.getElementById("pedidos").innerHTML = tabla(
+    [{campo: "id_externo", etiqueta: "ID"}, {campo: "cliente_email", etiqueta: "Cliente"},
+     {campo: "fecha", etiqueta: "Fecha"}, {campo: "importe", etiqueta: "Importe (€)"},
+     {campo: "canal", etiqueta: "Canal"}, {campo: "estado", etiqueta: "Estado"}], pedidos);
+
+  var ejecuciones = await cargarJson("/ejecuciones");
+  document.getElementById("ejecuciones").innerHTML = tabla(
+    [{campo: "id", etiqueta: "#"}, {campo: "fuente", etiqueta: "Fuente"},
+     {campo: "iniciada", etiqueta: "Iniciada"}, {campo: "leidos", etiqueta: "Leídos"},
+     {campo: "insertados", etiqueta: "Insertados"},
+     {campo: "actualizados", etiqueta: "Actualizados"},
+     {campo: "duplicados", etiqueta: "Duplicados"}, {campo: "errores", etiqueta: "Errores"},
+     {campo: "conflictos", etiqueta: "Conflictos"}], ejecuciones);
+
+  var conflictos = await cargarJson("/conflictos");
+  document.getElementById("conflictos").innerHTML = tabla(
+    [{campo: "id", etiqueta: "#"}, {campo: "tipo", etiqueta: "Tipo"},
+     {campo: "detalle", etiqueta: "Detalle"}], conflictos);
+
+  var errores = await cargarJson("/errores");
+  document.getElementById("errores").innerHTML = tabla(
+    [{campo: "id", etiqueta: "#"}, {campo: "fuente", etiqueta: "Fuente"},
+     {campo: "motivo", etiqueta: "Motivo"}, {campo: "fila", etiqueta: "Fila"}], errores);
+}
+
+function mostrarMensaje(texto, esError) {
+  var caja = document.getElementById("mensaje");
+  caja.className = "mensaje " + (esError ? "error" : "ok");
+  caja.textContent = texto;
+}
+
+async function sincronizar(fuente) {
+  var botones = document.querySelectorAll("button");
+  botones.forEach(function (b) { b.disabled = true; });
+  try {
+    var ruta = fuente ? "/sincronizar?fuente=" + encodeURIComponent(fuente) : "/sincronizar";
+    var respuesta = await fetch(ruta, {method: "POST"});
+    if (!respuesta.ok) throw new Error("La sincronización devolvió " + respuesta.status);
+    var resultados = await respuesta.json();
+    var tablaSync = document.getElementById("tabla-sincronizacion");
+    tablaSync.hidden = false;
+    tablaSync.querySelector("tbody").innerHTML = resultados.map(function (r) {
+      return "<tr><td>" + esc(r.fuente) + "</td><td>" + r.leidos + "</td><td>"
+        + r.insertados + "</td><td>" + r.actualizados + "</td><td>" + r.duplicados
+        + "</td><td>" + r.errores + "</td><td>" + r.conflictos + "</td></tr>";
+    }).join("");
+    var insertados = resultados.reduce(function (s, r) { return s + r.insertados; }, 0);
+    var duplicados = resultados.reduce(function (s, r) { return s + r.duplicados; }, 0);
+    mostrarMensaje("Sincronización terminada: " + insertados + " insertados, "
+      + duplicados + " duplicados (ya estaban).");
+    await cargarTodo();
+  } catch (error) {
+    mostrarMensaje("No se pudo sincronizar: " + error.message, true);
+  } finally {
+    botones.forEach(function (b) { b.disabled = false; });
+  }
+}
+
+document.getElementById("btn-todo").addEventListener("click", function () { sincronizar(null); });
+document.getElementById("btn-csv").addEventListener("click", function () { sincronizar("csv"); });
+document.getElementById("btn-json").addEventListener("click", function () { sincronizar("json"); });
+document.getElementById("btn-api").addEventListener("click", function () { sincronizar("api"); });
+document.getElementById("btn-actualizar").addEventListener("click", function () {
+  cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
+});
+
+cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
+</script>
+</body>
+</html>

@@ -75,6 +75,88 @@ DNI distinto (`34567890V` frente a `12345678Z`).
 - `GET /ejecuciones` -> 200, 6 ejecuciones.
 - `GET /conflictos` -> 200, 2 conflictos.
 
+## Revisión 2026-12-09: interfaz web, lanzadores y puerto 8103
+
+Cambios: `src/integracion_etl/interfaz.html` nuevo (una sola página
+HTML/CSS/JS sin build ni dependencias externas, servida por la propia
+API en `GET /`), endpoints mínimos nuevos en `api.py` y lanzadores
+`iniciar.bat` (Windows) e `iniciar.sh` (Linux/macOS) en la raíz, con
+puerto fijo 8103. Sin cambios en la lógica de dominio.
+
+La interfaz permite probar todo sin comandos: botón «Sincronizar todo»
+y botones por fuente (CSV, JSON, API simulada), tarjetas de estado
+(clientes, pedidos, ejecuciones, conflictos, errores, última
+ejecución), tablas de ventas por mes/canal, clientes nuevos por mes,
+clientes, pedidos, historial de ejecuciones, conflictos y errores de
+importación, y descarga de `clientes.csv` y `pedidos.csv`.
+
+Endpoints nuevos (los demás ya existían):
+
+- `POST /sincronizar` — sincroniza los ejemplos (las tres fuentes en
+  orden, igual que `etl sincronizar`); con `?fuente=csv|json|api`
+  sincroniza una sola. Devuelve el resumen por fuente. Idempotente.
+- `GET /clientes`, `GET /pedidos`, `GET /errores` — listados para las
+  tablas de la interfaz.
+- `GET /exportar/clientes.csv`, `GET /exportar/pedidos.csv` — descarga
+  CSV generado con la misma `exportar_hoja_csv` que usa la CLI.
+- `GET /` — sirve `interfaz.html` (declarado en `package-data` de
+  `pyproject.toml` para que viaje con el paquete).
+
+Tests nuevos en `tests/test_interfaz.py` (8 tests, sin red, base
+SQLite temporal): `GET /` sirve el HTML, `POST /sincronizar` carga
+los ejemplos (csv 4, json 5, api 2 insertados; 6 clientes, 6 pedidos,
+3 ejecuciones), una sola fuente, fuente desconocida da 400 sin
+ejecuciones, segunda sincronización con 0 insertados, listados y
+errores, informes y exportación CSV con cabeceras y 6 filas + cabecera.
+
+```bash
+.venv/bin/python -m pytest -q     # 34 passed, 1 warning (26 antes + 8 nuevos)
+.venv/bin/ruff check src tests    # All checks passed!
+.venv/bin/ruff format --check src tests   # 15 files already formatted
+```
+
+## Interfaz en vivo (2026-12-09, puerto 8103)
+
+Servidor arrancado con una base vacía en `/tmp/etl-ui-verif`
+(`ETL_DATABASE_URL=sqlite:////tmp/etl-ui-verif/datos.db`,
+`.venv/bin/python -m uvicorn integracion_etl.api:app --host 127.0.0.1
+--port 8103`) y comprobado con curl:
+
+- `GET /` -> 200, 10230 bytes, contiene «Sincronizar todo (CSV + JSON + API)».
+- `GET /estado` con la base vacía -> 200, 0 clientes, 0 pedidos, 0 ejecuciones.
+- `POST /sincronizar` -> 200: csv leídos 5 insertados 4 errores 1;
+  json leídos 6 insertados 5 errores 1; api leídos 5 insertados 2
+  duplicados 2 conflictos 1 (los mismos contadores que la CLI).
+- `GET /estado` tras sincronizar -> 200: 6 clientes, 6 pedidos,
+  3 ejecuciones, 1 conflicto, 2 errores.
+- `GET /informes/ventas-mes` -> 200, 6 filas (total 621,39 €).
+- `GET /informes/clientes-nuevos` -> 200: 2026-01: 2, 2026-02: 2,
+  2026-03: 1, sin fecha: 1.
+- `GET /ejecuciones` -> 3; `GET /clientes` -> 6; `GET /pedidos` -> 6;
+  `GET /errores` -> 2; `GET /conflictos` -> 1.
+- `GET /exportar/clientes.csv` -> 200, cabecera
+  `nombre,email,dni,telefono,fecha_alta` + 6 filas;
+  `GET /exportar/pedidos.csv` -> 200, cabecera
+  `id_externo,cliente_email,fecha,importe,canal,estado` + 6 filas.
+- `POST /sincronizar?fuente=csv` por segunda vez -> 200, 0 insertados,
+  4 duplicados, 1 error: idempotente también desde la API.
+
+## Lanzador en vivo (2026-12-09)
+
+`./iniciar.sh` ejecutado en el repo con `datos.db` y `.env` borrados
+antes: creó la copia `.env` desde `.env.example`, instaló con
+`pip install -e ".[dev]"` (todo ya satisfecho, solo el aviso
+preexistente de setuptools sobre el formato de la licencia EUPL-1.2),
+sincronizó los ejemplos en `datos.db` (mismos contadores que arriba)
+y arrancó el servidor en el puerto 8103; `GET /` -> 200 y
+`GET /estado` -> 6 clientes, 6 pedidos, 3 ejecuciones. Después de la
+prueba se borraron `datos.db` y `.env` y se paró el servidor (puerto
+8103 libre). `iniciar.bat` no se ha podido probar en esta VM Linux:
+su lógica es la misma que `iniciar.sh` (prueba `python` y si falla
+`py`, crea `.venv`, instala, copia `.env`, sincroniza solo si no
+existe `datos.db`, arranca uvicorn en 8103 y abre el navegador), pero
+queda pendiente probarlo con doble clic en Windows.
+
 ## Notas
 
 - El conflicto de Lucía se vuelve a registrar en cada sincronización

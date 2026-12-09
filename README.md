@@ -1,5 +1,16 @@
 # Integración y ETL de datos para pyme
 
+## Probar con interfaz
+
+1. Clona el repositorio y entra en la carpeta.
+2. Haz doble clic en `iniciar.bat` (Windows) o ejecuta `./iniciar.sh` (Linux/macOS).
+   La primera vez crea el entorno, instala las dependencias, copia
+   `.env.example` a `.env` y sincroniza los ejemplos en una base de demo.
+3. Se abre el navegador en <http://127.0.0.1:8103/>: desde ahí se
+   sincroniza, se ve el estado, los informes, el historial y se descargan
+   los CSV, sin comandos. Para parar el servidor, cierra la ventana
+   «ETL API» (Windows) o pulsa Ctrl+C en la terminal (Linux/macOS).
+
 Sincronizador de datos: lee clientes y pedidos desde CSV, JSON y una API
 externa, los normaliza, deduplica por email/DNI, valida, carga en una base
 relacional (SQLite por defecto, Postgres con la misma URL) y genera informes
@@ -53,8 +64,12 @@ Para Postgres: `ETL_DATABASE_URL=postgresql+psycopg://usuario:clave@localhost:54
 ## API
 
 ```bash
-uvicorn integracion_etl.api:app --reload
+uvicorn integracion_etl.api:app --reload --port 8103
+# GET /                    -> interfaz web (sincronizar, estado, informes, exportar)
+# POST /sincronizar        -> sincroniza los ejemplos (o ?fuente=csv|json|api)
 # GET /estado      -> resumen: clientes, pedidos, última ejecución
+# GET /clientes / GET /pedidos / GET /errores
+# GET /exportar/clientes.csv / GET /exportar/pedidos.csv
 # GET /informes/ventas-mes        -> ventas por mes y canal (JSON)
 # GET /informes/clientes-nuevos   -> clientes nuevos por mes (JSON)
 # GET /ejecuciones                -> historial auditado
