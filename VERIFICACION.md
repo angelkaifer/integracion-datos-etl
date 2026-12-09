@@ -219,3 +219,52 @@ a ninguna API y termina con `Falta ETL_API_BASE_URL o ETL_API_TOKEN
 (ver .env.example)`, código de salida 1. El cliente asíncrono contra
 una API real solo se prueba con `MockTransport` en los tests; no hay
 API real disponible en esta VM.
+
+## Rediseño de la interfaz (2026-12-09)
+
+Identidad propia: sala de control de datos. Barra de consola oscura
+(azul noche #0f2233) con navegación por anclas; tira de flujo
+CSV → JSON → API → base única como pieza protagonista, con los
+contadores de la última pasada por fuente; cifras y datos en
+monoespaciada; acento cian de flujo (#0891b2); verde solo para
+"todo al día", ámbar para avisos, rojo para errores. Distinta del
+proyecto 1 (azul petróleo + ámbar, serif), del 2 (papel + tinta +
+sello rojo) y del 3 (pizarra oscura + naranja de cierre). Sin
+dependencias externas ni CDNs; CSS/JS propios, sin build.
+
+Qué cambió, sección por sección:
+- Flujo: nodos CSV / JSON / API / base única con flechas y contadores
+  de la última ejecución por fuente.
+- Estado: banner de salud ("Sin sincronizar todavía" / "Todo al día" /
+  "Sincronizado, con avisos que revisar") y 5 contadores; las tarjetas
+  de conflictos y errores se marcan en ámbar/rojo y enlazan a Avisos.
+- Sincronizar: botón grande "Sincronizar todo", botones por fuente y
+  tabla de resultado; si la pasada inserta 0, el mensaje explica que
+  es "Nada nuevo: todo ya estaba cargado", no un fallo.
+- Datos: tablas de clientes y pedidos con buscador por texto.
+- Informes: total vendido destacado (621,39 € con los ejemplos),
+  ventas por mes/canal y clientes nuevos por mes.
+- Avisos: explicación en lenguaje normal de qué es un conflicto
+  ("no es un error tuyo") y qué es un error de importación; el
+  historial de ejecuciones se mueve aquí, junto a los avisos.
+- Sin cambios de endpoints ni de dominio. El test de la interfaz
+  comprueba las marcas del rediseño (Centro de control, flujo,
+  explicación de conflictos, mensaje "Nada nuevo").
+
+Verificación en vivo (puerto 8143, base temporal /tmp/rediseno4.db,
+servidor parado y base eliminada tras la prueba):
+- `GET /` 200 con el HTML nuevo (Centro de control, Cómo fluyen los
+  datos, Base única, Un conflicto no es un error tuyo, Todo al día).
+- `POST /sincronizar`: csv 4 / json 5 / api 2 insertados.
+- `GET /estado`: 6 clientes, 6 pedidos, 3 ejecuciones, 1 conflicto,
+  2 errores.
+- `GET /informes/ventas-mes`: 6 filas que suman 621,39 €.
+- `GET /exportar/clientes.csv`: 200, 7 líneas (cabecera + 6 clientes).
+- 2ª `POST /sincronizar`: 0 insertados en las tres fuentes
+  (idempotente); el conflicto de Lucía se vuelve a registrar, como
+  ya estaba documentado en las limitaciones conocidas.
+- Tests: 34 passed, 0 fallos; ruff check y ruff format limpios.
+
+Pendiente (sin probar): clic real en un navegador (verificado HTML +
+endpoints con curl y TestClient); `iniciar.bat` con doble clic real
+en Windows; Postgres real y Docker, como antes.

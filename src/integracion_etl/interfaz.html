@@ -3,88 +3,274 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Integración y ETL de datos para pyme</title>
+<meta name="description" content="Centro de control de datos: sincroniza clientes y pedidos desde CSV, JSON y API, deduplica y consulta el resultado.">
+<title>Centro de control de datos — Integración y ETL</title>
 <style>
-  body { font-family: sans-serif; max-width: 960px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
-  h1 { font-size: 1.5rem; }
-  h2 { font-size: 1.2rem; margin-top: 2rem; border-bottom: 1px solid #ccc; padding-bottom: .3rem; }
-  .tarjetas { display: flex; flex-wrap: wrap; gap: .75rem; }
-  .tarjeta { border: 1px solid #ccc; border-radius: .5rem; padding: .75rem 1rem; min-width: 8rem; }
-  .tarjeta strong { display: block; font-size: 1.6rem; }
-  .tarjeta span { color: #555; font-size: .9rem; }
-  button { padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
+/*
+  Identidad: sala de control de datos.
+  Una consola oscura arriba (azul noche #0f2233) con la tira de flujo
+  CSV -> JSON -> API -> base única como pieza protagonista; el resto,
+  fondo gris azulado claro con tarjetas blancas. Las cifras y los
+  datos van en monoespaciada, porque se leen como datos, no como
+  prosa. El acento es cian de flujo (#0891b2); verde solo dice
+  "todo al día", ámbar "hay avisos", rojo "hay errores".
+  Tokens: consola #0f2233, fondo #eef2f5, superficie #ffffff,
+  tinta #16283a, línea #d3dde6, flujo #0891b2, ok #15803d,
+  aviso #b45309, error #b91c1c.
+  Layout: barra de consola fija con navegación por anclas; debajo,
+  tira de flujo, banner de salud, contadores, consola de
+  sincronización, datos, informes, avisos y exportación. En móvil la
+  navegación pasa a fila con desplazamiento horizontal y las tablas
+  ruedan dentro de su contenedor.
+*/
+  :root {
+    --consola: #0f2233;
+    --fondo: #eef2f5;
+    --superficie: #ffffff;
+    --tinta: #16283a;
+    --tinta-suave: #4a5d70;
+    --linea: #d3dde6;
+    --flujo: #0891b2;
+    --flujo-oscuro: #0e7490;
+    --ok: #15803d;
+    --ok-fondo: #dcfce7;
+    --aviso: #b45309;
+    --aviso-fondo: #fef3c7;
+    --error: #b91c1c;
+    --error-fondo: #fee2e2;
+  }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0; background: var(--fondo); color: var(--tinta); line-height: 1.5; }
+  .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace; }
+  a { color: var(--flujo-oscuro); }
+  :focus-visible { outline: 3px solid var(--flujo); outline-offset: 2px; }
+
+  /* Barra de consola */
+  header.consola { background: var(--consola); color: #e6eef5; padding: .9rem 1rem .7rem;
+    position: sticky; top: 0; z-index: 10; }
+  header.consola .envoltorio { max-width: 1020px; margin: 0 auto; }
+  header.consola h1 { font-size: 1.25rem; margin: 0; letter-spacing: -.01em; }
+  header.consola h1 .punto { color: #22d3ee; }
+  header.consola p { margin: .15rem 0 .6rem; color: #9fb3c8; font-size: .9rem; }
+  nav { display: flex; gap: .25rem; overflow-x: auto; padding-bottom: .2rem; }
+  nav a { color: #c7d6e4; text-decoration: none; padding: .35rem .7rem;
+    border-radius: .4rem; white-space: nowrap; font-size: .95rem; }
+  nav a:hover { background: #1b3549; color: #fff; }
+
+  main { max-width: 1020px; margin: 0 auto; padding: 1rem 1rem 3rem; }
+  section { background: var(--superficie); border: 1px solid var(--linea);
+    border-radius: .6rem; padding: 1rem 1.1rem; margin-bottom: 1rem; scroll-margin-top: 7.5rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
+  h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
+  .ayuda { color: var(--tinta-suave); font-size: .95rem; margin: 0 0 .8rem; }
+  .vacio { color: var(--tinta-suave); font-style: italic; }
+
+  /* Tira de flujo */
+  .flujo { display: flex; align-items: stretch; gap: .4rem; flex-wrap: wrap; }
+  .nodo { flex: 1 1 8rem; border: 2px solid var(--flujo); border-radius: .6rem;
+    padding: .6rem .7rem; background: #f0f9fb; min-width: 8rem; }
+  .nodo strong { display: block; font-size: 1.05rem; }
+  .nodo span { font-size: .85rem; color: var(--tinta-suave); display: block; }
+  .nodo .conteo { font-family: ui-monospace, Consolas, monospace; font-size: .85rem;
+    color: var(--flujo-oscuro); margin-top: .25rem; display: block; }
+  .nodo.base { background: var(--consola); border-color: var(--consola); color: #e6eef5; }
+  .nodo.base span { color: #9fb3c8; }
+  .nodo.base .conteo { color: #22d3ee; }
+  .flecha { align-self: center; color: var(--flujo); font-size: 1.4rem; font-weight: bold; }
+
+  /* Banner de salud */
+  .salud { border-radius: .5rem; padding: .7rem 1rem; margin-bottom: .9rem; font-weight: 600; }
+  .salud.ok { background: var(--ok-fondo); color: #14532d; border: 1px solid #86efac; }
+  .salud.aviso { background: var(--aviso-fondo); color: #78350f; border: 1px solid #fcd34d; }
+  .salud p { margin: .2rem 0 0; font-weight: 400; font-size: .95rem; }
+
+  /* Contadores */
+  .contadores { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .contador { border: 1px solid var(--linea); border-radius: .5rem; padding: .7rem 1rem;
+    min-width: 8.5rem; flex: 1 1 8rem; background: #f8fafc; }
+  .contador strong { display: block; font-size: 1.7rem; line-height: 1.1;
+    font-family: ui-monospace, Consolas, monospace; }
+  .contador span { color: var(--tinta-suave); font-size: .9rem; }
+  .contador.alerta { border-color: #f59e0b; background: var(--aviso-fondo); }
+  .contador.alerta strong { color: var(--aviso); }
+  .contador.problema { border-color: #ef4444; background: var(--error-fondo); }
+  .contador.problema strong { color: var(--error); }
+  .contador a { color: inherit; text-decoration: none; }
+  .contador a:hover { text-decoration: underline; }
+
+  /* Consola de sincronización */
+  .botones { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  button { padding: .6rem 1.1rem; cursor: pointer; font-size: 1rem; border-radius: .4rem;
+    border: 1px solid var(--linea); background: #fff; color: var(--tinta); }
+  button:hover { border-color: var(--flujo); }
   button:disabled { cursor: wait; opacity: .6; }
-  button.principal { background: #14532d; color: #fff; border: 1px solid #14532d; border-radius: .3rem; }
-  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
-  th, td { border: 1px solid #ccc; padding: .35rem .6rem; text-align: left; font-size: .95rem; }
-  th { background: #eee; }
-  .mensaje { padding: .6rem 1rem; border-radius: .3rem; margin: .75rem 0; }
-  .mensaje.ok { background: #dcfce7; }
-  .mensaje.error { background: #fee2e2; }
-  .vacio { color: #666; font-style: italic; }
-  a.boton { display: inline-block; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0;
-    border: 1px solid #14532d; border-radius: .3rem; color: #14532d; text-decoration: none; }
+  button.grande { background: var(--flujo); color: #fff; border: 1px solid var(--flujo);
+    font-weight: 700; font-size: 1.1rem; padding: .8rem 1.4rem; }
+  button.grande:hover { background: var(--flujo-oscuro); }
+  .mensaje { padding: .6rem 1rem; border-radius: .4rem; margin: .8rem 0; }
+  .mensaje.ok { background: var(--ok-fondo); color: #14532d; }
+  .mensaje.error { background: var(--error-fondo); color: #7f1d1d; }
+  .mensaje:empty { display: none; }
+
+  /* Tablas */
+  .tabla-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; font-size: .95rem; }
+  th, td { border: 1px solid var(--linea); padding: .4rem .6rem; text-align: left; }
+  th { background: #e8eef3; }
+  td.numero, th.numero { text-align: right; font-family: ui-monospace, Consolas, monospace; }
+  td.mono { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; }
+
+  /* Avisos */
+  .explicacion { background: var(--aviso-fondo); border: 1px solid #fcd34d;
+    border-radius: .5rem; padding: .7rem 1rem; margin-bottom: .8rem; font-size: .95rem; }
+  .insignia { display: inline-block; padding: .1rem .5rem; border-radius: 1rem;
+    font-size: .85rem; font-weight: 600; }
+  .insignia.aviso { background: var(--aviso-fondo); color: var(--aviso); }
+  .insignia.error { background: var(--error-fondo); color: var(--error); }
+  .insignia.ok { background: var(--ok-fondo); color: var(--ok); }
+
+  /* Filtros y exportación */
+  input[type="search"] { padding: .5rem .7rem; font-size: 1rem; border: 1px solid var(--linea);
+    border-radius: .4rem; width: 100%; max-width: 22rem; margin-bottom: .5rem; }
+  a.boton { display: inline-block; padding: .6rem 1.1rem; margin: .25rem .25rem .25rem 0;
+    border: 1px solid var(--flujo); border-radius: .4rem; color: var(--flujo-oscuro);
+    text-decoration: none; font-weight: 600; background: #fff; }
+  a.boton:hover { background: #f0f9fb; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
-<h1>Integración y ETL de datos para pyme</h1>
-<p>Sincroniza clientes y pedidos desde CSV, JSON y API, los normaliza y
-deduplica, y consulta el resultado aquí, sin comandos. Los datos de
-ejemplo están en <code>examples/</code>: <code>clientes.csv</code> (4
-válidos + 1 con email roto), <code>pedidos.json</code> (5 válidos + 1 con
-importe negativo) y <code>api_simulada.json</code> (3 clientes y 2
-pedidos, uno de ellos en conflicto).</p>
+<header class="consola">
+  <div class="envoltorio">
+    <h1>Centro de control <span class="punto">·</span> ETL</h1>
+    <p>Integración de datos para pyme: clientes y pedidos desde CSV, JSON y API hasta una sola base.</p>
+    <nav aria-label="Secciones">
+      <a href="#estado">Estado</a>
+      <a href="#sincronizar">Sincronizar</a>
+      <a href="#datos">Datos</a>
+      <a href="#informes">Informes</a>
+      <a href="#avisos">Avisos</a>
+      <a href="#exportar">Exportar</a>
+    </nav>
+  </div>
+</header>
 
-<h2>Estado</h2>
-<div class="tarjetas" id="tarjetas">
-  <div class="tarjeta"><strong id="c-clientes">—</strong><span>clientes</span></div>
-  <div class="tarjeta"><strong id="c-pedidos">—</strong><span>pedidos</span></div>
-  <div class="tarjeta"><strong id="c-ejecuciones">—</strong><span>ejecuciones</span></div>
-  <div class="tarjeta"><strong id="c-conflictos">—</strong><span>conflictos</span></div>
-  <div class="tarjeta"><strong id="c-errores">—</strong><span>errores</span></div>
-</div>
-<p id="ultima">Última ejecución: —</p>
+<main>
+  <section aria-labelledby="titulo-flujo">
+    <h2 id="titulo-flujo">Cómo fluyen los datos</h2>
+    <p class="ayuda">Tres fuentes entran por la izquierda, se normalizan y se deduplican,
+      y terminan en una sola base. Los contadores son de la última pasada por cada fuente.</p>
+    <div class="flujo">
+      <div class="nodo"><strong>CSV</strong><span>clientes.csv</span>
+        <span class="conteo" id="flujo-csv">sin pasar todavía</span></div>
+      <div class="flecha" aria-hidden="true">→</div>
+      <div class="nodo"><strong>JSON</strong><span>pedidos.json</span>
+        <span class="conteo" id="flujo-json">sin pasar todavía</span></div>
+      <div class="flecha" aria-hidden="true">→</div>
+      <div class="nodo"><strong>API</strong><span>api_simulada.json</span>
+        <span class="conteo" id="flujo-api">sin pasar todavía</span></div>
+      <div class="flecha" aria-hidden="true">→</div>
+      <div class="nodo base"><strong>Base única</strong><span>clientes + pedidos deduplicados</span>
+        <span class="conteo" id="flujo-base">0 clientes · 0 pedidos</span></div>
+    </div>
+  </section>
 
-<h2>Sincronizar</h2>
-<p>Importa los ejemplos. Repetir la sincronización no duplica nada: los
-registros ya importados se cuentan como duplicados.</p>
-<button class="principal" id="btn-todo" type="button">Sincronizar todo (CSV + JSON + API)</button>
-<button id="btn-csv" type="button">Solo CSV</button>
-<button id="btn-json" type="button">Solo JSON</button>
-<button id="btn-api" type="button">Solo API simulada</button>
-<button id="btn-actualizar" type="button">Actualizar vista</button>
-<div id="mensaje" role="status"></div>
-<table id="tabla-sincronizacion" hidden>
-  <thead><tr><th>Fuente</th><th>Leídos</th><th>Insertados</th><th>Actualizados</th>
-  <th>Duplicados</th><th>Errores</th><th>Conflictos</th></tr></thead>
-  <tbody></tbody>
-</table>
+  <section id="estado" aria-labelledby="titulo-estado">
+    <h2 id="titulo-estado">Estado</h2>
+    <div class="salud ok" id="salud" role="status">
+      <span id="salud-titulo">Cargando el estado…</span>
+      <p id="salud-detalle"></p>
+    </div>
+    <div class="contadores">
+      <div class="contador"><strong id="c-clientes">—</strong><span>clientes en la base</span></div>
+      <div class="contador"><strong id="c-pedidos">—</strong><span>pedidos en la base</span></div>
+      <div class="contador"><strong id="c-ejecuciones">—</strong><span>sincronizaciones registradas</span></div>
+      <div class="contador" id="tarjeta-conflictos"><strong id="c-conflictos">—</strong>
+        <span><a href="#avisos">conflictos por decidir</a></span></div>
+      <div class="contador" id="tarjeta-errores"><strong id="c-errores">—</strong>
+        <span><a href="#avisos">errores de importación</a></span></div>
+    </div>
+    <p id="ultima">Última ejecución: —</p>
+  </section>
 
-<h2>Informes</h2>
-<h3>Ventas por mes y canal</h3>
-<div id="ventas"></div>
-<h3>Clientes nuevos por mes</h3>
-<div id="nuevos"></div>
+  <section id="sincronizar" aria-labelledby="titulo-sincronizar">
+    <h2 id="titulo-sincronizar">Sincronizar</h2>
+    <p class="ayuda">Trae los datos de ejemplo a la base. Repetir no duplica nada:
+      lo que ya estaba cargado se cuenta como duplicado y no se vuelve a insertar.
+      Si una segunda pasada inserta 0, es que todo está al día, no un fallo.</p>
+    <div class="botones">
+      <button class="grande" id="btn-todo" type="button">Sincronizar todo (CSV + JSON + API)</button>
+      <button id="btn-csv" type="button">Solo CSV</button>
+      <button id="btn-json" type="button">Solo JSON</button>
+      <button id="btn-api" type="button">Solo API simulada</button>
+      <button id="btn-actualizar" type="button">Actualizar vista</button>
+    </div>
+    <div id="mensaje" class="mensaje" role="status"></div>
+    <div class="tabla-scroll">
+    <table id="tabla-sincronizacion" hidden>
+      <thead><tr><th>Fuente</th><th class="numero">Leídos</th><th class="numero">Insertados</th>
+      <th class="numero">Actualizados</th><th class="numero">Duplicados</th>
+      <th class="numero">Errores</th><th class="numero">Conflictos</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    </div>
+  </section>
 
-<h2>Datos cargados</h2>
-<h3>Clientes</h3>
-<div id="clientes"></div>
-<h3>Pedidos</h3>
-<div id="pedidos"></div>
+  <section id="datos" aria-labelledby="titulo-datos">
+    <h2 id="titulo-datos">Datos cargados</h2>
+    <p class="ayuda">Lo que hay en la base después de sincronizar. El buscador filtra
+      por cualquier dato de la tabla.</p>
+    <h3>Clientes</h3>
+    <label for="filtro-clientes">Buscar en clientes</label>
+    <input type="search" id="filtro-clientes" placeholder="Nombre, email o DNI…">
+    <div id="clientes"></div>
+    <h3>Pedidos</h3>
+    <label for="filtro-pedidos">Buscar en pedidos</label>
+    <input type="search" id="filtro-pedidos" placeholder="ID, cliente, canal o estado…">
+    <div id="pedidos"></div>
+  </section>
 
-<h2>Historial de ejecuciones</h2>
-<div id="ejecuciones"></div>
+  <section id="informes" aria-labelledby="titulo-informes">
+    <h2 id="titulo-informes">Informes</h2>
+    <p class="ayuda">Ventas y clientes nuevos, calculados sobre la base ya deduplicada:
+      un pedido importado dos veces se cuenta una sola.</p>
+    <h3>Ventas por mes y canal</h3>
+    <p>Total vendido en los datos cargados: <strong class="mono" id="total-ventas">—</strong></p>
+    <div id="ventas"></div>
+    <h3>Clientes nuevos por mes</h3>
+    <div id="nuevos"></div>
+  </section>
 
-<h2>Conflictos y errores</h2>
-<h3>Conflictos</h3>
-<div id="conflictos"></div>
-<h3>Errores de importación</h3>
-<div id="errores"></div>
+  <section id="avisos" aria-labelledby="titulo-avisos">
+    <h2 id="titulo-avisos">Avisos: conflictos y errores</h2>
+    <div class="explicacion">
+      <strong>Un conflicto no es un error tuyo.</strong> Significa que llegó un dato que
+      contradice a uno que ya estaba guardado —por ejemplo, el mismo email con un DNI
+      distinto— y el sistema prefirió no fusionarlo a ciegas: lo dejó apuntado para que
+      lo decidas tú. Un error de importación es una fila que no se pudo cargar
+      (un email sin formato, un importe negativo); el resto de filas sí se cargaron.
+    </div>
+    <h3>Conflictos</h3>
+    <div id="conflictos"></div>
+    <h3>Errores de importación</h3>
+    <div id="errores"></div>
+    <h3>Historial de ejecuciones</h3>
+    <p class="ayuda">Cada sincronización deja aquí sus contadores: qué leyó, qué insertó,
+      qué ya estaba y qué falló.</p>
+    <div id="ejecuciones"></div>
+  </section>
 
-<h2>Exportar</h2>
-<p>Descarga los datos en CSV, listos para abrir en una hoja de cálculo.</p>
-<a class="boton" href="/exportar/clientes.csv" download>Descargar clientes.csv</a>
-<a class="boton" href="/exportar/pedidos.csv" download>Descargar pedidos.csv</a>
+  <section id="exportar" aria-labelledby="titulo-exportar">
+    <h2 id="titulo-exportar">Exportar</h2>
+    <p class="ayuda">Descarga los datos en CSV, listos para abrir en una hoja de cálculo.</p>
+    <a class="boton" href="/exportar/clientes.csv" download>Descargar clientes.csv</a>
+    <a class="boton" href="/exportar/pedidos.csv" download>Descargar pedidos.csv</a>
+  </section>
+</main>
 
 <script>
 function esc(valor) {
@@ -93,23 +279,57 @@ function esc(valor) {
   });
 }
 
-function tabla(columnas, filas) {
-  if (!filas.length) return '<p class="vacio">Sin datos todavía.</p>';
+function tabla(columnas, filas, vacio) {
+  if (!filas.length) return '<p class="vacio">' + esc(vacio || "Sin datos todavía.") + "</p>";
   var thead = "<thead><tr>" + columnas.map(function (c) {
-    return "<th>" + esc(c.etiqueta) + "</th>";
+    return "<th" + (c.numero ? ' class="numero"' : "") + ">" + esc(c.etiqueta) + "</th>";
   }).join("") + "</tr></thead>";
   var cuerpo = filas.map(function (f) {
     return "<tr>" + columnas.map(function (c) {
-      return "<td>" + esc(f[c.campo]) + "</td>";
+      var clase = c.numero ? ' class="numero"' : (c.mono ? ' class="mono"' : "");
+      return "<td" + clase + ">" + esc(f[c.campo]) + "</td>";
     }).join("") + "</tr>";
   }).join("");
-  return "<table>" + thead + "<tbody>" + cuerpo + "</tbody></table>";
+  return '<div class="tabla-scroll"><table>' + thead + "<tbody>" + cuerpo + "</tbody></table></div>";
+}
+
+function filtrar(filas, texto, campos) {
+  var q = (texto || "").trim().toLowerCase();
+  if (!q) return filas;
+  return filas.filter(function (f) {
+    return campos.some(function (c) { return String(f[c] ?? "").toLowerCase().includes(q); });
+  });
 }
 
 async function cargarJson(ruta) {
   var respuesta = await fetch(ruta);
   if (!respuesta.ok) throw new Error(ruta + " devolvió " + respuesta.status);
   return respuesta.json();
+}
+
+var clientesCache = [];
+var pedidosCache = [];
+
+function pintarClientes() {
+  var filas = filtrar(clientesCache, document.getElementById("filtro-clientes").value,
+    ["nombre", "email", "dni", "telefono", "fecha_alta"]);
+  document.getElementById("clientes").innerHTML = tabla(
+    [{campo: "nombre", etiqueta: "Nombre"}, {campo: "email", etiqueta: "Email", mono: true},
+     {campo: "dni", etiqueta: "DNI", mono: true}, {campo: "telefono", etiqueta: "Teléfono"},
+     {campo: "fecha_alta", etiqueta: "Fecha de alta"}],
+    filas, "Sin clientes todavía. Sincroniza para cargar los de ejemplo.");
+}
+
+function pintarPedidos() {
+  var filas = filtrar(pedidosCache, document.getElementById("filtro-pedidos").value,
+    ["id_externo", "cliente_email", "fecha", "importe", "canal", "estado"]);
+  document.getElementById("pedidos").innerHTML = tabla(
+    [{campo: "id_externo", etiqueta: "ID", mono: true},
+     {campo: "cliente_email", etiqueta: "Cliente", mono: true},
+     {campo: "fecha", etiqueta: "Fecha"},
+     {campo: "importe", etiqueta: "Importe (€)", numero: true},
+     {campo: "canal", etiqueta: "Canal"}, {campo: "estado", etiqueta: "Estado"}],
+    filas, "Sin pedidos todavía. Sincroniza para cargar los de ejemplo.");
 }
 
 async function cargarTodo() {
@@ -119,6 +339,31 @@ async function cargarTodo() {
   document.getElementById("c-ejecuciones").textContent = estado.ejecuciones;
   document.getElementById("c-conflictos").textContent = estado.conflictos;
   document.getElementById("c-errores").textContent = estado.errores;
+  document.getElementById("tarjeta-conflictos").className =
+    "contador" + (estado.conflictos > 0 ? " alerta" : "");
+  document.getElementById("tarjeta-errores").className =
+    "contador" + (estado.errores > 0 ? " problema" : "");
+  document.getElementById("flujo-base").textContent =
+    estado.clientes + " clientes · " + estado.pedidos + " pedidos";
+
+  var salud = document.getElementById("salud");
+  var titulo = document.getElementById("salud-titulo");
+  var detalle = document.getElementById("salud-detalle");
+  if (estado.ejecuciones === 0) {
+    salud.className = "salud aviso";
+    titulo.textContent = "Sin sincronizar todavía.";
+    detalle.textContent = "Pulsa «Sincronizar todo» para cargar los datos de ejemplo.";
+  } else if (estado.conflictos > 0 || estado.errores > 0) {
+    salud.className = "salud aviso";
+    titulo.textContent = "Sincronizado, con avisos que revisar.";
+    detalle.textContent = estado.conflictos + " conflicto(s) y " + estado.errores
+      + " error(es). Están explicados abajo, en Avisos; los datos buenos ya están cargados.";
+  } else {
+    salud.className = "salud ok";
+    titulo.textContent = "Todo al día: sin conflictos ni errores.";
+    detalle.textContent = "La última sincronización no dejó nada pendiente.";
+  }
+
   var ultima = estado.ultima_ejecucion;
   document.getElementById("ultima").textContent = ultima
     ? "Última ejecución: " + ultima.fuente + " · " + ultima.iniciada
@@ -127,46 +372,64 @@ async function cargarTodo() {
       + ", conflictos " + ultima.conflictos
     : "Última ejecución: —";
 
+  var ejecuciones = await cargarJson("/ejecuciones");
+  var porFuente = {};
+  ejecuciones.forEach(function (e) { porFuente[e.fuente] = e; });
+  ["csv", "json", "api"].forEach(function (f) {
+    var e = porFuente[f];
+    document.getElementById("flujo-" + f).textContent = e
+      ? "leídos " + e.leidos + " · insertados " + e.insertados
+      : "sin pasar todavía";
+  });
+
   var ventas = await cargarJson("/informes/ventas-mes");
+  var total = ventas.reduce(function (s, v) { return s + parseFloat(v.total || 0); }, 0);
+  document.getElementById("total-ventas").textContent = total.toFixed(2) + " €";
   document.getElementById("ventas").innerHTML = tabla(
     [{campo: "mes", etiqueta: "Mes"}, {campo: "canal", etiqueta: "Canal"},
-     {campo: "pedidos", etiqueta: "Pedidos"}, {campo: "total", etiqueta: "Total (€)"}], ventas);
+     {campo: "pedidos", etiqueta: "Pedidos", numero: true},
+     {campo: "total", etiqueta: "Total (€)", numero: true}],
+    ventas, "Sin ventas todavía. Sincroniza para cargar los pedidos de ejemplo.");
 
   var nuevos = await cargarJson("/informes/clientes-nuevos");
   document.getElementById("nuevos").innerHTML = tabla(
-    [{campo: "mes", etiqueta: "Mes"}, {campo: "clientes_nuevos", etiqueta: "Clientes nuevos"}],
-    nuevos);
+    [{campo: "mes", etiqueta: "Mes"},
+     {campo: "clientes_nuevos", etiqueta: "Clientes nuevos", numero: true}],
+    nuevos, "Sin clientes nuevos todavía.");
 
-  var clientes = await cargarJson("/clientes");
-  document.getElementById("clientes").innerHTML = tabla(
-    [{campo: "nombre", etiqueta: "Nombre"}, {campo: "email", etiqueta: "Email"},
-     {campo: "dni", etiqueta: "DNI"}, {campo: "telefono", etiqueta: "Teléfono"},
-     {campo: "fecha_alta", etiqueta: "Fecha de alta"}], clientes);
+  clientesCache = await cargarJson("/clientes");
+  pintarClientes();
+  pedidosCache = await cargarJson("/pedidos");
+  pintarPedidos();
 
-  var pedidos = await cargarJson("/pedidos");
-  document.getElementById("pedidos").innerHTML = tabla(
-    [{campo: "id_externo", etiqueta: "ID"}, {campo: "cliente_email", etiqueta: "Cliente"},
-     {campo: "fecha", etiqueta: "Fecha"}, {campo: "importe", etiqueta: "Importe (€)"},
-     {campo: "canal", etiqueta: "Canal"}, {campo: "estado", etiqueta: "Estado"}], pedidos);
-
-  var ejecuciones = await cargarJson("/ejecuciones");
   document.getElementById("ejecuciones").innerHTML = tabla(
-    [{campo: "id", etiqueta: "#"}, {campo: "fuente", etiqueta: "Fuente"},
-     {campo: "iniciada", etiqueta: "Iniciada"}, {campo: "leidos", etiqueta: "Leídos"},
-     {campo: "insertados", etiqueta: "Insertados"},
-     {campo: "actualizados", etiqueta: "Actualizados"},
-     {campo: "duplicados", etiqueta: "Duplicados"}, {campo: "errores", etiqueta: "Errores"},
-     {campo: "conflictos", etiqueta: "Conflictos"}], ejecuciones);
+    [{campo: "id", etiqueta: "#", numero: true}, {campo: "fuente", etiqueta: "Fuente"},
+     {campo: "iniciada", etiqueta: "Iniciada"},
+     {campo: "leidos", etiqueta: "Leídos", numero: true},
+     {campo: "insertados", etiqueta: "Insertados", numero: true},
+     {campo: "actualizados", etiqueta: "Actualizados", numero: true},
+     {campo: "duplicados", etiqueta: "Duplicados", numero: true},
+     {campo: "errores", etiqueta: "Errores", numero: true},
+     {campo: "conflictos", etiqueta: "Conflictos", numero: true}],
+    ejecuciones, "Sin ejecuciones todavía. La primera sincronización quedará registrada aquí.");
 
   var conflictos = await cargarJson("/conflictos");
-  document.getElementById("conflictos").innerHTML = tabla(
-    [{campo: "id", etiqueta: "#"}, {campo: "tipo", etiqueta: "Tipo"},
-     {campo: "detalle", etiqueta: "Detalle"}], conflictos);
+  document.getElementById("conflictos").innerHTML = conflictos.length
+    ? tabla(
+        [{campo: "id", etiqueta: "#", numero: true}, {campo: "tipo", etiqueta: "Tipo"},
+         {campo: "detalle", etiqueta: "Qué pasó"}],
+        conflictos)
+    : '<p class="vacio">Sin conflictos. Cuando un dato contradiga a uno guardado, '
+      + "aparecerá aquí para que lo decidas tú.</p>";
 
   var errores = await cargarJson("/errores");
-  document.getElementById("errores").innerHTML = tabla(
-    [{campo: "id", etiqueta: "#"}, {campo: "fuente", etiqueta: "Fuente"},
-     {campo: "motivo", etiqueta: "Motivo"}, {campo: "fila", etiqueta: "Fila"}], errores);
+  document.getElementById("errores").innerHTML = errores.length
+    ? tabla(
+        [{campo: "id", etiqueta: "#", numero: true}, {campo: "fuente", etiqueta: "Fuente"},
+         {campo: "motivo", etiqueta: "Por qué no se cargó"}, {campo: "fila", etiqueta: "Fila"}],
+        errores)
+    : '<p class="vacio">Sin errores. Las filas que no se puedan cargar aparecerán aquí '
+      + "con su motivo, sin bloquear al resto.</p>";
 }
 
 function mostrarMensaje(texto, esError) {
@@ -178,6 +441,7 @@ function mostrarMensaje(texto, esError) {
 async function sincronizar(fuente) {
   var botones = document.querySelectorAll("button");
   botones.forEach(function (b) { b.disabled = true; });
+  mostrarMensaje("Sincronizando…", false);
   try {
     var ruta = fuente ? "/sincronizar?fuente=" + encodeURIComponent(fuente) : "/sincronizar";
     var respuesta = await fetch(ruta, {method: "POST"});
@@ -186,14 +450,25 @@ async function sincronizar(fuente) {
     var tablaSync = document.getElementById("tabla-sincronizacion");
     tablaSync.hidden = false;
     tablaSync.querySelector("tbody").innerHTML = resultados.map(function (r) {
-      return "<tr><td>" + esc(r.fuente) + "</td><td>" + r.leidos + "</td><td>"
-        + r.insertados + "</td><td>" + r.actualizados + "</td><td>" + r.duplicados
-        + "</td><td>" + r.errores + "</td><td>" + r.conflictos + "</td></tr>";
+      return "<tr><td>" + esc(r.fuente) + "</td><td class=\"numero\">" + r.leidos
+        + "</td><td class=\"numero\">" + r.insertados + "</td><td class=\"numero\">"
+        + r.actualizados + "</td><td class=\"numero\">" + r.duplicados
+        + "</td><td class=\"numero\">" + r.errores + "</td><td class=\"numero\">"
+        + r.conflictos + "</td></tr>";
     }).join("");
     var insertados = resultados.reduce(function (s, r) { return s + r.insertados; }, 0);
     var duplicados = resultados.reduce(function (s, r) { return s + r.duplicados; }, 0);
-    mostrarMensaje("Sincronización terminada: " + insertados + " insertados, "
-      + duplicados + " duplicados (ya estaban).");
+    var errores = resultados.reduce(function (s, r) { return s + r.errores; }, 0);
+    var conflictos = resultados.reduce(function (s, r) { return s + r.conflictos; }, 0);
+    var texto = insertados === 0
+      ? "Nada nuevo: 0 insertados y " + duplicados + " duplicados, todo ya estaba cargado. "
+        + "Repetir no duplica nada."
+      : "Sincronización terminada: " + insertados + " insertados, "
+        + duplicados + " duplicados (ya estaban).";
+    if (errores || conflictos) {
+      texto += " Revisa los avisos: " + errores + " error(es) y " + conflictos + " conflicto(s).";
+    }
+    mostrarMensaje(texto, false);
     await cargarTodo();
   } catch (error) {
     mostrarMensaje("No se pudo sincronizar: " + error.message, true);
@@ -209,6 +484,8 @@ document.getElementById("btn-api").addEventListener("click", function () { sincr
 document.getElementById("btn-actualizar").addEventListener("click", function () {
   cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
 });
+document.getElementById("filtro-clientes").addEventListener("input", pintarClientes);
+document.getElementById("filtro-pedidos").addEventListener("input", pintarPedidos);
 
 cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
 </script>

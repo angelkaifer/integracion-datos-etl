@@ -28,6 +28,13 @@ def test_raiz_sirve_la_interfaz_html(cliente: TestClient) -> None:
     assert "Sincronizar todo" in respuesta.text
     assert "/exportar/clientes.csv" in respuesta.text
     assert "fetch(" in respuesta.text
+    # Rediseño 2026-12-09: identidad propia de sala de control de datos.
+    assert "Centro de control" in respuesta.text
+    assert "Cómo fluyen los datos" in respuesta.text
+    assert "Base única" in respuesta.text
+    assert "Un conflicto no es un error tuyo" in respuesta.text
+    assert "Nada nuevo" in respuesta.text  # segunda pasada idempotente, explicada
+    assert "Todo al día" in respuesta.text
 
 
 def test_sincronizar_desde_la_api_carga_los_ejemplos(cliente: TestClient) -> None:
