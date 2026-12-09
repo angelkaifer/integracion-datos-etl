@@ -1,0 +1,41 @@
+{
+  "clientes": [
+    {
+      "nombre": "Sofía León",
+      "email": "sofia.leon@example.com",
+      "dni": "23456789D",
+      "telefono": "611222333",
+      "fecha_alta": "2026-03-10"
+    },
+    {
+      "nombre": "Marcos Ruiz",
+      "email": "marcos.ruiz@example.com",
+      "dni": "87654321X",
+      "telefono": "654987321",
+      "fecha_alta": "2026-01-12"
+    },
+    {
+      "nombre": "Lucía Falsa",
+      "email": "lucia.fernandez@example.com",
+      "dni": "34567890V",
+      "telefono": "600000000",
+      "fecha_alta": "2026-03-11"
+    }
+  ],
+  "pedidos": [
+    {
+      "id_externo": "PED-101",
+      "cliente_email": "sofia.leon@example.com",
+      "fecha": "2026-03-12",
+      "importe": "99.90",
+      "canal": "web"
+    },
+    {
+      "id_externo": "PED-001",
+      "cliente_email": "lucia.fernandez@example.com",
+      "fecha": "2026-01-10",
+      "importe": "120.50",
+      "canal": "web"
+    }
+  ]
+}

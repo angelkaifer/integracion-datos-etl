@@ -1,0 +1,50 @@
+[
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-001",
+    "cliente_email": "lucia.fernandez@example.com",
+    "fecha": "2026-01-10",
+    "importe": "120.50",
+    "canal": "web"
+  },
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-002",
+    "cliente_email": "marcos.ruiz@example.com",
+    "fecha": "2026-01-15",
+    "importe": 85,
+    "canal": "tienda"
+  },
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-003",
+    "cliente_email": "ana.torres@example.com",
+    "fecha": "2026-02-05",
+    "importe": "45,99",
+    "canal": "web"
+  },
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-004",
+    "cliente_email": "lucia.fernandez@example.com",
+    "fecha": "2026-02-18",
+    "importe": "210.00",
+    "canal": "marketplace"
+  },
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-005",
+    "cliente_email": "carlos.mendez@example.com",
+    "fecha": "2026-03-02",
+    "importe": "-10.00",
+    "canal": "web"
+  },
+  {
+    "tipo": "pedido",
+    "id_externo": "PED-006",
+    "cliente_email": "nueva.cliente@example.com",
+    "fecha": "2026-03-04",
+    "importe": "60.00",
+    "canal": "telefono"
+  }
+]
