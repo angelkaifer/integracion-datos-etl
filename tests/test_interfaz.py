@@ -1,16 +1,18 @@
-"""Pruebas de la interfaz web y de los endpoints nuevos de la API.
+"""Pruebas de la API genérica y de la interfaz web.
 
-La interfaz se sirve en GET /; POST /sincronizar reutiliza el mismo
-Sincronizador que la CLI, y la exportación CSV reutiliza
-exportar_hoja_csv. Sin red: todo contra una base SQLite temporal.
+La interfaz se sirve en GET /; todo el flujo (crear proyecto, subir
+archivo, mapear, ejecutar, informes) se prueba con TestClient contra
+una base SQLite temporal. Sin red.
 """
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 
 from integracion_etl.api import app
 
@@ -21,92 +23,211 @@ def cliente(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
+def _proyecto_ejemplo(cliente: TestClient) -> dict:
+    proyectos = cliente.get("/api/proyectos").json()
+    assert len(proyectos) == 1
+    return proyectos[0]
+
+
 def test_raiz_sirve_la_interfaz_html(cliente: TestClient) -> None:
     respuesta = cliente.get("/")
     assert respuesta.status_code == 200
     assert "text/html" in respuesta.headers["content-type"]
-    assert "Sincronizar todo" in respuesta.text
-    assert "/exportar/clientes.csv" in respuesta.text
-    assert "fetch(" in respuesta.text
-    # Rediseño 2026-12-09: identidad propia de sala de control de datos.
+    # Rediseño 0.2.0: misma identidad de sala de control, flujo genérico.
     assert "Centro de control" in respuesta.text
     assert "Cómo fluyen los datos" in respuesta.text
-    assert "Base única" in respuesta.text
     assert "Un conflicto no es un error tuyo" in respuesta.text
-    assert "Nada nuevo" in respuesta.text  # segunda pasada idempotente, explicada
-    assert "Todo al día" in respuesta.text
+    assert "Proyectos" in respuesta.text
+    assert "Constructor de informes" in respuesta.text or "Informes" in respuesta.text
 
 
-def test_sincronizar_desde_la_api_carga_los_ejemplos(cliente: TestClient) -> None:
+def test_ejemplo_precargado_y_sincronizar_desde_la_api(cliente: TestClient) -> None:
+    proyecto = _proyecto_ejemplo(cliente)
+    assert proyecto["nombre"].startswith("Clientes y pedidos")
+    assert [t["nombre"] for t in proyecto["tablas"]] == ["clientes", "pedidos"]
     respuesta = cliente.post("/sincronizar")
     assert respuesta.status_code == 200
     resultados = respuesta.json()
-    assert [r["fuente"] for r in resultados] == ["csv", "json", "api"]
-    assert resultados[0]["insertados"] == 4
-    assert resultados[1]["insertados"] == 5
-    assert resultados[2]["insertados"] == 2
-    estado = cliente.get("/estado").json()
-    assert estado["clientes"] == 6
-    assert estado["pedidos"] == 6
+    assert [r["fuente"] for r in resultados] == [
+        "CSV de clientes",
+        "JSON de pedidos",
+        "API simulada",
+    ]
+    assert [r["insertados"] for r in resultados] == [4, 5, 3]
+    estado = cliente.get(f"/api/proyectos/{proyecto['id']}/estado").json()
+    assert [t["registros"] for t in estado["tablas"]] == [6, 6]
     assert estado["ejecuciones"] == 3
-
-
-def test_sincronizar_una_sola_fuente(cliente: TestClient) -> None:
-    respuesta = cliente.post("/sincronizar?fuente=csv")
-    assert respuesta.status_code == 200
-    assert len(respuesta.json()) == 1
-    assert respuesta.json()[0]["fuente"] == "csv"
-    assert cliente.get("/estado").json()["clientes"] == 4
-
-
-def test_sincronizar_fuente_desconocida_da_400(cliente: TestClient) -> None:
-    assert cliente.post("/sincronizar?fuente=xml").status_code == 400
-    assert cliente.get("/estado").json()["ejecuciones"] == 0
-
-
-def test_sincronizar_dos_veces_no_duplica(cliente: TestClient) -> None:
-    cliente.post("/sincronizar")
-    segunda = cliente.post("/sincronizar").json()
+    assert estado["conflictos"] == 1
+    assert estado["errores"] == 2
+    segunda = cliente.post(f"/api/proyectos/{proyecto['id']}/ejecutar").json()
     assert sum(r["insertados"] for r in segunda) == 0
-    estado = cliente.get("/estado").json()
-    assert estado["clientes"] == 6
-    assert estado["pedidos"] == 6
 
 
-def test_listados_y_errores_tras_sincronizar(cliente: TestClient) -> None:
+def test_informes_guardados_del_ejemplo(cliente: TestClient) -> None:
+    proyecto = _proyecto_ejemplo(cliente)
     cliente.post("/sincronizar")
-    clientes = cliente.get("/clientes").json()
-    assert len(clientes) == 6
-    assert clientes[0]["email"] == "lucia.fernandez@example.com"
-    pedidos = cliente.get("/pedidos").json()
-    assert len(pedidos) == 6
-    assert pedidos[0]["id_externo"] == "PED-001"
-    assert len(cliente.get("/ejecuciones").json()) == 3
-    assert len(cliente.get("/conflictos").json()) == 1
-    errores = cliente.get("/errores").json()
-    assert len(errores) == 2
-    assert all("motivo" in e for e in errores)
+    informes = cliente.get(f"/api/proyectos/{proyecto['id']}/informes").json()
+    assert [i["nombre"] for i in informes] == ["Ventas por mes y canal", "Clientes nuevos por mes"]
+    ventas = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/informes/{informes[0]['id']}/ejecutar"
+    ).json()
+    assert len(ventas["filas"]) == 6
+    total = sum(float(f["suma"]) for f in ventas["filas"])
+    assert total == pytest.approx(621.39)
+    csv = cliente.get(f"/api/proyectos/{proyecto['id']}/informes/{informes[0]['id']}/exportar.csv")
+    assert csv.status_code == 200
+    assert "fecha,canal,suma" in csv.text.splitlines()[0]
 
 
-def test_informes_desde_la_interfaz(cliente: TestClient) -> None:
+def test_crear_proyecto_subir_mapear_y_ejecutar(cliente: TestClient) -> None:
+    proyecto = cliente.post(
+        "/api/proyectos",
+        json={
+            "nombre": "Inventario de tiendas",
+            "descripcion": "Prueba desde la API",
+            "tablas": [
+                {
+                    "nombre": "productos",
+                    "campos": [
+                        {"nombre": "tienda", "tipo": "texto", "obligatorio": True},
+                        {"nombre": "codigo", "tipo": "texto", "obligatorio": True},
+                        {"nombre": "precio", "tipo": "numero", "obligatorio": True, "minimo": "0"},
+                    ],
+                    "clave": ["tienda", "codigo"],
+                    "regla_fusion": "rellenar_huecos",
+                }
+            ],
+        },
+    ).json()
+    assert proyecto["id"] == 2
+    tabla_id = proyecto["tablas"][0]["id"]
+    # Subir un CSV con una columna que no se mapea (se ignora con aviso).
+    respuesta = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/fuentes",
+        files={
+            "archivo": (
+                "productos.csv",
+                b"tienda,codigo,precio,nota\nSevilla,A1,10.50,oferta\n",
+                "text/csv",
+            )
+        },
+    )
+    assert respuesta.status_code == 201
+    fuente = respuesta.json()
+    assert fuente["columnas"] == ["tienda", "codigo", "precio", "nota"]
+    assert fuente["vista_previa"][0]["tienda"] == "Sevilla"
+    rutas = cliente.put(
+        f"/api/proyectos/{proyecto['id']}/fuentes/{fuente['id']}/rutas",
+        json=[
+            {
+                "tabla_id": tabla_id,
+                "mapeo": {"tienda": "tienda", "codigo": "codigo", "precio": "precio"},
+            }
+        ],
+    )
+    assert rutas.status_code == 200
+    ejecucion = cliente.post(f"/api/proyectos/{proyecto['id']}/ejecutar").json()
+    assert ejecucion[0]["insertados"] == 1
+    assert ejecucion[0]["columnas_ignoradas"] == ["nota"]
+    registros = cliente.get(f"/api/proyectos/{proyecto['id']}/tablas/{tabla_id}/registros").json()
+    assert len(registros) == 1
+    assert registros[0]["precio"] == "10.5"
+    csv = cliente.get(f"/api/proyectos/{proyecto['id']}/tablas/{tabla_id}/exportar.csv")
+    assert csv.status_code == 200
+    assert csv.text.splitlines()[0] == "tienda,codigo,precio"
+
+
+def test_subir_excel_y_mapearlo(cliente: TestClient) -> None:
+    proyecto = cliente.post(
+        "/api/proyectos",
+        json={
+            "nombre": "Excel",
+            "tablas": [
+                {
+                    "nombre": "articulos",
+                    "campos": [
+                        {"nombre": "codigo", "tipo": "texto", "obligatorio": True},
+                        {"nombre": "precio", "tipo": "numero"},
+                    ],
+                    "clave": ["codigo"],
+                }
+            ],
+        },
+    ).json()
+    tabla_id = proyecto["tablas"][0]["id"]
+    libro = Workbook()
+    hoja = libro.active
+    hoja.append(["codigo", "precio"])
+    hoja.append(["X1", 7.25])
+    buffer = io.BytesIO()
+    libro.save(buffer)
+    fuente = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/fuentes",
+        files={
+            "archivo": (
+                "articulos.xlsx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    ).json()
+    assert fuente["formato"] == "excel"
+    cliente.put(
+        f"/api/proyectos/{proyecto['id']}/fuentes/{fuente['id']}/rutas",
+        json=[{"tabla_id": tabla_id, "mapeo": {"codigo": "codigo", "precio": "precio"}}],
+    )
+    ejecucion = cliente.post(f"/api/proyectos/{proyecto['id']}/ejecutar").json()
+    assert ejecucion[0]["insertados"] == 1
+    registros = cliente.get(f"/api/proyectos/{proyecto['id']}/tablas/{tabla_id}/registros").json()
+    assert registros[0]["precio"] == "7.25"
+
+
+def test_constructor_de_informes_adhoc_y_guardado(cliente: TestClient) -> None:
+    proyecto = _proyecto_ejemplo(cliente)
     cliente.post("/sincronizar")
-    ventas = cliente.get("/informes/ventas-mes").json()
-    assert len(ventas) == 6
-    assert ventas[0] == {"mes": "2026-01", "canal": "tienda", "pedidos": 1, "total": "85.00"}
-    nuevos = cliente.get("/informes/clientes-nuevos").json()
-    assert nuevos[0] == {"mes": "2026-01", "clientes_nuevos": 2}
+    pedidos_id = [t for t in proyecto["tablas"] if t["nombre"] == "pedidos"][0]["id"]
+    definicion = {
+        "tabla_id": pedidos_id,
+        "agrupar_por": ["canal"],
+        "medida": "suma",
+        "campo_medida": "importe",
+    }
+    adhoc = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/informes/ejecutar", json=definicion
+    ).json()
+    assert adhoc["columnas"] == ["canal", "suma"]
+    por_canal = {f["canal"]: f["suma"] for f in adhoc["filas"]}
+    assert por_canal["web"] == "266.39"
+    guardado = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/informes",
+        json={"nombre": "Ventas por canal", **definicion},
+    ).json()
+    assert guardado["id"] > 2
+    assert len(cliente.get(f"/api/proyectos/{proyecto['id']}/informes").json()) == 3
+    borrado = cliente.delete(f"/api/proyectos/{proyecto['id']}/informes/{guardado['id']}")
+    assert borrado.status_code == 200
+    assert len(cliente.get(f"/api/proyectos/{proyecto['id']}/informes").json()) == 2
 
 
-def test_exportar_csv_descarga_clientes_y_pedidos(cliente: TestClient) -> None:
-    cliente.post("/sincronizar")
-    respuesta = cliente.get("/exportar/clientes.csv")
-    assert respuesta.status_code == 200
-    assert "text/csv" in respuesta.headers["content-type"]
-    assert "attachment" in respuesta.headers["content-disposition"]
-    lineas = respuesta.text.splitlines()
-    assert lineas[0] == "nombre,email,dni,telefono,fecha_alta"
-    assert len(lineas) == 7
-    respuesta_pedidos = cliente.get("/exportar/pedidos.csv")
-    lineas_pedidos = respuesta_pedidos.text.splitlines()
-    assert lineas_pedidos[0] == "id_externo,cliente_email,fecha,importe,canal,estado"
-    assert len(lineas_pedidos) == 7
+def test_errores_de_validacion(cliente: TestClient) -> None:
+    # Tabla sin clave.
+    assert (
+        cliente.post(
+            "/api/proyectos",
+            json={
+                "nombre": "Mal",
+                "tablas": [{"nombre": "t", "campos": [{"nombre": "a"}], "clave": []}],
+            },
+        ).status_code
+        == 400
+    )
+    # Archivo con formato no admitido.
+    proyecto = _proyecto_ejemplo(cliente)
+    respuesta = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/fuentes",
+        files={"archivo": ("datos.xml", b"<a/>", "text/xml")},
+    )
+    assert respuesta.status_code == 400
+    # Proyecto desconocido.
+    assert cliente.get("/api/proyectos/999/estado").status_code == 404
+    assert cliente.post("/api/proyectos/999/ejecutar").status_code == 404

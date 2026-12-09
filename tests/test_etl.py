@@ -1,38 +1,23 @@
-"""Pruebas del sincronizador ETL: dominio, deduplicación, idempotencia,
-informes, fuentes, API y CLI.
+"""Pruebas del ETL genérico: dominio, mapeo, tipos, deduplicación por
+clave (simple y compuesta), fusión en ambas reglas, conflictos,
+errores por fila, idempotencia y constructor de informes.
 """
 
 from __future__ import annotations
 
+import io
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
+from openpyxl import Workbook
 
 from integracion_etl import validaciones as v
-from integracion_etl.api import app
-from integracion_etl.cli import main as cli_main
-from integracion_etl.dominio import Cliente, Pedido
-from integracion_etl.fuentes import FuenteApiSimulada, FuenteCsv, FuenteJson
-from integracion_etl.informes import (
-    clientes_nuevos_por_mes,
-    generar_informes,
-    ventas_por_mes_canal,
-)
+from integracion_etl.dominio import Campo, InformeGuardado, Proyecto, RutaFuente, TablaDestino
+from integracion_etl.fuentes import columnas_y_vista_previa, leer_registros
+from integracion_etl.informes import ejecutar_informe
 from integracion_etl.persistencia import RepositorioSql, crear_engine
-from integracion_etl.puertos import ruta_ejemplos
-from integracion_etl.servicios import Sincronizador
-
-
-class FuenteFalsa:
-    """Fuente en memoria para las pruebas."""
-
-    def __init__(self, nombre: str, registros: list[dict]) -> None:
-        self.nombre = nombre
-        self._registros = registros
-
-    def leer(self) -> list[dict]:
-        return list(self._registros)
+from integracion_etl.servicios import Sincronizador, sembrar_ejemplo
 
 
 @pytest.fixture
@@ -40,317 +25,334 @@ def repo(tmp_path: Path) -> RepositorioSql:
     return RepositorioSql(crear_engine(f"sqlite:///{tmp_path}/prueba.db"))
 
 
-def test_email_se_normaliza_y_el_invalido_se_rechaza() -> None:
-    assert v.validar_email("  Lucia@Example.COM ") == "lucia@example.com"
-    with pytest.raises(ValueError):
-        v.validar_email("no-es-un-email")
-
-
-def test_dni_exige_letra_de_control_correcta() -> None:
-    assert v.validar_dni("12345678z") == "12345678Z"
-    with pytest.raises(ValueError):
-        v.validar_dni("12345678A")
-    with pytest.raises(ValueError):
-        v.validar_dni("1234")
-
-
-def test_cliente_fusionar_solo_rellena_huecos() -> None:
-    cliente = Cliente(nombre="Ana", email="ana@example.com", dni="11223344B")
-    assert cliente.fusionar(Cliente(nombre="Ana", email="ana@example.com", telefono="600111222"))
-    assert cliente.telefono == "600111222"
-    assert not cliente.fusionar(
-        Cliente(nombre="Ana", email="ana@example.com", telefono="699999999")
-    )
-    assert cliente.telefono == "600111222"
-
-
-def test_pedido_rechaza_importe_no_positivo_y_canal_fuera_de_lista() -> None:
-    with pytest.raises(ValueError):
-        Pedido(
-            id_externo="P1",
-            cliente_email="a@example.com",
-            fecha="2026-01-01",
-            importe="0",
-            canal="web",
-            fuente="csv",
-        )
-    with pytest.raises(ValueError):
-        Pedido(
-            id_externo="P1",
-            cliente_email="a@example.com",
-            fecha="2026-01-01",
-            importe="10",
-            canal="presencial",
-            fuente="csv",
-        )
-
-
-def test_deduplicacion_por_email_no_duplica_cliente(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    fuente = FuenteFalsa(
-        "csv",
-        [
-            {"tipo": "cliente", "nombre": "Ana", "email": "ANA@example.com", "dni": "11223344B"},
-            {"tipo": "cliente", "nombre": "Ana", "email": "ana@example.com", "dni": "11223344B"},
+def _proyecto_inventario(repo: RepositorioSql) -> Proyecto:
+    """Proyecto de inventario con clave compuesta (tienda + código)."""
+    proyecto = Proyecto(
+        nombre="Inventario",
+        tablas=[
+            TablaDestino(
+                nombre="productos",
+                campos=[
+                    Campo(nombre="tienda", tipo="texto", obligatorio=True),
+                    Campo(nombre="codigo", tipo="texto", obligatorio=True),
+                    Campo(nombre="nombre", tipo="texto"),
+                    Campo(nombre="precio", tipo="numero", minimo="0"),
+                    Campo(nombre="stock", tipo="numero"),
+                    Campo(nombre="disponible", tipo="booleano"),
+                ],
+                clave=["tienda", "codigo"],
+                regla_fusion="rellenar_huecos",
+            )
         ],
     )
-    ejecucion = sincronizador.sincronizar(fuente)
-    assert repo.contar_clientes() == 1
-    assert ejecucion.insertados == 1
+    repo.crear_proyecto(proyecto)
+    return proyecto
+
+
+def _ejecutar(
+    repo: RepositorioSql,
+    proyecto: Proyecto,
+    registros: list[dict],
+    tabla_nombre: str = "productos",
+    mapeo: dict[str, str] | None = None,
+) -> object:
+    """Ejecuta registros en memoria contra una tabla del proyecto."""
+    from integracion_etl.dominio import Fuente
+
+    tabla = proyecto.tabla_por_nombre(tabla_nombre)
+    columnas = sorted({c for r in registros for c in r})
+    fuente = repo.guardar_fuente(
+        Fuente(
+            proyecto_id=proyecto.id,
+            nombre="memoria",
+            formato="json",
+            nombre_archivo="memoria.json",
+        ),
+        b"[]",
+        rutas=[RutaFuente(tabla_id=tabla.id, mapeo=mapeo or {c: c for c in columnas})],
+    )
+    sincronizador = Sincronizador(repo)
+    ejecucion = sincronizador.ejecutar_fuente(proyecto, fuente)
+    # Los registros se inyectan directamente: la fuente guardada está
+    # vacía; se procesan aquí para probar el motor sin ficheros.
+    for registro in registros:
+        sincronizador._procesar_registro(proyecto, fuente, registro, ejecucion)
+    ejecucion.cerrar()
+    return repo.guardar_ejecucion(ejecucion)
+
+
+def test_campo_rechaza_nombre_con_espacios_y_tipo_desconocido() -> None:
+    with pytest.raises(ValueError):
+        Campo(nombre="mi campo", tipo="texto")
+    with pytest.raises(ValueError):
+        Campo(nombre="precio", tipo="dinero")
+    with pytest.raises(ValueError):
+        Campo(nombre="email", tipo="numero", formato="email")
+    assert Campo(nombre="email", tipo="texto", formato="email").formato == "email"
+
+
+def test_tabla_destino_exige_clave_con_campos_existentes() -> None:
+    with pytest.raises(ValueError):
+        TablaDestino(nombre="t", campos=[Campo(nombre="a")], clave=["b"])
+    with pytest.raises(ValueError):
+        TablaDestino(nombre="t", campos=[Campo(nombre="a")], clave=[])
+    tabla = TablaDestino(nombre="t", campos=[Campo(nombre="a")], clave=["a"])
+    assert tabla.clave == ["a"]
+
+
+def test_validar_registro_convierte_tipos_y_rechaza_obligatorios() -> None:
+    tabla = TablaDestino(
+        nombre="productos",
+        campos=[
+            Campo(nombre="codigo", tipo="texto", obligatorio=True),
+            Campo(nombre="precio", tipo="numero", minimo="0"),
+            Campo(nombre="fecha", tipo="fecha"),
+            Campo(nombre="disponible", tipo="booleano"),
+            Campo(nombre="email", tipo="texto", formato="email"),
+        ],
+        clave=["codigo"],
+    )
+    registro = tabla.validar_registro(
+        {
+            "codigo": "  A-1 ",
+            "precio": "12,50",
+            "fecha": "05/02/2026",
+            "disponible": "sí",
+            "email": "  Tienda@Example.COM ",
+        }
+    )
+    assert registro == {
+        "codigo": "A-1",
+        "precio": Decimal("12.50"),
+        "fecha": v.validar_fecha("2026-02-05"),
+        "disponible": True,
+        "email": "tienda@example.com",
+    }
+    with pytest.raises(ValueError):
+        tabla.validar_registro({"precio": "10"})
+    with pytest.raises(ValueError):
+        tabla.validar_registro({"codigo": "A-1", "precio": "-5"})
+    with pytest.raises(ValueError):
+        tabla.validar_registro({"codigo": "A-1", "email": "sin-arroba"})
+
+
+def test_deduplicacion_por_clave_compuesta(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    ejecucion = _ejecutar(
+        repo,
+        proyecto,
+        [
+            {"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo", "precio": "1.50"},
+            {"tienda": "Madrid", "codigo": "A1", "nombre": "Tornillo", "precio": "1.50"},
+            {"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo", "precio": "1.50"},
+        ],
+    )
+    tabla = proyecto.tabla_por_nombre("productos")
+    assert repo.contar_registros(proyecto.id, tabla) == 2
+    assert ejecucion.insertados == 2
     assert ejecucion.duplicados == 1
 
 
-def test_deduplicacion_por_dni_actualiza_cliente_sin_email_repetido(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    sincronizador.sincronizar(
-        FuenteFalsa(
-            "csv",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "ana@example.com",
-                    "dni": "11223344B",
-                },
-            ],
-        )
+def test_fusion_rellenar_huecos_solo_completa_vacios(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    _ejecutar(
+        repo,
+        proyecto,
+        [{"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo"}],
     )
-    # Mismo DNI, mismo email, ahora con teléfono: actualiza, no inserta.
-    ejecucion = sincronizador.sincronizar(
-        FuenteFalsa(
-            "json",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "ana@example.com",
-                    "dni": "11223344B",
-                    "telefono": "600111222",
-                },
-            ],
-        )
+    ejecucion = _ejecutar(
+        repo,
+        proyecto,
+        [{"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo", "precio": "2.00"}],
     )
-    assert repo.contar_clientes() == 1
     assert ejecucion.actualizados == 1
-    assert repo.buscar_cliente_por_email("ana@example.com").telefono == "600111222"
+    tabla = proyecto.tabla_por_nombre("productos")
+    fila = repo.listar_registros(proyecto.id, tabla)[0]
+    assert fila["precio"] == Decimal("2.00")
+    assert fila["nombre"] == "Tornillo"
 
 
-def test_conflicto_mismo_email_con_dni_distinto(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    sincronizador.sincronizar(
-        FuenteFalsa(
-            "csv",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "ana@example.com",
-                    "dni": "11223344B",
-                },
-            ],
-        )
-    )
-    ejecucion = sincronizador.sincronizar(
-        FuenteFalsa(
-            "api",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Otra",
-                    "email": "ana@example.com",
-                    "dni": "87654321X",
-                },
-            ],
-        )
-    )
-    assert ejecucion.conflictos == 1
-    assert repo.contar_clientes() == 1
-    assert len(repo.listar_conflictos()) == 1
-
-
-def test_conflicto_mismo_dni_con_email_distinto(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    sincronizador.sincronizar(
-        FuenteFalsa(
-            "csv",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "ana@example.com",
-                    "dni": "11223344B",
-                },
-            ],
-        )
-    )
-    ejecucion = sincronizador.sincronizar(
-        FuenteFalsa(
-            "api",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "otra@example.com",
-                    "dni": "11223344B",
-                },
-            ],
-        )
-    )
-    assert ejecucion.conflictos == 1
-    assert repo.contar_clientes() == 1
-
-
-def test_idempotencia_reimportar_pedidos_no_duplica(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    fuente = FuenteFalsa(
-        "csv",
-        [
-            {
-                "tipo": "pedido",
-                "id_externo": "P1",
-                "cliente_email": "a@example.com",
-                "fecha": "2026-01-10",
-                "importe": "50.00",
-                "canal": "web",
-            },
+def test_fusion_ultimo_manda_sobrescribe(repo: RepositorioSql) -> None:
+    proyecto = Proyecto(
+        nombre="Precios",
+        tablas=[
+            TablaDestino(
+                nombre="productos",
+                campos=[
+                    Campo(nombre="codigo", tipo="texto", obligatorio=True),
+                    Campo(nombre="precio", tipo="numero"),
+                ],
+                clave=["codigo"],
+                regla_fusion="ultimo_manda",
+            )
         ],
     )
-    primera = sincronizador.sincronizar(fuente)
-    segunda = sincronizador.sincronizar(fuente)
-    assert primera.insertados == 1
-    assert segunda.insertados == 0
-    assert segunda.duplicados == 1
-    assert repo.contar_pedidos() == 1
+    repo.crear_proyecto(proyecto)
+    _ejecutar(repo, proyecto, [{"codigo": "A1", "precio": "1.50"}])
+    ejecucion = _ejecutar(repo, proyecto, [{"codigo": "A1", "precio": "2.00"}])
+    assert ejecucion.actualizados == 1
+    assert ejecucion.conflictos == 0
+    tabla = proyecto.tabla_por_nombre("productos")
+    assert repo.listar_registros(proyecto.id, tabla)[0]["precio"] == Decimal("2.00")
+
+
+def test_conflicto_misma_clave_con_datos_distintos(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    _ejecutar(
+        repo,
+        proyecto,
+        [{"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo", "precio": "1.50"}],
+    )
+    ejecucion = _ejecutar(
+        repo,
+        proyecto,
+        [{"tienda": "Sevilla", "codigo": "A1", "nombre": "Tornillo", "precio": "9.99"}],
+    )
+    assert ejecucion.conflictos == 1
+    assert len(repo.listar_conflictos(proyecto.id)) == 1
+    tabla = proyecto.tabla_por_nombre("productos")
+    assert repo.listar_registros(proyecto.id, tabla)[0]["precio"] == Decimal("1.50")
 
 
 def test_error_en_una_fila_no_bloquea_el_resto(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    ejecucion = sincronizador.sincronizar(
-        FuenteFalsa(
-            "csv",
-            [
-                {"tipo": "cliente", "nombre": "Bien", "email": "bien@example.com"},
-                {"tipo": "cliente", "nombre": "Mal", "email": "sin-arroba"},
-                {
-                    "tipo": "pedido",
-                    "id_externo": "P9",
-                    "cliente_email": "bien@example.com",
-                    "fecha": "2026-01-10",
-                    "importe": "-5",
-                    "canal": "web",
-                },
-            ],
-        )
+    proyecto = _proyecto_inventario(repo)
+    ejecucion = _ejecutar(
+        repo,
+        proyecto,
+        [
+            {"tienda": "Sevilla", "codigo": "A1", "nombre": "Bien", "precio": "1.50"},
+            {"tienda": "Sevilla", "codigo": "A2", "nombre": "Mal", "precio": "-5"},
+            {"tienda": "Sevilla", "nombre": "Sin clave", "precio": "1.00"},
+        ],
     )
     assert ejecucion.errores == 2
     assert ejecucion.insertados == 1
-    assert repo.contar_clientes() == 1
-    assert len(repo.listar_errores()) == 2
+    assert len(repo.listar_errores(proyecto.id)) == 2
 
 
-def test_ventas_por_mes_y_canal_agregan_importes() -> None:
-    pedidos = [
-        Pedido(
-            id_externo="P1",
-            cliente_email="a@example.com",
-            fecha="2026-01-10",
-            importe="100",
-            canal="web",
-            fuente="csv",
-        ),
-        Pedido(
-            id_externo="P2",
-            cliente_email="a@example.com",
-            fecha="2026-01-20",
-            importe="50.50",
-            canal="web",
-            fuente="csv",
-        ),
-        Pedido(
-            id_externo="P3",
-            cliente_email="a@example.com",
-            fecha="2026-02-01",
-            importe="20",
-            canal="tienda",
-            fuente="csv",
-        ),
+def test_mapeo_ignora_columnas_no_mapeadas_y_las_avisa(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    ejecucion = _ejecutar(
+        repo,
+        proyecto,
+        [{"tienda": "Sevilla", "codigo": "A1", "extra": "sobra", "precio": "1.00"}],
+        mapeo={"tienda": "tienda", "codigo": "codigo", "precio": "precio"},
+    )
+    assert ejecucion.insertados == 1
+    assert "extra" in ejecucion.columnas_ignoradas
+
+
+def test_idempotencia_segunda_pasada_no_inserta(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    registros = [{"tienda": "Sevilla", "codigo": "A1", "precio": "1.50"}]
+    primera = _ejecutar(repo, proyecto, registros)
+    segunda = _ejecutar(repo, proyecto, registros)
+    assert primera.insertados == 1
+    assert segunda.insertados == 0
+    assert segunda.duplicados == 1
+    tabla = proyecto.tabla_por_nombre("productos")
+    assert repo.contar_registros(proyecto.id, tabla) == 1
+
+
+def test_lectores_csv_json_excel_y_api() -> None:
+    assert len(leer_registros(b"a,b\n1,2\n3,4\n", "csv")) == 2
+    assert leer_registros(b'[{"a": 1}]', "json") == [{"a": 1}]
+    libro = Workbook()
+    hoja = libro.active
+    hoja.append(["codigo", "precio"])
+    hoja.append(["A1", 1.5])
+    hoja.append(["A2", 2])
+    buffer = io.BytesIO()
+    libro.save(buffer)
+    filas = leer_registros(buffer.getvalue(), "excel")
+    assert filas[0] == {"codigo": "A1", "precio": 1.5}
+    assert len(filas) == 2
+    api = leer_registros(
+        b'{"clientes": [{"email": "a@example.com"}], "pedidos": [{"id_externo": "P1"}]}',
+        "api",
+    )
+    assert [r["tipo"] for r in api] == ["cliente", "pedido"]
+    columnas, vista = columnas_y_vista_previa(b"a,b\n1,2\n", "csv")
+    assert columnas == ["a", "b"]
+    assert vista == [{"a": "1", "b": "2"}]
+
+
+def test_informe_agrupa_mide_y_filtra(repo: RepositorioSql) -> None:
+    proyecto = _proyecto_inventario(repo)
+    _ejecutar(
+        repo,
+        proyecto,
+        [
+            {"tienda": "Sevilla", "codigo": "A1", "precio": "10", "stock": "5"},
+            {"tienda": "Sevilla", "codigo": "A2", "precio": "20", "stock": "3"},
+            {"tienda": "Madrid", "codigo": "A1", "precio": "30", "stock": "2"},
+        ],
+    )
+    tabla = proyecto.tabla_por_nombre("productos")
+    informe = InformeGuardado(
+        proyecto_id=proyecto.id,
+        nombre="Precio medio por tienda",
+        tabla_id=tabla.id,
+        agrupar_por=["tienda"],
+        medida="media",
+        campo_medida="precio",
+    )
+    resultado = ejecutar_informe(repo, proyecto.id, tabla, informe)
+    assert resultado["columnas"] == ["tienda", "media"]
+    assert resultado["filas"] == [
+        {"tienda": "Madrid", "media": "30.00"},
+        {"tienda": "Sevilla", "media": "15.00"},
     ]
-    filas = ventas_por_mes_canal(pedidos)
-    assert filas[0] == {"mes": "2026-01", "canal": "web", "pedidos": 2, "total": "150.50"}
-    assert filas[1]["mes"] == "2026-02"
-
-
-def test_clientes_nuevos_por_mes() -> None:
-    clientes = [
-        Cliente(nombre="A", email="a@example.com", fecha_alta="2026-01-05"),
-        Cliente(nombre="B", email="b@example.com", fecha_alta="2026-01-20"),
-        Cliente(nombre="C", email="c@example.com"),
-    ]
-    assert clientes_nuevos_por_mes(clientes) == [
-        {"mes": "2026-01", "clientes_nuevos": 2},
-        {"mes": "sin fecha", "clientes_nuevos": 1},
-    ]
-
-
-def test_informes_generan_csv_y_html(repo: RepositorioSql, tmp_path: Path) -> None:
-    Sincronizador(repo).sincronizar(
-        FuenteFalsa(
-            "csv",
-            [
-                {
-                    "tipo": "cliente",
-                    "nombre": "Ana",
-                    "email": "ana@example.com",
-                    "fecha_alta": "2026-01-05",
-                },
-                {
-                    "tipo": "pedido",
-                    "id_externo": "P1",
-                    "cliente_email": "ana@example.com",
-                    "fecha": "2026-01-10",
-                    "importe": "30",
-                    "canal": "web",
-                },
-            ],
+    informe_filtrado = InformeGuardado(
+        proyecto_id=proyecto.id,
+        nombre="Solo Sevilla",
+        tabla_id=tabla.id,
+        agrupar_por=["tienda"],
+        medida="suma",
+        campo_medida="stock",
+        filtros=[{"campo": "tienda", "operador": "igual", "valor": "Sevilla"}],
+    )
+    resultado = ejecutar_informe(repo, proyecto.id, tabla, informe_filtrado)
+    assert resultado["filas"] == [{"tienda": "Sevilla", "suma": "8.00"}]
+    with pytest.raises(ValueError):
+        ejecutar_informe(
+            repo,
+            proyecto.id,
+            tabla,
+            InformeGuardado(
+                proyecto_id=proyecto.id,
+                nombre="Mal",
+                tabla_id=tabla.id,
+                agrupar_por=["tienda"],
+                medida="suma",
+                campo_medida="nombre",
+            ),
         )
-    )
-    rutas = generar_informes(repo, tmp_path / "informes")
-    assert (
-        rutas["ventas_mes_canal"]
-        .read_text(encoding="utf-8")
-        .splitlines()[1]
-        .startswith("2026-01,web,1,30.00")
-    )
-    assert "Informe de integración de datos" in rutas["informe_html"].read_text(encoding="utf-8")
 
 
-def test_fuentes_leen_los_ejemplos() -> None:
-    assert len(FuenteCsv(ruta_ejemplos("clientes.csv")).leer()) == 5
-    assert len(FuenteJson(ruta_ejemplos("pedidos.json")).leer()) == 6
-    api = FuenteApiSimulada(ruta_ejemplos("api_simulada.json"))
-    assert len(api.obtener_clientes()) == 3
-    assert len(api.obtener_pedidos()) == 2
-
-
-def test_api_estado_refleja_la_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ETL_DATABASE_URL", f"sqlite:///{tmp_path}/api.db")
-    repo = RepositorioSql(crear_engine(f"sqlite:///{tmp_path}/api.db"))
-    Sincronizador(repo).sincronizar(FuenteCsv(ruta_ejemplos("clientes.csv")))
-    respuesta = TestClient(app).get("/estado")
-    assert respuesta.status_code == 200
-    assert respuesta.json()["clientes"] == 4
-    assert respuesta.json()["ejecuciones"] == 1
-
-
-def test_cli_sincronizar_dos_veces_no_duplica(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_sembrar_ejemplo_reproduce_los_resultados_de_antes(
+    repo: RepositorioSql,
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    bd = f"sqlite:///{tmp_path}/cli.db"
-    assert cli_main(["--bd", bd, "sincronizar"]) == 0
-    repo = RepositorioSql(crear_engine(bd))
-    clientes_1, pedidos_1 = repo.contar_clientes(), repo.contar_pedidos()
-    assert cli_main(["--bd", bd, "sincronizar"]) == 0
-    assert repo.contar_clientes() == clientes_1
-    assert repo.contar_pedidos() == pedidos_1
-    assert len(repo.listar_ejecuciones()) == 6
+    proyecto = sembrar_ejemplo(repo)
+    assert proyecto is not None
+    assert sembrar_ejemplo(repo) is None  # segunda vez no siembra
+    ejecuciones = Sincronizador(repo).ejecutar_proyecto(proyecto)
+    assert [e.fuente for e in ejecuciones] == ["CSV de clientes", "JSON de pedidos", "API simulada"]
+    assert [e.insertados for e in ejecuciones] == [4, 5, 3]
+    clientes = proyecto.tabla_por_nombre("clientes")
+    pedidos = proyecto.tabla_por_nombre("pedidos")
+    assert repo.contar_registros(proyecto.id, clientes) == 6
+    assert repo.contar_registros(proyecto.id, pedidos) == 6
+    assert len(repo.listar_conflictos(proyecto.id)) == 1
+    assert len(repo.listar_errores(proyecto.id)) == 2
+    informes = repo.listar_informes(proyecto.id)
+    ventas = ejecutar_informe(
+        repo, proyecto.id, pedidos, [i for i in informes if "Ventas" in i.nombre][0]
+    )
+    assert len(ventas["filas"]) == 6
+    total = sum(Decimal(f["suma"]) for f in ventas["filas"])
+    assert total == Decimal("621.39")
+    segunda = Sincronizador(repo).ejecutar_proyecto(proyecto)
+    assert sum(e.insertados for e in segunda) == 0
+    assert repo.contar_registros(proyecto.id, clientes) == 6
+    assert repo.contar_registros(proyecto.id, pedidos) == 6

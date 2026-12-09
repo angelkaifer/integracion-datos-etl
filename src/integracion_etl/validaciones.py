@@ -100,7 +100,7 @@ def validar_importe(valor: object, campo: str = "importe") -> Decimal:
 
 
 def validar_fecha(valor: object, campo: str = "fecha") -> date:
-    """Fecha a partir de date, datetime o texto ISO (AAAA-MM-DD)."""
+    """Fecha a partir de date, datetime o texto ISO (AAAA-MM-DD) o D/M/AAAA."""
     if isinstance(valor, datetime):
         return valor.date()
     if isinstance(valor, date):
@@ -109,7 +109,72 @@ def validar_fecha(valor: object, campo: str = "fecha") -> date:
     try:
         return date.fromisoformat(texto)
     except ValueError:
-        raise ValueError(f"{campo}: se esperaba una fecha ISO AAAA-MM-DD: {valor!r}") from None
+        pass
+    for formato in ("%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(texto, formato).date()
+        except ValueError:
+            continue
+    raise ValueError(f"{campo}: se esperaba una fecha AAAA-MM-DD o DD/MM/AAAA: {valor!r}") from None
+
+
+def validar_opcional_fecha(valor: object, campo: str = "fecha") -> date | None:
+    """Fecha opcional: None o cadena vacía se convierten en None."""
+    if valor is None:
+        return None
+    if isinstance(valor, str) and not valor.strip():
+        return None
+    return validar_fecha(valor, campo)
+
+
+def validar_opcional_decimal(valor: object, campo: str) -> Decimal | None:
+    """Decimal opcional: None o cadena vacía se convierten en None."""
+    if valor is None:
+        return None
+    if isinstance(valor, str) and not valor.strip():
+        return None
+    return validar_decimal(valor, campo)
+
+
+def validar_booleano(valor: object, campo: str = "valor") -> bool:
+    """Booleano a partir de bool, número 0/1 o texto sí/no/true/false."""
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+        if valor in (0, 1):
+            return valor == 1
+        raise ValueError(f"{campo}: se esperaba sí/no, 0/1 o true/false: {valor!r}")
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in ("sí", "si", "true", "verdadero", "1"):
+            return True
+        if texto in ("no", "false", "falso", "0"):
+            return False
+    raise TypeError(f"{campo}: se esperaba un booleano, recibido {valor!r}")
+
+
+def validar_opcional_booleano(valor: object, campo: str = "valor") -> bool | None:
+    """Booleano opcional: None o cadena vacía se convierten en None."""
+    if valor is None:
+        return None
+    if isinstance(valor, str) and not valor.strip():
+        return None
+    return validar_booleano(valor, campo)
+
+
+def validar_nombre_campo(valor: object, campo: str = "nombre") -> str:
+    """Nombre de campo o tabla: minúsculas, letras, dígitos y guion bajo.
+
+    Empieza por letra. Es el nombre que tendrá la columna en la base de
+    datos, así que no admite espacios ni tildes ni caracteres especiales.
+    """
+    texto = _is_str(valor, campo).lower()
+    if not re.match(r"^[a-z][a-z0-9_]{0,63}$", texto):
+        raise ValueError(
+            f"{campo}: se esperaba un nombre en minúsculas (letras, dígitos "
+            f"y guion bajo, empezando por letra): {valor!r}"
+        )
+    return texto
 
 
 def validar_canal(valor: object, campo: str = "canal") -> str:

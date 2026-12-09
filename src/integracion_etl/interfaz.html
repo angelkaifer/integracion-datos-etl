@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Centro de control de datos: sincroniza clientes y pedidos desde CSV, JSON y API, deduplica y consulta el resultado.">
+<meta name="description" content="Centro de control de datos: un ETL genérico. Sube archivos, mapea sus columnas, cárgalos en una sola base y construye informes.">
 <title>Centro de control de datos — Integración y ETL</title>
 <style>
 /*
   Identidad: sala de control de datos.
-  Una consola oscura arriba (azul noche #0f2233) con la tira de flujo
-  CSV -> JSON -> API -> base única como pieza protagonista; el resto,
-  fondo gris azulado claro con tarjetas blancas. Las cifras y los
-  datos van en monoespaciada, porque se leen como datos, no como
+  Consola oscura arriba (azul noche #0f2233) con la tira de flujo
+  Archivos -> Mapeo -> Tabla única -> Informes como pieza protagonista;
+  el resto, fondo gris azulado claro con tarjetas blancas. Las cifras
+  y los datos van en monoespaciada, porque se leen como datos, no como
   prosa. El acento es cian de flujo (#0891b2); verde solo dice
   "todo al día", ámbar "hay avisos", rojo "hay errores".
   Tokens: consola #0f2233, fondo #eef2f5, superficie #ffffff,
   tinta #16283a, línea #d3dde6, flujo #0891b2, ok #15803d,
   aviso #b45309, error #b91c1c.
   Layout: barra de consola fija con navegación por anclas; debajo,
-  tira de flujo, banner de salud, contadores, consola de
-  sincronización, datos, informes, avisos y exportación. En móvil la
-  navegación pasa a fila con desplazamiento horizontal y las tablas
-  ruedan dentro de su contenedor.
+  tira de flujo, banner de salud, contadores y, en orden, proyectos,
+  tablas destino, fuentes y mapeo, ejecución, datos, informes y avisos.
+  En móvil la navegación pasa a fila con desplazamiento horizontal y
+  las tablas ruedan dentro de su contenedor.
 */
   :root {
     --consola: #0f2233;
@@ -65,6 +65,9 @@
   h3 { font-size: 1rem; margin: 1.2rem 0 .4rem; }
   .ayuda { color: var(--tinta-suave); font-size: .95rem; margin: 0 0 .8rem; }
   .vacio { color: var(--tinta-suave); font-style: italic; }
+  .paso { display: inline-block; background: var(--consola); color: #e6eef5;
+    font-size: .8rem; font-weight: 700; border-radius: 1rem; padding: .05rem .55rem;
+    margin-right: .4rem; vertical-align: .1rem; }
 
   /* Tira de flujo */
   .flujo { display: flex; align-items: stretch; gap: .4rem; flex-wrap: wrap; }
@@ -99,7 +102,14 @@
   .contador a { color: inherit; text-decoration: none; }
   .contador a:hover { text-decoration: underline; }
 
-  /* Consola de sincronización */
+  /* Mensajes */
+  .mensaje { padding: .6rem 1rem; border-radius: .4rem; margin: .8rem 0; }
+  .mensaje.ok { background: var(--ok-fondo); color: #14532d; }
+  .mensaje.error { background: var(--error-fondo); color: #7f1d1d; }
+  .mensaje.aviso { background: var(--aviso-fondo); color: #78350f; }
+  .mensaje:empty { display: none; }
+
+  /* Botones */
   .botones { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   button { padding: .6rem 1.1rem; cursor: pointer; font-size: 1rem; border-radius: .4rem;
     border: 1px solid var(--linea); background: #fff; color: var(--tinta); }
@@ -108,10 +118,43 @@
   button.grande { background: var(--flujo); color: #fff; border: 1px solid var(--flujo);
     font-weight: 700; font-size: 1.1rem; padding: .8rem 1.4rem; }
   button.grande:hover { background: var(--flujo-oscuro); }
-  .mensaje { padding: .6rem 1rem; border-radius: .4rem; margin: .8rem 0; }
-  .mensaje.ok { background: var(--ok-fondo); color: #14532d; }
-  .mensaje.error { background: var(--error-fondo); color: #7f1d1d; }
-  .mensaje:empty { display: none; }
+  button.peligro { border-color: #fca5a5; color: var(--error); }
+  button.peligro:hover { background: var(--error-fondo); border-color: var(--error); }
+  button.pequeno { padding: .35rem .7rem; font-size: .9rem; }
+  a.boton { display: inline-block; padding: .6rem 1.1rem; margin: .25rem .25rem .25rem 0;
+    border: 1px solid var(--flujo); border-radius: .4rem; color: var(--flujo-oscuro);
+    text-decoration: none; font-weight: 600; background: #fff; }
+  a.boton:hover { background: #f0f9fb; }
+  a.boton.pequeno { padding: .35rem .7rem; font-size: .9rem; }
+
+  /* Formularios */
+  form label { display: block; margin-bottom: .6rem; font-size: .95rem; }
+  form label span.etiqueta { display: block; font-weight: 600; margin-bottom: .15rem; }
+  input[type="text"], input[type="search"], input[type="file"], select, textarea {
+    padding: .5rem .7rem; font-size: 1rem; border: 1px solid var(--linea);
+    border-radius: .4rem; width: 100%; max-width: 26rem; background: #fff; color: var(--tinta); }
+  textarea { min-height: 3.5rem; resize: vertical; }
+  input[type="checkbox"] { width: auto; }
+  .campo-en-linea label { display: inline-block; margin-right: .8rem; }
+  .nota { font-size: .9rem; color: var(--tinta-suave); margin: .2rem 0 .8rem; }
+
+  /* Tarjetas (proyectos, fuentes, informes) */
+  .tarjetas { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+  .tarjeta { border: 1px solid var(--linea); border-radius: .5rem; padding: .8rem 1rem;
+    background: #f8fafc; }
+  .tarjeta.activa { border: 2px solid var(--flujo); background: #f0f9fb; }
+  .tarjeta h3 { margin: 0 0 .2rem; }
+  .tarjeta p { margin: .2rem 0 .6rem; font-size: .95rem; color: var(--tinta-suave); }
+  .tarjeta ul { margin: .2rem 0 .6rem; padding-left: 1.2rem; font-size: .95rem; }
+  .tarjeta .botones { margin-top: .5rem; }
+
+  /* Insignias */
+  .insignia { display: inline-block; padding: .1rem .5rem; border-radius: 1rem;
+    font-size: .85rem; font-weight: 600; }
+  .insignia.aviso { background: var(--aviso-fondo); color: var(--aviso); }
+  .insignia.error { background: var(--error-fondo); color: var(--error); }
+  .insignia.ok { background: var(--ok-fondo); color: var(--ok); }
+  .insignia.info { background: #e0f2fe; color: var(--flujo-oscuro); }
 
   /* Tablas */
   .tabla-scroll { overflow-x: auto; }
@@ -121,25 +164,32 @@
   td.numero, th.numero { text-align: right; font-family: ui-monospace, Consolas, monospace; }
   td.mono { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; }
 
+  /* Editor de mapeo y filas repetibles */
+  .ruta { border: 1px solid var(--linea); border-radius: .5rem; padding: .8rem 1rem;
+    margin-bottom: .8rem; background: #f8fafc; }
+  .ruta h4 { margin: 0 0 .5rem; font-size: 1rem; }
+  .mapeo-fila { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
+    margin-bottom: .35rem; }
+  .mapeo-fila code { font-family: ui-monospace, Consolas, monospace; min-width: 9rem; }
+  .mapeo-fila select { max-width: 16rem; flex: 1 1 12rem; }
+  .fila-campo { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end;
+    border: 1px solid var(--linea); border-radius: .5rem; padding: .6rem .8rem;
+    margin-bottom: .5rem; background: #f8fafc; }
+  .fila-campo label { margin-bottom: 0; flex: 1 1 8rem; }
+  .fila-campo label.corto { flex: 0 1 6.5rem; }
+  .fila-campo label.check { flex: 0 1 auto; padding-bottom: .5rem; }
+  .fila-campo input, .fila-campo select { max-width: none; width: 100%; }
+  .casillas { display: flex; flex-wrap: wrap; margin: .3rem 0 .8rem; }
+  .casillas label { display: inline-flex; gap: .3rem; align-items: center;
+    margin: 0 .9rem .3rem 0; font-family: ui-monospace, Consolas, monospace; font-size: .95rem; }
+
   /* Avisos */
   .explicacion { background: var(--aviso-fondo); border: 1px solid #fcd34d;
     border-radius: .5rem; padding: .7rem 1rem; margin-bottom: .8rem; font-size: .95rem; }
-  .insignia { display: inline-block; padding: .1rem .5rem; border-radius: 1rem;
-    font-size: .85rem; font-weight: 600; }
-  .insignia.aviso { background: var(--aviso-fondo); color: var(--aviso); }
-  .insignia.error { background: var(--error-fondo); color: var(--error); }
-  .insignia.ok { background: var(--ok-fondo); color: var(--ok); }
-
-  /* Filtros y exportación */
-  input[type="search"] { padding: .5rem .7rem; font-size: 1rem; border: 1px solid var(--linea);
-    border-radius: .4rem; width: 100%; max-width: 22rem; margin-bottom: .5rem; }
-  a.boton { display: inline-block; padding: .6rem 1.1rem; margin: .25rem .25rem .25rem 0;
-    border: 1px solid var(--flujo); border-radius: .4rem; color: var(--flujo-oscuro);
-    text-decoration: none; font-weight: 600; background: #fff; }
-  a.boton:hover { background: #f0f9fb; }
+  .explicacion p { margin: .3rem 0; }
 
   @media (prefers-reduced-motion: reduce) {
-    * { transition: none !important; animation: none !important; }
+    * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   }
 </style>
 </head>
@@ -147,48 +197,53 @@
 <header class="consola">
   <div class="envoltorio">
     <h1>Centro de control <span class="punto">·</span> ETL</h1>
-    <p>Integración de datos para pyme: clientes y pedidos desde CSV, JSON y API hasta una sola base.</p>
+    <p>Un ETL genérico: sube archivos, mapea sus columnas, cárgalos en una sola base y construye informes.</p>
     <nav aria-label="Secciones">
-      <a href="#estado">Estado</a>
-      <a href="#sincronizar">Sincronizar</a>
+      <a href="#flujo">Flujo</a>
+      <a href="#proyectos">Proyectos</a>
+      <a href="#tablas">Tablas destino</a>
+      <a href="#fuentes">Fuentes y mapeo</a>
+      <a href="#ejecutar">Ejecutar</a>
       <a href="#datos">Datos</a>
       <a href="#informes">Informes</a>
       <a href="#avisos">Avisos</a>
-      <a href="#exportar">Exportar</a>
     </nav>
   </div>
 </header>
 
 <main>
-  <section aria-labelledby="titulo-flujo">
+  <div id="mensaje" class="mensaje" role="status" aria-live="polite"></div>
+
+  <section id="flujo" aria-labelledby="titulo-flujo">
     <h2 id="titulo-flujo">Cómo fluyen los datos</h2>
-    <p class="ayuda">Tres fuentes entran por la izquierda, se normalizan y se deduplican,
-      y terminan en una sola base. Los contadores son de la última pasada por cada fuente.</p>
+    <p class="ayuda">Tus archivos entran por la izquierda, cada columna se asigna a un campo
+      de una tabla destino, y todo termina en una sola base deduplicada, lista para
+      los informes. Los contadores son del proyecto activo.</p>
     <div class="flujo">
-      <div class="nodo"><strong>CSV</strong><span>clientes.csv</span>
-        <span class="conteo" id="flujo-csv">sin pasar todavía</span></div>
+      <div class="nodo"><strong>Archivos</strong><span>CSV, JSON o Excel</span>
+        <span class="conteo" id="flujo-archivos">— fuentes</span></div>
       <div class="flecha" aria-hidden="true">→</div>
-      <div class="nodo"><strong>JSON</strong><span>pedidos.json</span>
-        <span class="conteo" id="flujo-json">sin pasar todavía</span></div>
+      <div class="nodo"><strong>Mapeo</strong><span>columna → campo</span>
+        <span class="conteo" id="flujo-mapeo">— rutas</span></div>
       <div class="flecha" aria-hidden="true">→</div>
-      <div class="nodo"><strong>API</strong><span>api_simulada.json</span>
-        <span class="conteo" id="flujo-api">sin pasar todavía</span></div>
+      <div class="nodo base"><strong>Tabla única</strong><span>sin duplicados</span>
+        <span class="conteo" id="flujo-base">— registros</span></div>
       <div class="flecha" aria-hidden="true">→</div>
-      <div class="nodo base"><strong>Base única</strong><span>clientes + pedidos deduplicados</span>
-        <span class="conteo" id="flujo-base">0 clientes · 0 pedidos</span></div>
+      <div class="nodo"><strong>Informes</strong><span>agrupar y medir</span>
+        <span class="conteo" id="flujo-informes">— informes</span></div>
     </div>
   </section>
 
   <section id="estado" aria-labelledby="titulo-estado">
-    <h2 id="titulo-estado">Estado</h2>
-    <div class="salud ok" id="salud" role="status">
+    <h2 id="titulo-estado">Estado del proyecto activo</h2>
+    <div class="salud aviso" id="salud" role="status">
       <span id="salud-titulo">Cargando el estado…</span>
       <p id="salud-detalle"></p>
     </div>
     <div class="contadores">
-      <div class="contador"><strong id="c-clientes">—</strong><span>clientes en la base</span></div>
-      <div class="contador"><strong id="c-pedidos">—</strong><span>pedidos en la base</span></div>
-      <div class="contador"><strong id="c-ejecuciones">—</strong><span>sincronizaciones registradas</span></div>
+      <div class="contador"><strong id="c-fuentes">—</strong><span>fuentes subidas</span></div>
+      <div class="contador"><strong id="c-registros">—</strong><span>registros en las tablas</span></div>
+      <div class="contador"><strong id="c-ejecuciones">—</strong><span>ejecuciones registradas</span></div>
       <div class="contador" id="tarjeta-conflictos"><strong id="c-conflictos">—</strong>
         <span><a href="#avisos">conflictos por decidir</a></span></div>
       <div class="contador" id="tarjeta-errores"><strong id="c-errores">—</strong>
@@ -197,89 +252,223 @@
     <p id="ultima">Última ejecución: —</p>
   </section>
 
-  <section id="sincronizar" aria-labelledby="titulo-sincronizar">
-    <h2 id="titulo-sincronizar">Sincronizar</h2>
-    <p class="ayuda">Trae los datos de ejemplo a la base. Repetir no duplica nada:
-      lo que ya estaba cargado se cuenta como duplicado y no se vuelve a insertar.
-      Si una segunda pasada inserta 0, es que todo está al día, no un fallo.</p>
-    <div class="botones">
-      <button class="grande" id="btn-todo" type="button">Sincronizar todo (CSV + JSON + API)</button>
-      <button id="btn-csv" type="button">Solo CSV</button>
-      <button id="btn-json" type="button">Solo JSON</button>
-      <button id="btn-api" type="button">Solo API simulada</button>
-      <button id="btn-actualizar" type="button">Actualizar vista</button>
+  <section id="proyectos" aria-labelledby="titulo-proyectos">
+    <h2 id="titulo-proyectos"><span class="paso">1</span>Proyectos</h2>
+    <p class="ayuda">Un proyecto es un conjunto de tablas destino con sus archivos e informes.
+      El proyecto activo es el que muestran el resto de secciones. El proyecto de ejemplo,
+      «Clientes y pedidos», ya viene cargado: úsalo para probar o crea el tuyo.</p>
+    <div id="lista-proyectos" class="tarjetas"></div>
+    <h3>Crear un proyecto nuevo</h3>
+    <p class="ayuda">Solo hacen falta el nombre y una descripción. Las tablas destino
+      se crean después, en el paso 2.</p>
+    <form id="form-proyecto">
+      <label><span class="etiqueta">Nombre</span>
+        <input type="text" id="proyecto-nombre" required maxlength="120"
+          placeholder="p. ej. Inventario de tiendas"></label>
+      <label><span class="etiqueta">Descripción</span>
+        <textarea id="proyecto-descripcion" maxlength="500"
+          placeholder="Qué datos reúne este proyecto y para qué"></textarea></label>
+      <div class="botones">
+        <button type="submit">Crear proyecto</button>
+      </div>
+    </form>
+    <div id="mensaje-proyectos" class="mensaje" role="status"></div>
+  </section>
+
+  <section id="tablas" aria-labelledby="titulo-tablas">
+    <h2 id="titulo-tablas"><span class="paso">2</span>Tablas destino</h2>
+    <p class="ayuda">Cada tabla destino es la forma final de tus datos: sus campos, qué
+      identifica cada registro y cómo se fusiona un dato que llega dos veces.
+      Todo lo que subas acabará en una de estas tablas.</p>
+    <div id="lista-tablas"></div>
+    <h3>Añadir tabla</h3>
+    <form id="form-tabla">
+      <label><span class="etiqueta">Nombre de la tabla</span>
+        <input type="text" id="tabla-nombre" required maxlength="80"
+          placeholder="p. ej. productos"></label>
+      <h4 style="margin:.6rem 0 .4rem">Campos</h4>
+      <div id="filas-campos"></div>
+      <div class="botones" style="margin-bottom:.8rem">
+        <button type="button" id="btn-anadir-campo" class="pequeno">+ Añadir campo</button>
+      </div>
+      <label><span class="etiqueta">Clave: ¿qué identifica cada registro?</span></label>
+      <p class="nota">Marca los campos que, juntos, identifican un registro sin lugar a dudas
+        (por ejemplo, el email en clientes, o la tienda + el código en productos).
+        Si llega una fila con la misma clave que una guardada, no se duplica:
+        se fusiona con la que ya hay según la regla de abajo. Sin clave no hay
+        forma de saber si un dato es nuevo o repetido.</p>
+      <div id="clave-casillas" class="casillas"></div>
+      <label><span class="etiqueta">Regla de fusión</span>
+        <select id="tabla-regla">
+          <option value="rellenar_huecos">Rellenar huecos (el primer dato manda)</option>
+          <option value="ultimo_manda">Último manda (el dato nuevo sobrescribe)</option>
+        </select></label>
+      <p class="nota"><strong>Rellenar huecos:</strong> el primer registro manda y solo se
+        rellenan los huecos vacíos; si un dato guardado contradice al nuevo, no se
+        fusiona nada y queda apuntado como conflicto para que lo decidas tú.
+        <strong>Último manda:</strong> los datos nuevos que no vienen vacíos
+        sobrescriben a los guardados, sin preguntar.</p>
+      <div class="botones">
+        <button type="submit">Añadir tabla al proyecto</button>
+      </div>
+    </form>
+    <div id="mensaje-tablas" class="mensaje" role="status"></div>
+  </section>
+
+  <section id="fuentes" aria-labelledby="titulo-fuentes">
+    <h2 id="titulo-fuentes"><span class="paso">3</span>Fuentes y mapeo</h2>
+    <p class="ayuda">Sube un archivo (CSV, JSON o Excel). Después dime a qué campo de qué
+      tabla va cada columna. Las columnas sin asignar se ignoran al ejecutar y
+      quedan avisadas, no se pierden en silencio.</p>
+    <form id="form-subida">
+      <label><span class="etiqueta">Archivo (CSV, JSON o Excel)</span>
+        <input type="file" id="archivo" accept=".csv,.json,.xlsx,.xls" required></label>
+      <div class="botones">
+        <button type="submit">Subir archivo</button>
+      </div>
+    </form>
+    <div id="mensaje-fuentes" class="mensaje" role="status"></div>
+
+    <div id="editor-fuente" hidden>
+      <h3 id="editor-titulo">Mapeo del archivo</h3>
+      <p class="ayuda">Vista previa: las primeras filas tal como se leyeron del archivo.</p>
+      <div id="editor-vista-previa"></div>
+      <div id="editor-rutas"></div>
+      <div class="botones">
+        <button type="button" id="btn-anadir-ruta">Añadir otra ruta para este archivo</button>
+        <button type="button" id="btn-guardar-mapeo" class="grande">Guardar mapeo</button>
+        <button type="button" id="btn-cancelar-mapeo">Cancelar</button>
+      </div>
+      <p class="nota">Una fuente puede tener varias rutas: el mismo archivo puede alimentar
+        dos tablas a la vez. Con el filtro opcional (por ejemplo, columna
+        «tipo» = «cliente» en una ruta y «pedido» en la otra), cada fila va
+        solo a la tabla que le toca.</p>
     </div>
-    <div id="mensaje" class="mensaje" role="status"></div>
+
+    <h3>Fuentes del proyecto activo</h3>
+    <div id="lista-fuentes"></div>
+  </section>
+
+  <section id="ejecutar" aria-labelledby="titulo-ejecutar">
+    <h2 id="titulo-ejecutar"><span class="paso">4</span>Ejecutar</h2>
+    <p class="ayuda">Ejecuta todas las fuentes del proyecto activo, en orden. Repetir no
+      duplica nada: lo que ya estaba cargado se cuenta como duplicado y no se
+      vuelve a insertar. Si una segunda pasada inserta 0, es que todo está al
+      día, no un fallo.</p>
+    <div class="botones">
+      <button class="grande" id="btn-ejecutar" type="button">Ejecutar proyecto</button>
+      <button id="btn-sincronizar-ejemplo" type="button">Sincronizar el proyecto de ejemplo (atajo)</button>
+    </div>
+    <div id="mensaje-ejecutar" class="mensaje" role="status"></div>
     <div class="tabla-scroll">
-    <table id="tabla-sincronizacion" hidden>
+    <table id="tabla-ejecucion" hidden>
       <thead><tr><th>Fuente</th><th class="numero">Leídos</th><th class="numero">Insertados</th>
       <th class="numero">Actualizados</th><th class="numero">Duplicados</th>
-      <th class="numero">Errores</th><th class="numero">Conflictos</th></tr></thead>
+      <th class="numero">Errores</th><th class="numero">Conflictos</th><th>Columnas ignoradas</th></tr></thead>
       <tbody></tbody>
     </table>
     </div>
   </section>
 
   <section id="datos" aria-labelledby="titulo-datos">
-    <h2 id="titulo-datos">Datos cargados</h2>
-    <p class="ayuda">Lo que hay en la base después de sincronizar. El buscador filtra
+    <h2 id="titulo-datos"><span class="paso">5</span>Datos</h2>
+    <p class="ayuda">Lo que hay en las tablas destino después de ejecutar. El buscador filtra
       por cualquier dato de la tabla.</p>
-    <h3>Clientes</h3>
-    <label for="filtro-clientes">Buscar en clientes</label>
-    <input type="search" id="filtro-clientes" placeholder="Nombre, email o DNI…">
-    <div id="clientes"></div>
-    <h3>Pedidos</h3>
-    <label for="filtro-pedidos">Buscar en pedidos</label>
-    <input type="search" id="filtro-pedidos" placeholder="ID, cliente, canal o estado…">
-    <div id="pedidos"></div>
+    <div id="datos-tablas"></div>
   </section>
 
   <section id="informes" aria-labelledby="titulo-informes">
-    <h2 id="titulo-informes">Informes</h2>
-    <p class="ayuda">Ventas y clientes nuevos, calculados sobre la base ya deduplicada:
-      un pedido importado dos veces se cuenta una sola.</p>
-    <h3>Ventas por mes y canal</h3>
-    <p>Total vendido en los datos cargados: <strong class="mono" id="total-ventas">—</strong></p>
-    <div id="ventas"></div>
-    <h3>Clientes nuevos por mes</h3>
-    <div id="nuevos"></div>
+    <h2 id="titulo-informes"><span class="paso">6</span>Constructor de informes</h2>
+    <p class="ayuda">Agrupa los registros de una tabla y mide algo sobre cada grupo: cuántos
+      hay, cuánto suman, su media, el mínimo o el máximo. Los informes se calculan
+      sobre la base ya deduplicada: un registro importado dos veces se cuenta una sola.</p>
+    <form id="form-informe">
+      <label><span class="etiqueta">Tabla</span>
+        <select id="informe-tabla"></select></label>
+      <div class="campo-en-linea">
+        <label><span class="etiqueta">Agrupar por</span>
+          <select id="informe-agrupar-1"></select></label>
+        <label><span class="etiqueta">Y también por (opcional)</span>
+          <select id="informe-agrupar-2"></select></label>
+      </div>
+      <div class="campo-en-linea">
+        <label><span class="etiqueta">Medida</span>
+          <select id="informe-medida">
+            <option value="recuento">Recuento (cuántos hay)</option>
+            <option value="suma">Suma</option>
+            <option value="media">Media</option>
+            <option value="min">Mínimo</option>
+            <option value="max">Máximo</option>
+          </select></label>
+        <label id="envoltorio-campo-medida"><span class="etiqueta">Campo numérico a medir</span>
+          <select id="informe-campo-medida"></select></label>
+      </div>
+      <h4 style="margin:.6rem 0 .4rem">Filtros (opcionales)</h4>
+      <p class="nota">Solo entran en el informe las filas que cumplen todos los filtros.
+        «Entre» necesita dos valores: desde y hasta.</p>
+      <div id="filas-filtros"></div>
+      <div class="botones" style="margin-bottom:.8rem">
+        <button type="button" id="btn-anadir-filtro" class="pequeno">+ Añadir filtro</button>
+      </div>
+      <label><span class="etiqueta">Nombre (solo para guardar el informe)</span>
+        <input type="text" id="informe-nombre" maxlength="120"
+          placeholder="p. ej. Ventas por canal"></label>
+      <div class="botones">
+        <button type="button" id="btn-ver-informe" class="grande">Ver informe</button>
+        <button type="submit">Guardar informe</button>
+      </div>
+    </form>
+    <div id="mensaje-informes" class="mensaje" role="status"></div>
+    <div id="resultado-informe"></div>
+    <h3>Informes guardados</h3>
+    <div id="lista-informes"></div>
   </section>
 
   <section id="avisos" aria-labelledby="titulo-avisos">
-    <h2 id="titulo-avisos">Avisos: conflictos y errores</h2>
+    <h2 id="titulo-avisos"><span class="paso">7</span>Avisos: conflictos y errores</h2>
     <div class="explicacion">
-      <strong>Un conflicto no es un error tuyo.</strong> Significa que llegó un dato que
-      contradice a uno que ya estaba guardado —por ejemplo, el mismo email con un DNI
-      distinto— y el sistema prefirió no fusionarlo a ciegas: lo dejó apuntado para que
-      lo decidas tú. Un error de importación es una fila que no se pudo cargar
-      (un email sin formato, un importe negativo); el resto de filas sí se cargaron.
+      <p><strong>Un conflicto no es un error tuyo.</strong> Significa que llegó un dato que
+        contradice a uno que ya estaba guardado —por ejemplo, el mismo email con un DNI
+        distinto— y el sistema prefirió no fusionarlo a ciegas: lo dejó apuntado para que
+        lo decidas tú.</p>
+      <p>Un error de importación es una fila que no se pudo cargar (un email sin formato,
+        un importe negativo); el resto de filas sí se cargaron. Revisa el motivo, corrige
+        el archivo y vuelve a ejecutarlo: solo entrarán las filas que faltaban.</p>
     </div>
     <h3>Conflictos</h3>
     <div id="conflictos"></div>
     <h3>Errores de importación</h3>
     <div id="errores"></div>
     <h3>Historial de ejecuciones</h3>
-    <p class="ayuda">Cada sincronización deja aquí sus contadores: qué leyó, qué insertó,
+    <p class="ayuda">Cada ejecución deja aquí sus contadores: qué leyó, qué insertó,
       qué ya estaba y qué falló.</p>
     <div id="ejecuciones"></div>
-  </section>
-
-  <section id="exportar" aria-labelledby="titulo-exportar">
-    <h2 id="titulo-exportar">Exportar</h2>
-    <p class="ayuda">Descarga los datos en CSV, listos para abrir en una hoja de cálculo.</p>
-    <a class="boton" href="/exportar/clientes.csv" download>Descargar clientes.csv</a>
-    <a class="boton" href="/exportar/pedidos.csv" download>Descargar pedidos.csv</a>
   </section>
 </main>
 
 <script>
+"use strict";
+
+/* ---------- Utilidades ---------- */
+
 function esc(valor) {
   return String(valor ?? "").replace(/[&<>"']/g, function (c) {
     return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c];
   });
 }
 
-function tabla(columnas, filas, vacio) {
+async function api(ruta, opciones) {
+  var respuesta = await fetch(ruta, opciones);
+  var datos = null;
+  try { datos = await respuesta.json(); } catch (e) { /* respuesta sin JSON */ }
+  if (!respuesta.ok) {
+    var detalle = datos && datos.detail ? datos.detail : "devolvió " + respuesta.status;
+    throw new Error(detalle);
+  }
+  return datos;
+}
+
+function tablaHtml(columnas, filas, vacio) {
   if (!filas.length) return '<p class="vacio">' + esc(vacio || "Sin datos todavía.") + "</p>";
   var thead = "<thead><tr>" + columnas.map(function (c) {
     return "<th" + (c.numero ? ' class="numero"' : "") + ">" + esc(c.etiqueta) + "</th>";
@@ -293,49 +482,156 @@ function tabla(columnas, filas, vacio) {
   return '<div class="tabla-scroll"><table>' + thead + "<tbody>" + cuerpo + "</tbody></table></div>";
 }
 
-function filtrar(filas, texto, campos) {
-  var q = (texto || "").trim().toLowerCase();
-  if (!q) return filas;
-  return filas.filter(function (f) {
-    return campos.some(function (c) { return String(f[c] ?? "").toLowerCase().includes(q); });
+function avisar(texto, tipo, donde) {
+  var caja = document.getElementById(donde || "mensaje");
+  if (!caja) return;
+  caja.className = "mensaje " + (tipo || "ok");
+  caja.textContent = texto;
+}
+
+function limpiarMensaje(donde) {
+  var caja = document.getElementById(donde || "mensaje");
+  if (caja) { caja.className = "mensaje"; caja.textContent = ""; }
+}
+
+function detalleError(error) {
+  return error && error.message ? error.message : String(error);
+}
+
+/* ---------- Estado ---------- */
+
+var proyectos = [];
+var activoId = null;
+var estadoActivo = null;
+var fuentesActivas = [];
+var informesActivos = [];
+var registrosCache = {};   /* tablaId -> filas */
+var busquedas = {};        /* tablaId -> texto */
+var editorFuente = null;   /* fuente que se está mapeando */
+var editorRutas = [];      /* [{tabla_id, mapeo, filtro_columna, filtro_valor}] */
+
+function proyectoActivo() {
+  return proyectos.find(function (p) { return p.id === activoId; }) || null;
+}
+
+function tablaDe(id) {
+  var proyecto = proyectoActivo();
+  if (!proyecto) return null;
+  return proyecto.tablas.find(function (t) { return t.id === id; }) || null;
+}
+
+function nombreTabla(id) {
+  var tabla = tablaDe(id);
+  return tabla ? tabla.nombre : ("tabla " + id);
+}
+
+/* ---------- Carga general ---------- */
+
+async function cargarProyectos() {
+  proyectos = await api("/api/proyectos");
+  if (!proyectos.some(function (p) { return p.id === activoId; })) {
+    activoId = proyectos.length ? proyectos[0].id : null;
+  }
+  await pintarProyectos();
+  await cargarActivo();
+}
+
+async function pintarProyectos() {
+  var contenedor = document.getElementById("lista-proyectos");
+  if (!proyectos.length) {
+    contenedor.innerHTML = '<p class="vacio">Aún no hay proyectos. Crea el primero con el formulario de abajo.</p>';
+    return;
+  }
+  var estados = await Promise.all(proyectos.map(function (p) {
+    return api("/api/proyectos/" + p.id + "/estado").catch(function () { return null; });
+  }));
+  contenedor.innerHTML = proyectos.map(function (proyecto, i) {
+    var estado = estados[i];
+    var porTabla = {};
+    if (estado) estado.tablas.forEach(function (t) { porTabla[t.tabla_id] = t.registros; });
+    var listaTablas = proyecto.tablas.length
+      ? "<ul>" + proyecto.tablas.map(function (t) {
+          return "<li><span class=\"mono\">" + esc(t.nombre) + "</span> · "
+            + (porTabla[t.id] ?? "—") + " registros</li>";
+        }).join("") + "</ul>"
+      : '<p class="vacio">Sin tablas todavía: créalas en el paso 2.</p>';
+    var esActivo = proyecto.id === activoId;
+    return '<article class="tarjeta' + (esActivo ? " activa" : "") + '">'
+      + "<h3>" + esc(proyecto.nombre) + (esActivo ? ' <span class="insignia info">Activo</span>' : "") + "</h3>"
+      + (proyecto.descripcion ? "<p>" + esc(proyecto.descripcion) + "</p>" : "")
+      + listaTablas
+      + '<div class="botones">'
+      + (esActivo
+          ? ""
+          : '<button type="button" class="pequeno" data-usar-proyecto="' + proyecto.id + '">Usar este proyecto</button>')
+      + '<button type="button" class="pequeno peligro" data-borrar-proyecto="' + proyecto.id
+      + '" data-nombre-proyecto="' + esc(proyecto.nombre) + '">Borrar</button>'
+      + "</div></article>";
+  }).join("");
+}
+
+async function cargarActivo() {
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    estadoActivo = null;
+    fuentesActivas = [];
+    informesActivos = [];
+    pintarEstadoVacio();
+    pintarTablas();
+    pintarFuentes();
+    pintarDatos();
+    pintarInformesGuardados();
+    pintarAvisos();
+    return;
+  }
+  var resultado = await Promise.all([
+    api("/api/proyectos/" + proyecto.id + "/estado"),
+    api("/api/proyectos/" + proyecto.id + "/fuentes"),
+    api("/api/proyectos/" + proyecto.id + "/informes"),
+  ]);
+  estadoActivo = resultado[0];
+  fuentesActivas = resultado[1];
+  informesActivos = resultado[2];
+  registrosCache = {}; /* los registros cambian tras cada ejecución */
+  pintarEstado();
+  pintarTablas();
+  pintarFuentes();
+  await pintarDatos();
+  pintarInformesGuardados();
+  await pintarAvisos();
+  prepararConstructorInformes();
+}
+
+function pintarEstadoVacio() {
+  document.getElementById("salud").className = "salud aviso";
+  document.getElementById("salud-titulo").textContent = "Sin proyecto activo.";
+  document.getElementById("salud-detalle").textContent = "Crea un proyecto para empezar.";
+  ["c-fuentes", "c-registros", "c-ejecuciones", "c-conflictos", "c-errores"].forEach(function (id) {
+    document.getElementById(id).textContent = "—";
   });
+  document.getElementById("ultima").textContent = "Última ejecución: —";
+  document.getElementById("flujo-archivos").textContent = "— fuentes";
+  document.getElementById("flujo-mapeo").textContent = "— rutas";
+  document.getElementById("flujo-base").textContent = "— registros";
+  document.getElementById("flujo-informes").textContent = "— informes";
 }
 
-async function cargarJson(ruta) {
-  var respuesta = await fetch(ruta);
-  if (!respuesta.ok) throw new Error(ruta + " devolvió " + respuesta.status);
-  return respuesta.json();
-}
+function pintarEstado() {
+  var estado = estadoActivo;
+  var totalRegistros = estado.tablas.reduce(function (s, t) { return s + t.registros; }, 0);
+  var totalRutas = fuentesActivas.reduce(function (s, f) { return s + f.rutas.length; }, 0);
+  document.getElementById("flujo-archivos").textContent =
+    estado.fuentes + (estado.fuentes === 1 ? " fuente" : " fuentes");
+  document.getElementById("flujo-mapeo").textContent =
+    totalRutas + (totalRutas === 1 ? " ruta" : " rutas") + " de mapeo";
+  document.getElementById("flujo-base").textContent =
+    totalRegistros + (totalRegistros === 1 ? " registro" : " registros")
+    + " en " + estado.tablas.length + (estado.tablas.length === 1 ? " tabla" : " tablas");
+  document.getElementById("flujo-informes").textContent =
+    informesActivos.length + (informesActivos.length === 1 ? " informe" : " informes") + " guardados";
 
-var clientesCache = [];
-var pedidosCache = [];
-
-function pintarClientes() {
-  var filas = filtrar(clientesCache, document.getElementById("filtro-clientes").value,
-    ["nombre", "email", "dni", "telefono", "fecha_alta"]);
-  document.getElementById("clientes").innerHTML = tabla(
-    [{campo: "nombre", etiqueta: "Nombre"}, {campo: "email", etiqueta: "Email", mono: true},
-     {campo: "dni", etiqueta: "DNI", mono: true}, {campo: "telefono", etiqueta: "Teléfono"},
-     {campo: "fecha_alta", etiqueta: "Fecha de alta"}],
-    filas, "Sin clientes todavía. Sincroniza para cargar los de ejemplo.");
-}
-
-function pintarPedidos() {
-  var filas = filtrar(pedidosCache, document.getElementById("filtro-pedidos").value,
-    ["id_externo", "cliente_email", "fecha", "importe", "canal", "estado"]);
-  document.getElementById("pedidos").innerHTML = tabla(
-    [{campo: "id_externo", etiqueta: "ID", mono: true},
-     {campo: "cliente_email", etiqueta: "Cliente", mono: true},
-     {campo: "fecha", etiqueta: "Fecha"},
-     {campo: "importe", etiqueta: "Importe (€)", numero: true},
-     {campo: "canal", etiqueta: "Canal"}, {campo: "estado", etiqueta: "Estado"}],
-    filas, "Sin pedidos todavía. Sincroniza para cargar los de ejemplo.");
-}
-
-async function cargarTodo() {
-  var estado = await cargarJson("/estado");
-  document.getElementById("c-clientes").textContent = estado.clientes;
-  document.getElementById("c-pedidos").textContent = estado.pedidos;
+  document.getElementById("c-fuentes").textContent = estado.fuentes;
+  document.getElementById("c-registros").textContent = totalRegistros;
   document.getElementById("c-ejecuciones").textContent = estado.ejecuciones;
   document.getElementById("c-conflictos").textContent = estado.conflictos;
   document.getElementById("c-errores").textContent = estado.errores;
@@ -343,25 +639,23 @@ async function cargarTodo() {
     "contador" + (estado.conflictos > 0 ? " alerta" : "");
   document.getElementById("tarjeta-errores").className =
     "contador" + (estado.errores > 0 ? " problema" : "");
-  document.getElementById("flujo-base").textContent =
-    estado.clientes + " clientes · " + estado.pedidos + " pedidos";
 
   var salud = document.getElementById("salud");
   var titulo = document.getElementById("salud-titulo");
   var detalle = document.getElementById("salud-detalle");
   if (estado.ejecuciones === 0) {
     salud.className = "salud aviso";
-    titulo.textContent = "Sin sincronizar todavía.";
-    detalle.textContent = "Pulsa «Sincronizar todo» para cargar los datos de ejemplo.";
+    titulo.textContent = "Sin ejecutar todavía.";
+    detalle.textContent = "Sube un archivo, mapea sus columnas y pulsa «Ejecutar proyecto».";
   } else if (estado.conflictos > 0 || estado.errores > 0) {
     salud.className = "salud aviso";
-    titulo.textContent = "Sincronizado, con avisos que revisar.";
+    titulo.textContent = "Ejecutado, con avisos que revisar.";
     detalle.textContent = estado.conflictos + " conflicto(s) y " + estado.errores
       + " error(es). Están explicados abajo, en Avisos; los datos buenos ya están cargados.";
   } else {
     salud.className = "salud ok";
-    titulo.textContent = "Todo al día: sin conflictos ni errores.";
-    detalle.textContent = "La última sincronización no dejó nada pendiente.";
+    titulo.textContent = "Todo al día.";
+    detalle.textContent = "La última ejecución no dejó conflictos ni errores.";
   }
 
   var ultima = estado.ultima_ejecucion;
@@ -371,38 +665,908 @@ async function cargarTodo() {
       + ", duplicados " + ultima.duplicados + ", errores " + ultima.errores
       + ", conflictos " + ultima.conflictos
     : "Última ejecución: —";
+}
 
-  var ejecuciones = await cargarJson("/ejecuciones");
-  var porFuente = {};
-  ejecuciones.forEach(function (e) { porFuente[e.fuente] = e; });
-  ["csv", "json", "api"].forEach(function (f) {
-    var e = porFuente[f];
-    document.getElementById("flujo-" + f).textContent = e
-      ? "leídos " + e.leidos + " · insertados " + e.insertados
-      : "sin pasar todavía";
+/* ---------- Proyectos: crear / borrar ---------- */
+
+document.getElementById("form-proyecto").addEventListener("submit", async function (evento) {
+  evento.preventDefault();
+  var nombre = document.getElementById("proyecto-nombre").value.trim();
+  var descripcion = document.getElementById("proyecto-descripcion").value.trim();
+  if (!nombre) { avisar("El proyecto necesita un nombre.", "error", "mensaje-proyectos"); return; }
+  try {
+    var creado = await api("/api/proyectos", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({nombre: nombre, descripcion: descripcion, tablas: []}),
+    });
+    activoId = creado.id;
+    document.getElementById("form-proyecto").reset();
+    await cargarProyectos();
+    avisar('Proyecto "' + creado.nombre + '" creado. Ahora añade sus tablas destino en el paso 2.',
+      "ok", "mensaje-proyectos");
+    document.getElementById("tablas").scrollIntoView();
+  } catch (error) {
+    avisar("No se pudo crear el proyecto: " + detalleError(error), "error", "mensaje-proyectos");
+  }
+});
+
+document.getElementById("lista-proyectos").addEventListener("click", async function (evento) {
+  var usar = evento.target.closest("[data-usar-proyecto]");
+  var borrar = evento.target.closest("[data-borrar-proyecto]");
+  if (usar) {
+    activoId = Number(usar.dataset.usarProyecto);
+    await pintarProyectos();
+    await cargarActivo();
+    avisar("Proyecto activo cambiado.", "ok");
+    return;
+  }
+  if (borrar) {
+    var id = Number(borrar.dataset.borrarProyecto);
+    var nombre = borrar.dataset.nombreProyecto;
+    if (!window.confirm('¿Borrar el proyecto "' + nombre + '" con todos sus datos, fuentes e informes? Esta acción no se puede deshacer.')) return;
+    try {
+      await api("/api/proyectos/" + id, {method: "DELETE"});
+      if (activoId === id) activoId = null;
+      await cargarProyectos();
+      avisar('Proyecto "' + nombre + '" borrado.', "ok", "mensaje-proyectos");
+    } catch (error) {
+      avisar("No se pudo borrar el proyecto: " + detalleError(error), "error", "mensaje-proyectos");
+    }
+  }
+});
+
+/* ---------- Tablas destino ---------- */
+
+var REGLAS_FUSION = {
+  rellenar_huecos: "Rellenar huecos",
+  ultimo_manda: "Último manda",
+};
+
+function pintarTablas() {
+  var contenedor = document.getElementById("lista-tablas");
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    contenedor.innerHTML = '<p class="vacio">Sin proyecto activo.</p>';
+    return;
+  }
+  if (!proyecto.tablas.length) {
+    contenedor.innerHTML = '<p class="vacio">Este proyecto aún no tiene tablas destino. '
+      + "Añade la primera con el formulario de abajo: define sus campos, su clave y su regla de fusión.</p>";
+    return;
+  }
+  var porTabla = {};
+  if (estadoActivo) estadoActivo.tablas.forEach(function (t) { porTabla[t.tabla_id] = t.registros; });
+  contenedor.innerHTML = proyecto.tablas.map(function (tabla) {
+    var filas = tabla.campos.map(function (c) {
+      return "<tr><td class=\"mono\">" + esc(c.nombre) + "</td><td>" + esc(c.tipo) + "</td>"
+        + "<td>" + (c.obligatorio ? "Sí" : "No") + "</td>"
+        + "<td>" + esc(c.formato || "—") + "</td>"
+        + "<td class=\"mono\">" + esc(c.minimo ?? "—") + "</td></tr>";
+    }).join("");
+    return "<article><h3><span class=\"mono\">" + esc(tabla.nombre) + "</span> · "
+      + (porTabla[tabla.id] ?? "—") + " registros</h3>"
+      + '<div class="tabla-scroll"><table><thead><tr><th>Campo</th><th>Tipo</th>'
+      + "<th>Obligatorio</th><th>Formato</th><th>Mínimo</th></tr></thead><tbody>"
+      + filas + "</tbody></table></div>"
+      + "<p>Clave: <span class=\"mono\">" + esc(tabla.clave.join(", ")) + "</span> · "
+      + "Regla de fusión: <strong>" + esc(REGLAS_FUSION[tabla.regla_fusion] || tabla.regla_fusion)
+      + "</strong></p></article>";
+  }).join("");
+}
+
+/* Formulario "Añadir tabla": filas de campos repetibles. */
+
+function filaCampoHtml() {
+  return '<div class="fila-campo">'
+    + '<label><span class="etiqueta">Nombre</span>'
+    + '<input type="text" class="fc-nombre" required maxlength="80" placeholder="p. ej. codigo"></label>'
+    + '<label class="corto"><span class="etiqueta">Tipo</span><select class="fc-tipo">'
+    + '<option value="texto">texto</option><option value="numero">número</option>'
+    + '<option value="fecha">fecha</option><option value="booleano">booleano</option>'
+    + "</select></label>"
+    + '<label class="check"><input type="checkbox" class="fc-obligatorio"> Obligatorio</label>'
+    + '<label class="corto"><span class="etiqueta">Formato</span><select class="fc-formato">'
+    + '<option value="">—</option><option value="email">email</option><option value="dni">dni</option>'
+    + "</select></label>"
+    + '<label class="corto"><span class="etiqueta">Mínimo</span>'
+    + '<input type="text" class="fc-minimo" placeholder="p. ej. 0"></label>'
+    + '<button type="button" class="pequeno quitar-campo">Quitar</button></div>';
+}
+
+function anadirFilaCampo() {
+  document.getElementById("filas-campos").insertAdjacentHTML("beforeend", filaCampoHtml());
+  actualizarCasillasClave();
+}
+
+function nombresDeCampos() {
+  var nombres = [];
+  document.querySelectorAll("#filas-campos .fc-nombre").forEach(function (input) {
+    var nombre = input.value.trim();
+    if (nombre && !nombres.includes(nombre)) nombres.push(nombre);
   });
+  return nombres;
+}
 
-  var ventas = await cargarJson("/informes/ventas-mes");
-  var total = ventas.reduce(function (s, v) { return s + parseFloat(v.total || 0); }, 0);
-  document.getElementById("total-ventas").textContent = total.toFixed(2) + " €";
-  document.getElementById("ventas").innerHTML = tabla(
-    [{campo: "mes", etiqueta: "Mes"}, {campo: "canal", etiqueta: "Canal"},
-     {campo: "pedidos", etiqueta: "Pedidos", numero: true},
-     {campo: "total", etiqueta: "Total (€)", numero: true}],
-    ventas, "Sin ventas todavía. Sincroniza para cargar los pedidos de ejemplo.");
+function actualizarCasillasClave() {
+  var contenedor = document.getElementById("clave-casillas");
+  var marcadas = new Set();
+  contenedor.querySelectorAll("input:checked").forEach(function (c) { marcadas.add(c.value); });
+  var nombres = nombresDeCampos();
+  if (!nombres.length) {
+    contenedor.innerHTML = '<p class="vacio">Escribe al menos un campo para elegir la clave.</p>';
+    return;
+  }
+  contenedor.innerHTML = nombres.map(function (nombre) {
+    return '<label><input type="checkbox" value="' + esc(nombre) + '"'
+      + (marcadas.has(nombre) ? " checked" : "") + "> " + esc(nombre) + "</label>";
+  }).join("");
+}
 
-  var nuevos = await cargarJson("/informes/clientes-nuevos");
-  document.getElementById("nuevos").innerHTML = tabla(
-    [{campo: "mes", etiqueta: "Mes"},
-     {campo: "clientes_nuevos", etiqueta: "Clientes nuevos", numero: true}],
-    nuevos, "Sin clientes nuevos todavía.");
+document.getElementById("btn-anadir-campo").addEventListener("click", anadirFilaCampo);
 
-  clientesCache = await cargarJson("/clientes");
-  pintarClientes();
-  pedidosCache = await cargarJson("/pedidos");
-  pintarPedidos();
+document.getElementById("filas-campos").addEventListener("click", function (evento) {
+  var quitar = evento.target.closest(".quitar-campo");
+  if (!quitar) return;
+  var filas = document.querySelectorAll("#filas-campos .fila-campo");
+  if (filas.length <= 1) {
+    avisar("La tabla necesita al menos un campo.", "error", "mensaje-tablas");
+    return;
+  }
+  quitar.closest(".fila-campo").remove();
+  actualizarCasillasClave();
+});
 
-  document.getElementById("ejecuciones").innerHTML = tabla(
+document.getElementById("filas-campos").addEventListener("input", actualizarCasillasClave);
+
+document.getElementById("form-tabla").addEventListener("submit", async function (evento) {
+  evento.preventDefault();
+  var proyecto = proyectoActivo();
+  if (!proyecto) { avisar("Primero crea o elige un proyecto.", "error", "mensaje-tablas"); return; }
+  var nombreTablaNuevo = document.getElementById("tabla-nombre").value.trim();
+  var campos = [];
+  var errorCampos = null;
+  document.querySelectorAll("#filas-campos .fila-campo").forEach(function (fila) {
+    var nombre = fila.querySelector(".fc-nombre").value.trim();
+    if (!nombre) { errorCampos = "Cada campo necesita un nombre."; return; }
+    if (campos.some(function (c) { return c.nombre === nombre; })) {
+      errorCampos = 'El campo "' + nombre + '" está repetido.';
+      return;
+    }
+    var minimo = fila.querySelector(".fc-minimo").value.trim();
+    campos.push({
+      nombre: nombre,
+      tipo: fila.querySelector(".fc-tipo").value,
+      obligatorio: fila.querySelector(".fc-obligatorio").checked,
+      formato: fila.querySelector(".fc-formato").value || null,
+      minimo: minimo === "" ? null : minimo,
+    });
+  });
+  if (errorCampos) { avisar(errorCampos, "error", "mensaje-tablas"); return; }
+  var clave = [];
+  document.querySelectorAll("#clave-casillas input:checked").forEach(function (c) { clave.push(c.value); });
+  if (!clave.length) {
+    avisar("Marca al menos un campo como clave: sin clave no se puede deduplicar.",
+      "error", "mensaje-tablas");
+    return;
+  }
+  try {
+    await api("/api/proyectos/" + proyecto.id + "/tablas", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        nombre: nombreTablaNuevo,
+        campos: campos,
+        clave: clave,
+        regla_fusion: document.getElementById("tabla-regla").value,
+      }),
+    });
+    document.getElementById("form-tabla").reset();
+    document.getElementById("filas-campos").innerHTML = "";
+    anadirFilaCampo();
+    actualizarCasillasClave();
+    await cargarProyectos();
+    avisar('Tabla "' + nombreTablaNuevo + '" añadida al proyecto.', "ok", "mensaje-tablas");
+  } catch (error) {
+    avisar("No se pudo añadir la tabla: " + detalleError(error), "error", "mensaje-tablas");
+  }
+});
+
+anadirFilaCampo();
+
+/* ---------- Fuentes y mapeo ---------- */
+
+document.getElementById("form-subida").addEventListener("submit", async function (evento) {
+  evento.preventDefault();
+  var proyecto = proyectoActivo();
+  if (!proyecto) { avisar("Primero crea o elige un proyecto.", "error", "mensaje-fuentes"); return; }
+  var entrada = document.getElementById("archivo");
+  if (!entrada.files.length) { avisar("Elige un archivo primero.", "error", "mensaje-fuentes"); return; }
+  var datos = new FormData();
+  datos.append("archivo", entrada.files[0]);
+  try {
+    var fuente = await api("/api/proyectos/" + proyecto.id + "/fuentes", {
+      method: "POST",
+      body: datos,
+    });
+    entrada.value = "";
+    await cargarActivo();
+    abrirEditor(fuente);
+    avisar('Archivo "' + fuente.nombre_archivo + '" subido: '
+      + fuente.columnas.length + " columnas detectadas. Mapea cada columna a un campo.",
+      "ok", "mensaje-fuentes");
+    document.getElementById("editor-fuente").scrollIntoView();
+  } catch (error) {
+    avisar("No se pudo subir el archivo: " + detalleError(error), "error", "mensaje-fuentes");
+  }
+});
+
+function sugerirMapeo(columnas, tabla) {
+  var campos = new Set(tabla.campos.map(function (c) { return c.nombre; }));
+  var mapeo = {};
+  columnas.forEach(function (columna) {
+    if (campos.has(columna)) mapeo[columna] = columna;
+  });
+  return mapeo;
+}
+
+function abrirEditor(fuente, rutasGuardadas) {
+  editorFuente = fuente;
+  var proyecto = proyectoActivo();
+  if (rutasGuardadas && rutasGuardadas.length) {
+    editorRutas = rutasGuardadas.map(function (r) {
+      return {
+        tabla_id: r.tabla_id,
+        mapeo: Object.assign({}, r.mapeo),
+        filtro_columna: r.filtro_columna || "",
+        filtro_valor: r.filtro_valor || "",
+      };
+    });
+  } else if (proyecto && proyecto.tablas.length) {
+    editorRutas = [{
+      tabla_id: proyecto.tablas[0].id,
+      mapeo: sugerirMapeo(fuente.columnas, proyecto.tablas[0]),
+      filtro_columna: "",
+      filtro_valor: "",
+    }];
+  } else {
+    editorRutas = [];
+  }
+  document.getElementById("editor-titulo").textContent =
+    "Mapeo del archivo: " + fuente.nombre_archivo + " (" + fuente.formato + ")";
+  document.getElementById("editor-vista-previa").innerHTML =
+    tablaHtml(
+      fuente.columnas.map(function (c) { return {campo: c, etiqueta: c, mono: true}; }),
+      fuente.vista_previa,
+      "No se pudo leer ninguna fila de este archivo."
+    );
+  document.getElementById("editor-fuente").hidden = false;
+  pintarEditorRutas();
+}
+
+function pintarEditorRutas() {
+  var contenedor = document.getElementById("editor-rutas");
+  var proyecto = proyectoActivo();
+  if (!proyecto || !proyecto.tablas.length) {
+    contenedor.innerHTML = '<p class="vacio">Este proyecto aún no tiene tablas destino. '
+      + "Crea una en el paso 2 antes de mapear.</p>";
+    return;
+  }
+  if (!editorRutas.length) {
+    contenedor.innerHTML = '<p class="vacio">Sin rutas: añade una para mapear este archivo.</p>';
+    return;
+  }
+  contenedor.innerHTML = editorRutas.map(function (ruta, indice) {
+    var tabla = tablaDe(ruta.tabla_id) || proyecto.tablas[0];
+    var opcionesTabla = proyecto.tablas.map(function (t) {
+      return '<option value="' + t.id + '"' + (t.id === ruta.tabla_id ? " selected" : "") + ">"
+        + esc(t.nombre) + "</option>";
+    }).join("");
+    var opcionesFiltro = '<option value="">— sin filtro —</option>' + editorFuente.columnas.map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === ruta.filtro_columna ? " selected" : "") + ">"
+        + esc(c) + "</option>";
+    }).join("");
+    var filasMapeo = editorFuente.columnas.map(function (columna) {
+      var opciones = '<option value="">— ignorar —</option>' + tabla.campos.map(function (campo) {
+        return '<option value="' + esc(campo.nombre) + '"'
+          + (ruta.mapeo[columna] === campo.nombre ? " selected" : "") + ">"
+          + esc(campo.nombre) + " (" + esc(campo.tipo) + ")</option>";
+      }).join("");
+      return '<div class="mapeo-fila"><code>' + esc(columna) + "</code>"
+        + '<select data-ruta="' + indice + '" data-columna="' + esc(columna) + '" aria-label="Campo destino de '
+        + esc(columna) + '">' + opciones + "</select></div>";
+    }).join("");
+    return '<div class="ruta" data-ruta-bloque="' + indice + '"><h4>Ruta ' + (indice + 1) + "</h4>"
+      + '<label><span class="etiqueta">Tabla destino</span><select data-ruta-tabla="' + indice + '">'
+      + opcionesTabla + "</select></label>"
+      + '<div class="campo-en-linea"><label><span class="etiqueta">Filtrar por columna (opcional)</span>'
+      + '<select data-ruta-filtro-columna="' + indice + '">' + opcionesFiltro + "</select></label>"
+      + '<label><span class="etiqueta">Solo si vale</span>'
+      + '<input type="text" data-ruta-filtro-valor="' + indice + '" value="' + esc(ruta.filtro_valor) + '"'
+      + ' placeholder="p. ej. cliente"></label></div>'
+      + '<p class="nota">Columna → campo. Si la columna se llama igual que un campo, '
+      + "ya viene sugerido. Lo que dejes en «— ignorar —» no se carga y se avisa al ejecutar.</p>"
+      + filasMapeo
+      + (editorRutas.length > 1
+          ? '<button type="button" class="pequeno peligro" data-quitar-ruta="' + indice + '">Quitar esta ruta</button>'
+          : "")
+      + "</div>";
+  }).join("");
+}
+
+document.getElementById("editor-rutas").addEventListener("change", function (evento) {
+  var selectMapeo = evento.target.closest("[data-ruta][data-columna]");
+  if (selectMapeo) {
+    var ruta = editorRutas[Number(selectMapeo.dataset.ruta)];
+    if (selectMapeo.value) ruta.mapeo[selectMapeo.dataset.columna] = selectMapeo.value;
+    else delete ruta.mapeo[selectMapeo.dataset.columna];
+    return;
+  }
+  var selectTabla = evento.target.closest("[data-ruta-tabla]");
+  if (selectTabla) {
+    var indice = Number(selectTabla.dataset.rutaTabla);
+    var tabla = tablaDe(Number(selectTabla.value));
+    editorRutas[indice].tabla_id = Number(selectTabla.value);
+    editorRutas[indice].mapeo = tabla ? sugerirMapeo(editorFuente.columnas, tabla) : {};
+    pintarEditorRutas();
+    return;
+  }
+  var selectFiltro = evento.target.closest("[data-ruta-filtro-columna]");
+  if (selectFiltro) {
+    editorRutas[Number(selectFiltro.dataset.rutaFiltroColumna)].filtro_columna = selectFiltro.value;
+  }
+});
+
+document.getElementById("editor-rutas").addEventListener("input", function (evento) {
+  var valor = evento.target.closest("[data-ruta-filtro-valor]");
+  if (valor) editorRutas[Number(valor.dataset.rutaFiltroValor)].filtro_valor = valor.value;
+});
+
+document.getElementById("editor-rutas").addEventListener("click", function (evento) {
+  var quitar = evento.target.closest("[data-quitar-ruta]");
+  if (!quitar) return;
+  editorRutas.splice(Number(quitar.dataset.quitarRuta), 1);
+  pintarEditorRutas();
+});
+
+document.getElementById("btn-anadir-ruta").addEventListener("click", function () {
+  var proyecto = proyectoActivo();
+  if (!proyecto || !proyecto.tablas.length) return;
+  var primera = proyecto.tablas[0];
+  editorRutas.push({
+    tabla_id: primera.id,
+    mapeo: sugerirMapeo(editorFuente.columnas, primera),
+    filtro_columna: "",
+    filtro_valor: "",
+  });
+  pintarEditorRutas();
+});
+
+document.getElementById("btn-cancelar-mapeo").addEventListener("click", function () {
+  editorFuente = null;
+  editorRutas = [];
+  document.getElementById("editor-fuente").hidden = true;
+});
+
+document.getElementById("btn-guardar-mapeo").addEventListener("click", async function () {
+  var proyecto = proyectoActivo();
+  if (!proyecto || !editorFuente) return;
+  var rutas = editorRutas
+    .map(function (ruta) {
+      return {
+        tabla_id: ruta.tabla_id,
+        mapeo: ruta.mapeo,
+        filtro_columna: ruta.filtro_columna || null,
+        filtro_valor: ruta.filtro_columna ? (ruta.filtro_valor || null) : null,
+      };
+    })
+    .filter(function (ruta) { return Object.keys(ruta.mapeo).length > 0; });
+  if (!rutas.length) {
+    avisar("Mapea al menos una columna: una ruta sin columnas no carga nada.",
+      "error", "mensaje-fuentes");
+    return;
+  }
+  try {
+    await api("/api/proyectos/" + proyecto.id + "/fuentes/" + editorFuente.id + "/rutas", {
+      method: "PUT",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(rutas),
+    });
+    avisar("Mapeo guardado: ya puedes ejecutar el proyecto o solo esta fuente.",
+      "ok", "mensaje-fuentes");
+    editorFuente = null;
+    editorRutas = [];
+    document.getElementById("editor-fuente").hidden = true;
+    await cargarActivo();
+  } catch (error) {
+    avisar("No se pudo guardar el mapeo: " + detalleError(error), "error", "mensaje-fuentes");
+  }
+});
+
+function pintarFuentes() {
+  var contenedor = document.getElementById("lista-fuentes");
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    contenedor.innerHTML = '<p class="vacio">Sin proyecto activo.</p>';
+    return;
+  }
+  if (!fuentesActivas.length) {
+    contenedor.innerHTML = '<p class="vacio">Sin fuentes todavía. Sube tu primer archivo con el formulario de arriba.</p>';
+    return;
+  }
+  contenedor.innerHTML = fuentesActivas.map(function (fuente) {
+    var rutas = fuente.rutas.length
+      ? "<ul>" + fuente.rutas.map(function (ruta) {
+          var pares = Object.entries(ruta.mapeo).map(function (par) {
+            return esc(par[0]) + " → " + esc(par[1]);
+          }).join(", ");
+          var filtro = ruta.filtro_columna
+            ? " · filtro: " + esc(ruta.filtro_columna) + " = " + esc(ruta.filtro_valor || "")
+            : "";
+          return "<li><strong>" + esc(nombreTabla(ruta.tabla_id)) + "</strong>: " + pares + filtro + "</li>";
+        }).join("") + "</ul>"
+      : '<p class="vacio">Sin mapeo todavía: edita el mapeo para poder ejecutarla.</p>';
+    return '<article class="tarjeta"><h3><span class="mono">' + esc(fuente.nombre_archivo) + "</span> "
+      + '<span class="insignia info">' + esc(fuente.formato) + "</span></h3>"
+      + "<p>" + fuente.columnas.length + " columnas: "
+      + esc(fuente.columnas.join(", ")) + "</p>"
+      + rutas
+      + '<div class="botones">'
+      + '<button type="button" class="pequeno" data-editar-fuente="' + fuente.id + '">Editar mapeo</button>'
+      + '<button type="button" class="pequeno" data-ejecutar-fuente="' + fuente.id + '">Ejecutar solo esta fuente</button>'
+      + '<button type="button" class="pequeno peligro" data-borrar-fuente="' + fuente.id
+      + '" data-nombre-fuente="' + esc(fuente.nombre_archivo) + '">Borrar</button>'
+      + "</div></article>";
+  }).join("");
+}
+
+document.getElementById("lista-fuentes").addEventListener("click", async function (evento) {
+  var proyecto = proyectoActivo();
+  if (!proyecto) return;
+  var editar = evento.target.closest("[data-editar-fuente]");
+  var ejecutar = evento.target.closest("[data-ejecutar-fuente]");
+  var borrar = evento.target.closest("[data-borrar-fuente]");
+  if (editar) {
+    var fuente = fuentesActivas.find(function (f) { return f.id === Number(editar.dataset.editarFuente); });
+    if (fuente) {
+      abrirEditor(fuente, fuente.rutas);
+      document.getElementById("editor-fuente").scrollIntoView();
+    }
+    return;
+  }
+  if (ejecutar) {
+    await ejecutarProyecto(Number(ejecutar.dataset.ejecutarFuente));
+    return;
+  }
+  if (borrar) {
+    var id = Number(borrar.dataset.borrarFuente);
+    if (!window.confirm('¿Borrar la fuente "' + borrar.dataset.nombreFuente + '"? Los datos ya cargados se quedan.')) return;
+    try {
+      await api("/api/proyectos/" + proyecto.id + "/fuentes/" + id, {method: "DELETE"});
+      await cargarActivo();
+      avisar("Fuente borrada.", "ok", "mensaje-fuentes");
+    } catch (error) {
+      avisar("No se pudo borrar la fuente: " + detalleError(error), "error", "mensaje-fuentes");
+    }
+  }
+});
+
+/* ---------- Ejecutar ---------- */
+
+function pintarResultadoEjecucion(resultados) {
+  var tablaEl = document.getElementById("tabla-ejecucion");
+  if (!resultados.length) {
+    tablaEl.hidden = true;
+    return;
+  }
+  tablaEl.hidden = false;
+  tablaEl.querySelector("tbody").innerHTML = resultados.map(function (r) {
+    return "<tr><td>" + esc(r.fuente) + "</td><td class=\"numero\">" + r.leidos
+      + "</td><td class=\"numero\">" + r.insertados + "</td><td class=\"numero\">"
+      + r.actualizados + "</td><td class=\"numero\">" + r.duplicados
+      + "</td><td class=\"numero\">" + r.errores + "</td><td class=\"numero\">"
+      + r.conflictos + "</td><td>" + esc((r.columnas_ignoradas || []).join(", ") || "—") + "</td></tr>";
+  }).join("");
+  return resultados;
+}
+
+async function ejecutarProyecto(fuenteId) {
+  var proyecto = proyectoActivo();
+  if (!proyecto) { avisar("Primero crea o elige un proyecto.", "error", "mensaje-ejecutar"); return; }
+  var boton = document.getElementById("btn-ejecutar");
+  boton.disabled = true;
+  limpiarMensaje("mensaje-ejecutar");
+  avisar("Ejecutando…", "aviso", "mensaje-ejecutar");
+  try {
+    var ruta = "/api/proyectos/" + proyecto.id + "/ejecutar"
+      + (fuenteId ? "?fuente=" + fuenteId : "");
+    var resultados = await api(ruta, {method: "POST"});
+    pintarResultadoEjecucion(resultados);
+    var insertados = resultados.reduce(function (s, r) { return s + r.insertados; }, 0);
+    var actualizados = resultados.reduce(function (s, r) { return s + r.actualizados; }, 0);
+    var duplicados = resultados.reduce(function (s, r) { return s + r.duplicados; }, 0);
+    var errores = resultados.reduce(function (s, r) { return s + r.errores; }, 0);
+    var conflictos = resultados.reduce(function (s, r) { return s + r.conflictos; }, 0);
+    var texto;
+    if (!resultados.length) {
+      texto = "No hay fuentes con mapeo para ejecutar. Sube un archivo y guarda su mapeo primero.";
+    } else if (insertados === 0 && actualizados === 0) {
+      texto = "Nada nuevo: todo ya estaba cargado. 0 insertados y " + duplicados
+        + " duplicados: repetir no duplica nada.";
+    } else {
+      texto = "Ejecución terminada: " + insertados + " insertados, " + actualizados
+        + " actualizados y " + duplicados + " duplicados (ya estaban).";
+    }
+    if (errores || conflictos) {
+      texto += " Revisa los avisos: " + errores + " error(es) y " + conflictos + " conflicto(s).";
+    }
+    avisar(texto, "ok", "mensaje-ejecutar");
+    await cargarActivo();
+  } catch (error) {
+    avisar("No se pudo ejecutar: " + detalleError(error), "error", "mensaje-ejecutar");
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+document.getElementById("btn-ejecutar").addEventListener("click", function () { ejecutarProyecto(null); });
+
+document.getElementById("btn-sincronizar-ejemplo").addEventListener("click", async function () {
+  try {
+    var resultados = await api("/sincronizar", {method: "POST"});
+    pintarResultadoEjecucion(resultados);
+    var insertados = resultados.reduce(function (s, r) { return s + r.insertados; }, 0);
+    avisar(insertados === 0
+      ? "Nada nuevo: todo ya estaba cargado. El proyecto de ejemplo ya estaba al día."
+      : "Proyecto de ejemplo sincronizado: " + insertados + " insertados.",
+      "ok", "mensaje-ejecutar");
+    await cargarProyectos();
+  } catch (error) {
+    avisar("No se pudo sincronizar el ejemplo: " + detalleError(error), "error", "mensaje-ejecutar");
+  }
+});
+
+/* ---------- Datos ---------- */
+
+async function pintarDatos() {
+  var contenedor = document.getElementById("datos-tablas");
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    contenedor.innerHTML = '<p class="vacio">Sin proyecto activo.</p>';
+    return;
+  }
+  if (!proyecto.tablas.length) {
+    contenedor.innerHTML = '<p class="vacio">Sin tablas destino todavía. Crea una en el paso 2.</p>';
+    return;
+  }
+  await Promise.all(proyecto.tablas.map(async function (tabla) {
+    if (!registrosCache[tabla.id]) {
+      registrosCache[tabla.id] = await api(
+        "/api/proyectos/" + proyecto.id + "/tablas/" + tabla.id + "/registros"
+      ).catch(function () { return []; });
+    }
+  }));
+  contenedor.innerHTML = proyecto.tablas.map(function (tabla) {
+    var filas = registrosCache[tabla.id] || [];
+    var texto = (busquedas[tabla.id] || "").trim().toLowerCase();
+    var filtradas = !texto ? filas : filas.filter(function (f) {
+      return Object.values(f).some(function (v) {
+        return String(v ?? "").toLowerCase().includes(texto);
+      });
+    });
+    var columnas = [{campo: "id", etiqueta: "#", numero: true}].concat(
+      tabla.campos.map(function (c) {
+        return {campo: c.nombre, etiqueta: c.nombre, mono: true};
+      })
+    );
+    return "<article><h3><span class=\"mono\">" + esc(tabla.nombre) + "</span> · "
+      + filas.length + (filas.length === 1 ? " registro" : " registros") + "</h3>"
+      + '<label for="busqueda-' + tabla.id + '">Buscar en ' + esc(tabla.nombre) + "</label>"
+      + '<input type="search" id="busqueda-' + tabla.id + '" data-busqueda-tabla="' + tabla.id
+      + '" value="' + esc(busquedas[tabla.id] || "") + '" placeholder="Buscar por cualquier dato…">'
+      + tablaHtml(columnas, filtradas,
+          "Sin registros todavía. Sube un archivo y ejecútalo.")
+      + '<a class="boton" href="/api/proyectos/' + proyecto.id + "/tablas/" + tabla.id
+      + '/exportar.csv" download>Descargar ' + esc(tabla.nombre) + '.csv</a></article>';
+  }).join("");
+}
+
+document.getElementById("datos-tablas").addEventListener("input", function (evento) {
+  var entrada = evento.target.closest("[data-busqueda-tabla]");
+  if (!entrada) return;
+  var tablaId = Number(entrada.dataset.busquedaTabla);
+  busquedas[tablaId] = entrada.value;
+  var posicion = entrada.selectionStart;
+  pintarDatos().then(function () {
+    var nuevo = document.querySelector('[data-busqueda-tabla="' + tablaId + '"]');
+    if (nuevo) {
+      nuevo.focus();
+      try { nuevo.setSelectionRange(posicion, posicion); } catch (e) { /* sin soporte */ }
+    }
+  });
+});
+
+/* ---------- Informes ---------- */
+
+var OPERADORES = [
+  ["igual", "igual a"],
+  ["distinto", "distinto de"],
+  ["mayor_que", "mayor que"],
+  ["menor_que", "menor que"],
+  ["entre", "entre"],
+  ["contiene", "contiene"],
+];
+
+function camposDeTabla(tablaId) {
+  var tabla = tablaDe(tablaId);
+  return tabla ? tabla.campos : [];
+}
+
+function opcionesCampos(campoLista, seleccionado, conVacio, textoVacio) {
+  var html = conVacio ? '<option value="">' + esc(textoVacio || "—") + "</option>" : "";
+  return html + campoLista.map(function (c) {
+    return '<option value="' + esc(c.nombre) + '"' + (c.nombre === seleccionado ? " selected" : "") + ">"
+      + esc(c.nombre) + " (" + esc(c.tipo) + ")</option>";
+  }).join("");
+}
+
+function prepararConstructorInformes() {
+  var proyecto = proyectoActivo();
+  var selectTabla = document.getElementById("informe-tabla");
+  if (!proyecto || !proyecto.tablas.length) {
+    selectTabla.innerHTML = "";
+    document.getElementById("informe-agrupar-1").innerHTML = "";
+    document.getElementById("informe-agrupar-2").innerHTML = "";
+    document.getElementById("informe-campo-medida").innerHTML = "";
+    return;
+  }
+  var tablaId = Number(selectTabla.value) || proyecto.tablas[0].id;
+  selectTabla.innerHTML = proyecto.tablas.map(function (t) {
+    return '<option value="' + t.id + '"' + (t.id === tablaId ? " selected" : "") + ">"
+      + esc(t.nombre) + "</option>";
+  }).join("");
+  tablaId = Number(selectTabla.value);
+  var campos = camposDeTabla(tablaId);
+  var numericos = campos.filter(function (c) { return c.tipo === "numero"; });
+  var g1 = document.getElementById("informe-agrupar-1").value;
+  var g2 = document.getElementById("informe-agrupar-2").value;
+  document.getElementById("informe-agrupar-1").innerHTML =
+    opcionesCampos(campos, g1, true, "— elige un campo —");
+  document.getElementById("informe-agrupar-2").innerHTML =
+    opcionesCampos(campos, g2, true, "— sin segundo grupo —");
+  var medida = document.getElementById("informe-medida").value;
+  document.getElementById("envoltorio-campo-medida").style.display =
+    medida === "recuento" ? "none" : "";
+  document.getElementById("informe-campo-medida").innerHTML =
+    opcionesCampos(numericos, document.getElementById("informe-campo-medida").value, false);
+  document.querySelectorAll("#filas-filtros .filtro-fila").forEach(function (fila) {
+    var selectCampo = fila.querySelector(".ff-campo");
+    var actual = selectCampo.value;
+    selectCampo.innerHTML = opcionesCampos(campos, actual, false);
+  });
+}
+
+document.getElementById("informe-tabla").addEventListener("change", prepararConstructorInformes);
+document.getElementById("informe-medida").addEventListener("change", prepararConstructorInformes);
+
+function filaFiltroHtml() {
+  return '<div class="fila-campo filtro-fila">'
+    + '<label><span class="etiqueta">Campo</span><select class="ff-campo"></select></label>'
+    + '<label><span class="etiqueta">Operador</span><select class="ff-operador">'
+    + OPERADORES.map(function (op) {
+        return '<option value="' + op[0] + '">' + op[1] + "</option>";
+      }).join("")
+    + "</select></label>"
+    + '<label><span class="etiqueta">Valor</span><input type="text" class="ff-valor" placeholder="p. ej. web"></label>'
+    + '<label class="ff-hasta-envoltorio" hidden><span class="etiqueta">Valor hasta</span>'
+    + '<input type="text" class="ff-valor-hasta" placeholder="p. ej. 2026-12-31"></label>'
+    + '<button type="button" class="pequeno quitar-filtro">Quitar</button></div>';
+}
+
+document.getElementById("btn-anadir-filtro").addEventListener("click", function () {
+  document.getElementById("filas-filtros").insertAdjacentHTML("beforeend", filaFiltroHtml());
+  prepararConstructorInformes();
+});
+
+document.getElementById("filas-filtros").addEventListener("click", function (evento) {
+  if (evento.target.closest(".quitar-filtro")) {
+    evento.target.closest(".filtro-fila").remove();
+  }
+});
+
+document.getElementById("filas-filtros").addEventListener("change", function (evento) {
+  var operador = evento.target.closest(".ff-operador");
+  if (!operador) return;
+  var fila = operador.closest(".filtro-fila");
+  fila.querySelector(".ff-hasta-envoltorio").hidden = operador.value !== "entre";
+});
+
+function leerDefinicionInforme() {
+  var proyecto = proyectoActivo();
+  if (!proyecto) throw new Error("Primero crea o elige un proyecto.");
+  var tablaId = Number(document.getElementById("informe-tabla").value);
+  if (!tablaId) throw new Error("Elige una tabla para el informe.");
+  var agrupar = [];
+  var g1 = document.getElementById("informe-agrupar-1").value;
+  var g2 = document.getElementById("informe-agrupar-2").value;
+  if (g1) agrupar.push(g1);
+  if (g2 && g2 !== g1) agrupar.push(g2);
+  if (!agrupar.length) throw new Error("Elige al menos un campo para agrupar.");
+  var medida = document.getElementById("informe-medida").value;
+  var campoMedida = null;
+  if (medida !== "recuento") {
+    campoMedida = document.getElementById("informe-campo-medida").value || null;
+    if (!campoMedida) throw new Error("Elige el campo numérico a medir (o usa Recuento).");
+  }
+  var filtros = [];
+  document.querySelectorAll("#filas-filtros .filtro-fila").forEach(function (fila) {
+    var campo = fila.querySelector(".ff-campo").value;
+    var operador = fila.querySelector(".ff-operador").value;
+    var valor = fila.querySelector(".ff-valor").value;
+    var filtro = {campo: campo, operador: operador, valor: valor};
+    if (operador === "entre") {
+      filtro.valor_hasta = fila.querySelector(".ff-valor-hasta").value;
+    }
+    filtros.push(filtro);
+  });
+  return {
+    tabla_id: tablaId,
+    agrupar_por: agrupar,
+    medida: medida,
+    campo_medida: campoMedida,
+    filtros: filtros,
+  };
+}
+
+function pintarResultadoInforme(resultado) {
+  var contenedor = document.getElementById("resultado-informe");
+  if (!resultado || !resultado.columnas) {
+    contenedor.innerHTML = "";
+    return;
+  }
+  contenedor.innerHTML = "<h3>Resultado</h3>" + tablaHtml(
+    resultado.columnas.map(function (c) {
+      return {campo: c, etiqueta: c, mono: true};
+    }),
+    resultado.filas || [],
+    "Sin filas: ningún registro cumple los filtros."
+  );
+}
+
+document.getElementById("btn-ver-informe").addEventListener("click", async function () {
+  var proyecto = proyectoActivo();
+  if (!proyecto) { avisar("Primero crea o elige un proyecto.", "error", "mensaje-informes"); return; }
+  try {
+    var definicion = leerDefinicionInforme();
+    var resultado = await api("/api/proyectos/" + proyecto.id + "/informes/ejecutar", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(definicion),
+    });
+    pintarResultadoInforme(resultado);
+    limpiarMensaje("mensaje-informes");
+    document.getElementById("resultado-informe").scrollIntoView();
+  } catch (error) {
+    avisar("No se pudo calcular el informe: " + detalleError(error), "error", "mensaje-informes");
+  }
+});
+
+document.getElementById("form-informe").addEventListener("submit", async function (evento) {
+  evento.preventDefault();
+  var proyecto = proyectoActivo();
+  if (!proyecto) { avisar("Primero crea o elige un proyecto.", "error", "mensaje-informes"); return; }
+  var nombre = document.getElementById("informe-nombre").value.trim();
+  if (!nombre) {
+    avisar("Escribe un nombre para guardar el informe.", "error", "mensaje-informes");
+    document.getElementById("informe-nombre").focus();
+    return;
+  }
+  try {
+    var definicion = leerDefinicionInforme();
+    var creado = await api("/api/proyectos/" + proyecto.id + "/informes", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.assign({nombre: nombre}, definicion)),
+    });
+    document.getElementById("informe-nombre").value = "";
+    await cargarActivo();
+    avisar('Informe "' + creado.nombre + '" guardado.', "ok", "mensaje-informes");
+  } catch (error) {
+    avisar("No se pudo guardar el informe: " + detalleError(error), "error", "mensaje-informes");
+  }
+});
+
+function pintarInformesGuardados() {
+  var contenedor = document.getElementById("lista-informes");
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    contenedor.innerHTML = '<p class="vacio">Sin proyecto activo.</p>';
+    return;
+  }
+  if (!informesActivos.length) {
+    contenedor.innerHTML = '<p class="vacio">Sin informes guardados. Construye uno arriba '
+      + "y guárdalo con un nombre para reutilizarlo.</p>";
+    return;
+  }
+  contenedor.innerHTML = informesActivos.map(function (informe) {
+    var descripcion = esc(nombreTabla(informe.tabla_id)) + " · agrupado por "
+      + esc((informe.agrupar_por || []).join(", ")) + " · " + esc(informe.medida)
+      + (informe.campo_medida ? " de " + esc(informe.campo_medida) : "");
+    return '<article class="tarjeta"><h3>' + esc(informe.nombre) + "</h3><p>" + descripcion + "</p>"
+      + '<div class="botones">'
+      + '<button type="button" class="pequeno" data-ejecutar-informe="' + informe.id + '">Ejecutar</button>'
+      + '<a class="boton pequeno" href="/api/proyectos/' + proyecto.id + "/informes/" + informe.id
+      + '/exportar.csv" download>Exportar CSV</a>'
+      + '<button type="button" class="pequeno peligro" data-borrar-informe="' + informe.id
+      + '" data-nombre-informe="' + esc(informe.nombre) + '">Borrar</button>'
+      + "</div></article>";
+  }).join("");
+}
+
+document.getElementById("lista-informes").addEventListener("click", async function (evento) {
+  var proyecto = proyectoActivo();
+  if (!proyecto) return;
+  var ejecutar = evento.target.closest("[data-ejecutar-informe]");
+  var borrar = evento.target.closest("[data-borrar-informe]");
+  if (ejecutar) {
+    var id = Number(ejecutar.dataset.ejecutarInforme);
+    try {
+      var resultado = await api(
+        "/api/proyectos/" + proyecto.id + "/informes/" + id + "/ejecutar", {method: "POST"});
+      pintarResultadoInforme(resultado);
+      limpiarMensaje("mensaje-informes");
+      document.getElementById("resultado-informe").scrollIntoView();
+    } catch (error) {
+      avisar("No se pudo ejecutar el informe: " + detalleError(error), "error", "mensaje-informes");
+    }
+    return;
+  }
+  if (borrar) {
+    var iid = Number(borrar.dataset.borrarInforme);
+    if (!window.confirm('¿Borrar el informe "' + borrar.dataset.nombreInforme + '"? Los datos no se tocan.')) return;
+    try {
+      await api("/api/proyectos/" + proyecto.id + "/informes/" + iid, {method: "DELETE"});
+      await cargarActivo();
+      avisar("Informe borrado.", "ok", "mensaje-informes");
+    } catch (error) {
+      avisar("No se pudo borrar el informe: " + detalleError(error), "error", "mensaje-informes");
+    }
+  }
+});
+
+/* ---------- Avisos ---------- */
+
+async function pintarAvisos() {
+  var proyecto = proyectoActivo();
+  if (!proyecto) {
+    document.getElementById("conflictos").innerHTML = '<p class="vacio">Sin proyecto activo.</p>';
+    document.getElementById("errores").innerHTML = "";
+    document.getElementById("ejecuciones").innerHTML = "";
+    return;
+  }
+  var resultados = await Promise.all([
+    api("/api/proyectos/" + proyecto.id + "/conflictos"),
+    api("/api/proyectos/" + proyecto.id + "/errores"),
+    api("/api/proyectos/" + proyecto.id + "/ejecuciones"),
+  ]);
+  var conflictos = resultados[0];
+  var errores = resultados[1];
+  var ejecuciones = resultados[2];
+  document.getElementById("conflictos").innerHTML = conflictos.length
+    ? tablaHtml(
+        [{campo: "id", etiqueta: "#", numero: true}, {campo: "tipo", etiqueta: "Tipo"},
+         {campo: "detalle", etiqueta: "Qué pasó"}],
+        conflictos)
+    : '<p class="vacio">Sin conflictos. Cuando un dato contradiga a uno guardado, '
+      + "aparecerá aquí para que lo decidas tú.</p>";
+  document.getElementById("errores").innerHTML = errores.length
+    ? tablaHtml(
+        [{campo: "id", etiqueta: "#", numero: true}, {campo: "fuente", etiqueta: "Fuente"},
+         {campo: "motivo", etiqueta: "Por qué no se cargó"}, {campo: "fila", etiqueta: "Fila", mono: true}],
+        errores)
+    : '<p class="vacio">Sin errores. Las filas que no se puedan cargar aparecerán aquí '
+      + "con su motivo, sin bloquear al resto.</p>";
+  document.getElementById("ejecuciones").innerHTML = tablaHtml(
     [{campo: "id", etiqueta: "#", numero: true}, {campo: "fuente", etiqueta: "Fuente"},
      {campo: "iniciada", etiqueta: "Iniciada"},
      {campo: "leidos", etiqueta: "Leídos", numero: true},
@@ -411,83 +1575,15 @@ async function cargarTodo() {
      {campo: "duplicados", etiqueta: "Duplicados", numero: true},
      {campo: "errores", etiqueta: "Errores", numero: true},
      {campo: "conflictos", etiqueta: "Conflictos", numero: true}],
-    ejecuciones, "Sin ejecuciones todavía. La primera sincronización quedará registrada aquí.");
-
-  var conflictos = await cargarJson("/conflictos");
-  document.getElementById("conflictos").innerHTML = conflictos.length
-    ? tabla(
-        [{campo: "id", etiqueta: "#", numero: true}, {campo: "tipo", etiqueta: "Tipo"},
-         {campo: "detalle", etiqueta: "Qué pasó"}],
-        conflictos)
-    : '<p class="vacio">Sin conflictos. Cuando un dato contradiga a uno guardado, '
-      + "aparecerá aquí para que lo decidas tú.</p>";
-
-  var errores = await cargarJson("/errores");
-  document.getElementById("errores").innerHTML = errores.length
-    ? tabla(
-        [{campo: "id", etiqueta: "#", numero: true}, {campo: "fuente", etiqueta: "Fuente"},
-         {campo: "motivo", etiqueta: "Por qué no se cargó"}, {campo: "fila", etiqueta: "Fila"}],
-        errores)
-    : '<p class="vacio">Sin errores. Las filas que no se puedan cargar aparecerán aquí '
-      + "con su motivo, sin bloquear al resto.</p>";
+    ejecuciones,
+    "Sin ejecuciones todavía. La primera ejecución quedará registrada aquí.");
 }
 
-function mostrarMensaje(texto, esError) {
-  var caja = document.getElementById("mensaje");
-  caja.className = "mensaje " + (esError ? "error" : "ok");
-  caja.textContent = texto;
-}
+/* ---------- Inicio ---------- */
 
-async function sincronizar(fuente) {
-  var botones = document.querySelectorAll("button");
-  botones.forEach(function (b) { b.disabled = true; });
-  mostrarMensaje("Sincronizando…", false);
-  try {
-    var ruta = fuente ? "/sincronizar?fuente=" + encodeURIComponent(fuente) : "/sincronizar";
-    var respuesta = await fetch(ruta, {method: "POST"});
-    if (!respuesta.ok) throw new Error("La sincronización devolvió " + respuesta.status);
-    var resultados = await respuesta.json();
-    var tablaSync = document.getElementById("tabla-sincronizacion");
-    tablaSync.hidden = false;
-    tablaSync.querySelector("tbody").innerHTML = resultados.map(function (r) {
-      return "<tr><td>" + esc(r.fuente) + "</td><td class=\"numero\">" + r.leidos
-        + "</td><td class=\"numero\">" + r.insertados + "</td><td class=\"numero\">"
-        + r.actualizados + "</td><td class=\"numero\">" + r.duplicados
-        + "</td><td class=\"numero\">" + r.errores + "</td><td class=\"numero\">"
-        + r.conflictos + "</td></tr>";
-    }).join("");
-    var insertados = resultados.reduce(function (s, r) { return s + r.insertados; }, 0);
-    var duplicados = resultados.reduce(function (s, r) { return s + r.duplicados; }, 0);
-    var errores = resultados.reduce(function (s, r) { return s + r.errores; }, 0);
-    var conflictos = resultados.reduce(function (s, r) { return s + r.conflictos; }, 0);
-    var texto = insertados === 0
-      ? "Nada nuevo: 0 insertados y " + duplicados + " duplicados, todo ya estaba cargado. "
-        + "Repetir no duplica nada."
-      : "Sincronización terminada: " + insertados + " insertados, "
-        + duplicados + " duplicados (ya estaban).";
-    if (errores || conflictos) {
-      texto += " Revisa los avisos: " + errores + " error(es) y " + conflictos + " conflicto(s).";
-    }
-    mostrarMensaje(texto, false);
-    await cargarTodo();
-  } catch (error) {
-    mostrarMensaje("No se pudo sincronizar: " + error.message, true);
-  } finally {
-    botones.forEach(function (b) { b.disabled = false; });
-  }
-}
-
-document.getElementById("btn-todo").addEventListener("click", function () { sincronizar(null); });
-document.getElementById("btn-csv").addEventListener("click", function () { sincronizar("csv"); });
-document.getElementById("btn-json").addEventListener("click", function () { sincronizar("json"); });
-document.getElementById("btn-api").addEventListener("click", function () { sincronizar("api"); });
-document.getElementById("btn-actualizar").addEventListener("click", function () {
-  cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
+cargarProyectos().catch(function (error) {
+  avisar("No se pudo cargar: " + detalleError(error), "error");
 });
-document.getElementById("filtro-clientes").addEventListener("input", pintarClientes);
-document.getElementById("filtro-pedidos").addEventListener("input", pintarPedidos);
-
-cargarTodo().catch(function (e) { mostrarMensaje("No se pudo cargar: " + e.message, true); });
 </script>
 </body>
 </html>

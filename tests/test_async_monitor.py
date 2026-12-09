@@ -1,26 +1,26 @@
-"""Pruebas del cliente API asíncrono, el monitor de tareas, la
-sincronización asíncrona y la exportación para hoja de cálculo.
+"""Pruebas del cliente API asíncrono, el monitor de tareas y la
+exportación genérica a CSV.
 
 Sin pytest-asyncio: las corrutinas se ejecutan con `asyncio.run` en
 tests síncronos. El cliente HTTP se prueba con `httpx.MockTransport`,
-sin red real.
+sin red real. La sincronización asíncrona desde una API real no está
+conectada al motor genérico en 0.2.0 (esta fase solo usa archivos y la
+API simulada del ejemplo); el adaptador sigue aquí y se prueba solo.
 """
 
 from __future__ import annotations
 
 import asyncio
-import csv
 from pathlib import Path
 
 import httpx
 import pytest
 
-from integracion_etl.dominio import Cliente, Pedido
+from integracion_etl.dominio import Campo, Proyecto, TablaDestino
 from integracion_etl.fuentes import ApiHttpFuenteAsync
-from integracion_etl.informes import exportar_hoja_csv
+from integracion_etl.informes import exportar_tabla_csv
 from integracion_etl.monitor import MonitorTareas
 from integracion_etl.persistencia import RepositorioSql, crear_engine
-from integracion_etl.servicios import Sincronizador
 
 
 @pytest.fixture
@@ -78,34 +78,6 @@ def _fuente_ok() -> ApiHttpFuenteAsync:
             }
         ),
     )
-
-
-class FuenteAsyncFalsa:
-    """Fuente asíncrona en memoria para las pruebas."""
-
-    nombre = "api"
-
-    def __init__(self, clientes: list[dict], pedidos: list[dict]) -> None:
-        self._clientes = clientes
-        self._pedidos = pedidos
-
-    async def obtener_clientes(self) -> list[dict]:
-        return list(self._clientes)
-
-    async def obtener_pedidos(self) -> list[dict]:
-        return list(self._pedidos)
-
-
-class FuenteAsyncRota:
-    """Fuente asíncrona que siempre falla al leer."""
-
-    nombre = "api"
-
-    async def obtener_clientes(self) -> list[dict]:
-        raise httpx.ConnectError("sin conexión", request=httpx.Request("GET", "/clientes"))
-
-    async def obtener_pedidos(self) -> list[dict]:
-        return []
 
 
 def test_cliente_async_combina_clientes_y_pedidos_con_tipo() -> None:
@@ -173,6 +145,23 @@ def test_cliente_async_no_reintenta_ante_404() -> None:
     assert llamadas["n"] == 1
 
 
+def test_registros_de_la_api_pasan_la_validacion_de_la_tabla() -> None:
+    """Los registros que devuelve la API se validan con la tabla destino."""
+    tabla = TablaDestino(
+        nombre="clientes",
+        campos=[
+            Campo(nombre="nombre", tipo="texto", obligatorio=True),
+            Campo(nombre="email", tipo="texto", obligatorio=True, formato="email"),
+            Campo(nombre="dni", tipo="texto", formato="dni"),
+        ],
+        clave=["email"],
+    )
+    registros = asyncio.run(_fuente_ok().leer())
+    clientes = [r for r in registros if r["tipo"] == "cliente"]
+    assert tabla.validar_registro(clientes[0])["email"] == "ana@example.com"
+    assert tabla.validar_registro(clientes[1])["dni"] is None
+
+
 def test_monitor_transiciones_y_progreso() -> None:
     monitor = MonitorTareas()
     monitor.crear("sync", "Sincronización de prueba", total=4)
@@ -208,92 +197,31 @@ def test_monitor_fallar_guarda_el_motivo() -> None:
     assert estado["duracion_segundos"] is not None
 
 
-def test_sincronizacion_async_registra_progreso_y_resumen(
-    repo: RepositorioSql,
-) -> None:
-    monitor = MonitorTareas()
-    fuente = FuenteAsyncFalsa(CLIENTES, PEDIDOS)
-    ejecucion = asyncio.run(Sincronizador(repo).sincronizar_async(fuente, monitor=monitor))
-    assert ejecucion.leidos == 4
-    assert ejecucion.insertados == 4
-    assert ejecucion.actualizados == 0
-    assert ejecucion.conflictos == 0
-    assert ejecucion.errores == 0
-    assert repo.contar_clientes() == 2
-    assert repo.contar_pedidos() == 2
-    estado = monitor.estado("sincronizacion")
-    assert estado["estado"] == "completada"
-    assert estado["progreso"] == 1.0
-    assert estado["avanzados"] == 4
-    assert estado["total"] == 4
-
-
-def test_sincronizacion_async_es_idempotente(repo: RepositorioSql) -> None:
-    sincronizador = Sincronizador(repo)
-    fuente = FuenteAsyncFalsa(CLIENTES, PEDIDOS)
-    primera = asyncio.run(sincronizador.sincronizar_async(fuente))
-    segunda = asyncio.run(sincronizador.sincronizar_async(fuente))
-    assert primera.insertados == 4
-    assert segunda.insertados == 0
-    assert segunda.duplicados == 4
-    assert repo.contar_clientes() == 2
-    assert repo.contar_pedidos() == 2
-
-
-def test_sincronizacion_async_con_fuente_rota_marca_el_monitor(
-    repo: RepositorioSql,
-) -> None:
-    monitor = MonitorTareas()
-    ejecucion = asyncio.run(
-        Sincronizador(repo).sincronizar_async(FuenteAsyncRota(), monitor=monitor)
+def test_exportar_tabla_csv_generica(repo: RepositorioSql, tmp_path: Path) -> None:
+    proyecto = Proyecto(
+        nombre="Clientes",
+        tablas=[
+            TablaDestino(
+                nombre="clientes",
+                campos=[
+                    Campo(nombre="nombre", tipo="texto", obligatorio=True),
+                    Campo(nombre="email", tipo="texto", obligatorio=True, formato="email"),
+                    Campo(nombre="fecha_alta", tipo="fecha"),
+                ],
+                clave=["email"],
+            )
+        ],
     )
-    assert ejecucion.errores == 1
-    estado = monitor.estado("sincronizacion")
-    assert estado["estado"] == "fallida"
-    assert estado["error"]
-
-
-def test_exportar_hoja_csv_con_cabeceras_correctas(tmp_path: Path) -> None:
-    clientes = [
-        Cliente(
-            nombre="Ana",
-            email="ana@example.com",
-            dni="11223344B",
-            telefono="600111222",
-            fecha_alta="2026-01-05",
-        )
-    ]
-    pedidos = [
-        Pedido(
-            id_externo="P1",
-            cliente_email="ana@example.com",
-            fecha="2026-01-10",
-            importe="25.50",
-            canal="web",
-            fuente="api",
-            estado="pagado",
-        )
-    ]
-    rutas = exportar_hoja_csv(tmp_path, clientes, pedidos)
-    with rutas["clientes"].open(newline="", encoding="utf-8") as fichero:
-        filas = list(csv.DictReader(fichero))
-    assert list(filas[0].keys()) == ["nombre", "email", "dni", "telefono", "fecha_alta"]
-    assert filas[0] == {
-        "nombre": "Ana",
-        "email": "ana@example.com",
-        "dni": "11223344B",
-        "telefono": "600111222",
-        "fecha_alta": "2026-01-05",
-    }
-    with rutas["pedidos"].open(newline="", encoding="utf-8") as fichero:
-        filas = list(csv.DictReader(fichero))
-    assert list(filas[0].keys()) == [
-        "id_externo",
-        "cliente_email",
-        "fecha",
-        "importe",
-        "canal",
-        "estado",
-    ]
-    assert filas[0]["importe"] == "25.50"
-    assert filas[0]["canal"] == "web"
+    repo.crear_proyecto(proyecto)
+    tabla = proyecto.tabla_por_nombre("clientes")
+    repo.insertar_registro(
+        proyecto.id,
+        tabla,
+        tabla.validar_registro(
+            {"nombre": "Ana", "email": "ana@example.com", "fecha_alta": "2026-01-05"}
+        ),
+    )
+    ruta = exportar_tabla_csv(repo, proyecto.id, tabla, tmp_path / "clientes.csv")
+    lineas = ruta.read_text(encoding="utf-8").splitlines()
+    assert lineas[0] == "nombre,email,fecha_alta"
+    assert lineas[1] == "Ana,ana@example.com,2026-01-05"

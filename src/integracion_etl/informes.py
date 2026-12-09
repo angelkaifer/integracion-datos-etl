@@ -1,166 +1,191 @@
-"""Informes: ventas por mes/canal, clientes nuevos y errores.
+"""Constructor de informes genérico y exportación a CSV.
 
-Las agregaciones trabajan sobre objetos de dominio (nunca SQL directo),
-así los mismos cálculos sirven para cualquier repositorio. La salida es
-CSV (para hojas de cálculo) y HTML (para enviar o publicar al cliente).
+El usuario define el informe: tabla, agrupar por 0-2 campos, medir
+(recuento, suma, media, mínimo o máximo de un campo numérico) y
+filtrar por campo. Todo se calcula en Python sobre las filas de la
+tabla destino real (nunca se concatena SQL con lo que escribe el
+usuario: los campos y operadores se validan contra la definición de
+la tabla). La salida es una tabla de resultados y su CSV.
 """
 
 from __future__ import annotations
 
 import csv
-import html
-from collections import defaultdict
+import io
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .dominio import Cliente, ErrorImportacion, Pedido
-from .puertos import Repositorio
+from .dominio import InformeGuardado, TablaDestino
+from .persistencia import RepositorioSql, serializar_valor
+
+OPERADORES_FILTRO = ("igual", "distinto", "mayor_que", "menor_que", "entre", "contiene")
 
 
-def ventas_por_mes_canal(pedidos: list[Pedido]) -> list[dict]:
-    """Ventas agregadas por mes y canal, ordenadas cronológicamente."""
-    acumulado: dict[tuple[str, str], dict] = {}
-    for pedido in pedidos:
-        clave = (pedido.mes, pedido.canal)
-        fila = acumulado.setdefault(
-            clave, {"mes": pedido.mes, "canal": pedido.canal, "pedidos": 0, "total": Decimal("0")}
+def _etiqueta_grupo(tabla: TablaDestino, campo: str, valor: object) -> str:
+    """Etiqueta de un grupo: las fechas se agrupan por mes (AAAA-MM)."""
+    if valor is None:
+        return "sin valor"
+    if tabla.campo(campo).tipo == "fecha" and isinstance(valor, date):
+        return valor.strftime("%Y-%m")
+    return str(serializar_valor(valor))
+
+
+def _pasa_filtro(tabla: TablaDestino, registro: dict, filtro: dict) -> bool:
+    """¿Pasa el registro este filtro? Operador y valor ya validados."""
+    campo = filtro["campo"]
+    operador = filtro["operador"]
+    valor = registro.get(campo)
+    if valor is None:
+        return False
+    objetivo = filtro["valor"]
+    if operador == "contiene":
+        return str(objetivo).lower() in str(valor).lower()
+    if operador == "entre":
+        return objetivo <= valor <= filtro["valor_hasta"]
+    if operador == "igual":
+        return valor == objetivo
+    if operador == "distinto":
+        return valor != objetivo
+    if operador == "mayor_que":
+        return valor > objetivo
+    return valor < objetivo
+
+
+def _convertir_filtro(tabla: TablaDestino, filtro: dict) -> dict:
+    """Valida un filtro y convierte sus valores al tipo del campo.
+
+    `filtro` es {"campo", "operador", "valor", "valor_hasta"?}. Devuelve
+    el filtro con los valores ya convertidos (Decimal, date o texto).
+    Lanza ValueError si el campo no existe, el operador no es válido o
+    el valor no se puede convertir.
+    """
+    campo = tabla.campo(filtro.get("campo"))
+    operador = filtro.get("operador")
+    if operador not in OPERADORES_FILTRO:
+        raise ValueError(f"filtro: operador desconocido {operador!r} (usa {OPERADORES_FILTRO})")
+    if "valor" not in filtro:
+        raise ValueError("filtro: falta el valor con el que comparar")
+    bruto = {"campo": campo.nombre, "operador": operador}
+    if campo.tipo == "numero":
+        from . import validaciones as v
+
+        bruto["valor"] = v.validar_decimal(filtro["valor"], campo.nombre)
+        if operador == "entre":
+            bruto["valor_hasta"] = v.validar_decimal(filtro.get("valor_hasta"), campo.nombre)
+    elif campo.tipo == "fecha":
+        from . import validaciones as v
+
+        bruto["valor"] = v.validar_fecha(filtro["valor"], campo.nombre)
+        if operador == "entre":
+            bruto["valor_hasta"] = v.validar_fecha(filtro.get("valor_hasta"), campo.nombre)
+    elif campo.tipo == "booleano":
+        from . import validaciones as v
+
+        bruto["valor"] = v.validar_booleano(filtro["valor"], campo.nombre)
+        if operador == "entre":
+            raise ValueError("filtro entre: no tiene sentido para un campo sí/no")
+    else:
+        bruto["valor"] = str(filtro["valor"])
+        if operador == "entre":
+            bruto["valor_hasta"] = str(filtro.get("valor_hasta"))
+    if operador in ("mayor_que", "menor_que", "entre") and campo.tipo == "texto":
+        raise ValueError(
+            f"filtro {operador}: no tiene sentido para el campo de texto {campo.nombre!r}"
         )
-        fila["pedidos"] += 1
-        fila["total"] += pedido.importe
-    filas = sorted(acumulado.values(), key=lambda f: (f["mes"], f["canal"]))
-    return [{**f, "total": f"{f['total']:.2f}"} for f in filas]
+    return bruto
 
 
-def clientes_nuevos_por_mes(clientes: list[Cliente]) -> list[dict]:
-    """Clientes nuevos por mes de alta (sin fecha se agrupan en 'sin fecha')."""
-    conteo: dict[str, int] = defaultdict(int)
-    for cliente in clientes:
-        mes = cliente.fecha_alta.strftime("%Y-%m") if cliente.fecha_alta else "sin fecha"
-        conteo[mes] += 1
-    return [{"mes": mes, "clientes_nuevos": conteo[mes]} for mes in sorted(conteo)]
+def _medir(medida: str, valores: list[Decimal | None]) -> object:
+    """Aplica la medida a los valores numéricos (None se ignora)."""
+    numeros = [v for v in valores if v is not None]
+    if medida == "recuento":
+        return len(valores)
+    if not numeros:
+        return "0.00" if medida in ("suma", "media") else ""
+    if medida == "suma":
+        return f"{sum(numeros):.2f}"
+    if medida == "media":
+        return f"{sum(numeros) / len(numeros):.2f}"
+    if medida == "min":
+        return f"{min(numeros):.2f}"
+    return f"{max(numeros):.2f}"
 
 
-def resumen_errores(errores: list[ErrorImportacion]) -> list[dict]:
-    """Errores de importación agrupados por fuente y motivo."""
-    conteo: dict[tuple[str, str], int] = defaultdict(int)
-    for error in errores:
-        conteo[(error.fuente, error.motivo)] += 1
-    return [
-        {"fuente": fuente, "motivo": motivo, "veces": veces}
-        for (fuente, motivo), veces in sorted(conteo.items())
-    ]
+def ejecutar_informe(
+    repositorio: RepositorioSql,
+    proyecto_id: int,
+    tabla: TablaDestino,
+    informe: InformeGuardado,
+) -> dict:
+    """Ejecuta un informe guardado (o ad hoc) y devuelve columnas y filas.
+
+    `filas` es una lista de diccionarios con una clave por columna de
+    agrupación y una última columna con la medida. Las fechas se
+    agrupan por mes; los registros sin valor en un campo de agrupación
+    caen en el grupo "sin valor".
+    """
+    for campo in informe.agrupar_por:
+        tabla.campo(campo)
+    if informe.campo_medida is not None:
+        campo_medida = tabla.campo(informe.campo_medida)
+        if campo_medida.tipo != "numero":
+            raise ValueError(
+                f"medida: el campo {informe.campo_medida!r} no es numérico, "
+                "no se puede sumar ni promediar"
+            )
+    filtros = [_convertir_filtro(tabla, f) for f in informe.filtros]
+    registros = repositorio.listar_registros(proyecto_id, tabla)
+    grupos: dict[tuple, list[dict]] = {}
+    for registro in registros:
+        if not all(_pasa_filtro(tabla, registro, f) for f in filtros):
+            continue
+        clave = tuple(
+            _etiqueta_grupo(tabla, campo, registro.get(campo)) for campo in informe.agrupar_por
+        )
+        grupos.setdefault(clave, []).append(registro)
+    columnas = list(informe.agrupar_por) + [informe.medida]
+    filas: list[dict] = []
+    for clave in sorted(grupos):
+        grupo = grupos[clave]
+        if informe.medida == "recuento":
+            valor = _medir("recuento", [None] * len(grupo))
+        else:
+            valor = _medir(
+                informe.medida,
+                [r.get(informe.campo_medida) for r in grupo],
+            )
+        fila = dict(zip(informe.agrupar_por, clave))
+        fila[informe.medida] = valor
+        filas.append(fila)
+    return {"columnas": columnas, "filas": filas}
 
 
-def _escribir_csv(ruta: Path, campos: list[str], filas: list[dict]) -> None:
-    with ruta.open("w", newline="", encoding="utf-8") as fichero:
+def informe_a_csv(resultado: dict) -> str:
+    """El resultado de ejecutar_informe como texto CSV."""
+    salida = io.StringIO()
+    escritor = csv.DictWriter(salida, fieldnames=resultado["columnas"])
+    escritor.writeheader()
+    escritor.writerows(resultado["filas"])
+    return salida.getvalue()
+
+
+def exportar_tabla_csv(
+    repositorio: RepositorioSql, proyecto_id: int, tabla: TablaDestino, ruta: str | Path
+) -> Path:
+    """Exporta todos los registros de una tabla destino a un CSV."""
+    destino = Path(ruta)
+    campos = [campo.nombre for campo in tabla.campos]
+    with destino.open("w", newline="", encoding="utf-8") as fichero:
         escritor = csv.DictWriter(fichero, fieldnames=campos)
         escritor.writeheader()
-        escritor.writerows(filas)
-
-
-def _tabla_html(titulo: str, campos: list[str], filas: list[dict]) -> str:
-    celdas = "".join(f"<th>{html.escape(c)}</th>" for c in campos)
-    cuerpo = "".join(
-        "<tr>" + "".join(f"<td>{html.escape(str(f.get(c, '')))}</td>" for c in campos) + "</tr>"
-        for f in filas
-    )
-    encabezado = f"<h2>{html.escape(titulo)}</h2>"
-    return f"{encabezado}<table><thead><tr>{celdas}</tr></thead><tbody>{cuerpo}</tbody></table>"
-
-
-def exportar_hoja_csv(
-    ruta: str | Path, clientes: list[Cliente], pedidos: list[Pedido]
-) -> dict[str, Path]:
-    """Exporta clientes y pedidos en CSV listos para una hoja de cálculo.
-
-    `ruta` es el directorio de salida; genera `clientes.csv` (nombre,
-    email, dni, telefono, fecha_alta) y `pedidos.csv` (id_externo,
-    cliente_email, fecha, importe, canal, estado), con cabeceras claras
-    y una fila por registro, pensados para abrirse directamente en
-    Excel o Google Sheets. Devuelve nombre -> ruta generada.
-    """
-    destino = Path(ruta)
-    destino.mkdir(parents=True, exist_ok=True)
-    rutas: dict[str, Path] = {}
-    filas_clientes = [
-        {
-            "nombre": c.nombre,
-            "email": c.email,
-            "dni": c.dni or "",
-            "telefono": c.telefono or "",
-            "fecha_alta": c.fecha_alta.isoformat() if c.fecha_alta else "",
-        }
-        for c in clientes
-    ]
-    ruta_clientes = destino / "clientes.csv"
-    _escribir_csv(
-        ruta_clientes,
-        ["nombre", "email", "dni", "telefono", "fecha_alta"],
-        filas_clientes,
-    )
-    rutas["clientes"] = ruta_clientes
-    filas_pedidos = [
-        {
-            "id_externo": p.id_externo,
-            "cliente_email": p.cliente_email,
-            "fecha": p.fecha.isoformat(),
-            "importe": f"{p.importe:.2f}",
-            "canal": p.canal,
-            "estado": p.estado,
-        }
-        for p in pedidos
-    ]
-    ruta_pedidos = destino / "pedidos.csv"
-    _escribir_csv(
-        ruta_pedidos,
-        ["id_externo", "cliente_email", "fecha", "importe", "canal", "estado"],
-        filas_pedidos,
-    )
-    rutas["pedidos"] = ruta_pedidos
-    return rutas
-
-
-def generar_informes(repositorio: Repositorio, salida: str | Path) -> dict[str, Path]:
-    """Genera los tres informes en CSV y uno combinado en HTML.
-
-    Devuelve un diccionario nombre -> ruta generada.
-    """
-    destino = Path(salida)
-    destino.mkdir(parents=True, exist_ok=True)
-    clientes = repositorio.listar_clientes()
-    pedidos = repositorio.listar_pedidos()
-    errores = repositorio.listar_errores()
-
-    ventas = ventas_por_mes_canal(pedidos)
-    nuevos = clientes_nuevos_por_mes(clientes)
-    resumen = resumen_errores(errores)
-
-    rutas: dict[str, Path] = {}
-    for nombre, campos, filas in [
-        ("ventas_mes_canal", ["mes", "canal", "pedidos", "total"], ventas),
-        ("clientes_nuevos", ["mes", "clientes_nuevos"], nuevos),
-        ("errores_importacion", ["fuente", "motivo", "veces"], resumen),
-    ]:
-        ruta = destino / f"{nombre}.csv"
-        _escribir_csv(ruta, campos, filas)
-        rutas[nombre] = ruta
-
-    total_ventas = sum(Decimal(f["total"]) for f in ventas)
-    cuerpo_html = f"""<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8">
-<title>Informe de integración de datos</title>
-<style>body{{font-family:sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}}
-table{{border-collapse:collapse;width:100%;margin-bottom:2rem}}
-th,td{{border:1px solid #ccc;padding:.4rem .6rem;text-align:left}}
-th{{background:#eee}}</style></head><body>
-<h1>Informe de integración de datos</h1>
-<p>Clientes: {len(clientes)} &middot; Pedidos: {len(pedidos)} &middot;
-Ventas totales: {total_ventas:.2f} &euro; &middot; Errores: {len(errores)}</p>
-{_tabla_html("Ventas por mes y canal", ["mes", "canal", "pedidos", "total"], ventas)}
-{_tabla_html("Clientes nuevos por mes", ["mes", "clientes_nuevos"], nuevos)}
-{_tabla_html("Errores de importación", ["fuente", "motivo", "veces"], resumen)}
-</body></html>"""
-    ruta_html = destino / "informe.html"
-    ruta_html.write_text(cuerpo_html, encoding="utf-8")
-    rutas["informe_html"] = ruta_html
-    return rutas
+        for registro in repositorio.listar_registros(proyecto_id, tabla):
+            escritor.writerow(
+                {
+                    campo: ""
+                    if registro.get(campo) is None
+                    else serializar_valor(registro.get(campo))
+                    for campo in campos
+                }
+            )
+    return destino

@@ -268,3 +268,118 @@ servidor parado y base eliminada tras la prueba):
 Pendiente (sin probar): clic real en un navegador (verificado HTML +
 endpoints con curl y TestClient); `iniciar.bat` con doble clic real
 en Windows; Postgres real y Docker, como antes.
+
+## Versión 0.2.0: ETL genérico (2026-12-09)
+
+Cambio pedido por Angel: el ETL ya no es solo para clientes y pedidos.
+Ahora el usuario configura su tabla destino, sube archivos CSV, JSON o
+Excel, mapea sus columnas, une por la clave que elija y construye sus
+propios informes. Plan en `workspace/your_files/plan-etl-generico.md`,
+aprobado por Angel ("Adelante") con las 4 decisiones: informes guardados
+con nombre sí, ambas reglas de fusión sí, solo archivos en esta fase
+(la API simulada se conserva como fuente del ejemplo), ejemplo
+precargado sí.
+
+Qué cambió:
+- Dominio genérico (`dominio.py`): Proyecto, TablaDestino, Campo
+  (texto/numero/fecha/booleano, formato email/DNI, mínimo para numero),
+  Fuente, RutaFuente (mapeo + filtro opcional por columna), InformeGuardado.
+- Persistencia (`persistencia.py`): definiciones en tablas fijas
+  `etl_*`; datos de cada tabla destino en una tabla real propia
+  (`datos_p<proyecto>_<tabla>`), creada dinámicamente con SQLAlchemy
+  Core. SQLite por defecto, Postgres con la misma URL.
+- Motor genérico (`servicios.py`): mismo ciclo que antes (normalizar,
+  validar por tipos, deduplicar por clave, conflictos, errores por
+  fila, auditoría, idempotencia) sobre registros genéricos. Dos reglas
+  de fusión: rellenar_huecos (con conflictos) y ultimo_manda.
+- Fuentes por bytes (`fuentes.py`): CSV, JSON, Excel (openpyxl) y API
+  simulada, con vista previa de columnas. Dependencias nuevas:
+  openpyxl y python-multipart (ambas gratuitas).
+- Constructor de informes (`informes.py`): agrupar por 0-2 campos
+  (fechas por mes), medir (recuento, suma, media, min, max), filtrar
+  (igual, distinto, mayor/menor que, entre, contiene), exportar CSV y
+  guardar con nombre. Sin SQL escrito por el usuario.
+- API nueva (`api.py`): proyectos, tablas, fuentes (subida multipart +
+  vista previa), rutas de mapeo, ejecutar, registros, ejecuciones,
+  conflictos, errores, informes (crear, ejecutar ad hoc y guardado,
+  exportar, borrar). Se conserva `POST /sincronizar` como atajo del
+  ejemplo. La interfaz conserva la identidad de sala de control de
+  datos y se reorganiza en Proyectos → Tabla destino → Fuentes y
+  mapeo → Ejecutar → Datos → Constructor de informes → Avisos.
+- CLI nueva (`cli.py`): sincronizar, proyectos, ejecutar, exportar,
+  ejecuciones. Se retiran importar, informar y sincronizar-api.
+- Ejemplo precargado (`servicios.sembrar_ejemplo`): clientes (clave
+  email) y pedidos (clave id_externo), 3 fuentes y 2 informes
+  guardados (ventas por mes y canal, clientes nuevos por mes).
+
+Cambios de comportamiento documentados (deliberados):
+- Las tablas son independientes: un pedido ya no crea un cliente
+  mínimo. Por eso `examples/api_simulada.json` incluye ahora
+  explícitamente a "Nueva Cliente" (nueva.cliente@example.com), que
+  antes solo existía como cliente mínimo creado por el pedido PED-006.
+  Los resultados totales no cambian: 6 clientes, 6 pedidos, 621,39 €.
+- La API simulada inserta ahora 3 registros (2 clientes + 1 pedido)
+  en vez de 2 (antes el cliente de PED-006 no contaba ahí).
+- La detección de conflictos es solo por clave: mismo email con DNI
+  distinto sigue siendo conflicto (la clave es el email), pero mismo
+  DNI con email distinto ya no se detecta como conflicto (son dos
+  claves distintas). Si hace falta, el DNI puede formar parte de una
+  clave compuesta.
+- La sincronización asíncrona desde API real (`sincronizar_async`)
+  no está conectada al motor genérico en 0.2.0; el adaptador
+  `ApiHttpFuenteAsync` y `MonitorTareas` siguen en el proyecto y
+  probados.
+- Los informes se calculan en Python sobre las filas de la tabla
+  destino (portable SQLite/Postgres); para volúmenes muy grandes, el
+  siguiente paso sería agregar en SQL.
+
+Verificación del motor (base temporal, sin interfaz):
+- `POST /sincronizar` equivalente (ejecutar proyecto de ejemplo):
+  CSV 4 / JSON 5 / API 3 insertados; 6 clientes, 6 pedidos,
+  1 conflicto, 2 errores; informe de ventas 6 filas que suman
+  621,39 €; 2ª pasada 0 insertados (idempotente).
+
+Verificación en vivo 0.2.0 (puerto 8143, base temporal /tmp/vivo-etl.db,
+servidor parado y base eliminada tras la prueba):
+- `GET /` 200 con el HTML nuevo (Centro de control, Cómo fluyen los
+  datos, Proyectos, Constructor de informes, Un conflicto no es un
+  error tuyo).
+- `GET /api/proyectos` 200: proyecto de ejemplo id 1 con tablas
+  clientes y pedidos.
+- `POST /sincronizar`: CSV 4 / JSON 5 / API 3 insertados; estado 6
+  clientes, 6 pedidos, 3 ejecuciones, 1 conflicto, 2 errores.
+- Informe guardado "Ventas por mes y canal": 6 filas que suman
+  621,39 €. 2ª `POST /sincronizar`: 0 insertados.
+- Proyecto nuevo "Inventario de tiendas" creado SOLO con la API (como
+  haría la interfaz): tabla productos con clave compuesta
+  (tienda, codigo) y regla rellenar_huecos; 3 archivos subidos (CSV
+  con columna "nota" no mapeada, JSON con columna "cod" mapeada a
+  "codigo", Excel con stock/disponible); ejecución: CSV 2 insertados
+  (columna ignorada: nota), JSON 2 insertados, Excel 0 insertados y
+  3 actualizados (rellenó los huecos de stock y disponible).
+  Datos unidos: 4 productos (Sevilla A1/A2, Madrid A1/A3; Sevilla A1
+  y Madrid A1 son distintos por la clave compuesta). Informe guardado
+  "Precio medio por tienda": Madrid 1,05 €, Sevilla 1,15 €; exportar
+  CSV 200. 2ª ejecución: 0 insertados, 7 duplicados.
+- CLI: `etl sincronizar` dos veces sobre base temporal (2ª vez 0
+  insertados), `etl proyectos` lista el ejemplo, `etl exportar
+  --tabla pedidos` genera el CSV (6 filas).
+- Tests: 28 passed, 0 fallos; ruff check y ruff format limpios.
+- Interfaz verificada con TestClient (todos los literales del
+  rediseño presentes) y con curl en vivo; clic real en navegador y
+  doble clic real de `iniciar.bat` en Windows siguen sin probarse
+  (no hay Windows en la VM), igual que Postgres real y Docker.
+- Incidencia en la verificación: el primer PUT de rutas del proyecto
+  de inventario se envió con el cuerpo envuelto en {"rutas": [...]}
+  y devolvió 422 (el endpoint espera la lista directamente); con el
+  cuerpo correcto, el mapeo se guardó. No es un fallo de la API, es
+  un error en la llamada de prueba; la interfaz envía la lista.
+- Limpieza: se paró un uvicorn antiguo (PID 4838, puerto 8143) que
+  servía la versión 0.1.0 anterior a esta tarea; el servidor de la
+  prueba en vivo se paró y se borraron las bases temporales.
+
+Pendiente / no verificado (0.2.0):
+- `docker compose up` y Postgres real, como antes.
+- `iniciar.bat` con doble clic real en Windows.
+- Clic real en el navegador sobre la interfaz nueva (verificados HTML
+  + todos los endpoints que usa la UI, con curl y TestClient).

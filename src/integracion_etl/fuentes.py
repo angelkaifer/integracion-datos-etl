@@ -118,6 +118,87 @@ class ApiHttpFuente:
         return registros
 
 
+def detectar_formato(nombre_archivo: str) -> str:
+    """Formato de un archivo subido según su extensión."""
+    nombre = nombre_archivo.lower()
+    if nombre.endswith(".csv"):
+        return "csv"
+    if nombre.endswith(".json"):
+        return "json"
+    if nombre.endswith((".xlsx", ".xls")):
+        return "excel"
+    raise ValueError(f"formato no admitido: {nombre_archivo!r} (usa CSV, JSON o Excel .xlsx)")
+
+
+def leer_registros(contenido: bytes, formato: str) -> list[dict]:
+    """Lee los registros brutos de un archivo ya subido (en memoria).
+
+    CSV: primera fila con cabecera. JSON: una lista de objetos. Excel:
+    primera hoja, primera fila con cabecera. API: el fixture de la API
+    simulada (objeto con "clientes" y "pedidos"), cada registro con su
+    "tipo". Las celdas vacías de Excel llegan como "".
+    """
+    if formato == "csv":
+        texto = contenido.decode("utf-8-sig")
+        import io
+
+        return [dict(fila) for fila in csv.DictReader(io.StringIO(texto))]
+    if formato == "json":
+        datos = json.loads(contenido.decode("utf-8-sig"))
+        if not isinstance(datos, list):
+            raise ValueError("JSON: se esperaba una lista de objetos, no un objeto")
+        return [dict(registro) for registro in datos]
+    if formato == "excel":
+        import io
+
+        from openpyxl import load_workbook
+
+        libro = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
+        hoja = libro.active
+        filas = list(hoja.iter_rows(values_only=True))
+        if not filas:
+            return []
+        cabeceras = [str(c).strip() if c is not None else "" for c in filas[0]]
+        registros = []
+        for fila in filas[1:]:
+            if all(v is None or str(v).strip() == "" for v in fila):
+                continue
+            registros.append(
+                {
+                    cabecera: ("" if valor is None else valor)
+                    for cabecera, valor in zip(cabeceras, fila)
+                    if cabecera
+                }
+            )
+        return registros
+    if formato == "api":
+        datos = json.loads(contenido.decode("utf-8-sig"))
+        registros: list[dict] = []
+        for cliente in datos.get("clientes", []):
+            registros.append({"tipo": "cliente", **cliente})
+        for pedido in datos.get("pedidos", []):
+            registros.append({"tipo": "pedido", **pedido})
+        return registros
+    raise ValueError(f"formato desconocido: {formato!r}")
+
+
+def columnas_y_vista_previa(
+    contenido: bytes, formato: str, filas_previa: int = 3
+) -> tuple[list[str], list[dict]]:
+    """Columnas detectadas y primeras filas de un archivo subido.
+
+    Sirve para la vista previa antes de mapear: el usuario ve qué
+    columnas trae el archivo y cómo son los datos.
+    """
+    registros = leer_registros(contenido, formato)
+    columnas: list[str] = []
+    for registro in registros:
+        for columna in registro:
+            if columna not in columnas:
+                columnas.append(columna)
+    return columnas, registros[:filas_previa]
+
+
 def fuente_desde_nombre(
     nombre: str, ruta: str | Path
 ) -> FuenteCsv | FuenteJson | FuenteApiSimulada:
