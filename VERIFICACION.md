@@ -383,3 +383,69 @@ Pendiente / no verificado (0.2.0):
 - `iniciar.bat` con doble clic real en Windows.
 - Clic real en el navegador sobre la interfaz nueva (verificados HTML
   + todos los endpoints que usa la UI, con curl y TestClient).
+
+## Corrección 2026-12-09: editar y borrar proyectos y tablas destino
+
+Problema reportado por Angel: la interfaz no tenía opción a editar ni
+eliminar, ni las tablas destino ni los proyectos.
+
+Qué se añadió:
+
+- **Proyectos**: botón Editar en cada tarjeta (cambia nombre y
+  descripción con el mismo formulario de creación, con Cancelar) y
+  botón Borrar, que pide confirmación explicando qué se borra con él:
+  sus tablas destino y sus datos, sus fuentes y mapeos, sus informes
+  guardados y su historial de ejecuciones.
+- **Tablas destino**: botones Editar y Borrar en cada ficha. Editar
+  reutiliza el formulario de añadir tabla rellenado con la definición
+  actual: cambia el nombre, añade o quita campos y cambia la clave y
+  la regla de fusión. Si se quita un campo con datos o se cambia la
+  clave, la interfaz avisa antes de confirmar (qué datos se pierden y
+  que la nueva clave solo se aplica en las próximas ejecuciones). No se
+  puede dejar la tabla sin campos ni sin clave: la API lo rechaza
+  con 400. Borrar pide confirmación explicando que se borran la tabla,
+  sus datos, las rutas de mapeo que la alimentan y los informes
+  guardados sobre ella. Los botones de borrar van en rojo, distintos
+  de los de editar.
+- **API**: `PUT /api/proyectos/{id}` (nombre y descripción),
+  `PUT /api/proyectos/{id}/tablas/{tabla_id}` (definición completa;
+  devuelve la tabla y los avisos de lo perdido) y
+  `DELETE /api/proyectos/{id}/tablas/{tabla_id}`. Errores claros: 404
+  si el proyecto o la tabla no existen, 400 si la edición dejaría la
+  tabla inválida (sin campos, sin clave, clave con campo inexistente,
+  nombre repetido con otra tabla). Sin SQL escrito por el usuario.
+- **Borrado en cascada**: al borrar una tabla se borra su tabla física
+  de datos, las rutas que la alimentaban (y las fuentes que se quedan
+  sin rutas) y los informes guardados sobre ella; el historial de
+  ejecuciones del proyecto se conserva. Al editar una tabla, la tabla
+  física se renombra si cambió el nombre, se añaden columnas para los
+  campos nuevos y se eliminan las de los campos quitados; las rutas
+  pierden las entradas de esos campos y los informes que los usaban se
+  borran. Si se borra el proyecto de ejemplo, la interfaz queda en un
+  estado válido (sin proyecto seleccionado roto, con opción de crear
+  uno nuevo); el ejemplo se puede borrar como cualquier otro proyecto.
+
+Verificación:
+
+- Tests: 37 passed, 0 fallos (28 anteriores + 9 nuevos en
+  `tests/test_edicion.py`: editar proyecto, errores 404/400, editar
+  tabla con renombrado y campos, cambio de clave, tabla inválida,
+  nombre repetido, borrado en cascada de tabla y de proyecto, botones
+  en la interfaz); ruff check y ruff format limpios.
+- En vivo (puerto 8150, base temporal, servidor parado y base borrada
+  tras la prueba): proyecto de prueba creado solo con la API, CSV con
+  2 registros ejecutado (2 insertados); `PUT /api/proyectos/2` cambia
+  el nombre a "Prueba edición 2"; `PUT .../tablas/3` renombra la tabla
+  a "articulos", añade el campo `stock`, quita `precio` y cambia la
+  regla a `ultimo_manda`, con el aviso "El campo 'precio' se ha
+  eliminado y se han perdido 2 valor(es)"; los 2 registros siguen ahí
+  con `stock` vacío y sin `precio`; la ruta de mapeo perdió la entrada
+  de `precio`. Editar una tabla inexistente da 404 y dejarla sin clave
+  da 400. `DELETE /api/proyectos/2` borra el proyecto (404 después) y
+  el proyecto de ejemplo sigue intacto: 6 clientes y 6 pedidos tras
+  `POST /sincronizar`. La interfaz sirve los botones
+  `data-editar-proyecto`, `data-editar-tabla` y `data-borrar-tabla`.
+- Incidencia en la verificación: tras el primer renombrado, la caché
+  de tablas físicas devolvía la tabla vieja (`no such table:
+  datos_p1_productos`); se corrigió refrescando la caché con la
+  definición nueva tras la transacción.

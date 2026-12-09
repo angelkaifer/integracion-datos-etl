@@ -29,7 +29,9 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    func,
     select,
+    text,
 )
 from sqlalchemy.engine import Engine
 
@@ -160,6 +162,15 @@ def _nombre_tabla_datos(proyecto_id: int, tabla: TablaDestino) -> str:
     return f"datos_p{proyecto_id}_{tabla.nombre}"
 
 
+# Tipo SQL de cada tipo de campo, para ALTER TABLE ADD COLUMN.
+_TIPOS_SQL = {
+    "texto": "VARCHAR",
+    "numero": "NUMERIC(18, 4)",
+    "fecha": "DATE",
+    "booleano": "BOOLEAN",
+}
+
+
 def _columna_para_campo(campo: Campo) -> Column:
     if campo.tipo == "texto":
         return Column(campo.nombre, String, nullable=True)
@@ -253,6 +264,209 @@ class RepositorioSql:
             self._insertar_tabla(conexion, proyecto_id, tabla)
         self.asegurar_tabla_datos(proyecto_id, tabla)
         return tabla
+
+    def actualizar_proyecto(
+        self, proyecto_id: int, nombre: str, descripcion: str
+    ) -> Proyecto | None:
+        """Cambia el nombre y la descripción de un proyecto (sus tablas no se tocan)."""
+        proyecto = Proyecto(nombre=nombre, descripcion=descripcion, id=proyecto_id)
+        with self._engine.begin() as conexion:
+            fila = conexion.execute(
+                select(tabla_proyectos).where(tabla_proyectos.c.id == proyecto_id)
+            ).first()
+            if fila is None:
+                return None
+            conexion.execute(
+                tabla_proyectos.update()
+                .where(tabla_proyectos.c.id == proyecto_id)
+                .values(nombre=proyecto.nombre, descripcion=proyecto.descripcion)
+            )
+        return self.obtener_proyecto(proyecto_id)
+
+    def actualizar_tabla(self, proyecto_id: int, tabla_nueva: TablaDestino) -> dict:
+        """Sustituye la definición de una tabla destino por la nueva.
+
+        Cambia nombre, campos, clave y regla de fusión. La tabla física
+        de datos se adapta: se renombra si cambió el nombre, se añaden
+        columnas para los campos nuevos y se eliminan las de los campos
+        que desaparecen (sus datos se pierden, y se avisa de cuántos
+        valores había). Las rutas de mapeo que apuntaban a un campo
+        eliminado pierden esa entrada; si una ruta se queda sin mapeo se
+        borra, y si una fuente se queda sin rutas se borra también. Los
+        informes guardados que usaban un campo eliminado se borran.
+        Cambiar la clave no vuelve a deduplicar los datos ya cargados:
+        solo afecta a las próximas ejecuciones. Devuelve la tabla
+        actualizada y la lista de avisos de lo que se ha perdido.
+        """
+        proyecto = self.obtener_proyecto(proyecto_id)
+        if proyecto is None:
+            raise ValueError(f"Proyecto desconocido: {proyecto_id}")
+        vieja = proyecto.tabla(tabla_nueva.id)  # ValueError si no existe
+        if tabla_nueva.nombre != vieja.nombre and any(
+            t.nombre == tabla_nueva.nombre for t in proyecto.tablas
+        ):
+            raise ValueError(f"Ya existe una tabla llamada {tabla_nueva.nombre!r} en este proyecto")
+        nombres_viejos = [c.nombre for c in vieja.campos]
+        nombres_nuevos = [c.nombre for c in tabla_nueva.campos]
+        eliminados = [n for n in nombres_viejos if n not in nombres_nuevos]
+        anadidos = [c for c in tabla_nueva.campos if c.nombre not in nombres_viejos]
+        clave_cambiada = list(vieja.clave) != list(tabla_nueva.clave)
+        self._tablas_datos.pop((proyecto_id, tabla_nueva.id), None)
+        self.asegurar_tabla_datos(proyecto_id, vieja)
+        # Cuántos valores se pierden por cada campo eliminado.
+        perdidos: dict[str, int] = {}
+        if eliminados:
+            datos = self._tabla_datos(proyecto_id, vieja)
+            with self._engine.connect() as conexion:
+                for nombre in eliminados:
+                    perdidos[nombre] = conexion.execute(
+                        select(func.count()).select_from(datos).where(datos.c[nombre].is_not(None))
+                    ).scalar_one()
+        # Rutas e informes que tocan la tabla, para limpiarlos después.
+        fuentes = self.listar_fuentes(proyecto_id)
+        informes = self.listar_informes(proyecto_id)
+        avisos: list[str] = []
+        for nombre in eliminados:
+            cantidad = perdidos.get(nombre, 0)
+            avisos.append(
+                f"El campo {nombre!r} se ha eliminado"
+                + (f" y se han perdido {cantidad} valor(es)." if cantidad else ".")
+            )
+        if clave_cambiada:
+            avisos.append(
+                "La clave ha cambiado: los datos ya cargados no se vuelven a "
+                "deduplicar solos; la nueva clave se aplica en las próximas ejecuciones."
+            )
+        fuentes_eliminadas: list[str] = []
+        informes_eliminados: list[str] = []
+        with self._engine.begin() as conexion:
+            conexion.execute(
+                tabla_tablas.update()
+                .where(tabla_tablas.c.id == tabla_nueva.id)
+                .values(
+                    nombre=tabla_nueva.nombre,
+                    clave_json=json.dumps(tabla_nueva.clave, ensure_ascii=False),
+                    regla_fusion=tabla_nueva.regla_fusion,
+                )
+            )
+            conexion.execute(tabla_campos.delete().where(tabla_campos.c.tabla_id == tabla_nueva.id))
+            for orden, campo in enumerate(tabla_nueva.campos):
+                conexion.execute(
+                    tabla_campos.insert().values(
+                        tabla_id=tabla_nueva.id,
+                        nombre=campo.nombre,
+                        tipo=campo.tipo,
+                        obligatorio=campo.obligatorio,
+                        formato=campo.formato,
+                        minimo=campo.minimo,
+                        orden=orden,
+                    )
+                )
+            fisico_viejo = _nombre_tabla_datos(proyecto_id, vieja)
+            fisico_nuevo = _nombre_tabla_datos(proyecto_id, tabla_nueva)
+            if fisico_viejo != fisico_nuevo:
+                conexion.execute(text(f'ALTER TABLE "{fisico_viejo}" RENAME TO "{fisico_nuevo}"'))
+            for campo in anadidos:
+                conexion.execute(
+                    text(
+                        f'ALTER TABLE "{fisico_nuevo}" ADD COLUMN '
+                        f'"{campo.nombre}" {_TIPOS_SQL[campo.tipo]}'
+                    )
+                )
+            for nombre in eliminados:
+                conexion.execute(text(f'ALTER TABLE "{fisico_nuevo}" DROP COLUMN "{nombre}"'))
+            # Rutas: quitar del mapeo los campos eliminados; borrar la
+            # ruta si se queda vacía y la fuente si se queda sin rutas.
+            for fuente in fuentes:
+                rutas_restantes = 0
+                for ruta in fuente.rutas:
+                    if ruta.tabla_id != tabla_nueva.id:
+                        rutas_restantes += 1
+                        continue
+                    nuevo_mapeo = {
+                        col: dest for col, dest in ruta.mapeo.items() if dest not in eliminados
+                    }
+                    if not nuevo_mapeo:
+                        conexion.execute(tabla_rutas.delete().where(tabla_rutas.c.id == ruta.id))
+                    else:
+                        rutas_restantes += 1
+                        conexion.execute(
+                            tabla_rutas.update()
+                            .where(tabla_rutas.c.id == ruta.id)
+                            .values(mapeo_json=json.dumps(nuevo_mapeo, ensure_ascii=False))
+                        )
+                if not rutas_restantes and fuente.rutas:
+                    conexion.execute(tabla_fuentes.delete().where(tabla_fuentes.c.id == fuente.id))
+                    fuentes_eliminadas.append(fuente.nombre)
+            # Informes que usaban un campo eliminado: ya no se pueden ejecutar.
+            for informe in informes:
+                if informe.tabla_id != tabla_nueva.id:
+                    continue
+                toca_campo = (
+                    any(c in eliminados for c in informe.agrupar_por)
+                    or informe.campo_medida in eliminados
+                    or any(f.get("campo") in eliminados for f in informe.filtros)
+                )
+                if toca_campo:
+                    conexion.execute(
+                        tabla_informes.delete().where(tabla_informes.c.id == informe.id)
+                    )
+                    informes_eliminados.append(informe.nombre)
+        for nombre in fuentes_eliminadas:
+            avisos.append(
+                f"La fuente {nombre!r} se ha borrado porque ya no alimentaba ninguna tabla."
+            )
+        for nombre in informes_eliminados:
+            avisos.append(
+                f"El informe guardado {nombre!r} se ha borrado porque usaba un campo eliminado."
+            )
+        # La caché apuntaba a la tabla física vieja: refrescarla con la nueva.
+        self._tablas_datos.pop((proyecto_id, tabla_nueva.id), None)
+        self.asegurar_tabla_datos(proyecto_id, tabla_nueva)
+        return {
+            "tabla": tabla_nueva,
+            "avisos": avisos,
+            "campos_eliminados": eliminados,
+            "fuentes_eliminadas": fuentes_eliminadas,
+            "informes_eliminados": informes_eliminados,
+        }
+
+    def eliminar_tabla(self, proyecto_id: int, tabla_id: int) -> bool:
+        """Borra una tabla destino con sus datos, sus mapeos y sus informes.
+
+        Las rutas que la alimentaban se borran; si una fuente se queda
+        sin rutas se borra también. El historial de ejecuciones del
+        proyecto (ejecuciones, conflictos y errores) se conserva.
+        Devuelve False si el proyecto o la tabla no existen.
+        """
+        proyecto = self.obtener_proyecto(proyecto_id)
+        if proyecto is None:
+            return False
+        try:
+            tabla = proyecto.tabla(tabla_id)
+        except ValueError:
+            return False
+        with self._engine.begin() as conexion:
+            datos = self._tabla_datos(proyecto_id, tabla)
+            datos.drop(conexion, checkfirst=True)
+            self._tablas_datos.pop((proyecto_id, tabla_id), None)
+            fuentes_afectadas = {
+                r.fuente_id
+                for r in conexion.execute(
+                    select(tabla_rutas.c.fuente_id).where(tabla_rutas.c.tabla_id == tabla_id)
+                ).all()
+            }
+            conexion.execute(tabla_rutas.delete().where(tabla_rutas.c.tabla_id == tabla_id))
+            for fuente_id in fuentes_afectadas:
+                quedan = conexion.execute(
+                    select(tabla_rutas.c.id).where(tabla_rutas.c.fuente_id == fuente_id)
+                ).first()
+                if quedan is None:
+                    conexion.execute(tabla_fuentes.delete().where(tabla_fuentes.c.id == fuente_id))
+            conexion.execute(tabla_informes.delete().where(tabla_informes.c.tabla_id == tabla_id))
+            conexion.execute(tabla_campos.delete().where(tabla_campos.c.tabla_id == tabla_id))
+            conexion.execute(tabla_tablas.delete().where(tabla_tablas.c.id == tabla_id))
+        return True
 
     def listar_proyectos(self) -> list[Proyecto]:
         with self._engine.connect() as conexion:

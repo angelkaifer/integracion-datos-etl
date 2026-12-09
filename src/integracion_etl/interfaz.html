@@ -256,9 +256,11 @@
     <h2 id="titulo-proyectos"><span class="paso">1</span>Proyectos</h2>
     <p class="ayuda">Un proyecto es un conjunto de tablas destino con sus archivos e informes.
       El proyecto activo es el que muestran el resto de secciones. El proyecto de ejemplo,
-      «Clientes y pedidos», ya viene cargado: úsalo para probar o crea el tuyo.</p>
+      «Clientes y pedidos», ya viene cargado: úsalo para probar o crea el tuyo.
+      Cada proyecto se puede editar (nombre y descripción) o borrar con los
+      botones de su tarjeta; borrarlo borra también todo lo que contiene.</p>
     <div id="lista-proyectos" class="tarjetas"></div>
-    <h3>Crear un proyecto nuevo</h3>
+    <h3 id="titulo-form-proyecto">Crear un proyecto nuevo</h3>
     <p class="ayuda">Solo hacen falta el nombre y una descripción. Las tablas destino
       se crean después, en el paso 2.</p>
     <form id="form-proyecto">
@@ -269,7 +271,8 @@
         <textarea id="proyecto-descripcion" maxlength="500"
           placeholder="Qué datos reúne este proyecto y para qué"></textarea></label>
       <div class="botones">
-        <button type="submit">Crear proyecto</button>
+        <button type="submit" id="btn-guardar-proyecto">Crear proyecto</button>
+        <button type="button" id="btn-cancelar-edicion-proyecto" hidden>Cancelar edición</button>
       </div>
     </form>
     <div id="mensaje-proyectos" class="mensaje" role="status"></div>
@@ -279,9 +282,11 @@
     <h2 id="titulo-tablas"><span class="paso">2</span>Tablas destino</h2>
     <p class="ayuda">Cada tabla destino es la forma final de tus datos: sus campos, qué
       identifica cada registro y cómo se fusiona un dato que llega dos veces.
-      Todo lo que subas acabará en una de estas tablas.</p>
+      Todo lo que subas acabará en una de estas tablas. Cada tabla se puede
+      editar o borrar con los botones de su ficha: al editar puedes cambiar
+      su nombre, añadir o quitar campos y cambiar su clave y su regla.</p>
     <div id="lista-tablas"></div>
-    <h3>Añadir tabla</h3>
+    <h3 id="titulo-form-tabla">Añadir tabla</h3>
     <form id="form-tabla">
       <label><span class="etiqueta">Nombre de la tabla</span>
         <input type="text" id="tabla-nombre" required maxlength="80"
@@ -309,7 +314,8 @@
         <strong>Último manda:</strong> los datos nuevos que no vienen vacíos
         sobrescriben a los guardados, sin preguntar.</p>
       <div class="botones">
-        <button type="submit">Añadir tabla al proyecto</button>
+        <button type="submit" id="btn-guardar-tabla">Añadir tabla al proyecto</button>
+        <button type="button" id="btn-cancelar-edicion-tabla" hidden>Cancelar edición</button>
       </div>
     </form>
     <div id="mensaje-tablas" class="mensaje" role="status"></div>
@@ -564,6 +570,9 @@ async function pintarProyectos() {
       + (esActivo
           ? ""
           : '<button type="button" class="pequeno" data-usar-proyecto="' + proyecto.id + '">Usar este proyecto</button>')
+      + '<button type="button" class="pequeno" data-editar-proyecto="' + proyecto.id
+      + '" data-nombre-proyecto="' + esc(proyecto.nombre)
+      + '" data-descripcion-proyecto="' + esc(proyecto.descripcion || "") + '">Editar</button>'
       + '<button type="button" class="pequeno peligro" data-borrar-proyecto="' + proyecto.id
       + '" data-nombre-proyecto="' + esc(proyecto.nombre) + '">Borrar</button>'
       + "</div></article>";
@@ -667,13 +676,40 @@ function pintarEstado() {
     : "Última ejecución: —";
 }
 
-/* ---------- Proyectos: crear / borrar ---------- */
+/* ---------- Proyectos: crear / editar / borrar ---------- */
+
+var editandoProyectoId = null;
+
+function cancelarEdicionProyecto() {
+  editandoProyectoId = null;
+  document.getElementById("form-proyecto").reset();
+  document.getElementById("titulo-form-proyecto").textContent = "Crear un proyecto nuevo";
+  document.getElementById("btn-guardar-proyecto").textContent = "Crear proyecto";
+  document.getElementById("btn-cancelar-edicion-proyecto").hidden = true;
+}
+
+document.getElementById("btn-cancelar-edicion-proyecto").addEventListener("click", cancelarEdicionProyecto);
 
 document.getElementById("form-proyecto").addEventListener("submit", async function (evento) {
   evento.preventDefault();
   var nombre = document.getElementById("proyecto-nombre").value.trim();
   var descripcion = document.getElementById("proyecto-descripcion").value.trim();
   if (!nombre) { avisar("El proyecto necesita un nombre.", "error", "mensaje-proyectos"); return; }
+  if (editandoProyectoId) {
+    try {
+      var actualizado = await api("/api/proyectos/" + editandoProyectoId, {
+        method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({nombre: nombre, descripcion: descripcion}),
+      });
+      cancelarEdicionProyecto();
+      await cargarProyectos();
+      avisar('Proyecto "' + actualizado.nombre + '" actualizado.', "ok", "mensaje-proyectos");
+    } catch (error) {
+      avisar("No se pudo guardar el proyecto: " + detalleError(error), "error", "mensaje-proyectos");
+    }
+    return;
+  }
   try {
     var creado = await api("/api/proyectos", {
       method: "POST",
@@ -693,6 +729,7 @@ document.getElementById("form-proyecto").addEventListener("submit", async functi
 
 document.getElementById("lista-proyectos").addEventListener("click", async function (evento) {
   var usar = evento.target.closest("[data-usar-proyecto]");
+  var editar = evento.target.closest("[data-editar-proyecto]");
   var borrar = evento.target.closest("[data-borrar-proyecto]");
   if (usar) {
     activoId = Number(usar.dataset.usarProyecto);
@@ -701,10 +738,22 @@ document.getElementById("lista-proyectos").addEventListener("click", async funct
     avisar("Proyecto activo cambiado.", "ok");
     return;
   }
+  if (editar) {
+    editandoProyectoId = Number(editar.dataset.editarProyecto);
+    document.getElementById("proyecto-nombre").value = editar.dataset.nombreProyecto;
+    document.getElementById("proyecto-descripcion").value = editar.dataset.descripcionProyecto || "";
+    document.getElementById("titulo-form-proyecto").textContent = "Editar proyecto";
+    document.getElementById("btn-guardar-proyecto").textContent = "Guardar cambios";
+    document.getElementById("btn-cancelar-edicion-proyecto").hidden = false;
+    document.getElementById("form-proyecto").scrollIntoView();
+    return;
+  }
   if (borrar) {
     var id = Number(borrar.dataset.borrarProyecto);
     var nombre = borrar.dataset.nombreProyecto;
-    if (!window.confirm('¿Borrar el proyecto "' + nombre + '" con todos sus datos, fuentes e informes? Esta acción no se puede deshacer.')) return;
+    if (!window.confirm('¿Borrar el proyecto "' + nombre + '"? Se borran con él sus tablas '
+      + "destino y sus datos, sus fuentes y mapeos, sus informes guardados y su historial "
+      + "de ejecuciones. Esta acción no se puede deshacer.")) return;
     try {
       await api("/api/proyectos/" + id, {method: "DELETE"});
       if (activoId === id) activoId = null;
@@ -751,9 +800,82 @@ function pintarTablas() {
       + filas + "</tbody></table></div>"
       + "<p>Clave: <span class=\"mono\">" + esc(tabla.clave.join(", ")) + "</span> · "
       + "Regla de fusión: <strong>" + esc(REGLAS_FUSION[tabla.regla_fusion] || tabla.regla_fusion)
-      + "</strong></p></article>";
+      + "</strong></p>"
+      + '<div class="botones">'
+      + '<button type="button" class="pequeno" data-editar-tabla="' + tabla.id + '">Editar</button>'
+      + '<button type="button" class="pequeno peligro" data-borrar-tabla="' + tabla.id
+      + '" data-nombre-tabla="' + esc(tabla.nombre)
+      + '" data-registros-tabla="' + (porTabla[tabla.id] ?? 0) + '">Borrar</button>'
+      + "</div></article>";
   }).join("");
 }
+
+/* ---------- Tablas destino: editar / borrar ---------- */
+
+var editandoTablaId = null;
+
+function empezarEdicionTabla(tabla) {
+  editandoTablaId = tabla.id;
+  document.getElementById("tabla-nombre").value = tabla.nombre;
+  var contenedor = document.getElementById("filas-campos");
+  contenedor.innerHTML = "";
+  tabla.campos.forEach(function (campo) {
+    contenedor.insertAdjacentHTML("beforeend", filaCampoHtml());
+    var fila = contenedor.lastElementChild;
+    fila.querySelector(".fc-nombre").value = campo.nombre;
+    fila.querySelector(".fc-tipo").value = campo.tipo;
+    fila.querySelector(".fc-obligatorio").checked = campo.obligatorio;
+    fila.querySelector(".fc-formato").value = campo.formato || "";
+    fila.querySelector(".fc-minimo").value = campo.minimo ?? "";
+  });
+  document.getElementById("tabla-regla").value = tabla.regla_fusion;
+  actualizarCasillasClave();
+  document.querySelectorAll("#clave-casillas input").forEach(function (casilla) {
+    casilla.checked = tabla.clave.includes(casilla.value);
+  });
+  document.getElementById("titulo-form-tabla").textContent = "Editar tabla: " + tabla.nombre;
+  document.getElementById("btn-guardar-tabla").textContent = "Guardar cambios en la tabla";
+  document.getElementById("btn-cancelar-edicion-tabla").hidden = false;
+  document.getElementById("form-tabla").scrollIntoView();
+}
+
+function cancelarEdicionTabla() {
+  editandoTablaId = null;
+  document.getElementById("form-tabla").reset();
+  document.getElementById("filas-campos").innerHTML = "";
+  anadirFilaCampo();
+  actualizarCasillasClave();
+  document.getElementById("titulo-form-tabla").textContent = "Añadir tabla";
+  document.getElementById("btn-guardar-tabla").textContent = "Añadir tabla al proyecto";
+  document.getElementById("btn-cancelar-edicion-tabla").hidden = true;
+}
+
+document.getElementById("btn-cancelar-edicion-tabla").addEventListener("click", cancelarEdicionTabla);
+
+document.getElementById("lista-tablas").addEventListener("click", async function (evento) {
+  var editar = evento.target.closest("[data-editar-tabla]");
+  var borrar = evento.target.closest("[data-borrar-tabla]");
+  if (editar) {
+    var tabla = tablaDe(Number(editar.dataset.editarTabla));
+    if (tabla) empezarEdicionTabla(tabla);
+    return;
+  }
+  if (borrar) {
+    var id = Number(borrar.dataset.borrarTabla);
+    var nombre = borrar.dataset.nombreTabla;
+    var registros = borrar.dataset.registrosTabla;
+    if (!window.confirm('¿Borrar la tabla "' + nombre + '"? Se borran con ella sus '
+      + registros + " registro(s), las rutas de mapeo que la alimentan y los informes "
+      + "guardados sobre ella. Esta acción no se puede deshacer.")) return;
+    try {
+      await api("/api/proyectos/" + proyectoActivo().id + "/tablas/" + id, {method: "DELETE"});
+      await cargarProyectos();
+      avisar('Tabla "' + nombre + '" borrada.', "ok", "mensaje-tablas");
+    } catch (error) {
+      avisar("No se pudo borrar la tabla: " + detalleError(error), "error", "mensaje-tablas");
+    }
+  }
+});
 
 /* Formulario "Añadir tabla": filas de campos repetibles. */
 
@@ -848,6 +970,53 @@ document.getElementById("form-tabla").addEventListener("submit", async function 
   if (!clave.length) {
     avisar("Marca al menos un campo como clave: sin clave no se puede deduplicar.",
       "error", "mensaje-tablas");
+    return;
+  }
+  if (editandoTablaId) {
+    var tablaVieja = tablaDe(editandoTablaId);
+    var camposQuitados = [];
+    var nombresNuevos = campos.map(function (c) { return c.nombre; });
+    if (tablaVieja) tablaVieja.campos.forEach(function (c) {
+      if (!nombresNuevos.includes(c.nombre)) camposQuitados.push(c.nombre);
+    });
+    var claveCambiada = !tablaVieja || tablaVieja.clave.join(",") !== clave.join(",");
+    var registrosTabla = 0;
+    if (estadoActivo) estadoActivo.tablas.forEach(function (t) {
+      if (t.tabla_id === editandoTablaId) registrosTabla = t.registros;
+    });
+    if (camposQuitados.length || claveCambiada) {
+      var aviso = "";
+      if (camposQuitados.length) {
+        aviso += "Vas a quitar los campos " + camposQuitados.join(", ")
+          + ": los datos guardados en esos campos (" + registrosTabla + " registro(s) en la tabla) "
+          + "se pierden para siempre.";
+      }
+      if (claveCambiada) {
+        aviso += " Vas a cambiar la clave: los datos ya cargados no se vuelven a deduplicar "
+          + "solos; la nueva clave solo se aplica en las próximas ejecuciones.";
+      }
+      if (!window.confirm(aviso + " ¿Guardar los cambios de todas formas?")) return;
+    }
+    try {
+      var resultado = await api("/api/proyectos/" + proyecto.id + "/tablas/" + editandoTablaId, {
+        method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          nombre: nombreTablaNuevo,
+          campos: campos,
+          clave: clave,
+          regla_fusion: document.getElementById("tabla-regla").value,
+        }),
+      });
+      var nombreGuardado = resultado.tabla.nombre;
+      cancelarEdicionTabla();
+      await cargarProyectos();
+      var mensaje = 'Tabla "' + nombreGuardado + '" actualizada.';
+      if (resultado.avisos && resultado.avisos.length) mensaje += " " + resultado.avisos.join(" ");
+      avisar(mensaje, "ok", "mensaje-tablas");
+    } catch (error) {
+      avisar("No se pudo guardar la tabla: " + detalleError(error), "error", "mensaje-tablas");
+    }
     return;
   }
   try {

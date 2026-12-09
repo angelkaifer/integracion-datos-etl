@@ -231,6 +231,24 @@ def obtener_proyecto(proyecto_id: int) -> dict:
     return _proyecto_como_diccionario(_proyecto_o_404(_repositorio(), proyecto_id))
 
 
+class ProyectoEdicion(BaseModel):
+    nombre: str
+    descripcion: str = ""
+
+
+@app.put("/api/proyectos/{proyecto_id}")
+def editar_proyecto(proyecto_id: int, entrada: ProyectoEdicion) -> dict:
+    """Cambia el nombre y la descripción de un proyecto (sus tablas no se tocan)."""
+    repo = _repositorio()
+    try:
+        actualizado = repo.actualizar_proyecto(proyecto_id, entrada.nombre, entrada.descripcion)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if actualizado is None:
+        raise HTTPException(status_code=404, detail=f"Proyecto desconocido: {proyecto_id}")
+    return _proyecto_como_diccionario(actualizado)
+
+
 @app.delete("/api/proyectos/{proyecto_id}")
 def eliminar_proyecto(proyecto_id: int) -> dict:
     """Borra un proyecto con sus datos, fuentes e informes."""
@@ -249,6 +267,43 @@ def agregar_tabla(proyecto_id: int, entrada: TablaEntrada) -> dict:
     if any(t.nombre == tabla.nombre for t in proyecto.tablas):
         raise HTTPException(status_code=400, detail=f"Ya existe una tabla llamada {tabla.nombre!r}")
     return _tabla_como_diccionario(repo.agregar_tabla(proyecto_id, tabla))
+
+
+@app.put("/api/proyectos/{proyecto_id}/tablas/{tabla_id}")
+def editar_tabla(proyecto_id: int, tabla_id: int, entrada: TablaEntrada) -> dict:
+    """Sustituye la definición de una tabla destino por la nueva.
+
+    Cambia nombre, campos, clave y regla de fusión. Los campos que
+    desaparecen pierden sus datos; los avisos de lo que se ha perdido
+    (y de la clave cambiada) vienen en la respuesta. No se puede dejar
+    la tabla sin campos ni sin clave: la validación lo rechaza con 400.
+    """
+    repo = _repositorio()
+    proyecto = _proyecto_o_404(repo, proyecto_id)
+    _tabla_o_404(proyecto, tabla_id)
+    tabla = _tabla_desde_entrada(entrada)
+    tabla.id = tabla_id
+    try:
+        resultado = repo.actualizar_tabla(proyecto_id, tabla)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "tabla": _tabla_como_diccionario(resultado["tabla"]),
+        "avisos": resultado["avisos"],
+        "campos_eliminados": resultado["campos_eliminados"],
+        "fuentes_eliminadas": resultado["fuentes_eliminadas"],
+        "informes_eliminados": resultado["informes_eliminados"],
+    }
+
+
+@app.delete("/api/proyectos/{proyecto_id}/tablas/{tabla_id}")
+def eliminar_tabla(proyecto_id: int, tabla_id: int) -> dict:
+    """Borra una tabla destino con sus datos, sus mapeos y sus informes sobre ella."""
+    repo = _repositorio()
+    _proyecto_o_404(repo, proyecto_id)
+    if not repo.eliminar_tabla(proyecto_id, tabla_id):
+        raise HTTPException(status_code=404, detail=f"Tabla desconocida: {tabla_id}")
+    return {"eliminado": tabla_id}
 
 
 @app.get("/api/proyectos/{proyecto_id}/estado")
