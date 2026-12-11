@@ -9,3 +9,6 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Kit de prueba: la base SQLite de ejemplo sí viaja en el repositorio.
+!bd-pruebas/demo-sqlite.db

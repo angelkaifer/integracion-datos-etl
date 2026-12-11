@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.4.0] - 2026-12-11
+
+Salida completa: la Salida es el punto de llegada con acciones juntas
+(descargar, exportar a base de datos, añadir informe al dashboard). Nada
+se limpia solo: los valores salen tal como están.
+
+### Añadido
+
+- Descarga en los 6 formatos: CSV, XLSX, JSON, ODS, XML y TSV. Un
+  importe guardado como texto «20.00» sale «20.00» en los seis; un
+  número 20.0 sale como número. Nombre de descarga seguro con acentos.
+- Exportar a base de datos (las 10) desde la Salida: probar conexión
+  antes de escribir, tabla destino existente o nueva (se crea con los
+  tipos del esquema guardado), añadir filas o actualizar por clave
+  elegida en la exportación (una o varias columnas; la clave que no
+  existe se inserta) y resultado contado en lenguaje llano. Contraseña
+  nunca guardada; consultas parametrizadas; escritura en transacción.
+- Kit `bd-pruebas`: tabla destino `clientes_destino` en las semillas y
+  en `demo-sqlite.db`, con orden de prueba insertar → actualizar.
+
+### Notas
+
+- Escritura probada de verdad contra SQLite real. El resto de motores
+  sigue el mismo camino con cita y tipos por dialecto, pendiente de
+  prueba contra servidor real con el kit; Access solo en Windows y
+  SAP ASE sin servidor de pruebas.
+
 ## [0.3.0] - 2026-12-11
 
 Lienzo completo: el menú llega a sus 35 opciones y el panel inferior ayuda

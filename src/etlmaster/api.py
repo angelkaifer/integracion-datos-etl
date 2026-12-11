@@ -58,6 +58,14 @@ class BaseDatosEntrada(BaseModel):
     tabla: str | None = None
 
 
+class ExportarBdEntrada(BaseDatosEntrada):
+    """Cuerpo de exportación de una salida a base de datos."""
+
+    tabla_destino: str = ""
+    modo: str = "insertar"
+    clave: list[str] = Field(default_factory=list)
+
+
 class ApiWebEntrada(BaseModel):
     """Cuerpo de carga desde una API web."""
 
@@ -456,10 +464,22 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def descargar_salida(
         proyecto_id: str,
         salida_id: str,
-        formato: Annotated[str, Query(pattern="^(csv|xlsx|json)$")] = "csv",
+        formato: Annotated[str, Query(pattern="^(csv|xlsx|ods|json|xml|tsv)$")] = "csv",
     ) -> Response:
         datos, nombre, mime = servicio.descargar_salida(proyecto_id, salida_id, formato)
         return _respuesta_archivo(datos, nombre, mime)
+
+    @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/exportar-bd/probar")
+    def probar_exportacion_bd(proyecto_id: str, salida_id: str, entrada: BaseDatosEntrada) -> Any:
+        return _a_jsonable(
+            servicio.probar_exportacion_bd(proyecto_id, salida_id, entrada.model_dump())
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/exportar-bd")
+    def exportar_salida_bd(proyecto_id: str, salida_id: str, entrada: ExportarBdEntrada) -> Any:
+        return _a_jsonable(
+            servicio.exportar_salida_bd(proyecto_id, salida_id, entrada.model_dump())
+        )
 
     @app.get("/api/proyectos/{proyecto_id}/dashboard")
     def dashboard(proyecto_id: str) -> Any:

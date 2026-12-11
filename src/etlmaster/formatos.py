@@ -1,4 +1,4 @@
-"""Lectura y escritura de archivos CSV, JSON y XLSX en bruto.
+"""Lectura y escritura de archivos en bruto: CSV, JSON, XLSX, ODS, XML y TSV.
 
 La llegada es en bruto: ``leer_archivo`` devuelve las filas tal cual vienen,
 sin limpiar, convertir ni rechazar valores («NO ES UN NÚMERO», una fecha
@@ -6,15 +6,19 @@ imposible o un email roto llegan tal cual; corregirlos es trabajo del
 lienzo). Solo un archivo corrupto o no admitido es error de fuente, con un
 ``ValueError`` en lenguaje llano.
 
-La escritura convierte una ``Tabla`` del dominio a bytes descargables:
-None sale vacío en CSV/XLSX y ``null`` en JSON; los booleanos salen como
-«sí»/«no» en CSV/XLSX y como ``true``/``false`` en JSON.
+La escritura convierte una ``Tabla`` del dominio a bytes descargables sin
+limpiar nada: None sale vacío (``null`` en JSON) y los booleanos salen como
+«sí»/«no» (``true``/``false`` en JSON). Un importe guardado como texto
+«20.00» sale «20.00» en los seis formatos; si el valor ya es un número
+(20.0), sale como número y los ceros finales no existen que conservar.
 """
 
 import csv
 import io
 import json
+import math
 import re
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -359,7 +363,7 @@ def _nombres_tabla(tabla: "Tabla") -> list[str]:
 
 
 def _valor_texto(valor: Valor) -> str:
-    """Convierte un valor de celda a texto para CSV.
+    """Convierte un valor de celda a texto para CSV, TSV y XML.
 
     Args:
         valor: valor de la celda.
@@ -394,6 +398,11 @@ def escribir_csv(tabla: "Tabla") -> bytes:
 
 def escribir_json(tabla: "Tabla") -> bytes:
     """Escribe una tabla como JSON: lista de objetos, valores tal cual.
+
+    Un importe guardado como texto «20.00» sale como texto «20.00»; si el
+    valor ya es un número (20.0), sale como número JSON (20.0) y los ceros
+    finales no existen que conservar: no se convierte texto a número ni al
+    revés.
 
     Args:
         tabla: tabla a exportar.
@@ -440,3 +449,111 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
     destino = io.BytesIO()
     libro.save(destino)
     return destino.getvalue()
+
+
+def escribir_ods(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como ODS (OpenDocument, para LibreOffice Calc).
+
+    Los valores salen fieles: el texto tal cual (un importe guardado como
+    texto «20.00» sale como texto «20.00», sin convertirlo a número), los
+    números como número, los booleanos como «sí»/«no» y None como celda
+    vacía.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del libro ODS con una hoja «Datos» y la cabecera en la
+        primera fila.
+    """
+    from odf.opendocument import OpenDocumentSpreadsheet
+    from odf.table import Table, TableCell, TableRow
+    from odf.text import P
+
+    columnas = _nombres_tabla(tabla)
+    documento = OpenDocumentSpreadsheet()
+    hoja = Table(name="Datos")
+    cabecera = TableRow()
+    for columna in columnas:
+        celda = TableCell(valuetype="string")
+        celda.addElement(P(text=columna))
+        cabecera.addElement(celda)
+    hoja.addElement(cabecera)
+    for fila in tabla.filas:
+        fila_ods = TableRow()
+        for columna in columnas:
+            valor = fila.get(columna)
+            if valor is None:
+                celda = TableCell()
+            elif isinstance(valor, bool):
+                celda = TableCell(valuetype="string")
+                celda.addElement(P(text="sí" if valor else "no"))
+            elif isinstance(valor, int) or (isinstance(valor, float) and math.isfinite(valor)):
+                # Número de verdad: Calc puede sumar y ordenar por él. Un
+                # float no finito (inf/nan) no es un número ODS válido y
+                # sale como texto fiel, sin inventar un valor.
+                celda = TableCell(valuetype="float", value=valor)
+                celda.addElement(P(text=str(valor)))
+            else:
+                celda = TableCell(valuetype="string")
+                celda.addElement(P(text=_valor_texto(valor)))
+            fila_ods.addElement(celda)
+        hoja.addElement(fila_ods)
+    documento.spreadsheet.addElement(hoja)
+    destino = io.BytesIO()
+    documento.save(destino)
+    return destino.getvalue()
+
+
+def escribir_xml(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como XML UTF-8 con los nombres de columna exactos.
+
+    Cada fila es un elemento ``fila`` y cada celda un elemento ``columna``
+    con el nombre exacto en el atributo ``nombre`` (con espacios, acentos o
+    lo que lleve, sin convertirlo en nombre de etiqueta). Los valores salen
+    como texto fiel: un importe guardado como texto «20.00» sale «20.00»,
+    los booleanos como «sí»/«no» y None como celda vacía. Los caracteres
+    especiales (&, <, >, comillas) se escapan como manda XML.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del XML en UTF-8, con declaración y sangría de 2 espacios:
+        ``<tabla><fila><columna nombre="...">valor</columna>…</fila></tabla>``.
+    """
+    columnas = _nombres_tabla(tabla)
+    raiz = ET.Element("tabla")
+    for fila in tabla.filas:
+        elemento_fila = ET.SubElement(raiz, "fila")
+        for columna in columnas:
+            celda = ET.SubElement(elemento_fila, "columna", {"nombre": columna})
+            # None (y el texto vacío) salen como celda vacía, sin texto.
+            celda.text = _valor_texto(fila.get(columna)) or None
+    ET.indent(raiz, space="  ")
+    return ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
+
+
+def escribir_tsv(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como TSV UTF-8: tabulador como separador.
+
+    Los valores salen fieles: un importe guardado como texto «20.00» sale
+    «20.00», los booleanos como «sí»/«no» y None como campo vacío. Solo se
+    entrecomilla el campo que lo necesita (comillas mínimas de ``csv``):
+    por ejemplo, un valor que lleva un tabulador dentro va entre comillas
+    para no partirse en dos columnas.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del TSV en UTF-8 (sin BOM), con cabecera y una fila por
+        registro.
+    """
+    columnas = _nombres_tabla(tabla)
+    salida = io.StringIO(newline="")
+    escritor = csv.writer(salida, delimiter="\t", lineterminator="\r\n")
+    escritor.writerow(columnas)
+    for fila in tabla.filas:
+        escritor.writerow([_valor_texto(fila.get(columna)) for columna in columnas])
+    return salida.getvalue().encode("utf-8")

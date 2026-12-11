@@ -2,8 +2,10 @@
 
 Servidores de demostración para probar que la app conecta de verdad
 a cada tipo de base de datos. Cada uno lleva la tabla `clientes` con
-3 filas (Ana Ruiz, Bruno Gil, Carmen Paz). Las credenciales son solo
-para pruebas en local, no son secretos.
+3 filas (Ana Ruiz, Bruno Gil, Carmen Paz) para la llegada y la tabla
+`clientes_destino` vacía (mismas columnas `id`, `nombre`, `email`,
+con `email` único) para probar la exportación desde la Salida. Las
+credenciales son solo para pruebas en local, no son secretos.
 
 ## Arrancar
 
@@ -49,7 +51,7 @@ MySQL no está en el compose porque Angel ya tiene uno para probar.
 Si tu MySQL corre en tu PC (no en Docker), desde la app en Docker
 el servidor es `host.docker.internal` con el puerto 3306.
 
-## Sembrar la tabla `clientes`
+## Sembrar las tablas `clientes` y `clientes_destino`
 
 PostgreSQL y MariaDB la siembran solas al arrancar (script en
 `/docker-entrypoint-initdb.d`). Para las demás, una vez el servicio
@@ -70,12 +72,61 @@ docker compose -f docker-compose.yml -f docker-compose.bd.yml exec firebird isql
 docker compose -f docker-compose.yml -f docker-compose.bd.yml exec db2 su - db2inst1 -c "db2 -tvf /semilla/semilla-db2.sql"
 ```
 
+## Probar la exportación a base de datos (etapa Salida)
+
+En la pantalla de Salida, «Exportar a base de datos» usa los mismos
+valores de conexión de la tabla de arriba (tipo, servidor, puerto,
+base de datos, usuario y contraseña de demo de cada servidor; en
+SQLite, la ruta de `demo-sqlite.db`). La tabla destino de prueba es
+`clientes_destino` y la clave sugerida es `email`. La salida que
+exportes debe tener las columnas `id`, `nombre` y `email`: por
+ejemplo, carga `clientes` en la llegada y lleva esa tabla a una
+salida sin cambiar las columnas.
+
+Orden de prueba, primero insertar y después actualizar:
+
+1. **Añadir filas.** En la Salida, rellena la conexión, pulsa
+   «Probar conexión», elige la tabla destino `clientes_destino`,
+   deja marcado «Añadir filas» y pulsa «Exportar». Como la tabla
+   destino empieza vacía, lo esperado es que se inserten las 3
+   filas de `clientes` y no se actualice ninguna.
+2. **Actualizar por clave.** Exporta otra vez a la misma tabla,
+   ahora con «Actualizar por clave» y la columna `email` marcada
+   como clave. Con la misma salida, lo esperado es 0 filas
+   insertadas y 3 actualizadas. Para ver las dos cosas a la vez,
+   añade antes una fila nueva a la salida (o borra una fila de
+   `clientes_destino` en la base de datos): la fila nueva se
+   insertará y las demás se actualizarán.
+
+Cosas a tener en cuenta:
+
+- Repetir «Añadir filas» sobre una `clientes_destino` que ya tiene
+  esas filas puede dar error por `id` o `email` repetidos; para
+  repetir la exportación usa «Actualizar por clave».
+- También puedes probar la opción «Crear una tabla nueva…» del
+  desplegable de tabla destino, con el nombre que quieras.
+- PostgreSQL y MariaDB solo ejecutan la semilla la primera vez que
+  se crea el volumen. Si tu volumen ya existía de antes, la tabla
+  `clientes_destino` no aparecerá sola: créala a mano con la
+  semilla o borra el volumen y vuelve a arrancar. **Ojo:** borrar
+  el volumen (`down -v`) borra también los datos de prueba que
+  hubiera en ese servidor.
+- En SQLite la exportación escribe dentro de `demo-sqlite.db`, así
+  que `clientes_destino` dejará de estar vacía. Haz una copia del
+  archivo antes si quieres repetir la prueba desde cero.
+- Que la tabla destino esté en las semillas no significa que la
+  escritura esté probada en cada servidor: la exportación se
+  comprueba servidor a servidor al hacer esta prueba. Access y
+  SAP ASE siguen sin servidor de pruebas (ver abajo) y MySQL es
+  el tuyo.
+
 ## Casos especiales
 
 - **SQLite**: no necesita servidor. En la tarjeta «Base de datos»
   elige SQLite, pon la ruta de `bd-pruebas/demo-sqlite.db` en tu PC
   (con `iniciar.bat`; en Docker la ruta tendría que estar dentro del
-  contenedor) y elige la tabla `clientes`.
+  contenedor) y elige la tabla `clientes`. Ese mismo archivo lleva
+  `clientes_destino` vacía para probar la exportación.
 - **Access**: no hay controlador ODBC de Access en Linux, así que en
   Docker no se puede probar. En Windows, con `iniciar.bat`, sí: en la
   tarjeta «Base de datos» elige Access y pon la ruta de tu archivo

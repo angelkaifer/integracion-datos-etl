@@ -111,6 +111,17 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .tabla-pequena{max-height:260px;margin-top:.6rem;font-size:.88rem}
 .origen-fuente{overflow-wrap:anywhere}
 
+/* Acciones de la salida (descargar, exportar, informe, programar) */
+#formulario-exportar-bd{max-width:620px}
+#formulario-exportar-bd input[type=text],#formulario-exportar-bd input[type=number],
+#formulario-exportar-bd input[type=password],#formulario-exportar-bd select{width:100%}
+#formulario-exportar-bd fieldset{border:1px solid var(--linea);border-radius:9px;
+  padding:.6rem .9rem;margin:.55rem 0}
+#formulario-exportar-bd legend{font-weight:600;padding:0 .3rem}
+#formulario-exportar-bd .opcion-radio label{display:flex;gap:.5rem;align-items:flex-start;
+  font-weight:600;padding:.25rem 0}
+#formulario-exportar-bd .opcion-radio .ayuda{font-weight:400}
+
 /* Lienzo */
 .lienzo-zona{display:grid;grid-template-columns:250px 1fr;gap:1rem;align-items:start}
 .menu-lateral{background:var(--superficie);border:1px solid var(--linea);
@@ -515,9 +526,107 @@ table.asignaciones select,table.asignaciones input{width:100%}
       <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem"></div>
       <h3>Qué puedes hacer con esta salida</h3>
       <p class="suave">Varias cosas a la vez sobre el mismo resultado, sin duplicar
-        la salida: descárgala y, si quieres, añade también un informe al dashboard.</p>
+        la salida: descárgala, expórtala a una base de datos y, si quieres, añade
+        también un informe al dashboard.</p>
       <h3>Descargar esta salida como</h3>
       <div class="fila-botones" id="descargas-salida"></div>
+      <h3>Exportar a base de datos</h3>
+      <p class="suave">Escribe las filas de esta salida en una tabla de una base de
+        datos. Prueba primero la conexión y luego elige la tabla destino.</p>
+      <form id="formulario-exportar-bd">
+        <div class="campo">
+          <label for="expbd-tipo">Tipo de base de datos</label>
+          <select id="expbd-tipo">
+            <option value="">Elige el tipo de base de datos…</option>
+          </select>
+        </div>
+        <div id="expbd-campos" hidden>
+          <div class="campo" id="expbd-archivo-envoltura" hidden>
+            <label for="expbd-archivo">Ruta del archivo</label>
+            <input type="text" id="expbd-archivo"
+              placeholder="Por ejemplo: C:\datos\ventas.db">
+            <p class="ayuda">La ruta completa del archivo de la base de datos
+              en el equipo donde funciona ETLMaster.</p>
+          </div>
+          <div id="expbd-servidor-envoltura" hidden>
+            <div class="campo">
+              <label for="expbd-servidor">Servidor</label>
+              <input type="text" id="expbd-servidor"
+                placeholder="Por ejemplo: localhost">
+            </div>
+            <div class="campo">
+              <label for="expbd-puerto">Puerto</label>
+              <input type="number" id="expbd-puerto" min="1" max="65535">
+              <p class="ayuda">Ya viene puesto el habitual de este tipo de base
+                de datos; cámbialo solo si el tuyo usa otro.</p>
+            </div>
+            <div class="campo">
+              <label for="expbd-nombre">Base de datos</label>
+              <input type="text" id="expbd-nombre"
+                placeholder="El nombre de la base de datos">
+            </div>
+            <div class="campo">
+              <label for="expbd-usuario">Usuario</label>
+              <input type="text" id="expbd-usuario" autocomplete="username">
+            </div>
+            <div class="campo">
+              <label for="expbd-contrasena">Contraseña</label>
+              <input type="password" id="expbd-contrasena" autocomplete="current-password">
+              <p class="ayuda">La contraseña no se guarda: solo se usa para conectar.</p>
+            </div>
+          </div>
+        </div>
+        <div class="fila-botones">
+          <button type="button" class="boton secundario" id="expbd-probar">
+            Probar conexión</button>
+        </div>
+        <div class="mensaje" id="mensaje-exportar-bd" role="status"></div>
+        <div class="campo">
+          <label for="expbd-tabla">Tabla destino</label>
+          <select id="expbd-tabla" disabled>
+            <option value="">Primero prueba la conexión</option>
+          </select>
+          <p class="ayuda">Elige una tabla que ya exista o crea una nueva.</p>
+        </div>
+        <div class="campo" id="expbd-tabla-nueva-envoltura" hidden>
+          <label for="expbd-tabla-nueva">Nombre de la tabla nueva</label>
+          <input type="text" id="expbd-tabla-nueva"
+            placeholder="Por ejemplo: clientes_destino">
+        </div>
+        <fieldset>
+          <legend>Qué hacer con las filas</legend>
+          <div class="opcion-radio">
+            <label for="expbd-modo-insertar">
+              <input type="radio" id="expbd-modo-insertar" name="expbd-modo"
+                value="insertar" checked>
+              <span>Añadir filas
+                <span class="ayuda">— se añaden todas las filas de la salida a la
+                  tabla destino, sin tocar las que ya estén.</span></span></label>
+          </div>
+          <div class="opcion-radio">
+            <label for="expbd-modo-actualizar">
+              <input type="radio" id="expbd-modo-actualizar" name="expbd-modo"
+                value="actualizar">
+              <span>Actualizar por clave
+                <span class="ayuda">— las filas que ya estén en la tabla destino
+                  se actualizan y las que no estén se añaden.</span></span></label>
+          </div>
+        </fieldset>
+        <div class="campo" id="expbd-clave-envoltura" hidden>
+          <span style="font-weight:600">Columnas que identifican cada fila (la clave)</span>
+          <p class="ayuda">Marca una o varias columnas de esta salida. Una fila se
+            considera la misma si coincide en todas las columnas marcadas, por
+            ejemplo el correo electrónico.</p>
+          <div class="lista-casillas" id="expbd-clave"></div>
+        </div>
+        <div class="fila-botones">
+          <button type="submit" class="boton" id="expbd-exportar" disabled>
+            Exportar</button>
+          <span class="suave">Se activa cuando la conexión esté probada y la
+            tabla destino elegida.</span>
+        </div>
+        <div class="mensaje" id="resultado-exportar-bd" role="status"></div>
+      </form>
       <h3>Añadir informe al dashboard desde esta salida</h3>
       <form id="formulario-informe-salida">
         <div class="campo">
@@ -543,14 +652,12 @@ table.asignaciones select,table.asignaciones input{width:100%}
         <button type="submit" class="boton">Añadir informe al dashboard</button>
         <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
       </form>
-      <h3>Más acciones</h3>
+      <h3>Programar</h3>
       <div class="fila-botones">
         <button type="button" class="boton secundario" disabled
-          title="Llega en una versión siguiente">Exportar a base de datos</button>
-        <button type="button" class="boton secundario" disabled
-          title="Llega en una versión siguiente">Programar</button>
-        <span class="suave">Exportar a base de datos y programar llegan en una
-          versión siguiente.</span>
+          title="Todavía no se puede usar">Programar</button>
+        <span class="suave">Programar que este flujo se ejecute solo llegará
+          cuando el flujo esté resuelto a tu gusto; todavía no se puede usar.</span>
       </div>
     </div>
   </section>
@@ -605,7 +712,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.3.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.4.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
@@ -615,7 +722,6 @@ table.asignaciones select,table.asignaciones input{width:100%}
       <h2>Qué viene después</h2>
       <ul>
         <li>El resto del menú de acciones del lienzo.</li>
-        <li>Exportar el resultado a una base de datos.</li>
         <li>Cálculos con R.</li>
         <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos.</li>
       </ul>
@@ -671,6 +777,8 @@ const estado = {
   tiposBaseDatos: [],
   tiposBaseDatosCargados: false,
   baseDatosProbada: false,
+  exportacionProbada: false,
+  exportacionSalidaId: null,
   googleEstadoCargado: false,
   historialFlujo: [],
   indiceHistorial: -1,
@@ -715,8 +823,10 @@ async function api(ruta, opciones) {
   if (respuesta.status === 204) return null;
   const datos = await respuesta.json().catch(() => null);
   if (!respuesta.ok) {
-    const detalle = datos && datos.detail
-      ? (typeof datos.detail === "string" ? datos.detail
+    // El detalle llano puede venir como «detalle» o como «detail».
+    const texto = datos && (datos.detalle || datos.detail);
+    const detalle = texto
+      ? (typeof texto === "string" ? texto
         : "Revisa los datos: algo no encaja.")
       : "Algo ha fallado (código " + respuesta.status + ").";
     throw new Error(detalle);
@@ -1050,16 +1160,29 @@ function invalidarPruebaBaseDatos() {
   tablas.disabled = true;
   $("bd-cargar").disabled = true;
 }
-async function cargarTiposBaseDatos() {
-  if (estado.tiposBaseDatosCargados) return;
+function pintarTiposBaseDatos() {
+  // El mismo desplegable en la llegada (bd-tipo) y en la salida (expbd-tipo),
+  // conservando lo que ya esté elegido en cada uno.
+  for (const id of ["bd-tipo", "expbd-tipo"]) {
+    const selector = $(id);
+    if (!selector) continue;
+    const anterior = selector.value;
+    selector.innerHTML = '<option value="">Elige el tipo de base de datos…</option>' +
+      estado.tiposBaseDatos.map((t) => '<option value="' + escapar(t.id) + '">' +
+        escapar(t.nombre) + "</option>").join("");
+    if (estado.tiposBaseDatos.some((t) => String(t.id) === anterior)) {
+      selector.value = anterior;
+    }
+  }
+}
+async function cargarTiposBaseDatos(mensajeId) {
+  if (estado.tiposBaseDatosCargados) { pintarTiposBaseDatos(); return; }
   try {
     const datos = await api("/api/bases-datos/tipos");
     estado.tiposBaseDatos = datos.tipos || [];
     estado.tiposBaseDatosCargados = true;
-    $("bd-tipo").innerHTML = '<option value="">Elige el tipo de base de datos…</option>' +
-      estado.tiposBaseDatos.map((t) => '<option value="' + escapar(t.id) + '">' +
-        escapar(t.nombre) + "</option>").join("");
-  } catch (error) { mensaje("mensaje-base-datos", error.message, "fallo"); }
+    pintarTiposBaseDatos();
+  } catch (error) { mensaje(mensajeId || "mensaje-base-datos", error.message, "fallo"); }
 }
 $("tarjeta-base-datos").addEventListener("toggle", (evento) => {
   if (evento.target.open) cargarTiposBaseDatos();
@@ -2428,10 +2551,13 @@ async function verSalida(salida, buscar) {
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
   pintarInformeDesdeSalida(salida);
-  $("descargas-salida").innerHTML = ["csv", "xlsx", "json"].map((formato) =>
-    '<a class="boton" style="text-decoration:none" href="' + base +
-    "/descargar?formato=" + formato + '" download>Descargar ' +
-    formato.toUpperCase() + "</a>").join("");
+  pintarExportarDesdeSalida(salida);
+  cargarTiposBaseDatos("mensaje-exportar-bd");
+  $("descargas-salida").innerHTML =
+    ["csv", "xlsx", "json", "ods", "xml", "tsv"].map((formato) =>
+      '<a class="boton" style="text-decoration:none" href="' + base +
+      "/descargar?formato=" + formato + '" download>Descargar ' +
+      formato.toUpperCase() + "</a>").join("");
   try {
     const datos = await api(base + "?limite=100&desde=0&buscar=" +
       encodeURIComponent(buscar || ""));
@@ -2498,6 +2624,226 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
       mostrarEtapa("informes");
     });
   } catch (error) { mensaje("mensaje-informe-salida", error.message, "fallo"); }
+});
+
+/* ---------- 3 · Salida: exportar a base de datos ---------- */
+function tipoExportarElegido() {
+  const valor = $("expbd-tipo").value;
+  return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
+}
+function modoExportar() {
+  const elegido = document.querySelector('input[name="expbd-modo"]:checked');
+  return elegido ? elegido.value : "insertar";
+}
+function tablaDestinoExportar() {
+  const elegida = $("expbd-tabla").value;
+  if (elegida === "__nueva__") return $("expbd-tabla-nueva").value.trim();
+  return elegida;
+}
+function claveExportar() {
+  return Array.from($("expbd-clave").querySelectorAll("input:checked"))
+    .map((c) => c.value);
+}
+function actualizarBotonExportar() {
+  const listo = estado.exportacionProbada && Boolean(tablaDestinoExportar()) &&
+    (modoExportar() !== "actualizar" || claveExportar().length > 0);
+  $("expbd-exportar").disabled = !listo;
+}
+function invalidarPruebaExportar() {
+  // Si cambia la conexión, hay que probar otra vez antes de exportar.
+  // Lo escrito (tabla nueva, modo, clave) se conserva.
+  if (estado.exportacionProbada) {
+    mensaje("mensaje-exportar-bd", "", "exito");
+    mensaje("resultado-exportar-bd", "", "exito");
+  }
+  estado.exportacionProbada = false;
+  const tablas = $("expbd-tabla");
+  tablas.innerHTML = '<option value="">Primero prueba la conexión</option>';
+  tablas.disabled = true;
+  $("expbd-tabla-nueva-envoltura").hidden = true;
+  actualizarBotonExportar();
+}
+function pintarExportarDesdeSalida(salida) {
+  const mismaSalida = estado.exportacionSalidaId === salida.id;
+  const claveAnterior = mismaSalida ? claveExportar() : [];
+  if (!mismaSalida) {
+    estado.exportacionSalidaId = salida.id;
+    invalidarPruebaExportar();
+    mensaje("mensaje-exportar-bd", "", "exito");
+    mensaje("resultado-exportar-bd", "", "exito");
+  }
+  const esquema = salida.esquema || [];
+  $("expbd-clave").innerHTML = esquema.length
+    ? esquema.map((c) => '<label><input type="checkbox" value="' +
+      escapar(c.nombre) + '"' +
+      (claveAnterior.includes(c.nombre) ? " checked" : "") + "> " +
+      escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      ")</span></label>").join("")
+    : '<span class="suave">Esta salida todavía no tiene esquema.</span>';
+  $("expbd-clave").querySelectorAll("input").forEach((casilla) =>
+    casilla.addEventListener("change", actualizarBotonExportar));
+  $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
+  actualizarBotonExportar();
+}
+$("expbd-tipo").addEventListener("change", () => {
+  const tipo = tipoExportarElegido();
+  invalidarPruebaExportar();
+  $("expbd-campos").hidden = !tipo;
+  if (!tipo) return;
+  const esArchivo = Boolean(tipo.archivo);
+  $("expbd-archivo-envoltura").hidden = !esArchivo;
+  $("expbd-servidor-envoltura").hidden = esArchivo;
+  if (!esArchivo) $("expbd-puerto").value = tipo.puerto || "";
+});
+for (const id of ["expbd-archivo", "expbd-servidor", "expbd-puerto", "expbd-nombre",
+  "expbd-usuario", "expbd-contrasena"]) {
+  $(id).addEventListener("input", invalidarPruebaExportar);
+}
+$("expbd-tabla").addEventListener("change", () => {
+  $("expbd-tabla-nueva-envoltura").hidden = $("expbd-tabla").value !== "__nueva__";
+  if ($("expbd-tabla").value === "__nueva__") $("expbd-tabla-nueva").focus();
+  actualizarBotonExportar();
+});
+$("expbd-tabla-nueva").addEventListener("input", actualizarBotonExportar);
+for (const id of ["expbd-modo-insertar", "expbd-modo-actualizar"]) {
+  $(id).addEventListener("change", () => {
+    $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
+    actualizarBotonExportar();
+  });
+}
+function datosConexionExportar() {
+  const tipo = tipoExportarElegido();
+  if (!tipo) {
+    mensaje("mensaje-exportar-bd", "Elige primero el tipo de base de datos.", "fallo");
+    $("expbd-tipo").focus();
+    return null;
+  }
+  if (tipo.archivo) {
+    const ruta = $("expbd-archivo").value.trim();
+    if (!ruta) {
+      mensaje("mensaje-exportar-bd",
+        "Escribe la ruta del archivo de la base de datos.", "fallo");
+      $("expbd-archivo").focus();
+      return null;
+    }
+    return { tipo: tipo.id, servidor: "", puerto: tipo.puerto || null,
+      base_datos: ruta, usuario: "", contrasena: "" };
+  }
+  const servidor = $("expbd-servidor").value.trim();
+  const nombre = $("expbd-nombre").value.trim();
+  if (!servidor || !nombre) {
+    mensaje("mensaje-exportar-bd",
+      "Escribe el servidor y el nombre de la base de datos.", "fallo");
+    $(servidor ? "expbd-nombre" : "expbd-servidor").focus();
+    return null;
+  }
+  const puerto = parseInt($("expbd-puerto").value, 10) || tipo.puerto || null;
+  if (puerto !== null && (puerto < 1 || puerto > 65535)) {
+    mensaje("mensaje-exportar-bd",
+      "El puerto debe ser un número entre 1 y 65535.", "fallo");
+    $("expbd-puerto").focus();
+    return null;
+  }
+  return { tipo: tipo.id, servidor, puerto, base_datos: nombre,
+    usuario: $("expbd-usuario").value.trim(),
+    contrasena: $("expbd-contrasena").value };
+}
+function rutaExportarBd() {
+  return "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+    "/salidas/" + encodeURIComponent(estado.salidaElegida) + "/exportar-bd";
+}
+$("expbd-probar").addEventListener("click", async () => {
+  if (!estado.proyectoId || !estado.salidaElegida) {
+    mensaje("mensaje-exportar-bd", "Elige primero una salida.", "fallo");
+    return;
+  }
+  const datos = datosConexionExportar();
+  if (!datos) return;
+  const boton = $("expbd-probar");
+  boton.disabled = true;
+  try {
+    const resultado = await apiJson(rutaExportarBd() + "/probar", "POST", datos);
+    if (!resultado || !resultado.ok) {
+      invalidarPruebaExportar();
+      mensaje("mensaje-exportar-bd",
+        (resultado && (resultado.mensaje || resultado.detalle)) ||
+        "No se ha podido conectar con la base de datos.", "fallo");
+      return;
+    }
+    const tablas = (resultado.tablas || []).map((t) =>
+      typeof t === "object" && t !== null ? (t.nombre || "") : String(t))
+      .filter(Boolean);
+    estado.exportacionProbada = true;
+    const selector = $("expbd-tabla");
+    selector.innerHTML = '<option value="">Elige la tabla destino…</option>' +
+      tablas.map((t) => '<option value="' + escapar(t) + '">' +
+        escapar(t) + "</option>").join("") +
+      '<option value="__nueva__">＋ Crear una tabla nueva…</option>';
+    selector.disabled = false;
+    $("expbd-tabla-nueva-envoltura").hidden = true;
+    actualizarBotonExportar();
+    mensaje("mensaje-exportar-bd",
+      (resultado.mensaje || "Conexión correcta.") +
+      (tablas.length
+        ? " Elige la tabla destino."
+        : " Todavía no hay tablas: crea una nueva para exportar."),
+      tablas.length ? "exito" : "aviso-msg");
+  } catch (error) {
+    invalidarPruebaExportar();
+    mensaje("mensaje-exportar-bd", error.message, "fallo");
+  } finally { boton.disabled = false; }
+});
+$("formulario-exportar-bd").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!estado.proyectoId || !estado.salidaElegida) {
+    mensaje("resultado-exportar-bd", "Elige primero una salida.", "fallo");
+    return;
+  }
+  if (!estado.exportacionProbada) {
+    mensaje("resultado-exportar-bd",
+      "Prueba primero la conexión con el botón «Probar conexión».", "fallo");
+    $("expbd-probar").focus();
+    return;
+  }
+  const tablaDestino = tablaDestinoExportar();
+  if (!tablaDestino) {
+    mensaje("resultado-exportar-bd",
+      $("expbd-tabla").value === "__nueva__"
+        ? "Escribe el nombre de la tabla nueva."
+        : "Elige la tabla destino.", "fallo");
+    $($("expbd-tabla").value === "__nueva__"
+      ? "expbd-tabla-nueva" : "expbd-tabla").focus();
+    return;
+  }
+  const modo = modoExportar();
+  const clave = claveExportar();
+  if (modo === "actualizar" && !clave.length) {
+    mensaje("resultado-exportar-bd",
+      "Marca al menos una columna como clave para actualizar por clave.", "fallo");
+    const primera = $("expbd-clave").querySelector("input");
+    if (primera) primera.focus();
+    return;
+  }
+  const datos = datosConexionExportar();
+  if (!datos) return;
+  const boton = $("expbd-exportar");
+  boton.disabled = true;
+  $("expbd-probar").disabled = true;
+  try {
+    const resultado = await apiJson(rutaExportarBd(), "POST",
+      Object.assign({}, datos, { tabla_destino: tablaDestino, modo, clave }));
+    const texto = (resultado && resultado.mensaje) ||
+      ("Insertadas " + ((resultado && resultado.insertadas) || 0) +
+        " filas, actualizadas " + ((resultado && resultado.actualizadas) || 0) +
+        " en la tabla «" + ((resultado && resultado.tabla) || tablaDestino) + "».");
+    mensaje("resultado-exportar-bd", texto, "exito");
+  } catch (error) {
+    // Sin perder lo escrito: el formulario queda como estaba para corregir.
+    mensaje("resultado-exportar-bd", error.message, "fallo");
+  } finally {
+    $("expbd-probar").disabled = false;
+    actualizarBotonExportar();
+  }
 });
 
 /* ---------- 4 · Informes ---------- */
@@ -2652,7 +2998,7 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.3.0";
+    $("version-herramientas").textContent = salud.version || "0.4.0";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;

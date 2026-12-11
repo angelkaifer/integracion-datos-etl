@@ -17,3 +17,13 @@ INSERT INTO clientes (id, nombre, email) VALUES
   (2, 'Bruno Gil', 'bruno@ejemplo.es'),
   (3, 'Carmen Paz', 'carmen@ejemplo.es');
 GO
+-- Tabla destino vacía para probar la exportación desde la Salida
+-- (Añadir filas y después Actualizar por clave email). Si ya existe
+-- no se toca, para no borrar lo exportado al repetir la semilla.
+IF OBJECT_ID('clientes_destino', 'U') IS NULL
+CREATE TABLE clientes_destino (
+  id INT PRIMARY KEY,
+  nombre VARCHAR(100) NOT NULL,
+  email VARCHAR(100) NOT NULL UNIQUE
+);
+GO

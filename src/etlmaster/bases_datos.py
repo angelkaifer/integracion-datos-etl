@@ -1,4 +1,4 @@
-"""Llegada desde bases de datos externas: catálogo, conexión y lectura.
+"""Bases de datos externas: catálogo, conexión, lectura y escritura.
 
 Diez tipos: PostgreSQL, MySQL, MariaDB, SQLite, Microsoft SQL Server,
 Oracle, IBM Db2, Firebird, Microsoft Access y SAP ASE. La lectura es en
@@ -15,6 +15,7 @@ directo; el resto va por SQLAlchemy Core (reflejar la tabla y ``select``,
 nunca SQL libre de la persona usuaria).
 """
 
+import contextlib
 import re
 import sys
 from datetime import date, datetime, time, timedelta
@@ -23,7 +24,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, quote_plus, unquote, urlencode, urlparse
 from uuid import UUID
 
-from sqlalchemy import Column, MetaData, Table, create_engine, inspect, select
+from sqlalchemy import Column, MetaData, Table, create_engine, inspect, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.types import NullType
 
@@ -686,3 +687,748 @@ def leer_tabla_bd(
         raise
     except Exception as exc:
         raise ValueError(explicar_error_bd(exc, tipo_id, servidor, puerto)) from exc
+
+
+# -- Escritura: exportar una salida a una base de datos -------------------
+#
+# La tabla destino se crea si no existe, con tipos según el esquema
+# guardado de la salida; si existe, sus columnas se validan contra las de
+# la salida. Los identificadores siempre van citados por dialecto y los
+# valores siempre parametrizados: nunca se interpola un valor en el SQL.
+# Todo el lote va en una transacción: si una fila falla, no queda media
+# escritura (en MySQL/MariaDB y Oracle el CREATE TABLE confirma solo, así
+# que podría quedar la tabla nueva vacía, pero nunca filas a medias).
+
+# Tipo SQL de cada tipo de columna del esquema, por tipo de base. Donde
+# un motor no tiene el tipo natural se usa el equivalente seguro: Oracle
+# no tiene hora suelta ni booleano en tablas clásicas (texto y NUMBER(1)),
+# Db2 y Access guardan el sí/no como número, SQL Server y SAP ASE como
+# BIT, y en SAP ASE fecha_hora es DATETIME (TIMESTAMP allí es un sello
+# binario de fila, no una fecha) y booleano es BIT.
+_TIPOS_SQL_BASE = {
+    "texto": "TEXT",
+    "email": "TEXT",
+    "url": "TEXT",
+    "entero": "INTEGER",
+    "numero": "NUMERIC",
+    "fecha": "DATE",
+    "fecha_hora": "TIMESTAMP",
+    "hora": "TIME",
+    "si_no": "BOOLEAN",
+    "booleano": "BOOLEAN",
+}
+
+_TIPOS_SQL_POR_BD = {
+    "postgres": {},
+    # En MySQL NUMERIC sin escala redondea a entero: escala explícita.
+    "mysql": {"numero": "DECIMAL(38, 10)", "fecha_hora": "DATETIME", "entero": "BIGINT"},
+    "mariadb": {"numero": "DECIMAL(38, 10)", "fecha_hora": "DATETIME", "entero": "BIGINT"},
+    "sqlite": {},
+    "sqlserver": {
+        "texto": "NVARCHAR(MAX)",
+        "email": "NVARCHAR(MAX)",
+        "url": "NVARCHAR(MAX)",
+        "entero": "BIGINT",
+        "numero": "DECIMAL(38, 10)",
+        "fecha_hora": "DATETIME2",
+        "si_no": "BIT",
+        "booleano": "BIT",
+    },
+    "oracle": {
+        "texto": "VARCHAR2(4000)",
+        "email": "VARCHAR2(4000)",
+        "url": "VARCHAR2(4000)",
+        "entero": "NUMBER(19)",
+        "numero": "NUMBER",
+        "hora": "VARCHAR2(8)",
+        "si_no": "NUMBER(1)",
+        "booleano": "NUMBER(1)",
+    },
+    "db2": {
+        "texto": "VARCHAR(4000)",
+        "email": "VARCHAR(4000)",
+        "url": "VARCHAR(4000)",
+        "entero": "BIGINT",
+        "numero": "DECIMAL(38, 10)",
+        "si_no": "SMALLINT",
+        "booleano": "SMALLINT",
+    },
+    "firebird": {
+        "texto": "VARCHAR(4000)",
+        "email": "VARCHAR(4000)",
+        "url": "VARCHAR(4000)",
+        "entero": "BIGINT",
+        "numero": "DOUBLE PRECISION",
+    },
+    "access": {
+        "texto": "LONGTEXT",
+        "email": "LONGTEXT",
+        "url": "LONGTEXT",
+        "entero": "LONG",
+        "numero": "DOUBLE",
+        "fecha": "DATETIME",
+        "fecha_hora": "DATETIME",
+        "hora": "DATETIME",
+        "si_no": "YESNO",
+        "booleano": "YESNO",
+    },
+    "sybase": {
+        "texto": "VARCHAR(4000)",
+        "email": "VARCHAR(4000)",
+        "url": "VARCHAR(4000)",
+        "entero": "BIGINT",
+        "numero": "DECIMAL(38, 10)",
+        "fecha_hora": "DATETIME",
+        "si_no": "BIT",
+        "booleano": "BIT",
+    },
+}
+
+# Nombre seguro para una tabla nueva: letra o guión bajo y después
+# letras, números o guiones bajos (con acentos vale; va citado igual).
+_PATRON_TABLA_NUEVA = re.compile(r"^[^\W\d]\w*$", re.UNICODE)
+
+# Motores donde el sí/no se escribe como 1/0 y no como booleano.
+_SI_NO_COMO_NUMERO = {
+    "mysql",
+    "mariadb",
+    "sqlite",
+    "sqlserver",
+    "oracle",
+    "db2",
+    "access",
+    "sybase",
+}
+
+
+def _tipo_sql(tipo_id: str, tipo_columna: str) -> str:
+    """Tipo SQL de una columna del esquema en un tipo de base de datos.
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        tipo_columna: tipo del esquema guardado (texto, entero, numero,
+            fecha, fecha_hora, hora, si_no, email, url).
+
+    Returns:
+        Tipo SQL razonable de ese motor; texto si el tipo no se conoce.
+    """
+    ajustes = _TIPOS_SQL_POR_BD.get(tipo_id, {})
+    return ajustes.get(tipo_columna, _TIPOS_SQL_BASE.get(tipo_columna, "TEXT"))
+
+
+def _citar(tipo_id: str, nombre: str) -> str:
+    """Cita un identificador con el carácter de cita de cada motor.
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        nombre: tabla o columna ya validada.
+
+    Returns:
+        Identificador citado, con la cita interior escapada.
+    """
+    if tipo_id in ("mysql", "mariadb"):
+        return "`" + nombre.replace("`", "``") + "`"
+    if tipo_id in ("sqlserver", "access"):
+        return "[" + nombre.replace("]", "]]") + "]"
+    return '"' + nombre.replace('"', '""') + '"'
+
+
+def _citar_tabla(tipo_id: str, tabla: str) -> str:
+    """Cita el nombre de tabla destino, con esquema si lo lleva.
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        tabla: nombre validado; en PostgreSQL puede ser esquema.tabla.
+
+    Returns:
+        Nombre citado listo para el SQL.
+    """
+    if tipo_id == "postgres" and "." in tabla:
+        esquema, nombre = tabla.split(".", 1)
+        return f"{_citar(tipo_id, esquema)}.{_citar(tipo_id, nombre)}"
+    return _citar(tipo_id, tabla)
+
+
+def quitar_contrasena(texto: str, contrasena: Any) -> str:
+    """Quita la contraseña de un texto antes de mostrarlo.
+
+    Args:
+        texto: mensaje que se va a devolver a la persona usuaria.
+        contrasena: contraseña usada para conectar, si la hay.
+
+    Returns:
+        El texto sin ninguna aparición de la contraseña.
+    """
+    if contrasena:
+        return texto.replace(str(contrasena), "***")
+    return texto
+
+
+def _valor_para_escribir(valor: Any, tipo_columna: str, tipo_id: str, columna: str) -> Any:
+    """Valor listo para escribir según el tipo del esquema guardado.
+
+    El texto va tal cual («20.00» sigue texto si la columna es texto);
+    si el esquema dice numero o entero, se escribe como número; fechas
+    y horas van como objetos fecha/hora del controlador (en Oracle la
+    hora va como texto «HH:MM:SS» y en Access fecha y hora como
+    DATETIME); el sí/no va como booleano o como 1/0 según el motor;
+    None y el vacío en columnas no de texto van como NULL.
+
+    Args:
+        valor: valor de la fila tal cual salió del flujo.
+        tipo_columna: tipo del esquema guardado para esa columna.
+        tipo_id: identificador del tipo de base de datos destino.
+        columna: nombre de la columna, para el mensaje de error.
+
+    Returns:
+        Valor parametrizable para el controlador.
+
+    Raises:
+        ValueError: en lenguaje llano si el valor no encaja con el tipo
+            de su columna; no se ha escrito nada todavía.
+    """
+    from etlmaster.tipos import convertir
+
+    if valor is None:
+        return None
+    try:
+        if tipo_columna in ("texto", "email", "url"):
+            if isinstance(valor, str):
+                return valor
+            return convertir(valor, "texto")
+        if tipo_columna in ("entero", "numero"):
+            return convertir(valor, tipo_columna)
+        if tipo_columna in ("si_no", "booleano"):
+            si_no = convertir(valor, "si_no")
+            if si_no is None:
+                return None
+            return int(si_no) if tipo_id in _SI_NO_COMO_NUMERO else bool(si_no)
+        if tipo_columna == "fecha":
+            texto = convertir(valor, "fecha")
+            if texto is None:
+                return None
+            dia = date.fromisoformat(texto)
+            if tipo_id == "access":
+                return datetime(dia.year, dia.month, dia.day)
+            # SQLite no tiene tipo fecha: se guarda el texto ISO.
+            return texto if tipo_id == "sqlite" else dia
+        if tipo_columna == "fecha_hora":
+            texto = convertir(valor, "fecha_hora")
+            if texto is None:
+                return None
+            # La hora de pared tal cual: sin zona, que varios motores
+            # rechazan datetimes con zona en columnas sin zona.
+            momento = datetime.fromisoformat(texto).replace(tzinfo=None)
+            return momento.isoformat(sep=" ") if tipo_id == "sqlite" else momento
+        if tipo_columna == "hora":
+            texto = convertir(valor, "hora")
+            if texto is None:
+                return None
+            hora = time.fromisoformat(texto)
+            if tipo_id in ("oracle", "sqlite"):
+                return hora.isoformat(timespec="seconds")
+            if tipo_id == "access":
+                return datetime(1899, 12, 30, hora.hour, hora.minute, hora.second)
+            return hora
+    except ValueError as exc:
+        raise ValueError(
+            f"El valor «{valor}» de la columna «{columna}» no encaja con su tipo "
+            f"({tipo_columna}): {exc} Corrige la fila en el lienzo o cambia el tipo "
+            "de la columna; no se ha escrito nada."
+        ) from exc
+    return valor if isinstance(valor, str) else convertir(valor, "texto")
+
+
+def _validar_columnas_y_clave(columnas: list[dict], modo: str, clave: list[str]) -> list[str]:
+    """Valida modo, esquema y clave antes de tocar la base de datos.
+
+    Args:
+        columnas: esquema guardado, lista de {"nombre", "tipo"}.
+        modo: insertar o actualizar.
+        clave: columnas clave elegidas para actualizar.
+
+    Returns:
+        Nombres de columna del esquema, en orden.
+
+    Raises:
+        ValueError: en lenguaje llano si el modo no vale, el esquema
+            viene vacío o repetido, o la clave falta o no está en él.
+    """
+    if modo not in ("insertar", "actualizar"):
+        raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
+    nombres = [str(columna.get("nombre") or "") for columna in columnas or []]
+    if not nombres or any(not nombre.strip() for nombre in nombres):
+        raise ValueError("La salida no tiene columnas que exportar. Revisa el flujo.")
+    if len(set(nombres)) != len(nombres):
+        repetida = next(nombre for nombre in nombres if nombres.count(nombre) > 1)
+        raise ValueError(f"La salida tiene la columna «{repetida}» repetida. Revisa el flujo.")
+    if modo == "actualizar":
+        if not clave:
+            raise ValueError(
+                "Para actualizar, elige al menos una columna como clave: "
+                "es la que dice qué fila de destino corresponde a cada fila de la salida."
+            )
+        if len(set(clave)) != len(clave):
+            raise ValueError("La clave tiene una columna repetida. Déjala una sola vez.")
+        for columna_clave in clave:
+            if columna_clave not in nombres:
+                raise ValueError(
+                    f"La clave «{columna_clave}» no está en la salida. "
+                    "Elige columnas de su esquema."
+                )
+    return nombres
+
+
+def _validar_nombre_tabla_nueva(tipo_id: str, tabla: str) -> None:
+    """Exige un nombre seguro cuando la tabla destino aún no existe.
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        tabla: nombre pedido para la tabla nueva (en PostgreSQL puede
+            llevar esquema: esquema.tabla, cada parte segura).
+
+    Raises:
+        ValueError: en lenguaje llano si el nombre no es seguro.
+    """
+    partes = tabla.split(".") if tipo_id == "postgres" else [tabla]
+    if len(partes) > 2 or any(
+        not _PATRON_TABLA_NUEVA.match(parte) or len(parte) > 128 for parte in partes
+    ):
+        raise ValueError(
+            f"El nombre de tabla «{tabla}» no vale para una tabla nueva: usa letras, "
+            "números y guiones bajos, empezando por una letra o un guión bajo "
+            "(por ejemplo «clientes_limpios»). Si la tabla ya existe en esa base "
+            "de datos, escribe su nombre exacto tal como aparece en la lista."
+        )
+
+
+def _explicar_error_escritura(
+    exc: Exception,
+    tipo_id: str,
+    servidor: str | None,
+    puerto: int | None,
+    fase: str,
+    contrasena: Any,
+) -> str:
+    """Explica un fallo al exportar en lenguaje llano, sin la contraseña.
+
+    Reutiliza ``explicar_error_bd`` para controlador, red y credenciales;
+    los rechazos propios de la escritura (repetidos, obligatorios,
+    textos largos) se dicen en llano, y el genérico de conexión pasa a
+    decir «escribir» cuando ya se estaba escribiendo.
+
+    Args:
+        exc: excepción del controlador o de SQLAlchemy.
+        tipo_id: identificador del tipo de base de datos.
+        servidor: servidor al que se intentaba llegar, si se conoce.
+        puerto: puerto usado, si se conoce.
+        fase: conectar o escribir, según dónde falló.
+        contrasena: contraseña usada, para quitarla del mensaje.
+
+    Returns:
+        Frase lista para mostrar, sin prefijos duplicados.
+    """
+    bajo = str(exc).lower()
+    if any(
+        marca in bajo
+        for marca in (
+            "unique constraint",
+            "duplicate entry",
+            "violates unique",
+            "cannot insert duplicate",
+            "duplicate key",
+            "violation of unique",
+            "primary key constraint",
+            "ora-00001",
+            "sql0803n",
+        )
+    ):
+        mensaje = (
+            "La base de datos ha rechazado alguna fila porque ya existe otra con el "
+            "mismo valor en una columna que no admite repetidos. No se han guardado "
+            "las filas; revisa los repetidos o exporta actualizando por esa clave."
+        )
+    elif any(
+        marca in bajo
+        for marca in (
+            "not null constraint",
+            "cannot insert the value null",
+            "does not allow nulls",
+            "column cannot be null",
+            "ora-01400",
+            "sql0407n",
+        )
+    ):
+        mensaje = (
+            "La tabla de destino tiene una columna obligatoria y alguna fila de la "
+            "salida la lleva vacía. No se han guardado las filas; completa esos "
+            "valores en el lienzo o elige otra tabla."
+        )
+    elif any(marca in bajo for marca in ("foreign key constraint", "ora-02291", "sql0530n")):
+        mensaje = (
+            "La base de datos ha rechazado alguna fila porque apunta a un dato que "
+            "no existe en otra tabla (clave ajena). No se han guardado las filas."
+        )
+    elif any(
+        marca in bajo
+        for marca in (
+            "data too long",
+            "string or binary data would be truncated",
+            "value too long",
+            "ora-12899",
+            "sql0433n",
+        )
+    ):
+        mensaje = (
+            "Algún texto es demasiado largo para su columna en la tabla de destino. "
+            "No se han guardado las filas; acorta esos textos en el lienzo o usa "
+            "una tabla con columnas más anchas."
+        )
+    else:
+        mensaje = explicar_error_bd(exc, tipo_id, servidor, puerto)
+        if fase == "escribir":
+            mensaje = mensaje.replace("No se ha podido conectar con", "No se ha podido escribir en")
+            mensaje = mensaje.replace(
+                "que la aplicación puede leerla", "que se puede escribir en ella"
+            )
+    return quitar_contrasena(mensaje, contrasena)
+
+
+def _escribir_con(
+    ejecutar: Any,
+    marcador: Any,
+    tipo_id: str,
+    tabla: str,
+    columnas: list[dict],
+    filas: list[dict],
+    modo: str,
+    clave: list[str],
+    columnas_destino: list[str] | None,
+    fase: list[str],
+) -> dict:
+    """Crea la tabla si falta y escribe el lote con un ejecutor dado.
+
+    Args:
+        ejecutar: función (sql, valores) -> escalar o None, ya dentro de
+            la transacción del lote; los valores van parametrizados.
+        marcador: función índice -> marca de parámetro de ese camino
+            (``:p0`` en SQLAlchemy, ``?`` en pyodbc).
+        tipo_id: identificador del tipo de base de datos.
+        tabla: tabla destino (existente validada o nueva segura).
+        columnas: esquema guardado, lista de {"nombre", "tipo"}.
+        filas: filas ya convertidas según el esquema.
+        modo: insertar o actualizar.
+        clave: columnas clave para actualizar.
+        columnas_destino: columnas reales si la tabla existe; None si
+            hay que crearla.
+        fase: lista de un elemento con la fase, para el mensaje de error.
+
+    Returns:
+        Dict {"insertadas", "actualizadas"} con el conteo exacto.
+
+    Raises:
+        ValueError: en lenguaje llano si a la tabla existente le falta
+            alguna columna de la salida.
+    """
+    nombres = [columna["nombre"] for columna in columnas]
+    if columnas_destino is None:
+        fase[0] = "escribir"
+        definiciones = ", ".join(
+            f"{_citar(tipo_id, columna['nombre'])} {_tipo_sql(tipo_id, columna['tipo'])}"
+            for columna in columnas
+        )
+        ejecutar(f"CREATE TABLE {_citar_tabla(tipo_id, tabla)} ({definiciones})", [])
+        destino = {nombre: nombre for nombre in nombres}
+    else:
+        # La columna debe existir en destino; se acepta el mismo nombre
+        # con otras mayúsculas (Oracle las guarda en mayúsculas) y se
+        # escribe con el nombre real de destino.
+        por_minusculas = {nombre.casefold(): nombre for nombre in columnas_destino}
+        destino = {}
+        for nombre in nombres:
+            real = nombre if nombre in columnas_destino else por_minusculas.get(nombre.casefold())
+            if real is None:
+                raise ValueError(
+                    f"La tabla «{tabla}» ya existe en esa base de datos, pero no tiene "
+                    f"la columna «{nombre}» de la salida. Añade esa columna a la tabla "
+                    "o elige otra tabla de destino."
+                )
+            destino[nombre] = real
+    fase[0] = "escribir"
+    citados = {nombre: _citar(tipo_id, destino[nombre]) for nombre in nombres}
+    tabla_sql = _citar_tabla(tipo_id, tabla)
+    insertadas = 0
+    actualizadas = 0
+    for fila in filas:
+        if modo == "actualizar":
+            condiciones = []
+            valores_clave = []
+            for nombre in clave:
+                if fila.get(nombre) is None:
+                    condiciones.append(f"{citados[nombre]} IS NULL")
+                else:
+                    condiciones.append(f"{citados[nombre]} = {marcador(len(valores_clave))}")
+                    valores_clave.append(fila.get(nombre))
+            condicion = " AND ".join(condiciones)
+            guardadas = ejecutar(
+                f"SELECT COUNT(*) FROM {tabla_sql} WHERE {condicion}", valores_clave
+            )
+            if guardadas:
+                resto = [nombre for nombre in nombres if nombre not in clave]
+                if resto:
+                    cambios = ", ".join(
+                        f"{citados[nombre]} = {marcador(indice)}"
+                        for indice, nombre in enumerate(resto)
+                    )
+                    # Las marcas de la clave van tras las del SET: en
+                    # pyodbc el orden es el de aparición en el SQL.
+                    condiciones = []
+                    desplazamiento = len(resto)
+                    for nombre in clave:
+                        if fila.get(nombre) is None:
+                            condiciones.append(f"{citados[nombre]} IS NULL")
+                        else:
+                            condiciones.append(f"{citados[nombre]} = {marcador(desplazamiento)}")
+                            desplazamiento += 1
+                    ejecutar(
+                        f"UPDATE {tabla_sql} SET {cambios} WHERE {' AND '.join(condiciones)}",
+                        [fila.get(nombre) for nombre in resto] + valores_clave,
+                    )
+                actualizadas += 1
+                continue
+        nombres_sql = ", ".join(citados[nombre] for nombre in nombres)
+        marcas = ", ".join(marcador(indice) for indice in range(len(nombres)))
+        ejecutar(
+            f"INSERT INTO {tabla_sql} ({nombres_sql}) VALUES ({marcas})",
+            [fila.get(nombre) for nombre in nombres],
+        )
+        insertadas += 1
+    return {"insertadas": insertadas, "actualizadas": actualizadas}
+
+
+def _columnas_destino_motor(motor: Engine, tipo_id: str, tabla: str) -> list[str]:
+    """Columnas reales de una tabla existente, por SQLAlchemy.
+
+    Args:
+        motor: motor SQLAlchemy de la base externa.
+        tipo_id: identificador del tipo (Postgres puede llevar esquema).
+        tabla: nombre de tabla existente ya validado.
+
+    Returns:
+        Nombres de columna en orden.
+    """
+    inspector = inspect(motor)
+    if tipo_id == "postgres" and "." in tabla:
+        esquema, nombre = tabla.split(".", 1)
+    else:
+        esquema, nombre = None, tabla
+    return [columna["name"] for columna in inspector.get_columns(nombre, schema=esquema)]
+
+
+def _conectar_access(url: str) -> Any:
+    """Conexión pyodbc a Access desde la URL de ``construir_url_bd``.
+
+    Access no tiene dialecto en el núcleo de SQLAlchemy y el paquete
+    externo no siempre está: como SAP ASE, va por pyodbc directo con la
+    cadena ODBC que ya construye ``construir_url_bd``.
+
+    Args:
+        url: URL access+pyodbc con odbc_connect en la consulta.
+
+    Returns:
+        Conexión pyodbc abierta; quien llama la cierra.
+    """
+    import pyodbc
+
+    consulta = {clave: valores[0] for clave, valores in parse_qs(urlparse(url).query).items()}
+    return pyodbc.connect(consulta["odbc_connect"], timeout=10)
+
+
+def _escribir_pyodbc(
+    tipo_id: str,
+    url: str,
+    tabla: str,
+    columnas: list[dict],
+    filas: list[dict],
+    modo: str,
+    clave: list[str],
+    fase: list[str],
+) -> dict:
+    """Escribe el lote por pyodbc directo (SAP ASE y Access).
+
+    Args:
+        tipo_id: sybase o access.
+        url: URL construida por ``construir_url_bd``.
+        tabla: tabla destino pedida.
+        columnas: esquema guardado, lista de {"nombre", "tipo"}.
+        filas: filas ya convertidas según el esquema.
+        modo: insertar o actualizar.
+        clave: columnas clave para actualizar.
+        fase: lista de un elemento con la fase, para el mensaje de error.
+
+    Returns:
+        Dict {"insertadas", "actualizadas"}; confirma al final y, si
+        algo falla, deshace la transacción entera.
+    """
+    conexion = _conectar_sybase(url) if tipo_id == "sybase" else _conectar_access(url)
+    try:
+        cursor = conexion.cursor()
+        if tipo_id == "sybase":
+            cursor.execute("SET QUOTED_IDENTIFIER ON")
+        existentes = sorted(
+            fila.table_name
+            for fila in cursor.tables(tableType="TABLE")
+            if not fila.table_name.startswith("MSys")
+        )
+        if tabla in existentes:
+            columnas_destino: list[str] | None = [
+                fila.column_name for fila in cursor.columns(table=tabla)
+            ]
+        else:
+            _validar_nombre_tabla_nueva(tipo_id, tabla)
+            columnas_destino = None
+
+        def ejecutar(sql: str, valores: list) -> Any:
+            cursor.execute(sql, valores)
+            if sql.startswith("SELECT"):
+                fila = cursor.fetchone()
+                return fila[0] if fila else 0
+            return None
+
+        resultado = _escribir_con(
+            ejecutar,
+            lambda _indice: "?",
+            tipo_id,
+            tabla,
+            columnas,
+            filas,
+            modo,
+            clave,
+            columnas_destino,
+            fase,
+        )
+        conexion.commit()
+        return resultado
+    except Exception:
+        # La conexión ya puede estar rota; manda el error original.
+        with contextlib.suppress(Exception):
+            conexion.rollback()
+        raise
+    finally:
+        conexion.close()
+
+
+def escribir_tabla_bd(
+    datos_conexion: dict,
+    tabla_destino: str,
+    columnas: list[dict],
+    filas: list[dict],
+    modo: str,
+    clave: list[str],
+) -> dict:
+    """Escribe las filas de una salida en una base de datos externa.
+
+    Si la tabla destino no existe, se crea con los tipos del esquema
+    guardado de la salida (mapeo por motor: ver ``_TIPOS_SQL_POR_BD``;
+    en SAP ASE fecha_hora es DATETIME y el sí/no es BIT). Si existe, las
+    columnas de la salida deben estar en ella. Con modo insertar se
+    añaden todas las filas; con actualizar, cada fila actualiza la de
+    destino con la misma clave (una o varias columnas) y, si esa clave
+    no está en destino, se inserta. Todo el lote va en una transacción:
+    si algo falla a mitad, no queda media escritura. Los valores son
+    fieles al esquema: el texto tal cual, el número como número, el
+    sí/no según el motor y None como NULL. La contraseña solo se usa
+    para conectar en el momento: no se guarda ni sale en mensajes.
+
+    Args:
+        datos_conexion: {tipo, servidor, puerto, base_datos, usuario,
+            contrasena} de la base de destino.
+        tabla_destino: tabla existente (nombre exacto, en PostgreSQL
+            puede llevar esquema) o nombre seguro para una tabla nueva.
+        columnas: esquema guardado de la salida, lista de
+            {"nombre", "tipo"}.
+        filas: filas de la salida como dicts por nombre de columna.
+        modo: insertar o actualizar.
+        clave: columnas clave para actualizar; vacía al insertar.
+
+    Returns:
+        Dict {"insertadas": int, "actualizadas": int} con el conteo
+        exacto (al insertar, actualizadas es 0).
+
+    Raises:
+        ValueError: en lenguaje llano si el modo o la clave no valen, un
+            valor no encaja con su tipo, el nombre de tabla nueva no es
+            seguro, a la tabla existente le falta una columna, Access no
+            está en Windows, falta el controlador, no se llega al
+            servidor, las credenciales no valen o la base rechaza filas.
+    """
+    tipo_id = datos_conexion.get("tipo") or ""
+    tipo_bd(tipo_id)
+    _exigir_access_en_windows(tipo_id)
+    tabla = str(tabla_destino or "").strip()
+    if not tabla:
+        raise ValueError("Pon el nombre de la tabla de destino: una existente o una nueva.")
+    clave = list(clave or [])
+    nombres = _validar_columnas_y_clave(columnas, modo, clave)
+    tipos_columna = {columna["nombre"]: columna.get("tipo") or "texto" for columna in columnas}
+    # Convertir todo el lote antes de conectar: un valor que no encaja
+    # con su tipo falla sin haber tocado la base de destino.
+    filas_preparadas = [
+        {
+            nombre: _valor_para_escribir(fila.get(nombre), tipos_columna[nombre], tipo_id, nombre)
+            for nombre in nombres
+        }
+        for fila in filas
+    ]
+    servidor = datos_conexion.get("servidor")
+    puerto = datos_conexion.get("puerto")
+    contrasena = datos_conexion.get("contrasena")
+    url = construir_url_bd(
+        tipo_id,
+        servidor,
+        puerto,
+        datos_conexion.get("base_datos"),
+        datos_conexion.get("usuario"),
+        contrasena,
+    )
+    fase = ["conectar"]
+    try:
+        if tipo_id in ("sybase", "access"):
+            return _escribir_pyodbc(
+                tipo_id, url, tabla, columnas, filas_preparadas, modo, clave, fase
+            )
+        motor = _motor(url, tipo_id)
+        try:
+            existentes = _tablas_con_motor(motor, tipo_id)
+            if tabla in existentes:
+                columnas_destino: list[str] | None = _columnas_destino_motor(motor, tipo_id, tabla)
+            else:
+                _validar_nombre_tabla_nueva(tipo_id, tabla)
+                columnas_destino = None
+            with motor.begin() as conexion:
+
+                def ejecutar(sql: str, valores: list) -> Any:
+                    parametros = {f"p{indice}": valor for indice, valor in enumerate(valores)}
+                    resultado = conexion.execute(text(sql), parametros)
+                    return resultado.scalar() if sql.startswith("SELECT") else None
+
+                return _escribir_con(
+                    ejecutar,
+                    lambda indice: f":p{indice}",
+                    tipo_id,
+                    tabla,
+                    columnas,
+                    filas_preparadas,
+                    modo,
+                    clave,
+                    columnas_destino,
+                    fase,
+                )
+        finally:
+            motor.dispose()
+    except ValueError as exc:
+        raise ValueError(quitar_contrasena(str(exc), contrasena)) from exc
+    except Exception as exc:
+        raise ValueError(
+            _explicar_error_escritura(exc, tipo_id, servidor, puerto, fase[0], contrasena)
+        ) from exc

@@ -15,3 +15,17 @@ INSERT INTO clientes (id, nombre, email) VALUES (1, 'Ana Ruiz', 'ana@ejemplo.es'
 INSERT INTO clientes (id, nombre, email) VALUES (2, 'Bruno Gil', 'bruno@ejemplo.es');
 INSERT INTO clientes (id, nombre, email) VALUES (3, 'Carmen Paz', 'carmen@ejemplo.es');
 COMMIT;
+
+-- Tabla destino vacía para probar la exportación desde la Salida
+-- (Añadir filas y después Actualizar por clave email). Si ya existe
+-- no se toca, para no borrar lo exportado al repetir la semilla.
+BEGIN
+  EXECUTE IMMEDIATE 'CREATE TABLE clientes_destino (
+    id NUMBER PRIMARY KEY,
+    nombre VARCHAR2(100) NOT NULL,
+    email VARCHAR2(100) NOT NULL UNIQUE
+  )';
+EXCEPTION WHEN OTHERS THEN NULL;
+END;
+/
+COMMIT;

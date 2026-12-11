@@ -13,3 +13,14 @@ INSERT INTO clientes (id, nombre, email) VALUES (3, 'Carmen Paz', 'carmen@ejempl
 COMMIT;
 GRANT SELECT, INSERT, UPDATE, DELETE ON clientes TO demo;
 COMMIT;
+
+-- Tabla destino vacía para probar la exportación desde la Salida
+-- (Añadir filas y después Actualizar por clave email).
+CREATE TABLE clientes_destino (
+  id INTEGER NOT NULL PRIMARY KEY,
+  nombre VARCHAR(100) NOT NULL,
+  email VARCHAR(100) NOT NULL UNIQUE
+);
+COMMIT;
+GRANT SELECT, INSERT, UPDATE, DELETE ON clientes_destino TO demo;
+COMMIT;

@@ -1,3 +1,3 @@
 """ETLMaster: traer datos en bruto, trabajarlos en un lienzo y exportar el resultado."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

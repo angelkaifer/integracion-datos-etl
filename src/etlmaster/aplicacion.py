@@ -42,16 +42,34 @@ from etlmaster.dominio import (
     Tabla,
 )
 from etlmaster.flujo import ejecutar_flujo, validar_flujo
-from etlmaster.formatos import escribir_csv, escribir_json, escribir_xlsx, leer_archivo
+from etlmaster.formatos import (
+    escribir_csv,
+    escribir_json,
+    escribir_ods,
+    escribir_tsv,
+    escribir_xlsx,
+    escribir_xml,
+    leer_archivo,
+)
 from etlmaster.tipos import aviso_tipos, convertir, detectar_tipos, es_vacio
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
-    "json": "application/json",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "json": "application/json",
+    "xml": "application/xml; charset=utf-8",
+    "tsv": "text/tab-separated-values; charset=utf-8",
 }
 
-_ESCRITORES = {"csv": escribir_csv, "json": escribir_json, "xlsx": escribir_xlsx}
+_ESCRITORES = {
+    "csv": escribir_csv,
+    "xlsx": escribir_xlsx,
+    "ods": escribir_ods,
+    "json": escribir_json,
+    "xml": escribir_xml,
+    "tsv": escribir_tsv,
+}
 
 
 def _nuevo_id() -> str:
@@ -80,7 +98,7 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
 
     Args:
         nombre: nombre visible de la salida o del informe.
-        formato: extensión sin punto (csv, json o xlsx).
+        formato: extensión sin punto (csv, xlsx, ods, json, xml o tsv).
 
     Returns:
         Nombre con la extensión puesta y sin caracteres de ruta.
@@ -1484,7 +1502,7 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             salida_id: id de la salida.
-            formato: csv, json o xlsx.
+            formato: csv, xlsx, ods, json, xml o tsv.
 
         Returns:
             Tupla (bytes, nombre de archivo, tipo MIME).
@@ -1495,13 +1513,146 @@ class Servicio:
         salida = self._salida_o_error(proyecto_id, salida_id)
         formato = (formato or "").lower()
         if formato not in _ESCRITORES:
-            raise ValueError("Solo puedes descargar la salida como CSV, JSON o XLSX.")
+            raise ValueError(
+                "Solo puedes descargar la salida como CSV, XLSX, ODS, JSON, XML o TSV."
+            )
         tabla = self._tabla_salida(proyecto_id, salida)
         return (
             _ESCRITORES[formato](tabla),
             _nombre_descarga(salida.nombre, formato),
             _MIMES[formato],
         )
+
+    @staticmethod
+    def _conexion_exportacion(datos: dict) -> dict:
+        """Extrae los campos de conexión de un cuerpo de exportación.
+
+        Args:
+            datos: cuerpo con conexión y, al exportar, tabla_destino,
+                modo y clave.
+
+        Returns:
+            Dict solo con tipo, servidor, puerto, base_datos, usuario y
+            contrasena (la contraseña solo viaja para conectar).
+        """
+        return {
+            campo: datos.get(campo)
+            for campo in ("tipo", "servidor", "puerto", "base_datos", "usuario", "contrasena")
+        }
+
+    def probar_exportacion_bd(self, proyecto_id: str, salida_id: str, datos: dict) -> dict:
+        """Prueba la conexión de destino de una salida, sin escribir nada.
+
+        La contraseña solo se usa para conectar: no se guarda ni se
+        devuelve, tampoco dentro de un mensaje de error.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida que se quiere exportar.
+            datos: {tipo, servidor, puerto, base_datos, usuario,
+                contrasena}.
+
+        Returns:
+            Dict {ok, mensaje, tablas} con las tablas que ya hay en
+            destino, para elegir una existente o poner una nueva.
+
+        Raises:
+            ValueError: si la salida no existe o no se puede conectar,
+                con el motivo en lenguaje llano.
+        """
+        self._salida_o_error(proyecto_id, salida_id)
+        try:
+            return self.probar_base_datos(self._conexion_exportacion(datos))
+        except ValueError as exc:
+            raise ValueError(
+                bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
+            ) from exc
+
+    def exportar_salida_bd(self, proyecto_id: str, salida_id: str, datos: dict) -> dict:
+        """Exporta el resultado de una salida a una tabla de base de datos.
+
+        Si la tabla destino no existe, se crea con el esquema guardado
+        de la salida; si existe, sus columnas se validan. Insertar añade
+        filas; actualizar actualiza por la clave elegida e inserta las
+        claves nuevas. La contraseña solo se usa para conectar.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida a exportar.
+            datos: conexión {tipo, servidor, puerto, base_datos,
+                usuario, contrasena} más {tabla_destino, modo, clave},
+                con modo insertar o actualizar y clave como lista de
+                columnas del esquema (obligatoria al actualizar).
+
+        Returns:
+            Dict {insertadas, actualizadas, tabla, mensaje} con el
+            conteo exacto y el resumen en lenguaje llano.
+
+        Raises:
+            ValueError: si la salida no existe, el modo o la clave no
+                valen, falta la tabla destino o la escritura falla, con
+                el motivo en lenguaje llano y sin la contraseña.
+        """
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        modo = datos.get("modo") or ""
+        if modo not in ("insertar", "actualizar"):
+            raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
+        tabla_destino = str(datos.get("tabla_destino") or "").strip()
+        if not tabla_destino:
+            raise ValueError("Pon el nombre de la tabla de destino: una de la lista o una nueva.")
+        clave_cruda = datos.get("clave") or []
+        if not isinstance(clave_cruda, list) or not all(
+            isinstance(columna, str) for columna in clave_cruda
+        ):
+            raise ValueError("La clave debe ser una lista de columnas de la salida.")
+        clave = [columna for columna in clave_cruda if columna]
+        esquema = tuple(salida.esquema)
+        tabla = self._tabla_salida(proyecto_id, salida)
+        if not esquema:
+            esquema = tuple(tabla.columnas)
+        if modo == "actualizar":
+            if not clave:
+                raise ValueError(
+                    "Para actualizar, elige al menos una columna como clave: "
+                    "es la que dice qué fila de destino corresponde a cada "
+                    "fila de la salida."
+                )
+            nombres_esquema = [columna.nombre for columna in esquema]
+            for columna_clave in clave:
+                if columna_clave not in nombres_esquema:
+                    raise ValueError(
+                        f"La clave «{columna_clave}» no está en la salida "
+                        f"«{salida.nombre}». Elige columnas de su esquema."
+                    )
+        resultado = bases_datos.escribir_tabla_bd(
+            self._conexion_exportacion(datos),
+            tabla_destino,
+            _columnas_a_dicts(esquema),
+            [dict(fila) for fila in tabla.filas],
+            modo,
+            clave,
+        )
+        insertadas = resultado["insertadas"]
+        actualizadas = resultado["actualizadas"]
+        mensaje = (
+            f"{'Insertada' if insertadas == 1 else 'Insertadas'} {insertadas} "
+            f"{_plural(insertadas, 'fila', 'filas')}, "
+            f"{'actualizada' if actualizadas == 1 else 'actualizadas'} {actualizadas} "
+            f"en «{tabla_destino}»."
+        )
+        tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Salida «{salida.nombre}» exportada a la tabla «{tabla_destino}» "
+            f"de {tipo['nombre']}: {mensaje}",
+            self._ahora(),
+        )
+        return {
+            "insertadas": insertadas,
+            "actualizadas": actualizadas,
+            "tabla": tabla_destino,
+            "mensaje": mensaje,
+        }
 
     # -- Informes ---------------------------------------------------------
 
