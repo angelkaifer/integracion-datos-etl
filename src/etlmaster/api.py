@@ -79,6 +79,14 @@ class SheetsEntrada(BaseModel):
     pestana: str = ""
 
 
+class DeducirEjemplosEntrada(BaseModel):
+    """Cuerpo para deducir una columna desde ejemplos."""
+
+    entrada_nodo_id: str
+    ejemplos: list[dict[str, Any]]
+    nueva_columna: str
+
+
 class CopiaEntrada(BaseModel):
     """Cuerpo de exportación de copia congelada de informe."""
 
@@ -421,6 +429,14 @@ def crear_app(servicio: Any = None) -> FastAPI:
         limite: Annotated[int, Query(ge=1, le=1_000_000)] = 15,
     ) -> Any:
         return _vista_previa_a_dict(servicio.vista_previa(proyecto_id, nodo_id, limite))
+
+    @app.post("/api/proyectos/{proyecto_id}/deducir-ejemplos")
+    def deducir_ejemplos(proyecto_id: str, entrada: DeducirEjemplosEntrada) -> Any:
+        return _a_jsonable(
+            servicio.deducir_ejemplos(
+                proyecto_id, entrada.entrada_nodo_id, entrada.ejemplos, entrada.nueva_columna
+            )
+        )
 
     @app.get("/api/proyectos/{proyecto_id}/salidas")
     def listar_salidas(proyecto_id: str) -> Any:

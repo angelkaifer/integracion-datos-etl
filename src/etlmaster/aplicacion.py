@@ -28,6 +28,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from etlmaster import bases_datos, fuentes_web
+from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.dominio import (
     Carga,
     Columna,
@@ -1280,8 +1281,9 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         self._validar_paginacion(limite, 0)
-        nodos, _conexiones = self.repo.cargar_flujo(proyecto_id)
-        if nodo_id not in {nodo.id for nodo in nodos}:
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodo = next((n for n in nodos if n.id == nodo_id), None)
+        if nodo is None:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
         resultado = self._ejecutar(proyecto_id, hasta_nodo_id=nodo_id)[nodo_id]
         filas = list(resultado.tabla.filas)
@@ -1303,6 +1305,60 @@ class Servicio:
             "total_filas_error": len(filas_error),
             "avisos": list(resultado.avisos),
             "descartadas": resultado.descartadas,
+            "sugerencias": sugerir_siguiente(
+                resultado.tabla,
+                resultado.filas_error,
+                accion=nodo.accion,
+                tipo_nodo=nodo.tipo,
+                es_hoja=not any(c.origen_id == nodo_id for c in conexiones),
+            ),
+            "correcciones": correcciones_error(resultado.tabla, resultado.filas_error),
+        }
+
+    def deducir_ejemplos(
+        self, proyecto_id: str, entrada_nodo_id: str, ejemplos: list, nueva_columna: str
+    ) -> dict:
+        """Deduce una columna desde ejemplos sin guardar ningún nodo.
+
+        Args:
+            proyecto_id: id del proyecto.
+            entrada_nodo_id: nodo cuyas filas buenas alimentan los ejemplos.
+            ejemplos: lista de {"fila": índice desde 0, "valor": texto}.
+            nueva_columna: nombre pensado para la columna nueva.
+
+        Returns:
+            Dict {"deduccion": dict o None, "descripcion": texto o None,
+            "motivo": texto si no se pudo deducir}.
+
+        Raises:
+            ValueError: si el proyecto o el nodo no existen, el nombre
+                viene vacío o la columna ya existe.
+        """
+        self._proyecto_o_error(proyecto_id)
+        nombre = (nueva_columna or "").strip()
+        if not nombre:
+            raise ValueError("Pon un nombre a la columna nueva antes de deducir.")
+        nodos, _conexiones = self.repo.cargar_flujo(proyecto_id)
+        if entrada_nodo_id not in {nodo.id for nodo in nodos}:
+            raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
+        resultado = self._ejecutar(proyecto_id, hasta_nodo_id=entrada_nodo_id)[entrada_nodo_id]
+        if resultado.tabla.columna(nombre) is not None:
+            raise ValueError(f"Ya hay una columna llamada «{nombre}». Elige otro nombre.")
+        deduccion = deducir_desde_ejemplos(
+            resultado.tabla.nombres(), list(resultado.tabla.filas), list(ejemplos or [])
+        )
+        if deduccion is None:
+            return {
+                "deduccion": None,
+                "descripcion": None,
+                "motivo": "Con esos ejemplos no he podido deducir la transformación: "
+                "prueba con otros ejemplos, por ejemplo escribiendo el valor "
+                "completo de otra columna.",
+            }
+        return {
+            "deduccion": deduccion,
+            "descripcion": deduccion["descripcion"],
+            "motivo": None,
         }
 
     # -- Salidas ----------------------------------------------------------

@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.3.0] - 2026-12-11
+
+Lienzo completo: el menú llega a sus 35 opciones y el panel inferior ayuda
+a decidir el siguiente paso. La llegada en bruto no cambia: nada se limpia
+solo.
+
+### Añadido
+
+- 14 nodos nuevos hasta completar 14 de Limpieza, 3 de Uniones y 18 de
+  Operaciones: quitar espacios dobles, quitar acentos (la ñ se conserva),
+  buscar y reemplazar, eliminar filas por número, filtrar filas, extraer
+  año/mes/día de una fecha, redondear, valor absoluto, invertir sí/no,
+  dividir una columna en dos, unir dos columnas y columna por ejemplos.
+- Ayuda en las 35 opciones: descripción y ejemplo en lenguaje llano,
+  visibles en el menú y en el diálogo de cada nodo. Las columnas de los
+  parámetros se filtran por tipo detectado cuando aplica.
+- Sugerencias de siguiente paso en el panel inferior («¿Qué quieres hacer
+  ahora?»): hasta 4, con su motivo, según los datos del nodo visto. El
+  botón añade el nodo ya conectado tras el nodo visto.
+- Corrección con un clic desde el aviso de tipos de la llegada y desde el
+  panel de errores: «Quitar las filas con errores» y «Cambiar el tipo de
+  «columna»» crean el nodo configurado desde la salida de errores, sin
+  perder la rama buena.
+- Columna por ejemplos: das 2 o 3 ejemplos de la columna nueva y la
+  herramienta deduce la transformación (copiar, mayúsculas, concatenar,
+  año/mes/día, prefijo/sufijo…); si no puede, lo dice en lenguaje llano.
+  Botón «Deducir la transformación» en el diálogo.
+- Deshacer y rehacer en el lienzo: 50 estados, botones y Ctrl+Z,
+  Ctrl+Mayús+Z o Ctrl+Y, sin interferir al escribir en campos.
+
 ## [0.2.0] - 2026-12-11
 
 Llegada completa: ya no solo archivos. Todo lo nuevo carga en bruto, con

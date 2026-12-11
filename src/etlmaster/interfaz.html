@@ -190,6 +190,12 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .fila-orden .nombre-origen{min-width:130px;font-weight:600;overflow-wrap:anywhere}
 .fila-orden button{padding:.25rem .55rem}
 .elemento-valor{font-size:2rem;font-weight:800;color:var(--flujo-oscuro);line-height:1.1}
+.sugerencias-panel,.correcciones-panel{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
+.sugerencia-fila{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.45rem 0}
+.sugerencia-fila .motivo{color:var(--tinta-suave)}
+.barra-historial{display:flex;gap:.5rem;align-items:center;margin:.6rem 0}
+.fila-ejemplo{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-items:center;margin:.5rem 0}
+.fila-ejemplo .resumen{color:var(--tinta-suave);overflow-wrap:anywhere}
 @media (max-width:860px){
   .lienzo-zona{grid-template-columns:1fr}
   .menu-lateral{position:static;max-height:none}
@@ -450,6 +456,11 @@ table.asignaciones select,table.asignaciones input{width:100%}
       la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta,
       Mayús + botón derecho = salida de error.</p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
+    <div class="barra-historial" aria-label="Deshacer y rehacer">
+      <button type="button" class="boton secundario" id="boton-deshacer" disabled>↩ Deshacer</button>
+      <button type="button" class="boton secundario" id="boton-rehacer" disabled>↪ Rehacer</button>
+      <span class="suave">Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace.</span>
+    </div>
     <div class="lienzo-zona">
       <aside class="menu-lateral" aria-label="Acciones para el lienzo">
         <label for="buscador-acciones" class="suave">Buscar una acción</label>
@@ -594,7 +605,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.1.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.3.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
@@ -641,7 +652,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
 </dialog>
 <script>
 "use strict";
-/* ETLMaster 0.1: interfaz de una sola página, sin librerías. */
+/* ETLMaster: interfaz de una sola página, sin librerías. */
 
 const estado = {
   proyectoId: localStorage.getItem("etlmaster-proyecto") || null,
@@ -661,6 +672,11 @@ const estado = {
   tiposBaseDatosCargados: false,
   baseDatosProbada: false,
   googleEstadoCargado: false,
+  historialFlujo: [],
+  indiceHistorial: -1,
+  nodoPanel: null,
+  vistaPanel: null,
+  filasEntrada: { 0: null, 1: null },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -891,6 +907,26 @@ function textoDetalleFuente(fuente) {
   }
   return String(detalle);
 }
+
+async function corregirDesdeFuente(boton) {
+  try {
+    if (!estado.menu.length) {
+      estado.menu = (await api("/api/menu")).grupos || [];
+    }
+    estado.flujo = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/flujo");
+    reiniciarHistorial();
+    const origen = estado.flujo.nodos.find(
+      (n) => n.tipo === "fuente" && n.fuente_id === boton.dataset.corregirFuente);
+    if (!origen) throw new Error("Esa fuente ya no está en el lienzo.");
+    mostrarEtapa("trabajo");
+    pintarLienzo();
+    const parametros = boton.dataset.accion === "cambiar_tipo"
+      ? { columna: boton.dataset.columna, tipo_nuevo: "texto" } : {};
+    await anadirNodoTras(origen, { accion: boton.dataset.accion,
+      parametros, salida: "error" });
+  } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+}
 function pintarFuentes() {
   const fuentes = (estado.proyecto && estado.proyecto.fuentes) || [];
   const zona = $("lista-fuentes");
@@ -907,7 +943,16 @@ function pintarFuentes() {
         (fuente.aviso.detalle && fuente.aviso.detalle.length
           ? "<ul>" + fuente.aviso.detalle.map((d) => "<li>«" + escapar(valorCelda(d.valor)) +
             "» en la columna «" + escapar(d.columna) + "»</li>").join("") + "</ul>" : "") +
-        "</div>"
+        '<div class="fila-botones">' +
+        '<button type="button" class="boton secundario" data-corregir-fuente="' +
+        escapar(fuente.id) + '" data-accion="quitar_filas_con_errores">' +
+        "Quitar las filas con errores</button>" +
+        Array.from(new Set((fuente.aviso.detalle || []).map((d) => d.columna)))
+          .map((columna) =>
+            '<button type="button" class="boton secundario" data-corregir-fuente="' +
+            escapar(fuente.id) + '" data-accion="cambiar_tipo" data-columna="' +
+            escapar(columna) + '">Cambiar el tipo de «' + escapar(columna) +
+            "»</button>").join("") + "</div></div>"
       : "";
     const cargas = (fuente.cargas || []).map((carga) =>
       "<li>" + escapar(fechaLegible(carga.fecha)) + " · " + carga.num_filas +
@@ -943,6 +988,8 @@ function pintarFuentes() {
       '<div class="mensaje" data-mensaje-fuente="' + escapar(fuente.id) + '" role="status"></div>' +
       "</div>";
   }).join("");
+  zona.querySelectorAll("[data-corregir-fuente]").forEach((boton) =>
+    boton.addEventListener("click", () => corregirDesdeFuente(boton)));
   zona.querySelectorAll("[data-ver-fuente]").forEach((boton) =>
     boton.addEventListener("click", () => verDatosFuente(boton.dataset.verFuente,
       boton.dataset.nombre)));
@@ -1355,6 +1402,7 @@ async function cargarTrabajo() {
     estado.flujo = await api("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/flujo");
     estado.conexionSeleccionada = null;
+    reiniciarHistorial();
     pintarLienzo();
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
 }
@@ -1368,7 +1416,8 @@ function pintarMenu(busqueda) {
     return '<div class="grupo-menu"><button type="button" class="cabecera" ' +
       'aria-expanded="true">▾ ' + escapar(grupo.grupo) + "</button><ul>" +
       acciones.map((a) => '<li><button type="button" data-accion="' + escapar(a.id) +
-        '" title="' + escapar(a.descripcion || "") + '"><span class="icono">' +
+        '" title="' + escapar((a.descripcion || "") +
+          (a.ejemplo ? " Ejemplo: " + a.ejemplo : "")) + '"><span class="icono">' +
         escapar(a.icono || "·") + "</span>" + escapar(a.nombre) + "</button></li>").join("") +
       "</ul></div>";
   }).join("") || '<p class="suave">Ninguna acción coincide con esa búsqueda.</p>';
@@ -1403,7 +1452,8 @@ function parametrosPorDefecto(accion) {
   for (const parametro of accion.parametros || []) {
     if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
     else if (parametro.tipo === "columnas" || parametro.tipo === "asignaciones" ||
-      parametro.tipo === "seleccion_columnas") parametros[parametro.clave] = [];
+      parametro.tipo === "seleccion_columnas" || parametro.tipo === "ejemplos")
+      parametros[parametro.clave] = [];
     else if (parametro.tipo === "seleccion" && parametro.opciones &&
       parametro.opciones.length) {
       const primera = parametro.opciones[0];
@@ -1436,11 +1486,33 @@ $("boton-anadir-salida").addEventListener("click", async () => {
   await guardarFlujo("Salida añadida. Conéctale el último nodo de tu flujo y ponle nombre.");
 });
 
-async function guardarFlujo(textoExito) {
+function clonFlujo() { return JSON.parse(JSON.stringify(estado.flujo)); }
+function actualizarBotonesHistorial() {
+  $("boton-deshacer").disabled = estado.indiceHistorial <= 0;
+  $("boton-rehacer").disabled =
+    estado.indiceHistorial >= estado.historialFlujo.length - 1;
+}
+function reiniciarHistorial() {
+  estado.historialFlujo = [clonFlujo()];
+  estado.indiceHistorial = 0;
+  actualizarBotonesHistorial();
+}
+function empujarHistorial() {
+  const actual = clonFlujo();
+  const ultimo = estado.historialFlujo[estado.indiceHistorial];
+  if (ultimo && JSON.stringify(ultimo) === JSON.stringify(actual)) return;
+  estado.historialFlujo = estado.historialFlujo.slice(0, estado.indiceHistorial + 1);
+  estado.historialFlujo.push(actual);
+  if (estado.historialFlujo.length > 50) estado.historialFlujo.shift();
+  estado.indiceHistorial = estado.historialFlujo.length - 1;
+  actualizarBotonesHistorial();
+}
+async function guardarFlujo(textoExito, registrar) {
   try {
     await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/flujo",
       "PUT", { nodos: estado.flujo.nodos, conexiones: estado.flujo.conexiones });
     estado.guardadoEn = new Date();
+    if (registrar !== false) empujarHistorial();
     pintarFranja();
     if (textoExito) mensaje("mensaje-lienzo", textoExito, "exito");
     return true;
@@ -1449,11 +1521,24 @@ async function guardarFlujo(textoExito) {
     try {
       estado.flujo = await api("/api/proyectos/" +
         encodeURIComponent(estado.proyectoId) + "/flujo");
+      reiniciarHistorial();
       pintarLienzo();
     } catch (segundo) { /* el mensaje ya explica el fallo */ }
     return false;
   }
 }
+async function viajarHistorial(delta) {
+  const destino = estado.indiceHistorial + delta;
+  if (destino < 0 || destino >= estado.historialFlujo.length) return;
+  estado.indiceHistorial = destino;
+  estado.flujo = JSON.parse(JSON.stringify(estado.historialFlujo[destino]));
+  estado.conexionSeleccionada = null;
+  actualizarBotonesHistorial();
+  pintarLienzo();
+  await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false);
+}
+$("boton-deshacer").addEventListener("click", () => viajarHistorial(-1));
+$("boton-rehacer").addEventListener("click", () => viajarHistorial(1));
 
 function detalleNodo(nodo) {
   if (nodo.tipo === "fuente") {
@@ -1557,7 +1642,15 @@ async function quitarConexionSeleccionada() {
 $("boton-quitar-conexion").addEventListener("click", quitarConexionSeleccionada);
 document.addEventListener("keydown", (evento) => {
   const escribiendo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) ||
+    document.activeElement.isContentEditable ||
     $("dialogo-nodo").open || $("dialogo-ayuda").open;
+  const tecla = evento.key.toLowerCase();
+  if ((evento.ctrlKey || evento.metaKey) && !escribiendo && estado.etapa === "trabajo" &&
+    (tecla === "z" || tecla === "y")) {
+    evento.preventDefault();
+    viajarHistorial(tecla === "y" || evento.shiftKey ? 1 : -1);
+    return;
+  }
   if (evento.key === "Escape") {
     cerrarPanel(); cerrarSelectorSalida(); cerrarMenuContextual();
   }
@@ -1780,11 +1873,13 @@ $("ayuda-cerrar").addEventListener("click", () => $("dialogo-ayuda").close());
 /* Editor de nodo generado desde el esquema de parámetros */
 async function columnasDeEntrada(nodo) {
   const columnas = { 0: null, 1: null };
+  estado.filasEntrada = { 0: null, 1: null };
   for (const conexion of estado.flujo.conexiones.filter((c) => c.destino_id === nodo.id)) {
     try {
       const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-        "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=1");
+        "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=3");
       columnas[conexion.puerto] = vista.columnas || [];
+      estado.filasEntrada[conexion.puerto] = vista.filas || [];
     } catch (error) { columnas[conexion.puerto] = null; }
   }
   return columnas;
@@ -1807,13 +1902,15 @@ async function abrirEditor(nodo) {
     ? await columnasDeEntrada(nodo) : { 0: null, 1: null };
   pintarParametros(nodo, accion);
 }
-function opcionesColumna(columnas, valorActual, incluirTodas) {
+function opcionesColumna(columnas, valorActual, incluirTodas, tipos) {
   let html = '<option value="">Elige una columna…</option>';
   if (incluirTodas) {
     html += '<option value="todas"' + (valorActual === "todas" ? " selected" : "") +
       ">Todas las columnas</option>";
   }
   for (const columna of columnas || []) {
+    if (tipos && tipos.length && !tipos.includes(columna.tipo) &&
+      columna.nombre !== valorActual) continue;
     html += '<option value="' + escapar(columna.nombre) + '"' +
       (columna.nombre === valorActual ? " selected" : "") + ">" +
       escapar(columna.nombre) + " (" + escapar(columna.tipo) + ")</option>";
@@ -1835,7 +1932,26 @@ function pintarParametros(nodo, accion) {
     const valor = parametros[parametro.clave];
     const id = "param-" + parametro.clave;
     let control = "";
-    if (parametro.clave === "medidas") {
+    if (parametro.tipo === "ejemplos") {
+      const filas = estado.filasEntrada[0] || [];
+      const columnas = estado.columnasEntrada[0] || [];
+      const guardados = Array.isArray(valor) ? valor : [];
+      const valorEjemplo = (i) => {
+        const e = guardados.find((x) => x && x.fila === i);
+        return e ? e.valor : "";
+      };
+      const resumen = (fila) => columnas.slice(0, 4).map((c) =>
+        c.nombre + ": " + valorCelda(fila ? fila[c.nombre] : null)).join(" · ");
+      control = '<div data-ejemplos>' + [0, 1, 2].map((i) =>
+        '<div class="fila-ejemplo"><span class="resumen">Fila ' + (i + 1) + ": " +
+        escapar(filas[i] ? resumen(filas[i]) : "(sin datos de entrada)") +
+        '</span><input type="text" data-ejemplo-fila="' + i + '" value="' +
+        escapar(valorEjemplo(i)) + '" placeholder="Valor que quieres en esta fila">' +
+        "</div>").join("") +
+        '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+        'id="boton-deducir">Deducir la transformación</button></div>' +
+        '<div class="mensaje" id="mensaje-deduccion" role="status"></div></div>';
+    } else if (parametro.clave === "medidas") {
       control = '<div data-medidas></div>';
     } else if (parametro.tipo === "columna") {
       const columnas = estado.columnasEntrada[puertoDeParametro(parametro.clave)];
@@ -1843,7 +1959,8 @@ function pintarParametros(nodo, accion) {
         ? '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna">' +
           opcionesColumna(columnas, valor || "",
-            accion.id === "recortar_espacios" || valor === "todas") + "</select>"
+            accion.id === "recortar_espacios" || valor === "todas",
+            parametro.tipos_columna) + "</select>"
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna" value="' + escapar(valor || "") +
           '" placeholder="Nombre de la columna (conecta el nodo para elegirla de una lista)">';
@@ -1853,7 +1970,9 @@ function pintarParametros(nodo, accion) {
       const elegidas = Array.isArray(valor) ? valor : [];
       control = columnas
         ? '<div class="lista-casillas" data-param="' + escapar(parametro.clave) +
-          '" data-tipo="columnas">' + columnas.map((c) =>
+          '" data-tipo="columnas">' + columnas.filter((c) =>
+            !parametro.tipos_columna || parametro.tipos_columna.includes(c.tipo) ||
+            elegidas.includes(c.nombre)).map((c) =>
             '<label><input type="checkbox" value="' + escapar(c.nombre) + '"' +
             (elegidas.includes(c.nombre) ? " checked" : "") + "> " + escapar(c.nombre) +
             ' <span class="suave">(' + escapar(c.tipo) + ")</span></label>").join("") + "</div>"
@@ -1886,6 +2005,45 @@ function pintarParametros(nodo, accion) {
   }).join("");
   const zonaMedidas = zona.querySelector("[data-medidas]");
   if (zonaMedidas) pintarEditorMedidas(nodo, zonaMedidas);
+  const botonDeducir = zona.querySelector("#boton-deducir");
+  if (botonDeducir) botonDeducir.addEventListener("click", deducirEjemplosDialogo);
+}
+function leerEjemplosDialogo() {
+  return Array.from(document.querySelectorAll("[data-ejemplo-fila]"))
+    .map((input) => ({ fila: Number(input.dataset.ejemploFila),
+      valor: input.value }))
+    .filter((ejemplo) => ejemplo.valor.trim() !== "");
+}
+async function deducirEjemplosDialogo() {
+  const nodo = estado.nodoEditando;
+  const conexion = estado.flujo.conexiones.find(
+    (c) => c.destino_id === nodo.id && c.puerto === 0);
+  if (!conexion) {
+    mensaje("mensaje-deduccion",
+      "Conecta este nodo a una tabla para poder deducir desde sus filas.", "fallo");
+    return;
+  }
+  const ejemplos = leerEjemplosDialogo();
+  if (ejemplos.length < 2) {
+    mensaje("mensaje-deduccion",
+      "Escribe al menos 2 ejemplos para deducir la transformación.", "fallo");
+    return;
+  }
+  const campoNombre = document.querySelector('[data-param="nueva_columna"]');
+  try {
+    const respuesta = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/deducir-ejemplos", "POST", {
+        entrada_nodo_id: conexion.origen_id, ejemplos,
+        nueva_columna: campoNombre ? campoNombre.value.trim() : "",
+      });
+    if (respuesta.deduccion) {
+      mensaje("mensaje-deduccion",
+        "He deducido: " + respuesta.descripcion + ". Guarda el nodo para aplicarlo.",
+        "exito");
+    } else {
+      mensaje("mensaje-deduccion", respuesta.motivo, "fallo");
+    }
+  } catch (error) { mensaje("mensaje-deduccion", error.message, "fallo"); }
 }
 function pintarEditorMedidas(nodo, zona) {
   const columnas = estado.columnasEntrada[0] || [];
@@ -2121,12 +2279,62 @@ $("nodo-quitar").addEventListener("click", async () => {
 $("nodo-cerrar").addEventListener("click", () => $("dialogo-nodo").close());
 
 /* Panel inferior de vista previa */
+
+function posicionJuntoA(origen) {
+  let x = (origen.x || 40) + 270;
+  let y = origen.y || 40;
+  const ocupada = () => estado.flujo.nodos.some((n) =>
+    Math.abs((n.x || 0) - x) < 240 && Math.abs((n.y || 0) - y) < 120);
+  while (ocupada()) y += 130;
+  return { x, y };
+}
+function nombreSalidaLibre() {
+  const usados = new Set(estado.flujo.nodos.map((n) => n.nombre));
+  let numero = estado.flujo.nodos.filter((n) => n.tipo === "salida").length + 1;
+  while (usados.has("Salida " + numero)) numero += 1;
+  return "Salida " + numero;
+}
+async function anadirNodoTras(origen, sugerencia) {
+  const accion = accionDe(sugerencia.accion);
+  const posicion = posicionJuntoA(origen);
+  let nodo;
+  if (sugerencia.accion === "salida") {
+    nodo = { id: nuevoId(), tipo: "salida", accion: null, nombre: nombreSalidaLibre(),
+      parametros: {}, fuente_id: null, x: posicion.x, y: posicion.y };
+  } else {
+    nodo = { id: nuevoId(), tipo: "accion", accion: sugerencia.accion,
+      nombre: accion ? accion.nombre : sugerencia.accion,
+      parametros: Object.assign({}, parametrosPorDefecto(accion || {}),
+        sugerencia.parametros || {}),
+      fuente_id: null, x: posicion.x, y: posicion.y };
+  }
+  estado.flujo.nodos.push(nodo);
+  estado.flujo.conexiones.push({ id: nuevoId(), origen_id: origen.id,
+    destino_id: nodo.id, salida: sugerencia.salida || "correcta", puerto: 0 });
+  pintarLienzo();
+  const guardado = await guardarFlujo("Nodo «" + nodo.nombre + "» añadido y conectado.");
+  if (!guardado) return;
+  const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
+    (sugerencia.accion === "rellenar_vacios" && !nodo.parametros.valor);
+  if (faltaAlgo) abrirDialogoNodo(nodo);
+  else abrirPanel(nodo);
+}
+function htmlBotonesAccion(lista, clase, titulo) {
+  if (!lista || !lista.length) return "";
+  return '<div class="' + clase + '"><h3>' + escapar(titulo) + "</h3>" +
+    lista.map((item, indice) =>
+      '<div class="sugerencia-fila"><button type="button" class="boton secundario" ' +
+      'data-' + clase + '="' + indice + '">' + escapar(item.nombre) + "</button>" +
+      '<span class="motivo">' + escapar(item.motivo || "") + "</span></div>").join("") +
+    "</div>";
+}
 async function abrirPanel(nodo) {
   const panel = $("panel-nodo");
   panel.classList.add("visible");
   $("panel-titulo").textContent = nodo.nombre;
   $("panel-contador").textContent = "Cargando…";
   $("panel-contenido").innerHTML = "";
+  estado.nodoPanel = nodo;
   try {
     const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/nodos/" + encodeURIComponent(nodo.id) + "/vista-previa?limite=15");
@@ -2149,7 +2357,20 @@ async function abrirPanel(nodo) {
           "<td>" + escapar(error.motivo || "") + "</td></tr>").join("") +
         "</tbody></table></div></details>";
     }
+    html += htmlBotonesAccion(vista.correcciones, "correcciones-panel",
+      "Corregir con un clic (desde la salida de errores)");
+    html += htmlBotonesAccion(vista.sugerencias, "sugerencias-panel",
+      "¿Qué quieres hacer ahora?");
     $("panel-contenido").innerHTML = html;
+    estado.vistaPanel = vista;
+    for (const boton of $("panel-contenido").querySelectorAll("[data-sugerencias-panel]")) {
+      boton.addEventListener("click", () =>
+        anadirNodoTras(nodo, vista.sugerencias[Number(boton.dataset.sugerenciasPanel)]));
+    }
+    for (const boton of $("panel-contenido").querySelectorAll("[data-correcciones-panel]")) {
+      boton.addEventListener("click", () =>
+        anadirNodoTras(nodo, vista.correcciones[Number(boton.dataset.correccionesPanel)]));
+    }
   } catch (error) {
     $("panel-contador").textContent = "";
     $("panel-contenido").innerHTML = '<div class="error-caja">' +
@@ -2431,7 +2652,7 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.1.0";
+    $("version-herramientas").textContent = salud.version || "0.3.0";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;
