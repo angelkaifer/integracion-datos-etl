@@ -188,3 +188,88 @@ def test_cache_no_sirve_datos_rancios_tras_recargar(tmp_path):
     assert respuesta.status_code == 200, respuesta.text
     detalle2 = cliente.get(f"/api/proyectos/{pid}").json()
     assert detalle2["fuentes"][0]["num_filas"] == 2
+
+
+def test_guardia_local_rechaza_webs_ajenas(tmp_path):
+    cliente = _cliente(tmp_path)
+    respuesta = cliente.post(
+        "/api/proyectos",
+        json={"nombre": "CSRF"},
+        headers={"Origin": "https://evil.example", "Host": "evil.example"},
+    )
+    assert respuesta.status_code == 403
+    respuesta = cliente.post(
+        "/api/proyectos", json={"nombre": "CSRF"}, headers={"Origin": "https://evil.example"}
+    )
+    assert respuesta.status_code == 403
+    assert cliente.get("/docs").status_code == 404
+    cabeceras = cliente.get("/").headers
+    assert cabeceras["x-content-type-options"] == "nosniff"
+    assert cabeceras["x-frame-options"] == "DENY"
+
+
+def test_subida_con_tope_de_tamano(tmp_path, monkeypatch):
+    monkeypatch.setenv("ETLMASTER_MAX_SUBIDA_MB", "1")
+    cliente = _cliente(tmp_path)
+    proyecto = cliente.post("/api/proyectos", json={"nombre": "Grande"}).json()
+    contenido = b"n\n" + b"123456789\n" * 200_000
+    respuesta = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/fuentes",
+        files={"archivo": ("grande.csv", contenido, "text/csv")},
+    )
+    assert respuesta.status_code == 400
+    assert "máximo de 1 MB" in respuesta.json()["detail"]
+
+
+def test_csv_utf16_de_excel():
+    columnas, filas = leer_archivo("unicode.csv", "nombre\timporte\nLucía\t10\n".encode("utf-16"))
+    assert columnas == ["nombre", "importe"]
+    assert filas == [{"nombre": "Lucía", "importe": "10"}]
+
+
+def test_calculadora_potencia_anidada_no_cuelga(tmp_path):
+    cliente = _cliente(tmp_path)
+    pid, _fuente = _proyecto_con_fuente(cliente)
+    flujo = cliente.get(f"/api/proyectos/{pid}/flujo").json()
+    fuente_nodo = flujo["nodos"][0]
+    nodos = [
+        fuente_nodo,
+        {
+            "id": "calc",
+            "tipo": "accion",
+            "accion": "calculadora",
+            "nombre": "Calc",
+            "parametros": {
+                "nombre_nueva": "x",
+                "expresion": "((10**1000)**1000)**1000",
+            },
+            "fuente_id": None,
+            "x": 300,
+            "y": 40,
+        },
+    ]
+    conexiones = [
+        {
+            "id": "c1",
+            "origen_id": fuente_nodo["id"],
+            "destino_id": "calc",
+            "salida": "correcta",
+            "puerto": 0,
+        }
+    ]
+    assert (
+        cliente.put(
+            f"/api/proyectos/{pid}/flujo", json={"nodos": nodos, "conexiones": conexiones}
+        ).status_code
+        == 200
+    )
+    vista = cliente.get(f"/api/proyectos/{pid}/nodos/calc/vista-previa").json()
+    assert vista["total"] == 0
+    assert vista["total_filas_error"] == 1
+
+
+def test_servidor_bd_con_arroba_rechazado():
+    from etlmaster.bases_datos import construir_url_bd
+
+    with pytest.raises(ValueError, match="nombre o una IP"):
+        construir_url_bd("postgres", "victima@evil.example", 5432, "db", "u", "p")

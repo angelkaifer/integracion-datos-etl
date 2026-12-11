@@ -54,6 +54,8 @@ class Config(BaseSettings):
     fuente_api_clave: str = ""
     rscript: str = ""
     datos_dir: str = ""
+    max_subida_mb: int = Field(default=100, ge=1)
+    hosts_permitidos: str = ""
 
 
 def obtener_config() -> Config:

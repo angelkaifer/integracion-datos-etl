@@ -177,7 +177,22 @@ class MotorRscript:
 
     def _entorno(self) -> dict[str, str]:
         """Entorno del proceso R: biblioteca de paquetes de la app primero."""
-        entorno = dict(os.environ)
+        # Entorno mínimo: R no necesita los secretos de la aplicación
+        # (clave de Google, clave API, URL de base de datos) y no los hereda.
+        permitidas = (
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "SYSTEMROOT",
+            "WINDIR",
+            "COMSPEC",
+        )
+        entorno = {clave: os.environ[clave] for clave in permitidas if clave in os.environ}
         entorno["R_LIBS_USER"] = str(self.carpeta_paquetes)
         return entorno
 

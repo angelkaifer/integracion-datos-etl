@@ -149,14 +149,21 @@ def construir_url_bd(
                 return "sqlite://"
             # Ruta absoluta -> sqlite:////ruta; relativa -> sqlite:///ruta.
             return f"sqlite:///{ruta}"
-        cadena = f"DRIVER={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={ruta}"
+        cadena = f"DRIVER={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={_valor_odbc(ruta)}"
         if usuario:
-            cadena += f";UID={usuario}"
+            cadena += f";UID={_valor_odbc(str(usuario))}"
         if contrasena:
-            cadena += f";PWD={contrasena}"
+            cadena += f";PWD={_valor_odbc(str(contrasena))}"
         return "access+pyodbc:///?" + urlencode({"odbc_connect": cadena}, quote_via=quote_plus)
     if not servidor or not str(servidor).strip():
         raise ValueError(f"{tipo['nombre']}: falta el servidor.")
+    # El servidor va tal cual a la URL de conexión: un «@» o un «/» dentro
+    # desviaría las credenciales a otro anfitrión. Solo nombre o IP.
+    if not re.fullmatch(r"[A-Za-z0-9._\-\[\]:]+", str(servidor).strip()):
+        raise ValueError(
+            f"{tipo['nombre']}: el servidor debe ser un nombre o una IP, "
+            "sin usuario, contraseña ni ruta dentro."
+        )
     if not base_datos or not str(base_datos).strip():
         raise ValueError(f"{tipo['nombre']}: falta el nombre de la base de datos.")
     puerto_final = tipo["puerto"] if puerto is None else puerto
@@ -1032,6 +1039,19 @@ def _citar_tabla(tipo_id: str, tabla: str, exacto: bool = False) -> str:
     return _citar(tipo_id, tabla, exacto=exacto)
 
 
+def _valor_odbc(valor: str) -> str:
+    """Escapa un valor para una cadena de conexión ODBC con llaves.
+
+    Args:
+        valor: ruta, usuario o contraseña tal cual.
+
+    Returns:
+        El valor entre llaves con las llaves internas duplicadas, para
+        que un «;» dentro no inyecte otro parámetro de conexión.
+    """
+    return "{" + valor.replace("}", "}}") + "}"
+
+
 def quitar_contrasena(texto: str, contrasena: Any) -> str:
     """Quita la contraseña de un texto antes de mostrarlo.
 
@@ -1043,7 +1063,11 @@ def quitar_contrasena(texto: str, contrasena: Any) -> str:
         El texto sin ninguna aparición de la contraseña.
     """
     if contrasena:
-        return texto.replace(str(contrasena), "***")
+        texto = texto.replace(str(contrasena), "***")
+        # Los errores de controlador pueden traer la URL con la
+        # contraseña codificada: se quita también esa forma.
+        texto = texto.replace(quote(str(contrasena), safe=""), "***")
+        texto = texto.replace(quote_plus(str(contrasena)), "***")
     return texto
 
 

@@ -108,7 +108,7 @@ def test_construir_url_sqlite_y_access_son_archivo() -> None:
     assert url.startswith("access+pyodbc:///?odbc_connect=")
     cadena = parse_qs(urlparse(url).query)["odbc_connect"][0]
     assert "DRIVER={Microsoft Access Driver (*.mdb, *.accdb)}" in cadena
-    assert r"DBQ=C:\datos\ventas.accdb" in cadena
+    assert r"DBQ={C:\datos\ventas.accdb}" in cadena  # escapado ODBC con llaves
 
 
 def test_construir_url_escapa_usuario_y_contrasena() -> None:

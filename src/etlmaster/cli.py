@@ -25,7 +25,7 @@ def main() -> None:
         return
     servicio = Servicio(crear_repositorio(config.database_url))
     print(f"ETLMaster en http://{config.host}:{config.puerto}/")
-    uvicorn.run(crear_app(servicio), host=config.host, port=config.puerto)
+    uvicorn.run(crear_app(servicio), host=config.host, port=config.puerto, access_log=False)
 
 
 if __name__ == "__main__":

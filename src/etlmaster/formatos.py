@@ -240,13 +240,24 @@ def _leer_csv(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
         ValueError: si el archivo está vacío, no es texto UTF-8, el CSV está
             mal formado o una fila tiene más campos que la cabecera.
     """
-    try:
-        texto = contenido.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise _error_lectura(
-            nombre,
-            "no es un archivo de texto en UTF-8. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
-        ) from None
+    # Excel guarda «Texto Unicode» en UTF-16 con tabuladores: se acepta
+    # por su marca de orden de bytes, sin tocar los valores.
+    if contenido[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            texto = contenido.decode("utf-16")
+        except UnicodeDecodeError:
+            raise _error_lectura(
+                nombre,
+                "no es un archivo de texto válido. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
+            ) from None
+    else:
+        try:
+            texto = contenido.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise _error_lectura(
+                nombre,
+                "no es un archivo de texto en UTF-8. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
+            ) from None
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
     # (,,,,,,) sí se conserva tal cual.
     filas_crudas = [
@@ -368,11 +379,29 @@ def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     """
     extension = Path(nombre).suffix.lower()
     if extension == ".csv":
-        return _leer_csv(nombre, contenido)
-    if extension == ".json":
-        return _leer_json(nombre, contenido)
-    if extension == ".xlsx":
-        return _leer_xlsx(nombre, contenido)
+        columnas, filas = _leer_csv(nombre, contenido)
+    elif extension == ".json":
+        columnas, filas = _leer_json(nombre, contenido)
+    elif extension == ".xlsx":
+        columnas, filas = _leer_xlsx(nombre, contenido)
+    else:
+        columnas, filas = [], []
+    if columnas or filas:
+        # Topes contra archivos desbocados (un XLSX de 29 KB puede traer
+        # millones de filas descomprimidas): error llano, no cuelgue.
+        if len(columnas) > 1000:
+            raise _error_lectura(
+                nombre,
+                f"tiene {len(columnas)} columnas y el máximo es 1000. "
+                "Quita las que no necesites y vuelve a subirlo.",
+            )
+        if len(filas) > 2_000_000:
+            raise _error_lectura(
+                nombre,
+                f"tiene {len(filas)} filas y el máximo es 2.000.000. "
+                "Divídelo en partes y vuelve a subirlo.",
+            )
+        return columnas, filas
     raise _error_lectura(
         nombre, "solo se admiten archivos CSV, JSON y XLSX. Sube uno de esos formatos."
     )
@@ -423,7 +452,8 @@ def _texto_seguro_hoja(texto: str) -> str:
     Returns:
         El texto tal cual, o con apóstrofo inicial si parecía fórmula.
     """
-    if texto[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    despojado = texto.lstrip(" \t\r\n")
+    if despojado[:1] in ("=", "+", "-", "@", "|", "%"):
         return "'" + texto
     return texto
 

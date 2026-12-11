@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.3] - 2026-12-11
+
+Segunda y tercera pasadas de la auditoría: seguridad, concurrencia,
+codificaciones y 1.000.000 de filas.
+
+### Corregido
+
+- Guardia local: la aplicación solo responde a Host de la propia
+  máquina y rechaza peticiones que cambian algo con Origin ajeno
+  (una web visitada en el navegador ya no puede operar la app local
+  ni pedir la instalación de R). `/docs` y `/openapi.json` cerrados.
+  Cabeceras contra clickjacking y sniffing.
+- Subidas con tope de tamaño en trozos (`ETLMASTER_MAX_SUBIDA_MB`,
+  100 MB por defecto) y topes de 2.000.000 de filas y 1.000 columnas
+  al leer, con error en lenguaje llano.
+- El servidor de una conexión a base de datos debe ser nombre o IP:
+  un «@» dentro ya no desvía las credenciales a otro anfitrión.
+  Valores ODBC (Access) escapados con llaves contra inyección por «;».
+- La contraseña se quita de los errores también en su forma
+  codificada en URL; el registro de acceso HTTP se apaga (el callback
+  de Google lleva el código en la URL); el proceso R hereda solo un
+  entorno mínimo, sin los secretos de la aplicación.
+- La calculadora rechaza potencias anidadas que crearían enteros con
+  millones de dígitos y colgarían la aplicación; la fila va a la
+  salida de error con motivo llano.
+- El CSV «Texto Unicode» de Excel (UTF-16 con tabuladores) se lee.
+
 ## [0.7.2] - 2026-12-11
 
 Auditoría completa de todas las funcionalidades y optimización medida

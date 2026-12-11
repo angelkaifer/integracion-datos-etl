@@ -8,6 +8,7 @@ Los descartes avisados van en ``descartadas`` con su aviso en lenguaje llano.
 
 import ast
 import copy
+import math
 import re
 import unicodedata
 from collections.abc import Callable
@@ -1337,6 +1338,25 @@ def _validar_expresion(nodo: ast.AST, variables: set[str]) -> None:
         )
 
 
+def _resultado_acotado(resultado: int | float) -> int | float:
+    """Rechaza resultados que no caben en un número normal.
+
+    Args:
+        resultado: valor calculado de una operación.
+
+    Returns:
+        El mismo valor si es finito y de magnitud razonable.
+
+    Raises:
+        OverflowError: si es infinito o supera 10**308 en valor absoluto.
+    """
+    if isinstance(resultado, float) and not math.isfinite(resultado):
+        raise OverflowError("el resultado es demasiado grande")
+    if abs(resultado) > 10**308:
+        raise OverflowError("el resultado es demasiado grande")
+    return resultado
+
+
 def _evaluar(nodo: ast.AST, valores: dict[str, int | float]) -> int | float:
     """Evalúa la expresión ya validada con los valores de una fila."""
     if isinstance(nodo, ast.Expression):
@@ -1352,11 +1372,11 @@ def _evaluar(nodo: ast.AST, valores: dict[str, int | float]) -> int | float:
         izquierda = _evaluar(nodo.left, valores)
         derecha = _evaluar(nodo.right, valores)
         if isinstance(nodo.op, ast.Add):
-            return izquierda + derecha
+            return _resultado_acotado(izquierda + derecha)
         if isinstance(nodo.op, ast.Sub):
-            return izquierda - derecha
+            return _resultado_acotado(izquierda - derecha)
         if isinstance(nodo.op, ast.Mult):
-            return izquierda * derecha
+            return _resultado_acotado(izquierda * derecha)
         if isinstance(nodo.op, ast.Div):
             if derecha == 0:
                 raise ZeroDivisionError("división por cero")
@@ -1368,10 +1388,18 @@ def _evaluar(nodo: ast.AST, valores: dict[str, int | float]) -> int | float:
         if isinstance(nodo.op, ast.Pow):
             if abs(derecha) > 1000:
                 raise OverflowError("exponente demasiado grande")
+            # Potencias anidadas ((10**1000)**1000) crearían enteros con
+            # millones de dígitos y colgarían la aplicación: se estima el
+            # tamaño antes de calcular y se rechaza lo que no cabe en un
+            # número normal.
+            if abs(izquierda) > 1 and derecha > 0:
+                digitos = derecha * math.log10(abs(izquierda))
+                if digitos > 308:
+                    raise OverflowError("el resultado es demasiado grande")
             resultado = izquierda**derecha
             if isinstance(resultado, complex):
                 raise ValueError("el resultado no es un número real")
-            return resultado
+            return _resultado_acotado(resultado)
     raise ValueError("Expresión no admitida.")
 
 

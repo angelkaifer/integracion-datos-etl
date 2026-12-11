@@ -243,6 +243,109 @@ def _servicio_por_defecto() -> Any:
     return Servicio(crear_repositorio(config.database_url))
 
 
+async def _leer_subida(archivo: UploadFile) -> bytes:
+    """Lee un archivo subido con tope de tamaño, en trozos.
+
+    Args:
+        archivo: archivo recibido en el formulario.
+
+    Returns:
+        Contenido completo si cabe en el tope.
+
+    Raises:
+        ValueError: en lenguaje llano si supera el tope
+            (``ETLMASTER_MAX_SUBIDA_MB``, 100 MB por defecto).
+    """
+    import os
+
+    try:
+        tope_mb = max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
+    except ValueError:
+        tope_mb = 100
+    tope = tope_mb * 1024 * 1024
+    trozos: list[bytes] = []
+    total = 0
+    while True:
+        trozo = await archivo.read(1024 * 1024)
+        if not trozo:
+            break
+        total += len(trozo)
+        if total > tope:
+            raise ValueError(
+                f"El archivo supera el máximo de {tope_mb} MB que acepta "
+                "la aplicación. Divídelo en partes o sube el límite con "
+                "ETLMASTER_MAX_SUBIDA_MB en el .env."
+            )
+        trozos.append(trozo)
+    return b"".join(trozos)
+
+
+def _hosts_permitidos() -> set[str]:
+    """Hosts desde los que se acepta hablar con la aplicación local.
+
+    Returns:
+        Nombres permitidos: la propia máquina y los que añada
+        ``ETLMASTER_HOSTS_PERMITIDOS`` (separados por comas) para quien
+        la sirva con otro nombre en su red.
+    """
+    import os
+
+    permitidos = {"127.0.0.1", "localhost", "::1", "testserver"}
+    extra = os.environ.get("ETLMASTER_HOSTS_PERMITIDOS", "")
+    permitidos.update(nombre.strip().lower() for nombre in extra.split(",") if nombre.strip())
+    return permitidos
+
+
+def _instalar_guardia_local(app: FastAPI) -> None:
+    """Protege la aplicación local de webs ajenas y añade cabeceras.
+
+    La app no tiene cuentas porque es local de un solo usuario, pero sin
+    esta guardia una web cualquiera visitada en el navegador podría
+    crear proyectos, subir archivos o pedir la instalación de R con
+    peticiones simples (CSRF), y con DNS rebinding hasta leer
+    respuestas. Se exige Host de la propia máquina y, en peticiones que
+    cambian algo, Origin propio o ausente. De paso: cabeceras contra
+    clickjacking y sniffing.
+
+    Args:
+        app: aplicación FastAPI recién creada.
+    """
+
+    @app.middleware("http")
+    async def _guardia(peticion: Request, siguiente: Any) -> Any:
+        host = (peticion.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in _hosts_permitidos():
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "detail": "Esta aplicación solo responde en tu propio "
+                    "equipo. Ábrela desde http://127.0.0.1:8103/."
+                },
+            )
+        if peticion.method not in ("GET", "HEAD", "OPTIONS"):
+            origen = peticion.headers.get("origin")
+            if origen:
+                from urllib.parse import urlparse
+
+                host_origen = (urlparse(origen).hostname or "").lower()
+                if host_origen not in _hosts_permitidos():
+                    return JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "La petición viene de otra página y se "
+                            "ha rechazado por seguridad."
+                        },
+                    )
+        respuesta = await siguiente(peticion)
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        respuesta.headers.setdefault("X-Frame-Options", "DENY")
+        respuesta.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        if peticion.url.path.startswith("/api/"):
+            respuesta.headers.setdefault("Cache-Control", "no-store")
+        return respuesta
+
+
 def crear_app(servicio: Any = None) -> FastAPI:
     """Crea la aplicación FastAPI de ETLMaster.
 
@@ -255,7 +358,12 @@ def crear_app(servicio: Any = None) -> FastAPI:
     """
     if servicio is None:
         servicio = _servicio_por_defecto()
-    app = FastAPI(title="ETLMaster", version=__version__)
+    # Sin /docs ni /openapi.json: la interfaz es la única puerta y el
+    # mapa de rutas no se publica.
+    app = FastAPI(
+        title="ETLMaster", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+    )
+    _instalar_guardia_local(app)
 
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
@@ -368,7 +476,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes", status_code=201)
     async def subir_fuente(proyecto_id: str, archivo: Annotated[UploadFile, File()]) -> Any:
-        contenido = await archivo.read()
+        contenido = await _leer_subida(archivo)
         return _a_jsonable(
             servicio.subir_fuente(proyecto_id, archivo.filename or "archivo", contenido)
         )
@@ -451,7 +559,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
     async def recargar_fuente(
         proyecto_id: str, fuente_id: str, archivo: Annotated[UploadFile, File()]
     ) -> Any:
-        contenido = await archivo.read()
+        contenido = await _leer_subida(archivo)
         return _a_jsonable(
             servicio.recargar_fuente(
                 proyecto_id, fuente_id, archivo.filename or "archivo", contenido
