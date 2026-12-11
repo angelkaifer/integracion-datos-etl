@@ -325,6 +325,14 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .ayuda-paso:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
 .cinta-pasos .boton-salida{margin-left:auto;flex:0 0 auto}
 .cinta-pasos .boton.ejecutar,.cinta-pasos .boton.peligro{flex:0 0 auto}
+/* Muestra configurable (fase 7): compacta junto a Ejecutar. Puede
+   encoger y su etiqueta se recoge en estrecho; Ejecutar y Detener
+   (flex 0 0 auto) nunca quedan tapados. */
+.selector-muestra{display:flex;align-items:center;gap:.45rem;flex:0 0 auto;min-width:0}
+.selector-muestra label{font-weight:600;color:var(--tinta-suave);white-space:nowrap}
+.selector-muestra select{height:44px;min-height:44px;max-width:12rem;min-width:0;
+  border-radius:999px;padding:0 .8rem;font-size:.92rem}
+.selector-muestra select:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
 .panel-pasos-envoltura{position:relative}
 .panel-pasos{position:absolute;top:.3rem;left:0;z-index:55;
   width:min(880px,100%);max-height:60dvh;overflow:auto;
@@ -379,9 +387,14 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   text-decoration:underline;padding:.2rem .15rem;min-height:40px}
 @media (max-width:1180px){
   .chip-grupo .contador-grupo{display:none}
-  .buscador-pasos{flex-basis:190px;min-width:110px}
-  .chip-grupo{padding:0 .8rem}
+  /* Chips y buscador ceden un poco para que el selector de muestra
+     siga legible a 1024 px incluso con Detener visible. */
+  .buscador-pasos{flex-basis:190px;min-width:90px}
+  .chip-grupo{padding:0 .55rem}
   .cinta-pasos .texto-ejecutar-largo{display:none}
+  .selector-muestra{flex:0 1 auto}
+  .selector-muestra label{display:none}
+  .selector-muestra select{max-width:10.5rem;padding:0 .55rem}
 }
 @media (max-width:900px){
   .buscador-pasos{flex-basis:150px;min-width:100px}
@@ -392,6 +405,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   .buscador-pasos input[type=search]{padding:0 .7rem}
   .chip-grupo{padding:0 .65rem}
   .cinta-pasos{gap:.4rem}
+  .selector-muestra select{max-width:8rem;padding:0 .5rem}
 }
 .lienzo-envoltura{background:var(--lienzo);border:1px solid var(--linea);
   border-radius:var(--radio);overflow:auto;height:min(640px,70vh);position:relative;min-width:0}
@@ -587,6 +601,10 @@ table.datos.tabla-panel td.mala{color:var(--error);font-weight:600;
 .menu-contextual button{display:block;width:100%;text-align:left;background:none;border:0;
   padding:.5rem .7rem;border-radius:var(--radio-control)}
 .menu-contextual button:hover{background:var(--chip-fondo)}
+.menu-contextual button:disabled{color:var(--tinta-suave);cursor:not-allowed}
+.menu-contextual button:disabled:hover{background:none}
+.menu-contextual .motivo-menu{margin:0;padding:0 .7rem .5rem;max-width:240px;
+  color:var(--tinta-suave);font-size:.82rem;line-height:1.35}
 dialog{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);padding:1.25rem;
   box-shadow:0 18px 48px -18px var(--sombra);
   max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
@@ -1027,7 +1045,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras. El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada; el resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras. El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 (o el botón derecho) abre su menú con Editar, Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -1049,6 +1067,17 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         aria-label="Grupos de pasos"></div>
       <button type="button" class="boton verde boton-salida"
         id="boton-anadir-salida">＋ Salida</button>
+      <div class="selector-muestra">
+        <label for="selector-tamano-muestra">Muestra</label>
+        <select id="selector-tamano-muestra"
+          aria-label="Tamaño de la muestra para preparar: primeras filas de cada fuente">
+          <option value="100">primeras 100 filas</option>
+          <option value="500">primeras 500 filas</option>
+          <option value="1000" selected>primeras 1.000 filas</option>
+          <option value="5000">primeras 5.000 filas</option>
+          <option value="10000">primeras 10.000 filas</option>
+        </select>
+      </div>
       <button type="button" class="boton ejecutar" id="boton-ejecutar">▶
         Ejecutar<span class="texto-ejecutar-largo"> transformación</span></button>
       <button type="button" class="boton peligro" id="boton-detener"
@@ -3247,6 +3276,54 @@ async function viajarHistorial(delta) {
   await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false);
 }
 
+/* ---------- Muestra configurable (fase 7) ---------- */
+/* Primeras N filas de cada fuente para preparar; nunca es el resultado
+   completo. El tamaño elegido se recuerda entre sesiones. */
+const TAMANOS_MUESTRA = [100, 500, 1000, 5000, 10000];
+const ETIQUETAS_TAMANO_MUESTRA = {
+  100: "primeras 100 filas", 500: "primeras 500 filas",
+  1000: "primeras 1.000 filas", 5000: "primeras 5.000 filas",
+  10000: "primeras 10.000 filas",
+};
+let tamanoMuestraActual = null;
+function tamanoMuestra() {
+  if (TAMANOS_MUESTRA.includes(tamanoMuestraActual))
+    return tamanoMuestraActual;
+  let guardado = NaN;
+  try {
+    guardado = Number(localStorage.getItem("etlmaster-tamano-muestra"));
+  } catch (error) { /* Sin leer: vale el defecto. */ }
+  tamanoMuestraActual = TAMANOS_MUESTRA.includes(guardado) ? guardado : 1000;
+  return tamanoMuestraActual;
+}
+function iniciarSelectorMuestra() {
+  const selector = $("selector-tamano-muestra");
+  if (!selector) return;
+  selector.value = String(tamanoMuestra());
+  selector.addEventListener("change", () => {
+    const tamano = Number(selector.value);
+    if (!TAMANOS_MUESTRA.includes(tamano)) {
+      selector.value = String(tamanoMuestra());
+      return;
+    }
+    tamanoMuestraActual = tamano;
+    try {
+      localStorage.setItem("etlmaster-tamano-muestra", String(tamano));
+    } catch (error) { /* Sin guardar: vale para esta sesión. */ }
+    /* La muestra con el tamaño viejo ya no vale: fuera la caché de
+       nodos del panel (mismo criterio que al terminar una ejecución). */
+    Object.keys(estado.panelCache).forEach((clave) => {
+      if (clave.startsWith("nodo:")) delete estado.panelCache[clave];
+    });
+    anunciar("Muestra para preparar: " + ETIQUETAS_TAMANO_MUESTRA[tamano] +
+      " de cada fuente. No es el resultado completo.");
+    if (estado.panelSeleccion && estado.panelSeleccion.tipo === "nodo" &&
+        estado.panelSeleccion.modo === "muestra")
+      cargarDatosPanel({ conservarConsulta: true });
+  });
+}
+iniciarSelectorMuestra();
+
 /* ---------- Motor de ejecución: ▶ Ejecutar transformación ---------- */
 /* Muestra para preparar; resultado completo solo al ejecutar. La vigencia
    viene del servidor (huella encadenada): aquí solo se pinta, con icono,
@@ -3358,20 +3435,43 @@ function aplicarEjecucion(datos, anunciarFin) {
     }
   }
 }
-async function ejecutarTransformacion() {
+/* Sin alcance: ejecución completa (botón principal). Con alcance
+   {tipo: "hasta"|"desde", nodo}: parcial desde el menú del nodo. El
+   sondeo, Detener y el resumen honesto son los mismos en los tres. */
+async function ejecutarTransformacion(alcance) {
   if (!estado.proyectoId) return;
+  const parcial = alcance &&
+    (alcance.tipo === "hasta" || alcance.tipo === "desde") && alcance.nodo
+    ? alcance : null;
+  const cuerpo = !parcial ? {}
+    : parcial.tipo === "hasta" ? { hasta_nodo_id: parcial.nodo.id }
+    : { desde_nodo_id: parcial.nodo.id };
   const boton = $("boton-ejecutar");
   boton.disabled = true;
   try {
     const datos = await apiJson("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/ejecutar", "POST", {});
+      encodeURIComponent(estado.proyectoId) + "/ejecutar", "POST", cuerpo);
     aplicarEjecucion(datos, true);
-    anunciar("Ejecutando la transformación…");
+    anunciar(parcial
+      ? "Ejecutando " + parcial.tipo + " «" + parcial.nodo.nombre + "»…"
+      : "Ejecutando la transformación…");
     const detener = $("boton-detener");
     if (detener && !detener.hidden) detener.focus();
+    else if (parcial) {
+      /* Terminó antes de enseñar Detener: el foco vuelve al nodo,
+         porque su menú ya se cerró. */
+      const elemento = document.querySelector(
+        '[data-nodo="' + parcial.nodo.id + '"]');
+      if (elemento) elemento.focus();
+    }
   } catch (error) {
     mensaje("mensaje-lienzo", error.message, "fallo");
-    boton.disabled = false;
+    pintarEjecucion();
+    if (parcial) {
+      const elemento = document.querySelector(
+        '[data-nodo="' + parcial.nodo.id + '"]');
+      if (elemento) elemento.focus();
+    }
   }
 }
 async function detenerEjecucion() {
@@ -3383,7 +3483,7 @@ async function detenerEjecucion() {
     anunciar("Deteniendo tras el paso en curso…");
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
 }
-$("boton-ejecutar").addEventListener("click", ejecutarTransformacion);
+$("boton-ejecutar").addEventListener("click", () => ejecutarTransformacion());
 $("boton-detener").addEventListener("click", detenerEjecucion);
 
 $("boton-deshacer").addEventListener("click", () => viajarHistorial(-1));
@@ -3905,10 +4005,39 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   menu._nodo = nodo;
   menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 200)) + "px";
   menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 200)) + "px";
+  /* Ejecución parcial (fase 7). «Desde aquí» parte del resultado
+     guardado de las entradas directas: si alguna no está al día
+     («actual»), se desactiva y el motivo se lee en el propio menú.
+     Una fuente no tiene entradas: siempre activa. */
+  const datosEjecucion = estado.ejecucion && estado.ejecucion.datos;
+  const ejecutando = Boolean(datosEjecucion && datosEjecucion.ejecutando);
+  let motivoDesde = "";
+  if (ejecutando) motivoDesde = "Ya se está ejecutando.";
+  else if (nodo.tipo !== "fuente") {
+    const entradas = estado.flujo.conexiones
+      .filter((conexion) => conexion.destino_id === nodo.id);
+    if (!entradas.length) motivoDesde = "Conecta este paso primero.";
+    else {
+      const vigencias = (datosEjecucion && datosEjecucion.nodos) || {};
+      if (entradas.some((conexion) => !vigencias[conexion.origen_id] ||
+          vigencias[conexion.origen_id].codigo !== "actual"))
+        motivoDesde = "Antes ejecuta los pasos anteriores: deben estar al día.";
+    }
+  }
+  const motivoHasta = ejecutando ? "Ya se está ejecutando." : "";
+  const opcionEjecutar = (op, texto, motivo) =>
+    '<button type="button" data-op="' + op + '"' +
+    (motivo ? ' disabled title="' + escapar(motivo) +
+      '" aria-describedby="motivo-' + op + '"' : "") +
+    ">" + texto + "</button>" +
+    (motivo ? '<p class="motivo-menu" id="motivo-' + op + '">' +
+      escapar(motivo) + "</p>" : "");
   menu.innerHTML =
     '<button type="button" data-op="editar">Editar</button>' +
     '<button type="button" data-op="ver">Ver datos</button>' +
     (nodo.tipo === "accion" ? '<button type="button" data-op="ayuda">Ayuda</button>' : "") +
+    opcionEjecutar("ejecutar-hasta", "▶ Ejecutar hasta aquí", motivoHasta) +
+    opcionEjecutar("ejecutar-desde", "▶ Ejecutar desde aquí", motivoDesde) +
     (nodo.tipo !== "fuente"
       ? '<button type="button" data-op="eliminar">Eliminar</button>' : "");
   document.body.appendChild(menu);
@@ -3926,6 +4055,10 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
         else abrirEditor(nodo);
       } else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
       else if (op === "ayuda") abrirAyuda(nodo);
+      else if (op === "ejecutar-hasta")
+        ejecutarTransformacion({ tipo: "hasta", nodo });
+      else if (op === "ejecutar-desde")
+        ejecutarTransformacion({ tipo: "desde", nodo });
       else if (op === "eliminar") {
         if (confirm("¿Seguro que quieres eliminar el paso «" + nodo.nombre +
             "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z."))
@@ -4530,6 +4663,7 @@ async function pedirPreviaImpacto() {
         accion: nodo.accion,
         parametros: leerParametros(estado.borradorNodo || nodo),
         entradas: entradasConectadas(nodo).map((c) => c.origen_id),
+        tamano_muestra: tamanoMuestra(),
       });
     if (token !== estado.previaToken || !$("dialogo-nodo").open) return;
     pintarResultadoPrevia(datos || {});
@@ -5628,8 +5762,10 @@ async function cargarDatosPanel(opciones) {
     parametros.set("direccion", consulta.direccion);
   }
   if (consulta.columnaTotal) parametros.set("columna_total", consulta.columnaTotal);
-  if (seleccion.tipo === "nodo" && seleccion.modo === "muestra")
+  if (seleccion.tipo === "nodo" && seleccion.modo === "muestra") {
     parametros.set("modo", "muestra");
+    parametros.set("tamano_muestra", String(tamanoMuestra()));
+  }
   try {
     const respuesta = await api(rutaDatosPanel(seleccion) + "?" + parametros);
     if (token !== estado.panelToken) return; /* llegó una petición más nueva */

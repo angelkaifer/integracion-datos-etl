@@ -5,6 +5,39 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.6] - 2026-12-11
+
+Rediseño, fase 7: muestra configurable y ejecuciones parciales.
+
+### Añadido
+
+- **Muestra para preparar configurable** junto a «▶ Ejecutar
+  transformación»: primeras 100, 500, 1.000 (por defecto), 5.000 o
+  10.000 filas de cada fuente, recordada en el navegador. Siempre
+  etiquetada con su tamaño («◐ Muestra para preparar · primeras
+  1.000 filas de cada fuente») en el panel de datos y en la vista
+  previa del impacto de un paso. La muestra nunca alimenta Salida
+  ni Informes, nunca marca nada como ejecutado y nunca desbloquea
+  exportar a base de datos.
+- **Ejecutar hasta aquí** desde el menú de un paso (botón derecho
+  o Mayús+F10): ejecuta con los datos completos ese paso y los
+  anteriores, y guarda sus resultados. Si el objetivo es una
+  salida, esa salida queda al día y exportable; las demás ramas
+  conservan su estado, nunca quedan al día por arrastre.
+- **Ejecutar desde aquí**: ejecuta ese paso y los siguientes
+  reutilizando los resultados guardados de los pasos anteriores,
+  solo si están ejecutados y al día; si no, la opción sale
+  desactivada con el motivo («Antes ejecuta los pasos anteriores:
+  deben estar al día») y el servidor lo rechaza igual en llano.
+- Progreso y «■ Detener» también en las parciales, con el total de
+  pasos del alcance. El resumen y el registro dicen el alcance
+  («✓ Ejecutado hasta «X»: … Las demás ramas no se han
+  ejecutado.») y las salidas al día se cuentan de verdad, incluidas
+  las que ya lo estaban fuera del alcance. La tarjeta de proyecto
+  y el estado de ejecución exponen el alcance de la última
+  ejecución; las ejecuciones anteriores a esta versión se leen
+  como completas.
+
 ## [0.8.5] - 2026-12-11
 
 Rediseño, fase 6: catálogo de pasos 35 → 33 en tandas.

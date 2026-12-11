@@ -10,10 +10,15 @@ Reglas que este servicio hace cumplir:
   defecto se conservan todas y solo se purgan las antiguas si la retención
   configurable (``ETLMASTER_RETENCION_CARGAS``) pide un máximo por fuente.
 - Muestra para preparar, resultado completo solo al ejecutar: construir
-  el flujo trabaja con una muestra etiquetada; el resultado completo
-  existe solo tras «▶ Ejecutar transformación» y queda guardado por
-  paso. Panel, descarga, exportación a base de datos e informes leen
-  ese resultado guardado, nunca re-ejecutan en silencio.
+  el flujo trabaja con una muestra etiquetada de tamaño configurable
+  (100 a 10.000 filas de cada fuente); el resultado completo existe
+  solo tras ejecutar y queda guardado por paso. Panel, descarga,
+  exportación a base de datos e informes leen ese resultado guardado,
+  nunca re-ejecutan en silencio.
+- Ejecución completa o parcial («hasta» un paso y sus ancestros, o
+  «desde» un paso y sus descendientes reutilizando lo guardado al día
+  de fuera del alcance): el alcance queda registrado y las ramas fuera
+  de él conservan su estado, nunca quedan al día por arrastre.
 - Vigencia por huella encadenada: cualquier cambio que afecte a un paso
   lo marca «cambios sin ejecutar»; mover o renombrar no invalida, y
   deshacer hasta el estado ejecutado devuelve el verde.
@@ -61,11 +66,20 @@ from etlmaster.ejecucion import (
     MAX_BYTES_PROYECTO,
     MAX_FILAS_PASO_COMPLETO,
     componentes_y_huellas,
+    etiqueta_muestra_preparar,
     motivo_cambio,
+    numero_es,
     tamano_serializado,
+    validar_tamano_muestra_preparar,
 )
 from etlmaster.estadistica import resumen_columna
-from etlmaster.flujo import ResultadoNodo, ejecutar_flujo, validar_flujo
+from etlmaster.flujo import (
+    ResultadoNodo,
+    ancestros,
+    descendientes,
+    ejecutar_flujo,
+    validar_flujo,
+)
 from etlmaster.formatos import (
     escribir_csv,
     escribir_json,
@@ -246,6 +260,43 @@ def _estado_datos(
         "cambios_sin_ejecutar": codigo == "cambios_sin_ejecutar",
         "motivo": motivo,
     }
+
+
+def _alcance_completa() -> dict:
+    """Alcance de una ejecución completa, en la forma del contrato.
+
+    Returns:
+        Dict {tipo, nodo_id, nodo_nombre, etiqueta} de la ejecución
+        completa; también es lo que se expone para ejecuciones antiguas
+        guardadas sin alcance.
+    """
+    return {
+        "tipo": "completa",
+        "nodo_id": None,
+        "nodo_nombre": None,
+        "etiqueta": "Ejecución completa",
+    }
+
+
+def _alcance_de_resumen(resumen: dict) -> dict:
+    """Alcance guardado en el resumen de una ejecución, o la completa.
+
+    Args:
+        resumen: resumen guardado de la ejecución.
+
+    Returns:
+        El alcance tal cual se guardó; si la ejecución es antigua y no
+        lo trae, el alcance completo.
+    """
+    alcance = resumen.get("alcance")
+    if isinstance(alcance, dict) and alcance.get("tipo") in ("completa", "hasta", "desde"):
+        return {
+            "tipo": alcance["tipo"],
+            "nodo_id": alcance.get("nodo_id"),
+            "nodo_nombre": alcance.get("nodo_nombre"),
+            "etiqueta": alcance.get("etiqueta") or "Ejecución completa",
+        }
+    return _alcance_completa()
 
 
 def _aviso_errores_previos(errores_previos: int) -> str | None:
@@ -613,22 +664,33 @@ class Servicio:
                 self._cache_panel.pop(next(iter(self._cache_panel)))
         return datos
 
-    def _ejecutar_muestra(self, proyecto_id: str, hasta_nodo_id: str | None = None) -> dict:
+    def _ejecutar_muestra(
+        self,
+        proyecto_id: str,
+        hasta_nodo_id: str | None = None,
+        tamano_muestra: int = FILAS_MUESTRA_PREPARAR,
+    ) -> dict:
         """Ejecuta con muestra para preparar: nunca es el resultado oficial.
 
         Args:
             proyecto_id: id del proyecto.
             hasta_nodo_id: si se da, ejecuta solo hasta ese nodo.
+            tamano_muestra: primeras filas de cada fuente (100, 500,
+                1.000, 5.000 o 10.000; defecto 1.000).
 
         Returns:
             Dict nodo_id → resultado sobre las primeras filas de cada
             fuente. No se guarda ni marca nada como ejecutado.
+
+        Raises:
+            ValueError: en llano si el tamaño de muestra no es válido.
         """
+        tamano = validar_tamano_muestra_preparar(tamano_muestra)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         return ejecutar_flujo(
             nodos,
             conexiones,
-            self._tablas_fuente(proyecto_id, limite_muestra=FILAS_MUESTRA_PREPARAR),
+            self._tablas_fuente(proyecto_id, limite_muestra=tamano),
             hasta_nodo_id,
         )
 
@@ -778,10 +840,16 @@ class Servicio:
 
         Returns:
             Dict con fecha, estado, etiqueta, duración, filas y errores
-            de las salidas, o ``None`` si nunca se ejecutó.
+            de las salidas y alcance (completa o parcial), o ``None`` si
+            nunca se ejecutó.
         """
         en_curso = self._ejecuciones_en_curso.get(proyecto_id)
         if en_curso:
+            alcance = en_curso.get("alcance") or _alcance_completa()
+            if alcance["tipo"] == "completa":
+                resumen = "Ejecutando la transformación…"
+            else:
+                resumen = f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
             return {
                 "fecha": en_curso["iniciada_en"],
                 "estado": "ejecutando",
@@ -789,7 +857,8 @@ class Servicio:
                 "duracion_ms": None,
                 "filas_salida": None,
                 "filas_error": None,
-                "resumen": "Ejecutando la transformación…",
+                "resumen": resumen,
+                "alcance": alcance,
             }
         ejecucion = self.repo.ultima_ejecucion(proyecto_id)
         if ejecucion is None:
@@ -809,6 +878,7 @@ class Servicio:
             "filas_salida": ejecucion.resumen.get("filas_salida"),
             "filas_error": ejecucion.resumen.get("filas_error"),
             "resumen": ejecucion.resumen.get("texto", ""),
+            "alcance": _alcance_de_resumen(ejecucion.resumen),
         }
 
     def estado_ejecucion(self, proyecto_id: str) -> dict:
@@ -818,8 +888,9 @@ class Servicio:
             proyecto_id: id del proyecto.
 
         Returns:
-            Dict con si está ejecutando, progreso por paso, resumen en
-            una línea, registro en llano, vigencia por nodo y última
+            Dict con si está ejecutando, progreso por paso (el total es
+            el tamaño del alcance en una parcial), resumen en una línea,
+            registro en llano, vigencia por nodo, alcance y última
             ejecución.
         """
         self._proyecto_o_error(proyecto_id)
@@ -834,6 +905,7 @@ class Servicio:
                 "resumen": en_curso["resumen"],
                 "registro": list(en_curso["registro"]),
                 "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
+                "alcance": en_curso.get("alcance") or _alcance_completa(),
                 "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
             }
         ejecucion = self.repo.ultima_ejecucion(proyecto_id)
@@ -845,6 +917,9 @@ class Servicio:
             "resumen": ejecucion.resumen.get("texto", "") if ejecucion else "",
             "registro": list(ejecucion.registro) if ejecucion else [],
             "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
+            "alcance": (
+                _alcance_de_resumen(ejecucion.resumen) if ejecucion else _alcance_completa()
+            ),
             "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
         }
 
@@ -863,28 +938,174 @@ class Servicio:
                 "o detén la ejecución para cambiar el flujo o las fuentes."
             )
 
-    def ejecutar_transformacion(self, proyecto_id: str) -> dict:
-        """Ejecuta la transformación completa y guarda los resultados.
+    @staticmethod
+    def _alcance_ejecucion(
+        nodos: list,
+        conexiones: list,
+        hasta_nodo_id: str | None,
+        desde_nodo_id: str | None,
+    ) -> tuple[dict, set[str] | None]:
+        """Alcance del contrato y sus ids, validado sin tocar resultados.
 
-        Operación de aplicación invocable sin interfaz (la programación
-        automática futura la llamará igual): ejecuta cada paso con los
-        datos completos, guarda el resultado por paso con su huella y
-        deja registro en llano. Reutiliza los pasos cuyo resultado
-        guardado ya está al día. Una rama que falla no pisa su resultado
-        anterior ni bloquea las demás.
+        Args:
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            hasta_nodo_id: objetivo de la parcial «hasta», si la hay.
+            desde_nodo_id: objetivo de la parcial «desde», si la hay.
+
+        Returns:
+            Par (alcance {tipo, nodo_id, nodo_nombre, etiqueta}, ids del
+            alcance o ``None`` en la completa: todos).
+
+        Raises:
+            ValueError: en llano si se piden los dos alcances o el nodo
+                objetivo no existe.
+        """
+        if hasta_nodo_id is not None and desde_nodo_id is not None:
+            raise ValueError(
+                "Elige un solo alcance: ejecutar hasta un paso o desde un "
+                "paso, no los dos a la vez."
+            )
+        objetivo_id = hasta_nodo_id if hasta_nodo_id is not None else desde_nodo_id
+        if objetivo_id is None:
+            return _alcance_completa(), None
+        objetivo = next((nodo for nodo in nodos if nodo.id == objetivo_id), None)
+        if objetivo is None:
+            raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
+        tipo = "hasta" if hasta_nodo_id is not None else "desde"
+        alcance = {
+            "tipo": tipo,
+            "nodo_id": objetivo.id,
+            "nodo_nombre": objetivo.nombre,
+            "etiqueta": f"Ejecución parcial {tipo} «{objetivo.nombre}»",
+        }
+        solo_nodos = (
+            ancestros(objetivo.id, conexiones)
+            if tipo == "hasta"
+            else descendientes(objetivo.id, conexiones)
+        )
+        return alcance, solo_nodos
+
+    def _plan_ejecucion(
+        self,
+        proyecto_id: str,
+        hasta_nodo_id: str | None,
+        desde_nodo_id: str | None,
+    ) -> dict:
+        """Alcance de una ejecución y resultados reutilizables, validado.
+
+        Sin alcance es la transformación completa. «Hasta» un nodo es él
+        y sus ancestros con datos completos. «Desde» un nodo es él y sus
+        descendientes, alimentados por los resultados guardados vigentes
+        y completos de las entradas directas que quedan fuera del
+        alcance; si alguna de esas entradas no está ejecutada y al día
+        (o su resultado guardado es solo un resumen), se rechaza en
+        llano antes de ejecutar nada. Un nodo fuente como objetivo
+        «desde» es válido (su rama entera) y un paso de acción sin
+        entradas conectadas también: queda ``sin_conectar`` como en la
+        completa, porque no hay entrada externa que exigir.
 
         Args:
             proyecto_id: id del proyecto.
+            hasta_nodo_id: objetivo de la parcial «hasta», si la hay.
+            desde_nodo_id: objetivo de la parcial «desde», si la hay.
 
         Returns:
-            Dict con la ejecución (estado, resumen, registro) y la
-            vigencia por nodo tras ejecutar.
+            Dict con nodos, conexiones, huellas, alcance del contrato,
+            ids del alcance (``None`` en la completa: todos) y
+            reutilizables (vigentes completos del alcance más las
+            entradas externas exigidas en «desde»).
 
         Raises:
-            ValueError: si el proyecto no existe, ya se está ejecutando
-                o el flujo no es válido.
+            ValueError: en llano si se piden los dos alcances, el nodo
+                objetivo no existe o una entrada externa de «desde» no
+                está ejecutada y al día con resultado completo.
+        """
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        por_id = {nodo.id: nodo for nodo in nodos}
+        alcance, solo_nodos = self._alcance_ejecucion(
+            nodos, conexiones, hasta_nodo_id, desde_nodo_id
+        )
+        huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
+        en_alcance = solo_nodos if solo_nodos is not None else set(por_id)
+        # Reutilizar pasos vigentes con resultado completo guardado.
+        reutilizables: dict[str, ResultadoNodo] = {}
+        for nodo in nodos:
+            if nodo.id not in en_alcance:
+                continue
+            guardado = self.repo.resultado_por_huella(proyecto_id, nodo.id, huellas[nodo.id][1])
+            if guardado is not None and guardado.completo:
+                reutilizables[nodo.id] = self._resultado_nodo_desde_guardado(guardado)
+        if alcance["tipo"] == "desde":
+            # Entradas directas desde fuera del alcance: sin su resultado
+            # guardado vigente y entero no hay datos honestos que usar.
+            for conexion in conexiones:
+                if conexion.destino_id not in en_alcance or conexion.origen_id in en_alcance:
+                    continue
+                if conexion.origen_id in reutilizables:
+                    continue
+                guardado = self.repo.resultado_por_huella(
+                    proyecto_id, conexion.origen_id, huellas[conexion.origen_id][1]
+                )
+                if guardado is None or not guardado.completo:
+                    raise ValueError(
+                        f"Para ejecutar desde «{alcance['nodo_nombre']}» hace "
+                        "falta que los pasos anteriores estén ejecutados y "
+                        "al día. Ejecuta hasta aquí primero o la "
+                        "transformación completa."
+                    )
+                reutilizables[conexion.origen_id] = self._resultado_nodo_desde_guardado(guardado)
+        return {
+            "nodos": nodos,
+            "conexiones": conexiones,
+            "huellas": huellas,
+            "alcance": alcance,
+            "solo_nodos": solo_nodos,
+            "reutilizables": reutilizables,
+        }
+
+    def ejecutar_transformacion(
+        self,
+        proyecto_id: str,
+        *,
+        hasta_nodo_id: str | None = None,
+        desde_nodo_id: str | None = None,
+    ) -> dict:
+        """Ejecuta la transformación (completa o parcial) y guarda resultados.
+
+        Operación de aplicación invocable sin interfaz (la programación
+        automática futura la llamará igual): ejecuta cada paso del
+        alcance con los datos completos, guarda el resultado por paso
+        con su huella y deja registro en llano con el alcance. Reutiliza
+        los pasos cuyo resultado guardado ya está al día. Una rama que
+        falla no pisa su resultado anterior ni bloquea las demás, y las
+        ramas fuera del alcance conservan su estado.
+
+        Args:
+            proyecto_id: id del proyecto.
+            hasta_nodo_id: parcial «hasta» ese nodo y sus ancestros.
+            desde_nodo_id: parcial «desde» ese nodo y sus descendientes,
+                reutilizando lo guardado al día de fuera del alcance.
+
+        Returns:
+            Dict con la ejecución (estado, resumen, registro, alcance) y
+            la vigencia por nodo tras ejecutar.
+
+        Raises:
+            ValueError: si el proyecto no existe, ya se está ejecutando,
+                el flujo no es válido, se piden los dos alcances, el
+                nodo objetivo no existe o una entrada externa de
+                «desde» no está ejecutada y al día.
         """
         self._proyecto_o_error(proyecto_id)
+        # El alcance (sin tocar resultados) se valida antes de abrir la
+        # ejecución: un rechazo en llano no deja registro. Después se
+        # registra la ejecución en curso y solo entonces se cargan los
+        # reutilizables, para que el lienzo no cambie bajo el plan.
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        alcance, _solo_nodos = self._alcance_ejecucion(
+            nodos, conexiones, hasta_nodo_id, desde_nodo_id
+        )
         with self._cerrojo_ejecucion:
             if proyecto_id in self._ejecuciones_en_curso:
                 raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
@@ -893,37 +1114,62 @@ class Servicio:
                 "paso_actual": 0,
                 "pasos_total": 0,
                 "paso_nombre": "",
-                "resumen": "Ejecutando la transformación…",
+                "resumen": (
+                    "Ejecutando la transformación…"
+                    if alcance["tipo"] == "completa"
+                    else f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
+                ),
                 "registro": [],
+                "alcance": alcance,
                 "detener": threading.Event(),
             }
             self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
         try:
-            return self._ejecutar_transformacion_interna(proyecto_id, registro_en_curso)
+            plan = self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
+            return self._ejecutar_transformacion_interna(proyecto_id, registro_en_curso, plan)
         finally:
             with self._cerrojo_ejecucion:
                 self._ejecuciones_en_curso.pop(proyecto_id, None)
 
-    def iniciar_ejecucion(self, proyecto_id: str) -> dict:
+    def iniciar_ejecucion(
+        self,
+        proyecto_id: str,
+        *,
+        hasta_nodo_id: str | None = None,
+        desde_nodo_id: str | None = None,
+    ) -> dict:
         """Inicia la ejecución en segundo plano y devuelve su estado.
 
         Args:
             proyecto_id: id del proyecto.
+            hasta_nodo_id: parcial «hasta» ese nodo y sus ancestros.
+            desde_nodo_id: parcial «desde» ese nodo y sus descendientes.
 
         Returns:
-            Estado de ejecución con progreso inicial.
+            Estado de ejecución con progreso inicial y alcance.
 
         Raises:
-            ValueError: si ya se está ejecutando.
+            ValueError: si ya se está ejecutando, se piden los dos
+                alcances, el nodo objetivo no existe o una entrada
+                externa de «desde» no está ejecutada y al día. El
+                alcance parcial se valida antes de lanzar el hilo para
+                que el rechazo llegue en llano a quien lo pidió, no se
+                pierda en segundo plano.
         """
         self._proyecto_o_error(proyecto_id)
         if proyecto_id in self._ejecuciones_en_curso:
             raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
+        if hasta_nodo_id is not None or desde_nodo_id is not None:
+            self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
         error: dict[str, str] = {}
 
         def trabajar() -> None:
             try:
-                self.ejecutar_transformacion(proyecto_id)
+                self.ejecutar_transformacion(
+                    proyecto_id,
+                    hasta_nodo_id=hasta_nodo_id,
+                    desde_nodo_id=desde_nodo_id,
+                )
             except ValueError as fallo:
                 error["mensaje"] = str(fallo)
 
@@ -959,26 +1205,41 @@ class Servicio:
             en_curso["resumen"] = "Deteniendo tras el paso en curso…"
         return self.estado_ejecucion(proyecto_id)
 
-    def _ejecutar_transformacion_interna(self, proyecto_id: str, en_curso: dict) -> dict:
-        """Ejecuta, guarda resultados con presupuesto y registra en llano.
+    def _ejecutar_transformacion_interna(
+        self, proyecto_id: str, en_curso: dict, plan: dict
+    ) -> dict:
+        """Ejecuta el alcance, guarda con presupuesto y registra en llano.
+
+        Solo se guardan resultados de los nodos del alcance: en una
+        parcial, las demás ramas conservan su resultado y su estado
+        (cambios sin ejecutar si lo estaban, nunca al día por arrastre).
+        El resumen cuenta las salidas realmente al día tras ejecutar,
+        incluidas las que ya lo estaban fuera del alcance.
 
         Args:
             proyecto_id: id del proyecto.
             en_curso: registro vivo de progreso y señal de detención.
+            plan: alcance validado de ``_plan_ejecucion``.
 
         Returns:
-            Dict con la ejecución guardada y la vigencia por nodo.
+            Dict con la ejecución guardada (con su alcance) y la vigencia
+            por nodo.
         """
-        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodos = plan["nodos"]
+        conexiones = plan["conexiones"]
+        huellas = plan["huellas"]
+        alcance = plan["alcance"]
+        solo_nodos = plan["solo_nodos"]
+        reutilizables = plan["reutilizables"]
+        nodos_alcance = [nodo for nodo in nodos if solo_nodos is None or nodo.id in solo_nodos]
+        hay_fuera = len(nodos_alcance) < len(nodos)
         salidas = self.repo.listar_salidas(proyecto_id)
         salida_por_nodo = {salida.nodo_id: salida for salida in salidas}
-        huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
-        # Reutilizar pasos vigentes con resultado completo guardado.
-        reutilizables: dict[str, ResultadoNodo] = {}
-        for nodo in nodos:
-            guardado = self.repo.resultado_por_huella(proyecto_id, nodo.id, huellas[nodo.id][1])
-            if guardado is not None and guardado.completo:
-                reutilizables[nodo.id] = self._resultado_nodo_desde_guardado(guardado)
+        # Vigencia y conteos guardados de antes, para contar con honestidad
+        # las salidas al día fuera del alcance tras la parcial.
+        resultados_previos = self.repo.listar_resultados_paso(proyecto_id)
+        vigencia_previa = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados_previos)
+        completados_previos, _intentos = self._ultimo_por_nodo(resultados_previos)
         registro: list[dict] = en_curso["registro"]
 
         def al_empezar(nodo: Nodo, paso: int, total: int) -> None:
@@ -1013,6 +1274,7 @@ class Servicio:
             nodos,
             conexiones,
             self._tablas_fuente(proyecto_id),
+            solo_nodos=solo_nodos,
             reutilizables=reutilizables,
             al_empezar_paso=al_empezar,
             al_terminar_paso=al_terminar,
@@ -1024,23 +1286,53 @@ class Servicio:
             resultado.estado == "omitido" and "detenida" in resultado.motivo
             for resultado in resultados.values()
         )
-        fallos = [n for n in nodos if resultados[n.id].estado == "error"]
-        omitidos = [n for n in nodos if resultados[n.id].estado == "omitido"]
-        sin_conectar = [n for n in nodos if resultados[n.id].estado == "sin_conectar"]
-        salidas_ok = [
+        fallos = [n for n in nodos_alcance if resultados[n.id].estado == "error"]
+        omitidos = [n for n in nodos_alcance if resultados[n.id].estado == "omitido"]
+        sin_conectar = [n for n in nodos_alcance if resultados[n.id].estado == "sin_conectar"]
+        # Salidas completadas en esta pasada y salidas realmente al día
+        # tras ella: una salida fuera del alcance que ya estaba al día
+        # sigue al día, y una del alcance que no se completó solo sigue
+        # al día si su resultado guardado ya era el vigente.
+        salidas_completadas = [
             salida
             for salida in salidas
             if resultados.get(salida.nodo_id) is not None
             and resultados[salida.nodo_id].estado == "completado"
         ]
-        filas_salida = sum(len(resultados[s.nodo_id].tabla.filas) for s in salidas_ok)
-        filas_error = sum(len(resultados[s.nodo_id].filas_error) for s in salidas_ok)
+        salidas_ok = [
+            salida
+            for salida in salidas
+            if salida in salidas_completadas
+            or vigencia_previa.get(salida.nodo_id, {}).get("codigo") == "actual"
+        ]
+
+        def filas_de(salida: Salida) -> tuple[int, int]:
+            """Filas buenas y en error de una salida al día, tras ejecutar."""
+            resultado = resultados.get(salida.nodo_id)
+            if resultado is not None and resultado.estado == "completado":
+                return len(resultado.tabla.filas), len(resultado.filas_error)
+            guardado = completados_previos.get(salida.nodo_id)
+            if guardado is not None:
+                return guardado.filas_salida, guardado.total_filas_error
+            return 0, 0
+
+        filas_salida = sum(filas_de(salida)[0] for salida in salidas_ok)
+        filas_error = sum(filas_de(salida)[1] for salida in salidas_ok)
+        parcial = alcance["tipo"] != "completa"
+        coletilla = " Las demás ramas no se han ejecutado." if parcial and hay_fuera else ""
         if detenido:
             estado_ejecucion = "detenida"
-            texto_resumen = (
-                "Ejecución detenida: los pasos terminados quedaron guardados "
-                "y el resto conserva su resultado anterior."
-            )
+            if parcial:
+                texto_resumen = (
+                    f"Ejecución parcial {alcance['tipo']} «{alcance['nodo_nombre']}» "
+                    "detenida: los pasos terminados quedaron guardados y el "
+                    "resto del alcance conserva su resultado anterior." + coletilla
+                )
+            else:
+                texto_resumen = (
+                    "Ejecución detenida: los pasos terminados quedaron guardados "
+                    "y el resto conserva su resultado anterior."
+                )
         elif fallos or omitidos or sin_conectar:
             estado_ejecucion = "completada_con_errores"
             partes = []
@@ -1057,24 +1349,42 @@ class Servicio:
                     f"{len(sin_conectar)} "
                     f"{_plural(len(sin_conectar), 'paso sin conectar', 'pasos sin conectar')}"
                 )
+            cabecera = (
+                f"Ejecución parcial {alcance['tipo']} «{alcance['nodo_nombre']}» "
+                "terminada con avisos: "
+                if parcial
+                else "Ejecución terminada con avisos: "
+            )
             texto_resumen = (
-                "Ejecución terminada con avisos: "
+                cabecera
                 + ", ".join(partes)
                 + f". Salidas al día: {len(salidas_ok)} de {len(salidas)}."
+                + coletilla
             )
         else:
             estado_ejecucion = "completada"
-            texto_resumen = (
-                f"✓ Ejecutado: {filas_salida} "
-                f"{_plural(filas_salida, 'fila', 'filas')} en "
-                f"{len(salidas_ok)} {_plural(len(salidas_ok), 'salida', 'salidas')}"
-                + (f", {filas_error} en error." if filas_error else ", sin filas en error.")
-            )
+            if parcial:
+                texto_resumen = (
+                    f"✓ Ejecutado {alcance['tipo']} «{alcance['nodo_nombre']}»: "
+                    f"{filas_salida} {_plural(filas_salida, 'fila', 'filas')} en "
+                    f"{len(salidas_ok)} "
+                    f"{_plural(len(salidas_ok), 'salida al día', 'salidas al día')} "
+                    f"de {len(salidas)}"
+                    + (f", {filas_error} en error." if filas_error else ", sin filas en error.")
+                    + coletilla
+                )
+            else:
+                texto_resumen = (
+                    f"✓ Ejecutado: {filas_salida} "
+                    f"{_plural(filas_salida, 'fila', 'filas')} en "
+                    f"{len(salidas_ok)} {_plural(len(salidas_ok), 'salida', 'salidas')}"
+                    + (f", {filas_error} en error." if filas_error else ", sin filas en error.")
+                )
         ejecucion_id = _nuevo_id()
         guardados = self._preparar_resultados_guardados(
             proyecto_id,
             ejecucion_id,
-            nodos,
+            nodos_alcance,
             resultados,
             huellas,
             salida_por_nodo,
@@ -1096,12 +1406,14 @@ class Servicio:
                 "pasos_error": len(fallos),
                 "pasos_omitidos": len(omitidos),
                 "pasos_sin_conectar": len(sin_conectar),
+                "alcance": alcance,
             },
             registro=tuple(registro),
         )
         self.repo.guardar_ejecucion(ejecucion, guardados)
-        # Esquema guardado de cada salida al día, desde su resultado.
-        if salidas_ok:
+        # Esquema guardado de cada salida completada en esta pasada,
+        # desde su resultado; las demás conservan el suyo.
+        if salidas_completadas:
             self.repo.guardar_salidas(
                 proyecto_id,
                 [
@@ -1112,7 +1424,7 @@ class Servicio:
                         nombre=salida.nombre,
                         esquema=(
                             tuple(resultados[salida.nodo_id].tabla.columnas)
-                            if salida in salidas_ok
+                            if salida in salidas_completadas
                             else tuple(salida.esquema)
                         ),
                     )
@@ -1133,9 +1445,11 @@ class Servicio:
                 "filas_salida": filas_salida,
                 "filas_error": filas_error,
                 "resumen": texto_resumen,
+                "alcance": alcance,
             },
             "resumen": texto_resumen,
             "registro": list(registro),
+            "alcance": alcance,
             "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
         }
 
@@ -2962,13 +3276,16 @@ class Servicio:
         direccion: str = "asc",
         columna_total: str = "",
         modo: str = "resultado",
+        tamano_muestra: int = FILAS_MUESTRA_PREPARAR,
     ) -> dict:
         """Panel de datos de un nodo: resultado guardado o muestra.
 
         Con resultado guardado se enseña ese, entero, etiquetado al día
         o con cambios sin ejecutar; ``modo="muestra"`` enseña la muestra
-        de preparación de la configuración actual, etiquetada como
-        muestra. Sin ejecutar nunca, se enseña la muestra.
+        de preparación de la configuración actual, etiquetada con su
+        tamaño. Sin ejecutar nunca, se enseña la muestra. La muestra
+        nunca se guarda ni marca nada como ejecutado, sea cual sea su
+        tamaño.
 
         El conjunto son las filas buenas y las de error propias del nodo
         juntas (buenas 1..N y errores a continuación). Las apartadas en
@@ -2987,19 +3304,26 @@ class Servicio:
             direccion: ``asc`` o ``desc``.
             columna_total: columna de los totales; vacío, sin totales.
             modo: ``resultado`` (guardado, por defecto) o ``muestra``.
+            tamano_muestra: primeras filas de cada fuente en la muestra
+                (100, 500, 1.000, 5.000 o 10.000; defecto 1.000). Se
+                valida siempre, también en modo resultado.
 
         Returns:
             Dict del panel con nombre, origen, estado_datos y la consulta
             resuelta, más los campos de siempre: filas_error (como mucho
             50, tras buscar), avisos, descartadas, sugerencias y
-            correcciones.
+            correcciones. Si es muestra, ``muestra`` trae {tamano,
+            etiqueta} y estado_datos su tamaño; si no, ``muestra`` es
+            ``None``.
 
         Raises:
             ValueError: si el proyecto o el nodo no existen, el nodo no se
-                puede ejecutar con sus parámetros o algún parámetro del
-                panel no vale, en lenguaje llano.
+                puede ejecutar con sus parámetros, el tamaño de muestra
+                no es válido o algún parámetro del panel no vale, en
+                lenguaje llano.
         """
         self._proyecto_o_error(proyecto_id)
+        tamano = validar_tamano_muestra_preparar(tamano_muestra)
         self._validar_paginacion(limite, desde)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         nodo = next((n for n in nodos if n.id == nodo_id), None)
@@ -3009,10 +3333,13 @@ class Servicio:
         es_muestra = modo == "muestra" or guardado is None
         avisos_extra: list[str] = []
         if es_muestra:
-            resultado = self._ejecutar_muestra(proyecto_id, hasta_nodo_id=nodo_id)[nodo_id]
-            estado = _estado_datos("muestra")
+            resultado = self._ejecutar_muestra(
+                proyecto_id, hasta_nodo_id=nodo_id, tamano_muestra=tamano
+            )[nodo_id]
+            etiqueta = etiqueta_muestra_preparar(tamano)
+            estado = {**_estado_datos("muestra", etiqueta=etiqueta), "tamano_muestra": tamano}
             avisos_extra.append(
-                f"Muestra para preparar: primeras {FILAS_MUESTRA_PREPARAR} "
+                f"Muestra para preparar: primeras {numero_es(tamano)} "
                 "filas de cada fuente. El resultado completo existe solo "
                 "tras «▶ Ejecutar transformación»."
             )
@@ -3024,14 +3351,17 @@ class Servicio:
         else:
             resultado = self._resultado_nodo_desde_guardado(guardado)
             estado = {
-                clave: vigencia[clave]
-                for clave in (
-                    "codigo",
-                    "etiqueta",
-                    "ejecutado_en",
-                    "cambios_sin_ejecutar",
-                    "motivo",
-                )
+                **{
+                    clave: vigencia[clave]
+                    for clave in (
+                        "codigo",
+                        "etiqueta",
+                        "ejecutado_en",
+                        "cambios_sin_ejecutar",
+                        "motivo",
+                    )
+                },
+                "tamano_muestra": None,
             }
             if not guardado.completo:
                 avisos_extra.append(
@@ -3060,6 +3390,11 @@ class Servicio:
             "nombre": nombre,
             "origen": origen,
             "estado_datos": estado,
+            "muestra": (
+                {"tamano": tamano, "etiqueta": etiqueta_muestra_preparar(tamano)}
+                if es_muestra
+                else None
+            ),
             **panel,
             "avisos": avisos_extra
             + list(resultado.avisos)
@@ -3084,32 +3419,42 @@ class Servicio:
         }
 
     def previa_impacto(
-        self, proyecto_id: str, accion: str, parametros: dict, entradas: list
+        self,
+        proyecto_id: str,
+        accion: str,
+        parametros: dict,
+        entradas: list,
+        tamano_muestra: int = FILAS_MUESTRA_PREPARAR,
     ) -> dict:
         """Previa del impacto de un paso antes de guardarlo.
 
         Se calcula sobre la muestra de preparación (primeras filas de
-        cada fuente) y se etiqueta como muestra: nunca guarda el nodo,
-        nunca ejecuta la transformación ni marca nada como ejecutado.
+        cada fuente, del tamaño elegido) y se etiqueta como muestra:
+        nunca guarda el nodo, nunca ejecuta la transformación ni marca
+        nada como ejecutado.
 
         Args:
             proyecto_id: id del proyecto.
             accion: id de la acción que se está configurando.
             parametros: parámetros tal cual están en el diálogo.
             entradas: ids de los nodos origen, en orden de puerto.
+            tamano_muestra: primeras filas de cada fuente (100, 500,
+                1.000, 5.000 o 10.000; defecto 1.000).
 
         Returns:
             Dict con filas antes/después, errores, descartadas, avisos,
-            columnas resultantes, si es muestra y hasta 5 filas de
-            ejemplo antes/después.
+            columnas resultantes, si es muestra, su tamaño y hasta 5
+            filas de ejemplo antes/después.
 
         Raises:
-            ValueError: si el proyecto o la acción no existen, o los
-                parámetros no encajan, en lenguaje llano.
+            ValueError: si el proyecto o la acción no existen, el tamaño
+                de muestra no es válido o los parámetros no encajan, en
+                lenguaje llano.
         """
         from etlmaster.nodos import ejecutar_accion
 
         self._proyecto_o_error(proyecto_id)
+        tamano = validar_tamano_muestra_preparar(tamano_muestra)
         if not existe_accion(accion):
             raise ValueError(f"La acción «{accion}» no existe en el menú.")
         if not isinstance(parametros, dict):
@@ -3120,7 +3465,7 @@ class Servicio:
         resultados = ejecutar_flujo(
             nodos,
             conexiones,
-            self._tablas_fuente(proyecto_id, limite_muestra=FILAS_MUESTRA_PREPARAR),
+            self._tablas_fuente(proyecto_id, limite_muestra=tamano),
         )
         tablas: list = []
         for entrada_id in entradas or []:
@@ -3148,6 +3493,7 @@ class Servicio:
             "avisos": list(resultado.avisos),
             "columnas_despues": [columna.nombre for columna in resultado.tabla.columnas],
             "muestra": True,
+            "tamano_muestra": tamano,
             "total_muestra": filas_antes,
             "ejemplo": ejemplo,
         }

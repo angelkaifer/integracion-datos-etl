@@ -123,6 +123,21 @@ class PreviaImpactoEntrada(BaseModel):
     accion: str
     parametros: dict[str, Any] = {}
     entradas: list[str] = []
+    tamano_muestra: int = 1000
+
+
+class EjecutarEntrada(BaseModel):
+    """Cuerpo opcional de ejecutar: alcance parcial o completa.
+
+    Sin cuerpo, con ``{}`` o con los dos campos a ``None`` es la
+    transformación completa, como siempre. Con ``hasta_nodo_id`` es la
+    parcial hasta ese paso y sus ancestros; con ``desde_nodo_id``, la
+    parcial desde ese paso y sus descendientes. Los dos a la vez los
+    rechaza el servicio en lenguaje llano.
+    """
+
+    hasta_nodo_id: str | None = None
+    desde_nodo_id: str | None = None
 
 
 class DeducirEjemplosEntrada(BaseModel):
@@ -197,6 +212,23 @@ def _vista_previa_a_dict(resultado: Any) -> dict[str, Any]:
         "avisos": _a_jsonable(list(getattr(resultado, "avisos", ()))),
         "descartadas": getattr(resultado, "descartadas", 0),
     }
+
+
+def _error_llano(error: ValueError, por_defecto: str) -> JSONResponse:
+    """Traduce un error de negocio en llano a 404 o 422, según el texto.
+
+    Args:
+        error: error del servicio, con texto en lenguaje llano.
+        por_defecto: texto si el error viniera vacío.
+
+    Returns:
+        Respuesta JSON {"detail": texto}: 404 si el texto dice que algo
+        no existe, 422 en el resto.
+    """
+    texto = str(error) or por_defecto
+    no_esta = "no existe" in texto.lower() or "está en la papelera" in texto.lower()
+    codigo = 404 if no_esta else 422
+    return JSONResponse(status_code=codigo, content={"detail": texto})
 
 
 def _flujo_a_dict(resultado: Any) -> dict[str, Any]:
@@ -446,6 +478,9 @@ def crear_app(servicio: Any = None) -> FastAPI:
             "ordenar": "la columna de orden",
             "direccion": "el orden",
             "columna_total": "la columna de totales",
+            "tamano_muestra": "el tamaño de muestra",
+            "hasta_nodo_id": "el paso hasta el que ejecutar",
+            "desde_nodo_id": "el paso desde el que ejecutar",
         }
         detalle = "Falta algún dato o no vale. Revisa lo que has escrito y vuelve a intentarlo."
         for fallo in error.errors():
@@ -708,9 +743,28 @@ def crear_app(servicio: Any = None) -> FastAPI:
         return {"ok": True, "ejecucion": _a_jsonable(resultado.get("ejecucion"))}
 
     @app.post("/api/proyectos/{proyecto_id}/ejecutar", status_code=202)
-    def ejecutar(proyecto_id: str) -> Any:
-        """Inicia «▶ Ejecutar transformación» en segundo plano."""
-        return _a_jsonable(servicio.iniciar_ejecucion(proyecto_id))
+    def ejecutar(proyecto_id: str, entrada: EjecutarEntrada | None = None) -> Any:
+        """Inicia la ejecución en segundo plano: completa o parcial.
+
+        Sin cuerpo o con ``{}`` es la completa de siempre; con
+        ``hasta_nodo_id`` o ``desde_nodo_id``, la parcial de ese
+        alcance. Un alcance que no vale se rechaza en llano antes de
+        lanzar nada.
+        """
+        try:
+            return _a_jsonable(
+                servicio.iniciar_ejecucion(
+                    proyecto_id,
+                    hasta_nodo_id=entrada.hasta_nodo_id if entrada else None,
+                    desde_nodo_id=entrada.desde_nodo_id if entrada else None,
+                )
+            )
+        except ValueError as error:
+            # «Ya se está ejecutando» conserva su código de siempre (400
+            # del manejador general); el alcance que no vale es 422/404.
+            if str(error).startswith("Ya se está ejecutando"):
+                raise
+            return _error_llano(error, "No se ha podido iniciar la ejecución.")
 
     @app.get("/api/proyectos/{proyecto_id}/ejecucion")
     def estado_ejecucion(proyecto_id: str) -> Any:
@@ -739,21 +793,32 @@ def crear_app(servicio: Any = None) -> FastAPI:
         direccion: str = "asc",
         columna_total: str = "",
         modo: str = "resultado",
+        tamano_muestra: int = 1000,
     ) -> Any:
-        return _vista_previa_a_dict(
-            servicio.vista_previa(
-                proyecto_id,
-                nodo_id,
-                limite,
-                desde,
-                buscar,
-                solo_errores,
-                ordenar,
-                direccion,
-                columna_total,
-                modo,
+        """Panel del nodo: resultado guardado o muestra del tamaño pedido."""
+        try:
+            return _vista_previa_a_dict(
+                servicio.vista_previa(
+                    proyecto_id,
+                    nodo_id,
+                    limite,
+                    desde,
+                    buscar,
+                    solo_errores,
+                    ordenar,
+                    direccion,
+                    columna_total,
+                    modo,
+                    tamano_muestra=tamano_muestra,
+                )
             )
-        )
+        except ValueError as error:
+            # El tamaño de muestra que no vale es 422; el resto de
+            # errores del panel conserva su código de siempre (400, o
+            # 404 si el nodo no existe) del manejador general.
+            if "tamaño de muestra" in str(error):
+                return _error_llano(error, "No se ha podido enseñar este paso.")
+            raise
 
     @app.post("/api/proyectos/{proyecto_id}/nodos/previa-impacto")
     def previa_impacto(proyecto_id: str, entrada: PreviaImpactoEntrada) -> Any:
@@ -761,13 +826,15 @@ def crear_app(servicio: Any = None) -> FastAPI:
         try:
             return _a_jsonable(
                 servicio.previa_impacto(
-                    proyecto_id, entrada.accion, entrada.parametros, entrada.entradas
+                    proyecto_id,
+                    entrada.accion,
+                    entrada.parametros,
+                    entrada.entradas,
+                    tamano_muestra=entrada.tamano_muestra,
                 )
             )
         except ValueError as error:
-            texto = str(error) or "No se ha podido calcular la previa."
-            codigo = 404 if "no existe" in texto.lower() else 422
-            return JSONResponse(status_code=codigo, content={"detail": texto})
+            return _error_llano(error, "No se ha podido calcular la previa.")
 
     @app.post("/api/proyectos/{proyecto_id}/deducir-ejemplos")
     def deducir_ejemplos(proyecto_id: str, entrada: DeducirEjemplosEntrada) -> Any:

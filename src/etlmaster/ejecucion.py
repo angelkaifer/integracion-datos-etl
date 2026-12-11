@@ -28,7 +28,59 @@ MAX_FILAS_PASO_COMPLETO = 200_000
 MAX_BYTES_PASO_COMPLETO = 32 * 1024 * 1024
 MAX_BYTES_PROYECTO = 512 * 1024 * 1024
 FILAS_MUESTRA_ALMACEN = 1_000
+# Muestra para preparar el flujo: primeras filas de cada fuente. El
+# tamaño lo elige la persona entre estas opciones cerradas; el defecto
+# es el de siempre, 1.000. La muestra nunca es el resultado oficial.
+TAMANOS_MUESTRA_PREPARAR = (100, 500, 1_000, 5_000, 10_000)
 FILAS_MUESTRA_PREPARAR = 1_000
+
+
+def validar_tamano_muestra_preparar(valor: object) -> int:
+    """Valida el tamaño de la muestra para preparar el flujo.
+
+    Args:
+        valor: tamaño pedido, tal cual llegó del transporte o del caso
+            de uso.
+
+    Returns:
+        El tamaño, uno de ``TAMANOS_MUESTRA_PREPARAR``.
+
+    Raises:
+        ValueError: en lenguaje llano si no es uno de los tamaños
+            admitidos (un booleano o un decimal tampoco valen).
+    """
+    if (
+        isinstance(valor, bool)
+        or not isinstance(valor, int)
+        or valor not in TAMANOS_MUESTRA_PREPARAR
+    ):
+        raise ValueError("El tamaño de muestra debe ser 100, 500, 1.000, 5.000 o 10.000 filas.")
+    return valor
+
+
+def numero_es(valor: int) -> str:
+    """Número con separador de miles en español: 10000 → «10.000».
+
+    Args:
+        valor: número entero a enseñar.
+
+    Returns:
+        Texto con punto como separador de miles.
+    """
+    return f"{valor:,}".replace(",", ".")
+
+
+def etiqueta_muestra_preparar(tamano_muestra: int) -> str:
+    """Etiqueta llana de la muestra para preparar, con su tamaño.
+
+    Args:
+        tamano_muestra: tamaño validado de la muestra.
+
+    Returns:
+        Texto como «◐ Muestra para preparar · primeras 1.000 filas de
+        cada fuente», nunca solo un icono o un color.
+    """
+    return f"◐ Muestra para preparar · primeras {numero_es(tamano_muestra)} filas de cada fuente"
 
 
 def _canonico(valor: object) -> object:

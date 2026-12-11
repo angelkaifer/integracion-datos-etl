@@ -299,16 +299,49 @@ def _orden_topologico(nodos: list[Nodo], conexiones: list[Conexion]) -> list[Nod
     return orden
 
 
-def _ancestros(hasta_nodo_id: str, conexiones: list[Conexion]) -> set[str]:
-    """Nodo pedido y todos los que lo alimentan."""
-    necesarios = {hasta_nodo_id}
-    pendientes = [hasta_nodo_id]
+def ancestros(nodo_id: str, conexiones: list[Conexion]) -> set[str]:
+    """Nodo pedido y todos los que lo alimentan, directa o indirectamente.
+
+    Es el alcance de una ejecución parcial «hasta» ese nodo.
+
+    Args:
+        nodo_id: nodo objetivo.
+        conexiones: conexiones del lienzo.
+
+    Returns:
+        Ids del nodo y de sus ancestros.
+    """
+    necesarios = {nodo_id}
+    pendientes = [nodo_id]
     while pendientes:
         actual = pendientes.pop()
         for conexion in conexiones:
             if conexion.destino_id == actual and conexion.origen_id not in necesarios:
                 necesarios.add(conexion.origen_id)
                 pendientes.append(conexion.origen_id)
+    return necesarios
+
+
+def descendientes(nodo_id: str, conexiones: list[Conexion]) -> set[str]:
+    """Nodo pedido y todos los que se alimentan de él, directa o no.
+
+    Es el alcance de una ejecución parcial «desde» ese nodo.
+
+    Args:
+        nodo_id: nodo objetivo.
+        conexiones: conexiones del lienzo.
+
+    Returns:
+        Ids del nodo y de sus descendientes.
+    """
+    necesarios = {nodo_id}
+    pendientes = [nodo_id]
+    while pendientes:
+        actual = pendientes.pop()
+        for conexion in conexiones:
+            if conexion.origen_id == actual and conexion.destino_id not in necesarios:
+                necesarios.add(conexion.destino_id)
+                pendientes.append(conexion.destino_id)
     return necesarios
 
 
@@ -328,6 +361,7 @@ def ejecutar_flujo(
     tablas_fuente: dict[str, Tabla],
     hasta_nodo_id: str | None = None,
     *,
+    solo_nodos: set[str] | None = None,
     reutilizables: dict[str, ResultadoNodo] | None = None,
     al_empezar_paso: Callable[[Nodo, int, int], None] | None = None,
     al_terminar_paso: Callable[[Nodo, ResultadoNodo, int, int], None] | None = None,
@@ -341,8 +375,17 @@ def ejecutar_flujo(
         tablas_fuente: tabla en bruto de cada fuente, por id de fuente.
         hasta_nodo_id: si se da, solo se ejecuta ese nodo y los que lo
             alimentan (para la muestra de preparación).
+        solo_nodos: alcance cerrado de una ejecución parcial (p. ej. el
+            nodo objetivo y sus descendientes, para ejecutar «desde»
+            él). Solo se ejecutan esos nodos y el progreso total es el
+            tamaño del alcance. Las entradas que llegan desde fuera del
+            alcance se toman de ``reutilizables``; si alguna no está
+            ahí, el paso que la necesita queda ``omitido`` con el
+            motivo, nunca con datos inventados. No se puede combinar
+            con ``hasta_nodo_id``.
         reutilizables: resultados vigentes ya guardados por id de nodo;
-            se usan tal cual sin recalcular el paso.
+            se usan tal cual sin recalcular el paso. También alimentan
+            las entradas externas al alcance de ``solo_nodos``.
         al_empezar_paso: aviso de progreso (nodo, paso, total) antes de
             cada paso.
         al_terminar_paso: aviso de progreso (nodo, resultado, paso,
@@ -352,23 +395,32 @@ def ejecutar_flujo(
             motivo «Ejecución detenida», nunca como resultado bueno.
 
     Returns:
-        Resultado por id de nodo, con estado por paso. Un nodo sin
-        entrada conectada queda ``sin_conectar``; un nodo que falla
-        queda ``error`` con el motivo en llano y sus dependientes
-        ``omitido``; las demás ramas siguen. La entrada de un nodo es la
-        salida correcta o de error de su predecesor según la conexión.
-        El nodo salida pasa su entrada tal cual.
+        Resultado por id de nodo del alcance ejecutado, con estado por
+        paso. Un nodo sin entrada conectada queda ``sin_conectar``; un
+        nodo que falla queda ``error`` con el motivo en llano y sus
+        dependientes ``omitido``; las demás ramas siguen. La entrada de
+        un nodo es la salida correcta o de error de su predecesor según
+        la conexión. El nodo salida pasa su entrada tal cual.
 
     Raises:
-        ValueError: si el flujo no es válido (ver ``validar_flujo``) o si
-            el nodo pedido no existe.
+        ValueError: si el flujo no es válido (ver ``validar_flujo``), si
+            el nodo pedido no existe o si se piden dos alcances a la vez.
     """
     validar_flujo(nodos, conexiones)
     por_id = {nodo.id: nodo for nodo in nodos}
+    if hasta_nodo_id is not None and solo_nodos is not None:
+        raise ValueError(
+            "Elige un solo alcance: ejecutar hasta un paso o un conjunto "
+            "de pasos, no los dos a la vez."
+        )
     if hasta_nodo_id is not None:
         if hasta_nodo_id not in por_id:
             raise ValueError("Ese nodo ya no existe en el lienzo.")
-        necesarios = _ancestros(hasta_nodo_id, conexiones)
+        necesarios = ancestros(hasta_nodo_id, conexiones)
+    elif solo_nodos is not None:
+        if not solo_nodos <= set(por_id):
+            raise ValueError("Ese nodo ya no existe en el lienzo.")
+        necesarios = set(solo_nodos)
     else:
         necesarios = set(por_id)
     entradas_de: dict[str, dict[int, Conexion]] = {}
@@ -377,7 +429,14 @@ def ejecutar_flujo(
     reutilizables = reutilizables or {}
     orden = [nodo for nodo in _orden_topologico(nodos, conexiones) if nodo.id in necesarios]
     total = len(orden)
-    resultados: dict[str, ResultadoNodo] = {}
+    # Las entradas desde fuera del alcance (ejecución «desde») se toman
+    # del resultado guardado vigente que trae reutilizables; esos nodos
+    # no se ejecutan ni salen en el resultado devuelto.
+    resultados: dict[str, ResultadoNodo] = {
+        nodo_id: resultado
+        for nodo_id, resultado in reutilizables.items()
+        if nodo_id not in necesarios and nodo_id in por_id
+    }
     detenido = False
     for indice, nodo in enumerate(orden, start=1):
         if al_empezar_paso is not None:
@@ -465,14 +524,29 @@ def ejecutar_flujo(
 
         # Una rama que falló no alimenta a sus dependientes: quedan
         # omitidos con el motivo, y las demás ramas siguen su camino.
+        # Una entrada desde fuera del alcance sin resultado guardado
+        # vigente tampoco alimenta: omitido, nunca datos inventados.
+        sin_resultado = [
+            por_id[conexiones_entrada[puerto].origen_id]
+            for puerto in puertos
+            if conexiones_entrada[puerto].origen_id not in resultados
+        ]
         fallidos = [
             por_id[conexiones_entrada[puerto].origen_id]
             for puerto in puertos
-            if resultados[conexiones_entrada[puerto].origen_id].estado != "completado"
+            if conexiones_entrada[puerto].origen_id in resultados
+            and resultados[conexiones_entrada[puerto].origen_id].estado != "completado"
         ]
-        if fallidos:
-            nombres = ", ".join(f"«{fallido.nombre}»" for fallido in fallidos)
-            motivo = f"No se ejecutó porque {nombres} no se completó."
+        if sin_resultado or fallidos:
+            if sin_resultado:
+                nombres = ", ".join(f"«{previo.nombre}»" for previo in sin_resultado)
+                motivo = (
+                    f"No se ejecutó porque {nombres} no está en este alcance "
+                    "y no hay un resultado guardado al día que reutilizar."
+                )
+            else:
+                nombres = ", ".join(f"«{fallido.nombre}»" for fallido in fallidos)
+                motivo = f"No se ejecutó porque {nombres} no se completó."
             resultado = ResultadoNodo(
                 Tabla(), (), (motivo,), 0, nodo.id, estado="omitido", motivo=motivo
             )
@@ -582,4 +656,6 @@ def ejecutar_flujo(
         resultados[nodo.id] = resultado
         if al_terminar_paso is not None:
             al_terminar_paso(nodo, resultado, indice, total)
-    return resultados
+    # Solo el alcance ejecutado: lo reutilizado de fuera no se presenta
+    # como ejecutado en esta pasada.
+    return {nodo_id: resultados[nodo_id] for nodo_id in necesarios if nodo_id in resultados}
