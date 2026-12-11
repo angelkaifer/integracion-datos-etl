@@ -34,9 +34,22 @@ _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
 
 
 class ProyectoEntrada(BaseModel):
-    """Cuerpo de creación de proyecto."""
+    """Cuerpo de creación o renombrado de proyecto."""
 
     nombre: str = Field(min_length=1)
+    descripcion: str = ""
+
+
+class DuplicarProyectoEntrada(BaseModel):
+    """Cuerpo de duplicado de proyecto."""
+
+    con_datos: bool = True
+
+
+class ArchivarProyectoEntrada(BaseModel):
+    """Cuerpo de archivado de proyecto."""
+
+    archivado: bool
 
 
 class FlujoEntrada(BaseModel):
@@ -378,7 +391,9 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
         texto = str(error) or "No se ha podido completar la operación."
-        codigo = 404 if "no existe" in texto.lower() else 400
+        codigo = (
+            404 if "no existe" in texto.lower() or "está en la papelera" in texto.lower() else 400
+        )
         return JSONResponse(status_code=codigo, content={"detail": texto})
 
     @app.exception_handler(TypeError)
@@ -484,12 +499,39 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos", status_code=201)
     def crear_proyecto(entrada: ProyectoEntrada) -> Any:
-        return _a_jsonable(servicio.crear_proyecto(entrada.nombre))
+        return _a_jsonable(servicio.crear_proyecto(entrada.nombre, entrada.descripcion))
 
-    @app.delete("/api/proyectos/{proyecto_id}", status_code=204)
-    def borrar_proyecto(proyecto_id: str) -> Response:
-        servicio.borrar_proyecto(proyecto_id)
+    @app.post("/api/proyectos/ejemplo", status_code=201)
+    def crear_proyecto_ejemplo() -> Any:
+        return _a_jsonable(servicio.crear_proyecto_ejemplo())
+
+    @app.put("/api/proyectos/{proyecto_id}")
+    def renombrar_proyecto(proyecto_id: str, entrada: ProyectoEntrada) -> Any:
+        return _a_jsonable(
+            servicio.renombrar_proyecto(proyecto_id, entrada.nombre, entrada.descripcion)
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/duplicar", status_code=201)
+    def duplicar_proyecto(proyecto_id: str, entrada: DuplicarProyectoEntrada) -> Any:
+        return _a_jsonable(servicio.duplicar_proyecto(proyecto_id, entrada.con_datos))
+
+    @app.post("/api/proyectos/{proyecto_id}/archivar")
+    def archivar_proyecto(proyecto_id: str, entrada: ArchivarProyectoEntrada) -> Any:
+        return _a_jsonable(servicio.archivar_proyecto(proyecto_id, entrada.archivado))
+
+    @app.post("/api/proyectos/{proyecto_id}/restaurar")
+    def restaurar_proyecto(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.restaurar_proyecto(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/purgar", status_code=204)
+    def purgar_proyecto(proyecto_id: str) -> Response:
+        servicio.purgar_proyecto(proyecto_id)
         return Response(status_code=204)
+
+    @app.delete("/api/proyectos/{proyecto_id}")
+    def borrar_proyecto(proyecto_id: str) -> Any:
+        """Mueve el proyecto a la papelera (recuperable 30 días)."""
+        return _a_jsonable(servicio.borrar_proyecto(proyecto_id))
 
     @app.get("/api/proyectos/{proyecto_id}")
     def detalle_proyecto(proyecto_id: str) -> Any:

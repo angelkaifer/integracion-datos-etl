@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.1] - 2026-12-11
+
+Rediseño, fase 2: carcasa de Proyectos y renumeración 1–5.
+
+### Añadido
+
+- Pestaña «1 · Proyectos» y recorrido 1 · Proyectos, 2 · Llegada,
+  3 · Trabajo, 4 · Salida, 5 · Informes (Herramientas aparte), con
+  todos los textos renumerados de una vez.
+- Tarjetas de proyecto con descripción, distintivos Activo / Con
+  avisos / Archivado, línea fuentes · pasos · salidas · informes,
+  hasta 3 fuentes con icono de tipo, salida principal, última
+  actividad y «Sin ejecutar todavía» (la última ejecución llega con
+  el motor de la fase 4). Buscador sin acentos, orden y vista
+  tarjetas/lista recordada.
+- Menú «⋯» por proyecto: Abrir, Renombrar (con descripción),
+  Duplicar (con datos o solo los pasos), Archivar/Desarchivar y
+  Eliminar con confirmación por números a una papelera recuperable
+  30 días, con restaurar y borrar del todo.
+- Primera vez con dos puertas viables (crear proyecto y probar con
+  un ejemplo guiado bajo demanda); la app sigue naciendo vacía.
+- Migración 0005: descripción, archivado y papelera en proyectos,
+  conservando proyectos, fuentes, flujos e informes existentes.
+
 ## [0.8.0] - 2026-12-11
 
 Rediseño, fase 1: sistema visual B «Mesa de trabajo clara» sobre la

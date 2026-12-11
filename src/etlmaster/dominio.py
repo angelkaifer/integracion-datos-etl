@@ -8,6 +8,7 @@ from datetime import datetime
 
 from .tipos import TIPOS, Columna, Tabla
 from .validaciones import (
+    validar_booleano,
     validar_decimal,
     validar_diccionario,
     validar_en_opciones,
@@ -54,19 +55,24 @@ TIPOS_INFORME = ("informe", "estadistica", "r")
 class Proyecto:
     """Proyecto de trabajo con sus fuentes, lienzo, salidas e informes."""
 
-    def __init__(self, id: str, nombre: str, creado_en: datetime) -> None:
+    def __init__(
+        self,
+        id: str,
+        nombre: str,
+        creado_en: datetime,
+        descripcion: str = "",
+        archivado: bool = False,
+        eliminado_en: datetime | None = None,
+    ) -> None:
         """Crea el proyecto.
 
         Args:
             id: identificador único.
             nombre: nombre visible, no vacío.
             creado_en: marca de tiempo UTC con zona horaria.
-            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
-                ``sheets``.
-            identidad: clave de duplicados del origen; vacía en archivos,
-                que se comparan por nombre y huella.
-            detalle: datos no secretos de la conexión (tipo de base de
-                datos, servidor, tabla, dirección, hoja y pestaña).
+            descripcion: descripción breve opcional de una línea.
+            archivado: si está archivado (fuera de la lista principal).
+            eliminado_en: cuándo pasó a la papelera; ``None`` si está vivo.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -75,6 +81,9 @@ class Proyecto:
         self.id = id
         self.nombre = nombre
         self.creado_en = creado_en
+        self.descripcion = descripcion
+        self.archivado = archivado
+        self.eliminado_en = eliminado_en
 
     @property
     def id(self) -> str:
@@ -102,6 +111,35 @@ class Proyecto:
     @creado_en.setter
     def creado_en(self, valor: datetime) -> None:
         self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    @property
+    def descripcion(self) -> str:
+        """Descripción breve opcional."""
+        return self._descripcion
+
+    @descripcion.setter
+    def descripcion(self, valor: str) -> None:
+        if not isinstance(valor, str):
+            raise TypeError("descripcion debe ser texto")
+        self._descripcion = " ".join(valor.split())[:300]
+
+    @property
+    def archivado(self) -> bool:
+        """Si el proyecto está archivado."""
+        return self._archivado
+
+    @archivado.setter
+    def archivado(self, valor: bool) -> None:
+        self._archivado = validar_booleano(valor, "archivado")
+
+    @property
+    def eliminado_en(self) -> datetime | None:
+        """Cuándo pasó a la papelera, o ``None`` si está vivo."""
+        return self._eliminado_en
+
+    @eliminado_en.setter
+    def eliminado_en(self, valor: datetime | None) -> None:
+        self._eliminado_en = None if valor is None else validar_fecha_hora(valor, "eliminado_en")
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Proyecto) and self._id == otro._id
@@ -232,6 +270,35 @@ class Fuente:
     @creado_en.setter
     def creado_en(self, valor: datetime) -> None:
         self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    @property
+    def descripcion(self) -> str:
+        """Descripción breve opcional."""
+        return self._descripcion
+
+    @descripcion.setter
+    def descripcion(self, valor: str) -> None:
+        if not isinstance(valor, str):
+            raise TypeError("descripcion debe ser texto")
+        self._descripcion = " ".join(valor.split())[:300]
+
+    @property
+    def archivado(self) -> bool:
+        """Si el proyecto está archivado."""
+        return self._archivado
+
+    @archivado.setter
+    def archivado(self, valor: bool) -> None:
+        self._archivado = validar_booleano(valor, "archivado")
+
+    @property
+    def eliminado_en(self) -> datetime | None:
+        """Cuándo pasó a la papelera, o ``None`` si está vivo."""
+        return self._eliminado_en
+
+    @eliminado_en.setter
+    def eliminado_en(self, valor: datetime | None) -> None:
+        self._eliminado_en = None if valor is None else validar_fecha_hora(valor, "eliminado_en")
 
     @property
     def origen(self) -> str:
@@ -840,6 +907,35 @@ class Informe:
     @creado_en.setter
     def creado_en(self, valor: datetime) -> None:
         self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    @property
+    def descripcion(self) -> str:
+        """Descripción breve opcional."""
+        return self._descripcion
+
+    @descripcion.setter
+    def descripcion(self, valor: str) -> None:
+        if not isinstance(valor, str):
+            raise TypeError("descripcion debe ser texto")
+        self._descripcion = " ".join(valor.split())[:300]
+
+    @property
+    def archivado(self) -> bool:
+        """Si el proyecto está archivado."""
+        return self._archivado
+
+    @archivado.setter
+    def archivado(self, valor: bool) -> None:
+        self._archivado = validar_booleano(valor, "archivado")
+
+    @property
+    def eliminado_en(self) -> datetime | None:
+        """Cuándo pasó a la papelera, o ``None`` si está vivo."""
+        return self._eliminado_en
+
+    @eliminado_en.setter
+    def eliminado_en(self, valor: datetime | None) -> None:
+        self._eliminado_en = None if valor is None else validar_fecha_hora(valor, "eliminado_en")
 
     @property
     def parametros(self) -> dict:

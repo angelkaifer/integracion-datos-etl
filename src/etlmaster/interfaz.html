@@ -15,7 +15,7 @@ try {
 } catch (error) { /* Sin almacenamiento, se queda en claro. */ }
 </script>
 <style>
-@font-face{font-family:"Inter";src:url("/activos/inter-variable.woff2?v=0.8.0") format("woff2");
+@font-face{font-family:"Inter";src:url("/activos/inter-variable.woff2?v=0.8.1") format("woff2");
   font-weight:400 600;font-style:normal;font-display:swap}
 :root{
   color-scheme:light;
@@ -137,6 +137,7 @@ try {
   :focus-visible{outline:3px solid Highlight}
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
 button{font:inherit;cursor:pointer;min-height:40px}
@@ -231,6 +232,42 @@ details.errores summary{color:var(--error)}
 ul.limpia{list-style:none;padding:0;margin:.4rem 0}
 ul.limpia li{padding:.5rem 0;min-height:40px;border-bottom:1px solid var(--linea)}
 ul.limpia li:last-child{border-bottom:0}
+
+
+/* Proyectos (fase 2 del rediseño) */
+.franja-crear{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+.franja-crear .campo{margin:0;flex:1 1 220px}
+.franja-crear .campo.descripcion{flex:2 1 280px}
+.franja-crear input{width:100%}
+.barra-lista{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin:1rem 0 .4rem}
+.barra-lista .campo{margin:0}
+.barra-lista .buscador{flex:1 1 260px}
+.barra-lista input[type=search]{width:100%}
+.rejilla-proyectos{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:1rem;margin:.6rem 0}
+.rejilla-proyectos.en-lista{grid-template-columns:1fr}
+.tarjeta-proyecto{margin:0;position:relative;display:flex;flex-direction:column;gap:.35rem}
+.tarjeta-proyecto.activa{border:2px solid var(--flujo)}
+.tarjeta-proyecto h2{margin:0;padding-right:2.6rem;overflow-wrap:anywhere}
+.tarjeta-proyecto .resumen{font-weight:600}
+.tarjeta-proyecto .fila-botones{margin-top:auto;padding-top:.6rem}
+.distintivo{display:inline-block;border-radius:999px;padding:.1rem .6rem;font-size:.82rem;
+  font-weight:700;background:var(--chip-fondo);color:var(--chip-texto)}
+.distintivo.avisos{background:var(--aviso-fondo);color:var(--aviso-texto)}
+.distintivo.archivado{background:var(--desactivado-fondo);color:var(--desactivado-texto)}
+.menu-proyecto{position:absolute;top:.7rem;right:.7rem}
+.boton-menu{min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--borde-control);
+  background:var(--superficie);color:var(--tinta);font-size:1.15rem;line-height:1}
+.menu-desplegable{position:absolute;right:0;top:calc(100% + .3rem);z-index:30;min-width:230px;
+  background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio-control);
+  box-shadow:0 12px 32px -12px var(--sombra);padding:.35rem}
+.menu-desplegable button{display:block;width:100%;text-align:left;background:none;border:0;
+  padding:.55rem .7rem;border-radius:8px;color:var(--tinta)}
+.menu-desplegable button:hover,.menu-desplegable button:focus-visible{background:var(--chip-fondo)}
+.menu-desplegable button.peligro-texto{color:var(--error)}
+.puertas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:1rem;margin:.8rem 0}
+.puerta{margin:0}
+details.seccion-proyectos{margin:1rem 0}
+details.seccion-proyectos>summary{font-size:1.1rem;color:var(--titulo)}
 
 /* Tarjetas de fuentes de la llegada */
 .rejilla-fuentes{align-items:start}
@@ -427,7 +464,6 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   <div class="proyecto-actual">
     <label for="selector-proyecto">Proyecto:</label>
     <select id="selector-proyecto" aria-label="Proyecto activo"></select>
-    <button type="button" id="boton-proyectos" class="boton secundario">Proyectos</button>
   </div>
   <div class="selector-tema">
     <label for="selector-tema">Tema</label>
@@ -438,10 +474,11 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     </select>
   </div>
   <nav class="etapas" aria-label="Etapas">
-    <button type="button" data-etapa="llegada">1 · Llegada de datos</button>
-    <button type="button" data-etapa="trabajo">2 · Trabajo con los datos</button>
-    <button type="button" data-etapa="salida">3 · Salida de datos</button>
-    <button type="button" data-etapa="informes">4 · Informes de datos</button>
+    <button type="button" data-etapa="proyectos">1 · Proyectos</button>
+    <button type="button" data-etapa="llegada">2 · Llegada de datos</button>
+    <button type="button" data-etapa="trabajo">3 · Trabajo con los datos</button>
+    <button type="button" data-etapa="salida">4 · Salida de datos</button>
+    <button type="button" data-etapa="informes">5 · Informes de datos</button>
     <button type="button" data-etapa="herramientas">Herramientas</button>
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
       aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
@@ -459,30 +496,78 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
 <div class="solo-lector" id="anuncio" aria-live="polite"></div>
 
 <main id="contenido" tabindex="-1">
-  <!-- Proyectos -->
+  <!-- 1 · Proyectos -->
   <section class="etapa" id="etapa-proyectos">
-    <div class="titulo-con-ayuda"><h1>Tus proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Tus proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar o abre uno que ya tengas." aria-label="Ayuda: Tus proyectos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>1 · Proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés." aria-label="Ayuda: Proyectos">ⓘ</button></div>
     <div class="tarjeta">
       <h2>Crear un proyecto nuevo</h2>
-      <form id="formulario-proyecto">
+      <form id="formulario-proyecto" class="franja-crear">
         <div class="campo">
           <label for="nombre-proyecto">Nombre del proyecto</label>
           <input type="text" id="nombre-proyecto" required
             placeholder="Por ejemplo: Cierre mensual">
         </div>
+        <div class="campo descripcion">
+          <label for="descripcion-proyecto">Descripción (opcional)</label>
+          <input type="text" id="descripcion-proyecto" maxlength="300"
+            placeholder="Por ejemplo: ventas y gastos de cada mes">
+        </div>
         <button type="submit" class="boton">Crear proyecto</button>
-        <div class="mensaje" id="mensaje-proyecto" role="status"></div>
       </form>
+      <div class="mensaje" id="mensaje-proyecto" role="status"></div>
     </div>
-    <div class="tarjeta">
-      <h2>Proyectos guardados</h2>
-      <div id="lista-proyectos"></div>
+    <div id="primera-vez" hidden>
+      <h2>Empieza como prefieras</h2>
+      <div class="puertas">
+        <div class="tarjeta puerta">
+          <h3>Crear un proyecto</h3>
+          <p class="suave">Empieza de cero con tus propios datos: ponle un nombre arriba y trae tu primer archivo en la etapa 2.</p>
+          <div class="fila-botones"><button type="button" class="boton" id="puerta-crear">Crear proyecto</button></div>
+        </div>
+        <div class="tarjeta puerta">
+          <h3>Probar con un ejemplo</h3>
+          <p class="suave">Un proyecto con datos ficticios de ventas y dos pasos hechos, para ver el recorrido entero sin tocar datos reales. Puedes borrarlo cuando quieras.</p>
+          <div class="fila-botones"><button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button></div>
+        </div>
+      </div>
     </div>
+    <div class="barra-lista" id="barra-lista-proyectos">
+      <div class="campo buscador">
+        <label for="buscar-proyecto">Buscar proyecto</label>
+        <input type="search" id="buscar-proyecto"
+          placeholder="Por nombre, descripción, fuente o salida">
+      </div>
+      <div class="campo">
+        <label for="orden-proyectos">Ordenar por</label>
+        <select id="orden-proyectos">
+          <option value="actividad">Actividad reciente</option>
+          <option value="nombre">Nombre</option>
+          <option value="creacion">Fecha de creación</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="vista-proyectos">Vista</label>
+        <select id="vista-proyectos">
+          <option value="tarjetas">Tarjetas</option>
+          <option value="lista">Lista</option>
+        </select>
+      </div>
+    </div>
+    <div id="lista-proyectos"></div>
+    <details class="seccion-proyectos" id="seccion-archivados" hidden>
+      <summary>Archivados (<span id="num-archivados">0</span>)</summary>
+      <div id="lista-archivados"></div>
+    </details>
+    <details class="seccion-proyectos" id="seccion-papelera" hidden>
+      <summary>Papelera (<span id="num-papelera">0</span>)</summary>
+      <p class="suave">Lo que está en la papelera se puede restaurar durante 30 días; pasado ese tiempo se borra del todo. Tus archivos originales nunca se tocan.</p>
+      <div id="lista-papelera"></div>
+    </details>
   </section>
 
-  <!-- 1 · Llegada -->
+  <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>1 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <div class="rejilla rejilla-fuentes">
       <details class="tarjeta fuente-tarjeta" open>
         <summary><h2>Archivo</h2>
@@ -672,9 +757,9 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     </div>
   </section>
 
-  <!-- 2 · Trabajo -->
+  <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>2 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
     <div class="barra-historial" role="group" aria-label="Deshacer y rehacer">
@@ -700,7 +785,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
         <div class="lienzo-envoltura" id="lienzo-envoltura">
           <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
             <p><strong>El lienzo está vacío.</strong> Sube tu primera fuente en la
-              etapa 1 y su icono aparecerá aquí; después pulsa una acción del menú
+              etapa 2 y su icono aparecerá aquí; después pulsa una acción del menú
               para añadirla y conéctala con la flecha ↓.</p>
           </div>
           <div class="lienzo" id="lienzo">
@@ -720,9 +805,9 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     </div>
   </section>
 
-  <!-- 3 · Salida -->
+  <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <div class="titulo-con-ayuda"><h1>3 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <div class="mensaje" id="mensaje-salida" role="status"></div>
     <div id="lista-salidas"></div>
     <div class="tarjeta" id="detalle-salida" hidden>
@@ -878,11 +963,11 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     </div>
   </section>
 
-  <!-- 4 · Informes -->
+  <!-- 5 · Informes -->
   <section class="etapa" id="etapa-informes">
     <div class="encabezado-dashboard">
       <div>
-        <div class="titulo-con-ayuda"><h1>4 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia congelada cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
+        <div class="titulo-con-ayuda"><h1>5 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia congelada cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
       </div>
       <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
@@ -1037,7 +1122,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.8.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.8.1</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <details><summary class="suave">Opción avanzada: limitar el historial</summary>
         <p class="suave">Puedes cambiarlo con la variable de entorno
@@ -1094,6 +1179,58 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
       <button type="button" class="boton secundario" id="nodo-cerrar">Cerrar</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="dialogo-proyecto" aria-labelledby="dialogo-proyecto-titulo">
+  <h2 id="dialogo-proyecto-titulo">Renombrar proyecto</h2>
+  <form id="formulario-renombrar">
+    <div class="campo">
+      <label for="renombrar-nombre">Nombre del proyecto</label>
+      <input type="text" id="renombrar-nombre" required>
+    </div>
+    <div class="campo">
+      <label for="renombrar-descripcion">Descripción (opcional)</label>
+      <input type="text" id="renombrar-descripcion" maxlength="300">
+    </div>
+    <div class="mensaje" id="mensaje-renombrar" role="status"></div>
+    <div class="fila-botones">
+      <button type="submit" class="boton">Guardar</button>
+      <button type="button" class="boton secundario" id="renombrar-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialogo-duplicar" aria-labelledby="dialogo-duplicar-titulo">
+  <h2 id="dialogo-duplicar-titulo">Duplicar proyecto</h2>
+  <p id="duplicar-texto"></p>
+  <form id="formulario-duplicar">
+    <div class="campo">
+      <label><input type="radio" name="duplicar-modo" value="con-datos" checked>
+        Con los datos cargados</label>
+      <p class="ayuda">La copia lleva las fuentes con sus filas tal cual están ahora.</p>
+    </div>
+    <div class="campo">
+      <label><input type="radio" name="duplicar-modo" value="solo-pasos">
+        Solo los pasos, sin datos</label>
+      <p class="ayuda">La copia conserva el lienzo y las fuentes registradas, sin filas: cada fuente se recarga cuando toque. Útil para el mes siguiente sin arrastrar los datos de este.</p>
+    </div>
+    <p class="suave">Nunca se copian contraseñas ni claves: no se guardan en el proyecto.</p>
+    <div class="mensaje" id="mensaje-duplicar" role="status"></div>
+    <div class="fila-botones">
+      <button type="submit" class="boton">Duplicar</button>
+      <button type="button" class="boton secundario" id="duplicar-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialogo-eliminar-proyecto" aria-labelledby="dialogo-eliminar-titulo">
+  <h2 id="dialogo-eliminar-titulo">Eliminar proyecto</h2>
+  <p id="eliminar-texto"></p>
+  <div class="mensaje" id="mensaje-eliminar" role="status"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton peligro" id="eliminar-confirmar">Eliminar</button>
+    <button type="button" class="boton secundario" id="eliminar-cancelar">Cancelar</button>
+  </div>
 </dialog>
 
 <dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
@@ -1313,15 +1450,19 @@ function chipsEsquema(esquema) {
 
 /* ---------- Navegación y armazón ---------- */
 const NOMBRES_ETAPA = {
-  proyectos: "Tus proyectos", llegada: "1 · Llegada de datos",
-  trabajo: "2 · Trabajo con los datos", salida: "3 · Salida de datos",
-  informes: "4 · Informes de datos", herramientas: "Herramientas",
+  proyectos: "1 · Proyectos", llegada: "2 · Llegada de datos",
+  trabajo: "3 · Trabajo con los datos", salida: "4 · Salida de datos",
+  informes: "5 · Informes de datos", herramientas: "Herramientas",
 };
 function mostrarEtapa(etapa) {
   if (!estado.proyectoId && etapa !== "proyectos" && etapa !== "herramientas") {
     etapa = "proyectos";
+    mensaje("mensaje-proyecto",
+      "Primero crea o abre un proyecto: las etapas 2 a 5 trabajan sobre el proyecto activo.",
+      "aviso-msg");
   }
   estado.etapa = etapa;
+  localStorage.setItem("etlmaster-etapa", etapa);
   for (const seccion of document.querySelectorAll("section.etapa")) {
     seccion.classList.toggle("visible", seccion.id === "etapa-" + etapa);
   }
@@ -1329,11 +1470,11 @@ function mostrarEtapa(etapa) {
     boton.classList.toggle("activa", boton.dataset.etapa === etapa);
     if (boton.dataset.etapa === etapa) boton.setAttribute("aria-current", "page");
     else boton.removeAttribute("aria-current");
-    boton.disabled = !estado.proyectoId && boton.dataset.etapa !== "herramientas";
   }
   pintarFranja();
   document.title = NOMBRES_ETAPA[etapa] +
     (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
+  if (etapa === "proyectos") cargarProyectos().catch(() => {});
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
@@ -1371,49 +1512,311 @@ document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
 $("contador-avisos").addEventListener("click", () => {
   if (estado.proyectoId) mostrarEtapa("llegada");
 });
-$("boton-proyectos").addEventListener("click", () => mostrarEtapa("proyectos"));
 
-/* ---------- Proyectos ---------- */
-async function cargarProyectos() {
-  const proyectos = await api("/api/proyectos");
-  const selector = $("selector-proyecto");
-  selector.innerHTML = '<option value="">Elige un proyecto…</option>' + proyectos.map((p) =>
-    '<option value="' + escapar(p.id) + '">' + escapar(p.nombre) + "</option>").join("");
-  if (estado.proyectoId) selector.value = estado.proyectoId;
-  const lista = $("lista-proyectos");
-  if (!proyectos.length) {
-    lista.innerHTML = '<p class="suave">Todavía no tienes proyectos. Crea el primero arriba.</p>';
-    return proyectos;
+/* ---------- 1 · Proyectos ---------- */
+let proyectosCache = [];
+let proyectoEnMenu = null;
+
+function actividadLegible(iso) {
+  if (!iso) return "";
+  const fecha = new Date(iso);
+  if (isNaN(fecha)) return "";
+  const hoy = new Date();
+  const mismoDia = (a, b) => a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const hora = fecha.toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid",
+    hour: "2-digit", minute: "2-digit" });
+  if (mismoDia(fecha, hoy)) return "Editado hoy " + hora;
+  const ayer = new Date(hoy); ayer.setDate(hoy.getDate() - 1);
+  if (mismoDia(fecha, ayer)) return "Editado ayer " + hora;
+  return "Editado el " + fechaLegible(iso);
+}
+const ICONOS_ORIGEN = { archivo: "▦", base_datos: "⛁", api: "⇄", url: "↗", sheets: "▤" };
+function tarjetaProyecto(p) {
+  const esActivo = estado.proyectoId === p.id;
+  const distintivos = [];
+  if (esActivo && !p.archivado && !p.eliminado_en)
+    distintivos.push('<span class="distintivo">Activo</span>');
+  if (p.avisos_total > 0 && !p.eliminado_en)
+    distintivos.push('<span class="distintivo avisos">Con avisos · ' + p.avisos_total + "</span>");
+  if (p.archivado && !p.eliminado_en)
+    distintivos.push('<span class="distintivo archivado">Archivado</span>');
+  const fuentes = (p.fuentes || []).slice(0, 3).map((f) =>
+    '<span class="chip"><span aria-hidden="true">' +
+    escapar(ICONOS_ORIGEN[f.origen] || "▦") + "</span> " + escapar(f.nombre) + "</span>").join("");
+  const masFuentes = (p.fuentes || []).length > 3
+    ? '<span class="chip">+' + ((p.fuentes || []).length - 3) + " más</span>" : "";
+  let html = '<article class="tarjeta tarjeta-proyecto' + (esActivo ? " activa" : "") +
+    '" aria-label="Proyecto ' + escapar(p.nombre) + '">';
+  html += "<h2>" + escapar(p.nombre) + "</h2>";
+  if (distintivos.length) html += "<p>" + distintivos.join(" ") + "</p>";
+  if (p.descripcion) html += '<p class="suave">' + escapar(p.descripcion) + "</p>";
+  html += '<p class="resumen">' + plural(p.num_fuentes || 0, "fuente", "fuentes") + " · " +
+    plural(p.num_pasos || 0, "paso", "pasos") + " · " +
+    plural(p.num_salidas || 0, "salida", "salidas") + " · " +
+    plural(p.num_informes || 0, "informe", "informes") + "</p>";
+  if (fuentes) html += "<p>" + fuentes + masFuentes + "</p>";
+  if (p.salida_principal)
+    html += '<p class="suave">Salida: ' + escapar(p.salida_principal) + "</p>";
+  if (p.eliminado_en) {
+    const definitivo = new Date(new Date(p.eliminado_en).getTime() + 30 * 86400000);
+    html += '<p class="suave">En la papelera desde el ' + escapar(fechaLegible(p.eliminado_en)) +
+      "; se borra del todo el " + escapar(fechaLegible(definitivo.toISOString())) + ".</p>";
+    html += '<div class="fila-botones">' +
+      '<button type="button" class="boton" data-restaurar="' + escapar(p.id) + '">Restaurar</button>' +
+      '<button type="button" class="boton peligro" data-purgar="' + escapar(p.id) +
+      '" data-nombre="' + escapar(p.nombre) + '">Borrar del todo</button></div>';
+  } else {
+    html += '<p class="suave">' + escapar(actividadLegible(p.ultima_actividad)) + " · " +
+      (p.ultima_ejecucion ? "Ejecutado " + escapar(fechaLegible(p.ultima_ejecucion.fecha))
+        : "Sin ejecutar todavía") + "</p>";
+    html += '<div class="menu-proyecto">' +
+      '<button type="button" class="boton-menu" data-menu-proyecto="' + escapar(p.id) +
+      '" aria-haspopup="menu" aria-expanded="false" aria-label="Acciones del proyecto ' +
+      escapar(p.nombre) + '">⋯</button>' +
+      '<div class="menu-desplegable" role="menu" hidden>' +
+      '<button type="button" role="menuitem" data-accion="abrir">Abrir</button>' +
+      '<button type="button" role="menuitem" data-accion="renombrar">Renombrar…</button>' +
+      '<button type="button" role="menuitem" data-accion="duplicar">Duplicar…</button>' +
+      '<button type="button" role="menuitem" data-accion="archivar">' +
+      (p.archivado ? "Desarchivar" : "Archivar") + "</button>" +
+      '<button type="button" role="menuitem" class="peligro-texto" data-accion="eliminar">Eliminar…</button>' +
+      "</div></div>";
+    html += '<div class="fila-botones"><button type="button" class="boton" data-abrir="' +
+      escapar(p.id) + '">Abrir proyecto</button></div>';
   }
-  lista.innerHTML = '<ul class="limpia">' + proyectos.map((p) =>
-    "<li><strong>" + escapar(p.nombre) + '</strong> <span class="suave">· ' +
-    plural(p.num_fuentes || 0, "fuente", "fuentes") + " · " +
-    plural(p.num_nodos || 0, "nodo", "nodos") + " · " +
-    plural(p.num_salidas || 0, "salida", "salidas") + " · creado el " + escapar(fechaLegible(p.creado_en)) +
-    '</span><span class="fila-botones">' +
-    '<button type="button" class="boton" data-abrir="' + escapar(p.id) + '">Abrir proyecto</button>' +
-    '<button type="button" class="boton peligro" data-eliminar-proyecto="' + escapar(p.id) +
-    '" data-nombre="' + escapar(p.nombre) + '">Eliminar proyecto</button></span></li>'
-  ).join("") + "</ul>";
-  lista.querySelectorAll("[data-abrir]").forEach((boton) =>
+  return html + "</article>";
+}
+function coincideBusqueda(p, texto) {
+  if (!texto) return true;
+  const bolsa = sinAcentos([p.nombre, p.descripcion || "",
+    ...(p.fuentes || []).map((f) => f.nombre),
+    ...(p.salidas_nombres || [])].join(" "));
+  return sinAcentos(texto).split(/\s+/).every((palabra) => bolsa.includes(palabra));
+}
+function pintarProyectos() {
+  const texto = $("buscar-proyecto").value.trim();
+  const orden = $("orden-proyectos").value;
+  const vista = $("vista-proyectos").value;
+  const ordenar = (lista) => lista.slice().sort((a, b) => {
+    if (orden === "nombre") return a.nombre.localeCompare(b.nombre, "es");
+    if (orden === "creacion") return String(a.creado_en).localeCompare(String(b.creado_en));
+    return String(b.ultima_actividad).localeCompare(String(a.ultima_actividad));
+  });
+  const vivos = proyectosCache.filter((p) => !p.eliminado_en);
+  const principales = ordenar(vivos.filter((p) => !p.archivado && coincideBusqueda(p, texto)));
+  const archivados = ordenar(vivos.filter((p) => p.archivado && coincideBusqueda(p, texto)));
+  const papelera = ordenar(proyectosCache.filter((p) => p.eliminado_en));
+  const claseRejilla = "rejilla-proyectos" + (vista === "lista" ? " en-lista" : "");
+  $("primera-vez").hidden = proyectosCache.length > 0;
+  $("barra-lista-proyectos").hidden = proyectosCache.length === 0;
+  const lista = $("lista-proyectos");
+  if (!proyectosCache.length) {
+    lista.innerHTML = "";
+  } else if (!principales.length && !archivados.length) {
+    lista.innerHTML = '<div class="tarjeta"><p>Ningún proyecto coincide con «' +
+      escapar(texto) + '».</p><div class="fila-botones">' +
+      '<button type="button" class="boton secundario" id="limpiar-busqueda">Limpiar búsqueda</button></div></div>';
+    $("limpiar-busqueda").addEventListener("click", () => {
+      $("buscar-proyecto").value = ""; pintarProyectos(); $("buscar-proyecto").focus();
+    });
+  } else {
+    lista.innerHTML = principales.length
+      ? '<div class="' + claseRejilla + '">' + principales.map(tarjetaProyecto).join("") + "</div>"
+      : '<p class="suave">No hay proyectos sin archivar.</p>';
+  }
+  $("seccion-archivados").hidden = !archivados.length;
+  $("num-archivados").textContent = archivados.length;
+  $("lista-archivados").innerHTML = archivados.length
+    ? '<div class="' + claseRejilla + '">' + archivados.map(tarjetaProyecto).join("") + "</div>" : "";
+  $("seccion-papelera").hidden = !papelera.length;
+  $("num-papelera").textContent = papelera.length;
+  $("lista-papelera").innerHTML = papelera.length
+    ? '<div class="' + claseRejilla + '">' + papelera.map(tarjetaProyecto).join("") + "</div>" : "";
+  conectarTarjetasProyecto();
+}
+function cerrarMenusProyecto() {
+  document.querySelectorAll(".menu-desplegable").forEach((m) => { m.hidden = true; });
+  document.querySelectorAll("[data-menu-proyecto]").forEach((b) =>
+    b.setAttribute("aria-expanded", "false"));
+}
+function conectarTarjetasProyecto() {
+  document.querySelectorAll("[data-abrir]").forEach((boton) =>
     boton.addEventListener("click", () => abrirProyecto(boton.dataset.abrir)));
-  lista.querySelectorAll("[data-eliminar-proyecto]").forEach((boton) =>
+  document.querySelectorAll("[data-restaurar]").forEach((boton) =>
     boton.addEventListener("click", async () => {
-      if (!confirm("¿Seguro que quieres eliminar el proyecto «" + boton.dataset.nombre +
-        "»? Se borran sus fuentes, su lienzo, sus salidas y sus informes.")) return;
       try {
-        await api("/api/proyectos/" + encodeURIComponent(boton.dataset.eliminarProyecto),
-          { method: "DELETE" });
-        if (estado.proyectoId === boton.dataset.eliminarProyecto) {
-          estado.proyectoId = null; estado.proyecto = null;
-          localStorage.removeItem("etlmaster-proyecto");
-        }
-        mensaje("mensaje-proyecto", "Proyecto eliminado correctamente.", "exito");
-        await cargarProyectos(); pintarFranja();
+        await apiJson("/api/proyectos/" + encodeURIComponent(boton.dataset.restaurar) +
+          "/restaurar", "POST", {});
+        mensaje("mensaje-proyecto", "Proyecto restaurado correctamente.", "exito");
+        await cargarProyectos();
       } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
     }));
-  return proyectos;
+  document.querySelectorAll("[data-purgar]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      if (!confirm("¿Borrar del todo el proyecto «" + boton.dataset.nombre +
+        "»? Esto ya no se puede deshacer. Tus archivos originales no se tocan.")) return;
+      try {
+        await api("/api/proyectos/" + encodeURIComponent(boton.dataset.purgar) + "/purgar",
+          { method: "POST" });
+        mensaje("mensaje-proyecto", "Proyecto borrado del todo.", "exito");
+        await cargarProyectos();
+      } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+    }));
+  document.querySelectorAll("[data-menu-proyecto]").forEach((boton) => {
+    const menu = boton.parentElement.querySelector(".menu-desplegable");
+    boton.addEventListener("click", () => {
+      const abierto = !menu.hidden;
+      cerrarMenusProyecto();
+      if (!abierto) {
+        menu.hidden = false;
+        boton.setAttribute("aria-expanded", "true");
+        const primero = menu.querySelector("button");
+        if (primero) primero.focus();
+      }
+    });
+    menu.addEventListener("keydown", (evento) => {
+      const opciones = [...menu.querySelectorAll("button")];
+      const indice = opciones.indexOf(document.activeElement);
+      if (evento.key === "Escape") { cerrarMenusProyecto(); boton.focus(); }
+      else if (evento.key === "ArrowDown") {
+        evento.preventDefault(); opciones[(indice + 1) % opciones.length].focus();
+      } else if (evento.key === "ArrowUp") {
+        evento.preventDefault();
+        opciones[(indice - 1 + opciones.length) % opciones.length].focus();
+      } else if (evento.key === "Tab") cerrarMenusProyecto();
+    });
+    menu.querySelectorAll("[data-accion]").forEach((opcion) =>
+      opcion.addEventListener("click", () => {
+        cerrarMenusProyecto();
+        accionProyecto(boton.dataset.menuProyecto, opcion.dataset.accion);
+      }));
+  });
 }
+document.addEventListener("click", (evento) => {
+  if (!evento.target.closest(".menu-proyecto")) cerrarMenusProyecto();
+});
+async function accionProyecto(id, accion) {
+  const p = proyectosCache.find((x) => x.id === id);
+  if (!p) return;
+  proyectoEnMenu = p;
+  try {
+    if (accion === "abrir") { await abrirProyecto(id); return; }
+    if (accion === "renombrar") {
+      $("renombrar-nombre").value = p.nombre;
+      $("renombrar-descripcion").value = p.descripcion || "";
+      mensaje("mensaje-renombrar", "", "exito");
+      $("dialogo-proyecto").showModal();
+      $("renombrar-nombre").focus();
+      return;
+    }
+    if (accion === "duplicar") {
+      $("duplicar-texto").textContent = "Se creará «" + p.nombre + " (copia)» con " +
+        plural(p.num_fuentes || 0, "fuente", "fuentes") + ", " +
+        plural(p.num_pasos || 0, "paso", "pasos") + ", " +
+        plural(p.num_salidas || 0, "salida", "salidas") + " y " +
+        plural(p.num_informes || 0, "informe", "informes") + ".";
+      mensaje("mensaje-duplicar", "", "exito");
+      $("dialogo-duplicar").showModal();
+      return;
+    }
+    if (accion === "archivar") {
+      await apiJson("/api/proyectos/" + encodeURIComponent(id) + "/archivar", "POST",
+        { archivado: !p.archivado });
+      if (p.archivado === false && estado.proyectoId === id) soltarProyectoActivo();
+      mensaje("mensaje-proyecto", p.archivado
+        ? "Proyecto desarchivado correctamente." : "Proyecto archivado correctamente.", "exito");
+      await cargarProyectos(); pintarFranja();
+      return;
+    }
+    if (accion === "eliminar") {
+      $("eliminar-texto").textContent = "Se moverá a la papelera «" + p.nombre + "» con sus " +
+        plural(p.num_fuentes || 0, "fuente", "fuentes") + ", " +
+        plural(p.num_pasos || 0, "paso", "pasos") + ", " +
+        plural(p.num_salidas || 0, "salida", "salidas") + " y " +
+        plural(p.num_informes || 0, "informe", "informes") +
+        ". Podrás restaurarlo durante 30 días. Tus archivos originales no se tocan.";
+      mensaje("mensaje-eliminar", "", "exito");
+      $("dialogo-eliminar-proyecto").showModal();
+    }
+  } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+}
+function soltarProyectoActivo() {
+  estado.proyectoId = null; estado.proyecto = null;
+  localStorage.removeItem("etlmaster-proyecto");
+  $("selector-proyecto").value = "";
+}
+$("formulario-renombrar").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!proyectoEnMenu) return;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(proyectoEnMenu.id), "PUT", {
+      nombre: $("renombrar-nombre").value.trim(),
+      descripcion: $("renombrar-descripcion").value.trim(),
+    });
+    $("dialogo-proyecto").close();
+    mensaje("mensaje-proyecto", "Proyecto renombrado correctamente.", "exito");
+    await cargarProyectos();
+    if (estado.proyectoId === proyectoEnMenu.id) await refrescarProyecto();
+    pintarFranja();
+  } catch (error) { mensaje("mensaje-renombrar", error.message, "fallo"); }
+});
+$("renombrar-cancelar").addEventListener("click", () => $("dialogo-proyecto").close());
+$("formulario-duplicar").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!proyectoEnMenu) return;
+  const modo = document.querySelector('input[name="duplicar-modo"]:checked');
+  try {
+    const copia = await apiJson(
+      "/api/proyectos/" + encodeURIComponent(proyectoEnMenu.id) + "/duplicar", "POST",
+      { con_datos: !modo || modo.value === "con-datos" });
+    $("dialogo-duplicar").close();
+    mensaje("mensaje-proyecto", "Proyecto duplicado correctamente: «" + copia.nombre + "».", "exito");
+    await cargarProyectos();
+  } catch (error) { mensaje("mensaje-duplicar", error.message, "fallo"); }
+});
+$("duplicar-cancelar").addEventListener("click", () => $("dialogo-duplicar").close());
+$("eliminar-cancelar").addEventListener("click", () => $("dialogo-eliminar-proyecto").close());
+$("eliminar-confirmar").addEventListener("click", async () => {
+  if (!proyectoEnMenu) return;
+  try {
+    await api("/api/proyectos/" + encodeURIComponent(proyectoEnMenu.id), { method: "DELETE" });
+    $("dialogo-eliminar-proyecto").close();
+    if (estado.proyectoId === proyectoEnMenu.id) soltarProyectoActivo();
+    mensaje("mensaje-proyecto",
+      "Proyecto movido a la papelera. Puedes restaurarlo durante 30 días.", "exito");
+    await cargarProyectos(); pintarFranja();
+    mostrarEtapa("proyectos");
+  } catch (error) { mensaje("mensaje-eliminar", error.message, "fallo"); }
+});
+async function cargarProyectos() {
+  proyectosCache = await api("/api/proyectos");
+  const selector = $("selector-proyecto");
+  const elegibles = proyectosCache.filter((p) => !p.eliminado_en && !p.archivado);
+  selector.innerHTML = '<option value="">Elige un proyecto…</option>' + elegibles.map((p) =>
+    '<option value="' + escapar(p.id) + '">' + escapar(p.nombre) + "</option>").join("");
+  if (estado.proyectoId) selector.value = estado.proyectoId;
+  pintarProyectos();
+  return proyectosCache;
+}
+$("buscar-proyecto").addEventListener("input", pintarProyectos);
+$("orden-proyectos").addEventListener("change", pintarProyectos);
+$("vista-proyectos").addEventListener("change", (evento) => {
+  localStorage.setItem("etlmaster-vista-proyectos", evento.target.value);
+  pintarProyectos();
+});
+$("vista-proyectos").value = localStorage.getItem("etlmaster-vista-proyectos") || "tarjetas";
+$("puerta-crear").addEventListener("click", () => $("nombre-proyecto").focus());
+$("puerta-ejemplo").addEventListener("click", async (evento) => {
+  evento.target.disabled = true;
+  try {
+    const ejemplo = await apiJson("/api/proyectos/ejemplo", "POST", {});
+    mensaje("mensaje-proyecto", "Ejemplo creado correctamente.", "exito");
+    await cargarProyectos();
+    await abrirProyecto(ejemplo.id);
+  } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+  finally { evento.target.disabled = false; }
+});
 $("selector-proyecto").addEventListener("change", (evento) => {
   if (evento.target.value) abrirProyecto(evento.target.value);
 });
@@ -1424,8 +1827,11 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
   const desbloquear = bloquearDobleEnvio(evento.target);
   if (!desbloquear) return;
   try {
-    const proyecto = await apiJson("/api/proyectos", "POST", { nombre });
+    const proyecto = await apiJson("/api/proyectos", "POST", {
+      nombre, descripcion: $("descripcion-proyecto").value.trim(),
+    });
     $("nombre-proyecto").value = "";
+    $("descripcion-proyecto").value = "";
     mensaje("mensaje-proyecto", "Proyecto creado correctamente.", "exito");
     await cargarProyectos();
     await abrirProyecto(proyecto.id);
@@ -1433,6 +1839,12 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
   finally { desbloquear(); }
 });
 async function abrirProyecto(id) {
+  const p = proyectosCache.find((x) => x.id === id);
+  if (p && p.archivado) {
+    await apiJson("/api/proyectos/" + encodeURIComponent(id) + "/archivar", "POST",
+      { archivado: false });
+    await cargarProyectos();
+  }
   estado.proyectoId = id;
   localStorage.setItem("etlmaster-proyecto", id);
   $("selector-proyecto").value = id;
@@ -1445,7 +1857,7 @@ async function refrescarProyecto() {
   pintarFranja();
 }
 
-/* ---------- 1 · Llegada ---------- */
+/* ---------- 2 · Llegada ---------- */
 async function cargarLlegada() {
   try {
     await refrescarProyecto();
@@ -1640,7 +2052,7 @@ $("formulario-subida").addEventListener("submit", async (evento) => {
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
   finally { desbloquear(); }
 });
-/* ---------- 1 · Llegada: base de datos ---------- */
+/* ---------- 2 · Llegada: base de datos ---------- */
 function tipoBaseDatosElegido() {
   const valor = $("bd-tipo").value;
   return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
@@ -1791,7 +2203,7 @@ $("formulario-base-datos").addEventListener("submit", async (evento) => {
   finally { boton.disabled = !(estado.baseDatosProbada && $("bd-tabla").value); }
 });
 
-/* ---------- 1 · Llegada: API web ---------- */
+/* ---------- 2 · Llegada: API web ---------- */
 $("api-pide-clave").addEventListener("change", (evento) => {
   $("api-nota-clave-ayuda").hidden = !evento.target.checked;
 });
@@ -1838,7 +2250,7 @@ $("formulario-api").addEventListener("submit", async (evento) => {
   } catch (error) { mensaje("mensaje-api", error.message, "fallo"); }
 });
 
-/* ---------- 1 · Llegada: dirección web de un archivo ---------- */
+/* ---------- 2 · Llegada: dirección web de un archivo ---------- */
 $("formulario-url").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const direccion = $("url-direccion").value.trim();
@@ -1852,7 +2264,7 @@ $("formulario-url").addEventListener("submit", async (evento) => {
   } catch (error) { mensaje("mensaje-url", error.message, "fallo"); }
 });
 
-/* ---------- 1 · Llegada: Google Sheets ---------- */
+/* ---------- 2 · Llegada: Google Sheets ---------- */
 function reiniciarPestanasSheets(texto) {
   const selector = $("sheets-pestana");
   selector.innerHTML = '<option value="">' + escapar(texto || "Primero elige una hoja") +
@@ -1999,7 +2411,7 @@ $("ver-datos-cerrar").addEventListener("click", () => {
   $("ver-datos-fuente").hidden = true; estado.fuenteViendo = null;
 });
 
-/* ---------- 2 · Trabajo: lienzo ---------- */
+/* ---------- 3 · Trabajo: lienzo ---------- */
 const accionDe = (id) => {
   for (const grupo of estado.menu) {
     for (const accion of grupo.acciones) if (accion.id === id) return accion;
@@ -3178,7 +3590,7 @@ function cerrarPanel(devolverFoco) {
 }
 $("panel-cerrar").addEventListener("click", () => cerrarPanel(true));
 
-/* ---------- 3 · Salida ---------- */
+/* ---------- 4 · Salida ---------- */
 async function cargarSalida() {
   try {
     await refrescarProyecto();
@@ -3319,7 +3731,7 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
   } catch (error) { mensaje("mensaje-informe-salida", error.message, "fallo"); }
 });
 
-/* ---------- 3 · Salida: exportar a base de datos ---------- */
+/* ---------- 4 · Salida: exportar a base de datos ---------- */
 function tipoExportarElegido() {
   const valor = $("expbd-tipo").value;
   return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
@@ -3539,7 +3951,7 @@ $("formulario-exportar-bd").addEventListener("submit", async (evento) => {
   }
 });
 
-/* ---------- 4 · Informes ---------- */
+/* ---------- 5 · Informes ---------- */
 async function cargarInformes() {
   try {
     await refrescarProyecto();
@@ -4126,9 +4538,13 @@ $("instalar-paquetes-r").addEventListener("click", async () => {
         : "Historial de cargas: se conservan todas.";
     }
     const proyectos = await cargarProyectos();
-    if (estado.proyectoId && proyectos.some((p) => p.id === estado.proyectoId)) {
+    const activoValido = estado.proyectoId && proyectos.some(
+      (p) => p.id === estado.proyectoId && !p.eliminado_en && !p.archivado);
+    if (activoValido) {
       await refrescarProyecto();
-      mostrarEtapa("llegada");
+      const etapaGuardada = localStorage.getItem("etlmaster-etapa");
+      mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]
+        .includes(etapaGuardada) ? etapaGuardada : "llegada");
     } else {
       estado.proyectoId = null;
       localStorage.removeItem("etlmaster-proyecto");

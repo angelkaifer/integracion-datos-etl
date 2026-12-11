@@ -162,7 +162,7 @@ def test_migracion_0004_conserva_copias_con_proyecto(tmp_path):
     assert conservadas[0].destino == "archivo CSV"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0004"
+    assert version == "0005"
     repo.cerrar()
 
 

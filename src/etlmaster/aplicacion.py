@@ -25,7 +25,7 @@ import re
 import threading
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -332,6 +332,11 @@ class Servicio:
         proyecto = self.repo.obtener_proyecto(proyecto_id)
         if proyecto is None:
             raise ValueError("Ese proyecto no existe. Vuelve a la lista de proyectos.")
+        if proyecto.eliminado_en is not None:
+            raise ValueError(
+                "Ese proyecto está en la papelera. Restáuralo desde "
+                "«1 · Proyectos» para seguir trabajando con él."
+            )
         return proyecto
 
     def _fuente_o_error(self, proyecto_id: str, fuente_id: str) -> Fuente:
@@ -502,70 +507,449 @@ class Servicio:
     # -- Proyectos --------------------------------------------------------
 
     @_con_cerrojo
-    def crear_proyecto(self, nombre: str) -> dict:
+    def _nombre_proyecto_limpio(self, nombre: str) -> str:
+        """Valida y limpia el nombre de un proyecto.
+
+        Args:
+            nombre: nombre escrito por el usuario.
+
+        Returns:
+            Nombre con los espacios normalizados.
+
+        Raises:
+            ValueError: si viene vacío o es demasiado largo.
+        """
+        limpio = " ".join((nombre or "").split())
+        if not limpio:
+            raise ValueError("Pon un nombre al proyecto para poder crearlo.")
+        if len(limpio) > 200:
+            raise ValueError("El nombre del proyecto es demasiado largo: máximo 200 caracteres.")
+        return limpio
+
+    def _resumen_proyecto(self, proyecto: Proyecto) -> dict:
+        """Resumen de tarjeta de un proyecto para «1 · Proyectos».
+
+        Args:
+            proyecto: proyecto a resumir.
+
+        Returns:
+            Dict con conteos, fuentes, salida principal, avisos, última
+            actividad y el contrato de última ejecución (``None`` hasta
+            que el motor de ejecución de la fase 4 lo rellene).
+        """
+        fuentes = self.repo.listar_fuentes(proyecto.id)
+        nodos, _conexiones = self.repo.cargar_flujo(proyecto.id)
+        salidas = self.repo.listar_salidas(proyecto.id)
+        informes = self.repo.listar_informes(proyecto.id)
+        avisos = 0
+        for fuente in fuentes:
+            ultima = self.repo.ultima_carga(fuente.id)
+            if ultima is not None:
+                avisos += ultima.aviso_total
+        actividad = self.repo.listar_actividad(proyecto.id, limite=1)
+        ultima_actividad = actividad[0]["fecha"] if actividad else proyecto.creado_en
+        return {
+            "id": proyecto.id,
+            "nombre": proyecto.nombre,
+            "descripcion": proyecto.descripcion,
+            "creado_en": proyecto.creado_en.isoformat(),
+            "archivado": proyecto.archivado,
+            "eliminado_en": (proyecto.eliminado_en.isoformat() if proyecto.eliminado_en else None),
+            "num_fuentes": len(fuentes),
+            "num_pasos": sum(1 for nodo in nodos if nodo.tipo == "accion"),
+            "num_nodos": len(nodos),
+            "num_salidas": len(salidas),
+            "num_informes": len(informes),
+            "fuentes": [
+                {"nombre": f.nombre, "origen": f.origen, "tipo_archivo": f.tipo_archivo}
+                for f in fuentes
+            ],
+            "salidas_nombres": [salida.nombre for salida in salidas],
+            "salida_principal": salidas[0].nombre if len(salidas) == 1 else None,
+            "avisos_total": avisos,
+            "ultima_actividad": ultima_actividad.isoformat(),
+            # Contrato para la fase 4 (motor de ejecución): hoy no hay
+            # ejecuciones registradas y no se inventan valores.
+            "ultima_ejecucion": None,
+        }
+
+    def _purgar_papelera_caducada(self) -> None:
+        """Borra del todo lo que lleva más de 30 días en la papelera."""
+        limite = self._ahora() - timedelta(days=30)
+        for proyecto in self.repo.listar_proyectos():
+            if proyecto.eliminado_en is not None and proyecto.eliminado_en < limite:
+                self.repo.borrar_proyecto(proyecto.id)
+
+    def crear_proyecto(self, nombre: str, descripcion: str = "") -> dict:
         """Crea un proyecto vacío.
 
         Args:
             nombre: nombre visible del proyecto.
+            descripcion: descripción breve opcional de una línea.
 
         Returns:
-            Dict del proyecto con sus conteos a cero.
+            Resumen del proyecto con sus conteos a cero.
 
         Raises:
             ValueError: si el nombre viene vacío.
         """
-        nombre_limpio = " ".join((nombre or "").split())
-        if not nombre_limpio:
-            raise ValueError("Pon un nombre al proyecto para poder crearlo.")
-        if len(nombre_limpio) > 200:
-            raise ValueError("El nombre del proyecto es demasiado largo: máximo 200 caracteres.")
-        proyecto = Proyecto(id=_nuevo_id(), nombre=nombre_limpio, creado_en=self._ahora())
+        proyecto = Proyecto(
+            id=_nuevo_id(),
+            nombre=self._nombre_proyecto_limpio(nombre),
+            creado_en=self._ahora(),
+            descripcion=descripcion or "",
+        )
         self.repo.guardar_proyecto(proyecto)
         self.repo.registrar_actividad(
             proyecto.id, f"Proyecto «{proyecto.nombre}» creado.", self._ahora()
         )
-        return {
-            "id": proyecto.id,
-            "nombre": proyecto.nombre,
-            "creado_en": proyecto.creado_en.isoformat(),
-            "num_fuentes": 0,
-            "num_nodos": 0,
-            "num_salidas": 0,
-        }
+        return self._resumen_proyecto(proyecto)
 
-    def listar_proyectos(self) -> list[dict]:
-        """Lista los proyectos con sus conteos.
+    def crear_proyecto_ejemplo(self) -> dict:
+        """Crea el proyecto de ejemplo guiado, solo bajo demanda.
+
+        Nada se precarga al abrir la app: el ejemplo nace cuando el
+        usuario pulsa «Probar con un ejemplo» y lleva datos ficticios con
+        pasos hechos (quitar repetidos y una salida) para aprender el
+        recorrido sin tocar datos reales.
 
         Returns:
-            Lista de dicts {id, nombre, creado_en, num_fuentes, num_nodos,
-            num_salidas}.
+            Resumen del proyecto de ejemplo creado.
         """
-        resultado = []
-        for proyecto in self.repo.listar_proyectos():
-            nodos, _conexiones = self.repo.cargar_flujo(proyecto.id)
-            resultado.append(
+        resumen = self.crear_proyecto(
+            "Ejemplo: ventas del mes",
+            "Datos ficticios para aprender el recorrido; puedes borrarlo cuando quieras.",
+        )
+        proyecto_id = resumen["id"]
+        ruta = Path(__file__).parent / "examples" / "ventas_sucias.csv"
+        fuente = self.subir_fuente(proyecto_id, "ventas_sucias.csv", ruta.read_bytes())
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodo_fuente = next(n for n in nodos if n.tipo == "fuente")
+        nodo_paso = Nodo(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            tipo="accion",
+            accion="quitar_duplicados",
+            fuente_id=None,
+            nombre="Quitar repetidos",
+            parametros={},
+            x=340.0,
+            y=40.0,
+        )
+        nodo_salida = Nodo(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            tipo="salida",
+            accion=None,
+            fuente_id=None,
+            nombre="Ventas limpias",
+            parametros={},
+            x=640.0,
+            y=40.0,
+        )
+        conexiones = [
+            Conexion(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                origen_id=nodo_fuente.id,
+                destino_id=nodo_paso.id,
+                salida="correcta",
+                puerto=0,
+            ),
+            Conexion(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                origen_id=nodo_paso.id,
+                destino_id=nodo_salida.id,
+                salida="correcta",
+                puerto=0,
+            ),
+        ]
+        self.guardar_flujo(
+            proyecto_id,
+            [
                 {
-                    "id": proyecto.id,
-                    "nombre": proyecto.nombre,
-                    "creado_en": proyecto.creado_en.isoformat(),
-                    "num_fuentes": len(self.repo.listar_fuentes(proyecto.id)),
-                    "num_nodos": len(nodos),
-                    "num_salidas": len(self.repo.listar_salidas(proyecto.id)),
+                    "id": n.id,
+                    "tipo": n.tipo,
+                    "accion": n.accion,
+                    "fuente_id": n.fuente_id,
+                    "nombre": n.nombre,
+                    "parametros": dict(n.parametros),
+                    "x": n.x,
+                    "y": n.y,
                 }
-            )
-        return resultado
+                for n in [*nodos, nodo_paso, nodo_salida]
+            ],
+            [
+                {
+                    "id": c.id,
+                    "origen_id": c.origen_id,
+                    "destino_id": c.destino_id,
+                    "salida": c.salida,
+                    "puerto": c.puerto,
+                }
+                for c in conexiones
+            ],
+        )
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Ejemplo creado con la fuente «{fuente['nombre']}» y dos pasos hechos.",
+            self._ahora(),
+        )
+        proyecto = self.repo.obtener_proyecto(proyecto_id)
+        assert proyecto is not None
+        return self._resumen_proyecto(proyecto)
+
+    def listar_proyectos(self) -> list[dict]:
+        """Lista los proyectos con su resumen de tarjeta.
+
+        Incluye archivados y papelera con sus marcas; la interfaz los
+        separa en secciones. Antes de listar se purga la papelera
+        caducada (más de 30 días).
+
+        Returns:
+            Resúmenes ordenados por actividad reciente.
+        """
+        self._purgar_papelera_caducada()
+        resumenes = [self._resumen_proyecto(p) for p in self.repo.listar_proyectos()]
+        resumenes.sort(key=lambda r: r["ultima_actividad"], reverse=True)
+        return resumenes
 
     @_con_cerrojo
-    def borrar_proyecto(self, proyecto_id: str) -> None:
-        """Borra un proyecto y todo lo suyo.
+    def renombrar_proyecto(self, proyecto_id: str, nombre: str, descripcion: str = "") -> dict:
+        """Renombra un proyecto y actualiza su descripción.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nombre: nombre nuevo.
+            descripcion: descripción breve nueva.
+
+        Returns:
+            Resumen actualizado.
+
+        Raises:
+            ValueError: si el proyecto no existe o el nombre viene vacío.
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        proyecto.nombre = self._nombre_proyecto_limpio(nombre)
+        proyecto.descripcion = descripcion or ""
+        self.repo.guardar_proyecto(proyecto)
+        self.repo.registrar_actividad(
+            proyecto.id, f"Proyecto renombrado a «{proyecto.nombre}».", self._ahora()
+        )
+        return self._resumen_proyecto(proyecto)
+
+    @_con_cerrojo
+    def duplicar_proyecto(self, proyecto_id: str, con_datos: bool = True) -> dict:
+        """Duplica un proyecto como «Nombre (copia)».
+
+        Nunca se copian credenciales (no se guardan) ni la programación
+        (aún no existe). Sin datos, las fuentes quedan registradas sin
+        cargas: el lienzo conserva su forma y cada fuente se recarga
+        cuando toque.
+
+        Args:
+            proyecto_id: id del proyecto a duplicar.
+            con_datos: si se copian también las cargas con sus filas.
+
+        Returns:
+            Resumen del proyecto copia.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        original = self._proyecto_o_error(proyecto_id)
+        copia = Proyecto(
+            id=_nuevo_id(),
+            nombre=f"{original.nombre} (copia)"[:200],
+            creado_en=self._ahora(),
+            descripcion=original.descripcion,
+        )
+        self.repo.guardar_proyecto(copia)
+        mapa_fuentes: dict[str, str] = {}
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            nueva = Fuente(
+                id=_nuevo_id(),
+                proyecto_id=copia.id,
+                nombre=fuente.nombre,
+                tipo_archivo=fuente.tipo_archivo,
+                huella_sha256=fuente.huella_sha256,
+                columnas=fuente.columnas,
+                creado_en=fuente.creado_en,
+                origen=fuente.origen,
+                identidad=fuente.identidad,
+                detalle=dict(fuente.detalle),
+            )
+            mapa_fuentes[fuente.id] = nueva.id
+            self.repo.guardar_fuente(nueva)
+            if con_datos:
+                for carga in self.repo.listar_cargas(fuente.id):
+                    self.repo.guardar_carga(
+                        Carga(
+                            id=_nuevo_id(),
+                            fuente_id=nueva.id,
+                            fecha=carga.fecha,
+                            num_filas=carga.num_filas,
+                            aviso_total=carga.aviso_total,
+                        ),
+                        self.repo.filas_de_carga(carga.id),
+                    )
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        mapa_nodos: dict[str, str] = {}
+        nodos_copia = []
+        for nodo in nodos:
+            nuevo_id = _nuevo_id()
+            mapa_nodos[nodo.id] = nuevo_id
+            nodos_copia.append(
+                Nodo(
+                    id=nuevo_id,
+                    proyecto_id=copia.id,
+                    tipo=nodo.tipo,
+                    accion=nodo.accion,
+                    fuente_id=mapa_fuentes.get(nodo.fuente_id) if nodo.fuente_id else None,
+                    nombre=nodo.nombre,
+                    parametros=dict(nodo.parametros),
+                    x=nodo.x,
+                    y=nodo.y,
+                )
+            )
+        conexiones_copia = [
+            Conexion(
+                id=_nuevo_id(),
+                proyecto_id=copia.id,
+                origen_id=mapa_nodos[conexion.origen_id],
+                destino_id=mapa_nodos[conexion.destino_id],
+                salida=conexion.salida,
+                puerto=conexion.puerto,
+            )
+            for conexion in conexiones
+        ]
+        self.repo.guardar_flujo(copia.id, nodos_copia, conexiones_copia)
+        mapa_salidas: dict[str, str] = {}
+        salidas_copia = []
+        for salida in self.repo.listar_salidas(proyecto_id):
+            nuevo_id = _nuevo_id()
+            mapa_salidas[salida.id] = nuevo_id
+            salidas_copia.append(
+                Salida(
+                    id=nuevo_id,
+                    proyecto_id=copia.id,
+                    nodo_id=mapa_nodos.get(salida.nodo_id, salida.nodo_id),
+                    nombre=salida.nombre,
+                    esquema=salida.esquema,
+                )
+            )
+        self.repo.guardar_salidas(copia.id, salidas_copia)
+        for informe in self.repo.listar_informes(proyecto_id):
+            if informe.salida_id not in mapa_salidas:
+                continue
+            self.repo.guardar_informe(
+                Informe(
+                    id=_nuevo_id(),
+                    proyecto_id=copia.id,
+                    salida_id=mapa_salidas[informe.salida_id],
+                    nombre=informe.nombre,
+                    agrupar=informe.agrupar,
+                    medida=informe.medida,
+                    campo_medida=informe.campo_medida,
+                    creado_en=informe.creado_en,
+                    tipo=informe.tipo,
+                    parametros=dict(informe.parametros),
+                )
+            )
+        self.repo.registrar_actividad(
+            copia.id,
+            f"Proyecto duplicado desde «{original.nombre}»"
+            + (" con sus datos cargados." if con_datos else " solo con los pasos, sin datos."),
+            self._ahora(),
+        )
+        return self._resumen_proyecto(copia)
+
+    @_con_cerrojo
+    def archivar_proyecto(self, proyecto_id: str, archivado: bool) -> dict:
+        """Archiva o desarchiva un proyecto (reversible, sin borrar nada).
+
+        Args:
+            proyecto_id: id del proyecto.
+            archivado: ``True`` para archivar, ``False`` para desarchivar.
+
+        Returns:
+            Resumen actualizado.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        proyecto.archivado = bool(archivado)
+        self.repo.guardar_proyecto(proyecto)
+        self.repo.registrar_actividad(
+            proyecto.id,
+            "Proyecto archivado." if archivado else "Proyecto desarchivado.",
+            self._ahora(),
+        )
+        return self._resumen_proyecto(proyecto)
+
+    @_con_cerrojo
+    def borrar_proyecto(self, proyecto_id: str) -> dict:
+        """Mueve un proyecto a la papelera (recuperable 30 días).
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Resumen con la fecha de papelera.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        proyecto.eliminado_en = self._ahora()
+        self.repo.guardar_proyecto(proyecto)
+        return self._resumen_proyecto(proyecto)
+
+    @_con_cerrojo
+    def restaurar_proyecto(self, proyecto_id: str) -> dict:
+        """Saca un proyecto de la papelera.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Resumen actualizado.
+
+        Raises:
+            ValueError: si el proyecto no existe o no está en la papelera.
+        """
+        proyecto = self.repo.obtener_proyecto(proyecto_id)
+        if proyecto is None:
+            raise ValueError("Ese proyecto no existe. Vuelve a la lista de proyectos.")
+        if proyecto.eliminado_en is None:
+            raise ValueError("Ese proyecto no está en la papelera.")
+        proyecto.eliminado_en = None
+        self.repo.guardar_proyecto(proyecto)
+        self.repo.registrar_actividad(
+            proyecto.id, "Proyecto restaurado desde la papelera.", self._ahora()
+        )
+        return self._resumen_proyecto(proyecto)
+
+    @_con_cerrojo
+    def purgar_proyecto(self, proyecto_id: str) -> None:
+        """Borra del todo un proyecto que está en la papelera.
 
         Args:
             proyecto_id: id del proyecto.
 
         Raises:
-            ValueError: si el proyecto no existe.
+            ValueError: si el proyecto no existe o no está en la papelera.
         """
-        self._proyecto_o_error(proyecto_id)
+        proyecto = self.repo.obtener_proyecto(proyecto_id)
+        if proyecto is None:
+            raise ValueError("Ese proyecto no existe. Vuelve a la lista de proyectos.")
+        if proyecto.eliminado_en is None:
+            raise ValueError(
+                "Solo se borra del todo desde la papelera. "
+                "Primero elimina el proyecto y luego bórralo de la papelera."
+            )
         self.repo.borrar_proyecto(proyecto_id)
 
     def detalle_proyecto(self, proyecto_id: str) -> dict:
@@ -575,8 +959,9 @@ class Servicio:
             proyecto_id: id del proyecto.
 
         Returns:
-            Dict {id, nombre, creado_en, avisos_total, fuentes}, donde
-            avisos_total suma los avisos de la última carga de cada fuente.
+            Dict {id, nombre, descripcion, creado_en, avisos_total,
+            fuentes}, donde avisos_total suma los avisos de la última
+            carga de cada fuente.
 
         Raises:
             ValueError: si el proyecto no existe.
@@ -591,6 +976,7 @@ class Servicio:
         return {
             "id": proyecto.id,
             "nombre": proyecto.nombre,
+            "descripcion": proyecto.descripcion,
             "creado_en": proyecto.creado_en.isoformat(),
             "avisos_total": avisos_total,
             "fuentes": [self._detalle_fuente(fuente) for fuente in fuentes],

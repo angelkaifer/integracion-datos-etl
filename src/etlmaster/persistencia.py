@@ -63,6 +63,9 @@ tabla_proyectos = TablaSql(
     Column("id", String, primary_key=True),
     Column("nombre", String, nullable=False),
     Column("creado_en", String, nullable=False),
+    Column("descripcion", Text, nullable=False, server_default=""),
+    Column("archivado", Integer, nullable=False, server_default="0"),
+    Column("eliminado_en", String, nullable=True),
 )
 
 tabla_fuentes = TablaSql(
@@ -329,7 +332,15 @@ def _proyecto_de_fila(fila: Any) -> Proyecto:
     Returns:
         Proyecto del dominio.
     """
-    return Proyecto(id=fila.id, nombre=fila.nombre, creado_en=_fecha_de_texto(fila.creado_en))
+    eliminado = getattr(fila, "eliminado_en", None)
+    return Proyecto(
+        id=fila.id,
+        nombre=fila.nombre,
+        creado_en=_fecha_de_texto(fila.creado_en),
+        descripcion=getattr(fila, "descripcion", "") or "",
+        archivado=bool(getattr(fila, "archivado", 0)),
+        eliminado_en=_fecha_de_texto(eliminado) if eliminado else None,
+    )
 
 
 def _fuente_de_fila(fila: Any) -> Fuente:
@@ -549,6 +560,11 @@ class RepositorioSql:
             "id": proyecto.id,
             "nombre": proyecto.nombre,
             "creado_en": _fecha_a_texto(proyecto.creado_en),
+            "descripcion": proyecto.descripcion,
+            "archivado": 1 if proyecto.archivado else 0,
+            "eliminado_en": (
+                _fecha_a_texto(proyecto.eliminado_en) if proyecto.eliminado_en else None
+            ),
         }
         with self.motor.begin() as conexion:
             existe = conexion.execute(

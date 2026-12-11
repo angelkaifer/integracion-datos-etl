@@ -113,7 +113,8 @@ def test_salud_e_interfaz(cliente):
     raiz = cliente.get("/")
     assert raiz.status_code == 200
     assert "ETLMaster" in raiz.text
-    assert "1 · Llegada de datos" in raiz.text
+    assert "1 · Proyectos" in raiz.text
+    assert "2 · Llegada de datos" in raiz.text
 
 
 def test_proyectos_crear_listar_y_borrar(cliente, proyecto):
@@ -128,9 +129,11 @@ def test_proyectos_crear_listar_y_borrar(cliente, proyecto):
     assert detalle["avisos_total"] == 0
     assert detalle["fuentes"] == []
 
-    assert cliente.delete(f"/api/proyectos/{proyecto['id']}").status_code == 204
+    borrado = cliente.delete(f"/api/proyectos/{proyecto['id']}")
+    assert borrado.status_code == 200
+    assert borrado.json()["eliminado_en"]
     assert cliente.get(f"/api/proyectos/{proyecto['id']}").status_code == 404
-    assert cliente.get("/api/proyectos").json() == []
+    assert cliente.get("/api/proyectos").json()[0]["eliminado_en"]
 
 
 def test_proyecto_inexistente_es_404_llano(cliente):
