@@ -16,6 +16,7 @@ nunca SQL libre de la persona usuaria).
 """
 
 import contextlib
+import logging
 import re
 import sys
 from datetime import date, datetime, time, timedelta
@@ -268,8 +269,9 @@ def explicar_error_bd(
         if modulo == "pyodbc":
             nota = " Además hay que instalar en el sistema el controlador ODBC del fabricante."
         return (
-            f"Falta el controlador «{paquete}» para {tipo['nombre']}. "
-            f"Instálalo con: pip install {paquete}.{nota}"
+            f"Este equipo no tiene lo necesario para abrir {tipo['nombre']} "
+            f"(falta «{paquete}»). Pide ayuda para instalarlo y vuelve a "
+            f"intentarlo.{nota}"
         )
 
     # pyodbc está, pero falta el controlador ODBC del fabricante.
@@ -367,12 +369,15 @@ def explicar_error_bd(
             "está en marcha y que el servidor y el puerto son correctos."
         )
 
-    limpio = _limpiar_texto_error(texto)
-    if not limpio:
-        limpio = type(exc).__name__
-    if limpio.startswith("No se ha podido conectar"):
-        return limpio
-    return f"No se ha podido conectar con {tipo['nombre']}: {limpio}"
+    # Detalle técnico al registro del servidor; en pantalla, lenguaje llano.
+    logging.getLogger(__name__).warning(
+        "Error de base de datos (%s): %s", tipo["nombre"], _limpiar_texto_error(texto)
+    )
+    return (
+        f"No se ha podido conectar con {tipo['nombre']}. Comprueba el "
+        "servidor, el puerto, la base de datos, el usuario y la contraseña, "
+        "y vuelve a intentarlo."
+    )
 
 
 def _exigir_access_en_windows(tipo_id: str) -> None:
@@ -386,8 +391,8 @@ def _exigir_access_en_windows(tipo_id: str) -> None:
     """
     if tipo_id == "access" and sys.platform != "win32":
         raise ValueError(
-            "Microsoft Access solo funciona en Windows: su controlador ODBC "
-            "solo existe allí. En este equipo no se puede abrir un archivo Access."
+            "Los archivos de Microsoft Access solo se pueden abrir en "
+            "Windows. En este equipo no se puede abrir ese archivo."
         )
 
 

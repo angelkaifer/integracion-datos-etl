@@ -14,7 +14,7 @@ from collections.abc import Callable
 from decimal import Decimal
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
-from .tipos import TIPOS, Columna, Tabla, Valor, convertir, encaja, es_vacio
+from .tipos import TIPOS, Columna, Tabla, Valor, convertir, encaja, es_vacio, nombre_visible_tipo
 
 GRUPOS = ("Limpieza", "Uniones", "Operaciones")
 
@@ -223,7 +223,7 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "quitar_duplicados",
         "Limpieza",
-        "Quitar duplicados",
+        "Quitar repetidos",
         "Deja una sola fila de cada grupo de filas repetidas.",
         "La misma compra repetida dos veces queda una sola vez.",
         "⧉",
@@ -797,7 +797,7 @@ def _motivo_tipo(tabla: Tabla, malas: tuple[str, ...]) -> str:
     for nombre in malas:
         columna = tabla.columna(nombre)
         tipo = columna.tipo if columna else "texto"
-        partes.append(f"«{nombre}» debería ser {tipo}")
+        partes.append(f"«{nombre}» debería ser {nombre_visible_tipo(tipo)}")
     return "Hay valores que no encajan: " + ", ".join(partes) + "."
 
 
@@ -832,7 +832,10 @@ def particionar(
     por_tipo = len(errores) - len(errores_previos)
     if por_tipo:
         avisos_finales.append(
-            f"{por_tipo} fila(s) han ido a la salida de error porque hay "
+            f"{por_tipo} fila ha ido a la salida de error porque hay "
+            "valores que no encajan con el tipo de su columna."
+            if por_tipo == 1
+            else f"{por_tipo} filas han ido a la salida de error porque hay "
             "valores que no encajan con el tipo de su columna."
         )
     return ResultadoAccion(
@@ -926,7 +929,15 @@ def _quitar_duplicados(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
         else:
             vistas.add(clave)
             filas.append(fila)
-    avisos = (f"Se han quitado {descartadas} fila(s) duplicadas.",) if descartadas else ()
+    avisos = (
+        (
+            f"Se han quitado {descartadas} fila repetida."
+            if descartadas == 1
+            else f"Se han quitado {descartadas} filas repetidas.",
+        )
+        if descartadas
+        else ()
+    )
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
 
@@ -937,7 +948,15 @@ def _quitar_filas_vacias(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
         fila for fila in tabla.filas if any(not es_vacio(fila.get(nombre)) for nombre in nombres)
     ]
     descartadas = len(tabla.filas) - len(filas)
-    avisos = (f"Se han quitado {descartadas} fila(s) vacías.",) if descartadas else ()
+    avisos = (
+        (
+            f"Se ha quitado {descartadas} fila vacía."
+            if descartadas == 1
+            else f"Se han quitado {descartadas} filas vacías.",
+        )
+        if descartadas
+        else ()
+    )
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
 
@@ -965,7 +984,15 @@ def _quitar_filas_con_celdas_vacias(parametros: dict, entradas: list[Tabla]) -> 
         fila for fila in tabla.filas if all(not es_vacio(fila.get(nombre)) for nombre in nombres)
     ]
     descartadas = len(tabla.filas) - len(filas)
-    avisos = (f"Se han quitado {descartadas} fila(s) con celdas vacías.",) if descartadas else ()
+    avisos = (
+        (
+            f"Se ha quitado {descartadas} fila con celdas vacías."
+            if descartadas == 1
+            else f"Se han quitado {descartadas} filas con celdas vacías.",
+        )
+        if descartadas
+        else ()
+    )
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
 
@@ -976,7 +1003,7 @@ def _quitar_filas_con_errores(parametros: dict, entradas: list[Tabla]) -> Result
     descartadas = len(tabla.filas) - len(filas)
     avisos = (
         (
-            f"Se han descartado {descartadas} fila(s) con valores que no "
+            f"Se han descartado {descartadas} filas con valores que no "
             "encajan con el tipo de su columna.",
         )
         if descartadas
@@ -1014,7 +1041,10 @@ def _rellenar_vacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     columna = _columna_existente(tabla, parametros.get("columna"))
     modo = parametros.get("modo", "valor_fijo")
     if modo not in ("valor_fijo", "anterior", "siguiente"):
-        raise ValueError("Elige cómo rellenar: «valor_fijo», «anterior» o «siguiente».")
+        raise ValueError(
+            "Elige cómo rellenar los huecos: con un valor fijo, "
+            "con el valor anterior o con el siguiente."
+        )
     filas = tabla.filas
     if modo == "valor_fijo":
         valor_crudo = parametros.get("valor", "")
@@ -1069,7 +1099,9 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     ).nombre
     modo = parametros.get("modo", "izquierda")
     if modo not in ("izquierda", "interior"):
-        raise ValueError("Elige qué filas se quedan: «izquierda» o «interior».")
+        raise ValueError(
+            "Elige qué filas se quedan: todas las de la primera tabla o solo las que coinciden."
+        )
     usados = set(principal.nombres())
     traidas: list[tuple[Columna, str]] = []  # (columna secundaria, nombre salida)
     for columna in secundaria.columnas:
@@ -1103,8 +1135,9 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     if coincidencias == 0 and principal.filas:
         avisos = (
             f"No hemos encontrado coincidencias entre «{clave_principal}» y "
-            f"«{clave_secundaria}». Revisa que las claves sean las mismas en "
-            "las dos tablas.",
+            f"«{clave_secundaria}». Revisa que los valores sean los mismos en "
+            "las dos tablas (espacios al final o ceros delante hacen que no "
+            "coincidan).",
         )
     return particionar(Tabla(columnas, filas), avisos=avisos)
 
@@ -1178,8 +1211,13 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     avisos: tuple[str, ...] = ()
     if sin_coincidencia:
         avisos = (
-            f"{sin_coincidencia} fila(s) no han encontrado coincidencia en la "
-            "otra tabla; las columnas traídas quedan vacías.",
+            (
+                f"{sin_coincidencia} fila no ha encontrado coincidencia en la "
+                "otra tabla; las columnas traídas quedan vacías."
+                if sin_coincidencia == 1
+                else f"{sin_coincidencia} filas no han encontrado coincidencia en la "
+                "otra tabla; las columnas traídas quedan vacías."
+            ),
         )
     return particionar(Tabla(columnas, filas), avisos=avisos)
 
@@ -1191,25 +1229,29 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     viajera, receptora = entradas
     asignaciones = parametros.get("asignaciones") or []
     if not isinstance(asignaciones, list | tuple):
-        raise ValueError("Las asignaciones deben ser una lista campo a campo.")
+        raise ValueError("Revisa la correspondencia de columnas y vuelve a guardarla.")
     por_receptor: dict[str, dict] = {}
     usados_viajeros: set[str] = set()
     for asignacion in asignaciones:
         if not isinstance(asignacion, dict):
-            raise ValueError("Cada asignación debe decir campo receptor y origen.")
+            raise ValueError("Revisa la correspondencia de columnas y vuelve a guardarla.")
         receptor = asignacion.get("campo_receptor")
         if not isinstance(receptor, str) or receptora.columna(receptor) is None:
-            raise ValueError(f"El campo receptor «{receptor}» no existe en la tabla receptora.")
+            raise ValueError(
+                f"La columna «{receptor}» ya no está en la tabla que recibe. Elige otra."
+            )
         if receptor in por_receptor:
-            raise ValueError(f"El campo receptor «{receptor}» está asignado dos veces.")
+            raise ValueError(f"La columna «{receptor}» está rellena dos veces. Deja una sola.")
         origen = asignacion.get("origen", "vacio")
         if origen not in ("campo", "fijo", "vacio"):
-            raise ValueError(f"El origen de «{receptor}» debe ser «campo», «fijo» o «vacio».")
+            raise ValueError(
+                f"Elige de dónde sale «{receptor}»: de una columna, un valor fijo o vacío."
+            )
         if origen == "campo":
             campo_viajero = asignacion.get("valor")
             if not isinstance(campo_viajero, str) or viajera.columna(campo_viajero) is None:
                 raise ValueError(
-                    f"El campo viajero «{campo_viajero}» no existe en la tabla viajera."
+                    f"La columna «{campo_viajero}» ya no está en la tabla que viaja. Elige otra."
                 )
             usados_viajeros.add(campo_viajero)
         por_receptor[receptor] = asignacion
@@ -1229,7 +1271,10 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     avisos: tuple[str, ...] = ()
     if perdidos:
         lista = ", ".join(f"«{nombre}»" for nombre in perdidos)
-        avisos = (f"Estos campos de la tabla viajera no se usan y se perderán: {lista}.",)
+        avisos = (
+            f"Estas columnas de la tabla que viaja no se usan y se perderán: {lista}. "
+            "Si las necesitas, conéctalas antes de seguir.",
+        )
     return particionar(Tabla(receptora.columnas, filas), avisos=avisos)
 
 
@@ -1662,8 +1707,7 @@ def _tomar_muestra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     avisos: tuple[str, ...] = ()
     if descartadas:
         avisos = (
-            f"Se han quedado fuera {descartadas} fila(s); la muestra son las "
-            f"primeras {len(filas)}.",
+            f"Se han quedado fuera {descartadas} filas; la muestra son las primeras {len(filas)}.",
         )
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
@@ -1758,7 +1802,7 @@ def _eliminar_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         raise ValueError("Escribe al menos un número de fila para eliminar.")
     quitar = set(numeros)
     filas = [fila for i, fila in enumerate(tabla.filas, 1) if i not in quitar]
-    avisos = (f"Se han eliminado {len(numeros)} fila(s) marcadas.",)
+    avisos = (f"Se han eliminado {len(numeros)} filas marcadas.",)
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=len(numeros))
 
 
@@ -1844,7 +1888,7 @@ def _filtrar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             filas.append(fila)
         else:
             descartadas += 1
-    avisos = (f"El filtro ha dejado fuera {descartadas} fila(s).",) if descartadas else ()
+    avisos = (f"El filtro ha dejado fuera {descartadas} filas.",) if descartadas else ()
     return particionar(
         tabla.con_filas(filas),
         errores_previos=tuple(errores),

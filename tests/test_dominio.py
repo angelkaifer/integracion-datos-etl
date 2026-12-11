@@ -312,7 +312,7 @@ def test_quitar_duplicados():
     tabla = tabla_ejemplo("ventas_sucias.csv")
     resultado = ejecutar_accion("quitar_duplicados", {"columnas": []}, [tabla])
     assert resultado.descartadas == 1  # la compra de Lucía repetida
-    assert any("duplicadas" in aviso for aviso in resultado.avisos)
+    assert any("repetida" in aviso for aviso in resultado.avisos)
 
 
 def test_quitar_duplicados_por_columnas():
@@ -513,7 +513,7 @@ def test_buscar_en_otra_trae_elegidas_y_avisa():
     ]
     assert resultado.tabla.filas[0]["telefono"] == "654123456"
     assert resultado.tabla.filas[2]["telefono"] is None
-    assert any("1 fila(s) no han encontrado" in a for a in resultado.avisos)
+    assert any("1 fila no ha encontrado" in a for a in resultado.avisos)
 
 
 # --- Operaciones ---
@@ -551,7 +551,7 @@ def test_mapear_viajera_a_receptora_con_aviso_de_perdidos():
 
 
 def test_mapear_campo_viajero_inexistente():
-    with pytest.raises(ValueError, match="campo viajero"):
+    with pytest.raises(ValueError, match="tabla que viaja"):
         ejecutar_accion(
             "mapear",
             {"asignaciones": [{"campo_receptor": "email", "origen": "campo", "valor": "no_esta"}]},

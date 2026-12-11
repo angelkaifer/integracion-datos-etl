@@ -272,7 +272,13 @@ def validar_tupla[T](
                     f"{type(elemento).__name__}."
                 )
     if len(elementos) < minimo:
-        raise ValueError(f"«{campo}» debe tener al menos {minimo} elemento(s).")
+        raise ValueError(
+            f"«{campo}» debe tener al menos {minimo} "
+            + ("elemento." if minimo == 1 else "elementos.")
+        )
     if maximo is not None and len(elementos) > maximo:
-        raise ValueError(f"«{campo}» debe tener como máximo {maximo} elemento(s).")
+        raise ValueError(
+            f"«{campo}» debe tener como máximo {maximo} "
+            + ("elemento." if maximo == 1 else "elementos.")
+        )
     return elementos

@@ -25,6 +25,34 @@ TIPOS: tuple[str, ...] = (
 
 Valor = str | int | float | bool | None
 
+# Nombre de cada tipo tal como lo ve la persona en la interfaz (glosario:
+# nunca el identificador interno «fecha_hora» o «si_no» en un mensaje).
+NOMBRE_VISIBLE_TIPO: dict[str, str] = {
+    "texto": "texto",
+    "entero": "número sin decimales",
+    "numero": "número",
+    "fecha": "fecha",
+    "fecha_hora": "fecha y hora",
+    "hora": "hora",
+    "si_no": "sí o no",
+    "email": "correo",
+    "url": "dirección web",
+}
+
+
+def nombre_visible_tipo(tipo: str) -> str:
+    """Nombre llano de un tipo de columna para enseñarlo en pantalla.
+
+    Args:
+        tipo: identificador interno del tipo.
+
+    Returns:
+        El nombre visible («fecha y hora», «sí o no»…); si el tipo no se
+        conoce, el propio identificador.
+    """
+    return NOMBRE_VISIBLE_TIPO.get(tipo, tipo)
+
+
 _SI = {"sí", "si", "true"}
 _NO = {"no", "false"}
 _ENTERO_RE = re.compile(r"^[+-]?\d+$")
@@ -413,7 +441,7 @@ def _numero_desde_texto(texto: str) -> int | float:
         return float(texto.replace(".", "").replace(",", "."))
     if _NUMERO_PUNTO_RE.match(texto) or _NUMERO_ENTERO_EXP_RE.match(texto):
         return float(texto)
-    raise ValueError(f"«{texto}» no es un número.")
+    raise ValueError(f"«{texto}» no es un número (por ejemplo, 45,99).")
 
 
 def convertir(valor: Valor, tipo: str) -> Valor:
@@ -450,7 +478,11 @@ def convertir(valor: Valor, tipo: str) -> Valor:
         return _convertir_fecha(valor, tipo)
     # email y url: se validan y se devuelven sin espacios de los extremos.
     if not isinstance(valor, str) or clasificar_valor(valor) != tipo:
-        nombre = "un correo válido" if tipo == "email" else "una dirección web válida"
+        nombre = (
+            "un correo válido (por ejemplo, ana@ejemplo.es)"
+            if tipo == "email"
+            else "una dirección web válida (por ejemplo, https://ejemplo.es)"
+        )
         raise ValueError(f"«{valor}» no parece {nombre}.")
     return valor.strip()
 
@@ -471,11 +503,14 @@ def _convertir_numero(valor: Valor, tipo: str) -> int | float:
     elif isinstance(valor, str):
         numero = _numero_desde_texto(valor.strip())
     else:
-        raise ValueError(f"«{valor}» no es un número.")
+        raise ValueError(f"«{valor}» no es un número (por ejemplo, 45,99).")
     if tipo == "entero":
         if isinstance(numero, float):
             if not numero.is_integer():
-                raise ValueError(f"«{valor}» tiene decimales y no cabe en un entero.")
+                raise ValueError(
+                    f"«{valor}» tiene decimales y no cabe en un número "
+                    "sin decimales, que sería, por ejemplo, 45."
+                )
             return int(numero)
         return numero
     return numero
@@ -493,7 +528,7 @@ def _convertir_si_no(valor: Valor) -> bool:
             return True
         if minusculas in _NO:
             return False
-    raise ValueError(f"«{valor}» no es un sí ni un no.")
+    raise ValueError(f"«{valor}» no es un sí ni un no (escribe «sí» o «no»).")
 
 
 def _convertir_fecha(valor: Valor, tipo: str) -> str:
@@ -509,15 +544,17 @@ def _convertir_fecha(valor: Valor, tipo: str) -> str:
             return fecha.isoformat()
         if momento is not None:
             return momento.date().isoformat()
-        raise ValueError(f"«{valor}» no es una fecha válida.")
+        raise ValueError(f"«{valor}» no es una fecha válida (por ejemplo, 05/02/2026).")
     if tipo == "fecha_hora":
         if momento is not None:
             return momento.isoformat()
         if fecha is not None:
             return datetime(fecha.year, fecha.month, fecha.day).isoformat()
-        raise ValueError(f"«{valor}» no es una fecha con hora válida.")
+        raise ValueError(
+            f"«{valor}» no es una fecha con hora válida (por ejemplo, 05/02/2026 09:30)."
+        )
     if hora is not None:
         return hora.isoformat(timespec="seconds" if hora.second else "minutes")
     if momento is not None:
         return momento.time().isoformat(timespec="seconds" if momento.second else "minutes")
-    raise ValueError(f"«{valor}» no es una hora válida.")
+    raise ValueError(f"«{valor}» no es una hora válida (por ejemplo, 09:30).")

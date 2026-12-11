@@ -381,7 +381,7 @@ def test_medida_numerica_sobre_texto_explica_en_llano(cliente):
     assert respuesta.status_code == 400
     detalle = respuesta.json()["detail"]
     assert "«canal» es de tipo texto" in detalle
-    assert "columna numérica" in detalle
+    assert "columna de números" in detalle
 
 
 def test_interfaz_informes_completa(cliente):

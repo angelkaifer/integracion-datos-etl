@@ -134,7 +134,7 @@ def test_construir_url_sin_datos_es_value_error_llano(argumentos: tuple) -> None
 def test_explicar_error_controlador_ausente_dice_el_paquete() -> None:
     mensaje = explicar_error_bd(ModuleNotFoundError("No module named 'pymysql'"), "mysql")
     assert "pymysql" in mensaje
-    assert "pip install pymysql" in mensaje
+    assert "pip install" not in mensaje
     mensaje = explicar_error_bd(
         Exception("Can't load plugin: sqlalchemy.dialects:db2.ibm_db"), "db2"
     )
@@ -168,7 +168,8 @@ def test_explicar_error_odbc_ausente_y_sin_prefijos_duplicados() -> None:
     raro = explicar_error_bd(
         Exception("(psycopg.OperationalError) algo raro [SQL: SELECT 1]"), "postgres"
     )
-    assert raro == "No se ha podido conectar con PostgreSQL: algo raro"
+    assert raro.startswith("No se ha podido conectar con PostgreSQL.")
+    assert "algo raro" not in raro
     assert raro.count("No se ha podido conectar") == 1
 
 
@@ -221,9 +222,9 @@ def test_leer_tabla_que_no_existe_no_acepta_sql_libre(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="en Windows Access sí funciona")
 def test_access_fuera_de_windows_falla_antes_de_intentar() -> None:
-    with pytest.raises(ValueError, match="solo funciona en Windows"):
+    with pytest.raises(ValueError, match="solo se pueden abrir en"):
         probar_conexion("access", None, None, "ventas.accdb", None, None)
-    with pytest.raises(ValueError, match="solo funciona en Windows"):
+    with pytest.raises(ValueError, match="solo se pueden abrir en"):
         leer_tabla_bd("access", None, None, "ventas.accdb", None, None, "clientes")
 
 
@@ -289,10 +290,10 @@ def test_leer_api_objeto_con_lista_dentro() -> None:
         (httpx.Response(401, json={"error": "no"}), "no acepta la clave"),
         (httpx.Response(403, text="prohibido"), "no acepta la clave"),
         (httpx.Response(404, text="no"), "no hay nada"),
-        (httpx.Response(200, text="<html>hola</html>"), "no devolvió datos en formato JSON"),
+        (httpx.Response(200, text="<html>hola</html>"), "no ha devuelto datos que se puedan leer"),
         (httpx.Response(200, json=[]), "sin filas"),
         (httpx.Response(200, json={"datos": []}), "sin filas"),
-        (httpx.Response(200, json=[1, 2]), "no es de objetos"),
+        (httpx.Response(200, json=[1, 2]), "no ha devuelto filas que se puedan leer"),
     ],
 )
 def test_leer_api_errores_llanos(respuesta: httpx.Response, mensaje: str) -> None:

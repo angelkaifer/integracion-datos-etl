@@ -211,7 +211,7 @@ def test_la_contrasena_no_sale_en_los_errores(tmp_path):
 def test_access_fuera_de_windows_error_llano(tmp_path):
     """Access fuera de Windows se explica antes de intentar conectar."""
     datos = {"tipo": "access", "base_datos": str(tmp_path / "datos.accdb")}
-    with pytest.raises(ValueError, match="solo funciona en Windows"):
+    with pytest.raises(ValueError, match="solo se pueden abrir en"):
         escribir_tabla_bd(datos, "clientes", COLUMNAS, FILAS, "insertar", [])
 
 

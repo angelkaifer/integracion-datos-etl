@@ -17,6 +17,7 @@ Drive (``drive.readonly``, solo para listar «Mis hojas»); ``openid`` y
 import base64
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -26,6 +27,8 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 URL_AUTORIZACION = "https://accounts.google.com/o/oauth2/v2/auth"
 # OJO: las bases para el cliente HTTP son solo el anfitrión, sin ruta.
@@ -328,10 +331,18 @@ class GoogleOAuth:
                 "a ella. Revisa la dirección y que la hoja esté compartida "
                 "con tu cuenta."
             )
-        texto = f"Google devolvió {codigo}" if codigo else f"error {respuesta.status_code}"
-        if descripcion:
-            texto += f": {descripcion}"
-        return ValueError(f"No se ha podido {que} ({texto}). Inténtalo de nuevo.")
+        # El código de Google va al registro del servidor, no a la pantalla.
+        logger.warning(
+            "Google respondió %s al %s (%s: %s)",
+            respuesta.status_code,
+            que,
+            codigo,
+            descripcion,
+        )
+        return ValueError(
+            f"No se ha podido {que}. Inténtalo de nuevo; si sigue fallando, "
+            "desconecta y vuelve a conectar tu cuenta de Google."
+        )
 
     def _pedir(
         self,
@@ -375,7 +386,7 @@ class GoogleOAuth:
             cuerpo = respuesta.json()
         except ValueError:
             raise ValueError(
-                f"Google devolvió una respuesta que no se entiende al {que}. Inténtalo de nuevo."
+                f"Google ha respondido algo que no se entiende al {que}. Inténtalo de nuevo."
             ) from None
         return cuerpo if isinstance(cuerpo, dict) else {}
 
@@ -438,7 +449,7 @@ class GoogleOAuth:
             )
         if not code:
             raise ValueError(
-                "Google no devolvió ningún código de conexión. Vuelve a "
+                "Google no ha completado la conexión. Vuelve a "
                 "pulsar «Conectar con Google» e inténtalo de nuevo."
             )
         datos = self._pedir(
@@ -459,7 +470,7 @@ class GoogleOAuth:
         refresco = datos.get("refresh_token") or anterior.get("refresh_token")
         if not datos.get("access_token") or not refresco:
             raise ValueError(
-                "Google no devolvió el permiso para mantener la sesión. "
+                "Google no ha dado permiso para mantener la sesión. "
                 "Vuelve a pulsar «Conectar con Google» e inténtalo de nuevo."
             )
         usuario = self._pedir(
@@ -472,7 +483,7 @@ class GoogleOAuth:
         correo = str(usuario.get("email") or "").strip()
         if not correo:
             raise ValueError(
-                "Google no devolvió el correo de la cuenta. Vuelve a pulsar "
+                "Google no ha dicho con qué cuenta has conectado. Vuelve a pulsar "
                 "«Conectar con Google» e inténtalo de nuevo."
             )
         self._guardar_token(

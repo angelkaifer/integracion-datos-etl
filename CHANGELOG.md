@@ -5,6 +5,59 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.6.0] - 2026-12-11
+
+Accesibilidad y pulido: la aplicación se puede usar con teclado, se ve
+en claro y en oscuro según el sistema, y los mensajes dicen qué ha
+pasado y qué hacer, sin códigos ni jerga.
+
+### Añadido
+
+- Modo oscuro automático (`prefers-color-scheme`) con la identidad azul
+  noche/cian adaptada y contraste AA también en oscuro.
+- Navegación por teclado en el lienzo: Tab llega al menú, a cada nodo y
+  al panel; Enter o Espacio edita el nodo (en una fuente, ve sus datos);
+  las flechas lo mueven (Mayús, de 50 en 50) y la posición se guarda;
+  Suprimir elimina con confirmación; Mayús+F10 abre el menú del nodo;
+  conectar sin ratón con Enter en la flecha ↓, Tab hasta el destino y
+  Enter para elegir salida correcta o de error; Escape cierra de uno en
+  uno (menú, selector de salida, conexión en curso, panel, conexión
+  seleccionada) y el foco vuelve al nodo.
+- Enlace «Saltar al contenido», etapa actual marcada para lector de
+  pantalla (`aria-current`), avisos anunciados en región viva, foco
+  siempre visible, texto base de 16 px, objetivos de al menos 24 px y
+  respeto a `prefers-reduced-motion`.
+- Estado vacío del lienzo con explicación y siguiente paso.
+
+### Cambiado
+
+- Contraste AA: el botón principal y la etapa activa pasan del cian de
+  marca (blanco sobre `#0891b2`, 3,68:1) a `#0e7490` (5,36:1); los tipos
+  de columna en cabeceras de tabla ya se leen sobre el azul noche.
+- Los nodos ya no son un botón con botones dentro: son un grupo
+  enfocable con nombre que incluye lo que se ve y cómo se usa.
+- Catálogo de errores en lenguaje llano: sin códigos de servidor ni de
+  Google en pantalla (van al registro del servidor), sin detalle crudo
+  del controlador de base de datos, tipos con nombre visible («fecha y
+  hora», «sí o no», «número sin decimales», «correo»), motivos con el
+  formato esperado y ejemplo, duplicados que dicen qué hacer y que no
+  se ha subido nada, unión sin coincidencias con la pista de espacios y
+  ceros, plurales de verdad y «Quitar repetidos» en vez de «Quitar
+  duplicados». «Esquema» deja de verse: se dice «columnas y tipos».
+- Nada de desplazamiento automático salvo tras clic directo, y los
+  avisos no tapan la ayuda.
+
+### Notas
+
+- Verificación con axe-core 4.14.1 sobre las 6 pantallas (proyectos,
+  llegada, trabajo, salida, informes, herramientas) en claro y en
+  oscuro: de 2–4 violaciones por pantalla a **0 violaciones** en las 12
+  combinaciones. Quedan «incompletas» solo en el lienzo: glifos
+  decorativos (iconos del menú y flecha ↓) que axe no puede juzgar por
+  no ser texto; su contraste se comprobó a mano (5,36:1 en claro,
+  10,67:1 en oscuro). Axe no prueba todo el WCAG 2.2 AA: falta la
+  pasada con lector de pantalla (NVDA) en Windows.
+
 ## [0.5.1] - 2026-12-11
 
 Verificación contra servidores reales de bases de datos (PostgreSQL 16,

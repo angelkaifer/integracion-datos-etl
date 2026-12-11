@@ -56,7 +56,7 @@ from etlmaster.informes import (
     NOMBRES_MEDIDA,
     calcular_informe,
 )
-from etlmaster.tipos import aviso_tipos, detectar_tipos
+from etlmaster.tipos import aviso_tipos, detectar_tipos, nombre_visible_tipo
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
@@ -486,13 +486,16 @@ class Servicio:
         for fuente in existentes:
             if fuente.nombre.casefold() == nombre.casefold():
                 raise ValueError(
-                    f"Ya hay una fuente con ese nombre en este proyecto: «{fuente.nombre}»."
+                    f"Ya hay una fuente con ese nombre en este proyecto: «{fuente.nombre}». "
+                    "Si es el mismo archivo, no hace falta subirlo otra vez; si es otro, "
+                    "cámbiale el nombre y vuelve a intentarlo. No se ha subido nada."
                 )
         for fuente in existentes:
             if fuente.origen == "archivo" and fuente.huella_sha256 == huella:
                 raise ValueError(
                     "Ya hay una fuente con el mismo contenido en este proyecto "
-                    f"(se subió como «{fuente.nombre}»)."
+                    f"(se subió como «{fuente.nombre}»). No hace falta subirla otra vez: "
+                    "usa la que ya está. No se ha subido nada."
                 )
         columnas_nombres, filas = leer_archivo(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
@@ -716,7 +719,8 @@ class Servicio:
             detalle,
             columnas_nombres,
             filas,
-            f"Esa tabla ya está en este proyecto: «{tabla}» de {tipo['nombre']}.",
+            f"Esa tabla ya está en este proyecto: «{tabla}» de {tipo['nombre']}. "
+            "No hace falta traerla otra vez: usa la que ya está. No se ha traído nada.",
         )
 
     # -- Fuentes: API web y dirección web de un archivo -------------------
@@ -802,7 +806,8 @@ class Servicio:
             {"direccion": direccion, "pide_clave": bool(pide_clave)},
             columnas_nombres,
             filas,
-            "Esa dirección de API ya está en este proyecto.",
+            "Esa dirección ya está en este proyecto. No hace falta traerla otra vez: "
+            "usa la fuente que ya está. No se ha traído nada.",
         )
 
     def cargar_url(self, proyecto_id: str, direccion: str) -> dict:
@@ -831,7 +836,8 @@ class Servicio:
             {"direccion": direccion, "formato": formato},
             columnas_nombres,
             filas,
-            "Esa dirección web ya está en este proyecto.",
+            "Esa dirección web ya está en este proyecto. No hace falta traerla otra vez: "
+            "usa la fuente que ya está. No se ha traído nada.",
         )
 
     # -- Fuentes: Google Sheets -------------------------------------------
@@ -985,7 +991,8 @@ class Servicio:
             {"hoja_id": id_hoja, "titulo": titulo, "pestana": pestana},
             columnas_nombres,
             filas,
-            f"Esa hoja y pestaña ya están en este proyecto: «{titulo}» · {pestana}.",
+            f"Esa hoja y pestaña ya están en este proyecto: «{titulo}» · {pestana}. "
+            "No hace falta traerla otra vez: usa la que ya está. No se ha traído nada.",
         )
 
     def recargar_fuente(
@@ -1021,7 +1028,8 @@ class Servicio:
             if otra.id != fuente.id and otra.huella_sha256 == huella:
                 raise ValueError(
                     "Ya hay una fuente con el mismo contenido en este proyecto "
-                    f"(se subió como «{otra.nombre}»)."
+                    f"(se subió como «{otra.nombre}»). No hace falta cargarla otra vez: "
+                    "usa la que ya está. No se ha cambiado nada."
                 )
         columnas_nombres, filas = leer_archivo(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
@@ -1643,7 +1651,7 @@ class Servicio:
                 if columna_clave not in nombres_esquema:
                     raise ValueError(
                         f"La clave «{columna_clave}» no está en la salida "
-                        f"«{salida.nombre}». Elige columnas de su esquema."
+                        f"«{salida.nombre}». Elige columnas de la salida."
                     )
         resultado = bases_datos.escribir_tabla_bd(
             self._conexion_exportacion(datos),
@@ -1901,7 +1909,7 @@ class Servicio:
             if campo not in esquema:
                 raise ValueError(
                     f"El campo «{campo}» no está en la salida «{salida.nombre}». "
-                    "Elige uno de su esquema."
+                    "Elige una columna de la salida."
                 )
         if medida not in MEDIDAS_INFORME:
             lista = ", ".join(NOMBRES_MEDIDA[item].lower() for item in MEDIDAS_INFORME)
@@ -1913,7 +1921,7 @@ class Servicio:
         if campo_medida not in esquema:
             raise ValueError(
                 f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
-                "Elige uno de su esquema."
+                "Elige una columna de la salida."
             )
         if medida in MEDIDAS_NUMERICAS and esquema[campo_medida] not in (
             "entero",
@@ -1925,8 +1933,8 @@ class Servicio:
                 "mediana": "sacar la mediana de",
             }[medida]
             raise ValueError(
-                f"«{campo_medida}» es de tipo {esquema[campo_medida]} y no se "
-                f"puede {verbo}. Elige una columna numérica (entero o numero) "
+                f"«{campo_medida}» es de tipo {nombre_visible_tipo(esquema[campo_medida])} "
+                f"y no se puede {verbo}. Elige una columna de números "
                 "o cambia su tipo en el lienzo."
             )
         return salida, nombre_limpio, campos, campo_medida

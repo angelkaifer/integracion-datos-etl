@@ -152,22 +152,18 @@ def _pedir(
     if respuesta.status_code in (401, 403):
         if que == "la API":
             raise ValueError(
-                "La API no acepta la clave (o falta la clave): revisa la "
-                "clave de acceso y vuelve a intentarlo."
+                "Ese servicio no acepta la clave (o falta la clave): revisa "
+                "la clave de acceso y vuelve a intentarlo."
             )
         raise ValueError(
-            "Esa dirección no deja descargar el archivo sin permiso "
-            f"(error {respuesta.status_code}). Comprueba que el enlace es público."
+            "Esa dirección no deja descargar el archivo sin permiso. "
+            "Comprueba que el enlace es público."
         )
     if respuesta.status_code == 404:
-        raise ValueError(
-            f"En esa dirección no hay nada (error 404): revisa que {que} "
-            "sigue publicada en esa dirección."
-        )
+        raise ValueError("En esa dirección no hay nada: revisa que sigue publicada ahí.")
     if respuesta.status_code >= 400:
         raise ValueError(
-            f"El servidor respondió con un error {respuesta.status_code} al "
-            f"pedir {que}. Inténtalo de nuevo dentro de un rato."
+            "El servidor de esa dirección ha fallado. Inténtalo de nuevo dentro de un rato."
         )
     return respuesta
 
@@ -206,22 +202,22 @@ def _filas_desde_json(datos: Any) -> list[dict]:
             if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor):
                 return valor
         if any(isinstance(valor, list) for valor in datos.values()):
-            raise ValueError("La API respondió sin filas: la lista de datos viene vacía.")
+            raise ValueError("Ese servicio ha respondido sin filas: no hay datos que traer.")
         raise ValueError(
-            "La API no devolvió una lista de filas: se esperaba una lista de "
-            'objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].'
+            "Ese servicio no ha devuelto filas que se puedan leer. Comprueba "
+            "que la dirección es la de los datos y no la de una página web."
         )
     if not isinstance(datos, list):
         raise ValueError(
-            "La API no devolvió una lista de filas: se esperaba una lista de "
-            'objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].'
+            "Ese servicio no ha devuelto filas que se puedan leer. Comprueba "
+            "que la dirección es la de los datos y no la de una página web."
         )
     if not datos:
-        raise ValueError("La API respondió sin filas: la lista de datos viene vacía.")
+        raise ValueError("Ese servicio ha respondido sin filas: no hay datos que traer.")
     if any(not isinstance(fila, dict) for fila in datos):
         raise ValueError(
-            "La API devolvió una lista que no es de objetos: cada fila debe "
-            'ser un objeto, por ejemplo {"nombre": "Ana", "importe": 10}.'
+            "Ese servicio no ha devuelto filas que se puedan leer. Comprueba "
+            "que la dirección es la de los datos y no la de una página web."
         )
     return datos
 
@@ -259,8 +255,8 @@ def leer_api(
         datos = respuesta.json()
     except ValueError:
         raise ValueError(
-            "Esa dirección no devolvió datos en formato JSON. Comprueba que "
-            "es la dirección de una API y no la de una página web."
+            "Esa dirección no ha devuelto datos que se puedan leer. Comprueba "
+            "que es la dirección de los datos y no la de una página web."
         ) from None
     filas_crudas = _filas_desde_json(datos)
     columnas: list[str] = []

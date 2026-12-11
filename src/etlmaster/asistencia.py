@@ -187,7 +187,7 @@ def sugerir_siguiente(
     if analisis["duplicadas"]:
         anadir(
             "quitar_duplicados",
-            "Quitar duplicados",
+            "Quitar repetidos",
             f"Hay {_plural(analisis['duplicadas'], 'fila repetida', 'filas repetidas')}.",
             {"columnas": tabla.nombres()},
         )

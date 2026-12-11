@@ -3,21 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>ETLMaster</title>
 <style>
 :root{
+  color-scheme:light;
   --consola:#0f2233; --fondo:#eef2f5; --superficie:#fff; --tinta:#16283a;
   --tinta-suave:#4a5d70; --linea:#d3dde6; --flujo:#0891b2; --flujo-oscuro:#0e7490;
   --ok:#15803d; --ok-fondo:#dcfce7; --aviso:#b45309; --aviso-fondo:#fef3c7;
   --error:#b91c1c; --error-fondo:#fee2e2; --radio:12px;
+  /* Parejas comprobadas con axe-core (WCAG 2.2 AA): el botón principal usa
+     --boton-fondo porque blanco sobre --flujo da 3,68:1 y no llega a 4,5:1. */
+  --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --foco:#0e7490;
+  --consola-texto:#e8f1f7; --consola-suave:#c7d8e5; --consola-nav:#dbe9f2;
+  --consola-hover:#1b3a52; --consola-campo:#17344c; --consola-borde:#2b4c68;
+  --logo-acento:#38bdf8; --chip-fondo:#e0f2f7; --aviso-borde:#f2d492;
+  --aviso-texto:#7c4a03; --error-borde:#f3b3b3; --fila-alt:#f6f9fb;
+  --punto-lienzo:#c9d8e4; --nodo-accion-borde:#5b7f9e; --grafico-fondo:#f7fbfd;
+  --pista:#e3edf4; --eje:#64748b; --tfoot-fondo:#eef7fa;
+  --sombra:rgba(15,34,51,.16); --velo:rgba(15,34,51,.45);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    color-scheme:dark;
+    --consola:#0a1a29; --fondo:#0b1622; --superficie:#132636; --tinta:#e6eef5;
+    --tinta-suave:#a9bfd2; --linea:#2b4c68; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
+    --ok:#4ade80; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#3a2a08;
+    --error:#fca5a5; --error-fondo:#450a0a;
+    --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --foco:#22d3ee;
+    --consola-texto:#e8f1f7; --consola-suave:#c7d8e5; --consola-nav:#dbe9f2;
+    --consola-hover:#1b3a52; --consola-campo:#17344c; --consola-borde:#2b4c68;
+    --logo-acento:#38bdf8; --chip-fondo:#164e63; --aviso-borde:#92600a;
+    --aviso-texto:#fcd34d; --error-borde:#991b1b; --fila-alt:#162e42;
+    --punto-lienzo:#24425e; --nodo-accion-borde:#7c9db8; --grafico-fondo:#0f2233;
+    --pista:#1e3a50; --eje:#94a3b8; --tfoot-fondo:#12303f;
+    --sombra:rgba(0,0,0,.5); --velo:rgba(0,0,0,.6);
+  }
 }
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  background:var(--fondo);color:var(--tinta);font-size:15px;line-height:1.45}
+  background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
 button{font:inherit;cursor:pointer}
 input,select,textarea{font:inherit;padding:.45rem .6rem;border:1px solid var(--linea);
   border-radius:8px;background:var(--superficie);color:var(--tinta)}
-:focus-visible{outline:3px solid var(--flujo);outline-offset:2px}
+:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.saltar{position:absolute;left:-9999px;top:0;z-index:90;background:var(--superficie);color:var(--tinta);padding:.6rem 1rem;border-radius:0 0 9px 0;font-weight:700}
+.saltar:focus{left:0}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 h1{font-size:1.55rem;margin:.2rem 0 .4rem}
 h2{font-size:1.15rem;margin:.2rem 0 .6rem}
 h3{font-size:1rem;margin:.8rem 0 .4rem}
@@ -26,21 +59,21 @@ p{margin:.35rem 0}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
 
 /* Barra superior */
-.barra{background:var(--consola);color:#e8f1f7;display:flex;flex-wrap:wrap;gap:.6rem 1rem;
+.barra{background:var(--consola);color:var(--consola-texto);display:flex;flex-wrap:wrap;gap:.6rem 1rem;
   align-items:center;padding:.55rem 1rem;position:sticky;top:0;z-index:40}
 .logo{font-size:1.35rem;font-weight:800;letter-spacing:.02em;color:#fff}
-.logo span{color:#38bdf8}
-.barra .proyecto-actual{display:flex;align-items:center;gap:.45rem;color:#c7d8e5}
-.barra select{background:#17344c;color:#fff;border-color:#2b4c68;max-width:240px}
+.logo span{color:var(--logo-acento)}
+.barra .proyecto-actual{display:flex;align-items:center;gap:.45rem;color:var(--consola-suave)}
+.barra select{background:var(--consola-campo);color:#fff;border-color:var(--consola-borde);max-width:240px}
 nav.etapas{display:flex;flex-wrap:wrap;gap:.35rem;margin-left:auto;align-items:center}
-nav.etapas button{background:transparent;border:0;color:#dbe9f2;padding:.5rem .8rem;
+nav.etapas button{background:transparent;border:0;color:var(--consola-nav);padding:.5rem .8rem;
   border-radius:9px;font-weight:600}
-nav.etapas button:hover{background:#1b3a52}
-nav.etapas button.activa{background:var(--flujo);color:#fff}
+nav.etapas button:hover{background:var(--consola-hover)}
+nav.etapas button.activa{background:var(--boton-fondo);color:#fff}
 nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:700}
-.contador-avisos.sin-avisos{background:#1b3a52;color:#9fd8b4}
+.contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
 .franja{background:var(--superficie);border-bottom:1px solid var(--linea);
   padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--tinta-suave)}
 .franja strong{color:var(--tinta)}
@@ -51,15 +84,15 @@ main{max-width:1440px;margin:0 auto;padding:1.2rem 1rem 3rem}
 section.etapa{display:none}
 section.etapa.visible{display:block}
 .tarjeta{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
-  padding:1rem 1.1rem;margin:.8rem 0;box-shadow:0 1px 2px rgba(15,34,51,.05)}
-.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1rem}
+  padding:1rem 1.1rem;margin:.8rem 0;box-shadow:0 1px 2px var(--sombra)}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:1rem}
 .rejilla .tarjeta{margin:0}
-.boton{background:var(--flujo);color:#fff;border:0;border-radius:9px;padding:.55rem 1rem;
+.boton{background:var(--boton-fondo);color:#fff;border:0;border-radius:9px;padding:.55rem 1rem;
   font-weight:700}
-.boton:hover{background:var(--flujo-oscuro)}
+.boton:hover{background:var(--boton-fondo-hover)}
 .boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--linea)}
 .boton.secundario:hover{border-color:var(--flujo);color:var(--flujo-oscuro)}
-.boton.verde{background:var(--ok)}
+.boton.verde{background:#15803d}
 .boton.peligro{background:var(--superficie);color:var(--error);border:1px solid var(--error)}
 .boton:disabled{opacity:.5;cursor:not-allowed}
 .fila-botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.7rem}
@@ -70,20 +103,21 @@ section.etapa.visible{display:block}
 .campo{margin:.55rem 0}
 .campo label{display:block;font-weight:600;margin-bottom:.25rem}
 .campo .ayuda{color:var(--tinta-suave);font-size:.88rem;margin-top:.2rem}
-.chip{display:inline-block;background:#e0f2f7;color:var(--flujo-oscuro);border-radius:999px;
+.chip{display:inline-block;background:var(--chip-fondo);color:var(--flujo-oscuro);border-radius:999px;
   padding:.12rem .6rem;margin:.12rem .2rem .12rem 0;font-size:.86rem;font-weight:600}
 .chip .tipo{font-weight:400;color:var(--tinta-suave)}
 .etiqueta{display:inline-block;border-radius:6px;padding:.08rem .5rem;font-size:.8rem;
-  font-weight:700;background:#e0f2f7;color:var(--flujo-oscuro);text-transform:uppercase}
-.aviso-caja{background:var(--aviso-fondo);border:1px solid #f2d492;color:#7c4a03;
+  font-weight:700;background:var(--chip-fondo);color:var(--flujo-oscuro);text-transform:uppercase}
+.aviso-caja{background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);
   border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
-.error-caja{background:var(--error-fondo);border:1px solid #f3b3b3;color:var(--error);
+.error-caja{background:var(--error-fondo);border:1px solid var(--error-borde);color:var(--error);
   border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
 table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
 table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.5rem .65rem;
   position:sticky;top:0}
+table.datos th .suave{color:#c7d8e5;font-weight:400}
 table.datos td{border-bottom:1px solid var(--linea);padding:.42rem .65rem;vertical-align:top}
-table.datos tr:nth-child(even) td{background:#f6f9fb}
+table.datos tr:nth-child(even) td{background:var(--fila-alt)}
 table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:700}
 .tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:10px;max-height:480px}
 details{margin:.6rem 0}
@@ -130,17 +164,17 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .menu-lateral input[type=search]{width:100%;margin-bottom:.6rem}
 .grupo-menu{margin:.7rem 0}
 .grupo-menu>button.cabecera{background:none;border:0;font-weight:800;font-size:1rem;
-  padding:.25rem 0;color:var(--tinta)}
+  padding:.35rem 0;min-height:24px;color:var(--tinta)}
 .grupo-menu ul{list-style:none;margin:.25rem 0;padding:0}
 .grupo-menu li button{background:none;border:0;width:100%;text-align:left;
   padding:.38rem .45rem;border-radius:7px;color:var(--tinta)}
-.grupo-menu li button:hover{background:#e0f2f7}
-.grupo-menu .icono{display:inline-block;width:1.5em;color:var(--flujo-oscuro)}
+.grupo-menu li button:hover{background:var(--chip-fondo)}
+.grupo-menu .icono{display:inline-block;min-width:1.5em;margin-right:.4em;color:var(--flujo-oscuro)}
 .boton-salida{width:100%;margin-top:.8rem}
 .lienzo-envoltura{background:var(--superficie);border:1px solid var(--linea);
   border-radius:var(--radio);overflow:auto;height:640px;position:relative}
 .lienzo{position:relative;width:2600px;height:1800px;
-  background-image:radial-gradient(circle,#c9d8e4 1.2px,transparent 1.2px);
+  background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
   background-size:26px 26px}
 .lienzo svg.conexiones{position:absolute;inset:0;width:100%;height:100%}
 .lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer}
@@ -152,16 +186,18 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   stroke-dasharray:5 4;fill:none}
 .nodo{position:absolute;width:228px;background:var(--superficie);border:2px solid var(--flujo);
   border-radius:14px;padding:.7rem .8rem 1.5rem;text-align:center;cursor:grab;
-  box-shadow:0 2px 6px rgba(15,34,51,.12);user-select:none;touch-action:none}
+  box-shadow:0 2px 6px var(--sombra);user-select:none;touch-action:none}
 .nodo:active{cursor:grabbing}
+.nodo:focus-visible{outline:3px solid var(--foco);outline-offset:3px}
+.nodo.seleccionado-teclado{box-shadow:0 0 0 3px var(--foco)}
 .nodo .nombre{font-weight:800;overflow-wrap:anywhere}
 .nodo .detalle{color:var(--tinta-suave);font-size:.88rem;overflow-wrap:anywhere}
 .nodo.fuente{border-color:var(--flujo)}
-.nodo.accion{border-color:#7c9db8}
+.nodo.accion{border-color:var(--nodo-accion-borde)}
 .nodo.salida{border-color:var(--ok)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
-  padding:.15rem .7rem;cursor:crosshair;touch-action:none}
+  padding:.3rem .9rem;min-width:44px;min-height:24px;cursor:crosshair;touch-action:none}
 .nodo .enviar{margin-top:.5rem}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
@@ -170,22 +206,22 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .panel-cabecera{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:baseline}
 .panel-cabecera .cerrar{margin-left:auto}
 .selector-salida{position:fixed;z-index:80;background:var(--superficie);
-  border:1px solid var(--linea);border-radius:var(--radio);box-shadow:0 8px 28px rgba(15,34,51,.25);
+  border:1px solid var(--linea);border-radius:var(--radio);box-shadow:0 8px 28px var(--sombra);
   padding:.9rem;width:300px}
 .selector-salida button{display:block;width:100%;text-align:left;margin:.45rem 0;
   padding:.6rem .8rem;border-radius:9px;border:1px solid var(--linea);background:var(--superficie)}
 .selector-salida button:hover{border-color:var(--flujo)}
 .selector-salida button.error-op:hover{border-color:var(--error)}
 .menu-contextual{position:fixed;z-index:80;background:var(--superficie);
-  border:1px solid var(--linea);border-radius:10px;box-shadow:0 8px 28px rgba(15,34,51,.25);
+  border:1px solid var(--linea);border-radius:10px;box-shadow:0 8px 28px var(--sombra);
   padding:.35rem;min-width:170px}
 .menu-contextual button{display:block;width:100%;text-align:left;background:none;border:0;
   padding:.5rem .7rem;border-radius:7px}
-.menu-contextual button:hover{background:#e0f2f7}
+.menu-contextual button:hover{background:var(--chip-fondo)}
 dialog{border:1px solid var(--linea);border-radius:14px;padding:1.2rem 1.3rem;
   max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
   color:var(--tinta)}
-dialog::backdrop{background:rgba(15,34,51,.45)}
+dialog::backdrop{background:var(--velo)}
 dialog .campo input[type=text],dialog .campo input[type=number],dialog .campo select,
 dialog .campo textarea{width:100%}
 .lista-casillas{max-height:190px;overflow:auto;border:1px solid var(--linea);
@@ -199,7 +235,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
   border-bottom:1px solid var(--linea)}
 .fila-orden input[type=text]{flex:1}
 .fila-orden .nombre-origen{min-width:130px;font-weight:600;overflow-wrap:anywhere}
-.fila-orden button{padding:.25rem .55rem}
+.fila-orden button{padding:.3rem .6rem;min-width:24px;min-height:24px}
 .elemento-valor{font-size:2rem;font-weight:800;color:var(--flujo-oscuro);line-height:1.1}
 .sugerencias-panel,.correcciones-panel{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
 .sugerencia-fila{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.45rem 0}
@@ -217,19 +253,19 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .informe-cabecera{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
 .informe-cabecera h3{margin-bottom:.25rem}
 .informe-resumen{color:var(--tinta-suave);margin:0 0 .7rem}
-.grafico-barras{margin:.9rem 0;padding:.8rem;background:#f7fbfd;
+.grafico-barras{margin:.9rem 0;padding:.8rem;background:var(--grafico-fondo);
   border:1px solid var(--linea);border-radius:10px}
-.grafico-barras h4{margin:0 0 .65rem;color:var(--consola)}
+.grafico-barras h4{margin:0 0 .65rem;color:var(--tinta)}
 .fila-barra{display:grid;grid-template-columns:minmax(90px,190px) 1fr 90px;gap:.65rem;
   align-items:center;margin:.45rem 0;font-size:.92rem}
 .fila-barra .etiqueta-barra{overflow-wrap:anywhere}
 .fila-barra .valor-barra{text-align:right;font-variant-numeric:tabular-nums}
-.pista-barra{position:relative;height:18px;background:#e3edf4;border-radius:5px;overflow:hidden}
+.pista-barra{position:relative;height:18px;background:var(--pista);border-radius:5px;overflow:hidden}
 .barra-informe{position:absolute;top:0;bottom:0;background:var(--flujo);border-radius:5px;
   min-width:2px}
 .barra-informe.negativa{background:var(--aviso)}
-.eje-barra{position:absolute;top:0;bottom:0;width:1px;background:#94a3b8}
-table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px solid var(--flujo)}
+.eje-barra{position:absolute;top:0;bottom:0;width:1px;background:var(--eje)}
+table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;border-top:2px solid var(--flujo)}
 .copia-bd{border-color:var(--flujo)}
 #formulario-copia-bd{max-width:620px}
 #formulario-copia-bd input[type=text],#formulario-copia-bd input[type=number],
@@ -248,6 +284,7 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
 </style>
 </head>
 <body>
+<a class="saltar" href="#contenido">Saltar al contenido</a>
 <header class="barra">
   <div class="logo">ETL<span>Master</span></div>
   <div class="proyecto-actual">
@@ -262,12 +299,13 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
     <button type="button" data-etapa="informes">4 · Informes de datos</button>
     <button type="button" data-etapa="herramientas">Herramientas</button>
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
-      aria-label="Ver los avisos en la llegada de datos">Sin avisos</button>
+      aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
   </nav>
 </header>
 <div class="franja" id="franja-estado" aria-live="polite"></div>
+<div class="solo-lector" id="anuncio" aria-live="polite"></div>
 
-<main>
+<main id="contenido" tabindex="-1">
   <!-- Proyectos -->
   <section class="etapa" id="etapa-proyectos">
     <h1>Tus proyectos</h1>
@@ -499,8 +537,13 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
       Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra
       la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta,
       Mayús + botón derecho = salida de error.</p>
+    <p class="suave">Con el teclado: Tab llega al menú, a cada nodo y al panel de datos.
+      En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo
+      mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar
+      sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter
+      otra vez. Escape cierra lo que esté abierto, de uno en uno.</p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
-    <div class="barra-historial" aria-label="Deshacer y rehacer">
+    <div class="barra-historial" role="group" aria-label="Deshacer y rehacer">
       <button type="button" class="boton secundario" id="boton-deshacer" disabled>↩ Deshacer</button>
       <button type="button" class="boton secundario" id="boton-rehacer" disabled>↪ Rehacer</button>
       <span class="suave">Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace.</span>
@@ -520,6 +563,11 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
             Quitar esta conexión</button>
         </div>
         <div class="lienzo-envoltura" id="lienzo-envoltura">
+          <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
+            <p><strong>El lienzo está vacío.</strong> Sube tu primera fuente en la
+              etapa 1 y su icono aparecerá aquí; después pulsa una acción del menú
+              para añadirla y conéctala con la flecha ↓.</p>
+          </div>
           <div class="lienzo" id="lienzo">
             <svg class="conexiones" id="svg-conexiones" aria-hidden="true"></svg>
           </div>
@@ -540,8 +588,8 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
   <!-- 3 · Salida -->
   <section class="etapa" id="etapa-salida">
     <h1>3 · Salida de datos</h1>
-    <p class="suave">Aquí están las tablas que terminan tu flujo, con el esquema que
-      quedó guardado. Descárgalas cuando estén a tu gusto.</p>
+    <p class="suave">Aquí están las tablas que terminan tu flujo, con las columnas y tipos que
+      quedaron guardados. Descárgalas cuando estén a tu gusto.</p>
     <div class="mensaje" id="mensaje-salida" role="status"></div>
     <div id="lista-salidas"></div>
     <div class="tarjeta" id="detalle-salida" hidden>
@@ -857,7 +905,7 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.5.1</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.6.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
@@ -915,6 +963,8 @@ const estado = {
   salidaElegida: null,
   dashboard: null,
   conexionSeleccionada: null,
+  conexionTeclado: null,
+  focoAlCerrar: null,
   fuenteViendo: null,
   nodoEditando: null,
   columnasEntrada: { 0: null, 1: null },
@@ -973,10 +1023,8 @@ async function api(ruta, opciones) {
   if (!respuesta.ok) {
     // El detalle llano puede venir como «detalle» o como «detail».
     const texto = datos && (datos.detalle || datos.detail);
-    const detalle = texto
-      ? (typeof texto === "string" ? texto
-        : "Revisa los datos: algo no encaja.")
-      : "Algo ha fallado (código " + respuesta.status + ").";
+    const detalle = texto && typeof texto === "string" ? texto
+      : "Algo ha fallado y no se ha guardado nada. Inténtalo de nuevo.";
     throw new Error(detalle);
   }
   return datos;
@@ -986,6 +1034,17 @@ const apiJson = (ruta, metodo, cuerpo) => api(ruta, {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(cuerpo),
 });
+const NOMBRE_TIPO = {
+  texto: "texto", entero: "número sin decimales", numero: "número",
+  fecha: "fecha", fecha_hora: "fecha y hora", hora: "hora", email: "correo",
+  telefono: "teléfono", si_no: "sí o no", url: "dirección web", lista: "lista",
+};
+const nombreTipo = (tipo) => NOMBRE_TIPO[tipo] || tipo;
+function anunciar(texto) { const zona = $("anuncio"); if (zona) zona.textContent = texto; }
+function desplazarA(elemento) {
+  const suave = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  elemento.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: "start" });
+}
 function tablaHtml(columnas, filas) {
   if (!columnas || !columnas.length) {
     return '<p class="suave">Todavía no hay columnas que mostrar.</p>';
@@ -993,7 +1052,7 @@ function tablaHtml(columnas, filas) {
   let html = '<table class="datos"><thead><tr>';
   for (const columna of columnas) {
     html += "<th>" + escapar(columna.nombre) +
-      (columna.tipo ? ' <span class="suave">(' + escapar(columna.tipo) + ")</span>" : "") +
+      (columna.tipo ? ' <span class="suave">(' + escapar(nombreTipo(columna.tipo)) + ")</span>" : "") +
       "</th>";
   }
   html += "</tr></thead><tbody>";
@@ -1007,9 +1066,9 @@ function tablaHtml(columnas, filas) {
   return html + "</tbody></table>";
 }
 function chipsEsquema(esquema) {
-  if (!esquema || !esquema.length) return '<span class="suave">Sin esquema todavía.</span>';
+  if (!esquema || !esquema.length) return '<span class="suave">Todavía no hay columnas que mostrar.</span>';
   return esquema.map((c) => '<span class="chip">' + escapar(c.nombre) +
-    ' <span class="tipo">' + escapar(c.tipo) + "</span></span>").join("");
+    ' <span class="tipo">' + escapar(nombreTipo(c.tipo)) + "</span></span>").join("");
 }
 
 /* ---------- Navegación y armazón ---------- */
@@ -1028,6 +1087,8 @@ function mostrarEtapa(etapa) {
   }
   for (const boton of document.querySelectorAll("nav.etapas button[data-etapa]")) {
     boton.classList.toggle("activa", boton.dataset.etapa === etapa);
+    if (boton.dataset.etapa === etapa) boton.setAttribute("aria-current", "page");
+    else boton.removeAttribute("aria-current");
     boton.disabled = !estado.proyectoId && boton.dataset.etapa !== "herramientas";
   }
   pintarFranja();
@@ -1058,6 +1119,8 @@ function pintarFranja() {
   contador.textContent = avisos > 0
     ? "⚠ " + avisos + (avisos === 1 ? " aviso" : " avisos") : "Sin avisos";
   contador.classList.toggle("sin-avisos", avisos === 0);
+  contador.setAttribute("aria-label", contador.textContent +
+    ". Ver los avisos en la llegada de datos");
 }
 document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
   boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));
@@ -1197,7 +1260,7 @@ function pintarFuentes() {
     const aviso = fuente.aviso && fuente.aviso.total > 0
       ? '<div class="aviso-caja">⚠ ' + fuente.aviso.total +
         (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan") +
-        " con el tipo detectado de su columna. No se ha tocado nada: se corrige en el lienzo." +
+        " con el tipo detectado de su columna. No se ha tocado nada y nada ha quedado fuera: se corrige en el lienzo." +
         (fuente.aviso.detalle && fuente.aviso.detalle.length
           ? "<ul>" + fuente.aviso.detalle.map((d) => "<li>«" + escapar(valorCelda(d.valor)) +
             "» en la columna «" + escapar(d.columna) + "»</li>").join("") + "</ul>" : "") +
@@ -1685,10 +1748,10 @@ function pintarMenu(busqueda) {
       sinAcentos(a.descripcion || "").includes(texto));
     if (!acciones.length) return "";
     return '<div class="grupo-menu"><button type="button" class="cabecera" ' +
-      'aria-expanded="true">▾ ' + escapar(grupo.grupo) + "</button><ul>" +
+      'aria-expanded="true"><span aria-hidden="true">▾</span> ' + escapar(grupo.grupo) + "</button><ul>" +
       acciones.map((a) => '<li><button type="button" data-accion="' + escapar(a.id) +
         '" title="' + escapar((a.descripcion || "") +
-          (a.ejemplo ? " Ejemplo: " + a.ejemplo : "")) + '"><span class="icono">' +
+          (a.ejemplo ? " Ejemplo: " + a.ejemplo : "")) + '"><span class="icono" aria-hidden="true">' +
         escapar(a.icono || "·") + "</span>" + escapar(a.nombre) + "</button></li>").join("") +
       "</ul></div>";
   }).join("") || '<p class="suave">Ninguna acción coincide con esa búsqueda.</p>';
@@ -1834,21 +1897,27 @@ function pintarLienzo() {
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = nodo.x + "px";
     elemento.style.top = nodo.y + "px";
-    elemento.setAttribute("role", "button");
+    elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
-    elemento.setAttribute("aria-label", "Nodo " + nodo.nombre);
+    elemento.setAttribute("aria-label", "Nodo " + nodo.nombre + ". " +
+      (nodo.tipo === "fuente"
+        ? "Enter o Espacio para ver sus datos. "
+        : "Enter o Espacio para editarlo. ") +
+      "Flechas para moverlo" +
+      (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo."));
     elemento.innerHTML = '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
       '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
       (nodo.tipo === "salida"
         ? '<button type="button" class="boton verde enviar" data-enviar="' +
           escapar(nodo.id) + '">Enviar a exportar</button>' : "") +
       '<button type="button" class="flecha" data-flecha="' + escapar(nodo.id) +
-      '" aria-label="Arrastrar para conectar desde ' + escapar(nodo.nombre) +
-      '" title="Arrastra hasta otro nodo para conectar">↓</button>';
+      '" aria-label="Conectar desde ' + escapar(nodo.nombre) +
+      '" title="Arrastra hasta otro nodo para conectar, o pulsa Enter y elige el destino con Tab"><span aria-hidden="true">↓</span></button>';
     lienzo.appendChild(elemento);
     prepararNodo(elemento, nodo);
   }
   pintarConexiones();
+  $("lienzo-vacio").hidden = estado.flujo.nodos.length > 0;
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
   $("resumen-lienzo").textContent = fuentes + " fuentes · " +
@@ -1922,8 +1991,16 @@ document.addEventListener("keydown", (evento) => {
     viajarHistorial(tecla === "y" || evento.shiftKey ? 1 : -1);
     return;
   }
-  if (evento.key === "Escape") {
-    cerrarPanel(); cerrarSelectorSalida(); cerrarMenuContextual();
+  if (evento.key === "Escape" && !$("dialogo-nodo").open && !$("dialogo-ayuda").open) {
+    /* De uno en uno: menú, selector, conexión por teclado, panel, conexión. */
+    if ($("menu-contextual")) cerrarMenuContextual(true);
+    else if ($("selector-salida")) cerrarSelectorSalida(true);
+    else if (estado.conexionTeclado) cancelarConexionTeclado();
+    else if ($("panel-nodo").classList.contains("visible")) cerrarPanel(true);
+    else if (estado.conexionSeleccionada) {
+      estado.conexionSeleccionada = null;
+      pintarConexiones(); pintarBarraConexion();
+    }
   }
   if ((evento.key === "Delete" || evento.key === "Backspace") && !escribiendo &&
     estado.etapa === "trabajo" && estado.conexionSeleccionada) {
@@ -1943,9 +2020,45 @@ function prepararNodo(elemento, nodo) {
     evento.preventDefault();
     if (nodo.tipo === "fuente") abrirPanel(nodo);
   });
-  elemento.addEventListener("keydown", (evento) => {
-    if (evento.key === "Enter" && nodo.tipo !== "fuente") abrirEditor(nodo);
-    if (evento.key === "Enter" && nodo.tipo === "fuente") abrirPanel(nodo);
+  elemento.addEventListener("keydown", async (evento) => {
+    if (evento.target !== elemento) return; /* botones internos: lo suyo */
+    const flechas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+      ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (evento.key === "Enter" || evento.key === " ") {
+      evento.preventDefault();
+      if (estado.conexionTeclado && estado.conexionTeclado.id !== nodo.id) {
+        const origen = estado.conexionTeclado;
+        estado.conexionTeclado = null;
+        const rect = elemento.getBoundingClientRect();
+        mostrarSelectorSalida(origen, nodo, rect.left, rect.bottom, true);
+      } else if (nodo.tipo === "fuente") abrirPanel(nodo);
+      else abrirEditor(nodo);
+    } else if (flechas[evento.key]) {
+      evento.preventDefault();
+      const paso = evento.shiftKey ? 50 : 10;
+      nodo.x = Math.max(0, nodo.x + flechas[evento.key][0] * paso);
+      nodo.y = Math.max(0, nodo.y + flechas[evento.key][1] * paso);
+      elemento.style.left = nodo.x + "px";
+      elemento.style.top = nodo.y + "px";
+      pintarConexiones();
+      anunciar("Nodo «" + nodo.nombre + "» movido.");
+      clearTimeout(elemento._guardarTeclado);
+      elemento._guardarTeclado = setTimeout(() => guardarFlujo(""), 400);
+    } else if ((evento.key === "Delete" || evento.key === "Backspace") &&
+        nodo.tipo !== "fuente") {
+      evento.preventDefault();
+      if (confirm("¿Seguro que quieres eliminar el nodo «" + nodo.nombre +
+          "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z.")) {
+        await quitarNodo(nodo);
+        const siguiente = document.querySelector(".nodo");
+        if (siguiente) siguiente.focus();
+      }
+    } else if (evento.key === "ContextMenu" ||
+        (evento.shiftKey && evento.key === "F10")) {
+      evento.preventDefault();
+      const rect = elemento.getBoundingClientRect();
+      abrirMenuContextual(nodo, rect.left + 20, rect.top + 20, true);
+    }
   });
   elemento.addEventListener("contextmenu", (evento) => {
     if (evento.shiftKey && evento.target.closest(".flecha")) return;
@@ -1960,7 +2073,20 @@ function prepararNodo(elemento, nodo) {
   });
   const flecha = elemento.querySelector(".flecha");
   flecha.addEventListener("pointerdown", (evento) => empezarConexion(evento, nodo));
-  flecha.addEventListener("click", (evento) => evento.stopPropagation());
+  flecha.addEventListener("click", (evento) => {
+    evento.stopPropagation();
+    if (evento.detail === 0) { /* Enter o Espacio sobre la flecha */
+      estado.conexionTeclado = nodo;
+      mensaje("mensaje-lienzo", "Conectando desde «" + nodo.nombre +
+        "»: pulsa Tab hasta el nodo destino y Enter para elegir la salida. " +
+        "Escape cancela.", "aviso-msg");
+      anunciar("Conectando desde " + nodo.nombre +
+        ". Tab hasta el nodo destino y Enter.");
+      const destino = document.querySelector(
+        '.nodo:not([data-nodo="' + nodo.id + '"])');
+      if (destino) destino.focus();
+    }
+  });
 
   elemento.addEventListener("pointerdown", (evento) => {
     if (evento.button !== 0 || evento.target.closest(".flecha") ||
@@ -2025,13 +2151,17 @@ function empezarConexion(evento, origen) {
   document.addEventListener("pointermove", mover);
   document.addEventListener("pointerup", soltar);
 }
-function mostrarSelectorSalida(origen, destino, x, y) {
+function mostrarSelectorSalida(origen, destino, x, y, conTeclado) {
   cerrarSelectorSalida();
   const selector = document.createElement("div");
   selector.className = "selector-salida";
   selector.id = "selector-salida";
   selector.style.left = Math.min(x, window.innerWidth - 320) + "px";
   selector.style.top = Math.min(y, window.innerHeight - 240) + "px";
+  selector.setAttribute("role", "dialog");
+  selector.setAttribute("aria-label",
+    "¿Qué salida conectas desde " + origen.nombre + " hasta " + destino.nombre + "?");
+  selector._origen = origen;
   selector.innerHTML = "<strong>¿Qué salida conectas?</strong>" +
     '<button type="button" data-salida="correcta"><strong>Correcta</strong><br>' +
     '<span class="suave">las filas buenas</span></button>' +
@@ -2057,12 +2187,27 @@ function mostrarSelectorSalida(origen, destino, x, y) {
   };
   document.addEventListener("click", alPulsarFuera, true);
   selector._limpiar = () => document.removeEventListener("click", alPulsarFuera, true);
+  if (conTeclado) selector.querySelector("[data-salida]").focus();
 }
-function cerrarSelectorSalida() {
+function cancelarConexionTeclado() {
+  const origen = estado.conexionTeclado;
+  estado.conexionTeclado = null;
+  mensaje("mensaje-lienzo", "Conexión cancelada.", "aviso-msg");
+  if (origen) {
+    const elemento = document.querySelector('[data-nodo="' + origen.id + '"]');
+    if (elemento) elemento.focus();
+  }
+}
+function cerrarSelectorSalida(devolverFoco) {
   const selector = $("selector-salida");
   if (selector) {
     if (selector._limpiar) selector._limpiar();
+    const origen = selector._origen;
     selector.remove();
+    if (devolverFoco && origen) {
+      const elemento = document.querySelector('[data-nodo="' + origen.id + '"]');
+      if (elemento) elemento.focus();
+    }
   }
 }
 async function conectar(origen, destino, salida) {
@@ -2092,11 +2237,14 @@ async function conectar(origen, destino, salida) {
 }
 
 /* Menú contextual del nodo */
-function abrirMenuContextual(nodo, x, y) {
+function abrirMenuContextual(nodo, x, y, conTeclado) {
   cerrarMenuContextual();
   const menu = document.createElement("div");
   menu.className = "menu-contextual";
   menu.id = "menu-contextual";
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Acciones del nodo " + nodo.nombre);
+  menu._nodo = nodo;
   menu.style.left = Math.min(x, window.innerWidth - 200) + "px";
   menu.style.top = Math.min(y, window.innerHeight - 180) + "px";
   menu.innerHTML =
@@ -2116,12 +2264,19 @@ function abrirMenuContextual(nodo, x, y) {
       else if (op === "ayuda") abrirAyuda(nodo);
       else if (op === "eliminar") await quitarNodo(nodo);
     }));
-  setTimeout(() => document.addEventListener("click", cerrarMenuContextual,
-    { once: true }), 0);
+  setTimeout(() => document.addEventListener("click",
+    () => cerrarMenuContextual(), { once: true }), 0);
+  if (conTeclado) menu.querySelector("[data-op]").focus();
 }
-function cerrarMenuContextual() {
+function cerrarMenuContextual(devolverFoco) {
   const menu = $("menu-contextual");
-  if (menu) menu.remove();
+  if (!menu) return;
+  const nodo = menu._nodo;
+  menu.remove();
+  if (devolverFoco && nodo) {
+    const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+    if (elemento) elemento.focus();
+  }
 }
 async function quitarNodo(nodo) {
   estado.flujo.nodos = estado.flujo.nodos.filter((n) => n.id !== nodo.id);
@@ -2133,6 +2288,7 @@ async function quitarNodo(nodo) {
 function abrirAyuda(nodo) {
   const accion = accionDe(nodo.accion);
   if (!accion) return;
+  estado.focoAlCerrar = nodo;
   $("dialogo-ayuda-titulo").textContent = accion.nombre;
   $("dialogo-ayuda-descripcion").textContent = accion.descripcion || "";
   $("dialogo-ayuda-ejemplo").textContent = accion.ejemplo
@@ -2140,8 +2296,18 @@ function abrirAyuda(nodo) {
   $("dialogo-ayuda").showModal();
 }
 $("ayuda-cerrar").addEventListener("click", () => $("dialogo-ayuda").close());
+for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
+  $(idDialogo).addEventListener("close", () => {
+    const nodo = estado.focoAlCerrar;
+    estado.focoAlCerrar = null;
+    if (nodo && estado.etapa === "trabajo") {
+      const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+      if (elemento) elemento.focus();
+    }
+  });
+}
 
-/* Editor de nodo generado desde el esquema de parámetros */
+/* Editor de nodo generado desde la definición de parámetros */
 async function columnasDeEntrada(nodo) {
   const columnas = { 0: null, 1: null };
   estado.filasEntrada = { 0: null, 1: null };
@@ -2159,6 +2325,7 @@ const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
 async function abrirEditor(nodo) {
   estado.nodoEditando = nodo;
+  estado.focoAlCerrar = nodo;
   const accion = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
   $("dialogo-nodo-titulo").textContent = nodo.tipo === "salida"
     ? "Editar salida" : "Editar «" + (accion ? accion.nombre : nodo.nombre) + "»";
@@ -2184,7 +2351,7 @@ function opcionesColumna(columnas, valorActual, incluirTodas, tipos) {
       columna.nombre !== valorActual) continue;
     html += '<option value="' + escapar(columna.nombre) + '"' +
       (columna.nombre === valorActual ? " selected" : "") + ">" +
-      escapar(columna.nombre) + " (" + escapar(columna.tipo) + ")</option>";
+      escapar(columna.nombre) + " (" + escapar(nombreTipo(columna.tipo)) + ")</option>";
   }
   if (valorActual && valorActual !== "todas" &&
     !(columnas || []).some((c) => c.nombre === valorActual)) {
@@ -2246,7 +2413,7 @@ function pintarParametros(nodo, accion) {
             elegidas.includes(c.nombre)).map((c) =>
             '<label><input type="checkbox" value="' + escapar(c.nombre) + '"' +
             (elegidas.includes(c.nombre) ? " checked" : "") + "> " + escapar(c.nombre) +
-            ' <span class="suave">(' + escapar(c.tipo) + ")</span></label>").join("") + "</div>"
+            ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) + ")</span></label>").join("") + "</div>"
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columnas-texto" value="' + escapar(elegidas.join(", ")) +
           '" placeholder="Columnas separadas por comas">';
@@ -2380,7 +2547,7 @@ function pintarEditorMapear(nodo) {
           ? { origen: "campo", valor: receptora.nombre } : { origen: "vacio", valor: "" });
       return '<tr data-asignacion="' + escapar(receptora.nombre) + '"><td><strong>' +
         escapar(receptora.nombre) + '</strong> <span class="suave">(' +
-        escapar(receptora.tipo) + ')</span></td>' +
+        escapar(nombreTipo(receptora.tipo)) + ')</span></td>' +
         '<td><select data-asig-origen>' +
         [["campo", "Un campo viajero"], ["fijo", "Un valor fijo"], ["vacio", "Vacío"]]
           .map(([v, etiqueta]) => '<option value="' + v + '"' +
@@ -2648,8 +2815,15 @@ async function abrirPanel(nodo) {
       escapar(error.message) + "</div>";
   }
 }
-function cerrarPanel() { $("panel-nodo").classList.remove("visible"); }
-$("panel-cerrar").addEventListener("click", cerrarPanel);
+function cerrarPanel(devolverFoco) {
+  $("panel-nodo").classList.remove("visible");
+  if (devolverFoco && estado.nodoPanel) {
+    const elemento = document.querySelector(
+      '[data-nodo="' + estado.nodoPanel.id + '"]');
+    if (elemento) elemento.focus();
+  }
+}
+$("panel-cerrar").addEventListener("click", () => cerrarPanel(true));
 
 /* ---------- 3 · Salida ---------- */
 async function cargarSalida() {
@@ -2695,7 +2869,7 @@ async function verSalida(salida, buscar) {
   $("detalle-salida").hidden = false;
   $("detalle-salida-titulo").textContent = salida.nombre;
   $("detalle-salida-esquema").innerHTML =
-    "<p><strong>Esquema guardado:</strong> " + chipsEsquema(salida.esquema) + "</p>";
+    "<p><strong>Columnas y tipos guardados:</strong> " + chipsEsquema(salida.esquema) + "</p>";
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
   pintarInformeDesdeSalida(salida);
@@ -2736,7 +2910,7 @@ function pintarOpcionesCampoMedida(selector, esquema, medida, elegido) {
   const columnas = columnasParaMedida(esquema, medida);
   selector.innerHTML = columnas.length
     ? columnas.map((c) => '<option value="' + escapar(c.nombre) + '">' +
-      escapar(c.nombre) + " (" + escapar(c.tipo) + ")</option>").join("")
+      escapar(c.nombre) + " (" + escapar(nombreTipo(c.tipo)) + ")</option>").join("")
     : '<option value="">No hay columnas numéricas en esta salida</option>';
   if (elegido && columnas.some((c) => c.nombre === elegido)) selector.value = elegido;
   return columnas.length > 0;
@@ -2745,9 +2919,9 @@ function pintarInformeDesdeSalida(salida) {
   const esquema = salida.esquema || [];
   $("informe-salida-agrupar").innerHTML = esquema.length
     ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
-      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) +
       ")</span></label>").join("")
-    : '<span class="suave">Esta salida todavía no tiene esquema.</span>';
+    : '<span class="suave">Esta salida todavía no tiene columnas que mostrar.</span>';
   const medida = $("informe-salida-medida").value;
   pintarOpcionesCampoMedida($("informe-salida-campo"), esquema, medida,
     $("informe-salida-campo").value);
@@ -2841,9 +3015,9 @@ function pintarExportarDesdeSalida(salida) {
     ? esquema.map((c) => '<label><input type="checkbox" value="' +
       escapar(c.nombre) + '"' +
       (claveAnterior.includes(c.nombre) ? " checked" : "") + "> " +
-      escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      escapar(c.nombre) + ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) +
       ")</span></label>").join("")
-    : '<span class="suave">Esta salida todavía no tiene esquema.</span>';
+    : '<span class="suave">Esta salida todavía no tiene columnas que mostrar.</span>';
   $("expbd-clave").querySelectorAll("input").forEach((casilla) =>
     casilla.addEventListener("change", actualizarBotonExportar));
   $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
@@ -3025,7 +3199,7 @@ function tablaInformeHtml(informe, columnas, filas) {
   let html = '<table class="datos"><thead><tr>';
   for (const columna of columnas) {
     html += "<th>" + escapar(columna.nombre) +
-      (columna.tipo ? ' <span class="suave">(' + escapar(columna.tipo) + ")</span>" : "") +
+      (columna.tipo ? ' <span class="suave">(' + escapar(nombreTipo(columna.tipo)) + ")</span>" : "") +
       "</th>";
   }
   html += "</tr></thead><tbody>";
@@ -3160,9 +3334,9 @@ async function exportarCopia(informeId, formato) {
       });
     if (!respuesta.ok) {
       const datos = await respuesta.json().catch(() => null);
-      throw new Error(datos && (datos.detalle || datos.detail)
-        ? (datos.detalle || datos.detail)
-        : "No se ha podido exportar la copia.");
+      const texto = datos && (datos.detalle || datos.detail);
+      throw new Error(texto && typeof texto === "string" ? texto
+        : "Algo ha fallado y no se ha guardado nada. Inténtalo de nuevo.");
     }
     const cabecera = respuesta.headers.get("Content-Disposition") || "";
     const coincidencia = cabecera.match(/filename\*=UTF-8''([^;]+)/) ||
@@ -3201,9 +3375,9 @@ function pintarCamposInforme(agruparElegidos, campoElegido) {
   $("informe-agrupar").innerHTML = esquema.length
     ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
       '"' + (marcados.includes(c.nombre) ? " checked" : "") + "> " +
-      escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      escapar(c.nombre) + ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) +
       ")</span></label>").join("")
-    : '<span class="suave">La salida elegida todavía no tiene esquema.</span>';
+    : '<span class="suave">La salida elegida todavía no tiene columnas que mostrar.</span>';
   const medida = $("informe-medida").value;
   pintarOpcionesCampoMedida($("informe-campo-medida"), esquema, medida,
     campoElegido || $("informe-campo-medida").value);
@@ -3233,12 +3407,12 @@ function editarInforme(informeId) {
   mensaje("mensaje-formulario-informe",
     "Estás editando «" + informe.nombre + "». Sus copias congeladas se conservan.",
     "exito");
-  $("tarjeta-formulario-informe").scrollIntoView({ behavior: "smooth", block: "start" });
+  desplazarA($("tarjeta-formulario-informe"));
   $("informe-nombre").focus();
 }
 $("ir-anadir-informe").addEventListener("click", () => {
   if (estado.informeEditando) reiniciarFormularioInforme();
-  $("tarjeta-formulario-informe").scrollIntoView({ behavior: "smooth", block: "start" });
+  desplazarA($("tarjeta-formulario-informe"));
   $("informe-nombre").focus();
 });
 $("cancelar-edicion-informe").addEventListener("click", () => {
@@ -3359,7 +3533,7 @@ function abrirCopiaBd(informeId) {
   $("tarjeta-copia-bd").hidden = false;
   invalidarPruebaCopiaBd();
   cargarTiposBaseDatos("mensaje-copia-bd");
-  $("tarjeta-copia-bd").scrollIntoView({ behavior: "smooth", block: "start" });
+  desplazarA($("tarjeta-copia-bd"));
   $("copia-bd-tipo").focus();
 }
 function cerrarCopiaBd() {
@@ -3463,7 +3637,7 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.5.1";
+    $("version-herramientas").textContent = salud.version || "0.6.0";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;

@@ -6,6 +6,7 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import logging
 import os
 import unicodedata
 from dataclasses import asdict, is_dataclass
@@ -15,6 +16,7 @@ from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
@@ -255,7 +257,43 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.exception_handler(KeyError)
     async def _error_no_existe(_peticion: Request, _error: KeyError) -> JSONResponse:
-        return JSONResponse(status_code=404, content={"detail": "Eso que buscas no existe."})
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Eso que buscas ya no está. Vuelve a la lista y elige otra cosa."},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _error_forma(_peticion: Request, error: RequestValidationError) -> JSONResponse:
+        # Sin códigos ni nombres internos: qué falta, en lenguaje llano.
+        campos = {
+            "nombre": "el nombre",
+            "nodos": "el lienzo",
+            "conexiones": "las conexiones del lienzo",
+            "salida_id": "la salida",
+            "agrupar": "las columnas de agrupación",
+            "medida": "la medida del informe",
+            "tipo": "el tipo de base de datos",
+            "archivo": "el archivo",
+        }
+        detalle = "Falta algún dato o no vale. Revisa lo que has escrito y vuelve a intentarlo."
+        for fallo in error.errors():
+            partes = [str(parte) for parte in fallo.get("loc", ()) if parte != "body"]
+            if partes and partes[-1] in campos:
+                detalle = (
+                    f"Revisa {campos[partes[-1]]}: falta o no vale. "
+                    "Corrígelo y vuelve a intentarlo."
+                )
+                break
+        return JSONResponse(status_code=422, content={"detail": detalle})
+
+    @app.exception_handler(Exception)
+    async def _error_inesperado(_peticion: Request, error: Exception) -> JSONResponse:
+        # El detalle técnico va al registro del servidor, nunca a la pantalla.
+        logging.getLogger(__name__).exception("Error inesperado: %s", error)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Algo ha fallado y no se ha guardado nada. Inténtalo de nuevo."},
+        )
 
     @app.get("/", response_class=HTMLResponse)
     def interfaz() -> HTMLResponse:
@@ -345,7 +383,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 "has cancelado la autorización o tu cuenta no está en la "
                 "lista de usuarios de prueba de la aplicación."
                 if error == "access_denied"
-                else error
+                else "inténtalo de nuevo; si sigue fallando, revisa tu cuenta de Google."
             )
             return HTMLResponse(_pagina_google(texto, False), status_code=400)
         try:
