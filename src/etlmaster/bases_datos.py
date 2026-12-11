@@ -26,6 +26,7 @@ from uuid import UUID
 
 from sqlalchemy import Column, MetaData, Table, create_engine, inspect, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.sql.elements import quoted_name
 from sqlalchemy.types import NullType
 
 TIPOS_BD: list[dict] = [
@@ -430,6 +431,26 @@ def _tablas_con_motor(motor: Engine, tipo_id: str) -> list[str]:
     return sorted(inspector.get_table_names())
 
 
+def _nombre_reflexion(tipo_id: str, nombre: str) -> Any:
+    """Nombre de tabla para pedir sus columnas al inspector.
+
+    En Firebird el dialecto pasa el nombre a mayúsculas al buscarlo, y
+    una tabla guardada en minúsculas (citada al crearla) no se encuentra:
+    hay que pasarlo como nombre citado para que respete la caja exacta
+    (probado contra Firebird 3.0 real el 2026-12-11).
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        nombre: nombre exacto de la tabla, tal como se listó.
+
+    Returns:
+        El nombre, citado en Firebird y tal cual en el resto.
+    """
+    if tipo_id == "firebird":
+        return quoted_name(nombre, True)
+    return nombre
+
+
 def _parametros_sybase(url: str) -> dict:
     """Datos de conexión guardados en una URL sybase+pyodbc.
 
@@ -667,13 +688,22 @@ def leer_tabla_bd(
             else:
                 esquema, nombre = None, nombre_tabla
             columnas = [
-                columna["name"] for columna in inspector.get_columns(nombre, schema=esquema)
+                columna["name"]
+                for columna in inspector.get_columns(
+                    _nombre_reflexion(tipo_id, nombre), schema=esquema
+                )
             ]
+            # Los identificadores van citados con su nombre exacto: en
+            # Firebird (y Oracle/Db2) un nombre guardado en minúsculas
+            # solo existe citado; sin citar, el motor lo pasa a
+            # mayúsculas y la tabla «no existe» (probado contra Firebird
+            # 3.0 real el 2026-12-11).
             tabla_sql = Table(
                 nombre,
                 MetaData(),
-                *[Column(columna, NullType) for columna in columnas],
+                *[Column(columna, NullType, quote=True) for columna in columnas],
                 schema=esquema,
+                quote=True,
             )
             with motor.connect() as conexion:
                 filas = [
@@ -696,8 +726,10 @@ def leer_tabla_bd(
 # la salida. Los identificadores siempre van citados por dialecto y los
 # valores siempre parametrizados: nunca se interpola un valor en el SQL.
 # Todo el lote va en una transacción: si una fila falla, no queda media
-# escritura (en MySQL/MariaDB y Oracle el CREATE TABLE confirma solo, así
-# que podría quedar la tabla nueva vacía, pero nunca filas a medias).
+# escritura (en MySQL/MariaDB y Oracle el CREATE TABLE confirma solo, y
+# en Firebird se confirma antes a propósito porque no ve la tabla nueva
+# dentro de la misma transacción; en esos casos podría quedar la tabla
+# nueva vacía, pero nunca filas a medias).
 
 # Tipo SQL de cada tipo de columna del esquema, por tipo de base. Donde
 # un motor no tiene el tipo natural se usa el equivalente seguro: Oracle
@@ -1094,6 +1126,24 @@ def _explicar_error_escritura(
     return quitar_contrasena(mensaje, contrasena)
 
 
+def _sql_crear_tabla(tipo_id: str, tabla: str, columnas: list[dict]) -> str:
+    """CREATE TABLE de la tabla destino con los tipos del esquema.
+
+    Args:
+        tipo_id: identificador del tipo de base de datos.
+        tabla: nombre seguro de la tabla nueva.
+        columnas: esquema guardado de la salida, {nombre, tipo}.
+
+    Returns:
+        SQL de creación con identificadores citados.
+    """
+    definiciones = ", ".join(
+        f"{_citar(tipo_id, columna['nombre'])} {_tipo_sql(tipo_id, columna['tipo'])}"
+        for columna in columnas
+    )
+    return f"CREATE TABLE {_citar_tabla(tipo_id, tabla)} ({definiciones})"
+
+
 def _escribir_con(
     ejecutar: Any,
     marcador: Any,
@@ -1133,11 +1183,7 @@ def _escribir_con(
     nombres = [columna["nombre"] for columna in columnas]
     if columnas_destino is None:
         fase[0] = "escribir"
-        definiciones = ", ".join(
-            f"{_citar(tipo_id, columna['nombre'])} {_tipo_sql(tipo_id, columna['tipo'])}"
-            for columna in columnas
-        )
-        ejecutar(f"CREATE TABLE {_citar_tabla(tipo_id, tabla)} ({definiciones})", [])
+        ejecutar(_sql_crear_tabla(tipo_id, tabla, columnas), [])
         destino = {nombre: nombre for nombre in nombres}
     else:
         # La columna debe existir en destino; se acepta el mismo nombre
@@ -1222,7 +1268,10 @@ def _columnas_destino_motor(motor: Engine, tipo_id: str, tabla: str) -> list[str
         esquema, nombre = tabla.split(".", 1)
     else:
         esquema, nombre = None, tabla
-    return [columna["name"] for columna in inspector.get_columns(nombre, schema=esquema)]
+    return [
+        columna["name"]
+        for columna in inspector.get_columns(_nombre_reflexion(tipo_id, nombre), schema=esquema)
+    ]
 
 
 def _conectar_access(url: str) -> Any:
@@ -1405,6 +1454,17 @@ def escribir_tabla_bd(
             else:
                 _validar_nombre_tabla_nueva(tipo_id, tabla)
                 columnas_destino = None
+            if tipo_id == "firebird" and columnas_destino is None:
+                # Firebird no ve una tabla creada en la misma transacción
+                # («Table unknown» al insertar, probado contra Firebird
+                # 3.0 real el 2026-12-11): la tabla se crea y confirma
+                # primero, y el lote va después en su transacción. Si el
+                # lote falla, puede quedar la tabla nueva vacía, nunca
+                # filas a medias.
+                fase[0] = "escribir"
+                with motor.begin() as conexion:
+                    conexion.execute(text(_sql_crear_tabla(tipo_id, tabla, columnas)))
+                columnas_destino = list(nombres)
             with motor.begin() as conexion:
 
                 def ejecutar(sql: str, valores: list) -> Any:

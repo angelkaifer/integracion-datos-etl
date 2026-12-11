@@ -125,6 +125,31 @@ Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 - R en tiempo de ejecución.
 - Programación automática de cargas o ejecuciones.
 
+**Bases de datos probadas contra servidor real** (2026-12-11, lectura en
+bruto con aviso resumen y escritura creando tabla, insertando y
+actualizando por clave; tests en `tests/test_bd_reales.py`):
+
+| Base de datos | Lectura | Escritura |
+| --- | --- | --- |
+| PostgreSQL 16 | Probada | Probada |
+| MySQL (servidor MariaDB 10.11) | Probada | Probada |
+| MariaDB 10.11 | Probada | Probada |
+| Firebird 3.0 | Probada | Probada |
+| SQLite | Probada | Probada |
+| SQL Server | Sin servidor real | Sin servidor real |
+| Oracle | Sin servidor real | Sin servidor real |
+| IBM Db2 | Sin servidor real | Sin servidor real |
+| SAP ASE | Sin servidor real | Sin servidor real |
+| Access | Solo Windows | Solo Windows |
+
+SQL Server, Oracle, Db2 y SAP ASE siguen el mismo camino genérico con
+cita y tipos por dialecto, pero no se han probado contra un servidor
+real: en el entorno de desarrollo no hay servidor de esos motores (el
+kit `docker-compose.bd.yml` y `bd-pruebas/` sirve para probarlos con
+Docker). Access necesita el controlador del fabricante, que solo existe
+para Windows. En Firebird, el usuario que exporta creando tabla nueva
+necesita permiso de crear tablas en esa base (`GRANT CREATE TABLE`).
+
 ## Configuración
 
 Todo se configura por variables de entorno con el prefijo `ETLMASTER_`.

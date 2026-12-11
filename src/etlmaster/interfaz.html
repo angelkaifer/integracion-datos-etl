@@ -857,7 +857,7 @@ table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.5.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.5.1</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
@@ -3463,7 +3463,7 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.5.0";
+    $("version-herramientas").textContent = salud.version || "0.5.1";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;

@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.1] - 2026-12-11
+
+Verificación contra servidores reales de bases de datos (PostgreSQL 16,
+MariaDB 10.11 como MySQL y como MariaDB, Firebird 3.0 y SQLite):
+listar tablas, cargar en bruto con aviso resumen y exportar creando la
+tabla, insertando y actualizando por clave, con tests en
+`tests/test_bd_reales.py` que se saltan si el servidor no está.
+
+### Corregido
+
+- Firebird: leer una tabla guardada en minúsculas fallaba («no se ha
+  podido conectar») porque el inspector buscaba el nombre en mayúsculas
+  y la lectura no citaba los identificadores. Ahora el nombre se pide
+  citado y la lectura cita tabla y columnas con su nombre exacto.
+- Firebird: exportar creando la tabla destino fallaba («Table
+  unknown») porque Firebird no ve una tabla creada en la misma
+  transacción. La tabla se crea y confirma primero y el lote va
+  después; si el lote falla puede quedar la tabla nueva vacía, nunca
+  filas a medias.
+
 ## [0.5.0] - 2026-12-11
 
 Informes completos: el dashboard es dinámico mientras está en la
