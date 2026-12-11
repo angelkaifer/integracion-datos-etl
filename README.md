@@ -147,19 +147,23 @@ actualizando por clave; tests en `tests/test_bd_reales.py`):
 | MariaDB 10.11 | Probada | Probada |
 | Firebird 3.0 | Probada | Probada |
 | SQLite | Probada | Probada |
-| SQL Server | Sin servidor real | Sin servidor real |
-| Oracle | Sin servidor real | Sin servidor real |
+| SQL Server 2025 | Probada | Probada |
+| Oracle Database Free 23ai | Probada | Probada |
 | IBM Db2 | Sin servidor real | Sin servidor real |
 | SAP ASE | Sin servidor real | Sin servidor real |
 | Access | Solo Windows | Solo Windows |
 
-SQL Server, Oracle, Db2 y SAP ASE siguen el mismo camino genérico con
-cita y tipos por dialecto, pero no se han probado contra un servidor
-real: en el entorno de desarrollo no hay servidor de esos motores (el
-kit `docker-compose.bd.yml` y `bd-pruebas/` sirve para probarlos con
+Db2 y SAP ASE siguen el mismo camino genérico con cita y tipos por
+dialecto, pero no se han probado contra un servidor real: el instalador
+de Db2 Community exige cuenta IBMid y la edición Developer de SAP ASE
+se retiró en 2017 (la prueba actual exige registro en SAP), así que no
+hay descarga sin cuenta (comprobado el 2026-12-11; el kit
+`docker-compose.bd.yml` y `bd-pruebas/` sirve para probarlos con
 Docker). Access necesita el controlador del fabricante, que solo existe
 para Windows. En Firebird, el usuario que exporta creando tabla nueva
 necesita permiso de crear tablas en esa base (`GRANT CREATE TABLE`).
+En Oracle, el nombre de base de datos es el nombre de servicio
+(FREEPDB1, XEPDB1…).
 
 ## Configuración
 

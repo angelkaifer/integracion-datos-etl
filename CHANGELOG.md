@@ -5,6 +5,32 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.1] - 2026-12-11
+
+SQL Server y Oracle probados contra servidor real, y dos fallos que esa
+prueba encontró, corregidos.
+
+### Corregido
+
+- Firebird/Oracle/Db2: leer y escribir en una tabla existente creada
+  sin citar (guardada en mayúsculas, listada en minúsculas) fallaba
+  porque el nombre listado se citaba tal cual y un identificador citado
+  es sensible a mayúsculas. Ahora el nombre real se resuelve desde el
+  catálogo del motor y se cita ese; las tablas nuevas se crean sin
+  citar si el nombre es simple, como hace cualquier otra herramienta.
+  El destino pedido en mayúsculas también casa con la tabla existente
+  (en SQL Server igual).
+- Oracle: el nombre de base de datos se enviaba como SID y el listener
+  lo rechazaba; ahora va como nombre de servicio (FREEPDB1, XEPDB1…).
+
+### Verificado
+
+- Contra servidor real (lectura en bruto y escritura creando tabla,
+  insertando y actualizando por clave): SQL Server 2025 y Oracle
+  Database Free 23ai, además de PostgreSQL, MySQL/MariaDB, Firebird y
+  SQLite. Db2 y SAP ASE siguen sin servidor real: sus descargas exigen
+  cuenta (IBMid / registro en SAP). Access sigue solo en Windows.
+
 ## [0.7.0] - 2026-12-11
 
 Estadística: Python y R. El dashboard gana dos elementos añadidos sobre

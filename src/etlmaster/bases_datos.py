@@ -172,6 +172,15 @@ def construir_url_bd(
         credenciales += "@"
     anfitrion = str(servidor).strip()
     base = quote(str(base_datos).strip(), safe="/")
+    if tipo_id == "oracle":
+        # El nombre que escribe la persona es el nombre de servicio
+        # (FREEPDB1, XEPDB1, el de la nube…), no el SID: como SID, el
+        # listener lo rechaza («SID not registered», probado contra
+        # Oracle Free real el 2026-12-11).
+        servicio = quote(str(base_datos).strip(), safe="")
+        return (
+            f"oracle+oracledb://{credenciales}{anfitrion}:{puerto_final}/?service_name={servicio}"
+        )
     if tipo_id == "sqlserver":
         return (
             f"mssql+pyodbc://{credenciales}{anfitrion}:{puerto_final}/{base}"
@@ -456,6 +465,93 @@ def _nombre_reflexion(tipo_id: str, nombre: str) -> Any:
     return nombre
 
 
+# Motores que pliegan a mayúsculas los identificadores sin citar y cuyo
+# dialecto de SQLAlchemy devuelve los nombres en minúsculas al listar
+# tablas: una tabla creada sin citar se guarda CLIENTES, se lista
+# «clientes» y citar ese nombre tal cual («clientes») no la encuentra,
+# porque un identificador citado es sensible a mayúsculas. La salida es
+# resolver el nombre real desde el catálogo del motor y citar ese
+# (probado contra Firebird 3.0 real el 2026-12-11: fallaban la lectura
+# y la escritura sobre tablas existentes creadas sin citar).
+_MOTORES_PLEGADO_MAYUSCULAS = {"firebird", "oracle", "db2"}
+
+# Motores donde pedir la tabla destino en otra caja es la misma tabla
+# existente, no una nueva: los que pliegan a mayúsculas y SQL Server
+# (su colación habitual no distingue mayúsculas).
+_MOTORES_NOMBRE_INSENSIBLE = _MOTORES_PLEGADO_MAYUSCULAS | {"sqlserver"}
+
+# Consultas de catálogo (tablas, columnas) de esos motores. Solo
+# identificadores del propio catálogo; el nombre buscado va siempre
+# parametrizado, nunca interpolado.
+_CONSULTAS_CATALOGO = {
+    "firebird": (
+        "SELECT TRIM(RDB$RELATION_NAME) FROM RDB$RELATIONS "
+        "WHERE RDB$SYSTEM_FLAG = 0 AND RDB$VIEW_BLR IS NULL",
+        "SELECT TRIM(RDB$FIELD_NAME) FROM RDB$RELATION_FIELDS "
+        "WHERE RDB$RELATION_NAME = :tabla ORDER BY RDB$FIELD_POSITION",
+    ),
+    "oracle": (
+        "SELECT TABLE_NAME FROM USER_TABLES",
+        "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = :tabla ORDER BY COLUMN_ID",
+    ),
+    "db2": (
+        "SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = CURRENT SCHEMA AND TYPE = 'T'",
+        "SELECT COLNAME FROM SYSCAT.COLUMNS "
+        "WHERE TABSCHEMA = CURRENT SCHEMA AND TABNAME = :tabla ORDER BY COLNO",
+    ),
+}
+
+
+def _nombre_visible(nombre_real: str) -> str:
+    """Nombre a mostrar de un identificador real de catálogo.
+
+    Args:
+        nombre_real: nombre tal cual está guardado en el motor.
+
+    Returns:
+        En minúsculas si el nombre real es todo mayúsculas (así lo
+        lista el inspector y así lo espera la persona usuaria); tal
+        cual si lleva minúsculas (se creó citado y su caja importa).
+    """
+    if nombre_real == nombre_real.upper() and any(c.isalpha() for c in nombre_real):
+        return nombre_real.lower()
+    return nombre_real
+
+
+def _resolver_tabla_real(motor: Engine, tipo_id: str, nombre: str) -> tuple[str, list[str]] | None:
+    """Nombre real y columnas reales de una tabla, desde el catálogo.
+
+    Solo para los motores que pliegan a mayúsculas (Firebird, Oracle,
+    Db2): el nombre pedido puede venir en minúsculas (como lo lista el
+    inspector) y la tabla real estar en mayúsculas (creada sin citar)
+    o en minúsculas (creada citada); se casa primero exacto y después
+    sin importar la caja.
+
+    Args:
+        motor: motor SQLAlchemy ya conectado a la base externa.
+        tipo_id: identificador del tipo (firebird, oracle o db2).
+        nombre: nombre pedido, tal como se listó o se escribió.
+
+    Returns:
+        Par (nombre real, columnas reales en orden) o None si no hay
+        ninguna tabla con ese nombre en el catálogo.
+    """
+    consulta_tablas, consulta_columnas = _CONSULTAS_CATALOGO[tipo_id]
+    with motor.connect() as conexion:
+        reales = [str(fila[0]).strip() for fila in conexion.execute(text(consulta_tablas))]
+        real = nombre if nombre in reales else None
+        if real is None:
+            por_minusculas = {candidata.casefold(): candidata for candidata in reales}
+            real = por_minusculas.get(nombre.casefold())
+        if real is None:
+            return None
+        columnas = [
+            str(fila[0]).strip()
+            for fila in conexion.execute(text(consulta_columnas), {"tabla": real})
+        ]
+    return real, columnas
+
+
 def _parametros_sybase(url: str) -> dict:
     """Datos de conexión guardados en una URL sybase+pyodbc.
 
@@ -677,11 +773,46 @@ def leer_tabla_bd(
         motor = _motor(url, tipo_id)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
-            if nombre_tabla not in existentes:
-                raise ValueError(
-                    f"La tabla «{nombre_tabla}» no existe en esa base de datos. "
-                    "Elige una de las tablas de la lista."
+            if tipo_id in _MOTORES_PLEGADO_MAYUSCULAS:
+                # El nombre listado puede venir en minúsculas y la tabla
+                # real estar en mayúsculas (creada sin citar) o en
+                # minúsculas (creada citada): se resuelve el nombre
+                # real desde el catálogo y se cita ese. Citar el nombre
+                # listado tal cual no encuentra la tabla creada sin
+                # citar (probado contra Firebird 3.0 real).
+                resuelta = _resolver_tabla_real(motor, tipo_id, nombre_tabla)
+                if resuelta is None:
+                    raise ValueError(
+                        f"La tabla «{nombre_tabla}» no existe en esa base de datos. "
+                        "Elige una de las tablas de la lista."
+                    )
+                nombre_real, columnas_reales = resuelta
+                columnas = [_nombre_visible(columna) for columna in columnas_reales]
+                tabla_sql = Table(
+                    quoted_name(nombre_real, True),
+                    MetaData(),
+                    *[Column(quoted_name(columna, True), NullType) for columna in columnas_reales],
                 )
+                with motor.connect() as conexion:
+                    filas = [
+                        {
+                            visible: _valor_en_bruto(fila._mapping[real])
+                            for visible, real in zip(columnas, columnas_reales, strict=True)
+                        }
+                        for fila in conexion.execute(select(tabla_sql))
+                    ]
+                return columnas, filas
+            if nombre_tabla not in existentes:
+                if tipo_id in _MOTORES_NOMBRE_INSENSIBLE:
+                    por_minusculas = {nombre.casefold(): nombre for nombre in existentes}
+                    listada = por_minusculas.get(nombre_tabla.casefold())
+                    if listada is not None:
+                        nombre_tabla = listada
+                if nombre_tabla not in existentes:
+                    raise ValueError(
+                        f"La tabla «{nombre_tabla}» no existe en esa base de datos. "
+                        "Elige una de las tablas de la lista."
+                    )
             # Se reflejan solo los nombres de columna y se lee con tipos
             # nulos (NullType): si se reflejaran los tipos, SQLAlchemy
             # intentaría convertir cada valor al tipo declarado y un
@@ -698,11 +829,6 @@ def leer_tabla_bd(
                     _nombre_reflexion(tipo_id, nombre), schema=esquema
                 )
             ]
-            # Los identificadores van citados con su nombre exacto: en
-            # Firebird (y Oracle/Db2) un nombre guardado en minúsculas
-            # solo existe citado; sin citar, el motor lo pasa a
-            # mayúsculas y la tabla «no existe» (probado contra Firebird
-            # 3.0 real el 2026-12-11).
             tabla_sql = Table(
                 nombre,
                 MetaData(),
@@ -853,29 +979,49 @@ def _tipo_sql(tipo_id: str, tipo_columna: str) -> str:
     return ajustes.get(tipo_columna, _TIPOS_SQL_BASE.get(tipo_columna, "TEXT"))
 
 
-def _citar(tipo_id: str, nombre: str) -> str:
+# Identificador simple: letra o guión bajo y después letras, números o
+# guiones bajos, sin acentos. En los motores que pliegan a mayúsculas
+# se escribe sin citar al crear (el motor lo guarda en mayúsculas, como
+# cualquier otra herramienta) y citado con su nombre real al escribir
+# en una tabla existente.
+_PATRON_IDENTIFICADOR_SIMPLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _citar(tipo_id: str, nombre: str, exacto: bool = False) -> str:
     """Cita un identificador con el carácter de cita de cada motor.
 
     Args:
         tipo_id: identificador del tipo de base de datos.
         nombre: tabla o columna ya validada.
+        exacto: True si ``nombre`` es el nombre real del catálogo de
+            una tabla existente en un motor que pliega a mayúsculas:
+            va citado tal cual. Sin exacto (tabla o columna nueva) y
+            con nombre simple, en esos motores va sin citar para que
+            el motor lo guarde en mayúsculas como todo lo demás.
 
     Returns:
-        Identificador citado, con la cita interior escapada.
+        Identificador listo para el SQL, con la cita interior escapada.
     """
     if tipo_id in ("mysql", "mariadb"):
         return "`" + nombre.replace("`", "``") + "`"
     if tipo_id in ("sqlserver", "access"):
         return "[" + nombre.replace("]", "]]") + "]"
+    if (
+        tipo_id in _MOTORES_PLEGADO_MAYUSCULAS
+        and not exacto
+        and _PATRON_IDENTIFICADOR_SIMPLE.match(nombre)
+    ):
+        return nombre
     return '"' + nombre.replace('"', '""') + '"'
 
 
-def _citar_tabla(tipo_id: str, tabla: str) -> str:
+def _citar_tabla(tipo_id: str, tabla: str, exacto: bool = False) -> str:
     """Cita el nombre de tabla destino, con esquema si lo lleva.
 
     Args:
         tipo_id: identificador del tipo de base de datos.
         tabla: nombre validado; en PostgreSQL puede ser esquema.tabla.
+        exacto: ver ``_citar``.
 
     Returns:
         Nombre citado listo para el SQL.
@@ -883,7 +1029,7 @@ def _citar_tabla(tipo_id: str, tabla: str) -> str:
     if tipo_id == "postgres" and "." in tabla:
         esquema, nombre = tabla.split(".", 1)
         return f"{_citar(tipo_id, esquema)}.{_citar(tipo_id, nombre)}"
-    return _citar(tipo_id, tabla)
+    return _citar(tipo_id, tabla, exacto=exacto)
 
 
 def quitar_contrasena(texto: str, contrasena: Any) -> str:
@@ -1160,6 +1306,7 @@ def _escribir_con(
     clave: list[str],
     columnas_destino: list[str] | None,
     fase: list[str],
+    tabla_real: str | None = None,
 ) -> dict:
     """Crea la tabla si falta y escribe el lote con un ejecutor dado.
 
@@ -1177,6 +1324,9 @@ def _escribir_con(
         columnas_destino: columnas reales si la tabla existe; None si
             hay que crearla.
         fase: lista de un elemento con la fase, para el mensaje de error.
+        tabla_real: nombre real de la tabla existente en el catálogo
+            (motores que pliegan a mayúsculas); None si es nueva o el
+            nombre pedido ya es el real.
 
     Returns:
         Dict {"insertadas", "actualizadas"} con el conteo exacto.
@@ -1206,8 +1356,14 @@ def _escribir_con(
                 )
             destino[nombre] = real
     fase[0] = "escribir"
-    citados = {nombre: _citar(tipo_id, destino[nombre]) for nombre in nombres}
-    tabla_sql = _citar_tabla(tipo_id, tabla)
+    # En una tabla existente de un motor que pliega a mayúsculas, los
+    # identificadores van citados con su nombre real de catálogo; en
+    # una nueva, sin citar si son simples (el motor los guarda en
+    # mayúsculas). Citar el nombre listado en minúsculas no encuentra
+    # la tabla creada sin citar (Firebird real, 2026-12-11).
+    exacto = columnas_destino is not None
+    citados = {nombre: _citar(tipo_id, destino[nombre], exacto=exacto) for nombre in nombres}
+    tabla_sql = _citar_tabla(tipo_id, tabla_real or tabla, exacto=exacto)
     insertadas = 0
     actualizadas = 0
     for fila in filas:
@@ -1257,8 +1413,8 @@ def _escribir_con(
     return {"insertadas": insertadas, "actualizadas": actualizadas}
 
 
-def _columnas_destino_motor(motor: Engine, tipo_id: str, tabla: str) -> list[str]:
-    """Columnas reales de una tabla existente, por SQLAlchemy.
+def _columnas_destino_motor(motor: Engine, tipo_id: str, tabla: str) -> tuple[str, list[str]]:
+    """Nombre real y columnas reales de una tabla existente.
 
     Args:
         motor: motor SQLAlchemy de la base externa.
@@ -1266,17 +1422,24 @@ def _columnas_destino_motor(motor: Engine, tipo_id: str, tabla: str) -> list[str
         tabla: nombre de tabla existente ya validado.
 
     Returns:
-        Nombres de columna en orden.
+        Par (nombre real de la tabla, nombres de columna en orden).
+        En los motores que pliegan a mayúsculas salen del catálogo,
+        con su caja exacta; en el resto, del inspector.
     """
+    if tipo_id in _MOTORES_PLEGADO_MAYUSCULAS:
+        resuelta = _resolver_tabla_real(motor, tipo_id, tabla)
+        if resuelta is not None:
+            return resuelta
     inspector = inspect(motor)
     if tipo_id == "postgres" and "." in tabla:
         esquema, nombre = tabla.split(".", 1)
     else:
         esquema, nombre = None, tabla
-    return [
+    columnas = [
         columna["name"]
         for columna in inspector.get_columns(_nombre_reflexion(tipo_id, nombre), schema=esquema)
     ]
+    return tabla, columnas
 
 
 def _conectar_access(url: str) -> Any:
@@ -1454,8 +1617,17 @@ def escribir_tabla_bd(
         motor = _motor(url, tipo_id)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
-            if tabla in existentes:
-                columnas_destino: list[str] | None = _columnas_destino_motor(motor, tipo_id, tabla)
+            # En los motores que pliegan a mayúsculas, el destino puede
+            # venir en cualquier caja («clientes_destino» listado o
+            # «CLIENTES_DESTINO» escrito): es la misma tabla existente,
+            # no una nueva.
+            existente = tabla if tabla in existentes else None
+            if existente is None and tipo_id in _MOTORES_NOMBRE_INSENSIBLE:
+                por_minusculas = {nombre.casefold(): nombre for nombre in existentes}
+                existente = por_minusculas.get(tabla.casefold())
+            tabla_real: str | None = None
+            if existente is not None:
+                tabla_real, columnas_destino = _columnas_destino_motor(motor, tipo_id, existente)
             else:
                 _validar_nombre_tabla_nueva(tipo_id, tabla)
                 columnas_destino = None
@@ -1469,7 +1641,7 @@ def escribir_tabla_bd(
                 fase[0] = "escribir"
                 with motor.begin() as conexion:
                     conexion.execute(text(_sql_crear_tabla(tipo_id, tabla, columnas)))
-                columnas_destino = list(nombres)
+                tabla_real, columnas_destino = _columnas_destino_motor(motor, tipo_id, tabla)
             with motor.begin() as conexion:
 
                 def ejecutar(sql: str, valores: list) -> Any:
@@ -1488,6 +1660,7 @@ def escribir_tabla_bd(
                     clave,
                     columnas_destino,
                     fase,
+                    tabla_real=tabla_real,
                 )
         finally:
             motor.dispose()

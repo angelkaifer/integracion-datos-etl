@@ -74,7 +74,7 @@ def test_tipo_bd_desconocido_es_value_error_llano() -> None:
         ("postgres", "postgresql+psycopg://ana:clave@db.local:5432/ventas"),
         ("mysql", "mysql+pymysql://ana:clave@db.local:3306/ventas"),
         ("mariadb", "mariadb+pymysql://ana:clave@db.local:3306/ventas"),
-        ("oracle", "oracle+oracledb://ana:clave@db.local:1521/ventas"),
+        ("oracle", "oracle+oracledb://ana:clave@db.local:1521/?service_name=ventas"),
         ("db2", "db2+ibm_db://ana:clave@db.local:50000/ventas"),
         ("firebird", "firebird+firebird://ana:clave@db.local:3050/ventas"),
     ],
