@@ -41,6 +41,9 @@ VERSION_R_GUIADA = "4.5.1"
 # mediana por grupo y los atípicos salen de R base (median, quantile).
 PAQUETES_R: dict[str, str] = {}
 TIEMPO_LIMITE_SEGUNDOS = 60
+# Comprobar el estado debe responder pronto: si Rscript no contesta en
+# este tiempo, Herramientas lo dice en vez de quedarse esperando.
+TIEMPO_LIMITE_ESTADO_SEGUNDOS = 15
 TIEMPO_LIMITE_INSTALACION_SEGUNDOS = 900
 
 # Plantilla cerrada del análisis. Lee grupo/valor de un CSV temporal y
@@ -53,7 +56,7 @@ datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
                   na.strings = c(""), encoding = "UTF-8")
 datos$valor <- suppressWarnings(as.numeric(datos$valor))
 datos <- datos[!is.na(datos$valor), , drop = FALSE]
-datos$grupo[is.na(datos$grupo)] <- "sin valor"
+datos$grupo[is.na(datos$grupo)] <- "\u0001sin valor"
 grupos <- sort(unique(datos$grupo))
 resultado <- data.frame(grupo = character(), mediana = numeric(),
                         filas = integer(), atipicos = integer(),
@@ -145,19 +148,39 @@ class MotorRscript:
         nombre = "Rscript.exe" if sys.platform == "win32" else "Rscript"
         return self.datos_dir / "r" / "bin" / nombre
 
+    def _rscript_portable_x64(self) -> Path:
+        """Ruta del Rscript de 64 bits del R portable (instalador Windows)."""
+        nombre = "Rscript.exe" if sys.platform == "win32" else "Rscript"
+        return self.datos_dir / "r" / "bin" / "x64" / nombre
+
     def _rscript_registro_windows(self) -> str | None:
-        """Busca R en el registro de Windows (solo se ejecuta allí)."""
+        """Busca R en el registro de Windows (solo se ejecuta allí).
+
+        Defensivo: cualquier fallo del registro (clave ausente, permisos,
+        valor raro) devuelve ``None`` y el estado se dice en lenguaje
+        llano, nunca una excepción sin respuesta en Herramientas. Se
+        miran la máquina y el usuario, y ``bin`` y ``bin\\x64``.
+        """
         if sys.platform != "win32":
             return None
         try:
             import winreg
 
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\R-core\R") as clave:
-                ruta, _tipo = winreg.QueryValueEx(clave, "InstallPath")
-        except OSError:
+            for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                try:
+                    with winreg.OpenKey(raiz, r"SOFTWARE\R-core\R") as clave:
+                        ruta, _tipo = winreg.QueryValueEx(clave, "InstallPath")
+                except OSError:
+                    continue
+                for candidato in (
+                    Path(str(ruta)) / "bin" / "Rscript.exe",
+                    Path(str(ruta)) / "bin" / "x64" / "Rscript.exe",
+                ):
+                    if candidato.is_file():
+                        return str(candidato)
+        except Exception:  # noqa: BLE001 - el registro no debe tumbar el estado
             return None
-        candidato = Path(str(ruta)) / "bin" / "Rscript.exe"
-        return str(candidato) if candidato.is_file() else None
+        return None
 
     def buscar_rscript(self) -> str | None:
         """Localiza Rscript: configuración, PATH, carpeta de datos, registro.
@@ -166,13 +189,15 @@ class MotorRscript:
             Ruta a Rscript, o ``None`` si R no está en este equipo.
         """
         if self.rscript_path:
+            # Ruta configurada a mano: si no existe se dice en el estado,
+            # no se tapa buscando otro R por otro sitio.
             return self.rscript_path if Path(self.rscript_path).is_file() else None
         en_path = shutil.which("Rscript")
         if en_path:
             return en_path
-        portable = self._rscript_portable()
-        if portable.is_file():
-            return str(portable)
+        for portable in (self._rscript_portable(), self._rscript_portable_x64()):
+            if portable.is_file():
+                return str(portable)
         return self._rscript_registro_windows()
 
     def _entorno(self) -> dict[str, str]:
@@ -251,14 +276,22 @@ class MotorRscript:
         """
         rscript = self.buscar_rscript()
         if rscript is None:
+            mensaje = (
+                "R no encontrado en este equipo. El dashboard funciona "
+                "perfecto sin R; solo los elementos «Análisis con R» lo "
+                "necesitan."
+            )
+            if self.rscript_path:
+                mensaje = (
+                    "La ruta de R configurada en ETLMASTER_RSCRIPT no "
+                    f"existe: «{self.rscript_path}». Corrígela en el .env o "
+                    "quita la variable para que la app busque R sola. El "
+                    "dashboard funciona perfecto sin R."
+                )
             return {
                 "disponible": False,
                 "estado": "no_encontrado",
-                "mensaje": (
-                    "R no encontrado en este equipo. El dashboard funciona "
-                    "perfecto sin R; solo los elementos «Análisis con R» lo "
-                    "necesitan."
-                ),
+                "mensaje": mensaje,
                 "version": None,
                 "paquetes_faltantes": [],
                 "arreglo": "instalar_r",
@@ -269,7 +302,7 @@ class MotorRscript:
                 rscript,
                 _PLANTILLA_ESTADO,
                 [",".join(sorted(self.paquetes))],
-                self.tiempo_limite,
+                min(self.tiempo_limite, TIEMPO_LIMITE_ESTADO_SEGUNDOS),
             )
         except ValueError as error:
             return {
@@ -422,7 +455,7 @@ class MotorRscript:
                 filas_r = list(csv.DictReader(archivo))
         filas = [
             {
-                campo_grupo: fila["grupo"],
+                campo_grupo: "sin valor" if fila["grupo"] == "\x01sin valor" else fila["grupo"],
                 f"mediana de {campo_medida}": _numero(fila["mediana"]),
                 "filas": int(float(fila["filas"])),
                 "valores atípicos": int(float(fila["atipicos"])),
@@ -572,6 +605,22 @@ class MotorRscript:
 
 
 def _numero(texto: str) -> int | float:
-    """Convierte un número escrito por R a int o float sin ruido binario."""
-    valor = round(float(texto), 10)
+    """Convierte un número escrito por R a int o float sin ruido binario.
+
+    Raises:
+        ValueError: en lenguaje llano si R devuelve NA/Inf (no se pudo
+            calcular), nunca el error técnico de conversión.
+    """
+    try:
+        valor = round(float(texto), 10)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "R no ha podido calcular ese resultado con estos datos. "
+            "Revisa que la columna sea numérica y tenga valores."
+        ) from None
+    if valor != valor or valor in (float("inf"), float("-inf")):
+        raise ValueError(
+            "R no ha podido calcular ese resultado con estos datos. "
+            "Revisa que la columna sea numérica y tenga valores."
+        )
     return int(valor) if valor.is_integer() else valor

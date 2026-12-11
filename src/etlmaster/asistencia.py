@@ -154,7 +154,8 @@ def sugerir_siguiente(
                 {"columna": columna, "tipo_nuevo": "texto"},
                 "error",
             )
-    for columna, cantidad in analisis["vacios"].items():
+    # La columna con más casos, no la primera: 99 vacíos ganan a 1.
+    for columna, cantidad in sorted(analisis["vacios"].items(), key=lambda par: -par[1]):
         anadir(
             "rellenar_vacios",
             "Rellenar vacíos",
@@ -168,7 +169,7 @@ def sugerir_siguiente(
             {"columnas": [columna]},
         )
         break
-    for columna in analisis["espacios"]:
+    for columna, _cantidad in sorted(analisis["espacios"].items(), key=lambda par: -par[1]):
         anadir(
             "recortar_espacios",
             "Recortar espacios",
@@ -176,7 +177,7 @@ def sugerir_siguiente(
             {"columna": columna},
         )
         break
-    for columna in analisis["dobles"]:
+    for columna, _cantidad in sorted(analisis["dobles"].items(), key=lambda par: -par[1]):
         anadir(
             "quitar_espacios_dobles",
             "Quitar espacios dobles",
@@ -199,7 +200,13 @@ def sugerir_siguiente(
             {"agrupar": [], "medidas": [{"campo": None, "medida": "contar", "nombre": ""}]},
         )
     nombres = {nombre.strip().casefold() for nombre in tabla.nombres()}
-    if not nombres & _IDENTIFICADORES and "id" not in nombres:
+    hay_identificador = bool(nombres & _IDENTIFICADORES) or any(
+        nombre == "uuid"
+        or nombre.startswith(("id_", "identificador", "referencia"))
+        or nombre.endswith("_id")
+        for nombre in nombres
+    )
+    if not hay_identificador:
         anadir(
             "anadir_id",
             "Añadir Id",

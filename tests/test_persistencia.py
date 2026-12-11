@@ -327,26 +327,28 @@ def test_servicio_subir_duplicado_por_nombre_y_por_huella(servicio: Servicio) ->
 
     with pytest.raises(
         ValueError,
-        match="Ya hay una fuente con el mismo contenido en este proyecto "
-        "\\(se subió como «clientes.csv»\\).",
+        match="mismo contenido que la fuente «clientes.csv»",
     ):
         servicio.subir_fuente(proyecto["id"], "otros.csv", CSV_VENTAS)
 
 
-def test_servicio_recargar_conserva_historial_y_rechaza_identico(
+def test_servicio_recargar_conserva_historial_e_identico_consta(
     servicio: Servicio,
 ) -> None:
     proyecto = servicio.crear_proyecto("Ventas")
     fuente = servicio.subir_fuente(proyecto["id"], "clientes.csv", CSV_VENTAS)
 
-    with pytest.raises(ValueError, match="Ese archivo es idéntico a la última carga"):
-        servicio.recargar_fuente(proyecto["id"], fuente["id"], "clientes.csv", CSV_VENTAS)
+    # Idéntico (también renombrado): se vuelve a cargar y consta en el
+    # historial, con aviso de que los datos no han cambiado.
+    detalle = servicio.recargar_fuente(proyecto["id"], fuente["id"], "renombrado.csv", CSV_VENTAS)
+    assert len(detalle["cargas"]) == 2
+    assert "idéntico" in detalle["aviso_recarga"]
 
     detalle = servicio.recargar_fuente(
         proyecto["id"], fuente["id"], "clientes.csv", CSV_VENTAS_NUEVO
     )
     assert detalle["num_filas"] == 4
-    assert len(detalle["cargas"]) == 2
+    assert len(detalle["cargas"]) == 3
     assert detalle["cargas"][0]["num_filas"] == 4  # la más reciente primero
     assert detalle["cargas"][1]["num_filas"] == 3
 

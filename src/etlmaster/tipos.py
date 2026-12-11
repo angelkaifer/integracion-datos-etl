@@ -4,6 +4,7 @@ La carga es en bruto: un valor es ``str | int | float | bool | None`` tal cual
 llegó. La detección de tipos solo avisa; nunca limpia ni reescribe datos.
 """
 
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -283,7 +284,8 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
     if isinstance(valor, int):
         return "entero"
     if isinstance(valor, float):
-        return "numero"
+        # NaN/Infinity no son cantidades: texto, y la fila se aparta.
+        return "numero" if math.isfinite(valor) else "texto"
     if not isinstance(valor, str):
         return "texto"
     texto = valor.strip()
@@ -299,7 +301,11 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
         or _NUMERO_PUNTO_RE.match(texto)
         or _NUMERO_ENTERO_EXP_RE.match(texto)
     ):
-        return "numero"
+        # «1e309» tiene forma de número pero desborda a infinito.
+        try:
+            return "numero" if math.isfinite(_numero_desde_texto(texto)) else "texto"
+        except (ValueError, OverflowError):
+            return "texto"
     if _fecha_valida(texto) is not None:
         return "fecha"
     if _fecha_hora_valida(texto) is not None:
@@ -425,25 +431,49 @@ def aviso_tipos(columnas: list[str], filas: list[dict]) -> dict:
         filas: filas nombre→valor tal cual llegaron.
 
     Returns:
-        ``{"total": int, "detalle": [{"columna": n, "valor": v}, ...]}`` con
-        los valores no vacíos que no encajan (detalle hasta 50). Solo avisa:
-        los datos quedan en bruto.
+        ``{"total": int, "detalle": [...], "columnas": [...]}``. El detalle
+        lleva como mucho 5 ejemplos por columna y ``columnas`` resume cada
+        columna afectada (cuántos valores no encajan de cuántos, el tipo
+        detectado y cuántos ejemplos quedan fuera), para que un archivo con
+        un millón de valores malos no produzca un aviso de un millón de
+        líneas. Solo avisa: los datos quedan en bruto.
     """
     detectadas = detectar_tipos(columnas, filas)
     detalle: list[dict] = []
+    resumen: list[dict] = []
     total = 0
     for columna in detectadas:
         if columna.tipo == "texto":
             continue
+        valores = 0
+        no_encajan = 0
+        ejemplos: list = []
         for fila in filas:
             valor = fila.get(columna.nombre)
             if es_vacio(valor):
                 continue
+            valores += 1
             if not encaja(valor, columna.tipo):
-                total += 1
-                if len(detalle) < 50:
+                no_encajan += 1
+                if len(ejemplos) < 5 and valor not in ejemplos:
+                    ejemplos.append(valor)
                     detalle.append({"columna": columna.nombre, "valor": valor})
-    return {"total": total, "detalle": detalle}
+        if no_encajan:
+            total += no_encajan
+            resumen.append(
+                {
+                    "columna": columna.nombre,
+                    "tipo": columna.tipo,
+                    "no_encajan": no_encajan,
+                    "valores": valores,
+                    "ejemplos": ejemplos,
+                    "restantes": no_encajan - len(ejemplos),
+                    # Ningún valor encaja: la detección ha descuadrado y
+                    # el aviso debe decirlo y sugerir cambiar el tipo.
+                    "columna_entera": no_encajan == valores,
+                }
+            )
+    return {"total": total, "detalle": detalle, "columnas": resumen}
 
 
 def _numero_desde_texto(texto: str) -> int | float:
@@ -519,6 +549,8 @@ def _convertir_numero(valor: Valor, tipo: str) -> int | float:
         numero = _numero_desde_texto(valor.strip())
     else:
         raise ValueError(f"«{valor}» no es un número (por ejemplo, 45,99).")
+    if isinstance(numero, float) and not math.isfinite(numero):
+        raise ValueError(f"«{valor}» es demasiado grande para ser un número usable.")
     if tipo == "entero":
         if isinstance(numero, float):
             if not numero.is_integer():

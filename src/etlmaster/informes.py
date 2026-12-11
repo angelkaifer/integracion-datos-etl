@@ -7,6 +7,7 @@ Los valores vacíos no cuentan en las medidas de campo; los no numéricos
 en una medida numérica se ignoran y se avisan contados.
 """
 
+import math
 from decimal import Decimal
 from statistics import median
 from typing import Any
@@ -255,9 +256,14 @@ def calcular_informe(
 
     filas: list[dict] = []
     ignorados_total = 0
+    desbordados = 0
     for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
         valor, ignorados = _calcular_grupo(grupos[clave], medida, campo_medida, tipo_campo)
         ignorados_total += ignorados
+        if isinstance(valor, float) and not math.isfinite(valor):
+            # Desborda a infinito: vacío con aviso, no un hueco silencioso.
+            valor = None
+            desbordados += 1
         fila = dict(zip(agrupar, clave, strict=True))
         fila[nombre_medida] = valor
         filas.append(fila)
@@ -278,7 +284,14 @@ def calcular_informe(
                 f"de «{campo_medida}» al calcular "
                 f"«{NOMBRES_MEDIDA[medida].lower()}».",
             )
+    if desbordados:
+        avisos = avisos + (
+            "Algún grupo suma cantidades tan grandes que el resultado no "
+            "cabe en un número usable; ese grupo queda vacío.",
+        )
     total: int | float | None = None
     if medida in ("contar", "sumar"):
         total = _normalizar_numero(sum(fila[nombre_medida] or 0 for fila in filas))
+        if isinstance(total, float) and not math.isfinite(total):
+            total = None
     return Tabla(columnas, filas), avisos, total

@@ -1104,7 +1104,15 @@ class RepositorioSql:
         """
         with self.motor.connect() as conexion:
             filas = conexion.execute(
-                select(tabla_copias_informe)
+                select(
+                    tabla_copias_informe.c.id,
+                    tabla_copias_informe.c.informe_id,
+                    tabla_copias_informe.c.proyecto_id,
+                    tabla_copias_informe.c.informe_nombre,
+                    tabla_copias_informe.c.fecha,
+                    tabla_copias_informe.c.destino,
+                    tabla_copias_informe.c.formato,
+                )
                 .where(tabla_copias_informe.c.informe_id == informe_id)
                 .order_by(tabla_copias_informe.c.orden)
             ).all()
@@ -1121,7 +1129,15 @@ class RepositorioSql:
         """
         with self.motor.connect() as conexion:
             filas = conexion.execute(
-                select(tabla_copias_informe)
+                select(
+                    tabla_copias_informe.c.id,
+                    tabla_copias_informe.c.informe_id,
+                    tabla_copias_informe.c.proyecto_id,
+                    tabla_copias_informe.c.informe_nombre,
+                    tabla_copias_informe.c.fecha,
+                    tabla_copias_informe.c.destino,
+                    tabla_copias_informe.c.formato,
+                )
                 .where(
                     tabla_copias_informe.c.proyecto_id == proyecto_id,
                     tabla_copias_informe.c.informe_id.is_(None),

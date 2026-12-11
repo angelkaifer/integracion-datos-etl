@@ -9,7 +9,7 @@
 :root{
   color-scheme:light;
   --consola:#0f2233; --fondo:#eef2f5; --superficie:#fff; --tinta:#16283a;
-  --tinta-suave:#4a5d70; --linea:#d3dde6; --flujo:#0891b2; --flujo-oscuro:#0e7490;
+  --tinta-suave:#4a5d70; --linea:#d3dde6; --borde-control:#64748b; --flujo:#0891b2; --flujo-oscuro:#0e7490;
   --ok:#15803d; --ok-fondo:#dcfce7; --aviso:#b45309; --aviso-fondo:#fef3c7;
   --error:#b91c1c; --error-fondo:#fee2e2; --radio:12px;
   /* Parejas comprobadas con axe-core (WCAG 2.2 AA): el botón principal usa
@@ -27,7 +27,7 @@
   :root{
     color-scheme:dark;
     --consola:#0a1a29; --fondo:#0b1622; --superficie:#132636; --tinta:#e6eef5;
-    --tinta-suave:#a9bfd2; --linea:#2b4c68; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
+    --tinta-suave:#a9bfd2; --linea:#2b4c68; --borde-control:#8fb0c9; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
     --ok:#4ade80; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#3a2a08;
     --error:#fca5a5; --error-fondo:#450a0a;
     --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --foco:#22d3ee;
@@ -44,14 +44,15 @@
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
 button{font:inherit;cursor:pointer}
-input,select,textarea{font:inherit;padding:.45rem .6rem;border:1px solid var(--linea);
-  border-radius:8px;background:var(--superficie);color:var(--tinta)}
+input,select,textarea{max-width:100%;font:inherit;padding:.45rem .6rem;border:1px solid var(--linea);
+  border-radius:8px;background:var(--superficie);color:var(--tinta);border-color:var(--borde-control)}
 :focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+label.boton{cursor:pointer}label.boton:focus-within{outline:3px solid var(--foco);outline-offset:2px}
 .solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .saltar{position:absolute;left:-9999px;top:0;z-index:90;background:var(--superficie);color:var(--tinta);padding:.6rem 1rem;border-radius:0 0 9px 0;font-weight:700}
 .saltar:focus{left:0}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-h1{font-size:1.55rem;margin:.2rem 0 .4rem}
+h1{font-size:1.55rem;margin:.2rem 0 .4rem;overflow-wrap:anywhere}
 h2{font-size:1.15rem;margin:.2rem 0 .6rem}
 h3{font-size:1rem;margin:.8rem 0 .4rem}
 p{margin:.35rem 0}
@@ -74,7 +75,7 @@ nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:700}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
-.franja{background:var(--superficie);border-bottom:1px solid var(--linea);
+.franja{overflow-wrap:anywhere;background:var(--superficie);border-bottom:1px solid var(--linea);
   padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--tinta-suave)}
 .franja strong{color:var(--tinta)}
 .franja .con-errores{color:var(--error);font-weight:700}
@@ -83,14 +84,14 @@ nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
 main{max-width:1440px;margin:0 auto;padding:1.2rem 1rem 3rem}
 section.etapa{display:none}
 section.etapa.visible{display:block}
-.tarjeta{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
+.tarjeta{overflow-wrap:anywhere;background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
   padding:1rem 1.1rem;margin:.8rem 0;box-shadow:0 1px 2px var(--sombra)}
 .rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:1rem}
 .rejilla .tarjeta{margin:0}
 .boton{background:var(--boton-fondo);color:#fff;border:0;border-radius:9px;padding:.55rem 1rem;
   font-weight:700}
 .boton:hover{background:var(--boton-fondo-hover)}
-.boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--linea)}
+.boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--borde-control)}
 .boton.secundario:hover{border-color:var(--flujo);color:var(--flujo-oscuro)}
 .boton.verde{background:#15803d}
 .boton.peligro{background:var(--superficie);color:var(--error);border:1px solid var(--error)}
@@ -103,12 +104,12 @@ section.etapa.visible{display:block}
 .campo{margin:.55rem 0}
 .campo label{display:block;font-weight:600;margin-bottom:.25rem}
 .campo .ayuda{color:var(--tinta-suave);font-size:.88rem;margin-top:.2rem}
-.chip{display:inline-block;background:var(--chip-fondo);color:var(--flujo-oscuro);border-radius:999px;
+.chip{overflow-wrap:anywhere;display:inline-block;background:var(--chip-fondo);color:var(--flujo-oscuro);border-radius:999px;
   padding:.12rem .6rem;margin:.12rem .2rem .12rem 0;font-size:.86rem;font-weight:600}
 .chip .tipo{font-weight:400;color:var(--tinta-suave)}
 .etiqueta{display:inline-block;border-radius:6px;padding:.08rem .5rem;font-size:.8rem;
   font-weight:700;background:var(--chip-fondo);color:var(--flujo-oscuro);text-transform:uppercase}
-.aviso-caja{background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);
+.aviso-caja{overflow-wrap:anywhere;background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);
   border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
 .error-caja{background:var(--error-fondo);border:1px solid var(--error-borde);color:var(--error);
   border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
@@ -116,12 +117,14 @@ table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
 table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.5rem .65rem;
   position:sticky;top:0}
 table.datos th .suave{color:#c7d8e5;font-weight:400}
-table.datos td{border-bottom:1px solid var(--linea);padding:.42rem .65rem;vertical-align:top}
+table.datos td{border-bottom:1px solid var(--linea);padding:.42rem .65rem;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
+table.datos th{overflow-wrap:anywhere;max-width:340px}
 table.datos tr:nth-child(even) td{background:var(--fila-alt)}
 table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:700}
 .tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:10px;max-height:480px}
 details{margin:.6rem 0}
-summary{cursor:pointer;font-weight:700;color:var(--error)}
+summary{cursor:pointer;font-weight:700}
+details.errores summary{color:var(--error)}
 .cerrada{opacity:.75}
 .cerrada .pronto{color:var(--tinta-suave);font-style:italic}
 ul.limpia{list-style:none;padding:0;margin:.4rem 0}
@@ -167,12 +170,12 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   padding:.35rem 0;min-height:24px;color:var(--tinta)}
 .grupo-menu ul{list-style:none;margin:.25rem 0;padding:0}
 .grupo-menu li button{background:none;border:0;width:100%;text-align:left;
-  padding:.38rem .45rem;border-radius:7px;color:var(--tinta)}
+  padding:.38rem .45rem;border-radius:7px;color:var(--tinta);min-height:36px}
 .grupo-menu li button:hover{background:var(--chip-fondo)}
 .grupo-menu .icono{display:inline-block;min-width:1.5em;margin-right:.4em;color:var(--flujo-oscuro)}
 .boton-salida{width:100%;margin-top:.8rem}
 .lienzo-envoltura{background:var(--superficie);border:1px solid var(--linea);
-  border-radius:var(--radio);overflow:auto;height:640px;position:relative;min-width:0}
+  border-radius:var(--radio);overflow:auto;height:min(640px,70vh);position:relative;min-width:0}
 .lienzo{position:relative;width:2600px;height:1800px;
   background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
   background-size:26px 26px}
@@ -197,7 +200,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .nodo.salida{border-color:var(--ok)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
-  padding:.3rem .9rem;min-width:44px;min-height:24px;cursor:crosshair;touch-action:none}
+  padding:.3rem .9rem;min-width:44px;min-height:32px;cursor:crosshair;touch-action:none}
 .nodo .enviar{margin-top:.5rem}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
@@ -218,7 +221,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .menu-contextual button{display:block;width:100%;text-align:left;background:none;border:0;
   padding:.5rem .7rem;border-radius:7px}
 .menu-contextual button:hover{background:var(--chip-fondo)}
-dialog{border:1px solid var(--linea);border-radius:14px;padding:1.2rem 1.3rem;
+dialog{background:var(--superficie);border:1px solid var(--linea);border-radius:14px;padding:1.2rem 1.3rem;
   max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
   color:var(--tinta)}
 dialog::backdrop{background:var(--velo)}
@@ -515,7 +518,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
     <div id="lista-fuentes"></div>
     <div class="tarjeta" id="ver-datos-fuente" hidden>
       <div class="panel-cabecera">
-        <h2 id="ver-datos-titulo">Datos</h2>
+        <h2 id="ver-datos-titulo" tabindex="-1">Datos</h2>
         <span class="suave" id="ver-datos-contador"></span>
         <button type="button" class="boton secundario cerrar" id="ver-datos-cerrar">Cerrar</button>
       </div>
@@ -525,7 +528,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <button type="submit" class="boton secundario">Ver filas</button>
       </form>
       <div class="mensaje" id="mensaje-ver-datos" role="status"></div>
-      <div class="tabla-envoltura" id="ver-datos-tabla" style="margin-top:.7rem"></div>
+      <div class="tabla-envoltura" id="ver-datos-tabla" style="margin-top:.7rem" tabindex="0" role="region" aria-label="Tabla de datos de la fuente"></div>
     </div>
   </section>
 
@@ -576,7 +579,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
     </div>
     <div class="tarjeta panel-inferior" id="panel-nodo">
       <div class="panel-cabecera">
-        <h2 id="panel-titulo">Datos del nodo</h2>
+        <h2 id="panel-titulo" tabindex="-1">Datos del nodo</h2>
         <span class="suave" id="panel-contador"></span>
         <button type="button" class="boton secundario cerrar" id="panel-cerrar"
           aria-label="Cerrar el panel de datos">× Cerrar</button>
@@ -604,7 +607,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <button type="submit" class="boton secundario">Buscar</button>
         <button type="button" class="boton secundario" id="limpiar-busqueda">Ver todo</button>
       </form>
-      <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem"></div>
+      <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem" tabindex="0" role="region" aria-label="Tabla de datos de la salida"></div>
       <h3>Qué puedes hacer con esta salida</h3>
       <p class="suave">Varias cosas a la vez sobre el mismo resultado, sin duplicar
         la salida: descárgala, expórtala a una base de datos y, si quieres, añade
@@ -917,9 +920,11 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         informes. Todo en tu equipo, en español llano.</p>
       <p class="suave">Versión <span id="version-herramientas">0.7.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
-      <p class="suave">Puedes cambiarlo con la variable de entorno
-        <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
-        un número N = conservar las N cargas más recientes por fuente).</p>
+      <details><summary class="suave">Opción avanzada: limitar el historial</summary>
+        <p class="suave">Puedes cambiarlo con la variable de entorno
+          <span class="mono">ETLMASTER_RETENCION_CARGAS</span> en el archivo
+          <span class="mono">.env</span> (0 = conservar todas; un número N =
+          conservar las N cargas más recientes por fuente).</p></details>
     </div>
     <div class="tarjeta">
       <h2>R para análisis estadístico</h2>
@@ -1041,6 +1046,13 @@ function valorCelda(valor) {
   if (typeof valor === "object") return JSON.stringify(valor);
   return String(valor);
 }
+function mensajeFuente(fuenteId, texto, tipo) {
+  const caja = document.querySelector(
+    '[data-mensaje-fuente="' + CSS.escape(String(fuenteId)) + '"]');
+  if (!caja) return;
+  caja.textContent = texto || "";
+  caja.className = "mensaje" + (texto ? " " + (tipo || "exito") : "");
+}
 function mensaje(id, texto, tipo) {
   const caja = $(id);
   if (!caja) return;
@@ -1048,7 +1060,27 @@ function mensaje(id, texto, tipo) {
   caja.className = "mensaje" + (texto ? " " + (tipo || "exito") : "");
 }
 async function api(ruta, opciones) {
-  const respuesta = await fetch(ruta, opciones || {});
+  const opts = Object.assign({}, opciones || {});
+  let temporizador = null;
+  if (opts.timeout_ms) {
+    const control = new AbortController();
+    opts.signal = control.signal;
+    temporizador = setTimeout(() => control.abort(), opts.timeout_ms);
+    delete opts.timeout_ms;
+  }
+  let respuesta;
+  try {
+    respuesta = await fetch(ruta, opts);
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      throw new Error("La comprobación ha tardado demasiado y se ha detenido. " +
+        "Inténtalo de nuevo; si sigue pasando, revisa que la aplicación " +
+        "sigue en marcha en este equipo.");
+    }
+    throw error;
+  } finally {
+    if (temporizador) clearTimeout(temporizador);
+  }
   if (respuesta.status === 204) return null;
   const datos = await respuesta.json().catch(() => null);
   if (!respuesta.ok) {
@@ -1071,6 +1103,23 @@ const NOMBRE_TIPO = {
   telefono: "teléfono", si_no: "sí o no", url: "dirección web", lista: "lista",
 };
 const nombreTipo = (tipo) => NOMBRE_TIPO[tipo] || tipo;
+const plural = (n, singular, plural_) => n + " " + (n === 1 ? singular : plural_);
+const recortar = (texto, maximo) => {
+  const t = String(texto);
+  return t.length > maximo ? t.slice(0, maximo) + "…" : t;
+};
+function bloquearDobleEnvio(formulario) {
+  if (formulario.dataset.enviando) return null;
+  formulario.dataset.enviando = "1";
+  formulario.setAttribute("aria-busy", "true");
+  const boton = formulario.querySelector('[type="submit"]');
+  if (boton) boton.disabled = true;
+  return () => {
+    delete formulario.dataset.enviando;
+    formulario.removeAttribute("aria-busy");
+    if (boton) boton.disabled = false;
+  };
+}
 function anunciar(texto) { const zona = $("anuncio"); if (zona) zona.textContent = texto; }
 function desplazarA(elemento) {
   const suave = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1082,7 +1131,7 @@ function tablaHtml(columnas, filas) {
   }
   let html = '<table class="datos"><thead><tr>';
   for (const columna of columnas) {
-    html += "<th>" + escapar(columna.nombre) +
+    html += '<th scope="col">' + escapar(columna.nombre) +
       (columna.tipo ? ' <span class="suave">(' + escapar(nombreTipo(columna.tipo)) + ")</span>" : "") +
       "</th>";
   }
@@ -1123,6 +1172,8 @@ function mostrarEtapa(etapa) {
     boton.disabled = !estado.proyectoId && boton.dataset.etapa !== "herramientas";
   }
   pintarFranja();
+  document.title = NOMBRES_ETAPA[etapa] +
+    (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
@@ -1176,8 +1227,9 @@ async function cargarProyectos() {
   }
   lista.innerHTML = '<ul class="limpia">' + proyectos.map((p) =>
     "<li><strong>" + escapar(p.nombre) + '</strong> <span class="suave">· ' +
-    (p.num_fuentes || 0) + " fuentes · " + (p.num_nodos || 0) + " nodos · " +
-    (p.num_salidas || 0) + " salidas · creado el " + escapar(fechaLegible(p.creado_en)) +
+    plural(p.num_fuentes || 0, "fuente", "fuentes") + " · " +
+    plural(p.num_nodos || 0, "nodo", "nodos") + " · " +
+    plural(p.num_salidas || 0, "salida", "salidas") + " · creado el " + escapar(fechaLegible(p.creado_en)) +
     '</span><span class="fila-botones">' +
     '<button type="button" class="boton" data-abrir="' + escapar(p.id) + '">Abrir proyecto</button>' +
     '<button type="button" class="boton peligro" data-eliminar-proyecto="' + escapar(p.id) +
@@ -1209,6 +1261,8 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const nombre = $("nombre-proyecto").value.trim();
   if (!nombre) return;
+  const desbloquear = bloquearDobleEnvio(evento.target);
+  if (!desbloquear) return;
   try {
     const proyecto = await apiJson("/api/proyectos", "POST", { nombre });
     $("nombre-proyecto").value = "";
@@ -1216,6 +1270,7 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
     await cargarProyectos();
     await abrirProyecto(proyecto.id);
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+  finally { desbloquear(); }
 });
 async function abrirProyecto(id) {
   estado.proyectoId = id;
@@ -1289,18 +1344,41 @@ function pintarFuentes() {
     return;
   }
   zona.innerHTML = fuentes.map((fuente) => {
+    const resumenAviso = (fuente.aviso && fuente.aviso.columnas) || [];
     const aviso = fuente.aviso && fuente.aviso.total > 0
       ? '<div class="aviso-caja">⚠ ' + fuente.aviso.total +
         (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan") +
         " con el tipo detectado de su columna. No se ha tocado nada y nada ha quedado fuera: se corrige en el lienzo." +
-        (fuente.aviso.detalle && fuente.aviso.detalle.length
-          ? "<ul>" + fuente.aviso.detalle.map((d) => "<li>«" + escapar(valorCelda(d.valor)) +
-            "» en la columna «" + escapar(d.columna) + "»</li>").join("") + "</ul>" : "") +
+        (resumenAviso.length
+          ? "<ul>" + resumenAviso.map((c) => {
+              const ejemplos = (c.ejemplos || []).map((v) =>
+                "«" + escapar(recortar(valorCelda(v), 60)) + "»").join(", ");
+              let texto = "<li>En la columna «" + escapar(c.columna) + "» (tipo detectado: " +
+                escapar(nombreTipo(c.tipo)) + ") no encajan " + c.no_encajan +
+                " de " + c.valores + " valores" +
+                (ejemplos ? ": " + ejemplos : "") +
+                (c.restantes > 0 ? " y " + c.restantes + " más" : "") + ".";
+              if (c.columna_entera) {
+                texto += " Ningún valor encaja con el tipo detectado, así que " +
+                  "probablemente no es el tipo de esta columna: cámbialo en el " +
+                  "lienzo con «Cambiar el tipo».";
+              } else if (c.no_encajan * 2 > c.valores) {
+                texto += " La mayoría no encaja: quizá el tipo detectado no " +
+                  "es el de esta columna; revísalo en el lienzo.";
+              }
+              return texto + "</li>";
+            }).join("") + "</ul>"
+          : (fuente.aviso.detalle && fuente.aviso.detalle.length
+            ? "<ul>" + fuente.aviso.detalle.slice(0, 5).map((d) => "<li>«" +
+              escapar(valorCelda(d.valor)) + "» en la columna «" +
+              escapar(d.columna) + "»</li>").join("") + "</ul>" : "")) +
         '<div class="fila-botones">' +
         '<button type="button" class="boton secundario" data-corregir-fuente="' +
         escapar(fuente.id) + '" data-accion="quitar_filas_con_errores">' +
         "Quitar las filas con errores</button>" +
-        Array.from(new Set((fuente.aviso.detalle || []).map((d) => d.columna)))
+        Array.from(new Set(resumenAviso.length
+          ? resumenAviso.map((c) => c.columna)
+          : (fuente.aviso.detalle || []).map((d) => d.columna)))
           .map((columna) =>
             '<button type="button" class="boton secundario" data-corregir-fuente="' +
             escapar(fuente.id) + '" data-accion="cambiar_tipo" data-columna="' +
@@ -1309,7 +1387,7 @@ function pintarFuentes() {
       : "";
     const cargas = (fuente.cargas || []).map((carga) =>
       "<li>" + escapar(fechaLegible(carga.fecha)) + " · " + carga.num_filas +
-      " filas" + (carga.aviso_total ? " · ⚠ " + carga.aviso_total + " avisos" : "") + "</li>"
+      " filas" + (carga.aviso_total ? " · ⚠ " + plural(carga.aviso_total, "aviso", "avisos") : "") + "</li>"
     ).join("");
     const origen = etiquetaOrigen(fuente);
     const detalle = textoDetalleFuente(fuente);
@@ -1333,7 +1411,7 @@ function pintarFuentes() {
       '" data-nombre="' + escapar(fuente.nombre) + '">Ver datos</button>' +
       (esArchivo
         ? '<label class="boton secundario" style="display:inline-block">Volver a cargar' +
-          '<input type="file" accept=".csv,.json,.xlsx" hidden data-recargar="' +
+          '<input type="file" accept=".csv,.json,.xlsx" class="solo-lector" data-recargar="' +
           escapar(fuente.id) + '"></label>'
         : "") +
       '<button type="button" class="boton peligro" data-eliminar-fuente="' + escapar(fuente.id) +
@@ -1349,20 +1427,23 @@ function pintarFuentes() {
   zona.querySelectorAll("[data-recargar]").forEach((entrada) =>
     entrada.addEventListener("change", async () => {
       if (!entrada.files.length) return;
+      const fuenteId = entrada.dataset.recargar;
       const datos = new FormData();
       datos.append("archivo", entrada.files[0]);
       try {
         const recargada = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-          "/fuentes/" + encodeURIComponent(entrada.dataset.recargar) + "/recargar",
+          "/fuentes/" + encodeURIComponent(fuenteId) + "/recargar",
           { method: "POST", body: datos });
         await cargarLlegada();
-        const avisosRecarga = [recargada.aviso_esquema]
+        const avisosRecarga = [recargada.aviso_recarga, recargada.aviso_esquema]
           .concat(recargada.avisos_archivo || []).filter(Boolean).join(" ");
-        mensaje("mensaje-subida", "Archivo vuelto a cargar correctamente: " +
+        const texto = "Archivo vuelto a cargar correctamente: " +
           "la carga nueva queda en el historial y la anterior se conserva." +
-          (avisosRecarga ? " " + avisosRecarga : ""),
-          avisosRecarga ? "aviso-msg" : "exito");
-      } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+          (avisosRecarga ? " " + avisosRecarga : "");
+        mensajeFuente(fuenteId, texto, avisosRecarga ? "aviso-msg" : "exito");
+      } catch (error) {
+        mensajeFuente(fuenteId, error.message, "fallo");
+      }
       entrada.value = "";
     }));
   zona.querySelectorAll("[data-eliminar-fuente]").forEach((boton) =>
@@ -1384,6 +1465,8 @@ $("formulario-subida").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const entrada = $("archivo-subida");
   if (!entrada.files.length) return;
+  const desbloquear = bloquearDobleEnvio(evento.target);
+  if (!desbloquear) return;
   const datos = new FormData();
   datos.append("archivo", entrada.files[0]);
   try {
@@ -1395,6 +1478,7 @@ $("formulario-subida").addEventListener("submit", async (evento) => {
     mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía." +
       (avisos ? " " + avisos : ""), avisos ? "aviso-msg" : "exito");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+  finally { desbloquear(); }
 });
 /* ---------- 1 · Llegada: base de datos ---------- */
 function tipoBaseDatosElegido() {
@@ -1575,7 +1659,7 @@ $("api-vista-previa").addEventListener("click", async () => {
       ? filas.length : previa.total;
     $("api-previa").innerHTML = '<p class="suave">Primeras ' +
       Math.min(filas.length, 5) + " filas de " + total + " en total:</p>" +
-      '<div class="tabla-envoltura tabla-pequena">' +
+      '<div class="tabla-envoltura tabla-pequena" tabindex="0" role="region" aria-label="Tabla de datos">' +
       tablaHtml(previa.columnas || [], filas.slice(0, 5)) + "</div>";
     mensaje("mensaje-api",
       "Vista previa lista correctamente. Si es lo que buscabas, pulsa «Cargar».", "exito");
@@ -1728,14 +1812,18 @@ $("formulario-sheets").addEventListener("submit", async (evento) => {
 });
 
 async function verDatosFuente(fuenteId, nombre) {
+  const token = (estado.tokenVerDatos = (estado.tokenVerDatos || 0) + 1);
   estado.fuenteViendo = fuenteId;
   $("ver-datos-fuente").hidden = false;
+  desplazarA($("ver-datos-fuente"));
+  $("ver-datos-titulo").focus({ preventScroll: true });
   $("ver-datos-titulo").textContent = "Datos de " + (nombre || "la fuente") + " (en bruto)";
   const limite = Math.max(1, parseInt($("filas-a-ver").value, 10) || 100);
   try {
     const datos = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/fuentes/" + encodeURIComponent(fuenteId) + "/filas?limite=" + limite + "&desde=0");
-    $("ver-datos-contador").textContent = "viendo " + datos.mostrando + " filas de " + datos.total;
+    if (token !== estado.tokenVerDatos) return; // llegó una elección más nueva
+    $("ver-datos-contador").textContent = "viendo " + plural(datos.mostrando, "fila", "filas") + " de " + datos.total;
     $("ver-datos-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
     mensaje("mensaje-ver-datos", "", "exito");
   } catch (error) { mensaje("mensaje-ver-datos", error.message, "fallo"); }
@@ -1818,12 +1906,12 @@ function posicionLibre() {
   const columnas = Math.max(1, Math.floor((envoltura.clientWidth - 48) / 250));
   for (let intento = 0; intento < 400; intento++) {
     const x = baseX + (intento % columnas) * 250;
-    const y = baseY + Math.floor(intento / columnas) * 130;
+    const y = baseY + Math.floor(intento / columnas) * 185;
     const choca = estado.flujo.nodos.some((n) =>
-      Math.abs(n.x - x) < 240 && Math.abs(n.y - y) < 120);
+      Math.abs(n.x - x) < 240 && Math.abs(n.y - y) < 175);
     if (!choca) return { x, y };
   }
-  return { x: baseX, y: baseY + estado.flujo.nodos.length * 130 };
+  return { x: baseX, y: baseY + estado.flujo.nodos.length * 185 };
 }
 function mostrarNodoNuevo(nodo) {
   const envoltura = $("lienzo-envoltura");
@@ -1873,9 +1961,15 @@ $("boton-anadir-salida").addEventListener("click", async () => {
 
 function clonFlujo() { return JSON.parse(JSON.stringify(estado.flujo)); }
 function actualizarBotonesHistorial() {
-  $("boton-deshacer").disabled = estado.indiceHistorial <= 0;
-  $("boton-rehacer").disabled =
+  const deshacer = $("boton-deshacer");
+  const rehacer = $("boton-rehacer");
+  const enfocado = document.activeElement;
+  deshacer.disabled = estado.indiceHistorial <= 0;
+  rehacer.disabled =
     estado.indiceHistorial >= estado.historialFlujo.length - 1;
+  // Deshabilitar el botón enfocado manda el foco a BODY: se pasa al otro.
+  if (enfocado === deshacer && deshacer.disabled && !rehacer.disabled) rehacer.focus();
+  if (enfocado === rehacer && rehacer.disabled && !deshacer.disabled) deshacer.focus();
 }
 function reiniciarHistorial() {
   estado.historialFlujo = [clonFlujo()];
@@ -1935,7 +2029,10 @@ function detalleNodo(nodo) {
         " · " + fuente.num_filas + " filas"
       : "Fuente";
   }
-  if (nodo.tipo === "salida") return "Salida · lista para exportar";
+  if (nodo.tipo === "salida") {
+    const conectada = estado.flujo.conexiones.some((c) => c.destino_id === nodo.id);
+    return conectada ? "Salida · lista para exportar" : "Salida · sin conectar todavía";
+  }
   const accion = accionDe(nodo.accion);
   return accion ? escapar(accion.nombre) : escapar(nodo.accion || "");
 }
@@ -1971,8 +2068,9 @@ function pintarLienzo() {
   $("lienzo-vacio").hidden = estado.flujo.nodos.length > 0;
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
-  $("resumen-lienzo").textContent = fuentes + " fuentes · " +
-    estado.flujo.nodos.length + " nodos · " + salidas + " salidas";
+  $("resumen-lienzo").textContent = plural(fuentes, "fuente", "fuentes") + " · " +
+    plural(estado.flujo.nodos.length, "nodo", "nodos") + " · " +
+    plural(salidas, "salida", "salidas");
   pintarBarraConexion();
 }
 function centroSalida(nodo) {
@@ -2087,8 +2185,9 @@ function prepararNodo(elemento, nodo) {
     } else if (flechas[evento.key]) {
       evento.preventDefault();
       const paso = evento.shiftKey ? 50 : 10;
-      nodo.x = Math.max(0, nodo.x + flechas[evento.key][0] * paso);
-      nodo.y = Math.max(0, nodo.y + flechas[evento.key][1] * paso);
+      nodo.x = Math.min(2600 - 240, Math.max(0, nodo.x + flechas[evento.key][0] * paso));
+      nodo.y = Math.min(1800 - 190, Math.max(0, nodo.y + flechas[evento.key][1] * paso));
+      elemento.scrollIntoView({ block: "nearest", inline: "nearest" });
       elemento.style.left = nodo.x + "px";
       elemento.style.top = nodo.y + "px";
       pintarConexiones();
@@ -2208,8 +2307,8 @@ function mostrarSelectorSalida(origen, destino, x, y, conTeclado) {
   const selector = document.createElement("div");
   selector.className = "selector-salida";
   selector.id = "selector-salida";
-  selector.style.left = Math.min(x, window.innerWidth - 320) + "px";
-  selector.style.top = Math.min(y, window.innerHeight - 240) + "px";
+  selector.style.left = Math.max(8, Math.min(x, window.innerWidth - 320)) + "px";
+  selector.style.top = Math.max(8, Math.min(y, window.innerHeight - 280)) + "px";
   selector.setAttribute("role", "dialog");
   selector.setAttribute("aria-label",
     "¿Qué salida conectas desde " + origen.nombre + " hasta " + destino.nombre + "?");
@@ -2221,6 +2320,12 @@ function mostrarSelectorSalida(origen, destino, x, y, conTeclado) {
     '<span class="suave">las filas con errores</span></button>' +
     '<button type="button" data-salida="">Cancelar</button>';
   document.body.appendChild(selector);
+  // Encajar con el tamaño real: en ventana pequeña no debe salirse.
+  const rectSelector = selector.getBoundingClientRect();
+  selector.style.left = Math.max(8,
+    Math.min(x, window.innerWidth - rectSelector.width - 8)) + "px";
+  selector.style.top = Math.max(8,
+    Math.min(y, window.innerHeight - rectSelector.height - 8)) + "px";
   selector.querySelectorAll("[data-salida]").forEach((boton) =>
     boton.addEventListener("click", () => {
       const salida = boton.dataset.salida;
@@ -2297,8 +2402,8 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", "Acciones del nodo " + nodo.nombre);
   menu._nodo = nodo;
-  menu.style.left = Math.min(x, window.innerWidth - 200) + "px";
-  menu.style.top = Math.min(y, window.innerHeight - 180) + "px";
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 200)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 200)) + "px";
   menu.innerHTML =
     '<button type="button" data-op="editar">Editar</button>' +
     '<button type="button" data-op="ver">Ver datos</button>' +
@@ -2306,6 +2411,11 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
     (nodo.tipo !== "fuente"
       ? '<button type="button" data-op="eliminar">Eliminar</button>' : "");
   document.body.appendChild(menu);
+  const rectMenu = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8,
+    Math.min(x, window.innerWidth - rectMenu.width - 8)) + "px";
+  menu.style.top = Math.max(8,
+    Math.min(y, window.innerHeight - rectMenu.height - 8)) + "px";
   menu.querySelectorAll("[data-op]").forEach((boton) =>
     boton.addEventListener("click", async () => {
       const op = boton.dataset.op;
@@ -2832,8 +2942,11 @@ function htmlBotonesAccion(lista, clase, titulo) {
     "</div>";
 }
 async function abrirPanel(nodo) {
+  const token = (estado.tokenPanel = (estado.tokenPanel || 0) + 1);
   const panel = $("panel-nodo");
   panel.classList.add("visible");
+  desplazarA(panel);
+  $("panel-titulo").focus({ preventScroll: true });
   $("panel-titulo").textContent = nodo.nombre;
   $("panel-contador").textContent = "Cargando…";
   $("panel-contenido").innerHTML = "";
@@ -2841,14 +2954,16 @@ async function abrirPanel(nodo) {
   try {
     const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/nodos/" + encodeURIComponent(nodo.id) + "/vista-previa?limite=15");
-    $("panel-contador").textContent = "viendo " + vista.mostrando + " filas de " + vista.total +
-      (vista.total_filas_error ? " · " + vista.total_filas_error + " filas con errores" : "") +
+    if (token !== estado.tokenPanel) return;
+    $("panel-contador").textContent = "viendo " + plural(vista.mostrando, "fila", "filas") +
+      " de " + vista.total +
+      (vista.total_filas_error ? " · " + plural(vista.total_filas_error, "fila", "filas") + " con errores" : "") +
       (vista.descartadas ? " · " + vista.descartadas + " descartadas" : "");
     let html = (vista.avisos || []).map((aviso) =>
       '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
     html += '<div class="tabla-envoltura">' + tablaHtml(vista.columnas, vista.filas) + "</div>";
     if (vista.filas_error && vista.filas_error.length) {
-      html += "<details><summary>Ver las " + vista.total_filas_error +
+      html += '<details class="errores"><summary>Ver las ' + vista.total_filas_error +
         " filas con errores</summary>" +
         '<div class="tabla-envoltura"><table class="datos"><thead><tr>' +
         (vista.columnas || []).map((c) => "<th>" + escapar(c.nombre) + "</th>").join("") +
@@ -2930,6 +3045,7 @@ function pintarSalidas() {
     }));
 }
 async function verSalida(salida, buscar) {
+  const token = (estado.tokenSalida = (estado.tokenSalida || 0) + 1);
   estado.salidaElegida = salida.id;
   $("detalle-salida").hidden = false;
   $("detalle-salida-titulo").textContent = salida.nombre;
@@ -2948,6 +3064,7 @@ async function verSalida(salida, buscar) {
   try {
     const datos = await api(base + "?limite=100&desde=0&buscar=" +
       encodeURIComponent(buscar || ""));
+    if (token !== estado.tokenSalida) return;
     $("detalle-salida-contador").textContent = "viendo " + datos.mostrando +
       " filas de " + datos.total + (buscar ? " que coinciden con «" + buscar + "»" : "");
     $("detalle-salida-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
@@ -3552,6 +3669,8 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
   }
   const medida = $("informe-medida").value;
   const editando = estado.informeEditando;
+  const desbloquear = bloquearDobleEnvio(evento.target);
+  if (!desbloquear) return;
   try {
     await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes" +
       (editando ? "/" + encodeURIComponent(editando) : ""),
@@ -3570,6 +3689,7 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
       editando ? "Informe editado correctamente." : "Informe añadido correctamente.",
       "exito");
   } catch (error) { mensaje("mensaje-formulario-informe", error.message, "fallo"); }
+  finally { desbloquear(); }
 });
 
 /* Copia congelada de un informe a base de datos */
@@ -3768,11 +3888,26 @@ function pintarEstadoR(estadoR) {
   }
 }
 async function cargarEstadoR() {
+  const boton = $("comprobar-r");
+  // Respuesta visible siempre: primero «comprobando», después el estado
+  // o el motivo llano si tarda demasiado o falla.
+  $("estado-r").textContent = "Comprobando si R está en este equipo…";
+  mensaje("mensaje-r", "", "exito");
+  const teniaFoco = boton && document.activeElement === boton;
+  if (boton) boton.disabled = true;
   try {
-    pintarEstadoR(await api("/api/r/estado"));
+    pintarEstadoR(await api("/api/r/estado", { timeout_ms: 25000 }));
   } catch (error) {
     $("estado-r").textContent =
-      "No se ha podido comprobar si R está en este equipo: " + error.message;
+      "No se ha podido comprobar si R está en este equipo: " + error.message +
+      " El dashboard funciona perfecto sin R; puedes volver a comprobarlo " +
+      "o instalar R desde aquí.";
+    $("instalar-r").hidden = false;
+  } finally {
+    if (boton) {
+      boton.disabled = false;
+      if (teniaFoco) boton.focus({ preventScroll: true });
+    }
   }
 }
 $("comprobar-r").addEventListener("click", cargarEstadoR);

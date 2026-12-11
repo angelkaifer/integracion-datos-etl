@@ -1104,7 +1104,14 @@ def _valor_para_escribir(valor: Any, tipo_columna: str, tipo_id: str, columna: s
                 return valor
             return convertir(valor, "texto")
         if tipo_columna in ("entero", "numero"):
-            return convertir(valor, tipo_columna)
+            numero = convertir(valor, tipo_columna)
+            if isinstance(numero, int) and not -(2**63) <= numero < 2**63:
+                raise ValueError(
+                    "es un entero demasiado grande para una columna de "
+                    "base de datos (máximo 19 cifras). Cambia el tipo de "
+                    "la columna a texto si es un código, no una cantidad."
+                )
+            return numero
         if tipo_columna in ("si_no", "booleano"):
             si_no = convertir(valor, "si_no")
             if si_no is None:

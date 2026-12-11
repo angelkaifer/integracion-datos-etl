@@ -1115,6 +1115,21 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
     indice = _indice_secundaria(secundaria, clave_secundaria)
+    # Claves repetidas en las dos tablas multiplican filas: se estima el
+    # resultado antes de generarlo y se para en llano si explota.
+    estimadas = 0
+    for fila in principal.filas:
+        clave_union = _clave_union(fila.get(clave_principal))
+        encontradas = indice.get(clave_union, []) if clave_union else []
+        estimadas += len(encontradas) if encontradas else (1 if modo == "izquierda" else 0)
+        if estimadas > 2_000_000:
+            raise ValueError(
+                "Esta unión generaría más de 2.000.000 de filas porque la "
+                f"clave «{clave_principal}» se repite mucho en las dos "
+                "tablas y cada coincidencia crea una fila. Revisa que la "
+                "clave sea la correcta o quita antes las filas repetidas "
+                "con «Quitar filas repetidas»."
+            )
     filas: list[dict] = []
     coincidencias = 0
     for fila in principal.filas:
@@ -1439,6 +1454,8 @@ def _calculadora(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         return variable
 
     texto_python = _COLUMNA_EN_EXPRESION_RE.sub(_sustituir, expresion)
+    # Coma decimal española: «[importe] * 1,21» vale igual que 1.21.
+    texto_python = re.sub(r"(\d),(\d)", r"\1.\2", texto_python)
     if "[" in texto_python or "]" in texto_python:
         raise ValueError("Revisa los corchetes de la expresión: [columna].")
     try:
@@ -1666,7 +1683,10 @@ def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
     if isinstance(valor, bool):
         return (0, Decimal(int(valor)), "")
     if isinstance(valor, int | float):
-        return (0, Decimal(str(valor)), "")
+        try:
+            return (0, Decimal(str(valor)), "")
+        except Exception:
+            return (1, cero, str(valor).casefold())
     return (1, cero, str(valor).casefold())
 
 

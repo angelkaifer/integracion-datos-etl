@@ -190,19 +190,20 @@ def test_limite_fuera_de_rango_es_422(cliente, proyecto):
 
 
 def test_recargar_fuente_historial(cliente, proyecto):
-    """Recargar añade carga al historial; el mismo contenido se rechaza."""
+    """Recargar añade carga al historial; el idéntico también consta."""
     fuente = _subir_clientes(cliente, proyecto["id"])
     url = f"/api/proyectos/{proyecto['id']}/fuentes/{fuente['id']}/recargar"
 
     identico = cliente.post(url, files={"archivo": ("clientes.csv", CLIENTES, "text/csv")})
-    assert identico.status_code == 400
+    assert identico.status_code == 200, identico.text
+    assert "idéntico" in identico.json()["aviso_recarga"]
 
     nuevo = CLIENTES + b"Elena Sanz,elena@example.com,30\n"
     respuesta = cliente.post(url, files={"archivo": ("clientes.csv", nuevo, "text/csv")})
     assert respuesta.status_code == 200, respuesta.text
     detalle = respuesta.json()
     assert detalle["num_filas"] == 4
-    assert len(detalle["cargas"]) == 2
+    assert len(detalle["cargas"]) == 3
     assert detalle["cargas"][0]["num_filas"] == 4
 
 

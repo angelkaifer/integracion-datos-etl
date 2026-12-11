@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
 
@@ -112,7 +112,7 @@ def _cliente(
     return httpx.Client(
         headers=cabeceras,
         timeout=_ESPERA_SEGUNDOS,
-        follow_redirects=True,
+        follow_redirects=False,  # a mano: ver _pedir
         transport=transporte,
         trust_env=False,
         proxy=None if transporte is not None else _proxy_para(direccion),
@@ -145,28 +145,66 @@ def _pedir(
     except ValueError:
         tope_mb = 100
     try:
-        # En trozos y con tope: una respuesta desbocada no llena la
-        # memoria ni el disco antes de poder rechazarla.
-        with (
-            _cliente(direccion, cabeceras, transporte) as cliente,
-            cliente.stream("GET", direccion) as respuesta_stream,
-        ):
-            trozos: list[bytes] = []
-            total = 0
-            for trozo in respuesta_stream.iter_bytes():
-                total += len(trozo)
-                if total > tope_mb * 1024 * 1024:
-                    raise ValueError(
-                        f"Esa dirección devuelve más de {tope_mb} MB, el "
-                        "máximo que acepta la aplicación. Pide menos "
-                        "datos o sube el límite con "
-                        "ETLMASTER_MAX_SUBIDA_MB en el .env."
-                    )
-                trozos.append(trozo)
-            respuesta = httpx.Response(
-                respuesta_stream.status_code,
-                content=b"".join(trozos),
-                headers=respuesta_stream.headers,
+        # Redirecciones a mano (máx. 5): una dirección pública no debe
+        # poder llevar a la app a la dirección interna de metadatos de
+        # la nube (169.254.169.254) sin que la persona lo haya escrito.
+        # La clave de la API tampoco viaja a otro servidor.
+        direccion_actual = direccion
+        cabeceras_actuales = dict(cabeceras)
+        respuesta = None
+        for _ in range(6):
+            with (
+                _cliente(direccion_actual, cabeceras_actuales, transporte) as cliente,
+                cliente.stream("GET", direccion_actual) as respuesta_stream,
+            ):
+                if respuesta_stream.status_code in (301, 302, 303, 307, 308):
+                    destino = respuesta_stream.headers.get("location", "")
+                    if not destino:
+                        break
+                    siguiente = validar_direccion(urljoin(direccion_actual, destino))
+                    anfitrion = (urlparse(siguiente).hostname or "").lower()
+                    if (
+                        anfitrion.startswith("169.254.")
+                        or anfitrion in ("metadata.google.internal", "metadata")
+                        or anfitrion.startswith("fe80:")
+                    ):
+                        raise ValueError(
+                            "Esa dirección redirige a una dirección interna "
+                            "del sistema y no se ha seguido. Comprueba el "
+                            "enlace y pega la dirección final directamente."
+                        )
+                    if anfitrion != (urlparse(direccion_actual).hostname or "").lower():
+                        cabeceras_actuales = {
+                            clave: valor
+                            for clave, valor in cabeceras_actuales.items()
+                            if clave.lower() != "authorization"
+                        }
+                    direccion_actual = siguiente
+                    continue
+                # En trozos y con tope: una respuesta desbocada no llena
+                # la memoria ni el disco antes de poder rechazarla.
+                trozos: list[bytes] = []
+                total = 0
+                for trozo in respuesta_stream.iter_bytes():
+                    total += len(trozo)
+                    if total > tope_mb * 1024 * 1024:
+                        raise ValueError(
+                            f"Esa dirección devuelve más de {tope_mb} MB, el "
+                            "máximo que acepta la aplicación. Pide menos "
+                            "datos o sube el límite con "
+                            "ETLMASTER_MAX_SUBIDA_MB en el .env."
+                        )
+                    trozos.append(trozo)
+                respuesta = httpx.Response(
+                    respuesta_stream.status_code,
+                    content=b"".join(trozos),
+                    headers=respuesta_stream.headers,
+                )
+                break
+        if respuesta is None:
+            raise ValueError(
+                "Esa dirección redirige demasiadas veces sin llegar a "
+                "ningún archivo. Pega la dirección final directamente."
             )
     except httpx.TransportError as exc:
         raise ValueError(

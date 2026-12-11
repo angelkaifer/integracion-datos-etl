@@ -5,6 +5,55 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.5] - 2026-12-11
+
+Correcciones tras probar la 0.7.4 en Windows y tres pasadas de
+auditoría (frontend, backend e informes/asistencia/persistencia).
+
+### Corregido
+
+- Aviso de valores que no encajan resumido por columna: cuántos de
+  cuántos, tipo detectado y solo unos pocos ejemplos distintos con
+  «y N más». Si la mayoría de una columna no encaja, lo dice en llano
+  y sugiere cambiar el tipo en el lienzo. La llegada sigue en bruto.
+- Renombrar un archivo y resubirlo ya no falla en silencio: si el
+  contenido es el mismo, el mensaje lo explica y ofrece «Volver a
+  cargar» sobre la fuente existente. «Volver a cargar» con el mismo
+  archivo carga de verdad, deja constancia en el historial y el
+  mensaje aparece junto a la tarjeta de la fuente.
+- Herramientas: «Comprobar de nuevo» (R) responde siempre al instante
+  («Comprobando…»), con límite de espera y mensaje llano si tarda o
+  falla; la detección en Windows es defensiva ante el registro.
+- «Volver a cargar» alcanzable con teclado; paneles de datos que se
+  abren a la vista con foco; nombres y valores largos ya no rompen
+  la página; bordes de controles con contraste 3:1; nodos que no se
+  salen del lienzo ni se solapan; plurales correctos; doble envío
+  bloqueado en formularios; foco que no se pierde al deshacer/rehacer.
+- Un Excel con una celda perdida en la esquina ya no cuelga la subida.
+- NaN/Infinity y «1e309» ya no entran como número ni rompen ordenar,
+  agrupar o descargar; JSON muy profundo o con caracteres no
+  guardables da error llano, no 500.
+- Una unión con claves muy repetidas para en llano antes de generar
+  millones de filas.
+- Caracteres de control no corrompen las descargas XML/ODS/XLSX.
+- Exportar un entero demasiado grande a base de datos se rechaza
+  antes de crear la tabla destino.
+- Una dirección web que redirige a la dirección interna de metadatos
+  no se sigue; la clave de API no viaja a otro servidor.
+- Diez subidas simultáneas ya no pierden nodos del lienzo.
+- Un informe que desborda al calcular avisa en su tarjeta y no
+  bloquea el dashboard; una copia que falla al generarse no queda
+  registrada como exportada.
+- La calculadora acepta la coma decimal («[importe] * 1,21»).
+- Las sugerencias de vacíos apuntan a la columna con más casos y
+  reconocen identificadores tipo «id_cliente».
+
+### Rendimiento
+
+- Contar fórmulas de un XLSX de 50.000 filas sin reabrir el libro:
+  lectura 6,79 s → 4,18 s.
+- Listar copias de informes sin cargar sus datos congelados.
+
 ## [0.7.4] - 2026-12-11
 
 Guion de pruebas ejecutado paso a paso en la máquina de desarrollo.

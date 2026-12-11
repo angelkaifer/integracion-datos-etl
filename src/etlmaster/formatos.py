@@ -294,12 +294,45 @@ def _leer_json(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     Raises:
         ValueError: si no es JSON válido o no es una lista de objetos.
     """
+
+    def _constante_no_valida(constante: str) -> None:
+        raise ValueError(constante)
+
     try:
-        datos = json.loads(contenido.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        datos = json.loads(contenido.decode("utf-8-sig"), parse_constant=_constante_no_valida)
+    except RecursionError:
+        raise _error_lectura(
+            nombre,
+            "está anidado demasiado profundo para leerlo. "
+            "Simplifica el archivo y vuelve a subirlo.",
+        ) from None
+    except (UnicodeDecodeError, ValueError):
         raise _error_lectura(
             nombre, "no es un JSON válido. Revisa el archivo y vuelve a subirlo."
         ) from None
+
+    # Caracteres que no se pueden guardar como texto (surrogates sueltos):
+    # error llano de fuente, no el mensaje técnico de la codificación.
+    def _texto_guardable(valor: object) -> bool:
+        if isinstance(valor, str):
+            try:
+                valor.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(valor, list):
+            return all(_texto_guardable(v) for v in valor)
+        elif isinstance(valor, dict):
+            return all(
+                _texto_guardable(clave) and _texto_guardable(v) for clave, v in valor.items()
+            )
+        return True
+
+    if not _texto_guardable(datos):
+        raise _error_lectura(
+            nombre,
+            "lleva caracteres que no se pueden guardar como texto. "
+            "Revisa el archivo y vuelve a subirlo.",
+        )
     if not isinstance(datos, list) or any(not isinstance(fila, dict) for fila in datos):
         raise _error_lectura(
             nombre,
@@ -314,6 +347,47 @@ def _leer_json(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     renombre = dict(zip(claves, columnas, strict=True))
     filas = [{renombre[clave]: _valor_json(fila.get(clave)) for clave in claves} for fila in datos]
     return columnas, filas
+
+
+def _contar_formulas_xlsx(contenido: bytes) -> int:
+    """Cuenta las celdas con fórmula de la primera hoja de un XLSX.
+
+    Se lee el XML de la hoja dentro del zip en vez de reabrir el libro
+    entero con openpyxl: en un libro de 50.000 filas la segunda pasada
+    costaba casi tanto como la lectura. Ante cualquier duda devuelve 0
+    (sin aviso), como hacía la pasada anterior si fallaba.
+
+    Args:
+        contenido: bytes del XLSX tal cual se subió.
+
+    Returns:
+        Número de celdas con fórmula en la primera hoja.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
+            libro = ET.fromstring(paquete.read("xl/workbook.xml"))
+            espacio = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            hoja = libro.find(".//m:sheets/m:sheet", espacio)
+            if hoja is None:
+                return 0
+            relacion = hoja.get(
+                "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+            )
+            relaciones = ET.fromstring(paquete.read("xl/_rels/workbook.xml.rels"))
+            destino = None
+            for entrada in relaciones:
+                if entrada.get("Id") == relacion:
+                    destino = entrada.get("Target") or ""
+                    break
+            if not destino:
+                return 0
+            ruta = destino.lstrip("/")
+            if not ruta.startswith("xl/"):
+                ruta = "xl/" + ruta
+            xml_hoja = paquete.read(ruta)
+    except Exception:
+        return 0
+    return xml_hoja.count(b"<f>") + xml_hoja.count(b"<f ")
 
 
 def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
@@ -344,11 +418,24 @@ def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                 "si las necesitas."
             )
         hoja = libro.worksheets[0]
+        # Una celda en la esquina (XFD1048576) haría iterar la hoja
+        # entera: se rechaza por dimensión antes de leer, en llano.
+        if (hoja.max_row or 0) > 2_000_001 or (hoja.max_column or 0) > 1000:
+            libro.close()
+            raise _error_lectura(
+                nombre,
+                f"la primera hoja llega hasta la fila {hoja.max_row} y la "
+                f"columna {hoja.max_column}, más allá del máximo "
+                "(2.000.000 de filas y 1000 columnas). Suele ser una celda "
+                "perdida muy lejos: bórrala, guarda y vuelve a subirlo.",
+            )
         filas_crudas = [
             [_valor_xlsx(celda.value, celda.number_format) for celda in fila]
             for fila in hoja.iter_rows()
         ]
         libro.close()
+    except ValueError:
+        raise
     except Exception:
         raise _error_lectura(
             nombre,
@@ -371,17 +458,7 @@ def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     ]
     # Celdas con fórmula: llega su último valor calculado o vacío si el
     # archivo nunca se calculó. Se avisa para que nada se pierda en silencio.
-    try:
-        libro_formulas = load_workbook(io.BytesIO(contenido), read_only=True, data_only=False)
-        formulas = sum(
-            1
-            for fila in libro_formulas.worksheets[0].iter_rows()
-            for celda in fila
-            if celda.data_type == "f"
-        )
-        libro_formulas.close()
-    except Exception:
-        formulas = 0
+    formulas = _contar_formulas_xlsx(contenido)
     if formulas:
         avisos.append(
             f"Hay {formulas} {'celda' if formulas == 1 else 'celdas'} con "
@@ -489,6 +566,19 @@ def _valor_texto(valor: Valor) -> str:
     return str(valor)
 
 
+def _texto_xml_valido(texto: str) -> str:
+    """Sustituye caracteres que XML 1.0 no admite (p. ej. NUL) por «�».
+
+    Sin esto, descargar XML/ODS/XLSX con un carácter de control produce
+    un archivo corrupto o un error. El dato en bruto no se toca: solo
+    cambia su representación al escribir esos formatos.
+    """
+    return "".join(
+        caracter if caracter in "\t\n\r" or ord(caracter) >= 0x20 else "\ufffd"
+        for caracter in texto
+    )
+
+
 def _texto_seguro_hoja(texto: str) -> str:
     """Neutraliza un texto que Excel/LibreOffice ejecutarían como fórmula.
 
@@ -544,8 +634,17 @@ def escribir_json(tabla: "Tabla") -> bytes:
         Bytes del JSON en UTF-8, con sangría de 2 espacios.
     """
     columnas = _nombres_tabla(tabla)
-    datos = [{columna: fila.get(columna) for columna in columnas} for fila in tabla.filas]
-    return json.dumps(datos, ensure_ascii=False, indent=2).encode("utf-8")
+
+    def _valor_json_salida(valor: Valor) -> Valor:
+        if isinstance(valor, float) and not math.isfinite(valor):
+            return str(valor)
+        return valor
+
+    datos = [
+        {columna: _valor_json_salida(fila.get(columna)) for columna in columnas}
+        for fila in tabla.filas
+    ]
+    return json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
 
 
 def escribir_xlsx(tabla: "Tabla") -> bytes:
@@ -568,11 +667,13 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
 
         libro_grande = Workbook(write_only=True)
         hoja_grande = libro_grande.create_sheet("Datos")
-        hoja_grande.append(columnas)
+        hoja_grande.append([_texto_xml_valido(columna) for columna in columnas])
         for fila in tabla.filas:
             celdas = []
             for columna in columnas:
                 valor = fila.get(columna)
+                if isinstance(valor, str):
+                    valor = _texto_xml_valido(valor)
                 if isinstance(valor, bool):
                     valor = "sí" if valor else "no"
                 if isinstance(valor, str) and valor.startswith("="):
@@ -588,14 +689,18 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Datos"
-    hoja.append(columnas)
+    hoja.append([_texto_xml_valido(columna) for columna in columnas])
     for celda in hoja[1]:
         celda.font = Font(bold=True)
     hoja.freeze_panes = "A2"
     for fila in tabla.filas:
         hoja.append(
             [
-                ("sí" if valor else "no") if isinstance(valor, bool) else valor
+                ("sí" if valor else "no")
+                if isinstance(valor, bool)
+                else _texto_xml_valido(valor)
+                if isinstance(valor, str)
+                else valor
                 for valor in (fila.get(columna) for columna in columnas)
             ]
         )
@@ -646,7 +751,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     for columna in columnas:
         partes.append(
             '<table:table-cell office:value-type="string"><text:p>'
-            + escape(columna)
+            + escape(_texto_xml_valido(columna))
             + "</text:p></table:table-cell>"
         )
     partes.append("</table:table-row>")
@@ -673,7 +778,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
             else:
                 partes.append(
                     '<table:table-cell office:value-type="string"><text:p>'
-                    + escape(_valor_texto(valor))
+                    + escape(_texto_xml_valido(_valor_texto(valor)))
                     + "</text:p></table:table-cell>"
                 )
         partes.append("</table:table-row>")
@@ -724,9 +829,9 @@ def escribir_xml(tabla: "Tabla") -> bytes:
     for fila in tabla.filas:
         elemento_fila = ET.SubElement(raiz, "fila")
         for columna in columnas:
-            celda = ET.SubElement(elemento_fila, "columna", {"nombre": columna})
+            celda = ET.SubElement(elemento_fila, "columna", {"nombre": _texto_xml_valido(columna)})
             # None (y el texto vacío) salen como celda vacía, sin texto.
-            celda.text = _valor_texto(fila.get(columna)) or None
+            celda.text = _texto_xml_valido(_valor_texto(fila.get(columna))) or None
     ET.indent(raiz, space="  ")
     return ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
 

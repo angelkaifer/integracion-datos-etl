@@ -22,9 +22,11 @@ import hashlib
 import json
 import math
 import re
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import wraps
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -214,6 +216,23 @@ def _nombre_desde_direccion(direccion: str, por_defecto: str) -> str:
     return tramo or partes.hostname or por_defecto
 
 
+def _con_cerrojo(metodo):
+    """Serializa una mutación del servicio con su cerrojo reentrante.
+
+    Dos peticiones a la vez (dos pestañas, doble clic) leían el flujo,
+    añadían su nodo y guardaban: la segunda pisaba el nodo de la
+    primera y la fuente quedaba sin nodo en el lienzo. Con el cerrojo
+    cada mutación termina antes de que empiece la siguiente.
+    """
+
+    @wraps(metodo)
+    def envoltura(self, *args, **kwargs):
+        with self._cerrojo:
+            return metodo(self, *args, **kwargs)
+
+    return envoltura
+
+
 class Servicio:
     """Servicio de aplicación con repositorio y reloj inyectados."""
 
@@ -267,6 +286,7 @@ class Servicio:
         # que su tabla en bruto y su aviso de tipos se calculan una vez y
         # se reutilizan en cada ejecución, vista previa y dashboard.
         self._cache_cargas: dict[str, tuple[Tabla, dict]] = {}
+        self._cerrojo = threading.RLock()
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
         """Purga las cargas que excedan la retención configurada.
@@ -380,7 +400,7 @@ class Servicio:
         """
         cargas = self.repo.listar_cargas(fuente.id)
         ultima = cargas[-1] if cargas else None
-        aviso: dict = {"total": 0, "detalle": []}
+        aviso: dict = {"total": 0, "detalle": [], "columnas": []}
         if ultima is not None:
             aviso = self._tabla_y_aviso_carga(fuente, ultima)[1]
         return {
@@ -481,6 +501,7 @@ class Servicio:
 
     # -- Proyectos --------------------------------------------------------
 
+    @_con_cerrojo
     def crear_proyecto(self, nombre: str) -> dict:
         """Crea un proyecto vacío.
 
@@ -493,9 +514,11 @@ class Servicio:
         Raises:
             ValueError: si el nombre viene vacío.
         """
-        nombre_limpio = (nombre or "").strip()
+        nombre_limpio = " ".join((nombre or "").split())
         if not nombre_limpio:
             raise ValueError("Pon un nombre al proyecto para poder crearlo.")
+        if len(nombre_limpio) > 200:
+            raise ValueError("El nombre del proyecto es demasiado largo: máximo 200 caracteres.")
         proyecto = Proyecto(id=_nuevo_id(), nombre=nombre_limpio, creado_en=self._ahora())
         self.repo.guardar_proyecto(proyecto)
         self.repo.registrar_actividad(
@@ -532,6 +555,7 @@ class Servicio:
             )
         return resultado
 
+    @_con_cerrojo
     def borrar_proyecto(self, proyecto_id: str) -> None:
         """Borra un proyecto y todo lo suyo.
 
@@ -574,6 +598,7 @@ class Servicio:
 
     # -- Fuentes: llegada en bruto ----------------------------------------
 
+    @_con_cerrojo
     def subir_fuente(self, proyecto_id: str, nombre_archivo: str, contenido: bytes) -> dict:
         """Sube un archivo como fuente nueva, tal cual viene.
 
@@ -601,15 +626,20 @@ class Servicio:
             if fuente.nombre.casefold() == nombre.casefold():
                 raise ValueError(
                     f"Ya hay una fuente con ese nombre en este proyecto: «{fuente.nombre}». "
-                    "Si es el mismo archivo, no hace falta subirlo otra vez; si es otro, "
-                    "cámbiale el nombre y vuelve a intentarlo. No se ha subido nada."
+                    "Si quieres actualizarla con este archivo, usa «Volver a cargar» "
+                    "en su tarjeta; si es un archivo distinto, cámbiale el nombre y "
+                    "vuelve a intentarlo. No se ha subido nada."
                 )
         for fuente in existentes:
             if fuente.origen == "archivo" and fuente.huella_sha256 == huella:
                 raise ValueError(
-                    "Ya hay una fuente con el mismo contenido en este proyecto "
-                    f"(se subió como «{fuente.nombre}»). No hace falta subirla otra vez: "
-                    "usa la que ya está. No se ha subido nada."
+                    "Ese archivo tiene el mismo contenido que la fuente "
+                    f"«{fuente.nombre}» de este proyecto, aunque se llame "
+                    f"«{nombre}»: renombrarlo no lo convierte en una fuente nueva "
+                    "y no se permite la misma fuente dos veces. Si quieres "
+                    "actualizarla, usa «Volver a cargar» en la tarjeta de "
+                    f"«{fuente.nombre}»; si la quieres como fuente aparte, "
+                    "elimina primero la que ya está. No se ha subido nada."
                 )
         columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
@@ -659,6 +689,7 @@ class Servicio:
             detalle["avisos_archivo"] = avisos_archivo
         return detalle
 
+    @_con_cerrojo
     def _registrar_fuente(
         self,
         proyecto_id: str,
@@ -1112,6 +1143,7 @@ class Servicio:
             "No hace falta traerla otra vez: usa la que ya está. No se ha traído nada.",
         )
 
+    @_con_cerrojo
     def recargar_fuente(
         self, proyecto_id: str, fuente_id: str, nombre_archivo: str, contenido: bytes
     ) -> dict:
@@ -1130,23 +1162,23 @@ class Servicio:
             Detalle de la fuente con su historial completo.
 
         Raises:
-            ValueError: si la fuente no existe, el archivo es idéntico a la
-                última carga, coincide con otra fuente o está corrupto.
+            ValueError: si la fuente no existe, el contenido coincide con
+                otra fuente o el archivo está corrupto. Si es idéntico a la
+                última carga (también renombrado) se carga igual y queda
+                constancia en el historial, con aviso de que no ha cambiado.
         """
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         nombre = Path(nombre_archivo or fuente.nombre).name.strip() or fuente.nombre
         huella = hashlib.sha256(contenido).hexdigest()
-        if huella == fuente.huella_sha256:
-            raise ValueError(
-                "Ese archivo es idéntico a la última carga de "
-                f"«{fuente.nombre}»; no hace falta volver a cargarlo."
-            )
+        identico = huella == fuente.huella_sha256
         for otra in self.repo.listar_fuentes(proyecto_id):
             if otra.id != fuente.id and otra.huella_sha256 == huella:
                 raise ValueError(
-                    "Ya hay una fuente con el mismo contenido en este proyecto "
-                    f"(se subió como «{otra.nombre}»). No hace falta cargarla otra vez: "
-                    "usa la que ya está. No se ha cambiado nada."
+                    "Ese archivo tiene el mismo contenido que la fuente "
+                    f"«{otra.nombre}» de este proyecto, aunque se llame "
+                    f"«{nombre}»: renombrarlo no lo convierte en otra fuente. "
+                    f"Usa «Volver a cargar» en la tarjeta de «{otra.nombre}» "
+                    "si quieres actualizarla. No se ha cambiado nada."
                 )
         columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
@@ -1178,6 +1210,13 @@ class Servicio:
             ahora,
         )
         detalle = self._detalle_fuente(actualizada)
+        if identico:
+            detalle["aviso_recarga"] = (
+                "El archivo es idéntico a la última carga de "
+                f"«{fuente.nombre}» (aunque se llame «{nombre}»): se ha "
+                "vuelto a cargar y queda registrada en el historial, pero "
+                "los datos no han cambiado."
+            )
         if avisos_archivo:
             detalle["avisos_archivo"] = avisos_archivo
         antes = [columna.nombre for columna in fuente.columnas]
@@ -1190,6 +1229,7 @@ class Servicio:
             )
         return detalle
 
+    @_con_cerrojo
     def borrar_fuente(self, proyecto_id: str, fuente_id: str) -> None:
         """Borra una fuente, su historial y su nodo del lienzo.
 
@@ -1378,6 +1418,7 @@ class Servicio:
             ],
         }
 
+    @_con_cerrojo
     def guardar_flujo(self, proyecto_id: str, nodos: list, conexiones: list) -> dict:
         """Valida y guarda el lienzo, refrescando el esquema de cada salida.
 
@@ -1988,6 +2029,19 @@ class Servicio:
             filas_entrada = 0
             filas_error = 0
             grafico = None
+        except Exception:
+            # Un valor que desborda el cálculo (p. ej. un entero de 400
+            # cifras) avisa en este informe, no bloquea el dashboard.
+            tabla_dict = {"columnas": [], "filas": []}
+            avisos = [
+                "Este informe no se ha podido calcular con los datos "
+                "actuales: algún valor es demasiado grande o no encaja. "
+                "Revisa la salida o cambia la medida."
+            ]
+            total = None
+            filas_entrada = 0
+            filas_error = 0
+            grafico = None
         return {
             "id": informe.id,
             "nombre": informe.nombre,
@@ -2205,6 +2259,7 @@ class Servicio:
         medida = "resumen" if tipo == "estadistica" else "analisis_r"
         return salida, nombre_limpio, campos, campo_medida, medida
 
+    @_con_cerrojo
     def crear_informe(
         self,
         proyecto_id: str,
@@ -2259,6 +2314,7 @@ class Servicio:
         )
         return self._detalle_informe(proyecto_id, informe)
 
+    @_con_cerrojo
     def editar_informe(
         self,
         proyecto_id: str,
@@ -2314,6 +2370,7 @@ class Servicio:
         )
         return self._detalle_informe(proyecto_id, informe)
 
+    @_con_cerrojo
     def borrar_informe(self, proyecto_id: str, informe_id: str) -> None:
         """Quita un informe del dashboard conservando el registro de copias.
 
@@ -2367,17 +2424,23 @@ class Servicio:
             proyecto_id=proyecto_id,
             informe_nombre=informe.nombre,
         )
+        # Primero los bytes: si el escritor falla, no queda copia
+        # registrada de una exportación que no ocurrió.
+        try:
+            contenido = _ESCRITORES[formato](tabla)
+        except Exception:
+            raise ValueError(
+                "No se ha podido generar el archivo de la copia: algún "
+                "valor del informe es demasiado grande para ese formato. "
+                "Prueba con CSV o revisa los datos."
+            ) from None
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
         self.repo.registrar_actividad(
             proyecto_id,
             f"Copia del informe «{informe.nombre}» exportada como {copia.destino}.",
             ahora,
         )
-        return (
-            _ESCRITORES[formato](tabla),
-            _nombre_descarga(informe.nombre, formato),
-            _MIMES[formato],
-        )
+        return (contenido, _nombre_descarga(informe.nombre, formato), _MIMES[formato])
 
     def probar_copia_informe_bd(self, proyecto_id: str, informe_id: str, datos: dict) -> dict:
         """Prueba la conexión destino de una copia, sin escribir nada.
