@@ -372,6 +372,9 @@ def test_editar_y_eliminar_informe_conserva_copias(cliente):
     assert cliente.delete(base).status_code == 204
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()
     assert dashboard["informes"] == []
+    # El registro de la copia se conserva aunque el informe se elimine.
+    assert len(dashboard["copias_conservadas"]) == 1
+    assert dashboard["copias_conservadas"][0]["formato"] == "json"
 
 
 def test_medida_numerica_sobre_texto_explica_en_llano(cliente):

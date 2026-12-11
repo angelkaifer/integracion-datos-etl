@@ -158,6 +158,8 @@ def _proyecto_completo(repo: RepositorioSql) -> dict[str, str]:
             fecha=AHORA,
             destino="archivo CSV",
             formato="csv",
+            proyecto_id="p1",
+            informe_nombre="Importe por cliente",
         ),
         [{"cliente": "Ana", "total de importe": 10.5}],
     )
@@ -254,11 +256,15 @@ def test_guardar_flujo_y_salidas_sustituye_sin_borrar_informes(
     assert len(repo.listar_informes("p1")) == 1
     assert len(repo.listar_copias("i1")) == 1
 
-    # Quitar la salida sí borra su informe y sus copias en cascada.
+    # Quitar la salida borra su informe, pero el registro de la copia
+    # congelada se conserva en el proyecto (fecha y destino).
     repo.guardar_salidas("p1", [])
     assert repo.listar_salidas("p1") == []
     assert repo.listar_informes("p1") == []
     assert repo.listar_copias("i1") == []
+    conservadas = repo.listar_copias_conservadas("p1")
+    assert len(conservadas) == 1
+    assert conservadas[0].destino == "archivo CSV"
 
 
 def test_borrar_proyecto_borra_todo_en_cascada(repo: RepositorioSql) -> None:

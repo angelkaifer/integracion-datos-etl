@@ -9,7 +9,8 @@ Postgres entra por la misma URL de SQLAlchemy, sin cambiar código.
 
 Las claves foráneas borran en cascada: borrar un proyecto borra todo lo
 suyo en una transacción, borrar una fuente borra sus cargas, sus filas y
-su nodo del lienzo, y borrar una salida borra sus informes y copias.
+su nodo del lienzo, y borrar una salida o un informe conserva el
+registro de sus copias congeladas (fecha y destino) en el proyecto.
 
 ``guardar_flujo`` y ``guardar_salidas`` sustituyen el conjunto de forma
 atómica pero actualizando en sitio las filas que siguen existiendo: así,
@@ -228,10 +229,18 @@ tabla_copias_informe = TablaSql(
     Column(
         "informe_id",
         String,
-        ForeignKey("informes.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("informes.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     ),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    ),
+    Column("informe_nombre", String, nullable=True),
     Column("fecha", String, nullable=False),
     Column("destino", String, nullable=False),
     Column("formato", String, nullable=False),
@@ -461,6 +470,8 @@ def _copia_de_fila(fila: Any) -> CopiaInforme:
         fecha=_fecha_de_texto(fila.fecha),
         destino=fila.destino,
         formato=fila.formato,
+        proyecto_id=getattr(fila, "proyecto_id", None),
+        informe_nombre=getattr(fila, "informe_nombre", None),
     )
 
 
@@ -1034,7 +1045,7 @@ class RepositorioSql:
         return [_informe_de_fila(fila) for fila in filas]
 
     def borrar_informe(self, informe_id: str) -> None:
-        """Borra un informe y sus copias congeladas.
+        """Borra un informe conservando el registro de sus copias.
 
         Args:
             informe_id: id del informe a borrar.
@@ -1065,6 +1076,8 @@ class RepositorioSql:
             valores = {
                 "id": copia.id,
                 "informe_id": copia.informe_id,
+                "proyecto_id": copia.proyecto_id,
+                "informe_nombre": copia.informe_nombre,
                 "fecha": _fecha_a_texto(copia.fecha),
                 "destino": copia.destino,
                 "formato": copia.formato,
@@ -1094,6 +1107,26 @@ class RepositorioSql:
                 select(tabla_copias_informe)
                 .where(tabla_copias_informe.c.informe_id == informe_id)
                 .order_by(tabla_copias_informe.c.orden)
+            ).all()
+        return [_copia_de_fila(fila) for fila in filas]
+
+    def listar_copias_conservadas(self, proyecto_id: str) -> list[CopiaInforme]:
+        """Lista copias cuyo informe ya se eliminó, en orden de exportación.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Copias conservadas como registro, con fecha y destino.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_copias_informe)
+                .where(
+                    tabla_copias_informe.c.proyecto_id == proyecto_id,
+                    tabla_copias_informe.c.informe_id.is_(None),
+                )
+                .order_by(tabla_copias_informe.c.fecha, tabla_copias_informe.c.orden)
             ).all()
         return [_copia_de_fila(fila) for fila in filas]
 

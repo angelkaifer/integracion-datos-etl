@@ -357,6 +357,21 @@ def ejecutar_flujo(
             errores_previos += previo.errores_previos
             if conexion.salida == "correcta":
                 errores_previos += len(previo.filas_error)
-        resultado = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
+        try:
+            resultado = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
+        except ValueError as error:
+            # Un nodo sin configurar o con parámetros que no encajan no
+            # contamina el resto del lienzo: su resultado es una tabla
+            # vacía con el motivo en lenguaje llano y las demás ramas
+            # (salidas e informes incluidos) siguen calculando.
+            resultados[nodo.id] = ResultadoNodo(
+                Tabla(),
+                (),
+                (f"El nodo «{nodo.nombre}» todavía no puede trabajar: {error}",),
+                0,
+                nodo.id,
+                errores_previos,
+            )
+            continue
         resultados[nodo.id] = ResultadoNodo.desde_resultado(resultado, nodo.id, errores_previos)
     return resultados

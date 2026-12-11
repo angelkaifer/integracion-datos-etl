@@ -1598,7 +1598,9 @@ class Servicio:
                     "nombre": salida.nombre,
                     "esquema": _columnas_a_dicts(esquema),
                     "num_filas": len(resultado.tabla.filas) if resultado else 0,
-                    "total_filas_error": len(resultado.filas_error) if resultado else 0,
+                    "total_filas_error": (
+                        len(resultado.filas_error) + resultado.errores_previos if resultado else 0
+                    ),
                     "avisos": list(resultado.avisos)
                     if resultado
                     else ([aviso_error] if aviso_error else []),
@@ -2050,7 +2052,9 @@ class Servicio:
             ):
                 return None
             etiqueta = " · ".join(
-                "sin valor" if fila.get(campo) is None else str(fila.get(campo))
+                "sin valor"
+                if fila.get(campo) is None or str(fila.get(campo)).strip() == ""
+                else str(fila.get(campo))
                 for campo in informe.agrupar
             )
             datos.append({"etiqueta": etiqueta, "valor": valor})
@@ -2311,7 +2315,7 @@ class Servicio:
         return self._detalle_informe(proyecto_id, informe)
 
     def borrar_informe(self, proyecto_id: str, informe_id: str) -> None:
-        """Quita un informe del dashboard con sus copias congeladas.
+        """Quita un informe del dashboard conservando el registro de copias.
 
         Args:
             proyecto_id: id del proyecto.
@@ -2360,6 +2364,8 @@ class Servicio:
             fecha=ahora,
             destino=f"archivo {formato.upper()}",
             formato=formato,
+            proyecto_id=proyecto_id,
+            informe_nombre=informe.nombre,
         )
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
         self.repo.registrar_actividad(
@@ -2478,6 +2484,8 @@ class Servicio:
             fecha=ahora,
             destino=f"base de datos {tipo['nombre']} · tabla «{tabla_destino}»",
             formato="base_datos",
+            proyecto_id=proyecto_id,
+            informe_nombre=informe.nombre,
         )
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
         self.repo.registrar_actividad(
@@ -2602,6 +2610,16 @@ class Servicio:
             "salidas": [
                 {"id": salida["id"], "nombre": salida["nombre"], "esquema": salida["esquema"]}
                 for salida in salidas
+            ],
+            "copias_conservadas": [
+                {
+                    "id": copia.id,
+                    "informe_nombre": copia.informe_nombre or "Informe eliminado",
+                    "fecha": copia.fecha.isoformat(),
+                    "destino": copia.destino,
+                    "formato": copia.formato,
+                }
+                for copia in self.repo.listar_copias_conservadas(proyecto_id)
             ],
         }
 

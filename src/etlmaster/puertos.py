@@ -236,7 +236,7 @@ class Repositorio(Protocol):
         ...
 
     def borrar_informe(self, informe_id: str) -> None:
-        """Borra un informe con sus copias.
+        """Borra un informe conservando el registro de sus copias.
 
         Args:
             informe_id: identificador del informe.
@@ -260,6 +260,17 @@ class Repositorio(Protocol):
 
         Returns:
             Copias del informe.
+        """
+        ...
+
+    def listar_copias_conservadas(self, proyecto_id: str) -> list[CopiaInforme]:
+        """Lista copias conservadas tras eliminar su informe.
+
+        Args:
+            proyecto_id: identificador del proyecto.
+
+        Returns:
+            Copias conservadas como registro, con fecha y destino.
         """
         ...
 

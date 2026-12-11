@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.4] - 2026-12-11
+
+Guion de pruebas ejecutado paso a paso en la máquina de desarrollo.
+
+### Corregido
+
+- «Columna por ejemplos»: al guardar el nodo se perdían los ejemplos
+  escritos y la deducción no se aplicaba.
+- Un nodo sin configurar ya no contamina el resto del lienzo: avisa en
+  su rama y las demás salidas e informes siguen calculando.
+- Eliminar un informe conserva el registro de sus copias congeladas
+  (fecha y destino) en el dashboard, con migración 0004.
+- Nodos nuevos en rejilla visible sin solaparse; el lienzo ya no
+  desborda la página con scroll horizontal.
+- Eliminar desde el menú contextual pide confirmación, como Suprimir.
+- Clic simple en una fuente abre su panel con sugerencias; ayuda con
+  clic derecho también en el menú de acciones.
+- La barra del grupo sin valor se etiqueta «sin valor» y el total de
+  filas en error de una salida cuenta las apartadas aguas arriba.
+
 ## [0.7.3] - 2026-12-11
 
 Segunda y tercera pasadas de la auditoría: seguridad, concurrencia,

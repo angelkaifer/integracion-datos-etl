@@ -157,7 +157,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 #formulario-exportar-bd .opcion-radio .ayuda{font-weight:400}
 
 /* Lienzo */
-.lienzo-zona{display:grid;grid-template-columns:250px 1fr;gap:1rem;align-items:start}
+.lienzo-zona{display:grid;grid-template-columns:250px minmax(0,1fr);gap:1rem;align-items:start}
 .menu-lateral{background:var(--superficie);border:1px solid var(--linea);
   border-radius:var(--radio);padding:.9rem;position:sticky;top:118px;
   max-height:calc(100vh - 140px);overflow:auto}
@@ -172,7 +172,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .grupo-menu .icono{display:inline-block;min-width:1.5em;margin-right:.4em;color:var(--flujo-oscuro)}
 .boton-salida{width:100%;margin-top:.8rem}
 .lienzo-envoltura{background:var(--superficie);border:1px solid var(--linea);
-  border-radius:var(--radio);overflow:auto;height:640px;position:relative}
+  border-radius:var(--radio);overflow:auto;height:640px;position:relative;min-width:0}
 .lienzo{position:relative;width:2600px;height:1800px;
   background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
   background-size:26px 26px}
@@ -1801,23 +1801,34 @@ function pintarMenu(busqueda) {
       boton.setAttribute("aria-expanded", String(!abierto));
       boton.textContent = (abierto ? "▸ " : "▾ ") + boton.textContent.slice(2);
     }));
-  $("menu-acciones").querySelectorAll("[data-accion]").forEach((boton) =>
-    boton.addEventListener("click", () => anadirNodoAccion(boton.dataset.accion)));
+  $("menu-acciones").querySelectorAll("[data-accion]").forEach((boton) => {
+    boton.addEventListener("click", () => anadirNodoAccion(boton.dataset.accion));
+    boton.addEventListener("contextmenu", (evento) => {
+      evento.preventDefault();
+      abrirAyudaAccion(accionDe(boton.dataset.accion), boton);
+    });
+  });
 }
 $("buscador-acciones").addEventListener("input", (evento) => pintarMenu(evento.target.value));
 
 function posicionLibre() {
   const envoltura = $("lienzo-envoltura");
-  const centroX = envoltura.scrollLeft + envoltura.clientWidth / 2 - 114;
-  const centroY = envoltura.scrollTop + 90;
-  for (let intento = 0; intento < 60; intento++) {
-    const x = Math.max(20, centroX + (intento % 5) * 40 - 80);
-    const y = Math.max(20, centroY + Math.floor(intento / 5) * 46);
+  const baseX = envoltura.scrollLeft + 24;
+  const baseY = envoltura.scrollTop + 24;
+  const columnas = Math.max(1, Math.floor((envoltura.clientWidth - 48) / 250));
+  for (let intento = 0; intento < 400; intento++) {
+    const x = baseX + (intento % columnas) * 250;
+    const y = baseY + Math.floor(intento / columnas) * 130;
     const choca = estado.flujo.nodos.some((n) =>
       Math.abs(n.x - x) < 240 && Math.abs(n.y - y) < 120);
     if (!choca) return { x, y };
   }
-  return { x: Math.max(20, centroX), y: Math.max(20, centroY) };
+  return { x: baseX, y: baseY + estado.flujo.nodos.length * 130 };
+}
+function mostrarNodoNuevo(nodo) {
+  const envoltura = $("lienzo-envoltura");
+  envoltura.scrollLeft = Math.max(0, nodo.x - 24);
+  envoltura.scrollTop = Math.max(0, nodo.y - 24);
 }
 function parametrosPorDefecto(accion) {
   const parametros = {};
@@ -1844,6 +1855,7 @@ async function anadirNodoAccion(accionId) {
     x: posicion.x, y: posicion.y,
   });
   pintarLienzo();
+  mostrarNodoNuevo(estado.flujo.nodos[estado.flujo.nodos.length - 1]);
   await guardarFlujo("Nodo «" + accion.nombre + "» añadido. Conéctalo arrastrando " +
     "la flecha ↓ del nodo anterior hasta él.");
 }
@@ -1855,6 +1867,7 @@ $("boton-anadir-salida").addEventListener("click", async () => {
     nombre: "Salida " + numero, parametros: {}, x: posicion.x, y: posicion.y,
   });
   pintarLienzo();
+  mostrarNodoNuevo(estado.flujo.nodos[estado.flujo.nodos.length - 1]);
   await guardarFlujo("Salida añadida. Conéctale el último nodo de tu flujo y ponle nombre.");
 });
 
@@ -2146,7 +2159,8 @@ function prepararNodo(elemento, nodo) {
       document.removeEventListener("pointermove", mover);
       document.removeEventListener("pointerup", soltar);
       if (movido) await guardarFlujo("");
-      else if (nodo.tipo !== "fuente") abrirEditor(nodo);
+      else if (nodo.tipo === "fuente") abrirPanel(nodo);
+      else abrirEditor(nodo);
     };
     document.addEventListener("pointermove", mover);
     document.addEventListener("pointerup", soltar);
@@ -2300,7 +2314,11 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
         if (nodo.tipo === "fuente") abrirPanel(nodo); else abrirEditor(nodo);
       } else if (op === "ver") abrirPanel(nodo);
       else if (op === "ayuda") abrirAyuda(nodo);
-      else if (op === "eliminar") await quitarNodo(nodo);
+      else if (op === "eliminar") {
+        if (confirm("¿Seguro que quieres eliminar el nodo «" + nodo.nombre +
+            "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z."))
+          await quitarNodo(nodo);
+      }
     }));
   setTimeout(() => document.addEventListener("click",
     () => cerrarMenuContextual(), { once: true }), 0);
@@ -2324,9 +2342,12 @@ async function quitarNodo(nodo) {
   await guardarFlujo("Nodo «" + nodo.nombre + "» quitado correctamente.");
 }
 function abrirAyuda(nodo) {
-  const accion = accionDe(nodo.accion);
+  abrirAyudaAccion(accionDe(nodo.accion), null, nodo);
+}
+function abrirAyudaAccion(accion, elementoFoco, nodo) {
   if (!accion) return;
-  estado.focoAlCerrar = nodo;
+  estado.focoAlCerrar = nodo || null;
+  estado.elementoFocoAlCerrar = elementoFoco || null;
   $("dialogo-ayuda-titulo").textContent = accion.nombre;
   $("dialogo-ayuda-descripcion").textContent = accion.descripcion || "";
   $("dialogo-ayuda-ejemplo").textContent = accion.ejemplo
@@ -2338,7 +2359,10 @@ for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
   $(idDialogo).addEventListener("close", () => {
     const nodo = estado.focoAlCerrar;
     estado.focoAlCerrar = null;
-    if (nodo && estado.etapa === "trabajo") {
+    const elementoFoco = estado.elementoFocoAlCerrar;
+    estado.elementoFocoAlCerrar = null;
+    if (elementoFoco && document.contains(elementoFoco)) elementoFoco.focus();
+    else if (nodo && estado.etapa === "trabajo") {
       const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
       if (elemento) elemento.focus();
     }
@@ -2725,6 +2749,8 @@ function leerParametros(nodo) {
     }
   }
   if (document.querySelector("[data-medidas]")) parametros.medidas = leerMedidas();
+  if (document.querySelector("[data-ejemplos]"))
+    parametros.ejemplos = leerEjemplosDialogo();
   return parametros;
 }
 $("nodo-guardar").addEventListener("click", async () => {
@@ -2788,6 +2814,7 @@ async function anadirNodoTras(origen, sugerencia) {
   estado.flujo.conexiones.push({ id: nuevoId(), origen_id: origen.id,
     destino_id: nodo.id, salida: sugerencia.salida || "correcta", puerto: 0 });
   pintarLienzo();
+  mostrarNodoNuevo(nodo);
   const guardado = await guardarFlujo("Nodo «" + nodo.nombre + "» añadido y conectado.");
   if (!guardado) return;
   const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
@@ -3291,9 +3318,21 @@ function pintarDashboard() {
   }).join("") ||
     '<div class="tarjeta"><p class="suave">Cuando tengas salidas, aquí verás sus totales.</p></div>';
   const zona = $("lista-informes");
+  const conservadas = (dashboard.copias_conservadas || []).map((copia) =>
+    "<li>«" + escapar(copia.informe_nombre || "Informe eliminado") + "» · " +
+    escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
+    " (" + escapar(copia.formato === "base_datos"
+      ? "base de datos" : String(copia.formato).toUpperCase()) + ")</li>").join("");
+  const htmlConservadas = conservadas
+    ? '<div class="tarjeta"><h3>Copias congeladas conservadas</h3>' +
+      '<p class="suave">Registro de copias de informes ya eliminados: ' +
+      "la fecha y el destino se conservan.</p>" +
+      '<ul class="limpia">' + conservadas + "</ul></div>"
+    : "";
   if (!(dashboard.informes || []).length) {
     zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
-      "informes propios. Pulsa «＋ Añadir informe» para crear el primero.</p></div>";
+      "informes propios. Pulsa «＋ Añadir informe» para crear el primero.</p></div>" +
+      htmlConservadas;
     return;
   }
   zona.innerHTML = dashboard.informes.map((informe) => {
@@ -3345,7 +3384,7 @@ function pintarDashboard() {
       escapar(informe.id) + '">Base de datos</button></div>' +
       (copias ? "<h3>Copias congeladas</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
       "</div>";
-  }).join("");
+  }).join("") + htmlConservadas;
   zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
     boton.addEventListener("click", () =>
       exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
@@ -3356,7 +3395,7 @@ function pintarDashboard() {
   zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>
     boton.addEventListener("click", async () => {
       if (!confirm("¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
-        "»? Sus copias congeladas también se borran.")) return;
+        "»? El registro de sus copias congeladas se conserva en el dashboard.")) return;
       try {
         await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),

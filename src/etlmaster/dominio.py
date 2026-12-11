@@ -866,21 +866,28 @@ class CopiaInforme:
     def __init__(
         self,
         id: str,
-        informe_id: str,
+        informe_id: str | None,
         fecha: datetime,
         destino: str,
         formato: str,
+        proyecto_id: str | None = None,
+        informe_nombre: str | None = None,
     ) -> None:
         """Crea la copia.
 
         Args:
             id: identificador único.
-            informe_id: informe copiado.
+            informe_id: informe copiado; ``None`` si el informe ya se
+                eliminó y la copia queda conservada como registro.
             fecha: cuándo se exportó (UTC).
             destino: dónde fue, en lenguaje llano («archivo CSV» o
                 «base de datos SQLite · tabla «ventas»»).
             formato: uno de los seis formatos de archivo o
                 ``base_datos``.
+            proyecto_id: proyecto al que pertenece el registro, para
+                conservarlo aunque el informe se elimine.
+            informe_nombre: nombre del informe al exportar, para seguir
+                sabiendo de qué era la copia tras eliminarlo.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -891,6 +898,8 @@ class CopiaInforme:
         self.fecha = fecha
         self.destino = destino
         self.formato = formato
+        self.proyecto_id = proyecto_id
+        self.informe_nombre = informe_nombre
 
     @property
     def id(self) -> str:
@@ -902,13 +911,31 @@ class CopiaInforme:
         self._id = validar_texto(valor, "id")
 
     @property
-    def informe_id(self) -> str:
-        """Informe copiado."""
+    def informe_id(self) -> str | None:
+        """Informe copiado, o None si ya se eliminó."""
         return self._informe_id
 
     @informe_id.setter
-    def informe_id(self, valor: str) -> None:
-        self._informe_id = validar_texto(valor, "informe_id")
+    def informe_id(self, valor: str | None) -> None:
+        self._informe_id = validar_texto_opcional(valor, "informe_id")
+
+    @property
+    def proyecto_id(self) -> str | None:
+        """Proyecto del registro conservado."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str | None) -> None:
+        self._proyecto_id = validar_texto_opcional(valor, "proyecto_id")
+
+    @property
+    def informe_nombre(self) -> str | None:
+        """Nombre del informe al exportar la copia."""
+        return self._informe_nombre
+
+    @informe_nombre.setter
+    def informe_nombre(self, valor: str | None) -> None:
+        self._informe_nombre = validar_texto_opcional(valor, "informe_nombre")
 
     @property
     def fecha(self) -> datetime:
