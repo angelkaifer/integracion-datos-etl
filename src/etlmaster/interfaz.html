@@ -297,23 +297,102 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   font-weight:600;padding:.25rem 0}
 #formulario-exportar-bd .opcion-radio .ayuda{font-weight:400}
 
-/* Lienzo */
-.lienzo-zona{display:grid;grid-template-columns:250px minmax(0,1fr);gap:1rem;align-items:start}
-.lienzo-zona>*{min-width:0}
-.menu-lateral{background:var(--superficie);border:1px solid var(--linea);
-  border-radius:var(--radio);padding:1rem;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra);position:sticky;top:118px;
-  max-height:calc(100vh - 140px);overflow:auto}
-.menu-lateral input[type=search]{width:100%;margin-bottom:.6rem}
-.grupo-menu{margin:.7rem 0}
-.grupo-menu>button.cabecera{background:none;border:0;font-weight:600;font-size:1rem;
-  padding:.35rem 0;min-height:40px;color:var(--tinta);width:100%;text-align:left}
-.grupo-menu ul{list-style:none;margin:.25rem 0;padding:0}
-.grupo-menu li button{background:none;border:0;width:100%;text-align:left;display:flex;
-  align-items:center;gap:.55rem;padding:.35rem .45rem;border-radius:var(--radio-control);color:var(--tinta);min-height:40px}
-.grupo-menu li button:hover{background:var(--chip-fondo)}
-.grupo-menu .icono{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;
-  width:28px;height:28px;border-radius:50%;background:var(--chip-fondo);color:var(--chip-texto)}
-.boton-salida{width:100%;margin-top:.8rem}
+/* Lienzo y panel superior de pasos (rediseño fase 5): el lienzo ocupa
+   todo el ancho; los pasos viven en una fila superior recogida por
+   grupos que se despliega superpuesta sin mover el lienzo. */
+.lienzo-zona{display:block}
+.solo-lectores{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap}
+.cinta-pasos{display:flex;align-items:center;gap:.6rem;flex-wrap:nowrap;
+  margin:.6rem 0}
+.buscador-pasos{flex:0 1 270px;min-width:130px}
+.buscador-pasos input[type=search]{width:100%;height:44px;
+  border-radius:999px;padding:0 1rem}
+.grupos-pasos{display:flex;gap:.5rem;flex-wrap:nowrap}
+.chip-grupo{display:inline-flex;align-items:center;gap:.45rem;height:44px;
+  padding:0 1rem;border-radius:999px;border:1px solid var(--borde-control);
+  background:var(--superficie);color:var(--tinta);font-weight:600;
+  white-space:nowrap;cursor:pointer}
+.chip-grupo .punto-familia{width:10px;height:10px;border-radius:50%;
+  flex:0 0 10px}
+.chip-grupo.familia-limpieza .punto-familia{background:var(--familia-limpieza-acento)}
+.chip-grupo.familia-uniones .punto-familia{background:var(--familia-uniones-acento)}
+.chip-grupo.familia-operaciones .punto-familia{background:var(--familia-operaciones-acento)}
+.chip-grupo:hover{background:var(--chip-fondo)}
+.chip-grupo[aria-expanded="true"]{background:var(--chip-fondo);
+  border-color:var(--flujo-oscuro)}
+.chip-grupo:focus-visible,.accion-paso:focus-visible,
+.ayuda-paso:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.cinta-pasos .boton-salida{margin-left:auto;flex:0 0 auto}
+.cinta-pasos .boton.ejecutar,.cinta-pasos .boton.peligro{flex:0 0 auto}
+.panel-pasos-envoltura{position:relative}
+.panel-pasos{position:absolute;top:.3rem;left:0;z-index:55;
+  width:min(880px,100%);max-height:60dvh;overflow:auto;
+  background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);padding:1rem 1.1rem;
+  box-shadow:0 18px 44px -16px var(--sombra),0 4px 14px -6px var(--sombra)}
+.panel-pasos.fijado{position:static;width:auto;max-height:none;
+  margin-bottom:.8rem;box-shadow:0 1px 3px var(--sombra)}
+.panel-pasos-cabecera{display:flex;align-items:center;gap:.8rem;
+  margin-bottom:.5rem}
+.panel-pasos-cabecera h2{margin:0;font-size:1.05rem}
+.panel-pasos-cabecera .boton{margin-left:auto}
+.columnas-pasos{display:grid;gap:.2rem 1.6rem;
+  grid-template-columns:repeat(auto-fit,minmax(235px,1fr))}
+.subgrupo-pasos h3{margin:.55rem 0 .3rem;font-size:.78rem;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--tinta-suave)}
+.subgrupo-pasos ul,.resultados-pasos{list-style:none;margin:0;padding:0}
+.fila-accion-paso{display:flex;align-items:flex-start;gap:.15rem}
+.accion-paso{flex:1 1 auto;min-width:0;display:flex;gap:.6rem;
+  align-items:flex-start;text-align:left;background:none;border:0;
+  border-radius:var(--radio-control);padding:.45rem .5rem;min-height:44px;
+  color:var(--tinta);cursor:pointer;font:inherit}
+.accion-paso:hover,.accion-paso.activa{background:var(--chip-fondo)}
+.accion-paso .icono{display:inline-flex;align-items:center;
+  justify-content:center;flex:0 0 30px;width:30px;height:30px;
+  border-radius:50%;background:var(--chip-fondo);color:var(--chip-texto);
+  font-size:.9rem}
+.accion-paso .texto-accion{min-width:0}
+.accion-paso .nombre-accion{display:block;font-weight:600;line-height:1.25}
+.accion-paso .ayuda-accion{display:block;color:var(--tinta-suave);
+  font-size:.85rem;line-height:1.3;display:-webkit-box;
+  -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.accion-paso .motivo-accion{display:block;color:var(--flujo-oscuro);
+  font-size:.82rem;font-style:italic}
+.familia-limpieza .accion-paso .icono{background:var(--familia-limpieza-fondo);
+  color:var(--familia-limpieza)}
+.familia-uniones .accion-paso .icono{background:var(--familia-uniones-fondo);
+  color:var(--familia-uniones)}
+.familia-operaciones .accion-paso .icono{background:var(--familia-operaciones-fondo);
+  color:var(--familia-operaciones)}
+.ayuda-paso{flex:0 0 auto;background:none;border:0;color:var(--tinta-suave);
+  width:36px;min-height:44px;border-radius:var(--radio-control);
+  cursor:pointer;font-size:1rem}
+.ayuda-paso:hover{color:var(--flujo-oscuro);background:var(--chip-fondo)}
+.resultados-pasos .grupo-resultado{display:inline-block;font-size:.78rem;
+  font-weight:600;color:var(--chip-texto);background:var(--chip-fondo);
+  border-radius:999px;padding:.05rem .55rem;margin-left:.45rem;
+  vertical-align:middle}
+.sin-resultados-pasos{margin:.4rem 0}
+.sin-resultados-pasos .palabra-sugerida{background:none;border:0;
+  color:var(--flujo-oscuro);font:inherit;font-weight:600;cursor:pointer;
+  text-decoration:underline;padding:.2rem .15rem;min-height:40px}
+@media (max-width:1180px){
+  .chip-grupo .contador-grupo{display:none}
+  .buscador-pasos{flex-basis:190px;min-width:110px}
+  .chip-grupo{padding:0 .8rem}
+  .cinta-pasos .texto-ejecutar-largo{display:none}
+}
+@media (max-width:900px){
+  .buscador-pasos{flex-basis:150px;min-width:100px}
+}
+@media (max-width:680px){
+  .buscador-pasos{flex:0 0 52px;min-width:52px;transition:flex-basis .15s ease}
+  .buscador-pasos:focus-within{flex-basis:190px}
+  .buscador-pasos input[type=search]{padding:0 .7rem}
+  .chip-grupo{padding:0 .65rem}
+  .cinta-pasos{gap:.4rem}
+}
 .lienzo-envoltura{background:var(--lienzo);border:1px solid var(--linea);
   border-radius:var(--radio);overflow:auto;height:min(640px,70vh);position:relative;min-width:0}
 .lienzo{position:relative;width:2600px;height:1800px;
@@ -350,12 +429,6 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .nodo.familia-uniones .icono-nodo{background:var(--familia-uniones-fondo);color:var(--familia-uniones)}
 .nodo.familia-operaciones{border-color:var(--familia-operaciones-acento)}
 .nodo.familia-operaciones .icono-nodo{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
-.grupo-menu.familia-limpieza>button.cabecera{color:var(--familia-limpieza)}
-.grupo-menu.familia-limpieza .icono{background:var(--familia-limpieza-fondo);color:var(--familia-limpieza)}
-.grupo-menu.familia-uniones>button.cabecera{color:var(--familia-uniones)}
-.grupo-menu.familia-uniones .icono{background:var(--familia-uniones-fondo);color:var(--familia-uniones)}
-.grupo-menu.familia-operaciones>button.cabecera{color:var(--familia-operaciones)}
-.grupo-menu.familia-operaciones .icono{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
   padding:.3rem .9rem;min-width:44px;min-height:36px;cursor:crosshair;touch-action:none}
@@ -587,8 +660,6 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
 .aviso-tema .fila-botones{margin-top:0}
 @media (max-width:860px){
   .fila-barra{grid-template-columns:minmax(70px,120px) 1fr 70px}
-  .lienzo-zona{grid-template-columns:1fr}
-  .menu-lateral{position:static;max-height:none}
   nav.etapas{margin-left:0}
 }
 </style>
@@ -881,12 +952,33 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada; el resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras. El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada; el resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
+    <div class="cinta-pasos" id="cinta-pasos">
+      <div class="buscador-pasos">
+        <label class="solo-lectores" for="buscador-acciones">Buscar un paso</label>
+        <input type="search" id="buscador-acciones" autocomplete="off"
+          placeholder="Buscar un paso…  Ctrl+K"
+          aria-describedby="ayuda-buscador-pasos">
+        <span class="solo-lectores" id="ayuda-buscador-pasos">Escribe lo que
+          quieres hacer, por ejemplo «duplicados», «BUSCARV» o «iva». Con las
+          flechas eliges un paso y con Enter lo añades al lienzo.</span>
+      </div>
+      <div class="grupos-pasos" id="grupos-pasos" role="group"
+        aria-label="Grupos de pasos"></div>
+      <button type="button" class="boton verde boton-salida"
+        id="boton-anadir-salida">＋ Salida</button>
+      <button type="button" class="boton ejecutar" id="boton-ejecutar">▶
+        Ejecutar<span class="texto-ejecutar-largo"> transformación</span></button>
+      <button type="button" class="boton peligro" id="boton-detener"
+        hidden>■ Detener</button>
+    </div>
+    <div class="panel-pasos-envoltura">
+      <div class="panel-pasos" id="panel-pasos" hidden></div>
+    </div>
+    <p class="solo-lectores" id="anuncio-pasos" role="status"></p>
     <div class="barra-ejecucion">
-      <button type="button" class="boton ejecutar" id="boton-ejecutar">▶ Ejecutar transformación</button>
-      <button type="button" class="boton peligro" id="boton-detener" hidden>■ Detener</button>
       <span class="progreso-ejecucion" id="progreso-ejecucion" hidden>
         <progress id="barra-progreso-ejecucion" max="1" value="0"
           aria-label="Progreso de la ejecución"></progress>
@@ -905,13 +997,6 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
       <ol id="lista-registro-ejecucion"></ol>
     </details>
     <div class="lienzo-zona">
-      <aside class="menu-lateral" aria-label="Acciones para el lienzo">
-        <label for="buscador-acciones" class="suave">Buscar una acción</label>
-        <input type="search" id="buscador-acciones" placeholder="Buscar una acción…">
-        <div id="menu-acciones"></div>
-        <button type="button" class="boton verde boton-salida" id="boton-anadir-salida">
-          ＋ Salida</button>
-      </aside>
       <div>
         <div class="barra-conexion" id="barra-conexion">
           <span id="texto-conexion"></span>
@@ -921,8 +1006,8 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
         <div class="lienzo-envoltura" id="lienzo-envoltura" tabindex="0" role="region" aria-label="Lienzo del flujo: desplázate con las flechas o el ratón">
           <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
             <p><strong>El lienzo está vacío.</strong> Sube tu primera fuente en la
-              etapa 2 y su icono aparecerá aquí; después pulsa una acción del menú
-              para añadirla y conéctala con la flecha ↓.</p>
+              etapa 2 y su icono aparecerá aquí; después abre un grupo de pasos arriba
+              y pulsa uno para añadirlo y conéctala con la flecha ↓.</p>
           </div>
           <div class="lienzo" id="lienzo">
             <svg class="conexiones" id="svg-conexiones" aria-hidden="true"></svg>
@@ -2629,7 +2714,7 @@ async function cargarTrabajo() {
     if (!estado.menu.length) {
       const menu = await api("/api/menu");
       estado.menu = menu.grupos || [];
-      pintarMenu("");
+      pintarCintaPasos();
     }
     await refrescarProyecto();
     estado.flujo = await api("/api/proyectos/" +
@@ -2642,40 +2727,285 @@ async function cargarTrabajo() {
     pintarPanelDatos();
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
 }
-function pintarMenu(busqueda) {
-  const texto = sinAcentos(busqueda || "");
-  $("menu-acciones").innerHTML = estado.menu.map((grupo) => {
-    const acciones = grupo.acciones.filter((a) =>
-      !texto || sinAcentos(a.nombre).includes(texto) ||
-      sinAcentos(a.descripcion || "").includes(texto));
-    if (!acciones.length) return "";
-    const familia = sinAcentos(grupo.grupo).replace(/[^a-z]+/g, "-");
-    return '<div class="grupo-menu familia-' + escapar(familia) +
-      '"><button type="button" class="cabecera" ' +
-      'aria-expanded="true"><span aria-hidden="true">▾</span> ' + escapar(grupo.grupo) + "</button><ul>" +
-      acciones.map((a) => '<li><button type="button" data-accion="' + escapar(a.id) +
-        '" title="' + escapar((a.descripcion || "") +
-          (a.ejemplo ? " Ejemplo: " + a.ejemplo : "")) + '"><span class="icono" aria-hidden="true">' +
-        escapar(a.icono || "·") + "</span>" + escapar(a.nombre) + "</button></li>").join("") +
-      "</ul></div>";
-  }).join("") || '<p class="suave">Ninguna acción coincide con esa búsqueda.</p>';
-  $("menu-acciones").querySelectorAll(".cabecera").forEach((boton) =>
-    boton.addEventListener("click", () => {
-      const lista = boton.nextElementSibling;
-      const abierto = lista.style.display !== "none";
-      lista.style.display = abierto ? "none" : "";
-      boton.setAttribute("aria-expanded", String(!abierto));
-      boton.textContent = (abierto ? "▸ " : "▾ ") + boton.textContent.slice(2);
-    }));
-  $("menu-acciones").querySelectorAll("[data-accion]").forEach((boton) => {
-    boton.addEventListener("click", () => anadirNodoAccion(boton.dataset.accion));
+/* Panel superior de pasos (rediseño fase 5): cinta recogida por grupos
+   que se despliega superpuesta sin mover el lienzo, buscador con
+   sinónimos y «Fijar abierto» como bandeja que empuja. El catálogo es
+   el de siempre (35 opciones); solo cambia dónde vive. */
+const ETIQUETAS_GRUPO = {
+  "Limpieza": "Limpiar", "Uniones": "Unir tablas", "Operaciones": "Operaciones",
+};
+const etiquetaGrupo = (grupo) => ETIQUETAS_GRUPO[grupo] || grupo;
+const familiaGrupo = (grupo) =>
+  "familia-" + sinAcentos(grupo).replace(/[^a-z]+/g, "-");
+estado.panelPasos = { grupo: null, buscando: false, fijado: false };
+
+function pintarCintaPasos() {
+  $("grupos-pasos").innerHTML = estado.menu.map((grupo) => {
+    const abierto = estado.panelPasos.grupo === grupo.grupo &&
+      !estado.panelPasos.buscando;
+    return '<button type="button" class="chip-grupo ' + familiaGrupo(grupo.grupo) +
+      '" data-grupo-pasos="' + escapar(grupo.grupo) + '" aria-expanded="' +
+      String(abierto) + '" aria-controls="panel-pasos">' +
+      '<span class="punto-familia" aria-hidden="true"></span>' +
+      escapar(etiquetaGrupo(grupo.grupo)) +
+      '<span class="contador-grupo"> (' + grupo.acciones.length + ")</span>" +
+      '<span aria-hidden="true">' + (abierto ? "▴" : "▾") + "</span></button>";
+  }).join("");
+  $("grupos-pasos").querySelectorAll("[data-grupo-pasos]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (estado.panelPasos.grupo === chip.dataset.grupoPasos &&
+          !estado.panelPasos.buscando) cerrarPanelPasos(chip);
+      else abrirGrupoPasos(chip.dataset.grupoPasos, false);
+    });
+    chip.addEventListener("keydown", (evento) => {
+      if (evento.key === "ArrowDown") {
+        evento.preventDefault();
+        abrirGrupoPasos(chip.dataset.grupoPasos, true);
+      }
+    });
+  });
+}
+function filaAccionPaso(accion, grupo, motivo) {
+  return '<li class="fila-accion-paso ' + familiaGrupo(grupo) + '">' +
+    '<button type="button" class="accion-paso" draggable="true" data-accion="' +
+    escapar(accion.id) + '" title="Pulsa para añadirlo al lienzo, o arrástralo hasta donde quieras">' +
+    '<span class="icono" aria-hidden="true">' + escapar(accion.icono || "·") +
+    '</span><span class="texto-accion"><span class="nombre-accion">' +
+    escapar(accion.nombre) +
+    (motivo !== null ? '<span class="grupo-resultado">' +
+      escapar(etiquetaGrupo(grupo)) + "</span>" : "") +
+    '</span><span class="ayuda-accion">' + escapar(accion.descripcion || "") +
+    "</span>" +
+    (motivo ? '<span class="motivo-accion">coincide con «' + escapar(motivo) +
+      "»</span>" : "") +
+    '</span></button>' +
+    '<button type="button" class="ayuda-paso" data-ayuda-accion="' +
+    escapar(accion.id) + '" aria-label="Ayuda de ' + escapar(accion.nombre) +
+    '" title="Ayuda de ' + escapar(accion.nombre) + '">ⓘ</button></li>';
+}
+function cabeceraPanelPasos(titulo) {
+  return '<div class="panel-pasos-cabecera"><h2>' + escapar(titulo) + "</h2>" +
+    '<button type="button" class="boton secundario" id="fijar-panel-pasos" ' +
+    'aria-pressed="' + String(estado.panelPasos.fijado) + '">' +
+    (estado.panelPasos.fijado ? "Desfijar" : "Fijar abierto") + "</button></div>";
+}
+function enlazarPanelPasos() {
+  const panel = $("panel-pasos");
+  panel.querySelectorAll("[data-accion]").forEach((boton) => {
+    boton.addEventListener("click", () => anadirDesdePanel(boton.dataset.accion));
     boton.addEventListener("contextmenu", (evento) => {
       evento.preventDefault();
       abrirAyudaAccion(accionDe(boton.dataset.accion), boton);
     });
+    boton.addEventListener("dragstart", (evento) => {
+      evento.dataTransfer.setData("text/plain", boton.dataset.accion);
+      evento.dataTransfer.effectAllowed = "copy";
+    });
+  });
+  panel.querySelectorAll("[data-ayuda-accion]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      abrirAyudaAccion(accionDe(boton.dataset.ayudaAccion), boton)));
+  const fijar = $("fijar-panel-pasos");
+  if (fijar) fijar.addEventListener("click", () => {
+    estado.panelPasos.fijado = !estado.panelPasos.fijado;
+    panel.classList.toggle("fijado", estado.panelPasos.fijado);
+    fijar.setAttribute("aria-pressed", String(estado.panelPasos.fijado));
+    fijar.textContent = estado.panelPasos.fijado ? "Desfijar" : "Fijar abierto";
+    anunciar(estado.panelPasos.fijado
+      ? "Panel de pasos fijado abierto: empuja el lienzo y no se cierra al añadir."
+      : "Panel de pasos desfijado: vuelve a desplegarse por encima del lienzo.");
   });
 }
-$("buscador-acciones").addEventListener("input", (evento) => pintarMenu(evento.target.value));
+function abrirGrupoPasos(grupo, enfocarPrimera) {
+  const datos = estado.menu.find((g) => g.grupo === grupo);
+  if (!datos) return;
+  estado.panelPasos.grupo = grupo;
+  estado.panelPasos.buscando = false;
+  const ORDEN_SUBGRUPOS = ["Filas", "Valores", "Texto", "Tablas",
+    "Crear columnas", "Dar forma", "Resumir"];
+  const subgrupos = [];
+  for (const accion of datos.acciones) {
+    const nombre = accion.subgrupo || "";
+    if (!subgrupos.includes(nombre)) subgrupos.push(nombre);
+  }
+  subgrupos.sort((a, b) =>
+    ORDEN_SUBGRUPOS.indexOf(a) - ORDEN_SUBGRUPOS.indexOf(b));
+  const panel = $("panel-pasos");
+  panel.innerHTML = cabeceraPanelPasos(etiquetaGrupo(grupo)) +
+    '<div class="columnas-pasos">' + subgrupos.map((subgrupo) =>
+      '<div class="subgrupo-pasos">' +
+      (subgrupo ? "<h3>" + escapar(subgrupo) + "</h3>" : "") + "<ul>" +
+      datos.acciones.filter((a) => (a.subgrupo || "") === subgrupo)
+        .map((a) => filaAccionPaso(a, grupo, null)).join("") +
+      "</ul></div>").join("") + "</div>";
+  panel.hidden = false;
+  panel.classList.toggle("fijado", estado.panelPasos.fijado);
+  pintarCintaPasos();
+  enlazarPanelPasos();
+  if (enfocarPrimera) {
+    const primera = panel.querySelector("[data-accion]");
+    if (primera) primera.focus();
+  }
+}
+function buscarPasos(texto) {
+  const buscado = sinAcentos(texto || "").trim();
+  if (!buscado) return [];
+  const palabras = buscado.split(/\s+/);
+  const resultados = [];
+  for (const grupo of estado.menu) {
+    for (const accion of grupo.acciones) {
+      const nombre = sinAcentos(accion.nombre);
+      const sinonimos = (accion.sinonimos || []).map((s) => sinAcentos(s));
+      const descripcion = sinAcentos(accion.descripcion || "");
+      const bolsa = nombre + " " + sinonimos.join(" ") + " " + descripcion;
+      if (!palabras.every((palabra) => bolsa.includes(palabra))) continue;
+      let rango = 3;
+      let motivo = "";
+      if (nombre.startsWith(buscado)) rango = 0;
+      else if (nombre.includes(buscado)) rango = 1;
+      else {
+        const indice = sinonimos.findIndex((s) =>
+          s.includes(buscado) || buscado.includes(s));
+        if (indice >= 0) { rango = 2; motivo = accion.sinonimos[indice]; }
+      }
+      resultados.push({ accion, grupo: grupo.grupo, rango, motivo });
+    }
+  }
+  /* Orden fijo dentro de cada rango: el del catálogo, para memoria muscular. */
+  return resultados.sort((a, b) => a.rango - b.rango);
+}
+function pintarResultadosPasos(texto) {
+  const panel = $("panel-pasos");
+  if (!sinAcentos(texto || "").trim()) {
+    if (estado.panelPasos.buscando) cerrarPanelPasos(null);
+    return;
+  }
+  estado.panelPasos.buscando = true;
+  estado.panelPasos.grupo = null;
+  const resultados = buscarPasos(texto);
+  panel.innerHTML = cabeceraPanelPasos("Pasos que coinciden") +
+    (resultados.length
+      ? '<ul class="resultados-pasos">' + resultados.map((r) =>
+          filaAccionPaso(r.accion, r.grupo, r.motivo)).join("") + "</ul>"
+      : '<p class="sin-resultados-pasos">Ningún paso coincide con «' +
+        escapar(texto.trim()) + '». Prueba con ' +
+        ["quitar", "unir", "calcular"].map((palabra) =>
+          '<button type="button" class="palabra-sugerida" data-palabra="' +
+          palabra + '">«' + palabra + "»</button>").join(", ") + ".</p>");
+  panel.hidden = false;
+  panel.classList.toggle("fijado", estado.panelPasos.fijado);
+  pintarCintaPasos();
+  enlazarPanelPasos();
+  panel.querySelectorAll("[data-palabra]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      $("buscador-acciones").value = boton.dataset.palabra;
+      pintarResultadosPasos(boton.dataset.palabra);
+      $("buscador-acciones").focus();
+    }));
+  $("anuncio-pasos").textContent = resultados.length
+    ? plural(resultados.length, "paso coincide", "pasos coinciden") +
+      " con «" + texto.trim() + "». Flecha abajo para elegir y Enter para añadir."
+    : "Ningún paso coincide con «" + texto.trim() + "».";
+}
+function cerrarPanelPasos(elementoFoco) {
+  const panel = $("panel-pasos");
+  panel.hidden = true;
+  panel.innerHTML = "";
+  estado.panelPasos.grupo = null;
+  estado.panelPasos.buscando = false;
+  estado.panelPasos.fijado = false;
+  panel.classList.remove("fijado");
+  pintarCintaPasos();
+  if (elementoFoco) elementoFoco.focus();
+}
+async function anadirDesdePanel(accionId, posicion) {
+  if (!estado.panelPasos.fijado) cerrarPanelPasos(null);
+  await anadirNodoAccion(accionId, posicion);
+}
+$("buscador-acciones").addEventListener("input", (evento) =>
+  pintarResultadosPasos(evento.target.value));
+$("buscador-acciones").addEventListener("keydown", (evento) => {
+  const panel = $("panel-pasos");
+  if (evento.key === "ArrowDown" && !panel.hidden) {
+    const primera = panel.querySelector("[data-accion]");
+    if (primera) { evento.preventDefault(); primera.focus(); }
+  } else if (evento.key === "Enter" && !panel.hidden) {
+    const botones = panel.querySelectorAll("[data-accion]");
+    if (botones.length === 1) {
+      evento.preventDefault();
+      anadirDesdePanel(botones[0].dataset.accion);
+    } else if (botones.length > 1) {
+      evento.preventDefault();
+      anunciar("Hay varios pasos que coinciden: elige uno con la flecha abajo.");
+      botones[0].focus();
+    }
+  } else if (evento.key === "Escape" && !panel.hidden) {
+    evento.preventDefault();
+    evento.stopPropagation();
+    cerrarPanelPasos($("buscador-acciones"));
+  }
+});
+$("panel-pasos").addEventListener("keydown", (evento) => {
+  const panel = $("panel-pasos");
+  if (evento.key === "Escape") {
+    evento.preventDefault();
+    evento.stopPropagation();
+    const chip = estado.panelPasos.grupo
+      ? document.querySelector('[data-grupo-pasos="' +
+          estado.panelPasos.grupo + '"]')
+      : $("buscador-acciones");
+    cerrarPanelPasos(chip);
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Home", "End"]
+      .includes(evento.key)) return;
+  const botones = [...panel.querySelectorAll("[data-accion]")];
+  const indice = botones.indexOf(document.activeElement);
+  if (indice < 0) return;
+  evento.preventDefault();
+  let destino = indice;
+  if (evento.key === "ArrowDown" || evento.key === "ArrowRight")
+    destino = Math.min(botones.length - 1, indice + 1);
+  else if (evento.key === "ArrowUp" || evento.key === "ArrowLeft")
+    destino = Math.max(0, indice - 1);
+  else if (evento.key === "Home") destino = 0;
+  else if (evento.key === "End") destino = botones.length - 1;
+  botones[destino].focus();
+});
+document.addEventListener("click", (evento) => {
+  const panel = $("panel-pasos");
+  if (panel.hidden || estado.panelPasos.fijado) return;
+  /* Al abrir un grupo la cinta se repinta y el chip pulsado queda
+     desconectado: ese clic no es «fuera». */
+  if (!evento.target.isConnected) return;
+  if (panel.contains(evento.target) || $("cinta-pasos").contains(evento.target))
+    return;
+  cerrarPanelPasos(null);
+});
+document.addEventListener("keydown", (evento) => {
+  if ((evento.ctrlKey || evento.metaKey) && !evento.altKey &&
+      evento.key.toLowerCase() === "k" && estado.etapa === "trabajo" &&
+      !document.querySelector("dialog[open]")) {
+    evento.preventDefault();
+    const buscador = $("buscador-acciones");
+    buscador.focus();
+    buscador.select();
+  }
+});
+$("lienzo-envoltura").addEventListener("dragover", (evento) => {
+  evento.preventDefault();
+  evento.dataTransfer.dropEffect = "copy";
+});
+$("lienzo-envoltura").addEventListener("drop", (evento) => {
+  evento.preventDefault();
+  const accionId = evento.dataTransfer.getData("text/plain");
+  if (!accionDe(accionId)) return;
+  const envoltura = $("lienzo-envoltura");
+  const rect = envoltura.getBoundingClientRect();
+  const x = Math.max(0, evento.clientX - rect.left + envoltura.scrollLeft - 96);
+  const y = Math.max(0, evento.clientY - rect.top + envoltura.scrollTop - 38);
+  anadirDesdePanel(accionId, { x, y });
+});
 
 function posicionLibre() {
   const envoltura = $("lienzo-envoltura");
@@ -2711,19 +3041,22 @@ function parametrosPorDefecto(accion) {
   }
   return parametros;
 }
-async function anadirNodoAccion(accionId) {
+async function anadirNodoAccion(accionId, posicionDada) {
   const accion = accionDe(accionId);
   if (!accion) return;
-  const posicion = posicionLibre();
-  estado.flujo.nodos.push({
+  const posicion = posicionDada || posicionLibre();
+  const nodo = {
     id: nuevoId(), tipo: "accion", accion: accionId, fuente_id: null,
     nombre: accion.nombre, parametros: parametrosPorDefecto(accion),
     x: posicion.x, y: posicion.y,
-  });
+  };
+  estado.flujo.nodos.push(nodo);
   pintarLienzo();
-  mostrarNodoNuevo(estado.flujo.nodos[estado.flujo.nodos.length - 1]);
-  await guardarFlujo("Nodo «" + accion.nombre + "» añadido. Conéctalo arrastrando " +
-    "la flecha ↓ del nodo anterior hasta él.");
+  mostrarNodoNuevo(nodo);
+  const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+  if (elemento) { elemento.classList.add("seleccionado"); elemento.focus(); }
+  await guardarFlujo("Paso «" + accion.nombre + "» añadido sin conectar. " +
+    "Conéctalo arrastrando la flecha ↓ del paso anterior hasta él.");
 }
 $("boton-anadir-salida").addEventListener("click", async () => {
   const posicion = posicionLibre();
@@ -2841,7 +3174,8 @@ function pintarEjecucion() {
   const detener = $("boton-detener");
   if (!boton) return;
   boton.disabled = ejecutando || !estado.proyectoId;
-  boton.textContent = ejecutando ? "◐ Ejecutando…" : "▶ Ejecutar transformación";
+  boton.innerHTML = ejecutando ? "◐ Ejecutando…"
+    : '▶ Ejecutar<span class="texto-ejecutar-largo"> transformación</span>';
   detener.hidden = !ejecutando;
   detener.disabled = !ejecutando;
   const progreso = $("progreso-ejecucion");
@@ -3077,10 +3411,17 @@ document.addEventListener("keydown", (evento) => {
     return;
   }
   if (evento.key === "Escape" && !document.querySelector("dialog[open]")) {
-    /* De uno en uno: menú, selector, conexión por teclado, panel (baja un
-       nivel: amplio → vistazo → recogido) y conexión elegida. Los menús de
-       proyecto se cierran con su propio Escape y no se tocan aquí. */
-    if ($("menu-contextual")) cerrarMenuContextual(true);
+    /* De uno en uno: panel de pasos, menú, selector, conexión por teclado,
+       panel (baja un nivel: amplio → vistazo → recogido) y conexión elegida.
+       Los menús de proyecto se cierran con su propio Escape y no se tocan aquí. */
+    if (!$("panel-pasos").hidden) {
+      const chip = estado.panelPasos.grupo
+        ? document.querySelector('[data-grupo-pasos="' +
+            estado.panelPasos.grupo + '"]')
+        : $("buscador-acciones");
+      cerrarPanelPasos(chip);
+    }
+    else if ($("menu-contextual")) cerrarMenuContextual(true);
     else if ($("selector-salida")) cerrarSelectorSalida(true);
     else if (document.querySelector(".menu-desplegable:not([hidden])")) {
       /* lo cierra su propio menú */

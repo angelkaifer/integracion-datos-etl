@@ -5,6 +5,41 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.4] - 2026-12-11
+
+Rediseño, fase 5: panel superior de pasos por grupos.
+
+### Añadido
+
+- Cinta superior en Trabajo con buscador «Buscar un paso…» (atajo
+  Ctrl+K), grupos Limpiar (14) · Unir tablas (3) · Operaciones (18),
+  «＋ Salida» y «▶ Ejecutar transformación» siempre a la derecha. El
+  lienzo ocupa todo el ancho: desaparece el panel lateral fijo.
+- Al pulsar un grupo se despliega solo ese grupo como panel
+  superpuesto que no mueve el lienzo, con columnas por subgrupo
+  (Limpiar: Filas/Valores/Texto; Operaciones: Crear columnas/Dar
+  forma/Resumir) y cada paso con icono, nombre y línea de ayuda.
+  «Fijar abierto» lo convierte en bandeja que empuja el lienzo y no
+  se cierra al añadir, para arrastrar varios pasos viendo el destino.
+- Buscador con sinónimos de tarea y de Excel («duplicados»,
+  «BUSCARV», «iva», «juntar meses», «total por»…), sin acentos, con
+  grupo y línea de ayuda en cada resultado y motivo cuando la palabra
+  no está en el nombre («coincide con «buscarv»»). Lo ambiguo no se
+  elige en silencio: «unir» enseña las tres cosas que puede ser.
+- Ayuda de cada paso accesible desde el panel con su botón ⓘ (y con
+  botón derecho), sin añadirlo al lienzo.
+- Añadir un paso: clic lo coloca en la primera posición libre
+  visible, seleccionado y con el foco, sin auto-conexión; arrastrarlo
+  desde el panel lo coloca donde se suelta. Teclado completo: flechas
+  dentro del panel y en los resultados, Enter añade, Escape cierra
+  devolviendo el foco al grupo o al buscador.
+- Ventana estrecha: la cinta no se envuelve; los grupos pierden el
+  contador, el buscador se encoge y se expande al enfocarlo y
+  «Ejecutar transformación» pasa a «Ejecutar», pero nunca se esconde.
+
+El catálogo sigue siendo el de 35 opciones; el menú de 33 es la
+fase 6.
+
 ## [0.8.3] - 2026-12-11
 
 Rediseño, fase 4: motor de ejecución «▶ Ejecutar transformación».

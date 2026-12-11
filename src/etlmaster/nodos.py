@@ -703,6 +703,95 @@ _CATALOGO: tuple[dict, ...] = (
     ),
 )
 
+# Subgrupo de cada acción dentro de su grupo, para las columnas del panel
+# superior (rediseño fase 5). Solo presentación: no cambia qué hace cada
+# acción ni su posición en el catálogo.
+_SUBGRUPOS: dict[str, str] = {
+    # Limpieza
+    "filtrar": "Filas",
+    "quitar_duplicados": "Filas",
+    "quitar_filas_vacias": "Filas",
+    "quitar_filas_con_celdas_vacias": "Filas",
+    "quitar_filas_con_errores": "Filas",
+    "eliminar_filas": "Filas",
+    "cambiar_tipo": "Valores",
+    "rellenar_vacios": "Valores",
+    "recortar_espacios": "Texto",
+    "quitar_espacios_dobles": "Texto",
+    "mayusculas": "Texto",
+    "minusculas": "Texto",
+    "quitar_acentos": "Texto",
+    "buscar_reemplazar": "Texto",
+    # Uniones
+    "unir_tablas": "Tablas",
+    "buscar_en_otra": "Tablas",
+    "apilar": "Tablas",
+    # Operaciones
+    "calculadora": "Crear columnas",
+    "columna_por_ejemplos": "Crear columnas",
+    "extraer_anno": "Crear columnas",
+    "extraer_mes": "Crear columnas",
+    "extraer_dia": "Crear columnas",
+    "redondear": "Crear columnas",
+    "absoluto": "Crear columnas",
+    "invertir": "Crear columnas",
+    "dividir_columna": "Crear columnas",
+    "unir_columnas": "Crear columnas",
+    "anadir_id": "Crear columnas",
+    "anadir_numero_fila": "Crear columnas",
+    "seleccionar_renombrar": "Dar forma",
+    "mapear": "Dar forma",
+    "ordenar": "Dar forma",
+    "duplicar_tabla": "Dar forma",
+    "tomar_muestra": "Dar forma",
+    "agrupar_resumir": "Resumir",
+}
+
+# Palabras con las que la gente busca cada acción sin saber su nombre
+# (rediseño fase 5): lenguaje de tarea, de Excel y nombres antiguos. El
+# buscador del panel superior las usa y dice con cuál ha coincidido.
+_SINONIMOS: dict[str, tuple[str, ...]] = {
+    "recortar_espacios": ("espacios", "limpiar espacios", "trim"),
+    "mayusculas": ("capitalizar", "mayusculas", "titulo"),
+    "minusculas": ("capitalizar", "minusculas"),
+    "quitar_duplicados": ("duplicados", "repetidos", "unicos"),
+    "quitar_filas_vacias": ("filas vacias", "en blanco"),
+    "quitar_filas_con_celdas_vacias": ("incompletas", "celdas vacias", "huecos"),
+    "quitar_filas_con_errores": ("errores", "apartar errores", "no encajan"),
+    "cambiar_tipo": ("convertir", "pasar a numero", "pasar a fecha", "tipo"),
+    "rellenar_vacios": ("rellenar huecos", "vacios", "completar"),
+    "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
+    "quitar_acentos": ("tildes", "acentos", "diacriticos"),
+    "buscar_reemplazar": ("sustituir", "reemplazar", "cambiar texto"),
+    "eliminar_filas": ("borrar filas", "quitar filas por numero"),
+    "filtrar": ("quedarme con", "condicion", "solo las que", "filtro"),
+    "unir_tablas": ("cruzar", "join", "relacionar", "unir"),
+    "apilar": ("juntar meses", "juntar", "una debajo de otra", "unir"),
+    "buscar_en_otra": ("buscarv", "vlookup", "traer", "buscar", "unir"),
+    "mapear": ("encajar", "adaptar esquema", "viajera", "receptora"),
+    "seleccionar_renombrar": ("renombrar", "elegir columnas", "quitar columnas", "reordenar"),
+    "calculadora": ("iva", "calcular", "formula", "porcentaje", "sumar columnas"),
+    "agrupar_resumir": ("total por", "sumar por", "resumen", "agrupar", "media por"),
+    "ordenar": ("clasificar", "de mayor a menor", "de menor a mayor", "orden"),
+    "duplicar_tabla": ("copiar tabla", "rama", "duplicar"),
+    "anadir_id": ("identificador", "clave", "id"),
+    "anadir_numero_fila": ("numerar", "numero de fila"),
+    "tomar_muestra": ("muestra", "probar con pocos", "primeras filas"),
+    "extraer_anno": ("año", "fecha", "trimestre"),
+    "extraer_mes": ("mes", "fecha", "trimestre"),
+    "extraer_dia": ("dia", "fecha"),
+    "redondear": ("decimales", "redondeo"),
+    "absoluto": ("signo", "positivo"),
+    "invertir": ("si no", "invertir", "contrario"),
+    "dividir_columna": ("separar", "partir", "dividir"),
+    "unir_columnas": ("juntar columnas", "concatenar", "pegar columnas"),
+    "columna_por_ejemplos": ("ejemplos", "deducir"),
+}
+
+for _accion_catalogo in _CATALOGO:
+    _accion_catalogo["subgrupo"] = _SUBGRUPOS.get(_accion_catalogo["id"], "")
+    _accion_catalogo["sinonimos"] = list(_SINONIMOS.get(_accion_catalogo["id"], ()))
+
 _POR_ID = {accion["id"]: accion for accion in _CATALOGO}
 
 

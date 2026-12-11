@@ -180,10 +180,12 @@ def test_interfaz_guion_074(cliente):
     # Eliminar desde el menú contextual pide confirmación.
     assert 'op === "eliminar"' in pagina
     assert "¿Seguro que quieres eliminar el nodo" in pagina
-    # Ayuda con clic derecho en el menú de acciones.
+    # Ayuda con clic derecho en el panel superior de pasos.
     assert "abrirAyudaAccion(accionDe(boton.dataset.accion), boton)" in pagina
-    # Nodos nuevos en rejilla visible y lienzo sin desbordar la página.
-    assert "grid-template-columns:250px minmax(0,1fr)" in pagina
+    # Nodos nuevos en rejilla visible y lienzo a todo el ancho (fase 5:
+    # sin panel lateral fijo, pasos en la cinta superior).
+    assert "menu-lateral" not in pagina
+    assert 'id="cinta-pasos"' in pagina
     assert "function mostrarNodoNuevo" in pagina
     # Copias conservadas visibles tras eliminar el informe.
     assert "Copias congeladas conservadas" in pagina

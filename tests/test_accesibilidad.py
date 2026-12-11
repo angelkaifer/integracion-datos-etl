@@ -157,4 +157,4 @@ def test_sistema_visual_b_y_tema_elegible(cliente):
     # La ayuda de cabecera vive en el ⓘ, sin párrafos permanentes.
     assert "data-ayuda-texto" in html
     assert "Trae tus datos tal cual vienen" in html
-    assert "Pulsa una acción del menú para añadirla" in html
+    assert "Los pasos están arriba: busca por lo que quieres hacer" in html
