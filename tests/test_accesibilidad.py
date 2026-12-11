@@ -50,7 +50,7 @@ def test_lienzo_navegable_por_teclado(cliente):
     for tecla in ("ArrowRight", "ArrowDown", "Delete", "Backspace", "ContextMenu", "Escape"):
         assert tecla in html
     assert "conexionTeclado" in html
-    assert "min-height:24px" in html  # objetivo mínimo WCAG 2.2 (2.5.8)
+    assert "min-height:40px" in html  # densidad cómoda: controles de 40 px
     assert 'id="lienzo-vacio"' in html  # estado vacío con siguiente paso
 
 
@@ -107,3 +107,54 @@ def test_duplicado_dice_que_hacer_y_que_no_se_subio_nada(cliente):
     detalle = segunda.json()["detail"]
     assert "Ya hay una fuente con ese nombre" in detalle
     assert "No se ha subido nada" in detalle
+
+
+def test_sistema_visual_b_y_tema_elegible(cliente):
+    """Tokens B, Inter local y tema claro/oscuro/automático sin CDN."""
+    html = cliente.get("/").text
+    # Mesa de trabajo clara: fondo cálido, lienzo claro con puntos de 28 px
+    # y azul noche solo en franja de pestañas y títulos.
+    assert "--fondo:#f7f5f0" in html
+    assert "--lienzo:#fdfcf9" in html
+    assert "--punto-lienzo:#e3ded2" in html
+    assert "background-size:28px 28px" in html
+    assert "--consola:#0f2233" in html
+    assert "--titulo:#0f2233" in html
+    # Familias con fondo suave y texto corregido un paso más oscuro.
+    for token in (
+        "--familia-limpieza:#155e75",
+        "--familia-limpieza-fondo:#e0f2f7",
+        "--familia-uniones:#6d28d9",
+        "--familia-uniones-fondo:#ede9fe",
+        "--familia-operaciones:#9a3412",
+        "--familia-operaciones-fondo:#ffedd5",
+    ):
+        assert token in html
+    # Densidad cómoda y radios B.
+    assert "min-height:44px" in html  # botón principal
+    assert "height:40px" in html  # filas de tabla
+    assert "--radio:14px" in html
+    assert "--radio-control:10px" in html
+    # Inter servida por la propia aplicación; nada de CDN.
+    assert 'font-family:"Inter"' in html
+    assert "/activos/inter-variable.woff2" in html
+    assert "fonts.googleapis" not in html
+    fuente = cliente.get("/activos/inter-variable.woff2")
+    assert fuente.status_code == 200
+    assert fuente.headers["content-type"].startswith("font/woff2")
+    assert 30_000 < len(fuente.content) < 60_000
+    # Tema: claro por defecto, interruptor visible y automático como opción.
+    assert '<html lang="es" data-tema="claro">' in html
+    assert 'id="selector-tema"' in html
+    for opcion in ('value="claro"', 'value="oscuro"', 'value="automatico"'):
+        assert opcion in html
+    assert ':root[data-tema="oscuro"]' in html
+    assert ':root[data-tema="automatico"]' in html
+    assert "--fondo:#171a1f" in html  # oscuro B
+    assert "--lienzo:#1d2127" in html
+    assert "--boton-fondo:#22d3ee" in html  # botón oscuro invertido
+    assert 'id="aviso-tema"' in html  # aviso puente si el equipo va en oscuro
+    # La ayuda de cabecera vive en el ⓘ, sin párrafos permanentes.
+    assert "data-ayuda-texto" in html
+    assert "Trae tus datos tal cual vienen" in html
+    assert "Pulsa una acción del menú para añadirla" in html

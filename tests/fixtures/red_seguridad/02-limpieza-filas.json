@@ -1,0 +1,594 @@
+{
+  "nombre": "Limpieza de filas",
+  "descripcion": "La fuente particiona al llegar: la fila de Carmen (importe «NO ES UN NÚMERO» en columna numero) va a la salida de error y las demás cinco son la entrada de las ramas por la salida correcta, por eso esas ramas tienen errores_previos=1 y eliminar_filas numera sobre las buenas (2 = la Ana repetida, 4 = Bruno). Quitar filas con errores se conecta a la salida de error: recibe solo la fila de Carmen y la descarta contándola, sin filas de error propias ni errores_previos.",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-ventas": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": null,
+          "canal": null,
+          "importe": null
+        },
+        {
+          "cliente": "Bruno",
+          "canal": null,
+          "importe": "20"
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "tienda",
+          "importe": "NO ES UN NÚMERO"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-ventas",
+      "nombre": "ventas.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": "n-duplicados",
+      "tipo": "accion",
+      "accion": "quitar_duplicados",
+      "fuente_id": null,
+      "nombre": "Quitar repetidos",
+      "parametros": {
+        "columnas": []
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "s-duplicados",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Sin repetidos",
+      "parametros": {},
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-vacias",
+      "tipo": "accion",
+      "accion": "quitar_filas_vacias",
+      "fuente_id": null,
+      "nombre": "Quitar filas vacías",
+      "parametros": {},
+      "x": 340,
+      "y": 180
+    },
+    {
+      "id": "s-vacias",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Sin filas vacías",
+      "parametros": {},
+      "x": 640,
+      "y": 180
+    },
+    {
+      "id": "n-celdas-vacias",
+      "tipo": "accion",
+      "accion": "quitar_filas_con_celdas_vacias",
+      "fuente_id": null,
+      "nombre": "Quitar filas con celdas vacías",
+      "parametros": {
+        "columnas": [
+          "canal"
+        ]
+      },
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-celdas-vacias",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con canal siempre",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    },
+    {
+      "id": "n-errores",
+      "tipo": "accion",
+      "accion": "quitar_filas_con_errores",
+      "fuente_id": null,
+      "nombre": "Quitar filas con errores",
+      "parametros": {},
+      "x": 340,
+      "y": 460
+    },
+    {
+      "id": "s-errores",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Errores descartados",
+      "parametros": {},
+      "x": 640,
+      "y": 460
+    },
+    {
+      "id": "n-eliminar",
+      "tipo": "accion",
+      "accion": "eliminar_filas",
+      "fuente_id": null,
+      "nombre": "Eliminar filas",
+      "parametros": {
+        "filas": "2, 4"
+      },
+      "x": 340,
+      "y": 600
+    },
+    {
+      "id": "s-eliminar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Sin filas 2 y 4",
+      "parametros": {},
+      "x": 640,
+      "y": 600
+    },
+    {
+      "id": "n-filtrar",
+      "tipo": "accion",
+      "accion": "filtrar",
+      "fuente_id": null,
+      "nombre": "Filtrar filas",
+      "parametros": {
+        "columna": "canal",
+        "operador": "igual",
+        "valor": "web"
+      },
+      "x": 340,
+      "y": 740
+    },
+    {
+      "id": "s-filtrar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Solo web",
+      "parametros": {},
+      "x": 640,
+      "y": 740
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-duplicados",
+      "origen_id": "n-fuente",
+      "destino_id": "n-duplicados",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-duplicados-salida",
+      "origen_id": "n-duplicados",
+      "destino_id": "s-duplicados",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-vacias",
+      "origen_id": "n-fuente",
+      "destino_id": "n-vacias",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-vacias-salida",
+      "origen_id": "n-vacias",
+      "destino_id": "s-vacias",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-celdas-vacias",
+      "origen_id": "n-fuente",
+      "destino_id": "n-celdas-vacias",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-celdas-vacias-salida",
+      "origen_id": "n-celdas-vacias",
+      "destino_id": "s-celdas-vacias",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-errores",
+      "origen_id": "n-fuente",
+      "destino_id": "n-errores",
+      "salida": "error",
+      "puerto": 0
+    },
+    {
+      "id": "c-errores-salida",
+      "origen_id": "n-errores",
+      "destino_id": "s-errores",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-eliminar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-eliminar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-eliminar-salida",
+      "origen_id": "n-eliminar",
+      "destino_id": "s-eliminar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-filtrar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-filtrar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-filtrar-salida",
+      "origen_id": "n-filtrar",
+      "destino_id": "s-filtrar",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-fuente": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": null,
+          "canal": null,
+          "importe": null
+        },
+        {
+          "cliente": "Bruno",
+          "canal": null,
+          "importe": "20"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [
+        {
+          "fila": {
+            "cliente": "Carmen",
+            "canal": "tienda",
+            "importe": "NO ES UN NÚMERO"
+          },
+          "columnas_malas": [
+            "importe"
+          ],
+          "motivo": "Hay valores que no encajan: «importe» debería ser número."
+        }
+      ],
+      "avisos": [
+        "1 fila ha ido a la salida de error porque hay valores que no encajan con el tipo de su columna."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "n-duplicados": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": null,
+          "canal": null,
+          "importe": null
+        },
+        {
+          "cliente": "Bruno",
+          "canal": null,
+          "importe": "20"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se han quitado 1 fila repetida."
+      ],
+      "descartadas": 1,
+      "errores_previos": 1
+    },
+    "s-duplicados": {
+      "igual_que": "n-duplicados"
+    },
+    "n-vacias": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Bruno",
+          "canal": null,
+          "importe": "20"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se ha quitado 1 fila vacía."
+      ],
+      "descartadas": 1,
+      "errores_previos": 1
+    },
+    "s-vacias": {
+      "igual_que": "n-vacias"
+    },
+    "n-celdas-vacias": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se han quitado 2 filas con celdas vacías."
+      ],
+      "descartadas": 2,
+      "errores_previos": 1
+    },
+    "s-celdas-vacias": {
+      "igual_que": "n-celdas-vacias"
+    },
+    "n-errores": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [],
+      "filas_error": [],
+      "avisos": [
+        "Se han descartado 1 filas con valores que no encajan con el tipo de su columna."
+      ],
+      "descartadas": 1,
+      "errores_previos": 0
+    },
+    "s-errores": {
+      "igual_que": "n-errores"
+    },
+    "n-eliminar": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": null,
+          "canal": null,
+          "importe": null
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se han eliminado 2 filas marcadas."
+      ],
+      "descartadas": 2,
+      "errores_previos": 1
+    },
+    "s-eliminar": {
+      "igual_que": "n-eliminar"
+    },
+    "n-filtrar": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10.50"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": "7.25"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "El filtro ha dejado fuera 2 filas."
+      ],
+      "descartadas": 2,
+      "errores_previos": 1
+    },
+    "s-filtrar": {
+      "igual_que": "n-filtrar"
+    }
+  }
+}

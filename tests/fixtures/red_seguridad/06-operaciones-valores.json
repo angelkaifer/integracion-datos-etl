@@ -1,0 +1,929 @@
+{
+  "nombre": "Operaciones de valores",
+  "descripcion": "Ramas independientes; la fila de Ana lleva fecha, importe y activo vacíos y se queda vacía en cada transformación sin ir a error. Extraer año/mes/día deja la misma columna como entero. Redondear a 2 decimales: -25.418 pasa a -25.42 y 10.004 a 10. Invertir sí/no produce booleanos false/true. Dividir por el espacio deja el apellido de Ana vacío y la columna original se queda. Columna por ejemplos deduce poner «nombre» en mayúsculas de los dos ejemplos y lo avisa.",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-mixta": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-mixta",
+      "nombre": "mixta.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": "n-anno",
+      "tipo": "accion",
+      "accion": "extraer_anno",
+      "fuente_id": null,
+      "nombre": "Quedarse con el año",
+      "parametros": {
+        "columna": "fecha"
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "s-anno",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Solo año",
+      "parametros": {},
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-mes",
+      "tipo": "accion",
+      "accion": "extraer_mes",
+      "fuente_id": null,
+      "nombre": "Quedarse con el mes",
+      "parametros": {
+        "columna": "fecha"
+      },
+      "x": 340,
+      "y": 180
+    },
+    {
+      "id": "s-mes",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Solo mes",
+      "parametros": {},
+      "x": 640,
+      "y": 180
+    },
+    {
+      "id": "n-dia",
+      "tipo": "accion",
+      "accion": "extraer_dia",
+      "fuente_id": null,
+      "nombre": "Quedarse con el día",
+      "parametros": {
+        "columna": "fecha"
+      },
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-dia",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Solo día",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    },
+    {
+      "id": "n-redondear",
+      "tipo": "accion",
+      "accion": "redondear",
+      "fuente_id": null,
+      "nombre": "Redondear",
+      "parametros": {
+        "columna": "importe",
+        "decimales": 2
+      },
+      "x": 340,
+      "y": 460
+    },
+    {
+      "id": "s-redondear",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Importe redondeado",
+      "parametros": {},
+      "x": 640,
+      "y": 460
+    },
+    {
+      "id": "n-absoluto",
+      "tipo": "accion",
+      "accion": "absoluto",
+      "fuente_id": null,
+      "nombre": "Valor absoluto",
+      "parametros": {
+        "columna": "importe"
+      },
+      "x": 340,
+      "y": 600
+    },
+    {
+      "id": "s-absoluto",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Importe sin signo",
+      "parametros": {},
+      "x": 640,
+      "y": 600
+    },
+    {
+      "id": "n-invertir",
+      "tipo": "accion",
+      "accion": "invertir",
+      "fuente_id": null,
+      "nombre": "Invertir sí/no",
+      "parametros": {
+        "columna": "activo"
+      },
+      "x": 340,
+      "y": 740
+    },
+    {
+      "id": "s-invertir",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Activo invertido",
+      "parametros": {},
+      "x": 640,
+      "y": 740
+    },
+    {
+      "id": "n-dividir",
+      "tipo": "accion",
+      "accion": "dividir_columna",
+      "fuente_id": null,
+      "nombre": "Dividir una columna en dos",
+      "parametros": {
+        "columna": "nombre",
+        "separador": " ",
+        "nueva_columna_1": "nombre_pila",
+        "nueva_columna_2": "apellido"
+      },
+      "x": 340,
+      "y": 880
+    },
+    {
+      "id": "s-dividir",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Nombre partido",
+      "parametros": {},
+      "x": 640,
+      "y": 880
+    },
+    {
+      "id": "n-unir-columnas",
+      "tipo": "accion",
+      "accion": "unir_columnas",
+      "fuente_id": null,
+      "nombre": "Unir dos columnas",
+      "parametros": {
+        "columnas": [
+          "nombre",
+          "correo"
+        ],
+        "separador": " <",
+        "nueva_columna": "contacto"
+      },
+      "x": 340,
+      "y": 1020
+    },
+    {
+      "id": "s-unir-columnas",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con contacto",
+      "parametros": {},
+      "x": 640,
+      "y": 1020
+    },
+    {
+      "id": "n-ejemplos",
+      "tipo": "accion",
+      "accion": "columna_por_ejemplos",
+      "fuente_id": null,
+      "nombre": "Columna por ejemplos",
+      "parametros": {
+        "nueva_columna": "nombre_mayus",
+        "ejemplos": [
+          {
+            "fila": 0,
+            "valor": "LUCÍA FERNÁNDEZ"
+          },
+          {
+            "fila": 1,
+            "valor": "MARCOS RUIZ"
+          }
+        ]
+      },
+      "x": 340,
+      "y": 1160
+    },
+    {
+      "id": "s-ejemplos",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con nombre en mayúsculas",
+      "parametros": {},
+      "x": 640,
+      "y": 1160
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-anno",
+      "origen_id": "n-fuente",
+      "destino_id": "n-anno",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-anno-salida",
+      "origen_id": "n-anno",
+      "destino_id": "s-anno",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mes",
+      "origen_id": "n-fuente",
+      "destino_id": "n-mes",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mes-salida",
+      "origen_id": "n-mes",
+      "destino_id": "s-mes",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-dia",
+      "origen_id": "n-fuente",
+      "destino_id": "n-dia",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-dia-salida",
+      "origen_id": "n-dia",
+      "destino_id": "s-dia",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-redondear",
+      "origen_id": "n-fuente",
+      "destino_id": "n-redondear",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-redondear-salida",
+      "origen_id": "n-redondear",
+      "destino_id": "s-redondear",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-absoluto",
+      "origen_id": "n-fuente",
+      "destino_id": "n-absoluto",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-absoluto-salida",
+      "origen_id": "n-absoluto",
+      "destino_id": "s-absoluto",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-invertir",
+      "origen_id": "n-fuente",
+      "destino_id": "n-invertir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-invertir-salida",
+      "origen_id": "n-invertir",
+      "destino_id": "s-invertir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-dividir",
+      "origen_id": "n-fuente",
+      "destino_id": "n-dividir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-dividir-salida",
+      "origen_id": "n-dividir",
+      "destino_id": "s-dividir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-unir-columnas",
+      "origen_id": "n-fuente",
+      "destino_id": "n-unir-columnas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-unir-columnas-salida",
+      "origen_id": "n-unir-columnas",
+      "destino_id": "s-unir-columnas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-ejemplos",
+      "origen_id": "n-fuente",
+      "destino_id": "n-ejemplos",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-ejemplos-salida",
+      "origen_id": "n-ejemplos",
+      "destino_id": "s-ejemplos",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-anno": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": 2026,
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": 2025,
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-anno": {
+      "igual_que": "n-anno"
+    },
+    "n-mes": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": 2,
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": 12,
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-mes": {
+      "igual_que": "n-mes"
+    },
+    "n-dia": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": 5,
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": 31,
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-dia": {
+      "igual_que": "n-dia"
+    },
+    "n-redondear": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": -25.42,
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": 10,
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-redondear": {
+      "igual_que": "n-redondear"
+    },
+    "n-absoluto": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": 25.418,
+          "activo": "sí",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": 10.004,
+          "activo": "no",
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-absoluto": {
+      "igual_que": "n-absoluto"
+    },
+    "n-invertir": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": "-25.418",
+          "activo": false,
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": "10.004",
+          "activo": true,
+          "correo": "marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-invertir": {
+      "igual_que": "n-invertir"
+    },
+    "n-dividir": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "nombre_pila",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "apellido",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com",
+          "nombre_pila": "Lucía",
+          "apellido": "Fernández"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com",
+          "nombre_pila": "Marcos",
+          "apellido": "Ruiz"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com",
+          "nombre_pila": "Ana",
+          "apellido": null
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-dividir": {
+      "igual_que": "n-dividir"
+    },
+    "n-unir-columnas": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "contacto",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com",
+          "contacto": "Lucía Fernández <lucia@example.com"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com",
+          "contacto": "Marcos Ruiz <marcos@example.com"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com",
+          "contacto": "Ana <ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-unir-columnas": {
+      "igual_que": "n-unir-columnas"
+    },
+    "n-ejemplos": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "nombre_mayus",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "fecha": "2026-02-05",
+          "importe": "-25.418",
+          "activo": "sí",
+          "correo": "lucia@example.com",
+          "nombre_mayus": "LUCÍA FERNÁNDEZ"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "fecha": "2025-12-31",
+          "importe": "10.004",
+          "activo": "no",
+          "correo": "marcos@example.com",
+          "nombre_mayus": "MARCOS RUIZ"
+        },
+        {
+          "nombre": "Ana",
+          "fecha": null,
+          "importe": null,
+          "activo": null,
+          "correo": "ana@example.com",
+          "nombre_mayus": "ANA"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Columna deducida de los ejemplos: poner «nombre» en mayúsculas."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-ejemplos": {
+      "igual_que": "n-ejemplos"
+    }
+  }
+}

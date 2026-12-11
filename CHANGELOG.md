@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.0] - 2026-12-11
+
+Rediseño, fase 1: sistema visual B «Mesa de trabajo clara» sobre la
+estructura actual, sin mover pantallas ni cambiar comportamiento.
+Ojo: esta 0.8.0 no es la programación automática que la hoja de ruta
+llamaba 0.8; el rediseño va antes y la programación automática sigue
+esperando a que el flujo esté resuelto a gusto de Angel.
+
+### Cambiado
+
+- Fondo blanco cálido, lienzo claro con puntos cada 28 px, azul noche
+  solo en la franja de pestañas y en los títulos, y cian de acción
+  corregido #0e7490 (blanco encima: 5,36:1).
+- Familias de nodos con fondo suave: Limpieza cian, Uniones morado y
+  Operaciones naranja, con icono en círculo de su familia; fuente en
+  azul y salida en verde.
+- Tipografía Inter servida por la propia aplicación (subconjunto
+  latino de 43 KB, pesos 400-600, licencia OFL incluida), sin CDN ni
+  internet.
+- Densidad cómoda: controles de 40 px, botón principal de 44 px en
+  píldora, filas de tabla de 40 px, radios de 14/10 px y sombras
+  cálidas.
+- Tema elegible en la cabecera: Claro (el de partida), Oscuro y
+  Automático según el equipo. Si el equipo va en oscuro y nunca se
+  eligió, un aviso único ofrece cambiar; la elección se guarda en el
+  navegador. Imprimir sale siempre en claro.
+- Los párrafos explicativos permanentes de cabecera pasan al botón
+  ⓘ junto al título, sin perder el texto. Las ayudas pegadas a cada
+  campo de formulario se quedan donde están en esta fase.
+
+### Añadido
+
+- Red de seguridad del rediseño: flujos guardados de prueba que
+  ejecutan el catálogo completo de 35 acciones, incluidos los tres
+  nodos que se retirarán en la fase 6 (eliminar filas por número,
+  invertir sí/no y columna por ejemplos) encadenados y con rama de
+  error, fijando su resultado esperado para demostrar equivalencia o
+  migración cuando se retiren.
+
 ## [0.7.5] - 2026-12-11
 
 Correcciones tras probar la 0.7.4 en Windows y tres pasadas de

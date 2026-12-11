@@ -17,13 +17,20 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
+_RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
 
 
 class ProyectoEntrada(BaseModel):
@@ -442,6 +449,15 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def interfaz() -> HTMLResponse:
         return HTMLResponse(interfaz_html)
+
+    @app.get("/activos/inter-variable.woff2")
+    def fuente_inter() -> FileResponse:
+        """Sirve Inter desde la propia aplicación, sin CDN ni internet."""
+        return FileResponse(
+            _RUTA_INTER,
+            media_type="font/woff2",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     @app.get("/api/salud")
     def salud() -> dict[str, str]:

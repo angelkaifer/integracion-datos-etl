@@ -1,0 +1,585 @@
+{
+  "nombre": "Uniones de dos tablas y mapear",
+  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, sin aviso porque sí hay coincidencias. Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. Mapear vuelca pedidos en el esquema de la plantilla (su fila solo aporta el esquema): nombre sin asignar queda vacío, canal es fijo y se avisa de que id_pedido se pierde.",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-pedidos": {
+      "columnas": [
+        {
+          "nombre": "id_pedido",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo_cliente",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "id_pedido": "P-1",
+          "correo_cliente": "lucia@example.com",
+          "importe": "10"
+        },
+        {
+          "id_pedido": "P-2",
+          "correo_cliente": "marcos@example.com",
+          "importe": "20"
+        },
+        {
+          "id_pedido": "P-3",
+          "correo_cliente": "nadie@example.com",
+          "importe": "30"
+        }
+      ]
+    },
+    "fuente-clientes": {
+      "columnas": [
+        {
+          "nombre": "email",
+          "tipo": "email"
+        },
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "email": "lucia@example.com",
+          "nombre": "Lucía Fernández",
+          "telefono": "654123456"
+        },
+        {
+          "email": "marcos@example.com",
+          "nombre": "Marcos Ruiz",
+          "telefono": "654987321"
+        },
+        {
+          "email": "marcos@example.com",
+          "nombre": "Marcos Duplicado",
+          "telefono": "600000000"
+        }
+      ]
+    },
+    "fuente-febrero": {
+      "columnas": [
+        {
+          "nombre": "id_pedido",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo_cliente",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "id_pedido": "P-4",
+          "correo_cliente": "lucia@example.com",
+          "importe": "40",
+          "canal": "web"
+        },
+        {
+          "id_pedido": "P-5",
+          "correo_cliente": "ana@example.com",
+          "importe": "cinco",
+          "canal": "tienda"
+        }
+      ]
+    },
+    "fuente-plantilla": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Ejemplo",
+          "correo": "ejemplo@example.com",
+          "importe": "0",
+          "canal": "web"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-pedidos",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-pedidos",
+      "nombre": "pedidos.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": "n-clientes",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-clientes",
+      "nombre": "clientes.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 180
+    },
+    {
+      "id": "n-febrero",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-febrero",
+      "nombre": "pedidos_febrero.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 320
+    },
+    {
+      "id": "n-plantilla",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-plantilla",
+      "nombre": "plantilla.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 460
+    },
+    {
+      "id": "n-unir",
+      "tipo": "accion",
+      "accion": "unir_tablas",
+      "fuente_id": null,
+      "nombre": "Unir dos tablas",
+      "parametros": {
+        "clave_principal": "correo_cliente",
+        "clave_secundaria": "email",
+        "modo": "izquierda"
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "s-unir",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Pedidos con cliente",
+      "parametros": {},
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-buscar",
+      "tipo": "accion",
+      "accion": "buscar_en_otra",
+      "fuente_id": null,
+      "nombre": "Buscar en otra tabla",
+      "parametros": {
+        "clave_principal": "correo_cliente",
+        "clave_secundaria": "email",
+        "columnas_a_traer": [
+          "telefono"
+        ]
+      },
+      "x": 340,
+      "y": 180
+    },
+    {
+      "id": "s-buscar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Pedidos con teléfono",
+      "parametros": {},
+      "x": 640,
+      "y": 180
+    },
+    {
+      "id": "n-apilar",
+      "tipo": "accion",
+      "accion": "apilar",
+      "fuente_id": null,
+      "nombre": "Apilar dos tablas",
+      "parametros": {},
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-apilar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Pedidos de enero y febrero",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    },
+    {
+      "id": "n-mapear",
+      "tipo": "accion",
+      "accion": "mapear",
+      "fuente_id": null,
+      "nombre": "Mapear a otra tabla",
+      "parametros": {
+        "asignaciones": [
+          {
+            "campo_receptor": "correo",
+            "origen": "campo",
+            "valor": "correo_cliente"
+          },
+          {
+            "campo_receptor": "importe",
+            "origen": "campo",
+            "valor": "importe"
+          },
+          {
+            "campo_receptor": "canal",
+            "origen": "fijo",
+            "valor": "web"
+          }
+        ]
+      },
+      "x": 340,
+      "y": 460
+    },
+    {
+      "id": "s-mapear",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Pedidos en plantilla",
+      "parametros": {},
+      "x": 640,
+      "y": 460
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-unir-0",
+      "origen_id": "n-pedidos",
+      "destino_id": "n-unir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-unir-1",
+      "origen_id": "n-clientes",
+      "destino_id": "n-unir",
+      "salida": "correcta",
+      "puerto": 1
+    },
+    {
+      "id": "c-unir-salida",
+      "origen_id": "n-unir",
+      "destino_id": "s-unir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-buscar-0",
+      "origen_id": "n-pedidos",
+      "destino_id": "n-buscar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-buscar-1",
+      "origen_id": "n-clientes",
+      "destino_id": "n-buscar",
+      "salida": "correcta",
+      "puerto": 1
+    },
+    {
+      "id": "c-buscar-salida",
+      "origen_id": "n-buscar",
+      "destino_id": "s-buscar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-apilar-0",
+      "origen_id": "n-pedidos",
+      "destino_id": "n-apilar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-apilar-1",
+      "origen_id": "n-febrero",
+      "destino_id": "n-apilar",
+      "salida": "correcta",
+      "puerto": 1
+    },
+    {
+      "id": "c-apilar-salida",
+      "origen_id": "n-apilar",
+      "destino_id": "s-apilar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mapear-0",
+      "origen_id": "n-pedidos",
+      "destino_id": "n-mapear",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mapear-1",
+      "origen_id": "n-plantilla",
+      "destino_id": "n-mapear",
+      "salida": "correcta",
+      "puerto": 1
+    },
+    {
+      "id": "c-mapear-salida",
+      "origen_id": "n-mapear",
+      "destino_id": "s-mapear",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-unir": {
+      "columnas": [
+        {
+          "nombre": "id_pedido",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo_cliente",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "id_pedido": "P-1",
+          "correo_cliente": "lucia@example.com",
+          "importe": "10",
+          "nombre": "Lucía Fernández",
+          "telefono": "654123456"
+        },
+        {
+          "id_pedido": "P-2",
+          "correo_cliente": "marcos@example.com",
+          "importe": "20",
+          "nombre": "Marcos Ruiz",
+          "telefono": "654987321"
+        },
+        {
+          "id_pedido": "P-2",
+          "correo_cliente": "marcos@example.com",
+          "importe": "20",
+          "nombre": "Marcos Duplicado",
+          "telefono": "600000000"
+        },
+        {
+          "id_pedido": "P-3",
+          "correo_cliente": "nadie@example.com",
+          "importe": "30",
+          "nombre": null,
+          "telefono": null
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-unir": {
+      "igual_que": "n-unir"
+    },
+    "n-buscar": {
+      "columnas": [
+        {
+          "nombre": "id_pedido",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo_cliente",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "id_pedido": "P-1",
+          "correo_cliente": "lucia@example.com",
+          "importe": "10",
+          "telefono": "654123456"
+        },
+        {
+          "id_pedido": "P-2",
+          "correo_cliente": "marcos@example.com",
+          "importe": "20",
+          "telefono": "654987321"
+        },
+        {
+          "id_pedido": "P-3",
+          "correo_cliente": "nadie@example.com",
+          "importe": "30",
+          "telefono": null
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "1 fila no ha encontrado coincidencia en la otra tabla; las columnas traídas quedan vacías."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-buscar": {
+      "igual_que": "n-buscar"
+    },
+    "n-apilar": {
+      "columnas": [
+        {
+          "nombre": "id_pedido",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo_cliente",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "id_pedido": "P-1",
+          "correo_cliente": "lucia@example.com",
+          "importe": "10",
+          "canal": null
+        },
+        {
+          "id_pedido": "P-2",
+          "correo_cliente": "marcos@example.com",
+          "importe": "20",
+          "canal": null
+        },
+        {
+          "id_pedido": "P-3",
+          "correo_cliente": "nadie@example.com",
+          "importe": "30",
+          "canal": null
+        },
+        {
+          "id_pedido": "P-4",
+          "correo_cliente": "lucia@example.com",
+          "importe": "40",
+          "canal": "web"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 1
+    },
+    "s-apilar": {
+      "igual_que": "n-apilar"
+    },
+    "n-mapear": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": null,
+          "correo": "lucia@example.com",
+          "importe": "10",
+          "canal": "web"
+        },
+        {
+          "nombre": null,
+          "correo": "marcos@example.com",
+          "importe": "20",
+          "canal": "web"
+        },
+        {
+          "nombre": null,
+          "correo": "nadie@example.com",
+          "importe": "30",
+          "canal": "web"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Estas columnas de la tabla que viaja no se usan y se perderán: «id_pedido». Si las necesitas, conéctalas antes de seguir."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-mapear": {
+      "igual_que": "n-mapear"
+    }
+  }
+}

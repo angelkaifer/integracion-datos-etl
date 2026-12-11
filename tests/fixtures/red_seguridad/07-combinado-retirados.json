@@ -1,0 +1,414 @@
+{
+  "nombre": "Combinado con los nodos a retirar",
+  "descripcion": "Flujo guardado con los tres nodos que se retirarán (eliminar_filas, invertir y columna_por_ejemplos) en cadena y una rama de error. La fuente aparta a Ana (correo sin dominio) y a Elena (activo «quizá») con sus columnas malas y motivos; la rama de error las entrega tal cual en una salida. Por la correcta quedan Lucía, la fila a eliminar y Marcos: eliminar_filas quita la 2 contando solo buenas y arrastra errores_previos=2, que se conserva en invertir (sí/no pasan a booleanos invertidos) y en columna por ejemplos (deduce «nombre» en mayúsculas).",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-clientes-combinado": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "correo": "lucia@example.com",
+          "activo": "sí",
+          "importe": "10"
+        },
+        {
+          "nombre": "Fila a eliminar",
+          "correo": "eliminar@example.com",
+          "activo": "no",
+          "importe": "20"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "correo": "marcos@example.com",
+          "activo": "no",
+          "importe": "30"
+        },
+        {
+          "nombre": "Ana Torres",
+          "correo": "ana@correo",
+          "activo": "sí",
+          "importe": "40"
+        },
+        {
+          "nombre": "Elena Sanz",
+          "correo": "elena@example.com",
+          "activo": "quizá",
+          "importe": "50"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-clientes-combinado",
+      "nombre": "clientes.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 180
+    },
+    {
+      "id": "n-eliminar",
+      "tipo": "accion",
+      "accion": "eliminar_filas",
+      "fuente_id": null,
+      "nombre": "Eliminar filas",
+      "parametros": {
+        "filas": "2"
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "n-invertir",
+      "tipo": "accion",
+      "accion": "invertir",
+      "fuente_id": null,
+      "nombre": "Invertir sí/no",
+      "parametros": {
+        "columna": "activo"
+      },
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-ejemplos",
+      "tipo": "accion",
+      "accion": "columna_por_ejemplos",
+      "fuente_id": null,
+      "nombre": "Columna por ejemplos",
+      "parametros": {
+        "nueva_columna": "nombre_mayus",
+        "ejemplos": [
+          {
+            "fila": 0,
+            "valor": "LUCÍA FERNÁNDEZ"
+          },
+          {
+            "fila": 1,
+            "valor": "MARCOS RUIZ"
+          }
+        ]
+      },
+      "x": 940,
+      "y": 40
+    },
+    {
+      "id": "s-correcta",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Clientes limpios",
+      "parametros": {},
+      "x": 1240,
+      "y": 40
+    },
+    {
+      "id": "s-error",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Filas a revisar",
+      "parametros": {},
+      "x": 340,
+      "y": 320
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-eliminar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-eliminar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-invertir",
+      "origen_id": "n-eliminar",
+      "destino_id": "n-invertir",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-ejemplos",
+      "origen_id": "n-invertir",
+      "destino_id": "n-ejemplos",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-correcta",
+      "origen_id": "n-ejemplos",
+      "destino_id": "s-correcta",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-error",
+      "origen_id": "n-fuente",
+      "destino_id": "s-error",
+      "salida": "error",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-fuente": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "correo": "lucia@example.com",
+          "activo": "sí",
+          "importe": "10"
+        },
+        {
+          "nombre": "Fila a eliminar",
+          "correo": "eliminar@example.com",
+          "activo": "no",
+          "importe": "20"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "correo": "marcos@example.com",
+          "activo": "no",
+          "importe": "30"
+        }
+      ],
+      "filas_error": [
+        {
+          "fila": {
+            "nombre": "Ana Torres",
+            "correo": "ana@correo",
+            "activo": "sí",
+            "importe": "40"
+          },
+          "columnas_malas": [
+            "correo"
+          ],
+          "motivo": "Hay valores que no encajan: «correo» debería ser correo."
+        },
+        {
+          "fila": {
+            "nombre": "Elena Sanz",
+            "correo": "elena@example.com",
+            "activo": "quizá",
+            "importe": "50"
+          },
+          "columnas_malas": [
+            "activo"
+          ],
+          "motivo": "Hay valores que no encajan: «activo» debería ser sí o no."
+        }
+      ],
+      "avisos": [
+        "2 filas han ido a la salida de error porque hay valores que no encajan con el tipo de su columna."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "n-eliminar": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "correo": "lucia@example.com",
+          "activo": "sí",
+          "importe": "10"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "correo": "marcos@example.com",
+          "activo": "no",
+          "importe": "30"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se han eliminado 1 filas marcadas."
+      ],
+      "descartadas": 1,
+      "errores_previos": 2
+    },
+    "n-invertir": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "correo": "lucia@example.com",
+          "activo": false,
+          "importe": "10"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "correo": "marcos@example.com",
+          "activo": true,
+          "importe": "30"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 2
+    },
+    "n-ejemplos": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "nombre_mayus",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía Fernández",
+          "correo": "lucia@example.com",
+          "activo": false,
+          "importe": "10",
+          "nombre_mayus": "LUCÍA FERNÁNDEZ"
+        },
+        {
+          "nombre": "Marcos Ruiz",
+          "correo": "marcos@example.com",
+          "activo": true,
+          "importe": "30",
+          "nombre_mayus": "MARCOS RUIZ"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Columna deducida de los ejemplos: poner «nombre» en mayúsculas."
+      ],
+      "descartadas": 0,
+      "errores_previos": 2
+    },
+    "s-correcta": {
+      "igual_que": "n-ejemplos"
+    },
+    "s-error": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        },
+        {
+          "nombre": "activo",
+          "tipo": "si_no"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Ana Torres",
+          "correo": "ana@correo",
+          "activo": "sí",
+          "importe": "40"
+        },
+        {
+          "nombre": "Elena Sanz",
+          "correo": "elena@example.com",
+          "activo": "quizá",
+          "importe": "50"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "2 filas han ido a la salida de error porque hay valores que no encajan con el tipo de su columna."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    }
+  }
+}

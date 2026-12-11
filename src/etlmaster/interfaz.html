@@ -1,60 +1,159 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="claro">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>ETLMaster</title>
+<script>
+/* Tema guardado antes del primer pintado: claro si nunca se eligió. */
+try {
+  const temaGuardado = localStorage.getItem("etlmaster-tema");
+  if (["claro", "oscuro", "automatico"].includes(temaGuardado)) {
+    document.documentElement.dataset.tema = temaGuardado;
+  }
+} catch (error) { /* Sin almacenamiento, se queda en claro. */ }
+</script>
 <style>
+@font-face{font-family:"Inter";src:url("/activos/inter-variable.woff2?v=0.8.0") format("woff2");
+  font-weight:400 600;font-style:normal;font-display:swap}
 :root{
   color-scheme:light;
-  --consola:#0f2233; --fondo:#eef2f5; --superficie:#fff; --tinta:#16283a;
-  --tinta-suave:#4a5d70; --linea:#d3dde6; --borde-control:#64748b; --flujo:#0891b2; --flujo-oscuro:#0e7490;
-  --ok:#15803d; --ok-fondo:#dcfce7; --aviso:#b45309; --aviso-fondo:#fef3c7;
-  --error:#b91c1c; --error-fondo:#fee2e2; --radio:12px;
-  /* Parejas comprobadas con axe-core (WCAG 2.2 AA): el botón principal usa
-     --boton-fondo porque blanco sobre --flujo da 3,68:1 y no llega a 4,5:1. */
-  --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --foco:#0e7490;
-  --consola-texto:#e8f1f7; --consola-suave:#c7d8e5; --consola-nav:#dbe9f2;
-  --consola-hover:#1b3a52; --consola-campo:#17344c; --consola-borde:#2b4c68;
-  --logo-acento:#38bdf8; --chip-fondo:#e0f2f7; --aviso-borde:#f2d492;
-  --aviso-texto:#7c4a03; --error-borde:#f3b3b3; --fila-alt:#f6f9fb;
-  --punto-lienzo:#c9d8e4; --nodo-accion-borde:#5b7f9e; --grafico-fondo:#f7fbfd;
-  --pista:#e3edf4; --eje:#64748b; --tfoot-fondo:#eef7fa;
-  --sombra:rgba(15,34,51,.16); --velo:rgba(15,34,51,.45);
+  --consola:#0f2233; --fondo:#f7f5f0; --superficie:#ffffff; --lienzo:#fdfcf9;
+  --tinta:#1f2a33; --tinta-suave:#5d6b76; --titulo:#0f2233; --linea:#e2ddd0;
+  --borde-control:#6f6a5f; --flujo:#0891b2; --flujo-oscuro:#155e75;
+  --ok:#166534; --ok-fondo:#dcfce7; --aviso:#92400e; --aviso-fondo:#fef3c7;
+  --error:#991b1b; --error-fondo:#fee2e2; --radio:14px; --radio-control:10px;
+  /* Botón principal: blanco sobre #0e7490 da 5,36:1; sobre el cian de
+     marca #0891b2 daría 3,68:1 y no llegaría a AA en texto de botón. */
+  --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --boton-texto:#ffffff;
+  --foco:#0e7490; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
+  --consola-nav:#e8f1f7; --consola-hover:#1b3a52; --consola-campo:#17344c;
+  --consola-borde:#8fb0c9; --logo-acento:#67e8f9; --chip-fondo:#e0f2f7;
+  --chip-texto:#155e75; --aviso-borde:#d97706; --aviso-texto:#92400e;
+  --error-borde:#b91c1c; --fila-alt:#faf8f2; --punto-lienzo:#e3ded2;
+  --nodo-accion-borde:#7a7568; --grafico-fondo:#fdfcf9; --pista:#e8e2d4;
+  --eje:#6f6a5f; --tfoot-fondo:#e0f2f7; --sombra:rgba(63,52,32,.14);
+  --velo:rgba(15,34,51,.45); --desactivado-fondo:#e7e2d6;
+  --desactivado-texto:#52616c;
+  --familia-limpieza:#155e75; --familia-limpieza-fondo:#e0f2f7;
+  --familia-limpieza-acento:#0891b2; --familia-uniones:#6d28d9;
+  --familia-uniones-fondo:#ede9fe; --familia-uniones-acento:#7c3aed;
+  --familia-operaciones:#9a3412; --familia-operaciones-fondo:#ffedd5;
+  --familia-operaciones-acento:#c2410c; --familia-fuente:#1e40af;
+  --familia-fuente-fondo:#dbeafe; --familia-fuente-acento:#2563eb;
+  --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
+  --familia-salida-acento:#16a34a;
+}
+:root[data-tema="oscuro"]{
+  color-scheme:dark;
+  --consola:#0b1b29; --fondo:#171a1f; --superficie:#242a32; --lienzo:#1d2127;
+  --tinta:#f2f0ea; --tinta-suave:#c3cbd3; --titulo:#f2f0ea; --linea:#3a424d;
+  --borde-control:#a8b3bd; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
+  --ok:#86efac; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#713f12;
+  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:14px; --radio-control:10px;
+  /* En oscuro el botón se invierte: azul noche sobre cian claro, 8,96:1. */
+  --boton-fondo:#22d3ee; --boton-fondo-hover:#67e8f9; --boton-texto:#0f2233;
+  --foco:#22d3ee; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
+  --consola-nav:#e8f1f7; --consola-hover:#1b3a52; --consola-campo:#17344c;
+  --consola-borde:#8fb0c9; --logo-acento:#67e8f9; --chip-fondo:#164e63;
+  --chip-texto:#a5f3fc; --aviso-borde:#f59e0b; --aviso-texto:#fcd34d;
+  --error-borde:#fca5a5; --fila-alt:#20262e; --punto-lienzo:#343b45;
+  --nodo-accion-borde:#a8b3bd; --grafico-fondo:#1d2127; --pista:#343b45;
+  --eje:#a8b3bd; --tfoot-fondo:#164e63; --sombra:rgba(0,0,0,.45);
+  --velo:rgba(0,0,0,.65); --desactivado-fondo:#343b45;
+  --desactivado-texto:#c3cbd3;
+  --familia-limpieza:#67e8f9; --familia-limpieza-fondo:#164e63;
+  --familia-limpieza-acento:#22d3ee; --familia-uniones:#c4b5fd;
+  --familia-uniones-fondo:#4c1d95; --familia-uniones-acento:#a78bfa;
+  --familia-operaciones:#fdba74; --familia-operaciones-fondo:#7c2d12;
+  --familia-operaciones-acento:#fb923c; --familia-fuente:#93c5fd;
+  --familia-fuente-fondo:#1e3a8a; --familia-fuente-acento:#60a5fa;
+  --familia-salida:#86efac; --familia-salida-fondo:#14532d;
+  --familia-salida-acento:#4ade80;
 }
 @media (prefers-color-scheme:dark){
-  :root{
-    color-scheme:dark;
-    --consola:#0a1a29; --fondo:#0b1622; --superficie:#132636; --tinta:#e6eef5;
-    --tinta-suave:#a9bfd2; --linea:#2b4c68; --borde-control:#8fb0c9; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
-    --ok:#4ade80; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#3a2a08;
-    --error:#fca5a5; --error-fondo:#450a0a;
-    --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --foco:#22d3ee;
-    --consola-texto:#e8f1f7; --consola-suave:#c7d8e5; --consola-nav:#dbe9f2;
-    --consola-hover:#1b3a52; --consola-campo:#17344c; --consola-borde:#2b4c68;
-    --logo-acento:#38bdf8; --chip-fondo:#164e63; --aviso-borde:#92600a;
-    --aviso-texto:#fcd34d; --error-borde:#991b1b; --fila-alt:#162e42;
-    --punto-lienzo:#24425e; --nodo-accion-borde:#7c9db8; --grafico-fondo:#0f2233;
-    --pista:#1e3a50; --eje:#94a3b8; --tfoot-fondo:#12303f;
-    --sombra:rgba(0,0,0,.5); --velo:rgba(0,0,0,.6);
+  :root[data-tema="automatico"]{
+  color-scheme:dark;
+  --consola:#0b1b29; --fondo:#171a1f; --superficie:#242a32; --lienzo:#1d2127;
+  --tinta:#f2f0ea; --tinta-suave:#c3cbd3; --titulo:#f2f0ea; --linea:#3a424d;
+  --borde-control:#a8b3bd; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
+  --ok:#86efac; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#713f12;
+  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:14px; --radio-control:10px;
+  /* En oscuro el botón se invierte: azul noche sobre cian claro, 8,96:1. */
+  --boton-fondo:#22d3ee; --boton-fondo-hover:#67e8f9; --boton-texto:#0f2233;
+  --foco:#22d3ee; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
+  --consola-nav:#e8f1f7; --consola-hover:#1b3a52; --consola-campo:#17344c;
+  --consola-borde:#8fb0c9; --logo-acento:#67e8f9; --chip-fondo:#164e63;
+  --chip-texto:#a5f3fc; --aviso-borde:#f59e0b; --aviso-texto:#fcd34d;
+  --error-borde:#fca5a5; --fila-alt:#20262e; --punto-lienzo:#343b45;
+  --nodo-accion-borde:#a8b3bd; --grafico-fondo:#1d2127; --pista:#343b45;
+  --eje:#a8b3bd; --tfoot-fondo:#164e63; --sombra:rgba(0,0,0,.45);
+  --velo:rgba(0,0,0,.65); --desactivado-fondo:#343b45;
+  --desactivado-texto:#c3cbd3;
+  --familia-limpieza:#67e8f9; --familia-limpieza-fondo:#164e63;
+  --familia-limpieza-acento:#22d3ee; --familia-uniones:#c4b5fd;
+  --familia-uniones-fondo:#4c1d95; --familia-uniones-acento:#a78bfa;
+  --familia-operaciones:#fdba74; --familia-operaciones-fondo:#7c2d12;
+  --familia-operaciones-acento:#fb923c; --familia-fuente:#93c5fd;
+  --familia-fuente-fondo:#1e3a8a; --familia-fuente-acento:#60a5fa;
+  --familia-salida:#86efac; --familia-salida-fondo:#14532d;
+  --familia-salida-acento:#4ade80;
   }
 }
+@media print{
+  :root,:root[data-tema="oscuro"],:root[data-tema="automatico"]{
+  color-scheme:light;
+  --consola:#0f2233; --fondo:#f7f5f0; --superficie:#ffffff; --lienzo:#fdfcf9;
+  --tinta:#1f2a33; --tinta-suave:#5d6b76; --titulo:#0f2233; --linea:#e2ddd0;
+  --borde-control:#6f6a5f; --flujo:#0891b2; --flujo-oscuro:#155e75;
+  --ok:#166534; --ok-fondo:#dcfce7; --aviso:#92400e; --aviso-fondo:#fef3c7;
+  --error:#991b1b; --error-fondo:#fee2e2; --radio:14px; --radio-control:10px;
+  /* Botón principal: blanco sobre #0e7490 da 5,36:1; sobre el cian de
+     marca #0891b2 daría 3,68:1 y no llegaría a AA en texto de botón. */
+  --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --boton-texto:#ffffff;
+  --foco:#0e7490; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
+  --consola-nav:#e8f1f7; --consola-hover:#1b3a52; --consola-campo:#17344c;
+  --consola-borde:#8fb0c9; --logo-acento:#67e8f9; --chip-fondo:#e0f2f7;
+  --chip-texto:#155e75; --aviso-borde:#d97706; --aviso-texto:#92400e;
+  --error-borde:#b91c1c; --fila-alt:#faf8f2; --punto-lienzo:#e3ded2;
+  --nodo-accion-borde:#7a7568; --grafico-fondo:#fdfcf9; --pista:#e8e2d4;
+  --eje:#6f6a5f; --tfoot-fondo:#e0f2f7; --sombra:rgba(63,52,32,.14);
+  --velo:rgba(15,34,51,.45); --desactivado-fondo:#e7e2d6;
+  --desactivado-texto:#5d6b76;
+  --familia-limpieza:#155e75; --familia-limpieza-fondo:#e0f2f7;
+  --familia-limpieza-acento:#0891b2; --familia-uniones:#6d28d9;
+  --familia-uniones-fondo:#ede9fe; --familia-uniones-acento:#7c3aed;
+  --familia-operaciones:#9a3412; --familia-operaciones-fondo:#ffedd5;
+  --familia-operaciones-acento:#c2410c; --familia-fuente:#1e40af;
+  --familia-fuente-fondo:#dbeafe; --familia-fuente-acento:#2563eb;
+  --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
+  --familia-salida-acento:#16a34a;
+  }
+  header.barra,.franja,.aviso-tema{display:none!important}
+}
+@media (forced-colors:active){
+  .tarjeta,.nodo,.boton,input,select,textarea,dialog{border:1px solid ButtonText}
+  :focus-visible{outline:3px solid Highlight}
+}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+body{margin:0;font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
-button{font:inherit;cursor:pointer}
-input,select,textarea{max-width:100%;font:inherit;padding:.45rem .6rem;border:1px solid var(--linea);
-  border-radius:8px;background:var(--superficie);color:var(--tinta);border-color:var(--borde-control)}
+button{font:inherit;cursor:pointer;min-height:40px}
+input,select,textarea{max-width:100%;font:inherit;min-height:40px;padding:.5rem .75rem;
+  border:1px solid var(--borde-control);border-radius:var(--radio-control);
+  background:var(--superficie);color:var(--tinta)}
+input::placeholder,textarea::placeholder{color:var(--tinta-suave);opacity:1}
+input[type=checkbox],input[type=radio]{min-height:auto;width:20px;height:20px;accent-color:var(--boton-fondo)}
 :focus-visible{outline:3px solid var(--foco);outline-offset:2px}
 label.boton{cursor:pointer}label.boton:focus-within{outline:3px solid var(--foco);outline-offset:2px}
 .solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.saltar{position:absolute;left:-9999px;top:0;z-index:90;background:var(--superficie);color:var(--tinta);padding:.6rem 1rem;border-radius:0 0 9px 0;font-weight:700}
+.saltar{position:absolute;left:-9999px;top:0;z-index:90;background:var(--superficie);color:var(--tinta);padding:.6rem 1rem;border-radius:0 0 10px 0;font-weight:600}
 .saltar:focus{left:0}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-h1{font-size:1.55rem;margin:.2rem 0 .4rem;overflow-wrap:anywhere}
-h2{font-size:1.15rem;margin:.2rem 0 .6rem}
-h3{font-size:1rem;margin:.8rem 0 .4rem}
+h1{font-size:1.75rem;line-height:1.2;font-weight:600;color:var(--titulo);margin:.2rem 0 .4rem;overflow-wrap:anywhere}
+h2{font-size:1.25rem;line-height:1.3;font-weight:600;color:var(--titulo);margin:.2rem 0 .6rem}
+h3{font-size:1.0625rem;line-height:1.35;font-weight:600;color:var(--titulo);margin:.8rem 0 .4rem}
 p{margin:.35rem 0}
 .suave{color:var(--tinta-suave)}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
@@ -62,18 +161,18 @@ p{margin:.35rem 0}
 /* Barra superior */
 .barra{background:var(--consola);color:var(--consola-texto);display:flex;flex-wrap:wrap;gap:.6rem 1rem;
   align-items:center;padding:.55rem 1rem;position:sticky;top:0;z-index:40}
-.logo{font-size:1.35rem;font-weight:800;letter-spacing:.02em;color:#fff}
+.logo{font-size:1.35rem;font-weight:600;letter-spacing:.02em;color:#fff}
 .logo span{color:var(--logo-acento)}
 .barra .proyecto-actual{display:flex;align-items:center;gap:.45rem;color:var(--consola-suave)}
 .barra select{background:var(--consola-campo);color:#fff;border-color:var(--consola-borde);max-width:240px}
 nav.etapas{display:flex;flex-wrap:wrap;gap:.35rem;margin-left:auto;align-items:center}
-nav.etapas button{background:transparent;border:0;color:var(--consola-nav);padding:.5rem .8rem;
-  border-radius:9px;font-weight:600}
+nav.etapas button{background:transparent;border:0;color:var(--consola-nav);padding:.5rem .9rem;
+  border-radius:999px;font-weight:600}
 nav.etapas button:hover{background:var(--consola-hover)}
-nav.etapas button.activa{background:var(--boton-fondo);color:#fff}
-nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
+nav.etapas button.activa{background:var(--boton-fondo);color:var(--boton-texto)}
+nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
-  padding:.4rem .8rem;font-weight:700}
+  padding:.4rem .8rem;font-weight:600}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
 .franja{overflow-wrap:anywhere;background:var(--superficie);border-bottom:1px solid var(--linea);
   padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--tinta-suave)}
@@ -81,54 +180,56 @@ nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
 .franja .con-errores{color:var(--error);font-weight:700}
 .franja .guardado{color:var(--ok);font-weight:600}
 
-main{max-width:1440px;margin:0 auto;padding:1.2rem 1rem 3rem}
+main{max-width:1440px;margin:0 auto;padding:1.5rem 1rem 3rem}
 section.etapa{display:none}
 section.etapa.visible{display:block}
 .tarjeta{overflow-wrap:anywhere;background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
-  padding:1rem 1.1rem;margin:.8rem 0;box-shadow:0 1px 2px var(--sombra)}
+  padding:1.25rem;margin:.8rem 0;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra)}
 .rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:1rem}
 .rejilla .tarjeta{margin:0}
-.boton{background:var(--boton-fondo);color:#fff;border:0;border-radius:9px;padding:.55rem 1rem;
-  font-weight:700}
+.boton{background:var(--boton-fondo);color:var(--boton-texto);border:0;border-radius:999px;
+  min-height:44px;padding:.55rem 1.15rem;font-weight:600;display:inline-flex;align-items:center;
+  justify-content:center;gap:.45rem;text-decoration:none}
+.boton.secundario,.boton.peligro{min-height:40px;border-radius:var(--radio-control)}
 .boton:hover{background:var(--boton-fondo-hover)}
 .boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--borde-control)}
 .boton.secundario:hover{border-color:var(--flujo);color:var(--flujo-oscuro)}
-.boton.verde{background:#15803d}
+.boton.verde{background:var(--familia-salida-fondo);color:var(--familia-salida);border:1px solid var(--familia-salida-acento)}
 .boton.peligro{background:var(--superficie);color:var(--error);border:1px solid var(--error)}
-.boton:disabled{opacity:.5;cursor:not-allowed}
+.boton:disabled{background:var(--desactivado-fondo);color:var(--desactivado-texto);border-color:var(--linea);cursor:not-allowed}
 .fila-botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.7rem}
-.mensaje{display:none;border-radius:9px;padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
+.mensaje{display:none;border-radius:var(--radio-control);padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
 .mensaje.exito{display:block;background:var(--ok-fondo);color:var(--ok)}
 .mensaje.fallo{display:block;background:var(--error-fondo);color:var(--error)}
 .mensaje.aviso-msg{display:block;background:var(--aviso-fondo);color:var(--aviso)}
 .campo{margin:.55rem 0}
 .campo label{display:block;font-weight:600;margin-bottom:.25rem}
 .campo .ayuda{color:var(--tinta-suave);font-size:.88rem;margin-top:.2rem}
-.chip{overflow-wrap:anywhere;display:inline-block;background:var(--chip-fondo);color:var(--flujo-oscuro);border-radius:999px;
+.chip{overflow-wrap:anywhere;display:inline-block;background:var(--chip-fondo);color:var(--chip-texto);border-radius:999px;
   padding:.12rem .6rem;margin:.12rem .2rem .12rem 0;font-size:.86rem;font-weight:600}
 .chip .tipo{font-weight:400;color:var(--tinta-suave)}
 .etiqueta{display:inline-block;border-radius:6px;padding:.08rem .5rem;font-size:.8rem;
-  font-weight:700;background:var(--chip-fondo);color:var(--flujo-oscuro);text-transform:uppercase}
+  font-weight:600;background:var(--chip-fondo);color:var(--chip-texto);text-transform:uppercase}
 .aviso-caja{overflow-wrap:anywhere;background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);
-  border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
+  border-radius:var(--radio-control);padding:.6rem .8rem;margin:.6rem 0}
 .error-caja{background:var(--error-fondo);border:1px solid var(--error-borde);color:var(--error);
-  border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
+  border-radius:var(--radio-control);padding:.6rem .8rem;margin:.6rem 0}
 table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
-table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.5rem .65rem;
+table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.65rem .75rem;height:40px;font-weight:600;
   position:sticky;top:0}
 table.datos th .suave{color:#c7d8e5;font-weight:400}
-table.datos td{border-bottom:1px solid var(--linea);padding:.42rem .65rem;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
+table.datos td{border-bottom:1px solid var(--linea);padding:.55rem .75rem;height:40px;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
 table.datos th{overflow-wrap:anywhere;max-width:340px}
 table.datos tr:nth-child(even) td{background:var(--fila-alt)}
-table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:700}
-.tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:10px;max-height:480px}
+table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:600}
+.tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:var(--radio);max-height:480px;background:var(--superficie)}
 details{margin:.6rem 0}
-summary{cursor:pointer;font-weight:700}
+summary{cursor:pointer;font-weight:600;min-height:40px}
 details.errores summary{color:var(--error)}
 .cerrada{opacity:.75}
 .cerrada .pronto{color:var(--tinta-suave);font-style:italic}
 ul.limpia{list-style:none;padding:0;margin:.4rem 0}
-ul.limpia li{padding:.35rem 0;border-bottom:1px solid var(--linea)}
+ul.limpia li{padding:.5rem 0;min-height:40px;border-bottom:1px solid var(--linea)}
 ul.limpia li:last-child{border-bottom:0}
 
 /* Tarjetas de fuentes de la llegada */
@@ -152,7 +253,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 #formulario-exportar-bd{max-width:620px}
 #formulario-exportar-bd input[type=text],#formulario-exportar-bd input[type=number],
 #formulario-exportar-bd input[type=password],#formulario-exportar-bd select{width:100%}
-#formulario-exportar-bd fieldset{border:1px solid var(--linea);border-radius:9px;
+#formulario-exportar-bd fieldset{border:1px solid var(--linea);border-radius:var(--radio-control);
   padding:.6rem .9rem;margin:.55rem 0}
 #formulario-exportar-bd legend{font-weight:600;padding:0 .3rem}
 #formulario-exportar-bd .opcion-radio label{display:flex;gap:.5rem;align-items:flex-start;
@@ -162,46 +263,65 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 /* Lienzo */
 .lienzo-zona{display:grid;grid-template-columns:250px minmax(0,1fr);gap:1rem;align-items:start}
 .menu-lateral{background:var(--superficie);border:1px solid var(--linea);
-  border-radius:var(--radio);padding:.9rem;position:sticky;top:118px;
+  border-radius:var(--radio);padding:1rem;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra);position:sticky;top:118px;
   max-height:calc(100vh - 140px);overflow:auto}
 .menu-lateral input[type=search]{width:100%;margin-bottom:.6rem}
 .grupo-menu{margin:.7rem 0}
-.grupo-menu>button.cabecera{background:none;border:0;font-weight:800;font-size:1rem;
-  padding:.35rem 0;min-height:24px;color:var(--tinta)}
+.grupo-menu>button.cabecera{background:none;border:0;font-weight:600;font-size:1rem;
+  padding:.35rem 0;min-height:40px;color:var(--tinta);width:100%;text-align:left}
 .grupo-menu ul{list-style:none;margin:.25rem 0;padding:0}
-.grupo-menu li button{background:none;border:0;width:100%;text-align:left;
-  padding:.38rem .45rem;border-radius:7px;color:var(--tinta);min-height:36px}
+.grupo-menu li button{background:none;border:0;width:100%;text-align:left;display:flex;
+  align-items:center;gap:.55rem;padding:.35rem .45rem;border-radius:var(--radio-control);color:var(--tinta);min-height:40px}
 .grupo-menu li button:hover{background:var(--chip-fondo)}
-.grupo-menu .icono{display:inline-block;min-width:1.5em;margin-right:.4em;color:var(--flujo-oscuro)}
+.grupo-menu .icono{display:inline-flex;align-items:center;justify-content:center;flex:0 0 28px;
+  width:28px;height:28px;border-radius:50%;background:var(--chip-fondo);color:var(--chip-texto)}
 .boton-salida{width:100%;margin-top:.8rem}
-.lienzo-envoltura{background:var(--superficie);border:1px solid var(--linea);
+.lienzo-envoltura{background:var(--lienzo);border:1px solid var(--linea);
   border-radius:var(--radio);overflow:auto;height:min(640px,70vh);position:relative;min-width:0}
 .lienzo{position:relative;width:2600px;height:1800px;
   background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
-  background-size:26px 26px}
+  background-color:var(--lienzo);background-size:28px 28px}
 .lienzo svg.conexiones{position:absolute;inset:0;width:100%;height:100%}
 .lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer}
 .lienzo svg .linea-conexion.error{stroke:var(--error);stroke-dasharray:7 5}
 .lienzo svg .linea-conexion.seleccionada{stroke-width:5}
 .lienzo svg .zona-clic{stroke:transparent;stroke-width:16;fill:none;cursor:pointer}
-.lienzo svg .marca-error{fill:var(--error);font-weight:800;font-size:17px;cursor:pointer}
+.lienzo svg .marca-error{fill:var(--error);font-weight:600;font-size:17px;cursor:pointer}
 .lienzo svg .linea-temporal{stroke:var(--flujo-oscuro);stroke-width:2.5;
   stroke-dasharray:5 4;fill:none}
-.nodo{position:absolute;width:228px;background:var(--superficie);border:2px solid var(--flujo);
-  border-radius:14px;padding:.7rem .8rem 1.5rem;text-align:center;cursor:grab;
-  box-shadow:0 2px 6px var(--sombra);user-select:none;touch-action:none}
+.nodo{position:absolute;width:192px;min-height:76px;background:var(--superficie);border:1.5px solid var(--flujo);
+  border-radius:var(--radio);padding:.75rem .85rem 1.65rem;text-align:left;cursor:grab;display:grid;
+  grid-template-columns:36px minmax(0,1fr);column-gap:.65rem;align-items:center;
+  box-shadow:0 2px 8px var(--sombra),0 12px 28px -20px var(--sombra);user-select:none;touch-action:none}
 .nodo:active{cursor:grabbing}
 .nodo:focus-visible{outline:3px solid var(--foco);outline-offset:3px}
 .nodo.seleccionado-teclado{box-shadow:0 0 0 3px var(--foco)}
-.nodo .nombre{font-weight:800;overflow-wrap:anywhere}
-.nodo .detalle{color:var(--tinta-suave);font-size:.88rem;overflow-wrap:anywhere}
-.nodo.fuente{border-color:var(--flujo)}
+.nodo .nombre{font-size:.9375rem;line-height:1.25;font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
+.nodo .detalle{color:var(--tinta-suave);font-size:.8125rem;line-height:1.3;overflow-wrap:anywhere}
+.nodo .icono-nodo{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;
+  border-radius:50%;background:var(--chip-fondo);color:var(--chip-texto);font-size:1rem}
+.nodo .texto-nodo{min-width:0}
+.nodo.fuente{border-color:var(--familia-fuente-acento)}
+.nodo.fuente .icono-nodo{background:var(--familia-fuente-fondo);color:var(--familia-fuente)}
 .nodo.accion{border-color:var(--nodo-accion-borde)}
-.nodo.salida{border-color:var(--ok)}
+.nodo.salida{border-color:var(--familia-salida-acento)}
+.nodo.salida .icono-nodo{background:var(--familia-salida-fondo);color:var(--familia-salida)}
+.nodo.familia-limpieza{border-color:var(--familia-limpieza-acento)}
+.nodo.familia-limpieza .icono-nodo{background:var(--familia-limpieza-fondo);color:var(--familia-limpieza)}
+.nodo.familia-uniones{border-color:var(--familia-uniones-acento)}
+.nodo.familia-uniones .icono-nodo{background:var(--familia-uniones-fondo);color:var(--familia-uniones)}
+.nodo.familia-operaciones{border-color:var(--familia-operaciones-acento)}
+.nodo.familia-operaciones .icono-nodo{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
+.grupo-menu.familia-limpieza>button.cabecera{color:var(--familia-limpieza)}
+.grupo-menu.familia-limpieza .icono{background:var(--familia-limpieza-fondo);color:var(--familia-limpieza)}
+.grupo-menu.familia-uniones>button.cabecera{color:var(--familia-uniones)}
+.grupo-menu.familia-uniones .icono{background:var(--familia-uniones-fondo);color:var(--familia-uniones)}
+.grupo-menu.familia-operaciones>button.cabecera{color:var(--familia-operaciones)}
+.grupo-menu.familia-operaciones .icono{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
-  padding:.3rem .9rem;min-width:44px;min-height:32px;cursor:crosshair;touch-action:none}
-.nodo .enviar{margin-top:.5rem}
+  padding:.3rem .9rem;min-width:44px;min-height:36px;cursor:crosshair;touch-action:none}
+.nodo .enviar{grid-column:1/-1;margin-top:.5rem;width:100%}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
 .panel-inferior{display:none}
@@ -212,24 +332,25 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
   border:1px solid var(--linea);border-radius:var(--radio);box-shadow:0 8px 28px var(--sombra);
   padding:.9rem;width:300px}
 .selector-salida button{display:block;width:100%;text-align:left;margin:.45rem 0;
-  padding:.6rem .8rem;border-radius:9px;border:1px solid var(--linea);background:var(--superficie)}
+  padding:.6rem .8rem;border-radius:var(--radio-control);border:1px solid var(--linea);background:var(--superficie)}
 .selector-salida button:hover{border-color:var(--flujo)}
 .selector-salida button.error-op:hover{border-color:var(--error)}
 .menu-contextual{position:fixed;z-index:80;background:var(--superficie);
-  border:1px solid var(--linea);border-radius:10px;box-shadow:0 8px 28px var(--sombra);
+  border:1px solid var(--linea);border-radius:var(--radio-control);box-shadow:0 8px 28px var(--sombra);
   padding:.35rem;min-width:170px}
 .menu-contextual button{display:block;width:100%;text-align:left;background:none;border:0;
-  padding:.5rem .7rem;border-radius:7px}
+  padding:.5rem .7rem;border-radius:var(--radio-control)}
 .menu-contextual button:hover{background:var(--chip-fondo)}
-dialog{background:var(--superficie);border:1px solid var(--linea);border-radius:14px;padding:1.2rem 1.3rem;
+dialog{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);padding:1.25rem;
+  box-shadow:0 18px 48px -18px var(--sombra);
   max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
   color:var(--tinta)}
 dialog::backdrop{background:var(--velo)}
 dialog .campo input[type=text],dialog .campo input[type=number],dialog .campo select,
 dialog .campo textarea{width:100%}
 .lista-casillas{max-height:190px;overflow:auto;border:1px solid var(--linea);
-  border-radius:9px;padding:.5rem .7rem}
-.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.22rem 0;font-weight:400}
+  border-radius:var(--radio-control);padding:.5rem .7rem}
+.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.3rem 0;min-height:40px;font-weight:400}
 table.asignaciones{width:100%;border-collapse:collapse;font-size:.92rem}
 table.asignaciones th{text-align:left;padding:.35rem .4rem;color:var(--tinta-suave)}
 table.asignaciones td{padding:.3rem .4rem;border-top:1px solid var(--linea)}
@@ -238,8 +359,8 @@ table.asignaciones select,table.asignaciones input{width:100%}
   border-bottom:1px solid var(--linea)}
 .fila-orden input[type=text]{flex:1}
 .fila-orden .nombre-origen{min-width:130px;font-weight:600;overflow-wrap:anywhere}
-.fila-orden button{padding:.3rem .6rem;min-width:24px;min-height:24px}
-.elemento-valor{font-size:2rem;font-weight:800;color:var(--flujo-oscuro);line-height:1.1}
+.fila-orden button{padding:.3rem .6rem;min-width:40px;min-height:40px}
+.elemento-valor{font-size:2rem;font-weight:600;color:var(--flujo-oscuro);line-height:1.1}
 .sugerencias-panel,.correcciones-panel{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
 .sugerencia-fila{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.45rem 0}
 .sugerencia-fila .motivo{color:var(--tinta-suave)}
@@ -257,7 +378,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .informe-cabecera h3{margin-bottom:.25rem}
 .informe-resumen{color:var(--tinta-suave);margin:0 0 .7rem}
 .grafico-barras{margin:.9rem 0;padding:.8rem;background:var(--grafico-fondo);
-  border:1px solid var(--linea);border-radius:10px}
+  border:1px solid var(--linea);border-radius:var(--radio)}
 .grafico-barras h4{margin:0 0 .65rem;color:var(--tinta)}
 .fila-barra{display:grid;grid-template-columns:minmax(90px,190px) 1fr 90px;gap:.65rem;
   align-items:center;margin:.45rem 0;font-size:.92rem}
@@ -268,16 +389,29 @@ table.asignaciones select,table.asignaciones input{width:100%}
   min-width:2px}
 .barra-informe.negativa{background:var(--aviso)}
 .eje-barra{position:absolute;top:0;bottom:0;width:1px;background:var(--eje)}
-table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;border-top:2px solid var(--flujo)}
+table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;border-top:2px solid var(--flujo)}
 .copia-bd{border-color:var(--flujo)}
 #formulario-copia-bd{max-width:620px}
 #formulario-copia-bd input[type=text],#formulario-copia-bd input[type=number],
 #formulario-copia-bd input[type=password],#formulario-copia-bd select{width:100%}
-#formulario-copia-bd fieldset{border:1px solid var(--linea);border-radius:9px;
+#formulario-copia-bd fieldset{border:1px solid var(--linea);border-radius:var(--radio-control);
   padding:.6rem .9rem;margin:.55rem 0}
 #formulario-copia-bd legend{font-weight:600;padding:0 .3rem}
 #formulario-copia-bd .opcion-radio label{display:flex;gap:.5rem;align-items:flex-start;
   font-weight:600;padding:.25rem 0}
+.titulo-con-ayuda{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.titulo-con-ayuda h1,.titulo-con-ayuda h2,.titulo-con-ayuda h3{margin-bottom:.4rem}
+.ayuda-info{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;
+  flex:0 0 40px;border:1px solid var(--linea);border-radius:50%;background:var(--chip-fondo);
+  color:var(--chip-texto);font-weight:600;line-height:1}
+.ayuda-info:hover{border-color:var(--flujo)}
+.fuente-tarjeta .ayuda-info{float:right;margin-top:-.35rem}
+.selector-tema{display:flex;align-items:center;gap:.45rem;color:var(--consola-suave)}
+.selector-tema select{max-width:150px}
+.aviso-tema{background:var(--aviso-fondo);color:var(--aviso-texto);border-bottom:1px solid var(--aviso-borde);
+  padding:.6rem 1rem;display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}
+.aviso-tema[hidden]{display:none}
+.aviso-tema .fila-botones{margin-top:0}
 @media (max-width:860px){
   .fila-barra{grid-template-columns:minmax(70px,120px) 1fr 70px}
   .lienzo-zona{grid-template-columns:1fr}
@@ -295,6 +429,14 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
     <select id="selector-proyecto" aria-label="Proyecto activo"></select>
     <button type="button" id="boton-proyectos" class="boton secundario">Proyectos</button>
   </div>
+  <div class="selector-tema">
+    <label for="selector-tema">Tema</label>
+    <select id="selector-tema" aria-label="Tema de la aplicación">
+      <option value="claro">Claro</option>
+      <option value="oscuro">Oscuro</option>
+      <option value="automatico">Automático</option>
+    </select>
+  </div>
   <nav class="etapas" aria-label="Etapas">
     <button type="button" data-etapa="llegada">1 · Llegada de datos</button>
     <button type="button" data-etapa="trabajo">2 · Trabajo con los datos</button>
@@ -306,14 +448,20 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
   </nav>
 </header>
 <div class="franja" id="franja-estado" aria-live="polite"></div>
+<div class="aviso-tema" id="aviso-tema" hidden>
+  <span>Tu equipo usa tema oscuro. ETLMaster empieza en claro para trabajar
+    con datos; puedes cambiarlo cuando quieras.</span>
+  <span class="fila-botones">
+    <button type="button" class="boton secundario" id="aviso-tema-oscuro">Usar oscuro</button>
+    <button type="button" class="boton secundario" id="aviso-tema-claro">Seguir en claro</button>
+  </span>
+</div>
 <div class="solo-lector" id="anuncio" aria-live="polite"></div>
 
 <main id="contenido" tabindex="-1">
   <!-- Proyectos -->
   <section class="etapa" id="etapa-proyectos">
-    <h1>Tus proyectos</h1>
-    <p class="suave">Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas
-      y sus informes. Crea uno para empezar o abre uno que ya tengas.</p>
+    <div class="titulo-con-ayuda"><h1>Tus proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Tus proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar o abre uno que ya tengas." aria-label="Ayuda: Tus proyectos">ⓘ</button></div>
     <div class="tarjeta">
       <h2>Crear un proyecto nuevo</h2>
       <form id="formulario-proyecto">
@@ -334,17 +482,13 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
 
   <!-- 1 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <h1>1 · Llegada de datos</h1>
-    <p class="suave">Trae tus datos tal cual vienen, desde donde estén; aquí no se
-      limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para
-      desplegarla.</p>
+    <div class="titulo-con-ayuda"><h1>1 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <div class="rejilla rejilla-fuentes">
       <details class="tarjeta fuente-tarjeta" open>
         <summary><h2>Archivo</h2>
           <span class="descripcion-fuente">Un archivo de tu equipo: CSV, JSON o Excel.</span>
         </summary>
-        <p>Sube un archivo CSV, JSON o Excel (.xlsx). Se guarda tal cual, con todas
-          sus filas, y queda en el historial de cargas.</p>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Archivo" data-ayuda-texto="Sube un archivo CSV, JSON o Excel (.xlsx). Se guarda tal cual, con todas sus filas, y queda en el historial de cargas." aria-label="Ayuda: Archivo">ⓘ</button>
         <form id="formulario-subida">
           <div class="campo">
             <label for="archivo-subida">Elige el archivo</label>
@@ -359,8 +503,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
           <span class="descripcion-fuente">Una tabla de una base de datos, en tu equipo
             o en un servidor.</span>
         </summary>
-        <p>Conecta con la base de datos, prueba la conexión y elige la tabla que
-          quieres traer. Se carga tal cual, con todas sus filas.</p>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Base de datos" data-ayuda-texto="Conecta con la base de datos, prueba la conexión y elige la tabla que quieres traer. Se carga tal cual, con todas sus filas." aria-label="Ayuda: Base de datos">ⓘ</button>
         <form id="formulario-base-datos">
           <div class="campo">
             <label for="bd-tipo">Tipo de base de datos</label>
@@ -423,8 +566,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <summary><h2>API web</h2>
           <span class="descripcion-fuente">Datos que ofrece un servicio por internet.</span>
         </summary>
-        <p>Escribe la dirección del servicio y mira una vista previa antes de
-          cargar nada. Los datos se traen tal cual vienen.</p>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="API web" data-ayuda-texto="Escribe la dirección del servicio y mira una vista previa antes de cargar nada. Los datos se traen tal cual vienen." aria-label="Ayuda: API web">ⓘ</button>
         <form id="formulario-api">
           <div class="campo">
             <label for="api-direccion">Dirección del servicio</label>
@@ -453,8 +595,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <summary><h2>Dirección web de un archivo</h2>
           <span class="descripcion-fuente">Un enlace directo a un CSV o JSON publicado.</span>
         </summary>
-        <p>Pega el enlace directo a un CSV o JSON publicado en internet y se
-          descarga tal cual, con todas sus filas.</p>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Dirección web de un archivo" data-ayuda-texto="Pega el enlace directo a un CSV o JSON publicado en internet y se descarga tal cual, con todas sus filas." aria-label="Ayuda: Dirección web de un archivo">ⓘ</button>
         <form id="formulario-url">
           <div class="campo">
             <label for="url-direccion">Dirección del archivo</label>
@@ -469,8 +610,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <summary><h2>Google Sheets</h2>
           <span class="descripcion-fuente">Una hoja de cálculo de tu cuenta de Google.</span>
         </summary>
-        <p>Elige una de tus hojas de Google Sheets, o pega su dirección, y trae
-          la pestaña que quieras tal cual está.</p>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Google Sheets" data-ayuda-texto="Elige una de tus hojas de Google Sheets, o pega su dirección, y trae la pestaña que quieras tal cual está." aria-label="Ayuda: Google Sheets">ⓘ</button>
         <p class="suave" id="sheets-comprobando">Comprobando la conexión con Google…</p>
         <div id="sheets-sin-configurar" hidden>
           <div class="aviso-caja">Faltan las credenciales de Google en el archivo
@@ -534,22 +674,14 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
 
   <!-- 2 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <h1>2 · Trabajo con los datos</h1>
+    <div class="titulo-con-ayuda"><h1>2 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
-    <p class="suave">Pulsa una acción del menú para añadirla al lienzo (no se conecta sola).
-      Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra
-      la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta,
-      Mayús + botón derecho = salida de error.</p>
-    <p class="suave">Con el teclado: Tab llega al menú, a cada nodo y al panel de datos.
-      En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo
-      mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar
-      sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter
-      otra vez. Escape cierra lo que esté abierto, de uno en uno.</p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
     <div class="barra-historial" role="group" aria-label="Deshacer y rehacer">
-      <button type="button" class="boton secundario" id="boton-deshacer" disabled>↩ Deshacer</button>
-      <button type="button" class="boton secundario" id="boton-rehacer" disabled>↪ Rehacer</button>
-      <span class="suave">Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace.</span>
+      <button type="button" class="boton secundario" id="boton-deshacer" disabled
+        title="Ctrl+Z">↩ Deshacer</button>
+      <button type="button" class="boton secundario" id="boton-rehacer" disabled
+        title="Ctrl+Mayús+Z o Ctrl+Y">↪ Rehacer</button>
     </div>
     <div class="lienzo-zona">
       <aside class="menu-lateral" aria-label="Acciones para el lienzo">
@@ -590,9 +722,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
 
   <!-- 3 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <h1>3 · Salida de datos</h1>
-    <p class="suave">Aquí están las tablas que terminan tu flujo, con las columnas y tipos que
-      quedaron guardados. Descárgalas cuando estén a tu gusto.</p>
+    <div class="titulo-con-ayuda"><h1>3 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <div class="mensaje" id="mensaje-salida" role="status"></div>
     <div id="lista-salidas"></div>
     <div class="tarjeta" id="detalle-salida" hidden>
@@ -608,15 +738,10 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
         <button type="button" class="boton secundario" id="limpiar-busqueda">Ver todo</button>
       </form>
       <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem" tabindex="0" role="region" aria-label="Tabla de datos de la salida"></div>
-      <h3>Qué puedes hacer con esta salida</h3>
-      <p class="suave">Varias cosas a la vez sobre el mismo resultado, sin duplicar
-        la salida: descárgala, expórtala a una base de datos y, si quieres, añade
-        también un informe al dashboard.</p>
+      <div class="titulo-con-ayuda"><h3>Qué puedes hacer con esta salida</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Qué puedes hacer con esta salida" data-ayuda-texto="Varias cosas a la vez sobre el mismo resultado, sin duplicar la salida: descárgala, expórtala a una base de datos y, si quieres, añade también un informe al dashboard." aria-label="Ayuda: Qué puedes hacer con esta salida">ⓘ</button></div>
       <h3>Descargar esta salida como</h3>
       <div class="fila-botones" id="descargas-salida"></div>
-      <h3>Exportar a base de datos</h3>
-      <p class="suave">Escribe las filas de esta salida en una tabla de una base de
-        datos. Prueba primero la conexión y luego elige la tabla destino.</p>
+      <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
         <div class="campo">
           <label for="expbd-tipo">Tipo de base de datos</label>
@@ -748,8 +873,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
       <div class="fila-botones">
         <button type="button" class="boton secundario" disabled
           title="Todavía no se puede usar">Programar</button>
-        <span class="suave">Programar que este flujo se ejecute solo llegará
-          cuando el flujo esté resuelto a tu gusto; todavía no se puede usar.</span>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Programar que este flujo se ejecute solo llegará cuando el flujo esté resuelto a tu gusto; todavía no se puede usar." aria-label="Ayuda: Programar">ⓘ</button>
       </div>
     </div>
   </section>
@@ -758,10 +882,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
   <section class="etapa" id="etapa-informes">
     <div class="encabezado-dashboard">
       <div>
-        <h1>4 · Informes de datos</h1>
-        <p class="suave">Tu dashboard se calcula al momento desde tus salidas: mientras
-          está en la aplicación es dinámico. Exporta una copia congelada cuando
-          quieras guardar una foto con fecha y destino.</p>
+        <div class="titulo-con-ayuda"><h1>4 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia congelada cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
       </div>
       <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
@@ -770,10 +891,8 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
     <h2 style="margin-top:1.6rem">Tus informes</h2>
     <div id="lista-informes"></div>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
-      <h2>Copia congelada a base de datos</h2>
-      <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.
-        La copia se congela tal como está ahora y queda registrada con fecha y destino;
-        el dashboard seguirá recalculándose.</p>
+      <div class="titulo-con-ayuda"><h2>Copia congelada a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia congelada a base de datos" data-ayuda-texto="La copia se congela tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia congelada a base de datos">ⓘ</button></div>
+      <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
       <form id="formulario-copia-bd">
         <div class="campo">
           <label for="copia-bd-tipo">Tipo de base de datos</label>
@@ -918,7 +1037,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.7.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.8.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <details><summary class="suave">Opción avanzada: limitar el historial</summary>
         <p class="suave">Puedes cambiarlo con la variable de entorno
@@ -1022,6 +1141,47 @@ const estado = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+/* Tema: claro al principio; oscuro o automático solo si se eligen. */
+function aplicarTema(tema, guardar) {
+  const valido = ["claro", "oscuro", "automatico"].includes(tema) ? tema : "claro";
+  document.documentElement.dataset.tema = valido;
+  const selector = $("selector-tema");
+  if (selector) selector.value = valido;
+  if (guardar) {
+    try { localStorage.setItem("etlmaster-tema", valido); } catch (error) { /* Sin guardar. */ }
+  }
+}
+aplicarTema(document.documentElement.dataset.tema || "claro", false);
+$("selector-tema").addEventListener("change", (evento) => {
+  aplicarTema(evento.target.value, true);
+  $("aviso-tema").hidden = true;
+});
+try {
+  const sinEleccion = !localStorage.getItem("etlmaster-tema") &&
+    !localStorage.getItem("etlmaster-aviso-tema");
+  if (sinEleccion && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+    $("aviso-tema").hidden = false;
+  }
+} catch (error) { /* Sin almacenamiento no se enseña el aviso. */ }
+function cerrarAvisoTema(tema) {
+  aplicarTema(tema, true);
+  try { localStorage.setItem("etlmaster-aviso-tema", "visto"); } catch (error) { /* Sin guardar. */ }
+  $("aviso-tema").hidden = true;
+}
+$("aviso-tema-oscuro").addEventListener("click", () => cerrarAvisoTema("oscuro"));
+$("aviso-tema-claro").addEventListener("click", () => cerrarAvisoTema("claro"));
+
+/* Ayuda ⓘ: el texto que antes era párrafo permanente, sin perderlo. */
+document.querySelectorAll("[data-ayuda-texto]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    $("dialogo-ayuda-titulo").textContent = boton.dataset.ayudaTitulo || "Ayuda";
+    $("dialogo-ayuda-descripcion").textContent = boton.dataset.ayudaTexto || "";
+    $("dialogo-ayuda-ejemplo").textContent = "";
+    estado.focoAlCerrar = boton;
+    $("dialogo-ayuda").showModal();
+  });
+});
 const escapar = (valor) => String(valor === null || valor === undefined ? "" : valor)
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -1873,7 +2033,9 @@ function pintarMenu(busqueda) {
       !texto || sinAcentos(a.nombre).includes(texto) ||
       sinAcentos(a.descripcion || "").includes(texto));
     if (!acciones.length) return "";
-    return '<div class="grupo-menu"><button type="button" class="cabecera" ' +
+    const familia = sinAcentos(grupo.grupo).replace(/[^a-z]+/g, "-");
+    return '<div class="grupo-menu familia-' + escapar(familia) +
+      '"><button type="button" class="cabecera" ' +
       'aria-expanded="true"><span aria-hidden="true">▾</span> ' + escapar(grupo.grupo) + "</button><ul>" +
       acciones.map((a) => '<li><button type="button" data-accion="' + escapar(a.id) +
         '" title="' + escapar((a.descripcion || "") +
@@ -2041,7 +2203,10 @@ function pintarLienzo() {
   lienzo.querySelectorAll(".nodo").forEach((el) => el.remove());
   for (const nodo of estado.flujo.nodos) {
     const elemento = document.createElement("div");
-    elemento.className = "nodo " + nodo.tipo;
+    const accionNodo = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
+    const familiaNodo = accionNodo
+      ? " familia-" + sinAcentos(accionNodo.grupo || "").replace(/[^a-z]+/g, "-") : "";
+    elemento.className = "nodo " + nodo.tipo + familiaNodo;
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = nodo.x + "px";
     elemento.style.top = nodo.y + "px";
@@ -2053,8 +2218,12 @@ function pintarLienzo() {
         : "Enter o Espacio para editarlo. ") +
       "Flechas para moverlo" +
       (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo."));
-    elemento.innerHTML = '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
-      '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
+    const iconoNodo = nodo.tipo === "fuente" ? "▦"
+      : nodo.tipo === "salida" ? "→" : ((accionNodo && accionNodo.icono) || "·");
+    elemento.innerHTML = '<span class="icono-nodo" aria-hidden="true">' +
+      escapar(iconoNodo) + '</span><div class="texto-nodo">' +
+      '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
+      '<div class="detalle">' + detalleNodo(nodo) + "</div></div>" +
       (nodo.tipo === "salida"
         ? '<button type="button" class="boton verde enviar" data-enviar="' +
           escapar(nodo.id) + '">Enviar a exportar</button>' : "") +
@@ -2076,7 +2245,8 @@ function pintarLienzo() {
 function centroSalida(nodo) {
   const elemento = $("lienzo").querySelector('[data-nodo="' + nodo.id + '"]');
   const alto = elemento ? elemento.offsetHeight : 96;
-  return { x: nodo.x + 114, y: nodo.y + alto };
+  const ancho = elemento ? elemento.offsetWidth : 192;
+  return { x: nodo.x + ancho / 2, y: nodo.y + alto };
 }
 function pintarConexiones() {
   const svg = $("svg-conexiones");
@@ -2086,7 +2256,10 @@ function pintarConexiones() {
     const destino = nodoDe(conexion.destino_id);
     if (!origen || !destino) continue;
     const desde = centroSalida(origen);
-    const hasta = { x: destino.x + 114, y: destino.y };
+    const elementoDestino = $("lienzo").querySelector(
+      '[data-nodo="' + destino.id + '"]');
+    const hasta = { x: destino.x +
+      (elementoDestino ? elementoDestino.offsetWidth : 192) / 2, y: destino.y };
     const clase = "linea-conexion" + (conexion.salida === "error" ? " error" : "") +
       (estado.conexionSeleccionada === conexion.id ? " seleccionada" : "");
     html += '<path class="zona-clic" data-conexion="' + escapar(conexion.id) +

@@ -1,0 +1,913 @@
+{
+  "nombre": "Operaciones de columnas",
+  "descripcion": "Ramas independientes sobre ventas con un importe vacío (Dario), que encaja en la fuente. Calculadora multiplica importe por cantidad y el vacío da total vacío sin error; la segunda calculadora divide entre cantidad-1 y Bruno (cantidad 1) va a error por división por cero con total vacío en su fila de error. Agrupar por canal en orden de aparición: web suma 10+30=40 con media 20 (el vacío no cuenta), tienda 20. Ordenar descendente deja el vacío al final. La muestra cuenta las filas que quedan fuera como descartadas.",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-ventas-op": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2"
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1"
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-ventas-op",
+      "nombre": "ventas.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": "n-seleccionar",
+      "tipo": "accion",
+      "accion": "seleccionar_renombrar",
+      "fuente_id": null,
+      "nombre": "Seleccionar y renombrar columnas",
+      "parametros": {
+        "columnas": [
+          {
+            "origen": "importe",
+            "destino": "Importe"
+          },
+          {
+            "origen": "cliente",
+            "destino": "Cliente"
+          }
+        ]
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "s-seleccionar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Importe y cliente",
+      "parametros": {},
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-calculadora",
+      "tipo": "accion",
+      "accion": "calculadora",
+      "fuente_id": null,
+      "nombre": "Calculadora",
+      "parametros": {
+        "nombre_nueva": "total",
+        "expresion": "[importe] * [cantidad]"
+      },
+      "x": 340,
+      "y": 180
+    },
+    {
+      "id": "s-calculadora",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con total",
+      "parametros": {},
+      "x": 640,
+      "y": 180
+    },
+    {
+      "id": "n-calculadora-error",
+      "tipo": "accion",
+      "accion": "calculadora",
+      "fuente_id": null,
+      "nombre": "Calculadora",
+      "parametros": {
+        "nombre_nueva": "total",
+        "expresion": "[importe] / ([cantidad] - 1)"
+      },
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-calculadora-error",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Total con error",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    },
+    {
+      "id": "n-agrupar",
+      "tipo": "accion",
+      "accion": "agrupar_resumir",
+      "fuente_id": null,
+      "nombre": "Agrupar y resumir",
+      "parametros": {
+        "agrupar": [
+          "canal"
+        ],
+        "medidas": [
+          {
+            "campo": null,
+            "medida": "contar",
+            "nombre": "filas"
+          },
+          {
+            "campo": "importe",
+            "medida": "sumar",
+            "nombre": "total"
+          },
+          {
+            "campo": "importe",
+            "medida": "media",
+            "nombre": "media"
+          },
+          {
+            "campo": "cliente",
+            "medida": "distintos",
+            "nombre": "clientes"
+          }
+        ]
+      },
+      "x": 340,
+      "y": 460
+    },
+    {
+      "id": "s-agrupar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Resumen por canal",
+      "parametros": {},
+      "x": 640,
+      "y": 460
+    },
+    {
+      "id": "n-ordenar",
+      "tipo": "accion",
+      "accion": "ordenar",
+      "fuente_id": null,
+      "nombre": "Ordenar",
+      "parametros": {
+        "columna": "importe",
+        "direccion": "descendente"
+      },
+      "x": 340,
+      "y": 600
+    },
+    {
+      "id": "s-ordenar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Por importe descendente",
+      "parametros": {},
+      "x": 640,
+      "y": 600
+    },
+    {
+      "id": "n-duplicar",
+      "tipo": "accion",
+      "accion": "duplicar_tabla",
+      "fuente_id": null,
+      "nombre": "Duplicar tabla",
+      "parametros": {},
+      "x": 340,
+      "y": 740
+    },
+    {
+      "id": "s-duplicar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Copia tal cual",
+      "parametros": {},
+      "x": 640,
+      "y": 740
+    },
+    {
+      "id": "n-anadir-id",
+      "tipo": "accion",
+      "accion": "anadir_id",
+      "fuente_id": null,
+      "nombre": "Añadir Id",
+      "parametros": {
+        "nombre": "id"
+      },
+      "x": 340,
+      "y": 880
+    },
+    {
+      "id": "s-anadir-id",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con id",
+      "parametros": {},
+      "x": 640,
+      "y": 880
+    },
+    {
+      "id": "n-numero-fila",
+      "tipo": "accion",
+      "accion": "anadir_numero_fila",
+      "fuente_id": null,
+      "nombre": "Añadir número de fila",
+      "parametros": {
+        "nombre": "nº de fila"
+      },
+      "x": 340,
+      "y": 1020
+    },
+    {
+      "id": "s-numero-fila",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Con número de fila",
+      "parametros": {},
+      "x": 640,
+      "y": 1020
+    },
+    {
+      "id": "n-muestra",
+      "tipo": "accion",
+      "accion": "tomar_muestra",
+      "fuente_id": null,
+      "nombre": "Tomar una muestra",
+      "parametros": {
+        "cantidad": 2
+      },
+      "x": 340,
+      "y": 1160
+    },
+    {
+      "id": "s-muestra",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Muestra de 2",
+      "parametros": {},
+      "x": 640,
+      "y": 1160
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-seleccionar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-seleccionar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-seleccionar-salida",
+      "origen_id": "n-seleccionar",
+      "destino_id": "s-seleccionar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-calculadora",
+      "origen_id": "n-fuente",
+      "destino_id": "n-calculadora",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-calculadora-salida",
+      "origen_id": "n-calculadora",
+      "destino_id": "s-calculadora",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-calculadora-error",
+      "origen_id": "n-fuente",
+      "destino_id": "n-calculadora-error",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-calculadora-error-salida",
+      "origen_id": "n-calculadora-error",
+      "destino_id": "s-calculadora-error",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-agrupar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-agrupar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-agrupar-salida",
+      "origen_id": "n-agrupar",
+      "destino_id": "s-agrupar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-ordenar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-ordenar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-ordenar-salida",
+      "origen_id": "n-ordenar",
+      "destino_id": "s-ordenar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-duplicar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-duplicar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-duplicar-salida",
+      "origen_id": "n-duplicar",
+      "destino_id": "s-duplicar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-anadir-id",
+      "origen_id": "n-fuente",
+      "destino_id": "n-anadir-id",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-anadir-id-salida",
+      "origen_id": "n-anadir-id",
+      "destino_id": "s-anadir-id",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-numero-fila",
+      "origen_id": "n-fuente",
+      "destino_id": "n-numero-fila",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-numero-fila-salida",
+      "origen_id": "n-numero-fila",
+      "destino_id": "s-numero-fila",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-muestra",
+      "origen_id": "n-fuente",
+      "destino_id": "n-muestra",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-muestra-salida",
+      "origen_id": "n-muestra",
+      "destino_id": "s-muestra",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-seleccionar": {
+      "columnas": [
+        {
+          "nombre": "Importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "Cliente",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "Importe": "10",
+          "Cliente": "Ana"
+        },
+        {
+          "Importe": "20",
+          "Cliente": "Bruno"
+        },
+        {
+          "Importe": "30",
+          "Cliente": "Carmen"
+        },
+        {
+          "Importe": null,
+          "Cliente": "Dario"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Estas columnas no se quedan y se perderán: «canal», «cantidad»."
+      ],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-seleccionar": {
+      "igual_que": "n-seleccionar"
+    },
+    "n-calculadora": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "total",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2",
+          "total": 20
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1",
+          "total": 20
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3",
+          "total": 90
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4",
+          "total": null
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-calculadora": {
+      "igual_que": "n-calculadora"
+    },
+    "n-calculadora-error": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "total",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2",
+          "total": 10
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3",
+          "total": 15
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4",
+          "total": null
+        }
+      ],
+      "filas_error": [
+        {
+          "fila": {
+            "cliente": "Bruno",
+            "canal": "tienda",
+            "importe": "20",
+            "cantidad": "1",
+            "total": null
+          },
+          "columnas_malas": [
+            "total"
+          ],
+          "motivo": "No se ha podido calcular «total»: división por cero."
+        }
+      ],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-calculadora-error": {
+      "igual_que": "n-calculadora-error"
+    },
+    "n-agrupar": {
+      "columnas": [
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "filas",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "total",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "media",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "clientes",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "canal": "web",
+          "filas": 3,
+          "total": 40,
+          "media": 20,
+          "clientes": 3
+        },
+        {
+          "canal": "tienda",
+          "filas": 1,
+          "total": 20,
+          "media": 20,
+          "clientes": 1
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-agrupar": {
+      "igual_que": "n-agrupar"
+    },
+    "n-ordenar": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3"
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1"
+        },
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-ordenar": {
+      "igual_que": "n-ordenar"
+    },
+    "n-duplicar": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2"
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1"
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3"
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-duplicar": {
+      "igual_que": "n-duplicar"
+    },
+    "n-anadir-id": {
+      "columnas": [
+        {
+          "nombre": "id",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2",
+          "id": 1
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1",
+          "id": 2
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3",
+          "id": 3
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4",
+          "id": 4
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-anadir-id": {
+      "igual_que": "n-anadir-id"
+    },
+    "n-numero-fila": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        },
+        {
+          "nombre": "nº de fila",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2",
+          "nº de fila": 1
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1",
+          "nº de fila": 2
+        },
+        {
+          "cliente": "Carmen",
+          "canal": "web",
+          "importe": "30",
+          "cantidad": "3",
+          "nº de fila": 3
+        },
+        {
+          "cliente": "Dario",
+          "canal": "web",
+          "importe": null,
+          "cantidad": "4",
+          "nº de fila": 4
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-numero-fila": {
+      "igual_que": "n-numero-fila"
+    },
+    "n-muestra": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe",
+          "tipo": "numero"
+        },
+        {
+          "nombre": "cantidad",
+          "tipo": "entero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "canal": "web",
+          "importe": "10",
+          "cantidad": "2"
+        },
+        {
+          "cliente": "Bruno",
+          "canal": "tienda",
+          "importe": "20",
+          "cantidad": "1"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [
+        "Se han quedado fuera 2 filas; la muestra son las primeras 2."
+      ],
+      "descartadas": 2,
+      "errores_previos": 0
+    },
+    "s-muestra": {
+      "igual_que": "n-muestra"
+    }
+  }
+}

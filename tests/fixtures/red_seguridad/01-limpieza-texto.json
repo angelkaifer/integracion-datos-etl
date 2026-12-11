@@ -1,0 +1,514 @@
+{
+  "nombre": "Limpieza de texto",
+  "descripcion": "Una fuente con espacios, acentos y mayúsculas; cada acción trabaja en una rama independiente desde la salida correcta de la fuente (las tres filas encajan con texto/email, así que no hay filas de error ni errores_previos). Esperados derivados a mano: recortar solo quita los extremos y deja el doble espacio interior; quitar espacios dobles deja un espacio también en los extremos; quitar acentos conserva la ñ; buscar y reemplazar distingue mayúsculas («WEB» no casa con «web»).",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-personas": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "  Lucía  Fernández ",
+          "canal": " WEB ",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "José  niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-personas",
+      "nombre": "personas.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 40
+    },
+    {
+      "id": "n-recortar",
+      "tipo": "accion",
+      "accion": "recortar_espacios",
+      "fuente_id": null,
+      "nombre": "Recortar espacios",
+      "parametros": {
+        "columna": "todas"
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "s-recortar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Recortados",
+      "parametros": {},
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "n-mayusculas",
+      "tipo": "accion",
+      "accion": "mayusculas",
+      "fuente_id": null,
+      "nombre": "Pasar a mayúsculas",
+      "parametros": {
+        "columna": "canal"
+      },
+      "x": 340,
+      "y": 180
+    },
+    {
+      "id": "s-mayusculas",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Canal en mayúsculas",
+      "parametros": {},
+      "x": 640,
+      "y": 180
+    },
+    {
+      "id": "n-minusculas",
+      "tipo": "accion",
+      "accion": "minusculas",
+      "fuente_id": null,
+      "nombre": "Pasar a minúsculas",
+      "parametros": {
+        "columna": "correo"
+      },
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-minusculas",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Correo en minúsculas",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    },
+    {
+      "id": "n-espacios-dobles",
+      "tipo": "accion",
+      "accion": "quitar_espacios_dobles",
+      "fuente_id": null,
+      "nombre": "Quitar espacios dobles",
+      "parametros": {
+        "columna": "nombre"
+      },
+      "x": 340,
+      "y": 460
+    },
+    {
+      "id": "s-espacios-dobles",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Sin espacios dobles",
+      "parametros": {},
+      "x": 640,
+      "y": 460
+    },
+    {
+      "id": "n-acentos",
+      "tipo": "accion",
+      "accion": "quitar_acentos",
+      "fuente_id": null,
+      "nombre": "Quitar acentos",
+      "parametros": {
+        "columna": "nombre"
+      },
+      "x": 340,
+      "y": 600
+    },
+    {
+      "id": "s-acentos",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Sin acentos",
+      "parametros": {},
+      "x": 640,
+      "y": 600
+    },
+    {
+      "id": "n-reemplazar",
+      "tipo": "accion",
+      "accion": "buscar_reemplazar",
+      "fuente_id": null,
+      "nombre": "Buscar y reemplazar",
+      "parametros": {
+        "columna": "canal",
+        "buscar": "WEB",
+        "reemplazo": "en línea"
+      },
+      "x": 340,
+      "y": 740
+    },
+    {
+      "id": "s-reemplazar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Canal renombrado",
+      "parametros": {},
+      "x": 640,
+      "y": 740
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-recortar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-recortar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-recortar-salida",
+      "origen_id": "n-recortar",
+      "destino_id": "s-recortar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mayusculas",
+      "origen_id": "n-fuente",
+      "destino_id": "n-mayusculas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-mayusculas-salida",
+      "origen_id": "n-mayusculas",
+      "destino_id": "s-mayusculas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-minusculas",
+      "origen_id": "n-fuente",
+      "destino_id": "n-minusculas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-minusculas-salida",
+      "origen_id": "n-minusculas",
+      "destino_id": "s-minusculas",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-espacios-dobles",
+      "origen_id": "n-fuente",
+      "destino_id": "n-espacios-dobles",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-espacios-dobles-salida",
+      "origen_id": "n-espacios-dobles",
+      "destino_id": "s-espacios-dobles",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-acentos",
+      "origen_id": "n-fuente",
+      "destino_id": "n-acentos",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-acentos-salida",
+      "origen_id": "n-acentos",
+      "destino_id": "s-acentos",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-reemplazar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-reemplazar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-reemplazar-salida",
+      "origen_id": "n-reemplazar",
+      "destino_id": "s-reemplazar",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-recortar": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "Lucía  Fernández",
+          "canal": "WEB",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "José  niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-recortar": {
+      "igual_que": "n-recortar"
+    },
+    "n-mayusculas": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "  Lucía  Fernández ",
+          "canal": " WEB ",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "José  niño",
+          "canal": "TIENDA",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "WEB",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-mayusculas": {
+      "igual_que": "n-mayusculas"
+    },
+    "n-minusculas": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "  Lucía  Fernández ",
+          "canal": " WEB ",
+          "correo": "lucia@example.com"
+        },
+        {
+          "nombre": "José  niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-minusculas": {
+      "igual_que": "n-minusculas"
+    },
+    "n-espacios-dobles": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": " Lucía Fernández ",
+          "canal": " WEB ",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "José niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-espacios-dobles": {
+      "igual_que": "n-espacios-dobles"
+    },
+    "n-acentos": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "  Lucia  Fernandez ",
+          "canal": " WEB ",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "Jose  niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-acentos": {
+      "igual_que": "n-acentos"
+    },
+    "n-reemplazar": {
+      "columnas": [
+        {
+          "nombre": "nombre",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "canal",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "correo",
+          "tipo": "email"
+        }
+      ],
+      "filas": [
+        {
+          "nombre": "  Lucía  Fernández ",
+          "canal": " en línea ",
+          "correo": "LUCIA@EXAMPLE.COM"
+        },
+        {
+          "nombre": "José  niño",
+          "canal": "Tienda",
+          "correo": "jose@example.com"
+        },
+        {
+          "nombre": "Ana Torres",
+          "canal": "web",
+          "correo": "ana@example.com"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-reemplazar": {
+      "igual_que": "n-reemplazar"
+    }
+  }
+}

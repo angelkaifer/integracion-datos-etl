@@ -1,0 +1,304 @@
+{
+  "nombre": "Cambiar tipo y rellenar vacíos",
+  "descripcion": "Todo llega como texto, así que la fuente no aparta nada. Cambiar fecha_texto a fecha convierte «05/02/2026» a ISO y manda a Carmen («ayer») a la salida de error con la fila original y el motivo de conversión, sin aviso de partición porque el error es propio de la acción. El segundo cambiar_tipo recibe solo las buenas, convierte «12,50» a 12.5, aparta a Bruno («abc») y arrastra errores_previos=1 por Carmen. Rellenar vacíos pone el valor fijo solo donde el teléfono está vacío.",
+  "proyecto_id": "proyecto-red-seguridad",
+  "fuentes": {
+    "fuente-llegadas": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha_texto",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe_texto",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "fecha_texto": "05/02/2026",
+          "telefono": null,
+          "importe_texto": "12,50"
+        },
+        {
+          "cliente": "Bruno",
+          "fecha_texto": "2026-03-10",
+          "telefono": "654123456",
+          "importe_texto": "abc"
+        },
+        {
+          "cliente": "Carmen",
+          "fecha_texto": "ayer",
+          "telefono": null,
+          "importe_texto": "7"
+        }
+      ]
+    }
+  },
+  "nodos": [
+    {
+      "id": "n-fuente",
+      "tipo": "fuente",
+      "accion": null,
+      "fuente_id": "fuente-llegadas",
+      "nombre": "llegadas.csv",
+      "parametros": {},
+      "x": 40,
+      "y": 180
+    },
+    {
+      "id": "n-fecha",
+      "tipo": "accion",
+      "accion": "cambiar_tipo",
+      "fuente_id": null,
+      "nombre": "Cambiar el tipo",
+      "parametros": {
+        "columna": "fecha_texto",
+        "tipo_nuevo": "fecha"
+      },
+      "x": 340,
+      "y": 40
+    },
+    {
+      "id": "n-importe",
+      "tipo": "accion",
+      "accion": "cambiar_tipo",
+      "fuente_id": null,
+      "nombre": "Cambiar el tipo",
+      "parametros": {
+        "columna": "importe_texto",
+        "tipo_nuevo": "numero"
+      },
+      "x": 640,
+      "y": 40
+    },
+    {
+      "id": "s-importe",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Fechas e importes tipados",
+      "parametros": {},
+      "x": 940,
+      "y": 40
+    },
+    {
+      "id": "n-rellenar",
+      "tipo": "accion",
+      "accion": "rellenar_vacios",
+      "fuente_id": null,
+      "nombre": "Rellenar vacíos",
+      "parametros": {
+        "columna": "telefono",
+        "modo": "valor_fijo",
+        "valor": "sin teléfono"
+      },
+      "x": 340,
+      "y": 320
+    },
+    {
+      "id": "s-rellenar",
+      "tipo": "salida",
+      "accion": null,
+      "fuente_id": null,
+      "nombre": "Teléfonos rellenos",
+      "parametros": {},
+      "x": 640,
+      "y": 320
+    }
+  ],
+  "conexiones": [
+    {
+      "id": "c-fecha",
+      "origen_id": "n-fuente",
+      "destino_id": "n-fecha",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-importe",
+      "origen_id": "n-fecha",
+      "destino_id": "n-importe",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-importe-salida",
+      "origen_id": "n-importe",
+      "destino_id": "s-importe",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-rellenar",
+      "origen_id": "n-fuente",
+      "destino_id": "n-rellenar",
+      "salida": "correcta",
+      "puerto": 0
+    },
+    {
+      "id": "c-rellenar-salida",
+      "origen_id": "n-rellenar",
+      "destino_id": "s-rellenar",
+      "salida": "correcta",
+      "puerto": 0
+    }
+  ],
+  "esperado": {
+    "n-fecha": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha_texto",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe_texto",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "fecha_texto": "2026-02-05",
+          "telefono": null,
+          "importe_texto": "12,50"
+        },
+        {
+          "cliente": "Bruno",
+          "fecha_texto": "2026-03-10",
+          "telefono": "654123456",
+          "importe_texto": "abc"
+        }
+      ],
+      "filas_error": [
+        {
+          "fila": {
+            "cliente": "Carmen",
+            "fecha_texto": "ayer",
+            "telefono": null,
+            "importe_texto": "7"
+          },
+          "columnas_malas": [
+            "fecha_texto"
+          ],
+          "motivo": "«ayer» no es una fecha válida (por ejemplo, 05/02/2026)."
+        }
+      ],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "n-importe": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha_texto",
+          "tipo": "fecha"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe_texto",
+          "tipo": "numero"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "fecha_texto": "2026-02-05",
+          "telefono": null,
+          "importe_texto": 12.5
+        }
+      ],
+      "filas_error": [
+        {
+          "fila": {
+            "cliente": "Bruno",
+            "fecha_texto": "2026-03-10",
+            "telefono": "654123456",
+            "importe_texto": "abc"
+          },
+          "columnas_malas": [
+            "importe_texto"
+          ],
+          "motivo": "«abc» no es un número (por ejemplo, 45,99)."
+        }
+      ],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 1
+    },
+    "s-importe": {
+      "igual_que": "n-importe"
+    },
+    "n-rellenar": {
+      "columnas": [
+        {
+          "nombre": "cliente",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "fecha_texto",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "telefono",
+          "tipo": "texto"
+        },
+        {
+          "nombre": "importe_texto",
+          "tipo": "texto"
+        }
+      ],
+      "filas": [
+        {
+          "cliente": "Ana",
+          "fecha_texto": "05/02/2026",
+          "telefono": "sin teléfono",
+          "importe_texto": "12,50"
+        },
+        {
+          "cliente": "Bruno",
+          "fecha_texto": "2026-03-10",
+          "telefono": "654123456",
+          "importe_texto": "abc"
+        },
+        {
+          "cliente": "Carmen",
+          "fecha_texto": "ayer",
+          "telefono": "sin teléfono",
+          "importe_texto": "7"
+        }
+      ],
+      "filas_error": [],
+      "avisos": [],
+      "descartadas": 0,
+      "errores_previos": 0
+    },
+    "s-rellenar": {
+      "igual_que": "n-rellenar"
+    }
+  }
+}
