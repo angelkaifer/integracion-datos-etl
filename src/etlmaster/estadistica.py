@@ -7,9 +7,6 @@ numéricos se ignoran contados, igual que en los informes. Los atípicos se
 detectan con el criterio habitual de 1,5 veces el rango intercuartílico.
 """
 
-import numpy as np
-import pandas as pd
-
 from .tipos import Columna, Tabla, convertir, es_vacio
 
 CONCEPTOS_RESUMEN = (
@@ -89,6 +86,11 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
         return Tabla((Columna("concepto", "texto"), Columna("valor", "numero")), filas), tuple(
             avisos
         )
+
+    # pandas/numpy se importan aquí, no al arrancar: quien no usa el
+    # resumen estadístico no paga su coste de importación.
+    import numpy as np
+    import pandas as pd
 
     serie = pd.Series(numeros, dtype="float64")
     cuartil_1 = float(serie.quantile(0.25))

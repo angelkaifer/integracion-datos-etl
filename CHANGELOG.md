@@ -35,6 +35,9 @@ codificaciones y 1.000.000 de filas.
   fórmula; descargas de API/URL con el mismo tope de tamaño que las
   subidas; arranque con la base de datos corrupta o sin permiso con
   explicación en lenguaje llano en vez de traza técnica.
+- Exportar ODS de 100.000 filas pasa de ~33 s a ~0,7 s generando el
+  XML directamente; arranque más rápido (pandas/numpy perezosos,
+  interfaz cacheada y gzip).
 
 ## [0.7.2] - 2026-12-11
 

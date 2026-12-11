@@ -19,6 +19,7 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -595,7 +596,8 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     Los valores salen fieles: el texto tal cual (un importe guardado como
     texto «20.00» sale como texto «20.00», sin convertirlo a número), los
     números como número, los booleanos como «sí»/«no» y None como celda
-    vacía.
+    vacía. El XML se genera directamente y se comprime con zipfile:
+    construir el documento con odfpy tardaba ~33 s con 100.000 filas.
 
     Args:
         tabla: tabla a exportar.
@@ -604,42 +606,75 @@ def escribir_ods(tabla: "Tabla") -> bytes:
         Bytes del libro ODS con una hoja «Datos» y la cabecera en la
         primera fila.
     """
-    from odf.opendocument import OpenDocumentSpreadsheet
-    from odf.table import Table, TableCell, TableRow
-    from odf.text import P
+    from xml.sax.saxutils import escape
 
     columnas = _nombres_tabla(tabla)
-    documento = OpenDocumentSpreadsheet()
-    hoja = Table(name="Datos")
-    cabecera = TableRow()
+    partes = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<office:document-content"
+        ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
+        ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+        ' office:version="1.2"><office:body><office:spreadsheet>'
+        '<table:table table:name="Datos">',
+        "<table:table-row>",
+    ]
     for columna in columnas:
-        celda = TableCell(valuetype="string")
-        celda.addElement(P(text=columna))
-        cabecera.addElement(celda)
-    hoja.addElement(cabecera)
+        partes.append(
+            '<table:table-cell office:value-type="string"><text:p>'
+            + escape(columna)
+            + "</text:p></table:table-cell>"
+        )
+    partes.append("</table:table-row>")
     for fila in tabla.filas:
-        fila_ods = TableRow()
+        partes.append("<table:table-row>")
         for columna in columnas:
             valor = fila.get(columna)
             if valor is None:
-                celda = TableCell()
+                partes.append("<table:table-cell/>")
             elif isinstance(valor, bool):
-                celda = TableCell(valuetype="string")
-                celda.addElement(P(text="sí" if valor else "no"))
+                partes.append(
+                    '<table:table-cell office:value-type="string"><text:p>'
+                    + ("sí" if valor else "no")
+                    + "</text:p></table:table-cell>"
+                )
             elif isinstance(valor, int) or (isinstance(valor, float) and math.isfinite(valor)):
                 # Número de verdad: Calc puede sumar y ordenar por él. Un
                 # float no finito (inf/nan) no es un número ODS válido y
                 # sale como texto fiel, sin inventar un valor.
-                celda = TableCell(valuetype="float", value=valor)
-                celda.addElement(P(text=str(valor)))
+                partes.append(
+                    f'<table:table-cell office:value-type="float" office:value="{valor}">'
+                    f"<text:p>{valor}</text:p></table:table-cell>"
+                )
             else:
-                celda = TableCell(valuetype="string")
-                celda.addElement(P(text=_valor_texto(valor)))
-            fila_ods.addElement(celda)
-        hoja.addElement(fila_ods)
-    documento.spreadsheet.addElement(hoja)
+                partes.append(
+                    '<table:table-cell office:value-type="string"><text:p>'
+                    + escape(_valor_texto(valor))
+                    + "</text:p></table:table-cell>"
+                )
+        partes.append("</table:table-row>")
+    partes.append("</table:table></office:spreadsheet></office:body></office:document-content>")
+    contenido = "".join(partes).encode("utf-8")
+    manifiesto = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b"<manifest:manifest"
+        b' xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">'
+        b'<manifest:file-entry manifest:full-path="/"'
+        b' manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>'
+        b'<manifest:file-entry manifest:full-path="content.xml"'
+        b' manifest:media-type="text/xml"/>'
+        b"</manifest:manifest>"
+    )
     destino = io.BytesIO()
-    documento.save(destino)
+    with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as libro:
+        # El mimetype va primero y sin comprimir, como manda el formato.
+        libro.writestr(
+            zipfile.ZipInfo("mimetype"),
+            "application/vnd.oasis.opendocument.spreadsheet",
+            compress_type=zipfile.ZIP_STORED,
+        )
+        libro.writestr("content.xml", contenido)
+        libro.writestr("META-INF/manifest.xml", manifiesto)
     return destino.getvalue()
 
 

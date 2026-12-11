@@ -364,6 +364,9 @@ def crear_app(servicio: Any = None) -> FastAPI:
         title="ETLMaster", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
     )
     _instalar_guardia_local(app)
+    from starlette.middleware.gzip import GZipMiddleware
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
@@ -434,9 +437,11 @@ def crear_app(servicio: Any = None) -> FastAPI:
             content={"detail": "Algo ha fallado y no se ha guardado nada. Inténtalo de nuevo."},
         )
 
+    interfaz_html = _RUTA_INTERFAZ.read_text(encoding="utf-8")
+
     @app.get("/", response_class=HTMLResponse)
     def interfaz() -> HTMLResponse:
-        return HTMLResponse(_RUTA_INTERFAZ.read_text(encoding="utf-8"))
+        return HTMLResponse(interfaz_html)
 
     @app.get("/api/salud")
     def salud() -> dict[str, str]:
