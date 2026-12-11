@@ -237,7 +237,7 @@ def test_entidades_validan():
         Proyecto("p1", "Ventas", AHORA.replace(tzinfo=None))
     with pytest.raises(ValueError, match="tipo de nodo"):
         Nodo("n1", "p1", "magia", None, None, "Nodo", {}, 0, 0)
-    with pytest.raises(ValueError, match="campo se suma"):
+    with pytest.raises(ValueError, match="campo que quieres medir"):
         Informe("i1", "p1", "s1", "Informe", ("canal",), "sumar", None, AHORA)
 
 

@@ -123,9 +123,10 @@ siempre reflejan los datos y las acciones actuales.
 
 ### `informes`
 
-Un informe agrupa una salida por uno o dos campos y cuenta filas o suma un
-campo. No guarda su tabla: se calcula al momento cada vez que se ve el
-dashboard, para que siempre esté al día.
+Un informe agrupa una salida por uno o más campos, sin máximo, y calcula
+una de las 9 medidas (contar, sumar, media, mínimo, máximo, distintos,
+primero, último o mediana). No guarda su tabla: se calcula al momento cada
+vez que se ve el dashboard, para que siempre esté al día.
 
 | Columna | Tipo | Qué es |
 | --- | --- | --- |
@@ -133,9 +134,9 @@ dashboard, para que siempre esté al día.
 | `proyecto_id` | texto, clave ajena → `proyectos.id` | Proyecto del dashboard. |
 | `salida_id` | texto, clave ajena → `salidas.id` | Salida sobre la que se calcula. |
 | `nombre` | texto | Nombre visible en el dashboard. |
-| `agrupar_json` | JSON | Uno o dos campos de la salida por los que agrupar. |
-| `medida` | texto | `contar` (filas por grupo) o `sumar`. |
-| `campo_medida` | texto, puede ser nulo | Campo a sumar si `medida` es `sumar`; nulo si es `contar`. |
+| `agrupar_json` | JSON | Uno o más campos de la salida por los que agrupar, sin máximo. |
+| `medida` | texto | Una de las 9 medidas del dashboard. |
+| `campo_medida` | texto, puede ser nulo | Campo medido; nulo solo si `medida` es `contar`. |
 | `creado_en` | texto ISO UTC | Cuándo se añadió al dashboard. |
 
 ### `copias_informe`
@@ -149,8 +150,8 @@ flujo.
 | `id` | texto, clave primaria | Identificador de la copia. |
 | `informe_id` | texto, clave ajena → `informes.id` | Informe exportado. |
 | `fecha` | texto ISO UTC | Cuándo se exportó. |
-| `destino` | texto | A dónde fue, por ejemplo «archivo CSV» o «archivo XLSX». |
-| `formato` | texto | `csv` o `xlsx`. |
+| `destino` | texto | A dónde fue, por ejemplo «archivo CSV» o «base de datos SQLite · tabla «ventas»». |
+| `formato` | texto | Uno de los 6 formatos de archivo o `base_datos`. |
 | `datos_json` | JSON | La tabla del informe tal como se exportó. |
 
 ### `actividad`

@@ -31,7 +31,6 @@ from etlmaster import bases_datos, fuentes_web
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.dominio import (
     Carga,
-    Columna,
     Conexion,
     CopiaInforme,
     Fuente,
@@ -41,7 +40,7 @@ from etlmaster.dominio import (
     Salida,
     Tabla,
 )
-from etlmaster.flujo import ejecutar_flujo, validar_flujo
+from etlmaster.flujo import ResultadoNodo, ejecutar_flujo, validar_flujo
 from etlmaster.formatos import (
     escribir_csv,
     escribir_json,
@@ -51,7 +50,13 @@ from etlmaster.formatos import (
     escribir_xml,
     leer_archivo,
 )
-from etlmaster.tipos import aviso_tipos, convertir, detectar_tipos, es_vacio
+from etlmaster.informes import (
+    MEDIDAS_INFORME,
+    MEDIDAS_NUMERICAS,
+    NOMBRES_MEDIDA,
+    calcular_informe,
+)
+from etlmaster.tipos import aviso_tipos, detectar_tipos
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
@@ -1424,15 +1429,16 @@ class Servicio:
             )
         return listado
 
-    def _tabla_salida(self, proyecto_id: str, salida: Salida) -> Tabla:
-        """Ejecuta el flujo y devuelve la tabla resultante de una salida.
+    def _resultado_salida(self, proyecto_id: str, salida: Salida) -> ResultadoNodo:
+        """Ejecuta el flujo hasta una salida y devuelve su resultado entero.
 
         Args:
             proyecto_id: id del proyecto.
             salida: salida cuyo resultado se pide.
 
         Returns:
-            Tabla con las filas buenas que llegan a la salida.
+            Resultado con la tabla que llega a la salida y, si viene por la
+            rama correcta, las filas apartadas en la salida de error.
 
         Raises:
             ValueError: si el flujo no se puede ejecutar.
@@ -1444,7 +1450,22 @@ class Servicio:
                 f"La salida «{salida.nombre}» no está en el lienzo; "
                 "revisa el flujo y vuelve a guardarlo."
             )
-        return resultado.tabla
+        return resultado
+
+    def _tabla_salida(self, proyecto_id: str, salida: Salida) -> Tabla:
+        """Ejecuta el flujo y devuelve la tabla resultante de una salida.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida: salida cuyo resultado se pide.
+
+        Returns:
+            Tabla con las filas que llegan a la salida.
+
+        Raises:
+            ValueError: si el flujo no se puede ejecutar.
+        """
+        return self._resultado_salida(proyecto_id, salida).tabla
 
     def resultado_salida(
         self,
@@ -1656,80 +1677,89 @@ class Servicio:
 
     # -- Informes ---------------------------------------------------------
 
-    def _tabla_informe(self, proyecto_id: str, informe: Informe) -> tuple[Tabla, str | None]:
-        """Calcula la tabla dinámica de un informe en este momento.
+    def _calculo_informe(self, proyecto_id: str, informe: Informe) -> dict:
+        """Calcula ahora la tabla dinámica de un informe y sus avisos.
 
         Args:
             proyecto_id: id del proyecto.
             informe: informe a calcular.
 
         Returns:
-            Par (tabla, aviso): aviso llano si se ignoraron valores no
-            numéricos al sumar, o None si no hubo nada que avisar.
+            Dict con tabla, avisos, total (solo contar/sumar), filas que
+            entraron y filas apartadas en la salida de error.
 
         Raises:
             ValueError: si la salida del informe no existe o el flujo no se
                 puede ejecutar.
         """
         salida = self._salida_o_error(proyecto_id, informe.salida_id)
-        tabla = self._tabla_salida(proyecto_id, salida)
-        tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
-        if informe.medida == "sumar":
-            nombre_medida = f"total de {informe.campo_medida}"
-            tipo_medida = "numero"
-        else:
-            nombre_medida = "filas"
-            tipo_medida = "entero"
-        columnas = tuple(
-            [Columna(nombre=campo, tipo=tipos.get(campo, "texto")) for campo in informe.agrupar]
-            + [Columna(nombre=nombre_medida, tipo=tipo_medida)]
-        )
-        grupos: dict[tuple, Any] = {}
-        ignorados = 0
-        for fila in tabla.filas:
-            clave = tuple(fila.get(campo) for campo in informe.agrupar)
-            if informe.medida == "sumar":
-                valor = fila.get(informe.campo_medida)
-                if es_vacio(valor):
-                    grupos.setdefault(clave, 0)
-                    continue
-                try:
-                    numero = convertir(valor, "numero")
-                except ValueError:
-                    ignorados += 1
-                    grupos.setdefault(clave, 0)
-                    continue
-                grupos[clave] = grupos.get(clave, 0) + numero
-            else:
-                grupos[clave] = grupos.get(clave, 0) + 1
-
-        def clave_orden(clave: tuple) -> tuple:
-            partes = []
-            for valor in clave:
-                if valor is None:
-                    partes.append((2, 0.0, ""))
-                elif isinstance(valor, (int, float)):  # bool es subclase de int
-                    partes.append((0, float(valor), ""))
-                else:
-                    partes.append((1, 0.0, str(valor).casefold()))
-            return tuple(partes)
-
-        filas = []
-        for clave in sorted(grupos, key=clave_orden):
-            total = grupos[clave]
-            if isinstance(total, float):
-                total = round(total, 10)
-            fila = dict(zip(informe.agrupar, clave, strict=True))
-            fila[nombre_medida] = total
-            filas.append(fila)
-        aviso = None
-        if ignorados:
-            aviso = (
-                f"Se han ignorado {ignorados} "
-                f"{_plural(ignorados, 'valor no numérico', 'valores no numéricos')} "
-                f"de «{informe.campo_medida}» al sumar."
+        resultados = self._ejecutar(proyecto_id, hasta_nodo_id=salida.nodo_id)
+        resultado = resultados.get(salida.nodo_id)
+        if resultado is None:
+            raise ValueError(
+                f"La salida «{salida.nombre}» no está en el lienzo; "
+                "revisa el flujo y vuelve a guardarlo."
             )
-        return Tabla(columnas=columnas, filas=tuple(filas)), aviso
+        tabla, avisos_calculo, total = calcular_informe(
+            resultado.tabla,
+            informe.agrupar,
+            informe.medida,
+            informe.campo_medida,
+        )
+        avisos = list(avisos_calculo)
+        _nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        conexion = next(
+            (item for item in conexiones if item.destino_id == salida.nodo_id),
+            None,
+        )
+        # Filas apartadas en cualquier salida de error del camino hasta la
+        # Salida (también en la fuente), no solo en el nodo anterior: el
+        # total del informe no debe cuadrar en silencio sin ellas.
+        entradas: dict[str, list] = {}
+        for item in conexiones:
+            entradas.setdefault(item.destino_id, []).append(item)
+
+        def apartadas_previas(nodo_id: str, vistos: set[str]) -> int:
+            if nodo_id in vistos:
+                return 0
+            vistos.add(nodo_id)
+            total_apartadas = 0
+            for entrada in entradas.get(nodo_id, []):
+                total_apartadas += apartadas_previas(entrada.origen_id, vistos)
+                if entrada.salida == "correcta":
+                    previo = resultados.get(entrada.origen_id)
+                    if previo is not None:
+                        total_apartadas += len(previo.filas_error)
+            return total_apartadas
+
+        filas_error = apartadas_previas(salida.nodo_id, set())
+        if conexion is not None and conexion.salida == "error":
+            avisos.append(
+                f"Esta salida recoge {len(resultado.tabla.filas)} "
+                f"{_plural(len(resultado.tabla.filas), 'fila apartada', 'filas apartadas')} "
+                "en la salida de error; el informe resume esas filas."
+            )
+            if filas_error:
+                avisos.append(
+                    f"Además hay {filas_error} "
+                    f"{_plural(filas_error, 'fila apartada', 'filas apartadas')} "
+                    "antes en el flujo que no están en este informe."
+                )
+        elif filas_error:
+            avisos.append(
+                f"Hay {filas_error} "
+                f"{_plural(filas_error, 'fila apartada', 'filas apartadas')} "
+                f"en la salida de error antes de llegar a «{salida.nombre}»; "
+                f"este informe resume solo las {len(resultado.tabla.filas)} "
+                "filas buenas que llegaron a la salida."
+            )
+        return {
+            "tabla": tabla,
+            "avisos": avisos,
+            "total": total,
+            "filas_entrada": len(resultado.tabla.filas),
+            "filas_error": filas_error,
+        }
 
     def _detalle_informe(self, proyecto_id: str, informe: Informe) -> dict:
         """Construye el detalle visible de un informe con su tabla dinámica.
@@ -1739,19 +1769,30 @@ class Servicio:
             informe: informe a detallar.
 
         Returns:
-            Dict con la tabla calculada ahora, el aviso si lo hay y las
-            copias congeladas con fecha y destino.
+            Dict con la tabla calculada ahora, gráfico de barras si la
+            medida es numérica, total si contar/sumar, avisos y copias
+            congeladas con fecha y destino.
         """
         salida = self.repo.obtener_salida(informe.salida_id)
         try:
-            tabla, aviso = self._tabla_informe(proyecto_id, informe)
+            calculo = self._calculo_informe(proyecto_id, informe)
+            tabla = calculo["tabla"]
             tabla_dict = {
                 "columnas": _columnas_a_dicts(tabla.columnas),
                 "filas": list(tabla.filas),
             }
+            avisos = calculo["avisos"]
+            total = calculo["total"]
+            filas_entrada = calculo["filas_entrada"]
+            filas_error = calculo["filas_error"]
+            grafico = self._grafico_informe(informe, tabla)
         except ValueError as error:
             tabla_dict = {"columnas": [], "filas": []}
-            aviso = str(error)
+            avisos = [str(error)]
+            total = None
+            filas_entrada = 0
+            filas_error = 0
+            grafico = None
         return {
             "id": informe.id,
             "nombre": informe.nombre,
@@ -1759,9 +1800,15 @@ class Servicio:
             "salida_nombre": salida.nombre if salida else "",
             "agrupar": list(informe.agrupar),
             "medida": informe.medida,
+            "medida_nombre": NOMBRES_MEDIDA[informe.medida],
             "campo_medida": informe.campo_medida,
             "tabla": tabla_dict,
-            "aviso": aviso,
+            "grafico": grafico,
+            "total": total,
+            "filas_entrada": filas_entrada,
+            "filas_error": filas_error,
+            "avisos": avisos,
+            "aviso": " ".join(avisos) if avisos else None,
             "copias": [
                 {
                     "id": copia.id,
@@ -1772,6 +1819,117 @@ class Servicio:
                 for copia in self.repo.listar_copias(informe.id)
             ],
         }
+
+    @staticmethod
+    def _grafico_informe(informe: Informe, tabla: Tabla) -> dict | None:
+        """Datos del gráfico de barras que acompaña a la tabla del informe.
+
+        Args:
+            informe: informe calculado.
+            tabla: tabla agrupada resultante.
+
+        Returns:
+            Dict {tipo, columna, datos} si la medida es numérica y hay
+            grupos; ``None`` si el gráfico no aportaría (primer/último
+            valor de texto, fechas o informe vacío). La tabla sigue siendo
+            la fuente exacta de los números.
+        """
+        if not tabla.filas or not tabla.columnas:
+            return None
+        columna_medida = tabla.columnas[-1]
+        if columna_medida.tipo not in ("entero", "numero"):
+            return None
+        datos = []
+        for fila in tabla.filas:
+            valor = fila.get(columna_medida.nombre)
+            if valor is not None and (
+                isinstance(valor, bool) or not isinstance(valor, int | float)
+            ):
+                return None
+            etiqueta = " · ".join(
+                "sin valor" if fila.get(campo) is None else str(fila.get(campo))
+                for campo in informe.agrupar
+            )
+            datos.append({"etiqueta": etiqueta, "valor": valor})
+        return {"tipo": "barras", "columna": columna_medida.nombre, "datos": datos}
+
+    def _validar_definicion_informe(
+        self,
+        proyecto_id: str,
+        nombre: str,
+        salida_id: str,
+        agrupar: list[str],
+        medida: str,
+        campo_medida: str | None = None,
+    ) -> tuple[Salida, str, tuple[str, ...], str | None]:
+        """Valida nombre, salida, agrupación y medida de un informe.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nombre: nombre visible del informe.
+            salida_id: salida de la que salen los datos.
+            agrupar: uno o más campos del esquema, sin máximo.
+            medida: una de las nueve medidas del dashboard.
+            campo_medida: campo medido; vacío solo al contar filas.
+
+        Returns:
+            Tupla (salida, nombre limpio, campos de agrupación, campo de
+            medida ya normalizado).
+
+        Raises:
+            ValueError: si algo no encaja, con el motivo en lenguaje llano.
+        """
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre_limpio = (nombre or "").strip()
+        if not nombre_limpio:
+            raise ValueError("Pon un nombre al informe para poder añadirlo.")
+        campos = tuple(campo for campo in (agrupar or []) if campo)
+        if not campos:
+            raise ValueError(
+                "Elige al menos un campo para agrupar el informe; "
+                "puedes elegir dos o más, sin máximo."
+            )
+        if len(set(campos)) != len(campos):
+            raise ValueError("Los campos de agrupación no se pueden repetir.")
+        esquema = {columna.nombre: columna.tipo for columna in salida.esquema}
+        if not esquema:
+            esquema = {
+                columna.nombre: columna.tipo
+                for columna in self._tabla_salida(proyecto_id, salida).columnas
+            }
+        for campo in campos:
+            if campo not in esquema:
+                raise ValueError(
+                    f"El campo «{campo}» no está en la salida «{salida.nombre}». "
+                    "Elige uno de su esquema."
+                )
+        if medida not in MEDIDAS_INFORME:
+            lista = ", ".join(NOMBRES_MEDIDA[item].lower() for item in MEDIDAS_INFORME)
+            raise ValueError(f"La medida del informe debe ser una de estas: {lista}.")
+        if medida == "contar":
+            return salida, nombre_limpio, campos, None
+        if not campo_medida:
+            raise ValueError("Elige el campo que quieres medir en el informe.")
+        if campo_medida not in esquema:
+            raise ValueError(
+                f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
+                "Elige uno de su esquema."
+            )
+        if medida in MEDIDAS_NUMERICAS and esquema[campo_medida] not in (
+            "entero",
+            "numero",
+        ):
+            verbo = {
+                "sumar": "sumar",
+                "media": "sacar la media de",
+                "mediana": "sacar la mediana de",
+            }[medida]
+            raise ValueError(
+                f"«{campo_medida}» es de tipo {esquema[campo_medida]} y no se "
+                f"puede {verbo}. Elige una columna numérica (entero o numero) "
+                "o cambia su tipo en el lienzo."
+            )
+        return salida, nombre_limpio, campos, campo_medida
 
     def crear_informe(
         self,
@@ -1788,9 +1946,9 @@ class Servicio:
             proyecto_id: id del proyecto.
             nombre: nombre visible del informe.
             salida_id: salida de la que salen los datos.
-            agrupar: 1 o 2 campos del esquema de la salida.
-            medida: contar (filas por grupo) o sumar un campo.
-            campo_medida: campo a sumar; obligatorio si la medida es sumar.
+            agrupar: uno o más campos del esquema de la salida, sin máximo.
+            medida: una de las nueve medidas del dashboard.
+            campo_medida: campo medido; vacío solo al contar filas.
 
         Returns:
             Detalle del informe con su tabla ya calculada.
@@ -1800,49 +1958,70 @@ class Servicio:
                 campos no están en el esquema o la medida no vale.
         """
         self._proyecto_o_error(proyecto_id)
-        salida = self._salida_o_error(proyecto_id, salida_id)
-        nombre_limpio = (nombre or "").strip()
-        if not nombre_limpio:
-            raise ValueError("Pon un nombre al informe para poder añadirlo.")
-        campos = [campo for campo in (agrupar or []) if campo]
-        if not 1 <= len(campos) <= 2:
-            raise ValueError("Elige 1 o 2 campos para agrupar el informe.")
-        esquema = [columna.nombre for columna in salida.esquema]
-        if not esquema:
-            esquema = [
-                columna.nombre for columna in self._tabla_salida(proyecto_id, salida).columnas
-            ]
-        for campo in campos:
-            if campo not in esquema:
-                raise ValueError(
-                    f"El campo «{campo}» no está en la salida «{salida.nombre}». "
-                    "Elige uno de su esquema."
-                )
-        if medida not in ("contar", "sumar"):
-            raise ValueError("La medida del informe solo puede ser contar o sumar.")
-        if medida == "sumar":
-            if not campo_medida:
-                raise ValueError("Elige el campo que quieres sumar en el informe.")
-            if campo_medida not in esquema:
-                raise ValueError(
-                    f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
-                    "Elige uno de su esquema."
-                )
-        else:
-            campo_medida = None
+        _salida, nombre_limpio, campos, campo = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida
+        )
         informe = Informe(
             id=_nuevo_id(),
             proyecto_id=proyecto_id,
             salida_id=salida_id,
             nombre=nombre_limpio,
-            agrupar=tuple(campos),
+            agrupar=campos,
             medida=medida,
-            campo_medida=campo_medida,
+            campo_medida=campo,
             creado_en=self._ahora(),
         )
         self.repo.guardar_informe(informe)
         self.repo.registrar_actividad(
             proyecto_id, f"Informe «{nombre_limpio}» añadido al dashboard.", self._ahora()
+        )
+        return self._detalle_informe(proyecto_id, informe)
+
+    def editar_informe(
+        self,
+        proyecto_id: str,
+        informe_id: str,
+        nombre: str,
+        salida_id: str,
+        agrupar: list[str],
+        medida: str,
+        campo_medida: str | None = None,
+    ) -> dict:
+        """Edita un informe del dashboard conservando id y copias.
+
+        Args:
+            proyecto_id: id del proyecto.
+            informe_id: id del informe a editar.
+            nombre: nombre visible nuevo.
+            salida_id: salida de la que saldrán los datos.
+            agrupar: uno o más campos del esquema, sin máximo.
+            medida: una de las nueve medidas del dashboard.
+            campo_medida: campo medido; vacío solo al contar filas.
+
+        Returns:
+            Detalle del informe ya recalculado.
+
+        Raises:
+            ValueError: si el informe o la salida no existen o la nueva
+                definición no encaja con el esquema.
+        """
+        anterior = self._informe_o_error(proyecto_id, informe_id)
+        _salida, nombre_limpio, campos, campo = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida
+        )
+        informe = Informe(
+            id=anterior.id,
+            proyecto_id=proyecto_id,
+            salida_id=salida_id,
+            nombre=nombre_limpio,
+            agrupar=campos,
+            medida=medida,
+            campo_medida=campo,
+            creado_en=anterior.creado_en,
+        )
+        self.repo.guardar_informe(informe)
+        self.repo.registrar_actividad(
+            proyecto_id, f"Informe «{nombre_limpio}» editado.", self._ahora()
         )
         return self._detalle_informe(proyecto_id, informe)
 
@@ -1865,15 +2044,16 @@ class Servicio:
     def exportar_copia_informe(
         self, proyecto_id: str, informe_id: str, formato: str
     ) -> tuple[bytes, str, str]:
-        """Exporta una copia congelada del informe y devuelve el archivo.
+        """Exporta una copia congelada del informe a archivo.
 
         La tabla se calcula en este momento y queda guardada tal cual, con
-        fecha y destino, aunque después cambien los datos.
+        fecha y destino, aunque después cambien los datos o se edite el
+        informe. El dashboard sigue dinámico.
 
         Args:
             proyecto_id: id del proyecto.
             informe_id: id del informe.
-            formato: csv o xlsx.
+            formato: csv, xlsx, ods, json, xml o tsv.
 
         Returns:
             Tupla (bytes, nombre de archivo, tipo MIME).
@@ -1883,9 +2063,11 @@ class Servicio:
         """
         informe = self._informe_o_error(proyecto_id, informe_id)
         formato = (formato or "").lower()
-        if formato not in ("csv", "xlsx"):
-            raise ValueError("La copia del informe solo se puede exportar como CSV o XLSX.")
-        tabla, _aviso = self._tabla_informe(proyecto_id, informe)
+        if formato not in _ESCRITORES:
+            raise ValueError(
+                "La copia del informe se puede exportar como CSV, XLSX, ODS, JSON, XML o TSV."
+            )
+        tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
         ahora = self._ahora()
         copia = CopiaInforme(
             id=_nuevo_id(),
@@ -1905,6 +2087,131 @@ class Servicio:
             _nombre_descarga(informe.nombre, formato),
             _MIMES[formato],
         )
+
+    def probar_copia_informe_bd(self, proyecto_id: str, informe_id: str, datos: dict) -> dict:
+        """Prueba la conexión destino de una copia, sin escribir nada.
+
+        Args:
+            proyecto_id: id del proyecto.
+            informe_id: id del informe.
+            datos: {tipo, servidor, puerto, base_datos, usuario,
+                contrasena}; la contraseña solo se usa para conectar.
+
+        Returns:
+            Dict {ok, mensaje, tablas} con las tablas destino existentes.
+
+        Raises:
+            ValueError: si el informe no existe o no se puede conectar,
+                con el motivo en lenguaje llano y sin la contraseña.
+        """
+        self._informe_o_error(proyecto_id, informe_id)
+        try:
+            return self.probar_base_datos(self._conexion_exportacion(datos))
+        except ValueError as exc:
+            raise ValueError(
+                bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
+            ) from exc
+
+    def exportar_copia_informe_bd(self, proyecto_id: str, informe_id: str, datos: dict) -> dict:
+        """Congela una copia del informe escribiéndola en una base de datos.
+
+        Reutiliza la exportación a BD de la salida: si la tabla destino no
+        existe se crea con las columnas del informe; si existe, se insertan
+        las filas o se actualizan por la clave elegida. Solo si la
+        escritura termina bien se registra la copia congelada, con fecha y
+        destino. La contraseña nunca se guarda ni se devuelve.
+
+        Args:
+            proyecto_id: id del proyecto.
+            informe_id: id del informe.
+            datos: conexión {tipo, servidor, puerto, base_datos, usuario,
+                contrasena} más {tabla_destino, modo, clave}.
+
+        Returns:
+            Dict {insertadas, actualizadas, tabla, mensaje, copia} con el
+            conteo exacto y la copia registrada.
+
+        Raises:
+            ValueError: si el informe no existe, el modo o la clave no
+                valen, falta la tabla destino o la escritura falla, con el
+                motivo en lenguaje llano y sin la contraseña.
+        """
+        informe = self._informe_o_error(proyecto_id, informe_id)
+        modo = datos.get("modo") or ""
+        if modo not in ("insertar", "actualizar"):
+            raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
+        tabla_destino = str(datos.get("tabla_destino") or "").strip()
+        if not tabla_destino:
+            raise ValueError("Pon el nombre de la tabla de destino: una de la lista o una nueva.")
+        clave_cruda = datos.get("clave") or []
+        if not isinstance(clave_cruda, list) or not all(
+            isinstance(columna, str) for columna in clave_cruda
+        ):
+            raise ValueError("La clave debe ser una lista de columnas del informe.")
+        clave = [columna for columna in clave_cruda if columna]
+        tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
+        nombres = tabla.nombres()
+        if modo == "actualizar":
+            if not clave:
+                raise ValueError(
+                    "Para actualizar, elige al menos una columna como clave: "
+                    "es la que dice qué fila de destino corresponde a cada "
+                    "fila del informe."
+                )
+            for columna_clave in clave:
+                if columna_clave not in nombres:
+                    raise ValueError(
+                        f"La clave «{columna_clave}» no está en el informe "
+                        f"«{informe.nombre}». Elige columnas de su tabla."
+                    )
+        try:
+            resultado = bases_datos.escribir_tabla_bd(
+                self._conexion_exportacion(datos),
+                tabla_destino,
+                _columnas_a_dicts(tabla.columnas),
+                [dict(fila) for fila in tabla.filas],
+                modo,
+                clave,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
+            ) from exc
+        insertadas = resultado["insertadas"]
+        actualizadas = resultado["actualizadas"]
+        mensaje = (
+            f"{'Insertada' if insertadas == 1 else 'Insertadas'} {insertadas} "
+            f"{_plural(insertadas, 'fila', 'filas')}, "
+            f"{'actualizada' if actualizadas == 1 else 'actualizadas'} {actualizadas} "
+            f"en «{tabla_destino}»."
+        )
+        tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        ahora = self._ahora()
+        copia = CopiaInforme(
+            id=_nuevo_id(),
+            informe_id=informe.id,
+            fecha=ahora,
+            destino=f"base de datos {tipo['nombre']} · tabla «{tabla_destino}»",
+            formato="base_datos",
+        )
+        self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Copia del informe «{informe.nombre}» congelada en {copia.destino}: {mensaje}",
+            ahora,
+        )
+        return {
+            "insertadas": insertadas,
+            "actualizadas": actualizadas,
+            "tabla": tabla_destino,
+            "mensaje": mensaje,
+            "copia": {
+                "id": copia.id,
+                "fecha": copia.fecha.isoformat(),
+                "destino": copia.destino,
+                "formato": copia.formato,
+            },
+        }
 
     # -- Dashboard ----------------------------------------------------------
 
@@ -1944,6 +2251,7 @@ class Servicio:
         elementos = [
             {
                 "id": "filas_salidas",
+                "por_defecto": True,
                 "titulo": "Filas en las salidas",
                 "valor": total_filas_salidas,
                 "detalle": (
@@ -1954,6 +2262,7 @@ class Servicio:
             },
             {
                 "id": "fuentes",
+                "por_defecto": True,
                 "titulo": "Fuentes cargadas",
                 "valor": len(detalle["fuentes"]),
                 "detalle": (
@@ -1964,6 +2273,7 @@ class Servicio:
             },
             {
                 "id": "salidas",
+                "por_defecto": True,
                 "titulo": "Salidas",
                 "valor": len(salidas),
                 "detalle": (
@@ -1974,6 +2284,7 @@ class Servicio:
             },
             {
                 "id": "avisos",
+                "por_defecto": True,
                 "titulo": "Avisos por revisar",
                 "valor": detalle["avisos_total"],
                 "detalle": (
@@ -1985,6 +2296,7 @@ class Servicio:
             },
             {
                 "id": "actividad",
+                "por_defecto": True,
                 "titulo": "Actividad reciente",
                 "valor": valor_actividad,
                 "detalle": detalle_actividad,

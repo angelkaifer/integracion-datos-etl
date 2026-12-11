@@ -5,6 +5,43 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.0] - 2026-12-11
+
+Informes completos: el dashboard es dinámico mientras está en la
+aplicación y solo se congela al exportar una copia.
+
+### Añadido
+
+- Dashboard pulido: elementos generales por defecto (filas en salidas,
+  fuentes, salidas, avisos y actividad reciente), informes del usuario
+  como tarjetas «añadido por ti» y «＋ Añadir informe» visible.
+- Añadir y editar informes sobre una Salida agrupando por uno o más
+  campos, sin máximo, con las 9 medidas: contar, sumar, media, mínimo,
+  máximo, distintos, primero, último y mediana. Una medida por informe.
+  Sumar, media y mediana solo admiten columnas numéricas, con
+  explicación en lenguaje llano si se elige una de texto.
+- Gráfico de barras que acompaña a la tabla cuando la medida es
+  numérica, sin bibliotecas externas; la tabla sigue presente con los
+  números exactos y copiables.
+- Totales coherentes al contar o sumar: los grupos cuadran con el
+  total. Si hay filas apartadas en una salida de error del flujo, el
+  informe lo dice en lenguaje llano en vez de cuadrar en silencio.
+- Copias congeladas a archivo en los 6 formatos (CSV, XLSX, ODS, JSON,
+  XML y TSV) o a base de datos reutilizando la exportación de la
+  Salida: probar conexión, tabla destino existente o nueva e insertar
+  o actualizar por clave. Cada copia queda registrada con fecha y
+  destino; la contraseña nunca se guarda.
+
+### Notas
+
+- Copia a base de datos probada de verdad contra SQLite real
+  (insertar y actualizar por clave). El resto de motores sigue el
+  mismo camino que la exportación de la Salida, pendiente de prueba
+  contra servidor real; Access solo en Windows y SAP ASE sin servidor
+  de pruebas.
+- Actualizar desde la 0.4 conserva los datos: no hay migración de
+  esquema; los informes y copias anteriores siguen valiendo.
+
 ## [0.4.0] - 2026-12-11
 
 Salida completa: la Salida es el punto de llegada con acciones juntas

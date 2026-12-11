@@ -41,7 +41,7 @@ class InformeEntrada(BaseModel):
 
     nombre: str = Field(min_length=1)
     salida_id: str
-    agrupar: list[str] = Field(min_length=1, max_length=2)
+    agrupar: list[str] = Field(min_length=1)
     medida: str
     campo_medida: str | None = None
 
@@ -498,6 +498,20 @@ def crear_app(servicio: Any = None) -> FastAPI:
             )
         )
 
+    @app.put("/api/proyectos/{proyecto_id}/informes/{informe_id}")
+    def editar_informe(proyecto_id: str, informe_id: str, entrada: InformeEntrada) -> Any:
+        return _a_jsonable(
+            servicio.editar_informe(
+                proyecto_id,
+                informe_id,
+                entrada.nombre,
+                entrada.salida_id,
+                entrada.agrupar,
+                entrada.medida,
+                entrada.campo_medida,
+            )
+        )
+
     @app.delete("/api/proyectos/{proyecto_id}/informes/{informe_id}", status_code=204)
     def borrar_informe(proyecto_id: str, informe_id: str) -> Response:
         servicio.borrar_informe(proyecto_id, informe_id)
@@ -509,5 +523,21 @@ def crear_app(servicio: Any = None) -> FastAPI:
             proyecto_id, informe_id, entrada.formato
         )
         return _respuesta_archivo(datos, nombre, mime)
+
+    @app.post("/api/proyectos/{proyecto_id}/informes/{informe_id}/exportar-copia-bd/probar")
+    def probar_copia_informe_bd(
+        proyecto_id: str, informe_id: str, entrada: BaseDatosEntrada
+    ) -> Any:
+        return _a_jsonable(
+            servicio.probar_copia_informe_bd(proyecto_id, informe_id, entrada.model_dump())
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/informes/{informe_id}/exportar-copia-bd")
+    def exportar_copia_informe_bd(
+        proyecto_id: str, informe_id: str, entrada: ExportarBdEntrada
+    ) -> Any:
+        return _a_jsonable(
+            servicio.exportar_copia_informe_bd(proyecto_id, informe_id, entrada.model_dump())
+        )
 
     return app

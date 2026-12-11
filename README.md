@@ -28,11 +28,13 @@ ves lo has subido tú.
 3. **Salida de datos.** Cada nodo de salida es una tabla resultado con su
    esquema (columnas y tipos). Puedes verla, buscar en ella y descargarla
    como CSV, Excel o JSON.
-4. **Informes.** Un panel (dashboard) con los totales del proyecto y los
-   informes que añadas: agrupar por uno o dos campos de una salida y contar
-   filas o sumar un importe. El informe se calcula al momento; al exportarlo
-   se congela una copia con su fecha, para que quede constancia de lo que se
-   entregó.
+4. **Informes.** Un dashboard con los totales del proyecto y los informes
+   que añadas: agrupar por uno o más campos de una salida, sin máximo, con
+   9 medidas (contar, sumar, media, mínimo, máximo, distintos, primero,
+   último y mediana), gráfico de barras junto a la tabla y total que cuadra
+   con los grupos. El informe se calcula al momento; al exportar una copia
+   a archivo o a base de datos se congela con fecha y destino, para que
+   quede constancia de lo que se entregó.
 
 ## Cómo probarlo
 
@@ -95,9 +97,10 @@ Orden sugerido para una primera prueba:
    la vista previa y las filas con errores de cada nodo.
 5. En la etapa de salida, revisa la tabla resultado y descárgala en CSV.
 6. En informes, añade un informe sobre esa salida (por ejemplo, ventas por
-   canal sumando el importe) y exporta una copia.
+   canal sumando el importe), mira el gráfico junto a la tabla y exporta una
+   copia congelada a CSV o a una base de datos.
 
-## Estado de la versión 0.2
+## Estado de la versión 0.5
 
 Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 
@@ -110,14 +113,15 @@ Esto es una primera versión usable, no el producto terminado. Siendo honestos:
   rechazo de duplicados e historial de cargas por fuente.
 - Lienzo de nodos con acciones de limpieza, uniones y operaciones, salida
   correcta y salida de error por nodo, y vista previa de cada paso.
-- Salidas con esquema guardado, buscador y descarga en CSV, Excel y JSON.
-- Dashboard con elementos por defecto e informes agrupados, con copias
-  congeladas al exportar.
+- Salidas con esquema guardado, buscador, descarga en 6 formatos y
+  exportación a base de datos.
+- Dashboard con elementos por defecto e informes agrupados por uno o más
+  campos con 9 medidas, gráfico de barras, edición y copias congeladas a
+  archivo o base de datos con fecha y destino.
 - Arranque con Docker o con script, y configuración por entorno.
 
 **Todavía no incluye**
 
-- Exportar el resultado a una base de datos (solo a archivo).
 - R en tiempo de ejecución.
 - Programación automática de cargas o ejecuciones.
 

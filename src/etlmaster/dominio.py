@@ -36,8 +36,18 @@ TIPOS_ARCHIVO = ("csv", "json", "xlsx")
 TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets")
 TIPOS_NODO = ("fuente", "accion", "salida")
 SALIDAS_CONEXION = ("correcta", "error")
-MEDIDAS_INFORME = ("contar", "sumar")
-FORMATOS_COPIA = ("csv", "xlsx")
+MEDIDAS_INFORME = (
+    "contar",
+    "sumar",
+    "media",
+    "minimo",
+    "maximo",
+    "distintos",
+    "primero",
+    "ultimo",
+    "mediana",
+)
+FORMATOS_COPIA = ("csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
 
 
 class Proyecto:
@@ -665,7 +675,7 @@ class Salida:
 
 
 class Informe:
-    """Informe del panel: agrupa una salida por 1-2 campos y cuenta o suma."""
+    """Informe del dashboard: agrupa una salida y calcula una medida."""
 
     def __init__(
         self,
@@ -685,22 +695,16 @@ class Informe:
             proyecto_id: proyecto al que pertenece.
             salida_id: salida que resume.
             nombre: nombre visible, no vacío.
-            agrupar: 1 o 2 campos de la salida, sin repetir.
-            medida: ``contar`` filas o ``sumar`` un campo.
-            campo_medida: campo a sumar; obligatorio si la medida es sumar
-                y vacío si es contar.
+            agrupar: uno o más campos de la salida, sin máximo ni repetir.
+            medida: una de las nueve medidas de ``MEDIDAS_INFORME``.
+            campo_medida: campo medido; obligatorio salvo al contar filas,
+                donde debe venir vacío.
             creado_en: marca de tiempo UTC con zona horaria.
-            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
-                ``sheets``.
-            identidad: clave de duplicados del origen; vacía en archivos,
-                que se comparan por nombre y huella.
-            detalle: datos no secretos de la conexión (tipo de base de
-                datos, servidor, tabla, dirección, hoja y pestaña).
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
-            ValueError: si agrupar no tiene 1-2 campos distintos, la medida
-                no existe o el campo de medida no encaja con la medida.
+            ValueError: si agrupar viene vacío o repetido, la medida no
+                existe o el campo de medida no encaja con la medida.
         """
         self.id = id
         self.proyecto_id = proyecto_id
@@ -710,8 +714,8 @@ class Informe:
         self.medida = medida
         self.campo_medida = campo_medida
         self.creado_en = creado_en
-        if self._medida == "sumar" and self._campo_medida is None:
-            raise ValueError("Si la medida es «sumar», hay que decir qué campo se suma.")
+        if self._medida != "contar" and self._campo_medida is None:
+            raise ValueError("Elige el campo que quieres medir en el informe.")
         if self._medida == "contar" and self._campo_medida is not None:
             raise ValueError("Si la medida es «contar», no hace falta campo de medida.")
 
@@ -753,12 +757,12 @@ class Informe:
 
     @property
     def agrupar(self) -> tuple[str, ...]:
-        """Campos por los que agrupa (1 o 2)."""
+        """Campos por los que agrupa (uno o más, sin máximo)."""
         return self._agrupar
 
     @agrupar.setter
     def agrupar(self, valor: tuple[str, ...]) -> None:
-        campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=1, maximo=2)
+        campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=1)
         limpios = tuple(validar_texto(campo, "campo de agrupación") for campo in campos)
         if len(set(limpios)) != len(limpios):
             raise ValueError("Los campos de agrupación no se pueden repetir.")
@@ -766,7 +770,7 @@ class Informe:
 
     @property
     def medida(self) -> str:
-        """Medida: contar o sumar."""
+        """Medida: una de las nueve de ``MEDIDAS_INFORME``."""
         return self._medida
 
     @medida.setter
@@ -775,7 +779,7 @@ class Informe:
 
     @property
     def campo_medida(self) -> str | None:
-        """Campo a sumar, si la medida es sumar."""
+        """Campo medido, salvo al contar filas."""
         return self._campo_medida
 
     @campo_medida.setter
@@ -818,8 +822,10 @@ class CopiaInforme:
             id: identificador único.
             informe_id: informe copiado.
             fecha: cuándo se exportó (UTC).
-            destino: dónde fue, en lenguaje llano («archivo CSV»).
-            formato: ``csv`` o ``xlsx``.
+            destino: dónde fue, en lenguaje llano («archivo CSV» o
+                «base de datos SQLite · tabla «ventas»»).
+            formato: uno de los seis formatos de archivo o
+                ``base_datos``.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -869,7 +875,7 @@ class CopiaInforme:
 
     @property
     def formato(self) -> str:
-        """Formato: csv o xlsx."""
+        """Formato de archivo o ``base_datos``."""
         return self._formato
 
     @formato.setter

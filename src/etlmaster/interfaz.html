@@ -207,7 +207,40 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .barra-historial{display:flex;gap:.5rem;align-items:center;margin:.6rem 0}
 .fila-ejemplo{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-items:center;margin:.5rem 0}
 .fila-ejemplo .resumen{color:var(--tinta-suave);overflow-wrap:anywhere}
+.encabezado-dashboard{display:flex;justify-content:space-between;align-items:center;
+  gap:1rem;flex-wrap:wrap}
+.elementos-defecto{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:1rem;margin:1rem 0 1.3rem}
+.elemento-defecto{border-top:4px solid var(--flujo);margin:0}
+.elemento-defecto h3{margin-top:0}
+.elemento-defecto ul{margin:.2rem 0;padding-left:1.1rem}
+.informe-cabecera{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.informe-cabecera h3{margin-bottom:.25rem}
+.informe-resumen{color:var(--tinta-suave);margin:0 0 .7rem}
+.grafico-barras{margin:.9rem 0;padding:.8rem;background:#f7fbfd;
+  border:1px solid var(--linea);border-radius:10px}
+.grafico-barras h4{margin:0 0 .65rem;color:var(--consola)}
+.fila-barra{display:grid;grid-template-columns:minmax(90px,190px) 1fr 90px;gap:.65rem;
+  align-items:center;margin:.45rem 0;font-size:.92rem}
+.fila-barra .etiqueta-barra{overflow-wrap:anywhere}
+.fila-barra .valor-barra{text-align:right;font-variant-numeric:tabular-nums}
+.pista-barra{position:relative;height:18px;background:#e3edf4;border-radius:5px;overflow:hidden}
+.barra-informe{position:absolute;top:0;bottom:0;background:var(--flujo);border-radius:5px;
+  min-width:2px}
+.barra-informe.negativa{background:var(--aviso)}
+.eje-barra{position:absolute;top:0;bottom:0;width:1px;background:#94a3b8}
+table.datos tfoot td{font-weight:800;background:#eef7fa!important;border-top:2px solid var(--flujo)}
+.copia-bd{border-color:var(--flujo)}
+#formulario-copia-bd{max-width:620px}
+#formulario-copia-bd input[type=text],#formulario-copia-bd input[type=number],
+#formulario-copia-bd input[type=password],#formulario-copia-bd select{width:100%}
+#formulario-copia-bd fieldset{border:1px solid var(--linea);border-radius:9px;
+  padding:.6rem .9rem;margin:.55rem 0}
+#formulario-copia-bd legend{font-weight:600;padding:0 .3rem}
+#formulario-copia-bd .opcion-radio label{display:flex;gap:.5rem;align-items:flex-start;
+  font-weight:600;padding:.25rem 0}
 @media (max-width:860px){
+  .fila-barra{grid-template-columns:minmax(70px,120px) 1fr 70px}
   .lienzo-zona{grid-template-columns:1fr}
   .menu-lateral{position:static;max-height:none}
   nav.etapas{margin-left:0}
@@ -635,18 +668,26 @@ table.asignaciones select,table.asignaciones input{width:100%}
             placeholder="Por ejemplo: Ventas por canal">
         </div>
         <div class="campo">
-          <span style="font-weight:600">Agrupar por (1 o 2 campos)</span>
+          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
           <div class="lista-casillas" id="informe-salida-agrupar"></div>
         </div>
         <div class="campo">
           <label for="informe-salida-medida">Qué quieres calcular</label>
           <select id="informe-salida-medida">
-            <option value="contar">Contar filas por grupo</option>
-            <option value="sumar">Sumar un campo por grupo</option>
+            <option value="contar">Contar filas</option>
+            <option value="sumar">Sumar</option>
+            <option value="media">Media</option>
+            <option value="minimo">Mínimo</option>
+            <option value="maximo">Máximo</option>
+            <option value="distintos">Valores distintos</option>
+            <option value="primero">Primer valor</option>
+            <option value="ultimo">Último valor</option>
+            <option value="mediana">Mediana</option>
           </select>
+          <p class="ayuda">Sumar, media y mediana solo admiten columnas numéricas; el resto puede usar cualquier columna.</p>
         </div>
         <div class="campo" id="informe-salida-campo-envoltura" hidden>
-          <label for="informe-salida-campo">Campo a sumar</label>
+          <label for="informe-salida-campo">Campo a medir</label>
           <select id="informe-salida-campo"></select>
         </div>
         <button type="submit" class="boton">Añadir informe al dashboard</button>
@@ -664,15 +705,107 @@ table.asignaciones select,table.asignaciones input{width:100%}
 
   <!-- 4 · Informes -->
   <section class="etapa" id="etapa-informes">
-    <h1>4 · Informes de datos</h1>
-    <p class="suave">Tu panel se calcula al momento desde tus salidas. Añade informes
-      propios y exporta copias congeladas cuando quieras guardar una foto de los datos.</p>
+    <div class="encabezado-dashboard">
+      <div>
+        <h1>4 · Informes de datos</h1>
+        <p class="suave">Tu dashboard se calcula al momento desde tus salidas: mientras
+          está en la aplicación es dinámico. Exporta una copia congelada cuando
+          quieras guardar una foto con fecha y destino.</p>
+      </div>
+      <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
+    </div>
     <div class="mensaje" id="mensaje-informes" role="status"></div>
-    <div class="rejilla" id="elementos-dashboard"></div>
+    <div class="elementos-defecto" id="elementos-dashboard"></div>
     <h2 style="margin-top:1.6rem">Tus informes</h2>
     <div id="lista-informes"></div>
-    <div class="tarjeta">
-      <h2>＋ Añadir informe</h2>
+    <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
+      <h2>Copia congelada a base de datos</h2>
+      <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.
+        La copia se congela tal como está ahora y queda registrada con fecha y destino;
+        el dashboard seguirá recalculándose.</p>
+      <form id="formulario-copia-bd">
+        <div class="campo">
+          <label for="copia-bd-tipo">Tipo de base de datos</label>
+          <select id="copia-bd-tipo" required></select>
+        </div>
+        <div id="copia-bd-campos" hidden>
+          <div class="campo" id="copia-bd-archivo-envoltura" hidden>
+            <label for="copia-bd-archivo">Archivo de la base de datos</label>
+            <input type="text" id="copia-bd-archivo"
+              placeholder="Por ejemplo: C:\datos\ventas.db">
+            <p class="ayuda">Ruta completa en tu equipo. Si el archivo no existe, se crea.</p>
+          </div>
+          <div id="copia-bd-servidor-envoltura">
+            <div class="campo">
+              <label for="copia-bd-servidor">Servidor</label>
+              <input type="text" id="copia-bd-servidor" placeholder="Por ejemplo: localhost">
+            </div>
+            <div class="campo">
+              <label for="copia-bd-puerto">Puerto</label>
+              <input type="number" id="copia-bd-puerto" min="1" max="65535">
+            </div>
+            <div class="campo">
+              <label for="copia-bd-nombre">Nombre de la base de datos</label>
+              <input type="text" id="copia-bd-nombre">
+            </div>
+            <div class="campo">
+              <label for="copia-bd-usuario">Usuario</label>
+              <input type="text" id="copia-bd-usuario" autocomplete="off">
+            </div>
+            <div class="campo">
+              <label for="copia-bd-contrasena">Contraseña</label>
+              <input type="password" id="copia-bd-contrasena" autocomplete="off">
+              <p class="ayuda">Solo se usa para conectar: nunca se guarda.</p>
+            </div>
+          </div>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="copia-bd-probar">
+              Probar conexión</button>
+          </div>
+          <div class="mensaje" id="mensaje-copia-bd" role="status"></div>
+          <div class="campo">
+            <label for="copia-bd-tabla-existente">Tabla destino existente</label>
+            <select id="copia-bd-tabla-existente" disabled>
+              <option value="">Primero prueba la conexión</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="copia-bd-tabla-nueva">…o tabla destino nueva</label>
+            <input type="text" id="copia-bd-tabla-nueva"
+              placeholder="Por ejemplo: ventas_por_canal">
+            <p class="ayuda">Si escribes un nombre nuevo, se crea con las columnas del informe.</p>
+          </div>
+          <fieldset>
+            <legend>Qué hacer con las filas del informe</legend>
+            <div class="opcion-radio">
+              <label><input type="radio" name="copia-bd-modo" value="insertar" checked>
+                <span>Insertar las filas
+                  <span class="ayuda">— se añaden a la tabla destino.</span></span></label>
+            </div>
+            <div class="opcion-radio">
+              <label><input type="radio" name="copia-bd-modo" value="actualizar">
+                <span>Actualizar por clave
+                  <span class="ayuda">— si la fila ya existe, se actualiza; si no, se inserta.</span></span></label>
+            </div>
+          </fieldset>
+          <div class="campo" id="copia-bd-clave-envoltura" hidden>
+            <span style="font-weight:600">Columnas clave del informe</span>
+            <p class="ayuda">Marca una o varias columnas. Una fila se considera la misma
+              si coincide en todas las marcadas, por ejemplo el canal.</p>
+            <div class="lista-casillas" id="copia-bd-clave"></div>
+          </div>
+          <div class="fila-botones">
+            <button type="submit" class="boton" id="copia-bd-exportar" disabled>
+              Congelar copia en la base de datos</button>
+            <button type="button" class="boton secundario" id="copia-bd-cancelar">
+              Cancelar</button>
+          </div>
+          <div class="mensaje" id="resultado-copia-bd" role="status"></div>
+        </div>
+      </form>
+    </div>
+    <div class="tarjeta" id="tarjeta-formulario-informe">
+      <h2 id="titulo-formulario-informe">＋ Añadir informe</h2>
       <form id="formulario-informe">
         <div class="campo">
           <label for="informe-nombre">Nombre del informe</label>
@@ -684,21 +817,33 @@ table.asignaciones select,table.asignaciones input{width:100%}
           <select id="informe-salida" required></select>
         </div>
         <div class="campo">
-          <span style="font-weight:600">Agrupar por (1 o 2 campos)</span>
+          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
           <div class="lista-casillas" id="informe-agrupar"></div>
         </div>
         <div class="campo">
           <label for="informe-medida">Qué quieres calcular</label>
           <select id="informe-medida">
-            <option value="contar">Contar filas por grupo</option>
-            <option value="sumar">Sumar un campo por grupo</option>
+            <option value="contar">Contar filas</option>
+            <option value="sumar">Sumar</option>
+            <option value="media">Media</option>
+            <option value="minimo">Mínimo</option>
+            <option value="maximo">Máximo</option>
+            <option value="distintos">Valores distintos</option>
+            <option value="primero">Primer valor</option>
+            <option value="ultimo">Último valor</option>
+            <option value="mediana">Mediana</option>
           </select>
+          <p class="ayuda">Sumar, media y mediana solo admiten columnas numéricas; el resto puede usar cualquier columna.</p>
         </div>
         <div class="campo" id="campo-medida-envoltura" hidden>
-          <label for="informe-campo-medida">Campo a sumar</label>
+          <label for="informe-campo-medida">Campo a medir</label>
           <select id="informe-campo-medida"></select>
         </div>
-        <button type="submit" class="boton">Añadir informe</button>
+        <div class="fila-botones">
+          <button type="submit" class="boton" id="guardar-informe">Añadir informe</button>
+          <button type="button" class="boton secundario" id="cancelar-edicion-informe" hidden>
+            Cancelar edición</button>
+        </div>
         <div class="mensaje" id="mensaje-formulario-informe" role="status"></div>
       </form>
     </div>
@@ -712,7 +857,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.4.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.5.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
@@ -779,6 +924,9 @@ const estado = {
   baseDatosProbada: false,
   exportacionProbada: false,
   exportacionSalidaId: null,
+  informeEditando: null,
+  copiaInformeId: null,
+  copiaBdProbada: false,
   googleEstadoCargado: false,
   historialFlujo: [],
   indiceHistorial: -1,
@@ -1163,7 +1311,7 @@ function invalidarPruebaBaseDatos() {
 function pintarTiposBaseDatos() {
   // El mismo desplegable en la llegada (bd-tipo) y en la salida (expbd-tipo),
   // conservando lo que ya esté elegido en cada uno.
-  for (const id of ["bd-tipo", "expbd-tipo"]) {
+  for (const id of ["bd-tipo", "expbd-tipo", "copia-bd-tipo"]) {
     const selector = $(id);
     if (!selector) continue;
     const anterior = selector.value;
@@ -2578,6 +2726,21 @@ $("limpiar-busqueda").addEventListener("click", () => {
   if (salida) verSalida(salida, "");
 });
 
+const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana"];
+function columnasParaMedida(esquema, medida) {
+  // Sumar/media/mediana solo numéricas; el resto admite cualquier columna.
+  if (!MEDIDAS_NUMERICAS.includes(medida)) return esquema;
+  return esquema.filter((c) => c.tipo === "entero" || c.tipo === "numero");
+}
+function pintarOpcionesCampoMedida(selector, esquema, medida, elegido) {
+  const columnas = columnasParaMedida(esquema, medida);
+  selector.innerHTML = columnas.length
+    ? columnas.map((c) => '<option value="' + escapar(c.nombre) + '">' +
+      escapar(c.nombre) + " (" + escapar(c.tipo) + ")</option>").join("")
+    : '<option value="">No hay columnas numéricas en esta salida</option>';
+  if (elegido && columnas.some((c) => c.nombre === elegido)) selector.value = elegido;
+  return columnas.length > 0;
+}
 function pintarInformeDesdeSalida(salida) {
   const esquema = salida.esquema || [];
   $("informe-salida-agrupar").innerHTML = esquema.length
@@ -2585,23 +2748,24 @@ function pintarInformeDesdeSalida(salida) {
       '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
       ")</span></label>").join("")
     : '<span class="suave">Esta salida todavía no tiene esquema.</span>';
-  $("informe-salida-campo").innerHTML = esquema.map((c) =>
-    '<option value="' + escapar(c.nombre) + '">' + escapar(c.nombre) +
-    " (" + escapar(c.tipo) + ")</option>").join("");
-  $("informe-salida-campo-envoltura").hidden =
-    $("informe-salida-medida").value !== "sumar";
+  const medida = $("informe-salida-medida").value;
+  pintarOpcionesCampoMedida($("informe-salida-campo"), esquema, medida,
+    $("informe-salida-campo").value);
+  $("informe-salida-campo-envoltura").hidden = medida === "contar";
   mensaje("mensaje-informe-salida", "", "exito");
 }
 $("informe-salida-medida").addEventListener("change", () => {
-  $("informe-salida-campo-envoltura").hidden =
-    $("informe-salida-medida").value !== "sumar";
+  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
+  if (salida) pintarInformeDesdeSalida(salida);
 });
 $("formulario-informe-salida").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const agrupar = Array.from(
     $("informe-salida-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
-  if (!agrupar.length || agrupar.length > 2) {
-    mensaje("mensaje-informe-salida", "Elige 1 o 2 campos para agrupar el informe.", "fallo");
+  if (!agrupar.length) {
+    mensaje("mensaje-informe-salida",
+      "Elige al menos un campo para agrupar el informe; puedes elegir dos o más, sin máximo.",
+      "fallo");
     return;
   }
   const medida = $("informe-salida-medida").value;
@@ -2612,7 +2776,7 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
         salida_id: estado.salidaElegida,
         agrupar,
         medida,
-        campo_medida: medida === "sumar" ? $("informe-salida-campo").value : null,
+        campo_medida: medida === "contar" ? null : $("informe-salida-campo").value,
       });
     $("informe-salida-nombre").value = "";
     const caja = $("mensaje-informe-salida");
@@ -2856,18 +3020,68 @@ async function cargarInformes() {
     pintarFormularioInforme();
   } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
 }
+function tablaInformeHtml(informe, columnas, filas) {
+  if (!columnas.length) return tablaHtml(columnas, filas);
+  let html = '<table class="datos"><thead><tr>';
+  for (const columna of columnas) {
+    html += "<th>" + escapar(columna.nombre) +
+      (columna.tipo ? ' <span class="suave">(' + escapar(columna.tipo) + ")</span>" : "") +
+      "</th>";
+  }
+  html += "</tr></thead><tbody>";
+  for (const fila of filas || []) {
+    html += "<tr>" + columnas.map((columna) =>
+      "<td>" + escapar(valorCelda(fila[columna.nombre])) + "</td>").join("") + "</tr>";
+  }
+  html += "</tbody>";
+  if (informe.total !== null && informe.total !== undefined) {
+    const campos = Math.max(1, (informe.agrupar || []).length);
+    html += '<tfoot><tr><td colspan="' + campos + '">Total</td><td>' +
+      escapar(valorCelda(informe.total)) + "</td></tr></tfoot>";
+  }
+  return html + "</table>";
+}
+function graficoInformeHtml(informe) {
+  const grafico = informe.grafico;
+  if (!grafico || !(grafico.datos || []).length) return "";
+  const valores = grafico.datos.map((dato) =>
+    typeof dato.valor === "number" ? dato.valor : 0);
+  const minimo = Math.min(0, ...valores);
+  const maximo = Math.max(0, ...valores);
+  const rango = maximo - minimo || 1;
+  const cero = ((0 - minimo) / rango) * 100;
+  const filas = grafico.datos.map((dato) => {
+    const valor = typeof dato.valor === "number" ? dato.valor : 0;
+    const extremo = ((valor - minimo) / rango) * 100;
+    const izquierda = Math.min(cero, extremo);
+    const anchura = Math.max(0.7, Math.abs(extremo - cero));
+    return '<div class="fila-barra"><span class="etiqueta-barra">' + escapar(dato.etiqueta) +
+      '</span><span class="pista-barra"><span class="eje-barra" style="left:' + cero +
+      '%"></span><span class="barra-informe' + (valor < 0 ? " negativa" : "") +
+      '" style="left:' + izquierda + "%;width:" + anchura + '%"></span></span>' +
+      '<span class="valor-barra">' + escapar(valorCelda(dato.valor)) + "</span></div>";
+  }).join("");
+  return '<div class="grafico-barras" role="img" aria-label="Gráfico de barras de ' +
+    escapar(grafico.columna) + '. Los valores exactos están en la tabla.">' +
+    "<h4>Gráfico de barras · " + escapar(grafico.columna) + "</h4>" + filas + "</div>";
+}
 function pintarDashboard() {
   const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
-  $("elementos-dashboard").innerHTML = (dashboard.elementos || []).map((elemento) =>
-    '<div class="tarjeta"><h3>' + escapar(elemento.titulo) + "</h3>" +
-    '<div class="elemento-valor">' + escapar(valorCelda(elemento.valor)) + "</div>" +
-    (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "") +
-    "</div>").join("") ||
+  $("elementos-dashboard").innerHTML = (dashboard.elementos || []).map((elemento) => {
+    const detalle = elemento.id === "actividad" && elemento.detalle
+      ? "<ul>" + String(elemento.detalle).split("\n").map((linea) =>
+        "<li>" + escapar(linea) + "</li>").join("") + "</ul>"
+      : (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "");
+    return '<div class="tarjeta elemento-defecto"><h3>' + escapar(elemento.titulo) +
+      ' <span class="etiqueta">por defecto</span></h3>' +
+      '<div class="elemento-valor">' + escapar(valorCelda(elemento.valor)) + "</div>" +
+      detalle + "</div>";
+  }).join("") ||
     '<div class="tarjeta"><p class="suave">Cuando tengas salidas, aquí verás sus totales.</p></div>';
   const zona = $("lista-informes");
   if (!(dashboard.informes || []).length) {
     zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
-      "informes propios. Crea el primero abajo.</p></div>";
+      "informes propios. Pulsa «＋ Añadir informe» para crear el primero.</p></div>";
     return;
   }
   zona.innerHTML = dashboard.informes.map((informe) => {
@@ -2876,28 +3090,46 @@ function pintarDashboard() {
       typeof c === "string" ? { nombre: c } : c);
     const copias = (informe.copias || []).map((copia) =>
       "<li>" + escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
-      " (" + escapar(String(copia.formato).toUpperCase()) + ")</li>").join("");
-    return '<div class="tarjeta"><h3>' + escapar(informe.nombre) +
-      ' <span class="etiqueta">añadido por ti</span></h3>' +
-      '<p class="suave">De la salida «' + escapar(informe.salida_nombre || "") +
+      " (" + escapar(copia.formato === "base_datos"
+        ? "base de datos" : String(copia.formato).toUpperCase()) + ")</li>").join("");
+    const avisos = (informe.avisos && informe.avisos.length
+      ? informe.avisos : (informe.aviso ? [informe.aviso] : []))
+      .map((aviso) => '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
+    const medida = informe.campo_medida
+      ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
+      : informe.medida_nombre;
+    const formatos = ["csv", "xlsx", "ods", "json", "xml", "tsv"].map((formato) =>
+      '<button type="button" class="boton secundario" data-exportar-copia="' +
+      escapar(informe.id) + '" data-formato="' + formato + '">' +
+      formato.toUpperCase() + "</button>").join("");
+    return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
+      escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span></h3>' +
+      '<p class="informe-resumen">De la salida «' + escapar(informe.salida_nombre || "") +
       "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
-        .join(" y ") + ".</p>" +
-      (informe.aviso ? '<div class="aviso-caja">⚠ ' + escapar(informe.aviso) + "</div>" : "") +
-      '<div class="tabla-envoltura">' + tablaHtml(columnas, tabla.filas) + "</div>" +
-      '<div class="fila-botones"><span><strong>Exportar copia:</strong></span>' +
-      '<button type="button" class="boton secundario" data-exportar-copia="' +
-      escapar(informe.id) + '" data-formato="csv">CSV</button>' +
-      '<button type="button" class="boton secundario" data-exportar-copia="' +
-      escapar(informe.id) + '" data-formato="xlsx">XLSX</button>' +
+        .join(", ") + " · " + escapar(medida) + " · dinámico</p></div>" +
+      '<div class="fila-botones" style="margin-top:0">' +
+      '<button type="button" class="boton secundario" data-editar-informe="' +
+      escapar(informe.id) + '">Editar informe</button>' +
       '<button type="button" class="boton peligro" data-eliminar-informe="' +
       escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
-      '">Eliminar informe</button></div>' +
+      '">Eliminar informe</button></div></div>' + avisos +
+      graficoInformeHtml(informe) +
+      '<div class="tabla-envoltura">' + tablaInformeHtml(informe, columnas, tabla.filas) +
+      "</div>" +
+      '<div class="fila-botones"><span><strong>Exportar copia congelada:</strong></span>' +
+      formatos +
+      '<button type="button" class="boton secundario" data-copia-bd="' +
+      escapar(informe.id) + '">Base de datos</button></div>' +
       (copias ? "<h3>Copias congeladas</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
       "</div>";
   }).join("");
   zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
     boton.addEventListener("click", () =>
       exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
+  zona.querySelectorAll("[data-editar-informe]").forEach((boton) =>
+    boton.addEventListener("click", () => editarInforme(boton.dataset.editarInforme)));
+  zona.querySelectorAll("[data-copia-bd]").forEach((boton) =>
+    boton.addEventListener("click", () => abrirCopiaBd(boton.dataset.copiaBd)));
   zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>
     boton.addEventListener("click", async () => {
       if (!confirm("¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
@@ -2906,6 +3138,12 @@ function pintarDashboard() {
         await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),
           { method: "DELETE" });
+        if (estado.informeEditando === boton.dataset.eliminarInforme) {
+          reiniciarFormularioInforme();
+        }
+        if (estado.copiaInformeId === boton.dataset.eliminarInforme) {
+          cerrarCopiaBd();
+        }
         await cargarInformes();
         mensaje("mensaje-informes", "Informe eliminado correctamente.", "exito");
       } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
@@ -2922,7 +3160,8 @@ async function exportarCopia(informeId, formato) {
       });
     if (!respuesta.ok) {
       const datos = await respuesta.json().catch(() => null);
-      throw new Error(datos && datos.detail ? datos.detail
+      throw new Error(datos && (datos.detalle || datos.detail)
+        ? (datos.detalle || datos.detail)
         : "No se ha podido exportar la copia.");
     }
     const cabecera = respuesta.headers.get("Content-Disposition") || "";
@@ -2939,7 +3178,7 @@ async function exportarCopia(informeId, formato) {
     URL.revokeObjectURL(enlace.href);
     await cargarInformes();
     mensaje("mensaje-informes", "Copia congelada exportada correctamente: " +
-      "queda guardada con su fecha en el informe.", "exito");
+      "queda guardada con su fecha y destino en el informe.", "exito");
   } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
 }
 function pintarFormularioInforme() {
@@ -2953,52 +3192,278 @@ function pintarFormularioInforme() {
   if (salidas.some((s) => s.id === anterior)) selector.value = anterior;
   pintarCamposInforme();
 }
-function pintarCamposInforme() {
+function pintarCamposInforme(agruparElegidos, campoElegido) {
   const salidas = (estado.dashboard && estado.dashboard.salidas) || [];
   const salida = salidas.find((s) => s.id === $("informe-salida").value);
   const esquema = salida ? (salida.esquema || []) : [];
+  const marcados = agruparElegidos || Array.from(
+    $("informe-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
   $("informe-agrupar").innerHTML = esquema.length
     ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
-      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      '"' + (marcados.includes(c.nombre) ? " checked" : "") + "> " +
+      escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
       ")</span></label>").join("")
     : '<span class="suave">La salida elegida todavía no tiene esquema.</span>';
-  $("informe-campo-medida").innerHTML = esquema.map((c) =>
-    '<option value="' + escapar(c.nombre) + '">' + escapar(c.nombre) +
-    " (" + escapar(c.tipo) + ")</option>").join("");
-  $("campo-medida-envoltura").hidden = $("informe-medida").value !== "sumar";
+  const medida = $("informe-medida").value;
+  pintarOpcionesCampoMedida($("informe-campo-medida"), esquema, medida,
+    campoElegido || $("informe-campo-medida").value);
+  $("campo-medida-envoltura").hidden = medida === "contar";
 }
-$("informe-salida").addEventListener("change", pintarCamposInforme);
-$("informe-medida").addEventListener("change", pintarCamposInforme);
+function reiniciarFormularioInforme() {
+  estado.informeEditando = null;
+  $("titulo-formulario-informe").textContent = "＋ Añadir informe";
+  $("guardar-informe").textContent = "Añadir informe";
+  $("cancelar-edicion-informe").hidden = true;
+  $("informe-nombre").value = "";
+  $("informe-medida").value = "contar";
+  pintarCamposInforme([], "");
+}
+function editarInforme(informeId) {
+  const informe = ((estado.dashboard && estado.dashboard.informes) || [])
+    .find((item) => item.id === informeId);
+  if (!informe) return;
+  estado.informeEditando = informe.id;
+  $("titulo-formulario-informe").textContent = "Editar informe";
+  $("guardar-informe").textContent = "Guardar cambios";
+  $("cancelar-edicion-informe").hidden = false;
+  $("informe-nombre").value = informe.nombre;
+  $("informe-salida").value = informe.salida_id;
+  $("informe-medida").value = informe.medida;
+  pintarCamposInforme(informe.agrupar || [], informe.campo_medida || "");
+  mensaje("mensaje-formulario-informe",
+    "Estás editando «" + informe.nombre + "». Sus copias congeladas se conservan.",
+    "exito");
+  $("tarjeta-formulario-informe").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("informe-nombre").focus();
+}
+$("ir-anadir-informe").addEventListener("click", () => {
+  if (estado.informeEditando) reiniciarFormularioInforme();
+  $("tarjeta-formulario-informe").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("informe-nombre").focus();
+});
+$("cancelar-edicion-informe").addEventListener("click", () => {
+  reiniciarFormularioInforme();
+  mensaje("mensaje-formulario-informe", "Edición cancelada.", "exito");
+});
+$("informe-salida").addEventListener("change", () => pintarCamposInforme([], ""));
+$("informe-medida").addEventListener("change", () => pintarCamposInforme());
 $("formulario-informe").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const agrupar = Array.from(
     $("informe-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
-  if (!agrupar.length || agrupar.length > 2) {
+  if (!agrupar.length) {
     mensaje("mensaje-formulario-informe",
-      "Elige 1 o 2 campos para agrupar el informe.", "fallo");
+      "Elige al menos un campo para agrupar el informe; puedes elegir dos o más, sin máximo.",
+      "fallo");
     return;
   }
   const medida = $("informe-medida").value;
+  const editando = estado.informeEditando;
   try {
-    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes",
-      "POST", {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes" +
+      (editando ? "/" + encodeURIComponent(editando) : ""),
+      editando ? "PUT" : "POST", {
         nombre: $("informe-nombre").value.trim(),
         salida_id: $("informe-salida").value,
         agrupar,
         medida,
-        campo_medida: medida === "sumar" ? $("informe-campo-medida").value : null,
+        campo_medida: medida === "contar" ? null : $("informe-campo-medida").value,
       });
-    $("informe-nombre").value = "";
+    reiniciarFormularioInforme();
     await cargarInformes();
-    mensaje("mensaje-formulario-informe", "Informe añadido correctamente.", "exito");
+    mensaje("mensaje-formulario-informe",
+      editando ? "Informe editado correctamente." : "Informe añadido correctamente.",
+      "exito");
   } catch (error) { mensaje("mensaje-formulario-informe", error.message, "fallo"); }
+});
+
+/* Copia congelada de un informe a base de datos */
+function tipoCopiaBdElegido() {
+  const valor = $("copia-bd-tipo").value;
+  return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
+}
+function modoCopiaBd() {
+  const elegido = document.querySelector('input[name="copia-bd-modo"]:checked');
+  return elegido ? elegido.value : "insertar";
+}
+function tablaDestinoCopiaBd() {
+  return $("copia-bd-tabla-nueva").value.trim() ||
+    $("copia-bd-tabla-existente").value;
+}
+function claveCopiaBd() {
+  return Array.from($("copia-bd-clave").querySelectorAll("input:checked"))
+    .map((c) => c.value);
+}
+function actualizarBotonCopiaBd() {
+  $("copia-bd-exportar").disabled = !(estado.copiaBdProbada &&
+    tablaDestinoCopiaBd() &&
+    (modoCopiaBd() !== "actualizar" || claveCopiaBd().length > 0));
+}
+function invalidarPruebaCopiaBd() {
+  if (estado.copiaBdProbada) {
+    mensaje("mensaje-copia-bd", "", "exito");
+    mensaje("resultado-copia-bd", "", "exito");
+  }
+  estado.copiaBdProbada = false;
+  const tablas = $("copia-bd-tabla-existente");
+  tablas.innerHTML = '<option value="">Primero prueba la conexión</option>';
+  tablas.disabled = true;
+  actualizarBotonCopiaBd();
+}
+function datosConexionCopiaBd() {
+  const tipo = tipoCopiaBdElegido();
+  if (!tipo) {
+    mensaje("mensaje-copia-bd", "Elige primero el tipo de base de datos.", "fallo");
+    $("copia-bd-tipo").focus();
+    return null;
+  }
+  if (tipo.archivo) {
+    const archivo = $("copia-bd-archivo").value.trim();
+    if (!archivo) {
+      mensaje("mensaje-copia-bd", "Escribe la ruta del archivo de la base de datos.", "fallo");
+      $("copia-bd-archivo").focus();
+      return null;
+    }
+    return { tipo: tipo.id, servidor: "", puerto: null, base_datos: archivo,
+      usuario: "", contrasena: "" };
+  }
+  const servidor = $("copia-bd-servidor").value.trim();
+  const baseDatos = $("copia-bd-nombre").value.trim();
+  if (!servidor || !baseDatos) {
+    mensaje("mensaje-copia-bd",
+      "Rellena el servidor y el nombre de la base de datos.", "fallo");
+    return null;
+  }
+  return { tipo: tipo.id, servidor,
+    puerto: $("copia-bd-puerto").value ? Number($("copia-bd-puerto").value) : null,
+    base_datos: baseDatos, usuario: $("copia-bd-usuario").value.trim(),
+    contrasena: $("copia-bd-contrasena").value };
+}
+function rutaCopiaBd() {
+  return "/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes/" +
+    encodeURIComponent(estado.copiaInformeId) + "/exportar-copia-bd";
+}
+function abrirCopiaBd(informeId) {
+  const informe = ((estado.dashboard && estado.dashboard.informes) || [])
+    .find((item) => item.id === informeId);
+  if (!informe) return;
+  estado.copiaInformeId = informe.id;
+  $("copia-bd-informe-nombre").textContent = informe.nombre;
+  const columnas = ((informe.tabla && informe.tabla.columnas) || []).map((c) =>
+    typeof c === "string" ? { nombre: c } : c);
+  $("copia-bd-clave").innerHTML = columnas.map((c) =>
+    '<label><input type="checkbox" value="' + escapar(c.nombre) + '"> ' +
+    escapar(c.nombre) + "</label>").join("");
+  $("copia-bd-clave").querySelectorAll("input").forEach((casilla) =>
+    casilla.addEventListener("change", actualizarBotonCopiaBd));
+  $("tarjeta-copia-bd").hidden = false;
+  invalidarPruebaCopiaBd();
+  cargarTiposBaseDatos("mensaje-copia-bd");
+  $("tarjeta-copia-bd").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("copia-bd-tipo").focus();
+}
+function cerrarCopiaBd() {
+  estado.copiaInformeId = null;
+  estado.copiaBdProbada = false;
+  $("tarjeta-copia-bd").hidden = true;
+  $("copia-bd-contrasena").value = "";
+}
+$("copia-bd-cancelar").addEventListener("click", cerrarCopiaBd);
+$("copia-bd-tipo").addEventListener("change", () => {
+  const tipo = tipoCopiaBdElegido();
+  invalidarPruebaCopiaBd();
+  $("copia-bd-campos").hidden = !tipo;
+  if (!tipo) return;
+  const esArchivo = Boolean(tipo.archivo);
+  $("copia-bd-archivo-envoltura").hidden = !esArchivo;
+  $("copia-bd-servidor-envoltura").hidden = esArchivo;
+  if (!esArchivo) $("copia-bd-puerto").value = tipo.puerto || "";
+});
+for (const id of ["copia-bd-archivo", "copia-bd-servidor", "copia-bd-puerto",
+  "copia-bd-nombre", "copia-bd-usuario", "copia-bd-contrasena"]) {
+  $(id).addEventListener("input", invalidarPruebaCopiaBd);
+}
+for (const id of ["copia-bd-tabla-existente", "copia-bd-tabla-nueva"]) {
+  $(id).addEventListener("input", actualizarBotonCopiaBd);
+  $(id).addEventListener("change", actualizarBotonCopiaBd);
+}
+document.querySelectorAll('input[name="copia-bd-modo"]').forEach((radio) =>
+  radio.addEventListener("change", () => {
+    $("copia-bd-clave-envoltura").hidden = modoCopiaBd() !== "actualizar";
+    actualizarBotonCopiaBd();
+  }));
+$("copia-bd-probar").addEventListener("click", async () => {
+  if (!estado.copiaInformeId) return;
+  const datos = datosConexionCopiaBd();
+  if (!datos) return;
+  $("copia-bd-probar").disabled = true;
+  try {
+    const resultado = await apiJson(rutaCopiaBd() + "/probar", "POST", datos);
+    estado.copiaBdProbada = true;
+    const tablas = resultado.tablas || [];
+    const selector = $("copia-bd-tabla-existente");
+    selector.innerHTML = '<option value="">Elige una tabla existente…</option>' +
+      tablas.map((tabla) => '<option value="' + escapar(tabla) + '">' +
+        escapar(tabla) + "</option>").join("");
+    selector.disabled = false;
+    mensaje("mensaje-copia-bd",
+      (resultado.mensaje || "Conexión correcta.") +
+      " Elige una tabla existente o escribe una nueva.", "exito");
+    actualizarBotonCopiaBd();
+  } catch (error) {
+    estado.copiaBdProbada = false;
+    mensaje("mensaje-copia-bd", error.message, "fallo");
+    actualizarBotonCopiaBd();
+  } finally { $("copia-bd-probar").disabled = false; }
+});
+$("formulario-copia-bd").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!estado.copiaInformeId) return;
+  if (!estado.copiaBdProbada) {
+    mensaje("resultado-copia-bd",
+      "Prueba primero la conexión con el botón «Probar conexión».", "fallo");
+    $("copia-bd-probar").focus();
+    return;
+  }
+  const tablaDestino = tablaDestinoCopiaBd();
+  if (!tablaDestino) {
+    mensaje("resultado-copia-bd",
+      "Elige una tabla existente o escribe el nombre de una nueva.", "fallo");
+    $("copia-bd-tabla-nueva").focus();
+    return;
+  }
+  const modo = modoCopiaBd();
+  const clave = claveCopiaBd();
+  if (modo === "actualizar" && !clave.length) {
+    mensaje("resultado-copia-bd",
+      "Marca al menos una columna como clave para actualizar por clave.", "fallo");
+    return;
+  }
+  const datos = datosConexionCopiaBd();
+  if (!datos) return;
+  $("copia-bd-exportar").disabled = true;
+  $("copia-bd-probar").disabled = true;
+  try {
+    const resultado = await apiJson(rutaCopiaBd(), "POST",
+      Object.assign({}, datos, { tabla_destino: tablaDestino, modo, clave }));
+    const texto = (resultado.mensaje || "Copia congelada correctamente.") +
+      " Queda registrada con fecha y destino; el dashboard sigue dinámico.";
+    await cargarInformes();
+    mensaje("resultado-copia-bd", texto, "exito");
+    mensaje("mensaje-informes", texto, "exito");
+  } catch (error) {
+    mensaje("resultado-copia-bd", error.message, "fallo");
+  } finally {
+    $("copia-bd-probar").disabled = false;
+    actualizarBotonCopiaBd();
+  }
 });
 
 /* ---------- Arranque ---------- */
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.4.0";
+    $("version-herramientas").textContent = salud.version || "0.5.0";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;
