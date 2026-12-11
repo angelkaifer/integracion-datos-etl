@@ -29,6 +29,7 @@ Los errores de negocio son ``ValueError`` con texto llano; el transporte
 los traduce a códigos HTTP (404 si el texto dice «no existe»).
 """
 
+import contextlib
 import hashlib
 import json
 import math
@@ -102,7 +103,7 @@ from etlmaster.panel_datos import (
     preparar_fuente,
     preparar_resultado,
 )
-from etlmaster.tipos import aviso_tipos, detectar_tipos, nombre_visible_tipo
+from etlmaster.tipos import Columna, aviso_tipos, detectar_tipos, nombre_visible_tipo
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
@@ -223,6 +224,365 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     if limpio.lower().endswith(f".{formato}"):
         return limpio
     return f"{limpio}.{formato}"
+
+
+_ETIQUETAS_EJECUCION = {
+    "completada": "✓ Ejecutado",
+    "completada_con_errores": "⚠ Ejecutado con errores",
+    "detenida": "■ Ejecución detenida",
+    "error": "✕ La ejecución falló",
+    "ejecutando": "◐ Ejecutando…",
+}
+
+
+def _etiqueta_ejecucion(estado: str) -> str:
+    """Etiqueta visible de un estado de ejecución, con icono y texto.
+
+    Args:
+        estado: estado guardado de la ejecución.
+
+    Returns:
+        Etiqueta en lenguaje llano; un estado desconocido se enseña tal
+        cual, sin inventar un significado.
+    """
+    return _ETIQUETAS_EJECUCION.get(estado, estado)
+
+
+# Claves que nunca viajan en un archivo .etlmaster: la conexión de una
+# fuente de base de datos o API se exporta sin secreto y al importarla
+# se vuelve a pedir. La comparación es por clave exacta o por tramo
+# inequívoco («client_secret», «mi_token»): «clave_principal» de unir
+# tablas y «pide_clave» de una API no son secretos y se conservan.
+_CLAVES_SENSIBLES = {
+    "clave",
+    "clave_api",
+    "clave_privada",
+    "api_key",
+    "apikey",
+    "contrasena",
+    "contraseña",
+    "password",
+    "passwd",
+    "token",
+    "access_token",
+    "refresh_token",
+    "secret",
+    "secreto",
+    "authorization",
+    "autorizacion",
+    "auth",
+    "bearer",
+    "credencial",
+    "credenciales",
+    "private_key",
+}
+_TRAMOS_SENSIBLES = {
+    "contrasena",
+    "contraseña",
+    "password",
+    "token",
+    "secret",
+    "secreto",
+    "credencial",
+    "credenciales",
+}
+
+
+def _es_clave_sensible(clave: Any) -> bool:
+    """Dice si una clave de detalle o parámetros guarda un secreto.
+
+    Args:
+        clave: clave tal cual viene en el diccionario.
+
+    Returns:
+        ``True`` si la clave es una credencial conocida o lleva un tramo
+        inequívoco de credencial (token, secret, contraseña…).
+    """
+    if not isinstance(clave, str):
+        return False
+    normalizada = clave.strip().casefold()
+    if normalizada in _CLAVES_SENSIBLES:
+        return True
+    tramos = re.split(r"[^0-9a-záéíóúñ]+", normalizada)
+    return any(tramo in _TRAMOS_SENSIBLES for tramo in tramos)
+
+
+def _limpiar_direccion(texto: str) -> str:
+    """Quita credenciales incrustadas en una dirección web.
+
+    Args:
+        texto: dirección tal cual está guardada en el detalle.
+
+    Returns:
+        La dirección sin usuario/contraseña incrustados y sin parámetros
+        de consulta sensibles (``?api_key=…``); si no es una dirección
+        http(s) con credenciales, vuelve tal cual.
+    """
+    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+    if not texto.lower().startswith(("http://", "https://")):
+        return texto
+    partes = urlparse(texto)
+    servidor = partes.hostname or ""
+    if partes.port:
+        servidor = f"{servidor}:{partes.port}"
+    consulta = [
+        (clave, valor)
+        for clave, valor in parse_qsl(partes.query, keep_blank_values=True)
+        if not _es_clave_sensible(clave)
+    ]
+    return urlunparse(
+        (partes.scheme, servidor, partes.path, partes.params, urlencode(consulta), "")
+    )
+
+
+def _sin_secretos(valor: Any) -> Any:
+    """Copia un detalle o parámetros sin credenciales, lista para archivo.
+
+    Args:
+        valor: detalle de fuente o parámetros de paso/informe.
+
+    Returns:
+        Copia sin claves sensibles, con direcciones web limpias y los
+        flotantes no finitos marcados para caber en JSON estricto.
+    """
+    if isinstance(valor, dict):
+        return {
+            clave: _sin_secretos(dato)
+            for clave, dato in valor.items()
+            if not _es_clave_sensible(clave)
+        }
+    if isinstance(valor, list | tuple):
+        return [_sin_secretos(dato) for dato in valor]
+    if isinstance(valor, str):
+        return _limpiar_direccion(valor)
+    if isinstance(valor, float) and not math.isfinite(valor):
+        return {"__numero_no_finito__": str(valor)}
+    return valor
+
+
+def _valor_de_archivo(valor: Any) -> Any:
+    """Recupera un valor leído de un archivo .etlmaster.
+
+    Args:
+        valor: valor tal cual viene del JSON importado.
+
+    Returns:
+        El valor con los flotantes no finitos marcados vueltos a número.
+    """
+    if isinstance(valor, dict):
+        if set(valor) == {"__numero_no_finito__"}:
+            try:
+                return float(valor["__numero_no_finito__"])
+            except (TypeError, ValueError):
+                return valor
+        return {clave: _valor_de_archivo(dato) for clave, dato in valor.items()}
+    if isinstance(valor, list):
+        return [_valor_de_archivo(dato) for dato in valor]
+    return valor
+
+
+def _valor_para_archivo(valor: Any) -> Any:
+    """Prepara una fila en bruto para el JSON del archivo .etlmaster.
+
+    Las filas viajan tal cual llegaron (llegada en bruto): no se quita
+    ninguna columna aunque se llame «token»; solo se marcan los
+    flotantes no finitos para que el JSON sea estricto.
+
+    Args:
+        valor: fila o valor de celda tal cual está guardado.
+
+    Returns:
+        Copia JSON-estricta del valor.
+    """
+    if isinstance(valor, dict):
+        return {clave: _valor_para_archivo(dato) for clave, dato in valor.items()}
+    if isinstance(valor, list | tuple):
+        return [_valor_para_archivo(dato) for dato in valor]
+    if isinstance(valor, float) and not math.isfinite(valor):
+        return {"__numero_no_finito__": str(valor)}
+    return valor
+
+
+def _definiciones_plantilla() -> list[dict]:
+    """Plantillas de preparación: pasos hechos, sin datos y sin ejecutar.
+
+    Cada plantilla declara la fuente que espera (nombre y columnas) y
+    una cadena de pasos reales del catálogo hasta una salida. El nombre
+    lleva verbo de preparación y «que_no_hace» dice en llano lo que la
+    plantilla no promete: preparar no es reclamar, fusionar ni pedir.
+
+    Returns:
+        Lista de definiciones nuevas en cada llamada (mutarlas no afecta
+        a la siguiente), con id, nombre, descripcion, que_no_hace,
+        fuente {nombre, columnas}, pasos [(accion, nombre, parametros)]
+        y salida.
+    """
+    return [
+        {
+            "id": "preparar-facturas-vencidas",
+            "nombre": "Preparar facturas vencidas",
+            "descripcion": (
+                "Deja la lista de facturas vencidas y sin pagar lista para "
+                "revisar, ordenada por vencimiento. Espera columnas: "
+                "numero, cliente, fecha_vencimiento, importe, estado "
+                "(en estado, «pagada» para las cobradas)."
+            ),
+            "que_no_hace": (
+                "No reclama el pago ni envía nada a nadie: solo prepara "
+                "la lista para que la revises."
+            ),
+            "fuente": {
+                "nombre": "facturas.csv",
+                "columnas": [
+                    ("numero", "texto"),
+                    ("cliente", "texto"),
+                    ("fecha_vencimiento", "fecha"),
+                    ("importe", "numero"),
+                    ("estado", "texto"),
+                ],
+            },
+            "pasos": [
+                ("quitar_filas_vacias", "Quitar filas vacías", {}),
+                (
+                    "columna_segun_condicion",
+                    "Marcar la situación de cada factura",
+                    {
+                        "nueva_columna": "situacion",
+                        "reglas": [
+                            {
+                                "columna": "estado",
+                                "operador": "igual",
+                                "valor": "pagada",
+                                "resultado": "pagada",
+                            },
+                            {
+                                "columna": "fecha_vencimiento",
+                                "operador": "menor",
+                                "comparar_con": "hoy",
+                                "resultado": "vencida",
+                            },
+                        ],
+                        "valor_defecto": "en plazo",
+                    },
+                ),
+                (
+                    "filtrar",
+                    "Quedarse con las vencidas",
+                    {"columna": "situacion", "operador": "igual", "valor": "vencida"},
+                ),
+                (
+                    "ordenar",
+                    "Ordenar por vencimiento",
+                    {"columna": "fecha_vencimiento", "direccion": "ascendente"},
+                ),
+            ],
+            "salida": "Facturas vencidas",
+        },
+        {
+            "id": "preparar-clientes-sin-repetidos",
+            "nombre": "Preparar la lista de clientes sin repetidos",
+            "descripcion": (
+                "Limpia espacios, aparta las filas sin correo y deja un "
+                "cliente por correo, ordenado por nombre. Espera "
+                "columnas: nombre, correo, telefono."
+            ),
+            "que_no_hace": (
+                "No fusiona clientes parecidos ni borra nada de tu "
+                "programa de clientes: solo prepara una lista sin "
+                "repetidos exactos por correo."
+            ),
+            "fuente": {
+                "nombre": "clientes.csv",
+                "columnas": [
+                    ("nombre", "texto"),
+                    ("correo", "email"),
+                    ("telefono", "texto"),
+                ],
+            },
+            "pasos": [
+                (
+                    "recortar_espacios",
+                    "Limpiar espacios",
+                    {"columnas": ["nombre", "correo"], "modo": "ambos"},
+                ),
+                (
+                    "quitar_filas_con_celdas_vacias",
+                    "Quitar filas sin correo",
+                    {"columnas": ["correo"]},
+                ),
+                (
+                    "quitar_duplicados",
+                    "Quitar repetidos por correo",
+                    {"columnas": ["correo"]},
+                ),
+                (
+                    "ordenar",
+                    "Ordenar por nombre",
+                    {"columna": "nombre", "direccion": "ascendente"},
+                ),
+            ],
+            "salida": "Clientes sin repetidos",
+        },
+        {
+            "id": "preparar-inventario",
+            "nombre": "Preparar el inventario para revisar",
+            "descripcion": (
+                "Señala qué productos están sin stock o por debajo del "
+                "mínimo y calcula el valor de lo que hay en almacén. "
+                "Espera columnas: producto, stock, stock_minimo, precio."
+            ),
+            "que_no_hace": (
+                "No hace pedidos ni cambia tu almacén: solo señala qué conviene revisar."
+            ),
+            "fuente": {
+                "nombre": "inventario.csv",
+                "columnas": [
+                    ("producto", "texto"),
+                    ("stock", "entero"),
+                    ("stock_minimo", "entero"),
+                    ("precio", "numero"),
+                ],
+            },
+            "pasos": [
+                ("quitar_filas_vacias", "Quitar filas vacías", {}),
+                (
+                    "columna_segun_condicion",
+                    "Marcar la situación de cada producto",
+                    {
+                        "nueva_columna": "situacion",
+                        "reglas": [
+                            {
+                                "columna": "stock",
+                                "operador": "igual",
+                                "valor": "0",
+                                "resultado": "sin stock",
+                            },
+                            {
+                                "columna": "stock",
+                                "operador": "menor",
+                                "comparar_con": "columna",
+                                "columna_comparar": "stock_minimo",
+                                "resultado": "por debajo del mínimo",
+                            },
+                        ],
+                        "valor_defecto": "correcto",
+                    },
+                ),
+                (
+                    "calculadora",
+                    "Calcular el valor en almacén",
+                    {"nombre_nueva": "valor_en_almacen", "expresion": "[stock] * [precio]"},
+                ),
+                (
+                    "ordenar",
+                    "Ordenar por producto",
+                    {"columna": "producto", "direccion": "ascendente"},
+                ),
+            ],
+            "salida": "Inventario para revisar",
+        },
+    ]
 
 
 def _estado_datos(
@@ -863,17 +1223,10 @@ class Servicio:
         ejecucion = self.repo.ultima_ejecucion(proyecto_id)
         if ejecucion is None:
             return None
-        etiquetas = {
-            "completada": "✓ Ejecutado",
-            "completada_con_errores": "⚠ Ejecutado con errores",
-            "detenida": "■ Ejecución detenida",
-            "error": "✕ La ejecución falló",
-            "ejecutando": "◐ Ejecutando…",
-        }
         return {
             "fecha": (ejecucion.terminada_en or ejecucion.iniciada_en).isoformat(),
             "estado": ejecucion.estado,
-            "etiqueta": etiquetas.get(ejecucion.estado, ejecucion.estado),
+            "etiqueta": _etiqueta_ejecucion(ejecucion.estado),
             "duracion_ms": ejecucion.duracion_ms,
             "filas_salida": ejecucion.resumen.get("filas_salida"),
             "filas_error": ejecucion.resumen.get("filas_error"),
@@ -2205,6 +2558,954 @@ class Servicio:
             "avisos_total": avisos_total,
             "fuentes": [self._detalle_fuente(fuente) for fuente in fuentes],
         }
+
+    # -- Historial, exportar/importar y plantillas -------------------------
+
+    def historial_proyecto(self, proyecto_id: str) -> dict:
+        """Historial del proyecto en llano: ejecuciones, cargas y actividad.
+
+        Solo hechos guardados: un proyecto antiguo sin registros devuelve
+        las listas con lo que haya, aunque vayan vacías; nada se inventa.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict {ejecuciones, cargas, actividad}, cada lista de lo más
+            reciente a lo más antiguo y con 100 entradas como máximo.
+
+        Raises:
+            ValueError: si el proyecto no existe o está en la papelera.
+        """
+        self._proyecto_o_error(proyecto_id)
+        ejecuciones = [
+            {
+                "fecha": (ejecucion.terminada_en or ejecucion.iniciada_en).isoformat(),
+                "estado": ejecucion.estado,
+                "etiqueta": _etiqueta_ejecucion(ejecucion.estado),
+                "alcance": _alcance_de_resumen(ejecucion.resumen),
+                "resumen": ejecucion.resumen.get("texto", ""),
+                "filas_salida": ejecucion.resumen.get("filas_salida"),
+                "filas_error": ejecucion.resumen.get("filas_error"),
+                "duracion_ms": ejecucion.duracion_ms,
+            }
+            for ejecucion in self.repo.listar_ejecuciones(proyecto_id, limite=100)
+        ]
+        cargas = []
+        secuencia = 0
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            for carga in self.repo.listar_cargas(fuente.id):
+                secuencia += 1
+                cargas.append(
+                    {
+                        "fecha": carga.fecha.isoformat(),
+                        "fuente": fuente.nombre,
+                        "num_filas": carga.num_filas,
+                        "aviso_total": carga.aviso_total,
+                        # Desempate por llegada: dos cargas en el mismo
+                        # segundo salen la última primero, no al revés.
+                        "_orden": (carga.fecha, secuencia),
+                    }
+                )
+        cargas.sort(key=lambda carga: carga["_orden"], reverse=True)
+        for carga in cargas:
+            del carga["_orden"]
+        actividad = [
+            {"fecha": hecho["fecha"].isoformat(), "texto": hecho["texto"]}
+            for hecho in self.repo.listar_actividad(proyecto_id, limite=100)
+        ]
+        return {
+            "ejecuciones": ejecuciones,
+            "cargas": cargas[:100],
+            "actividad": actividad,
+        }
+
+    @_con_cerrojo
+    def exportar_proyecto(
+        self, proyecto_id: str, con_datos: bool = False
+    ) -> tuple[bytes, str, str]:
+        """Exporta el proyecto como archivo .etlmaster (JSON).
+
+        Por defecto viajan solo los pasos: fuentes registradas con sus
+        columnas, lienzo, salidas e informes, sin filas. Con datos viaja
+        también el historial de cargas con sus filas en bruto. Nunca
+        viajan credenciales: el detalle de cada fuente va sin contraseñas
+        ni claves, y tampoco viajan resultados ejecutados ni historial.
+
+        Args:
+            proyecto_id: id del proyecto a exportar.
+            con_datos: si viajan también las cargas con sus filas.
+
+        Returns:
+            Tupla (bytes JSON, nombre de descarga con fecha, tipo MIME).
+
+        Raises:
+            ValueError: si el proyecto no existe o está en la papelera.
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        ahora = self._ahora()
+        fuentes = self.repo.listar_fuentes(proyecto_id)
+        clave_fuente = {fuente.id: f"f{indice + 1}" for indice, fuente in enumerate(fuentes)}
+        fuentes_archivo = []
+        for fuente in fuentes:
+            entrada: dict[str, Any] = {
+                "clave": clave_fuente[fuente.id],
+                "nombre": fuente.nombre,
+                "tipo_archivo": fuente.tipo_archivo,
+                "origen": fuente.origen,
+                "columnas": _columnas_a_dicts(fuente.columnas),
+                "detalle": _sin_secretos(dict(fuente.detalle)),
+            }
+            if con_datos:
+                entrada["cargas"] = [
+                    {
+                        "fecha": carga.fecha.isoformat(),
+                        "num_filas": carga.num_filas,
+                        "aviso_total": carga.aviso_total,
+                        "filas": [
+                            _valor_para_archivo(fila) for fila in self.repo.filas_de_carga(carga.id)
+                        ],
+                    }
+                    for carga in self.repo.listar_cargas(fuente.id)
+                ]
+            fuentes_archivo.append(entrada)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        clave_nodo = {nodo.id: f"n{indice + 1}" for indice, nodo in enumerate(nodos)}
+        nodos_archivo = [
+            {
+                "clave": clave_nodo[nodo.id],
+                "tipo": nodo.tipo,
+                "accion": nodo.accion,
+                "fuente_clave": clave_fuente.get(nodo.fuente_id) if nodo.fuente_id else None,
+                "nombre": nodo.nombre,
+                "parametros": _sin_secretos(dict(nodo.parametros)),
+                "x": nodo.x,
+                "y": nodo.y,
+            }
+            for nodo in nodos
+        ]
+        conexiones_archivo = [
+            {
+                "origen_clave": clave_nodo[conexion.origen_id],
+                "destino_clave": clave_nodo[conexion.destino_id],
+                "salida": conexion.salida,
+                "puerto": conexion.puerto,
+            }
+            for conexion in conexiones
+            if conexion.origen_id in clave_nodo and conexion.destino_id in clave_nodo
+        ]
+        salidas = [
+            salida
+            for salida in self.repo.listar_salidas(proyecto_id)
+            if salida.nodo_id in clave_nodo
+        ]
+        clave_salida = {salida.id: f"s{indice + 1}" for indice, salida in enumerate(salidas)}
+        salidas_archivo = [
+            {
+                "clave": clave_salida[salida.id],
+                "nodo_clave": clave_nodo[salida.nodo_id],
+                "nombre": salida.nombre,
+                "esquema": _columnas_a_dicts(salida.esquema),
+            }
+            for salida in salidas
+        ]
+        informes_archivo = [
+            {
+                "salida_clave": clave_salida[informe.salida_id],
+                "nombre": informe.nombre,
+                "agrupar": list(informe.agrupar),
+                "medida": informe.medida,
+                "campo_medida": informe.campo_medida,
+                "tipo": informe.tipo,
+                "parametros": _sin_secretos(dict(informe.parametros)),
+            }
+            for informe in self.repo.listar_informes(proyecto_id)
+            if informe.salida_id in clave_salida
+        ]
+        datos = {
+            "formato": "etlmaster-proyecto",
+            "version": 1,
+            "exportado_en": ahora.isoformat(),
+            "con_datos": bool(con_datos),
+            "proyecto": {"nombre": proyecto.nombre, "descripcion": proyecto.descripcion},
+            "fuentes": fuentes_archivo,
+            "nodos": nodos_archivo,
+            "conexiones": conexiones_archivo,
+            "salidas": salidas_archivo,
+            "informes": informes_archivo,
+        }
+        contenido = json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+        fecha = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d")
+        nombre = _nombre_descarga(f"{proyecto.nombre} {fecha}", "etlmaster")
+        self.repo.registrar_actividad(
+            proyecto_id,
+            "Proyecto exportado a un archivo .etlmaster "
+            + ("con los datos cargados." if con_datos else "solo con los pasos, sin datos."),
+            ahora,
+        )
+        return contenido, nombre, "application/json; charset=utf-8"
+
+    @staticmethod
+    def _lista_de_archivo(datos: dict, clave: str, papel: str) -> list:
+        """Lista de una sección del archivo importado, validada en llano.
+
+        Args:
+            datos: contenido JSON del archivo.
+            clave: sección pedida (fuentes, nodos…).
+            papel: cómo llamar a la sección en el error.
+
+        Returns:
+            La lista; vacía si la sección no viene.
+
+        Raises:
+            ValueError: si la sección viene pero no es una lista.
+        """
+        valor = datos.get(clave, [])
+        if not isinstance(valor, list):
+            raise ValueError(
+                f"Ese archivo trae {papel} con una forma que no encaja. No se ha importado nada."
+            )
+        return valor
+
+    @staticmethod
+    def _columnas_de_archivo(crudas: Any, papel: str) -> tuple[Columna, ...]:
+        """Columnas de una fuente o esquema del archivo, validadas.
+
+        Args:
+            crudas: lista de {nombre, tipo} tal cual viene.
+            papel: de qué son las columnas, para el error en llano.
+
+        Returns:
+            Tupla de Columna sin nombres repetidos.
+
+        Raises:
+            ValueError: si alguna columna no encaja o se repite.
+        """
+        if crudas is None:
+            return ()
+        if not isinstance(crudas, list):
+            raise ValueError(
+                f"Ese archivo trae las columnas de {papel} con una forma "
+                "que no encaja. No se ha importado nada."
+            )
+        columnas: list[Columna] = []
+        vistos: set[str] = set()
+        for cruda in crudas:
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    f"Ese archivo trae una columna de {papel} que no se "
+                    "entiende. No se ha importado nada."
+                )
+            try:
+                columna = Columna(cruda.get("nombre"), cruda.get("tipo"))
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Ese archivo trae una columna de {papel} con nombre o "
+                    "tipo que no encaja. No se ha importado nada."
+                ) from None
+            if columna.nombre.casefold() in vistos:
+                raise ValueError(
+                    f"Ese archivo trae dos columnas llamadas «{columna.nombre}» "
+                    f"en {papel}. No se ha importado nada."
+                )
+            vistos.add(columna.nombre.casefold())
+            columnas.append(columna)
+        return tuple(columnas)
+
+    @staticmethod
+    def _fecha_de_archivo(cruda: Any, papel: str, ahora: datetime) -> datetime:
+        """Fecha de una carga del archivo, o el momento de importar.
+
+        Args:
+            cruda: fecha ISO tal cual viene, o ``None`` si no viene.
+            papel: de qué es la fecha, para el error en llano.
+            ahora: instante de la importación, si la fecha no viene.
+
+        Returns:
+            Datetime consciente de zona en UTC.
+
+        Raises:
+            ValueError: si la fecha viene pero no se entiende.
+        """
+        if cruda is None:
+            return ahora
+        if not isinstance(cruda, str):
+            raise ValueError(
+                f"Ese archivo trae {papel} con una fecha que no se "
+                "entiende. No se ha importado nada."
+            )
+        try:
+            fecha = datetime.fromisoformat(cruda.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(
+                f"Ese archivo trae {papel} con una fecha que no se "
+                "entiende. No se ha importado nada."
+            ) from None
+        if fecha.tzinfo is None:
+            fecha = fecha.replace(tzinfo=UTC)
+        return fecha.astimezone(UTC)
+
+    @staticmethod
+    def _entero_de_archivo(crudo: Any, papel: str) -> int:
+        """Entero no negativo del archivo (avisos de una carga).
+
+        Args:
+            crudo: valor tal cual viene, o ``None`` si no viene.
+            papel: qué cuenta el número, para el error en llano.
+
+        Returns:
+            El entero; 0 si no viene.
+
+        Raises:
+            ValueError: si viene pero no es un entero no negativo.
+        """
+        if crudo is None:
+            return 0
+        if isinstance(crudo, bool) or not isinstance(crudo, int) or crudo < 0:
+            raise ValueError(
+                f"Ese archivo trae {papel} con un número que no encaja. No se ha importado nada."
+            )
+        return crudo
+
+    def _nombre_importado_libre(self, nombre: str) -> tuple[str, bool]:
+        """Nombre con el que entrará un proyecto importado, sin pisar.
+
+        Args:
+            nombre: nombre que trae el archivo.
+
+        Returns:
+            Par (nombre final, si el original ya estaba): si ya hay un
+            proyecto con ese nombre entra como «Nombre (importado)» y
+            numerado si hace falta; nunca sobrescribe.
+        """
+        ocupados = {proyecto.nombre.casefold() for proyecto in self.repo.listar_proyectos()}
+        if nombre.casefold() not in ocupados:
+            return nombre, False
+        numero = 1
+        while True:
+            sufijo = " (importado)" if numero == 1 else f" (importado {numero})"
+            candidato = f"{nombre[: 200 - len(sufijo)]}{sufijo}"
+            if candidato.casefold() not in ocupados:
+                return candidato, True
+            numero += 1
+
+    def _analizar_archivo_proyecto(self, contenido: bytes) -> dict:
+        """Lee y valida entero un archivo .etlmaster, sin guardar nada.
+
+        Todo o nada: se construyen en memoria el proyecto y todas sus
+        piezas con ids nuevos ya remapeados; si algo no encaja (forma,
+        referencias, un paso que esta versión no conoce) se falla en
+        llano antes de tocar el repositorio. Los pasos retirados
+        conocidos entran tal cual o convertidos por la migración, con
+        aviso. Las credenciales que un archivo pudiera traer se quitan
+        al entrar, igual que no salen al exportar.
+
+        Args:
+            contenido: bytes del archivo subido.
+
+        Returns:
+            Dict con las piezas listas para guardar y los avisos en
+            llano de la revisión.
+
+        Raises:
+            ValueError: en lenguaje llano si el archivo no es un proyecto
+                exportado válido; no se ha creado nada.
+        """
+        try:
+            texto = contenido.decode("utf-8-sig")
+            datos = json.loads(texto)
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+            raise ValueError(
+                "Ese archivo no es un proyecto de ETLMaster (.etlmaster): "
+                "exporta un proyecto y sube ese archivo. No se ha importado nada."
+            ) from None
+        if not isinstance(datos, dict) or datos.get("formato") != "etlmaster-proyecto":
+            raise ValueError(
+                "Ese archivo no es un proyecto de ETLMaster (.etlmaster): "
+                "exporta un proyecto y sube ese archivo. No se ha importado nada."
+            )
+        version = datos.get("version")
+        if version != 1:
+            raise ValueError(
+                "Ese archivo es de otra versión del formato de proyecto y "
+                "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
+            )
+        con_datos = datos.get("con_datos", False)
+        if not isinstance(con_datos, bool):
+            raise ValueError(
+                "Ese archivo no dice bien si lleva datos o solo los pasos. No se ha importado nada."
+            )
+        datos_proyecto = datos.get("proyecto")
+        if not isinstance(datos_proyecto, dict):
+            raise ValueError("Ese archivo no trae el nombre del proyecto. No se ha importado nada.")
+        nombre = self._nombre_proyecto_limpio(str(datos_proyecto.get("nombre") or ""))
+        descripcion = datos_proyecto.get("descripcion") or ""
+        if not isinstance(descripcion, str):
+            raise ValueError(
+                "Ese archivo trae la descripción del proyecto con una forma "
+                "que no encaja. No se ha importado nada."
+            )
+        ahora = self._ahora()
+        nombre_final, nombre_repetido = self._nombre_importado_libre(nombre)
+        proyecto = Proyecto(
+            id=_nuevo_id(), nombre=nombre_final, creado_en=ahora, descripcion=descripcion
+        )
+
+        fuentes: list[tuple[Fuente, list[tuple[Carga, list[dict]]]]] = []
+        por_clave_fuente: dict[str, Fuente] = {}
+        nombres_fuente: set[str] = set()
+        total_filas = 0
+        for cruda in self._lista_de_archivo(datos, "fuentes", "las fuentes"):
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una fuente que no se entiende. No se ha importado nada."
+                )
+            clave = cruda.get("clave")
+            nombre_fuente = cruda.get("nombre")
+            if not isinstance(clave, str) or not clave or clave in por_clave_fuente:
+                raise ValueError(
+                    "Ese archivo trae fuentes con claves repetidas o vacías. "
+                    "No se ha importado nada."
+                )
+            if not isinstance(nombre_fuente, str) or not nombre_fuente.strip():
+                raise ValueError("Ese archivo trae una fuente sin nombre. No se ha importado nada.")
+            if nombre_fuente.casefold() in nombres_fuente:
+                raise ValueError(
+                    f"Ese archivo trae dos fuentes llamadas «{nombre_fuente}». "
+                    "No se ha importado nada."
+                )
+            nombres_fuente.add(nombre_fuente.casefold())
+            columnas = self._columnas_de_archivo(
+                cruda.get("columnas"), f"la fuente «{nombre_fuente}»"
+            )
+            detalle_crudo = cruda.get("detalle") or {}
+            if not isinstance(detalle_crudo, dict):
+                raise ValueError(
+                    f"Ese archivo trae el detalle de la fuente «{nombre_fuente}» "
+                    "con una forma que no encaja. No se ha importado nada."
+                )
+            detalle = _sin_secretos(detalle_crudo)
+            origen = cruda.get("origen") or "archivo"
+            fuente_id = _nuevo_id()
+            cargas: list[tuple[Carga, list[dict]]] = []
+            if con_datos:
+                for carga_cruda in self._lista_de_archivo(cruda, "cargas", "las cargas"):
+                    if not isinstance(carga_cruda, dict):
+                        raise ValueError(
+                            f"Ese archivo trae una carga de «{nombre_fuente}» que "
+                            "no se entiende. No se ha importado nada."
+                        )
+                    filas_crudas = carga_cruda.get("filas") or []
+                    if not isinstance(filas_crudas, list) or not all(
+                        isinstance(fila, dict) for fila in filas_crudas
+                    ):
+                        raise ValueError(
+                            f"Ese archivo trae filas de «{nombre_fuente}» con una "
+                            "forma que no encaja. No se ha importado nada."
+                        )
+                    filas = [_valor_de_archivo(fila) for fila in filas_crudas]
+                    total_filas += len(filas)
+                    cargas.append(
+                        (
+                            Carga(
+                                id=_nuevo_id(),
+                                fuente_id=fuente_id,
+                                fecha=self._fecha_de_archivo(
+                                    carga_cruda.get("fecha"),
+                                    f"una carga de «{nombre_fuente}»",
+                                    ahora,
+                                ),
+                                num_filas=len(filas),
+                                aviso_total=self._entero_de_archivo(
+                                    carga_cruda.get("aviso_total"),
+                                    f"los avisos de una carga de «{nombre_fuente}»",
+                                ),
+                            ),
+                            filas,
+                        )
+                    )
+            identidad = ""
+            if origen in ("api", "url") and detalle.get("direccion"):
+                identidad = f"{origen}|{str(detalle['direccion']).rstrip('/')}"
+            elif origen == "sheets" and detalle.get("hoja_id"):
+                identidad = f"sheets|{detalle['hoja_id']}|{detalle.get('pestana', '')}"
+            elif origen == "base_datos" and detalle.get("tabla"):
+                identidad = (
+                    f"bd|{detalle.get('tipo', '')}|{detalle.get('servidor', '')}|"
+                    f"{detalle.get('puerto') or ''}|{detalle.get('base_datos', '')}|"
+                    f"{detalle['tabla']}"
+                )
+            filas_ultima = cargas[-1][1] if cargas else []
+            huella = hashlib.sha256(
+                repr((nombre_fuente, [c.nombre for c in columnas], filas_ultima)).encode(
+                    "utf-8", "replace"
+                )
+            ).hexdigest()
+            try:
+                fuente = Fuente(
+                    id=fuente_id,
+                    proyecto_id=proyecto.id,
+                    nombre=nombre_fuente,
+                    tipo_archivo=str(cruda.get("tipo_archivo") or "csv"),
+                    huella_sha256=huella,
+                    columnas=columnas,
+                    creado_en=ahora,
+                    origen=str(origen),
+                    identidad=identidad,
+                    detalle=detalle,
+                )
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Ese archivo trae la fuente «{nombre_fuente}» con un origen "
+                    "o tipo que no encaja. No se ha importado nada."
+                ) from None
+            por_clave_fuente[clave] = fuente
+            fuentes.append((fuente, cargas))
+
+        nodos: list[Nodo] = []
+        por_clave_nodo: dict[str, Nodo] = {}
+        for crudo in self._lista_de_archivo(datos, "nodos", "los pasos del lienzo"):
+            if not isinstance(crudo, dict):
+                raise ValueError(
+                    "Ese archivo trae un paso del lienzo que no se entiende. "
+                    "No se ha importado nada."
+                )
+            clave = crudo.get("clave")
+            if not isinstance(clave, str) or not clave or clave in por_clave_nodo:
+                raise ValueError(
+                    "Ese archivo trae pasos con claves repetidas o vacías. No se ha importado nada."
+                )
+            tipo = crudo.get("tipo")
+            accion = crudo.get("accion")
+            if tipo == "accion":
+                if not existe_accion(accion):
+                    raise ValueError(
+                        f"Ese archivo trae un paso que esta versión no conoce: "
+                        f"«{accion}». Actualiza ETLMaster o quita ese paso del "
+                        "proyecto de origen y vuelve a exportarlo. "
+                        "No se ha importado nada."
+                    )
+            elif accion is not None:
+                raise ValueError(
+                    "Ese archivo trae un paso de fuente o salida con acción, "
+                    "y eso no encaja. No se ha importado nada."
+                )
+            fuente_clave = crudo.get("fuente_clave")
+            fuente_id = None
+            if fuente_clave is not None:
+                fuente_nodo = por_clave_fuente.get(str(fuente_clave))
+                if fuente_nodo is None:
+                    raise ValueError(
+                        "Ese archivo trae un paso de fuente que apunta a una "
+                        "fuente que no viene en el archivo. No se ha importado nada."
+                    )
+                fuente_id = fuente_nodo.id
+            parametros = crudo.get("parametros") or {}
+            if not isinstance(parametros, dict):
+                raise ValueError(
+                    "Ese archivo trae un paso con parámetros que no encajan. "
+                    "No se ha importado nada."
+                )
+            try:
+                nodo = Nodo(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto.id,
+                    tipo=str(tipo or ""),
+                    accion=accion,
+                    fuente_id=fuente_id,
+                    nombre=str(crudo.get("nombre") or ""),
+                    parametros=_sin_secretos(parametros),
+                    x=_coordenada(crudo.get("x")),
+                    y=_coordenada(crudo.get("y")),
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae un paso que no encaja: {error} No se ha importado nada."
+                ) from None
+            por_clave_nodo[clave] = nodo
+            nodos.append(nodo)
+        nodos, avisos_migracion = self._migrar_nodos(nodos)
+
+        conexiones: list[Conexion] = []
+        for cruda in self._lista_de_archivo(datos, "conexiones", "las conexiones"):
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una conexión que no se entiende. No se ha importado nada."
+                )
+            origen_nodo = por_clave_nodo.get(str(cruda.get("origen_clave")))
+            destino_nodo = por_clave_nodo.get(str(cruda.get("destino_clave")))
+            if origen_nodo is None or destino_nodo is None:
+                raise ValueError(
+                    "Ese archivo trae una conexión que apunta a un paso que "
+                    "no viene en el archivo. No se ha importado nada."
+                )
+            puerto = cruda.get("puerto") or 0
+            if isinstance(puerto, bool) or not isinstance(puerto, int):
+                raise ValueError(
+                    "Ese archivo trae una conexión con un puerto que no "
+                    "encaja. No se ha importado nada."
+                )
+            try:
+                conexiones.append(
+                    Conexion(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        origen_id=origen_nodo.id,
+                        destino_id=destino_nodo.id,
+                        salida=str(cruda.get("salida") or "correcta"),
+                        puerto=puerto,
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae una conexión que no encaja: {error} No se ha importado nada."
+                ) from None
+        try:
+            validar_flujo(nodos, conexiones)
+        except ValueError as error:
+            raise ValueError(
+                f"Ese archivo trae un flujo que no encaja: {error} No se ha importado nada."
+            ) from None
+
+        salidas: list[Salida] = []
+        por_clave_salida: dict[str, Salida] = {}
+        for cruda in self._lista_de_archivo(datos, "salidas", "las salidas"):
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una salida que no se entiende. No se ha importado nada."
+                )
+            clave = cruda.get("clave")
+            nodo_salida = por_clave_nodo.get(str(cruda.get("nodo_clave")))
+            if not isinstance(clave, str) or not clave or clave in por_clave_salida:
+                raise ValueError(
+                    "Ese archivo trae salidas con claves repetidas o vacías. "
+                    "No se ha importado nada."
+                )
+            if nodo_salida is None or nodo_salida.tipo != "salida":
+                raise ValueError(
+                    "Ese archivo trae una salida que no apunta a un paso de "
+                    "salida del lienzo. No se ha importado nada."
+                )
+            try:
+                salida = Salida(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto.id,
+                    nodo_id=nodo_salida.id,
+                    nombre=str(cruda.get("nombre") or nodo_salida.nombre),
+                    esquema=self._columnas_de_archivo(
+                        cruda.get("esquema"), f"la salida «{nodo_salida.nombre}»"
+                    ),
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae una salida que no encaja: {error} No se ha importado nada."
+                ) from None
+            por_clave_salida[clave] = salida
+            salidas.append(salida)
+
+        informes: list[Informe] = []
+        for crudo in self._lista_de_archivo(datos, "informes", "los informes"):
+            if not isinstance(crudo, dict):
+                raise ValueError(
+                    "Ese archivo trae un informe que no se entiende. No se ha importado nada."
+                )
+            salida_informe = por_clave_salida.get(str(crudo.get("salida_clave")))
+            if salida_informe is None:
+                raise ValueError(
+                    "Ese archivo trae un informe que apunta a una salida que "
+                    "no viene en el archivo. No se ha importado nada."
+                )
+            agrupar = crudo.get("agrupar") or []
+            if not isinstance(agrupar, list) or not all(
+                isinstance(campo, str) for campo in agrupar
+            ):
+                raise ValueError(
+                    "Ese archivo trae un informe con la agrupación que no "
+                    "encaja. No se ha importado nada."
+                )
+            parametros = crudo.get("parametros") or {}
+            if not isinstance(parametros, dict):
+                raise ValueError(
+                    "Ese archivo trae un informe con parámetros que no "
+                    "encajan. No se ha importado nada."
+                )
+            campo_medida = crudo.get("campo_medida")
+            try:
+                informes.append(
+                    Informe(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        salida_id=salida_informe.id,
+                        nombre=str(crudo.get("nombre") or ""),
+                        agrupar=tuple(agrupar),
+                        medida=str(crudo.get("medida") or "contar"),
+                        campo_medida=str(campo_medida) if campo_medida else None,
+                        creado_en=ahora,
+                        tipo=str(crudo.get("tipo") or "informe"),
+                        parametros=_sin_secretos(parametros),
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae un informe que no encaja: {error} No se ha importado nada."
+                ) from None
+
+        fuentes_sin_datos = [fuente.nombre for fuente, cargas in fuentes if not cargas]
+        avisos: list[str] = []
+        if con_datos and total_filas:
+            avisos.append(
+                f"El archivo lleva datos: {total_filas} "
+                f"{_plural(total_filas, 'fila', 'filas')} en total. "
+                "Se importarán tal cual llegaron."
+            )
+        elif con_datos:
+            avisos.append("El archivo dice llevar datos, pero no lleva ninguna fila.")
+        if fuentes_sin_datos:
+            lista = ", ".join(f"«{nombre}»" for nombre in fuentes_sin_datos)
+            avisos.append(
+                f"Habrá que volver a cargar los datos de: {lista}. "
+                "Quedan registradas con sus columnas, sin filas."
+            )
+        if any(fuente.origen in ("base_datos", "api") for fuente, _c in fuentes):
+            avisos.append(
+                "No viajan contraseñas ni claves: si una fuente era de base "
+                "de datos o de una API, te pedirá la clave al volver a cargarla."
+            )
+        if nombre_repetido:
+            avisos.append(
+                f"Ya hay un proyecto llamado «{nombre}»: se importará como "
+                f"«{nombre_final}», sin tocar el que ya tienes."
+            )
+        avisos.extend(avisos_migracion)
+        avisos.append(
+            "Al importarlo no se ejecutará nada: las salidas quedarán sin "
+            "ejecutar hasta que pulses «▶ Ejecutar transformación»."
+        )
+        return {
+            "nombre": nombre,
+            "descripcion": descripcion,
+            "nombre_final": nombre_final,
+            "con_datos": con_datos,
+            "proyecto": proyecto,
+            "fuentes": fuentes,
+            "nodos": nodos,
+            "conexiones": conexiones,
+            "salidas": salidas,
+            "informes": informes,
+            "total_filas": total_filas,
+            "avisos": avisos,
+        }
+
+    def revisar_importacion(self, contenido: bytes) -> dict:
+        """Revisa un archivo .etlmaster sin crear nada.
+
+        Args:
+            contenido: bytes del archivo subido.
+
+        Returns:
+            Dict {nombre, descripcion, con_datos, num_fuentes, num_pasos,
+            num_salidas, num_informes, total_filas, fuentes, avisos} para
+            la pantalla de revisión previa a importar.
+
+        Raises:
+            ValueError: en llano si el archivo no es un proyecto válido.
+        """
+        analisis = self._analizar_archivo_proyecto(contenido)
+        return {
+            "nombre": analisis["nombre"],
+            "descripcion": analisis["descripcion"],
+            "con_datos": analisis["con_datos"],
+            "num_fuentes": len(analisis["fuentes"]),
+            "num_pasos": sum(1 for nodo in analisis["nodos"] if nodo.tipo == "accion"),
+            "num_salidas": len(analisis["salidas"]),
+            "num_informes": len(analisis["informes"]),
+            "total_filas": analisis["total_filas"],
+            "fuentes": [fuente.nombre for fuente, _cargas in analisis["fuentes"]],
+            "avisos": analisis["avisos"],
+        }
+
+    @_con_cerrojo
+    def importar_proyecto(self, contenido: bytes) -> dict:
+        """Importa un archivo .etlmaster como proyecto nuevo.
+
+        Nunca sobrescribe (nombre repetido entra como «(importado)»),
+        remapea todos los ids y no ejecuta nada: sin ejecuciones y con
+        las salidas «sin ejecutar». Las fuentes sin datos quedan
+        registradas sin cargas, como al duplicar solo los pasos. Todo o
+        nada: la validación entera va antes de guardar.
+
+        Args:
+            contenido: bytes del archivo subido.
+
+        Returns:
+            Resumen de tarjeta del proyecto importado.
+
+        Raises:
+            ValueError: en llano si el archivo no es válido; no se crea
+                nada.
+        """
+        analisis = self._analizar_archivo_proyecto(contenido)
+        proyecto = analisis["proyecto"]
+        try:
+            self.repo.guardar_proyecto(proyecto)
+            for fuente, cargas in analisis["fuentes"]:
+                self.repo.guardar_fuente(fuente)
+                for carga, filas in cargas:
+                    self.repo.guardar_carga(carga, filas)
+            self.repo.guardar_flujo(proyecto.id, analisis["nodos"], analisis["conexiones"])
+            self.repo.guardar_salidas(proyecto.id, analisis["salidas"])
+            for informe in analisis["informes"]:
+                self.repo.guardar_informe(informe)
+        except Exception:
+            # Todo o nada también si falla al guardar: fuera lo a medias.
+            with contextlib.suppress(Exception):
+                self.repo.borrar_proyecto(proyecto.id)
+            raise
+        con_datos = analisis["con_datos"] and analisis["total_filas"] > 0
+        self.repo.registrar_actividad(
+            proyecto.id,
+            "Proyecto importado desde un archivo .etlmaster "
+            + ("con sus datos cargados." if con_datos else "solo con los pasos, sin datos.")
+            + " No se ha ejecutado nada.",
+            self._ahora(),
+        )
+        return self._resumen_proyecto(proyecto)
+
+    def listar_plantillas(self) -> list[dict]:
+        """Plantillas de preparación disponibles para empezar un proyecto.
+
+        Returns:
+            Lista de {id, nombre, descripcion, que_no_hace, pasos} con los
+            nombres visibles de los pasos que trae cada plantilla.
+        """
+        return [
+            {
+                "id": plantilla["id"],
+                "nombre": plantilla["nombre"],
+                "descripcion": plantilla["descripcion"],
+                "que_no_hace": plantilla["que_no_hace"],
+                "pasos": [nombre for _accion, nombre, _parametros in plantilla["pasos"]],
+            }
+            for plantilla in _definiciones_plantilla()
+        ]
+
+    @_con_cerrojo
+    def crear_proyecto_desde_plantilla(self, plantilla_id: str) -> dict:
+        """Crea un proyecto desde una plantilla, sin datos y sin ejecutar.
+
+        La fuente queda registrada con las columnas esperadas declaradas
+        y sin cargas; los pasos vienen hechos y conectados hasta la
+        salida. Nada precargado con filas: cargar el archivo y ejecutar
+        sigue siendo decisión de la persona.
+
+        Args:
+            plantilla_id: id de la plantilla elegida.
+
+        Returns:
+            Resumen de tarjeta del proyecto creado.
+
+        Raises:
+            ValueError: si la plantilla no existe.
+        """
+        plantilla = next((p for p in _definiciones_plantilla() if p["id"] == plantilla_id), None)
+        if plantilla is None:
+            raise ValueError("Esa plantilla no existe. Elige una de la lista de plantillas.")
+        ahora = self._ahora()
+        proyecto = Proyecto(
+            id=_nuevo_id(),
+            nombre=plantilla["nombre"],
+            creado_en=ahora,
+            descripcion=plantilla["descripcion"],
+        )
+        columnas = tuple(Columna(nombre, tipo) for nombre, tipo in plantilla["fuente"]["columnas"])
+        huella = hashlib.sha256(
+            repr((plantilla["fuente"]["nombre"], [c.nombre for c in columnas])).encode("utf-8")
+        ).hexdigest()
+        fuente = Fuente(
+            id=_nuevo_id(),
+            proyecto_id=proyecto.id,
+            nombre=plantilla["fuente"]["nombre"],
+            tipo_archivo="csv",
+            huella_sha256=huella,
+            columnas=columnas,
+            creado_en=ahora,
+            origen="archivo",
+            detalle={"plantilla": plantilla["id"]},
+        )
+        nodos = [
+            Nodo(
+                id=_nuevo_id(),
+                proyecto_id=proyecto.id,
+                tipo="fuente",
+                accion=None,
+                fuente_id=fuente.id,
+                nombre=fuente.nombre,
+                parametros={},
+                x=40.0,
+                y=40.0,
+            )
+        ]
+        for indice, (accion, nombre_paso, parametros) in enumerate(plantilla["pasos"]):
+            nodos.append(
+                Nodo(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto.id,
+                    tipo="accion",
+                    accion=accion,
+                    fuente_id=None,
+                    nombre=nombre_paso,
+                    parametros=parametros,
+                    x=float(340 + indice * 300),
+                    y=40.0,
+                )
+            )
+        nodo_salida = Nodo(
+            id=_nuevo_id(),
+            proyecto_id=proyecto.id,
+            tipo="salida",
+            accion=None,
+            fuente_id=None,
+            nombre=plantilla["salida"],
+            parametros={},
+            x=float(340 + len(plantilla["pasos"]) * 300),
+            y=40.0,
+        )
+        nodos.append(nodo_salida)
+        conexiones = [
+            Conexion(
+                id=_nuevo_id(),
+                proyecto_id=proyecto.id,
+                origen_id=anterior.id,
+                destino_id=siguiente.id,
+                salida="correcta",
+                puerto=0,
+            )
+            for anterior, siguiente in zip(nodos, nodos[1:], strict=False)
+        ]
+        validar_flujo(nodos, conexiones)
+        self.repo.guardar_proyecto(proyecto)
+        self.repo.guardar_fuente(fuente)
+        self.repo.guardar_flujo(proyecto.id, nodos, conexiones)
+        self.repo.guardar_salidas(
+            proyecto.id,
+            [
+                Salida(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto.id,
+                    nodo_id=nodo_salida.id,
+                    nombre=plantilla["salida"],
+                    esquema=(),
+                )
+            ],
+        )
+        self.repo.registrar_actividad(
+            proyecto.id,
+            f"Proyecto creado desde la plantilla «{plantilla['nombre']}». "
+            f"La fuente «{fuente.nombre}» está registrada sin datos: "
+            "carga tu archivo para empezar.",
+            ahora,
+        )
+        return self._resumen_proyecto(proyecto)
 
     # -- Fuentes: llegada en bruto ----------------------------------------
 
@@ -3813,6 +5114,7 @@ class Servicio:
                 "«3 · Trabajo»."
             )
         nombre = salida.nombre
+        constancia_antiguo = ""
         if vigencia["codigo"] != "actual":
             fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
             if not confirmar_antiguo:
@@ -3823,9 +5125,21 @@ class Servicio:
                     "confirma que quieres el resultado anterior con su fecha."
                 )
             nombre = f"{salida.nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
+            constancia_antiguo = (
+                f" Era el resultado anterior, del {fecha.strftime('%d/%m/%Y a las %H:%M')}, "
+                "descargado tras confirmarlo expresamente."
+            )
         tabla = self._resultado_nodo_desde_guardado(guardado).tabla
+        contenido = _ESCRITORES[formato](tabla)
+        num_filas = len(tabla.filas)
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Salida «{salida.nombre}» descargada en {formato.upper()} con "
+            f"{num_filas} {_plural(num_filas, 'fila', 'filas')}." + constancia_antiguo,
+            self._ahora(),
+        )
         return (
-            _ESCRITORES[formato](tabla),
+            contenido,
             _nombre_descarga(nombre, formato),
             _MIMES[formato],
         )

@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.7] - 2026-12-11
+
+Rediseño, fase 8: Proyectos completo e historial.
+
+### Añadido
+
+- **Historial del proyecto** desde el menú «⋯» de su tarjeta: línea
+  de tiempo en lenguaje llano con las ejecuciones (estado, alcance
+  completa o parcial, filas, errores y duración), las cargas de
+  cada fuente y la actividad registrada (descargas, exportaciones
+  a base de datos, copias de informe…). La descarga de una salida
+  queda registrada desde esta versión; nada se inventa para lo
+  anterior.
+- **Empezar desde una plantilla**, tercera puerta al crear: tres
+  plantillas con pasos hechos y sin datos (preparar facturas
+  vencidas, preparar clientes sin repetidos y preparar
+  inventario), cada una diciendo qué columnas espera y qué no
+  hace. La fuente queda registrada sin cargar y nada se ejecuta.
+- **Exportar e importar proyecto como archivo `.etlmaster`** para
+  compartir, copia de seguridad y cambio de equipo. Exportar, solo
+  con los pasos por defecto o con los datos cargados si se elige,
+  nunca con credenciales ni resultados ejecutados. Importar
+  enseña antes una revisión en lenguaje llano, nunca sobrescribe
+  un proyecto existente y nada se ejecuta al abrir lo importado.
+- La tarjeta enseña el alcance cuando la última ejecución fue
+  parcial y la papelera destaca la fecha de borrado definitivo.
+
 ## [0.8.6] - 2026-12-11
 
 Rediseño, fase 7: muestra configurable y ejecuciones parciales.

@@ -40,6 +40,12 @@ class ProyectoEntrada(BaseModel):
     descripcion: str = ""
 
 
+class PlantillaEntrada(BaseModel):
+    """Cuerpo de creación de proyecto desde una plantilla."""
+
+    plantilla_id: str
+
+
 class DuplicarProyectoEntrada(BaseModel):
     """Cuerpo de duplicado de proyecto."""
 
@@ -557,6 +563,47 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.post("/api/proyectos/ejemplo", status_code=201)
     def crear_proyecto_ejemplo() -> Any:
         return _a_jsonable(servicio.crear_proyecto_ejemplo())
+
+    @app.post("/api/proyectos/importar/revisar")
+    async def revisar_importacion(archivo: Annotated[UploadFile, File()]) -> Any:
+        """Revisa un .etlmaster sin crear nada; inválido es 400 en llano."""
+        try:
+            contenido = await _leer_subida(archivo)
+            return _a_jsonable(servicio.revisar_importacion(contenido))
+        except ValueError as error:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": str(error) or "Ese archivo no se ha podido revisar."},
+            )
+
+    @app.post("/api/proyectos/importar", status_code=201)
+    async def importar_proyecto(archivo: Annotated[UploadFile, File()]) -> Any:
+        """Importa un .etlmaster sin sobrescribir ni ejecutar nada."""
+        try:
+            contenido = await _leer_subida(archivo)
+            return _a_jsonable(servicio.importar_proyecto(contenido))
+        except ValueError as error:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": str(error) or "Ese archivo no se ha podido importar."},
+            )
+
+    @app.get("/api/plantillas")
+    def listar_plantillas() -> Any:
+        return _a_jsonable(servicio.listar_plantillas())
+
+    @app.post("/api/proyectos/desde-plantilla", status_code=201)
+    def crear_desde_plantilla(entrada: PlantillaEntrada) -> Any:
+        return _a_jsonable(servicio.crear_proyecto_desde_plantilla(entrada.plantilla_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/historial")
+    def historial_proyecto(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.historial_proyecto(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/exportar")
+    def exportar_proyecto(proyecto_id: str, con_datos: bool = False) -> Response:
+        datos, nombre, mime = servicio.exportar_proyecto(proyecto_id, con_datos)
+        return _respuesta_archivo(datos, nombre, mime)
 
     @app.put("/api/proyectos/{proyecto_id}")
     def renombrar_proyecto(proyecto_id: str, entrada: ProyectoEntrada) -> Any:

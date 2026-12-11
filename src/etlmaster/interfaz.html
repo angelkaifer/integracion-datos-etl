@@ -267,6 +267,30 @@ ul.limpia li:last-child{border-bottom:0}
 .puertas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:1rem;margin:.8rem 0}
 .puerta{margin:0}
 details.seccion-proyectos{margin:1rem 0}
+/* Proyectos completo (fase 8): plantillas, importar/exportar e historial */
+.acciones-proyectos{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
+.acciones-proyectos .ayuda{flex:1 1 260px;color:var(--tinta-suave)}
+.lista-plantillas{display:grid;gap:.8rem;margin:.8rem 0}
+.plantilla{border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.9rem;background:var(--fila-alt)}
+.plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
+.plantilla .que-no-hace{margin:.45rem 0}
+#dialogo-plantillas{max-width:720px}
+#dialogo-historial{max-width:780px}
+.resumen-revision{margin:.6rem 0;padding-left:1.15rem}
+.resumen-revision li{margin:.25rem 0}
+.lista-historial{list-style:none;padding:0 0 0 1.1rem;margin:.8rem 0 .4rem;
+  border-left:2px solid var(--linea)}
+.lista-historial li{position:relative;padding:.55rem 0 .55rem .6rem}
+.lista-historial li::before{content:"";position:absolute;left:calc(-1.1rem - 6px);
+  top:1rem;width:10px;height:10px;border-radius:50%;background:var(--flujo);
+  border:2px solid var(--superficie)}
+.lista-historial li.historial-carga::before{background:var(--familia-fuente-acento)}
+.lista-historial li.historial-actividad::before{background:var(--tinta-suave)}
+.historial-cabecera{display:flex;flex-wrap:wrap;gap:.35rem .7rem;align-items:baseline}
+.historial-cabecera .historial-fecha{color:var(--tinta-suave);margin-left:auto;
+  white-space:nowrap}
+.historial-detalle{color:var(--tinta-suave);margin:.2rem 0}
 details.seccion-proyectos>summary{font-size:1.1rem;color:var(--titulo)}
 
 /* Tarjetas de fuentes de la llegada */
@@ -798,7 +822,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 <main id="contenido" tabindex="-1">
   <!-- 1 · Proyectos -->
   <section class="etapa" id="etapa-proyectos">
-    <div class="titulo-con-ayuda"><h1>1 · Proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés." aria-label="Ayuda: Proyectos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>1 · Proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar, empieza desde una plantilla, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
     <div class="tarjeta">
       <h2>Crear un proyecto nuevo</h2>
       <form id="formulario-proyecto" class="franja-crear">
@@ -814,6 +838,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <button type="submit" class="boton">Crear proyecto</button>
       </form>
+      <div class="fila-botones acciones-proyectos">
+        <button type="button" class="boton secundario" id="boton-plantillas" hidden>Empezar desde una plantilla</button>
+        <button type="button" class="boton secundario" id="boton-importar"
+          aria-describedby="ayuda-importar">Importar proyecto…</button>
+        <input type="file" id="archivo-importar" accept=".etlmaster" hidden
+          aria-label="Archivo de proyecto .etlmaster a importar">
+        <span class="ayuda" id="ayuda-importar">¿Tienes un archivo
+          <span class="mono">.etlmaster</span> exportado de otro equipo?
+          Impórtalo: antes de crear nada verás qué lleva dentro.</span>
+      </div>
       <div class="mensaje" id="mensaje-proyecto" role="status"></div>
     </div>
     <div id="primera-vez" hidden>
@@ -828,6 +862,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <h3>Probar con un ejemplo</h3>
           <p class="suave">Un proyecto con datos ficticios de ventas y dos pasos hechos, para ver el recorrido entero sin tocar datos reales. Puedes borrarlo cuando quieras.</p>
           <div class="fila-botones"><button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button></div>
+        </div>
+        <div class="tarjeta puerta">
+          <h3>Empezar desde una plantilla</h3>
+          <p class="suave">Un proyecto con los pasos de un trabajo típico ya puestos en el lienzo, listo para traer tus datos y ajustarlo. Cada plantilla dice también qué no hace.</p>
+          <div class="lista-plantillas" id="plantillas-puerta" aria-live="polite">
+            <p class="suave">Cargando las plantillas…</p>
+          </div>
         </div>
       </div>
     </div>
@@ -853,6 +894,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </select>
       </div>
     </div>
+    <div class="mensaje" id="mensaje-lista-proyectos" role="status" tabindex="-1"></div>
     <div id="lista-proyectos"></div>
     <details class="seccion-proyectos" id="seccion-archivados" hidden>
       <summary>Archivados (<span id="num-archivados">0</span>)</summary>
@@ -1636,6 +1678,69 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
 </dialog>
 
+<dialog id="dialogo-plantillas" aria-labelledby="dialogo-plantillas-titulo">
+  <h2 id="dialogo-plantillas-titulo">Empezar desde una plantilla</h2>
+  <p class="suave">Elige una plantilla: se crea un proyecto nuevo con sus pasos
+    ya puestos en el lienzo, listo para traer tus datos. Podrás cambiarlo todo;
+    cada plantilla dice también qué no hace.</p>
+  <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
+  <div class="mensaje" id="mensaje-plantillas" role="status"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
+  </div>
+</dialog>
+
+<dialog id="dialogo-importar" aria-labelledby="dialogo-importar-titulo">
+  <h2 id="dialogo-importar-titulo">Revisar el proyecto a importar</h2>
+  <div id="revision-importar" aria-live="polite"></div>
+  <p class="suave">Todavía no se ha creado nada. Si lo importas, se creará un
+    proyecto nuevo con este contenido; tus proyectos actuales no se tocan.</p>
+  <div class="mensaje" id="mensaje-importar" role="status"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton" id="importar-confirmar">Importar</button>
+    <button type="button" class="boton secundario" id="importar-cancelar">Cancelar</button>
+  </div>
+</dialog>
+
+<dialog id="dialogo-exportar-proyecto" aria-labelledby="dialogo-exportar-titulo">
+  <h2 id="dialogo-exportar-titulo">Exportar proyecto</h2>
+  <p id="exportar-texto"></p>
+  <form id="formulario-exportar-proyecto">
+    <div class="campo">
+      <label><input type="radio" name="exportar-modo" value="solo-pasos" checked>
+        Solo los pasos, sin datos</label>
+      <p class="ayuda">El archivo lleva las fuentes registradas, el lienzo, las
+        salidas y los informes, pero ninguna fila. Al importarlo en otro
+        equipo, cada fuente se recarga cuando toque.</p>
+    </div>
+    <div class="campo">
+      <label><input type="radio" name="exportar-modo" value="con-datos">
+        Con los datos cargados</label>
+      <p class="ayuda">El archivo lleva también las filas cargadas de cada
+        fuente, tal cual están ahora.</p>
+    </div>
+    <div class="aviso-caja" id="exportar-aviso-datos" hidden>Atención: el
+      archivo llevará las filas de tus datos. Guárdalo y compártelo solo con
+      quien pueda ver esos datos.</div>
+    <p class="suave">Nunca se exportan contraseñas ni claves: no se guardan en
+      el proyecto.</p>
+    <div class="mensaje" id="mensaje-exportar-proyecto" role="status"></div>
+    <div class="fila-botones">
+      <button type="submit" class="boton" id="exportar-descargar">Descargar archivo</button>
+      <button type="button" class="boton secundario" id="exportar-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialogo-historial" aria-labelledby="dialogo-historial-titulo">
+  <h2 id="dialogo-historial-titulo">Historial del proyecto</h2>
+  <div id="contenido-historial" aria-live="polite"></div>
+  <div class="mensaje" id="mensaje-historial" role="status"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario" id="historial-cerrar">Cerrar</button>
+  </div>
+</dialog>
+
 <dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
   <h2 id="dialogo-ayuda-titulo">Ayuda</h2>
   <p id="dialogo-ayuda-descripcion"></p>
@@ -1987,17 +2092,24 @@ function tarjetaProyecto(p) {
   if (p.eliminado_en) {
     const definitivo = new Date(new Date(p.eliminado_en).getTime() + 30 * 86400000);
     html += '<p class="suave">En la papelera desde el ' + escapar(fechaLegible(p.eliminado_en)) +
-      "; se borra del todo el " + escapar(fechaLegible(definitivo.toISOString())) + ".</p>";
+      "; se borrará del todo el <strong>" +
+      escapar(fechaLegible(definitivo.toISOString())) +
+      "</strong> si no lo restauras antes.</p>";
     html += '<div class="fila-botones">' +
-      '<button type="button" class="boton" data-restaurar="' + escapar(p.id) + '">Restaurar</button>' +
+      '<button type="button" class="boton" data-restaurar="' + escapar(p.id) +
+      '" aria-label="Restaurar el proyecto ' + escapar(p.nombre) + '">Restaurar</button>' +
       '<button type="button" class="boton peligro" data-purgar="' + escapar(p.id) +
-      '" data-nombre="' + escapar(p.nombre) + '">Borrar del todo</button></div>';
+      '" data-nombre="' + escapar(p.nombre) +
+      '" aria-label="Borrar del todo el proyecto ' + escapar(p.nombre) +
+      ', sin vuelta atrás">Borrar del todo</button></div>';
   } else {
     const ultima = p.ultima_ejecucion;
     html += '<p class="suave">' + escapar(actividadLegible(p.ultima_actividad)) + " · " +
       (ultima
         ? escapar(ultima.etiqueta || "Ejecutado") + " " +
           escapar(fechaLegible(ultima.fecha)) +
+          (ultima.alcance && ultima.alcance.tipo && ultima.alcance.tipo !== "completa"
+            ? " · " + escapar(ultima.alcance.etiqueta || "parcial") : "") +
           (ultima.filas_salida !== null && ultima.filas_salida !== undefined
             ? " · " + plural(ultima.filas_salida, "fila", "filas") +
               (ultima.filas_error ? " · " + ultima.filas_error + " en error" : "")
@@ -2011,6 +2123,8 @@ function tarjetaProyecto(p) {
       '<button type="button" role="menuitem" data-accion="abrir">Abrir</button>' +
       '<button type="button" role="menuitem" data-accion="renombrar">Renombrar…</button>' +
       '<button type="button" role="menuitem" data-accion="duplicar">Duplicar…</button>' +
+      '<button type="button" role="menuitem" data-accion="historial">Historial…</button>' +
+      '<button type="button" role="menuitem" data-accion="exportar">Exportar proyecto…</button>' +
       '<button type="button" role="menuitem" data-accion="archivar">' +
       (p.archivado ? "Desarchivar" : "Archivar") + "</button>" +
       '<button type="button" role="menuitem" class="peligro-texto" data-accion="eliminar">Eliminar…</button>' +
@@ -2042,6 +2156,10 @@ function pintarProyectos() {
   const papelera = ordenar(proyectosCache.filter((p) => p.eliminado_en));
   const claseRejilla = "rejilla-proyectos" + (vista === "lista" ? " en-lista" : "");
   $("primera-vez").hidden = proyectosCache.length > 0;
+  /* La puerta de plantillas ya está en primera vez; fuera de ella, el
+     botón discreto junto a crear. */
+  $("boton-plantillas").hidden = proyectosCache.length === 0;
+  if (!proyectosCache.length) cargarPlantillasPuerta();
   $("barra-lista-proyectos").hidden = proyectosCache.length === 0;
   const lista = $("lista-proyectos");
   if (!proyectosCache.length) {
@@ -2122,14 +2240,14 @@ function conectarTarjetasProyecto() {
     menu.querySelectorAll("[data-accion]").forEach((opcion) =>
       opcion.addEventListener("click", () => {
         cerrarMenusProyecto();
-        accionProyecto(boton.dataset.menuProyecto, opcion.dataset.accion);
+        accionProyecto(boton.dataset.menuProyecto, opcion.dataset.accion, boton);
       }));
   });
 }
 document.addEventListener("click", (evento) => {
   if (!evento.target.closest(".menu-proyecto")) cerrarMenusProyecto();
 });
-async function accionProyecto(id, accion) {
+async function accionProyecto(id, accion, botonMenu) {
   const p = proyectosCache.find((x) => x.id === id);
   if (!p) return;
   proyectoEnMenu = p;
@@ -2151,6 +2269,22 @@ async function accionProyecto(id, accion) {
         plural(p.num_informes || 0, "informe", "informes") + ".";
       mensaje("mensaje-duplicar", "", "exito");
       $("dialogo-duplicar").showModal();
+      return;
+    }
+    if (accion === "historial") { await abrirHistorial(p, botonMenu); return; }
+    if (accion === "exportar") {
+      $("exportar-texto").textContent = "Se descargará un archivo .etlmaster con «" +
+        p.nombre + "» (" + plural(p.num_fuentes || 0, "fuente", "fuentes") + ", " +
+        plural(p.num_pasos || 0, "paso", "pasos") + ", " +
+        plural(p.num_salidas || 0, "salida", "salidas") + " y " +
+        plural(p.num_informes || 0, "informe", "informes") +
+        "), para guardarlo o importarlo en otro equipo.";
+      const soloPasos = document.querySelector(
+        'input[name="exportar-modo"][value="solo-pasos"]');
+      if (soloPasos) soloPasos.checked = true;
+      $("exportar-aviso-datos").hidden = true;
+      mensaje("mensaje-exportar-proyecto", "", "exito");
+      abrirDialogoProyecto("dialogo-exportar-proyecto", botonMenu);
       return;
     }
     if (accion === "archivar") {
@@ -2252,6 +2386,366 @@ $("puerta-ejemplo").addEventListener("click", async (evento) => {
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { evento.target.disabled = false; }
 });
+/* ---------- 1 · Proyectos completo (fase 8) ----------
+   Plantillas, importar/exportar .etlmaster e historial, contra el
+   contrato cerrado con el backend. Escape cierra cada diálogo (nativo)
+   y el foco vuelve al botón que lo abrió. */
+let focoRetornoDialogo = null;
+function abrirDialogoProyecto(idDialogo, focoRetorno) {
+  focoRetornoDialogo = focoRetorno || document.activeElement;
+  const dialogo = $(idDialogo);
+  if (!dialogo.open) dialogo.showModal();
+}
+for (const idDialogo of ["dialogo-plantillas", "dialogo-importar",
+    "dialogo-exportar-proyecto", "dialogo-historial"]) {
+  $(idDialogo).addEventListener("close", () => {
+    const destino = focoRetornoDialogo;
+    focoRetornoDialogo = null;
+    if (destino && destino.isConnected && !destino.hidden) destino.focus();
+  });
+}
+const numeroLegible = (n) => Number(n || 0).toLocaleString("es-ES");
+const pluralNumero = (n, singular, plural_) =>
+  numeroLegible(n) + " " + (Number(n) === 1 ? singular : plural_);
+function alcanceLegible(alcance) {
+  if (!alcance) return "";
+  if (typeof alcance === "object") {
+    if (alcance.tipo === "completa") return "Completa";
+    return alcance.etiqueta || "Parcial";
+  }
+  const texto = String(alcance).trim();
+  if (!texto) return "";
+  if (texto.toLowerCase() === "completa") return "Completa";
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+function duracionLegible(ms) {
+  const total = Number(ms);
+  if (!isFinite(total) || total < 0) return "";
+  if (total < 1000) return Math.round(total) + " ms";
+  if (total < 60000)
+    return (total / 1000).toLocaleString("es-ES",
+      { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " s";
+  const minutos = Math.floor(total / 60000);
+  const segundos = Math.round((total % 60000) / 1000);
+  return minutos + " min" + (segundos ? " " + segundos + " s" : "");
+}
+
+/* Plantillas: misma lista en la puerta de primera vez y en el diálogo. */
+let plantillasPuertaEstado = "sin-cargar"; /* sin-cargar | cargando | lista | error */
+function pintarPlantillas(contenedor, nivelTitulo, mensajeErrorId) {
+  return (plantillas) => {
+    if (!plantillas || !plantillas.length) {
+      contenedor.innerHTML =
+        '<p class="suave">Todavía no hay plantillas disponibles.</p>';
+      return;
+    }
+    contenedor.innerHTML = plantillas.map((plantilla) => {
+      const pasos = (plantilla.pasos || []).map((paso) =>
+        '<span class="chip">' + escapar(paso) + "</span>").join("");
+      return '<div class="plantilla">' +
+        "<" + nivelTitulo + ">" + escapar(plantilla.nombre) + "</" + nivelTitulo + ">" +
+        (plantilla.descripcion
+          ? '<p class="suave">' + escapar(plantilla.descripcion) + "</p>" : "") +
+        (pasos ? '<p><strong>Pasos:</strong> ' + pasos + "</p>" : "") +
+        (plantilla.que_no_hace
+          ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
+            escapar(plantilla.que_no_hace) + "</p>" : "") +
+        '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+        'data-plantilla="' + escapar(plantilla.id) +
+        '" aria-label="Usar la plantilla ' + escapar(plantilla.nombre) +
+        '">Usar esta plantilla</button></div></div>';
+    }).join("");
+    contenedor.querySelectorAll("[data-plantilla]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        crearDesdePlantilla(boton, mensajeErrorId)));
+  };
+}
+async function crearDesdePlantilla(boton, mensajeErrorId) {
+  boton.disabled = true;
+  try {
+    const proyecto = await apiJson("/api/proyectos/desde-plantilla", "POST",
+      { plantilla_id: boton.dataset.plantilla });
+    mensaje("mensaje-proyecto", "Proyecto creado desde la plantilla correctamente.",
+      "exito");
+    if ($("dialogo-plantillas").open) {
+      focoRetornoDialogo = null; /* Se abre el proyecto: el foco no vuelve atrás. */
+      $("dialogo-plantillas").close();
+    }
+    await cargarProyectos();
+    await abrirProyecto(proyecto.id);
+  } catch (error) {
+    mensaje(mensajeErrorId || "mensaje-proyecto", error.message, "fallo");
+    boton.disabled = false;
+  }
+}
+async function cargarPlantillasPuerta() {
+  if (plantillasPuertaEstado === "cargando" || plantillasPuertaEstado === "lista")
+    return;
+  plantillasPuertaEstado = "cargando";
+  const contenedor = $("plantillas-puerta");
+  try {
+    const plantillas = await api("/api/plantillas");
+    plantillasPuertaEstado = "lista";
+    pintarPlantillas(contenedor, "h4", "mensaje-proyecto")(plantillas);
+  } catch (error) {
+    plantillasPuertaEstado = "error";
+    contenedor.innerHTML = '<p class="suave">No se han podido cargar las ' +
+      "plantillas: " + escapar(error.message) + '</p>' +
+      '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+      'id="reintentar-plantillas">Reintentar</button></div>';
+    $("reintentar-plantillas").addEventListener("click", () => {
+      plantillasPuertaEstado = "sin-cargar";
+      contenedor.innerHTML = '<p class="suave">Cargando las plantillas…</p>';
+      cargarPlantillasPuerta();
+    });
+  }
+}
+let plantillasDialogoToken = 0;
+$("boton-plantillas").addEventListener("click", async (evento) => {
+  const token = ++plantillasDialogoToken;
+  mensaje("mensaje-plantillas", "", "exito");
+  $("plantillas-dialogo").innerHTML =
+    '<p class="suave">Cargando las plantillas…</p>';
+  abrirDialogoProyecto("dialogo-plantillas", evento.currentTarget);
+  try {
+    const plantillas = await api("/api/plantillas");
+    if (token !== plantillasDialogoToken || !$("dialogo-plantillas").open) return;
+    pintarPlantillas($("plantillas-dialogo"), "h3", "mensaje-plantillas")(plantillas);
+  } catch (error) {
+    if (token !== plantillasDialogoToken || !$("dialogo-plantillas").open) return;
+    $("plantillas-dialogo").innerHTML = "";
+    mensaje("mensaje-plantillas",
+      "No se han podido cargar las plantillas: " + error.message, "fallo");
+  }
+});
+$("plantillas-cerrar").addEventListener("click", () =>
+  $("dialogo-plantillas").close());
+
+/* Importar: revisar primero (no crea nada), importar solo al confirmar. */
+let archivoImportando = null;
+$("boton-importar").addEventListener("click", () => $("archivo-importar").click());
+$("archivo-importar").addEventListener("change", async (evento) => {
+  const archivo = evento.target.files && evento.target.files[0];
+  evento.target.value = ""; /* Permite volver a elegir el mismo archivo. */
+  if (!archivo) return;
+  if (!/\.etlmaster$/i.test(archivo.name)) {
+    mensaje("mensaje-proyecto", "Ese archivo no parece un proyecto de " +
+      "ETLMaster: elige un archivo .etlmaster exportado desde Proyectos.", "fallo");
+    return;
+  }
+  const boton = $("boton-importar");
+  boton.disabled = true;
+  try {
+    const datos = new FormData();
+    datos.append("archivo", archivo);
+    const revision = await api("/api/proyectos/importar/revisar",
+      { method: "POST", body: datos });
+    archivoImportando = archivo;
+    pintarRevisionImportar(revision);
+    mensaje("mensaje-importar", "", "exito");
+    abrirDialogoProyecto("dialogo-importar", boton);
+    $("importar-confirmar").focus();
+  } catch (error) {
+    archivoImportando = null;
+    mensaje("mensaje-proyecto",
+      "No se ha podido revisar el archivo: " + error.message, "fallo");
+  } finally { boton.disabled = false; }
+});
+function pintarRevisionImportar(revision) {
+  const fuentes = (revision.fuentes || []).map((nombre) =>
+    '<span class="chip">' + escapar(nombre) + "</span>").join("");
+  let html = "<p><strong>" + escapar(revision.nombre) + "</strong></p>";
+  if (revision.descripcion)
+    html += '<p class="suave">' + escapar(revision.descripcion) + "</p>";
+  html += '<ul class="resumen-revision">' +
+    "<li>" + pluralNumero(revision.num_fuentes || 0, "fuente", "fuentes") +
+      (fuentes ? ": " + fuentes : "") + "</li>" +
+    "<li>" + pluralNumero(revision.num_pasos || 0, "paso", "pasos") +
+      " en el lienzo</li>" +
+    "<li>" + pluralNumero(revision.num_salidas || 0, "salida", "salidas") + "</li>" +
+    "<li>" + pluralNumero(revision.num_informes || 0, "informe", "informes") + "</li>" +
+    "<li>" + (revision.con_datos
+      ? "Lleva los datos cargados: " +
+        pluralNumero(revision.total_filas || 0, "fila", "filas") + " en total."
+      : "No lleva filas: solo los pasos. Cada fuente se recargará cuando toque.") +
+    "</li></ul>";
+  const avisos = (revision.avisos || []).filter(Boolean);
+  if (avisos.length) {
+    html += '<div class="aviso-caja"><strong>Avisos:</strong><ul class="resumen-revision">' +
+      avisos.map((aviso) => "<li>" + escapar(aviso) + "</li>").join("") +
+      "</ul></div>";
+  }
+  $("revision-importar").innerHTML = html;
+}
+$("importar-cancelar").addEventListener("click", () => {
+  archivoImportando = null;
+  $("dialogo-importar").close();
+});
+$("dialogo-importar").addEventListener("close", () => { archivoImportando = null; });
+$("importar-confirmar").addEventListener("click", async (evento) => {
+  if (!archivoImportando) return;
+  evento.currentTarget.disabled = true;
+  try {
+    const datos = new FormData();
+    datos.append("archivo", archivoImportando);
+    const proyecto = await api("/api/proyectos/importar",
+      { method: "POST", body: datos });
+    focoRetornoDialogo = null; /* El foco va al mensaje junto a la lista. */
+    $("dialogo-importar").close();
+    $("buscar-proyecto").value = ""; /* Que la tarjeta nueva se vea. */
+    await cargarProyectos();
+    mensaje("mensaje-lista-proyectos",
+      "Proyecto importado correctamente: «" + proyecto.nombre + "».", "exito");
+    desplazarA($("mensaje-lista-proyectos"));
+    $("mensaje-lista-proyectos").focus();
+  } catch (error) {
+    mensaje("mensaje-importar",
+      "No se ha podido importar: " + error.message, "fallo");
+  } finally { evento.currentTarget.disabled = false; }
+});
+
+/* Exportar: descarga .etlmaster, solo pasos por defecto. */
+document.querySelectorAll('input[name="exportar-modo"]').forEach((radio) =>
+  radio.addEventListener("change", () => {
+    $("exportar-aviso-datos").hidden =
+      !document.querySelector('input[name="exportar-modo"][value="con-datos"]').checked;
+  }));
+$("exportar-cancelar").addEventListener("click", () =>
+  $("dialogo-exportar-proyecto").close());
+$("formulario-exportar-proyecto").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!proyectoEnMenu) return;
+  const conDatos = document.querySelector(
+    'input[name="exportar-modo"][value="con-datos"]').checked;
+  const boton = $("exportar-descargar");
+  boton.disabled = true;
+  try {
+    const respuesta = await fetch("/api/proyectos/" +
+      encodeURIComponent(proyectoEnMenu.id) +
+      "/exportar?con_datos=" + (conDatos ? "true" : "false"));
+    if (!respuesta.ok) {
+      const datos = await respuesta.json().catch(() => null);
+      const texto = datos && (datos.detalle || datos.detail);
+      throw new Error(texto && typeof texto === "string" ? texto
+        : "Algo ha fallado y no se ha descargado nada. Inténtalo de nuevo.");
+    }
+    const cabecera = respuesta.headers.get("Content-Disposition") || "";
+    const coincidencia = cabecera.match(/filename\*=UTF-8''([^;]+)/i) ||
+      cabecera.match(/filename="([^"]+)"/);
+    const nombre = coincidencia ? decodeURIComponent(coincidencia[1])
+      : proyectoEnMenu.nombre.replace(/[\\/:*?"<>|]+/g, "-") + ".etlmaster";
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(await respuesta.blob());
+    enlace.download = nombre;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+    $("dialogo-exportar-proyecto").close();
+    mensaje("mensaje-proyecto", "Proyecto exportado correctamente: se ha " +
+      "descargado «" + nombre + "»" +
+      (conDatos ? ", con los datos cargados." : ", solo con los pasos."), "exito");
+  } catch (error) {
+    mensaje("mensaje-exportar-proyecto",
+      "No se ha podido exportar: " + error.message, "fallo");
+  } finally { boton.disabled = false; }
+});
+
+/* Historial: ejecuciones, cargas y actividad en una línea de tiempo. */
+let historialToken = 0;
+async function abrirHistorial(p, botonMenu) {
+  const token = ++historialToken;
+  $("dialogo-historial-titulo").textContent = "Historial de «" + p.nombre + "»";
+  $("contenido-historial").innerHTML =
+    '<p class="suave">Cargando el historial…</p>';
+  mensaje("mensaje-historial", "", "exito");
+  abrirDialogoProyecto("dialogo-historial", botonMenu);
+  $("historial-cerrar").focus();
+  try {
+    const historial = await api("/api/proyectos/" +
+      encodeURIComponent(p.id) + "/historial");
+    if (token !== historialToken || !$("dialogo-historial").open) return;
+    pintarHistorial(historial);
+  } catch (error) {
+    if (token !== historialToken || !$("dialogo-historial").open) return;
+    $("contenido-historial").innerHTML = "";
+    mensaje("mensaje-historial",
+      "No se ha podido cargar el historial: " + error.message, "fallo");
+  }
+}
+$("historial-cerrar").addEventListener("click", () =>
+  $("dialogo-historial").close());
+function pintarHistorial(historial) {
+  const entradas = [];
+  for (const ejecucion of historial.ejecuciones || [])
+    entradas.push({ tipo: "ejecucion", fecha: ejecucion.fecha, datos: ejecucion });
+  for (const carga of historial.cargas || [])
+    entradas.push({ tipo: "carga", fecha: carga.fecha, datos: carga });
+  for (const actividad of historial.actividad || [])
+    entradas.push({ tipo: "actividad", fecha: actividad.fecha, datos: actividad });
+  if (!entradas.length) {
+    $("contenido-historial").innerHTML = "<p>Todavía no hay historial: " +
+      "ejecuta la transformación o carga datos y quedará registrado aquí.</p>";
+    return;
+  }
+  const instante = (fecha) => {
+    const valor = new Date(fecha).getTime();
+    return isNaN(valor) ? -Infinity : valor;
+  };
+  entradas.sort((a, b) => instante(b.fecha) - instante(a.fecha));
+  $("contenido-historial").innerHTML =
+    '<p class="suave">Lo más reciente primero.</p><ol class="lista-historial">' +
+    entradas.map((entrada) => {
+      const d = entrada.datos;
+      let distintivo = "Actividad";
+      let titulo = "";
+      let detalle = "";
+      if (entrada.tipo === "ejecucion") {
+        distintivo = "Ejecución";
+        titulo = d.etiqueta || d.estado || "Ejecución";
+        const partes = [];
+        if (d.estado && d.etiqueta && d.estado !== d.etiqueta) {
+          const estadoTexto = String(d.estado).replace(/_/g, " ");
+          partes.push(estadoTexto.charAt(0).toUpperCase() + estadoTexto.slice(1));
+        }
+        if (d.alcance) partes.push(alcanceLegible(d.alcance));
+        if (d.filas_salida !== null && d.filas_salida !== undefined)
+          partes.push(pluralNumero(d.filas_salida, "fila de salida",
+            "filas de salida"));
+        if (d.filas_error)
+          partes.push(pluralNumero(d.filas_error, "fila en error",
+            "filas en error"));
+        else if (d.filas_error === 0) partes.push("sin filas en error");
+        if (d.duracion_ms !== null && d.duracion_ms !== undefined &&
+            duracionLegible(d.duracion_ms))
+          partes.push("tardó " + duracionLegible(d.duracion_ms));
+        detalle = partes.join(" · ");
+        if (d.resumen) detalle = d.resumen + (detalle ? " " + detalle + "." : "");
+      } else if (entrada.tipo === "carga") {
+        distintivo = "Carga de datos";
+        titulo = d.fuente ? "Datos cargados de «" + d.fuente + "»"
+          : "Datos cargados";
+        const partes = [];
+        if (d.num_filas !== null && d.num_filas !== undefined)
+          partes.push(pluralNumero(d.num_filas, "fila", "filas") + " tal cual");
+        if (d.aviso_total)
+          partes.push(pluralNumero(d.aviso_total, "aviso", "avisos"));
+        else if (d.aviso_total === 0) partes.push("sin avisos");
+        detalle = partes.join(" · ");
+      } else {
+        titulo = d.texto || "Actividad";
+      }
+      return '<li class="historial-' + entrada.tipo + '">' +
+        '<div class="historial-cabecera"><span class="distintivo">' +
+        escapar(distintivo) + "</span><strong>" + escapar(titulo) + "</strong>" +
+        (entrada.fecha
+          ? '<span class="historial-fecha">' +
+            escapar(fechaLegible(entrada.fecha)) + "</span>" : "") +
+        "</div>" +
+        (detalle ? '<p class="historial-detalle">' + escapar(detalle) + "</p>" : "") +
+        "</li>";
+    }).join("") + "</ol>";
+}
 $("selector-proyecto").addEventListener("change", (evento) => {
   if (evento.target.value) abrirProyecto(evento.target.value);
 });
