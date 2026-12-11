@@ -37,7 +37,9 @@ codificaciones y 1.000.000 de filas.
   explicación en lenguaje llano en vez de traza técnica.
 - Exportar ODS de 100.000 filas pasa de ~33 s a ~0,7 s generando el
   XML directamente; arranque más rápido (pandas/numpy perezosos,
-  interfaz cacheada y gzip).
+  interfaz cacheada y gzip); XLSX grande en modo solo-escritura;
+  insertar en base de datos por lotes y actualizar leyendo las claves
+  una vez con UPDATE…CASE por lotes.
 
 ## [0.7.2] - 2026-12-11
 

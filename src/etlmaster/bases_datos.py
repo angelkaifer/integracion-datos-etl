@@ -1331,6 +1331,7 @@ def _escribir_con(
     columnas_destino: list[str] | None,
     fase: list[str],
     tabla_real: str | None = None,
+    ejecutar_filas: Any = None,
 ) -> dict:
     """Crea la tabla si falta y escribe el lote con un ejecutor dado.
 
@@ -1390,6 +1391,102 @@ def _escribir_con(
     tabla_sql = _citar_tabla(tipo_id, tabla_real or tabla, exacto=exacto)
     insertadas = 0
     actualizadas = 0
+    if modo == "insertar" and tipo_id not in ("oracle", "firebird"):
+        # Inserción por lotes con VALUES múltiples: una sentencia por
+        # cada ~500 filas en vez de una por fila. Oracle y Firebird no
+        # admiten esta forma y siguen fila a fila.
+        nombres_sql = ", ".join(citados[nombre] for nombre in nombres)
+        por_lote = max(1, min(500, 1900 // max(1, len(nombres))))
+        for inicio in range(0, len(filas), por_lote):
+            lote = filas[inicio : inicio + por_lote]
+            valores: list = []
+            grupos = []
+            for fila in lote:
+                marcas = []
+                for nombre in nombres:
+                    marcas.append(marcador(len(valores)))
+                    valores.append(fila.get(nombre))
+                grupos.append(f"({', '.join(marcas)})")
+            ejecutar(
+                f"INSERT INTO {tabla_sql} ({nombres_sql}) VALUES {', '.join(grupos)}",
+                valores,
+            )
+            insertadas += len(lote)
+        return {"insertadas": insertadas, "actualizadas": 0}
+    if modo == "actualizar" and ejecutar_filas is not None and columnas_destino is not None:
+        # Actualizar fila a fila con SELECT+UPDATE es cuadrático si la
+        # tabla destino no tiene índice en la clave (100.000 filas no
+        # terminaron en 180 s contra SQLite). Se leen las claves que ya
+        # están una sola vez, las nuevas se insertan por lotes y las
+        # existentes se actualizan con UPDATE ... CASE por lotes.
+        claves_sql = ", ".join(citados[nombre] for nombre in clave)
+        existentes = {
+            tuple(None if valor is None else str(valor) for valor in fila_clave)
+            for fila_clave in ejecutar_filas(f"SELECT {claves_sql} FROM {tabla_sql}", [])
+        }
+        resto = [nombre for nombre in nombres if nombre not in clave]
+        a_actualizar = []
+        a_insertar = []
+        for fila in filas:
+            clave_fila = tuple(
+                None if fila.get(nombre) is None else str(fila.get(nombre)) for nombre in clave
+            )
+            (a_actualizar if clave_fila in existentes else a_insertar).append(fila)
+        if resto:
+            por_lote = max(10, 1900 // max(1, len(clave) * 2 + len(resto)))
+            for inicio in range(0, len(a_actualizar), por_lote):
+                lote = a_actualizar[inicio : inicio + por_lote]
+                valores: list = []
+
+                def marca(valor: Any, _valores: list = valores) -> str:
+                    _valores.append(valor)
+                    return marcador(len(_valores) - 1)
+
+                cambios = []
+                for nombre in resto:
+                    casos = []
+                    for fila in lote:
+                        condicion = " AND ".join(
+                            f"{citados[c]} = {marca(fila.get(c))}" for c in clave
+                        )
+                        casos.append(f"WHEN {condicion} THEN {marca(fila.get(nombre))}")
+                    cambios.append(
+                        f"{citados[nombre]} = CASE {' '.join(casos)} ELSE {citados[nombre]} END"
+                    )
+                donde = " OR ".join(
+                    "(" + " AND ".join(f"{citados[c]} = {marca(fila.get(c))}" for c in clave) + ")"
+                    for fila in lote
+                )
+                ejecutar(f"UPDATE {tabla_sql} SET {', '.join(cambios)} WHERE {donde}", valores)
+        actualizadas = len(a_actualizar)
+        if a_insertar:
+            if tipo_id in ("oracle", "firebird"):
+                for fila in a_insertar:
+                    nombres_sql = ", ".join(citados[nombre] for nombre in nombres)
+                    marcas = ", ".join(marcador(indice) for indice in range(len(nombres)))
+                    ejecutar(
+                        f"INSERT INTO {tabla_sql} ({nombres_sql}) VALUES ({marcas})",
+                        [fila.get(nombre) for nombre in nombres],
+                    )
+            else:
+                nombres_sql = ", ".join(citados[nombre] for nombre in nombres)
+                por_lote = max(1, min(500, 1900 // max(1, len(nombres))))
+                for inicio in range(0, len(a_insertar), por_lote):
+                    lote = a_insertar[inicio : inicio + por_lote]
+                    valores = []
+                    grupos = []
+                    for fila in lote:
+                        marcas = []
+                        for nombre in nombres:
+                            marcas.append(marcador(len(valores)))
+                            valores.append(fila.get(nombre))
+                        grupos.append(f"({', '.join(marcas)})")
+                    ejecutar(
+                        f"INSERT INTO {tabla_sql} ({nombres_sql}) VALUES {', '.join(grupos)}",
+                        valores,
+                    )
+            insertadas = len(a_insertar)
+        return {"insertadas": insertadas, "actualizadas": actualizadas}
     for fila in filas:
         if modo == "actualizar":
             condiciones = []
@@ -1536,6 +1633,10 @@ def _escribir_pyodbc(
                 return fila[0] if fila else 0
             return None
 
+        def ejecutar_filas(sql: str, valores: list) -> list[tuple]:
+            cursor.execute(sql, valores)
+            return [tuple(fila) for fila in cursor.fetchall()]
+
         resultado = _escribir_con(
             ejecutar,
             lambda _indice: "?",
@@ -1547,6 +1648,7 @@ def _escribir_pyodbc(
             clave,
             columnas_destino,
             fase,
+            ejecutar_filas=ejecutar_filas,
         )
         conexion.commit()
         return resultado
@@ -1695,6 +1797,10 @@ def escribir_tabla_bd(
                     resultado = conexion.execute(text(sql), parametros)
                     return resultado.scalar() if sql.startswith("SELECT") else None
 
+                def ejecutar_filas(sql: str, valores: list) -> list[tuple]:
+                    parametros = {f"p{indice}": valor for indice, valor in enumerate(valores)}
+                    return [tuple(fila) for fila in conexion.execute(text(sql), parametros)]
+
                 return _escribir_con(
                     ejecutar,
                     lambda indice: f":p{indice}",
@@ -1707,6 +1813,7 @@ def escribir_tabla_bd(
                     columnas_destino,
                     fase,
                     tabla_real=tabla_real,
+                    ejecutar_filas=ejecutar_filas,
                 )
         finally:
             motor.dispose()

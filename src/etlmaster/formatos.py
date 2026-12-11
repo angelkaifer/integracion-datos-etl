@@ -561,6 +561,30 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
     from openpyxl.styles import Font
 
     columnas = _nombres_tabla(tabla)
+    if len(tabla.filas) > 5000:
+        # Modo solo-escritura: la mitad de tiempo y memoria con tablas
+        # grandes, a cambio de perder negrita y anchos de columna.
+        from openpyxl.cell import WriteOnlyCell
+
+        libro_grande = Workbook(write_only=True)
+        hoja_grande = libro_grande.create_sheet("Datos")
+        hoja_grande.append(columnas)
+        for fila in tabla.filas:
+            celdas = []
+            for columna in columnas:
+                valor = fila.get(columna)
+                if isinstance(valor, bool):
+                    valor = "sí" if valor else "no"
+                if isinstance(valor, str) and valor.startswith("="):
+                    celda = WriteOnlyCell(hoja_grande, value=valor)
+                    celda.data_type = "s"  # texto, no fórmula ejecutable
+                    celdas.append(celda)
+                else:
+                    celdas.append(valor)
+            hoja_grande.append(celdas)
+        destino_grande = io.BytesIO()
+        libro_grande.save(destino_grande)
+        return destino_grande.getvalue()
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Datos"
