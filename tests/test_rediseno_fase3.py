@@ -416,7 +416,7 @@ def test_nodo_accion_errores_previos_solo_en_aviso(cliente, escenario):
     panel = cliente.get(url).json()
     assert panel["nombre"] == "Recortar"
     assert "Después de «datos.csv»" in panel["origen"]
-    assert "Recortar espacios" in panel["origen"]
+    assert "Limpiar espacios" in panel["origen"]
     assert panel["total"] == 4 and panel["total_general"] == 4
     assert panel["total_filas_error"] == 0
     assert panel["total_filas_error_general"] == 0

@@ -179,7 +179,7 @@ def test_interfaz_guion_074(cliente):
     assert 'id="panel-nodo"' not in pagina
     # Eliminar desde el menú contextual pide confirmación.
     assert 'op === "eliminar"' in pagina
-    assert "¿Seguro que quieres eliminar el nodo" in pagina
+    assert "¿Seguro que quieres eliminar el paso" in pagina
     # Ayuda con clic derecho en el panel superior de pasos.
     assert "abrirAyudaAccion(accionDe(boton.dataset.accion), boton)" in pagina
     # Nodos nuevos en rejilla visible y lienzo a todo el ancho (fase 5:

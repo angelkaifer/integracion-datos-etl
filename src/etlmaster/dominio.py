@@ -588,11 +588,12 @@ class Conexion:
             origen_id: nodo del que sale.
             destino_id: nodo al que llega.
             salida: ``correcta`` (filas buenas) o ``error`` (filas con errores).
-            puerto: entrada del destino: 0 principal, 1 secundaria.
+            puerto: entrada del destino: 0 principal, 1 secundaria y siguientes
+                al apilar varias tablas (hasta 11).
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
-            ValueError: si la salida no existe o el puerto no es 0 o 1.
+            ValueError: si la salida no existe o el puerto sale de 0 a 11.
         """
         self.id = id
         self.proyecto_id = proyecto_id
@@ -648,12 +649,12 @@ class Conexion:
 
     @property
     def puerto(self) -> int:
-        """Entrada del destino: 0 principal, 1 secundaria."""
+        """Entrada del destino: 0 principal, 1 secundaria, hasta 11 apilando."""
         return self._puerto
 
     @puerto.setter
     def puerto(self, valor: int) -> None:
-        self._puerto = validar_entero(valor, "puerto", minimo=0, maximo=1)
+        self._puerto = validar_entero(valor, "puerto", minimo=0, maximo=11)
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Conexion) and self._id == otro._id

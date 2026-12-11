@@ -7,17 +7,34 @@ Los descartes avisados van en ``descartadas`` con su aviso en lenguaje llano.
 """
 
 import ast
+import calendar
 import copy
 import math
 import re
 import unicodedata
 from collections.abc import Callable
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
-from .tipos import TIPOS, Columna, Tabla, Valor, convertir, encaja, es_vacio, nombre_visible_tipo
+from .tipos import (
+    TIPOS,
+    Columna,
+    Tabla,
+    Valor,
+    convertir,
+    encaja,
+    es_correo_valido,
+    es_vacio,
+    nombre_visible_tipo,
+)
 
-GRUPOS = ("Limpieza", "Uniones", "Operaciones")
+GRUPOS = ("Limpiar", "Unir tablas", "Operaciones")
+
+# Fecha de negocio de «hoy»: la de España, no la del servidor (UTC), para
+# que una factura no pase a vencida a la una de la madrugada.
+ZONA_NEGOCIO = ZoneInfo("Europe/Madrid")
 
 
 class FilaError:
@@ -140,7 +157,7 @@ def _parametro(
     etiqueta: str,
     tipo: str,
     *,
-    opciones: list[str] | None = None,
+    opciones: list | None = None,
     por_defecto: object = None,
     ayuda: str | None = None,
     tipos_columna: list[str] | None = None,
@@ -167,8 +184,14 @@ def _accion(
     icono: str,
     num_entradas: int,
     parametros: list[dict],
+    *,
+    retirada: bool = False,
 ) -> dict:
-    """Entrada del catálogo de acciones."""
+    """Entrada del catálogo de acciones.
+
+    Una acción retirada ya no sale en el menú, pero sigue ejecutándose
+    para que los flujos guardados que la usan den el mismo resultado.
+    """
     return {
         "id": id_,
         "grupo": grupo,
@@ -178,54 +201,83 @@ def _accion(
         "icono": icono,
         "num_entradas": num_entradas,
         "parametros": parametros,
+        "retirada": retirada,
     }
 
 
+def _opciones(*pares: tuple[str, str]) -> list[dict]:
+    """Opciones de un desplegable con valor interno y etiqueta llana."""
+    return [{"valor": valor, "etiqueta": etiqueta} for valor, etiqueta in pares]
+
+
+_OPCIONES_OPERADOR = _opciones(
+    ("igual", "es igual a"),
+    ("distinto", "es distinto de"),
+    ("contiene", "contiene"),
+    ("no_contiene", "no contiene"),
+    ("empieza", "empieza por"),
+    ("termina", "termina en"),
+    ("mayor", "es mayor que"),
+    ("menor", "es menor que"),
+    ("mayor_igual", "es mayor o igual que"),
+    ("menor_igual", "es menor o igual que"),
+    ("vacio", "está vacío"),
+    ("no_vacio", "no está vacío"),
+)
+
+
 _CATALOGO: tuple[dict, ...] = (
-    # --- Limpieza ---
+    # --- Limpiar (12) ---
     _accion(
-        "recortar_espacios",
-        "Limpieza",
-        "Recortar espacios",
-        "Quita los espacios de los extremos de los textos.",
-        "« Lucía Fernández » pasa a «Lucía Fernández».",
-        "✂",
+        "filtrar",
+        "Limpiar",
+        "Filtrar filas",
+        "Se queda solo con las filas que cumplen las condiciones que digas. "
+        "Cada condición puede comparar contra un valor escrito, contra otra "
+        "columna, contra hoy o contra vacío; «es distinto de» nunca se queda "
+        "con las filas vacías.",
+        "Facturas con vencimiento antes de hoy y sin fecha de cobro.",
+        "⏷",
         1,
         [
             _parametro(
-                "columna",
-                "Columna",
-                "columna",
+                "condiciones",
+                "Condiciones",
+                "condiciones",
+                ayuda="Una o varias condiciones: columna, condición y valor "
+                "escrito, otra columna, hoy o vacío.",
+            ),
+            _parametro(
+                "conjuncion",
+                "Deben cumplirse",
+                "seleccion",
+                opciones=_opciones(("todas", "todas las condiciones"), ("alguna", "alguna")),
                 por_defecto="todas",
-                ayuda="Elige «todas» para recortar todas las columnas.",
-            )
+            ),
+            _parametro("columna", "Columna (una sola condición)", "columna"),
+            _parametro(
+                "operador",
+                "Condición",
+                "seleccion",
+                opciones=_OPCIONES_OPERADOR,
+                por_defecto="igual",
+            ),
+            _parametro(
+                "valor",
+                "Valor",
+                "texto",
+                por_defecto="",
+                ayuda="No hace falta si la condición es «está vacío» o «no está vacío».",
+            ),
         ],
     ),
     _accion(
-        "mayusculas",
-        "Limpieza",
-        "Pasar a mayúsculas",
-        "Pasa los textos de una columna a mayúsculas.",
-        "«web» pasa a «WEB».",
-        "AA",
-        1,
-        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
-    ),
-    _accion(
-        "minusculas",
-        "Limpieza",
-        "Pasar a minúsculas",
-        "Pasa los textos de una columna a minúsculas.",
-        "«JUAN@EJEMPLO.COM» pasa a «juan@ejemplo.com».",
-        "aa",
-        1,
-        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
-    ),
-    _accion(
         "quitar_duplicados",
-        "Limpieza",
+        "Limpiar",
         "Quitar repetidos",
-        "Deja una sola fila de cada grupo de filas repetidas.",
+        "Deja una sola fila de cada grupo de filas repetidas. Las filas con "
+        "la clave vacía no se consideran repetidas entre sí: dos clientes "
+        "sin NIF no son el mismo cliente.",
         "La misma compra repetida dos veces queda una sola vez.",
         "⧉",
         1,
@@ -240,7 +292,7 @@ _CATALOGO: tuple[dict, ...] = (
     ),
     _accion(
         "quitar_filas_vacias",
-        "Limpieza",
+        "Limpiar",
         "Quitar filas vacías",
         "Quita las filas que no tienen ningún dato.",
         "La fila «,,,,,,» desaparece.",
@@ -250,45 +302,37 @@ _CATALOGO: tuple[dict, ...] = (
     ),
     _accion(
         "quitar_filas_con_celdas_vacias",
-        "Limpieza",
-        "Quitar filas con celdas vacías",
-        "Quita las filas que tienen alguna celda vacía en las columnas "
-        "elegidas. Una celda está vacía si no tiene valor o solo tiene "
-        "espacios. A diferencia de «Quitar filas vacías», basta con que "
-        "falle una celda, aunque el resto de la fila tenga datos.",
-        "La fila de Ana, sin teléfono, desaparece; la de Lucía, completa, se queda.",
+        "Limpiar",
+        "Quitar filas incompletas",
+        "Quita las filas que tienen alguna celda vacía en las columnas que "
+        "marques. Una celda está vacía si no tiene valor o solo tiene "
+        "espacios. Si no marcas ninguna columna no se quita nada: nunca se "
+        "borra por defecto.",
+        "Si marcas «telefono», la fila de Ana, sin teléfono, desaparece; "
+        "la de Lucía, completa, se queda.",
         "⌫",
         1,
         [
             _parametro(
                 "columnas",
-                "Columnas a comprobar",
+                "Columnas que no pueden estar vacías",
                 "columnas",
-                ayuda="Vacío: se comprueban todas las columnas.",
+                ayuda="Marca las columnas obligatorias. Sin marcar ninguna, "
+                "no se quita ninguna fila.",
             )
         ],
     ),
     _accion(
-        "quitar_filas_con_errores",
-        "Limpieza",
-        "Quitar filas con errores",
-        "Descarta las filas con valores que no encajan con el tipo de su "
-        "columna, en vez de mandarlas a la salida de error.",
-        "La fila con el importe «NO ES UN NÚMERO» se descarta y se cuenta.",
-        "⚠",
-        1,
-        [],
-    ),
-    _accion(
         "cambiar_tipo",
-        "Limpieza",
+        "Limpiar",
         "Cambiar el tipo",
-        "Convierte los valores de una columna a otro tipo. Las filas que no "
-        "se puedan convertir van a la salida de error.",
+        "Convierte los valores de una o varias columnas a otro tipo. Las "
+        "filas que no se puedan convertir van a la salida de error.",
         "«05/02/2026» pasa a la fecha «2026-02-05».",
         "⇄",
         1,
         [
+            _parametro("columnas", "Columnas", "columnas", ayuda="Puedes marcar varias."),
             _parametro("columna", "Columna", "columna"),
             _parametro(
                 "tipo_nuevo", "Tipo nuevo", "seleccion", opciones=list(TIPOS), por_defecto="texto"
@@ -296,55 +340,44 @@ _CATALOGO: tuple[dict, ...] = (
         ],
     ),
     _accion(
-        "rellenar_vacios",
-        "Limpieza",
-        "Rellenar vacíos",
-        "Rellena las celdas vacías de una columna con un valor fijo o con el "
-        "valor anterior o siguiente.",
-        "El teléfono vacío se rellena con «sin teléfono».",
-        "✎",
+        "recortar_espacios",
+        "Limpiar",
+        "Limpiar espacios",
+        "Quita los espacios de los extremos, deja un solo espacio entre "
+        "palabras, o las dos cosas, en las columnas que marques.",
+        "«  Lucía  Fernández » pasa a «Lucía Fernández».",
+        "✂",
         1,
         [
-            _parametro("columna", "Columna", "columna"),
             _parametro(
-                "modo",
-                "Cómo rellenar",
-                "seleccion",
-                opciones=["valor_fijo", "anterior", "siguiente"],
-                por_defecto="valor_fijo",
+                "columnas",
+                "Columnas",
+                "columnas",
+                ayuda="Puedes marcar varias. Sin marcar ninguna se limpian todas.",
             ),
             _parametro(
-                "valor",
-                "Valor fijo",
-                "texto",
-                por_defecto="",
-                ayuda="Solo si rellenas con un valor fijo.",
+                "columna",
+                "Columna",
+                "columna",
+                por_defecto="todas",
+                ayuda="Elige «todas» para limpiar todas las columnas.",
+            ),
+            _parametro(
+                "modo",
+                "Qué espacios limpiar",
+                "seleccion",
+                opciones=_opciones(
+                    ("extremos", "los de los extremos"),
+                    ("dobles", "los dobles entre palabras"),
+                    ("ambos", "los dos"),
+                ),
+                por_defecto="extremos",
             ),
         ],
     ),
     _accion(
-        "quitar_espacios_dobles",
-        "Limpieza",
-        "Quitar espacios dobles",
-        "Deja un solo espacio entre palabras en una columna.",
-        "«Ana  Torres» pasa a «Ana Torres».",
-        "␣",
-        1,
-        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
-    ),
-    _accion(
-        "quitar_acentos",
-        "Limpieza",
-        "Quitar acentos",
-        "Quita acentos y diéresis de una columna. La ñ se conserva.",
-        "«José» pasa a «Jose» y «niño» se queda «niño».",
-        "á",
-        1,
-        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
-    ),
-    _accion(
         "buscar_reemplazar",
-        "Limpieza",
+        "Limpiar",
         "Buscar y reemplazar",
         "Cambia cada aparición de un texto por otro en una columna.",
         "Buscar «S.A.» y poner «SL»: «Acme S.A.» pasa a «Acme SL».",
@@ -357,8 +390,800 @@ _CATALOGO: tuple[dict, ...] = (
         ],
     ),
     _accion(
+        "rellenar_vacios",
+        "Limpiar",
+        "Rellenar vacíos",
+        "Rellena las celdas vacías de una o varias columnas con un valor "
+        "fijo o con el valor anterior o siguiente de cada columna.",
+        "El teléfono vacío se rellena con «sin teléfono».",
+        "✎",
+        1,
+        [
+            _parametro("columnas", "Columnas", "columnas", ayuda="Puedes marcar varias."),
+            _parametro("columna", "Columna", "columna"),
+            _parametro(
+                "modo",
+                "Cómo rellenar",
+                "seleccion",
+                opciones=_opciones(
+                    ("valor_fijo", "con un valor fijo"),
+                    ("anterior", "con el valor de arriba"),
+                    ("siguiente", "con el valor de abajo"),
+                ),
+                por_defecto="valor_fijo",
+            ),
+            _parametro(
+                "valor",
+                "Valor fijo",
+                "texto",
+                por_defecto="",
+                ayuda="Solo si rellenas con un valor fijo.",
+            ),
+        ],
+    ),
+    _accion(
+        "mayusculas",
+        "Limpiar",
+        "Poner mayúsculas o minúsculas",
+        "Pasa los textos de una o varias columnas a mayúsculas, a "
+        "minúsculas o con la primera letra de cada palabra en mayúscula "
+        "(las partículas «de», «la», «y»… quedan en minúscula y «S.L.» o "
+        "«S.A.» se respetan).",
+        "«LUCÍA DE LA CRUZ S.L.» capitalizado pasa a «Lucía de la Cruz S.L.».",
+        "Aa",
+        1,
+        [
+            _parametro(
+                "columnas",
+                "Columnas",
+                "columnas",
+                tipos_columna=["texto", "email", "url"],
+                ayuda="Puedes marcar varias.",
+            ),
+            _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
+            _parametro(
+                "modo",
+                "Cómo ponerlas",
+                "seleccion",
+                opciones=_opciones(
+                    ("mayusculas", "TODO EN MAYÚSCULAS"),
+                    ("minusculas", "todo en minúsculas"),
+                    ("capitalizar", "Primera Letra De Cada Palabra"),
+                ),
+                por_defecto="mayusculas",
+            ),
+        ],
+    ),
+    _accion(
+        "quitar_acentos",
+        "Limpiar",
+        "Quitar acentos",
+        "Quita acentos y diéresis de una o varias columnas. La ñ se "
+        "conserva. Úsalo para cruzar datos, no para el nombre legal.",
+        "«José» pasa a «Jose» y «niño» se queda «niño».",
+        "á",
+        1,
+        [
+            _parametro(
+                "columnas",
+                "Columnas",
+                "columnas",
+                tipos_columna=["texto", "email", "url"],
+                ayuda="Puedes marcar varias.",
+            ),
+            _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
+        ],
+    ),
+    _accion(
+        "quitar_filas_con_errores",
+        "Limpiar",
+        "Quitar filas con errores",
+        "Descarta las filas con valores que no encajan con el tipo de su "
+        "columna, en vez de mandarlas a la salida de error.",
+        "La fila con el importe «NO ES UN NÚMERO» se descarta y se cuenta.",
+        "⚠",
+        1,
+        [],
+    ),
+    _accion(
+        "comprobar_datos",
+        "Limpiar",
+        "Comprobar datos",
+        "Comprueba que una columna sea un NIF, NIE, IBAN, correo, teléfono "
+        "o código postal válido, con su letra o dígito de control cuando "
+        "lo tiene. Nunca borra nada: marca cada fila en una columna nueva "
+        "o manda las malas a la salida de error con el motivo. Una celda "
+        "vacía no es un error: al marcar queda vacía y al mandar a error "
+        "se queda en la salida buena.",
+        "El NIF «12345678Z» es válido y «12345678A» queda marcado como no.",
+        "✓",
+        1,
+        [
+            _parametro("columna", "Columna a comprobar", "columna"),
+            _parametro(
+                "comprobacion",
+                "Qué comprobar",
+                "seleccion",
+                opciones=_opciones(
+                    ("nif", "NIF (DNI o de empresa)"),
+                    ("nie", "NIE"),
+                    ("iban", "IBAN"),
+                    ("correo", "correo"),
+                    ("telefono", "teléfono español"),
+                    ("codigo_postal", "código postal"),
+                ),
+                por_defecto="nif",
+            ),
+            _parametro(
+                "modo",
+                "Qué hacer con los que no valen",
+                "seleccion",
+                opciones=_opciones(
+                    ("marcar", "marcarlos en una columna nueva"),
+                    ("error", "mandarlos a la salida de error"),
+                ),
+                por_defecto="marcar",
+            ),
+            _parametro(
+                "nueva_columna",
+                "Nombre de la columna de marca",
+                "texto",
+                por_defecto="",
+                ayuda="Solo al marcar. Vacío: «<columna> es válido».",
+            ),
+        ],
+    ),
+    # --- Unir tablas (4) ---
+    _accion(
+        "unir_tablas",
+        "Unir tablas",
+        "Unir dos tablas",
+        "Junta dos tablas por una o varias claves comunes: a cada fila de "
+        "la principal le añade los datos de la secundaria que coincidan. "
+        "Las claves vacías nunca coinciden entre sí. En modo conciliar "
+        "empareja uno a uno importes iguales con el signo contrario, con "
+        "tolerancia de días y de céntimos, y añade la columna «está en»; "
+        "un cobro que paga varias facturas a la vez no se empareja solo: "
+        "hay que repartirlo antes.",
+        "Pedidos con el nombre del cliente, uniendo por el correo; o el "
+        "banco contra la contabilidad en modo conciliar.",
+        "⇋",
+        2,
+        [
+            _parametro(
+                "claves",
+                "Claves que deben coincidir",
+                "claves",
+                ayuda="Parejas de columnas, una de cada tabla. Deben coincidir todas.",
+            ),
+            _parametro("clave_principal", "Clave en la tabla principal", "columna"),
+            _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
+            _parametro(
+                "modo",
+                "Qué filas se quedan",
+                "seleccion",
+                opciones=_opciones(
+                    ("conservar_todas_principal", "todas las de la principal"),
+                    ("conservar_todas_secundaria", "todas las de la secundaria"),
+                    ("conservar_todas_ambas", "todas las de las dos"),
+                    ("solo_coinciden", "solo las que coinciden en las dos"),
+                    (
+                        "solo_sin_coincidencia_principal",
+                        "solo las de la principal sin coincidencia",
+                    ),
+                    (
+                        "solo_sin_coincidencia_secundaria",
+                        "solo las de la secundaria sin coincidencia",
+                    ),
+                    ("conciliar", "conciliar (importe con signo contrario, uno a uno)"),
+                ),
+                por_defecto="conservar_todas_principal",
+            ),
+            _parametro(
+                "conciliar",
+                "Modo conciliar",
+                "si_no",
+                por_defecto=False,
+                ayuda="Empareja uno a uno por importe con el signo contrario. "
+                "Un cobro que paga varias facturas queda fuera.",
+            ),
+            _parametro(
+                "columna_importe_principal",
+                "Importe en la principal (conciliar)",
+                "columna",
+            ),
+            _parametro(
+                "columna_importe_secundaria",
+                "Importe en la secundaria (conciliar)",
+                "columna",
+            ),
+            _parametro(
+                "columna_fecha_principal",
+                "Fecha en la principal (conciliar)",
+                "columna",
+            ),
+            _parametro(
+                "columna_fecha_secundaria",
+                "Fecha en la secundaria (conciliar)",
+                "columna",
+            ),
+            _parametro(
+                "tolerancia_dias",
+                "Tolerancia de días (conciliar)",
+                "numero",
+                por_defecto=0,
+            ),
+            _parametro(
+                "tolerancia_centimos",
+                "Tolerancia de céntimos (conciliar)",
+                "numero",
+                por_defecto=0,
+            ),
+            _parametro(
+                "etiqueta_principal",
+                "Etiqueta «está en» solo principal",
+                "texto",
+                por_defecto="principal",
+            ),
+            _parametro(
+                "etiqueta_secundaria",
+                "Etiqueta «está en» solo secundaria",
+                "texto",
+                por_defecto="secundaria",
+            ),
+            _parametro(
+                "etiqueta_ambas",
+                "Etiqueta «está en» en las dos",
+                "texto",
+                por_defecto="las dos",
+            ),
+        ],
+    ),
+    _accion(
+        "buscar_en_otra",
+        "Unir tablas",
+        "Buscar en otra tabla",
+        "Busca cada fila en otra tabla por una clave y trae las columnas "
+        "que elijas de la primera fila que coincida, como BUSCARV: no "
+        "multiplica filas.",
+        "Traer el teléfono del cliente a cada pedido.",
+        "⌕",
+        2,
+        [
+            _parametro("clave_principal", "Clave en la tabla principal", "columna"),
+            _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
+            _parametro("columnas_a_traer", "Columnas a traer", "columnas"),
+            _parametro(
+                "si_no_encuentra",
+                "Si no encuentra",
+                "seleccion",
+                opciones=_opciones(
+                    ("vacio", "dejar vacío"),
+                    ("cero", "poner 0 en las columnas de número"),
+                    ("error", "mandar la fila a la salida de error"),
+                ),
+                por_defecto="vacio",
+            ),
+        ],
+    ),
+    _accion(
+        "apilar",
+        "Unir tablas",
+        "Apilar tablas",
+        "Pone las filas de dos o más tablas una debajo de otra, uniendo "
+        "las columnas de todas: lo que una tabla no tenga queda vacío. "
+        "Puede añadir una columna de origen que diga de qué tabla viene "
+        "cada fila.",
+        "Las ventas de enero, febrero y marzo en una sola tabla.",
+        "☰",
+        2,
+        [
+            _parametro(
+                "columna_origen",
+                "Añadir columna de origen",
+                "si_no",
+                por_defecto=False,
+                ayuda="Dice de qué tabla viene cada fila.",
+            ),
+            _parametro(
+                "origenes",
+                "Nombres de origen",
+                "origenes",
+                ayuda="Un nombre por tabla, en orden: enero, febrero…",
+            ),
+            _parametro(
+                "nombre_columna_origen",
+                "Nombre de la columna de origen",
+                "texto",
+                por_defecto="origen",
+            ),
+        ],
+    ),
+    _accion(
+        "mapear",
+        "Unir tablas",
+        "Mapear a otra tabla",
+        "Vuelca las filas de tus datos en el formato de otra tabla, "
+        "columna a columna: por cada columna del formato destino, de qué "
+        "columna de tus datos sale, un valor fijo o vacío.",
+        "Pedidos nuevos con las columnas de la tabla de pedidos de siempre.",
+        "→",
+        2,
+        [
+            _parametro(
+                "asignaciones",
+                "Asignaciones columna a columna",
+                "asignaciones",
+                ayuda="Por cada columna del formato destino: una columna de "
+                "tus datos, un valor fijo o vacío.",
+            )
+        ],
+    ),
+    # --- Operaciones: Crear columnas (10) ---
+    _accion(
+        "calculadora",
+        "Operaciones",
+        "Calculadora",
+        "Crea una columna nueva calculada con otras columnas entre "
+        "corchetes. Admite + - * / % **, paréntesis y abs(…) para quitar "
+        "el signo.",
+        "«[importe] * 1.21» crea el importe con IVA; «abs([importe])» le quita el signo.",
+        "ƒx",
+        1,
+        [
+            _parametro(
+                "nombre_nueva", "Nombre de la columna nueva", "texto", por_defecto="resultado"
+            ),
+            _parametro(
+                "expresion",
+                "Expresión",
+                "texto",
+                ayuda="Columnas entre corchetes: [importe] * 1.21. "
+                "Admite + - * / % **, paréntesis y abs(…).",
+            ),
+        ],
+    ),
+    _accion(
+        "columna_segun_condicion",
+        "Operaciones",
+        "Columna según condición",
+        "Crea una columna nueva con reglas «si… entonces…»: se aplica la "
+        "primera regla que se cumple y, si ninguna se cumple, el valor por "
+        "defecto. Cada regla compara contra un valor escrito, otra "
+        "columna, hoy o vacío.",
+        "«vencida» si el vencimiento es antes de hoy, «por vencer» si es "
+        "esta semana y «al día» en caso contrario.",
+        "SI",
+        1,
+        [
+            _parametro("nueva_columna", "Nombre de la columna nueva", "texto"),
+            _parametro(
+                "reglas",
+                "Reglas",
+                "reglas",
+                ayuda="En orden: si la columna cumple la condición, el "
+                "resultado. Manda la primera que se cumple.",
+            ),
+            _parametro(
+                "valor_defecto",
+                "Si ninguna regla se cumple",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: la celda queda vacía.",
+            ),
+        ],
+    ),
+    _accion(
+        "columna_valor_fijo",
+        "Operaciones",
+        "Añadir columna con valor fijo",
+        "Añade una columna nueva con el mismo valor en todas las filas, "
+        "como texto, número, fecha o sí/no. En una fecha puedes escribir "
+        "«hoy».",
+        "Añadir «mes» igual a «enero» antes de apilar los doce meses.",
+        "＋",
+        1,
+        [
+            _parametro("nueva_columna", "Nombre de la columna nueva", "texto"),
+            _parametro("valor", "Valor fijo", "texto", por_defecto=""),
+            _parametro(
+                "tipo",
+                "Tipo del valor",
+                "seleccion",
+                opciones=_opciones(
+                    ("texto", "texto"),
+                    ("numero", "número"),
+                    ("fecha", "fecha"),
+                    ("si_no", "sí o no"),
+                ),
+                por_defecto="texto",
+            ),
+        ],
+    ),
+    _accion(
+        "unir_columnas",
+        "Operaciones",
+        "Unir columnas",
+        "Junta dos o más columnas en una nueva, con un separador entre "
+        "medias. Las originales se quedan.",
+        "«Ana» + « » + «Torres» crea «nombre completo».",
+        "A+B",
+        1,
+        [
+            _parametro("columnas", "Columnas a unir", "columnas", ayuda="Dos o más, en orden."),
+            _parametro("separador", "Separador", "texto", por_defecto=" "),
+            _parametro(
+                "ignorar_vacios",
+                "Ignorar las celdas vacías",
+                "si_no",
+                por_defecto=False,
+                ayuda="Si no, una celda vacía deja su hueco con el separador.",
+            ),
+            _parametro("nueva_columna", "Columna nueva", "texto", por_defecto="unidas"),
+        ],
+    ),
+    _accion(
+        "dividir_columna",
+        "Operaciones",
+        "Dividir una columna",
+        "Parte una columna por un separador en dos columnas nuevas. La columna original se queda.",
+        "«Ana Torres» por un espacio se parte en «Ana» y «Torres».",
+        "A|B",
+        1,
+        [
+            _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
+            _parametro("separador", "Separador", "texto", por_defecto=" "),
+            _parametro("nueva_columna_1", "Primera columna nueva", "texto", por_defecto="parte_1"),
+            _parametro("nueva_columna_2", "Segunda columna nueva", "texto", por_defecto="parte_2"),
+        ],
+    ),
+    _accion(
+        "parte_texto",
+        "Operaciones",
+        "Quedarse con una parte del texto",
+        "Crea una columna nueva con una parte de un texto: lo de antes o "
+        "después de un separador, las primeras o últimas letras, o lo que "
+        "hay entre dos separadores. Si el separador no aparece, la celda "
+        "queda vacía y se avisa de cuántas; no es un error.",
+        "De «F-2026/001» quedarse con la serie «F» (antes de «-»), o del "
+        "correo quedarse con el dominio (después de «@»).",
+        "✂",
+        1,
+        [
+            _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
+            _parametro(
+                "modo",
+                "Qué parte",
+                "seleccion",
+                opciones=_opciones(
+                    ("antes_de", "lo de antes de un separador"),
+                    ("despues_de", "lo de después de un separador"),
+                    ("primeros", "las primeras letras"),
+                    ("ultimos", "las últimas letras"),
+                    ("entre", "lo que hay entre dos separadores"),
+                ),
+                por_defecto="antes_de",
+            ),
+            _parametro("separador", "Separador", "texto", por_defecto=""),
+            _parametro(
+                "separador2",
+                "Segundo separador",
+                "texto",
+                por_defecto="",
+                ayuda="Solo para «entre dos separadores».",
+            ),
+            _parametro(
+                "cantidad",
+                "Cuántas letras",
+                "numero",
+                por_defecto=1,
+                ayuda="Solo para las primeras o últimas letras.",
+            ),
+            _parametro(
+                "nueva_columna",
+                "Nombre de la columna nueva",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: «parte de <columna>».",
+            ),
+        ],
+    ),
+    _accion(
+        "sacar_parte_fecha",
+        "Operaciones",
+        "Sacar parte de la fecha",
+        "Crea una columna nueva con el año, el mes, el día, el trimestre, "
+        "el mes y año o el trimestre y año de una fecha. La fecha "
+        "original se queda tal cual.",
+        "Del vencimiento «2026-02-05» sacar el trimestre para el modelo 303.",
+        "🗓",
+        1,
+        [
+            _parametro(
+                "columna", "Columna de fecha", "columna", tipos_columna=["fecha", "fecha_hora"]
+            ),
+            _parametro(
+                "parte",
+                "Qué parte sacar",
+                "seleccion",
+                opciones=_opciones(
+                    ("anno", "el año"),
+                    ("mes", "el mes"),
+                    ("dia", "el día"),
+                    ("trimestre", "el trimestre"),
+                    ("mes_anno", "el mes y el año"),
+                    ("trimestre_anno", "el trimestre y el año"),
+                ),
+                por_defecto="anno",
+            ),
+            _parametro(
+                "nueva_columna",
+                "Nombre de la columna nueva",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: «año de <columna>», «mes de <columna>»…",
+            ),
+        ],
+    ),
+    _accion(
+        "calcular_fechas",
+        "Operaciones",
+        "Calcular con fechas",
+        "Crea una columna nueva sumando o restando días a una fecha, con "
+        "los días entre dos fechas, los días desde una fecha hasta hoy o "
+        "el último día del mes. Una fecha que no vale va a la salida de "
+        "error con el motivo; una vacía queda vacía.",
+        "La fecha de vencimiento es la de la factura más 30 días; los "
+        "días hasta hoy dicen cuánto lleva vencida.",
+        "📅",
+        1,
+        [
+            _parametro(
+                "columna", "Columna de fecha", "columna", tipos_columna=["fecha", "fecha_hora"]
+            ),
+            _parametro(
+                "operacion",
+                "Qué calcular",
+                "seleccion",
+                opciones=_opciones(
+                    ("sumar_dias", "sumar días"),
+                    ("restar_dias", "restar días"),
+                    ("dias_entre", "días entre dos fechas"),
+                    ("dias_hasta_hoy", "días desde la fecha hasta hoy"),
+                    ("fin_de_mes", "último día del mes"),
+                ),
+                por_defecto="sumar_dias",
+            ),
+            _parametro(
+                "cantidad",
+                "Cuántos días",
+                "numero",
+                por_defecto=30,
+                ayuda="Solo para sumar o restar días.",
+            ),
+            _parametro(
+                "columna_hasta",
+                "Fecha hasta (días entre)",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+            ),
+            _parametro(
+                "nueva_columna",
+                "Nombre de la columna nueva",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: un nombre según el cálculo.",
+            ),
+        ],
+    ),
+    _accion(
+        "redondear",
+        "Operaciones",
+        "Redondear",
+        "Redondea los números de una o varias columnas a tantos decimales como digas.",
+        "«25.418» con 2 decimales pasa a 25.42.",
+        "≈",
+        1,
+        [
+            _parametro(
+                "columnas",
+                "Columnas",
+                "columnas",
+                tipos_columna=["entero", "numero"],
+                ayuda="Puedes marcar varias.",
+            ),
+            _parametro("columna", "Columna", "columna", tipos_columna=["entero", "numero"]),
+            _parametro("decimales", "Decimales", "numero", por_defecto=2),
+        ],
+    ),
+    _accion(
+        "numerar_filas",
+        "Operaciones",
+        "Numerar filas",
+        "Añade 1, 2, 3… como primera columna (identificador) o como "
+        "última (número de fila). El número depende del orden actual: "
+        "ordena antes si el orden importa.",
+        "Cada fila con su número único empezando en 1.",
+        "#",
+        1,
+        [
+            _parametro(
+                "modo",
+                "Dónde va el número",
+                "seleccion",
+                opciones=_opciones(
+                    ("id", "al principio, como identificador"),
+                    ("numero", "al final, como número de fila"),
+                ),
+                por_defecto="id",
+            ),
+            _parametro(
+                "nombre",
+                "Nombre de la columna",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: «id» al principio y «nº de fila» al final.",
+            ),
+            _parametro("empezar_en", "Empezar en", "numero", por_defecto=1),
+        ],
+    ),
+    # --- Operaciones: Dar forma (6) ---
+    _accion(
+        "seleccionar_renombrar",
+        "Operaciones",
+        "Seleccionar y renombrar columnas",
+        "Elige qué columnas se quedan, en qué orden y con qué nombre.",
+        "nombre|edad|correo pasa a Años|Email|Nombre.",
+        "☑",
+        1,
+        [_parametro("columnas", "Columnas que se quedan", "seleccion_columnas")],
+    ),
+    _accion(
+        "ordenar",
+        "Operaciones",
+        "Ordenar",
+        "Ordena las filas por una o varias columnas, cada una en su "
+        "dirección; los vacíos van siempre al final.",
+        "Ventas de la más reciente a la más antigua y, a igual fecha, por importe.",
+        "⇅",
+        1,
+        [
+            _parametro(
+                "orden",
+                "Orden",
+                "orden",
+                ayuda="Columnas en orden de importancia, cada una ascendente o descendente.",
+            ),
+            _parametro("columna", "Columna", "columna"),
+            _parametro(
+                "direccion",
+                "Dirección",
+                "seleccion",
+                opciones=_opciones(("ascendente", "ascendente"), ("descendente", "descendente")),
+                por_defecto="ascendente",
+            ),
+        ],
+    ),
+    _accion(
+        "columnas_a_filas",
+        "Operaciones",
+        "Columnas a filas",
+        "Convierte varias columnas en filas: las columnas que no marques "
+        "se quedan como datos fijos de cada fila y cada columna marcada "
+        "se vuelve una fila con su nombre y su valor. Las celdas vacías "
+        "no crean fila.",
+        "Las columnas «ene»…«dic» de cada cliente se vuelven 12 filas con «mes» e «importe».",
+        "⇵",
+        1,
+        [
+            _parametro(
+                "columnas",
+                "Columnas que pasan a filas",
+                "columnas",
+                ayuda="Por ejemplo los meses. Las demás se quedan como datos fijos.",
+            ),
+            _parametro(
+                "nombre_concepto",
+                "Nombre de la columna del concepto",
+                "texto",
+                por_defecto="concepto",
+                ayuda="Ahí irá el nombre de cada columna convertida, por ejemplo «mes».",
+            ),
+            _parametro(
+                "nombre_valor",
+                "Nombre de la columna del valor",
+                "texto",
+                por_defecto="valor",
+                ayuda="Por ejemplo «importe».",
+            ),
+        ],
+    ),
+    _accion(
+        "filas_a_columnas",
+        "Operaciones",
+        "Filas a columnas",
+        "Convierte los valores de una columna en columnas nuevas, como una "
+        "tabla dinámica: agrupa por unas columnas y cada valor distinto "
+        "de la columna clave se vuelve una columna con su importe "
+        "sumado, contado o el primero. Como mucho salen 200 columnas "
+        "nuevas.",
+        "Importe por mes (filas) y canal de venta (columnas).",
+        "⇄",
+        1,
+        [
+            _parametro(
+                "agrupar",
+                "Agrupar por",
+                "columnas",
+                ayuda="Las filas del resultado, por ejemplo el mes.",
+            ),
+            _parametro(
+                "columna_clave",
+                "Columna cuyos valores se vuelven columnas",
+                "columna",
+                ayuda="Por ejemplo el canal: web, tienda…",
+            ),
+            _parametro("columna_valor", "Columna de los valores", "columna"),
+            _parametro(
+                "medida",
+                "Si un valor se repite",
+                "seleccion",
+                opciones=_opciones(
+                    ("sumar", "sumarlo"),
+                    ("contar", "contar las filas"),
+                    ("primero", "quedarse con el primero"),
+                ),
+                por_defecto="primero",
+            ),
+        ],
+    ),
+    _accion(
+        "tomar_muestra",
+        "Operaciones",
+        "Quedarse con las primeras filas",
+        "Se queda con las primeras filas. Ordena antes si quieres las mayores.",
+        "Las primeras 100 filas de un archivo grande.",
+        "◐",
+        1,
+        [_parametro("cantidad", "Cuántas filas", "numero", por_defecto=100)],
+    ),
+    _accion(
+        "duplicar_tabla",
+        "Operaciones",
+        "Duplicar tabla",
+        "Copia la tabla tal cual para seguir por una rama independiente. La original no se toca.",
+        "Una rama para exportar y otra para seguir limpiando.",
+        "⧉",
+        1,
+        [],
+    ),
+    # --- Operaciones: Resumir (1) ---
+    _accion(
+        "agrupar_resumir",
+        "Operaciones",
+        "Agrupar y resumir",
+        "Agrupa las filas por una o varias columnas y resume cada grupo "
+        "contando, sumando, con la media, el mínimo, el máximo, el "
+        "primero, el último, cuántos valores distintos hay o juntando los "
+        "textos. Las filas con la clave vacía no forman un grupo entre "
+        "sí: cada una va por su lado.",
+        "Total de importe y pedidos distintos por canal de venta.",
+        "Σ",
+        1,
+        [
+            _parametro("agrupar", "Agrupar por", "columnas"),
+            _parametro(
+                "medidas",
+                "Medidas",
+                "asignaciones",
+                ayuda="Cada medida: campo, qué se calcula y nombre de la columna resultante.",
+            ),
+        ],
+    ),
+    # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
+    _accion(
         "eliminar_filas",
-        "Limpieza",
+        "Limpiar",
         "Eliminar filas",
         "Quita las filas que digas por su número, contando desde 1 en el orden actual.",
         "Eliminar «2, 3» quita la segunda y la tercera fila.",
@@ -372,222 +1197,29 @@ _CATALOGO: tuple[dict, ...] = (
                 ayuda="Números de fila separados por comas, por ejemplo: 2, 3.",
             )
         ],
+        retirada=True,
     ),
     _accion(
-        "filtrar",
-        "Limpieza",
-        "Filtrar filas",
-        "Se queda solo con las filas que cumplen una condición.",
-        "Quedarse solo con las filas de «canal» igual a «web».",
-        "⏷",
+        "quitar_espacios_dobles",
+        "Limpiar",
+        "Quitar espacios dobles",
+        "Deja un solo espacio entre palabras en una columna.",
+        "«Ana  Torres» pasa a «Ana Torres».",
+        "␣",
         1,
-        [
-            _parametro("columna", "Columna", "columna"),
-            _parametro(
-                "operador",
-                "Condición",
-                "seleccion",
-                opciones=[
-                    {"valor": "igual", "etiqueta": "es igual a"},
-                    {"valor": "distinto", "etiqueta": "es distinto de"},
-                    {"valor": "contiene", "etiqueta": "contiene"},
-                    {"valor": "no_contiene", "etiqueta": "no contiene"},
-                    {"valor": "empieza", "etiqueta": "empieza por"},
-                    {"valor": "termina", "etiqueta": "termina en"},
-                    {"valor": "mayor", "etiqueta": "es mayor que"},
-                    {"valor": "menor", "etiqueta": "es menor que"},
-                    {"valor": "mayor_igual", "etiqueta": "es mayor o igual que"},
-                    {"valor": "menor_igual", "etiqueta": "es menor o igual que"},
-                    {"valor": "vacio", "etiqueta": "está vacío"},
-                    {"valor": "no_vacio", "etiqueta": "no está vacío"},
-                ],
-                por_defecto="igual",
-            ),
-            _parametro(
-                "valor",
-                "Valor",
-                "texto",
-                por_defecto="",
-                ayuda="No hace falta si la condición es «está vacío» o «no está vacío».",
-            ),
-        ],
-    ),
-    # --- Uniones ---
-    _accion(
-        "unir_tablas",
-        "Uniones",
-        "Unir dos tablas",
-        "Junta dos tablas por una clave común: a cada fila de la principal le "
-        "añade los datos de la secundaria que coincidan.",
-        "Pedidos con el nombre del cliente, uniendo por el correo.",
-        "⇋",
-        2,
-        [
-            _parametro("clave_principal", "Clave en la tabla principal", "columna"),
-            _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
-            _parametro(
-                "modo",
-                "Qué filas se quedan",
-                "seleccion",
-                opciones=["izquierda", "interior"],
-                por_defecto="izquierda",
-                ayuda="Izquierda: todas las de la principal. Interior: "
-                "solo las que coinciden en las dos.",
-            ),
-        ],
+        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
+        retirada=True,
     ),
     _accion(
-        "apilar",
-        "Uniones",
-        "Apilar dos tablas",
-        "Pone las filas de una tabla debajo de las de la otra, uniendo las columnas de las dos.",
-        "Las ventas de enero y las de febrero en una sola tabla.",
-        "☰",
-        2,
-        [],
-    ),
-    _accion(
-        "buscar_en_otra",
-        "Uniones",
-        "Buscar en otra tabla",
-        "Busca cada fila en otra tabla por una clave y trae las columnas que "
-        "elijas de la primera fila que coincida.",
-        "Traer el teléfono del cliente a cada pedido.",
-        "⌕",
-        2,
-        [
-            _parametro("clave_principal", "Clave en la tabla principal", "columna"),
-            _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
-            _parametro("columnas_a_traer", "Columnas a traer", "columnas"),
-        ],
-    ),
-    # --- Operaciones ---
-    _accion(
-        "mapear",
-        "Operaciones",
-        "Mapear a otra tabla",
-        "Vuelca las filas de la tabla viajera en el esquema de la tabla receptora, campo a campo.",
-        "Pedidos nuevos con los campos de la tabla de pedidos de siempre.",
-        "→",
-        2,
-        [
-            _parametro(
-                "asignaciones",
-                "Asignaciones campo a campo",
-                "asignaciones",
-                ayuda="Por cada campo receptor: un campo viajero, un valor fijo o vacío.",
-            )
-        ],
-    ),
-    _accion(
-        "seleccionar_renombrar",
-        "Operaciones",
-        "Seleccionar y renombrar columnas",
-        "Elige qué columnas se quedan, en qué orden y con qué nombre.",
-        "nombre|edad|correo pasa a Años|Email|Nombre.",
-        "☑",
+        "minusculas",
+        "Limpiar",
+        "Pasar a minúsculas",
+        "Pasa los textos de una columna a minúsculas.",
+        "«JUAN@EJEMPLO.COM» pasa a «juan@ejemplo.com».",
+        "aa",
         1,
-        [_parametro("columnas", "Columnas que se quedan", "seleccion_columnas")],
-    ),
-    _accion(
-        "calculadora",
-        "Operaciones",
-        "Calculadora",
-        "Crea una columna nueva calculada con otras columnas entre corchetes.",
-        "«[importe] * 1.21» crea el importe con IVA.",
-        "ƒx",
-        1,
-        [
-            _parametro(
-                "nombre_nueva", "Nombre de la columna nueva", "texto", por_defecto="resultado"
-            ),
-            _parametro(
-                "expresion",
-                "Expresión",
-                "texto",
-                ayuda="Columnas entre corchetes: [importe] * 1.21. "
-                "Admite + - * / % ** y paréntesis.",
-            ),
-        ],
-    ),
-    _accion(
-        "agrupar_resumir",
-        "Operaciones",
-        "Agrupar y resumir",
-        "Agrupa las filas por una o varias columnas y resume cada grupo "
-        "contando, sumando, con la media, el mínimo, el máximo o los "
-        "valores distintos.",
-        "Total de importe por canal de venta.",
-        "Σ",
-        1,
-        [
-            _parametro("agrupar", "Agrupar por", "columnas"),
-            _parametro(
-                "medidas",
-                "Medidas",
-                "asignaciones",
-                ayuda="Cada medida: campo, qué se calcula y nombre de la columna resultante.",
-            ),
-        ],
-    ),
-    _accion(
-        "ordenar",
-        "Operaciones",
-        "Ordenar",
-        "Ordena las filas por una columna; los vacíos van siempre al final.",
-        "Ventas de la más reciente a la más antigua.",
-        "⇅",
-        1,
-        [
-            _parametro("columna", "Columna", "columna"),
-            _parametro(
-                "direccion",
-                "Dirección",
-                "seleccion",
-                opciones=["ascendente", "descendente"],
-                por_defecto="ascendente",
-            ),
-        ],
-    ),
-    _accion(
-        "duplicar_tabla",
-        "Operaciones",
-        "Duplicar tabla",
-        "Copia la tabla tal cual para seguir por una rama independiente.",
-        "Una rama para exportar y otra para seguir limpiando.",
-        "⧉",
-        1,
-        [],
-    ),
-    _accion(
-        "anadir_id",
-        "Operaciones",
-        "Añadir Id",
-        "Añade una columna de identificador 1, 2, 3… como primera columna.",
-        "Cada fila con su número único empezando en 1.",
-        "#",
-        1,
-        [_parametro("nombre", "Nombre de la columna", "texto", por_defecto="id")],
-    ),
-    _accion(
-        "anadir_numero_fila",
-        "Operaciones",
-        "Añadir número de fila",
-        "Añade el número de fila 1, 2, 3… como última columna.",
-        "Para saber en qué posición venía cada fila.",
-        "№",
-        1,
-        [_parametro("nombre", "Nombre de la columna", "texto", por_defecto="nº de fila")],
-    ),
-    _accion(
-        "tomar_muestra",
-        "Operaciones",
-        "Tomar una muestra",
-        "Se queda con las primeras filas, para probar con pocos datos.",
-        "Las primeras 100 filas de un archivo grande.",
-        "◐",
-        1,
-        [_parametro("cantidad", "Cuántas filas", "numero", por_defecto=100)],
+        [_parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"])],
+        retirada=True,
     ),
     _accion(
         "extraer_anno",
@@ -598,6 +1230,7 @@ _CATALOGO: tuple[dict, ...] = (
         "🗓",
         1,
         [_parametro("columna", "Columna", "columna", tipos_columna=["fecha", "fecha_hora"])],
+        retirada=True,
     ),
     _accion(
         "extraer_mes",
@@ -608,6 +1241,7 @@ _CATALOGO: tuple[dict, ...] = (
         "🗓",
         1,
         [_parametro("columna", "Columna", "columna", tipos_columna=["fecha", "fecha_hora"])],
+        retirada=True,
     ),
     _accion(
         "extraer_dia",
@@ -618,19 +1252,29 @@ _CATALOGO: tuple[dict, ...] = (
         "🗓",
         1,
         [_parametro("columna", "Columna", "columna", tipos_columna=["fecha", "fecha_hora"])],
+        retirada=True,
     ),
     _accion(
-        "redondear",
+        "anadir_id",
         "Operaciones",
-        "Redondear",
-        "Redondea los números de una columna a tantos decimales como digas.",
-        "«25.418» con 2 decimales pasa a 25.42.",
-        "≈",
+        "Añadir Id",
+        "Añade una columna de identificador 1, 2, 3… como primera columna.",
+        "Cada fila con su número único empezando en 1.",
+        "#",
         1,
-        [
-            _parametro("columna", "Columna", "columna", tipos_columna=["entero", "numero"]),
-            _parametro("decimales", "Decimales", "numero", por_defecto=2),
-        ],
+        [_parametro("nombre", "Nombre de la columna", "texto", por_defecto="id")],
+        retirada=True,
+    ),
+    _accion(
+        "anadir_numero_fila",
+        "Operaciones",
+        "Añadir número de fila",
+        "Añade el número de fila 1, 2, 3… como última columna.",
+        "Para saber en qué posición venía cada fila.",
+        "№",
+        1,
+        [_parametro("nombre", "Nombre de la columna", "texto", por_defecto="nº de fila")],
+        retirada=True,
     ),
     _accion(
         "absoluto",
@@ -641,6 +1285,7 @@ _CATALOGO: tuple[dict, ...] = (
         "|x|",
         1,
         [_parametro("columna", "Columna", "columna", tipos_columna=["entero", "numero"])],
+        retirada=True,
     ),
     _accion(
         "invertir",
@@ -651,35 +1296,7 @@ _CATALOGO: tuple[dict, ...] = (
         "⇄",
         1,
         [_parametro("columna", "Columna", "columna", tipos_columna=["si_no"])],
-    ),
-    _accion(
-        "dividir_columna",
-        "Operaciones",
-        "Dividir una columna en dos",
-        "Parte una columna por un separador en dos columnas nuevas. La columna original se queda.",
-        "«Ana Torres» por un espacio se parte en «Ana» y «Torres».",
-        "A|B",
-        1,
-        [
-            _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
-            _parametro("separador", "Separador", "texto", por_defecto=" "),
-            _parametro("nueva_columna_1", "Primera columna nueva", "texto", por_defecto="parte_1"),
-            _parametro("nueva_columna_2", "Segunda columna nueva", "texto", por_defecto="parte_2"),
-        ],
-    ),
-    _accion(
-        "unir_columnas",
-        "Operaciones",
-        "Unir dos columnas",
-        "Junta dos columnas en una nueva, con un separador entre medias. Las originales se quedan.",
-        "«Ana» + « » + «Torres» crea «nombre completo».",
-        "A+B",
-        1,
-        [
-            _parametro("columnas", "Columnas a unir (dos)", "columnas"),
-            _parametro("separador", "Separador", "texto", por_defecto=" "),
-            _parametro("nueva_columna", "Columna nueva", "texto", por_defecto="unidas"),
-        ],
+        retirada=True,
     ),
     _accion(
         "columna_por_ejemplos",
@@ -700,6 +1317,7 @@ _CATALOGO: tuple[dict, ...] = (
                 ayuda="Qué quieres ver en las primeras filas.",
             ),
         ],
+        retirada=True,
     ),
 )
 
@@ -707,7 +1325,7 @@ _CATALOGO: tuple[dict, ...] = (
 # superior (rediseño fase 5). Solo presentación: no cambia qué hace cada
 # acción ni su posición en el catálogo.
 _SUBGRUPOS: dict[str, str] = {
-    # Limpieza
+    # Limpiar
     "filtrar": "Filas",
     "quitar_duplicados": "Filas",
     "quitar_filas_vacias": "Filas",
@@ -716,34 +1334,43 @@ _SUBGRUPOS: dict[str, str] = {
     "eliminar_filas": "Filas",
     "cambiar_tipo": "Valores",
     "rellenar_vacios": "Valores",
+    "comprobar_datos": "Valores",
     "recortar_espacios": "Texto",
-    "quitar_espacios_dobles": "Texto",
-    "mayusculas": "Texto",
-    "minusculas": "Texto",
-    "quitar_acentos": "Texto",
     "buscar_reemplazar": "Texto",
-    # Uniones
+    "mayusculas": "Texto",
+    "quitar_acentos": "Texto",
+    "quitar_espacios_dobles": "Texto",
+    "minusculas": "Texto",
+    # Unir tablas
     "unir_tablas": "Tablas",
     "buscar_en_otra": "Tablas",
     "apilar": "Tablas",
+    "mapear": "Tablas",
     # Operaciones
     "calculadora": "Crear columnas",
-    "columna_por_ejemplos": "Crear columnas",
+    "columna_segun_condicion": "Crear columnas",
+    "columna_valor_fijo": "Crear columnas",
+    "unir_columnas": "Crear columnas",
+    "dividir_columna": "Crear columnas",
+    "parte_texto": "Crear columnas",
+    "sacar_parte_fecha": "Crear columnas",
+    "calcular_fechas": "Crear columnas",
+    "redondear": "Crear columnas",
+    "numerar_filas": "Crear columnas",
     "extraer_anno": "Crear columnas",
     "extraer_mes": "Crear columnas",
     "extraer_dia": "Crear columnas",
-    "redondear": "Crear columnas",
-    "absoluto": "Crear columnas",
-    "invertir": "Crear columnas",
-    "dividir_columna": "Crear columnas",
-    "unir_columnas": "Crear columnas",
     "anadir_id": "Crear columnas",
     "anadir_numero_fila": "Crear columnas",
+    "absoluto": "Crear columnas",
+    "invertir": "Crear columnas",
+    "columna_por_ejemplos": "Crear columnas",
     "seleccionar_renombrar": "Dar forma",
-    "mapear": "Dar forma",
     "ordenar": "Dar forma",
-    "duplicar_tabla": "Dar forma",
+    "columnas_a_filas": "Dar forma",
+    "filas_a_columnas": "Dar forma",
     "tomar_muestra": "Dar forma",
+    "duplicar_tabla": "Dar forma",
     "agrupar_resumir": "Resumir",
 }
 
@@ -751,40 +1378,107 @@ _SUBGRUPOS: dict[str, str] = {
 # (rediseño fase 5): lenguaje de tarea, de Excel y nombres antiguos. El
 # buscador del panel superior las usa y dice con cuál ha coincidido.
 _SINONIMOS: dict[str, tuple[str, ...]] = {
-    "recortar_espacios": ("espacios", "limpiar espacios", "trim"),
-    "mayusculas": ("capitalizar", "mayusculas", "titulo"),
-    "minusculas": ("capitalizar", "minusculas"),
+    "filtrar": ("quedarme con", "condicion", "solo las que", "filtro", "vencidas"),
     "quitar_duplicados": ("duplicados", "repetidos", "unicos"),
     "quitar_filas_vacias": ("filas vacias", "en blanco"),
-    "quitar_filas_con_celdas_vacias": ("incompletas", "celdas vacias", "huecos"),
-    "quitar_filas_con_errores": ("errores", "apartar errores", "no encajan"),
+    "quitar_filas_con_celdas_vacias": (
+        "incompletas",
+        "celdas vacias",
+        "huecos",
+        "quitar filas con celdas vacias",
+    ),
     "cambiar_tipo": ("convertir", "pasar a numero", "pasar a fecha", "tipo"),
-    "rellenar_vacios": ("rellenar huecos", "vacios", "completar"),
-    "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
-    "quitar_acentos": ("tildes", "acentos", "diacriticos"),
+    "recortar_espacios": (
+        "espacios",
+        "limpiar espacios",
+        "trim",
+        "recortar espacios",
+        "espacios dobles",
+    ),
     "buscar_reemplazar": ("sustituir", "reemplazar", "cambiar texto"),
-    "eliminar_filas": ("borrar filas", "quitar filas por numero"),
-    "filtrar": ("quedarme con", "condicion", "solo las que", "filtro"),
-    "unir_tablas": ("cruzar", "join", "relacionar", "unir"),
-    "apilar": ("juntar meses", "juntar", "una debajo de otra", "unir"),
-    "buscar_en_otra": ("buscarv", "vlookup", "traer", "buscar", "unir"),
-    "mapear": ("encajar", "adaptar esquema", "viajera", "receptora"),
+    "rellenar_vacios": ("rellenar huecos", "vacios", "completar"),
+    "mayusculas": (
+        "capitalizar",
+        "mayusculas",
+        "minusculas",
+        "titulo",
+        "nompropio",
+        "proper",
+        "pasar a mayusculas",
+        "pasar a minusculas",
+    ),
+    "quitar_acentos": ("tildes", "acentos", "diacriticos"),
+    "quitar_filas_con_errores": ("errores", "apartar errores", "no encajan"),
+    "comprobar_datos": (
+        "nif",
+        "nie",
+        "dni",
+        "cif",
+        "iban",
+        "correo",
+        "email",
+        "telefono",
+        "codigo postal",
+        "validar",
+        "comprobar",
+    ),
+    "unir_tablas": ("cruzar", "join", "relacionar", "unir", "conciliar", "conciliacion", "banco"),
+    "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
+    "apilar": ("juntar meses", "juntar", "una debajo de otra", "unir", "apilar dos tablas"),
+    "mapear": ("encajar", "adaptar esquema", "viajera", "receptora", "formato destino"),
+    "calculadora": ("iva", "calcular", "formula", "porcentaje", "sumar columnas", "abs", "signo"),
+    "columna_segun_condicion": (
+        "si",
+        "condicion",
+        "clasificar",
+        "vencida",
+        "segun",
+        "estado",
+        "si entonces",
+    ),
+    "columna_valor_fijo": ("constante", "valor fijo", "fijo", "mes", "columna nueva"),
+    "unir_columnas": ("juntar columnas", "concatenar", "pegar columnas", "unir dos columnas"),
+    "dividir_columna": ("separar", "partir", "dividir", "dividir una columna en dos"),
+    "parte_texto": (
+        "trozo",
+        "parte del texto",
+        "izquierda",
+        "derecha",
+        "antes de",
+        "despues de",
+        "dominio",
+        "serie",
+        "extraer texto",
+    ),
+    "sacar_parte_fecha": ("año", "mes", "dia", "trimestre", "fecha", "quedarse con el año"),
+    "calcular_fechas": (
+        "vencimiento",
+        "dias",
+        "sumar dias",
+        "diferencia de fechas",
+        "fin de mes",
+        "plazo",
+        "calcular fechas",
+    ),
+    "redondear": ("decimales", "redondeo"),
+    "numerar_filas": ("numerar", "numero de fila", "identificador", "clave", "id", "añadir id"),
     "seleccionar_renombrar": ("renombrar", "elegir columnas", "quitar columnas", "reordenar"),
-    "calculadora": ("iva", "calcular", "formula", "porcentaje", "sumar columnas"),
-    "agrupar_resumir": ("total por", "sumar por", "resumen", "agrupar", "media por"),
     "ordenar": ("clasificar", "de mayor a menor", "de menor a mayor", "orden"),
+    "columnas_a_filas": ("despivotar", "unpivot", "meses a filas", "columnas a filas"),
+    "filas_a_columnas": ("pivotar", "tabla dinamica", "pivot", "filas a columnas"),
+    "tomar_muestra": ("muestra", "probar con pocos", "primeras filas", "tomar una muestra"),
     "duplicar_tabla": ("copiar tabla", "rama", "duplicar"),
-    "anadir_id": ("identificador", "clave", "id"),
-    "anadir_numero_fila": ("numerar", "numero de fila"),
-    "tomar_muestra": ("muestra", "probar con pocos", "primeras filas"),
+    "agrupar_resumir": ("total por", "sumar por", "resumen", "agrupar", "media por", "distintos"),
+    "eliminar_filas": ("borrar filas", "quitar filas por numero"),
+    "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
+    "minusculas": ("capitalizar", "minusculas"),
     "extraer_anno": ("año", "fecha", "trimestre"),
     "extraer_mes": ("mes", "fecha", "trimestre"),
     "extraer_dia": ("dia", "fecha"),
-    "redondear": ("decimales", "redondeo"),
-    "absoluto": ("signo", "positivo"),
+    "anadir_id": ("identificador", "clave", "id"),
+    "anadir_numero_fila": ("numerar", "numero de fila"),
+    "absoluto": ("signo", "positivo", "valor absoluto"),
     "invertir": ("si no", "invertir", "contrario"),
-    "dividir_columna": ("separar", "partir", "dividir"),
-    "unir_columnas": ("juntar columnas", "concatenar", "pegar columnas"),
     "columna_por_ejemplos": ("ejemplos", "deducir"),
 }
 
@@ -796,17 +1490,21 @@ _POR_ID = {accion["id"]: accion for accion in _CATALOGO}
 
 
 def catalogo_menu() -> list[dict]:
-    """Catálogo agrupado para el menú lateral, en orden de grupos.
+    """Catálogo agrupado para el menú, en orden de grupos.
 
     Returns:
         Lista de ``{"grupo": nombre, "acciones": [acción, ...]}`` con los
-        grupos Limpieza, Uniones y Operaciones (copias: mutarlas no afecta
-        al catálogo).
+        grupos Limpiar, Unir tablas y Operaciones y solo las acciones no
+        retiradas (copias: mutarlas no afecta al catálogo).
     """
     return [
         {
             "grupo": grupo,
-            "acciones": [copy.deepcopy(accion) for accion in _CATALOGO if accion["grupo"] == grupo],
+            "acciones": [
+                copy.deepcopy(accion)
+                for accion in _CATALOGO
+                if accion["grupo"] == grupo and not accion["retirada"]
+            ],
         }
         for grupo in GRUPOS
     ]
@@ -840,6 +1538,125 @@ def existe_accion(id_: object) -> bool:
         ``True`` si la acción existe.
     """
     return isinstance(id_, str) and id_ in _POR_ID
+
+
+# Acciones absorbidas por una fusión: id viejo → (id nuevo, parámetros que
+# se añaden, aviso llano). El resultado de ejecutar lo migrado es el mismo
+# que el de ejecutar lo viejo.
+_FUSIONES: dict[str, tuple[str, dict, str]] = {
+    "quitar_espacios_dobles": (
+        "recortar_espacios",
+        {"modo": "dobles"},
+        "«Quitar espacios dobles» ahora es «Limpiar espacios» con el modo "
+        "de espacios dobles; el resultado es el mismo.",
+    ),
+    "minusculas": (
+        "mayusculas",
+        {"modo": "minusculas"},
+        "«Pasar a minúsculas» ahora es «Poner mayúsculas o minúsculas» en "
+        "modo minúsculas; el resultado es el mismo.",
+    ),
+    "extraer_anno": (
+        "sacar_parte_fecha",
+        {"parte": "anno", "sustituir_original": True},
+        "«Quedarse con el año» ahora es «Sacar parte de la fecha». Este "
+        "paso guardado conserva su comportamiento de dejar solo el año en "
+        "la misma columna; un paso nuevo conserva la fecha y pone el año "
+        "en una columna nueva.",
+    ),
+    "extraer_mes": (
+        "sacar_parte_fecha",
+        {"parte": "mes", "sustituir_original": True},
+        "«Quedarse con el mes» ahora es «Sacar parte de la fecha». Este "
+        "paso guardado conserva su comportamiento de dejar solo el mes en "
+        "la misma columna; un paso nuevo conserva la fecha y pone el mes "
+        "en una columna nueva.",
+    ),
+    "extraer_dia": (
+        "sacar_parte_fecha",
+        {"parte": "dia", "sustituir_original": True},
+        "«Quedarse con el día» ahora es «Sacar parte de la fecha». Este "
+        "paso guardado conserva su comportamiento de dejar solo el día en "
+        "la misma columna; un paso nuevo conserva la fecha y pone el día "
+        "en una columna nueva.",
+    ),
+    "anadir_id": (
+        "numerar_filas",
+        {"modo": "id"},
+        "«Añadir Id» ahora es «Numerar filas» al principio; el resultado es el mismo.",
+    ),
+    "anadir_numero_fila": (
+        "numerar_filas",
+        {"modo": "numero"},
+        "«Añadir número de fila» ahora es «Numerar filas» al final; el resultado es el mismo.",
+    ),
+}
+
+# Retiradas sin fusión: siguen funcionando tal cual y se recomienda el
+# equivalente vigente.
+_RETIRADAS_SIN_FUSION: dict[str, str] = {
+    "eliminar_filas": (
+        "«Eliminar filas» por su número es un paso retirado: sigue "
+        "funcionando tal cual, pero el número de fila cambia cada mes. "
+        "Lo recomendado es «Filtrar filas» con una condición sobre los datos."
+    ),
+    "invertir": (
+        "«Invertir sí/no» es un paso retirado: sigue funcionando tal "
+        "cual. Lo recomendado es «Columna según condición»: si es «sí», "
+        "«no», y si no, «sí»."
+    ),
+    "columna_por_ejemplos": (
+        "«Columna por ejemplos» es un paso retirado: sigue funcionando "
+        "tal cual. Lo recomendado es el paso simple de cada caso "
+        "(«Poner mayúsculas o minúsculas», «Unir columnas», «Sacar parte "
+        "de la fecha»…), que se ve y se repite igual cada mes."
+    ),
+    "absoluto": (
+        "«Valor absoluto» es un paso retirado: sigue funcionando tal "
+        "cual. Lo recomendado es la «Calculadora» con abs(…), por "
+        "ejemplo abs([importe])."
+    ),
+}
+
+
+def migrar_accion(accion: str, parametros: dict) -> tuple[str, dict, str | None]:
+    """Convierte una acción guardada a su equivalente vigente.
+
+    Args:
+        accion: id de la acción guardada.
+        parametros: parámetros guardados (no se mutan).
+
+    Returns:
+        ``(accion, parametros, aviso)``. Las acciones absorbidas por una
+        fusión vuelven como la acción nueva con parámetros equivalentes
+        (mismo resultado) y un aviso llano de qué se convirtió. Las
+        retiradas sin fusión vuelven tal cual, con aviso de que siguen
+        funcionando y cuál es el equivalente recomendado. Las vigentes
+        vuelven con aviso ``None``.
+
+    Raises:
+        TypeError: si la acción no es texto o los parámetros no son un
+            diccionario.
+        ValueError: si la acción no existe en el catálogo.
+    """
+    if not isinstance(accion, str):
+        raise TypeError(
+            "La acción debe ser un texto; se ha recibido " + type(accion).__name__ + "."
+        )
+    if not isinstance(parametros, dict):
+        raise TypeError("Los parámetros deben ser un diccionario.")
+    if accion not in _POR_ID:
+        raise ValueError(f"La acción «{accion}» no existe en el menú.")
+    copia = copy.deepcopy(parametros)
+    fusion = _FUSIONES.get(accion)
+    if fusion is not None:
+        nueva, anadidos, aviso = fusion
+        copia.update(anadidos)
+        return nueva, copia, aviso
+    aviso_retirada = _RETIRADAS_SIN_FUSION.get(accion)
+    if aviso_retirada is not None:
+        return accion, copia, aviso_retirada
+    return accion, copia, None
 
 
 # --- Ayudas comunes de ejecución ---
@@ -897,6 +1714,7 @@ def particionar(
     errores_previos: tuple[FilaError, ...] = (),
     avisos: tuple[str, ...] = (),
     descartadas: int = 0,
+    excluir_columnas: tuple[str, ...] = (),
 ) -> ResultadoAccion:
     """Reparte las filas entre salida correcta y salida de error por tipo.
 
@@ -905,6 +1723,10 @@ def particionar(
         errores_previos: fallos propios de la acción, ya apartados.
         avisos: avisos de la acción.
         descartadas: filas descartadas a propósito por la acción.
+        excluir_columnas: columnas que no apartan la fila aunque su valor
+            no encaje con su tipo, porque la propia acción ya las ha
+            juzgado (por ejemplo «Comprobar datos» marcando un NIF malo:
+            marcarlo no debe mandar la fila a error por la puerta de atrás).
 
     Returns:
         Resultado con las filas buenas en la tabla y las malas en
@@ -913,7 +1735,9 @@ def particionar(
     buenas: list[dict] = []
     errores: list[FilaError] = list(errores_previos)
     for fila in tabla.filas:
-        malas = _columnas_malas(tabla, fila)
+        malas = tuple(
+            nombre for nombre in _columnas_malas(tabla, fila) if nombre not in excluir_columnas
+        )
         if malas:
             errores.append(FilaError(fila, malas, _motivo_tipo(tabla, malas)))
         else:
@@ -970,38 +1794,243 @@ def _nombre_libre(nombre: str, usados: set[str]) -> str:
     return f"{nombre} ({contador})"
 
 
+def _columnas_objetivo(tabla: Tabla, parametros: dict) -> list[str]:
+    """Columnas sobre las que actúa un diálogo de varias columnas.
+
+    Args:
+        tabla: tabla de entrada.
+        parametros: ``columnas`` (lista, manda si trae alguna) o la
+            ``columna`` única de los diálogos antiguos. Una lista vacía no
+            manda: es «ninguna marcada todavía» y se cae a ``columna``.
+
+    Returns:
+        Nombres validados contra la tabla.
+
+    Raises:
+        ValueError: si no hay ninguna columna elegida o alguna no existe.
+    """
+    columnas = parametros.get("columnas")
+    if isinstance(columnas, list | tuple) and columnas:
+        return _lista_columnas(tabla, columnas, "columnas")
+    if columnas is not None and not isinstance(columnas, list | tuple):
+        return _lista_columnas(tabla, columnas, "columnas")
+    return [_columna_existente(tabla, parametros.get("columna")).nombre]
+
+
+def _es_si(valor: object, papel: str) -> bool:
+    """Parámetro sí/no: acepta booleano, «sí»/«no» y 1/0.
+
+    Args:
+        valor: valor del parámetro; ``None`` y vacío cuentan como no.
+        papel: nombre del parámetro para el mensaje de error.
+
+    Returns:
+        ``True`` si es sí.
+
+    Raises:
+        ValueError: si el valor no es un sí ni un no, en lenguaje llano.
+    """
+    if valor is None or valor == "":
+        return False
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, int) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.strip().casefold()
+        if texto in ("sí", "si", "true"):
+            return True
+        if texto in ("no", "false"):
+            return False
+    raise ValueError(f"«{papel}» debe ser sí o no.")
+
+
+def _nombre_derivado(parametros: dict, clave: str, derivado: str) -> str:
+    """Nombre pedido para una columna nueva o el derivado por defecto.
+
+    Raises:
+        ValueError: si el nombre pedido no es texto.
+    """
+    crudo = parametros.get(clave)
+    if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
+        return derivado
+    if not isinstance(crudo, str):
+        raise ValueError("El nombre de la columna nueva debe ser texto.")
+    return crudo.strip()
+
+
+def _hoy() -> date:
+    """Fecha de hoy en la zona de negocio (Europe/Madrid)."""
+    return datetime.now(ZONA_NEGOCIO).date()
+
+
+def _fecha_de_valor(valor: Valor) -> date:
+    """Fecha de un valor de celda, o error llano si no es una fecha.
+
+    Args:
+        valor: valor no vacío de la celda.
+
+    Returns:
+        La fecha.
+
+    Raises:
+        ValueError: si el valor no es una fecha válida, con el motivo.
+    """
+    convertido = convertir(valor, "fecha")
+    assert isinstance(convertido, str)
+    return date.fromisoformat(convertido)
+
+
 # --- Limpieza ---
 
 
 def _recortar_espacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Limpiar espacios»: extremos, dobles o ambos, en varias columnas.
+
+    El modo por defecto es «extremos», el comportamiento de siempre; el
+    modo «dobles» reproduce exactamente el paso retirado «Quitar
+    espacios dobles» (cada racha de espacios pasa a uno solo).
+    """
     tabla = entradas[0]
-    pedida = parametros.get("columna", "todas")
-    if pedida in (None, "", "todas"):
-        nombres = tabla.nombres()
+    modo = parametros.get("modo") or "extremos"
+    if modo not in ("extremos", "dobles", "ambos"):
+        raise ValueError(
+            "Elige qué espacios limpiar: los de los extremos, los dobles entre palabras o los dos."
+        )
+    columnas = parametros.get("columnas")
+    if columnas:
+        nombres = _lista_columnas(tabla, columnas, "columnas")
     else:
-        nombres = [_columna_existente(tabla, pedida).nombre]
+        pedida = parametros.get("columna", "todas")
+        if pedida in (None, "", "todas"):
+            nombres = tabla.nombres()
+        else:
+            nombres = [_columna_existente(tabla, pedida).nombre]
     filas = []
     for fila in tabla.filas:
         nueva = dict(fila)
         for nombre in nombres:
             valor = nueva.get(nombre)
             if isinstance(valor, str):
-                nueva[nombre] = valor.strip()
+                if modo in ("dobles", "ambos"):
+                    valor = re.sub(r"\s+", " ", valor)
+                if modo in ("extremos", "ambos"):
+                    valor = valor.strip()
+                nueva[nombre] = valor
+        filas.append(nueva)
+    return particionar(tabla.con_filas(filas))
+
+
+# Partículas que al capitalizar quedan en minúscula salvo al principio:
+# «Lucía de la Cruz», no «Lucía De La Cruz».
+_PARTICULAS = {
+    "de",
+    "del",
+    "la",
+    "las",
+    "el",
+    "los",
+    "y",
+    "e",
+    "en",
+    "a",
+    "al",
+    "con",
+    "por",
+    "para",
+    "un",
+    "una",
+    "unos",
+    "unas",
+    "o",
+    "u",
+    "da",
+    "das",
+    "do",
+    "dos",
+    "di",
+    "van",
+    "von",
+    "der",
+    "den",
+    "ten",
+}
+# Formas societarias que se respetan en mayúsculas: S.L., S.A., S.L.U.…
+_SOCIEDAD_RE = re.compile(r"^(?:[a-záéíóúñ]\.)+[a-záéíóúñ]\.?$", re.IGNORECASE)
+
+
+def _capitalizar(texto: str) -> str:
+    """Primera letra de cada palabra en mayúscula, con partículas en minúscula.
+
+    Args:
+        texto: texto a capitalizar.
+
+    Returns:
+        El texto capitalizado. La primera palabra siempre va en
+        mayúscula, «S.L.»/«S.A.» se respetan y los guiones capitalizan
+        cada parte («Ana-María»).
+    """
+    palabras = texto.split(" ")
+    resultado: list[str] = []
+    primera_con_letra = True
+    for palabra in palabras:
+        if not palabra:
+            resultado.append(palabra)
+            continue
+        nucleo = palabra.strip('.,;:()«»"')
+        if _SOCIEDAD_RE.match(nucleo):
+            resultado.append(palabra.upper())
+        elif not primera_con_letra and nucleo.casefold() in _PARTICULAS:
+            resultado.append(palabra.lower())
+        else:
+            partes = re.split(r"([-'])", palabra)
+            resultado.append(
+                "".join(
+                    parte if parte in ("-", "'") else parte[:1].upper() + parte[1:].lower()
+                    for parte in partes
+                )
+            )
+        if any(c.isalpha() for c in palabra):
+            primera_con_letra = False
+    return " ".join(resultado)
+
+
+def _poner_caso(
+    parametros: dict, entradas: list[Tabla], *, modo_forzado: str | None = None
+) -> ResultadoAccion:
+    """«Poner mayúsculas o minúsculas» en varias columnas.
+
+    ``modo_forzado`` es para el paso retirado «Pasar a minúsculas», que
+    sigue ejecutándose tal cual.
+    """
+    tabla = entradas[0]
+    modo = modo_forzado or parametros.get("modo") or "mayusculas"
+    if modo not in ("mayusculas", "minusculas", "capitalizar"):
+        raise ValueError(
+            "Elige cómo ponerlas: todo en mayúsculas, todo en minúsculas "
+            "o la primera letra de cada palabra en mayúscula."
+        )
+    nombres = _columnas_objetivo(tabla, parametros)
+    transformar = {
+        "mayusculas": str.upper,
+        "minusculas": str.lower,
+        "capitalizar": _capitalizar,
+    }[modo]
+    filas = []
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        for nombre in nombres:
+            valor = nueva.get(nombre)
+            if isinstance(valor, str):
+                nueva[nombre] = transformar(valor)
         filas.append(nueva)
     return particionar(tabla.con_filas(filas))
 
 
 def _cambiar_caso(parametros: dict, entradas: list[Tabla], *, mayusculas: bool) -> ResultadoAccion:
-    tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
-    filas = []
-    for fila in tabla.filas:
-        nueva = dict(fila)
-        valor = nueva.get(columna.nombre)
-        if isinstance(valor, str):
-            nueva[columna.nombre] = valor.upper() if mayusculas else valor.lower()
-        filas.append(nueva)
-    return particionar(tabla.con_filas(filas))
+    return _poner_caso(
+        parametros, entradas, modo_forzado="mayusculas" if mayusculas else "minusculas"
+    )
 
 
 def _quitar_duplicados(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -1013,6 +2042,11 @@ def _quitar_duplicados(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     filas: list[dict] = []
     descartadas = 0
     for fila in tabla.filas:
+        # Vacío no coincide con vacío: una fila con la clave vacía (en
+        # alguna de sus columnas) nunca es repetida de otra.
+        if any(es_vacio(fila.get(nombre)) for nombre in nombres):
+            filas.append(fila)
+            continue
         clave = tuple(_clave_valor(fila.get(nombre)) for nombre in nombres)
         if clave in vistas:
             descartadas += 1
@@ -1051,11 +2085,12 @@ def _quitar_filas_vacias(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
 
 
 def _quitar_filas_con_celdas_vacias(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """Quita las filas con alguna celda vacía en las columnas comprobadas.
+    """Quita las filas con alguna celda vacía en las columnas marcadas.
 
     Args:
-        parametros: ``columnas`` con las columnas a comprobar; vacío o
-            ausente significa todas las columnas de la tabla.
+        parametros: ``columnas`` con las columnas que no pueden estar
+            vacías. Sin ninguna marcada no se quita nada y se avisa:
+            nunca destructivo por defecto.
         entradas: lista con la única tabla de entrada.
 
     Returns:
@@ -1069,7 +2104,13 @@ def _quitar_filas_con_celdas_vacias(parametros: dict, entradas: list[Tabla]) -> 
     tabla = entradas[0]
     nombres = _lista_columnas(tabla, parametros.get("columnas"), "columnas a comprobar")
     if not nombres:
-        nombres = tabla.nombres()
+        return particionar(
+            tabla.con_filas(list(tabla.filas)),
+            avisos=(
+                "No has marcado ninguna columna que no pueda estar vacía, "
+                "así que no se ha quitado ninguna fila.",
+            ),
+        )
     filas = [
         fila for fila in tabla.filas if all(not es_vacio(fila.get(nombre)) for nombre in nombres)
     ]
@@ -1104,23 +2145,28 @@ def _quitar_filas_con_errores(parametros: dict, entradas: list[Tabla]) -> Result
 
 def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
+    nombres = _columnas_objetivo(tabla, parametros)
     tipo_nuevo = parametros.get("tipo_nuevo")
     if tipo_nuevo not in TIPOS:
         lista = ", ".join(TIPOS)
         raise ValueError(f"Elige el tipo nuevo entre: {lista}.")
     columnas = tuple(
-        Columna(c.nombre, tipo_nuevo if c.nombre == columna.nombre else c.tipo)
-        for c in tabla.columnas
+        Columna(c.nombre, tipo_nuevo if c.nombre in nombres else c.tipo) for c in tabla.columnas
     )
     filas: list[dict] = []
     errores: list[FilaError] = []
     for fila in tabla.filas:
-        try:
-            convertida = dict(fila)
-            convertida[columna.nombre] = convertir(fila.get(columna.nombre), tipo_nuevo)
-        except ValueError as exc:
-            errores.append(FilaError(fila, (columna.nombre,), str(exc)))
+        convertida = dict(fila)
+        malas: list[str] = []
+        motivos: list[str] = []
+        for nombre in nombres:
+            try:
+                convertida[nombre] = convertir(fila.get(nombre), tipo_nuevo)
+            except ValueError as exc:
+                malas.append(nombre)
+                motivos.append(str(exc))
+        if malas:
+            errores.append(FilaError(fila, tuple(malas), " ".join(motivos)))
         else:
             filas.append(convertida)
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
@@ -1128,7 +2174,7 @@ def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
 
 def _rellenar_vacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
+    nombres = _columnas_objetivo(tabla, parametros)
     modo = parametros.get("modo", "valor_fijo")
     if modo not in ("valor_fijo", "anterior", "siguiente"):
         raise ValueError(
@@ -1136,37 +2182,40 @@ def _rellenar_vacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             "con el valor anterior o con el siguiente."
         )
     filas = tabla.filas
-    if modo == "valor_fijo":
-        valor_crudo = parametros.get("valor", "")
-        try:
-            relleno: Valor = convertir(valor_crudo, columna.tipo)
-        except ValueError as exc:
-            raise ValueError(
-                f"El valor fijo no encaja con la columna «{columna.nombre}»: {exc}"
-            ) from exc
-        for fila in filas:
-            if es_vacio(fila.get(columna.nombre)):
-                fila[columna.nombre] = relleno
-    elif modo == "anterior":
-        ultimo: Valor = None
-        for fila in filas:
-            if es_vacio(fila.get(columna.nombre)):
-                if ultimo is not None:
-                    fila[columna.nombre] = ultimo
-            else:
-                ultimo = fila.get(columna.nombre)
-    else:
-        siguiente: Valor = None
-        for fila in reversed(filas):
-            if es_vacio(fila.get(columna.nombre)):
-                if siguiente is not None:
-                    fila[columna.nombre] = siguiente
-            else:
-                siguiente = fila.get(columna.nombre)
+    for nombre in nombres:
+        columna = tabla.columna(nombre)
+        assert columna is not None  # ya validada en _columnas_objetivo
+        if modo == "valor_fijo":
+            valor_crudo = parametros.get("valor", "")
+            try:
+                relleno: Valor = convertir(valor_crudo, columna.tipo)
+            except ValueError as exc:
+                raise ValueError(
+                    f"El valor fijo no encaja con la columna «{columna.nombre}»: {exc}"
+                ) from exc
+            for fila in filas:
+                if es_vacio(fila.get(columna.nombre)):
+                    fila[columna.nombre] = relleno
+        elif modo == "anterior":
+            ultimo: Valor = None
+            for fila in filas:
+                if es_vacio(fila.get(columna.nombre)):
+                    if ultimo is not None:
+                        fila[columna.nombre] = ultimo
+                else:
+                    ultimo = fila.get(columna.nombre)
+        else:
+            siguiente: Valor = None
+            for fila in reversed(filas):
+                if es_vacio(fila.get(columna.nombre)):
+                    if siguiente is not None:
+                        fila[columna.nombre] = siguiente
+                else:
+                    siguiente = fila.get(columna.nombre)
     return particionar(tabla.con_filas(list(filas)))
 
 
-# --- Uniones ---
+# --- Unir tablas ---
 
 
 def _indice_secundaria(tabla: Tabla, clave: str) -> dict[tuple[str, object], list[dict]]:
@@ -1179,23 +2228,119 @@ def _indice_secundaria(tabla: Tabla, clave: str) -> dict[tuple[str, object], lis
     return indice
 
 
-def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    principal, secundaria = entradas
-    clave_principal = _columna_existente(
-        principal, parametros.get("clave_principal"), "clave principal"
-    ).nombre
-    clave_secundaria = _columna_existente(
-        secundaria, parametros.get("clave_secundaria"), "clave de la otra tabla"
-    ).nombre
-    modo = parametros.get("modo", "izquierda")
-    if modo not in ("izquierda", "interior"):
-        raise ValueError(
-            "Elige qué filas se quedan: todas las de la primera tabla o solo las que coinciden."
+# Modos antiguos de «Unir dos tablas» y su equivalente en palabras.
+_MODOS_UNION_ANTIGUOS = {
+    "izquierda": "conservar_todas_principal",
+    "derecha": "conservar_todas_secundaria",
+    "interior": "solo_coinciden",
+    "exterior": "conservar_todas_ambas",
+    "completa": "conservar_todas_ambas",
+}
+_MODOS_UNION = (
+    "conservar_todas_principal",
+    "conservar_todas_secundaria",
+    "conservar_todas_ambas",
+    "solo_coinciden",
+    "solo_sin_coincidencia_principal",
+    "solo_sin_coincidencia_secundaria",
+)
+
+
+def _claves_union(parametros: dict, principal: Tabla, secundaria: Tabla) -> list[tuple[str, str]]:
+    """Parejas de claves de la unión, nuevas (``claves``) o antiguas.
+
+    Args:
+        parametros: ``claves`` con ``{"principal", "secundaria"}`` por
+            pareja, o ``clave_principal``/``clave_secundaria`` de antes.
+        principal: tabla principal.
+        secundaria: la otra tabla.
+
+    Returns:
+        Lista de parejas (columna principal, columna secundaria)
+        validadas contra sus tablas.
+
+    Raises:
+        ValueError: si falta alguna clave, no existe o está repetida.
+    """
+    crudas = parametros.get("claves")
+    parejas: list[tuple[str, str]] = []
+    if isinstance(crudas, list | tuple) and crudas:
+        for cruda in crudas:
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Cada clave debe decir la columna de la tabla principal y la de la secundaria."
+                )
+            parejas.append(
+                (
+                    _columna_existente(
+                        principal,
+                        cruda.get("principal", cruda.get("clave_principal")),
+                        "clave principal",
+                    ).nombre,
+                    _columna_existente(
+                        secundaria,
+                        cruda.get("secundaria", cruda.get("clave_secundaria")),
+                        "clave de la otra tabla",
+                    ).nombre,
+                )
+            )
+    elif crudas is not None and not isinstance(crudas, list | tuple):
+        raise ValueError("Las claves deben ser una lista de parejas de columnas.")
+    else:
+        parejas.append(
+            (
+                _columna_existente(
+                    principal, parametros.get("clave_principal"), "clave principal"
+                ).nombre,
+                _columna_existente(
+                    secundaria, parametros.get("clave_secundaria"), "clave de la otra tabla"
+                ).nombre,
+            )
         )
+    if len({principal_ for principal_, _ in parejas}) != len(parejas) or len(
+        {secundaria_ for _, secundaria_ in parejas}
+    ) != len(parejas):
+        raise ValueError("Hay una columna de clave repetida: deja cada clave una sola vez.")
+    return parejas
+
+
+def _clave_compuesta(fila: dict, nombres: list[str]) -> tuple | None:
+    """Clave de unión compuesta; ``None`` si alguna parte está vacía.
+
+    Vacío nunca coincide con vacío, tampoco en una clave de varias
+    columnas: dos clientes sin NIF no se cruzan entre sí.
+    """
+    partes = []
+    for nombre in nombres:
+        parte = _clave_union(fila.get(nombre))
+        if parte is None:
+            return None
+        partes.append(parte)
+    return tuple(partes)
+
+
+def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    principal, secundaria = entradas[0], entradas[1]
+    if (
+        _es_si(parametros.get("conciliar"), "modo conciliar")
+        or parametros.get("modo") == "conciliar"
+    ):
+        return _conciliar(parametros, principal, secundaria)
+    parejas = _claves_union(parametros, principal, secundaria)
+    modo_crudo = parametros.get("modo") or "conservar_todas_principal"
+    modo = _MODOS_UNION_ANTIGUOS.get(modo_crudo, modo_crudo)
+    if modo not in _MODOS_UNION:
+        raise ValueError(
+            "Elige qué filas se quedan: todas las de la principal, todas "
+            "las de la secundaria, todas las de las dos, solo las que "
+            "coinciden o solo las que no coinciden en un lado."
+        )
+    claves_principal = [pareja[0] for pareja in parejas]
+    claves_secundaria = [pareja[1] for pareja in parejas]
     usados = set(principal.nombres())
     traidas: list[tuple[Columna, str]] = []  # (columna secundaria, nombre salida)
     for columna in secundaria.columnas:
-        if columna.nombre == clave_secundaria:
+        if columna.nombre in claves_secundaria:
             continue
         nombre_salida = _nombre_libre(columna.nombre, usados)
         usados.add(nombre_salida)
@@ -1203,48 +2348,253 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     columnas = principal.columnas + tuple(
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
-    indice = _indice_secundaria(secundaria, clave_secundaria)
+    filas_secundaria = secundaria.filas
+    indice: dict[tuple, list[dict]] = {}
+    for fila in filas_secundaria:
+        clave = _clave_compuesta(fila, claves_secundaria)
+        if clave is not None:
+            indice.setdefault(clave, []).append(fila)
+    conserva_principal = modo in (
+        "conservar_todas_principal",
+        "conservar_todas_ambas",
+        "solo_sin_coincidencia_principal",
+    )
     # Claves repetidas en las dos tablas multiplican filas: se estima el
     # resultado antes de generarlo y se para en llano si explota.
     estimadas = 0
     for fila in principal.filas:
-        clave_union = _clave_union(fila.get(clave_principal))
-        encontradas = indice.get(clave_union, []) if clave_union else []
-        estimadas += len(encontradas) if encontradas else (1 if modo == "izquierda" else 0)
+        clave = _clave_compuesta(fila, claves_principal)
+        encontradas = indice.get(clave, []) if clave else []
+        if modo in (
+            "solo_sin_coincidencia_principal",
+            "solo_sin_coincidencia_secundaria",
+        ):
+            estimadas += 0 if encontradas else 1
+        elif encontradas:
+            estimadas += len(encontradas)
+        elif conserva_principal:
+            estimadas += 1
         if estimadas > 2_000_000:
             raise ValueError(
                 "Esta unión generaría más de 2.000.000 de filas porque la "
-                f"clave «{clave_principal}» se repite mucho en las dos "
+                f"clave «{claves_principal[0]}» se repite mucho en las dos "
                 "tablas y cada coincidencia crea una fila. Revisa que la "
                 "clave sea la correcta o quita antes las filas repetidas "
-                "con «Quitar filas repetidas»."
+                "con «Quitar repetidos»."
             )
     filas: list[dict] = []
     coincidencias = 0
+    secundaria_emparejada: set[int] = set()
     for fila in principal.filas:
-        clave_union = _clave_union(fila.get(clave_principal))
-        encontradas = indice.get(clave_union, []) if clave_union else []
+        clave = _clave_compuesta(fila, claves_principal)
+        encontradas = indice.get(clave, []) if clave else []
         if encontradas:
             coincidencias += 1
+            for otra in encontradas:
+                secundaria_emparejada.add(id(otra))
+            if modo in (
+                "solo_sin_coincidencia_principal",
+                "solo_sin_coincidencia_secundaria",
+            ):
+                continue
             for otra in encontradas:
                 nueva = dict(fila)
                 for columna, nombre_salida in traidas:
                     nueva[nombre_salida] = otra.get(columna.nombre)
                 filas.append(nueva)
-        elif modo == "izquierda":
+        elif conserva_principal:
             nueva = dict(fila)
             for _, nombre_salida in traidas:
                 nueva[nombre_salida] = None
             filas.append(nueva)
+    if modo in (
+        "conservar_todas_secundaria",
+        "conservar_todas_ambas",
+        "solo_sin_coincidencia_secundaria",
+    ):
+        for otra in filas_secundaria:
+            if id(otra) in secundaria_emparejada:
+                continue
+            # La fila que solo está en la secundaria enseña su clave en
+            # las columnas clave de la principal, para poder reconocerla.
+            nueva = {nombre: None for nombre in principal.nombres()}
+            for clave_principal, clave_secundaria in parejas:
+                nueva[clave_principal] = otra.get(clave_secundaria)
+            for columna, nombre_salida in traidas:
+                nueva[nombre_salida] = otra.get(columna.nombre)
+            filas.append(nueva)
     avisos: tuple[str, ...] = ()
-    if coincidencias == 0 and principal.filas:
+    if coincidencias == 0 and principal.filas and modo != "solo_sin_coincidencia_principal":
         avisos = (
-            f"No hemos encontrado coincidencias entre «{clave_principal}» y "
-            f"«{clave_secundaria}». Revisa que los valores sean los mismos en "
+            f"No hemos encontrado coincidencias entre «{claves_principal[0]}» y "
+            f"«{claves_secundaria[0]}». Revisa que los valores sean los mismos en "
             "las dos tablas (espacios al final o ceros delante hacen que no "
             "coincidan).",
         )
     return particionar(Tabla(columnas, filas), avisos=avisos)
+
+
+def _numero_o_none(valor: Valor, columna: str) -> Decimal | None:
+    """Importe como Decimal; vacío es None y lo que no es número, error llano."""
+    if es_vacio(valor):
+        return None
+    try:
+        convertido = convertir(valor, "numero")
+    except ValueError as exc:
+        raise ValueError(f"«{columna}» vale «{valor}» y no es un número.") from exc
+    assert isinstance(convertido, int | float)
+    return Decimal(str(convertido))
+
+
+def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> ResultadoAccion:
+    """Modo conciliar de «Unir dos tablas»: uno a uno, signo contrario.
+
+    Empareja cada fila principal con como mucho una secundaria cuyo
+    importe sea el mismo con el signo cambiado (dentro de la tolerancia
+    de céntimos) y cuya fecha diste como mucho la tolerancia de días, si
+    se dan las columnas de fecha. Añade la columna «está en» con la
+    etiqueta de cada lado o la de las dos. Un cobro que paga varias
+    facturas no se empareja: queda sin pareja en su lado.
+    """
+    importe_principal = _columna_existente(
+        principal, parametros.get("columna_importe_principal"), "columna de importe principal"
+    ).nombre
+    importe_secundaria = _columna_existente(
+        secundaria, parametros.get("columna_importe_secundaria"), "columna de importe secundaria"
+    ).nombre
+    fecha_principal_cruda = parametros.get("columna_fecha_principal")
+    fecha_secundaria_cruda = parametros.get("columna_fecha_secundaria")
+    if bool(fecha_principal_cruda) != bool(fecha_secundaria_cruda):
+        raise ValueError(
+            "Para conciliar por fecha elige la columna de fecha en las dos tablas, o en ninguna."
+        )
+    fecha_principal = (
+        _columna_existente(principal, fecha_principal_cruda, "columna de fecha principal").nombre
+        if fecha_principal_cruda
+        else None
+    )
+    fecha_secundaria = (
+        _columna_existente(secundaria, fecha_secundaria_cruda, "columna de fecha secundaria").nombre
+        if fecha_secundaria_cruda
+        else None
+    )
+    tolerancia_dias = _numero_parametro(parametros, "tolerancia_dias", 0)
+    tolerancia_centimos = _numero_parametro(parametros, "tolerancia_centimos", 0)
+    if tolerancia_dias < 0 or tolerancia_centimos < 0:
+        raise ValueError("Las tolerancias de conciliar no pueden ser negativas.")
+    etiquetas = {}
+    for clave, por_defecto in (
+        ("etiqueta_principal", "principal"),
+        ("etiqueta_secundaria", "secundaria"),
+        ("etiqueta_ambas", "las dos"),
+    ):
+        cruda = parametros.get(clave)
+        etiquetas[clave] = (
+            cruda.strip() if isinstance(cruda, str) and cruda.strip() else por_defecto
+        )
+    nombre_esta_en_crudo = parametros.get("columna_esta_en") or "está en"
+    if not isinstance(nombre_esta_en_crudo, str) or not nombre_esta_en_crudo.strip():
+        raise ValueError("Pon un nombre a la columna «está en».")
+    nombre_esta_en = nombre_esta_en_crudo.strip()
+    usados = set(principal.nombres()) | {nombre_esta_en}
+    if nombre_esta_en in principal.nombres():
+        raise ValueError(
+            f"Ya hay una columna llamada «{nombre_esta_en}». Elige otro nombre "
+            "para la columna «está en»."
+        )
+    traidas: list[tuple[Columna, str]] = []
+    for columna in secundaria.columnas:
+        nombre_salida = _nombre_libre(columna.nombre, usados)
+        usados.add(nombre_salida)
+        traidas.append((columna, nombre_salida))
+    columnas = (
+        principal.columnas
+        + tuple(Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas)
+        + (Columna(nombre_esta_en, "texto"),)
+    )
+
+    def datos(fila: dict, importe: str, fecha: str | None) -> tuple[Decimal | None, date | None]:
+        cantidad = _numero_o_none(fila.get(importe), importe)
+        dia = None
+        if fecha is not None and not es_vacio(fila.get(fecha)):
+            try:
+                dia = _fecha_de_valor(fila.get(fecha))
+            except ValueError as exc:
+                raise ValueError(f"«{fecha}» vale «{fila.get(fecha)}» y no es una fecha.") from exc
+        return cantidad, dia
+
+    # Las filas con importe o fecha que no valen van a error con su
+    # motivo; las de importe vacío no emparejan (vacío no es 0) y quedan
+    # en su lado.
+    errores: list[FilaError] = []
+    principales: list[tuple[dict, Decimal | None, date | None]] = []
+    for fila in principal.filas:
+        try:
+            cantidad, dia = datos(fila, importe_principal, fecha_principal)
+        except ValueError as exc:
+            errores.append(FilaError(fila, (importe_principal,), str(exc)))
+        else:
+            principales.append((fila, cantidad, dia))
+    secundarias: list[tuple[dict, Decimal | None, date | None]] = []
+    for fila in secundaria.filas:
+        try:
+            cantidad, dia = datos(fila, importe_secundaria, fecha_secundaria)
+        except ValueError as exc:
+            errores.append(FilaError(fila, (importe_secundaria,), str(exc)))
+        else:
+            secundarias.append((fila, cantidad, dia))
+
+    libres = set(range(len(secundarias)))
+    filas: list[dict] = []
+    emparejadas = 0
+    for fila, cantidad, dia in principales:
+        mejor: int | None = None
+        mejor_clave: tuple[Decimal, int, int] | None = None
+        if cantidad is not None:
+            for indice in sorted(libres):
+                _, otra_cantidad, otro_dia = secundarias[indice]
+                if otra_cantidad is None:
+                    continue
+                diferencia_centimos = abs(cantidad + otra_cantidad) * 100
+                if diferencia_centimos > tolerancia_centimos:
+                    continue
+                diferencia_dias = 0
+                if fecha_principal is not None:
+                    if dia is None or otro_dia is None:
+                        continue
+                    diferencia_dias = abs((dia - otro_dia).days)
+                    if diferencia_dias > tolerancia_dias:
+                        continue
+                clave = (diferencia_centimos, diferencia_dias, indice)
+                if mejor_clave is None or clave < mejor_clave:
+                    mejor, mejor_clave = indice, clave
+        nueva = dict(fila)
+        if mejor is not None:
+            libres.discard(mejor)
+            emparejadas += 1
+            otra = secundarias[mejor][0]
+            for columna, nombre_salida in traidas:
+                nueva[nombre_salida] = otra.get(columna.nombre)
+            nueva[nombre_esta_en] = etiquetas["etiqueta_ambas"]
+        else:
+            for _, nombre_salida in traidas:
+                nueva[nombre_salida] = None
+            nueva[nombre_esta_en] = etiquetas["etiqueta_principal"]
+        filas.append(nueva)
+    for indice in sorted(libres):
+        otra = secundarias[indice][0]
+        nueva = {nombre: None for nombre in principal.nombres()}
+        for columna, nombre_salida in traidas:
+            nueva[nombre_salida] = otra.get(columna.nombre)
+        nueva[nombre_esta_en] = etiquetas["etiqueta_secundaria"]
+        filas.append(nueva)
+    avisos = (
+        f"Conciliadas {emparejadas} parejas uno a uno; quedan "
+        f"{len(principales) - emparejadas} solo en la principal y "
+        f"{len(libres)} solo en la secundaria. Un cobro que paga varias "
+        "facturas no se empareja solo.",
+    )
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 
 def _tipo_apilado(tipo_a: str, tipo_b: str) -> str:
@@ -1261,9 +2611,16 @@ def _tipo_apilado(tipo_a: str, tipo_b: str) -> str:
 
 
 def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    primera, segunda = entradas
+    """Apila dos o más tablas uniendo las columnas de todas.
+
+    Con ``columna_origen`` añade una columna que dice de qué tabla viene
+    cada fila, con los nombres de ``origenes`` si llegan (uno por tabla)
+    o «tabla 1», «tabla 2»…
+    """
+    if len(entradas) < 2:
+        raise ValueError("«Apilar tablas» necesita al menos dos tablas de entrada.")
     columnas: list[Columna] = []
-    for tabla in (primera, segunda):
+    for tabla in entradas:
         for columna in tabla.columnas:
             existente = next((c for c in columnas if c.nombre == columna.nombre), None)
             if existente is None:
@@ -1271,12 +2628,44 @@ def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             else:
                 fusionada = Columna(columna.nombre, _tipo_apilado(existente.tipo, columna.tipo))
                 columnas[columnas.index(existente)] = fusionada
-    filas = list(primera.filas) + list(segunda.filas)
+    con_origen = _es_si(parametros.get("columna_origen"), "columna de origen")
+    nombre_origen = None
+    origenes: list[str] = []
+    if con_origen:
+        crudo = parametros.get("nombre_columna_origen") or "origen"
+        if not isinstance(crudo, str) or not crudo.strip():
+            raise ValueError("Pon un nombre a la columna de origen.")
+        nombre_origen = crudo.strip()
+        if any(c.nombre == nombre_origen for c in columnas):
+            raise ValueError(
+                f"Ya hay una columna llamada «{nombre_origen}». Elige otro "
+                "nombre para la columna de origen."
+            )
+        crudos = parametros.get("origenes")
+        if crudos is not None:
+            if not isinstance(crudos, list | tuple) or len(crudos) != len(entradas):
+                raise ValueError(
+                    f"Escribe un nombre de origen por tabla: son {len(entradas)} tablas."
+                )
+            for origen in crudos:
+                if not isinstance(origen, str) or not origen.strip():
+                    raise ValueError("Cada nombre de origen debe ser un texto no vacío.")
+                origenes.append(origen.strip())
+        else:
+            origenes = [f"tabla {i}" for i in range(1, len(entradas) + 1)]
+        columnas.append(Columna(nombre_origen, "texto"))
+    filas: list[dict] = []
+    for indice, tabla in enumerate(entradas):
+        for fila in tabla.filas:
+            nueva = dict(fila)
+            if nombre_origen is not None:
+                nueva[nombre_origen] = origenes[indice]
+            filas.append(nueva)
     return particionar(Tabla(tuple(columnas), filas))
 
 
 def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    principal, secundaria = entradas
+    principal, secundaria = entradas[0], entradas[1]
     clave_principal = _columna_existente(
         principal, parametros.get("clave_principal"), "clave principal"
     ).nombre
@@ -1286,6 +2675,12 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     a_traer = _lista_columnas(secundaria, parametros.get("columnas_a_traer"), "columnas a traer")
     if not a_traer:
         raise ValueError("Elige al menos una columna a traer de la otra tabla.")
+    si_no_encuentra = parametros.get("si_no_encuentra") or "vacio"
+    if si_no_encuentra not in ("vacio", "cero", "error"):
+        raise ValueError(
+            "Elige qué hacer si no encuentra: dejar vacío, poner 0 en las "
+            "columnas de número o mandar la fila a la salida de error."
+        )
     usados = set(principal.nombres())
     traidas: list[tuple[Columna, str]] = []
     for nombre in a_traer:
@@ -1299,6 +2694,7 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     )
     indice = _indice_secundaria(secundaria, clave_secundaria)
     filas: list[dict] = []
+    errores: list[FilaError] = []
     sin_coincidencia = 0
     for fila in principal.filas:
         clave_union = _clave_union(fila.get(clave_principal))
@@ -1308,23 +2704,46 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             otra = encontradas[0]  # buscar trae la primera que coincida
             for columna, nombre_salida in traidas:
                 nueva[nombre_salida] = otra.get(columna.nombre)
+            filas.append(nueva)
         else:
             sin_coincidencia += 1
-            for _, nombre_salida in traidas:
-                nueva[nombre_salida] = None
-        filas.append(nueva)
+            if si_no_encuentra == "error":
+                for _, nombre_salida in traidas:
+                    nueva[nombre_salida] = None
+                errores.append(
+                    FilaError(
+                        nueva,
+                        (clave_principal,),
+                        f"«{clave_principal}» vale «{fila.get(clave_principal)}» y no "
+                        "está en la otra tabla.",
+                    )
+                )
+                continue
+            for columna, nombre_salida in traidas:
+                # El 0 solo tiene sentido en columnas de número; en las
+                # demás, vacío sigue siendo vacío.
+                nueva[nombre_salida] = (
+                    0
+                    if si_no_encuentra == "cero" and columna.tipo in ("entero", "numero")
+                    else None
+                )
+            filas.append(nueva)
     avisos: tuple[str, ...] = ()
-    if sin_coincidencia:
+    if sin_coincidencia and si_no_encuentra != "error":
+        que = (
+            "las columnas traídas de número quedan a 0 y las demás vacías"
+            if si_no_encuentra == "cero"
+            else "las columnas traídas quedan vacías"
+        )
         avisos = (
             (
-                f"{sin_coincidencia} fila no ha encontrado coincidencia en la "
-                "otra tabla; las columnas traídas quedan vacías."
+                f"{sin_coincidencia} fila no ha encontrado coincidencia en la otra tabla; {que}."
                 if sin_coincidencia == 1
                 else f"{sin_coincidencia} filas no han encontrado coincidencia en la "
-                "otra tabla; las columnas traídas quedan vacías."
+                f"otra tabla; {que}."
             ),
         )
-    return particionar(Tabla(columnas, filas), avisos=avisos)
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 
 # --- Operaciones ---
@@ -1427,6 +2846,14 @@ def _validar_expresion(nodo: ast.AST, variables: set[str]) -> None:
     elif isinstance(nodo, ast.UnaryOp) and isinstance(nodo.op, ast.UAdd | ast.USub):
         _validar_expresion(nodo.operand, variables)
     elif (
+        isinstance(nodo, ast.Call)
+        and isinstance(nodo.func, ast.Name)
+        and nodo.func.id == "abs"
+        and len(nodo.args) == 1
+        and not nodo.keywords
+    ):
+        _validar_expresion(nodo.args[0], variables)
+    elif (
         isinstance(nodo, ast.Name)
         and nodo.id in variables
         or (
@@ -1438,7 +2865,8 @@ def _validar_expresion(nodo: ast.AST, variables: set[str]) -> None:
         return
     else:
         raise ValueError(
-            "La expresión solo admite números, columnas entre corchetes, + - * / % ** y paréntesis."
+            "La expresión solo admite números, columnas entre corchetes, "
+            "+ - * / % **, paréntesis y abs(…)."
         )
 
 
@@ -1472,6 +2900,8 @@ def _evaluar(nodo: ast.AST, valores: dict[str, int | float]) -> int | float:
     if isinstance(nodo, ast.UnaryOp):
         operando = _evaluar(nodo.operand, valores)
         return operando if isinstance(nodo.op, ast.UAdd) else -operando
+    if isinstance(nodo, ast.Call):  # solo abs(…), validado antes
+        return abs(_evaluar(nodo.args[0], valores))
     if isinstance(nodo, ast.BinOp):
         izquierda = _evaluar(nodo.left, valores)
         derecha = _evaluar(nodo.right, valores)
@@ -1600,7 +3030,17 @@ def _calculadora(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
 
 
-_MEDIDAS = ("contar", "sumar", "media", "minimo", "maximo", "distintos")
+_MEDIDAS = (
+    "contar",
+    "sumar",
+    "media",
+    "minimo",
+    "maximo",
+    "distintos",
+    "juntar_textos",
+    "primero",
+    "ultimo",
+)
 _NOMBRE_MEDIDA = {
     "contar": "filas",
     "sumar": "total de {campo}",
@@ -1608,6 +3048,9 @@ _NOMBRE_MEDIDA = {
     "minimo": "mínimo de {campo}",
     "maximo": "máximo de {campo}",
     "distintos": "distintos de {campo}",
+    "juntar_textos": "textos de {campo}",
+    "primero": "primero de {campo}",
+    "ultimo": "último de {campo}",
 }
 
 
@@ -1646,8 +3089,17 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
         medidas.append({"campo": campo, "medida": medida, "nombre": nombre})
     grupos: dict[tuple, list[dict]] = {}
     orden: list[tuple] = []
-    for fila in tabla.filas:
-        clave = tuple(_clave_valor(fila.get(nombre)) for nombre in agrupar)
+    sin_clave = 0
+    for indice, fila in enumerate(tabla.filas):
+        # Vacío no coincide con vacío: una fila con la clave vacía (en
+        # alguna columna de agrupación) forma su propio grupo, para que
+        # los clientes sin NIF no se conviertan en un falso tercero
+        # gigante. Sin columnas de agrupación sí hay un solo grupo total.
+        if agrupar and any(es_vacio(fila.get(nombre)) for nombre in agrupar):
+            sin_clave += 1
+            clave = (("sin_clave", indice),)
+        else:
+            clave = tuple(_clave_valor(fila.get(nombre)) for nombre in agrupar)
         if clave not in grupos:
             grupos[clave] = []
             orden.append(clave)
@@ -1677,19 +3129,29 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
         )
         for medida in medidas
     )
-    avisos: tuple[str, ...] = ()
+    lista_avisos: list[str] = []
+    if sin_clave:
+        lista_avisos.append(
+            f"{sin_clave} fila sin valor en la clave de agrupación no se ha "
+            "agrupado con ninguna otra: cada una va por su lado."
+            if sin_clave == 1
+            else f"{sin_clave} filas sin valor en la clave de agrupación no se "
+            "han agrupado entre sí: cada una va por su lado."
+        )
     if len(ignorados) == 1:
-        avisos = ("Se ha ignorado 1 valor no numérico al resumir.",)
+        lista_avisos.append("Se ha ignorado 1 valor no numérico al resumir.")
     elif ignorados:
-        avisos = (f"Se han ignorado {len(ignorados)} valores no numéricos al resumir.",)
-    return ResultadoAccion(Tabla(columnas, filas), (), avisos, 0)
+        lista_avisos.append(f"Se han ignorado {len(ignorados)} valores no numéricos al resumir.")
+    return ResultadoAccion(Tabla(columnas, filas), (), tuple(lista_avisos), 0)
 
 
 def _tipo_medida(tabla: Tabla, medida: dict) -> str:
     """Tipo de la columna resultante de una medida."""
     if medida["medida"] in ("contar", "distintos"):
         return "entero"
-    if medida["medida"] in ("minimo", "maximo") and medida["campo"]:
+    if medida["medida"] == "juntar_textos":
+        return "texto"
+    if medida["medida"] in ("minimo", "maximo", "primero", "ultimo") and medida["campo"]:
         columna = tabla.columna(medida["campo"])
         if columna is not None and columna.tipo not in ("entero", "numero"):
             return columna.tipo
@@ -1710,6 +3172,14 @@ def _calcular_medida(
     valores = [valor for _, valor in celdas]
     if tipo_medida == "distintos":
         return len({_clave_valor(valor) for valor in valores}), set()
+    if tipo_medida == "juntar_textos":
+        # Todos los textos en orden, separados por coma; los vacíos no
+        # dejan huecos en la lista.
+        return (", ".join(_texto_resultado(valor) or "" for valor in valores) or None), set()
+    if tipo_medida in ("primero", "ultimo"):
+        if not valores:
+            return None, set()
+        return (valores[0] if tipo_medida == "primero" else valores[-1]), set()
     if tipo_medida in ("minimo", "maximo"):
         if not valores:
             return None, set()
@@ -1780,20 +3250,48 @@ def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
 
 
 def _ordenar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """Ordena por una o varias columnas; los vacíos siempre al final.
+
+    ``orden`` es la lista nueva de ``{"columna", "direccion"}`` en orden
+    de importancia; sin ella vale la ``columna``/``direccion`` de siempre.
+    """
     tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
-    direccion = parametros.get("direccion", "ascendente")
-    if direccion not in ("ascendente", "descendente"):
-        raise ValueError("Elige la dirección: «ascendente» o «descendente».")
-    con_valor = [f for f in tabla.filas if not es_vacio(f.get(columna.nombre))]
-    vacias = [f for f in tabla.filas if es_vacio(f.get(columna.nombre))]
-    # Claves heterogéneas (número frente a texto) se comparan por categoría.
-    ordenadas = sorted(
-        con_valor,
-        key=lambda fila: _clave_orden(fila.get(columna.nombre), columna.tipo),
-        reverse=direccion == "descendente",
-    )
-    return particionar(tabla.con_filas(ordenadas + vacias))
+    crudo = parametros.get("orden")
+    claves: list[tuple[Columna, bool]] = []  # (columna, descendente)
+    if isinstance(crudo, list | tuple) and crudo:
+        for entrada in crudo:
+            if not isinstance(entrada, dict):
+                raise ValueError("Cada criterio de orden debe decir columna y dirección.")
+            columna = _columna_existente(tabla, entrada.get("columna"), "columna de orden")
+            direccion = entrada.get("direccion") or "ascendente"
+            if direccion not in ("ascendente", "descendente", "asc", "desc"):
+                raise ValueError(
+                    f"Elige la dirección de «{columna.nombre}»: «ascendente» o «descendente»."
+                )
+            claves.append((columna, direccion in ("descendente", "desc")))
+    elif crudo is not None and not isinstance(crudo, list | tuple):
+        raise ValueError("El orden debe ser una lista de columnas con su dirección.")
+    else:
+        columna = _columna_existente(tabla, parametros.get("columna"))
+        direccion = parametros.get("direccion", "ascendente")
+        if direccion not in ("ascendente", "descendente"):
+            raise ValueError("Elige la dirección: «ascendente» o «descendente».")
+        claves.append((columna, direccion == "descendente"))
+    # Ordenación estable de la clave menos importante a la más importante:
+    # dentro de cada grupo de la clave principal queda el orden de las
+    # secundarias, con sus vacíos al final del grupo.
+    filas = list(tabla.filas)
+    for columna, descendente in reversed(claves):
+        con_valor = [f for f in filas if not es_vacio(f.get(columna.nombre))]
+        vacias = [f for f in filas if es_vacio(f.get(columna.nombre))]
+        # Claves heterogéneas (número frente a texto) se comparan por categoría.
+        ordenadas = sorted(
+            con_valor,
+            key=lambda fila, c=columna: _clave_orden(fila.get(c.nombre), c.tipo),
+            reverse=descendente,
+        )
+        filas = ordenadas + vacias
+    return particionar(tabla.con_filas(filas))
 
 
 def _duplicar_tabla(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -1819,12 +3317,39 @@ def _anadir_columna_numerada(
         )
     columna_nueva = Columna(nombre, "entero")
     columnas = (columna_nueva,) + tabla.columnas if primera else tabla.columnas + (columna_nueva,)
+    empezar = parametros.get("empezar_en", 1)
+    try:
+        inicio = convertir(empezar, "entero")
+    except ValueError as exc:
+        raise ValueError("«Empezar en» debe ser un número entero.") from exc
+    assert isinstance(inicio, int)
     filas = []
-    for indice, fila in enumerate(tabla.filas, start=1):
+    for indice, fila in enumerate(tabla.filas, start=inicio):
         nueva = dict(fila)
         nueva[nombre] = indice
         filas.append(nueva)
     return particionar(Tabla(columnas, filas))
+
+
+def _numerar_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Numerar filas»: identificador al principio o número al final.
+
+    Sin nombre, el modo «id» usa «id» y el modo «numero» usa «nº de
+    fila», como los pasos retirados que fusiona.
+    """
+    modo = parametros.get("modo") or "id"
+    if modo not in ("id", "numero"):
+        raise ValueError(
+            "Elige dónde va el número: al principio como identificador "
+            "o al final como número de fila."
+        )
+    if modo == "id":
+        return _anadir_columna_numerada(
+            parametros, entradas, por_defecto="id", primera=True, papel="identificador"
+        )
+    return _anadir_columna_numerada(
+        parametros, entradas, por_defecto="nº de fila", primera=False, papel="número de fila"
+    )
 
 
 def _tomar_muestra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -1849,27 +3374,46 @@ def _tomar_muestra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
 
-def _transformar_columna(parametros, entradas, funcion, *, tipo_resultado=None):
-    """Aplica una función valor→valor a una columna y particiona por tipo."""
+def _transformar_columnas(
+    nombres: list[str], entradas: list[Tabla], funcion, *, tipo_resultado=None
+) -> ResultadoAccion:
+    """Aplica una función valor→valor a varias columnas y particiona.
+
+    Si en una fila falla alguna columna, la fila entera va a la salida de
+    error con las columnas malas marcadas y sin tocar: nada a medias.
+    """
     tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
     columnas = tuple(
-        Columna(c.nombre, tipo_resultado or c.tipo) if c.nombre == columna.nombre else c
+        Columna(c.nombre, tipo_resultado or c.tipo) if c.nombre in nombres else c
         for c in tabla.columnas
     )
     filas = []
     errores: list[FilaError] = []
     for fila in tabla.filas:
         nueva = dict(fila)
-        valor = fila.get(columna.nombre)
-        if not es_vacio(valor):
-            try:
-                nueva[columna.nombre] = funcion(valor)
-            except ValueError as exc:
-                errores.append(FilaError(fila, (columna.nombre,), str(exc)))
+        malas: list[str] = []
+        motivos: list[str] = []
+        for nombre in nombres:
+            valor = fila.get(nombre)
+            if es_vacio(valor):
                 continue
-        filas.append(nueva)
+            try:
+                nueva[nombre] = funcion(valor)
+            except ValueError as exc:
+                malas.append(nombre)
+                motivos.append(str(exc))
+        if malas:
+            errores.append(FilaError(fila, tuple(malas), " ".join(motivos)))
+        else:
+            filas.append(nueva)
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
+
+
+def _transformar_columna(parametros, entradas, funcion, *, tipo_resultado=None):
+    """Aplica una función valor→valor a una columna y particiona por tipo."""
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"))
+    return _transformar_columnas([columna.nombre], entradas, funcion, tipo_resultado=tipo_resultado)
 
 
 def _quitar_espacios_dobles(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -1889,8 +3433,8 @@ def _sin_acentos(texto: str) -> str:
 
 
 def _quitar_acentos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    return _transformar_columna(
-        parametros,
+    return _transformar_columnas(
+        _columnas_objetivo(entradas[0], parametros),
         entradas,
         lambda v: _sin_acentos(v) if isinstance(v, str) else v,
         tipo_resultado="texto",
@@ -1954,73 +3498,229 @@ def _comparable(valor: Valor, tipo: str) -> object:
     return str(valor).strip().casefold()
 
 
-def _filtrar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"))
-    operador = parametros.get("operador") or "igual"
-    operadores = {
-        "igual",
-        "distinto",
-        "contiene",
-        "no_contiene",
-        "empieza",
-        "termina",
-        "mayor",
-        "menor",
-        "mayor_igual",
-        "menor_igual",
-        "vacio",
-        "no_vacio",
+_OPERADORES_CONDICION = {
+    "igual",
+    "distinto",
+    "contiene",
+    "no_contiene",
+    "empieza",
+    "termina",
+    "mayor",
+    "menor",
+    "mayor_igual",
+    "menor_igual",
+    "vacio",
+    "no_vacio",
+}
+
+
+class _ErrorCondicion(Exception):
+    """La fila no se puede juzgar: valor que no encaja con el tipo."""
+
+    def __init__(self, columna: str, motivo: str) -> None:
+        super().__init__(motivo)
+        self.columna = columna
+        self.motivo = motivo
+
+
+def _validar_condicion(tabla: Tabla, cruda: object, papel: str = "condición") -> dict:
+    """Condición de filtrar/regla validada contra la tabla.
+
+    Args:
+        tabla: tabla de entrada.
+        cruda: ``{"columna", "operador", "valor", "comparar_con",
+            "columna_comparar"}``. ``comparar_con`` es ``valor`` (lo de
+            siempre), ``columna`` (otra columna), ``hoy`` o ``vacio``.
+        papel: cómo llamar a la condición en los errores.
+
+    Returns:
+        La condición normalizada, con el valor esperado ya convertido al
+        tipo de la columna cuando se compara contra un valor escrito.
+
+    Raises:
+        ValueError: si la condición está incompleta o el valor escrito no
+            encaja con el tipo de la columna, en lenguaje llano.
+    """
+    if not isinstance(cruda, dict):
+        raise ValueError(f"Cada {papel} debe decir columna, condición y con qué comparar.")
+    columna = _columna_existente(tabla, cruda.get("columna"), f"columna de la {papel}")
+    operador = cruda.get("operador") or "igual"
+    if operador not in _OPERADORES_CONDICION:
+        raise ValueError(f"Elige una {papel} válida para «{columna.nombre}».")
+    comparar_con = cruda.get("comparar_con") or "valor"
+    if comparar_con not in ("valor", "columna", "hoy", "vacio"):
+        raise ValueError(
+            f"Elige con qué comparar «{columna.nombre}»: un valor escrito, "
+            "otra columna, hoy o vacío."
+        )
+    condicion: dict = {
+        "columna": columna,
+        "operador": operador,
+        "comparar_con": comparar_con,
+        "valor": cruda.get("valor"),
+        "columna_comparar": None,
+        "esperado": None,
     }
-    if operador not in operadores:
-        raise ValueError("Elige una condición de filtro válida.")
-    valor_crudo = parametros.get("valor")
-    if operador not in ("vacio", "no_vacio") and es_vacio(valor_crudo):
-        raise ValueError("Escribe el valor con el que comparar, o elige «está vacío».")
-    esperado = None
-    if operador not in ("vacio", "no_vacio", "contiene", "no_contiene", "empieza", "termina"):
+    if operador in ("vacio", "no_vacio") or comparar_con == "vacio":
+        return condicion
+    if comparar_con == "columna":
+        condicion["columna_comparar"] = _columna_existente(
+            tabla, cruda.get("columna_comparar"), "columna con la que comparar"
+        )
+        return condicion
+    if comparar_con == "hoy":
+        if operador in ("contiene", "no_contiene", "empieza", "termina"):
+            raise ValueError(
+                f"«{columna.nombre}» no se puede buscar dentro de la fecha "
+                "de hoy: compara si es antes, después o el mismo día."
+            )
+        return condicion
+    valor_crudo = cruda.get("valor")
+    if es_vacio(valor_crudo):
+        raise ValueError(
+            f"Escribe el valor con el que comparar «{columna.nombre}», "
+            "o elige comparar contra otra columna, hoy o vacío."
+        )
+    if operador not in ("contiene", "no_contiene", "empieza", "termina"):
         try:
-            esperado = _comparable(valor_crudo, columna.tipo)
+            condicion["esperado"] = _comparable(valor_crudo, columna.tipo)
         except ValueError as exc:
             raise ValueError(
-                f"El valor «{valor_crudo}» no encaja con el tipo «{columna.tipo}» "
-                f"de la columna «{columna.nombre}»."
+                f"El valor «{valor_crudo}» no encaja con el tipo "
+                f"«{nombre_visible_tipo(columna.tipo)}» de la columna «{columna.nombre}»."
             ) from exc
+    return condicion
+
+
+def _cumple_condicion(condicion: dict, fila: dict) -> bool:
+    """Dice si una fila cumple una condición ya validada.
+
+    Vacío nunca cumple salvo «está vacío» o comparar contra vacío con
+    «es igual a»: en particular «es distinto de» excluye los vacíos, y
+    dos vacíos no son iguales entre sí.
+
+    Raises:
+        _ErrorCondicion: si el valor de la fila (o el de la columna con
+            la que se compara) no encaja con el tipo esperado: la fila va
+            a la salida de error, no se inventa un resultado.
+    """
+    columna: Columna = condicion["columna"]
+    operador = condicion["operador"]
+    valor = fila.get(columna.nombre)
+    if operador == "vacio":
+        return es_vacio(valor)
+    if operador == "no_vacio":
+        return not es_vacio(valor)
+    if condicion["comparar_con"] == "vacio":
+        if operador == "igual":
+            return es_vacio(valor)
+        if operador == "distinto":
+            return not es_vacio(valor)
+        return False
+    if es_vacio(valor):
+        return False
+    if not encaja(valor, columna.tipo):
+        raise _ErrorCondicion(
+            columna.nombre,
+            f"«{columna.nombre}» vale «{valor}» y debería ser "
+            f"{nombre_visible_tipo(columna.tipo)}: no se puede comparar.",
+        )
+    # El otro lado de la comparación, en crudo y ya comparable.
+    if condicion["comparar_con"] == "columna":
+        otra: Columna = condicion["columna_comparar"]
+        otro_valor = fila.get(otra.nombre)
+        if es_vacio(otro_valor):
+            return False
+        if operador in ("contiene", "no_contiene", "empieza", "termina"):
+            buscado = str(otro_valor).strip().casefold()
+            esperado = None
+        else:
+            try:
+                esperado = _comparable(otro_valor, columna.tipo)
+            except ValueError as exc:
+                raise _ErrorCondicion(
+                    otra.nombre,
+                    f"«{otra.nombre}» vale «{otro_valor}» y no se puede "
+                    f"comparar con «{columna.nombre}».",
+                ) from exc
+            buscado = ""
+    elif condicion["comparar_con"] == "hoy":
+        if operador in ("contiene", "no_contiene", "empieza", "termina"):
+            raise _ErrorCondicion(
+                columna.nombre,
+                f"«{columna.nombre}» no se puede buscar dentro de la fecha de hoy.",
+            )
+        esperado = _hoy().isoformat()
+        buscado = ""
+        # Contra hoy se compara como fecha aunque la columna sea texto:
+        # «05/02/2026» y «2026-02-05» son el mismo día.
+        try:
+            actual_hoy: object = _fecha_de_valor(valor).isoformat()
+        except ValueError as exc:
+            raise _ErrorCondicion(
+                columna.nombre,
+                f"«{columna.nombre}» vale «{valor}» y no es una fecha: "
+                "no se puede comparar con hoy.",
+            ) from exc
+        return {
+            "igual": actual_hoy == esperado,
+            "distinto": actual_hoy != esperado,
+            "mayor": actual_hoy > esperado,
+            "menor": actual_hoy < esperado,
+            "mayor_igual": actual_hoy >= esperado,
+            "menor_igual": actual_hoy <= esperado,
+        }[operador]
+    else:
+        esperado = condicion["esperado"]
+        buscado = str(condicion["valor"]).strip().casefold()
+    if operador in ("contiene", "no_contiene", "empieza", "termina"):
+        texto = str(valor).casefold()
+        return {
+            "contiene": buscado in texto,
+            "no_contiene": buscado not in texto,
+            "empieza": texto.startswith(buscado),
+            "termina": texto.endswith(buscado),
+        }[operador]
+    actual = _comparable(valor, columna.tipo)
+    return {
+        "igual": actual == esperado,
+        "distinto": actual != esperado,
+        "mayor": actual > esperado,  # type: ignore[operator]
+        "menor": actual < esperado,  # type: ignore[operator]
+        "mayor_igual": actual >= esperado,  # type: ignore[operator]
+        "menor_igual": actual <= esperado,  # type: ignore[operator]
+    }[operador]
+
+
+def _filtrar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Filtrar filas»: una condición de siempre o varias con y/o.
+
+    Sin ``condiciones`` el comportamiento es exactamente el de antes
+    (``columna``/``operador``/``valor``). Con ``condiciones`` manda la
+    lista y ``conjuncion`` dice si deben cumplirse todas o alguna.
+    """
+    tabla = entradas[0]
+    crudas = parametros.get("condiciones")
+    if isinstance(crudas, list | tuple) and crudas:
+        condiciones = [_validar_condicion(tabla, cruda) for cruda in crudas]
+        conjuncion = parametros.get("conjuncion") or "todas"
+        if conjuncion not in ("todas", "alguna"):
+            raise ValueError("Elige si deben cumplirse todas las condiciones o alguna.")
+    elif crudas is not None and not isinstance(crudas, list | tuple):
+        raise ValueError("Las condiciones deben ser una lista de condiciones.")
+    else:
+        condiciones = [_validar_condicion(tabla, parametros)]
+        conjuncion = "todas"
     filas: list[dict] = []
     errores: list[FilaError] = []
     descartadas = 0
     for fila in tabla.filas:
-        valor = fila.get(columna.nombre)
-        if operador == "vacio":
-            cumple = es_vacio(valor)
-        elif operador == "no_vacio":
-            cumple = not es_vacio(valor)
-        elif es_vacio(valor):
-            cumple = False
-        elif not encaja(valor, columna.tipo):
-            errores.append(
-                FilaError(fila, (columna.nombre,), _motivo_tipo(tabla, (columna.nombre,)))
-            )
+        try:
+            resultados = [_cumple_condicion(condicion, fila) for condicion in condiciones]
+        except _ErrorCondicion as exc:
+            errores.append(FilaError(fila, (exc.columna,), exc.motivo))
             continue
-        elif operador in ("contiene", "no_contiene", "empieza", "termina"):
-            texto = str(valor).casefold()
-            buscado = str(valor_crudo).strip().casefold()
-            cumple = {
-                "contiene": buscado in texto,
-                "no_contiene": buscado not in texto,
-                "empieza": texto.startswith(buscado),
-                "termina": texto.endswith(buscado),
-            }[operador]
-        else:
-            actual = _comparable(valor, columna.tipo)
-            cumple = {
-                "igual": actual == esperado,
-                "distinto": actual != esperado,
-                "mayor": actual > esperado,  # type: ignore[operator]
-                "menor": actual < esperado,  # type: ignore[operator]
-                "mayor_igual": actual >= esperado,  # type: ignore[operator]
-                "menor_igual": actual <= esperado,  # type: ignore[operator]
-            }[operador]
+        cumple = all(resultados) if conjuncion == "todas" else any(resultados)
         if cumple:
             filas.append(fila)
         else:
@@ -2065,7 +3765,12 @@ def _redondear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         assert isinstance(numero, int | float)
         return _normalizar_numero(round(numero, decimales))
 
-    return _transformar_columna(parametros, entradas, redondear, tipo_resultado="numero")
+    return _transformar_columnas(
+        _columnas_objetivo(entradas[0], parametros),
+        entradas,
+        redondear,
+        tipo_resultado="numero",
+    )
 
 
 def _absoluto(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -2135,19 +3840,22 @@ def _dividir_columna(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
 def _unir_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     tabla = entradas[0]
     nombres = _lista_columnas(tabla, parametros.get("columnas"), "columnas a unir")
-    if len(nombres) != 2:
-        raise ValueError("Elige exactamente dos columnas para unir.")
+    if len(nombres) < 2:
+        raise ValueError("Elige al menos dos columnas para unir.")
     separador = parametros.get("separador")
     if separador is None:
         separador = " "
     if not isinstance(separador, str):
         raise ValueError("El separador debe ser texto.")
+    ignorar_vacios = _es_si(parametros.get("ignorar_vacios"), "ignorar las celdas vacías")
     nueva_nombre = _nombre_nueva_columna(tabla, parametros.get("nueva_columna"), "columna nueva")
     columnas = tabla.columnas + (Columna(nueva_nombre, "texto"),)
     filas = []
     for fila in tabla.filas:
         nueva = dict(fila)
         partes = ["" if es_vacio(fila.get(nombre)) else str(fila.get(nombre)) for nombre in nombres]
+        if ignorar_vacios:
+            partes = [parte for parte in partes if parte != ""]
         nueva[nueva_nombre] = separador.join(partes) if any(partes) else None
         filas.append(nueva)
     return particionar(Tabla(columnas, filas))
@@ -2176,9 +3884,676 @@ def _columna_por_ejemplos(parametros: dict, entradas: list[Tabla]) -> ResultadoA
     return particionar(Tabla(columnas, filas), avisos=avisos)
 
 
+# --- Nodos nuevos del rediseño (fase 6) ---
+
+_LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
+
+
+def _es_nif(texto: str) -> bool:
+    """NIF válido: DNI (8 cifras y letra) o de empresa (letra, 7 cifras y control)."""
+    limpio = re.sub(r"[\s-]", "", texto).upper()
+    if re.fullmatch(r"\d{8}[A-Z]", limpio):
+        return limpio[8] == _LETRAS_DNI[int(limpio[:8]) % 23]
+    if re.fullmatch(r"[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-Z]", limpio):
+        digitos = limpio[1:8]
+        suma = sum(int(digitos[i]) for i in (1, 3, 5))
+        for i in (0, 2, 4, 6):
+            doble = int(digitos[i]) * 2
+            suma += doble // 10 + doble % 10
+        control = (10 - suma % 10) % 10
+        letra_control = "JABCDEFGHI"[control]
+        inicial = limpio[0]
+        if inicial in "KPQRSW":
+            return limpio[8] == letra_control
+        if inicial in "ABEH":
+            return limpio[8] == str(control)
+        return limpio[8] in (str(control), letra_control)
+    return False
+
+
+def _es_nie(texto: str) -> bool:
+    """NIE válido: X, Y o Z, 7 cifras y la letra de control."""
+    limpio = re.sub(r"[\s-]", "", texto).upper()
+    if not re.fullmatch(r"[XYZ]\d{7}[A-Z]", limpio):
+        return False
+    numero = int(str("XYZ".index(limpio[0])) + limpio[1:8])
+    return limpio[8] == _LETRAS_DNI[numero % 23]
+
+
+def _es_iban(texto: str) -> bool:
+    """IBAN válido por su dígito de control (módulo 97); el español, 24 caracteres."""
+    limpio = re.sub(r"\s", "", texto).upper()
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", limpio):
+        return False
+    if limpio.startswith("ES") and len(limpio) != 24:
+        return False
+    reordenado = limpio[4:] + limpio[:4]
+    numero = "".join(str(int(c, 36)) if c.isalpha() else c for c in reordenado)
+    return int(numero) % 97 == 1
+
+
+def _es_telefono(texto: str) -> bool:
+    """Teléfono español: 9 cifras empezando por 6, 7, 8 o 9, con +34 opcional."""
+    limpio = re.sub(r"[\s.-]", "", texto)
+    if limpio.startswith("+34"):
+        limpio = limpio[3:]
+    elif limpio.startswith("0034"):
+        limpio = limpio[4:]
+    return re.fullmatch(r"[6789]\d{8}", limpio) is not None
+
+
+def _es_codigo_postal(texto: str) -> bool:
+    """Código postal español: 5 cifras con provincia del 01 al 52."""
+    limpio = texto.strip()
+    return re.fullmatch(r"\d{5}", limpio) is not None and 1 <= int(limpio[:2]) <= 52
+
+
+_COMPROBACIONES = {
+    "nif": ("un NIF válido", _es_nif),
+    "nie": ("un NIE válido", _es_nie),
+    "iban": ("un IBAN válido", _es_iban),
+    "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
+    "telefono": ("un teléfono español válido", _es_telefono),
+    "codigo_postal": ("un código postal válido", _es_codigo_postal),
+}
+
+
+def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Comprobar datos»: marca o aparta lo que no vale, nunca borra.
+
+    Una celda vacía no es un error: al marcar, la marca queda vacía; al
+    mandar a error, la fila se queda en la salida buena.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna a comprobar")
+    comprobacion = parametros.get("comprobacion") or "nif"
+    if comprobacion not in _COMPROBACIONES:
+        raise ValueError("Elige qué comprobar: NIF, NIE, IBAN, correo, teléfono o código postal.")
+    modo = parametros.get("modo") or "marcar"
+    if modo not in ("marcar", "error"):
+        raise ValueError(
+            "Elige qué hacer con los que no valen: marcarlos en una columna "
+            "nueva o mandarlos a la salida de error."
+        )
+    descripcion, es_valido = _COMPROBACIONES[comprobacion]
+    nombre_marca = None
+    columnas = tabla.columnas
+    if modo == "marcar":
+        crudo = parametros.get("nueva_columna")
+        nombre_marca = _nombre_nueva_columna(
+            tabla,
+            crudo.strip()
+            if isinstance(crudo, str) and crudo.strip()
+            else f"{columna.nombre} es válido",
+            "columna de marca",
+        )
+        columnas = tabla.columnas + (Columna(nombre_marca, "si_no"),)
+    filas: list[dict] = []
+    errores: list[FilaError] = []
+    malos = 0
+    vacios = 0
+    for fila in tabla.filas:
+        valor = fila.get(columna.nombre)
+        nueva = dict(fila)
+        if es_vacio(valor):
+            vacios += 1
+            if nombre_marca is not None:
+                nueva[nombre_marca] = None
+            filas.append(nueva)
+        elif es_valido(str(valor)):
+            if nombre_marca is not None:
+                nueva[nombre_marca] = True
+            filas.append(nueva)
+        else:
+            malos += 1
+            if nombre_marca is not None:
+                nueva[nombre_marca] = False
+                filas.append(nueva)
+            else:
+                errores.append(
+                    FilaError(
+                        nueva,
+                        (columna.nombre,),
+                        f"«{columna.nombre}» vale «{valor}» y no es {descripcion}.",
+                    )
+                )
+    avisos: list[str] = []
+    if malos:
+        avisos.append(
+            f"{malos} valor no es {descripcion}."
+            if malos == 1
+            else f"{malos} valores no son {descripcion}."
+        )
+    if vacios:
+        avisos.append(
+            f"{vacios} celda vacía no se ha contado como error."
+            if vacios == 1
+            else f"{vacios} celdas vacías no se han contado como error."
+        )
+    # La columna comprobada no aparta la fila por su tipo: ya la ha
+    # juzgado esta acción (marcar un correo malo no es mandarlo a error).
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(errores),
+        avisos=tuple(avisos),
+        excluir_columnas=(columna.nombre,),
+    )
+
+
+def _texto_resultado(valor: object) -> str | None:
+    """Resultado de una regla como texto; vacío es ``None``, no «»."""
+    if valor is None or (isinstance(valor, str) and valor == ""):
+        return None
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    return str(valor)
+
+
+def _columna_segun_condicion(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Columna según condición»: primera regla que cumple manda.
+
+    Si ninguna se cumple va el valor por defecto (vacío si se deja
+    vacío). Una fila cuyo valor no encaja con el tipo de la columna de
+    la regla va a la salida de error con el motivo.
+    """
+    tabla = entradas[0]
+    nombre_nueva = _nombre_nueva_columna(tabla, parametros.get("nueva_columna"), "columna nueva")
+    crudas = parametros.get("reglas")
+    if not isinstance(crudas, list | tuple) or not crudas:
+        raise ValueError("Escribe al menos una regla: si se cumple, qué resultado va.")
+    reglas: list[tuple[dict, object, str | None]] = []
+    for cruda in crudas:
+        condicion = _validar_condicion(tabla, cruda, papel="regla")
+        resultado_columna = None
+        if isinstance(cruda, dict) and cruda.get("resultado_columna"):
+            resultado_columna = _columna_existente(
+                tabla, cruda.get("resultado_columna"), "columna del resultado"
+            ).nombre
+        resultado = cruda.get("resultado") if isinstance(cruda, dict) else None
+        reglas.append((condicion, resultado, resultado_columna))
+    por_defecto = parametros.get("valor_defecto", "")
+    columnas = tabla.columnas + (Columna(nombre_nueva, "texto"),)
+    filas: list[dict] = []
+    errores: list[FilaError] = []
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        try:
+            resultado: object = por_defecto
+            for condicion, valor_regla, resultado_columna in reglas:
+                if _cumple_condicion(condicion, fila):
+                    resultado = (
+                        fila.get(resultado_columna)
+                        if resultado_columna is not None
+                        else valor_regla
+                    )
+                    break
+        except _ErrorCondicion as exc:
+            nueva[nombre_nueva] = None
+            errores.append(FilaError(nueva, (exc.columna,), exc.motivo))
+            continue
+        nueva[nombre_nueva] = _texto_resultado(resultado)
+        filas.append(nueva)
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
+
+
+def _columna_valor_fijo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Añadir columna con valor fijo», convertido al tipo elegido."""
+    tabla = entradas[0]
+    nombre_nueva = _nombre_nueva_columna(tabla, parametros.get("nueva_columna"), "columna nueva")
+    tipo = parametros.get("tipo") or "texto"
+    if tipo not in ("texto", "numero", "fecha", "si_no"):
+        raise ValueError("Elige el tipo del valor: texto, número, fecha o sí o no.")
+    crudo = parametros.get("valor", "")
+    if tipo == "fecha" and isinstance(crudo, str) and crudo.strip().casefold() == "hoy":
+        valor: Valor = _hoy().isoformat()
+    elif es_vacio(crudo):
+        valor = None
+    else:
+        try:
+            valor = convertir(crudo, tipo)
+        except ValueError as exc:
+            raise ValueError(
+                f"El valor fijo «{crudo}» no encaja como {nombre_visible_tipo(tipo)}: {exc}"
+            ) from exc
+    columnas = tabla.columnas + (Columna(nombre_nueva, tipo),)
+    filas = []
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        nueva[nombre_nueva] = valor
+        filas.append(nueva)
+    return particionar(Tabla(columnas, filas))
+
+
+def _parte_texto(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Quedarse con una parte del texto» en una columna nueva.
+
+    Si el separador no aparece la celda queda vacía y se avisa de
+    cuántas; no es un error y la fila no se aparta.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"))
+    modo = parametros.get("modo") or "antes_de"
+    if modo not in ("antes_de", "despues_de", "primeros", "ultimos", "entre"):
+        raise ValueError(
+            "Elige qué parte: lo de antes o después de un separador, las "
+            "primeras o últimas letras, o lo que hay entre dos separadores."
+        )
+    separador = parametros.get("separador") or ""
+    separador2 = parametros.get("separador2") or ""
+    if not isinstance(separador, str) or not isinstance(separador2, str):
+        raise ValueError("Los separadores deben ser texto.")
+    if modo in ("antes_de", "despues_de", "entre") and separador == "":
+        raise ValueError("Escribe el separador por el que cortar el texto.")
+    if modo == "entre" and separador2 == "":
+        raise ValueError("Escribe el segundo separador, el que cierra la parte.")
+    cantidad = _numero_parametro(parametros, "cantidad", 1)
+    if modo in ("primeros", "ultimos") and cantidad < 1:
+        raise ValueError("La cantidad de letras debe ser al menos 1.")
+    nombre_nueva = _nombre_nueva_columna(
+        tabla,
+        _nombre_derivado(parametros, "nueva_columna", f"parte de {columna.nombre}"),
+        "columna nueva",
+    )
+    columnas = tabla.columnas + (Columna(nombre_nueva, "texto"),)
+    filas = []
+    sin_separador = 0
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        valor = fila.get(columna.nombre)
+        if es_vacio(valor):
+            nueva[nombre_nueva] = None
+            filas.append(nueva)
+            continue
+        texto = str(valor)
+        parte: str | None
+        if modo == "primeros":
+            parte = texto[:cantidad]
+        elif modo == "ultimos":
+            parte = texto[-cantidad:]
+        elif modo == "antes_de":
+            parte = texto.split(separador, 1)[0] if separador in texto else None
+        elif modo == "despues_de":
+            parte = texto.split(separador, 1)[1] if separador in texto else None
+        else:  # entre
+            if separador in texto and separador2 in texto.split(separador, 1)[1]:
+                parte = texto.split(separador, 1)[1].split(separador2, 1)[0]
+            else:
+                parte = None
+        if parte is None:
+            sin_separador += 1
+        nueva[nombre_nueva] = parte if parte else None
+        filas.append(nueva)
+    avisos: tuple[str, ...] = ()
+    if sin_separador:
+        avisos = (
+            f"En {sin_separador} fila no aparece el separador y la parte queda vacía."
+            if sin_separador == 1
+            else f"En {sin_separador} filas no aparece el separador y la parte queda vacía.",
+        )
+    return particionar(Tabla(columnas, filas), avisos=avisos)
+
+
+_PARTES_FECHA = {
+    "anno": ("año", "entero"),
+    "mes": ("mes", "entero"),
+    "dia": ("día", "entero"),
+    "trimestre": ("trimestre", "entero"),
+    "mes_anno": ("mes y año", "texto"),
+    "trimestre_anno": ("trimestre y año", "texto"),
+}
+
+
+def _valor_parte_fecha(fecha: date, parte: str) -> Valor:
+    """Parte pedida de una fecha; mes/trimestre y año, ordenables como texto."""
+    trimestre = (fecha.month - 1) // 3 + 1
+    return {
+        "anno": fecha.year,
+        "mes": fecha.month,
+        "dia": fecha.day,
+        "trimestre": trimestre,
+        "mes_anno": f"{fecha.year:04d}-{fecha.month:02d}",
+        "trimestre_anno": f"{fecha.year:04d}-T{trimestre}",
+    }[parte]
+
+
+def _sacar_parte_fecha(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Sacar parte de la fecha» en una columna nueva, sin destruirla.
+
+    ``sustituir_original`` solo lo pone la migración de los pasos
+    retirados «Quedarse con el año/mes/día», para que un flujo guardado
+    dé exactamente el mismo resultado que antes.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna de fecha")
+    parte = parametros.get("parte") or "anno"
+    if parte not in _PARTES_FECHA:
+        raise ValueError(
+            "Elige qué parte sacar: el año, el mes, el día, el trimestre, "
+            "el mes y el año o el trimestre y el año."
+        )
+    etiqueta, tipo_nueva = _PARTES_FECHA[parte]
+    if _es_si(parametros.get("sustituir_original"), "sustituir la columna original"):
+        return _transformar_columnas(
+            [columna.nombre],
+            entradas,
+            lambda valor: _valor_parte_fecha(_fecha_de_valor(valor), parte),
+            tipo_resultado=tipo_nueva,
+        )
+    nombre_nueva = _nombre_nueva_columna(
+        tabla,
+        _nombre_derivado(parametros, "nueva_columna", f"{etiqueta} de {columna.nombre}"),
+        "columna nueva",
+    )
+    columnas = tabla.columnas + (Columna(nombre_nueva, tipo_nueva),)
+    filas: list[dict] = []
+    errores: list[FilaError] = []
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        valor = fila.get(columna.nombre)
+        if es_vacio(valor):
+            nueva[nombre_nueva] = None
+            filas.append(nueva)
+            continue
+        try:
+            nueva[nombre_nueva] = _valor_parte_fecha(_fecha_de_valor(valor), parte)
+        except ValueError:
+            nueva[nombre_nueva] = None
+            errores.append(
+                FilaError(
+                    nueva,
+                    (columna.nombre,),
+                    f"«{columna.nombre}» vale «{valor}» y no es una fecha válida.",
+                )
+            )
+            continue
+        filas.append(nueva)
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
+
+
+def _calcular_fechas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Calcular con fechas» en una columna nueva.
+
+    Sumar/restar días y fin de mes dan una fecha; días entre y días
+    hasta hoy dan un número. Fecha inválida a error con motivo; vacía
+    queda vacía.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna de fecha")
+    operacion = parametros.get("operacion") or "sumar_dias"
+    if operacion not in (
+        "sumar_dias",
+        "restar_dias",
+        "dias_entre",
+        "dias_hasta_hoy",
+        "fin_de_mes",
+    ):
+        raise ValueError(
+            "Elige qué calcular: sumar o restar días, días entre dos "
+            "fechas, días hasta hoy o el último día del mes."
+        )
+    cantidad = _numero_parametro(parametros, "cantidad", 30)
+    if operacion in ("sumar_dias", "restar_dias") and cantidad < 0:
+        raise ValueError("La cantidad de días no puede ser negativa.")
+    columna_hasta = None
+    if operacion == "dias_entre":
+        columna_hasta = _columna_existente(
+            tabla, parametros.get("columna_hasta"), "columna de fecha hasta"
+        )
+    derivados = {
+        "sumar_dias": f"{columna.nombre} más {cantidad} días",
+        "restar_dias": f"{columna.nombre} menos {cantidad} días",
+        "dias_entre": (
+            f"días entre {columna.nombre} y {columna_hasta.nombre if columna_hasta else ''}"
+        ),
+        "dias_hasta_hoy": f"días desde {columna.nombre} hasta hoy",
+        "fin_de_mes": f"fin de mes de {columna.nombre}",
+    }
+    nombre_nueva = _nombre_nueva_columna(
+        tabla,
+        _nombre_derivado(parametros, "nueva_columna", derivados[operacion]),
+        "columna nueva",
+    )
+    tipo_nueva = "entero" if operacion in ("dias_entre", "dias_hasta_hoy") else "fecha"
+    columnas = tabla.columnas + (Columna(nombre_nueva, tipo_nueva),)
+    filas: list[dict] = []
+    errores: list[FilaError] = []
+    for fila in tabla.filas:
+        nueva = dict(fila)
+        valor = fila.get(columna.nombre)
+        hasta_valor = fila.get(columna_hasta.nombre) if columna_hasta else None
+        if es_vacio(valor) or (operacion == "dias_entre" and es_vacio(hasta_valor)):
+            nueva[nombre_nueva] = None
+            filas.append(nueva)
+            continue
+        try:
+            fecha = _fecha_de_valor(valor)
+            if operacion == "sumar_dias":
+                resultado: Valor = (fecha + timedelta(days=cantidad)).isoformat()
+            elif operacion == "restar_dias":
+                resultado = (fecha - timedelta(days=cantidad)).isoformat()
+            elif operacion == "dias_entre":
+                assert columna_hasta is not None
+                resultado = (_fecha_de_valor(hasta_valor) - fecha).days
+            elif operacion == "dias_hasta_hoy":
+                resultado = (_hoy() - fecha).days
+            else:
+                ultimo = calendar.monthrange(fecha.year, fecha.month)[1]
+                resultado = date(fecha.year, fecha.month, ultimo).isoformat()
+        except ValueError:
+            mala = columna.nombre
+            valor_malo = valor
+            # Si la fecha de partida vale, la mala es la de llegada.
+            try:
+                _fecha_de_valor(valor)
+            except ValueError:
+                pass
+            else:
+                if columna_hasta is not None:
+                    mala, valor_malo = columna_hasta.nombre, hasta_valor
+            nueva[nombre_nueva] = None
+            errores.append(
+                FilaError(
+                    nueva,
+                    (mala,),
+                    f"«{mala}» vale «{valor_malo}» y no es una fecha válida.",
+                )
+            )
+            continue
+        nueva[nombre_nueva] = resultado
+        filas.append(nueva)
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
+
+
+def _columnas_a_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Columnas a filas» (despivotar).
+
+    Las columnas no marcadas se quedan como datos fijos de cada fila
+    resultante; no se pierden. Las celdas vacías no crean fila. El tipo
+    del valor es el común de las columnas convertidas; si se mezclan
+    tipos, texto y se avisa.
+    """
+    tabla = entradas[0]
+    elegidas = _lista_columnas(tabla, parametros.get("columnas"), "columnas que pasan a filas")
+    if not elegidas:
+        raise ValueError("Marca al menos una columna que pase a filas, por ejemplo los meses.")
+    identificadoras = [c for c in tabla.columnas if c.nombre not in elegidas]
+    nombre_concepto = parametros.get("nombre_concepto") or "concepto"
+    nombre_valor = parametros.get("nombre_valor") or "valor"
+    for nombre, papel in (
+        (nombre_concepto, "columna del concepto"),
+        (nombre_valor, "columna del valor"),
+    ):
+        if not isinstance(nombre, str) or not nombre.strip():
+            raise ValueError(f"Pon un nombre a la {papel}.")
+    nombre_concepto = nombre_concepto.strip()  # type: ignore[union-attr]
+    nombre_valor = nombre_valor.strip()  # type: ignore[union-attr]
+    if nombre_concepto == nombre_valor:
+        raise ValueError("La columna del concepto y la del valor deben llamarse distinto.")
+    for nombre in (nombre_concepto, nombre_valor):
+        if nombre in {c.nombre for c in identificadoras}:
+            raise ValueError(
+                f"Ya hay una columna llamada «{nombre}» entre las que se "
+                "quedan fijas. Elige otro nombre."
+            )
+    tipos = {tabla.columna(nombre).tipo for nombre in elegidas}  # type: ignore[union-attr]
+    avisos: list[str] = []
+    if len(tipos) == 1:
+        tipo_valor = tipos.pop()
+    elif tipos == {"entero", "numero"}:
+        tipo_valor = "numero"
+    else:
+        tipo_valor = "texto"
+        avisos.append(
+            "Las columnas convertidas mezclan tipos, así que la columna "
+            f"«{nombre_valor}» queda como texto."
+        )
+    columnas = tuple(identificadoras) + (
+        Columna(nombre_concepto, "texto"),
+        Columna(nombre_valor, tipo_valor),
+    )
+    filas: list[dict] = []
+    vacias = 0
+    for fila in tabla.filas:
+        for nombre in elegidas:
+            valor = fila.get(nombre)
+            if es_vacio(valor):
+                vacias += 1
+                continue
+            nueva = {c.nombre: fila.get(c.nombre) for c in identificadoras}
+            nueva[nombre_concepto] = nombre
+            nueva[nombre_valor] = convertir(valor, "texto") if tipo_valor == "texto" else valor
+            filas.append(nueva)
+    if vacias:
+        avisos.append(
+            f"{vacias} celda vacía no ha creado fila."
+            if vacias == 1
+            else f"{vacias} celdas vacías no han creado fila."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+
+
+_LIMITE_COLUMNAS_PIVOTE = 200
+
+
+def _filas_a_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Filas a columnas» (pivotar, como una tabla dinámica).
+
+    Los valores de la columna clave se vuelven columnas; si se repiten
+    en un grupo se suman, se cuentan o se queda el primero según la
+    medida. Una clave vacía no puede ser una columna: esa fila va a la
+    salida de error. Como mucho salen 200 columnas nuevas.
+    """
+    tabla = entradas[0]
+    agrupar = _lista_columnas(tabla, parametros.get("agrupar"), "columnas de agrupación")
+    clave = _columna_existente(tabla, parametros.get("columna_clave"), "columna clave")
+    valor_col = _columna_existente(tabla, parametros.get("columna_valor"), "columna de valores")
+    medida = parametros.get("medida") or "primero"
+    if medida not in ("sumar", "contar", "primero"):
+        raise ValueError(
+            "Elige qué hacer si un valor se repite: sumarlo, contar las "
+            "filas o quedarse con el primero."
+        )
+    if clave.nombre in agrupar or valor_col.nombre in agrupar:
+        raise ValueError(
+            "La columna clave y la de valores no pueden estar también en «agrupar por»."
+        )
+    errores: list[FilaError] = []
+    nombres_nuevos: list[str] = []
+    grupos: dict[tuple, dict] = {}
+    orden: list[tuple] = []
+    for indice, fila in enumerate(tabla.filas):
+        valor_clave = fila.get(clave.nombre)
+        if es_vacio(valor_clave):
+            errores.append(
+                FilaError(
+                    fila,
+                    (clave.nombre,),
+                    f"«{clave.nombre}» está vacío y un vacío no puede ser una columna nueva.",
+                )
+            )
+            continue
+        nombre_nuevo = _texto_resultado(valor_clave) or ""
+        if nombre_nuevo in agrupar:
+            raise ValueError(
+                f"El valor «{nombre_nuevo}» de «{clave.nombre}» chocaría con "
+                "una columna de agrupación. Renombra esa columna antes."
+            )
+        if nombre_nuevo not in nombres_nuevos:
+            nombres_nuevos.append(nombre_nuevo)
+            if len(nombres_nuevos) > _LIMITE_COLUMNAS_PIVOTE:
+                raise ValueError(
+                    f"«{clave.nombre}» tiene más de {_LIMITE_COLUMNAS_PIVOTE} "
+                    "valores distintos y saldrían demasiadas columnas. "
+                    "Filtra antes o elige otra columna clave."
+                )
+        if agrupar and any(es_vacio(fila.get(nombre)) for nombre in agrupar):
+            clave_grupo: tuple = (("sin_clave", indice),)
+        else:
+            clave_grupo = tuple(_clave_valor(fila.get(nombre)) for nombre in agrupar)
+        if clave_grupo not in grupos:
+            grupos[clave_grupo] = {"fila": fila, "celdas": {}}
+            orden.append(clave_grupo)
+        celda = grupos[clave_grupo]["celdas"].setdefault(nombre_nuevo, [])
+        celda.append(fila)
+    if not agrupar and not orden:
+        orden = [()]
+        grupos[()] = {"fila": {}, "celdas": {}}
+    tipo_nuevas = {"sumar": "numero", "contar": "entero"}.get(medida, valor_col.tipo)
+    columnas = tuple(
+        tabla.columna(nombre) or Columna(nombre, "texto") for nombre in agrupar
+    ) + tuple(Columna(nombre, tipo_nuevas) for nombre in nombres_nuevos)
+    filas: list[dict] = []
+    repetidas_primero = 0
+    for clave_grupo in orden:
+        grupo = grupos[clave_grupo]
+        nueva = {nombre: grupo["fila"].get(nombre) for nombre in agrupar}
+        for nombre_nuevo in nombres_nuevos:
+            celdas = grupo["celdas"].get(nombre_nuevo, [])
+            valores = [
+                f.get(valor_col.nombre) for f in celdas if not es_vacio(f.get(valor_col.nombre))
+            ]
+            if medida == "contar":
+                nueva[nombre_nuevo] = len(celdas) if celdas else None
+            elif medida == "sumar":
+                numeros: list[int | float] = []
+                for f in celdas:
+                    if es_vacio(f.get(valor_col.nombre)):
+                        continue
+                    try:
+                        convertido = convertir(f.get(valor_col.nombre), "numero")
+                    except ValueError:
+                        errores.append(
+                            FilaError(
+                                f,
+                                (valor_col.nombre,),
+                                f"«{valor_col.nombre}» vale «{f.get(valor_col.nombre)}» "
+                                "y no es un número: no se ha podido sumar.",
+                            )
+                        )
+                    else:
+                        assert isinstance(convertido, int | float)
+                        numeros.append(convertido)
+                # Sin valores la celda queda vacía: vacío no es 0.
+                nueva[nombre_nuevo] = _normalizar_numero(sum(numeros)) if numeros else None
+            else:  # primero
+                if len(valores) > 1:
+                    repetidas_primero += 1
+                nueva[nombre_nuevo] = valores[0] if valores else None
+        filas.append(nueva)
+    avisos: tuple[str, ...] = ()
+    if repetidas_primero:
+        avisos = (
+            f"En {repetidas_primero} casilla había más de un valor y se ha quedado el primero."
+            if repetidas_primero == 1
+            else f"En {repetidas_primero} casillas había más de un valor y se "
+            "ha quedado el primero.",
+        )
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
-    "mayusculas": lambda p, e: _cambiar_caso(p, e, mayusculas=True),
+    "mayusculas": _poner_caso,
     "minusculas": lambda p, e: _cambiar_caso(p, e, mayusculas=False),
     "quitar_duplicados": _quitar_duplicados,
     "quitar_filas_vacias": _quitar_filas_vacias,
@@ -2216,6 +4591,15 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "dividir_columna": _dividir_columna,
     "unir_columnas": _unir_columnas,
     "columna_por_ejemplos": _columna_por_ejemplos,
+    "comprobar_datos": _comprobar_datos,
+    "columna_segun_condicion": _columna_segun_condicion,
+    "columna_valor_fijo": _columna_valor_fijo,
+    "parte_texto": _parte_texto,
+    "sacar_parte_fecha": _sacar_parte_fecha,
+    "calcular_fechas": _calcular_fechas,
+    "columnas_a_filas": _columnas_a_filas,
+    "filas_a_columnas": _filas_a_columnas,
+    "numerar_filas": _numerar_filas,
 }
 
 
@@ -2225,8 +4609,10 @@ def ejecutar_accion(accion_id: str, parametros: dict, entradas: list[Tabla]) -> 
     Args:
         accion_id: id de la acción.
         parametros: parámetros según el esquema del catálogo.
-        entradas: tablas de entrada (1 o 2 según la acción; en las de dos,
-            la principal primero y la secundaria después).
+        entradas: tablas de entrada (1 o 2 según la acción, 2 o más en
+            «Apilar tablas»; en las de dos, la principal primero y la
+            secundaria después). Las acciones retiradas se ejecutan igual
+            que siempre.
 
     Returns:
         Resultado con la tabla buena, las filas de error, los avisos y las
@@ -2247,7 +4633,7 @@ def ejecutar_accion(accion_id: str, parametros: dict, entradas: list[Tabla]) -> 
         raise ValueError(
             f"La acción «{accion['nombre']}» necesita {accion['num_entradas']} tabla(s) de entrada."
         )
-    for entrada in entradas[: accion["num_entradas"]]:
+    for entrada in entradas:
         if not isinstance(entrada, Tabla):
             raise TypeError("Cada entrada debe ser una Tabla.")
     return _EJECUTORES[accion_id](parametros, list(entradas))

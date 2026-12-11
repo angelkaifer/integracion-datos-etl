@@ -5,6 +5,48 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.5] - 2026-12-11
+
+Rediseño, fase 6: catálogo de pasos 35 → 33 en tandas.
+
+### Añadido
+
+- Menú final aprobado: **Limpiar (12) · Unir tablas (4) ·
+  Operaciones (17)**. Siete pasos nuevos: Comprobar datos
+  (NIF/NIE/IBAN/correo/teléfono/código postal, marca o aparta, nunca
+  borra), Columna según condición, Añadir columna con valor fijo,
+  Quedarse con una parte del texto, Calcular con fechas, Columnas a
+  filas (despivotar) y Filas a columnas (pivotar).
+- Fusiones: Limpiar espacios (extremos/dobles/ambos), Poner
+  mayúsculas o minúsculas (con capitalizar), Sacar parte de la fecha
+  (año/mes/día/trimestre/mes y año, sin destruir la fecha) y Numerar
+  filas (Id o número de fila).
+- Diálogo de paso con patrón común y **vista previa del impacto
+  antes de guardar** sobre muestra etiquetada («Se quedan X de Y
+  filas»), sin guardar ni ejecutar nada. Nada se aplica hasta
+  Guardar; Cancelar no toca el paso.
+- Mejoras de diálogo: filtrar y condición contra otra columna,
+  contra «hoy» y contra vacío, con varias condiciones; unir por
+  varias claves con modos en palabras y modo conciliar uno a uno
+  (signo contrario, tolerancia de días y céntimos, columna «está
+  en»); apilar varias tablas de una vez con columna de origen;
+  varias columnas por diálogo; agrupar cuenta distintos y junta
+  textos; ordenar por varias columnas. Los vacíos no coinciden
+  entre sí al unir, agrupar ni quitar repetidos.
+
+### Cambiado
+
+- Retirados del menú: Eliminar filas por número, Invertir sí/no,
+  Columna por ejemplos y Valor absoluto (la Calculadora admite
+  `abs(…)`). Los flujos guardados que los usan se abren con aviso y
+  distintivo «Paso retirado», siguen funcionando igual y la
+  equivalencia está demostrada contra la red de seguridad de la
+  fase 0, también tras convertir las fusiones automáticamente.
+- Quitar filas incompletas sin columnas marcadas no quita nada y
+  avisa (nunca destructivo por defecto).
+- La versión de acciones sube: los resultados anteriores quedan
+  «cambios sin ejecutar», nunca presentados como actuales.
+
 ## [0.8.4] - 2026-12-11
 
 Rediseño, fase 5: panel superior de pasos por grupos.

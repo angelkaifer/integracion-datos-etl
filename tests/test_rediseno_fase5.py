@@ -4,7 +4,7 @@ El lienzo es el protagonista: desaparece el panel lateral fijo y los
 pasos viven en una cinta superior recogida (Limpiar / Unir tablas /
 Operaciones) que se despliega superpuesta sin mover el lienzo, con
 buscador con sinónimos de tarea y «Fijar abierto» como bandeja. El
-catálogo sigue siendo el de 35 opciones; la fase 6 lo dejará en 33.
+catálogo de 33 opciones desde la fase 6.
 """
 
 import unicodedata
@@ -67,15 +67,15 @@ def _buscar(texto: str) -> list[str]:
     return [id_ for _, id_ in sorted(resultados, key=lambda par: par[0])]
 
 
-def test_catalogo_sigue_con_35_opciones_y_grupos_de_siempre():
-    """La carcasa cambia; el catálogo no: 14 + 3 + 18 = 35."""
+def test_catalogo_con_33_opciones_y_grupos_de_la_propuesta():
+    """Menú final de la fase 6: 12 + 4 + 17 = 33."""
     grupos = catalogo_menu()
     assert [grupo["grupo"] for grupo in grupos] == [
-        "Limpieza",
-        "Uniones",
+        "Limpiar",
+        "Unir tablas",
         "Operaciones",
     ]
-    assert [len(grupo["acciones"]) for grupo in grupos] == [14, 3, 18]
+    assert [len(grupo["acciones"]) for grupo in grupos] == [12, 4, 17]
 
 
 def test_cada_accion_tiene_subgrupo_y_sinonimos():
@@ -93,9 +93,9 @@ def test_subgrupos_son_los_de_la_propuesta():
         grupo["grupo"]: {accion["subgrupo"] for accion in grupo["acciones"]}
         for grupo in catalogo_menu()
     }
-    assert subgrupos["Limpieza"] == {"Filas", "Valores", "Texto"}
+    assert subgrupos["Limpiar"] == {"Filas", "Valores", "Texto"}
     assert subgrupos["Operaciones"] == {"Crear columnas", "Dar forma", "Resumir"}
-    assert subgrupos["Uniones"] == {"Tablas"}
+    assert subgrupos["Unir tablas"] == {"Tablas"}
 
 
 def test_buscador_entiende_lenguaje_de_tarea():
@@ -107,8 +107,8 @@ def test_buscador_entiende_lenguaje_de_tarea():
     assert _buscar("iva")[0] == "calculadora"
     assert _buscar("juntar meses")[0] == "apilar"
     assert _buscar("total por")[0] == "agrupar_resumir"
-    assert _buscar("capitalizar")[:2] == ["mayusculas", "minusculas"]
-    assert "extraer_mes" in _buscar("trimestre")
+    assert _buscar("capitalizar")[0] == "mayusculas"
+    assert "sacar_parte_fecha" in _buscar("trimestre")
 
 
 def test_buscador_ignora_acentos_y_no_inventa():
@@ -136,7 +136,7 @@ def test_api_menu_lleva_subgrupo_y_sinonimos(tmp_path):
     assert respuesta.status_code == 200
     grupos = respuesta.json()["grupos"]
     acciones = [accion for grupo in grupos for accion in grupo["acciones"]]
-    assert len(acciones) == 35
+    assert len(acciones) == 33
     assert all(accion["subgrupo"] and accion["sinonimos"] for accion in acciones)
 
 

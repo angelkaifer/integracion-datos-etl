@@ -76,6 +76,10 @@ def _analizar(tabla: Tabla, filas_error: tuple) -> dict:
                     espacios[columna.nombre] += 1
                 if "  " in limpio or re.search(r"\s{2,}", limpio):
                     dobles[columna.nombre] += 1
+        # Vacío no coincide con vacío: una fila con alguna celda vacía
+        # no se cuenta como repetida de otra.
+        if any(es_vacio(fila.get(nombre)) for nombre in nombres):
+            continue
         clave = _clave_fila(fila, nombres)
         if clave in vistas:
             duplicadas += 1
@@ -164,27 +168,35 @@ def sugerir_siguiente(
         )
         anadir(
             "quitar_filas_con_celdas_vacias",
-            "Quitar filas con celdas vacías",
+            "Quitar filas incompletas",
             f"Si esas filas no sirven sin «{columna}», quita las que lo tengan vacío.",
             {"columnas": [columna]},
         )
         break
-    for columna, _cantidad in sorted(analisis["espacios"].items(), key=lambda par: -par[1]):
+    # Un solo paso «Limpiar espacios» para extremos y dobles: si hay de
+    # los dos, el modo «ambos» los limpia en el mismo nodo.
+    con_extremos = sorted(analisis["espacios"].items(), key=lambda par: -par[1])
+    con_dobles = sorted(analisis["dobles"].items(), key=lambda par: -par[1])
+    if con_extremos or con_dobles:
+        columnas_espacios = []
+        for columna, _cantidad in con_extremos[:1] + con_dobles[:1]:
+            if columna not in columnas_espacios:
+                columnas_espacios.append(columna)
+        modo_espacios = (
+            "ambos" if con_extremos and con_dobles else "extremos" if con_extremos else "dobles"
+        )
         anadir(
             "recortar_espacios",
-            "Recortar espacios",
-            f"La columna «{columna}» tiene valores con espacios al principio o al final.",
-            {"columna": columna},
+            "Limpiar espacios",
+            "Hay valores con espacios "
+            + {
+                "extremos": "al principio o al final",
+                "dobles": "dobles entre palabras",
+                "ambos": "al principio o al final y dobles entre palabras",
+            }[modo_espacios]
+            + f" (por ejemplo en «{columnas_espacios[0]}»).",
+            {"columnas": columnas_espacios, "modo": modo_espacios},
         )
-        break
-    for columna, _cantidad in sorted(analisis["dobles"].items(), key=lambda par: -par[1]):
-        anadir(
-            "quitar_espacios_dobles",
-            "Quitar espacios dobles",
-            f"La columna «{columna}» tiene valores con dos espacios seguidos.",
-            {"columna": columna},
-        )
-        break
     if analisis["duplicadas"]:
         anadir(
             "quitar_duplicados",
@@ -208,11 +220,11 @@ def sugerir_siguiente(
     )
     if not hay_identificador:
         anadir(
-            "anadir_id",
-            "Añadir Id",
+            "numerar_filas",
+            "Numerar filas",
             "La tabla no tiene ninguna columna que parezca un identificador: "
             "añade un «id» para distinguir cada fila.",
-            {"nombre": "id"},
+            {"modo": "id", "nombre": "id"},
         )
     if es_hoja:
         anadir(

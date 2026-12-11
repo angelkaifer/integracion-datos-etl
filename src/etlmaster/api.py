@@ -117,6 +117,14 @@ class SheetsEntrada(BaseModel):
     pestana: str = ""
 
 
+class PreviaImpactoEntrada(BaseModel):
+    """Cuerpo de la previa de impacto de un paso sin guardar."""
+
+    accion: str
+    parametros: dict[str, Any] = {}
+    entradas: list[str] = []
+
+
 class DeducirEjemplosEntrada(BaseModel):
     """Cuerpo para deducir una columna desde ejemplos."""
 
@@ -205,6 +213,7 @@ def _flujo_a_dict(resultado: Any) -> dict[str, Any]:
             "nodos": _a_jsonable(resultado.get("nodos", [])),
             "conexiones": _a_jsonable(resultado.get("conexiones", [])),
             "ejecucion": _a_jsonable(resultado.get("ejecucion")),
+            "avisos_migracion": _a_jsonable(resultado.get("avisos_migracion", [])),
         }
     nodos, conexiones = resultado
     return {"nodos": _a_jsonable(list(nodos)), "conexiones": _a_jsonable(list(conexiones))}
@@ -745,6 +754,20 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 modo,
             )
         )
+
+    @app.post("/api/proyectos/{proyecto_id}/nodos/previa-impacto")
+    def previa_impacto(proyecto_id: str, entrada: PreviaImpactoEntrada) -> Any:
+        """Previa etiquetada del impacto de un paso antes de guardarlo."""
+        try:
+            return _a_jsonable(
+                servicio.previa_impacto(
+                    proyecto_id, entrada.accion, entrada.parametros, entrada.entradas
+                )
+            )
+        except ValueError as error:
+            texto = str(error) or "No se ha podido calcular la previa."
+            codigo = 404 if "no existe" in texto.lower() else 422
+            return JSONResponse(status_code=codigo, content={"detail": texto})
 
     @app.post("/api/proyectos/{proyecto_id}/deducir-ejemplos")
     def deducir_ejemplos(proyecto_id: str, entrada: DeducirEjemplosEntrada) -> Any:

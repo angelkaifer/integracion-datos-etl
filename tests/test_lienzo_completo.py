@@ -216,7 +216,7 @@ def test_sugerencias_segun_datos():
     assert "rellenar_vacios" in acciones
     limpia = hacer_tabla([("nombre", "texto")], [{"nombre": "Ana"}])
     sugerencias = sugerir_siguiente(limpia, es_hoja=True)
-    assert [s["accion"] for s in sugerencias] == ["anadir_id", "salida"]
+    assert [s["accion"] for s in sugerencias] == ["numerar_filas", "salida"]
     tras_union = sugerir_siguiente(limpia, accion="unir_tablas", es_hoja=False)
     assert "agrupar_resumir" in [s["accion"] for s in tras_union]
 
@@ -227,7 +227,7 @@ def test_sugerencia_duplicados_y_dobles_espacios():
         [{"id": "1", "nombre": "Ana  María"}, {"id": "1", "nombre": "Ana  María"}],
     )
     acciones = [s["accion"] for s in sugerir_siguiente(tabla)]
-    assert "quitar_espacios_dobles" in acciones
+    assert "recortar_espacios" in acciones
     assert "quitar_duplicados" in acciones
 
 
@@ -355,10 +355,10 @@ def test_flujo_api_nodos_nuevos_sugerencias_y_ejemplos(tmp_path):
     assert fuente["aviso"]["total"] > 0
 
 
-def test_flujo_api_ventas_grandes_y_menu_35(tmp_path):
+def test_flujo_api_ventas_grandes_y_menu_33(tmp_path):
     cliente = _cliente(tmp_path)
     menu = cliente.get("/api/menu").json()["grupos"]
-    assert [len(g["acciones"]) for g in menu] == [14, 3, 18]
+    assert [len(g["acciones"]) for g in menu] == [12, 4, 17]
     assert all(a["descripcion"] and a["ejemplo"] for g in menu for a in g["acciones"])
     proyecto = cliente.post("/api/proyectos", json={"nombre": "Grandes"}).json()
     pid = proyecto["id"]

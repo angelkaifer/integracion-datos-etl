@@ -662,6 +662,81 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   .fila-barra{grid-template-columns:minmax(70px,120px) 1fr 70px}
   nav.etapas{margin-left:0}
 }
+
+/* Diálogo de paso con previa de impacto (rediseño fase 6): patrón común
+   §5.5, editores de condiciones/reglas/claves/orden, paso retirado y
+   banda de avisos de migración. Mismo sistema visual B. */
+#dialogo-nodo{max-width:780px}
+#dialogo-nodo h2{margin-bottom:.25rem}
+.frase-paso{font-weight:600;color:var(--flujo-oscuro);margin:.5rem 0}
+.error-campo{color:var(--error);font-weight:600;margin:.3rem 0 0}
+#dialogo-nodo [aria-invalid="true"]{border-color:var(--error-borde);
+  box-shadow:inset 0 0 0 1px var(--error-borde)}
+fieldset.grupo-param{border:1px solid var(--linea);
+  border-radius:var(--radio-control);padding:.7rem .85rem;margin:.55rem 0}
+fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
+.casilla-si-no label{display:flex;gap:.55rem;align-items:center;
+  min-height:40px;font-weight:600;cursor:pointer}
+.fila-editor{display:grid;gap:.5rem;align-items:end;
+  padding:.6rem 0;border-bottom:1px solid var(--linea)}
+.fila-editor:last-of-type{border-bottom:0}
+.fila-condicion{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fila-editor .subcampo{min-width:0}
+.fila-condicion .boton-icono-editor{justify-self:start}
+.fila-clave{grid-template-columns:1fr auto 1fr auto}
+.fila-orden-param{grid-template-columns:1fr minmax(170px,auto) auto auto auto}
+.fila-editor .subcampo label{display:block;font-weight:600;
+  font-size:.9rem;margin-bottom:.2rem}
+.fila-editor select,.fila-editor input[type=text]{width:100%}
+.fila-editor .union-claves{align-self:center;color:var(--tinta-suave);
+  font-weight:600;padding-bottom:.55rem}
+.boton-icono-editor{min-width:40px;min-height:40px;padding:.3rem .55rem}
+.tarjeta-regla{border:1px solid var(--linea);
+  border-radius:var(--radio-control);padding:.65rem .85rem;margin:.6rem 0;
+  background:var(--fila-alt)}
+.tarjeta-regla-cabecera{display:flex;align-items:center;gap:.45rem}
+.tarjeta-regla-cabecera strong{margin-right:auto;color:var(--titulo)}
+.tarjeta-regla .fila-editor{border-bottom:0;padding-bottom:.2rem}
+.fila-defecto{display:grid;grid-template-columns:auto 1fr;gap:.6rem;
+  align-items:center;padding:.6rem 0 0}
+.fila-defecto label{font-weight:600}
+.fila-defecto input{width:100%}
+.anadir-fila-editor{margin-top:.55rem}
+.previa-impacto{background:var(--fila-alt);border:1px solid var(--linea);
+  border-radius:var(--radio-control);padding:.75rem .95rem;margin:.8rem 0}
+.previa-impacto h3{margin:0 0 .35rem;font-size:1rem}
+.previa-impacto .previa-etiqueta{color:var(--tinta-suave);font-size:.9rem}
+.previa-impacto ul{margin:.35rem 0;padding-left:1.15rem}
+.previa-columnas{margin:.4rem 0}
+.previa-tabla-envoltura{overflow:auto;margin-top:.5rem;
+  border:1px solid var(--linea);border-radius:var(--radio-control);
+  background:var(--superficie)}
+table.previa-antes-despues{border-collapse:collapse;width:100%;
+  font-size:.9rem}
+table.previa-antes-despues th{text-align:left;padding:.45rem .65rem;
+  background:var(--chip-fondo);color:var(--chip-texto)}
+table.previa-antes-despues td{padding:.45rem .65rem;vertical-align:top;
+  border-top:1px solid var(--linea);overflow-wrap:anywhere}
+table.previa-antes-despues .columna-valor{display:block}
+table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
+.banda-migracion{display:flex;flex-wrap:wrap;gap:.5rem 1rem;
+  align-items:flex-start;background:var(--aviso-fondo);
+  border:1px solid var(--aviso-borde);color:var(--aviso-texto);
+  border-radius:var(--radio-control);padding:.65rem .9rem;margin:.6rem 0}
+.banda-migracion .textos-migracion{flex:1 1 320px}
+.banda-migracion p{margin:.15rem 0}
+.nodo.retirado{border-style:dashed;border-color:var(--aviso-borde)}
+.nodo .distintivo-retirado{display:inline-block;border-radius:999px;
+  padding:.05rem .55rem;margin:.2rem 0;font-size:.78rem;font-weight:700;
+  background:var(--aviso-fondo);color:var(--aviso-texto);
+  border:1px solid var(--aviso-borde)}
+.nodo .nota-retirado{display:block;color:var(--tinta-suave);
+  font-size:.78rem;line-height:1.3}
+.botones-dialogo-nodo .boton-quitar-paso{margin-right:auto}
+@media (max-width:680px){
+  .fila-clave,.fila-orden-param{grid-template-columns:1fr auto}
+  .fila-defecto{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -955,6 +1030,11 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras. El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada; el resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
+    <div class="banda-migracion" id="banda-migracion" hidden>
+      <div class="textos-migracion" id="banda-migracion-textos"></div>
+      <button type="button" class="boton secundario"
+        id="banda-migracion-cerrar">Cerrar aviso</button>
+    </div>
     <div class="cinta-pasos" id="cinta-pasos">
       <div class="buscador-pasos">
         <label class="solo-lectores" for="buscador-acciones">Buscar un paso</label>
@@ -1444,21 +1524,33 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   </div>
 </section>
 
-<dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo">
-  <h2 id="dialogo-nodo-titulo">Editar nodo</h2>
+<dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo"
+  aria-describedby="dialogo-nodo-descripcion">
+  <h2 id="dialogo-nodo-titulo">Editar paso</h2>
   <p class="suave" id="dialogo-nodo-descripcion"></p>
-  <form id="formulario-nodo" method="dialog">
+  <div class="aviso-caja" id="dialogo-nodo-retirado" hidden></div>
+  <form id="formulario-nodo" novalidate>
     <div class="campo">
-      <label for="nodo-nombre">Nombre del nodo</label>
-      <input type="text" id="nodo-nombre" required>
+      <label for="nodo-nombre" id="nodo-nombre-etiqueta">Nombre del paso</label>
+      <input type="text" id="nodo-nombre" aria-describedby="error-nodo-nombre">
+      <p class="error-campo" id="error-nodo-nombre" hidden></p>
     </div>
     <div id="nodo-parametros"></div>
+    <p class="frase-paso" id="nodo-frase" hidden></p>
+    <section class="previa-impacto" id="nodo-previa"
+      aria-label="Vista previa del impacto" hidden>
+      <h3>Vista previa del impacto</h3>
+      <div id="nodo-previa-resumen" aria-live="polite"></div>
+      <div id="nodo-previa-detalle"></div>
+    </section>
     <div class="mensaje" id="mensaje-nodo" role="status"></div>
-    <div class="fila-botones">
-      <button type="button" class="boton" id="nodo-guardar">Guardar</button>
+    <div class="fila-botones botones-dialogo-nodo">
+      <button type="button" class="boton peligro boton-quitar-paso"
+        id="nodo-quitar">Quitar paso</button>
+      <button type="button" class="boton secundario" id="nodo-ayuda">Ayuda</button>
       <button type="button" class="boton secundario" id="nodo-ver-datos">Ver datos</button>
-      <button type="button" class="boton peligro" id="nodo-quitar">Quitar nodo</button>
-      <button type="button" class="boton secundario" id="nodo-cerrar">Cerrar</button>
+      <button type="button" class="boton secundario" id="nodo-cerrar">Cancelar</button>
+      <button type="submit" class="boton" id="nodo-guardar">Guardar</button>
     </div>
   </form>
 </dialog>
@@ -1540,6 +1632,13 @@ const estado = {
   conexionTeclado: null,
   focoAlCerrar: null,
   nodoEditando: null,
+  /* Borrador del diálogo (fase 6): Cancelar no toca el nodo; solo
+     Guardar copia el borrador sobre el nodo del lienzo. */
+  borradorNodo: null,
+  accionEditando: null,
+  previaToken: 0,
+  previaTemporizador: null,
+  avisosMigracionCerrados: {},
   columnasEntrada: { 0: null, 1: null },
   guardadoEn: null,
   tiposBaseDatos: [],
@@ -2722,20 +2821,32 @@ async function cargarTrabajo() {
     estado.conexionSeleccionada = null;
     reiniciarHistorial();
     pintarLienzo();
+    pintarAvisosMigracion(estado.flujo.avisos_migracion);
     if (estado.flujo.ejecucion) aplicarEjecucion(estado.flujo.ejecucion, false);
     validarSeleccionPanel();
     pintarPanelDatos();
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
 }
-/* Panel superior de pasos (rediseño fase 5): cinta recogida por grupos
-   que se despliega superpuesta sin mover el lienzo, buscador con
-   sinónimos y «Fijar abierto» como bandeja que empuja. El catálogo es
-   el de siempre (35 opciones); solo cambia dónde vive. */
+/* Panel superior de pasos (rediseño fase 5, catálogo fase 6): cinta
+   recogida por grupos que se despliega superpuesta sin mover el lienzo,
+   buscador con sinónimos y «Fijar abierto» como bandeja que empuja.
+   Grupos y contadores salen del menú (Limpiar 12, Unir tablas 4,
+   Operaciones 17); nada aquí fija cifras ni nombres viejos. */
 const ETIQUETAS_GRUPO = {
-  "Limpieza": "Limpiar", "Uniones": "Unir tablas", "Operaciones": "Operaciones",
+  "Limpiar": "Limpiar", "Unir tablas": "Unir tablas",
+  "Operaciones": "Operaciones",
+  /* Nombres anteriores, por si un menú viejo aún los trae. */
+  "Limpieza": "Limpiar", "Uniones": "Unir tablas",
 };
 const etiquetaGrupo = (grupo) => ETIQUETAS_GRUPO[grupo] || grupo;
-const familiaGrupo = (grupo) =>
+/* La familia de color es interna: Limpiar y Unir tablas reutilizan los
+   tonos ya calculados para claro y oscuro. */
+const FAMILIAS_GRUPO = {
+  "Limpiar": "familia-limpieza", "Limpieza": "familia-limpieza",
+  "Unir tablas": "familia-uniones", "Uniones": "familia-uniones",
+  "Operaciones": "familia-operaciones",
+};
+const familiaGrupo = (grupo) => FAMILIAS_GRUPO[grupo] ||
   "familia-" + sinAcentos(grupo).replace(/[^a-z]+/g, "-");
 estado.panelPasos = { grupo: null, buscando: false, fijado: false };
 
@@ -2828,8 +2939,11 @@ function abrirGrupoPasos(grupo, enfocarPrimera) {
     const nombre = accion.subgrupo || "";
     if (!subgrupos.includes(nombre)) subgrupos.push(nombre);
   }
-  subgrupos.sort((a, b) =>
-    ORDEN_SUBGRUPOS.indexOf(a) - ORDEN_SUBGRUPOS.indexOf(b));
+  const rangoSubgrupo = (nombre) => {
+    const indice = ORDEN_SUBGRUPOS.indexOf(nombre);
+    return indice < 0 ? ORDEN_SUBGRUPOS.length : indice;
+  };
+  subgrupos.sort((a, b) => rangoSubgrupo(a) - rangoSubgrupo(b));
   const panel = $("panel-pasos");
   panel.innerHTML = cabeceraPanelPasos(etiquetaGrupo(grupo)) +
     '<div class="columnas-pasos">' + subgrupos.map((subgrupo) =>
@@ -3030,9 +3144,10 @@ function parametrosPorDefecto(accion) {
   const parametros = {};
   for (const parametro of accion.parametros || []) {
     if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
-    else if (parametro.tipo === "columnas" || parametro.tipo === "asignaciones" ||
-      parametro.tipo === "seleccion_columnas" || parametro.tipo === "ejemplos")
+    else if (["columnas", "asignaciones", "seleccion_columnas", "ejemplos",
+      "condiciones", "reglas", "claves", "orden", "origenes"].includes(parametro.tipo))
       parametros[parametro.clave] = [];
+    else if (parametro.tipo === "si_no") parametros[parametro.clave] = false;
     else if (parametro.tipo === "seleccion" && parametro.opciones &&
       parametro.opciones.length) {
       const primera = parametro.opciones[0];
@@ -3067,7 +3182,7 @@ $("boton-anadir-salida").addEventListener("click", async () => {
   });
   pintarLienzo();
   mostrarNodoNuevo(estado.flujo.nodos[estado.flujo.nodos.length - 1]);
-  await guardarFlujo("Salida añadida. Conéctale el último nodo de tu flujo y ponle nombre.");
+  await guardarFlujo("Salida añadida. Conéctale el último paso de tu flujo y ponle nombre.");
 });
 
 function clonFlujo() { return JSON.parse(JSON.stringify(estado.flujo)); }
@@ -3102,6 +3217,8 @@ async function guardarFlujo(textoExito, registrar) {
     const respuesta = await apiJson("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/flujo",
       "PUT", { nodos: estado.flujo.nodos, conexiones: estado.flujo.conexiones });
+    if (respuesta && respuesta.avisos_migracion)
+      pintarAvisosMigracion(respuesta.avisos_migracion);
     if (respuesta && respuesta.ejecucion) aplicarEjecucion(respuesta.ejecucion, false);
     estado.guardadoEn = new Date();
     if (registrar !== false) empujarHistorial();
@@ -3272,6 +3389,93 @@ $("boton-detener").addEventListener("click", detenerEjecucion);
 $("boton-deshacer").addEventListener("click", () => viajarHistorial(-1));
 $("boton-rehacer").addEventListener("click", () => viajarHistorial(1));
 
+/* Frase-resumen del paso (fase 6): segunda línea del nodo y pie del
+   diálogo, solo cuando se deriva de parámetros simples. Si no se puede
+   derivar sin inventar, se queda la descripción corta de siempre. */
+const OPERADORES_CONDICION = [
+  ["igual", "es igual a", "es"],
+  ["distinto", "es distinto de", "no es"],
+  ["contiene", "contiene", "contiene"],
+  ["no_contiene", "no contiene", "no contiene"],
+  ["empieza", "empieza por", "empieza por"],
+  ["termina", "termina en", "termina en"],
+  ["mayor", "es mayor que", "es mayor que"],
+  ["menor", "es menor que", "es menor que"],
+  ["mayor_igual", "es mayor o igual que", "es mayor o igual que"],
+  ["menor_igual", "es menor o igual que", "es menor o igual que"],
+  ["vacio", "está vacío", "está vacío"],
+  ["no_vacio", "no está vacío", "no está vacío"],
+];
+const etiquetaOperador = (operador) => {
+  const fila = OPERADORES_CONDICION.find(([valor]) => valor === operador);
+  return fila ? fila[1] : String(operador || "");
+};
+const fraseOperador = (operador) => {
+  const fila = OPERADORES_CONDICION.find(([valor]) => valor === operador);
+  return fila ? fila[2] : String(operador || "");
+};
+function fraseCondicion(condicion) {
+  if (!condicion || !condicion.columna) return "";
+  const operador = condicion.operador || "igual";
+  if (operador === "vacio" || operador === "no_vacio")
+    return condicion.columna + " " + fraseOperador(operador);
+  const comparar = condicion.comparar_con || "valor";
+  let derecha = "";
+  if (comparar === "columna") derecha = condicion.columna_comparar || "";
+  else if (comparar === "hoy") derecha = "hoy";
+  else if (comparar === "vacio") derecha = "vacío";
+  else derecha = condicion.valor === undefined || condicion.valor === null
+    ? "" : String(condicion.valor);
+  if (!derecha) return "";
+  return condicion.columna + " " + fraseOperador(operador) + " " + derecha;
+}
+function fraseResumenParametros(parametros) {
+  const p = parametros || {};
+  for (const clave of Object.keys(p)) {
+    const valor = p[clave];
+    if (!Array.isArray(valor) || !valor.length) continue;
+    if (valor[0] && typeof valor[0] === "object" && "resultado" in valor[0]) {
+      const frases = valor.filter((r) => !r.defecto)
+        .map((r) => fraseCondicion(r)).filter(Boolean);
+      if (!frases.length) continue;
+      const primera = valor.find((r) => !r.defecto && fraseCondicion(r));
+      let frase = "si " + frases[0] + " → " + primera.resultado;
+      if (frases.length > 1)
+        frase += " (+" + (frases.length - 1) +
+          (frases.length === 2 ? " regla más)" : " reglas más)");
+      return frase;
+    }
+    if (valor[0] && typeof valor[0] === "object" && "operador" in valor[0]) {
+      const frases = valor.map((c) => fraseCondicion(c)).filter(Boolean);
+      if (frases.length)
+        return frases.join(p.conjuncion === "alguna" ? " o " : " y ");
+    }
+    if (valor[0] && typeof valor[0] === "object" && "principal" in valor[0]) {
+      const frases = valor.filter((c) => c.principal && c.secundaria)
+        .map((c) => c.principal + " = " + c.secundaria);
+      if (frases.length) return frases.join(" y ");
+    }
+    if (valor[0] && typeof valor[0] === "object" && "direccion" in valor[0]) {
+      const frases = valor.filter((o) => o.columna)
+        .map((o) => o.columna +
+          (o.direccion === "descendente" ? " ↓" : " ↑"));
+      if (frases.length) return "por " + frases.join(", ");
+    }
+  }
+  if (p.columna && p.operador) {
+    const frase = fraseCondicion({ columna: p.columna, operador: p.operador,
+      valor: p.valor, comparar_con: "valor" });
+    if (frase) return frase;
+  }
+  if (p.columna && p.direccion)
+    return "por " + p.columna + (p.direccion === "descendente" ? " ↓" : " ↑");
+  if (p.columna && p.tipo_nuevo)
+    return p.columna + " → " + nombreTipo(p.tipo_nuevo);
+  if (p.clave_principal && p.clave_secundaria)
+    return p.clave_principal + " = " + p.clave_secundaria;
+  return "";
+}
+
 function detalleNodo(nodo) {
   if (nodo.tipo === "fuente") {
     const fuente = ((estado.proyecto && estado.proyecto.fuentes) || [])
@@ -3287,7 +3491,10 @@ function detalleNodo(nodo) {
     return conectada ? "Salida · lista para exportar" : "Salida · sin conectar todavía";
   }
   const accion = accionDe(nodo.accion);
-  return accion ? escapar(accion.nombre) : escapar(nodo.accion || "");
+  const frase = fraseResumenParametros(nodo.parametros);
+  if (frase) return escapar(frase);
+  return accion ? escapar(accion.nombre)
+    : escapar(nodo.accion_nombre || nodo.nombre || nodo.accion || "");
 }
 function pintarLienzo() {
   const lienzo = $("lienzo");
@@ -3295,19 +3502,25 @@ function pintarLienzo() {
   for (const nodo of estado.flujo.nodos) {
     const elemento = document.createElement("div");
     const accionNodo = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
-    const familiaNodo = accionNodo
-      ? " familia-" + sinAcentos(accionNodo.grupo || "").replace(/[^a-z]+/g, "-") : "";
+    const familiaNodo = accionNodo && accionNodo.grupo
+      ? " " + familiaGrupo(accionNodo.grupo) : "";
     const seleccionado = estado.panelSeleccion &&
       estado.panelSeleccion.tipo === "nodo" &&
       estado.panelSeleccion.id === nodo.id;
     elemento.className = "nodo " + nodo.tipo + familiaNodo +
+      (nodo.retirada ? " retirado" : "") +
       (seleccionado ? " seleccionado" : "");
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = nodo.x + "px";
     elemento.style.top = nodo.y + "px";
     elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
-    elemento.setAttribute("aria-label", "Nodo " + nodo.nombre + ". " +
+    elemento.setAttribute("aria-label", "Paso " + nodo.nombre + ". " +
+      (nodo.retirada
+        ? "Paso retirado del menú: sigue funcionando y se puede sustituir. "
+        : "") +
+      (nodo.tipo === "accion" && fraseResumenParametros(nodo.parametros)
+        ? fraseResumenParametros(nodo.parametros) + ". " : "") +
       "Enter o Espacio para ver sus datos en el panel inferior y llevar el " +
       "foco al panel. Doble clic para " +
       (nodo.tipo === "fuente" ? "verlos en grande. " : "editarlo. ") +
@@ -3319,6 +3532,11 @@ function pintarLienzo() {
       escapar(iconoNodo) + '</span><div class="texto-nodo">' +
       '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
       '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
+      (nodo.retirada
+        ? '<span class="distintivo-retirado">Paso retirado</span>' +
+          '<span class="nota-retirado">Sigue funcionando; puedes ' +
+          "sustituirlo por un paso del menú.</span>"
+        : "") +
       '<span class="estado-nodo"></span></div>' +
       (nodo.tipo === "salida"
         ? '<button type="button" class="boton verde enviar" data-enviar="' +
@@ -3334,7 +3552,7 @@ function pintarLienzo() {
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
   $("resumen-lienzo").textContent = plural(fuentes, "fuente", "fuentes") + " · " +
-    plural(estado.flujo.nodos.length, "nodo", "nodos") + " · " +
+    plural(estado.flujo.nodos.length, "paso", "pasos") + " · " +
     plural(salidas, "salida", "salidas");
   pintarBarraConexion();
   pintarEstadosNodos();
@@ -3475,13 +3693,13 @@ function prepararNodo(elemento, nodo) {
       elemento.style.left = nodo.x + "px";
       elemento.style.top = nodo.y + "px";
       pintarConexiones();
-      anunciar("Nodo «" + nodo.nombre + "» movido.");
+      anunciar("Paso «" + nodo.nombre + "» movido.");
       clearTimeout(elemento._guardarTeclado);
       elemento._guardarTeclado = setTimeout(() => guardarFlujo(""), 400);
     } else if ((evento.key === "Delete" || evento.key === "Backspace") &&
         nodo.tipo !== "fuente") {
       evento.preventDefault();
-      if (confirm("¿Seguro que quieres eliminar el nodo «" + nodo.nombre +
+      if (confirm("¿Seguro que quieres eliminar el paso «" + nodo.nombre +
           "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z.")) {
         await quitarNodo(nodo);
         const siguiente = document.querySelector(".nodo");
@@ -3576,7 +3794,7 @@ function empezarConexion(evento, origen) {
     if (!destinoEl) return;
     const destino = nodoDe(destinoEl.dataset.nodo);
     if (!destino || destino.id === origen.id) {
-      mensaje("mensaje-lienzo", "Un nodo no se puede conectar consigo mismo.", "fallo");
+      mensaje("mensaje-lienzo", "Un paso no se puede conectar consigo mismo.", "fallo");
       return;
     }
     if (directa) conectar(origen, destino, directa);
@@ -3709,7 +3927,7 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       } else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
       else if (op === "ayuda") abrirAyuda(nodo);
       else if (op === "eliminar") {
-        if (confirm("¿Seguro que quieres eliminar el nodo «" + nodo.nombre +
+        if (confirm("¿Seguro que quieres eliminar el paso «" + nodo.nombre +
             "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z."))
           await quitarNodo(nodo);
       }
@@ -3734,10 +3952,10 @@ async function quitarNodo(nodo) {
   estado.flujo.conexiones = estado.flujo.conexiones
     .filter((c) => c.origen_id !== nodo.id && c.destino_id !== nodo.id);
   pintarLienzo();
-  await guardarFlujo("Nodo «" + nodo.nombre + "» quitado correctamente.");
+  await guardarFlujo("Paso «" + nodo.nombre + "» quitado correctamente.");
 }
 function abrirAyuda(nodo) {
-  abrirAyudaAccion(accionDe(nodo.accion), null, nodo);
+  abrirAyudaAccion(accionDeNodo(nodo), null, nodo);
 }
 function abrirAyudaAccion(accion, elementoFoco, nodo) {
   if (!accion) return;
@@ -3753,7 +3971,8 @@ $("ayuda-cerrar").addEventListener("click", () => $("dialogo-ayuda").close());
 for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
   $(idDialogo).addEventListener("close", () => {
     const nodo = estado.focoAlCerrar;
-    estado.focoAlCerrar = null;
+    if (!(idDialogo === "dialogo-ayuda" && $("dialogo-nodo").open))
+      estado.focoAlCerrar = null;
     const elementoFoco = estado.elementoFocoAlCerrar;
     estado.elementoFocoAlCerrar = null;
     if (elementoFoco && document.contains(elementoFoco)) elementoFoco.focus();
@@ -3780,22 +3999,660 @@ async function columnasDeEntrada(nodo) {
 }
 const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
+/* ---------- Diálogo de paso (fase 6): previa, editores y errores ---------- */
+const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden"];
+const COMPARAR_CON = [
+  ["valor", "un valor que escribo"],
+  ["columna", "otra columna"],
+  ["hoy", "hoy"],
+  ["vacio", "vacío"],
+];
+const puertoDeParametroEditor = (parametro) =>
+  typeof parametro.puerto === "number" ? parametro.puerto
+    : (parametro.clave.includes("secundaria") ||
+       parametro.clave === "columnas_a_traer" ? 1 : 0);
+/* Columnas de una lista con su tipo si el paso está conectado; si no,
+   campo de texto para guardar la configuración parcial sin inventar
+   columnas. */
+function controlColumnaEditor(id, puerto, valor, etiqueta) {
+  const columnas = estado.columnasEntrada[puerto];
+  if (columnas) {
+    return '<select id="' + id + '" data-columna-editor>' +
+      opcionesColumna(columnas, valor || "", false) + "</select>";
+  }
+  return '<input type="text" id="' + id + '" data-columna-editor value="' +
+    escapar(valor || "") + '" placeholder="Nombre de la columna">';
+}
+function opcionesOperador(valorActual) {
+  return OPERADORES_CONDICION.map(([valor, etiqueta]) =>
+    '<option value="' + valor + '"' +
+    (valor === valorActual ? " selected" : "") + ">" + etiqueta +
+    "</option>").join("");
+}
+function opcionesCompararCon(valorActual) {
+  return COMPARAR_CON.map(([valor, etiqueta]) =>
+    '<option value="' + valor + '"' +
+    (valor === valorActual ? " selected" : "") + ">" + etiqueta +
+    "</option>").join("");
+}
+const compararConDe = (condicion) => condicion.comparar_con ||
+  (condicion.operador === "vacio" || condicion.operador === "no_vacio"
+    ? "vacio" : "valor");
+/* Campos de una condición (columna → operador en palabras → comparar
+   con), enseñando solo el campo que toca según la comparación. */
+function camposCondicionHtml(clave, indice, condicion, prefijo) {
+  const idBase = "param-" + clave + "-" + indice;
+  const operador = condicion.operador || "igual";
+  const comparar = compararConDe(condicion);
+  const sinComparacion = operador === "vacio" || operador === "no_vacio";
+  return '<div class="subcampo"><label for="' + idBase + '-columna">' +
+    prefijo + 'Columna</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, condicion.columna) +
+    '</div><div class="subcampo"><label for="' + idBase + '-operador">' +
+    'Condición</label><select id="' + idBase + '-operador" data-cond-operador>' +
+    opcionesOperador(operador) + "</select></div>" +
+    '<div class="subcampo" data-cond-comparar-envoltura' +
+    (sinComparacion ? " hidden" : "") + '><label for="' + idBase +
+    '-comparar">Comparar con</label><select id="' + idBase +
+    '-comparar" data-cond-comparar>' + opcionesCompararCon(comparar) +
+    "</select></div>" +
+    '<div class="subcampo" data-cond-valor-envoltura' +
+    (sinComparacion || comparar !== "valor" ? " hidden" : "") +
+    '><label for="' + idBase + '-valor">Valor</label>' +
+    '<input type="text" id="' + idBase + '-valor" data-cond-valor value="' +
+    escapar(condicion.valor === undefined || condicion.valor === null
+      ? "" : condicion.valor) + '"></div>' +
+    '<div class="subcampo" data-cond-columna-comparar-envoltura' +
+    (sinComparacion || comparar !== "columna" ? " hidden" : "") +
+    '><label for="' + idBase + '-columna-comparar">Otra columna</label>' +
+    controlColumnaEditor(idBase + "-columna-comparar", 0,
+      condicion.columna_comparar) + "</div>";
+}
+function filaCondicionHtml(parametro, indice, condicion) {
+  return '<div class="fila-editor fila-condicion" data-fila-editor="' +
+    indice + '">' +
+    camposCondicionHtml(parametro.clave, indice, condicion, "") +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar la condición ' +
+    (indice + 1) + '">×</button></div>';
+}
+function tarjetaReglaHtml(parametro, indice, regla, total) {
+  const idBase = "param-" + parametro.clave + "-" + indice;
+  return '<div class="tarjeta-regla" data-fila-editor="' + indice + '">' +
+    '<div class="tarjeta-regla-cabecera"><strong>Regla ' + (indice + 1) +
+    '</strong>' +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-subir-fila="' + indice + '" aria-label="Subir la regla ' +
+    (indice + 1) + '"' + (indice === 0 ? " disabled" : "") + ">↑</button>" +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-bajar-fila="' + indice + '" aria-label="Bajar la regla ' +
+    (indice + 1) + '"' + (indice === total - 1 ? " disabled" : "") +
+    ">↓</button>" +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar la regla ' +
+    (indice + 1) + '">×</button></div>' +
+    '<div class="fila-editor fila-condicion">' +
+    camposCondicionHtml(parametro.clave, indice, regla, "Si ") +
+    '<div class="subcampo"><label for="' + idBase +
+    '-resultado">Entonces, el resultado es</label>' +
+    '<input type="text" id="' + idBase + '-resultado" data-regla-resultado ' +
+    'value="' + escapar(regla.resultado === undefined || regla.resultado === null
+      ? "" : regla.resultado) + '"></div></div></div>';
+}
+function filaClaveHtml(parametro, indice, clavePar) {
+  const idBase = "param-" + parametro.clave + "-" + indice;
+  return '<div class="fila-editor fila-clave" data-fila-editor="' + indice +
+    '"><div class="subcampo"><label for="' + idBase +
+    '-principal">Columna de esta tabla</label>' +
+    controlColumnaEditor(idBase + "-principal", 0, clavePar.principal) +
+    '</div><span class="union-claves" aria-hidden="true">coincide con</span>' +
+    '<div class="subcampo"><label for="' + idBase +
+    '-secundaria">Columna de la otra tabla</label>' +
+    controlColumnaEditor(idBase + "-secundaria", 1, clavePar.secundaria) +
+    '</div><button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar el par de columnas ' +
+    (indice + 1) + '">×</button></div>';
+}
+function filaOrdenHtml(parametro, indice, orden, total) {
+  const idBase = "param-" + parametro.clave + "-" + indice;
+  const direccion = orden.direccion || "ascendente";
+  return '<div class="fila-editor fila-orden-param" data-fila-editor="' +
+    indice + '"><div class="subcampo"><label for="' + idBase +
+    '-columna">Columna</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, orden.columna) +
+    '</div><div class="subcampo"><label for="' + idBase +
+    '-direccion">Dirección</label><select id="' + idBase +
+    '-direccion" data-orden-direccion>' +
+    '<option value="ascendente"' +
+    (direccion === "ascendente" ? " selected" : "") +
+    ">De menor a mayor</option>" +
+    '<option value="descendente"' +
+    (direccion === "descendente" ? " selected" : "") +
+    ">De mayor a menor</option></select></div>" +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-subir-fila="' + indice + '" aria-label="Subir ' +
+    escapar(orden.columna || "esta columna") + ' en el orden"' +
+    (indice === 0 ? " disabled" : "") + ">↑</button>" +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-bajar-fila="' + indice + '" aria-label="Bajar ' +
+    escapar(orden.columna || "esta columna") + ' en el orden"' +
+    (indice === total - 1 ? " disabled" : "") + ">↓</button>" +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar ' +
+    escapar(orden.columna || "esta columna") + ' del orden">×</button></div>';
+}
+const FILA_VACIA_EDITOR = {
+  condiciones: () => ({ columna: "", operador: "igual", valor: "",
+    comparar_con: "valor", columna_comparar: "" }),
+  reglas: () => ({ columna: "", operador: "igual", valor: "",
+    comparar_con: "valor", columna_comparar: "", resultado: "" }),
+  claves: () => ({ principal: "", secundaria: "" }),
+  orden: () => ({ columna: "", direccion: "ascendente" }),
+};
+const TEXTO_ANADIR_EDITOR = {
+  condiciones: "＋ Añadir otra condición",
+  reglas: "＋ Añadir otra regla",
+  claves: "＋ Añadir otro par de columnas",
+  orden: "＋ Añadir otra columna al orden",
+};
+/* ¿El esquema trae fila de defecto para las reglas? Puede venir como
+   campo del parámetro («defecto» / «resultado_defecto») o como regla
+   marcada «defecto» en los parámetros guardados. */
+function defectoDeReglas(parametro, valor) {
+  const guardadas = Array.isArray(valor) ? valor : [];
+  const marcada = guardadas.find((r) => r && r.defecto);
+  if (marcada) return marcada.resultado || "";
+  const borrador = estado.borradorNodo;
+  const claveDefecto = parametro.clave + "_defecto";
+  if (borrador && borrador.parametros &&
+      borrador.parametros[claveDefecto] !== undefined)
+    return borrador.parametros[claveDefecto];
+  if (parametro.defecto !== undefined && parametro.defecto !== true)
+    return parametro.defecto;
+  if (parametro.resultado_defecto !== undefined)
+    return parametro.resultado_defecto;
+  return null;
+}
+function filasEditorHtml(parametro, valor) {
+  let filas = Array.isArray(valor) ? valor.slice() : [];
+  let defecto = null;
+  if (parametro.tipo === "reglas") {
+    defecto = defectoDeReglas(parametro, filas);
+    filas = filas.filter((r) => !(r && r.defecto));
+  }
+  if (!filas.length) filas = [FILA_VACIA_EDITOR[parametro.tipo]()];
+  let html = filas.map((fila, indice) => {
+    if (parametro.tipo === "condiciones")
+      return filaCondicionHtml(parametro, indice, fila || {});
+    if (parametro.tipo === "reglas")
+      return tarjetaReglaHtml(parametro, indice, fila || {}, filas.length);
+    if (parametro.tipo === "claves")
+      return filaClaveHtml(parametro, indice, fila || {});
+    return filaOrdenHtml(parametro, indice, fila || {}, filas.length);
+  }).join("");
+  if (parametro.tipo === "reglas" && defecto !== null) {
+    html += '<div class="fila-defecto"><label for="param-' +
+      parametro.clave + '-defecto">En los demás casos</label>' +
+      '<input type="text" id="param-' + parametro.clave +
+      '-defecto" data-regla-defecto value="' + escapar(defecto) + '"></div>';
+  }
+  return html;
+}
+function leerCondicionDeFila(fila) {
+  const operador = fila.querySelector("[data-cond-operador]").value;
+  const comparar = fila.querySelector("[data-cond-comparar]").value;
+  const columnaComparar = fila.querySelector(
+    "[data-cond-columna-comparar-envoltura] [data-columna-editor]");
+  return {
+    columna: fila.querySelector("[data-columna-editor]").value.trim(),
+    operador,
+    valor: fila.querySelector("[data-cond-valor]").value,
+    comparar_con: (operador === "vacio" || operador === "no_vacio")
+      ? "vacio" : comparar,
+    columna_comparar: columnaComparar ? columnaComparar.value.trim() : "",
+  };
+}
+const condicionVacia = (c) => !c.columna && !String(c.valor || "").trim() &&
+  !c.columna_comparar;
+/* Lee un editor de lista desde el DOM. Las filas del todo vacías no
+   cuentan: son la fila de arranque, no una condición a medias. */
+function leerEditorLista(clave, tipo) {
+  const zona = document.querySelector(
+    '[data-editor-clave="' + CSS.escape(clave) + '"]');
+  if (!zona) return null;
+  const filas = Array.from(zona.querySelectorAll("[data-fila-editor]"));
+  if (tipo === "condiciones")
+    return filas.map(leerCondicionDeFila).filter((c) => !condicionVacia(c));
+  if (tipo === "reglas") {
+    const reglas = filas.map((fila) => Object.assign(leerCondicionDeFila(fila),
+      { resultado: fila.querySelector("[data-regla-resultado]").value }))
+      .filter((r) => !condicionVacia(r) || String(r.resultado).trim());
+    return reglas;
+  }
+  if (tipo === "claves") {
+    return filas.map((fila) => {
+      const controles = fila.querySelectorAll("[data-columna-editor]");
+      return { principal: controles[0].value.trim(),
+        secundaria: controles[1].value.trim() };
+    }).filter((c) => c.principal || c.secundaria);
+  }
+  return filas.map((fila) => ({
+    columna: fila.querySelector("[data-columna-editor]").value.trim(),
+    direccion: fila.querySelector("[data-orden-direccion]").value,
+  })).filter((o) => o.columna);
+}
+function repintarEditorLista(clave, tipo, filas, foco) {
+  const zona = document.querySelector(
+    '[data-editor-clave="' + CSS.escape(clave) + '"] [data-filas-editor]');
+  if (!zona) return;
+  const parametro = (estado.accionEditando.parametros || [])
+    .find((p) => p.clave === clave) || { clave, tipo };
+  zona.innerHTML = filasEditorHtml(parametro, filas);
+  if (foco) {
+    const destino = zona.querySelector(foco) ||
+      document.querySelector('[data-anadir-fila="' + CSS.escape(clave) + '"]');
+    if (destino) destino.focus();
+  }
+}
+/* Al cambiar operador o «comparar con», solo se enseña el campo que toca. */
+function actualizarCamposCondicion(fila) {
+  const operador = fila.querySelector("[data-cond-operador]").value;
+  const comparar = fila.querySelector("[data-cond-comparar]").value;
+  const sinComparacion = operador === "vacio" || operador === "no_vacio";
+  fila.querySelector("[data-cond-comparar-envoltura]").hidden = sinComparacion;
+  fila.querySelector("[data-cond-valor-envoltura]").hidden =
+    sinComparacion || comparar !== "valor";
+  fila.querySelector("[data-cond-columna-comparar-envoltura]").hidden =
+    sinComparacion || comparar !== "columna";
+}
+
+/* El esquema trae también los parámetros antiguos equivalentes
+   (columna/operador/valor junto a condiciones, clave_principal junto
+   a claves…): en el diálogo manda el editor nuevo y el antiguo se
+   siembra en él, para no enseñar dos veces lo mismo. */
+function parametrosVisibles(accion) {
+  const parametros = accion.parametros || [];
+  const claves = new Set(parametros.map((p) => p.clave));
+  const tipos = new Set(parametros.map((p) => p.tipo));
+  return parametros.filter((parametro) => {
+    if (tipos.has("condiciones") &&
+        ["columna", "operador", "valor"].includes(parametro.clave))
+      return false;
+    if (tipos.has("claves") &&
+        ["clave_principal", "clave_secundaria"].includes(parametro.clave))
+      return false;
+    if (tipos.has("orden") &&
+        ["columna", "direccion"].includes(parametro.clave)) return false;
+    if (parametro.clave === "columna" &&
+        parametros.some((p) => p.clave === "columnas" &&
+          p.tipo === "columnas")) return false;
+    return true;
+  });
+}
+function valorSemillaEditor(parametro, parametros) {
+  const valor = parametros[parametro.clave];
+  if (Array.isArray(valor) && valor.length) return valor;
+  if (parametro.tipo === "condiciones" && parametros.columna)
+    return [{ columna: parametros.columna,
+      operador: parametros.operador || "igual",
+      valor: parametros.valor || "", comparar_con: "valor",
+      columna_comparar: "" }];
+  if (parametro.tipo === "claves" &&
+      (parametros.clave_principal || parametros.clave_secundaria))
+    return [{ principal: parametros.clave_principal || "",
+      secundaria: parametros.clave_secundaria || "" }];
+  if (parametro.tipo === "orden" && parametros.columna)
+    return [{ columna: parametros.columna,
+      direccion: parametros.direccion || "ascendente" }];
+  if (parametro.tipo === "columnas" && parametros.columna &&
+      parametros.columna !== "todas")
+    return [parametros.columna];
+  return valor;
+}
+/* Campos que solo tocan según otro campo: se enseñan solo entonces. */
+const VISIBILIDAD_PARAMETRO = {
+  unir_tablas: {
+    columna_importe_principal: ["conciliar", true],
+    columna_importe_secundaria: ["conciliar", true],
+    columna_fecha_principal: ["conciliar", true],
+    columna_fecha_secundaria: ["conciliar", true],
+    tolerancia_dias: ["conciliar", true],
+    tolerancia_centimos: ["conciliar", true],
+    etiqueta_principal: ["conciliar", true],
+    etiqueta_secundaria: ["conciliar", true],
+    etiqueta_ambas: ["conciliar", true],
+  },
+  calcular_fechas: {
+    columna_hasta: ["operacion", ["dias_entre"]],
+    cantidad: ["operacion", ["sumar_dias", "restar_dias"]],
+  },
+  parte_texto: {
+    separador: ["modo", ["antes_de", "despues_de", "entre"]],
+    separador2: ["modo", ["entre"]],
+    cantidad: ["modo", ["primeros", "ultimos"]],
+  },
+  rellenar_vacios: { valor: ["modo", ["valor_fijo"]] },
+  comprobar_datos: { nueva_columna: ["modo", ["marcar"]] },
+  apilar: {
+    origenes: ["columna_origen", true],
+    nombre_columna_origen: ["columna_origen", true],
+  },
+};
+function actualizarVisibilidadParametros() {
+  const accion = estado.accionEditando;
+  if (!accion) return;
+  const reglas = VISIBILIDAD_PARAMETRO[accion.id] || {};
+  for (const [clave, [claveControl, valores]] of Object.entries(reglas)) {
+    const campo = document.querySelector(
+      '[data-param-campo="' + CSS.escape(clave) + '"]');
+    const control = document.querySelector(
+      '[data-param="' + CSS.escape(claveControl) + '"]');
+    if (!campo || !control) continue;
+    const actual = control.type === "checkbox" ? control.checked
+      : control.value;
+    campo.hidden = Array.isArray(valores)
+      ? !valores.includes(actual) : actual !== valores;
+  }
+}
+/* Errores en el campo, en llano, con foco al primer error al guardar. */
+function limpiarErroresDialogo() {
+  document.querySelectorAll("#dialogo-nodo .error-campo").forEach((error) => {
+    error.hidden = true;
+    error.textContent = "";
+  });
+  document.querySelectorAll('#dialogo-nodo [aria-invalid="true"]')
+    .forEach((control) => control.removeAttribute("aria-invalid"));
+}
+function marcarErrorCampo(idError, texto, control) {
+  const error = $(idError);
+  if (error) { error.textContent = texto; error.hidden = false; }
+  if (control) control.setAttribute("aria-invalid", "true");
+  return control || error;
+}
+const entradasConectadas = (nodo) => estado.flujo.conexiones
+  .filter((c) => c.destino_id === nodo.id)
+  .sort((a, b) => (a.puerto || 0) - (b.puerto || 0));
+function pasoConectado(nodo, accion) {
+  const necesarias = accion && accion.num_entradas ? accion.num_entradas : 1;
+  return entradasConectadas(nodo).length >= necesarias;
+}
+/* Qué falta para guardar. Sin conectar se deja guardar la configuración
+   parcial; conectado, un error de configuración bloquea Guardar y se
+   explica junto al campo. */
+function validarDialogo(nodo, accion, parametros) {
+  const errores = [];
+  if (!$("nodo-nombre").value.trim()) {
+    errores.push(marcarErrorCampo("error-nodo-nombre",
+      nodo.tipo === "salida"
+        ? "Ponle un nombre a la salida antes de guardar."
+        : "Ponle un nombre al paso antes de guardar.", $("nodo-nombre")));
+  }
+  if (!accion || nodo.tipo !== "accion") return errores;
+  const conectado = pasoConectado(nodo, accion);
+  const ACCIONES_COLUMNAS_OBLIGATORIAS = ["cambiar_tipo", "rellenar_vacios",
+    "mayusculas", "quitar_acentos", "redondear", "columnas_a_filas"];
+  const TEXTOS_OBLIGATORIOS = {
+    buscar_reemplazar: ["buscar"], calculadora: ["expresion"],
+    columna_segun_condicion: ["nueva_columna"],
+    columna_valor_fijo: ["nueva_columna"], unir_columnas: ["nueva_columna"],
+  };
+  for (const parametro of parametrosVisibles(accion)) {
+    const campoVisible = document.querySelector(
+      '[data-param-campo="' + CSS.escape(parametro.clave) + '"]');
+    if (campoVisible && campoVisible.hidden) continue;
+    const valor = parametros[parametro.clave];
+    const idError = "error-param-" + parametro.clave;
+    const control = document.querySelector(
+      '[data-param="' + CSS.escape(parametro.clave) + '"]') ||
+      document.querySelector(
+        '[data-editor-clave="' + CSS.escape(parametro.clave) +
+        '"] [data-columna-editor]');
+    const requerido = parametro.requerido || parametro.obligatorio;
+    let falta = "";
+    if (parametro.tipo === "columna" && !valor)
+      falta = "Elige la columna sobre la que trabaja este paso.";
+    else if (parametro.tipo === "numero" &&
+        (valor === "" || valor === undefined || Number.isNaN(Number(valor))))
+      falta = "Escribe un número en «" + parametro.etiqueta + "».";
+    else if (TIPOS_LISTA_EDITOR.includes(parametro.tipo)) {
+      const filas = Array.isArray(valor) ? valor : [];
+      if (!filas.length)
+        falta = "Añade al menos una fila en «" + parametro.etiqueta + "».";
+      else if (parametro.tipo === "condiciones" || parametro.tipo === "reglas") {
+        const incompleta = filas.find((c) => !c.columna ||
+          (c.comparar_con === "valor" && !String(c.valor).trim() &&
+            c.operador !== "vacio" && c.operador !== "no_vacio") ||
+          (c.comparar_con === "columna" && !c.columna_comparar));
+        if (incompleta)
+          falta = "Completa la condición: columna y qué comparar.";
+        else if (parametro.tipo === "reglas" &&
+            filas.some((r) => !String(r.resultado).trim()))
+          falta = "Escribe el resultado de cada regla.";
+      } else if (parametro.tipo === "claves" &&
+          filas.some((c) => !c.principal || !c.secundaria))
+        falta = "Cada par necesita la columna de las dos tablas.";
+    } else if (parametro.clave === "columnas" &&
+        parametro.tipo === "columnas" &&
+        ACCIONES_COLUMNAS_OBLIGATORIAS.includes(accion.id) &&
+        (!Array.isArray(valor) || !valor.length))
+      falta = "Marca al menos una columna.";
+    else if (accion.id === "unir_columnas" && parametro.clave === "columnas" &&
+        (!Array.isArray(valor) || valor.length < 2))
+      falta = "Marca dos o más columnas para unirlas.";
+    else if ((TEXTOS_OBLIGATORIOS[accion.id] || []).includes(parametro.clave) &&
+        !String(valor || "").trim())
+      falta = "Completa «" + parametro.etiqueta + "» antes de guardar.";
+    else if (requerido && (valor === "" || valor === undefined ||
+        (Array.isArray(valor) && !valor.length)))
+      falta = "Completa «" + parametro.etiqueta + "» antes de guardar.";
+    if (falta && (conectado || requerido))
+      errores.push(marcarErrorCampo(idError, falta, control));
+    else if (falta) marcarErrorCampo(idError, falta, null);
+  }
+  return errores;
+}
+
+/* Vista previa del impacto: nunca guarda ni ejecuta; solo pregunta. */
+function pintarPrevia(textoResumen, htmlDetalle) {
+  $("nodo-previa").hidden = false;
+  $("nodo-previa-resumen").innerHTML = textoResumen;
+  $("nodo-previa-detalle").innerHTML = htmlDetalle || "";
+}
+function textoValorPrevia(valor) {
+  return escapar(recortar(valorCelda(valor), 60));
+}
+function pintarResultadoPrevia(datos) {
+  const antes = Number(datos.filas_antes) || 0;
+  const despues = Number(datos.filas_despues) || 0;
+  const etiqueta = datos.muestra
+    ? ' <span class="previa-etiqueta">(en una muestra de ' +
+      numeroAgrupado(datos.total_muestra || antes) + " filas)</span>"
+    : ' <span class="previa-etiqueta">(con todas las filas que llegan)</span>';
+  let resumen = "<strong>Se quedan " + numeroAgrupado(despues) + " de " +
+    numeroAgrupado(antes) + " filas.</strong>" + etiqueta;
+  const lineas = [];
+  if (datos.descartadas)
+    lineas.push("Se descartan " + numeroAgrupado(datos.descartadas) +
+      (datos.descartadas === 1 ? " fila." : " filas."));
+  if (datos.filas_error)
+    lineas.push(numeroAgrupado(datos.filas_error) +
+      (datos.filas_error === 1
+        ? " fila iría a la salida de error."
+        : " filas irían a la salida de error."));
+  for (const aviso of datos.avisos || []) lineas.push(escapar(aviso));
+  let detalle = lineas.length
+    ? "<ul>" + lineas.map((l) => "<li>" + l + "</li>").join("") + "</ul>" : "";
+  if (Array.isArray(datos.columnas_despues) && datos.columnas_despues.length) {
+    detalle += '<p class="previa-columnas">Columnas que saldrán: ' +
+      datos.columnas_despues.map((c) =>
+        '<span class="chip">' + escapar(c) + "</span>").join("") + "</p>";
+  }
+  /* Antes/después solo cuando transforma valores: si la fila sale
+     igual que entró, la tabla no enseña nada. */
+  const ejemploBruto = datos.ejemplo || [];
+  const mismasColumnas = ejemploBruto.length &&
+    JSON.stringify(Object.keys(ejemploBruto[0].antes || {})) ===
+    JSON.stringify(Object.keys(ejemploBruto[0].despues || {}));
+  const ejemplo = (mismasColumnas && antes !== despues)
+    ? [] : ejemploBruto.filter((fila) =>
+      JSON.stringify(fila.antes) !== JSON.stringify(fila.despues)).slice(0, 5);
+  if (ejemplo.length) {
+    const celda = (fila) => Object.entries(fila || {}).map(([columna, valor]) =>
+      '<span class="columna-valor"><strong>' + escapar(columna) +
+      ":</strong> " + textoValorPrevia(valor) + "</span>").join("") ||
+      '<span class="suave">sin columnas</span>';
+    detalle += '<div class="previa-tabla-envoltura"><table ' +
+      'class="previa-antes-despues"><caption class="solo-lectores">' +
+      "Filas de ejemplo, antes y después de este paso</caption>" +
+      '<thead><tr><th scope="col">Antes</th><th scope="col">Después</th>' +
+      "</tr></thead><tbody>" +
+      ejemplo.map((fila) => "<tr><td>" + celda(fila.antes) + "</td><td>" +
+        celda(fila.despues) + "</td></tr>").join("") +
+      "</tbody></table></div>";
+  }
+  pintarPrevia(resumen, detalle);
+}
+async function pedirPreviaImpacto() {
+  const nodo = estado.nodoEditando;
+  const accion = estado.accionEditando;
+  if (!nodo || nodo.tipo !== "accion" || !accion) return;
+  const token = ++estado.previaToken;
+  if (!pasoConectado(nodo, accion)) {
+    pintarPrevia("Conecta este paso para ver la previa. " +
+      "Puedes guardar la configuración parcial tal cual está.", "");
+    return;
+  }
+  pintarPrevia("Mirando qué pasaría con los datos…", "");
+  try {
+    const datos = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/nodos/previa-impacto",
+      "POST", {
+        accion: nodo.accion,
+        parametros: leerParametros(estado.borradorNodo || nodo),
+        entradas: entradasConectadas(nodo).map((c) => c.origen_id),
+      });
+    if (token !== estado.previaToken || !$("dialogo-nodo").open) return;
+    pintarResultadoPrevia(datos || {});
+  } catch (error) {
+    if (token !== estado.previaToken || !$("dialogo-nodo").open) return;
+    pintarPrevia("No se ha podido calcular la previa: " +
+      escapar(error.message) +
+      " Puedes guardar igualmente si la configuración está completa.", "");
+  }
+}
+function programarPreviaImpacto() {
+  clearTimeout(estado.previaTemporizador);
+  estado.previaTemporizador = setTimeout(pedirPreviaImpacto, 450);
+  actualizarFraseDialogo();
+}
+function actualizarFraseDialogo() {
+  const nodo = estado.nodoEditando;
+  const zona = $("nodo-frase");
+  if (!nodo || nodo.tipo !== "accion") { zona.hidden = true; return; }
+  let frase = "";
+  try {
+    frase = fraseResumenParametros(
+      leerParametros(estado.borradorNodo || nodo));
+  } catch (error) { frase = ""; }
+  zona.hidden = !frase;
+  zona.textContent = frase ? "Este paso: " + frase : "";
+}
+
+/* Banda llana y cerrable con los avisos de migración al abrir un
+   proyecto con pasos antiguos convertidos. No bloquea nada. */
+function pintarAvisosMigracion(avisos) {
+  const banda = $("banda-migracion");
+  if (!banda) return;
+  const textos = (Array.isArray(avisos) ? avisos : [])
+    .filter((a) => typeof a === "string" && a.trim());
+  if (!textos.length) { banda.hidden = true; return; }
+  const clave = estado.proyectoId + "|" + textos.join("|");
+  banda.dataset.clave = clave;
+  if (estado.avisosMigracionCerrados[clave]) { banda.hidden = true; return; }
+  $("banda-migracion-textos").innerHTML =
+    "<p><strong>Pasos antiguos convertidos al abrir el proyecto:</strong></p>" +
+    textos.map((texto) => "<p>" + escapar(texto) + "</p>").join("");
+  banda.hidden = false;
+}
+$("banda-migracion-cerrar").addEventListener("click", () => {
+  const banda = $("banda-migracion");
+  if (banda.dataset.clave)
+    estado.avisosMigracionCerrados[banda.dataset.clave] = true;
+  banda.hidden = true;
+});
+
+/* Un paso retirado ya no está en el menú: si el servidor no trae su
+   definición, se edita desde los parámetros guardados, sin perder
+   ninguno, y la previa se pide igual con su acción. */
+function accionRetiradaDe(nodo) {
+  const parametros = Object.entries(nodo.parametros || {}).map(([clave, valor]) => {
+    let tipo = "texto";
+    if (typeof valor === "boolean") tipo = "si_no";
+    else if (typeof valor === "number") tipo = "numero";
+    else if (Array.isArray(valor) && valor.length &&
+        typeof valor[0] === "object" && valor[0] !== null) {
+      if ("resultado" in valor[0]) tipo = "reglas";
+      else if ("operador" in valor[0]) tipo = "condiciones";
+      else if ("principal" in valor[0]) tipo = "claves";
+      else if ("direccion" in valor[0]) tipo = "orden";
+      else tipo = "conservado";
+    } else if (Array.isArray(valor)) tipo = "columnas";
+    else if (valor && typeof valor === "object") tipo = "conservado";
+    const etiqueta = clave.replace(/_/g, " ");
+    return { clave, tipo,
+      etiqueta: etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1) };
+  });
+  return {
+    id: nodo.accion,
+    nombre: nodo.accion_nombre || nodo.nombre,
+    descripcion: nodo.descripcion ||
+      "Este paso ya no está en el menú, pero sigue funcionando tal cual.",
+    ejemplo: nodo.ejemplo || "",
+    num_entradas: Math.max(1, entradasConectadas(nodo).length),
+    parametros,
+  };
+}
+const accionDeNodo = (nodo) => nodo.tipo !== "accion" ? null
+  : (accionDe(nodo.accion) || accionRetiradaDe(nodo));
+
 async function abrirEditor(nodo) {
   estado.nodoEditando = nodo;
   estado.focoAlCerrar = nodo;
-  const accion = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
+  /* Borrador: nada se aplica hasta Guardar; Cancelar no toca el nodo. */
+  estado.borradorNodo = JSON.parse(JSON.stringify(nodo));
+  const accion = accionDeNodo(nodo);
+  estado.accionEditando = accion;
   $("dialogo-nodo-titulo").textContent = nodo.tipo === "salida"
-    ? "Editar salida" : "Editar «" + (accion ? accion.nombre : nodo.nombre) + "»";
+    ? "Salida" : accion.nombre;
   $("dialogo-nodo-descripcion").textContent = accion
-    ? (accion.descripcion || "") + (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
+    ? (accion.descripcion || "") +
+      (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
     : "Ponle un nombre claro: así se llamará la tabla en la etapa de salida.";
+  const avisoRetirado = $("dialogo-nodo-retirado");
+  avisoRetirado.hidden = !nodo.retirada;
+  avisoRetirado.textContent = nodo.retirada
+    ? "Paso retirado: ya no está en el menú, pero sigue funcionando " +
+      "tal cual. Puedes editarlo y guardarlo, o sustituirlo por un " +
+      "paso actual cuando quieras."
+    : "";
+  $("nodo-nombre-etiqueta").textContent = nodo.tipo === "salida"
+    ? "Nombre de la salida" : "Nombre del paso";
   $("nodo-nombre").value = nodo.nombre;
+  $("nodo-ayuda").hidden = nodo.tipo !== "accion";
+  $("nodo-previa").hidden = nodo.tipo !== "accion";
+  limpiarErroresDialogo();
   mensaje("mensaje-nodo", "", "exito");
-  $("nodo-parametros").innerHTML = '<p class="suave">Mirando las columnas que llegan…</p>';
+  $("nodo-parametros").innerHTML =
+    '<p class="suave">Mirando las columnas que llegan…</p>';
   if (!$("dialogo-nodo").open) $("dialogo-nodo").showModal();
   estado.columnasEntrada = nodo.tipo === "accion"
     ? await columnasDeEntrada(nodo) : { 0: null, 1: null };
-  pintarParametros(nodo, accion);
+  if (estado.nodoEditando !== nodo || !$("dialogo-nodo").open) return;
+  pintarParametros(estado.borradorNodo, accion);
+  actualizarFraseDialogo();
+  /* Foco inicial en el primer campo del diálogo. */
+  $("nodo-nombre").focus();
+  if (nodo.tipo === "accion") pedirPreviaImpacto();
 }
 function opcionesColumna(columnas, valorActual, incluirTodas, tipos) {
   let html = '<option value="">Elige una columna…</option>';
@@ -3823,11 +4680,40 @@ function pintarParametros(nodo, accion) {
   if (accion.id === "mapear") { pintarEditorMapear(nodo); return; }
   if (accion.id === "seleccionar_renombrar") { pintarEditorSeleccionar(nodo); return; }
   const parametros = nodo.parametros || {};
-  zona.innerHTML = (accion.parametros || []).map((parametro) => {
-    const valor = parametros[parametro.clave];
+  zona.innerHTML = parametrosVisibles(accion).map((parametro) => {
+    const valor = valorSemillaEditor(parametro, parametros);
     const id = "param-" + parametro.clave;
     let control = "";
-    if (parametro.tipo === "ejemplos") {
+    if (TIPOS_LISTA_EDITOR.includes(parametro.tipo)) {
+      return '<fieldset class="grupo-param" data-editor-clave="' +
+        escapar(parametro.clave) + '" data-tipo-editor="' + parametro.tipo +
+        '"><legend>' + escapar(parametro.etiqueta) + "</legend>" +
+        (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
+          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          "</div>" : "") +
+        '<div data-filas-editor>' + filasEditorHtml(parametro, valor) +
+        '</div><button type="button" class="boton secundario anadir-fila-editor" ' +
+        'data-anadir-fila="' + escapar(parametro.clave) + '">' +
+        TEXTO_ANADIR_EDITOR[parametro.tipo] + "</button>" +
+        '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+        '" hidden></p></fieldset>';
+    } else if (parametro.tipo === "si_no") {
+      return '<div class="campo casilla-si-no" data-param-campo="' +
+        escapar(parametro.clave) + '"><label>' +
+        '<input type="checkbox" id="' + id + '" data-param="' +
+        escapar(parametro.clave) + '" data-tipo="si_no"' +
+        (valor ? " checked" : "") + "> " + escapar(parametro.etiqueta) +
+        "</label>" +
+        (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
+          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          "</div>" : "") +
+        '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+        '" hidden></p></div>';
+    } else if (parametro.tipo === "conservado") {
+      return '<div class="campo"><span class="suave">«' +
+        escapar(parametro.etiqueta) +
+        "» se conserva tal cual estaba guardado.</span></div>";
+    } else if (parametro.tipo === "ejemplos") {
       const filas = estado.filasEntrada[0] || [];
       const columnas = estado.columnasEntrada[0] || [];
       const guardados = Array.isArray(valor) ? valor : [];
@@ -3840,7 +4726,8 @@ function pintarParametros(nodo, accion) {
       control = '<div data-ejemplos>' + [0, 1, 2].map((i) =>
         '<div class="fila-ejemplo"><span class="resumen">Fila ' + (i + 1) + ": " +
         escapar(filas[i] ? resumen(filas[i]) : "(sin datos de entrada)") +
-        '</span><input type="text" data-ejemplo-fila="' + i + '" value="' +
+        '</span><input type="text" data-ejemplo-fila="' + i +
+        '" aria-label="Valor que quieres en la fila ' + (i + 1) + '" value="' +
         escapar(valorEjemplo(i)) + '" placeholder="Valor que quieres en esta fila">' +
         "</div>").join("") +
         '<div class="fila-botones"><button type="button" class="boton secundario" ' +
@@ -3849,7 +4736,7 @@ function pintarParametros(nodo, accion) {
     } else if (parametro.clave === "medidas") {
       control = '<div data-medidas></div>';
     } else if (parametro.tipo === "columna") {
-      const columnas = estado.columnasEntrada[puertoDeParametro(parametro.clave)];
+      const columnas = estado.columnasEntrada[puertoDeParametroEditor(parametro)];
       control = columnas
         ? '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna">' +
@@ -3858,10 +4745,10 @@ function pintarParametros(nodo, accion) {
             parametro.tipos_columna) + "</select>"
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna" value="' + escapar(valor || "") +
-          '" placeholder="Nombre de la columna (conecta el nodo para elegirla de una lista)">';
+          '" placeholder="Nombre de la columna (conecta el paso para elegirla de una lista)">';
     } else if (parametro.tipo === "columnas") {
       const columnas = estado.columnasEntrada[
-        parametro.clave === "columnas_a_traer" ? 1 : 0];
+        puertoDeParametroEditor(parametro)];
       const elegidas = Array.isArray(valor) ? valor : [];
       control = columnas
         ? '<div class="lista-casillas" data-param="' + escapar(parametro.clave) +
@@ -3884,6 +4771,11 @@ function pintarParametros(nodo, accion) {
             (String(v) === String(valor) ? " selected" : "") + ">" +
             escapar(etiqueta) + "</option>";
         }).join("") + "</select>";
+    } else if (parametro.tipo === "origenes") {
+      control = '<input type="text" id="' + id + '" data-param="' +
+        escapar(parametro.clave) + '" data-tipo="lista-texto" value="' +
+        escapar(Array.isArray(valor) ? valor.join(", ") : (valor || "")) +
+        '" placeholder="Por ejemplo: enero, febrero">';
     } else if (parametro.tipo === "numero") {
       control = '<input type="number" id="' + id + '" data-param="' +
         escapar(parametro.clave) + '" data-tipo="numero" value="' +
@@ -3893,11 +4785,22 @@ function pintarParametros(nodo, accion) {
         escapar(parametro.clave) + '" data-tipo="texto" value="' +
         escapar(valor === undefined ? "" : valor) + '">';
     }
-    return '<div class="campo"><label for="' + id + '">' + escapar(parametro.etiqueta) +
+    return '<div class="campo" data-param-campo="' + escapar(parametro.clave) +
+      '"><label for="' + id + '">' + escapar(parametro.etiqueta) +
       "</label>" + control +
-      (parametro.ayuda ? '<div class="ayuda">' + escapar(parametro.ayuda) + "</div>" : "") +
-      "</div>";
+      (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
+        escapar(parametro.clave) + '">' + escapar(parametro.ayuda) + "</div>" : "") +
+      '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+      '" hidden></p></div>';
   }).join("");
+  zona.querySelectorAll("[data-param]").forEach((control) => {
+    const clave = control.dataset.param;
+    const referencias = ["ayuda-param-" + clave, "error-param-" + clave]
+      .filter((idRef) => document.getElementById(idRef));
+    if (referencias.length)
+      control.setAttribute("aria-describedby", referencias.join(" "));
+  });
+  actualizarVisibilidadParametros();
   const zonaMedidas = zona.querySelector("[data-medidas]");
   if (zonaMedidas) pintarEditorMedidas(nodo, zonaMedidas);
   const botonDeducir = zona.querySelector("#boton-deducir");
@@ -3915,7 +4818,7 @@ async function deducirEjemplosDialogo() {
     (c) => c.destino_id === nodo.id && c.puerto === 0);
   if (!conexion) {
     mensaje("mensaje-deduccion",
-      "Conecta este nodo a una tabla para poder deducir desde sus filas.", "fallo");
+      "Conecta este paso a una tabla para poder deducir desde sus filas.", "fallo");
     return;
   }
   const ejemplos = leerEjemplosDialogo();
@@ -3933,7 +4836,7 @@ async function deducirEjemplosDialogo() {
       });
     if (respuesta.deduccion) {
       mensaje("mensaje-deduccion",
-        "He deducido: " + respuesta.descripcion + ". Guarda el nodo para aplicarlo.",
+        "He deducido: " + respuesta.descripcion + ". Guarda el paso para aplicarlo.",
         "exito");
     } else {
       mensaje("mensaje-deduccion", respuesta.motivo, "fallo");
@@ -3950,11 +4853,14 @@ function pintarEditorMedidas(nodo, zona) {
   zona.innerHTML = '<table class="asignaciones"><thead><tr><th>Campo</th>' +
     "<th>Cálculo</th><th>Nombre del resultado</th><th></th></tr></thead><tbody>" +
     medidas.map((medida, indice) => "<tr data-medida>" +
-      '<td><select data-medida-campo>' + opcionesColumna(columnas, medida.campo || "", false) +
-      '</select></td><td><select data-medida-tipo>' + tiposMedida.map(([v, etiqueta]) =>
+      '<td><select data-medida-campo aria-label="Campo del cálculo ' +
+      (indice + 1) + '">' + opcionesColumna(columnas, medida.campo || "", false) +
+      '</select></td><td><select data-medida-tipo aria-label="Cálculo ' +
+      (indice + 1) + '">' + tiposMedida.map(([v, etiqueta]) =>
         '<option value="' + v + '"' + (medida.medida === v ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></td>" +
-      '<td><input type="text" data-medida-nombre value="' + escapar(medida.nombre || "") +
+      '<td><input type="text" data-medida-nombre aria-label="Nombre del resultado ' +
+      (indice + 1) + '" value="' + escapar(medida.nombre || "") +
       '" placeholder="Por ejemplo: total"></td>' +
       '<td><button type="button" class="boton secundario" data-quitar-medida="' + indice +
       '" aria-label="Quitar este cálculo">×</button></td></tr>').join("") +
@@ -4005,14 +4911,17 @@ function pintarEditorMapear(nodo) {
       return '<tr data-asignacion="' + escapar(receptora.nombre) + '"><td><strong>' +
         escapar(receptora.nombre) + '</strong> <span class="suave">(' +
         escapar(nombreTipo(receptora.tipo)) + ')</span></td>' +
-        '<td><select data-asig-origen>' +
+        '<td><select data-asig-origen aria-label="De dónde sale ' +
+        escapar(receptora.nombre) + '">' +
         [["campo", "Un campo viajero"], ["fijo", "Un valor fijo"], ["vacio", "Vacío"]]
           .map(([v, etiqueta]) => '<option value="' + v + '"' +
             (asignacion.origen === v ? " selected" : "") + ">" + etiqueta + "</option>")
           .join("") + "</select></td>" +
-        '<td><select data-asig-campo>' +
+        '<td><select data-asig-campo aria-label="Campo viajero para ' +
+        escapar(receptora.nombre) + '">' +
         opcionesColumna(viajeras, asignacion.origen === "campo" ? asignacion.valor : "", false) +
-        '</select><input type="text" data-asig-fijo value="' +
+        '</select><input type="text" data-asig-fijo aria-label="Valor fijo para ' +
+        escapar(receptora.nombre) + '" value="' +
         escapar(asignacion.origen === "fijo" ? asignacion.valor : "") +
         '" placeholder="Valor fijo para todas las filas"></td></tr>';
     }).join("") + '</tbody></table><div id="aviso-mapear"></div>';
@@ -4052,7 +4961,7 @@ function pintarEditorSeleccionar(nodo) {
   const zona = $("nodo-parametros");
   const columnas = estado.columnasEntrada[0];
   if (!columnas) {
-    zona.innerHTML = '<div class="aviso-caja">Conecta primero la entrada de este nodo ' +
+    zona.innerHTML = '<div class="aviso-caja">Conecta primero la entrada de este paso ' +
       "para elegir qué columnas se quedan y con qué nombre.</div>";
     return;
   }
@@ -4119,52 +5028,122 @@ function leerSeleccionColumnas(soloMarcadas) {
 }
 
 function leerParametros(nodo) {
-  const accion = accionDe(nodo.accion);
+  const accion = estado.accionEditando && estado.nodoEditando &&
+      estado.nodoEditando.id === nodo.id
+    ? estado.accionEditando : accionDeNodo(nodo);
   if (!accion) return {};
-  if (accion.id === "mapear") {
-    return document.querySelector("[data-asignacion]")
-      ? { asignaciones: leerAsignaciones() } : (nodo.parametros || {});
+  /* Se parte de lo guardado: ningún ajuste se pierde por no tener
+     editor en este diálogo (pasos retirados incluidos). */
+  const parametros = Object.assign({}, nodo.parametros || {});
+  if (accion.id === "mapear" && document.querySelector("[data-asignacion]")) {
+    parametros.asignaciones = leerAsignaciones();
+    return parametros;
   }
-  if (accion.id === "seleccionar_renombrar") {
-    return document.querySelector("[data-fila-columna]")
-      ? { columnas: leerSeleccionColumnas(true) } : (nodo.parametros || {});
+  if (accion.id === "seleccionar_renombrar" &&
+      document.querySelector("[data-fila-columna]")) {
+    parametros.columnas = leerSeleccionColumnas(true);
+    return parametros;
   }
-  const parametros = {};
   for (const control of document.querySelectorAll("#nodo-parametros [data-param]")) {
     const clave = control.dataset.param;
     if (control.dataset.tipo === "columnas") {
       parametros[clave] = Array.from(control.querySelectorAll("input:checked"))
         .map((casilla) => casilla.value);
-    } else if (control.dataset.tipo === "columnas-texto") {
+    } else if (control.dataset.tipo === "columnas-texto" ||
+        control.dataset.tipo === "lista-texto") {
       parametros[clave] = control.value.split(",").map((t) => t.trim()).filter(Boolean);
     } else if (control.dataset.tipo === "numero") {
       parametros[clave] = control.value === "" ? "" : Number(control.value);
+    } else if (control.dataset.tipo === "si_no") {
+      parametros[clave] = control.checked;
     } else {
       parametros[clave] = control.value;
     }
+  }
+  for (const parametro of accion.parametros || []) {
+    if (!TIPOS_LISTA_EDITOR.includes(parametro.tipo)) continue;
+    const filas = leerEditorLista(parametro.clave, parametro.tipo);
+    if (filas !== null) parametros[parametro.clave] = filas;
+    if (parametro.tipo === "reglas") {
+      const defecto = document.querySelector(
+        '[data-editor-clave="' + CSS.escape(parametro.clave) +
+        '"] [data-regla-defecto]');
+      if (defecto) parametros[parametro.clave + "_defecto"] = defecto.value;
+    }
+  }
+  /* Los parámetros antiguos equivalentes quedan al día con el editor
+     nuevo, para que cualquier camino de ejecución vea lo mismo. */
+  const tiposAccion = new Set((accion.parametros || []).map((x) => x.tipo));
+  if (tiposAccion.has("condiciones")) {
+    const primera = (parametros.condiciones || [])[0] || {};
+    parametros.columna = primera.columna || "";
+    parametros.operador = primera.operador || "igual";
+    parametros.valor = primera.valor || "";
+  }
+  if (tiposAccion.has("claves")) {
+    const primera = (parametros.claves || [])[0] || {};
+    parametros.clave_principal = primera.principal || "";
+    parametros.clave_secundaria = primera.secundaria || "";
+  }
+  if (tiposAccion.has("orden")) {
+    const primero = (parametros.orden || [])[0] || {};
+    parametros.columna = primero.columna || "";
+    parametros.direccion = primero.direccion || "ascendente";
+  }
+  if (Array.isArray(parametros.columnas) &&
+      (accion.parametros || []).some((x) => x.clave === "columna" &&
+        x.tipo === "columna") &&
+      (accion.parametros || []).some((x) => x.clave === "columnas" &&
+        x.tipo === "columnas")) {
+    parametros.columna = parametros.columnas[0] ||
+      (accion.id === "recortar_espacios" ? "todas" : "");
   }
   if (document.querySelector("[data-medidas]")) parametros.medidas = leerMedidas();
   if (document.querySelector("[data-ejemplos]"))
     parametros.ejemplos = leerEjemplosDialogo();
   return parametros;
 }
-$("nodo-guardar").addEventListener("click", async () => {
+/* Guardar nunca desactivado en silencio: si falta algo se explica junto
+   al campo y el foco va al primer error. Solo aquí se toca el nodo. */
+async function guardarDialogoNodo() {
   const nodo = estado.nodoEditando;
   if (!nodo) return;
-  const nombre = $("nodo-nombre").value.trim();
-  if (!nombre) {
-    mensaje("mensaje-nodo", "Ponle un nombre al nodo antes de guardar.", "fallo");
+  limpiarErroresDialogo();
+  const parametros = nodo.tipo === "accion"
+    ? leerParametros(estado.borradorNodo || nodo) : {};
+  const errores = validarDialogo(nodo, estado.accionEditando, parametros);
+  if (errores.length) {
+    mensaje("mensaje-nodo",
+      "Falta algo antes de guardar: revisa el campo marcado.", "fallo");
+    const primero = errores.find(Boolean);
+    if (primero && primero.focus) primero.focus();
     return;
   }
+  const nombre = $("nodo-nombre").value.trim();
+  const anterior = { nombre: nodo.nombre, parametros: nodo.parametros };
   nodo.nombre = nombre;
-  if (nodo.tipo === "accion") nodo.parametros = leerParametros(nodo);
+  if (nodo.tipo === "accion") nodo.parametros = parametros;
   pintarLienzo();
-  const guardado = await guardarFlujo("Nodo «" + nombre + "» guardado correctamente.");
+  const parcial = nodo.tipo === "accion" &&
+    !pasoConectado(nodo, estado.accionEditando);
+  const guardado = await guardarFlujo(
+    (nodo.tipo === "salida" ? "Salida" : "Paso") + " «" + nombre +
+    "» guardado correctamente." +
+    (parcial ? " Es una configuración parcial: conéctalo para ver la previa." : ""));
   if (guardado) {
     $("dialogo-nodo").close();
     refrescarPanelSiEs("nodo", nodo.id, nombre);
+  } else {
+    nodo.nombre = anterior.nombre;
+    nodo.parametros = anterior.parametros;
+    pintarLienzo();
+    mensaje("mensaje-nodo",
+      "No se ha podido guardar; mira el mensaje del lienzo.", "fallo");
   }
-  else mensaje("mensaje-nodo", "No se ha podido guardar; mira el mensaje del lienzo.", "fallo");
+}
+$("formulario-nodo").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  guardarDialogoNodo();
 });
 $("nodo-ver-datos").addEventListener("click", () => {
   const nodo = estado.nodoEditando;
@@ -4172,12 +5151,83 @@ $("nodo-ver-datos").addEventListener("click", () => {
   $("dialogo-nodo").close();
   if (nodo) abrirPanel(nodo, "amplio", null, true);
 });
+$("nodo-ayuda").addEventListener("click", () => {
+  /* Ayuda encima del diálogo: al cerrarla, el foco vuelve aquí. */
+  abrirAyudaAccion(estado.accionEditando, $("nodo-ayuda"), null);
+});
 $("nodo-quitar").addEventListener("click", async () => {
   const nodo = estado.nodoEditando;
+  estado.focoAlCerrar = null;
   $("dialogo-nodo").close();
   if (nodo) await quitarNodo(nodo);
 });
+/* Cancelar (y Escape, nativo) no toca el nodo: el borrador se tira. */
 $("nodo-cerrar").addEventListener("click", () => $("dialogo-nodo").close());
+$("dialogo-nodo").addEventListener("close", () => {
+  clearTimeout(estado.previaTemporizador);
+  estado.previaToken += 1;
+  estado.borradorNodo = null;
+  estado.accionEditando = null;
+});
+/* Cambiar parámetros: previa con pequeña espera, sin inundar; y los
+   editores de lista (añadir/quitar/subir/bajar) por delegación. */
+$("nodo-parametros").addEventListener("input", (evento) => {
+  const campo = evento.target.closest(".campo, fieldset.grupo-param");
+  if (campo) {
+    const error = campo.querySelector(".error-campo");
+    if (error) { error.hidden = true; error.textContent = ""; }
+    evento.target.removeAttribute("aria-invalid");
+  }
+  programarPreviaImpacto();
+});
+$("nodo-parametros").addEventListener("change", (evento) => {
+  const fila = evento.target.closest("[data-fila-editor]");
+  if (fila && (evento.target.matches("[data-cond-operador]") ||
+      evento.target.matches("[data-cond-comparar]")))
+    actualizarCamposCondicion(fila);
+  actualizarVisibilidadParametros();
+  programarPreviaImpacto();
+});
+$("nodo-parametros").addEventListener("click", (evento) => {
+  const boton = evento.target.closest("button");
+  if (!boton) return;
+  if (boton.id === "anadir-medida" || boton.hasAttribute("data-quitar-medida") ||
+      boton.hasAttribute("data-subir") || boton.hasAttribute("data-bajar")) {
+    programarPreviaImpacto();
+    return;
+  }
+  const zonaEditor = boton.closest("[data-editor-clave]");
+  if (!zonaEditor) return;
+  const clave = zonaEditor.dataset.editorClave;
+  const tipo = zonaEditor.dataset.tipoEditor;
+  const filas = leerEditorLista(clave, tipo) || [];
+  if (boton.dataset.anadirFila !== undefined &&
+      boton.hasAttribute("data-anadir-fila")) {
+    filas.push(FILA_VACIA_EDITOR[tipo]());
+    repintarEditorLista(clave, tipo, filas,
+      '[data-fila-editor="' + (filas.length - 1) + '"] [data-columna-editor]');
+  } else if (boton.hasAttribute("data-quitar-fila")) {
+    const indice = Number(boton.dataset.quitarFila);
+    /* La fila de arranque vacía no está en «filas»: quitarla la deja
+       como estaba, con una fila vacía lista para escribir. */
+    if (indice < filas.length) filas.splice(indice, 1);
+    repintarEditorLista(clave, tipo, filas,
+      '[data-anadir-fila="' + clave + '"]');
+  } else if (boton.hasAttribute("data-subir-fila") ||
+      boton.hasAttribute("data-bajar-fila")) {
+    const indice = Number(boton.dataset.subirFila !== undefined &&
+      boton.hasAttribute("data-subir-fila")
+      ? boton.dataset.subirFila : boton.dataset.bajarFila);
+    const destino = indice + (boton.hasAttribute("data-subir-fila") ? -1 : 1);
+    if (destino < 0 || destino >= filas.length) return;
+    [filas[indice], filas[destino]] = [filas[destino], filas[indice]];
+    repintarEditorLista(clave, tipo, filas,
+      '[data-fila-editor="' + destino + '"] [' +
+      (boton.hasAttribute("data-subir-fila")
+        ? "data-subir-fila" : "data-bajar-fila") + ']');
+  } else return;
+  programarPreviaImpacto();
+});
 
 /* Sugerencias del panel: añadir el paso siguiente junto al nodo */
 
@@ -4214,7 +5264,7 @@ async function anadirNodoTras(origen, sugerencia) {
     destino_id: nodo.id, salida: sugerencia.salida || "correcta", puerto: 0 });
   pintarLienzo();
   mostrarNodoNuevo(nodo);
-  const guardado = await guardarFlujo("Nodo «" + nodo.nombre + "» añadido y conectado.");
+  const guardado = await guardarFlujo("Paso «" + nodo.nombre + "» añadido y conectado.");
   if (!guardado) return;
   const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
     (sugerencia.accion === "rellenar_vacios" && !nodo.parametros.valor);

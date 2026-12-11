@@ -2721,6 +2721,64 @@ class Servicio:
             puerto=puerto,
         )
 
+    @staticmethod
+    def _migrar_nodos(nodos: list) -> tuple[list, list[str]]:
+        """Convierte pasos antiguos a su equivalente del menú actual.
+
+        Equivalencia o visibilidad, nunca cambio silencioso: las fusiones
+        se convierten con aviso y los pasos retirados quedan marcados
+        pero ejecutables. No escribe nada; guardar el lienzo persiste la
+        conversión.
+
+        Args:
+            nodos: nodos del lienzo tal cual están guardados o llegan.
+
+        Returns:
+            Par (nodos convertidos, avisos en lenguaje llano).
+        """
+        from etlmaster import nodos as catalogo
+
+        migrar = getattr(catalogo, "migrar_accion", None)
+        if migrar is None:
+            return nodos, []
+        convertidos: list = []
+        avisos: list[str] = []
+        for nodo in nodos:
+            if nodo.tipo != "accion" or not nodo.accion:
+                convertidos.append(nodo)
+                continue
+            accion, parametros, aviso = migrar(nodo.accion, dict(nodo.parametros))
+            if aviso:
+                avisos.append(f"«{nodo.nombre}»: {aviso}")
+            if accion != nodo.accion or parametros != dict(nodo.parametros):
+                nodo = Nodo(
+                    id=nodo.id,
+                    proyecto_id=nodo.proyecto_id,
+                    tipo=nodo.tipo,
+                    accion=accion,
+                    fuente_id=nodo.fuente_id,
+                    nombre=nodo.nombre,
+                    parametros=parametros,
+                    x=nodo.x,
+                    y=nodo.y,
+                )
+            convertidos.append(nodo)
+        return convertidos, avisos
+
+    @staticmethod
+    def _es_retirada(accion: str | None) -> bool:
+        """Dice si una acción es un paso retirado del menú.
+
+        Args:
+            accion: id de la acción o ``None``.
+
+        Returns:
+            ``True`` si sigue ejecutable pero ya no está en el menú.
+        """
+        if not accion or not existe_accion(accion):
+            return False
+        return bool(accion_por_id(accion).get("retirada"))
+
     def obtener_flujo(self, proyecto_id: str) -> dict:
         """Devuelve el lienzo guardado del proyecto.
 
@@ -2735,8 +2793,10 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodos, avisos_migracion = self._migrar_nodos(nodos)
         return {
             "ejecucion": self.estado_ejecucion(proyecto_id),
+            "avisos_migracion": avisos_migracion,
             "nodos": [
                 {
                     "id": nodo.id,
@@ -2747,6 +2807,7 @@ class Servicio:
                     "parametros": dict(nodo.parametros),
                     "x": nodo.x,
                     "y": nodo.y,
+                    "retirada": self._es_retirada(nodo.accion),
                 }
                 for nodo in nodos
             ],
@@ -2784,6 +2845,7 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         nodos_dominio = [self._nodo_desde_dato(proyecto_id, dato) for dato in nodos]
+        nodos_dominio, _avisos = self._migrar_nodos(nodos_dominio)
         conexiones_dominio = [self._conexion_desde_dato(proyecto_id, dato) for dato in conexiones]
         validar_flujo(nodos_dominio, conexiones_dominio)
         # Si solo han cambiado posiciones o nombres (arrastrar un nodo
@@ -3019,6 +3081,75 @@ class Servicio:
                 if not es_muestra and vigencia["codigo"] != "actual"
                 else correcciones_error(resultado.tabla, resultado.filas_error)
             ),
+        }
+
+    def previa_impacto(
+        self, proyecto_id: str, accion: str, parametros: dict, entradas: list
+    ) -> dict:
+        """Previa del impacto de un paso antes de guardarlo.
+
+        Se calcula sobre la muestra de preparación (primeras filas de
+        cada fuente) y se etiqueta como muestra: nunca guarda el nodo,
+        nunca ejecuta la transformación ni marca nada como ejecutado.
+
+        Args:
+            proyecto_id: id del proyecto.
+            accion: id de la acción que se está configurando.
+            parametros: parámetros tal cual están en el diálogo.
+            entradas: ids de los nodos origen, en orden de puerto.
+
+        Returns:
+            Dict con filas antes/después, errores, descartadas, avisos,
+            columnas resultantes, si es muestra y hasta 5 filas de
+            ejemplo antes/después.
+
+        Raises:
+            ValueError: si el proyecto o la acción no existen, o los
+                parámetros no encajan, en lenguaje llano.
+        """
+        from etlmaster.nodos import ejecutar_accion
+
+        self._proyecto_o_error(proyecto_id)
+        if not existe_accion(accion):
+            raise ValueError(f"La acción «{accion}» no existe en el menú.")
+        if not isinstance(parametros, dict):
+            raise ValueError("Los parámetros del paso deben venir como un objeto.")
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodos, _avisos = self._migrar_nodos(nodos)
+        por_id = {nodo.id: nodo for nodo in nodos}
+        resultados = ejecutar_flujo(
+            nodos,
+            conexiones,
+            self._tablas_fuente(proyecto_id, limite_muestra=FILAS_MUESTRA_PREPARAR),
+        )
+        tablas: list = []
+        for entrada_id in entradas or []:
+            nodo = por_id.get(str(entrada_id))
+            resultado = resultados.get(str(entrada_id))
+            if nodo is None or resultado is None or resultado.estado != "completado":
+                raise ValueError(
+                    "Conecta este paso a una tabla que ya funcione para ver la previa."
+                )
+            tablas.append(resultado.tabla)
+        accion_info = accion_por_id(accion)
+        if len(tablas) < int(accion_info["num_entradas"]):
+            raise ValueError("Conecta este paso para ver la previa del impacto.")
+        resultado = ejecutar_accion(accion, dict(parametros), tablas)
+        filas_antes = sum(len(tabla.filas) for tabla in tablas)
+        ejemplo = []
+        if tablas:
+            for antes, despues in zip(tablas[0].filas[:5], resultado.tabla.filas[:5], strict=False):
+                ejemplo.append({"antes": dict(antes), "despues": dict(despues)})
+        return {
+            "filas_antes": filas_antes,
+            "filas_despues": len(resultado.tabla.filas),
+            "filas_error": len(resultado.filas_error),
+            "descartadas": resultado.descartadas,
+            "avisos": list(resultado.avisos),
+            "columnas_despues": [columna.nombre for columna in resultado.tabla.columnas],
+            "muestra": True,
+            "total_muestra": filas_antes,
+            "ejemplo": ejemplo,
         }
 
     def deducir_ejemplos(

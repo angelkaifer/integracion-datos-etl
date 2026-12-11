@@ -212,11 +212,11 @@ def test_recargar_fuente_historial(cliente, proyecto):
 
 
 def test_menu_agrupado_en_orden(cliente):
-    """El menú llega agrupado Limpieza, Uniones y Operaciones."""
+    """El menú llega agrupado Limpiar, Unir tablas y Operaciones."""
     menu = cliente.get("/api/menu").json()
-    assert [g["grupo"] for g in menu["grupos"]] == ["Limpieza", "Uniones", "Operaciones"]
+    assert [g["grupo"] for g in menu["grupos"]] == ["Limpiar", "Unir tablas", "Operaciones"]
     ids = [a["id"] for g in menu["grupos"] for a in g["acciones"]]
-    for esperado in ("recortar_espacios", "unir_tablas", "mapear", "anadir_id"):
+    for esperado in ("recortar_espacios", "unir_tablas", "mapear", "numerar_filas"):
         assert esperado in ids
 
 

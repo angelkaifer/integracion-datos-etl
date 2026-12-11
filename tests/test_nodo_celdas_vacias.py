@@ -1,4 +1,4 @@
-"""Tests del nodo «Quitar filas con celdas vacías» (Limpieza)."""
+"""Tests del nodo «Quitar filas incompletas» (Limpiar)."""
 
 import pytest
 
@@ -25,10 +25,10 @@ def tabla_con_vacios():
 
 
 def test_en_el_catalogo_en_limpieza_junto_a_filas_vacias():
-    """La acción existe, es de Limpieza y declara el parámetro de columnas."""
+    """La acción existe, es de Limpiar y declara el parámetro de columnas."""
     accion = accion_por_id("quitar_filas_con_celdas_vacias")
-    assert accion["grupo"] == "Limpieza"
-    assert accion["nombre"] == "Quitar filas con celdas vacías"
+    assert accion["grupo"] == "Limpiar"
+    assert accion["nombre"] == "Quitar filas incompletas"
     assert accion["parametros"][0]["clave"] == "columnas"
     assert accion["parametros"][0]["tipo"] == "columnas"
 
@@ -71,15 +71,15 @@ def test_vacio_en_columna_no_elegida_no_elimina():
     assert "Pedro" in [fila["nombre"] for fila in resultado.tabla.filas]
 
 
-def test_por_defecto_comprueba_todas_las_columnas():
-    """Sin columnas elegidas (ausente o lista vacía) se comprueban todas."""
+def test_sin_columnas_marcadas_no_quita_nada():
+    """Salvaguarda (fase 6): sin columnas marcadas no se quita nada."""
     for parametros in ({}, {"columnas": []}):
         resultado = ejecutar_accion(
             "quitar_filas_con_celdas_vacias", parametros, [tabla_con_vacios()]
         )
-        # Solo Lucía está completa: Marcos, Ana y Pedro tienen algún vacío.
-        assert [fila["nombre"] for fila in resultado.tabla.filas] == ["Lucía"]
-        assert resultado.descartadas == 3
+        assert len(resultado.tabla.filas) == 4
+        assert resultado.descartadas == 0
+        assert resultado.avisos
 
 
 def test_columna_inexistente_avisa_en_llano():

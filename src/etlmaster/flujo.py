@@ -141,6 +141,17 @@ def _entradas_admitidas(nodo: Nodo) -> int:
         return 0
     if nodo.tipo == "salida":
         return 1
+    if nodo.accion == "apilar":
+        # Apilar varias tablas de una vez (12 meses no son 11 nodos):
+        # admite hasta 12 entradas, con 2 como mínimo para trabajar.
+        return 12
+    return int(accion_por_id(nodo.accion or "")["num_entradas"])
+
+
+def _entradas_minimas(nodo: Nodo) -> int:
+    """Entradas imprescindibles para que el nodo pueda trabajar."""
+    if nodo.tipo in ("fuente", "salida"):
+        return _entradas_admitidas(nodo)
     return int(accion_por_id(nodo.accion or "")["num_entradas"])
 
 
@@ -431,10 +442,13 @@ def ejecutar_flujo(
                 al_terminar_paso(nodo, resultado, indice, total)
             continue
 
-        admitidas = _entradas_admitidas(nodo)
+        minimas = _entradas_minimas(nodo)
         conexiones_entrada = entradas_de.get(nodo.id, {})
-        if any(puerto not in conexiones_entrada for puerto in range(admitidas)):
-            if admitidas == 2 and conexiones_entrada:
+        puertos = sorted(conexiones_entrada)
+        if len(puertos) < minimas or any(
+            puerto not in conexiones_entrada for puerto in range(minimas)
+        ):
+            if minimas == 2 and conexiones_entrada:
                 aviso = (
                     "Conecta este nodo: le falta una de las dos tablas de "
                     "entrada para poder trabajar."
@@ -453,7 +467,7 @@ def ejecutar_flujo(
         # omitidos con el motivo, y las demás ramas siguen su camino.
         fallidos = [
             por_id[conexiones_entrada[puerto].origen_id]
-            for puerto in range(admitidas)
+            for puerto in puertos
             if resultados[conexiones_entrada[puerto].origen_id].estado != "completado"
         ]
         if fallidos:
@@ -468,7 +482,7 @@ def ejecutar_flujo(
             continue
 
         entradas: list[Tabla] = []
-        for puerto in range(admitidas):
+        for puerto in puertos:
             conexion = conexiones_entrada[puerto]
             entradas.append(_tabla_de_salida(resultados[conexion.origen_id], conexion.salida))
         filas_entrada = sum(len(entrada.filas) for entrada in entradas)
@@ -507,7 +521,7 @@ def ejecutar_flujo(
         # Las filas apartadas en error en nodos anteriores no llegan aquí:
         # se cuentan para avisar en el panel, no se pierden en silencio.
         errores_previos = 0
-        for puerto in range(admitidas):
+        for puerto in puertos:
             conexion = conexiones_entrada[puerto]
             previo = resultados[conexion.origen_id]
             errores_previos += previo.errores_previos

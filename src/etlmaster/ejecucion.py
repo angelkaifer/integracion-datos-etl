@@ -18,7 +18,7 @@ from .dominio import Carga, Conexion, Fuente, Nodo
 # Versión del comportamiento de las acciones: si una acción cambia lo que
 # produce con los mismos parámetros, se sube y los resultados anteriores
 # quedan marcados como cambios sin ejecutar, nunca como actuales.
-VERSION_ACCIONES = 1
+VERSION_ACCIONES = 2
 
 # Presupuesto del almacén (propuesta de diseño aprobada): cada paso se
 # guarda entero hasta 200.000 filas y 32 MiB; por encima, resumen con

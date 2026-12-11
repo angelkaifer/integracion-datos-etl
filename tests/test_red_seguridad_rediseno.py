@@ -28,7 +28,7 @@ import pytest
 
 from etlmaster.dominio import Conexion, Nodo
 from etlmaster.flujo import ejecutar_flujo
-from etlmaster.nodos import catalogo_menu
+from etlmaster.nodos import catalogo_menu, migrar_accion
 from etlmaster.tipos import Columna, Tabla
 
 DIRECTORIO = Path(__file__).resolve().parent / "fixtures" / "red_seguridad"
@@ -165,17 +165,45 @@ def test_flujo_guardado_reproduce_el_esperado(nombre_archivo, datos):
         )
 
 
-def test_cobertura_exacta_del_catalogo_actual():
-    """Las acciones de los fixtures son exactamente las del catálogo."""
+def test_cobertura_del_catalogo_tras_la_fase_6():
+    """Menú de 33; los fixtures cubren el catálogo de 35 de la fase 0."""
     cubiertas = {
         n["accion"] for _, datos in FIXTURES for n in datos["nodos"] if n["tipo"] == "accion"
     }
     catalogo = {accion["id"] for grupo in catalogo_menu() for accion in grupo["acciones"]}
-    # 35 es el tamaño del catálogo al crear la red (fase 0): si cambia, la
-    # equivalencia de los flujos guardados hay que demostrarla, no asumirla.
-    assert len(catalogo) == 35
-    assert cubiertas == catalogo
+    assert len(catalogo) == 33
+    assert len(cubiertas) == 35
+    # Las retiradas ya no están en el menú, pero siguen en los flujos.
+    assert ACCIONES_RETIRADAS.isdisjoint(catalogo)
     assert ACCIONES_RETIRADAS.issubset(cubiertas)
+
+
+@pytest.mark.parametrize(
+    ("nombre_archivo", "datos"), FIXTURES, ids=[nombre for nombre, _ in FIXTURES]
+)
+def test_flujo_migrado_reproduce_el_mismo_esperado(nombre_archivo, datos):
+    """Equivalencia fase 6: migrar cada paso no cambia el resultado."""
+    migrados = dict(datos)
+    nodos = []
+    for nodo in datos["nodos"]:
+        nodo = dict(nodo)
+        if nodo["tipo"] == "accion":
+            accion, parametros, _aviso = migrar_accion(nodo["accion"], dict(nodo["parametros"]))
+            nodo["accion"] = accion
+            nodo["parametros"] = parametros
+        nodos.append(nodo)
+    migrados["nodos"] = nodos
+    resultados = _ejecutar(migrados)
+    for nodo_id, resultado in resultados.items():
+        if nodo_id not in datos["esperado"]:
+            continue
+        obtenido = _resultado_comparable(resultado)
+        esperado = _esperado_resuelto(datos, nodo_id)
+        assert _canonico(obtenido) == _canonico(esperado), (
+            f"{nombre_archivo} migrado, nodo {nodo_id}:\n"
+            f"esperado: {json.dumps(esperado, ensure_ascii=False, indent=2)}\n"
+            f"obtenido: {json.dumps(obtenido, ensure_ascii=False, indent=2)}"
+        )
 
 
 def test_combinado_con_los_tres_retirados_y_rama_de_error():

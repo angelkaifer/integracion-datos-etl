@@ -250,16 +250,16 @@ def test_nodo_parametros_copia():
 # --- Catálogo ---
 
 
-def test_catalogo_35_acciones_en_3_grupos():
+def test_catalogo_33_acciones_en_3_grupos():
     menu = catalogo_menu()
     assert [grupo["grupo"] for grupo in menu] == [
-        "Limpieza",
-        "Uniones",
+        "Limpiar",
+        "Unir tablas",
         "Operaciones",
     ]
     acciones = [a for grupo in menu for a in grupo["acciones"]]
-    assert [len(grupo["acciones"]) for grupo in menu] == [14, 3, 18]
-    assert len(acciones) == 35
+    assert [len(grupo["acciones"]) for grupo in menu] == [12, 4, 17]
+    assert len(acciones) == 33
     for accion in acciones:
         assert accion["descripcion"]
         assert accion["ejemplo"]
@@ -275,6 +275,12 @@ def test_catalogo_35_acciones_en_3_grupos():
                 "asignaciones",
                 "seleccion_columnas",
                 "ejemplos",
+                "condiciones",
+                "reglas",
+                "claves",
+                "orden",
+                "origenes",
+                "si_no",
             )
 
 
