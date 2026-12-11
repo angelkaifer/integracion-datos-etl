@@ -5,6 +5,42 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.2] - 2026-12-11
+
+Rediseño, fase 3: panel inferior único de datos.
+
+### Añadido
+
+- Panel de datos pegado a la parte baja de la ventana en Llegada,
+  Trabajo y Salida, con tres estados: recogido (barra con resumen y
+  «Ver datos»), vistazo (15 filas al pulsar una fuente, un nodo o una
+  salida) y amplio (100 filas por página). Altura ajustable
+  arrastrando o con teclado y recordada; Escape baja un nivel y
+  devuelve el foco.
+- Cabecera con nombre, origen, distintivo de estado («Datos
+  actuales»; el contrato de frescura ya viaja en la API y el motor de
+  ejecución de la fase 4 le dará valores reales), contador «Viendo
+  1–100 de N filas», buscador en servidor sobre todas las filas sin
+  acentos y conmutador «Todas / Solo filas con errores (N)».
+- Tabla con cabecera fija (nombre, tipo y aviso si hay valores que no
+  encajan), número de fila fijo al desplazar en horizontal, ordenación
+  en servidor por columna, números a la derecha con coma decimal,
+  fechas dd/mm/aaaa, filas con error con fondo, celda mala marcada y
+  columna Motivo escrito.
+- Pie en amplio: filas por página 15/50/100/500, paginación con ir a
+  página y totales cuenta/suma/media de la columna elegida calculados
+  en servidor sobre el conjunto buscado o filtrado, como Excel.
+- Los tres endpoints de datos (fuente, nodo y salida) comparten
+  contrato: nombre, origen, estado_datos, columnas con aviso,
+  filas_panel con número estable, error y motivo, totales generales y
+  tras buscar, paginación y totales de columna.
+
+### Eliminado
+
+- La tarjeta aparte de «Ver datos», el panel de nodo del lienzo y la
+  tabla propia del detalle de salida: todo se ve en el panel inferior,
+  que nunca queda fuera de pantalla.
+
 ## [0.8.1] - 2026-12-11
 
 Rediseño, fase 2: carcasa de Proyectos y renumeración 1–5.

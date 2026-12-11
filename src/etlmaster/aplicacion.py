@@ -62,6 +62,13 @@ from etlmaster.informes import (
     NOMBRES_MEDIDA,
     calcular_informe,
 )
+from etlmaster.nodos import accion_por_id, existe_accion
+from etlmaster.panel_datos import (
+    DatosPanel,
+    consultar_panel,
+    preparar_fuente,
+    preparar_resultado,
+)
 from etlmaster.tipos import aviso_tipos, detectar_tipos, nombre_visible_tipo
 
 _MIMES = {
@@ -185,6 +192,41 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     return f"{limpio}.{formato}"
 
 
+def _estado_datos() -> dict:
+    """Estado de los datos del panel: siempre actuales en esta fase.
+
+    Returns:
+        Dict {codigo, etiqueta, ejecutado_en, cambios_sin_ejecutar}; el
+        panel ejecuta al pedir, así que nunca enseña datos de antes.
+    """
+    return {
+        "codigo": "actual",
+        "etiqueta": "Datos actuales",
+        "ejecutado_en": None,
+        "cambios_sin_ejecutar": False,
+    }
+
+
+def _aviso_errores_previos(errores_previos: int) -> str | None:
+    """Aviso llano de filas apartadas aguas arriba que no se ven en el panel.
+
+    Args:
+        errores_previos: filas apartadas en nodos anteriores.
+
+    Returns:
+        El aviso, o ``None`` si no hay ninguna.
+    """
+    if not errores_previos:
+        return None
+    return (
+        f"Hay {errores_previos} "
+        f"{'fila apartada' if errores_previos == 1 else 'filas apartadas'} "
+        "en la salida de error de nodos anteriores que no han "
+        "llegado hasta aquí; este resultado resume solo las "
+        "filas buenas."
+    )
+
+
 def _plural(cantidad: int, singular: str, plural: str) -> str:
     """Elige singular o plural según la cantidad, para textos llanos.
 
@@ -286,6 +328,11 @@ class Servicio:
         # que su tabla en bruto y su aviso de tipos se calculan una vez y
         # se reutilizan en cada ejecución, vista previa y dashboard.
         self._cache_cargas: dict[str, tuple[Tabla, dict]] = {}
+        # Caché del panel por carga: las filas preparadas (error, búsqueda,
+        # claves de orden) de una carga inmutable se calculan una vez; se
+        # calienta al detallar la fuente, que es lo que la interfaz carga
+        # antes de que se pidan los datos. Acotada por filas preparadas.
+        self._cache_panel: dict[tuple, DatosPanel] = {}
         self._cerrojo = threading.RLock()
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
@@ -407,7 +454,10 @@ class Servicio:
         ultima = cargas[-1] if cargas else None
         aviso: dict = {"total": 0, "detalle": [], "columnas": []}
         if ultima is not None:
-            aviso = self._tabla_y_aviso_carga(fuente, ultima)[1]
+            tabla, aviso = self._tabla_y_aviso_carga(fuente, ultima)
+            # Calentar el panel: la interfaz ya ha cargado el proyecto
+            # cuando se piden los datos, y así verlos va en centésimas.
+            self._panel_fuente(fuente, ultima, tabla)
         return {
             "id": fuente.id,
             "nombre": fuente.nombre,
@@ -474,6 +524,37 @@ class Servicio:
             self._cache_cargas.pop(next(iter(self._cache_cargas)))
         self._cache_cargas[carga.id] = (tabla, aviso)
         return tabla, aviso
+
+    def _panel_fuente(self, fuente: Fuente, carga: Carga, tabla: Tabla) -> DatosPanel:
+        """Filas del panel de una carga, preparadas una vez y cacheadas.
+
+        La carga es inmutable y la clave lleva también las columnas con su
+        tipo, así que la caché nunca sirve datos rancios tras recargar. Se
+        conservan como mucho unas 300.000 filas preparadas entre todas las
+        cargas, desalojando la más antigua; una sola carga mayor se queda
+        igualmente, porque es la que se está mirando.
+
+        Args:
+            fuente: fuente dueña de la carga (da las columnas detectadas).
+            carga: carga cuyas filas se preparan.
+            tabla: tabla en bruto de la carga, de la caché de cargas.
+
+        Returns:
+            Conjunto del panel listo para consultar.
+        """
+        clave = (carga.id, tuple((c.nombre, c.tipo) for c in fuente.columnas))
+        guardado = self._cache_panel.get(clave)
+        if guardado is not None:
+            return guardado
+        datos = preparar_fuente(tuple(fuente.columnas), list(tabla.filas))
+        with self._cerrojo:
+            self._cache_panel[clave] = datos
+            while (
+                len(self._cache_panel) > 1
+                and sum(len(conjunto.filas) for conjunto in self._cache_panel.values()) > 300_000
+            ):
+                self._cache_panel.pop(next(iter(self._cache_panel)))
+        return datos
 
     def _ejecutar(self, proyecto_id: str, hasta_nodo_id: str | None = None) -> dict:
         """Ejecuta el flujo guardado del proyecto.
@@ -1644,39 +1725,83 @@ class Servicio:
         )
 
     def filas_fuente(
-        self, proyecto_id: str, fuente_id: str, limite: int = 100, desde: int = 0
+        self,
+        proyecto_id: str,
+        fuente_id: str,
+        limite: int = 100,
+        desde: int = 0,
+        buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
     ) -> dict:
-        """Devuelve filas en bruto de la última carga de una fuente.
+        """Panel de datos de una fuente: todas sus filas en bruto.
+
+        Nada se limpia: el conjunto son todas las filas de la última carga
+        en orden original, y una fila es de error si algún valor no encaja
+        con el tipo detectado de su columna. Buscar, solo_errores, ordenar
+        y los totales se resuelven en servidor sobre el conjunto completo
+        (ver ``panel_datos.consultar_panel``); las filas preparadas de la
+        carga inmutable van cacheadas, así que repetir la consulta con
+        100.000 filas va en centésimas.
 
         Args:
             proyecto_id: id del proyecto.
             fuente_id: id de la fuente.
-            limite: máximo de filas a devolver.
-            desde: primera fila a devolver, desde 0.
+            limite: máximo de filas de la página.
+            desde: primera fila de la página, desde 0.
+            buscar: texto a buscar en cualquier columna, sin acentos.
+            solo_errores: si solo se enseñan las filas que no encajan.
+            ordenar: columna por la que ordenar; vacío, orden original.
+            direccion: ``asc`` o ``desc``.
+            columna_total: columna de los totales; vacío, sin totales.
 
         Returns:
-            Dict {columnas, filas, total, desde, mostrando}.
+            Dict del panel con nombre, origen, estado_datos, columnas con
+            con_aviso, filas y filas_panel de la página, totales de filas
+            y de errores (tras buscar y generales), desde real, mostrando,
+            pagina, paginas, totales, avisos_totales y avisos.
 
         Raises:
-            ValueError: si la fuente no existe o la paginación no vale.
+            ValueError: si la fuente no existe o algún parámetro no vale,
+                en lenguaje llano.
         """
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         self._validar_paginacion(limite, desde)
         ultima = self.repo.ultima_carga(fuente_id)
         if ultima is None:
-            pagina, total = [], 0
-        elif hasattr(self.repo, "filas_de_carga_pagina"):
-            pagina = self.repo.filas_de_carga_pagina(ultima.id, limite, desde)
-            total = ultima.num_filas
+            datos = preparar_fuente(tuple(fuente.columnas), [])
+            origen = "Fuente en bruto · todavía sin cargas"
         else:
-            filas = self.repo.filas_de_carga(ultima.id)
-            pagina, total = filas[desde : desde + limite], len(filas)
+            tabla = self._tabla_y_aviso_carga(fuente, ultima)[0]
+            datos = self._panel_fuente(fuente, ultima, tabla)
+            origenes = {
+                "archivo": "archivo",
+                "base_datos": "base de datos",
+                "api": "API web",
+                "url": "dirección web",
+                "sheets": "Google Sheets",
+            }
+            origen = (
+                f"Fuente en bruto ({origenes.get(fuente.origen, fuente.origen)}) · última carga"
+            )
+        panel = consultar_panel(
+            datos,
+            limite=limite,
+            desde=desde,
+            buscar=buscar,
+            solo_errores=solo_errores,
+            ordenar=ordenar,
+            direccion=direccion,
+            columna_total=columna_total,
+        )
         return {
-            "columnas": _columnas_a_dicts(fuente.columnas),
-            "filas": pagina,
-            "total": total,
-            "desde": desde,
-            "mostrando": len(pagina),
+            "nombre": fuente.nombre,
+            "origen": origen,
+            "estado_datos": _estado_datos(),
+            **panel,
+            "avisos": [],
         }
 
     # -- Flujo ------------------------------------------------------------
@@ -1879,58 +2004,122 @@ class Servicio:
         self.repo.guardar_salidas(proyecto_id, salidas)
         return {"ok": True, **self.obtener_flujo(proyecto_id)}
 
-    def vista_previa(self, proyecto_id: str, nodo_id: str, limite: int = 15) -> dict:
-        """Ejecuta el flujo hasta un nodo y devuelve su vista previa.
+    @staticmethod
+    def _origen_nodo(nodo: Nodo, nodos: list, conexiones: list) -> tuple[str, str]:
+        """Nombre y origen llanos de un nodo para la cabecera del panel.
+
+        Args:
+            nodo: nodo cuyo panel se enseña.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+
+        Returns:
+            Par (nombre, origen): en una acción, después de qué entradas
+            viene y qué acción es; en una fuente, sus datos en bruto; en
+            una salida, el resultado y de qué nodo viene.
+        """
+        por_id = {n.id: n for n in nodos}
+        predecesores = [
+            por_id[conexion.origen_id].nombre
+            for conexion in sorted(conexiones, key=lambda c: c.puerto)
+            if conexion.destino_id == nodo.id and conexion.origen_id in por_id
+        ]
+        if len(predecesores) > 1:
+            lista = ", ".join(f"«{nombre}»" for nombre in predecesores[:-1])
+            lista += f" y «{predecesores[-1]}»"
+        elif predecesores:
+            lista = f"«{predecesores[0]}»"
+        else:
+            lista = ""
+        if nodo.tipo == "fuente":
+            return nodo.nombre, f"Datos en bruto de la fuente «{nodo.nombre}»"
+        if nodo.tipo == "salida":
+            origen = "Resultado de la salida"
+            if lista:
+                origen += f" · viene de {lista}"
+            return nodo.nombre, origen
+        accion = (
+            accion_por_id(nodo.accion)["nombre"]
+            if nodo.accion and existe_accion(nodo.accion)
+            else (nodo.accion or "Acción")
+        )
+        nombre = nodo.nombre or accion
+        if lista:
+            return nombre, f"Después de {lista} · {accion}"
+        return nombre, accion
+
+    def vista_previa(
+        self,
+        proyecto_id: str,
+        nodo_id: str,
+        limite: int = 15,
+        desde: int = 0,
+        buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
+    ) -> dict:
+        """Panel de datos de un nodo: ejecuta el flujo hasta él y lo enseña.
+
+        El conjunto son las filas buenas y las de error propias del nodo
+        juntas (buenas 1..N y errores a continuación). Las apartadas en
+        nodos anteriores no se ven aquí: se cuentan solo en el aviso, y
+        ``total_filas_error`` es únicamente de los errores propios visibles
+        tras buscar, como ya era antes del panel.
 
         Args:
             proyecto_id: id del proyecto.
             nodo_id: id del nodo a previsualizar.
-            limite: máximo de filas buenas a devolver.
+            limite: máximo de filas de la página.
+            desde: primera fila de la página, desde 0.
+            buscar: texto a buscar en cualquier columna, sin acentos.
+            solo_errores: si solo se enseñan las filas de error.
+            ordenar: columna por la que ordenar; vacío, orden de número.
+            direccion: ``asc`` o ``desc``.
+            columna_total: columna de los totales; vacío, sin totales.
 
         Returns:
-            Dict {columnas, filas, total, mostrando, filas_error,
-            total_filas_error, avisos, descartadas}.
+            Dict del panel con nombre, origen, estado_datos y la consulta
+            resuelta, más los campos de siempre: filas_error (como mucho
+            50, tras buscar), avisos, descartadas, sugerencias y
+            correcciones.
 
         Raises:
-            ValueError: si el proyecto o el nodo no existen, o el nodo no
-                se puede ejecutar con sus parámetros.
+            ValueError: si el proyecto o el nodo no existen, el nodo no se
+                puede ejecutar con sus parámetros o algún parámetro del
+                panel no vale, en lenguaje llano.
         """
         self._proyecto_o_error(proyecto_id)
-        self._validar_paginacion(limite, 0)
+        self._validar_paginacion(limite, desde)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         nodo = next((n for n in nodos if n.id == nodo_id), None)
         if nodo is None:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
         resultado = self._ejecutar(proyecto_id, hasta_nodo_id=nodo_id)[nodo_id]
-        filas = list(resultado.tabla.filas)
-        pagina = filas[:limite]
-        filas_error = list(resultado.filas_error)
+        datos = preparar_resultado(
+            tuple(resultado.tabla.columnas),
+            list(resultado.tabla.filas),
+            [(error.fila, error.columnas_malas, error.motivo) for error in resultado.filas_error],
+        )
+        panel = consultar_panel(
+            datos,
+            limite=limite,
+            desde=desde,
+            buscar=buscar,
+            solo_errores=solo_errores,
+            ordenar=ordenar,
+            direccion=direccion,
+            columna_total=columna_total,
+        )
+        nombre, origen = self._origen_nodo(nodo, nodos, conexiones)
+        aviso_previos = _aviso_errores_previos(resultado.errores_previos)
         return {
-            "columnas": _columnas_a_dicts(resultado.tabla.columnas),
-            "filas": pagina,
-            "total": len(filas),
-            "mostrando": len(pagina),
-            "filas_error": [
-                {
-                    "fila": dict(error.fila),
-                    "columnas_malas": list(error.columnas_malas),
-                    "motivo": error.motivo,
-                }
-                for error in filas_error[:50]
-            ],
-            "total_filas_error": len(filas_error),
-            "avisos": list(resultado.avisos)
-            + (
-                [
-                    f"Hay {resultado.errores_previos} "
-                    f"{'fila apartada' if resultado.errores_previos == 1 else 'filas apartadas'} "
-                    "en la salida de error de nodos anteriores que no han "
-                    "llegado hasta aquí; este resultado resume solo las "
-                    "filas buenas."
-                ]
-                if resultado.errores_previos
-                else []
-            ),
+            "nombre": nombre,
+            "origen": origen,
+            "estado_datos": _estado_datos(),
+            **panel,
+            "avisos": list(resultado.avisos) + ([aviso_previos] if aviso_previos else []),
             "descartadas": resultado.descartadas,
             "sugerencias": sugerir_siguiente(
                 resultado.tabla,
@@ -2080,45 +2269,68 @@ class Servicio:
         limite: int = 100,
         desde: int = 0,
         buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
     ) -> dict:
-        """Devuelve las filas de una salida, con búsqueda y paginación.
+        """Panel de datos de una salida: su resultado con errores heredados.
+
+        El conjunto son las filas buenas y las de error heredadas del
+        predecesor que ya trae el resultado (buenas 1..N y errores a
+        continuación). Si además hay filas apartadas aguas arriba que no
+        se ven, se añade un aviso llano.
 
         Args:
             proyecto_id: id del proyecto.
             salida_id: id de la salida.
-            limite: máximo de filas a devolver.
-            desde: primera fila a devolver, desde 0.
-            buscar: texto a buscar en cualquier columna, sin distinguir
-                mayúsculas; vacío devuelve todo.
+            limite: máximo de filas de la página.
+            desde: primera fila de la página, desde 0.
+            buscar: texto a buscar en cualquier columna, sin acentos.
+            solo_errores: si solo se enseñan las filas de error.
+            ordenar: columna por la que ordenar; vacío, orden de número.
+            direccion: ``asc`` o ``desc``.
+            columna_total: columna de los totales; vacío, sin totales.
 
         Returns:
-            Dict {columnas, filas, total, desde, mostrando}; total cuenta
-            las filas que coinciden con la búsqueda.
+            Dict del panel con nombre, origen, estado_datos, la consulta
+            resuelta y avisos.
 
         Raises:
-            ValueError: si la salida no existe o la paginación no vale.
+            ValueError: si la salida no existe o algún parámetro no vale,
+                en lenguaje llano.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
         self._validar_paginacion(limite, desde)
-        tabla = self._tabla_salida(proyecto_id, salida)
-        filas = list(tabla.filas)
-        texto = (buscar or "").strip().casefold()
-        if texto:
-
-            def coincide(valor: Any) -> bool:
-                if valor is None:
-                    return False
-                visible = ("sí" if valor else "no") if isinstance(valor, bool) else str(valor)
-                return texto in visible.casefold()
-
-            filas = [fila for fila in filas if any(coincide(valor) for valor in fila.values())]
-        pagina = filas[desde : desde + limite]
+        resultado = self._resultado_salida(proyecto_id, salida)
+        datos = preparar_resultado(
+            tuple(resultado.tabla.columnas),
+            list(resultado.tabla.filas),
+            [(error.fila, error.columnas_malas, error.motivo) for error in resultado.filas_error],
+        )
+        panel = consultar_panel(
+            datos,
+            limite=limite,
+            desde=desde,
+            buscar=buscar,
+            solo_errores=solo_errores,
+            ordenar=ordenar,
+            direccion=direccion,
+            columna_total=columna_total,
+        )
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        nodo_salida = next((n for n in nodos if n.id == salida.nodo_id), None)
+        if nodo_salida is not None:
+            _nombre, origen = self._origen_nodo(nodo_salida, nodos, conexiones)
+        else:
+            origen = "Resultado de la salida"
+        aviso_previos = _aviso_errores_previos(resultado.errores_previos)
         return {
-            "columnas": _columnas_a_dicts(tabla.columnas),
-            "filas": pagina,
-            "total": len(filas),
-            "desde": desde,
-            "mostrando": len(pagina),
+            "nombre": salida.nombre,
+            "origen": origen,
+            "estado_datos": _estado_datos(),
+            **panel,
+            "avisos": list(resultado.avisos) + ([aviso_previos] if aviso_previos else []),
         }
 
     def descargar_salida(

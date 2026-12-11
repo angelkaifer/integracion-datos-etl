@@ -312,13 +312,39 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
         return "fecha_hora"
     if _hora_valida(texto) is not None:
         return "hora"
-    if _EMAIL_RE.match(texto):
+    if es_correo_valido(texto):
         return "email"
-    if _URL_RE.match(texto):
-        anfitrion = texto.split("://", 1)[1].split("/")[0].split(":")[0]
-        if "." in anfitrion or anfitrion.casefold() == "localhost":
-            return "url"
+    if es_direccion_web_valida(texto):
+        return "url"
     return "texto"
+
+
+def es_correo_valido(texto: str) -> bool:
+    """Dice si un texto es un correo válido, con la regla de la detección.
+
+    Args:
+        texto: texto ya recortado de espacios.
+
+    Returns:
+        ``True`` si tiene forma de correo con dominio y extensión
+        («ana@ejemplo.es» sí; «juan@email» no).
+    """
+    return _EMAIL_RE.match(texto) is not None
+
+
+def es_direccion_web_valida(texto: str) -> bool:
+    """Dice si un texto es una dirección web válida, como en la detección.
+
+    Args:
+        texto: texto ya recortado de espacios.
+
+    Returns:
+        ``True`` si es http(s) con servidor con punto o localhost.
+    """
+    if not _URL_RE.match(texto):
+        return False
+    anfitrion = texto.split("://", 1)[1].split("/")[0].split(":")[0]
+    return "." in anfitrion or anfitrion.casefold() == "localhost"
 
 
 def encaja(valor: Valor, tipo: str) -> bool:

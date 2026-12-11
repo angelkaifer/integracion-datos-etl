@@ -428,6 +428,13 @@ def crear_app(servicio: Any = None) -> FastAPI:
             "medida": "la medida del informe",
             "tipo": "el tipo de base de datos",
             "archivo": "el archivo",
+            "limite": "el número de filas a ver",
+            "desde": "la primera fila a ver",
+            "buscar": "el texto a buscar",
+            "solo_errores": "el filtro de solo errores",
+            "ordenar": "la columna de orden",
+            "direccion": "el orden",
+            "columna_total": "la columna de totales",
         }
         detalle = "Falta algún dato o no vale. Revisa lo que has escrito y vuelve a intentarlo."
         for fallo in error.errors():
@@ -640,8 +647,25 @@ def crear_app(servicio: Any = None) -> FastAPI:
         fuente_id: str,
         limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
         desde: Annotated[int, Query(ge=0)] = 0,
+        buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
     ) -> Any:
-        return _a_jsonable(servicio.filas_fuente(proyecto_id, fuente_id, limite, desde))
+        return _a_jsonable(
+            servicio.filas_fuente(
+                proyecto_id,
+                fuente_id,
+                limite,
+                desde,
+                buscar,
+                solo_errores,
+                ordenar,
+                direccion,
+                columna_total,
+            )
+        )
 
     @app.get("/api/menu")
     def menu() -> Any:
@@ -675,8 +699,26 @@ def crear_app(servicio: Any = None) -> FastAPI:
         proyecto_id: str,
         nodo_id: str,
         limite: Annotated[int, Query(ge=1, le=1_000_000)] = 15,
+        desde: Annotated[int, Query(ge=0)] = 0,
+        buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
     ) -> Any:
-        return _vista_previa_a_dict(servicio.vista_previa(proyecto_id, nodo_id, limite))
+        return _vista_previa_a_dict(
+            servicio.vista_previa(
+                proyecto_id,
+                nodo_id,
+                limite,
+                desde,
+                buscar,
+                solo_errores,
+                ordenar,
+                direccion,
+                columna_total,
+            )
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/deducir-ejemplos")
     def deducir_ejemplos(proyecto_id: str, entrada: DeducirEjemplosEntrada) -> Any:
@@ -697,8 +739,24 @@ def crear_app(servicio: Any = None) -> FastAPI:
         limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
         desde: Annotated[int, Query(ge=0)] = 0,
         buscar: str = "",
+        solo_errores: bool = False,
+        ordenar: str = "",
+        direccion: str = "asc",
+        columna_total: str = "",
     ) -> Any:
-        return _a_jsonable(servicio.resultado_salida(proyecto_id, salida_id, limite, desde, buscar))
+        return _a_jsonable(
+            servicio.resultado_salida(
+                proyecto_id,
+                salida_id,
+                limite,
+                desde,
+                buscar,
+                solo_errores,
+                ordenar,
+                direccion,
+                columna_total,
+            )
+        )
 
     @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}/descargar")
     def descargar_salida(

@@ -185,10 +185,11 @@ def test_interfaz_auditoria_frontend_segura(cliente):
     # «Volver a cargar» alcanzable con teclado: input focable, no hidden.
     assert 'class="solo-lector" data-recargar' in html
     assert "label.boton:focus-within" in html
-    # Panel y ver datos: desplazar y mover el foco al título.
-    assert 'id="panel-titulo" tabindex="-1"' in html
-    assert 'id="ver-datos-titulo" tabindex="-1"' in html
-    assert "desplazarA(panel)" in html
+    # Panel inferior único fijo: título focable y sin tarjetas aparte.
+    assert 'id="panel-datos-titulo" tabindex="-1"' in html
+    assert 'id="panel-datos"' in html
+    assert 'id="ver-datos-fuente"' not in html
+    assert 'id="panel-nodo"' not in html
     # Bordes de control con contraste y nombres largos sin desbordar.
     assert "--borde-control" in html
     assert ".aviso-caja{overflow-wrap:anywhere" in html

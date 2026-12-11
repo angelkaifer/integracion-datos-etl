@@ -264,8 +264,11 @@ def test_calculadora_potencia_anidada_no_cuelga(tmp_path):
         == 200
     )
     vista = cliente.get(f"/api/proyectos/{pid}/nodos/calc/vista-previa").json()
-    assert vista["total"] == 0
+    # Panel fase 3: total cuenta buenas y errores juntos del conjunto.
+    assert vista["total"] == 1
+    assert vista["total_general"] == 1
     assert vista["total_filas_error"] == 1
+    assert vista["filas_panel"][0]["es_error"] is True
 
 
 def test_servidor_bd_con_arroba_rechazado():

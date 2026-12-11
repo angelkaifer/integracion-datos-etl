@@ -130,7 +130,7 @@ try {
   --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
   --familia-salida-acento:#16a34a;
   }
-  header.barra,.franja,.aviso-tema{display:none!important}
+  header.barra,.franja,.aviso-tema,.panel-datos{display:none!important}
 }
 @media (forced-colors:active){
   .tarjeta,.nodo,.boton,input,select,textarea,dialog{border:1px solid ButtonText}
@@ -299,6 +299,7 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 
 /* Lienzo */
 .lienzo-zona{display:grid;grid-template-columns:250px minmax(0,1fr);gap:1rem;align-items:start}
+.lienzo-zona>*{min-width:0}
 .menu-lateral{background:var(--superficie);border:1px solid var(--linea);
   border-radius:var(--radio);padding:1rem;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra);position:sticky;top:118px;
   max-height:calc(100vh - 140px);overflow:auto}
@@ -361,10 +362,145 @@ details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
 .nodo .enviar{grid-column:1/-1;margin-top:.5rem;width:100%}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
-.panel-inferior{display:none}
-.panel-inferior.visible{display:block}
 .panel-cabecera{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:baseline}
 .panel-cabecera .cerrar{margin-left:auto}
+.nodo.seleccionado{box-shadow:0 0 0 3px var(--flujo),0 2px 8px var(--sombra),
+  0 12px 28px -20px var(--sombra)}
+.tarjeta.seleccionada-panel{border-color:var(--flujo);
+  box-shadow:0 0 0 2px var(--flujo),0 1px 3px var(--sombra)}
+
+/* Panel inferior único de datos (rediseño fase 3): fijo abajo, tres estados.
+   Recogido es una barra que nunca desaparece en Llegada/Trabajo/Salida;
+   vistazo y amplio son el mismo panel a dos alturas. */
+body.con-panel-datos{padding-bottom:64px}
+.panel-datos{position:fixed;left:0;right:0;bottom:0;z-index:60;
+  background:var(--superficie);border-top:1px solid var(--linea);
+  border-radius:16px 16px 0 0;box-shadow:0 -12px 36px -18px var(--sombra);
+  display:flex;flex-direction:column;max-height:calc(100dvh - 40px);
+  overflow:hidden;transition:height .18s ease}
+.panel-datos.recogido{height:auto;min-height:44px}
+.panel-datos.vistazo{height:max(280px,38dvh)}
+.panel-datos.amplio{height:85dvh}
+.panel-datos-asa{position:absolute;top:0;left:0;right:0;height:16px;z-index:5;
+  cursor:ns-resize;touch-action:none;display:flex;align-items:flex-start;
+  justify-content:center;padding-top:5px;border-radius:16px 16px 0 0}
+.panel-datos-asa span{display:block;width:56px;height:5px;border-radius:999px;
+  background:var(--borde-control);opacity:.55}
+.panel-datos-asa:hover span,.panel-datos-asa:focus-visible span{opacity:1;
+  background:var(--flujo)}
+.panel-datos-asa:focus-visible{outline:3px solid var(--foco);outline-offset:-3px}
+.panel-datos-barra{display:none;align-items:center;gap:.8rem;
+  padding:.1rem 1rem;min-height:44px}
+.panel-datos.recogido .panel-datos-barra{display:flex}
+.panel-datos-resumen{flex:1 1 auto;min-width:0;margin:0;font-weight:600;
+  color:var(--titulo);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel-datos-resumen .suave{font-weight:400}
+.panel-datos-barra .boton{flex:0 0 auto}
+.panel-datos.recogido .panel-datos-cabecera,
+.panel-datos.recogido .panel-datos-cuerpo,
+.panel-datos.recogido .panel-datos-pie{display:none}
+.panel-datos:not(.amplio) .panel-datos-pie{display:none}
+.panel-datos-cabecera{flex:0 0 auto;display:flex;flex-wrap:wrap;
+  gap:.5rem 1rem;align-items:center;padding:.8rem 1rem .55rem;
+  overflow-y:auto;max-height:58dvh}
+.panel-datos.vistazo .panel-datos-cabecera{padding-top:.65rem;padding-bottom:.4rem}
+.panel-datos-titulo-bloque{flex:1 1 320px;min-width:0;display:flex;flex-wrap:wrap;
+  gap:.3rem .7rem;align-items:baseline}
+.panel-datos-titulo-bloque h2{margin:0;font-size:1.15rem;overflow-wrap:anywhere}
+.panel-datos.vistazo .panel-datos-titulo-bloque h2{font-size:1.05rem}
+.panel-datos.vistazo #panel-datos-origen{display:none}
+.panel-datos.vistazo .panel-datos-buscar input[type=search]{width:min(190px,55vw)}
+.panel-datos-titulo-bloque h2:focus-visible{outline:3px solid var(--foco);
+  outline-offset:2px;border-radius:6px}
+.panel-datos-errores{color:var(--error);font-weight:700}
+.distintivo.estado-ok{background:var(--ok-fondo);color:var(--ok)}
+.distintivo.estado-aviso{background:var(--aviso-fondo);color:var(--aviso-texto)}
+.distintivo.estado-error{background:var(--error-fondo);color:var(--error)}
+.panel-datos-controles{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
+  margin-left:auto}
+.conmutador-errores{display:inline-flex;border:1px solid var(--borde-control);
+  border-radius:999px;overflow:hidden}
+.conmutador-errores button{border:0;background:var(--superficie);color:var(--tinta);
+  min-height:40px;padding:.45rem .85rem;font-weight:600}
+.conmutador-errores button + button{border-left:1px solid var(--borde-control)}
+.conmutador-errores button[aria-pressed="true"]{background:var(--boton-fondo);
+  color:var(--boton-texto)}
+.panel-datos-buscar{display:flex;gap:.4rem;align-items:center}
+.panel-datos-buscar input[type=search]{width:min(260px,62vw)}
+.panel-datos-cuerpo{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+  gap:.5rem;padding:0 1rem .65rem}
+.tabla-panel-envoltura{flex:1 1 auto;min-height:0;overflow:auto;
+  border:1px solid var(--linea);border-radius:var(--radio);
+  background:var(--superficie)}
+table.datos.tabla-panel{width:max-content;min-width:100%}
+table.datos.tabla-panel th,table.datos.tabla-panel td{min-width:112px}
+table.datos.tabla-panel th.numero,table.datos.tabla-panel td.numero{min-width:0}
+table.datos.tabla-panel th{background:var(--fila-alt);color:var(--titulo);
+  overflow-wrap:normal;white-space:nowrap;
+  border-bottom:2px solid var(--linea);padding:.35rem .75rem;z-index:3}
+table.datos.tabla-panel th .suave{color:var(--tinta-suave)}
+table.datos.tabla-panel td{height:38px;padding:.45rem .75rem}
+table.datos.tabla-panel .numero{position:sticky;left:0;z-index:2;
+  background:var(--fila-alt);color:var(--tinta-suave);text-align:right;
+  font-variant-numeric:tabular-nums;width:1%;white-space:nowrap;
+  border-right:1px solid var(--linea)}
+table.datos.tabla-panel thead th.numero{z-index:4}
+table.datos.tabla-panel td.numerica,table.datos.tabla-panel th.numerica{
+  text-align:right;font-variant-numeric:tabular-nums}
+button.ordenar{width:100%;background:none;border:0;padding:0;min-height:40px;
+  display:flex;gap:.35rem;align-items:baseline;justify-content:flex-start;
+  flex-wrap:nowrap;white-space:nowrap;
+  text-align:left;font:inherit;font-weight:600;color:inherit}
+th.numerica button.ordenar{justify-content:flex-end;text-align:right}
+button.ordenar .tipo{font-weight:400;font-size:.84em;color:var(--tinta-suave)}
+button.ordenar .flecha-orden{color:var(--tinta-suave);font-weight:400}
+button.ordenar .aviso-columna{color:var(--aviso-texto)}
+table.datos.tabla-panel tr.fila-error td{background:var(--error-fondo)}
+table.datos.tabla-panel tr.fila-error td.numero{color:var(--error);
+  font-weight:700}
+table.datos.tabla-panel td.mala{color:var(--error);font-weight:600;
+  box-shadow:inset 3px 0 0 var(--error-borde)}
+.panel-datos-ver-todas{flex:0 0 auto;width:100%}
+.panel-datos-extras{flex:0 1 auto;max-height:38%;overflow:auto;margin:0;
+  border-top:1px solid var(--linea);padding-top:.35rem}
+.panel-datos-extras>summary{min-height:40px;display:flex;align-items:center}
+.panel-datos-estado{padding:1rem;border:1px dashed var(--linea);
+  border-radius:var(--radio);color:var(--tinta-suave)}
+.panel-datos-pie{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:.55rem 1.4rem;
+  align-items:center;justify-content:space-between;
+  padding:.55rem 1rem .75rem;border-top:1px solid var(--linea);
+  overflow-y:auto;max-height:34dvh}
+.panel-datos-paginacion,.panel-datos-totales{display:flex;flex-wrap:wrap;
+  gap:.5rem;align-items:center}
+.panel-datos-pie label{font-weight:600}
+.panel-datos-ir{display:flex;gap:.4rem;align-items:center}
+.panel-datos-ir input{width:80px}
+#panel-datos-columna-total{max-width:min(240px,70vw)}
+@media (max-height:700px){
+  .panel-datos.amplio{height:92dvh}
+  .panel-datos.vistazo{height:min(280px,55dvh)}
+  .panel-datos-cabecera{max-height:58dvh}
+}
+@media (max-width:700px){
+  .panel-datos-cabecera{gap:.4rem .6rem;padding:.65rem .7rem .45rem}
+  .panel-datos-cuerpo{padding:0 .7rem .55rem}
+  .panel-datos-pie{padding:.5rem .7rem .65rem}
+  .panel-datos-controles .boton,.conmutador-errores button{
+    padding:.4rem .6rem}
+  .panel-datos-titulo-bloque{gap:.2rem .5rem}
+}
+@media (max-width:900px){
+  .panel-datos-titulo-bloque{flex-basis:100%}
+  .panel-datos-controles{margin-left:0;width:100%}
+  .panel-datos-buscar{flex:1 1 200px}
+  .panel-datos-buscar input[type=search]{flex:1;width:auto;min-width:0}
+  .panel-datos-pie{justify-content:flex-start}
+  .panel-datos-resumen{white-space:normal;overflow-wrap:anywhere}
+}
+@media (forced-colors:active){
+  .panel-datos{border-top:1px solid ButtonText}
+  table.datos.tabla-panel td.mala{box-shadow:inset 3px 0 0 ButtonText}
+}
 .selector-salida{position:fixed;z-index:80;background:var(--superficie);
   border:1px solid var(--linea);border-radius:var(--radio);box-shadow:0 8px 28px var(--sombra);
   padding:.9rem;width:300px}
@@ -567,7 +703,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
 
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <div class="rejilla rejilla-fuentes">
       <details class="tarjeta fuente-tarjeta" open>
         <summary><h2>Archivo</h2>
@@ -741,25 +877,11 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     </div>
     <h2 style="margin-top:1.6rem">Fuentes de este proyecto</h2>
     <div id="lista-fuentes"></div>
-    <div class="tarjeta" id="ver-datos-fuente" hidden>
-      <div class="panel-cabecera">
-        <h2 id="ver-datos-titulo" tabindex="-1">Datos</h2>
-        <span class="suave" id="ver-datos-contador"></span>
-        <button type="button" class="boton secundario cerrar" id="ver-datos-cerrar">Cerrar</button>
-      </div>
-      <form id="formulario-ver-datos" class="fila-botones">
-        <label for="filas-a-ver">Filas a ver</label>
-        <input type="number" id="filas-a-ver" value="100" min="1" max="1000000" style="width:110px">
-        <button type="submit" class="boton secundario">Ver filas</button>
-      </form>
-      <div class="mensaje" id="mensaje-ver-datos" role="status"></div>
-      <div class="tabla-envoltura" id="ver-datos-tabla" style="margin-top:.7rem" tabindex="0" role="region" aria-label="Tabla de datos de la fuente"></div>
-    </div>
   </section>
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio lo edita (en una fuente, ve sus datos), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
     <div class="barra-historial" role="group" aria-label="Deshacer y rehacer">
@@ -794,35 +916,19 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
         </div>
       </div>
     </div>
-    <div class="tarjeta panel-inferior" id="panel-nodo">
-      <div class="panel-cabecera">
-        <h2 id="panel-titulo" tabindex="-1">Datos del nodo</h2>
-        <span class="suave" id="panel-contador"></span>
-        <button type="button" class="boton secundario cerrar" id="panel-cerrar"
-          aria-label="Cerrar el panel de datos">× Cerrar</button>
-      </div>
-      <div id="panel-contenido"></div>
-    </div>
   </section>
 
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <div class="mensaje" id="mensaje-salida" role="status"></div>
     <div id="lista-salidas"></div>
     <div class="tarjeta" id="detalle-salida" hidden>
       <div class="panel-cabecera">
         <h2 id="detalle-salida-titulo">Salida</h2>
-        <span class="suave" id="detalle-salida-contador"></span>
+        <span class="suave">Sus filas se ven en el panel de datos de abajo.</span>
+        <button type="button" class="boton secundario cerrar" id="detalle-salida-ver">Ver datos</button>
       </div>
-      <div id="detalle-salida-esquema"></div>
-      <form id="formulario-buscar-salida" class="fila-botones">
-        <label for="buscar-salida">Buscar en esta salida</label>
-        <input type="search" id="buscar-salida" placeholder="Escribe un texto…">
-        <button type="submit" class="boton secundario">Buscar</button>
-        <button type="button" class="boton secundario" id="limpiar-busqueda">Ver todo</button>
-      </form>
-      <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem" tabindex="0" role="region" aria-label="Tabla de datos de la salida"></div>
       <div class="titulo-con-ayuda"><h3>Qué puedes hacer con esta salida</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Qué puedes hacer con esta salida" data-ayuda-texto="Varias cosas a la vez sobre el mismo resultado, sin duplicar la salida: descárgala, expórtala a una base de datos y, si quieres, añade también un informe al dashboard." aria-label="Ayuda: Qué puedes hacer con esta salida">ⓘ</button></div>
       <h3>Descargar esta salida como</h3>
       <div class="fila-botones" id="descargas-salida"></div>
@@ -1162,6 +1268,80 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   </section>
 </main>
 
+<!-- Panel inferior único de datos: fijo abajo en Llegada, Trabajo y Salida.
+     Recogido (barra), vistazo y amplio son el mismo panel a tres alturas. -->
+<section id="panel-datos" class="panel-datos recogido" role="region"
+  aria-label="Panel de datos" hidden>
+  <div id="panel-datos-asa" class="panel-datos-asa" role="separator" tabindex="0"
+    aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="92"
+    aria-valuenow="6"
+    aria-label="Altura del panel de datos. Flechas arriba y abajo para ajustarla; Mayús para pasos grandes"
+    title="Arrastra para ajustar la altura del panel"><span aria-hidden="true"></span></div>
+  <div class="panel-datos-barra" id="panel-datos-barra">
+    <p class="panel-datos-resumen" id="panel-datos-resumen"></p>
+    <button type="button" class="boton secundario" id="panel-datos-ver">
+      Ver datos <span aria-hidden="true">▴</span></button>
+  </div>
+  <div class="panel-datos-cabecera" id="panel-datos-cabecera">
+    <div class="panel-datos-titulo-bloque">
+      <h2 id="panel-datos-titulo" tabindex="-1">Datos</h2>
+      <span class="suave" id="panel-datos-origen"></span>
+      <span class="distintivo" id="panel-datos-estado" hidden></span>
+      <span class="suave" id="panel-datos-contador" role="status"></span>
+      <span class="panel-datos-errores" id="panel-datos-errores" hidden></span>
+    </div>
+    <div class="panel-datos-controles">
+      <button type="button" class="boton secundario" id="panel-datos-editar" hidden>
+        Editar paso</button>
+      <div class="conmutador-errores" id="panel-datos-conmutador" role="group"
+        aria-label="Qué filas se ven" hidden>
+        <button type="button" id="panel-datos-todas" aria-pressed="true">Todas</button>
+        <button type="button" id="panel-datos-solo-errores" aria-pressed="false">
+          Solo filas con errores</button>
+      </div>
+      <form id="panel-datos-buscar-form" class="panel-datos-buscar" role="search">
+        <label class="solo-lector" for="panel-datos-buscar">Buscar en la tabla</label>
+        <input type="search" id="panel-datos-buscar" placeholder="Buscar en la tabla"
+          autocomplete="off">
+        <button type="button" class="boton secundario" id="panel-datos-limpiar"
+          hidden>Limpiar</button>
+      </form>
+      <button type="button" class="boton secundario" id="panel-datos-ampliar">
+        Ampliar <span aria-hidden="true">⤢</span></button>
+      <button type="button" class="boton secundario" id="panel-datos-cerrar"
+        aria-label="Cerrar el panel de datos y dejarlo recogido abajo">
+        Cerrar <span aria-hidden="true">✕</span></button>
+    </div>
+  </div>
+  <div class="panel-datos-cuerpo" id="panel-datos-cuerpo"></div>
+  <div class="panel-datos-pie" id="panel-datos-pie">
+    <div class="panel-datos-paginacion">
+      <label for="panel-datos-tamano">Filas por página</label>
+      <select id="panel-datos-tamano">
+        <option value="15">15</option>
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="500">500</option>
+      </select>
+      <button type="button" class="boton secundario" id="panel-datos-anterior">
+        ← Anterior</button>
+      <span id="panel-datos-pagina-texto" role="status">Página 1 de 1</span>
+      <button type="button" class="boton secundario" id="panel-datos-siguiente">
+        Siguiente →</button>
+      <form id="panel-datos-ir-form" class="panel-datos-ir">
+        <label for="panel-datos-ir">Ir a la página</label>
+        <input id="panel-datos-ir" type="number" min="1" inputmode="numeric">
+        <button type="submit" class="boton secundario">Ir</button>
+      </form>
+    </div>
+    <div class="panel-datos-totales">
+      <label for="panel-datos-columna-total">Totales de</label>
+      <select id="panel-datos-columna-total"></select>
+      <span id="panel-datos-totales-texto" role="status"></span>
+    </div>
+  </div>
+</section>
+
 <dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo">
   <h2 id="dialogo-nodo-titulo">Editar nodo</h2>
   <p class="suave" id="dialogo-nodo-descripcion"></p>
@@ -1257,7 +1437,6 @@ const estado = {
   conexionSeleccionada: null,
   conexionTeclado: null,
   focoAlCerrar: null,
-  fuenteViendo: null,
   nodoEditando: null,
   columnasEntrada: { 0: null, 1: null },
   guardadoEn: null,
@@ -1272,8 +1451,23 @@ const estado = {
   googleEstadoCargado: false,
   historialFlujo: [],
   indiceHistorial: -1,
-  nodoPanel: null,
-  vistaPanel: null,
+  /* Panel inferior único de datos (fase 3). La selección y su consulta se
+     guardan por fuente/nodo/salida en panelCache: reabrir la misma conserva
+     búsqueda, filtro, orden y página; cambiar de selección parte de cero. */
+  panelEstado: "recogido",
+  panelSeleccion: null,
+  panelConsulta: null,
+  panelDatos: null,
+  panelError: "",
+  panelCargando: false,
+  panelToken: 0,
+  panelCache: {},
+  panelSeleccionPorEtapa: {},
+  panelAlturas: {},
+  panelFocoOrigen: null,
+  panelTemporizadorBuscar: null,
+  panelOrdenPendienteFoco: null,
+  panelExtrasAbierto: null,
   filasEntrada: { 0: null, 1: null },
 };
 
@@ -1472,6 +1666,7 @@ function mostrarEtapa(etapa) {
     else boton.removeAttribute("aria-current");
   }
   pintarFranja();
+  actualizarPanelPorEtapa(etapa);
   document.title = NOMBRES_ETAPA[etapa] +
     (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
   if (etapa === "proyectos") cargarProyectos().catch(() => {});
@@ -1743,6 +1938,7 @@ async function accionProyecto(id, accion) {
 }
 function soltarProyectoActivo() {
   estado.proyectoId = null; estado.proyecto = null;
+  reiniciarPanelDatos();
   localStorage.removeItem("etlmaster-proyecto");
   $("selector-proyecto").value = "";
 }
@@ -1846,6 +2042,7 @@ async function abrirProyecto(id) {
     await cargarProyectos();
   }
   estado.proyectoId = id;
+  reiniciarPanelDatos();
   localStorage.setItem("etlmaster-proyecto", id);
   $("selector-proyecto").value = id;
   await refrescarProyecto();
@@ -1862,6 +2059,8 @@ async function cargarLlegada() {
   try {
     await refrescarProyecto();
     pintarFuentes();
+    validarSeleccionPanel();
+    pintarPanelDatos();
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 }
 const ORIGENES_FUENTE = {
@@ -1973,7 +2172,11 @@ function pintarFuentes() {
         "</strong> · " + escapar(detalle) + "</p>"
       : "";
     const esArchivo = !fuente.origen || fuente.origen === "archivo";
-    return '<div class="tarjeta" data-fuente="' + escapar(fuente.id) + '">' +
+    const seleccionada = estado.panelSeleccion &&
+      estado.panelSeleccion.tipo === "fuente" &&
+      estado.panelSeleccion.id === fuente.id;
+    return '<div class="tarjeta' + (seleccionada ? " seleccionada-panel" : "") +
+      '" data-fuente="' + escapar(fuente.id) + '">' +
       "<h3>" + escapar(fuente.nombre) + etiquetas + "</h3>" + lineaOrigen +
       "<p><strong>" + fuente.num_filas + " filas cargadas tal cual</strong></p>" + aviso +
       "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
@@ -1995,7 +2198,7 @@ function pintarFuentes() {
     boton.addEventListener("click", () => corregirDesdeFuente(boton)));
   zona.querySelectorAll("[data-ver-fuente]").forEach((boton) =>
     boton.addEventListener("click", () => verDatosFuente(boton.dataset.verFuente,
-      boton.dataset.nombre)));
+      boton.dataset.nombre, boton)));
   zona.querySelectorAll("[data-recargar]").forEach((entrada) =>
     entrada.addEventListener("change", async () => {
       if (!entrada.files.length) return;
@@ -2007,6 +2210,7 @@ function pintarFuentes() {
           "/fuentes/" + encodeURIComponent(fuenteId) + "/recargar",
           { method: "POST", body: datos });
         await cargarLlegada();
+        refrescarPanelSiEs("fuente", fuenteId);
         const avisosRecarga = [recargada.aviso_recarga, recargada.aviso_esquema]
           .concat(recargada.avisos_archivo || []).filter(Boolean).join(" ");
         const texto = "Archivo vuelto a cargar correctamente: " +
@@ -2025,9 +2229,7 @@ function pintarFuentes() {
       try {
         await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes/" +
           encodeURIComponent(boton.dataset.eliminarFuente), { method: "DELETE" });
-        if (estado.fuenteViendo === boton.dataset.eliminarFuente) {
-          $("ver-datos-fuente").hidden = true; estado.fuenteViendo = null;
-        }
+        limpiarSeleccionPanel("fuente", boton.dataset.eliminarFuente);
         await cargarLlegada();
         mensaje("mensaje-subida", "Fuente eliminada correctamente.", "exito");
       } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
@@ -2383,34 +2585,6 @@ $("formulario-sheets").addEventListener("submit", async (evento) => {
   } catch (error) { mensaje("mensaje-sheets", error.message, "fallo"); }
 });
 
-async function verDatosFuente(fuenteId, nombre) {
-  const token = (estado.tokenVerDatos = (estado.tokenVerDatos || 0) + 1);
-  estado.fuenteViendo = fuenteId;
-  $("ver-datos-fuente").hidden = false;
-  desplazarA($("ver-datos-fuente"));
-  $("ver-datos-titulo").focus({ preventScroll: true });
-  $("ver-datos-titulo").textContent = "Datos de " + (nombre || "la fuente") + " (en bruto)";
-  const limite = Math.max(1, parseInt($("filas-a-ver").value, 10) || 100);
-  try {
-    const datos = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-      "/fuentes/" + encodeURIComponent(fuenteId) + "/filas?limite=" + limite + "&desde=0");
-    if (token !== estado.tokenVerDatos) return; // llegó una elección más nueva
-    $("ver-datos-contador").textContent = "viendo " + plural(datos.mostrando, "fila", "filas") + " de " + datos.total;
-    $("ver-datos-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
-    mensaje("mensaje-ver-datos", "", "exito");
-  } catch (error) { mensaje("mensaje-ver-datos", error.message, "fallo"); }
-}
-$("formulario-ver-datos").addEventListener("submit", (evento) => {
-  evento.preventDefault();
-  if (estado.fuenteViendo) {
-    const titulo = $("ver-datos-titulo").textContent;
-    verDatosFuente(estado.fuenteViendo, titulo.replace(/^Datos de /, "").replace(/ \(en bruto\)$/, ""));
-  }
-});
-$("ver-datos-cerrar").addEventListener("click", () => {
-  $("ver-datos-fuente").hidden = true; estado.fuenteViendo = null;
-});
-
 /* ---------- 3 · Trabajo: lienzo ---------- */
 const accionDe = (id) => {
   for (const grupo of estado.menu) {
@@ -2436,6 +2610,8 @@ async function cargarTrabajo() {
     estado.conexionSeleccionada = null;
     reiniciarHistorial();
     pintarLienzo();
+    validarSeleccionPanel();
+    pintarPanelDatos();
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
 }
 function pintarMenu(busqueda) {
@@ -2618,16 +2794,20 @@ function pintarLienzo() {
     const accionNodo = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
     const familiaNodo = accionNodo
       ? " familia-" + sinAcentos(accionNodo.grupo || "").replace(/[^a-z]+/g, "-") : "";
-    elemento.className = "nodo " + nodo.tipo + familiaNodo;
+    const seleccionado = estado.panelSeleccion &&
+      estado.panelSeleccion.tipo === "nodo" &&
+      estado.panelSeleccion.id === nodo.id;
+    elemento.className = "nodo " + nodo.tipo + familiaNodo +
+      (seleccionado ? " seleccionado" : "");
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = nodo.x + "px";
     elemento.style.top = nodo.y + "px";
     elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
     elemento.setAttribute("aria-label", "Nodo " + nodo.nombre + ". " +
-      (nodo.tipo === "fuente"
-        ? "Enter o Espacio para ver sus datos. "
-        : "Enter o Espacio para editarlo. ") +
+      "Enter o Espacio para ver sus datos en el panel inferior y llevar el " +
+      "foco al panel. Doble clic para " +
+      (nodo.tipo === "fuente" ? "verlos en grande. " : "editarlo. ") +
       "Flechas para moverlo" +
       (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo."));
     const iconoNodo = nodo.tipo === "fuente" ? "▦"
@@ -2725,13 +2905,20 @@ document.addEventListener("keydown", (evento) => {
     viajarHistorial(tecla === "y" || evento.shiftKey ? 1 : -1);
     return;
   }
-  if (evento.key === "Escape" && !$("dialogo-nodo").open && !$("dialogo-ayuda").open) {
-    /* De uno en uno: menú, selector, conexión por teclado, panel, conexión. */
+  if (evento.key === "Escape" && !document.querySelector("dialog[open]")) {
+    /* De uno en uno: menú, selector, conexión por teclado, panel (baja un
+       nivel: amplio → vistazo → recogido) y conexión elegida. Los menús de
+       proyecto se cierran con su propio Escape y no se tocan aquí. */
     if ($("menu-contextual")) cerrarMenuContextual(true);
     else if ($("selector-salida")) cerrarSelectorSalida(true);
+    else if (document.querySelector(".menu-desplegable:not([hidden])")) {
+      /* lo cierra su propio menú */
+    }
     else if (estado.conexionTeclado) cancelarConexionTeclado();
-    else if ($("panel-nodo").classList.contains("visible")) cerrarPanel(true);
-    else if (estado.conexionSeleccionada) {
+    else if (estado.panelEstado !== "recogido" && !$("panel-datos").hidden) {
+      evento.preventDefault();
+      bajarNivelPanel(true);
+    } else if (estado.conexionSeleccionada) {
       estado.conexionSeleccionada = null;
       pintarConexiones(); pintarBarraConexion();
     }
@@ -2752,7 +2939,8 @@ $("lienzo").addEventListener("click", (evento) => {
 function prepararNodo(elemento, nodo) {
   elemento.addEventListener("dblclick", (evento) => {
     evento.preventDefault();
-    if (nodo.tipo === "fuente") abrirPanel(nodo);
+    if (nodo.tipo === "fuente") abrirPanel(nodo, "amplio", elemento, true);
+    else abrirEditor(nodo);
   });
   elemento.addEventListener("keydown", async (evento) => {
     if (evento.target !== elemento) return; /* botones internos: lo suyo */
@@ -2765,8 +2953,7 @@ function prepararNodo(elemento, nodo) {
         estado.conexionTeclado = null;
         const rect = elemento.getBoundingClientRect();
         mostrarSelectorSalida(origen, nodo, rect.left, rect.bottom, true);
-      } else if (nodo.tipo === "fuente") abrirPanel(nodo);
-      else abrirEditor(nodo);
+      } else abrirPanel(nodo, "vistazo", elemento, true);
     } else if (flechas[evento.key]) {
       evento.preventDefault();
       const paso = evento.shiftKey ? 50 : 10;
@@ -2843,8 +3030,7 @@ function prepararNodo(elemento, nodo) {
       document.removeEventListener("pointermove", mover);
       document.removeEventListener("pointerup", soltar);
       if (movido) await guardarFlujo("");
-      else if (nodo.tipo === "fuente") abrirPanel(nodo);
-      else abrirEditor(nodo);
+      else abrirPanel(nodo, "vistazo", elemento);
     };
     document.addEventListener("pointermove", mover);
     document.addEventListener("pointerup", soltar);
@@ -3006,8 +3192,9 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       const op = boton.dataset.op;
       cerrarMenuContextual();
       if (op === "editar") {
-        if (nodo.tipo === "fuente") abrirPanel(nodo); else abrirEditor(nodo);
-      } else if (op === "ver") abrirPanel(nodo);
+        if (nodo.tipo === "fuente") abrirPanel(nodo, "amplio", null, true);
+        else abrirEditor(nodo);
+      } else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
       else if (op === "ayuda") abrirAyuda(nodo);
       else if (op === "eliminar") {
         if (confirm("¿Seguro que quieres eliminar el nodo «" + nodo.nombre +
@@ -3030,6 +3217,7 @@ function cerrarMenuContextual(devolverFoco) {
   }
 }
 async function quitarNodo(nodo) {
+  limpiarSeleccionPanel("nodo", nodo.id);
   estado.flujo.nodos = estado.flujo.nodos.filter((n) => n.id !== nodo.id);
   estado.flujo.conexiones = estado.flujo.conexiones
     .filter((c) => c.origen_id !== nodo.id && c.destino_id !== nodo.id);
@@ -3460,13 +3648,17 @@ $("nodo-guardar").addEventListener("click", async () => {
   if (nodo.tipo === "accion") nodo.parametros = leerParametros(nodo);
   pintarLienzo();
   const guardado = await guardarFlujo("Nodo «" + nombre + "» guardado correctamente.");
-  if (guardado) $("dialogo-nodo").close();
+  if (guardado) {
+    $("dialogo-nodo").close();
+    refrescarPanelSiEs("nodo", nodo.id, nombre);
+  }
   else mensaje("mensaje-nodo", "No se ha podido guardar; mira el mensaje del lienzo.", "fallo");
 });
 $("nodo-ver-datos").addEventListener("click", () => {
   const nodo = estado.nodoEditando;
+  estado.focoAlCerrar = null;
   $("dialogo-nodo").close();
-  if (nodo) abrirPanel(nodo);
+  if (nodo) abrirPanel(nodo, "amplio", null, true);
 });
 $("nodo-quitar").addEventListener("click", async () => {
   const nodo = estado.nodoEditando;
@@ -3475,7 +3667,7 @@ $("nodo-quitar").addEventListener("click", async () => {
 });
 $("nodo-cerrar").addEventListener("click", () => $("dialogo-nodo").close());
 
-/* Panel inferior de vista previa */
+/* Sugerencias del panel: añadir el paso siguiente junto al nodo */
 
 function posicionJuntoA(origen) {
   let x = (origen.x || 40) + 270;
@@ -3514,8 +3706,8 @@ async function anadirNodoTras(origen, sugerencia) {
   if (!guardado) return;
   const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
     (sugerencia.accion === "rellenar_vacios" && !nodo.parametros.valor);
-  if (faltaAlgo) abrirDialogoNodo(nodo);
-  else abrirPanel(nodo);
+  if (faltaAlgo) abrirEditor(nodo);
+  else abrirPanel(nodo, "vistazo");
 }
 function htmlBotonesAccion(lista, clase, titulo) {
   if (!lista || !lista.length) return "";
@@ -3526,69 +3718,1097 @@ function htmlBotonesAccion(lista, clase, titulo) {
       '<span class="motivo">' + escapar(item.motivo || "") + "</span></div>").join("") +
     "</div>";
 }
-async function abrirPanel(nodo) {
-  const token = (estado.tokenPanel = (estado.tokenPanel || 0) + 1);
-  const panel = $("panel-nodo");
-  panel.classList.add("visible");
-  desplazarA(panel);
-  $("panel-titulo").focus({ preventScroll: true });
-  $("panel-titulo").textContent = nodo.nombre;
-  $("panel-contador").textContent = "Cargando…";
-  $("panel-contenido").innerHTML = "";
-  estado.nodoPanel = nodo;
+/* ---------- Panel inferior único de datos (rediseño fase 3) ----------
+   Un solo sitio para mirar filas: fuente en Llegada, nodo en Trabajo y
+   salida en Salida. Fijo abajo de la ventana, imposible de perder de vista
+   sin maximizar. Tres estados: recogido (barra con el resumen de lo
+   elegido), vistazo (15 filas, sin tapar el flujo) y amplio (buscar,
+   paginar, ordenar y totales). Sin edición de celda en esta fase. */
+
+const ETAPA_DE_SELECCION = { fuente: "llegada", nodo: "trabajo", salida: "salida" };
+const formateadorEntero = new Intl.NumberFormat("es-ES",
+  { maximumFractionDigits: 0 });
+const numeroAgrupado = (n) => formateadorEntero.format(Number(n) || 0);
+const esColumnaNumerica = (columna) =>
+  Boolean(columna) && (columna.tipo === "entero" || columna.tipo === "numero");
+
+function consultaPanelPorDefecto(columnas) {
+  const lista = columnas || [];
+  const primeraNumerica = lista.find(esColumnaNumerica);
+  return {
+    buscar: "", soloErrores: false, ordenar: "", direccion: "asc",
+    pagina: 1, tamano: 100,
+    columnaTotal: primeraNumerica ? primeraNumerica.nombre
+      : (lista.length ? lista[0].nombre : ""),
+  };
+}
+const claveSeleccionPanel = (seleccion) => seleccion.tipo + ":" + seleccion.id;
+
+function leerAlturasPanel() {
   try {
-    const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-      "/nodos/" + encodeURIComponent(nodo.id) + "/vista-previa?limite=15");
-    if (token !== estado.tokenPanel) return;
-    $("panel-contador").textContent = "viendo " + plural(vista.mostrando, "fila", "filas") +
-      " de " + vista.total +
-      (vista.total_filas_error ? " · " + plural(vista.total_filas_error, "fila", "filas") + " con errores" : "") +
-      (vista.descartadas ? " · " + vista.descartadas + " descartadas" : "");
-    let html = (vista.avisos || []).map((aviso) =>
-      '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
-    html += '<div class="tabla-envoltura">' + tablaHtml(vista.columnas, vista.filas) + "</div>";
-    if (vista.filas_error && vista.filas_error.length) {
-      html += '<details class="errores"><summary>Ver las ' + vista.total_filas_error +
-        " filas con errores</summary>" +
-        '<div class="tabla-envoltura"><table class="datos"><thead><tr>' +
-        (vista.columnas || []).map((c) => "<th>" + escapar(c.nombre) + "</th>").join("") +
-        "<th>Motivo</th></tr></thead><tbody>" +
-        vista.filas_error.map((error) => "<tr>" +
-          (vista.columnas || []).map((c) => '<td' +
-            ((error.columnas_malas || []).includes(c.nombre) ? ' class="mala"' : "") +
-            ">" + escapar(valorCelda(error.fila[c.nombre])) + "</td>").join("") +
-          "<td>" + escapar(error.motivo || "") + "</td></tr>").join("") +
-        "</tbody></table></div></details>";
+    const guardadas = JSON.parse(
+      localStorage.getItem("etlmaster-panel-datos-alturas") || "{}");
+    for (const clave of ["vistazo", "amplio"]) {
+      const valor = Number(guardadas[clave]);
+      if (Number.isFinite(valor) && valor >= 160 && valor <= 4000) {
+        estado.panelAlturas[clave] = valor;
+      }
     }
-    html += htmlBotonesAccion(vista.correcciones, "correcciones-panel",
-      "Corregir con un clic (desde la salida de errores)");
-    html += htmlBotonesAccion(vista.sugerencias, "sugerencias-panel",
-      "¿Qué quieres hacer ahora?");
-    $("panel-contenido").innerHTML = html;
-    estado.vistaPanel = vista;
-    for (const boton of $("panel-contenido").querySelectorAll("[data-sugerencias-panel]")) {
-      boton.addEventListener("click", () =>
-        anadirNodoTras(nodo, vista.sugerencias[Number(boton.dataset.sugerenciasPanel)]));
+  } catch (error) { /* Sin almacenamiento, alturas por defecto. */ }
+}
+function guardarAlturaPanel() {
+  try {
+    localStorage.setItem("etlmaster-panel-datos-alturas",
+      JSON.stringify(estado.panelAlturas));
+  } catch (error) { /* Sin guardar: vale para esta sesión. */ }
+}
+leerAlturasPanel();
+
+/* Entrada única: fuente (Llegada), nodo (Trabajo) o salida (Salida). */
+function seleccionarPanel(seleccion, modo, focoOrigen, opciones) {
+  const opts = opciones || {};
+  const clave = claveSeleccionPanel(seleccion);
+  let entrada = estado.panelCache[clave];
+  if (!entrada) {
+    entrada = {
+      seleccion: seleccion,
+      consulta: consultaPanelPorDefecto(seleccion.columnasLocales),
+      datos: null, error: "",
+    };
+    estado.panelCache[clave] = entrada;
+  } else {
+    /* Misma selección que antes: se conserva su consulta y se refresca
+       la ficha (nombre, resumen) con lo que se sabe ahora. */
+    Object.assign(entrada.seleccion, seleccion);
+  }
+  estado.panelSeleccion = entrada.seleccion;
+  estado.panelConsulta = entrada.consulta;
+  estado.panelDatos = entrada.datos;
+  estado.panelError = entrada.error || "";
+  estado.panelExtrasAbierto = null;
+  estado.panelSeleccionPorEtapa[ETAPA_DE_SELECCION[seleccion.tipo]] = clave;
+  if (focoOrigen) estado.panelFocoOrigen = focoOrigen;
+  estado.panelEstado = modo || "vistazo";
+  pintarPanelDatos();
+  marcarSeleccionadosPanel();
+  if (opts.enfocarTitulo) $("panel-datos-titulo").focus({ preventScroll: true });
+  if (opts.cargar !== false) cargarDatosPanel();
+  if (estado.panelEstado !== "recogido") {
+    anunciar("Datos de " + entrada.seleccion.nombre + " en el panel inferior.");
+  }
+}
+
+function abrirPanel(nodo, modo, focoOrigen, enfocarTitulo) {
+  const fuente = nodo.tipo === "fuente"
+    ? ((estado.proyecto && estado.proyecto.fuentes) || [])
+        .find((f) => f.id === nodo.fuente_id) : null;
+  seleccionarPanel({
+    tipo: "nodo", id: nodo.id, nombre: nodo.nombre, nodoTipo: nodo.tipo,
+    resumenLocal: fuente
+      ? numeroAgrupado(fuente.num_filas) + " filas tal cual" +
+        (fuente.aviso && fuente.aviso.total
+          ? " · ⚠ " + numeroAgrupado(fuente.aviso.total) +
+            (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan")
+          : "")
+      : "",
+    columnasLocales: fuente ? fuente.columnas : null,
+  }, modo || "vistazo", focoOrigen, { enfocarTitulo: Boolean(enfocarTitulo) });
+}
+
+function verDatosFuente(fuenteId, nombre, boton) {
+  const fuente = ((estado.proyecto && estado.proyecto.fuentes) || [])
+    .find((f) => f.id === fuenteId);
+  seleccionarPanel({
+    tipo: "fuente", id: fuenteId,
+    nombre: (fuente && fuente.nombre) || nombre || "la fuente",
+    resumenLocal: fuente
+      ? numeroAgrupado(fuente.num_filas) + " filas tal cual" +
+        (fuente.aviso && fuente.aviso.total
+          ? " · ⚠ " + numeroAgrupado(fuente.aviso.total) +
+            (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan")
+          : "")
+      : "",
+    columnasLocales: fuente ? fuente.columnas : null,
+  }, "amplio", boton, { enfocarTitulo: true });
+}
+
+function seleccionarSalidaPanel(salida, modo, focoOrigen) {
+  seleccionarPanel({
+    tipo: "salida", id: salida.id, nombre: salida.nombre,
+    resumenLocal: numeroAgrupado(salida.num_filas || 0) + " filas" +
+      (salida.total_filas_error
+        ? " · ⚠ " + numeroAgrupado(salida.total_filas_error) +
+          (salida.total_filas_error === 1
+            ? " fila con errores" : " filas con errores")
+        : ""),
+    columnasLocales: salida.esquema || null,
+  }, modo || "recogido", focoOrigen,
+  { enfocarTitulo: modo === "amplio" });
+}
+
+/* Al cambiar de etapa el panel se recoge (no tapa la página nueva sin
+   pedirlo) y recuerda qué había elegido en cada etapa. */
+function actualizarPanelPorEtapa(etapa) {
+  const visible = Boolean(estado.proyectoId) &&
+    ["llegada", "trabajo", "salida"].includes(etapa);
+  estado.panelEstado = "recogido";
+  if (visible) {
+    const clave = estado.panelSeleccionPorEtapa[etapa];
+    const entrada = clave ? estado.panelCache[clave] : null;
+    if (entrada && ETAPA_DE_SELECCION[entrada.seleccion.tipo] === etapa) {
+      estado.panelSeleccion = entrada.seleccion;
+      estado.panelConsulta = entrada.consulta;
+      estado.panelDatos = entrada.datos;
+      estado.panelError = entrada.error || "";
+    } else if (!estado.panelSeleccion ||
+        ETAPA_DE_SELECCION[estado.panelSeleccion.tipo] !== etapa) {
+      estado.panelSeleccion = null;
+      estado.panelConsulta = null;
+      estado.panelDatos = null;
+      estado.panelError = "";
     }
-    for (const boton of $("panel-contenido").querySelectorAll("[data-correcciones-panel]")) {
-      boton.addEventListener("click", () =>
-        anadirNodoTras(nodo, vista.correcciones[Number(boton.dataset.correccionesPanel)]));
+  }
+  pintarPanelDatos();
+  marcarSeleccionadosPanel();
+}
+
+/* Si lo elegido ya no existe (fuente o nodo borrados), se limpia. */
+function validarSeleccionPanel() {
+  const seleccion = estado.panelSeleccion;
+  if (!seleccion) return;
+  if (seleccion.tipo === "fuente" && estado.etapa === "llegada") {
+    const existe = ((estado.proyecto && estado.proyecto.fuentes) || [])
+      .some((f) => f.id === seleccion.id);
+    if (!existe) limpiarSeleccionPanel("fuente", seleccion.id);
+  }
+  if (seleccion.tipo === "nodo" && estado.etapa === "trabajo") {
+    const nodo = nodoDe(seleccion.id);
+    if (!nodo) limpiarSeleccionPanel("nodo", seleccion.id);
+    else seleccion.nombre = nodo.nombre;
+  }
+}
+
+function limpiarSeleccionPanel(tipo, id) {
+  const clave = tipo + ":" + id;
+  delete estado.panelCache[clave];
+  const etapa = ETAPA_DE_SELECCION[tipo];
+  if (estado.panelSeleccionPorEtapa[etapa] === clave) {
+    delete estado.panelSeleccionPorEtapa[etapa];
+  }
+  if (estado.panelSeleccion && claveSeleccionPanel(estado.panelSeleccion) === clave) {
+    estado.panelSeleccion = null;
+    estado.panelConsulta = null;
+    estado.panelDatos = null;
+    estado.panelError = "";
+    estado.panelEstado = "recogido";
+    estado.panelToken += 1;
+    estado.panelCargando = false;
+  }
+  pintarPanelDatos();
+  marcarSeleccionadosPanel();
+}
+
+function reiniciarPanelDatos() {
+  estado.panelCache = {};
+  estado.panelSeleccionPorEtapa = {};
+  estado.panelSeleccion = null;
+  estado.panelConsulta = null;
+  estado.panelDatos = null;
+  estado.panelError = "";
+  estado.panelEstado = "recogido";
+  estado.panelToken += 1;
+  estado.panelCargando = false;
+  estado.panelFocoOrigen = null;
+  pintarPanelDatos();
+}
+
+/* Tras guardar un paso o recargar una fuente, el panel se pone al día. */
+function refrescarPanelSiEs(tipo, id, nombreNuevo) {
+  const clave = tipo + ":" + id;
+  const entrada = estado.panelCache[clave];
+  if (!entrada) return;
+  if (nombreNuevo) entrada.seleccion.nombre = nombreNuevo;
+  if (estado.panelSeleccion &&
+      claveSeleccionPanel(estado.panelSeleccion) === clave) {
+    cargarDatosPanel();
+  }
+}
+
+function cambiarEstadoPanel(nuevo, opciones) {
+  const opts = opciones || {};
+  const anterior = estado.panelEstado;
+  estado.panelEstado = nuevo;
+  pintarPanelDatos();
+  if (opts.enfocar === "ver") $("panel-datos-ver").focus({ preventScroll: true });
+  else if (opts.enfocar === "titulo") {
+    $("panel-datos-titulo").focus({ preventScroll: true });
+  }
+  if (nuevo !== "recogido" && nuevo !== anterior && opts.cargar !== false &&
+      estado.panelSeleccion) {
+    cargarDatosPanel();
+  }
+}
+
+/* Escape y Cerrar: bajar un nivel, nunca desaparecer. Al recoger, el foco
+   vuelve a donde estaba (el nodo, el botón «Ver datos»…). */
+function bajarNivelPanel(devolverFocoOrigen) {
+  if (estado.panelEstado === "amplio") cambiarEstadoPanel("vistazo");
+  else if (estado.panelEstado === "vistazo") {
+    cambiarEstadoPanel("recogido", { cargar: false });
+    if (devolverFocoOrigen) {
+      const origen = resolverFocoOrigenPanel();
+      if (origen) origen.focus({ preventScroll: true });
+      else $("panel-datos-ver").focus({ preventScroll: true });
+    }
+  }
+}
+function cerrarPanel(devolverFoco) { bajarNivelPanel(devolverFoco); }
+
+function resolverFocoOrigenPanel() {
+  const guardado = estado.panelFocoOrigen;
+  if (guardado && document.contains(guardado)) return guardado;
+  const seleccion = estado.panelSeleccion;
+  if (!seleccion) return null;
+  if (seleccion.tipo === "nodo") {
+    return document.querySelector('[data-nodo="' + seleccion.id + '"]');
+  }
+  if (seleccion.tipo === "fuente") {
+    return document.querySelector('[data-ver-fuente="' + seleccion.id + '"]');
+  }
+  return document.querySelector('[data-ver-salida="' + seleccion.id + '"]');
+}
+
+function marcarSeleccionadosPanel() {
+  const seleccion = estado.panelSeleccion;
+  document.querySelectorAll(".nodo").forEach((elemento) => {
+    elemento.classList.toggle("seleccionado", Boolean(seleccion) &&
+      seleccion.tipo === "nodo" && seleccion.id === elemento.dataset.nodo);
+  });
+  document.querySelectorAll("[data-fuente]").forEach((tarjeta) => {
+    tarjeta.classList.toggle("seleccionada-panel", Boolean(seleccion) &&
+      seleccion.tipo === "fuente" && seleccion.id === tarjeta.dataset.fuente);
+  });
+  document.querySelectorAll("[data-salida-tarjeta]").forEach((tarjeta) => {
+    tarjeta.classList.toggle("seleccionada-panel", Boolean(seleccion) &&
+      seleccion.tipo === "salida" &&
+      seleccion.id === tarjeta.dataset.salidaTarjeta);
+  });
+}
+
+/* ---------- Carga de datos del panel ---------- */
+
+function rutaDatosPanel(seleccion) {
+  const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId);
+  if (seleccion.tipo === "fuente") {
+    return base + "/fuentes/" + encodeURIComponent(seleccion.id) + "/filas";
+  }
+  if (seleccion.tipo === "nodo") {
+    return base + "/nodos/" + encodeURIComponent(seleccion.id) + "/vista-previa";
+  }
+  return base + "/salidas/" + encodeURIComponent(seleccion.id);
+}
+
+/* Contrato del servidor, con red de seguridad si falta algún campo. */
+function normalizarDatosPanel(datos, seleccion) {
+  const consulta = estado.panelConsulta;
+  const columnas = datos.columnas || seleccion.columnasLocales || [];
+  let filasPanel = datos.filas_panel;
+  if (!Array.isArray(filasPanel)) {
+    filasPanel = (datos.filas || []).map((fila, indice) => ({
+      numero: (datos.desde || 0) + indice + 1, valores: fila,
+      es_error: false, columnas_malas: [], motivo: "",
+    }));
+  }
+  const total = datos.total !== undefined ? datos.total : filasPanel.length;
+  const limite = estado.panelEstado === "amplio" ? consulta.tamano : 15;
+  const totalErrores = datos.total_filas_error || 0;
+  return {
+    nombre: datos.nombre || seleccion.nombre,
+    origen: datos.origen || "",
+    estadoDatos: datos.estado_datos || null,
+    columnas: columnas,
+    filasPanel: filasPanel,
+    total: total,
+    totalGeneral: datos.total_general !== undefined ? datos.total_general : total,
+    totalFilasError: totalErrores,
+    totalFilasErrorGeneral: datos.total_filas_error_general !== undefined
+      ? datos.total_filas_error_general : totalErrores,
+    desde: datos.desde || 0,
+    mostrando: datos.mostrando !== undefined
+      ? datos.mostrando : filasPanel.length,
+    pagina: datos.pagina || consulta.pagina,
+    paginas: datos.paginas || Math.max(1, Math.ceil(total / limite)),
+    totales: datos.totales || null,
+    avisos: datos.avisos || [],
+    sugerencias: datos.sugerencias || [],
+    correcciones: datos.correcciones || [],
+    descartadas: datos.descartadas || 0,
+  };
+}
+
+async function cargarDatosPanel(opciones) {
+  const seleccion = estado.panelSeleccion;
+  if (!seleccion || !estado.proyectoId) return;
+  const consulta = estado.panelConsulta;
+  const token = (estado.panelToken += 1);
+  estado.panelCargando = true;
+  estado.panelError = "";
+  pintarPanelDatos();
+  const amplio = estado.panelEstado === "amplio";
+  const parametros = new URLSearchParams();
+  parametros.set("limite", String(amplio ? consulta.tamano : 15));
+  parametros.set("desde",
+    String(amplio ? (consulta.pagina - 1) * consulta.tamano : 0));
+  if (consulta.buscar.trim()) parametros.set("buscar", consulta.buscar.trim());
+  if (consulta.soloErrores) parametros.set("solo_errores", "1");
+  if (consulta.ordenar) {
+    parametros.set("ordenar", consulta.ordenar);
+    parametros.set("direccion", consulta.direccion);
+  }
+  if (consulta.columnaTotal) parametros.set("columna_total", consulta.columnaTotal);
+  try {
+    const respuesta = await api(rutaDatosPanel(seleccion) + "?" + parametros);
+    if (token !== estado.panelToken) return; /* llegó una petición más nueva */
+    const datos = normalizarDatosPanel(respuesta || {}, seleccion);
+    const entrada = estado.panelCache[claveSeleccionPanel(seleccion)];
+    if (entrada) { entrada.datos = datos; entrada.error = ""; }
+    estado.panelDatos = datos;
+    seleccion.nombre = datos.nombre;
+    estado.panelCargando = false;
+    /* Columna de totales por defecto: primera numérica o primera. Si el
+       servidor no trajo totales de esa columna, se piden una sola vez. */
+    let pedirOtraVez = false;
+    if (datos.columnas.length &&
+        !datos.columnas.some((c) => c.nombre === consulta.columnaTotal)) {
+      consulta.columnaTotal =
+        consultaPanelPorDefecto(datos.columnas).columnaTotal;
+      pedirOtraVez = estado.panelEstado === "amplio";
+    } else if (estado.panelEstado === "amplio" && consulta.columnaTotal &&
+        (!datos.totales || datos.totales.columna !== consulta.columnaTotal)) {
+      pedirOtraVez = true;
+    }
+    if (estado.panelEstado === "amplio" && consulta.pagina > datos.paginas) {
+      consulta.pagina = datos.paginas;
+      if (!datos.mostrando && datos.total > 0) pedirOtraVez = true;
+    }
+    pintarPanelDatos();
+    if (pedirOtraVez && !(opciones && opciones.interno)) {
+      cargarDatosPanel({ interno: true });
     }
   } catch (error) {
-    $("panel-contador").textContent = "";
-    $("panel-contenido").innerHTML = '<div class="error-caja">' +
-      escapar(error.message) + "</div>";
+    if (token !== estado.panelToken) return;
+    estado.panelCargando = false;
+    estado.panelError = error.message;
+    const entrada = estado.panelCache[claveSeleccionPanel(seleccion)];
+    if (entrada) entrada.error = error.message;
+    pintarPanelDatos();
   }
 }
-function cerrarPanel(devolverFoco) {
-  $("panel-nodo").classList.remove("visible");
-  if (devolverFoco && estado.nodoPanel) {
-    const elemento = document.querySelector(
-      '[data-nodo="' + estado.nodoPanel.id + '"]');
-    if (elemento) elemento.focus();
+
+/* ---------- Formato español de valores ---------- */
+
+function formatearNumeroPanel(valor, columna) {
+  const texto = String(valor);
+  let decimales = 0;
+  if (/^-?\d+\.\d+$/.test(texto)) decimales = texto.split(".")[1].length;
+  else if (typeof valor === "number" && !Number.isInteger(valor)) {
+    decimales = Math.min(10, (texto.split(".")[1] || "").length);
+  }
+  /* Una columna «número» se lee como importe: 120,50 y 1.240,00. Si el
+     valor trae más decimales, se conservan todos. */
+  const minimo = columna && columna.tipo === "numero"
+    ? Math.max(2, decimales) : decimales;
+  return new Intl.NumberFormat("es-ES", {
+    minimumFractionDigits: minimo,
+    maximumFractionDigits: Math.max(minimo, decimales),
+  }).format(Number(valor));
+}
+
+function formatearValorPanel(valor, columna, esMala) {
+  if (valor === null || valor === undefined || valor === "") return "—";
+  if (esMala) return String(valor); /* el error se ve tal cual llegó */
+  const tipo = columna ? columna.tipo : "";
+  if (valor === true || (tipo === "si_no" &&
+      (valor === 1 || valor === "sí" || valor === "si"))) return "sí";
+  if (valor === false || (tipo === "si_no" &&
+      (valor === 0 || valor === "no"))) return "no";
+  if (typeof valor === "number" && Number.isFinite(valor)) {
+    return formatearNumeroPanel(valor, columna);
+  }
+  if (esColumnaNumerica(columna) && typeof valor === "string" &&
+      /^-?\d+(\.\d+)?$/.test(valor.trim())) {
+    return formatearNumeroPanel(valor.trim(), columna);
+  }
+  if (typeof valor === "string" && (tipo === "fecha" || tipo === "fecha_hora")) {
+    const conZona = /(Z|[+-]\d{2}:?\d{2})$/.test(valor.trim());
+    if (conZona) {
+      const fecha = new Date(valor);
+      if (!isNaN(fecha)) {
+        return fecha.toLocaleString("es-ES", {
+          timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit",
+          year: "numeric",
+          ...(tipo === "fecha_hora"
+            ? { hour: "2-digit", minute: "2-digit" } : {}),
+        }).replace(",", "");
+      }
+    }
+    const partes = valor.trim().match(
+      /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+    if (partes) {
+      const base = partes[3] + "/" + partes[2] + "/" + partes[1];
+      return tipo === "fecha_hora" && partes[4]
+        ? base + " " + partes[4] + ":" + partes[5] : base;
+    }
+  }
+  if (tipo === "hora" && typeof valor === "string") {
+    const hora = valor.trim().match(/^(\d{2}):(\d{2})/);
+    if (hora) return hora[1] + ":" + hora[2];
+  }
+  if (typeof valor === "object") return JSON.stringify(valor);
+  return String(valor);
+}
+
+/* ---------- Pintado del panel ---------- */
+
+function textoContadorPanel() {
+  const datos = estado.panelDatos;
+  const consulta = estado.panelConsulta;
+  if (estado.panelError) return "No se han podido cargar los datos.";
+  if (!datos) return estado.panelCargando ? "Cargando…" : "";
+  let texto;
+  if (!datos.mostrando) {
+    texto = "Viendo 0 de " + numeroAgrupado(datos.total) + " filas";
+  } else {
+    texto = "Viendo " + numeroAgrupado(datos.desde + 1) + "–" +
+      numeroAgrupado(datos.desde + datos.mostrando) + " de " +
+      numeroAgrupado(datos.total) + " filas";
+  }
+  if (consulta && (consulta.buscar.trim() || consulta.soloErrores)) {
+    texto += consulta.buscar.trim()
+      ? (consulta.soloErrores
+          ? " que coinciden y tienen errores" : " que coinciden")
+      : " con errores";
+    texto += " · " + numeroAgrupado(datos.totalGeneral) + " en total";
+  }
+  if (datos.descartadas) {
+    texto += " · " + numeroAgrupado(datos.descartadas) + " descartadas";
+  }
+  if (estado.panelCargando) texto += " · actualizando…";
+  return texto;
+}
+
+function resumenBarraPanel() {
+  const seleccion = estado.panelSeleccion;
+  if (!seleccion) {
+    return 'Panel de datos <span class="suave">· elige una fuente, un nodo ' +
+      "o una salida y sus filas se verán aquí abajo</span>";
+  }
+  const datos = estado.panelDatos;
+  let texto = escapar(seleccion.nombre);
+  if (datos) {
+    texto += ' <span class="suave">· ' + numeroAgrupado(datos.totalGeneral) +
+      (datos.totalGeneral === 1 ? " fila" : " filas");
+    if (datos.totalFilasErrorGeneral > 0) {
+      texto += " · ⚠ " + numeroAgrupado(datos.totalFilasErrorGeneral) +
+        (datos.totalFilasErrorGeneral === 1
+          ? " fila con errores" : " filas con errores");
+    }
+    if (datos.estadoDatos && datos.estadoDatos.etiqueta) {
+      texto += " · " + escapar(datos.estadoDatos.etiqueta);
+    }
+    texto += "</span>";
+  } else if (seleccion.resumenLocal) {
+    texto += ' <span class="suave">· ' + escapar(seleccion.resumenLocal) + "</span>";
+  }
+  const consulta = estado.panelConsulta;
+  if (consulta && (consulta.buscar.trim() || consulta.soloErrores)) {
+    texto += ' <span class="suave">· con búsqueda o filtro activo</span>';
+  }
+  return texto;
+}
+
+function pintarPanelDatos() {
+  const panel = $("panel-datos");
+  if (!panel) return;
+  const visible = Boolean(estado.proyectoId) &&
+    ["llegada", "trabajo", "salida"].includes(estado.etapa);
+  panel.hidden = !visible;
+  document.body.classList.toggle("con-panel-datos", visible);
+  if (!visible) {
+    document.body.style.paddingBottom = "";
+    return;
+  }
+  panel.className = "panel-datos " + estado.panelEstado;
+  panel.setAttribute("aria-busy", String(estado.panelCargando));
+  aplicarAlturaPanel();
+  const seleccion = estado.panelSeleccion;
+  const datos = estado.panelDatos;
+  const consulta = estado.panelConsulta;
+
+  $("panel-datos-resumen").innerHTML = resumenBarraPanel();
+  const botonVer = $("panel-datos-ver");
+  botonVer.disabled = !seleccion;
+  botonVer.setAttribute("aria-label", seleccion
+    ? "Ver datos de " + seleccion.nombre + " en vistazo"
+    : "Ver datos: primero elige una fuente, un nodo o una salida");
+
+  $("panel-datos-titulo").textContent = seleccion
+    ? "Datos de " + (datos ? datos.nombre : seleccion.nombre) : "Datos";
+  $("panel-datos-origen").textContent = datos && datos.origen ? datos.origen : "";
+  const distintivo = $("panel-datos-estado");
+  const estadoDatos = datos ? datos.estadoDatos : null;
+  if (estadoDatos && estadoDatos.etiqueta) {
+    let etiqueta = estadoDatos.etiqueta;
+    if (estadoDatos.ejecutado_en && !/\d{1,2}:\d{2}/.test(etiqueta) &&
+        /ejecutado/i.test(estadoDatos.codigo || etiqueta)) {
+      const cuando = new Date(estadoDatos.ejecutado_en);
+      if (!isNaN(cuando)) {
+        etiqueta += " · " + cuando.toLocaleTimeString("es-ES", {
+          timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
+      }
+    }
+    if (estadoDatos.cambios_sin_ejecutar &&
+        !/sin ejecutar/i.test(etiqueta)) {
+      etiqueta += " · cambios sin ejecutar";
+    }
+    distintivo.textContent = etiqueta;
+    distintivo.className = "distintivo " + (
+      estadoDatos.cambios_sin_ejecutar ||
+      /cambios|muestra/i.test(estadoDatos.codigo || etiqueta)
+        ? "estado-aviso"
+        : /error/i.test(estadoDatos.codigo || etiqueta)
+          ? "estado-error" : "estado-ok");
+    distintivo.hidden = false;
+  } else distintivo.hidden = true;
+  $("panel-datos-contador").textContent = textoContadorPanel();
+  const errores = $("panel-datos-errores");
+  const numErrores = datos
+    ? (consulta && consulta.buscar.trim()
+        ? datos.totalFilasError : datos.totalFilasErrorGeneral) : 0;
+  if (numErrores > 0 && !(consulta && consulta.soloErrores)) {
+    errores.textContent = "⚠ " + numeroAgrupado(numErrores) +
+      (numErrores === 1 ? " fila con errores" : " filas con errores");
+    errores.hidden = false;
+  } else errores.hidden = true;
+
+  const nodo = seleccion && seleccion.tipo === "nodo"
+    ? nodoDe(seleccion.id) : null;
+  $("panel-datos-editar").hidden = !(nodo && nodo.tipo !== "fuente");
+
+  const conmutador = $("panel-datos-conmutador");
+  const hayErrores = (datos && datos.totalFilasErrorGeneral > 0) ||
+    Boolean(consulta && consulta.soloErrores);
+  conmutador.hidden = !hayErrores;
+  $("panel-datos-todas").setAttribute("aria-pressed",
+    String(!(consulta && consulta.soloErrores)));
+  const botonSolo = $("panel-datos-solo-errores");
+  botonSolo.setAttribute("aria-pressed",
+    String(Boolean(consulta && consulta.soloErrores)));
+  botonSolo.textContent = "Solo filas con errores" +
+    (datos ? " (" + numeroAgrupado(datos.totalFilasError) + ")" : "");
+
+  const buscador = $("panel-datos-buscar");
+  if (document.activeElement !== buscador) {
+    buscador.value = consulta ? consulta.buscar : "";
+  }
+  $("panel-datos-limpiar").hidden = !(consulta && consulta.buscar);
+
+  const botonAmpliar = $("panel-datos-ampliar");
+  if (estado.panelEstado === "amplio") {
+    botonAmpliar.innerHTML = 'Recoger <span aria-hidden="true">▾</span>';
+    botonAmpliar.setAttribute("aria-label",
+      "Recoger el panel de datos a vistazo");
+  } else {
+    botonAmpliar.innerHTML = 'Ampliar <span aria-hidden="true">⤢</span>';
+    botonAmpliar.setAttribute("aria-label",
+      "Ampliar el panel de datos a casi toda la ventana");
+  }
+
+  pintarCuerpoPanel();
+  pintarPiePanel();
+  actualizarPaddingCuerpo();
+  actualizarAriaAlturaPanel();
+}
+
+function textoVacioPanel() {
+  const consulta = estado.panelConsulta;
+  if (consulta && consulta.buscar.trim()) {
+    return "Ninguna fila coincide con «" + consulta.buscar.trim() +
+      "». Prueba con otro texto o limpia la búsqueda.";
+  }
+  if (consulta && consulta.soloErrores) {
+    return "No hay filas con errores. Todo encaja.";
+  }
+  return "Todavía no hay filas que mostrar.";
+}
+
+function tablaPanelHtml() {
+  const datos = estado.panelDatos;
+  const consulta = estado.panelConsulta;
+  const columnas = datos.columnas;
+  const hayMotivo = datos.filasPanel.some((fila) =>
+    fila.es_error && fila.motivo);
+  let html = '<div class="tabla-panel-envoltura" id="panel-datos-tabla" ' +
+    'tabindex="0" role="region" aria-label="Tabla de datos de ' +
+    escapar(datos.nombre) + '"><table class="datos tabla-panel">' +
+    '<caption class="solo-lector">Datos de ' + escapar(datos.nombre) + ". " +
+    escapar(textoContadorPanel()) + "</caption><thead><tr>" +
+    '<th scope="col" class="numero" aria-label="Número de fila">#</th>';
+  for (const columna of columnas) {
+    const ordenada = consulta && consulta.ordenar === columna.nombre;
+    const direccion = ordenada ? consulta.direccion : "";
+    html += '<th scope="col"' + (esColumnaNumerica(columna) ? ' class="numerica"' : "") +
+      ' aria-sort="' + (ordenada
+        ? (direccion === "desc" ? "descending" : "ascending") : "none") + '">' +
+      '<button type="button" class="ordenar" data-ordenar="' +
+      escapar(columna.nombre) + '">' +
+      '<span class="solo-lector">Ordenar por </span>' +
+      "<span>" + escapar(columna.nombre) + "</span>" +
+      (columna.tipo
+        ? '<span class="tipo">' + escapar(nombreTipo(columna.tipo)) + "</span>" : "") +
+      (columna.con_aviso
+        ? '<span class="aviso-columna" aria-hidden="true">⚠</span>' : "") +
+      '<span class="flecha-orden" aria-hidden="true">' +
+      (ordenada ? (direccion === "desc" ? "↓" : "↑") : "↕") + "</span>" +
+      '<span class="solo-lector">' +
+      (columna.con_aviso ? ", con valores que no encajan" : "") +
+      (ordenada
+        ? ". Ahora ordenada de " +
+          (direccion === "desc" ? "mayor a menor" : "menor a mayor") +
+          "; pulsa para cambiar el orden"
+        : "; pulsa para ordenar de menor a mayor") +
+      "</span></button></th>";
+  }
+  if (hayMotivo) html += '<th scope="col">Motivo</th>';
+  html += "</tr></thead><tbody>";
+  if (!datos.filasPanel.length) {
+    html += '<tr><td colspan="' + (columnas.length + 1 + (hayMotivo ? 1 : 0)) +
+      '">' + escapar(textoVacioPanel()) +
+      (consulta && consulta.buscar.trim()
+        ? ' <button type="button" class="boton secundario" ' +
+          'id="panel-datos-limpiar-vacio">Limpiar la búsqueda</button>' : "") +
+      "</td></tr>";
+  }
+  for (const fila of datos.filasPanel) {
+    const malas = fila.columnas_malas || [];
+    html += '<tr' + (fila.es_error ? ' class="fila-error"' : "") + ">" +
+      '<th scope="row" class="numero">' + numeroAgrupado(fila.numero) +
+      (fila.es_error
+        ? '<span class="solo-lector"> (fila con error' +
+          (fila.motivo ? ": " + escapar(fila.motivo) : "") + ")</span>" : "") +
+      "</th>";
+    for (let indice = 0; indice < columnas.length; indice += 1) {
+      const columna = columnas[indice];
+      const valor = Array.isArray(fila.valores)
+        ? fila.valores[indice]
+        : (fila.valores ? fila.valores[columna.nombre] : undefined);
+      const esMala = malas.includes(columna.nombre);
+      const numerica = esColumnaNumerica(columna) ||
+        typeof valor === "number";
+      html += "<td" + (esMala ? ' class="mala' : ' class="') +
+        (numerica ? " numerica" : "") + '">' +
+        (esMala ? '<span aria-hidden="true">⚠ </span>' : "") +
+        escapar(formatearValorPanel(valor, columna, esMala)) + "</td>";
+    }
+    if (hayMotivo) {
+      html += '<td class="' + (fila.es_error ? "mala" : "") + '">' +
+        (fila.es_error && fila.motivo ? escapar(fila.motivo) : "—") + "</td>";
+    }
+    html += "</tr>";
+  }
+  return html + "</tbody></table></div>";
+}
+
+function pintarCuerpoPanel() {
+  const cuerpo = $("panel-datos-cuerpo");
+  const seleccion = estado.panelSeleccion;
+  const datos = estado.panelDatos;
+  const tablaAnterior = $("panel-datos-tabla");
+  const scrollArriba = tablaAnterior ? tablaAnterior.scrollTop : 0;
+  const scrollIzquierda = tablaAnterior ? tablaAnterior.scrollLeft : 0;
+  const extrasAnterior = cuerpo.querySelector(".panel-datos-extras");
+  if (extrasAnterior && estado.panelExtrasAbierto === null) {
+    estado.panelExtrasAbierto = extrasAnterior.open;
+  }
+  let html = "";
+  if (!seleccion) {
+    html = '<div class="panel-datos-estado">Elige una fuente, un nodo o una ' +
+      "salida y sus filas se verán aquí abajo.</div>";
+  } else if (estado.panelError) {
+    html = '<div class="error-caja" role="alert">No se han podido cargar ' +
+      "los datos de «" + escapar(seleccion.nombre) + "»: " +
+      escapar(estado.panelError) + "</div>" +
+      '<div class="fila-botones" style="margin-top:0">' +
+      '<button type="button" class="boton secundario" id="panel-datos-reintentar">' +
+      "Reintentar</button></div>";
+  } else if (!datos) {
+    html = '<div class="panel-datos-estado" role="status">' +
+      (estado.panelCargando
+        ? "Cargando los datos de «" + escapar(seleccion.nombre) + "»…"
+        : "Pulsa «Ver datos» para cargar las filas de «" +
+          escapar(seleccion.nombre) + "».") + "</div>";
+  } else {
+    html = tablaPanelHtml();
+    if (estado.panelEstado === "vistazo" && datos.total > 0) {
+      const consulta = estado.panelConsulta;
+      const matiz = consulta && consulta.buscar.trim()
+        ? " que coinciden" : (consulta && consulta.soloErrores
+            ? " con errores" : "");
+      html += '<button type="button" class="boton secundario panel-datos-ver-todas" ' +
+        'id="panel-datos-ver-todas">Ver las ' + numeroAgrupado(datos.total) +
+        (datos.total === 1 ? " fila" : " filas") + matiz +
+        ' <span aria-hidden="true">▴</span></button>';
+    }
+    const numExtras = (datos.avisos || []).length +
+      (datos.sugerencias || []).length + (datos.correcciones || []).length;
+    if (numExtras > 0) {
+      const abierto = estado.panelExtrasAbierto !== null
+        ? estado.panelExtrasAbierto : estado.panelEstado === "amplio";
+      html += '<details class="panel-datos-extras"' + (abierto ? " open" : "") +
+        "><summary>Avisos y siguientes pasos (" + numExtras + ")</summary>" +
+        (datos.avisos || []).map((aviso) =>
+          '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("") +
+        htmlBotonesAccion(datos.correcciones, "correcciones-panel",
+          "Corregir con un clic (desde la salida de errores)") +
+        htmlBotonesAccion(datos.sugerencias, "sugerencias-panel",
+          "¿Qué quieres hacer ahora?") +
+        "</details>";
+    }
+  }
+  cuerpo.innerHTML = html;
+  const tabla = $("panel-datos-tabla");
+  if (tabla) {
+    tabla.scrollTop = scrollArriba;
+    tabla.scrollLeft = scrollIzquierda;
+  }
+  cuerpo.querySelectorAll("[data-ordenar]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const consulta = estado.panelConsulta;
+      const columna = boton.dataset.ordenar;
+      if (consulta.ordenar !== columna) {
+        consulta.ordenar = columna;
+        consulta.direccion = "asc";
+      } else if (consulta.direccion === "asc") {
+        consulta.direccion = "desc";
+      } else {
+        consulta.ordenar = "";
+        consulta.direccion = "asc";
+      }
+      consulta.pagina = 1;
+      estado.panelOrdenPendienteFoco = columna;
+      anunciar(consulta.ordenar
+        ? "Ordenado por " + columna + " de " +
+          (consulta.direccion === "desc" ? "mayor a menor." : "menor a mayor.")
+        : "Sin orden: las filas vuelven a su orden de llegada.");
+      cargarDatosPanel();
+    }));
+  const verTodas = $("panel-datos-ver-todas");
+  if (verTodas) {
+    verTodas.addEventListener("click", () =>
+      cambiarEstadoPanel("amplio", { enfocar: "titulo" }));
+  }
+  const reintentar = $("panel-datos-reintentar");
+  if (reintentar) reintentar.addEventListener("click", () => cargarDatosPanel());
+  const limpiarVacio = $("panel-datos-limpiar-vacio");
+  if (limpiarVacio) {
+    limpiarVacio.addEventListener("click", () => limpiarBusquedaPanel(true));
+  }
+  const extras = cuerpo.querySelector(".panel-datos-extras");
+  if (extras) {
+    extras.addEventListener("toggle", () => {
+      estado.panelExtrasAbierto = extras.open;
+    });
+  }
+  const nodo = seleccion && seleccion.tipo === "nodo"
+    ? nodoDe(seleccion.id) : null;
+  if (nodo && datos) {
+    cuerpo.querySelectorAll("[data-sugerencias-panel]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        anadirNodoTras(nodo, datos.sugerencias[Number(boton.dataset.sugerenciasPanel)])));
+    cuerpo.querySelectorAll("[data-correcciones-panel]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        anadirNodoTras(nodo, datos.correcciones[Number(boton.dataset.correccionesPanel)])));
+  }
+  if (estado.panelOrdenPendienteFoco && !estado.panelCargando) {
+    if (document.activeElement === document.body) {
+      const boton = cuerpo.querySelector('[data-ordenar="' +
+        CSS.escape(estado.panelOrdenPendienteFoco) + '"]');
+      if (boton) boton.focus({ preventScroll: true });
+    }
+    estado.panelOrdenPendienteFoco = null;
   }
 }
-$("panel-cerrar").addEventListener("click", () => cerrarPanel(true));
+
+function pintarPiePanel() {
+  const datos = estado.panelDatos;
+  const consulta = estado.panelConsulta;
+  if (!consulta) return;
+  $("panel-datos-tamano").value = String(consulta.tamano);
+  const pagina = datos ? datos.pagina : consulta.pagina;
+  const paginas = datos ? datos.paginas : 1;
+  $("panel-datos-pagina-texto").textContent =
+    "Página " + numeroAgrupado(pagina) + " de " + numeroAgrupado(paginas);
+  $("panel-datos-anterior").disabled = estado.panelCargando || pagina <= 1;
+  $("panel-datos-siguiente").disabled = estado.panelCargando || pagina >= paginas;
+  const ir = $("panel-datos-ir");
+  ir.max = String(paginas);
+  ir.placeholder = String(pagina);
+  const columnas = datos ? datos.columnas
+    : ((estado.panelSeleccion && estado.panelSeleccion.columnasLocales) || []);
+  const selector = $("panel-datos-columna-total");
+  const firma = columnas.map((c) => c.nombre).join("\n");
+  if (selector.dataset.firma !== firma) {
+    selector.dataset.firma = firma;
+    selector.innerHTML = columnas.length
+      ? columnas.map((c) => '<option value="' + escapar(c.nombre) + '">' +
+          escapar(c.nombre) + " (" + escapar(nombreTipo(c.tipo)) + ")</option>"
+        ).join("")
+      : '<option value="">Sin columnas</option>';
+  }
+  if (consulta.columnaTotal) selector.value = consulta.columnaTotal;
+  const texto = $("panel-datos-totales-texto");
+  const totales = datos ? datos.totales : null;
+  if (!totales) {
+    texto.textContent = estado.panelCargando ? "Calculando totales…" : "";
+    return;
+  }
+  const columna = columnas.find((c) => c.nombre === totales.columna) ||
+    { nombre: totales.columna, tipo: "numero" };
+  const alcance = consulta.buscar.trim() || consulta.soloErrores
+    ? "En las filas que coinciden: " : "En todas las filas: ";
+  const deOtra = totales.columna !== consulta.columnaTotal
+    ? "de «" + totales.columna + "» " : "";
+  texto.textContent = alcance + deOtra +
+    "cuenta " + numeroAgrupado(totales.cuenta || 0) +
+    " · suma " + (totales.suma === null || totales.suma === undefined
+      ? "—" : formatearNumeroPanel(totales.suma, columna)) +
+    " · media " + (totales.media === null || totales.media === undefined
+      ? "—" : new Intl.NumberFormat("es-ES", {
+          minimumFractionDigits: 2, maximumFractionDigits: 4,
+        }).format(Number(totales.media)));
+}
+
+/* ---------- Altura del panel: arrastrar, teclado y memoria ---------- */
+
+const alturaMaximaPanel = () =>
+  Math.max(180, Math.floor(window.innerHeight * 0.92));
+const limitarAlturaPanel = (px) =>
+  Math.min(alturaMaximaPanel(), Math.max(160, Math.round(px)));
+
+function aplicarAlturaPanel() {
+  const panel = $("panel-datos");
+  if (estado.panelEstado === "recogido") {
+    panel.style.height = "";
+    return;
+  }
+  const guardada = estado.panelAlturas[estado.panelEstado];
+  panel.style.height = guardada ? limitarAlturaPanel(guardada) + "px" : "";
+}
+function actualizarAriaAlturaPanel() {
+  const panel = $("panel-datos");
+  if (panel.hidden || !window.innerHeight) return;
+  $("panel-datos-asa").setAttribute("aria-valuenow",
+    String(Math.round(panel.offsetHeight / window.innerHeight * 100)));
+}
+function actualizarPaddingCuerpo() {
+  const panel = $("panel-datos");
+  if (panel.hidden) return;
+  document.body.style.paddingBottom = estado.panelEstado === "recogido"
+    ? (panel.offsetHeight + 12) + "px" : "64px";
+}
+function fijarAlturaPanel(px, guardar) {
+  const panel = $("panel-datos");
+  const altura = limitarAlturaPanel(px);
+  panel.style.height = altura + "px";
+  if (guardar && estado.panelEstado !== "recogido") {
+    estado.panelAlturas[estado.panelEstado] = altura;
+    guardarAlturaPanel();
+  }
+  actualizarAriaAlturaPanel();
+}
+
+function limpiarBusquedaPanel(enfocarBuscador) {
+  const consulta = estado.panelConsulta;
+  if (!consulta) return;
+  clearTimeout(estado.panelTemporizadorBuscar);
+  consulta.buscar = "";
+  consulta.pagina = 1;
+  $("panel-datos-buscar").value = "";
+  $("panel-datos-limpiar").hidden = true;
+  if (enfocarBuscador) $("panel-datos-buscar").focus({ preventScroll: true });
+  cargarDatosPanel();
+}
+
+/* Controles del panel. La cabecera y el pie son fijos en el HTML: al
+   repintar no se pierde el foco del buscador ni de los selectores. */
+$("panel-datos-ver").addEventListener("click", () =>
+  cambiarEstadoPanel("vistazo", { enfocar: "titulo" }));
+$("panel-datos-ampliar").addEventListener("click", () =>
+  cambiarEstadoPanel(estado.panelEstado === "amplio" ? "vistazo" : "amplio"));
+$("panel-datos-cerrar").addEventListener("click", () =>
+  cambiarEstadoPanel("recogido", { cargar: false, enfocar: "ver" }));
+$("panel-datos-editar").addEventListener("click", () => {
+  const seleccion = estado.panelSeleccion;
+  const nodo = seleccion && seleccion.tipo === "nodo"
+    ? nodoDe(seleccion.id) : null;
+  if (nodo && nodo.tipo !== "fuente") abrirEditor(nodo);
+});
+$("panel-datos-todas").addEventListener("click", () => {
+  if (!estado.panelConsulta || !estado.panelConsulta.soloErrores) return;
+  estado.panelConsulta.soloErrores = false;
+  estado.panelConsulta.pagina = 1;
+  cargarDatosPanel();
+});
+$("panel-datos-solo-errores").addEventListener("click", () => {
+  if (!estado.panelConsulta || estado.panelConsulta.soloErrores) return;
+  estado.panelConsulta.soloErrores = true;
+  estado.panelConsulta.pagina = 1;
+  cargarDatosPanel();
+});
+$("panel-datos-buscar").addEventListener("input", (evento) => {
+  const consulta = estado.panelConsulta;
+  if (!consulta) return;
+  consulta.buscar = evento.target.value;
+  consulta.pagina = 1;
+  $("panel-datos-limpiar").hidden = !consulta.buscar;
+  clearTimeout(estado.panelTemporizadorBuscar);
+  estado.panelTemporizadorBuscar = setTimeout(() => cargarDatosPanel(), 350);
+});
+$("panel-datos-buscar-form").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  clearTimeout(estado.panelTemporizadorBuscar);
+  if (estado.panelConsulta) estado.panelConsulta.pagina = 1;
+  cargarDatosPanel();
+});
+$("panel-datos-limpiar").addEventListener("click", () =>
+  limpiarBusquedaPanel(true));
+$("panel-datos-tamano").addEventListener("change", (evento) => {
+  if (!estado.panelConsulta) return;
+  estado.panelConsulta.tamano = Number(evento.target.value) || 100;
+  estado.panelConsulta.pagina = 1;
+  cargarDatosPanel();
+});
+$("panel-datos-anterior").addEventListener("click", () => {
+  const consulta = estado.panelConsulta;
+  if (!consulta || consulta.pagina <= 1) return;
+  consulta.pagina -= 1;
+  cargarDatosPanel();
+});
+$("panel-datos-siguiente").addEventListener("click", () => {
+  const consulta = estado.panelConsulta;
+  const paginas = estado.panelDatos ? estado.panelDatos.paginas : 1;
+  if (!consulta || consulta.pagina >= paginas) return;
+  consulta.pagina += 1;
+  cargarDatosPanel();
+});
+$("panel-datos-ir-form").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  const consulta = estado.panelConsulta;
+  if (!consulta) return;
+  const paginas = estado.panelDatos ? estado.panelDatos.paginas : 1;
+  const destino = parseInt($("panel-datos-ir").value, 10);
+  if (!Number.isFinite(destino)) return;
+  consulta.pagina = Math.min(paginas, Math.max(1, destino));
+  $("panel-datos-ir").value = "";
+  cargarDatosPanel();
+});
+$("panel-datos-columna-total").addEventListener("change", (evento) => {
+  if (!estado.panelConsulta) return;
+  estado.panelConsulta.columnaTotal = evento.target.value;
+  cargarDatosPanel();
+});
+
+/* Doble clic en la cabecera (o en la barra) alterna vistazo y amplio. */
+for (const id of ["panel-datos-cabecera", "panel-datos-barra"]) {
+  $(id).addEventListener("dblclick", (evento) => {
+    if (evento.target.closest("button,input,select,a,label")) return;
+    if (!estado.panelSeleccion) return;
+    cambiarEstadoPanel(estado.panelEstado === "amplio" ? "vistazo" : "amplio");
+  });
+}
+
+/* Arrastrar el borde superior; desde recogido, tirar hacia arriba abre. */
+$("panel-datos-asa").addEventListener("pointerdown", (evento) => {
+  if (evento.button !== 0) return;
+  evento.preventDefault();
+  const panel = $("panel-datos");
+  const inicioY = evento.clientY;
+  const alturaInicial = panel.offsetHeight;
+  const estadoInicial = estado.panelEstado;
+  panel.style.transition = "none";
+  const mover = (e) => {
+    const altura = alturaInicial + (inicioY - e.clientY);
+    if (estado.panelEstado === "recogido") {
+      if (altura > 100 && estado.panelSeleccion) {
+        estado.panelEstado = "vistazo";
+        panel.className = "panel-datos vistazo";
+        pintarPanelDatos();
+        panel.style.transition = "none";
+      } else return;
+    }
+    fijarAlturaPanel(altura, false);
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar);
+    panel.style.transition = "";
+    if (estado.panelEstado === "recogido") return;
+    if (panel.offsetHeight < 90) {
+      cambiarEstadoPanel("recogido", { cargar: false, enfocar: "ver" });
+      return;
+    }
+    fijarAlturaPanel(panel.offsetHeight, true);
+    if (estadoInicial === "recogido") cargarDatosPanel();
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar);
+});
+$("panel-datos-asa").addEventListener("keydown", (evento) => {
+  const paso = evento.shiftKey ? 96 : 24;
+  const panel = $("panel-datos");
+  if (evento.key === "ArrowUp" || evento.key === "PageUp") {
+    evento.preventDefault();
+    if (estado.panelEstado === "recogido") {
+      if (!estado.panelSeleccion) return;
+      cambiarEstadoPanel("vistazo");
+      $("panel-datos-asa").focus({ preventScroll: true });
+      return;
+    }
+    fijarAlturaPanel(panel.offsetHeight +
+      (evento.key === "PageUp" ? window.innerHeight * 0.1 : paso), true);
+  } else if (evento.key === "ArrowDown" || evento.key === "PageDown") {
+    evento.preventDefault();
+    if (estado.panelEstado === "recogido") return;
+    const destino = panel.offsetHeight -
+      (evento.key === "PageDown" ? window.innerHeight * 0.1 : paso);
+    if (destino < 120) {
+      cambiarEstadoPanel("recogido", { cargar: false, enfocar: "ver" });
+    } else fijarAlturaPanel(destino, true);
+  } else if (evento.key === "Home") {
+    evento.preventDefault();
+    cambiarEstadoPanel("recogido", { cargar: false, enfocar: "ver" });
+  } else if (evento.key === "End") {
+    evento.preventDefault();
+    if (estado.panelSeleccion) {
+      cambiarEstadoPanel("amplio");
+      $("panel-datos-asa").focus({ preventScroll: true });
+    }
+  }
+});
+window.addEventListener("resize", () => {
+  if ($("panel-datos").hidden) return;
+  aplicarAlturaPanel();
+  actualizarPaddingCuerpo();
+  actualizarAriaAlturaPanel();
+});
+if (window.ResizeObserver) {
+  new ResizeObserver(() => {
+    if (!$("panel-datos").hidden && estado.panelEstado === "recogido") {
+      actualizarPaddingCuerpo();
+    }
+    actualizarAriaAlturaPanel();
+  }).observe($("panel-datos"));
+}
 
 /* ---------- 4 · Salida ---------- */
 async function cargarSalida() {
@@ -3599,20 +4819,29 @@ async function cargarSalida() {
     pintarSalidas();
     const elegida = estado.salidas.find((s) => s.nodo_id === estado.salidaElegida) ||
       estado.salidas.find((s) => s.id === estado.salidaElegida) || estado.salidas[0];
-    if (elegida) await verSalida(elegida, "");
-    else $("detalle-salida").hidden = true;
+    if (elegida) verSalida(elegida, "recogido");
+    else {
+      $("detalle-salida").hidden = true;
+      if (estado.panelSeleccion && estado.panelSeleccion.tipo === "salida") {
+        limpiarSeleccionPanel("salida", estado.panelSeleccion.id);
+      }
+    }
   } catch (error) { mensaje("mensaje-salida", error.message, "fallo"); }
 }
 function pintarSalidas() {
   const zona = $("lista-salidas");
   if (!estado.salidas.length) {
     zona.innerHTML = '<div class="tarjeta"><p>Todavía no hay salidas. Termina un flujo ' +
-      "en un nodo <strong>Salida</strong> en la etapa 2 y su tabla aparecerá aquí " +
+      "en un nodo <strong>Salida</strong> en la etapa 3 y su tabla aparecerá aquí " +
       "para descargar.</p></div>";
     return;
   }
   zona.innerHTML = '<div class="rejilla">' + estado.salidas.map((salida) =>
-    '<div class="tarjeta"><h3>' + escapar(salida.nombre) + "</h3>" +
+    '<div class="tarjeta' + (estado.panelSeleccion &&
+      estado.panelSeleccion.tipo === "salida" &&
+      estado.panelSeleccion.id === salida.id ? " seleccionada-panel" : "") +
+    '" data-salida-tarjeta="' + escapar(salida.id) + '"><h3>' +
+    escapar(salida.nombre) + "</h3>" +
     "<p><strong>" + (salida.num_filas || 0) + " filas</strong>" +
     (salida.total_filas_error
       ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
@@ -3626,16 +4855,13 @@ function pintarSalidas() {
   zona.querySelectorAll("[data-ver-salida]").forEach((boton) =>
     boton.addEventListener("click", () => {
       const salida = estado.salidas.find((s) => s.id === boton.dataset.verSalida);
-      if (salida) verSalida(salida, $("buscar-salida").value.trim());
+      if (salida) verSalida(salida, "amplio", boton);
     }));
 }
-async function verSalida(salida, buscar) {
-  const token = (estado.tokenSalida = (estado.tokenSalida || 0) + 1);
+function verSalida(salida, modo, focoOrigen) {
   estado.salidaElegida = salida.id;
   $("detalle-salida").hidden = false;
   $("detalle-salida-titulo").textContent = salida.nombre;
-  $("detalle-salida-esquema").innerHTML =
-    "<p><strong>Columnas y tipos guardados:</strong> " + chipsEsquema(salida.esquema) + "</p>";
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
   pintarInformeDesdeSalida(salida);
@@ -3646,25 +4872,16 @@ async function verSalida(salida, buscar) {
       '<a class="boton" style="text-decoration:none" href="' + base +
       "/descargar?formato=" + formato + '" download>Descargar ' +
       formato.toUpperCase() + "</a>").join("");
-  try {
-    const datos = await api(base + "?limite=100&desde=0&buscar=" +
-      encodeURIComponent(buscar || ""));
-    if (token !== estado.tokenSalida) return;
-    $("detalle-salida-contador").textContent = "viendo " + datos.mostrando +
-      " filas de " + datos.total + (buscar ? " que coinciden con «" + buscar + "»" : "");
-    $("detalle-salida-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
-    mensaje("mensaje-salida", "", "exito");
-  } catch (error) { mensaje("mensaje-salida", error.message, "fallo"); }
+  mensaje("mensaje-salida", "", "exito");
+  /* Las filas viven en el panel inferior único: recogido al entrar en la
+     etapa (no tapa las acciones sin pedirlo), amplio desde «Ver esta
+     salida» o «Ver datos». */
+  seleccionarSalidaPanel(salida, modo || "recogido", focoOrigen);
+  marcarSeleccionadosPanel();
 }
-$("formulario-buscar-salida").addEventListener("submit", (evento) => {
-  evento.preventDefault();
+$("detalle-salida-ver").addEventListener("click", (evento) => {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
-  if (salida) verSalida(salida, $("buscar-salida").value.trim());
-});
-$("limpiar-busqueda").addEventListener("click", () => {
-  $("buscar-salida").value = "";
-  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
-  if (salida) verSalida(salida, "");
+  if (salida) verSalida(salida, "amplio", evento.currentTarget);
 });
 
 const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana"];

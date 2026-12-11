@@ -171,8 +171,11 @@ def test_interfaz_guion_074(cliente):
     pagina = cliente.get("/").text
     # Guardar columna por ejemplos conserva los ejemplos escritos.
     assert "parametros.ejemplos = leerEjemplosDialogo()" in pagina
-    # Clic simple en la fuente abre el panel con sugerencias.
-    assert 'else if (nodo.tipo === "fuente") abrirPanel(nodo);' in pagina
+    # Clic simple en cualquier nodo abre el panel inferior en vistazo.
+    assert 'id="panel-datos"' in pagina
+    assert "abrirPanel(nodo" in pagina
+    assert 'id="ver-datos-fuente"' not in pagina
+    assert 'id="panel-nodo"' not in pagina
     # Eliminar desde el menú contextual pide confirmación.
     assert 'op === "eliminar"' in pagina
     assert "¿Seguro que quieres eliminar el nodo" in pagina
