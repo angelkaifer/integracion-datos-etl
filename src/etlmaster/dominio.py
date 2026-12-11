@@ -48,6 +48,7 @@ MEDIDAS_INFORME = (
     "mediana",
 )
 FORMATOS_COPIA = ("csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
+TIPOS_INFORME = ("informe", "estadistica", "r")
 
 
 class Proyecto:
@@ -675,7 +676,19 @@ class Salida:
 
 
 class Informe:
-    """Informe del dashboard: agrupa una salida y calcula una medida."""
+    """Elemento del dashboard sobre una salida: informe, estadística o R.
+
+    Tres tipos conviven en el dashboard y todos son dinámicos en la
+    aplicación y se congelan al exportar una copia:
+
+    - ``informe``: agrupa por uno o más campos y calcula una de las nueve
+      medidas.
+    - ``estadistica``: resumen estadístico en Python de una columna
+      numérica (media, mediana, desviación, cuartiles, atípicos).
+    - ``r``: análisis con R en tiempo de ejecución (mediana por grupo y
+      atípicos). Es un elemento añadido, nunca imprescindible: el
+      dashboard funciona perfecto sin R.
+    """
 
     def __init__(
         self,
@@ -687,37 +700,50 @@ class Informe:
         medida: str,
         campo_medida: str | None,
         creado_en: datetime,
+        tipo: str = "informe",
+        parametros: dict | None = None,
     ) -> None:
-        """Crea el informe.
+        """Crea el elemento del dashboard.
 
         Args:
             id: identificador único.
             proyecto_id: proyecto al que pertenece.
             salida_id: salida que resume.
             nombre: nombre visible, no vacío.
-            agrupar: uno o más campos de la salida, sin máximo ni repetir.
-            medida: una de las nueve medidas de ``MEDIDAS_INFORME``.
+            agrupar: campos de agrupación; uno o más en ``informe``, el
+                campo de grupo en ``r`` y ninguno en ``estadistica``.
+            medida: una de las nueve medidas en ``informe``; ``resumen``
+                en ``estadistica`` y ``analisis_r`` en ``r``.
             campo_medida: campo medido; obligatorio salvo al contar filas,
                 donde debe venir vacío.
             creado_en: marca de tiempo UTC con zona horaria.
+            tipo: ``informe``, ``estadistica`` o ``r``.
+            parametros: parámetros extra del elemento (se guarda una
+                copia); hoy ninguno obligatorio.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
-            ValueError: si agrupar viene vacío o repetido, la medida no
-                existe o el campo de medida no encaja con la medida.
+            ValueError: si el tipo no existe, la agrupación no encaja con
+                el tipo, la medida no existe o el campo de medida no
+                encaja con la medida.
         """
         self.id = id
         self.proyecto_id = proyecto_id
         self.salida_id = salida_id
         self.nombre = nombre
+        self.tipo = tipo
         self.agrupar = agrupar
         self.medida = medida
         self.campo_medida = campo_medida
         self.creado_en = creado_en
-        if self._medida != "contar" and self._campo_medida is None:
-            raise ValueError("Elige el campo que quieres medir en el informe.")
-        if self._medida == "contar" and self._campo_medida is not None:
-            raise ValueError("Si la medida es «contar», no hace falta campo de medida.")
+        self.parametros = parametros if parametros is not None else {}
+        if self._tipo == "informe":
+            if self._medida != "contar" and self._campo_medida is None:
+                raise ValueError("Elige el campo que quieres medir en el informe.")
+            if self._medida == "contar" and self._campo_medida is not None:
+                raise ValueError("Si la medida es «contar», no hace falta campo de medida.")
+        elif self._campo_medida is None:
+            raise ValueError("Elige la columna numérica que quieres resumir.")
 
     @property
     def id(self) -> str:
@@ -756,26 +782,46 @@ class Informe:
         self._nombre = validar_texto(valor, "nombre del informe")
 
     @property
+    def tipo(self) -> str:
+        """Tipo de elemento: informe, estadistica o r."""
+        return self._tipo
+
+    @tipo.setter
+    def tipo(self, valor: str) -> None:
+        self._tipo = validar_en_opciones(valor, "tipo de informe", TIPOS_INFORME)
+
+    @property
     def agrupar(self) -> tuple[str, ...]:
-        """Campos por los que agrupa (uno o más, sin máximo)."""
+        """Campos por los que agrupa, según el tipo de elemento."""
         return self._agrupar
 
     @agrupar.setter
     def agrupar(self, valor: tuple[str, ...]) -> None:
-        campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=1)
+        minimo = 0 if self._tipo == "estadistica" else 1
+        campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=minimo)
         limpios = tuple(validar_texto(campo, "campo de agrupación") for campo in campos)
         if len(set(limpios)) != len(limpios):
             raise ValueError("Los campos de agrupación no se pueden repetir.")
+        if self._tipo == "estadistica" and limpios:
+            raise ValueError("El resumen estadístico no agrupa: resume la columna entera.")
+        if self._tipo == "r" and len(limpios) != 1:
+            raise ValueError("El análisis con R agrupa por un solo campo.")
         self._agrupar = limpios
 
     @property
     def medida(self) -> str:
-        """Medida: una de las nueve de ``MEDIDAS_INFORME``."""
+        """Medida: una de las nueve, «resumen» o «analisis_r» según el tipo."""
         return self._medida
 
     @medida.setter
     def medida(self, valor: str) -> None:
-        self._medida = validar_en_opciones(valor, "medida", MEDIDAS_INFORME)
+        esperada = {"estadistica": "resumen", "r": "analisis_r"}.get(self._tipo)
+        if esperada is not None:
+            if valor != esperada:
+                raise ValueError(f"La medida de un elemento «{self._tipo}» debe ser «{esperada}».")
+            self._medida = valor
+        else:
+            self._medida = validar_en_opciones(valor, "medida", MEDIDAS_INFORME)
 
     @property
     def campo_medida(self) -> str | None:
@@ -794,6 +840,15 @@ class Informe:
     @creado_en.setter
     def creado_en(self, valor: datetime) -> None:
         self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    @property
+    def parametros(self) -> dict:
+        """Parámetros extra del elemento (copia: mutarla no afecta)."""
+        return dict(self._parametros)
+
+    @parametros.setter
+    def parametros(self, valor: dict) -> None:
+        self._parametros = validar_diccionario(valor, "parametros del informe")
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Informe) and self._id == otro._id

@@ -123,10 +123,15 @@ siempre reflejan los datos y las acciones actuales.
 
 ### `informes`
 
-Un informe agrupa una salida por uno o más campos, sin máximo, y calcula
-una de las 9 medidas (contar, sumar, media, mínimo, máximo, distintos,
-primero, último o mediana). No guarda su tabla: se calcula al momento cada
-vez que se ve el dashboard, para que siempre esté al día.
+Un elemento del dashboard sobre una salida. Hay tres tipos: `informe`
+agrupa por uno o más campos y calcula una de las 9 medidas (contar, sumar,
+media, mínimo, máximo, distintos, primero, último o mediana);
+`estadistica` resume una columna numérica en Python (media, mediana,
+desviación, cuartiles, atípicos); `r` calcula mediana por grupo y atípicos
+con R en tiempo de ejecución. No guarda su tabla: se calcula al momento
+cada vez que se ve el dashboard, para que siempre esté al día. El esquema
+se versiona con Alembic (`src/etlmaster/migraciones/`): la app migra al
+arrancar conservando los datos.
 
 | Columna | Tipo | Qué es |
 | --- | --- | --- |
@@ -134,10 +139,12 @@ vez que se ve el dashboard, para que siempre esté al día.
 | `proyecto_id` | texto, clave ajena → `proyectos.id` | Proyecto del dashboard. |
 | `salida_id` | texto, clave ajena → `salidas.id` | Salida sobre la que se calcula. |
 | `nombre` | texto | Nombre visible en el dashboard. |
-| `agrupar_json` | JSON | Uno o más campos de la salida por los que agrupar, sin máximo. |
-| `medida` | texto | Una de las 9 medidas del dashboard. |
+| `agrupar_json` | JSON | Campos de agrupación: uno o más en `informe`, el campo de grupo en `r`, ninguno en `estadistica`. |
+| `medida` | texto | Una de las 9 medidas, `resumen` o `analisis_r` según el tipo. |
 | `campo_medida` | texto, puede ser nulo | Campo medido; nulo solo si `medida` es `contar`. |
 | `creado_en` | texto ISO UTC | Cuándo se añadió al dashboard. |
+| `tipo` | texto | `informe`, `estadistica` o `r`. |
+| `parametros_json` | JSON | Parámetros extra del elemento. |
 
 ### `copias_informe`
 

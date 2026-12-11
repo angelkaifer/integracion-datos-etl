@@ -100,7 +100,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado de la versión 0.5
+## Estado de la versión 0.7
 
 Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 
@@ -118,11 +118,22 @@ Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 - Dashboard con elementos por defecto e informes agrupados por uno o más
   campos con 9 medidas, gráfico de barras, edición y copias congeladas a
   archivo o base de datos con fecha y destino.
+- Resumen estadístico de una columna numérica en Python (pandas/numpy):
+  media, mediana, desviación típica, cuartiles y valores atípicos.
+- Análisis con R en tiempo de ejecución por `Rscript` (mediana por grupo
+  y valores atípicos): detección al primer uso, instalación guiada con
+  consentimiento, biblioteca de paquetes propia con versiones fijadas y
+  estado en lenguaje llano en Herramientas. El dashboard funciona
+  perfecto sin R; si R falta o falla, solo falla ese elemento. Probado
+  contra R real en Linux; en Windows queda por probar.
+- Accesibilidad WCAG 2.2 AA verificada con axe-core, modo oscuro
+  automático y lienzo por teclado.
+- Migraciones versionadas con Alembic, aplicadas al arrancar conservando
+  los datos (también a mano con `etlmaster migrar`).
 - Arranque con Docker o con script, y configuración por entorno.
 
 **Todavía no incluye**
 
-- R en tiempo de ejecución.
 - Programación automática de cargas o ejecuciones.
 
 **Bases de datos probadas contra servidor real** (2026-12-11, lectura en

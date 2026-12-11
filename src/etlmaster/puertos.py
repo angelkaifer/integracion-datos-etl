@@ -1,7 +1,7 @@
-"""Puertos del dominio: lo que la aplicación necesita de la persistencia.
+"""Puertos del dominio: lo que la aplicación necesita de fuera.
 
-La infraestructura implementa ``Repositorio``; el dominio no sabe si debajo
-hay SQLite, Postgres o memoria.
+La infraestructura implementa ``Repositorio`` y ``MotorR``; el dominio no
+sabe si debajo hay SQLite o Postgres, ni conoce el runtime de R.
 """
 
 from datetime import datetime
@@ -16,6 +16,7 @@ from .dominio import (
     Nodo,
     Proyecto,
     Salida,
+    Tabla,
 )
 
 
@@ -283,5 +284,73 @@ class Repositorio(Protocol):
 
         Returns:
             Lista de ``{"fecha": ..., "texto": ...}``, de reciente a antigua.
+        """
+        ...
+
+
+@runtime_checkable
+class MotorR(Protocol):
+    """R en tiempo de ejecución como proceso externo (``Rscript``).
+
+    El elemento «Análisis con R» del dashboard es añadido, nunca
+    imprescindible: el dashboard funciona perfecto sin R y, si R falta o
+    falla, solo falla ese elemento con un mensaje en lenguaje llano.
+    """
+
+    def estado(self) -> dict:
+        """Salud de R en lenguaje llano, con el arreglo si falta algo.
+
+        Returns:
+            Dict con ``disponible``, ``estado`` (``listo``,
+            ``no_encontrado`` o ``faltan_paquetes``), ``mensaje``,
+            ``version``, ``paquetes_faltantes``, ``arreglo``
+            (``instalar_r``, ``instalar_paquetes`` o ``None``) y
+            ``enlace_oficial``.
+        """
+        ...
+
+    def analizar(
+        self, tabla: Tabla, campo_grupo: str, campo_medida: str
+    ) -> tuple[Tabla, tuple[str, ...]]:
+        """Mediana por grupo y atípicos de una columna, calculados con R.
+
+        Args:
+            tabla: resultado actual de la salida.
+            campo_grupo: columna por la que se agrupa.
+            campo_medida: columna numérica que se resume por grupo.
+
+        Returns:
+            Tupla ``(tabla_resultado, avisos)`` con una fila por grupo.
+
+        Raises:
+            ValueError: si R no está disponible o el análisis falla, con
+                el motivo en lenguaje llano.
+        """
+        ...
+
+    def instalar_r(self, consentimiento: bool) -> dict:
+        """Instalación guiada de R con consentimiento expreso.
+
+        Args:
+            consentimiento: True solo si el usuario lo ha pedido.
+
+        Returns:
+            Dict con el estado tras el intento y los pasos a seguir.
+
+        Raises:
+            ValueError: si no hay consentimiento o la descarga falla,
+                con el motivo en lenguaje llano.
+        """
+        ...
+
+    def instalar_paquetes(self) -> dict:
+        """Instala los paquetes de R que falten, con versiones fijadas.
+
+        Returns:
+            Dict con el estado tras instalar.
+
+        Raises:
+            ValueError: si R no está disponible o un paquete no se puede
+                instalar, con el motivo en lenguaje llano.
         """
         ...

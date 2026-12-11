@@ -39,13 +39,20 @@ class FlujoEntrada(BaseModel):
 
 
 class InformeEntrada(BaseModel):
-    """Cuerpo de creación de informe."""
+    """Cuerpo de creación de un elemento del dashboard."""
 
     nombre: str = Field(min_length=1)
     salida_id: str
-    agrupar: list[str] = Field(min_length=1)
-    medida: str
+    agrupar: list[str] = Field(default_factory=list)
+    medida: str = "contar"
     campo_medida: str | None = None
+    tipo: str = "informe"
+
+
+class InstalarREntrada(BaseModel):
+    """Cuerpo de instalación guiada de R: exige consentimiento expreso."""
+
+    consentimiento: bool = False
 
 
 class BaseDatosEntrada(BaseModel):
@@ -533,6 +540,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 entrada.agrupar,
                 entrada.medida,
                 entrada.campo_medida,
+                entrada.tipo,
             )
         )
 
@@ -547,6 +555,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 entrada.agrupar,
                 entrada.medida,
                 entrada.campo_medida,
+                entrada.tipo,
             )
         )
 
@@ -577,5 +586,17 @@ def crear_app(servicio: Any = None) -> FastAPI:
         return _a_jsonable(
             servicio.exportar_copia_informe_bd(proyecto_id, informe_id, entrada.model_dump())
         )
+
+    @app.get("/api/r/estado")
+    def estado_r() -> Any:
+        return _a_jsonable(servicio.estado_r())
+
+    @app.post("/api/r/instalar")
+    def instalar_r(entrada: InstalarREntrada) -> Any:
+        return _a_jsonable(servicio.instalar_r(entrada.consentimiento))
+
+    @app.post("/api/r/paquetes")
+    def instalar_paquetes_r() -> Any:
+        return _a_jsonable(servicio.instalar_paquetes_r())
 
     return app

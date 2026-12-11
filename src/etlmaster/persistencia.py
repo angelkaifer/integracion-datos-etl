@@ -217,6 +217,8 @@ tabla_informes = TablaSql(
     Column("campo_medida", String, nullable=True),
     Column("creado_en", String, nullable=False),
     Column("orden", Integer, nullable=False),
+    Column("tipo", String, nullable=False, server_default="informe"),
+    Column("parametros_json", Text, nullable=False, server_default="{}"),
 )
 
 tabla_copias_informe = TablaSql(
@@ -439,6 +441,8 @@ def _informe_de_fila(fila: Any) -> Informe:
         medida=fila.medida,
         campo_medida=fila.campo_medida,
         creado_en=_fecha_de_texto(fila.creado_en),
+        tipo=getattr(fila, "tipo", None) or "informe",
+        parametros=json.loads(getattr(fila, "parametros_json", None) or "{}"),
     )
 
 
@@ -460,28 +464,46 @@ def _copia_de_fila(fila: Any) -> CopiaInforme:
     )
 
 
-def _columnas_que_faltan(motor: Engine) -> None:
-    """Añade a bases creadas por la 0.1 las columnas nuevas de fuentes.
+def _configuracion_alembic() -> Any:
+    """Configuración de Alembic apuntando a las migraciones del paquete.
+
+    Returns:
+        Config de Alembic lista para upgrade/stamp programáticos.
+    """
+    from alembic.config import Config
+
+    configuracion = Config()
+    configuracion.set_main_option("script_location", str(Path(__file__).parent / "migraciones"))
+    return configuracion
+
+
+def aplicar_migraciones(motor: Engine) -> None:
+    """Deja el esquema en la última versión con Alembic, conservando datos.
+
+    Sustituye a la antigua migración suave manual. Casos:
+
+    - Base nueva: se crean las tablas migrando hasta la última versión.
+    - Base de una versión anterior sin ``alembic_version``: se reconoce
+      su nivel por las columnas presentes (sin ``fuentes.origen`` es la
+      0.1; con ella, la 0.2–0.6), se marca esa revisión y se migra.
+    - Base ya versionada: se migra hasta la última versión.
 
     Args:
         motor: motor de SQLAlchemy ya configurado.
     """
+    from alembic import command
     from sqlalchemy import inspect as inspeccionar
-    from sqlalchemy import text as texto_sql
 
     inspector = inspeccionar(motor)
-    if "fuentes" not in inspector.get_table_names():
-        return
-    existentes = {columna["name"] for columna in inspector.get_columns("fuentes")}
-    nuevas = {
-        "origen": "VARCHAR NOT NULL DEFAULT 'archivo'",
-        "identidad": "VARCHAR NOT NULL DEFAULT ''",
-        "detalle_json": "TEXT NOT NULL DEFAULT '{}'",
-    }
+    tablas = set(inspector.get_table_names())
+    configuracion = _configuracion_alembic()
     with motor.begin() as conexion:
-        for nombre, definicion in nuevas.items():
-            if nombre not in existentes:
-                conexion.execute(texto_sql(f"ALTER TABLE fuentes ADD COLUMN {nombre} {definicion}"))
+        configuracion.attributes["connection"] = conexion
+        if "alembic_version" not in tablas and "proyectos" in tablas:
+            columnas_fuentes = {columna["name"] for columna in inspector.get_columns("fuentes")}
+            nivel = "0002" if "origen" in columnas_fuentes else "0001"
+            command.stamp(configuracion, nivel)
+        command.upgrade(configuracion, "head")
 
 
 class RepositorioSql:
@@ -492,14 +514,13 @@ class RepositorioSql:
     """
 
     def __init__(self, motor: Engine) -> None:
-        """Guarda el motor y crea las tablas si faltan.
+        """Guarda el motor y deja el esquema migrado a la última versión.
 
         Args:
             motor: motor de SQLAlchemy ya configurado.
         """
         self.motor = motor
-        _columnas_que_faltan(motor)
-        metadatos.create_all(motor)
+        aplicar_migraciones(motor)
 
     def cerrar(self) -> None:
         """Cierra el motor y libera sus conexiones."""
@@ -962,6 +983,8 @@ class RepositorioSql:
                 "campo_medida": informe.campo_medida,
                 "creado_en": _fecha_a_texto(informe.creado_en),
                 "orden": orden,
+                "tipo": informe.tipo,
+                "parametros_json": json.dumps(informe.parametros, ensure_ascii=False),
             }
             if existe:
                 conexion.execute(

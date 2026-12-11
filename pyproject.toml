@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.6.0"
+version = "0.7.0"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,6 +21,9 @@ dependencies = [
     "python-multipart>=0.0.9",
     "psycopg[binary]>=3.2",
     "httpx>=0.27",
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "alembic>=1.13",
 ]
 
 [project.optional-dependencies]
@@ -64,7 +67,12 @@ etlmaster = "etlmaster.cli:main"
 packages = ["src/etlmaster"]
 
 [tool.hatch.build]
-artifacts = ["src/etlmaster/interfaz.html", "src/etlmaster/examples/*"]
+artifacts = [
+    "src/etlmaster/interfaz.html",
+    "src/etlmaster/examples/*",
+    "src/etlmaster/migraciones/**/*.py",
+    "src/etlmaster/migraciones/*.mako",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

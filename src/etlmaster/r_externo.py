@@ -1,0 +1,562 @@
+"""R en tiempo de ejecución por ``Rscript`` como proceso externo.
+
+Implementa el puerto ``MotorR``. Mecanismo acordado para que el usuario
+tenga lo que necesitamos de R sin empaquetarlo en el instalador:
+
+- Detección al primer uso: ruta configurada (``ETLMASTER_RSCRIPT``), PATH,
+  carpeta de datos de la app (R portable de la instalación guiada) y, en
+  Windows, el registro (``HKLM\\SOFTWARE\\R-core\\R``).
+- Si falta, instalación guiada con consentimiento: en Windows se descarga
+  el instalador oficial de CRAN y se instala en silencio en la carpeta de
+  datos de la app, sin permisos de administrador; en otros sistemas se
+  dan los pasos y el enlace oficial.
+- Biblioteca de paquetes propia en la carpeta de datos, con versiones
+  fijadas; el análisis actual usa solo R base, así que hoy no hace falta
+  ningún paquete y el mecanismo queda listo para cuando haga falta.
+- Estado en lenguaje llano («R listo» / «R no encontrado» / «falta el
+  paquete X») con arreglo en un clic.
+- Si R falla, solo falla ese elemento del dashboard, con aviso claro.
+
+Seguridad de la ejecución: el script R lo genera la app desde una
+plantilla cerrada de este módulo, nunca código libre del usuario; los
+datos viajan por un archivo temporal con columnas renombradas (``grupo``
+y ``valor``), el proceso corre sin shell, con tiempo límite y sin red en
+el script. La instalación de paquetes es la única operación que usa la
+red, y solo cuando el usuario pulsa el arreglo.
+"""
+
+import csv
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .tipos import Columna, Tabla, convertir, es_vacio
+
+ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
+VERSION_R_GUIADA = "4.5.1"
+# Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
+# mediana por grupo y los atípicos salen de R base (median, quantile).
+PAQUETES_R: dict[str, str] = {}
+TIEMPO_LIMITE_SEGUNDOS = 60
+TIEMPO_LIMITE_INSTALACION_SEGUNDOS = 900
+
+# Plantilla cerrada del análisis. Lee grupo/valor de un CSV temporal y
+# escribe grupo/mediana/filas/atipicos en otro. Sin red, sin paquetes.
+_PLANTILLA_ANALISIS = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]
+salida <- args[2]
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+datos$valor <- suppressWarnings(as.numeric(datos$valor))
+datos <- datos[!is.na(datos$valor), , drop = FALSE]
+datos$grupo[is.na(datos$grupo)] <- "sin valor"
+grupos <- sort(unique(datos$grupo))
+resultado <- data.frame(grupo = character(), mediana = numeric(),
+                        filas = integer(), atipicos = integer(),
+                        stringsAsFactors = FALSE)
+for (grupo in grupos) {
+  valores <- datos$valor[datos$grupo == grupo]
+  cuartiles <- quantile(valores, probs = c(0.25, 0.75), names = FALSE)
+  rango <- cuartiles[2] - cuartiles[1]
+  atipicos <- sum(valores < cuartiles[1] - 1.5 * rango |
+                  valores > cuartiles[2] + 1.5 * rango)
+  resultado <- rbind(resultado, data.frame(
+    grupo = grupo, mediana = median(valores), filas = length(valores),
+    atipicos = atipicos, stringsAsFactors = FALSE))
+}
+write.csv(resultado, salida, row.names = FALSE, fileEncoding = "UTF-8")
+"""
+
+_PLANTILLA_ESTADO = """
+cat(R.version.string, "\\n", sep = "")
+paquetes <- strsplit(commandArgs(trailingOnly = TRUE)[1], ",", fixed = TRUE)[[1]]
+paquetes <- paquetes[nzchar(paquetes)]
+for (paquete in paquetes) {
+  cat(paquete, "=", requireNamespace(paquete, quietly = TRUE), "\\n", sep = "")
+}
+"""
+
+
+def url_paquete_cran(paquete: str, version: str) -> str:
+    """Dirección del paquete fijado en el archivo de CRAN.
+
+    Args:
+        paquete: nombre del paquete de R.
+        version: versión fijada que la app instala.
+
+    Returns:
+        URL del ``.tar.gz`` de esa versión exacta en CRAN.
+    """
+    return f"https://cran.r-project.org/src/contrib/Archive/{paquete}/{paquete}_{version}.tar.gz"
+
+
+def url_instalador_r(version: str = VERSION_R_GUIADA) -> str:
+    """Dirección del instalador oficial de R para Windows en CRAN.
+
+    Args:
+        version: versión de R de la instalación guiada.
+
+    Returns:
+        URL del instalador ``R-<versión>-win.exe``.
+    """
+    return f"https://cran.r-project.org/bin/windows/base/R-{version}-win.exe"
+
+
+class MotorRscript:
+    """Motor R real: detecta, comprueba, instala y analiza con Rscript."""
+
+    def __init__(
+        self,
+        rscript_path: str = "",
+        datos_dir: str | Path | None = None,
+        paquetes: dict[str, str] | None = None,
+        tiempo_limite: int = TIEMPO_LIMITE_SEGUNDOS,
+    ) -> None:
+        """Guarda la configuración de detección y paquetes.
+
+        Args:
+            rscript_path: ruta a Rscript si no está en el PATH
+                (``ETLMASTER_RSCRIPT``); vacío = buscar.
+            datos_dir: carpeta de datos de la app; por defecto
+                ``~/.etlmaster``. Ahí van el R portable y la biblioteca
+                de paquetes gestionada.
+            paquetes: paquetes necesarios con versión fijada; por defecto
+                ``PAQUETES_R`` (hoy ninguno, R base basta).
+            tiempo_limite: segundos máximos por análisis.
+        """
+        self.rscript_path = rscript_path
+        self.datos_dir = Path(datos_dir).expanduser() if datos_dir else Path.home() / ".etlmaster"
+        self.paquetes = dict(PAQUETES_R if paquetes is None else paquetes)
+        self.tiempo_limite = tiempo_limite
+
+    # -- Detección --------------------------------------------------------
+
+    @property
+    def carpeta_paquetes(self) -> Path:
+        """Biblioteca de paquetes de R gestionada por la app."""
+        return self.datos_dir / "r-paquetes"
+
+    def _rscript_portable(self) -> Path:
+        """Ruta del Rscript del R portable de la instalación guiada."""
+        nombre = "Rscript.exe" if sys.platform == "win32" else "Rscript"
+        return self.datos_dir / "r" / "bin" / nombre
+
+    def _rscript_registro_windows(self) -> str | None:
+        """Busca R en el registro de Windows (solo se ejecuta allí)."""
+        if sys.platform != "win32":
+            return None
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\R-core\R") as clave:
+                ruta, _tipo = winreg.QueryValueEx(clave, "InstallPath")
+        except OSError:
+            return None
+        candidato = Path(str(ruta)) / "bin" / "Rscript.exe"
+        return str(candidato) if candidato.is_file() else None
+
+    def buscar_rscript(self) -> str | None:
+        """Localiza Rscript: configuración, PATH, carpeta de datos, registro.
+
+        Returns:
+            Ruta a Rscript, o ``None`` si R no está en este equipo.
+        """
+        if self.rscript_path:
+            return self.rscript_path if Path(self.rscript_path).is_file() else None
+        en_path = shutil.which("Rscript")
+        if en_path:
+            return en_path
+        portable = self._rscript_portable()
+        if portable.is_file():
+            return str(portable)
+        return self._rscript_registro_windows()
+
+    def _entorno(self) -> dict[str, str]:
+        """Entorno del proceso R: biblioteca de paquetes de la app primero."""
+        entorno = dict(os.environ)
+        entorno["R_LIBS_USER"] = str(self.carpeta_paquetes)
+        return entorno
+
+    def _ejecutar(
+        self, rscript: str, script: str, argumentos: list[str], tiempo_limite: int
+    ) -> subprocess.CompletedProcess[str]:
+        """Ejecuta una plantilla cerrada con Rscript, sin shell y con límite.
+
+        Args:
+            rscript: ruta a Rscript ya detectada.
+            script: plantilla de este módulo (nunca código del usuario).
+            argumentos: argumentos posicionales del script.
+            tiempo_limite: segundos máximos de ejecución.
+
+        Returns:
+            Proceso terminado con su salida capturada.
+
+        Raises:
+            ValueError: si R no arranca o se pasa del tiempo límite, en
+                lenguaje llano.
+        """
+        with tempfile.TemporaryDirectory(prefix="etlmaster-r-") as carpeta:
+            ruta_script = Path(carpeta) / "analisis.R"
+            ruta_script.write_text(script, encoding="utf-8")
+            try:
+                return subprocess.run(
+                    [rscript, "--vanilla", str(ruta_script), *argumentos],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=tiempo_limite,
+                    env=self._entorno(),
+                    cwd=carpeta,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as error:
+                raise ValueError(
+                    "El análisis con R ha tardado demasiado y se ha detenido. "
+                    "Prueba con una salida más pequeña."
+                ) from error
+            except OSError as error:
+                raise ValueError(
+                    "No se ha podido arrancar R en este equipo. Revisa su estado en Herramientas."
+                ) from error
+
+    # -- Estado -----------------------------------------------------------
+
+    def estado(self) -> dict:
+        """Salud de R en lenguaje llano, con el arreglo si falta algo.
+
+        Returns:
+            Dict del puerto ``MotorR``: disponible, estado, mensaje,
+            versión, paquetes que faltan, arreglo en un clic y enlace
+            oficial. Nunca lanza: si R falla al comprobar, se dice.
+        """
+        rscript = self.buscar_rscript()
+        if rscript is None:
+            return {
+                "disponible": False,
+                "estado": "no_encontrado",
+                "mensaje": (
+                    "R no encontrado en este equipo. El dashboard funciona "
+                    "perfecto sin R; solo los elementos «Análisis con R» lo "
+                    "necesitan."
+                ),
+                "version": None,
+                "paquetes_faltantes": [],
+                "arreglo": "instalar_r",
+                "enlace_oficial": ENLACE_OFICIAL_R,
+            }
+        try:
+            proceso = self._ejecutar(
+                rscript,
+                _PLANTILLA_ESTADO,
+                [",".join(sorted(self.paquetes))],
+                self.tiempo_limite,
+            )
+        except ValueError as error:
+            return {
+                "disponible": False,
+                "estado": "no_encontrado",
+                "mensaje": str(error),
+                "version": None,
+                "paquetes_faltantes": [],
+                "arreglo": "instalar_r",
+                "enlace_oficial": ENLACE_OFICIAL_R,
+            }
+        lineas = [linea.strip() for linea in proceso.stdout.splitlines() if linea.strip()]
+        version = lineas[0] if lineas else None
+        faltantes = [linea.split("=", 1)[0] for linea in lineas[1:] if linea.endswith("=FALSE")]
+        if proceso.returncode != 0 or version is None:
+            return {
+                "disponible": False,
+                "estado": "no_encontrado",
+                "mensaje": (
+                    "R está en este equipo pero no ha respondido al "
+                    "comprobarlo. Revisa su instalación o instálalo de "
+                    "nuevo desde Herramientas."
+                ),
+                "version": None,
+                "paquetes_faltantes": [],
+                "arreglo": "instalar_r",
+                "enlace_oficial": ENLACE_OFICIAL_R,
+            }
+        if faltantes:
+            lista = ", ".join(f"«{paquete}»" for paquete in faltantes)
+            return {
+                "disponible": True,
+                "estado": "faltan_paquetes",
+                "mensaje": (
+                    f"Falta el paquete {lista} de R. La app lo instala en "
+                    "su propia carpeta, con la versión fijada, sin tocar "
+                    "el resto de tu R."
+                ),
+                "version": version,
+                "paquetes_faltantes": faltantes,
+                "arreglo": "instalar_paquetes",
+                "enlace_oficial": ENLACE_OFICIAL_R,
+            }
+        return {
+            "disponible": True,
+            "estado": "listo",
+            "mensaje": "R listo: los elementos «Análisis con R» pueden calcularse.",
+            "version": version,
+            "paquetes_faltantes": [],
+            "arreglo": None,
+            "enlace_oficial": ENLACE_OFICIAL_R,
+        }
+
+    # -- Análisis -----------------------------------------------------------
+
+    def analizar(
+        self, tabla: Tabla, campo_grupo: str, campo_medida: str
+    ) -> tuple[Tabla, tuple[str, ...]]:
+        """Mediana por grupo y atípicos de una columna, calculados con R.
+
+        Args:
+            tabla: resultado actual de la salida.
+            campo_grupo: columna por la que se agrupa.
+            campo_medida: columna numérica que se resume por grupo.
+
+        Returns:
+            Tupla ``(tabla_resultado, avisos)`` con una fila por grupo:
+            el grupo, la mediana de la columna, cuántas filas numéricas
+            entraron y cuántos valores atípicos hay en el grupo. Los
+            avisos cuentan los valores vacíos y no numéricos dejados
+            fuera, sin tocar ninguno.
+
+        Raises:
+            ValueError: si un campo no está en la salida, R no está
+                disponible o el análisis falla, en lenguaje llano.
+        """
+        for campo in (campo_grupo, campo_medida):
+            if tabla.columna(campo) is None:
+                raise ValueError(f"El campo «{campo}» no está en la salida.")
+        rscript = self.buscar_rscript()
+        if rscript is None:
+            raise ValueError(
+                "R no encontrado en este equipo, así que este elemento no "
+                "se puede calcular. El resto del dashboard sigue igual. "
+                "Puedes instalar R desde Herramientas, con tu permiso."
+            )
+        vacios = 0
+        ignorados = 0
+        filas_csv: list[dict[str, str]] = []
+        for fila in tabla.filas:
+            valor = fila.get(campo_medida)
+            if es_vacio(valor):
+                vacios += 1
+                continue
+            try:
+                convertido = convertir(valor, "numero")
+            except ValueError:
+                ignorados += 1
+                continue
+            grupo = fila.get(campo_grupo)
+            filas_csv.append(
+                {
+                    "grupo": "" if es_vacio(grupo) else str(grupo),
+                    "valor": repr(float(convertido)),  # type: ignore[arg-type]
+                }
+            )
+        avisos: list[str] = []
+        if vacios:
+            avisos.append(
+                f"Se {'ha dejado' if vacios == 1 else 'han dejado'} fuera "
+                f"{vacios} {'valor vacío' if vacios == 1 else 'valores vacíos'} "
+                f"de «{campo_medida}» al analizar con R."
+            )
+        if ignorados:
+            avisos.append(
+                f"Se {'ha ignorado' if ignorados == 1 else 'han ignorado'} "
+                f"{ignorados} "
+                f"{'valor no válido' if ignorados == 1 else 'valores no válidos'} "
+                f"de «{campo_medida}» al analizar con R."
+            )
+        columnas = (
+            Columna(campo_grupo, "texto"),
+            Columna(f"mediana de {campo_medida}", "numero"),
+            Columna("filas", "entero"),
+            Columna("valores atípicos", "entero"),
+        )
+        if not filas_csv:
+            avisos.append(
+                f"«{campo_medida}» no tiene valores numéricos que analizar con R. "
+                "Revisa la salida o elige otra columna."
+            )
+            return Tabla(columnas, []), tuple(avisos)
+        with tempfile.TemporaryDirectory(prefix="etlmaster-r-datos-") as carpeta:
+            entrada = Path(carpeta) / "datos.csv"
+            salida = Path(carpeta) / "resultado.csv"
+            with entrada.open("w", newline="", encoding="utf-8") as archivo:
+                escritor = csv.DictWriter(archivo, fieldnames=["grupo", "valor"])
+                escritor.writeheader()
+                escritor.writerows(filas_csv)
+            proceso = self._ejecutar(
+                rscript, _PLANTILLA_ANALISIS, [str(entrada), str(salida)], self.tiempo_limite
+            )
+            if proceso.returncode != 0 or not salida.is_file():
+                raise ValueError(
+                    "El análisis con R ha fallado y este elemento no se ha "
+                    "calculado. El resto del dashboard sigue igual. "
+                    "Revisa el estado de R en Herramientas."
+                )
+            with salida.open(newline="", encoding="utf-8") as archivo:
+                filas_r = list(csv.DictReader(archivo))
+        filas = [
+            {
+                campo_grupo: fila["grupo"],
+                f"mediana de {campo_medida}": _numero(fila["mediana"]),
+                "filas": int(float(fila["filas"])),
+                "valores atípicos": int(float(fila["atipicos"])),
+            }
+            for fila in filas_r
+        ]
+        filas.sort(
+            key=lambda fila: (
+                fila[campo_grupo] == "sin valor",
+                str(fila[campo_grupo]).casefold(),
+            )
+        )
+        return Tabla(columnas, filas), tuple(avisos)
+
+    # -- Instalación guiada -------------------------------------------------
+
+    def instalar_r(self, consentimiento: bool) -> dict:
+        """Instalación guiada de R con consentimiento expreso.
+
+        En Windows descarga el instalador oficial de CRAN y lo instala en
+        silencio en la carpeta de datos de la app, sin permisos de
+        administrador. En otros sistemas devuelve los pasos y el enlace
+        oficial, porque instalar R ahí pide el gestor de paquetes del
+        sistema y la app no debe pedir la contraseña del equipo.
+
+        Args:
+            consentimiento: True solo si el usuario lo ha pedido.
+
+        Returns:
+            Dict con el estado tras el intento, el mensaje en lenguaje
+            llano y los pasos a seguir si quedan.
+
+        Raises:
+            ValueError: si no hay consentimiento o la descarga o la
+                instalación fallan, en lenguaje llano.
+        """
+        if not consentimiento:
+            raise ValueError(
+                "Instalar R necesita tu permiso expreso: pulsa el botón "
+                "de instalación en Herramientas cuando quieras hacerlo."
+            )
+        estado = self.estado()
+        if estado["disponible"]:
+            return {**estado, "pasos": []}
+        if sys.platform != "win32":
+            return {
+                **estado,
+                "pasos": [
+                    "Instala R con el gestor de paquetes de tu sistema "
+                    "(por ejemplo, en Ubuntu o Debian: sudo apt install r-base).",
+                    "O descárgalo desde el enlace oficial de CRAN.",
+                    "Vuelve a Herramientas y comprueba el estado: la app "
+                    "detecta R sola, sin reiniciar.",
+                ],
+            }
+        destino = self.datos_dir / "r"
+        instalador = self.datos_dir / f"R-{VERSION_R_GUIADA}-win.exe"
+        self.datos_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            import httpx
+
+            with httpx.stream(
+                "GET", url_instalador_r(), follow_redirects=True, timeout=300
+            ) as respuesta:
+                respuesta.raise_for_status()
+                with instalador.open("wb") as archivo:
+                    for trozo in respuesta.iter_bytes():
+                        archivo.write(trozo)
+        except Exception as error:
+            raise ValueError(
+                "No se ha podido descargar R desde CRAN. Comprueba tu "
+                "conexión o descárgalo tú desde el enlace oficial e "
+                "instálalo; la app lo detectará sola."
+            ) from error
+        try:
+            proceso = subprocess.run(
+                [
+                    str(instalador),
+                    "/VERYSILENT",
+                    "/SUPPRESSMSGBOXES",
+                    "/NOICONS",
+                    f"/DIR={destino}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ValueError(
+                "El instalador de R no ha terminado bien. Puedes "
+                "instalarlo tú desde el enlace oficial; la app lo "
+                "detectará sola."
+            ) from error
+        estado = self.estado()
+        if proceso.returncode != 0 or not estado["disponible"]:
+            raise ValueError(
+                "R no ha quedado instalado en la carpeta de la app. "
+                "Puedes instalarlo tú desde el enlace oficial; la app lo "
+                "detectará sola."
+            )
+        return {**estado, "pasos": []}
+
+    def instalar_paquetes(self) -> dict:
+        """Instala los paquetes de R que falten, con versiones fijadas.
+
+        Los paquetes van a la biblioteca propia de la app
+        (``r-paquetes`` en la carpeta de datos), nunca a la del sistema.
+        Hoy el análisis usa solo R base y no falta ninguno.
+
+        Returns:
+            Dict con el estado tras instalar.
+
+        Raises:
+            ValueError: si R no está disponible o un paquete no se puede
+                instalar, en lenguaje llano.
+        """
+        estado = self.estado()
+        if not estado["disponible"]:
+            raise ValueError(
+                "R no encontrado en este equipo: primero hay que instalar R desde Herramientas."
+            )
+        faltantes = estado["paquetes_faltantes"]
+        if not faltantes:
+            return estado
+        self.carpeta_paquetes.mkdir(parents=True, exist_ok=True)
+        for paquete in faltantes:
+            version = self.paquetes[paquete]
+            script = (
+                "install.packages(commandArgs(trailingOnly = TRUE)[1], "
+                'repos = NULL, type = "source", '
+                "lib = commandArgs(trailingOnly = TRUE)[2])\n"
+            )
+            proceso = self._ejecutar(
+                self.buscar_rscript() or "",
+                script,
+                [url_paquete_cran(paquete, version), str(self.carpeta_paquetes)],
+                TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
+            )
+            if proceso.returncode != 0:
+                raise ValueError(
+                    f"No se ha podido instalar el paquete «{paquete}» de R. "
+                    "Comprueba tu conexión y vuelve a intentarlo desde "
+                    "Herramientas."
+                )
+        return self.estado()
+
+
+def _numero(texto: str) -> int | float:
+    """Convierte un número escrito por R a int o float sin ruido binario."""
+    valor = round(float(texto), 10)
+    return int(valor) if valor.is_integer() else valor

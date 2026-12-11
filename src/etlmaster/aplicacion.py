@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from etlmaster import bases_datos, fuentes_web
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.dominio import (
+    TIPOS_INFORME,
     Carga,
     Conexion,
     CopiaInforme,
@@ -40,6 +41,7 @@ from etlmaster.dominio import (
     Salida,
     Tabla,
 )
+from etlmaster.estadistica import resumen_columna
 from etlmaster.flujo import ResultadoNodo, ejecutar_flujo, validar_flujo
 from etlmaster.formatos import (
     escribir_csv,
@@ -74,6 +76,16 @@ _ESCRITORES = {
     "json": escribir_json,
     "xml": escribir_xml,
     "tsv": escribir_tsv,
+}
+
+NOMBRES_TIPO_INFORME = {
+    "informe": "Informe",
+    "estadistica": "Resumen estadístico",
+    "r": "Análisis con R",
+}
+NOMBRES_MEDIDA_EXTRA = {
+    "resumen": "Resumen estadístico",
+    "analisis_r": "Mediana por grupo y valores atípicos",
 }
 
 
@@ -153,6 +165,7 @@ class Servicio:
         repo: Any,
         reloj: Callable[[], datetime] | None = None,
         retencion_cargas: int | None = None,
+        motor_r: Any = None,
     ) -> None:
         """Guarda las dependencias inyectadas.
 
@@ -163,12 +176,26 @@ class Servicio:
             retencion_cargas: cargas que se conservan por fuente; 0 conserva
                 todas. Si no se pasa, se lee de la configuración
                 (``ETLMASTER_RETENCION_CARGAS``, 0 por defecto).
+            motor_r: motor que implementa el puerto ``MotorR``; si no se
+                pasa, el real por ``Rscript`` con la configuración del
+                entorno. El dashboard funciona perfecto sin R: solo los
+                elementos «Análisis con R» lo necesitan.
 
         Raises:
             ValueError: si la retención es negativa.
         """
         self.repo = repo
         self.reloj = reloj or (lambda: datetime.now(UTC))
+        if motor_r is None:
+            from etlmaster.config import obtener_config
+            from etlmaster.r_externo import MotorRscript
+
+            config_r = obtener_config()
+            motor_r = MotorRscript(
+                rscript_path=config_r.rscript,
+                datos_dir=config_r.datos_dir or None,
+            )
+        self.motor_r = motor_r
         if retencion_cargas is None:
             from etlmaster.config import obtener_config
 
@@ -1708,12 +1735,23 @@ class Servicio:
                 f"La salida «{salida.nombre}» no está en el lienzo; "
                 "revisa el flujo y vuelve a guardarlo."
             )
-        tabla, avisos_calculo, total = calcular_informe(
-            resultado.tabla,
-            informe.agrupar,
-            informe.medida,
-            informe.campo_medida,
-        )
+        if informe.tipo == "estadistica":
+            tabla, avisos_calculo = resumen_columna(resultado.tabla, informe.campo_medida or "")
+            total = None
+        elif informe.tipo == "r":
+            # Si R falta o falla, el ValueError en lenguaje llano lo
+            # recoge el detalle: solo falla este elemento del dashboard.
+            tabla, avisos_calculo = self.motor_r.analizar(
+                resultado.tabla, informe.agrupar[0], informe.campo_medida or ""
+            )
+            total = None
+        else:
+            tabla, avisos_calculo, total = calcular_informe(
+                resultado.tabla,
+                informe.agrupar,
+                informe.medida,
+                informe.campo_medida,
+            )
         avisos = list(avisos_calculo)
         _nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         conexion = next(
@@ -1804,11 +1842,15 @@ class Servicio:
         return {
             "id": informe.id,
             "nombre": informe.nombre,
+            "tipo": informe.tipo,
+            "tipo_nombre": NOMBRES_TIPO_INFORME[informe.tipo],
             "salida_id": informe.salida_id,
             "salida_nombre": salida.nombre if salida else "",
             "agrupar": list(informe.agrupar),
             "medida": informe.medida,
-            "medida_nombre": NOMBRES_MEDIDA[informe.medida],
+            "medida_nombre": NOMBRES_MEDIDA.get(
+                informe.medida, NOMBRES_MEDIDA_EXTRA.get(informe.medida, informe.medida)
+            ),
             "campo_medida": informe.campo_medida,
             "tabla": tabla_dict,
             "grafico": grafico,
@@ -1844,7 +1886,13 @@ class Servicio:
         """
         if not tabla.filas or not tabla.columnas:
             return None
-        columna_medida = tabla.columnas[-1]
+        if informe.tipo == "estadistica":
+            # Conceptos distintos en una misma columna: un gráfico de
+            # barras mezclaría peras con manzanas; la tabla manda.
+            return None
+        # En el análisis con R se grafica la mediana por grupo (segunda
+        # columna), no los atípicos de la última.
+        columna_medida = tabla.columnas[1] if informe.tipo == "r" else tabla.columnas[-1]
         if columna_medida.tipo not in ("entero", "numero"):
             return None
         datos = []
@@ -1869,20 +1917,24 @@ class Servicio:
         agrupar: list[str],
         medida: str,
         campo_medida: str | None = None,
-    ) -> tuple[Salida, str, tuple[str, ...], str | None]:
-        """Valida nombre, salida, agrupación y medida de un informe.
+        tipo: str = "informe",
+    ) -> tuple[Salida, str, tuple[str, ...], str | None, str]:
+        """Valida nombre, salida, agrupación y medida de un elemento.
 
         Args:
             proyecto_id: id del proyecto.
-            nombre: nombre visible del informe.
+            nombre: nombre visible del elemento.
             salida_id: salida de la que salen los datos.
-            agrupar: uno o más campos del esquema, sin máximo.
-            medida: una de las nueve medidas del dashboard.
+            agrupar: campos de agrupación según el tipo (uno o más en
+                informe, el campo de grupo en R, ninguno en estadística).
+            medida: una de las nueve medidas en informe; en estadística y
+                R la fija el tipo y se ignora la recibida.
             campo_medida: campo medido; vacío solo al contar filas.
+            tipo: ``informe``, ``estadistica`` o ``r``.
 
         Returns:
             Tupla (salida, nombre limpio, campos de agrupación, campo de
-            medida ya normalizado).
+            medida ya normalizado, medida final).
 
         Raises:
             ValueError: si algo no encaja, con el motivo en lenguaje llano.
@@ -1891,6 +1943,18 @@ class Servicio:
         nombre_limpio = (nombre or "").strip()
         if not nombre_limpio:
             raise ValueError("Pon un nombre al informe para poder añadirlo.")
+        if tipo not in TIPOS_INFORME:
+            raise ValueError("El tipo de elemento debe ser «informe», «estadistica» o «r».")
+        esquema = {columna.nombre: columna.tipo for columna in salida.esquema}
+        if not esquema:
+            esquema = {
+                columna.nombre: columna.tipo
+                for columna in self._tabla_salida(proyecto_id, salida).columnas
+            }
+        if tipo in ("estadistica", "r"):
+            return self._validar_definicion_estadistica_r(
+                salida, nombre_limpio, agrupar, campo_medida, tipo, esquema
+            )
         campos = tuple(campo for campo in (agrupar or []) if campo)
         if not campos:
             raise ValueError(
@@ -1899,12 +1963,6 @@ class Servicio:
             )
         if len(set(campos)) != len(campos):
             raise ValueError("Los campos de agrupación no se pueden repetir.")
-        esquema = {columna.nombre: columna.tipo for columna in salida.esquema}
-        if not esquema:
-            esquema = {
-                columna.nombre: columna.tipo
-                for columna in self._tabla_salida(proyecto_id, salida).columnas
-            }
         for campo in campos:
             if campo not in esquema:
                 raise ValueError(
@@ -1915,7 +1973,7 @@ class Servicio:
             lista = ", ".join(NOMBRES_MEDIDA[item].lower() for item in MEDIDAS_INFORME)
             raise ValueError(f"La medida del informe debe ser una de estas: {lista}.")
         if medida == "contar":
-            return salida, nombre_limpio, campos, None
+            return salida, nombre_limpio, campos, None, medida
         if not campo_medida:
             raise ValueError("Elige el campo que quieres medir en el informe.")
         if campo_medida not in esquema:
@@ -1937,7 +1995,64 @@ class Servicio:
                 f"y no se puede {verbo}. Elige una columna de números "
                 "o cambia su tipo en el lienzo."
             )
-        return salida, nombre_limpio, campos, campo_medida
+        return salida, nombre_limpio, campos, campo_medida, medida
+
+    @staticmethod
+    def _validar_definicion_estadistica_r(
+        salida: Salida,
+        nombre_limpio: str,
+        agrupar: list[str],
+        campo_medida: str | None,
+        tipo: str,
+        esquema: dict[str, str],
+    ) -> tuple[Salida, str, tuple[str, ...], str | None, str]:
+        """Valida un resumen estadístico o un análisis con R.
+
+        Args:
+            salida: salida de la que salen los datos.
+            nombre_limpio: nombre visible ya limpio.
+            agrupar: en R, el campo de grupo; en estadística se ignora.
+            campo_medida: columna numérica a resumir.
+            tipo: ``estadistica`` o ``r``.
+            esquema: columnas de la salida con su tipo.
+
+        Returns:
+            Tupla (salida, nombre, campos, campo, medida final).
+
+        Raises:
+            ValueError: si falta el grupo, el campo no está o no es
+                numérico, con el motivo en lenguaje llano.
+        """
+        campos: tuple[str, ...] = ()
+        if tipo == "r":
+            elegidos = tuple(campo for campo in (agrupar or []) if campo)
+            if len(elegidos) != 1:
+                raise ValueError(
+                    "Elige el campo por el que quieres agrupar el análisis "
+                    "con R: uno solo, por ejemplo el canal."
+                )
+            if elegidos[0] not in esquema:
+                raise ValueError(
+                    f"El campo «{elegidos[0]}» no está en la salida "
+                    f"«{salida.nombre}». Elige una columna de la salida."
+                )
+            campos = elegidos
+        if not campo_medida:
+            raise ValueError("Elige la columna numérica que quieres resumir.")
+        if campo_medida not in esquema:
+            raise ValueError(
+                f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
+                "Elige una columna de la salida."
+            )
+        if esquema[campo_medida] not in ("entero", "numero"):
+            accion = "resumir estadísticamente" if tipo == "estadistica" else "analizar con R"
+            raise ValueError(
+                f"«{campo_medida}» es de tipo {nombre_visible_tipo(esquema[campo_medida])} "
+                f"y no se puede {accion}. Elige una columna de números "
+                "o cambia su tipo en el lienzo."
+            )
+        medida = "resumen" if tipo == "estadistica" else "analisis_r"
+        return salida, nombre_limpio, campos, campo_medida, medida
 
     def crear_informe(
         self,
@@ -1947,27 +2062,32 @@ class Servicio:
         agrupar: list[str],
         medida: str,
         campo_medida: str | None = None,
+        tipo: str = "informe",
     ) -> dict:
-        """Añade un informe al dashboard, agrupando una salida.
+        """Añade un elemento al dashboard sobre una salida.
 
         Args:
             proyecto_id: id del proyecto.
-            nombre: nombre visible del informe.
+            nombre: nombre visible del elemento.
             salida_id: salida de la que salen los datos.
-            agrupar: uno o más campos del esquema de la salida, sin máximo.
-            medida: una de las nueve medidas del dashboard.
+            agrupar: campos de agrupación según el tipo.
+            medida: una de las nueve medidas en informe; en estadística y
+                R la fija el tipo.
             campo_medida: campo medido; vacío solo al contar filas.
+            tipo: ``informe``, ``estadistica`` (resumen en Python, sin R)
+                o ``r`` (análisis con R en tiempo de ejecución).
 
         Returns:
-            Detalle del informe con su tabla ya calculada.
+            Detalle del elemento con su tabla ya calculada. Si es de R y
+            R falta, el detalle lleva el aviso y el resto sigue igual.
 
         Raises:
             ValueError: si la salida no existe, el nombre viene vacío, los
                 campos no están en el esquema o la medida no vale.
         """
         self._proyecto_o_error(proyecto_id)
-        _salida, nombre_limpio, campos, campo = self._validar_definicion_informe(
-            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida
+        _salida, nombre_limpio, campos, campo, medida_final = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo
         )
         informe = Informe(
             id=_nuevo_id(),
@@ -1975,13 +2095,16 @@ class Servicio:
             salida_id=salida_id,
             nombre=nombre_limpio,
             agrupar=campos,
-            medida=medida,
+            medida=medida_final,
             campo_medida=campo,
             creado_en=self._ahora(),
+            tipo=tipo,
         )
         self.repo.guardar_informe(informe)
         self.repo.registrar_actividad(
-            proyecto_id, f"Informe «{nombre_limpio}» añadido al dashboard.", self._ahora()
+            proyecto_id,
+            f"{NOMBRES_TIPO_INFORME[tipo]} «{nombre_limpio}» añadido al dashboard.",
+            self._ahora(),
         )
         return self._detalle_informe(proyecto_id, informe)
 
@@ -1994,28 +2117,31 @@ class Servicio:
         agrupar: list[str],
         medida: str,
         campo_medida: str | None = None,
+        tipo: str = "informe",
     ) -> dict:
-        """Edita un informe del dashboard conservando id y copias.
+        """Edita un elemento del dashboard conservando id y copias.
 
         Args:
             proyecto_id: id del proyecto.
-            informe_id: id del informe a editar.
+            informe_id: id del elemento a editar.
             nombre: nombre visible nuevo.
             salida_id: salida de la que saldrán los datos.
-            agrupar: uno o más campos del esquema, sin máximo.
-            medida: una de las nueve medidas del dashboard.
+            agrupar: campos de agrupación según el tipo.
+            medida: una de las nueve medidas en informe; en estadística y
+                R la fija el tipo.
             campo_medida: campo medido; vacío solo al contar filas.
+            tipo: ``informe``, ``estadistica`` o ``r``.
 
         Returns:
-            Detalle del informe ya recalculado.
+            Detalle del elemento ya recalculado.
 
         Raises:
-            ValueError: si el informe o la salida no existen o la nueva
+            ValueError: si el elemento o la salida no existen o la nueva
                 definición no encaja con el esquema.
         """
         anterior = self._informe_o_error(proyecto_id, informe_id)
-        _salida, nombre_limpio, campos, campo = self._validar_definicion_informe(
-            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida
+        _salida, nombre_limpio, campos, campo, medida_final = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo
         )
         informe = Informe(
             id=anterior.id,
@@ -2023,13 +2149,17 @@ class Servicio:
             salida_id=salida_id,
             nombre=nombre_limpio,
             agrupar=campos,
-            medida=medida,
+            medida=medida_final,
             campo_medida=campo,
             creado_en=anterior.creado_en,
+            tipo=tipo,
+            parametros=anterior.parametros,
         )
         self.repo.guardar_informe(informe)
         self.repo.registrar_actividad(
-            proyecto_id, f"Informe «{nombre_limpio}» editado.", self._ahora()
+            proyecto_id,
+            f"{NOMBRES_TIPO_INFORME[tipo]} «{nombre_limpio}» editado.",
+            self._ahora(),
         )
         return self._detalle_informe(proyecto_id, informe)
 
@@ -2321,3 +2451,41 @@ class Servicio:
                 for salida in salidas
             ],
         }
+
+    # -- R en tiempo de ejecución -------------------------------------------
+
+    def estado_r(self) -> dict:
+        """Salud de R en lenguaje llano, con el arreglo si falta algo.
+
+        Returns:
+            Dict del puerto ``MotorR`` (listo / no encontrado / faltan
+            paquetes), para la tarjeta de Herramientas.
+        """
+        return self.motor_r.estado()
+
+    def instalar_r(self, consentimiento: bool) -> dict:
+        """Instalación guiada de R con consentimiento expreso.
+
+        Args:
+            consentimiento: True solo si el usuario lo ha pedido.
+
+        Returns:
+            Estado de R tras el intento, con los pasos si quedan.
+
+        Raises:
+            ValueError: si no hay consentimiento o la instalación falla,
+                en lenguaje llano.
+        """
+        return self.motor_r.instalar_r(consentimiento)
+
+    def instalar_paquetes_r(self) -> dict:
+        """Instala los paquetes de R que falten, con versiones fijadas.
+
+        Returns:
+            Estado de R tras instalar.
+
+        Raises:
+            ValueError: si R no está disponible o un paquete no se puede
+                instalar, en lenguaje llano.
+        """
+        return self.motor_r.instalar_paquetes()

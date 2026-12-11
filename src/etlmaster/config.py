@@ -33,6 +33,13 @@ class Config(BaseSettings):
         fuente_api_clave: clave para APIs web que la piden
             (``ETLMASTER_FUENTE_API_CLAVE``); solo en .env, nunca en la
             base de datos.
+        rscript: ruta a ``Rscript`` si R no está en el PATH
+            (``ETLMASTER_RSCRIPT``); vacío = se busca en el PATH, en la
+            carpeta de datos de la app y, en Windows, en el registro.
+        datos_dir: carpeta de datos de la app (``ETLMASTER_DATOS_DIR``);
+            por defecto ``~/.etlmaster``. Ahí viven el R portable de la
+            instalación guiada y la biblioteca de paquetes de R que
+            gestiona la app.
     """
 
     model_config = SettingsConfigDict(env_prefix="ETLMASTER_", extra="ignore")
@@ -45,6 +52,8 @@ class Config(BaseSettings):
     google_client_secret: str = ""
     google_token_path: str = ""
     fuente_api_clave: str = ""
+    rscript: str = ""
+    datos_dir: str = ""
 
 
 def obtener_config() -> Config:

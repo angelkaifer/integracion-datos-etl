@@ -861,14 +861,24 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
             placeholder="Por ejemplo: Ventas por canal">
         </div>
         <div class="campo">
+          <label for="informe-tipo">Tipo de elemento</label>
+          <select id="informe-tipo">
+            <option value="informe">Informe: agrupar y calcular una medida</option>
+            <option value="estadistica">Resumen estadístico de una columna numérica</option>
+            <option value="r">Análisis con R: mediana por grupo y valores atípicos</option>
+          </select>
+          <p class="ayuda" id="informe-tipo-ayuda">Agrupa la salida por uno o más
+            campos y calcula contar, sumar, media, mediana y demás medidas.</p>
+        </div>
+        <div class="campo">
           <label for="informe-salida">Salida de la que sale</label>
           <select id="informe-salida" required></select>
         </div>
-        <div class="campo">
-          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
+        <div class="campo" id="informe-agrupar-envoltura">
+          <span style="font-weight:600" id="informe-agrupar-etiqueta">Agrupar por (uno o más campos, sin máximo)</span>
           <div class="lista-casillas" id="informe-agrupar"></div>
         </div>
-        <div class="campo">
+        <div class="campo" id="informe-medida-envoltura">
           <label for="informe-medida">Qué quieres calcular</label>
           <select id="informe-medida">
             <option value="contar">Contar filas</option>
@@ -884,7 +894,7 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
           <p class="ayuda">Sumar, media y mediana solo admiten columnas numéricas; el resto puede usar cualquier columna.</p>
         </div>
         <div class="campo" id="campo-medida-envoltura" hidden>
-          <label for="informe-campo-medida">Campo a medir</label>
+          <label for="informe-campo-medida" id="informe-campo-etiqueta">Campo a medir</label>
           <select id="informe-campo-medida"></select>
         </div>
         <div class="fila-botones">
@@ -905,17 +915,38 @@ table.datos tfoot td{font-weight:800;background:var(--tfoot-fondo)!important;bor
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
         visual sin tocar el archivo original, exporta el resultado limpio y genera
         informes. Todo en tu equipo, en español llano.</p>
-      <p class="suave">Versión <span id="version-herramientas">0.6.0</span></p>
+      <p class="suave">Versión <span id="version-herramientas">0.7.0</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <p class="suave">Puedes cambiarlo con la variable de entorno
         <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
         un número N = conservar las N cargas más recientes por fuente).</p>
     </div>
     <div class="tarjeta">
+      <h2>R para análisis estadístico</h2>
+      <p>Los elementos «Análisis con R» del dashboard calculan la mediana por
+        grupo y los valores atípicos con R, un programa estadístico gratuito
+        que corre en tu equipo. Es un añadido: el dashboard funciona perfecto
+        sin R y, si R falta o falla, solo falla ese elemento.</p>
+      <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
+      <div class="fila-botones">
+        <button type="button" class="boton" id="instalar-r" hidden>
+          Instalar R en la carpeta de ETLMaster</button>
+        <button type="button" class="boton" id="instalar-paquetes-r" hidden>
+          Instalar los paquetes que faltan</button>
+        <button type="button" class="boton secundario" id="comprobar-r">
+          Comprobar de nuevo</button>
+        <a id="enlace-r" href="https://cran.r-project.org/bin/windows/base/"
+          target="_blank" rel="noopener">Descargar R desde CRAN (sitio oficial)</a>
+      </div>
+      <div class="mensaje" id="mensaje-r" role="status"></div>
+      <p class="suave">La instalación guiada descarga el instalador oficial de
+        CRAN y lo instala en la carpeta de datos de ETLMaster, sin permisos de
+        administrador y solo con tu permiso. Los paquetes que hagan falta van
+        a una biblioteca propia de la app, con versiones fijadas.</p>
+    </div>
+    <div class="tarjeta">
       <h2>Qué viene después</h2>
       <ul>
-        <li>El resto del menú de acciones del lienzo.</li>
-        <li>Cálculos con R.</li>
         <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos.</li>
       </ul>
     </div>
@@ -1096,6 +1127,7 @@ function mostrarEtapa(etapa) {
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
   if (etapa === "informes") cargarInformes();
+  if (etapa === "herramientas") cargarEstadoR();
 }
 function pintarFranja() {
   const partes = [];
@@ -3269,18 +3301,29 @@ function pintarDashboard() {
     const avisos = (informe.avisos && informe.avisos.length
       ? informe.avisos : (informe.aviso ? [informe.aviso] : []))
       .map((aviso) => '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
-    const medida = informe.campo_medida
-      ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
-      : informe.medida_nombre;
+    const medida = informe.tipo === "estadistica"
+      ? "resumen estadístico de «" + informe.campo_medida + "»"
+      : informe.tipo === "r"
+        ? "mediana de «" + informe.campo_medida + "» por grupo y valores atípicos, con R"
+        : informe.campo_medida
+          ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
+          : informe.medida_nombre;
+    const resumen = informe.tipo === "estadistica"
+      ? "De la salida «" + escapar(informe.salida_nombre || "") + "», " +
+        escapar(medida) + " · dinámico"
+      : "De la salida «" + escapar(informe.salida_nombre || "") +
+        "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
+          .join(", ") + " · " + escapar(medida) + " · dinámico";
     const formatos = ["csv", "xlsx", "ods", "json", "xml", "tsv"].map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
       escapar(informe.id) + '" data-formato="' + formato + '">' +
       formato.toUpperCase() + "</button>").join("");
     return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
-      escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span></h3>' +
-      '<p class="informe-resumen">De la salida «' + escapar(informe.salida_nombre || "") +
-      "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
-        .join(", ") + " · " + escapar(medida) + " · dinámico</p></div>" +
+      escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span>' +
+      (informe.tipo && informe.tipo !== "informe"
+        ? ' <span class="etiqueta">' + escapar(informe.tipo_nombre || "") + "</span>"
+        : "") + "</h3>" +
+      '<p class="informe-resumen">' + resumen + "</p></div>" +
       '<div class="fila-botones" style="margin-top:0">' +
       '<button type="button" class="boton secundario" data-editar-informe="' +
       escapar(informe.id) + '">Editar informe</button>' +
@@ -3366,10 +3409,27 @@ function pintarFormularioInforme() {
   if (salidas.some((s) => s.id === anterior)) selector.value = anterior;
   pintarCamposInforme();
 }
+const AYUDAS_TIPO_INFORME = {
+  informe: "Agrupa la salida por uno o más campos y calcula contar, sumar, " +
+    "media, mediana y demás medidas.",
+  estadistica: "Media, mediana, desviación típica, cuartiles y valores " +
+    "atípicos de una columna numérica, calculado en Python. Funciona sin R.",
+  r: "Mediana por grupo y valores atípicos calculados con R en tu equipo. " +
+    "Si R falta, solo falla este elemento; el resto del dashboard sigue.",
+};
 function pintarCamposInforme(agruparElegidos, campoElegido) {
   const salidas = (estado.dashboard && estado.dashboard.salidas) || [];
   const salida = salidas.find((s) => s.id === $("informe-salida").value);
   const esquema = salida ? (salida.esquema || []) : [];
+  const tipo = $("informe-tipo").value;
+  $("informe-tipo-ayuda").textContent = AYUDAS_TIPO_INFORME[tipo] || "";
+  $("informe-agrupar-envoltura").hidden = tipo === "estadistica";
+  $("informe-medida-envoltura").hidden = tipo !== "informe";
+  $("informe-agrupar-etiqueta").textContent = tipo === "r"
+    ? "Agrupar por (un campo, por ejemplo el canal)"
+    : "Agrupar por (uno o más campos, sin máximo)";
+  $("informe-campo-etiqueta").textContent = tipo === "informe"
+    ? "Campo a medir" : "Columna numérica a resumir";
   const marcados = agruparElegidos || Array.from(
     $("informe-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
   $("informe-agrupar").innerHTML = esquema.length
@@ -3379,9 +3439,11 @@ function pintarCamposInforme(agruparElegidos, campoElegido) {
       ")</span></label>").join("")
     : '<span class="suave">La salida elegida todavía no tiene columnas que mostrar.</span>';
   const medida = $("informe-medida").value;
-  pintarOpcionesCampoMedida($("informe-campo-medida"), esquema, medida,
+  // Estadística y R solo admiten columnas numéricas: se filtra como sumar.
+  pintarOpcionesCampoMedida($("informe-campo-medida"), esquema,
+    tipo === "informe" ? medida : "sumar",
     campoElegido || $("informe-campo-medida").value);
-  $("campo-medida-envoltura").hidden = medida === "contar";
+  $("campo-medida-envoltura").hidden = tipo === "informe" && medida === "contar";
 }
 function reiniciarFormularioInforme() {
   estado.informeEditando = null;
@@ -3389,6 +3451,7 @@ function reiniciarFormularioInforme() {
   $("guardar-informe").textContent = "Añadir informe";
   $("cancelar-edicion-informe").hidden = true;
   $("informe-nombre").value = "";
+  $("informe-tipo").value = "informe";
   $("informe-medida").value = "contar";
   pintarCamposInforme([], "");
 }
@@ -3401,8 +3464,11 @@ function editarInforme(informeId) {
   $("guardar-informe").textContent = "Guardar cambios";
   $("cancelar-edicion-informe").hidden = false;
   $("informe-nombre").value = informe.nombre;
+  $("informe-tipo").value = informe.tipo || "informe";
   $("informe-salida").value = informe.salida_id;
-  $("informe-medida").value = informe.medida;
+  if (informe.tipo === "informe" || !informe.tipo) {
+    $("informe-medida").value = informe.medida;
+  }
   pintarCamposInforme(informe.agrupar || [], informe.campo_medida || "");
   mensaje("mensaje-formulario-informe",
     "Estás editando «" + informe.nombre + "». Sus copias congeladas se conservan.",
@@ -3421,13 +3487,21 @@ $("cancelar-edicion-informe").addEventListener("click", () => {
 });
 $("informe-salida").addEventListener("change", () => pintarCamposInforme([], ""));
 $("informe-medida").addEventListener("change", () => pintarCamposInforme());
+$("informe-tipo").addEventListener("change", () => pintarCamposInforme());
 $("formulario-informe").addEventListener("submit", async (evento) => {
   evento.preventDefault();
+  const tipo = $("informe-tipo").value;
   const agrupar = Array.from(
     $("informe-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
-  if (!agrupar.length) {
+  if (tipo === "informe" && !agrupar.length) {
     mensaje("mensaje-formulario-informe",
       "Elige al menos un campo para agrupar el informe; puedes elegir dos o más, sin máximo.",
+      "fallo");
+    return;
+  }
+  if (tipo === "r" && agrupar.length !== 1) {
+    mensaje("mensaje-formulario-informe",
+      "Elige el campo por el que quieres agrupar el análisis con R: uno solo, por ejemplo el canal.",
       "fallo");
     return;
   }
@@ -3439,9 +3513,11 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
       editando ? "PUT" : "POST", {
         nombre: $("informe-nombre").value.trim(),
         salida_id: $("informe-salida").value,
-        agrupar,
+        agrupar: tipo === "estadistica" ? [] : agrupar,
         medida,
-        campo_medida: medida === "contar" ? null : $("informe-campo-medida").value,
+        campo_medida: tipo === "informe" && medida === "contar"
+          ? null : $("informe-campo-medida").value,
+        tipo,
       });
     reiniciarFormularioInforme();
     await cargarInformes();
@@ -3633,11 +3709,61 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
   }
 });
 
+/* ---------- Herramientas: estado de R ---------- */
+function pintarEstadoR(estadoR) {
+  const caja = $("estado-r");
+  const version = estadoR.version ? " (" + estadoR.version + ")" : "";
+  caja.textContent = estadoR.mensaje + version;
+  $("instalar-r").hidden = estadoR.arreglo !== "instalar_r";
+  $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
+  if (estadoR.enlace_oficial) $("enlace-r").href = estadoR.enlace_oficial;
+  const pasos = estadoR.pasos || [];
+  if (pasos.length) {
+    caja.textContent += " " + pasos.join(" ");
+  }
+}
+async function cargarEstadoR() {
+  try {
+    pintarEstadoR(await api("/api/r/estado"));
+  } catch (error) {
+    $("estado-r").textContent =
+      "No se ha podido comprobar si R está en este equipo: " + error.message;
+  }
+}
+$("comprobar-r").addEventListener("click", cargarEstadoR);
+$("instalar-r").addEventListener("click", async () => {
+  if (!confirm("Se descargará R desde CRAN (sitio oficial) y se instalará " +
+    "en la carpeta de datos de ETLMaster, sin permisos de administrador. " +
+    "¿Quieres hacerlo ahora?")) return;
+  const boton = $("instalar-r");
+  boton.disabled = true;
+  mensaje("mensaje-r", "Descargando e instalando R… puede tardar unos minutos.", "exito");
+  try {
+    const estadoR = await apiJson("/api/r/instalar", "POST", { consentimiento: true });
+    pintarEstadoR(estadoR);
+    mensaje("mensaje-r", estadoR.disponible
+      ? "R instalado correctamente. Ya puedes añadir elementos «Análisis con R»."
+      : "Sigue los pasos de arriba para terminar de instalar R.", "exito");
+  } catch (error) { mensaje("mensaje-r", error.message, "fallo"); }
+  finally { boton.disabled = false; }
+});
+$("instalar-paquetes-r").addEventListener("click", async () => {
+  const boton = $("instalar-paquetes-r");
+  boton.disabled = true;
+  mensaje("mensaje-r", "Instalando los paquetes de R que faltan…", "exito");
+  try {
+    const estadoR = await apiJson("/api/r/paquetes", "POST", {});
+    pintarEstadoR(estadoR);
+    mensaje("mensaje-r", "Paquetes instalados correctamente.", "exito");
+  } catch (error) { mensaje("mensaje-r", error.message, "fallo"); }
+  finally { boton.disabled = false; }
+});
+
 /* ---------- Arranque ---------- */
 (async function arrancar() {
   try {
     const salud = await api("/api/salud");
-    $("version-herramientas").textContent = salud.version || "0.6.0";
+    $("version-herramientas").textContent = salud.version || "0.7.0";
     const configuracion = await api("/api/configuracion").catch(() => null);
     if (configuracion) {
       $("version-herramientas").textContent = configuracion.version || salud.version;

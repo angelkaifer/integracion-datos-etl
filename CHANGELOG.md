@@ -5,6 +5,40 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.0] - 2026-12-11
+
+Estadística: Python y R. El dashboard gana dos elementos añadidos sobre
+una salida —resumen estadístico en Python y análisis con R— y el esquema
+pasa a migraciones versionadas con Alembic.
+
+### Añadido
+
+- Elemento «Resumen estadístico» del dashboard: media, mediana,
+  desviación típica, mínimo, cuartiles, máximo y valores atípicos de una
+  columna numérica, calculado con pandas/numpy. Funciona siempre, sin R.
+  Los valores vacíos y no numéricos se dejan fuera contados, sin tocar
+  ninguno.
+- Elemento «Análisis con R» del dashboard: mediana por grupo y valores
+  atípicos calculados con R en tiempo de ejecución por `Rscript` como
+  proceso externo, sin empaquetar R en el instalador. Detección al
+  primer uso (ruta configurada, PATH, carpeta de datos de la app y
+  registro de Windows), instalación guiada con consentimiento (en
+  Windows, instalador oficial de CRAN en la carpeta de datos, sin
+  permisos de administrador), biblioteca de paquetes propia con
+  versiones fijadas y estado en lenguaje llano en Herramientas («R
+  listo» / «R no encontrado» / «falta el paquete X») con arreglo en un
+  clic. El dashboard funciona perfecto sin R: si R falta o falla, solo
+  falla ese elemento. El script R lo genera la app desde una plantilla
+  cerrada; nunca se ejecuta código libre del usuario.
+- pandas y numpy como dependencias base (núcleo estadístico en Python).
+  scipy, statsmodels y Polars no entran: ningún caso de uso de esta fase
+  los pide.
+- Migraciones versionadas con Alembic (`src/etlmaster/migraciones/`),
+  aplicadas al arrancar conservando los datos; sustituyen a la antigua
+  migración suave manual. Una base de la 0.1 o de la 0.2–0.6 se reconoce
+  por su esquema, se marca su revisión y se migra. A mano:
+  `etlmaster migrar` o `alembic upgrade head` desde el repo.
+
 ## [0.6.0] - 2026-12-11
 
 Accesibilidad y pulido: la aplicación se puede usar con teclado, se ve

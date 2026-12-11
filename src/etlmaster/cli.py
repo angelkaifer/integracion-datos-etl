@@ -1,8 +1,12 @@
 """Arranque de ETLMaster desde la línea de comandos.
 
 Lee la configuración del entorno (prefijo ETLMASTER_), crea el repositorio y
-el servicio, y sirve la interfaz y la API con uvicorn.
+el servicio, y sirve la interfaz y la API con uvicorn. Con ``migrar`` solo
+aplica las migraciones versionadas (Alembic) y termina: la app ya migra al
+arrancar, así que el comando es para quien quiera hacerlo a mano antes.
 """
+
+import sys
 
 import uvicorn
 
@@ -13,8 +17,12 @@ from etlmaster.persistencia import crear_repositorio
 
 
 def main() -> None:
-    """Arranca el servidor web de ETLMaster con la configuración del entorno."""
+    """Arranca el servidor web, o migra el esquema con ``etlmaster migrar``."""
     config = obtener_config()
+    if sys.argv[1:] == ["migrar"]:
+        crear_repositorio(config.database_url).cerrar()
+        print("Esquema migrado a la última versión. Tus datos se conservan.")
+        return
     servicio = Servicio(crear_repositorio(config.database_url))
     print(f"ETLMaster en http://{config.host}:{config.puerto}/")
     uvicorn.run(crear_app(servicio), host=config.host, port=config.puerto)
