@@ -1,0 +1,6 @@
+nombre,email,dni,telefono,fecha_alta
+Lucía Fernández, lucia.fernandez@example.com, 12345678Z, 654123456, 2026-01-05
+Marcos Ruiz, marcos.ruiz@example.com, 87654321X, 654987321, 2026-01-12
+Ana Torres, ana.torres@example.com, 11223344B, , 2026-02-03
+Carlos Méndez, carlos.mendez@example.com, , 600111222, 2026-02-20
+Email Roto, no-es-un-email, 99887766P, , 2026-03-01

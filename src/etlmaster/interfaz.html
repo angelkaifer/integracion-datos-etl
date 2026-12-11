@@ -1,0 +1,1929 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETLMaster</title>
+<style>
+:root{
+  --consola:#0f2233; --fondo:#eef2f5; --superficie:#fff; --tinta:#16283a;
+  --tinta-suave:#4a5d70; --linea:#d3dde6; --flujo:#0891b2; --flujo-oscuro:#0e7490;
+  --ok:#15803d; --ok-fondo:#dcfce7; --aviso:#b45309; --aviso-fondo:#fef3c7;
+  --error:#b91c1c; --error-fondo:#fee2e2; --radio:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--fondo);color:var(--tinta);font-size:15px;line-height:1.45}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;padding:.45rem .6rem;border:1px solid var(--linea);
+  border-radius:8px;background:var(--superficie);color:var(--tinta)}
+:focus-visible{outline:3px solid var(--flujo);outline-offset:2px}
+h1{font-size:1.55rem;margin:.2rem 0 .4rem}
+h2{font-size:1.15rem;margin:.2rem 0 .6rem}
+h3{font-size:1rem;margin:.8rem 0 .4rem}
+p{margin:.35rem 0}
+.suave{color:var(--tinta-suave)}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em}
+
+/* Barra superior */
+.barra{background:var(--consola);color:#e8f1f7;display:flex;flex-wrap:wrap;gap:.6rem 1rem;
+  align-items:center;padding:.55rem 1rem;position:sticky;top:0;z-index:40}
+.logo{font-size:1.35rem;font-weight:800;letter-spacing:.02em;color:#fff}
+.logo span{color:#38bdf8}
+.barra .proyecto-actual{display:flex;align-items:center;gap:.45rem;color:#c7d8e5}
+.barra select{background:#17344c;color:#fff;border-color:#2b4c68;max-width:240px}
+nav.etapas{display:flex;flex-wrap:wrap;gap:.35rem;margin-left:auto;align-items:center}
+nav.etapas button{background:transparent;border:0;color:#dbe9f2;padding:.5rem .8rem;
+  border-radius:9px;font-weight:600}
+nav.etapas button:hover{background:#1b3a52}
+nav.etapas button.activa{background:var(--flujo);color:#fff}
+nav.etapas button:disabled{opacity:.45;cursor:not-allowed}
+.contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
+  padding:.4rem .8rem;font-weight:700}
+.contador-avisos.sin-avisos{background:#1b3a52;color:#9fd8b4}
+.franja{background:var(--superficie);border-bottom:1px solid var(--linea);
+  padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--tinta-suave)}
+.franja strong{color:var(--tinta)}
+.franja .con-errores{color:var(--error);font-weight:700}
+.franja .guardado{color:var(--ok);font-weight:600}
+
+main{max-width:1440px;margin:0 auto;padding:1.2rem 1rem 3rem}
+section.etapa{display:none}
+section.etapa.visible{display:block}
+.tarjeta{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
+  padding:1rem 1.1rem;margin:.8rem 0;box-shadow:0 1px 2px rgba(15,34,51,.05)}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1rem}
+.rejilla .tarjeta{margin:0}
+.boton{background:var(--flujo);color:#fff;border:0;border-radius:9px;padding:.55rem 1rem;
+  font-weight:700}
+.boton:hover{background:var(--flujo-oscuro)}
+.boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--linea)}
+.boton.secundario:hover{border-color:var(--flujo);color:var(--flujo-oscuro)}
+.boton.verde{background:var(--ok)}
+.boton.peligro{background:var(--superficie);color:var(--error);border:1px solid var(--error)}
+.boton:disabled{opacity:.5;cursor:not-allowed}
+.fila-botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.7rem}
+.mensaje{display:none;border-radius:9px;padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
+.mensaje.exito{display:block;background:var(--ok-fondo);color:var(--ok)}
+.mensaje.fallo{display:block;background:var(--error-fondo);color:var(--error)}
+.mensaje.aviso-msg{display:block;background:var(--aviso-fondo);color:var(--aviso)}
+.campo{margin:.55rem 0}
+.campo label{display:block;font-weight:600;margin-bottom:.25rem}
+.campo .ayuda{color:var(--tinta-suave);font-size:.88rem;margin-top:.2rem}
+.chip{display:inline-block;background:#e0f2f7;color:var(--flujo-oscuro);border-radius:999px;
+  padding:.12rem .6rem;margin:.12rem .2rem .12rem 0;font-size:.86rem;font-weight:600}
+.chip .tipo{font-weight:400;color:var(--tinta-suave)}
+.etiqueta{display:inline-block;border-radius:6px;padding:.08rem .5rem;font-size:.8rem;
+  font-weight:700;background:#e0f2f7;color:var(--flujo-oscuro);text-transform:uppercase}
+.aviso-caja{background:var(--aviso-fondo);border:1px solid #f2d492;color:#7c4a03;
+  border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
+.error-caja{background:var(--error-fondo);border:1px solid #f3b3b3;color:var(--error);
+  border-radius:9px;padding:.6rem .8rem;margin:.6rem 0}
+table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
+table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.5rem .65rem;
+  position:sticky;top:0}
+table.datos td{border-bottom:1px solid var(--linea);padding:.42rem .65rem;vertical-align:top}
+table.datos tr:nth-child(even) td{background:#f6f9fb}
+table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:700}
+.tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:10px;max-height:480px}
+details{margin:.6rem 0}
+summary{cursor:pointer;font-weight:700;color:var(--error)}
+.cerrada{opacity:.75}
+.cerrada .pronto{color:var(--tinta-suave);font-style:italic}
+ul.limpia{list-style:none;padding:0;margin:.4rem 0}
+ul.limpia li{padding:.35rem 0;border-bottom:1px solid var(--linea)}
+ul.limpia li:last-child{border-bottom:0}
+
+/* Lienzo */
+.lienzo-zona{display:grid;grid-template-columns:250px 1fr;gap:1rem;align-items:start}
+.menu-lateral{background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);padding:.9rem;position:sticky;top:118px;
+  max-height:calc(100vh - 140px);overflow:auto}
+.menu-lateral input[type=search]{width:100%;margin-bottom:.6rem}
+.grupo-menu{margin:.7rem 0}
+.grupo-menu>button.cabecera{background:none;border:0;font-weight:800;font-size:1rem;
+  padding:.25rem 0;color:var(--tinta)}
+.grupo-menu ul{list-style:none;margin:.25rem 0;padding:0}
+.grupo-menu li button{background:none;border:0;width:100%;text-align:left;
+  padding:.38rem .45rem;border-radius:7px;color:var(--tinta)}
+.grupo-menu li button:hover{background:#e0f2f7}
+.grupo-menu .icono{display:inline-block;width:1.5em;color:var(--flujo-oscuro)}
+.boton-salida{width:100%;margin-top:.8rem}
+.lienzo-envoltura{background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);overflow:auto;height:640px;position:relative}
+.lienzo{position:relative;width:2600px;height:1800px;
+  background-image:radial-gradient(circle,#c9d8e4 1.2px,transparent 1.2px);
+  background-size:26px 26px}
+.lienzo svg.conexiones{position:absolute;inset:0;width:100%;height:100%}
+.lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer}
+.lienzo svg .linea-conexion.error{stroke:var(--error);stroke-dasharray:7 5}
+.lienzo svg .linea-conexion.seleccionada{stroke-width:5}
+.lienzo svg .zona-clic{stroke:transparent;stroke-width:16;fill:none;cursor:pointer}
+.lienzo svg .marca-error{fill:var(--error);font-weight:800;font-size:17px;cursor:pointer}
+.lienzo svg .linea-temporal{stroke:var(--flujo-oscuro);stroke-width:2.5;
+  stroke-dasharray:5 4;fill:none}
+.nodo{position:absolute;width:228px;background:var(--superficie);border:2px solid var(--flujo);
+  border-radius:14px;padding:.7rem .8rem 1.5rem;text-align:center;cursor:grab;
+  box-shadow:0 2px 6px rgba(15,34,51,.12);user-select:none;touch-action:none}
+.nodo:active{cursor:grabbing}
+.nodo .nombre{font-weight:800;overflow-wrap:anywhere}
+.nodo .detalle{color:var(--tinta-suave);font-size:.88rem;overflow-wrap:anywhere}
+.nodo.fuente{border-color:var(--flujo)}
+.nodo.accion{border-color:#7c9db8}
+.nodo.salida{border-color:var(--ok)}
+.nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
+  background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
+  padding:.15rem .7rem;cursor:crosshair;touch-action:none}
+.nodo .enviar{margin-top:.5rem}
+.barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
+.barra-conexion.visible{display:flex}
+.panel-inferior{display:none}
+.panel-inferior.visible{display:block}
+.panel-cabecera{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:baseline}
+.panel-cabecera .cerrar{margin-left:auto}
+.selector-salida{position:fixed;z-index:80;background:var(--superficie);
+  border:1px solid var(--linea);border-radius:var(--radio);box-shadow:0 8px 28px rgba(15,34,51,.25);
+  padding:.9rem;width:300px}
+.selector-salida button{display:block;width:100%;text-align:left;margin:.45rem 0;
+  padding:.6rem .8rem;border-radius:9px;border:1px solid var(--linea);background:var(--superficie)}
+.selector-salida button:hover{border-color:var(--flujo)}
+.selector-salida button.error-op:hover{border-color:var(--error)}
+.menu-contextual{position:fixed;z-index:80;background:var(--superficie);
+  border:1px solid var(--linea);border-radius:10px;box-shadow:0 8px 28px rgba(15,34,51,.25);
+  padding:.35rem;min-width:170px}
+.menu-contextual button{display:block;width:100%;text-align:left;background:none;border:0;
+  padding:.5rem .7rem;border-radius:7px}
+.menu-contextual button:hover{background:#e0f2f7}
+dialog{border:1px solid var(--linea);border-radius:14px;padding:1.2rem 1.3rem;
+  max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
+  color:var(--tinta)}
+dialog::backdrop{background:rgba(15,34,51,.45)}
+dialog .campo input[type=text],dialog .campo input[type=number],dialog .campo select,
+dialog .campo textarea{width:100%}
+.lista-casillas{max-height:190px;overflow:auto;border:1px solid var(--linea);
+  border-radius:9px;padding:.5rem .7rem}
+.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.22rem 0;font-weight:400}
+table.asignaciones{width:100%;border-collapse:collapse;font-size:.92rem}
+table.asignaciones th{text-align:left;padding:.35rem .4rem;color:var(--tinta-suave)}
+table.asignaciones td{padding:.3rem .4rem;border-top:1px solid var(--linea)}
+table.asignaciones select,table.asignaciones input{width:100%}
+.fila-orden{display:flex;gap:.45rem;align-items:center;padding:.3rem 0;
+  border-bottom:1px solid var(--linea)}
+.fila-orden input[type=text]{flex:1}
+.fila-orden .nombre-origen{min-width:130px;font-weight:600;overflow-wrap:anywhere}
+.fila-orden button{padding:.25rem .55rem}
+.elemento-valor{font-size:2rem;font-weight:800;color:var(--flujo-oscuro);line-height:1.1}
+@media (max-width:860px){
+  .lienzo-zona{grid-template-columns:1fr}
+  .menu-lateral{position:static;max-height:none}
+  nav.etapas{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header class="barra">
+  <div class="logo">ETL<span>Master</span></div>
+  <div class="proyecto-actual">
+    <label for="selector-proyecto">Proyecto:</label>
+    <select id="selector-proyecto" aria-label="Proyecto activo"></select>
+    <button type="button" id="boton-proyectos" class="boton secundario">Proyectos</button>
+  </div>
+  <nav class="etapas" aria-label="Etapas">
+    <button type="button" data-etapa="llegada">1 · Llegada de datos</button>
+    <button type="button" data-etapa="trabajo">2 · Trabajo con los datos</button>
+    <button type="button" data-etapa="salida">3 · Salida de datos</button>
+    <button type="button" data-etapa="informes">4 · Informes de datos</button>
+    <button type="button" data-etapa="herramientas">Herramientas</button>
+    <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
+      aria-label="Ver los avisos en la llegada de datos">Sin avisos</button>
+  </nav>
+</header>
+<div class="franja" id="franja-estado" aria-live="polite"></div>
+
+<main>
+  <!-- Proyectos -->
+  <section class="etapa" id="etapa-proyectos">
+    <h1>Tus proyectos</h1>
+    <p class="suave">Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas
+      y sus informes. Crea uno para empezar o abre uno que ya tengas.</p>
+    <div class="tarjeta">
+      <h2>Crear un proyecto nuevo</h2>
+      <form id="formulario-proyecto">
+        <div class="campo">
+          <label for="nombre-proyecto">Nombre del proyecto</label>
+          <input type="text" id="nombre-proyecto" required
+            placeholder="Por ejemplo: Cierre mensual">
+        </div>
+        <button type="submit" class="boton">Crear proyecto</button>
+        <div class="mensaje" id="mensaje-proyecto" role="status"></div>
+      </form>
+    </div>
+    <div class="tarjeta">
+      <h2>Proyectos guardados</h2>
+      <div id="lista-proyectos"></div>
+    </div>
+  </section>
+
+  <!-- 1 · Llegada -->
+  <section class="etapa" id="etapa-llegada">
+    <h1>1 · Llegada de datos</h1>
+    <p class="suave">Trae tus archivos tal cual vienen; aquí no se limpia nada.
+      El trabajo se hace después, en el lienzo.</p>
+    <div class="rejilla">
+      <div class="tarjeta">
+        <h2>Archivo</h2>
+        <p>Sube un archivo CSV, JSON o Excel (.xlsx). Se guarda tal cual, con todas
+          sus filas, y queda en el historial de cargas.</p>
+        <form id="formulario-subida">
+          <div class="campo">
+            <label for="archivo-subida">Elige el archivo</label>
+            <input type="file" id="archivo-subida" accept=".csv,.json,.xlsx" required>
+          </div>
+          <button type="submit" class="boton">Subir archivo</button>
+          <div class="mensaje" id="mensaje-subida" role="status"></div>
+        </form>
+      </div>
+      <div class="tarjeta cerrada"><h2>Base de datos</h2>
+        <p class="pronto">Llega en una versión siguiente.</p></div>
+      <div class="tarjeta cerrada"><h2>API web</h2>
+        <p class="pronto">Llega en una versión siguiente.</p></div>
+      <div class="tarjeta cerrada"><h2>Dirección web</h2>
+        <p class="pronto">Llega en una versión siguiente.</p></div>
+      <div class="tarjeta cerrada"><h2>Google Sheets</h2>
+        <p class="pronto">Llega en una versión siguiente.</p></div>
+    </div>
+    <h2 style="margin-top:1.6rem">Fuentes de este proyecto</h2>
+    <div id="lista-fuentes"></div>
+    <div class="tarjeta" id="ver-datos-fuente" hidden>
+      <div class="panel-cabecera">
+        <h2 id="ver-datos-titulo">Datos</h2>
+        <span class="suave" id="ver-datos-contador"></span>
+        <button type="button" class="boton secundario cerrar" id="ver-datos-cerrar">Cerrar</button>
+      </div>
+      <form id="formulario-ver-datos" class="fila-botones">
+        <label for="filas-a-ver">Filas a ver</label>
+        <input type="number" id="filas-a-ver" value="100" min="1" max="1000000" style="width:110px">
+        <button type="submit" class="boton secundario">Ver filas</button>
+      </form>
+      <div class="mensaje" id="mensaje-ver-datos" role="status"></div>
+      <div class="tabla-envoltura" id="ver-datos-tabla" style="margin-top:.7rem"></div>
+    </div>
+  </section>
+
+  <!-- 2 · Trabajo -->
+  <section class="etapa" id="etapa-trabajo">
+    <h1>2 · Trabajo con los datos</h1>
+    <p class="suave" id="resumen-lienzo"></p>
+    <p class="suave">Pulsa una acción del menú para añadirla al lienzo (no se conecta sola).
+      Arrastra un nodo para moverlo y pulsa en él para editarlo. Para conectar, arrastra
+      la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta,
+      Mayús + botón derecho = salida de error.</p>
+    <div class="mensaje" id="mensaje-lienzo" role="status"></div>
+    <div class="lienzo-zona">
+      <aside class="menu-lateral" aria-label="Acciones para el lienzo">
+        <label for="buscador-acciones" class="suave">Buscar una acción</label>
+        <input type="search" id="buscador-acciones" placeholder="Buscar una acción…">
+        <div id="menu-acciones"></div>
+        <button type="button" class="boton verde boton-salida" id="boton-anadir-salida">
+          ＋ Salida</button>
+      </aside>
+      <div>
+        <div class="barra-conexion" id="barra-conexion">
+          <span id="texto-conexion"></span>
+          <button type="button" class="boton peligro" id="boton-quitar-conexion">
+            Quitar esta conexión</button>
+        </div>
+        <div class="lienzo-envoltura" id="lienzo-envoltura">
+          <div class="lienzo" id="lienzo">
+            <svg class="conexiones" id="svg-conexiones" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tarjeta panel-inferior" id="panel-nodo">
+      <div class="panel-cabecera">
+        <h2 id="panel-titulo">Datos del nodo</h2>
+        <span class="suave" id="panel-contador"></span>
+        <button type="button" class="boton secundario cerrar" id="panel-cerrar"
+          aria-label="Cerrar el panel de datos">× Cerrar</button>
+      </div>
+      <div id="panel-contenido"></div>
+    </div>
+  </section>
+
+  <!-- 3 · Salida -->
+  <section class="etapa" id="etapa-salida">
+    <h1>3 · Salida de datos</h1>
+    <p class="suave">Aquí están las tablas que terminan tu flujo, con el esquema que
+      quedó guardado. Descárgalas cuando estén a tu gusto.</p>
+    <div class="mensaje" id="mensaje-salida" role="status"></div>
+    <div id="lista-salidas"></div>
+    <div class="tarjeta" id="detalle-salida" hidden>
+      <div class="panel-cabecera">
+        <h2 id="detalle-salida-titulo">Salida</h2>
+        <span class="suave" id="detalle-salida-contador"></span>
+      </div>
+      <div id="detalle-salida-esquema"></div>
+      <form id="formulario-buscar-salida" class="fila-botones">
+        <label for="buscar-salida">Buscar en esta salida</label>
+        <input type="search" id="buscar-salida" placeholder="Escribe un texto…">
+        <button type="submit" class="boton secundario">Buscar</button>
+        <button type="button" class="boton secundario" id="limpiar-busqueda">Ver todo</button>
+      </form>
+      <div class="tabla-envoltura" id="detalle-salida-tabla" style="margin-top:.7rem"></div>
+      <h3>Qué puedes hacer con esta salida</h3>
+      <p class="suave">Varias cosas a la vez sobre el mismo resultado, sin duplicar
+        la salida: descárgala y, si quieres, añade también un informe al dashboard.</p>
+      <h3>Descargar esta salida como</h3>
+      <div class="fila-botones" id="descargas-salida"></div>
+      <h3>Añadir informe al dashboard desde esta salida</h3>
+      <form id="formulario-informe-salida">
+        <div class="campo">
+          <label for="informe-salida-nombre">Nombre del informe</label>
+          <input type="text" id="informe-salida-nombre" required
+            placeholder="Por ejemplo: Ventas por canal">
+        </div>
+        <div class="campo">
+          <span style="font-weight:600">Agrupar por (1 o 2 campos)</span>
+          <div class="lista-casillas" id="informe-salida-agrupar"></div>
+        </div>
+        <div class="campo">
+          <label for="informe-salida-medida">Qué quieres calcular</label>
+          <select id="informe-salida-medida">
+            <option value="contar">Contar filas por grupo</option>
+            <option value="sumar">Sumar un campo por grupo</option>
+          </select>
+        </div>
+        <div class="campo" id="informe-salida-campo-envoltura" hidden>
+          <label for="informe-salida-campo">Campo a sumar</label>
+          <select id="informe-salida-campo"></select>
+        </div>
+        <button type="submit" class="boton">Añadir informe al dashboard</button>
+        <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
+      </form>
+      <h3>Más acciones</h3>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario" disabled
+          title="Llega en una versión siguiente">Exportar a base de datos</button>
+        <button type="button" class="boton secundario" disabled
+          title="Llega en una versión siguiente">Programar</button>
+        <span class="suave">Exportar a base de datos y programar llegan en una
+          versión siguiente.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 · Informes -->
+  <section class="etapa" id="etapa-informes">
+    <h1>4 · Informes de datos</h1>
+    <p class="suave">Tu panel se calcula al momento desde tus salidas. Añade informes
+      propios y exporta copias congeladas cuando quieras guardar una foto de los datos.</p>
+    <div class="mensaje" id="mensaje-informes" role="status"></div>
+    <div class="rejilla" id="elementos-dashboard"></div>
+    <h2 style="margin-top:1.6rem">Tus informes</h2>
+    <div id="lista-informes"></div>
+    <div class="tarjeta">
+      <h2>＋ Añadir informe</h2>
+      <form id="formulario-informe">
+        <div class="campo">
+          <label for="informe-nombre">Nombre del informe</label>
+          <input type="text" id="informe-nombre" required
+            placeholder="Por ejemplo: Ventas por canal">
+        </div>
+        <div class="campo">
+          <label for="informe-salida">Salida de la que sale</label>
+          <select id="informe-salida" required></select>
+        </div>
+        <div class="campo">
+          <span style="font-weight:600">Agrupar por (1 o 2 campos)</span>
+          <div class="lista-casillas" id="informe-agrupar"></div>
+        </div>
+        <div class="campo">
+          <label for="informe-medida">Qué quieres calcular</label>
+          <select id="informe-medida">
+            <option value="contar">Contar filas por grupo</option>
+            <option value="sumar">Sumar un campo por grupo</option>
+          </select>
+        </div>
+        <div class="campo" id="campo-medida-envoltura" hidden>
+          <label for="informe-campo-medida">Campo a sumar</label>
+          <select id="informe-campo-medida"></select>
+        </div>
+        <button type="submit" class="boton">Añadir informe</button>
+        <div class="mensaje" id="mensaje-formulario-informe" role="status"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Herramientas -->
+  <section class="etapa" id="etapa-herramientas">
+    <h1>Herramientas</h1>
+    <div class="tarjeta">
+      <h2>Qué es ETLMaster</h2>
+      <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
+        visual sin tocar el archivo original, exporta el resultado limpio y genera
+        informes. Todo en tu equipo, en español llano.</p>
+      <p class="suave">Versión <span id="version-herramientas">0.1.0</span></p>
+      <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
+      <p class="suave">Puedes cambiarlo con la variable de entorno
+        <span class="mono">ETLMASTER_RETENCION_CARGAS</span> (0 = conservar todas;
+        un número N = conservar las N cargas más recientes por fuente).</p>
+    </div>
+    <div class="tarjeta">
+      <h2>Qué viene después</h2>
+      <ul>
+        <li>Fuentes nuevas: base de datos, API web, dirección web y Google Sheets.</li>
+        <li>El resto del menú de acciones del lienzo.</li>
+        <li>Exportar el resultado a una base de datos.</li>
+        <li>Cálculos con R.</li>
+        <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo">
+  <h2 id="dialogo-nodo-titulo">Editar nodo</h2>
+  <p class="suave" id="dialogo-nodo-descripcion"></p>
+  <form id="formulario-nodo" method="dialog">
+    <div class="campo">
+      <label for="nodo-nombre">Nombre del nodo</label>
+      <input type="text" id="nodo-nombre" required>
+    </div>
+    <div id="nodo-parametros"></div>
+    <div class="mensaje" id="mensaje-nodo" role="status"></div>
+    <div class="fila-botones">
+      <button type="button" class="boton" id="nodo-guardar">Guardar</button>
+      <button type="button" class="boton secundario" id="nodo-ver-datos">Ver datos</button>
+      <button type="button" class="boton peligro" id="nodo-quitar">Quitar nodo</button>
+      <button type="button" class="boton secundario" id="nodo-cerrar">Cerrar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
+  <h2 id="dialogo-ayuda-titulo">Ayuda</h2>
+  <p id="dialogo-ayuda-descripcion"></p>
+  <p class="suave" id="dialogo-ayuda-ejemplo"></p>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario" id="ayuda-cerrar">Cerrar</button>
+  </div>
+</dialog>
+<script>
+"use strict";
+/* ETLMaster 0.1: interfaz de una sola página, sin librerías. */
+
+const estado = {
+  proyectoId: localStorage.getItem("etlmaster-proyecto") || null,
+  proyecto: null,
+  etapa: "proyectos",
+  menu: [],
+  flujo: { nodos: [], conexiones: [] },
+  salidas: [],
+  salidaElegida: null,
+  dashboard: null,
+  conexionSeleccionada: null,
+  fuenteViendo: null,
+  nodoEditando: null,
+  columnasEntrada: { 0: null, 1: null },
+  guardadoEn: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const escapar = (valor) => String(valor === null || valor === undefined ? "" : valor)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const sinAcentos = (texto) => String(texto).normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const nuevoId = () => (window.crypto && crypto.randomUUID)
+  ? crypto.randomUUID().replace(/-/g, "")
+  : "id" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+
+function fechaLegible(iso) {
+  if (!iso) return "";
+  const fecha = new Date(iso);
+  if (isNaN(fecha)) return String(iso);
+  return fecha.toLocaleString("es-ES", { timeZone: "Europe/Madrid",
+    day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit" });
+}
+function valorCelda(valor) {
+  if (valor === null || valor === undefined || valor === "") return "—";
+  if (valor === true) return "sí";
+  if (valor === false) return "no";
+  return String(valor);
+}
+function mensaje(id, texto, tipo) {
+  const caja = $(id);
+  if (!caja) return;
+  caja.textContent = texto || "";
+  caja.className = "mensaje" + (texto ? " " + (tipo || "exito") : "");
+}
+async function api(ruta, opciones) {
+  const respuesta = await fetch(ruta, opciones || {});
+  if (respuesta.status === 204) return null;
+  const datos = await respuesta.json().catch(() => null);
+  if (!respuesta.ok) {
+    const detalle = datos && datos.detail
+      ? (typeof datos.detail === "string" ? datos.detail
+        : "Revisa los datos: algo no encaja.")
+      : "Algo ha fallado (código " + respuesta.status + ").";
+    throw new Error(detalle);
+  }
+  return datos;
+}
+const apiJson = (ruta, metodo, cuerpo) => api(ruta, {
+  method: metodo,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(cuerpo),
+});
+function tablaHtml(columnas, filas) {
+  if (!columnas || !columnas.length) {
+    return '<p class="suave">Todavía no hay columnas que mostrar.</p>';
+  }
+  let html = '<table class="datos"><thead><tr>';
+  for (const columna of columnas) {
+    html += "<th>" + escapar(columna.nombre) +
+      (columna.tipo ? ' <span class="suave">(' + escapar(columna.tipo) + ")</span>" : "") +
+      "</th>";
+  }
+  html += "</tr></thead><tbody>";
+  for (const fila of filas || []) {
+    html += "<tr>";
+    for (const columna of columnas) {
+      html += "<td>" + escapar(valorCelda(fila[columna.nombre])) + "</td>";
+    }
+    html += "</tr>";
+  }
+  return html + "</tbody></table>";
+}
+function chipsEsquema(esquema) {
+  if (!esquema || !esquema.length) return '<span class="suave">Sin esquema todavía.</span>';
+  return esquema.map((c) => '<span class="chip">' + escapar(c.nombre) +
+    ' <span class="tipo">' + escapar(c.tipo) + "</span></span>").join("");
+}
+
+/* ---------- Navegación y armazón ---------- */
+const NOMBRES_ETAPA = {
+  proyectos: "Tus proyectos", llegada: "1 · Llegada de datos",
+  trabajo: "2 · Trabajo con los datos", salida: "3 · Salida de datos",
+  informes: "4 · Informes de datos", herramientas: "Herramientas",
+};
+function mostrarEtapa(etapa) {
+  if (!estado.proyectoId && etapa !== "proyectos" && etapa !== "herramientas") {
+    etapa = "proyectos";
+  }
+  estado.etapa = etapa;
+  for (const seccion of document.querySelectorAll("section.etapa")) {
+    seccion.classList.toggle("visible", seccion.id === "etapa-" + etapa);
+  }
+  for (const boton of document.querySelectorAll("nav.etapas button[data-etapa]")) {
+    boton.classList.toggle("activa", boton.dataset.etapa === etapa);
+    boton.disabled = !estado.proyectoId && boton.dataset.etapa !== "herramientas";
+  }
+  pintarFranja();
+  if (etapa === "llegada") cargarLlegada();
+  if (etapa === "trabajo") cargarTrabajo();
+  if (etapa === "salida") cargarSalida();
+  if (etapa === "informes") cargarInformes();
+}
+function pintarFranja() {
+  const partes = [];
+  if (estado.proyecto) {
+    partes.push("Proyecto: <strong>" + escapar(estado.proyecto.nombre) + "</strong>");
+  }
+  partes.push("Etapa: <strong>" + escapar(NOMBRES_ETAPA[estado.etapa]) + "</strong>");
+  if (estado.guardadoEn) {
+    partes.push('<span class="guardado">Guardado a las ' +
+      escapar(estado.guardadoEn.toLocaleTimeString("es-ES",
+        { hour: "2-digit", minute: "2-digit", second: "2-digit" })) + "</span>");
+  }
+  const avisos = estado.proyecto ? (estado.proyecto.avisos_total || 0) : 0;
+  if (avisos > 0) {
+    partes.push('<span class="con-errores">⚠ ' + avisos +
+      (avisos === 1 ? " valor con aviso" : " valores con aviso") +
+      " en la llegada</span>");
+  }
+  $("franja-estado").innerHTML = partes.join("");
+  const contador = $("contador-avisos");
+  contador.textContent = avisos > 0
+    ? "⚠ " + avisos + (avisos === 1 ? " aviso" : " avisos") : "Sin avisos";
+  contador.classList.toggle("sin-avisos", avisos === 0);
+}
+document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
+  boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));
+});
+$("contador-avisos").addEventListener("click", () => {
+  if (estado.proyectoId) mostrarEtapa("llegada");
+});
+$("boton-proyectos").addEventListener("click", () => mostrarEtapa("proyectos"));
+
+/* ---------- Proyectos ---------- */
+async function cargarProyectos() {
+  const proyectos = await api("/api/proyectos");
+  const selector = $("selector-proyecto");
+  selector.innerHTML = '<option value="">Elige un proyecto…</option>' + proyectos.map((p) =>
+    '<option value="' + escapar(p.id) + '">' + escapar(p.nombre) + "</option>").join("");
+  if (estado.proyectoId) selector.value = estado.proyectoId;
+  const lista = $("lista-proyectos");
+  if (!proyectos.length) {
+    lista.innerHTML = '<p class="suave">Todavía no tienes proyectos. Crea el primero arriba.</p>';
+    return proyectos;
+  }
+  lista.innerHTML = '<ul class="limpia">' + proyectos.map((p) =>
+    "<li><strong>" + escapar(p.nombre) + '</strong> <span class="suave">· ' +
+    (p.num_fuentes || 0) + " fuentes · " + (p.num_nodos || 0) + " nodos · " +
+    (p.num_salidas || 0) + " salidas · creado el " + escapar(fechaLegible(p.creado_en)) +
+    '</span><span class="fila-botones">' +
+    '<button type="button" class="boton" data-abrir="' + escapar(p.id) + '">Abrir proyecto</button>' +
+    '<button type="button" class="boton peligro" data-eliminar-proyecto="' + escapar(p.id) +
+    '" data-nombre="' + escapar(p.nombre) + '">Eliminar proyecto</button></span></li>'
+  ).join("") + "</ul>";
+  lista.querySelectorAll("[data-abrir]").forEach((boton) =>
+    boton.addEventListener("click", () => abrirProyecto(boton.dataset.abrir)));
+  lista.querySelectorAll("[data-eliminar-proyecto]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      if (!confirm("¿Seguro que quieres eliminar el proyecto «" + boton.dataset.nombre +
+        "»? Se borran sus fuentes, su lienzo, sus salidas y sus informes.")) return;
+      try {
+        await api("/api/proyectos/" + encodeURIComponent(boton.dataset.eliminarProyecto),
+          { method: "DELETE" });
+        if (estado.proyectoId === boton.dataset.eliminarProyecto) {
+          estado.proyectoId = null; estado.proyecto = null;
+          localStorage.removeItem("etlmaster-proyecto");
+        }
+        mensaje("mensaje-proyecto", "Proyecto eliminado correctamente.", "exito");
+        await cargarProyectos(); pintarFranja();
+      } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+    }));
+  return proyectos;
+}
+$("selector-proyecto").addEventListener("change", (evento) => {
+  if (evento.target.value) abrirProyecto(evento.target.value);
+});
+$("formulario-proyecto").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const nombre = $("nombre-proyecto").value.trim();
+  if (!nombre) return;
+  try {
+    const proyecto = await apiJson("/api/proyectos", "POST", { nombre });
+    $("nombre-proyecto").value = "";
+    mensaje("mensaje-proyecto", "Proyecto creado correctamente.", "exito");
+    await cargarProyectos();
+    await abrirProyecto(proyecto.id);
+  } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
+});
+async function abrirProyecto(id) {
+  estado.proyectoId = id;
+  localStorage.setItem("etlmaster-proyecto", id);
+  $("selector-proyecto").value = id;
+  await refrescarProyecto();
+  mostrarEtapa("llegada");
+}
+async function refrescarProyecto() {
+  if (!estado.proyectoId) { estado.proyecto = null; pintarFranja(); return; }
+  estado.proyecto = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId));
+  pintarFranja();
+}
+
+/* ---------- 1 · Llegada ---------- */
+async function cargarLlegada() {
+  try {
+    await refrescarProyecto();
+    pintarFuentes();
+  } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+}
+function pintarFuentes() {
+  const fuentes = (estado.proyecto && estado.proyecto.fuentes) || [];
+  const zona = $("lista-fuentes");
+  if (!fuentes.length) {
+    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has subido ' +
+      "ningún archivo a este proyecto. Sube el primero arriba.</p></div>";
+    return;
+  }
+  zona.innerHTML = fuentes.map((fuente) => {
+    const aviso = fuente.aviso && fuente.aviso.total > 0
+      ? '<div class="aviso-caja">⚠ ' + fuente.aviso.total +
+        (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan") +
+        " con el tipo detectado de su columna. No se ha tocado nada: se corrige en el lienzo." +
+        (fuente.aviso.detalle && fuente.aviso.detalle.length
+          ? "<ul>" + fuente.aviso.detalle.map((d) => "<li>«" + escapar(valorCelda(d.valor)) +
+            "» en la columna «" + escapar(d.columna) + "»</li>").join("") + "</ul>" : "") +
+        "</div>"
+      : "";
+    const cargas = (fuente.cargas || []).map((carga) =>
+      "<li>" + escapar(fechaLegible(carga.fecha)) + " · " + carga.num_filas +
+      " filas" + (carga.aviso_total ? " · ⚠ " + carga.aviso_total + " avisos" : "") + "</li>"
+    ).join("");
+    return '<div class="tarjeta" data-fuente="' + escapar(fuente.id) + '">' +
+      "<h3>" + escapar(fuente.nombre) + ' <span class="etiqueta">' +
+      escapar(fuente.tipo_archivo) + "</span></h3>" +
+      "<p><strong>" + fuente.num_filas + " filas cargadas tal cual</strong></p>" + aviso +
+      "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
+      "<h3>Historial de cargas</h3><ul class=\"limpia\">" + cargas + "</ul>" +
+      '<div class="fila-botones">' +
+      '<button type="button" class="boton secundario" data-ver-fuente="' + escapar(fuente.id) +
+      '" data-nombre="' + escapar(fuente.nombre) + '">Ver datos</button>' +
+      '<label class="boton secundario" style="display:inline-block">Volver a cargar' +
+      '<input type="file" accept=".csv,.json,.xlsx" hidden data-recargar="' +
+      escapar(fuente.id) + '"></label>' +
+      '<button type="button" class="boton peligro" data-eliminar-fuente="' + escapar(fuente.id) +
+      '" data-nombre="' + escapar(fuente.nombre) + '">Eliminar fuente</button></div>' +
+      '<div class="mensaje" data-mensaje-fuente="' + escapar(fuente.id) + '" role="status"></div>' +
+      "</div>";
+  }).join("");
+  zona.querySelectorAll("[data-ver-fuente]").forEach((boton) =>
+    boton.addEventListener("click", () => verDatosFuente(boton.dataset.verFuente,
+      boton.dataset.nombre)));
+  zona.querySelectorAll("[data-recargar]").forEach((entrada) =>
+    entrada.addEventListener("change", async () => {
+      if (!entrada.files.length) return;
+      const datos = new FormData();
+      datos.append("archivo", entrada.files[0]);
+      try {
+        await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes/" +
+          encodeURIComponent(entrada.dataset.recargar) + "/recargar",
+          { method: "POST", body: datos });
+        await cargarLlegada();
+        mensaje("mensaje-subida", "Archivo vuelto a cargar correctamente: " +
+          "la carga nueva queda en el historial y la anterior se conserva.", "exito");
+      } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+      entrada.value = "";
+    }));
+  zona.querySelectorAll("[data-eliminar-fuente]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      if (!confirm("¿Seguro que quieres eliminar la fuente «" + boton.dataset.nombre +
+        "»? También se quita su nodo del lienzo.")) return;
+      try {
+        await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes/" +
+          encodeURIComponent(boton.dataset.eliminarFuente), { method: "DELETE" });
+        if (estado.fuenteViendo === boton.dataset.eliminarFuente) {
+          $("ver-datos-fuente").hidden = true; estado.fuenteViendo = null;
+        }
+        await cargarLlegada();
+        mensaje("mensaje-subida", "Fuente eliminada correctamente.", "exito");
+      } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+    }));
+}
+$("formulario-subida").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const entrada = $("archivo-subida");
+  if (!entrada.files.length) return;
+  const datos = new FormData();
+  datos.append("archivo", entrada.files[0]);
+  try {
+    await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes",
+      { method: "POST", body: datos });
+    entrada.value = "";
+    await cargarLlegada();
+    mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía.", "exito");
+  } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
+});
+async function verDatosFuente(fuenteId, nombre) {
+  estado.fuenteViendo = fuenteId;
+  $("ver-datos-fuente").hidden = false;
+  $("ver-datos-titulo").textContent = "Datos de " + (nombre || "la fuente") + " (en bruto)";
+  const limite = Math.max(1, parseInt($("filas-a-ver").value, 10) || 100);
+  try {
+    const datos = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes/" + encodeURIComponent(fuenteId) + "/filas?limite=" + limite + "&desde=0");
+    $("ver-datos-contador").textContent = "viendo " + datos.mostrando + " filas de " + datos.total;
+    $("ver-datos-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
+    mensaje("mensaje-ver-datos", "", "exito");
+  } catch (error) { mensaje("mensaje-ver-datos", error.message, "fallo"); }
+}
+$("formulario-ver-datos").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  if (estado.fuenteViendo) {
+    const titulo = $("ver-datos-titulo").textContent;
+    verDatosFuente(estado.fuenteViendo, titulo.replace(/^Datos de /, "").replace(/ \(en bruto\)$/, ""));
+  }
+});
+$("ver-datos-cerrar").addEventListener("click", () => {
+  $("ver-datos-fuente").hidden = true; estado.fuenteViendo = null;
+});
+
+/* ---------- 2 · Trabajo: lienzo ---------- */
+const accionDe = (id) => {
+  for (const grupo of estado.menu) {
+    for (const accion of grupo.acciones) if (accion.id === id) return accion;
+  }
+  return null;
+};
+const nodoDe = (id) => estado.flujo.nodos.find((n) => n.id === id) || null;
+const entradasDe = (nodo) => nodo.tipo === "accion"
+  ? ((accionDe(nodo.accion) || {}).num_entradas || 1)
+  : (nodo.tipo === "salida" ? 1 : 0);
+
+async function cargarTrabajo() {
+  try {
+    if (!estado.menu.length) {
+      const menu = await api("/api/menu");
+      estado.menu = menu.grupos || [];
+      pintarMenu("");
+    }
+    await refrescarProyecto();
+    estado.flujo = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/flujo");
+    estado.conexionSeleccionada = null;
+    pintarLienzo();
+  } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
+}
+function pintarMenu(busqueda) {
+  const texto = sinAcentos(busqueda || "");
+  $("menu-acciones").innerHTML = estado.menu.map((grupo) => {
+    const acciones = grupo.acciones.filter((a) =>
+      !texto || sinAcentos(a.nombre).includes(texto) ||
+      sinAcentos(a.descripcion || "").includes(texto));
+    if (!acciones.length) return "";
+    return '<div class="grupo-menu"><button type="button" class="cabecera" ' +
+      'aria-expanded="true">▾ ' + escapar(grupo.grupo) + "</button><ul>" +
+      acciones.map((a) => '<li><button type="button" data-accion="' + escapar(a.id) +
+        '" title="' + escapar(a.descripcion || "") + '"><span class="icono">' +
+        escapar(a.icono || "·") + "</span>" + escapar(a.nombre) + "</button></li>").join("") +
+      "</ul></div>";
+  }).join("") || '<p class="suave">Ninguna acción coincide con esa búsqueda.</p>';
+  $("menu-acciones").querySelectorAll(".cabecera").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const lista = boton.nextElementSibling;
+      const abierto = lista.style.display !== "none";
+      lista.style.display = abierto ? "none" : "";
+      boton.setAttribute("aria-expanded", String(!abierto));
+      boton.textContent = (abierto ? "▸ " : "▾ ") + boton.textContent.slice(2);
+    }));
+  $("menu-acciones").querySelectorAll("[data-accion]").forEach((boton) =>
+    boton.addEventListener("click", () => anadirNodoAccion(boton.dataset.accion)));
+}
+$("buscador-acciones").addEventListener("input", (evento) => pintarMenu(evento.target.value));
+
+function posicionLibre() {
+  const envoltura = $("lienzo-envoltura");
+  const centroX = envoltura.scrollLeft + envoltura.clientWidth / 2 - 114;
+  const centroY = envoltura.scrollTop + 90;
+  for (let intento = 0; intento < 60; intento++) {
+    const x = Math.max(20, centroX + (intento % 5) * 40 - 80);
+    const y = Math.max(20, centroY + Math.floor(intento / 5) * 46);
+    const choca = estado.flujo.nodos.some((n) =>
+      Math.abs(n.x - x) < 240 && Math.abs(n.y - y) < 120);
+    if (!choca) return { x, y };
+  }
+  return { x: Math.max(20, centroX), y: Math.max(20, centroY) };
+}
+function parametrosPorDefecto(accion) {
+  const parametros = {};
+  for (const parametro of accion.parametros || []) {
+    if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
+    else if (parametro.tipo === "columnas" || parametro.tipo === "asignaciones" ||
+      parametro.tipo === "seleccion_columnas") parametros[parametro.clave] = [];
+    else if (parametro.tipo === "seleccion" && parametro.opciones &&
+      parametro.opciones.length) {
+      const primera = parametro.opciones[0];
+      parametros[parametro.clave] = typeof primera === "object" ? primera.valor : primera;
+    } else parametros[parametro.clave] = "";
+  }
+  return parametros;
+}
+async function anadirNodoAccion(accionId) {
+  const accion = accionDe(accionId);
+  if (!accion) return;
+  const posicion = posicionLibre();
+  estado.flujo.nodos.push({
+    id: nuevoId(), tipo: "accion", accion: accionId, fuente_id: null,
+    nombre: accion.nombre, parametros: parametrosPorDefecto(accion),
+    x: posicion.x, y: posicion.y,
+  });
+  pintarLienzo();
+  await guardarFlujo("Nodo «" + accion.nombre + "» añadido. Conéctalo arrastrando " +
+    "la flecha ↓ del nodo anterior hasta él.");
+}
+$("boton-anadir-salida").addEventListener("click", async () => {
+  const posicion = posicionLibre();
+  const numero = estado.flujo.nodos.filter((n) => n.tipo === "salida").length + 1;
+  estado.flujo.nodos.push({
+    id: nuevoId(), tipo: "salida", accion: null, fuente_id: null,
+    nombre: "Salida " + numero, parametros: {}, x: posicion.x, y: posicion.y,
+  });
+  pintarLienzo();
+  await guardarFlujo("Salida añadida. Conéctale el último nodo de tu flujo y ponle nombre.");
+});
+
+async function guardarFlujo(textoExito) {
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/flujo",
+      "PUT", { nodos: estado.flujo.nodos, conexiones: estado.flujo.conexiones });
+    estado.guardadoEn = new Date();
+    pintarFranja();
+    if (textoExito) mensaje("mensaje-lienzo", textoExito, "exito");
+    return true;
+  } catch (error) {
+    mensaje("mensaje-lienzo", error.message + " Se ha recargado el flujo guardado.", "fallo");
+    try {
+      estado.flujo = await api("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/flujo");
+      pintarLienzo();
+    } catch (segundo) { /* el mensaje ya explica el fallo */ }
+    return false;
+  }
+}
+
+function detalleNodo(nodo) {
+  if (nodo.tipo === "fuente") {
+    const fuente = ((estado.proyecto && estado.proyecto.fuentes) || [])
+      .find((f) => f.id === nodo.fuente_id);
+    return fuente
+      ? escapar(fuente.tipo_archivo.toUpperCase()) + " · " + fuente.num_filas + " filas"
+      : "Fuente";
+  }
+  if (nodo.tipo === "salida") return "Salida · lista para exportar";
+  const accion = accionDe(nodo.accion);
+  return accion ? escapar(accion.nombre) : escapar(nodo.accion || "");
+}
+function pintarLienzo() {
+  const lienzo = $("lienzo");
+  lienzo.querySelectorAll(".nodo").forEach((el) => el.remove());
+  for (const nodo of estado.flujo.nodos) {
+    const elemento = document.createElement("div");
+    elemento.className = "nodo " + nodo.tipo;
+    elemento.dataset.nodo = nodo.id;
+    elemento.style.left = nodo.x + "px";
+    elemento.style.top = nodo.y + "px";
+    elemento.setAttribute("role", "button");
+    elemento.setAttribute("tabindex", "0");
+    elemento.setAttribute("aria-label", "Nodo " + nodo.nombre);
+    elemento.innerHTML = '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
+      '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
+      (nodo.tipo === "salida"
+        ? '<button type="button" class="boton verde enviar" data-enviar="' +
+          escapar(nodo.id) + '">Enviar a exportar</button>' : "") +
+      '<button type="button" class="flecha" data-flecha="' + escapar(nodo.id) +
+      '" aria-label="Arrastrar para conectar desde ' + escapar(nodo.nombre) +
+      '" title="Arrastra hasta otro nodo para conectar">↓</button>';
+    lienzo.appendChild(elemento);
+    prepararNodo(elemento, nodo);
+  }
+  pintarConexiones();
+  const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
+  const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
+  $("resumen-lienzo").textContent = fuentes + " fuentes · " +
+    estado.flujo.nodos.length + " nodos · " + salidas + " salidas";
+  pintarBarraConexion();
+}
+function centroSalida(nodo) {
+  const elemento = $("lienzo").querySelector('[data-nodo="' + nodo.id + '"]');
+  const alto = elemento ? elemento.offsetHeight : 96;
+  return { x: nodo.x + 114, y: nodo.y + alto };
+}
+function pintarConexiones() {
+  const svg = $("svg-conexiones");
+  let html = "";
+  for (const conexion of estado.flujo.conexiones) {
+    const origen = nodoDe(conexion.origen_id);
+    const destino = nodoDe(conexion.destino_id);
+    if (!origen || !destino) continue;
+    const desde = centroSalida(origen);
+    const hasta = { x: destino.x + 114, y: destino.y };
+    const clase = "linea-conexion" + (conexion.salida === "error" ? " error" : "") +
+      (estado.conexionSeleccionada === conexion.id ? " seleccionada" : "");
+    html += '<path class="zona-clic" data-conexion="' + escapar(conexion.id) +
+      '" d="M' + desde.x + " " + desde.y + " L" + hasta.x + " " + hasta.y + '"/>' +
+      '<path class="' + clase + '" data-conexion="' + escapar(conexion.id) +
+      '" d="M' + desde.x + " " + desde.y + " L" + hasta.x + " " + hasta.y + '"/>';
+    if (conexion.salida === "error") {
+      html += '<text class="marca-error" data-conexion="' + escapar(conexion.id) +
+        '" x="' + ((desde.x + hasta.x) / 2 + 7) + '" y="' +
+        ((desde.y + hasta.y) / 2) + '">!</text>';
+    }
+  }
+  svg.innerHTML = html;
+  svg.querySelectorAll("[data-conexion]").forEach((elemento) =>
+    elemento.addEventListener("click", (evento) => {
+      evento.stopPropagation();
+      estado.conexionSeleccionada = elemento.dataset.conexion;
+      pintarConexiones(); pintarBarraConexion();
+    }));
+}
+function pintarBarraConexion() {
+  const conexion = estado.flujo.conexiones
+    .find((c) => c.id === estado.conexionSeleccionada);
+  $("barra-conexion").classList.toggle("visible", Boolean(conexion));
+  if (conexion) {
+    const origen = nodoDe(conexion.origen_id);
+    const destino = nodoDe(conexion.destino_id);
+    $("texto-conexion").textContent = "Conexión elegida: «" + (origen ? origen.nombre : "?") +
+      "» → «" + (destino ? destino.nombre : "?") + "» (" +
+      (conexion.salida === "error" ? "salida de error" : "salida correcta") + "). " +
+      "Pulsa Supr o el botón para quitarla.";
+  }
+}
+async function quitarConexionSeleccionada() {
+  if (!estado.conexionSeleccionada) return;
+  estado.flujo.conexiones = estado.flujo.conexiones
+    .filter((c) => c.id !== estado.conexionSeleccionada);
+  estado.conexionSeleccionada = null;
+  pintarLienzo();
+  await guardarFlujo("Conexión quitada correctamente.");
+}
+$("boton-quitar-conexion").addEventListener("click", quitarConexionSeleccionada);
+document.addEventListener("keydown", (evento) => {
+  const escribiendo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) ||
+    $("dialogo-nodo").open || $("dialogo-ayuda").open;
+  if (evento.key === "Escape") {
+    cerrarPanel(); cerrarSelectorSalida(); cerrarMenuContextual();
+  }
+  if ((evento.key === "Delete" || evento.key === "Backspace") && !escribiendo &&
+    estado.etapa === "trabajo" && estado.conexionSeleccionada) {
+    evento.preventDefault();
+    quitarConexionSeleccionada();
+  }
+});
+$("lienzo").addEventListener("click", (evento) => {
+  if (evento.target === $("lienzo") || evento.target === $("svg-conexiones")) {
+    estado.conexionSeleccionada = null;
+    pintarConexiones(); pintarBarraConexion();
+  }
+});
+
+function prepararNodo(elemento, nodo) {
+  elemento.addEventListener("dblclick", (evento) => {
+    evento.preventDefault();
+    if (nodo.tipo === "fuente") abrirPanel(nodo);
+  });
+  elemento.addEventListener("keydown", (evento) => {
+    if (evento.key === "Enter" && nodo.tipo !== "fuente") abrirEditor(nodo);
+    if (evento.key === "Enter" && nodo.tipo === "fuente") abrirPanel(nodo);
+  });
+  elemento.addEventListener("contextmenu", (evento) => {
+    if (evento.shiftKey && evento.target.closest(".flecha")) return;
+    evento.preventDefault();
+    abrirMenuContextual(nodo, evento.clientX, evento.clientY);
+  });
+  const enviar = elemento.querySelector("[data-enviar]");
+  if (enviar) enviar.addEventListener("click", (evento) => {
+    evento.stopPropagation();
+    estado.salidaElegida = nodo.id;
+    mostrarEtapa("salida");
+  });
+  const flecha = elemento.querySelector(".flecha");
+  flecha.addEventListener("pointerdown", (evento) => empezarConexion(evento, nodo));
+  flecha.addEventListener("click", (evento) => evento.stopPropagation());
+
+  elemento.addEventListener("pointerdown", (evento) => {
+    if (evento.button !== 0 || evento.target.closest(".flecha") ||
+      evento.target.closest("[data-enviar]")) return;
+    const inicioX = evento.clientX, inicioY = evento.clientY;
+    const origenX = nodo.x, origenY = nodo.y;
+    let movido = false;
+    const mover = (e) => {
+      const dx = e.clientX - inicioX, dy = e.clientY - inicioY;
+      if (!movido && Math.hypot(dx, dy) < 4) return;
+      movido = true;
+      nodo.x = Math.max(0, origenX + dx);
+      nodo.y = Math.max(0, origenY + dy);
+      elemento.style.left = nodo.x + "px";
+      elemento.style.top = nodo.y + "px";
+      pintarConexiones();
+    };
+    const soltar = async () => {
+      document.removeEventListener("pointermove", mover);
+      document.removeEventListener("pointerup", soltar);
+      if (movido) await guardarFlujo("");
+      else if (nodo.tipo !== "fuente") abrirEditor(nodo);
+    };
+    document.addEventListener("pointermove", mover);
+    document.addEventListener("pointerup", soltar);
+  });
+}
+
+/* Conexión arrastrando la flecha ↓ */
+function empezarConexion(evento, origen) {
+  evento.preventDefault();
+  evento.stopPropagation();
+  const directa = evento.shiftKey
+    ? (evento.button === 2 ? "error" : "correcta") : null;
+  const lienzo = $("lienzo");
+  const rect = lienzo.getBoundingClientRect();
+  const desde = centroSalida(origen);
+  const svg = $("svg-conexiones");
+  const temporal = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  temporal.setAttribute("class", "linea-temporal");
+  svg.appendChild(temporal);
+  const mover = (e) => {
+    temporal.setAttribute("d", "M" + desde.x + " " + desde.y + " L" +
+      (e.clientX - rect.left) + " " + (e.clientY - rect.top));
+  };
+  mover(evento);
+  const soltar = (e) => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar);
+    temporal.remove();
+    const bajo = document.elementFromPoint(e.clientX, e.clientY);
+    const destinoEl = bajo && bajo.closest ? bajo.closest(".nodo") : null;
+    if (!destinoEl) return;
+    const destino = nodoDe(destinoEl.dataset.nodo);
+    if (!destino || destino.id === origen.id) {
+      mensaje("mensaje-lienzo", "Un nodo no se puede conectar consigo mismo.", "fallo");
+      return;
+    }
+    if (directa) conectar(origen, destino, directa);
+    else mostrarSelectorSalida(origen, destino, e.clientX, e.clientY);
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar);
+}
+function mostrarSelectorSalida(origen, destino, x, y) {
+  cerrarSelectorSalida();
+  const selector = document.createElement("div");
+  selector.className = "selector-salida";
+  selector.id = "selector-salida";
+  selector.style.left = Math.min(x, window.innerWidth - 320) + "px";
+  selector.style.top = Math.min(y, window.innerHeight - 240) + "px";
+  selector.innerHTML = "<strong>¿Qué salida conectas?</strong>" +
+    '<button type="button" data-salida="correcta"><strong>Correcta</strong><br>' +
+    '<span class="suave">las filas buenas</span></button>' +
+    '<button type="button" class="error-op" data-salida="error"><strong>Error</strong><br>' +
+    '<span class="suave">las filas con errores</span></button>' +
+    '<button type="button" data-salida="">Cancelar</button>';
+  document.body.appendChild(selector);
+  selector.querySelectorAll("[data-salida]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const salida = boton.dataset.salida;
+      cerrarSelectorSalida();
+      if (salida) conectar(origen, destino, salida);
+    }));
+  /* El clic que el navegador dispara tras soltar el arrastre no debe cerrar
+     el selector: se ignora el primer clic fuera y se escucha desde el siguiente. */
+  let primerClic = true;
+  const alPulsarFuera = (evento) => {
+    if (primerClic) { primerClic = false; return; }
+    if (!selector.contains(evento.target)) {
+      cerrarSelectorSalida();
+      document.removeEventListener("click", alPulsarFuera, true);
+    }
+  };
+  document.addEventListener("click", alPulsarFuera, true);
+  selector._limpiar = () => document.removeEventListener("click", alPulsarFuera, true);
+}
+function cerrarSelectorSalida() {
+  const selector = $("selector-salida");
+  if (selector) {
+    if (selector._limpiar) selector._limpiar();
+    selector.remove();
+  }
+}
+async function conectar(origen, destino, salida) {
+  const maximo = entradasDe(destino);
+  if (maximo === 0) {
+    mensaje("mensaje-lienzo", "«" + destino.nombre + "» es una fuente: no recibe " +
+      "conexiones, solo las envía.", "fallo");
+    return;
+  }
+  const ocupados = estado.flujo.conexiones
+    .filter((c) => c.destino_id === destino.id).map((c) => c.puerto);
+  let puerto = -1;
+  for (let candidato = 0; candidato < maximo; candidato++) {
+    if (!ocupados.includes(candidato)) { puerto = candidato; break; }
+  }
+  if (puerto === -1) {
+    mensaje("mensaje-lienzo", "«" + destino.nombre + "» ya tiene todas sus entradas " +
+      "ocupadas. Quita una conexión antes de añadir otra.", "fallo");
+    return;
+  }
+  estado.flujo.conexiones.push({
+    id: nuevoId(), origen_id: origen.id, destino_id: destino.id, salida, puerto,
+  });
+  pintarLienzo();
+  await guardarFlujo("Conectado «" + origen.nombre + "» → «" + destino.nombre + "» (" +
+    (salida === "error" ? "salida de error" : "salida correcta") + ") correctamente.");
+}
+
+/* Menú contextual del nodo */
+function abrirMenuContextual(nodo, x, y) {
+  cerrarMenuContextual();
+  const menu = document.createElement("div");
+  menu.className = "menu-contextual";
+  menu.id = "menu-contextual";
+  menu.style.left = Math.min(x, window.innerWidth - 200) + "px";
+  menu.style.top = Math.min(y, window.innerHeight - 180) + "px";
+  menu.innerHTML =
+    '<button type="button" data-op="editar">Editar</button>' +
+    '<button type="button" data-op="ver">Ver datos</button>' +
+    (nodo.tipo === "accion" ? '<button type="button" data-op="ayuda">Ayuda</button>' : "") +
+    (nodo.tipo !== "fuente"
+      ? '<button type="button" data-op="eliminar">Eliminar</button>' : "");
+  document.body.appendChild(menu);
+  menu.querySelectorAll("[data-op]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      const op = boton.dataset.op;
+      cerrarMenuContextual();
+      if (op === "editar") {
+        if (nodo.tipo === "fuente") abrirPanel(nodo); else abrirEditor(nodo);
+      } else if (op === "ver") abrirPanel(nodo);
+      else if (op === "ayuda") abrirAyuda(nodo);
+      else if (op === "eliminar") await quitarNodo(nodo);
+    }));
+  setTimeout(() => document.addEventListener("click", cerrarMenuContextual,
+    { once: true }), 0);
+}
+function cerrarMenuContextual() {
+  const menu = $("menu-contextual");
+  if (menu) menu.remove();
+}
+async function quitarNodo(nodo) {
+  estado.flujo.nodos = estado.flujo.nodos.filter((n) => n.id !== nodo.id);
+  estado.flujo.conexiones = estado.flujo.conexiones
+    .filter((c) => c.origen_id !== nodo.id && c.destino_id !== nodo.id);
+  pintarLienzo();
+  await guardarFlujo("Nodo «" + nodo.nombre + "» quitado correctamente.");
+}
+function abrirAyuda(nodo) {
+  const accion = accionDe(nodo.accion);
+  if (!accion) return;
+  $("dialogo-ayuda-titulo").textContent = accion.nombre;
+  $("dialogo-ayuda-descripcion").textContent = accion.descripcion || "";
+  $("dialogo-ayuda-ejemplo").textContent = accion.ejemplo
+    ? "Ejemplo: " + accion.ejemplo : "";
+  $("dialogo-ayuda").showModal();
+}
+$("ayuda-cerrar").addEventListener("click", () => $("dialogo-ayuda").close());
+
+/* Editor de nodo generado desde el esquema de parámetros */
+async function columnasDeEntrada(nodo) {
+  const columnas = { 0: null, 1: null };
+  for (const conexion of estado.flujo.conexiones.filter((c) => c.destino_id === nodo.id)) {
+    try {
+      const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+        "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=1");
+      columnas[conexion.puerto] = vista.columnas || [];
+    } catch (error) { columnas[conexion.puerto] = null; }
+  }
+  return columnas;
+}
+const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
+
+async function abrirEditor(nodo) {
+  estado.nodoEditando = nodo;
+  const accion = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
+  $("dialogo-nodo-titulo").textContent = nodo.tipo === "salida"
+    ? "Editar salida" : "Editar «" + (accion ? accion.nombre : nodo.nombre) + "»";
+  $("dialogo-nodo-descripcion").textContent = accion
+    ? (accion.descripcion || "") + (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
+    : "Ponle un nombre claro: así se llamará la tabla en la etapa de salida.";
+  $("nodo-nombre").value = nodo.nombre;
+  mensaje("mensaje-nodo", "", "exito");
+  $("nodo-parametros").innerHTML = '<p class="suave">Mirando las columnas que llegan…</p>';
+  if (!$("dialogo-nodo").open) $("dialogo-nodo").showModal();
+  estado.columnasEntrada = nodo.tipo === "accion"
+    ? await columnasDeEntrada(nodo) : { 0: null, 1: null };
+  pintarParametros(nodo, accion);
+}
+function opcionesColumna(columnas, valorActual, incluirTodas) {
+  let html = '<option value="">Elige una columna…</option>';
+  if (incluirTodas) {
+    html += '<option value="todas"' + (valorActual === "todas" ? " selected" : "") +
+      ">Todas las columnas</option>";
+  }
+  for (const columna of columnas || []) {
+    html += '<option value="' + escapar(columna.nombre) + '"' +
+      (columna.nombre === valorActual ? " selected" : "") + ">" +
+      escapar(columna.nombre) + " (" + escapar(columna.tipo) + ")</option>";
+  }
+  if (valorActual && valorActual !== "todas" &&
+    !(columnas || []).some((c) => c.nombre === valorActual)) {
+    html += '<option value="' + escapar(valorActual) + '" selected>' +
+      escapar(valorActual) + " (guardada)</option>";
+  }
+  return html;
+}
+function pintarParametros(nodo, accion) {
+  const zona = $("nodo-parametros");
+  if (!accion) { zona.innerHTML = ""; return; }
+  if (accion.id === "mapear") { pintarEditorMapear(nodo); return; }
+  if (accion.id === "seleccionar_renombrar") { pintarEditorSeleccionar(nodo); return; }
+  const parametros = nodo.parametros || {};
+  zona.innerHTML = (accion.parametros || []).map((parametro) => {
+    const valor = parametros[parametro.clave];
+    const id = "param-" + parametro.clave;
+    let control = "";
+    if (parametro.clave === "medidas") {
+      control = '<div data-medidas></div>';
+    } else if (parametro.tipo === "columna") {
+      const columnas = estado.columnasEntrada[puertoDeParametro(parametro.clave)];
+      control = columnas
+        ? '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columna">' +
+          opcionesColumna(columnas, valor || "",
+            accion.id === "recortar_espacios" || valor === "todas") + "</select>"
+        : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columna" value="' + escapar(valor || "") +
+          '" placeholder="Nombre de la columna (conecta el nodo para elegirla de una lista)">';
+    } else if (parametro.tipo === "columnas") {
+      const columnas = estado.columnasEntrada[
+        parametro.clave === "columnas_a_traer" ? 1 : 0];
+      const elegidas = Array.isArray(valor) ? valor : [];
+      control = columnas
+        ? '<div class="lista-casillas" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columnas">' + columnas.map((c) =>
+            '<label><input type="checkbox" value="' + escapar(c.nombre) + '"' +
+            (elegidas.includes(c.nombre) ? " checked" : "") + "> " + escapar(c.nombre) +
+            ' <span class="suave">(' + escapar(c.tipo) + ")</span></label>").join("") + "</div>"
+        : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columnas-texto" value="' + escapar(elegidas.join(", ")) +
+          '" placeholder="Columnas separadas por comas">';
+    } else if (parametro.tipo === "seleccion") {
+      control = '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
+        '" data-tipo="seleccion">' + (parametro.opciones || []).map((opcion) => {
+          const v = typeof opcion === "object" ? opcion.valor : opcion;
+          const etiqueta = typeof opcion === "object"
+            ? (opcion.etiqueta || opcion.valor) : opcion;
+          return '<option value="' + escapar(v) + '"' +
+            (String(v) === String(valor) ? " selected" : "") + ">" +
+            escapar(etiqueta) + "</option>";
+        }).join("") + "</select>";
+    } else if (parametro.tipo === "numero") {
+      control = '<input type="number" id="' + id + '" data-param="' +
+        escapar(parametro.clave) + '" data-tipo="numero" value="' +
+        escapar(valor === undefined ? "" : valor) + '">';
+    } else {
+      control = '<input type="text" id="' + id + '" data-param="' +
+        escapar(parametro.clave) + '" data-tipo="texto" value="' +
+        escapar(valor === undefined ? "" : valor) + '">';
+    }
+    return '<div class="campo"><label for="' + id + '">' + escapar(parametro.etiqueta) +
+      "</label>" + control +
+      (parametro.ayuda ? '<div class="ayuda">' + escapar(parametro.ayuda) + "</div>" : "") +
+      "</div>";
+  }).join("");
+  const zonaMedidas = zona.querySelector("[data-medidas]");
+  if (zonaMedidas) pintarEditorMedidas(nodo, zonaMedidas);
+}
+function pintarEditorMedidas(nodo, zona) {
+  const columnas = estado.columnasEntrada[0] || [];
+  const medidas = Array.isArray(nodo.parametros.medidas) && nodo.parametros.medidas.length
+    ? nodo.parametros.medidas : [{ campo: "", medida: "contar", nombre: "" }];
+  const tiposMedida = [["contar", "Contar filas"], ["sumar", "Sumar"],
+    ["media", "Media"], ["minimo", "Mínimo"], ["maximo", "Máximo"],
+    ["distintos", "Valores distintos"]];
+  zona.innerHTML = '<table class="asignaciones"><thead><tr><th>Campo</th>' +
+    "<th>Cálculo</th><th>Nombre del resultado</th><th></th></tr></thead><tbody>" +
+    medidas.map((medida, indice) => "<tr data-medida>" +
+      '<td><select data-medida-campo>' + opcionesColumna(columnas, medida.campo || "", false) +
+      '</select></td><td><select data-medida-tipo>' + tiposMedida.map(([v, etiqueta]) =>
+        '<option value="' + v + '"' + (medida.medida === v ? " selected" : "") + ">" +
+        etiqueta + "</option>").join("") + "</select></td>" +
+      '<td><input type="text" data-medida-nombre value="' + escapar(medida.nombre || "") +
+      '" placeholder="Por ejemplo: total"></td>' +
+      '<td><button type="button" class="boton secundario" data-quitar-medida="' + indice +
+      '" aria-label="Quitar este cálculo">×</button></td></tr>').join("") +
+    '</tbody></table><div class="fila-botones">' +
+    '<button type="button" class="boton secundario" id="anadir-medida">＋ Añadir cálculo</button></div>' +
+    '<div class="ayuda">Para contar filas no hace falta elegir campo.</div>';
+  $("anadir-medida").addEventListener("click", () => {
+    nodo.parametros.medidas = leerMedidas();
+    nodo.parametros.medidas.push({ campo: "", medida: "contar", nombre: "" });
+    pintarEditorMedidas(nodo, zona);
+  });
+  zona.querySelectorAll("[data-quitar-medida]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      nodo.parametros.medidas = leerMedidas();
+      nodo.parametros.medidas.splice(Number(boton.dataset.quitarMedida), 1);
+      pintarEditorMedidas(nodo, zona);
+    }));
+}
+function leerMedidas() {
+  return Array.from(document.querySelectorAll("[data-medida]")).map((fila) => ({
+    campo: fila.querySelector("[data-medida-campo]").value || null,
+    medida: fila.querySelector("[data-medida-tipo]").value,
+    nombre: fila.querySelector("[data-medida-nombre]").value.trim(),
+  }));
+}
+
+/* Editor especial: mapear (viajera puerto 0 → receptora puerto 1) */
+function pintarEditorMapear(nodo) {
+  const zona = $("nodo-parametros");
+  const viajeras = estado.columnasEntrada[0];
+  const receptoras = estado.columnasEntrada[1];
+  if (!viajeras || !receptoras) {
+    zona.innerHTML = '<div class="aviso-caja">Conecta primero las dos entradas: ' +
+      "la tabla viajera (tus filas) y la tabla receptora (la forma que quieres). " +
+      "Después podrás asignar cada campo.</div>";
+    return;
+  }
+  const guardadas = Array.isArray(nodo.parametros.asignaciones)
+    ? nodo.parametros.asignaciones : [];
+  zona.innerHTML = "<p>La salida tendrá la forma de la tabla receptora y las filas " +
+    "de la viajera. Di de dónde sale cada campo:</p>" +
+    '<table class="asignaciones"><thead><tr><th>Campo receptor</th><th>Sale de</th>' +
+    "<th>Valor</th></tr></thead><tbody>" +
+    receptoras.map((receptora) => {
+      const asignacion = guardadas.find((a) => a.campo_receptor === receptora.nombre) ||
+        (viajeras.some((v) => v.nombre === receptora.nombre)
+          ? { origen: "campo", valor: receptora.nombre } : { origen: "vacio", valor: "" });
+      return '<tr data-asignacion="' + escapar(receptora.nombre) + '"><td><strong>' +
+        escapar(receptora.nombre) + '</strong> <span class="suave">(' +
+        escapar(receptora.tipo) + ')</span></td>' +
+        '<td><select data-asig-origen>' +
+        [["campo", "Un campo viajero"], ["fijo", "Un valor fijo"], ["vacio", "Vacío"]]
+          .map(([v, etiqueta]) => '<option value="' + v + '"' +
+            (asignacion.origen === v ? " selected" : "") + ">" + etiqueta + "</option>")
+          .join("") + "</select></td>" +
+        '<td><select data-asig-campo>' +
+        opcionesColumna(viajeras, asignacion.origen === "campo" ? asignacion.valor : "", false) +
+        '</select><input type="text" data-asig-fijo value="' +
+        escapar(asignacion.origen === "fijo" ? asignacion.valor : "") +
+        '" placeholder="Valor fijo para todas las filas"></td></tr>';
+    }).join("") + '</tbody></table><div id="aviso-mapear"></div>';
+  const actualizar = () => {
+    zona.querySelectorAll("[data-asignacion]").forEach((fila) => {
+      const origen = fila.querySelector("[data-asig-origen]").value;
+      fila.querySelector("[data-asig-campo]").style.display =
+        origen === "campo" ? "" : "none";
+      fila.querySelector("[data-asig-fijo]").style.display =
+        origen === "fijo" ? "" : "none";
+    });
+    const usados = leerAsignaciones().filter((a) => a.origen === "campo")
+      .map((a) => a.valor);
+    const perdidos = viajeras.map((v) => v.nombre).filter((n) => !usados.includes(n));
+    $("aviso-mapear").innerHTML = perdidos.length
+      ? '<div class="aviso-caja">Estos campos viajeros no se usan y se perderán: ' +
+        perdidos.map((n) => "«" + escapar(n) + "»").join(", ") + ".</div>" : "";
+  };
+  zona.querySelectorAll("select,input").forEach((control) =>
+    control.addEventListener("change", actualizar));
+  actualizar();
+}
+function leerAsignaciones() {
+  return Array.from(document.querySelectorAll("[data-asignacion]")).map((fila) => {
+    const origen = fila.querySelector("[data-asig-origen]").value;
+    return {
+      campo_receptor: fila.dataset.asignacion,
+      origen,
+      valor: origen === "campo" ? fila.querySelector("[data-asig-campo]").value
+        : origen === "fijo" ? fila.querySelector("[data-asig-fijo]").value : "",
+    };
+  });
+}
+
+/* Editor especial: seleccionar y renombrar columnas */
+function pintarEditorSeleccionar(nodo) {
+  const zona = $("nodo-parametros");
+  const columnas = estado.columnasEntrada[0];
+  if (!columnas) {
+    zona.innerHTML = '<div class="aviso-caja">Conecta primero la entrada de este nodo ' +
+      "para elegir qué columnas se quedan y con qué nombre.</div>";
+    return;
+  }
+  const guardadas = Array.isArray(nodo.parametros.columnas) ? nodo.parametros.columnas : [];
+  const orden = guardadas.map((c) => c.origen)
+    .filter((nombre) => columnas.some((c) => c.nombre === nombre));
+  for (const columna of columnas) {
+    if (!orden.includes(columna.nombre)) orden.push(columna.nombre);
+  }
+  const pintar = (lista) => {
+    zona.innerHTML = "<p>Marca las columnas que se quedan, ponles el nombre nuevo " +
+      "si quieres y ordénalas con ↑ ↓:</p>" + lista.map((nombre, indice) => {
+        const guardada = guardadas.find((c) => c.origen === nombre);
+        const marcada = !guardadas.length || Boolean(guardada);
+        return '<div class="fila-orden" data-fila-columna="' + escapar(nombre) + '">' +
+          '<label><input type="checkbox" data-col-marcada' + (marcada ? " checked" : "") +
+          ' aria-label="Quedarse con ' + escapar(nombre) + '"></label>' +
+          '<span class="nombre-origen">' + escapar(nombre) + "</span>" +
+          '<input type="text" data-col-destino value="' +
+          escapar(guardada ? guardada.destino : nombre) +
+          '" aria-label="Nombre nuevo de ' + escapar(nombre) + '">' +
+          '<button type="button" class="boton secundario" data-subir="' + indice +
+          '" aria-label="Subir ' + escapar(nombre) + '">↑</button>' +
+          '<button type="button" class="boton secundario" data-bajar="' + indice +
+          '" aria-label="Bajar ' + escapar(nombre) + '">↓</button></div>';
+      }).join("") + '<div id="aviso-seleccionar"></div>';
+    const actualizarAviso = () => {
+      const perdidas = lista.filter((nombre) => {
+        const fila = zona.querySelector('[data-fila-columna="' + CSS.escape(nombre) + '"]');
+        return fila && !fila.querySelector("[data-col-marcada]").checked;
+      });
+      $("aviso-seleccionar").innerHTML = perdidas.length
+        ? '<div class="aviso-caja">Estas columnas se perderán: ' +
+          perdidas.map((n) => "«" + escapar(n) + "»").join(", ") + ".</div>" : "";
+    };
+    zona.querySelectorAll("[data-col-marcada]").forEach((casilla) =>
+      casilla.addEventListener("change", actualizarAviso));
+    const mover = (indice, direccion) => {
+      const destino = indice + direccion;
+      if (destino < 0 || destino >= lista.length) return;
+      const actuales = leerSeleccionColumnas(true);
+      nodo.parametros.columnas = actuales;
+      const copia = lista.slice();
+      [copia[indice], copia[destino]] = [copia[destino], copia[indice]];
+      guardadas.length = 0;
+      guardadas.push(...actuales);
+      pintar(copia);
+    };
+    zona.querySelectorAll("[data-subir]").forEach((boton) =>
+      boton.addEventListener("click", () => mover(Number(boton.dataset.subir), -1)));
+    zona.querySelectorAll("[data-bajar]").forEach((boton) =>
+      boton.addEventListener("click", () => mover(Number(boton.dataset.bajar), 1)));
+    actualizarAviso();
+  };
+  pintar(orden);
+}
+function leerSeleccionColumnas(soloMarcadas) {
+  return Array.from(document.querySelectorAll("[data-fila-columna]"))
+    .filter((fila) => !soloMarcadas || fila.querySelector("[data-col-marcada]").checked)
+    .map((fila) => ({
+      origen: fila.dataset.filaColumna,
+      destino: fila.querySelector("[data-col-destino]").value.trim(),
+    }));
+}
+
+function leerParametros(nodo) {
+  const accion = accionDe(nodo.accion);
+  if (!accion) return {};
+  if (accion.id === "mapear") {
+    return document.querySelector("[data-asignacion]")
+      ? { asignaciones: leerAsignaciones() } : (nodo.parametros || {});
+  }
+  if (accion.id === "seleccionar_renombrar") {
+    return document.querySelector("[data-fila-columna]")
+      ? { columnas: leerSeleccionColumnas(true) } : (nodo.parametros || {});
+  }
+  const parametros = {};
+  for (const control of document.querySelectorAll("#nodo-parametros [data-param]")) {
+    const clave = control.dataset.param;
+    if (control.dataset.tipo === "columnas") {
+      parametros[clave] = Array.from(control.querySelectorAll("input:checked"))
+        .map((casilla) => casilla.value);
+    } else if (control.dataset.tipo === "columnas-texto") {
+      parametros[clave] = control.value.split(",").map((t) => t.trim()).filter(Boolean);
+    } else if (control.dataset.tipo === "numero") {
+      parametros[clave] = control.value === "" ? "" : Number(control.value);
+    } else {
+      parametros[clave] = control.value;
+    }
+  }
+  if (document.querySelector("[data-medidas]")) parametros.medidas = leerMedidas();
+  return parametros;
+}
+$("nodo-guardar").addEventListener("click", async () => {
+  const nodo = estado.nodoEditando;
+  if (!nodo) return;
+  const nombre = $("nodo-nombre").value.trim();
+  if (!nombre) {
+    mensaje("mensaje-nodo", "Ponle un nombre al nodo antes de guardar.", "fallo");
+    return;
+  }
+  nodo.nombre = nombre;
+  if (nodo.tipo === "accion") nodo.parametros = leerParametros(nodo);
+  pintarLienzo();
+  const guardado = await guardarFlujo("Nodo «" + nombre + "» guardado correctamente.");
+  if (guardado) $("dialogo-nodo").close();
+  else mensaje("mensaje-nodo", "No se ha podido guardar; mira el mensaje del lienzo.", "fallo");
+});
+$("nodo-ver-datos").addEventListener("click", () => {
+  const nodo = estado.nodoEditando;
+  $("dialogo-nodo").close();
+  if (nodo) abrirPanel(nodo);
+});
+$("nodo-quitar").addEventListener("click", async () => {
+  const nodo = estado.nodoEditando;
+  $("dialogo-nodo").close();
+  if (nodo) await quitarNodo(nodo);
+});
+$("nodo-cerrar").addEventListener("click", () => $("dialogo-nodo").close());
+
+/* Panel inferior de vista previa */
+async function abrirPanel(nodo) {
+  const panel = $("panel-nodo");
+  panel.classList.add("visible");
+  $("panel-titulo").textContent = nodo.nombre;
+  $("panel-contador").textContent = "Cargando…";
+  $("panel-contenido").innerHTML = "";
+  try {
+    const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/nodos/" + encodeURIComponent(nodo.id) + "/vista-previa?limite=15");
+    $("panel-contador").textContent = "viendo " + vista.mostrando + " filas de " + vista.total +
+      (vista.total_filas_error ? " · " + vista.total_filas_error + " filas con errores" : "") +
+      (vista.descartadas ? " · " + vista.descartadas + " descartadas" : "");
+    let html = (vista.avisos || []).map((aviso) =>
+      '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
+    html += '<div class="tabla-envoltura">' + tablaHtml(vista.columnas, vista.filas) + "</div>";
+    if (vista.filas_error && vista.filas_error.length) {
+      html += "<details><summary>Ver las " + vista.total_filas_error +
+        " filas con errores</summary>" +
+        '<div class="tabla-envoltura"><table class="datos"><thead><tr>' +
+        (vista.columnas || []).map((c) => "<th>" + escapar(c.nombre) + "</th>").join("") +
+        "<th>Motivo</th></tr></thead><tbody>" +
+        vista.filas_error.map((error) => "<tr>" +
+          (vista.columnas || []).map((c) => '<td' +
+            ((error.columnas_malas || []).includes(c.nombre) ? ' class="mala"' : "") +
+            ">" + escapar(valorCelda(error.fila[c.nombre])) + "</td>").join("") +
+          "<td>" + escapar(error.motivo || "") + "</td></tr>").join("") +
+        "</tbody></table></div></details>";
+    }
+    $("panel-contenido").innerHTML = html;
+  } catch (error) {
+    $("panel-contador").textContent = "";
+    $("panel-contenido").innerHTML = '<div class="error-caja">' +
+      escapar(error.message) + "</div>";
+  }
+}
+function cerrarPanel() { $("panel-nodo").classList.remove("visible"); }
+$("panel-cerrar").addEventListener("click", cerrarPanel);
+
+/* ---------- 3 · Salida ---------- */
+async function cargarSalida() {
+  try {
+    await refrescarProyecto();
+    estado.salidas = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/salidas");
+    pintarSalidas();
+    const elegida = estado.salidas.find((s) => s.nodo_id === estado.salidaElegida) ||
+      estado.salidas.find((s) => s.id === estado.salidaElegida) || estado.salidas[0];
+    if (elegida) await verSalida(elegida, "");
+    else $("detalle-salida").hidden = true;
+  } catch (error) { mensaje("mensaje-salida", error.message, "fallo"); }
+}
+function pintarSalidas() {
+  const zona = $("lista-salidas");
+  if (!estado.salidas.length) {
+    zona.innerHTML = '<div class="tarjeta"><p>Todavía no hay salidas. Termina un flujo ' +
+      "en un nodo <strong>Salida</strong> en la etapa 2 y su tabla aparecerá aquí " +
+      "para descargar.</p></div>";
+    return;
+  }
+  zona.innerHTML = '<div class="rejilla">' + estado.salidas.map((salida) =>
+    '<div class="tarjeta"><h3>' + escapar(salida.nombre) + "</h3>" +
+    "<p><strong>" + (salida.num_filas || 0) + " filas</strong>" +
+    (salida.total_filas_error
+      ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
+        salida.total_filas_error + " filas con errores</span>" : "") + "</p>" +
+    "<p>" + chipsEsquema(salida.esquema) + "</p>" +
+    (salida.avisos || []).map((aviso) =>
+      '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("") +
+    '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+    'data-ver-salida="' + escapar(salida.id) + '">Ver esta salida</button></div></div>'
+  ).join("") + "</div>";
+  zona.querySelectorAll("[data-ver-salida]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const salida = estado.salidas.find((s) => s.id === boton.dataset.verSalida);
+      if (salida) verSalida(salida, $("buscar-salida").value.trim());
+    }));
+}
+async function verSalida(salida, buscar) {
+  estado.salidaElegida = salida.id;
+  $("detalle-salida").hidden = false;
+  $("detalle-salida-titulo").textContent = salida.nombre;
+  $("detalle-salida-esquema").innerHTML =
+    "<p><strong>Esquema guardado:</strong> " + chipsEsquema(salida.esquema) + "</p>";
+  const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+    "/salidas/" + encodeURIComponent(salida.id);
+  pintarInformeDesdeSalida(salida);
+  $("descargas-salida").innerHTML = ["csv", "xlsx", "json"].map((formato) =>
+    '<a class="boton" style="text-decoration:none" href="' + base +
+    "/descargar?formato=" + formato + '" download>Descargar ' +
+    formato.toUpperCase() + "</a>").join("");
+  try {
+    const datos = await api(base + "?limite=100&desde=0&buscar=" +
+      encodeURIComponent(buscar || ""));
+    $("detalle-salida-contador").textContent = "viendo " + datos.mostrando +
+      " filas de " + datos.total + (buscar ? " que coinciden con «" + buscar + "»" : "");
+    $("detalle-salida-tabla").innerHTML = tablaHtml(datos.columnas, datos.filas);
+    mensaje("mensaje-salida", "", "exito");
+  } catch (error) { mensaje("mensaje-salida", error.message, "fallo"); }
+}
+$("formulario-buscar-salida").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
+  if (salida) verSalida(salida, $("buscar-salida").value.trim());
+});
+$("limpiar-busqueda").addEventListener("click", () => {
+  $("buscar-salida").value = "";
+  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
+  if (salida) verSalida(salida, "");
+});
+
+function pintarInformeDesdeSalida(salida) {
+  const esquema = salida.esquema || [];
+  $("informe-salida-agrupar").innerHTML = esquema.length
+    ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
+      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      ")</span></label>").join("")
+    : '<span class="suave">Esta salida todavía no tiene esquema.</span>';
+  $("informe-salida-campo").innerHTML = esquema.map((c) =>
+    '<option value="' + escapar(c.nombre) + '">' + escapar(c.nombre) +
+    " (" + escapar(c.tipo) + ")</option>").join("");
+  $("informe-salida-campo-envoltura").hidden =
+    $("informe-salida-medida").value !== "sumar";
+  mensaje("mensaje-informe-salida", "", "exito");
+}
+$("informe-salida-medida").addEventListener("change", () => {
+  $("informe-salida-campo-envoltura").hidden =
+    $("informe-salida-medida").value !== "sumar";
+});
+$("formulario-informe-salida").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const agrupar = Array.from(
+    $("informe-salida-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
+  if (!agrupar.length || agrupar.length > 2) {
+    mensaje("mensaje-informe-salida", "Elige 1 o 2 campos para agrupar el informe.", "fallo");
+    return;
+  }
+  const medida = $("informe-salida-medida").value;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes",
+      "POST", {
+        nombre: $("informe-salida-nombre").value.trim(),
+        salida_id: estado.salidaElegida,
+        agrupar,
+        medida,
+        campo_medida: medida === "sumar" ? $("informe-salida-campo").value : null,
+      });
+    $("informe-salida-nombre").value = "";
+    const caja = $("mensaje-informe-salida");
+    caja.className = "mensaje exito";
+    caja.innerHTML = 'Informe añadido al dashboard correctamente. ' +
+      '<a href="#" id="ir-a-informes">Verlo en Informes</a>';
+    $("ir-a-informes").addEventListener("click", (e) => {
+      e.preventDefault();
+      mostrarEtapa("informes");
+    });
+  } catch (error) { mensaje("mensaje-informe-salida", error.message, "fallo"); }
+});
+
+/* ---------- 4 · Informes ---------- */
+async function cargarInformes() {
+  try {
+    await refrescarProyecto();
+    estado.dashboard = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/dashboard");
+    pintarDashboard();
+    pintarFormularioInforme();
+  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+}
+function pintarDashboard() {
+  const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
+  $("elementos-dashboard").innerHTML = (dashboard.elementos || []).map((elemento) =>
+    '<div class="tarjeta"><h3>' + escapar(elemento.titulo) + "</h3>" +
+    '<div class="elemento-valor">' + escapar(valorCelda(elemento.valor)) + "</div>" +
+    (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "") +
+    "</div>").join("") ||
+    '<div class="tarjeta"><p class="suave">Cuando tengas salidas, aquí verás sus totales.</p></div>';
+  const zona = $("lista-informes");
+  if (!(dashboard.informes || []).length) {
+    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
+      "informes propios. Crea el primero abajo.</p></div>";
+    return;
+  }
+  zona.innerHTML = dashboard.informes.map((informe) => {
+    const tabla = informe.tabla || { columnas: [], filas: [] };
+    const columnas = (tabla.columnas || []).map((c) =>
+      typeof c === "string" ? { nombre: c } : c);
+    const copias = (informe.copias || []).map((copia) =>
+      "<li>" + escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
+      " (" + escapar(String(copia.formato).toUpperCase()) + ")</li>").join("");
+    return '<div class="tarjeta"><h3>' + escapar(informe.nombre) +
+      ' <span class="etiqueta">añadido por ti</span></h3>' +
+      '<p class="suave">De la salida «' + escapar(informe.salida_nombre || "") +
+      "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
+        .join(" y ") + ".</p>" +
+      (informe.aviso ? '<div class="aviso-caja">⚠ ' + escapar(informe.aviso) + "</div>" : "") +
+      '<div class="tabla-envoltura">' + tablaHtml(columnas, tabla.filas) + "</div>" +
+      '<div class="fila-botones"><span><strong>Exportar copia:</strong></span>' +
+      '<button type="button" class="boton secundario" data-exportar-copia="' +
+      escapar(informe.id) + '" data-formato="csv">CSV</button>' +
+      '<button type="button" class="boton secundario" data-exportar-copia="' +
+      escapar(informe.id) + '" data-formato="xlsx">XLSX</button>' +
+      '<button type="button" class="boton peligro" data-eliminar-informe="' +
+      escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
+      '">Eliminar informe</button></div>' +
+      (copias ? "<h3>Copias congeladas</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
+      "</div>";
+  }).join("");
+  zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
+  zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      if (!confirm("¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
+        "»? Sus copias congeladas también se borran.")) return;
+      try {
+        await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),
+          { method: "DELETE" });
+        await cargarInformes();
+        mensaje("mensaje-informes", "Informe eliminado correctamente.", "exito");
+      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    }));
+}
+async function exportarCopia(informeId, formato) {
+  try {
+    const respuesta = await fetch("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/informes/" +
+      encodeURIComponent(informeId) + "/exportar-copia", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ formato }),
+      });
+    if (!respuesta.ok) {
+      const datos = await respuesta.json().catch(() => null);
+      throw new Error(datos && datos.detail ? datos.detail
+        : "No se ha podido exportar la copia.");
+    }
+    const cabecera = respuesta.headers.get("Content-Disposition") || "";
+    const coincidencia = cabecera.match(/filename\*=UTF-8''([^;]+)/) ||
+      cabecera.match(/filename="([^"]+)"/);
+    const nombre = coincidencia
+      ? decodeURIComponent(coincidencia[1]) : "informe." + formato;
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(await respuesta.blob());
+    enlace.download = nombre;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    URL.revokeObjectURL(enlace.href);
+    await cargarInformes();
+    mensaje("mensaje-informes", "Copia congelada exportada correctamente: " +
+      "queda guardada con su fecha en el informe.", "exito");
+  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+}
+function pintarFormularioInforme() {
+  const salidas = (estado.dashboard && estado.dashboard.salidas) || [];
+  const selector = $("informe-salida");
+  const anterior = selector.value;
+  selector.innerHTML = salidas.length
+    ? salidas.map((s) => '<option value="' + escapar(s.id) + '">' +
+      escapar(s.nombre) + "</option>").join("")
+    : '<option value="">Primero necesitas una salida en la etapa 3</option>';
+  if (salidas.some((s) => s.id === anterior)) selector.value = anterior;
+  pintarCamposInforme();
+}
+function pintarCamposInforme() {
+  const salidas = (estado.dashboard && estado.dashboard.salidas) || [];
+  const salida = salidas.find((s) => s.id === $("informe-salida").value);
+  const esquema = salida ? (salida.esquema || []) : [];
+  $("informe-agrupar").innerHTML = esquema.length
+    ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
+      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(c.tipo) +
+      ")</span></label>").join("")
+    : '<span class="suave">La salida elegida todavía no tiene esquema.</span>';
+  $("informe-campo-medida").innerHTML = esquema.map((c) =>
+    '<option value="' + escapar(c.nombre) + '">' + escapar(c.nombre) +
+    " (" + escapar(c.tipo) + ")</option>").join("");
+  $("campo-medida-envoltura").hidden = $("informe-medida").value !== "sumar";
+}
+$("informe-salida").addEventListener("change", pintarCamposInforme);
+$("informe-medida").addEventListener("change", pintarCamposInforme);
+$("formulario-informe").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const agrupar = Array.from(
+    $("informe-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
+  if (!agrupar.length || agrupar.length > 2) {
+    mensaje("mensaje-formulario-informe",
+      "Elige 1 o 2 campos para agrupar el informe.", "fallo");
+    return;
+  }
+  const medida = $("informe-medida").value;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes",
+      "POST", {
+        nombre: $("informe-nombre").value.trim(),
+        salida_id: $("informe-salida").value,
+        agrupar,
+        medida,
+        campo_medida: medida === "sumar" ? $("informe-campo-medida").value : null,
+      });
+    $("informe-nombre").value = "";
+    await cargarInformes();
+    mensaje("mensaje-formulario-informe", "Informe añadido correctamente.", "exito");
+  } catch (error) { mensaje("mensaje-formulario-informe", error.message, "fallo"); }
+});
+
+/* ---------- Arranque ---------- */
+(async function arrancar() {
+  try {
+    const salud = await api("/api/salud");
+    $("version-herramientas").textContent = salud.version || "0.1.0";
+    const configuracion = await api("/api/configuracion").catch(() => null);
+    if (configuracion) {
+      $("version-herramientas").textContent = configuracion.version || salud.version;
+      $("retencion-herramientas").textContent = configuracion.retencion_cargas > 0
+        ? "Historial de cargas: se conservan las " + configuracion.retencion_cargas +
+          " cargas más recientes por fuente."
+        : "Historial de cargas: se conservan todas.";
+    }
+    const proyectos = await cargarProyectos();
+    if (estado.proyectoId && proyectos.some((p) => p.id === estado.proyectoId)) {
+      await refrescarProyecto();
+      mostrarEtapa("llegada");
+    } else {
+      estado.proyectoId = null;
+      localStorage.removeItem("etlmaster-proyecto");
+      mostrarEtapa("proyectos");
+    }
+  } catch (error) {
+    mostrarEtapa("proyectos");
+    mensaje("mensaje-proyecto", "No se ha podido hablar con el servidor: " +
+      error.message, "fallo");
+  }
+})();
+</script>
+</body>
+</html>

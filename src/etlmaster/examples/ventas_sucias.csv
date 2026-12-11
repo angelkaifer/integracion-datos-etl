@@ -1,0 +1,15 @@
+cliente,email,telefono,fecha_compra,importe,canal,notas
+ Lucía Fernández ,lucia.fernandez@example.com,654123456,2026-01-05,120.50,web,primera compra
+Marcos  Ruiz,marcos.ruiz@example.com,654 987 321,05/02/2026,85,tienda,
+Ana Torres,ana.torres@example.com,,2026-02-03,"45,99",web,sin teléfono
+Carlos Méndez,no-es-un-email,600111222,2026-02-20,210.00,marketplace,correo roto
+ Lucía Fernández ,lucia.fernandez@example.com,654123456,2026-01-05,120.50,web,primera compra
+,JUAN@EJEMPLO.COM,600222333,2026-03-01,60.00,telefono,sin nombre
+Elena Sanz,elena.sanz@example.com,600333444,32/13/2026,30.00,web,fecha imposible
+Pedro Gil,pedro.gil@example.com,600444555,2026-03-10,NO ES UN NÚMERO,web,importe con texto
+Marta Díaz,marta.diaz@example.com,abc,2026-03-11,15.00,web,teléfono con letras
+José López,jose.lopez@example.com,600555666,2026-03-12,100.00,WEB,canal en mayúsculas
+Laura  Peña,laura.pena@example.com,600666777,2026-03-13,75.50,web,
+Sofía Martín,sofia.martin@example.com,600777888,2026-03-14,,web,sin importe
+,,,,,,
+Andrés Vega,andres.vega@example.com,600888999,2026-03-15,40.00,web,última

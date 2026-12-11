@@ -1,0 +1,523 @@
+"""Tipos de columna, valores en bruto y tablas.
+
+La carga es en bruto: un valor es ``str | int | float | bool | None`` tal cual
+llegó. La detección de tipos solo avisa; nunca limpia ni reescribe datos.
+"""
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime, time
+
+from .validaciones import validar_en_opciones, validar_texto
+
+TIPOS: tuple[str, ...] = (
+    "texto",
+    "entero",
+    "numero",
+    "fecha",
+    "fecha_hora",
+    "hora",
+    "si_no",
+    "email",
+    "url",
+)
+
+Valor = str | int | float | bool | None
+
+_SI = {"sí", "si", "true"}
+_NO = {"no", "false"}
+_ENTERO_RE = re.compile(r"^[+-]?\d+$")
+# Decimal con coma (miles opcionales con punto): «45,99», «1.250,50», «-0,5».
+_NUMERO_COMA_RE = re.compile(r"^[+-]?(\d{1,3}(\.\d{3})+|\d+),\d+$")
+# Decimal con punto: «45.99», «.5», exponente opcional «1.5e3».
+_NUMERO_PUNTO_RE = re.compile(r"^[+-]?(\d+\.\d+|\.\d+)([eE][+-]?\d+)?$")
+_NUMERO_ENTERO_EXP_RE = re.compile(r"^[+-]?\d+[eE][+-]?\d+$")
+# Miles con punto sin decimales: «1.250.000» (un solo punto es decimal: «1.250»).
+_MILES_RE = re.compile(r"^[+-]?\d{1,3}(\.\d{3}){2,}$")
+_FECHA_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_FECHA_ES_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+_FECHA_HORA_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?"
+    r"(Z|[+-]\d{2}:?\d{2})?$"
+)
+_HORA_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
+_URL_RE = re.compile(r"^https?://[^\s/$.?#][^\s]*$", re.IGNORECASE)
+# Teléfono español tal cual suele venir: 9 cifras empezando por 6, 7, 8 o 9,
+# o agrupado de tres en tres («654 987 321»). No es una cantidad.
+_TELEFONO_RE = re.compile(r"^[6789]\d{8}$|^\d{3} \d{3} \d{3}$")
+
+
+@dataclass(frozen=True)
+class Columna:
+    """Columna de una tabla: nombre y tipo cerrado.
+
+    Args:
+        nombre: nombre tal cual llegó (no se recorta: las filas usan esa clave).
+        tipo: uno de los tipos cerrados de ``TIPOS``.
+    """
+
+    nombre: str
+    tipo: str
+
+    def __post_init__(self) -> None:
+        """Valida nombre y tipo.
+
+        Raises:
+            TypeError: si el nombre o el tipo no son textos.
+            ValueError: si el nombre está vacío o el tipo no existe.
+        """
+        # Sin recortar: el nombre debe coincidir con la clave de las filas.
+        validar_texto(self.nombre, "nombre de columna", recortar=False)
+        validar_en_opciones(self.tipo, "tipo de columna", TIPOS)
+
+
+class Tabla:
+    """Tabla en bruto: columnas con tipo y filas nombre→valor.
+
+    Toda fila tiene todas las columnas (``None`` si falta). No se exponen
+    mutables: ``filas`` devuelve copias y ``columnas`` una tupla.
+    """
+
+    def __init__(
+        self,
+        columnas: tuple[Columna, ...] | list[Columna] = (),
+        filas: tuple[dict, ...] | list[dict] = (),
+    ) -> None:
+        """Crea la tabla copiando columnas y filas.
+
+        Args:
+            columnas: columnas de la tabla, sin nombres repetidos.
+            filas: filas como diccionarios nombre→valor; lo que falte es
+                ``None`` y las claves que no son columna se descartan.
+
+        Raises:
+            TypeError: si alguna columna no es ``Columna`` o una fila no es
+                un diccionario.
+            ValueError: si hay nombres de columna repetidos.
+        """
+        columnas_tupla = tuple(columnas)
+        for columna in columnas_tupla:
+            if not isinstance(columna, Columna):
+                raise TypeError(
+                    f"Cada columna debe ser una Columna; se ha recibido {type(columna).__name__}."
+                )
+        nombres = [columna.nombre for columna in columnas_tupla]
+        if len(set(nombres)) != len(nombres):
+            repetidos = sorted({n for n in nombres if nombres.count(n) > 1})
+            lista = ", ".join(f"«{nombre}»" for nombre in repetidos)
+            raise ValueError(f"Hay columnas con el nombre repetido: {lista}.")
+        self._columnas = columnas_tupla
+        filas_copia: list[dict] = []
+        for fila in filas:
+            if not isinstance(fila, dict):
+                raise TypeError(
+                    "Cada fila debe ser un diccionario nombre→valor; se ha "
+                    f"recibido {type(fila).__name__}."
+                )
+            filas_copia.append({nombre: fila.get(nombre) for nombre in nombres})
+        self._filas = tuple(filas_copia)
+
+    @property
+    def columnas(self) -> tuple[Columna, ...]:
+        """Columnas de la tabla, en orden."""
+        return self._columnas
+
+    @property
+    def filas(self) -> tuple[dict, ...]:
+        """Filas de la tabla (copias: mutarlas no afecta a la tabla)."""
+        return tuple(dict(fila) for fila in self._filas)
+
+    def nombres(self) -> list[str]:
+        """Nombres de las columnas, en orden.
+
+        Returns:
+            Lista con los nombres.
+        """
+        return [columna.nombre for columna in self._columnas]
+
+    def columna(self, nombre: str) -> Columna | None:
+        """Busca una columna por nombre.
+
+        Args:
+            nombre: nombre buscado.
+
+        Returns:
+            La columna, o ``None`` si no existe.
+        """
+        for columna in self._columnas:
+            if columna.nombre == nombre:
+                return columna
+        return None
+
+    def con_filas(self, filas: tuple[dict, ...] | list[dict]) -> "Tabla":
+        """Devuelve la misma tabla (mismas columnas) con otras filas.
+
+        Args:
+            filas: filas nuevas.
+
+        Returns:
+            Tabla nueva con estas columnas y las filas dadas.
+        """
+        return Tabla(self._columnas, filas)
+
+    def __eq__(self, otro: object) -> bool:
+        if not isinstance(otro, Tabla):
+            return NotImplemented
+        return self._columnas == otro._columnas and self._filas == otro._filas
+
+    def __repr__(self) -> str:
+        return f"Tabla(columnas={self._columnas!r}, filas={len(self._filas)})"
+
+
+def es_vacio(valor: object) -> bool:
+    """Dice si un valor está vacío (``None`` o texto en blanco).
+
+    Args:
+        valor: valor de celda.
+
+    Returns:
+        ``True`` si está vacío.
+    """
+    return valor is None or (isinstance(valor, str) and not valor.strip())
+
+
+def _fecha_valida(texto: str) -> date | None:
+    """Interpreta una fecha ISO o dd/mm/aaaa si existe en el calendario."""
+    if _FECHA_ISO_RE.match(texto):
+        try:
+            return date.fromisoformat(texto)
+        except ValueError:
+            return None
+    coincidencia = _FECHA_ES_RE.match(texto)
+    if coincidencia:
+        dia, mes, anio = (int(parte) for parte in coincidencia.groups())
+        try:
+            return date(anio, mes, dia)
+        except ValueError:
+            return None
+    return None
+
+
+def _fecha_hora_valida(texto: str) -> datetime | None:
+    """Interpreta una fecha con hora ISO si es válida."""
+    if not _FECHA_HORA_RE.match(texto):
+        return None
+    normalizado = texto.replace(" ", "T", 1)
+    if normalizado.endswith("Z"):
+        normalizado = normalizado[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(normalizado)
+    except ValueError:
+        return None
+
+
+def _hora_valida(texto: str) -> time | None:
+    """Interpreta una hora hh:mm[:ss] si es válida."""
+    coincidencia = _HORA_RE.match(texto)
+    if not coincidencia:
+        return None
+    hora, minuto, segundo = coincidencia.groups()
+    try:
+        return time(int(hora), int(minuto), int(segundo or 0))
+    except ValueError:
+        return None
+
+
+def clasificar_valor(valor: Valor) -> str:
+    """Tipo más específico de un valor no vacío.
+
+    Args:
+        valor: valor de celda no vacío.
+
+    Returns:
+        Uno de los tipos cerrados. ``1``/``0`` nunca son ``si_no``;
+        «45,99» y «1.250,50» son ``numero``; «juan@email» es ``texto``;
+        una fecha imposible («32/13/2026») es ``texto``.
+    """
+    if isinstance(valor, bool):
+        return "si_no"
+    if isinstance(valor, int):
+        return "entero"
+    if isinstance(valor, float):
+        return "numero"
+    if not isinstance(valor, str):
+        return "texto"
+    texto = valor.strip()
+    if not texto:
+        return "texto"
+    minusculas = texto.casefold()
+    if minusculas in _SI or minusculas in _NO:
+        return "si_no"
+    if _ENTERO_RE.match(texto) or _MILES_RE.match(texto):
+        return "entero"
+    if (
+        _NUMERO_COMA_RE.match(texto)
+        or _NUMERO_PUNTO_RE.match(texto)
+        or _NUMERO_ENTERO_EXP_RE.match(texto)
+    ):
+        return "numero"
+    if _fecha_valida(texto) is not None:
+        return "fecha"
+    if _fecha_hora_valida(texto) is not None:
+        return "fecha_hora"
+    if _hora_valida(texto) is not None:
+        return "hora"
+    if _EMAIL_RE.match(texto):
+        return "email"
+    if _URL_RE.match(texto):
+        anfitrion = texto.split("://", 1)[1].split("/")[0].split(":")[0]
+        if "." in anfitrion or anfitrion.casefold() == "localhost":
+            return "url"
+    return "texto"
+
+
+def encaja(valor: Valor, tipo: str) -> bool:
+    """Dice si un valor encaja con un tipo de columna.
+
+    Args:
+        valor: valor de celda.
+        tipo: tipo de la columna.
+
+    Returns:
+        ``True`` si está vacío (encaja siempre), si el tipo es ``texto``
+        (todo encaja), si es entero y el tipo ``numero``, o si su
+        clasificación es exactamente el tipo.
+
+    Raises:
+        ValueError: si el tipo no existe.
+    """
+    validar_en_opciones(tipo, "tipo de columna", TIPOS)
+    if es_vacio(valor) or tipo == "texto":
+        return True
+    clasificado = clasificar_valor(valor)
+    if clasificado == tipo:
+        return True
+    return clasificado == "entero" and tipo == "numero"
+
+
+def _parece_telefono(valores: list[Valor]) -> bool:
+    """Mayoría de valores con pinta de teléfono: no son cantidades.
+
+    Sin esta regla, una columna de teléfonos se detectaría como ``entero``
+    y el aviso contaría como malos el teléfono con espacios y cualquier
+    texto, cuando el problema real es que un teléfono no se suma.
+    """
+    if len(valores) < 2:
+        return False
+    telefonos = sum(
+        1 for valor in valores if isinstance(valor, str) and _TELEFONO_RE.match(valor.strip())
+    )
+    return telefonos * 2 >= len(valores)
+
+
+def _parece_codigo_con_ceros(valores: list[Valor]) -> bool:
+    """Mayoría de enteros con cero a la izquierda: son códigos, no cantidades."""
+    if len(valores) < 2:
+        return False
+    codigos = sum(
+        1 for valor in valores if isinstance(valor, str) and re.match(r"^0\d+$", valor.strip())
+    )
+    return codigos * 2 >= len(valores)
+
+
+def detectar_tipos(columnas: list[str], filas: list[dict]) -> list[Columna]:
+    """Detecta el tipo de cada columna mirando sus valores en bruto.
+
+    Args:
+        columnas: nombres de columna, en orden.
+        filas: filas nombre→valor tal cual llegaron.
+
+    Returns:
+        Una ``Columna`` por nombre. El tipo es la moda de las clasificaciones
+        específicas (entero y numero se funden: ``numero`` si hay decimales,
+        ``entero`` si todos son enteros); si la moda es ``texto`` o los que
+        encajan son menos de la mitad de los no vacíos, el tipo es ``texto``.
+        Las columnas de teléfonos o de códigos con ceros a la izquierda se
+        quedan en ``texto``: no son cantidades.
+    """
+    resultado: list[Columna] = []
+    for nombre in columnas:
+        valores: list[Valor] = []
+        for fila in filas:
+            valor = fila.get(nombre)
+            if not es_vacio(valor):
+                valores.append(valor)
+                if len(valores) >= 100:
+                    break
+        resultado.append(Columna(nombre, _detectar_tipo(valores)))
+    return resultado
+
+
+def _detectar_tipo(valores: list[Valor]) -> str:
+    """Tipo detectado para los valores no vacíos de una columna."""
+    if not valores:
+        return "texto"
+    if _parece_telefono(valores) or _parece_codigo_con_ceros(valores):
+        return "texto"
+    conteo: Counter[str] = Counter(clasificar_valor(valor) for valor in valores)
+    numericos = conteo["entero"] + conteo["numero"]
+    candidatos: dict[str, int] = {
+        tipo: cantidad for tipo, cantidad in conteo.items() if tipo != "texto"
+    }
+    if numericos:
+        candidatos.pop("entero", None)
+        candidatos.pop("numero", None)
+        candidatos["numero" if conteo["numero"] else "entero"] = numericos
+    if not candidatos:
+        return "texto"
+    # Moda determinista: más cantidad; a igualdad, el orden de TIPOS.
+    tipo, cantidad = max(candidatos.items(), key=lambda par: (par[1], -TIPOS.index(par[0])))
+    if cantidad * 2 < len(valores):
+        return "texto"
+    return tipo
+
+
+def aviso_tipos(columnas: list[str], filas: list[dict]) -> dict:
+    """Aviso de valores que no encajan con el tipo detectado de su columna.
+
+    Args:
+        columnas: nombres de columna, en orden.
+        filas: filas nombre→valor tal cual llegaron.
+
+    Returns:
+        ``{"total": int, "detalle": [{"columna": n, "valor": v}, ...]}`` con
+        los valores no vacíos que no encajan (detalle hasta 50). Solo avisa:
+        los datos quedan en bruto.
+    """
+    detectadas = detectar_tipos(columnas, filas)
+    detalle: list[dict] = []
+    total = 0
+    for columna in detectadas:
+        if columna.tipo == "texto":
+            continue
+        for fila in filas:
+            valor = fila.get(columna.nombre)
+            if es_vacio(valor):
+                continue
+            if not encaja(valor, columna.tipo):
+                total += 1
+                if len(detalle) < 50:
+                    detalle.append({"columna": columna.nombre, "valor": valor})
+    return {"total": total, "detalle": detalle}
+
+
+def _numero_desde_texto(texto: str) -> int | float:
+    """Número desde texto español o con punto; entero si no hay decimales."""
+    if _ENTERO_RE.match(texto):
+        return int(texto)
+    if _MILES_RE.match(texto):
+        return int(texto.replace(".", ""))
+    if _NUMERO_COMA_RE.match(texto):
+        return float(texto.replace(".", "").replace(",", "."))
+    if _NUMERO_PUNTO_RE.match(texto) or _NUMERO_ENTERO_EXP_RE.match(texto):
+        return float(texto)
+    raise ValueError(f"«{texto}» no es un número.")
+
+
+def convertir(valor: Valor, tipo: str) -> Valor:
+    """Convierte un valor a un tipo, o explica por qué no se puede.
+
+    Args:
+        valor: valor en bruto. Vacío se queda vacío (``None``), salvo a
+            ``texto``, que devuelve el texto tal cual.
+        tipo: tipo destino.
+
+    Returns:
+        A ``numero``/``entero`` un ``int``/``float``; a ``fecha`` texto ISO
+        ``yyyy-mm-dd``; a ``si_no`` un ``bool``; a ``texto`` el texto tal
+        cual, sin recortar.
+
+    Raises:
+        ValueError: si el tipo no existe o el valor no se puede convertir,
+            con el motivo en lenguaje llano.
+    """
+    validar_en_opciones(tipo, "tipo de columna", TIPOS)
+    if tipo == "texto":
+        if valor is None:
+            return None
+        if isinstance(valor, bool):
+            return "sí" if valor else "no"
+        return valor if isinstance(valor, str) else _texto_de_numero(valor)
+    if es_vacio(valor):
+        return None
+    if tipo in ("entero", "numero"):
+        return _convertir_numero(valor, tipo)
+    if tipo == "si_no":
+        return _convertir_si_no(valor)
+    if tipo in ("fecha", "fecha_hora", "hora"):
+        return _convertir_fecha(valor, tipo)
+    # email y url: se validan y se devuelven sin espacios de los extremos.
+    if not isinstance(valor, str) or clasificar_valor(valor) != tipo:
+        nombre = "un correo válido" if tipo == "email" else "una dirección web válida"
+        raise ValueError(f"«{valor}» no parece {nombre}.")
+    return valor.strip()
+
+
+def _texto_de_numero(valor: int | float) -> str:
+    """Texto de un número sin decimales innecesarios."""
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
+    return str(valor)
+
+
+def _convertir_numero(valor: Valor, tipo: str) -> int | float:
+    """Convierte a entero o numero."""
+    if isinstance(valor, bool):
+        raise ValueError(f"«{valor}» es un sí/no, no un número.")
+    if isinstance(valor, int | float):
+        numero: int | float = valor
+    elif isinstance(valor, str):
+        numero = _numero_desde_texto(valor.strip())
+    else:
+        raise ValueError(f"«{valor}» no es un número.")
+    if tipo == "entero":
+        if isinstance(numero, float):
+            if not numero.is_integer():
+                raise ValueError(f"«{valor}» tiene decimales y no cabe en un entero.")
+            return int(numero)
+        return numero
+    return numero
+
+
+def _convertir_si_no(valor: Valor) -> bool:
+    """Convierte a sí/no; 1 y 0 solo aquí, al convertir a propósito."""
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, int) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        minusculas = valor.strip().casefold()
+        if minusculas in _SI:
+            return True
+        if minusculas in _NO:
+            return False
+    raise ValueError(f"«{valor}» no es un sí ni un no.")
+
+
+def _convertir_fecha(valor: Valor, tipo: str) -> str:
+    """Convierte a fecha, fecha_hora u hora en texto ISO."""
+    if not isinstance(valor, str):
+        raise ValueError(f"«{valor}» no es una fecha ni una hora.")
+    texto = valor.strip()
+    fecha = _fecha_valida(texto)
+    momento = _fecha_hora_valida(texto)
+    hora = _hora_valida(texto)
+    if tipo == "fecha":
+        if fecha is not None:
+            return fecha.isoformat()
+        if momento is not None:
+            return momento.date().isoformat()
+        raise ValueError(f"«{valor}» no es una fecha válida.")
+    if tipo == "fecha_hora":
+        if momento is not None:
+            return momento.isoformat()
+        if fecha is not None:
+            return datetime(fecha.year, fecha.month, fecha.day).isoformat()
+        raise ValueError(f"«{valor}» no es una fecha con hora válida.")
+    if hora is not None:
+        return hora.isoformat(timespec="seconds" if hora.second else "minutes")
+    if momento is not None:
+        return momento.time().isoformat(timespec="seconds" if momento.second else "minutes")
+    raise ValueError(f"«{valor}» no es una hora válida.")

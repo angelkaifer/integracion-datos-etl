@@ -1,0 +1,442 @@
+"""Lectura y escritura de archivos CSV, JSON y XLSX en bruto.
+
+La llegada es en bruto: ``leer_archivo`` devuelve las filas tal cual vienen,
+sin limpiar, convertir ni rechazar valores («NO ES UN NÚMERO», una fecha
+imposible o un email roto llegan tal cual; corregirlos es trabajo del
+lienzo). Solo un archivo corrupto o no admitido es error de fuente, con un
+``ValueError`` en lenguaje llano.
+
+La escritura convierte una ``Tabla`` del dominio a bytes descargables:
+None sale vacío en CSV/XLSX y ``null`` en JSON; los booleanos salen como
+«sí»/«no» en CSV/XLSX y como ``true``/``false`` en JSON.
+"""
+
+import csv
+import io
+import json
+import re
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from etlmaster.dominio import Tabla
+
+# Valor de celda tal cual llegó (mismo criterio que el dominio).
+Valor = str | int | float | bool | None
+
+
+def _error_lectura(nombre: str, motivo: str) -> ValueError:
+    """Construye el error llano de fuente para un archivo ilegible.
+
+    Args:
+        nombre: nombre del archivo que se intentó leer.
+        motivo: explicación breve en lenguaje llano.
+
+    Returns:
+        ValueError listo para mostrar a la persona usuaria.
+    """
+    return ValueError(f"No se ha podido leer el archivo «{nombre}»: {motivo}")
+
+
+def _nombres_unicos(cabeceras: list[Any]) -> list[str]:
+    """Normaliza solo los nombres de columna, sin tocar los datos.
+
+    Un nombre vacío pasa a «columna N» (su posición, desde 1) y un nombre
+    repetido pasa a «nombre (2)», «nombre (3)»… para no perder ninguna
+    columna. El resto de nombres se conserva tal cual.
+
+    Args:
+        cabeceras: valores de la fila de cabecera, tal cual llegaron.
+
+    Returns:
+        Lista de nombres únicos, en el mismo orden.
+    """
+    nombres: list[str] = []
+    usados: set[str] = set()
+    for posicion, cabecera in enumerate(cabeceras, start=1):
+        if isinstance(cabecera, (datetime, date, time)):
+            nombre = cabecera.isoformat()
+        elif cabecera is None:
+            nombre = ""
+        elif isinstance(cabecera, str):
+            nombre = cabecera
+        else:
+            nombre = str(cabecera)
+        if not nombre.strip():
+            nombre = f"columna {posicion}"
+        if nombre in usados:
+            sufijo = 2
+            while f"{nombre} ({sufijo})" in usados:
+                sufijo += 1
+            nombre = f"{nombre} ({sufijo})"
+        usados.add(nombre)
+        nombres.append(nombre)
+    return nombres
+
+
+def _valor_json(valor: Any) -> Valor:
+    """Deja un valor JSON como valor de celda en bruto.
+
+    Args:
+        valor: valor leído de un objeto JSON.
+
+    Returns:
+        El valor tal cual si es escalar; un objeto o lista anidados se
+        conservan como texto JSON para no perder la información.
+    """
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    return json.dumps(valor, ensure_ascii=False)
+
+
+def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
+    """Deja un valor de celda XLSX como valor en bruto.
+
+    Args:
+        valor: valor leído con openpyxl.
+        formato: formato numérico de la celda; distingue una fecha sin hora
+            (que Excel guarda como medianoche) de una fecha con hora.
+
+    Returns:
+        Fechas y horas como texto ISO; el resto, tal cual.
+    """
+    if isinstance(valor, datetime):
+        formato_limpio = re.sub(r'"[^"]*"|\[[^\]]*\]', "", formato or "").lower()
+        sin_hora = valor.time() == time(0, 0) and not re.search(r"[hs]", formato_limpio)
+        return valor.date().isoformat() if sin_hora else valor.isoformat()
+    if isinstance(valor, (date, time)):
+        return valor.isoformat()
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    return str(valor)
+
+
+def _filas_csv(nombre: str, texto: str) -> list[list[str]]:
+    """Parte el texto CSV en filas de campos tal cual vienen.
+
+    Solo se quita un espacio tras cada coma, que es formato; el resto de
+    espacios (al principio de la primera columna, dobles, al final o dentro
+    de comillas) se conserva tal cual, porque la llegada es en bruto y
+    recortarlos es trabajo del lienzo. No se usa ``skipinitialspace`` del
+    módulo csv porque también recorta el espacio inicial de la primera
+    columna, que sí es dato.
+
+    Args:
+        nombre: nombre del archivo, para los mensajes de error.
+        texto: contenido CSV ya decodificado.
+
+    Returns:
+        Filas de campos; una línea en blanco sale como lista vacía.
+
+    Raises:
+        ValueError: si una comilla queda sin cerrar.
+    """
+    filas: list[list[str]] = []
+    indice = 0
+    total = len(texto)
+    while indice < total:
+        if texto[indice] in "\r\n":
+            # Línea en blanco: no es una fila de datos.
+            indice += 2 if texto[indice : indice + 2] == "\r\n" else 1
+            filas.append([])
+            continue
+        campos: list[str] = []
+        while True:
+            if campos and indice < total and texto[indice] == " ":
+                indice += 1  # el espacio tras la coma es formato
+            if indice < total and texto[indice] == '"':
+                indice += 1
+                partes: list[str] = []
+                while True:
+                    if indice >= total:
+                        raise _error_lectura(
+                            nombre,
+                            "el CSV está mal formado (una comilla queda sin cerrar). "
+                            "Corrige el archivo y vuelve a subirlo.",
+                        )
+                    if texto[indice] == '"':
+                        if texto[indice + 1 : indice + 2] == '"':
+                            partes.append('"')
+                            indice += 2
+                        else:
+                            indice += 1
+                            break
+                    else:
+                        partes.append(texto[indice])
+                        indice += 1
+                campo = "".join(partes)
+                # Lo que siga tras la comilla de cierre se conserva tal cual.
+                inicio = indice
+                while indice < total and texto[indice] not in ",\r\n":
+                    indice += 1
+                campo += texto[inicio:indice]
+            else:
+                inicio = indice
+                while indice < total and texto[indice] not in ",\r\n":
+                    indice += 1
+                campo = texto[inicio:indice]
+            campos.append(campo)
+            if indice < total and texto[indice] == ",":
+                indice += 1
+                if indice >= total or texto[indice] in "\r\n":
+                    campos.append("")
+                    break
+                continue
+            break
+        if texto[indice : indice + 2] == "\r\n":
+            indice += 2
+        elif indice < total and texto[indice] in "\r\n":
+            indice += 1
+        filas.append(campos)
+    return filas
+
+
+def _leer_csv(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
+    """Lee un CSV en bruto: valores tal cual, sin limpiar nada.
+
+    Args:
+        nombre: nombre del archivo, para los mensajes de error.
+        contenido: bytes del archivo.
+
+    Returns:
+        Par (columnas, filas); cada fila es un dict con todas las columnas
+        (None en los campos que faltan).
+
+    Raises:
+        ValueError: si el archivo está vacío, no es texto UTF-8, el CSV está
+            mal formado o una fila tiene más campos que la cabecera.
+    """
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise _error_lectura(
+            nombre,
+            "no es un archivo de texto en UTF-8. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
+        ) from None
+    # Las líneas en blanco no son filas de datos; una fila de campos vacíos
+    # (,,,,,,) sí se conserva tal cual.
+    filas_crudas = [fila for fila in _filas_csv(nombre, texto) if fila != []]
+    if not filas_crudas:
+        raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
+    columnas = _nombres_unicos(list(filas_crudas[0]))
+    filas: list[dict] = []
+    for numero, campos in enumerate(filas_crudas[1:], start=2):
+        if len(campos) > len(columnas):
+            raise _error_lectura(
+                nombre,
+                f"la fila {numero} tiene {len(campos)} campos y la cabecera "
+                f"solo {len(columnas)}. Revisa esa fila y vuelve a subirlo.",
+            )
+        completos: list[Valor] = list(campos) + [None] * (len(columnas) - len(campos))
+        filas.append(dict(zip(columnas, completos, strict=True)))
+    return columnas, filas
+
+
+def _leer_json(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
+    """Lee un JSON en bruto: lista de objetos, valores tal cual.
+
+    Args:
+        nombre: nombre del archivo, para los mensajes de error.
+        contenido: bytes del archivo.
+
+    Returns:
+        Par (columnas, filas); las columnas son la unión de claves en orden
+        de aparición y cada fila lleva todas las columnas (None si falta).
+
+    Raises:
+        ValueError: si no es JSON válido o no es una lista de objetos.
+    """
+    try:
+        datos = json.loads(contenido.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise _error_lectura(
+            nombre, "no es un JSON válido. Revisa el archivo y vuelve a subirlo."
+        ) from None
+    if not isinstance(datos, list) or any(not isinstance(fila, dict) for fila in datos):
+        raise _error_lectura(
+            nombre,
+            'debe ser una lista de objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].',
+        )
+    claves: list[str] = []
+    for fila in datos:
+        for clave in fila:
+            if clave not in claves:
+                claves.append(clave)
+    columnas = _nombres_unicos(claves)
+    renombre = dict(zip(claves, columnas, strict=True))
+    filas = [{renombre[clave]: _valor_json(fila.get(clave)) for clave in claves} for fila in datos]
+    return columnas, filas
+
+
+def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
+    """Lee la primera hoja de un XLSX en bruto, valores tal cual.
+
+    Args:
+        nombre: nombre del archivo, para los mensajes de error.
+        contenido: bytes del archivo.
+
+    Returns:
+        Par (columnas, filas); la primera fila es la cabecera y las fechas
+        llegan como texto ISO.
+
+    Raises:
+        ValueError: si el archivo no es un XLSX legible o la hoja está vacía.
+    """
+    from openpyxl import load_workbook
+
+    try:
+        libro = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+        hoja = libro.worksheets[0]
+        filas_crudas = [
+            [_valor_xlsx(celda.value, celda.number_format) for celda in fila]
+            for fila in hoja.iter_rows()
+        ]
+        libro.close()
+    except Exception:
+        raise _error_lectura(
+            nombre,
+            "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
+            "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
+        ) from None
+    # Las filas vacías del final son formato de la hoja, no datos; una fila
+    # vacía entre datos se conserva tal cual.
+    while filas_crudas and all(valor is None for valor in filas_crudas[-1]):
+        filas_crudas.pop()
+    if not filas_crudas:
+        raise _error_lectura(nombre, "la primera hoja está vacía, no tiene ni cabecera.")
+    columnas = _nombres_unicos(filas_crudas[0])
+    filas = [
+        {
+            columna: campos[indice] if indice < len(campos) else None
+            for indice, columna in enumerate(columnas)
+        }
+        for campos in filas_crudas[1:]
+    ]
+    return columnas, filas
+
+
+def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
+    """Lee un archivo CSV, JSON o XLSX en bruto, sin limpiar nada.
+
+    Args:
+        nombre: nombre del archivo; su extensión decide el formato.
+        contenido: bytes del archivo tal cual se subió.
+
+    Returns:
+        Par (columnas, filas): nombres de columna únicos y filas como dicts
+        con todas las columnas y los valores tal cual llegaron.
+
+    Raises:
+        ValueError: con texto llano si la extensión no se admite o el
+            archivo está corrupto (error de fuente).
+    """
+    extension = Path(nombre).suffix.lower()
+    if extension == ".csv":
+        return _leer_csv(nombre, contenido)
+    if extension == ".json":
+        return _leer_json(nombre, contenido)
+    if extension == ".xlsx":
+        return _leer_xlsx(nombre, contenido)
+    raise _error_lectura(
+        nombre, "solo se admiten archivos CSV, JSON y XLSX. Sube uno de esos formatos."
+    )
+
+
+def _nombres_tabla(tabla: "Tabla") -> list[str]:
+    """Devuelve los nombres de columna de una tabla del dominio.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Nombres de columna en orden.
+    """
+    nombres = getattr(tabla, "nombres", None)
+    if callable(nombres):
+        return list(nombres())
+    return [columna.nombre for columna in tabla.columnas]
+
+
+def _valor_texto(valor: Valor) -> str:
+    """Convierte un valor de celda a texto para CSV.
+
+    Args:
+        valor: valor de la celda.
+
+    Returns:
+        Texto tal cual; None como vacío y booleanos como «sí»/«no».
+    """
+    if valor is None:
+        return ""
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    return str(valor)
+
+
+def escribir_csv(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como CSV UTF-8 con BOM, listo para Excel.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del CSV con cabecera y una fila por registro.
+    """
+    columnas = _nombres_tabla(tabla)
+    salida = io.StringIO(newline="")
+    escritor = csv.writer(salida, lineterminator="\r\n")
+    escritor.writerow(columnas)
+    for fila in tabla.filas:
+        escritor.writerow([_valor_texto(fila.get(columna)) for columna in columnas])
+    return salida.getvalue().encode("utf-8-sig")
+
+
+def escribir_json(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como JSON: lista de objetos, valores tal cual.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del JSON en UTF-8, con sangría de 2 espacios.
+    """
+    columnas = _nombres_tabla(tabla)
+    datos = [{columna: fila.get(columna) for columna in columnas} for fila in tabla.filas]
+    return json.dumps(datos, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def escribir_xlsx(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como XLSX con la cabecera en negrita.
+
+    Args:
+        tabla: tabla a exportar.
+
+    Returns:
+        Bytes del libro XLSX con una hoja «Datos».
+    """
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    columnas = _nombres_tabla(tabla)
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Datos"
+    hoja.append(columnas)
+    for celda in hoja[1]:
+        celda.font = Font(bold=True)
+    hoja.freeze_panes = "A2"
+    for fila in tabla.filas:
+        hoja.append(
+            [
+                ("sí" if valor else "no") if isinstance(valor, bool) else valor
+                for valor in (fila.get(columna) for columna in columnas)
+            ]
+        )
+    for indice, columna in enumerate(columnas, start=1):
+        hoja.column_dimensions[hoja.cell(row=1, column=indice).column_letter].width = min(
+            max(len(columna) + 2, 12), 40
+        )
+    destino = io.BytesIO()
+    libro.save(destino)
+    return destino.getvalue()

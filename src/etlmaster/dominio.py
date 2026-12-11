@@ -1,0 +1,823 @@
+"""Entidades del dominio: proyecto, fuente, carga, nodo, conexión, salida e informe.
+
+Dominio puro: sin FastAPI, SQLAlchemy ni formatos de archivo. Las propiedades
+validan con ``validaciones.py`` y el constructor asigna ``self.x = x``.
+"""
+
+from datetime import datetime
+
+from .tipos import TIPOS, Columna, Tabla
+from .validaciones import (
+    validar_decimal,
+    validar_diccionario,
+    validar_en_opciones,
+    validar_entero,
+    validar_fecha_hora,
+    validar_texto,
+    validar_texto_opcional,
+    validar_tupla,
+)
+
+__all__ = [
+    "TIPOS",
+    "Carga",
+    "Columna",
+    "Conexion",
+    "CopiaInforme",
+    "Fuente",
+    "Informe",
+    "Nodo",
+    "Proyecto",
+    "Salida",
+    "Tabla",
+]
+
+TIPOS_ARCHIVO = ("csv", "json", "xlsx")
+TIPOS_NODO = ("fuente", "accion", "salida")
+SALIDAS_CONEXION = ("correcta", "error")
+MEDIDAS_INFORME = ("contar", "sumar")
+FORMATOS_COPIA = ("csv", "xlsx")
+
+
+class Proyecto:
+    """Proyecto de trabajo con sus fuentes, lienzo, salidas e informes."""
+
+    def __init__(self, id: str, nombre: str, creado_en: datetime) -> None:
+        """Crea el proyecto.
+
+        Args:
+            id: identificador único.
+            nombre: nombre visible, no vacío.
+            creado_en: marca de tiempo UTC con zona horaria.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el nombre está vacío o la fecha no lleva zona.
+        """
+        self.id = id
+        self.nombre = nombre
+        self.creado_en = creado_en
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre visible."""
+        return self._nombre
+
+    @nombre.setter
+    def nombre(self, valor: str) -> None:
+        self._nombre = validar_texto(valor, "nombre del proyecto")
+
+    @property
+    def creado_en(self) -> datetime:
+        """Cuándo se creó (UTC)."""
+        return self._creado_en
+
+    @creado_en.setter
+    def creado_en(self, valor: datetime) -> None:
+        self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Proyecto) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Proyecto(id={self._id!r}, nombre={self._nombre!r})"
+
+
+class Fuente:
+    """Archivo traído tal cual: nombre, huella y columnas detectadas."""
+
+    def __init__(
+        self,
+        id: str,
+        proyecto_id: str,
+        nombre: str,
+        tipo_archivo: str,
+        huella_sha256: str,
+        columnas: tuple[Columna, ...],
+        creado_en: datetime,
+    ) -> None:
+        """Crea la fuente.
+
+        Args:
+            id: identificador único.
+            proyecto_id: proyecto al que pertenece.
+            nombre: nombre del archivo.
+            tipo_archivo: ``csv``, ``json`` o ``xlsx``.
+            huella_sha256: huella del contenido, para detectar duplicados.
+            columnas: columnas con su tipo detectado (solo avisa).
+            creado_en: marca de tiempo UTC con zona horaria.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el tipo de archivo no se admite o falta un texto.
+        """
+        self.id = id
+        self.proyecto_id = proyecto_id
+        self.nombre = nombre
+        self.tipo_archivo = tipo_archivo
+        self.huella_sha256 = huella_sha256
+        self.columnas = columnas
+        self.creado_en = creado_en
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def proyecto_id(self) -> str:
+        """Proyecto al que pertenece."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str) -> None:
+        self._proyecto_id = validar_texto(valor, "proyecto_id")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre del archivo."""
+        return self._nombre
+
+    @nombre.setter
+    def nombre(self, valor: str) -> None:
+        self._nombre = validar_texto(valor, "nombre de la fuente")
+
+    @property
+    def tipo_archivo(self) -> str:
+        """Tipo de archivo: csv, json o xlsx."""
+        return self._tipo_archivo
+
+    @tipo_archivo.setter
+    def tipo_archivo(self, valor: str) -> None:
+        self._tipo_archivo = validar_en_opciones(valor, "tipo de archivo", TIPOS_ARCHIVO)
+
+    @property
+    def huella_sha256(self) -> str:
+        """Huella del contenido."""
+        return self._huella_sha256
+
+    @huella_sha256.setter
+    def huella_sha256(self, valor: str) -> None:
+        self._huella_sha256 = validar_texto(valor, "huella_sha256")
+
+    @property
+    def columnas(self) -> tuple[Columna, ...]:
+        """Columnas con su tipo detectado."""
+        return self._columnas
+
+    @columnas.setter
+    def columnas(self, valor: tuple[Columna, ...]) -> None:
+        self._columnas = validar_tupla(valor, "columnas", tipo_elemento=Columna)
+
+    @property
+    def creado_en(self) -> datetime:
+        """Cuándo se trajo (UTC)."""
+        return self._creado_en
+
+    @creado_en.setter
+    def creado_en(self, valor: datetime) -> None:
+        self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Fuente) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Fuente(id={self._id!r}, nombre={self._nombre!r})"
+
+
+class Carga:
+    """Una carga de una fuente: el archivo original, con su historial."""
+
+    def __init__(
+        self,
+        id: str,
+        fuente_id: str,
+        fecha: datetime,
+        num_filas: int,
+        aviso_total: int,
+    ) -> None:
+        """Crea la carga.
+
+        Args:
+            id: identificador único.
+            fuente_id: fuente cargada.
+            fecha: cuándo se cargó (UTC).
+            num_filas: filas cargadas tal cual.
+            aviso_total: valores que no encajan con el tipo detectado.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si un conteo es negativo o la fecha no lleva zona.
+        """
+        self.id = id
+        self.fuente_id = fuente_id
+        self.fecha = fecha
+        self.num_filas = num_filas
+        self.aviso_total = aviso_total
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def fuente_id(self) -> str:
+        """Fuente cargada."""
+        return self._fuente_id
+
+    @fuente_id.setter
+    def fuente_id(self, valor: str) -> None:
+        self._fuente_id = validar_texto(valor, "fuente_id")
+
+    @property
+    def fecha(self) -> datetime:
+        """Cuándo se cargó (UTC)."""
+        return self._fecha
+
+    @fecha.setter
+    def fecha(self, valor: datetime) -> None:
+        self._fecha = validar_fecha_hora(valor, "fecha")
+
+    @property
+    def num_filas(self) -> int:
+        """Filas cargadas tal cual."""
+        return self._num_filas
+
+    @num_filas.setter
+    def num_filas(self, valor: int) -> None:
+        self._num_filas = validar_entero(valor, "num_filas", minimo=0)
+
+    @property
+    def aviso_total(self) -> int:
+        """Valores que no encajan con el tipo detectado."""
+        return self._aviso_total
+
+    @aviso_total.setter
+    def aviso_total(self, valor: int) -> None:
+        self._aviso_total = validar_entero(valor, "aviso_total", minimo=0)
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Carga) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Carga(id={self._id!r}, fuente_id={self._fuente_id!r})"
+
+
+class Nodo:
+    """Nodo del lienzo: fuente, acción o salida, con su posición."""
+
+    def __init__(
+        self,
+        id: str,
+        proyecto_id: str,
+        tipo: str,
+        accion: str | None,
+        fuente_id: str | None,
+        nombre: str,
+        parametros: dict,
+        x: float,
+        y: float,
+    ) -> None:
+        """Crea el nodo.
+
+        Args:
+            id: identificador único.
+            proyecto_id: proyecto al que pertenece.
+            tipo: ``fuente``, ``accion`` o ``salida``.
+            accion: id de la acción del catálogo si es de acción; si no, None.
+            fuente_id: fuente que representa si es de fuente; si no, None.
+            nombre: nombre visible, no vacío.
+            parametros: parámetros de la acción (se guarda una copia).
+            x: posición horizontal en el lienzo.
+            y: posición vertical en el lienzo.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el tipo no existe o falta un texto obligatorio.
+        """
+        self.id = id
+        self.proyecto_id = proyecto_id
+        self.tipo = tipo
+        self.accion = accion
+        self.fuente_id = fuente_id
+        self.nombre = nombre
+        self.parametros = parametros
+        self.x = x
+        self.y = y
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def proyecto_id(self) -> str:
+        """Proyecto al que pertenece."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str) -> None:
+        self._proyecto_id = validar_texto(valor, "proyecto_id")
+
+    @property
+    def tipo(self) -> str:
+        """Tipo de nodo: fuente, accion o salida."""
+        return self._tipo
+
+    @tipo.setter
+    def tipo(self, valor: str) -> None:
+        self._tipo = validar_en_opciones(valor, "tipo de nodo", TIPOS_NODO)
+
+    @property
+    def accion(self) -> str | None:
+        """Acción del catálogo, si es nodo de acción."""
+        return self._accion
+
+    @accion.setter
+    def accion(self, valor: str | None) -> None:
+        self._accion = validar_texto_opcional(valor, "accion")
+
+    @property
+    def fuente_id(self) -> str | None:
+        """Fuente que representa, si es nodo de fuente."""
+        return self._fuente_id
+
+    @fuente_id.setter
+    def fuente_id(self, valor: str | None) -> None:
+        self._fuente_id = validar_texto_opcional(valor, "fuente_id")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre visible."""
+        return self._nombre
+
+    @nombre.setter
+    def nombre(self, valor: str) -> None:
+        self._nombre = validar_texto(valor, "nombre del nodo")
+
+    @property
+    def parametros(self) -> dict:
+        """Parámetros de la acción (copia: mutarla no afecta al nodo)."""
+        return dict(self._parametros)
+
+    @parametros.setter
+    def parametros(self, valor: dict) -> None:
+        self._parametros = validar_diccionario(valor, "parametros")
+
+    @property
+    def x(self) -> float:
+        """Posición horizontal en el lienzo."""
+        return self._x
+
+    @x.setter
+    def x(self, valor: float) -> None:
+        self._x = validar_decimal(valor, "x")
+
+    @property
+    def y(self) -> float:
+        """Posición vertical en el lienzo."""
+        return self._y
+
+    @y.setter
+    def y(self, valor: float) -> None:
+        self._y = validar_decimal(valor, "y")
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Nodo) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Nodo(id={self._id!r}, tipo={self._tipo!r}, nombre={self._nombre!r})"
+
+
+class Conexion:
+    """Conexión entre nodos: qué salida del origen entra por qué puerto."""
+
+    def __init__(
+        self,
+        id: str,
+        proyecto_id: str,
+        origen_id: str,
+        destino_id: str,
+        salida: str,
+        puerto: int,
+    ) -> None:
+        """Crea la conexión.
+
+        Args:
+            id: identificador único.
+            proyecto_id: proyecto al que pertenece.
+            origen_id: nodo del que sale.
+            destino_id: nodo al que llega.
+            salida: ``correcta`` (filas buenas) o ``error`` (filas con errores).
+            puerto: entrada del destino: 0 principal, 1 secundaria.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si la salida no existe o el puerto no es 0 o 1.
+        """
+        self.id = id
+        self.proyecto_id = proyecto_id
+        self.origen_id = origen_id
+        self.destino_id = destino_id
+        self.salida = salida
+        self.puerto = puerto
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def proyecto_id(self) -> str:
+        """Proyecto al que pertenece."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str) -> None:
+        self._proyecto_id = validar_texto(valor, "proyecto_id")
+
+    @property
+    def origen_id(self) -> str:
+        """Nodo del que sale."""
+        return self._origen_id
+
+    @origen_id.setter
+    def origen_id(self, valor: str) -> None:
+        self._origen_id = validar_texto(valor, "origen_id")
+
+    @property
+    def destino_id(self) -> str:
+        """Nodo al que llega."""
+        return self._destino_id
+
+    @destino_id.setter
+    def destino_id(self, valor: str) -> None:
+        self._destino_id = validar_texto(valor, "destino_id")
+
+    @property
+    def salida(self) -> str:
+        """Salida conectada: correcta o error."""
+        return self._salida
+
+    @salida.setter
+    def salida(self, valor: str) -> None:
+        self._salida = validar_en_opciones(valor, "salida de la conexión", SALIDAS_CONEXION)
+
+    @property
+    def puerto(self) -> int:
+        """Entrada del destino: 0 principal, 1 secundaria."""
+        return self._puerto
+
+    @puerto.setter
+    def puerto(self, valor: int) -> None:
+        self._puerto = validar_entero(valor, "puerto", minimo=0, maximo=1)
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Conexion) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return (
+            f"Conexion(id={self._id!r}, origen_id={self._origen_id!r}, "
+            f"destino_id={self._destino_id!r}, salida={self._salida!r})"
+        )
+
+
+class Salida:
+    """Salida guardada: nombre y esquema resultante de un nodo salida."""
+
+    def __init__(
+        self,
+        id: str,
+        proyecto_id: str,
+        nodo_id: str,
+        nombre: str,
+        esquema: tuple[Columna, ...],
+    ) -> None:
+        """Crea la salida.
+
+        Args:
+            id: identificador único.
+            proyecto_id: proyecto al que pertenece.
+            nodo_id: nodo salida del que nace.
+            nombre: nombre visible, no vacío.
+            esquema: columnas resultantes (puede estar vacío hasta ejecutar).
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si falta un texto obligatorio.
+        """
+        self.id = id
+        self.proyecto_id = proyecto_id
+        self.nodo_id = nodo_id
+        self.nombre = nombre
+        self.esquema = esquema
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def proyecto_id(self) -> str:
+        """Proyecto al que pertenece."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str) -> None:
+        self._proyecto_id = validar_texto(valor, "proyecto_id")
+
+    @property
+    def nodo_id(self) -> str:
+        """Nodo salida del que nace."""
+        return self._nodo_id
+
+    @nodo_id.setter
+    def nodo_id(self, valor: str) -> None:
+        self._nodo_id = validar_texto(valor, "nodo_id")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre visible."""
+        return self._nombre
+
+    @nombre.setter
+    def nombre(self, valor: str) -> None:
+        self._nombre = validar_texto(valor, "nombre de la salida")
+
+    @property
+    def esquema(self) -> tuple[Columna, ...]:
+        """Columnas resultantes."""
+        return self._esquema
+
+    @esquema.setter
+    def esquema(self, valor: tuple[Columna, ...]) -> None:
+        self._esquema = validar_tupla(valor, "esquema", tipo_elemento=Columna)
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Salida) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Salida(id={self._id!r}, nombre={self._nombre!r})"
+
+
+class Informe:
+    """Informe del panel: agrupa una salida por 1-2 campos y cuenta o suma."""
+
+    def __init__(
+        self,
+        id: str,
+        proyecto_id: str,
+        salida_id: str,
+        nombre: str,
+        agrupar: tuple[str, ...],
+        medida: str,
+        campo_medida: str | None,
+        creado_en: datetime,
+    ) -> None:
+        """Crea el informe.
+
+        Args:
+            id: identificador único.
+            proyecto_id: proyecto al que pertenece.
+            salida_id: salida que resume.
+            nombre: nombre visible, no vacío.
+            agrupar: 1 o 2 campos de la salida, sin repetir.
+            medida: ``contar`` filas o ``sumar`` un campo.
+            campo_medida: campo a sumar; obligatorio si la medida es sumar
+                y vacío si es contar.
+            creado_en: marca de tiempo UTC con zona horaria.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si agrupar no tiene 1-2 campos distintos, la medida
+                no existe o el campo de medida no encaja con la medida.
+        """
+        self.id = id
+        self.proyecto_id = proyecto_id
+        self.salida_id = salida_id
+        self.nombre = nombre
+        self.agrupar = agrupar
+        self.medida = medida
+        self.campo_medida = campo_medida
+        self.creado_en = creado_en
+        if self._medida == "sumar" and self._campo_medida is None:
+            raise ValueError("Si la medida es «sumar», hay que decir qué campo se suma.")
+        if self._medida == "contar" and self._campo_medida is not None:
+            raise ValueError("Si la medida es «contar», no hace falta campo de medida.")
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def proyecto_id(self) -> str:
+        """Proyecto al que pertenece."""
+        return self._proyecto_id
+
+    @proyecto_id.setter
+    def proyecto_id(self, valor: str) -> None:
+        self._proyecto_id = validar_texto(valor, "proyecto_id")
+
+    @property
+    def salida_id(self) -> str:
+        """Salida que resume."""
+        return self._salida_id
+
+    @salida_id.setter
+    def salida_id(self, valor: str) -> None:
+        self._salida_id = validar_texto(valor, "salida_id")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre visible."""
+        return self._nombre
+
+    @nombre.setter
+    def nombre(self, valor: str) -> None:
+        self._nombre = validar_texto(valor, "nombre del informe")
+
+    @property
+    def agrupar(self) -> tuple[str, ...]:
+        """Campos por los que agrupa (1 o 2)."""
+        return self._agrupar
+
+    @agrupar.setter
+    def agrupar(self, valor: tuple[str, ...]) -> None:
+        campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=1, maximo=2)
+        limpios = tuple(validar_texto(campo, "campo de agrupación") for campo in campos)
+        if len(set(limpios)) != len(limpios):
+            raise ValueError("Los campos de agrupación no se pueden repetir.")
+        self._agrupar = limpios
+
+    @property
+    def medida(self) -> str:
+        """Medida: contar o sumar."""
+        return self._medida
+
+    @medida.setter
+    def medida(self, valor: str) -> None:
+        self._medida = validar_en_opciones(valor, "medida", MEDIDAS_INFORME)
+
+    @property
+    def campo_medida(self) -> str | None:
+        """Campo a sumar, si la medida es sumar."""
+        return self._campo_medida
+
+    @campo_medida.setter
+    def campo_medida(self, valor: str | None) -> None:
+        self._campo_medida = validar_texto_opcional(valor, "campo_medida")
+
+    @property
+    def creado_en(self) -> datetime:
+        """Cuándo se creó (UTC)."""
+        return self._creado_en
+
+    @creado_en.setter
+    def creado_en(self, valor: datetime) -> None:
+        self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, Informe) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"Informe(id={self._id!r}, nombre={self._nombre!r})"
+
+
+class CopiaInforme:
+    """Copia congelada de un informe al exportarla, con fecha y destino."""
+
+    def __init__(
+        self,
+        id: str,
+        informe_id: str,
+        fecha: datetime,
+        destino: str,
+        formato: str,
+    ) -> None:
+        """Crea la copia.
+
+        Args:
+            id: identificador único.
+            informe_id: informe copiado.
+            fecha: cuándo se exportó (UTC).
+            destino: dónde fue, en lenguaje llano («archivo CSV»).
+            formato: ``csv`` o ``xlsx``.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el formato no se admite o falta un texto.
+        """
+        self.id = id
+        self.informe_id = informe_id
+        self.fecha = fecha
+        self.destino = destino
+        self.formato = formato
+
+    @property
+    def id(self) -> str:
+        """Identificador único."""
+        return self._id
+
+    @id.setter
+    def id(self, valor: str) -> None:
+        self._id = validar_texto(valor, "id")
+
+    @property
+    def informe_id(self) -> str:
+        """Informe copiado."""
+        return self._informe_id
+
+    @informe_id.setter
+    def informe_id(self, valor: str) -> None:
+        self._informe_id = validar_texto(valor, "informe_id")
+
+    @property
+    def fecha(self) -> datetime:
+        """Cuándo se exportó (UTC)."""
+        return self._fecha
+
+    @fecha.setter
+    def fecha(self, valor: datetime) -> None:
+        self._fecha = validar_fecha_hora(valor, "fecha")
+
+    @property
+    def destino(self) -> str:
+        """Dónde fue la copia."""
+        return self._destino
+
+    @destino.setter
+    def destino(self, valor: str) -> None:
+        self._destino = validar_texto(valor, "destino")
+
+    @property
+    def formato(self) -> str:
+        """Formato: csv o xlsx."""
+        return self._formato
+
+    @formato.setter
+    def formato(self, valor: str) -> None:
+        self._formato = validar_en_opciones(valor, "formato", FORMATOS_COPIA)
+
+    def __eq__(self, otro: object) -> bool:
+        return isinstance(otro, CopiaInforme) and self._id == otro._id
+
+    def __hash__(self) -> int:
+        return hash(self._id)
+
+    def __repr__(self) -> str:
+        return f"CopiaInforme(id={self._id!r}, informe_id={self._informe_id!r})"

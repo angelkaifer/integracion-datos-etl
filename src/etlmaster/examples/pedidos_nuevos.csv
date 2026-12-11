@@ -1,0 +1,6 @@
+id_pedido,correo_cliente,producto,precio,fecha_pedido,tienda
+P-101,lucia.fernandez@example.com,Teclado,29.99,2026-03-01,web
+P-102,marcos.ruiz@example.com,Ratón,15.50,2026-03-02,tienda
+P-103,ana.torres@example.com,Monitor,199.00,2026-03-03,web
+P-104,nueva.cliente@example.com,Webcam,49.99,2026-03-04,telefono
+P-105,lucia.fernandez@example.com,Alfombrilla,9.99,2026-03-05,web

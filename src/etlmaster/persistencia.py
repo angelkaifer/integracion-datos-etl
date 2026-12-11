@@ -1,0 +1,1093 @@
+"""Persistencia con SQLAlchemy Core: tablas normalizadas, sin JSON único.
+
+El flujo vive en tablas de nodos y conexiones; JSON solo guarda lo que es
+un valor compuesto por naturaleza: parámetros de un nodo, esquema de una
+salida, columnas de una fuente y datos de una fila cargada o de una copia
+congelada. Las fechas se guardan como texto ISO en UTC y vuelven como
+``datetime`` conscientes de zona. SQLite es el almacén por defecto y
+Postgres entra por la misma URL de SQLAlchemy, sin cambiar código.
+
+Las claves foráneas borran en cascada: borrar un proyecto borra todo lo
+suyo en una transacción, borrar una fuente borra sus cargas, sus filas y
+su nodo del lienzo, y borrar una salida borra sus informes y copias.
+
+``guardar_flujo`` y ``guardar_salidas`` sustituyen el conjunto de forma
+atómica pero actualizando en sitio las filas que siguen existiendo: así,
+guardar el flujo no rompe las salidas ni guardar las salidas borra los
+informes que cuelgan de una salida que continúa.
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import (
+    Column,
+    Float,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Text,
+    create_engine,
+    delete,
+    event,
+    func,
+    insert,
+    select,
+    update,
+)
+from sqlalchemy import Table as TablaSql
+from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
+
+from etlmaster.dominio import (
+    Carga,
+    Columna,
+    Conexion,
+    CopiaInforme,
+    Fuente,
+    Informe,
+    Nodo,
+    Proyecto,
+    Salida,
+)
+
+metadatos = MetaData()
+
+tabla_proyectos = TablaSql(
+    "proyectos",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column("nombre", String, nullable=False),
+    Column("creado_en", String, nullable=False),
+)
+
+tabla_fuentes = TablaSql(
+    "fuentes",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("tipo_archivo", String, nullable=False),
+    Column("huella_sha256", String, nullable=False),
+    Column("columnas_json", Text, nullable=False),
+    Column("creado_en", String, nullable=False),
+)
+
+tabla_cargas = TablaSql(
+    "cargas",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "fuente_id",
+        String,
+        ForeignKey("fuentes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("fecha", String, nullable=False),
+    Column("num_filas", Integer, nullable=False),
+    Column("aviso_total", Integer, nullable=False),
+    # Orden de llegada: el historial se conserva y la última carga es la de
+    # mayor orden, aunque dos cargas compartan fecha.
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_filas_cargadas = TablaSql(
+    "filas_cargadas",
+    metadatos,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "carga_id",
+        String,
+        ForeignKey("cargas.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("orden", Integer, nullable=False),
+    Column("datos_json", Text, nullable=False),
+)
+
+tabla_nodos = TablaSql(
+    "nodos",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("tipo", String, nullable=False),
+    Column("accion", String, nullable=True),
+    Column(
+        "fuente_id",
+        String,
+        ForeignKey("fuentes.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("parametros_json", Text, nullable=False),
+    Column("x", Float, nullable=False),
+    Column("y", Float, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_conexiones = TablaSql(
+    "conexiones",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "origen_id",
+        String,
+        ForeignKey("nodos.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "destino_id",
+        String,
+        ForeignKey("nodos.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("salida", String, nullable=False),
+    Column("puerto", Integer, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_salidas = TablaSql(
+    "salidas",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    # Sin clave foránea a nodos a propósito: guardar el flujo sustituye los
+    # nodos y la salida (con su esquema guardado) debe sobrevivir a eso.
+    Column("nodo_id", String, nullable=False, index=True),
+    Column("nombre", String, nullable=False),
+    Column("esquema_json", Text, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_informes = TablaSql(
+    "informes",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "salida_id",
+        String,
+        ForeignKey("salidas.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("agrupar_json", Text, nullable=False),
+    Column("medida", String, nullable=False),
+    Column("campo_medida", String, nullable=True),
+    Column("creado_en", String, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_copias_informe = TablaSql(
+    "copias_informe",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "informe_id",
+        String,
+        ForeignKey("informes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("fecha", String, nullable=False),
+    Column("destino", String, nullable=False),
+    Column("formato", String, nullable=False),
+    Column("datos_json", Text, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_actividad = TablaSql(
+    "actividad",
+    metadatos,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("fecha", String, nullable=False),
+    Column("texto", Text, nullable=False),
+)
+
+
+def _fecha_a_texto(fecha: datetime) -> str:
+    """Serializa una fecha como texto ISO en UTC.
+
+    Args:
+        fecha: fecha consciente de zona (si viniera sin zona, se entiende UTC).
+
+    Returns:
+        Texto ISO 8601 en UTC.
+    """
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=UTC)
+    return fecha.astimezone(UTC).isoformat()
+
+
+def _fecha_de_texto(texto: str) -> datetime:
+    """Recupera una fecha guardada como texto ISO.
+
+    Args:
+        texto: texto ISO 8601 guardado por ``_fecha_a_texto``.
+
+    Returns:
+        Datetime consciente de zona en UTC.
+    """
+    fecha = datetime.fromisoformat(texto)
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=UTC)
+    return fecha.astimezone(UTC)
+
+
+def _columnas_a_json(columnas: tuple[Columna, ...]) -> str:
+    """Serializa columnas o un esquema a JSON.
+
+    Args:
+        columnas: columnas del dominio.
+
+    Returns:
+        Texto JSON con lista de {"nombre", "tipo"}.
+    """
+    return json.dumps(
+        [{"nombre": columna.nombre, "tipo": columna.tipo} for columna in columnas],
+        ensure_ascii=False,
+    )
+
+
+def _columnas_de_json(texto: str) -> tuple[Columna, ...]:
+    """Recupera columnas o un esquema desde JSON.
+
+    Args:
+        texto: texto JSON guardado por ``_columnas_a_json``.
+
+    Returns:
+        Tupla de Columna en el orden guardado.
+    """
+    return tuple(Columna(nombre=dato["nombre"], tipo=dato["tipo"]) for dato in json.loads(texto))
+
+
+def _proyecto_de_fila(fila: Any) -> Proyecto:
+    """Traduce una fila SQL a Proyecto.
+
+    Args:
+        fila: fila de la tabla proyectos.
+
+    Returns:
+        Proyecto del dominio.
+    """
+    return Proyecto(id=fila.id, nombre=fila.nombre, creado_en=_fecha_de_texto(fila.creado_en))
+
+
+def _fuente_de_fila(fila: Any) -> Fuente:
+    """Traduce una fila SQL a Fuente.
+
+    Args:
+        fila: fila de la tabla fuentes.
+
+    Returns:
+        Fuente del dominio, con sus columnas detectadas.
+    """
+    return Fuente(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        nombre=fila.nombre,
+        tipo_archivo=fila.tipo_archivo,
+        huella_sha256=fila.huella_sha256,
+        columnas=_columnas_de_json(fila.columnas_json),
+        creado_en=_fecha_de_texto(fila.creado_en),
+    )
+
+
+def _carga_de_fila(fila: Any) -> Carga:
+    """Traduce una fila SQL a Carga.
+
+    Args:
+        fila: fila de la tabla cargas.
+
+    Returns:
+        Carga del dominio.
+    """
+    return Carga(
+        id=fila.id,
+        fuente_id=fila.fuente_id,
+        fecha=_fecha_de_texto(fila.fecha),
+        num_filas=fila.num_filas,
+        aviso_total=fila.aviso_total,
+    )
+
+
+def _nodo_de_fila(fila: Any) -> Nodo:
+    """Traduce una fila SQL a Nodo.
+
+    Args:
+        fila: fila de la tabla nodos.
+
+    Returns:
+        Nodo del dominio, con una copia de sus parámetros.
+    """
+    return Nodo(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        tipo=fila.tipo,
+        accion=fila.accion,
+        fuente_id=fila.fuente_id,
+        nombre=fila.nombre,
+        parametros=json.loads(fila.parametros_json),
+        x=fila.x,
+        y=fila.y,
+    )
+
+
+def _conexion_de_fila(fila: Any) -> Conexion:
+    """Traduce una fila SQL a Conexion.
+
+    Args:
+        fila: fila de la tabla conexiones.
+
+    Returns:
+        Conexion del dominio.
+    """
+    return Conexion(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        origen_id=fila.origen_id,
+        destino_id=fila.destino_id,
+        salida=fila.salida,
+        puerto=fila.puerto,
+    )
+
+
+def _salida_de_fila(fila: Any) -> Salida:
+    """Traduce una fila SQL a Salida.
+
+    Args:
+        fila: fila de la tabla salidas.
+
+    Returns:
+        Salida del dominio, con su esquema guardado.
+    """
+    return Salida(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        nodo_id=fila.nodo_id,
+        nombre=fila.nombre,
+        esquema=_columnas_de_json(fila.esquema_json),
+    )
+
+
+def _informe_de_fila(fila: Any) -> Informe:
+    """Traduce una fila SQL a Informe.
+
+    Args:
+        fila: fila de la tabla informes.
+
+    Returns:
+        Informe del dominio.
+    """
+    return Informe(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        salida_id=fila.salida_id,
+        nombre=fila.nombre,
+        agrupar=tuple(json.loads(fila.agrupar_json)),
+        medida=fila.medida,
+        campo_medida=fila.campo_medida,
+        creado_en=_fecha_de_texto(fila.creado_en),
+    )
+
+
+def _copia_de_fila(fila: Any) -> CopiaInforme:
+    """Traduce una fila SQL a CopiaInforme.
+
+    Args:
+        fila: fila de la tabla copias_informe.
+
+    Returns:
+        CopiaInforme del dominio (los datos congelados quedan en la tabla).
+    """
+    return CopiaInforme(
+        id=fila.id,
+        informe_id=fila.informe_id,
+        fecha=_fecha_de_texto(fila.fecha),
+        destino=fila.destino,
+        formato=fila.formato,
+    )
+
+
+class RepositorioSql:
+    """Repositorio de ETLMaster sobre SQLAlchemy Core (SQLite o Postgres).
+
+    Implementa el puerto ``Repositorio``: cada método abre su transacción y
+    los guardados de una entidad existente la actualizan en sitio.
+    """
+
+    def __init__(self, motor: Engine) -> None:
+        """Guarda el motor y crea las tablas si faltan.
+
+        Args:
+            motor: motor de SQLAlchemy ya configurado.
+        """
+        self.motor = motor
+        metadatos.create_all(motor)
+
+    def cerrar(self) -> None:
+        """Cierra el motor y libera sus conexiones."""
+        self.motor.dispose()
+
+    # -- Proyectos -------------------------------------------------------
+
+    def guardar_proyecto(self, proyecto: Proyecto) -> None:
+        """Guarda un proyecto, creándolo o actualizándolo.
+
+        Args:
+            proyecto: proyecto a guardar.
+        """
+        valores = {
+            "id": proyecto.id,
+            "nombre": proyecto.nombre,
+            "creado_en": _fecha_a_texto(proyecto.creado_en),
+        }
+        with self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_proyectos.c.id).where(tabla_proyectos.c.id == proyecto.id)
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_proyectos)
+                    .where(tabla_proyectos.c.id == proyecto.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_proyectos).values(**valores))
+
+    def listar_proyectos(self) -> list[Proyecto]:
+        """Lista los proyectos por orden de creación.
+
+        Returns:
+            Proyectos guardados, del más antiguo al más reciente.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_proyectos).order_by(
+                    tabla_proyectos.c.creado_en, tabla_proyectos.c.nombre
+                )
+            ).all()
+        return [_proyecto_de_fila(fila) for fila in filas]
+
+    def obtener_proyecto(self, proyecto_id: str) -> Proyecto | None:
+        """Busca un proyecto por su id.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            El proyecto, o None si no existe.
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_proyectos).where(tabla_proyectos.c.id == proyecto_id)
+            ).first()
+        return _proyecto_de_fila(fila) if fila else None
+
+    def borrar_proyecto(self, proyecto_id: str) -> None:
+        """Borra un proyecto y todo lo suyo en una transacción.
+
+        Args:
+            proyecto_id: id del proyecto a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(delete(tabla_proyectos).where(tabla_proyectos.c.id == proyecto_id))
+
+    # -- Fuentes ---------------------------------------------------------
+
+    def guardar_fuente(self, fuente: Fuente) -> None:
+        """Guarda una fuente, creándola o actualizándola en sitio.
+
+        Args:
+            fuente: fuente a guardar (al recargar se actualizan huella,
+                tipo de archivo y columnas sin perder su historial).
+        """
+        valores = {
+            "id": fuente.id,
+            "proyecto_id": fuente.proyecto_id,
+            "nombre": fuente.nombre,
+            "tipo_archivo": fuente.tipo_archivo,
+            "huella_sha256": fuente.huella_sha256,
+            "columnas_json": _columnas_a_json(tuple(fuente.columnas)),
+            "creado_en": _fecha_a_texto(fuente.creado_en),
+        }
+        with self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_fuentes.c.id).where(tabla_fuentes.c.id == fuente.id)
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_fuentes).where(tabla_fuentes.c.id == fuente.id).values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_fuentes).values(**valores))
+
+    def listar_fuentes(self, proyecto_id: str) -> list[Fuente]:
+        """Lista las fuentes de un proyecto por orden de llegada.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Fuentes del proyecto.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_fuentes)
+                .where(tabla_fuentes.c.proyecto_id == proyecto_id)
+                .order_by(tabla_fuentes.c.creado_en, tabla_fuentes.c.nombre)
+            ).all()
+        return [_fuente_de_fila(fila) for fila in filas]
+
+    def obtener_fuente(self, fuente_id: str) -> Fuente | None:
+        """Busca una fuente por su id.
+
+        Args:
+            fuente_id: id de la fuente.
+
+        Returns:
+            La fuente, o None si no existe.
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_fuentes).where(tabla_fuentes.c.id == fuente_id)
+            ).first()
+        return _fuente_de_fila(fila) if fila else None
+
+    def borrar_fuente(self, fuente_id: str) -> None:
+        """Borra una fuente con sus cargas, filas y nodo del lienzo.
+
+        Args:
+            fuente_id: id de la fuente a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(delete(tabla_fuentes).where(tabla_fuentes.c.id == fuente_id))
+
+    # -- Cargas ----------------------------------------------------------
+
+    def guardar_carga(self, carga: Carga, filas: list[dict]) -> None:
+        """Añade una carga al historial de su fuente, con sus filas en bruto.
+
+        Args:
+            carga: carga a guardar; si ya existía, se actualiza y sus filas
+                se sustituyen.
+            filas: filas tal cual llegaron, en orden.
+        """
+        with self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_cargas.c.orden).where(tabla_cargas.c.id == carga.id)
+            ).first()
+            if existe:
+                orden = existe.orden
+                conexion.execute(
+                    update(tabla_cargas)
+                    .where(tabla_cargas.c.id == carga.id)
+                    .values(
+                        fuente_id=carga.fuente_id,
+                        fecha=_fecha_a_texto(carga.fecha),
+                        num_filas=carga.num_filas,
+                        aviso_total=carga.aviso_total,
+                    )
+                )
+                conexion.execute(
+                    delete(tabla_filas_cargadas).where(tabla_filas_cargadas.c.carga_id == carga.id)
+                )
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_cargas.c.orden)).where(
+                        tabla_cargas.c.fuente_id == carga.fuente_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+                conexion.execute(
+                    insert(tabla_cargas).values(
+                        id=carga.id,
+                        fuente_id=carga.fuente_id,
+                        fecha=_fecha_a_texto(carga.fecha),
+                        num_filas=carga.num_filas,
+                        aviso_total=carga.aviso_total,
+                        orden=orden,
+                    )
+                )
+            if filas:
+                conexion.execute(
+                    insert(tabla_filas_cargadas),
+                    [
+                        {
+                            "carga_id": carga.id,
+                            "orden": indice,
+                            "datos_json": json.dumps(fila, ensure_ascii=False),
+                        }
+                        for indice, fila in enumerate(filas)
+                    ],
+                )
+
+    def listar_cargas(self, fuente_id: str) -> list[Carga]:
+        """Lista el historial de cargas de una fuente, en orden de llegada.
+
+        Args:
+            fuente_id: id de la fuente.
+
+        Returns:
+            Cargas de la más antigua a la más reciente.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_cargas)
+                .where(tabla_cargas.c.fuente_id == fuente_id)
+                .order_by(tabla_cargas.c.orden)
+            ).all()
+        return [_carga_de_fila(fila) for fila in filas]
+
+    def filas_de_carga(self, carga_id: str) -> list[dict]:
+        """Devuelve las filas en bruto de una carga, en su orden original.
+
+        Args:
+            carga_id: id de la carga.
+
+        Returns:
+            Filas como dicts columna → valor tal cual llegó.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_filas_cargadas.c.datos_json)
+                .where(tabla_filas_cargadas.c.carga_id == carga_id)
+                .order_by(tabla_filas_cargadas.c.orden)
+            ).all()
+        return [json.loads(fila.datos_json) for fila in filas]
+
+    def ultima_carga(self, fuente_id: str) -> Carga | None:
+        """Devuelve la carga más reciente de una fuente.
+
+        Args:
+            fuente_id: id de la fuente.
+
+        Returns:
+            La última carga del historial, o None si aún no hay ninguna.
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_cargas)
+                .where(tabla_cargas.c.fuente_id == fuente_id)
+                .order_by(tabla_cargas.c.orden.desc())
+                .limit(1)
+            ).first()
+        return _carga_de_fila(fila) if fila else None
+
+    def borrar_carga(self, carga_id: str) -> None:
+        """Borra una carga del historial con sus filas en bruto.
+
+        Es la pieza de la retención configurable: por defecto se conservan
+        todas las cargas y solo se purga si el ajuste lo pide.
+
+        Args:
+            carga_id: id de la carga a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(delete(tabla_cargas).where(tabla_cargas.c.id == carga_id))
+
+    # -- Flujo -----------------------------------------------------------
+
+    def guardar_flujo(
+        self, proyecto_id: str, nodos: list[Nodo], conexiones: list[Conexion]
+    ) -> None:
+        """Sustituye atómicamente los nodos y conexiones de un proyecto.
+
+        Los nodos que continúan se actualizan en sitio y los que ya no están
+        se borran con sus conexiones.
+
+        Args:
+            proyecto_id: id del proyecto dueño del flujo.
+            nodos: nodos completos del lienzo.
+            conexiones: conexiones completas del lienzo.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_conexiones).where(tabla_conexiones.c.proyecto_id == proyecto_id)
+            )
+            ids_nuevos = [nodo.id for nodo in nodos]
+            borrado = delete(tabla_nodos).where(tabla_nodos.c.proyecto_id == proyecto_id)
+            if ids_nuevos:
+                borrado = borrado.where(tabla_nodos.c.id.not_in(ids_nuevos))
+            conexion.execute(borrado)
+            existentes = {
+                fila.id
+                for fila in conexion.execute(
+                    select(tabla_nodos.c.id).where(tabla_nodos.c.proyecto_id == proyecto_id)
+                ).all()
+            }
+            for orden, nodo in enumerate(nodos):
+                valores = {
+                    "id": nodo.id,
+                    "proyecto_id": proyecto_id,
+                    "tipo": nodo.tipo,
+                    "accion": nodo.accion,
+                    "fuente_id": nodo.fuente_id,
+                    "nombre": nodo.nombre,
+                    "parametros_json": json.dumps(dict(nodo.parametros), ensure_ascii=False),
+                    "x": float(nodo.x),
+                    "y": float(nodo.y),
+                    "orden": orden,
+                }
+                if nodo.id in existentes:
+                    conexion.execute(
+                        update(tabla_nodos).where(tabla_nodos.c.id == nodo.id).values(**valores)
+                    )
+                else:
+                    conexion.execute(insert(tabla_nodos).values(**valores))
+            if conexiones:
+                conexion.execute(
+                    insert(tabla_conexiones),
+                    [
+                        {
+                            "id": enlace.id,
+                            "proyecto_id": proyecto_id,
+                            "origen_id": enlace.origen_id,
+                            "destino_id": enlace.destino_id,
+                            "salida": enlace.salida,
+                            "puerto": enlace.puerto,
+                            "orden": orden,
+                        }
+                        for orden, enlace in enumerate(conexiones)
+                    ],
+                )
+
+    def cargar_flujo(self, proyecto_id: str) -> tuple[list[Nodo], list[Conexion]]:
+        """Carga los nodos y conexiones guardados de un proyecto.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Par (nodos, conexiones) en el orden en que se guardaron.
+        """
+        with self.motor.connect() as conexion:
+            filas_nodos = conexion.execute(
+                select(tabla_nodos)
+                .where(tabla_nodos.c.proyecto_id == proyecto_id)
+                .order_by(tabla_nodos.c.orden)
+            ).all()
+            filas_conexiones = conexion.execute(
+                select(tabla_conexiones)
+                .where(tabla_conexiones.c.proyecto_id == proyecto_id)
+                .order_by(tabla_conexiones.c.orden)
+            ).all()
+        return (
+            [_nodo_de_fila(fila) for fila in filas_nodos],
+            [_conexion_de_fila(fila) for fila in filas_conexiones],
+        )
+
+    # -- Salidas ---------------------------------------------------------
+
+    def guardar_salidas(self, proyecto_id: str, salidas: list[Salida]) -> None:
+        """Sustituye atómicamente las salidas de un proyecto.
+
+        Las salidas que continúan se actualizan en sitio (nombre y esquema
+        guardado) sin borrar los informes que cuelgan de ellas; las que ya
+        no están se borran con sus informes y copias.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salidas: salidas completas, con su esquema resultante.
+        """
+        with self.motor.begin() as conexion:
+            ids_nuevos = [salida.id for salida in salidas]
+            borrado = delete(tabla_salidas).where(tabla_salidas.c.proyecto_id == proyecto_id)
+            if ids_nuevos:
+                borrado = borrado.where(tabla_salidas.c.id.not_in(ids_nuevos))
+            conexion.execute(borrado)
+            existentes = {
+                fila.id
+                for fila in conexion.execute(
+                    select(tabla_salidas.c.id).where(tabla_salidas.c.proyecto_id == proyecto_id)
+                ).all()
+            }
+            for orden, salida in enumerate(salidas):
+                valores = {
+                    "id": salida.id,
+                    "proyecto_id": proyecto_id,
+                    "nodo_id": salida.nodo_id,
+                    "nombre": salida.nombre,
+                    "esquema_json": _columnas_a_json(tuple(salida.esquema)),
+                    "orden": orden,
+                }
+                if salida.id in existentes:
+                    conexion.execute(
+                        update(tabla_salidas)
+                        .where(tabla_salidas.c.id == salida.id)
+                        .values(**valores)
+                    )
+                else:
+                    conexion.execute(insert(tabla_salidas).values(**valores))
+
+    def listar_salidas(self, proyecto_id: str) -> list[Salida]:
+        """Lista las salidas de un proyecto en orden del lienzo.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Salidas con su esquema guardado.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_salidas)
+                .where(tabla_salidas.c.proyecto_id == proyecto_id)
+                .order_by(tabla_salidas.c.orden)
+            ).all()
+        return [_salida_de_fila(fila) for fila in filas]
+
+    def obtener_salida(self, salida_id: str) -> Salida | None:
+        """Busca una salida por su id.
+
+        Args:
+            salida_id: id de la salida.
+
+        Returns:
+            La salida con su esquema guardado, o None si no existe.
+        """
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_salidas).where(tabla_salidas.c.id == salida_id)
+            ).first()
+        return _salida_de_fila(fila) if fila else None
+
+    # -- Informes --------------------------------------------------------
+
+    def guardar_informe(self, informe: Informe) -> None:
+        """Guarda un informe, creándolo o actualizándolo en sitio.
+
+        Args:
+            informe: informe a guardar.
+        """
+        with self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_informes.c.orden).where(tabla_informes.c.id == informe.id)
+            ).first()
+            if existe:
+                orden = existe.orden
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_informes.c.orden)).where(
+                        tabla_informes.c.proyecto_id == informe.proyecto_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+            valores = {
+                "id": informe.id,
+                "proyecto_id": informe.proyecto_id,
+                "salida_id": informe.salida_id,
+                "nombre": informe.nombre,
+                "agrupar_json": json.dumps(list(informe.agrupar), ensure_ascii=False),
+                "medida": informe.medida,
+                "campo_medida": informe.campo_medida,
+                "creado_en": _fecha_a_texto(informe.creado_en),
+                "orden": orden,
+            }
+            if existe:
+                conexion.execute(
+                    update(tabla_informes)
+                    .where(tabla_informes.c.id == informe.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_informes).values(**valores))
+
+    def listar_informes(self, proyecto_id: str) -> list[Informe]:
+        """Lista los informes de un proyecto en orden de creación.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Informes del proyecto.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_informes)
+                .where(tabla_informes.c.proyecto_id == proyecto_id)
+                .order_by(tabla_informes.c.orden)
+            ).all()
+        return [_informe_de_fila(fila) for fila in filas]
+
+    def borrar_informe(self, informe_id: str) -> None:
+        """Borra un informe y sus copias congeladas.
+
+        Args:
+            informe_id: id del informe a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(delete(tabla_informes).where(tabla_informes.c.id == informe_id))
+
+    def guardar_copia(self, copia: CopiaInforme, datos: list[dict]) -> None:
+        """Congela una copia de informe con su fecha, destino y datos.
+
+        Args:
+            copia: copia a guardar; si ya existía, se actualiza.
+            datos: filas de la tabla del informe en el momento de exportar.
+        """
+        with self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_copias_informe.c.orden).where(tabla_copias_informe.c.id == copia.id)
+            ).first()
+            if existe:
+                orden = existe.orden
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_copias_informe.c.orden)).where(
+                        tabla_copias_informe.c.informe_id == copia.informe_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+            valores = {
+                "id": copia.id,
+                "informe_id": copia.informe_id,
+                "fecha": _fecha_a_texto(copia.fecha),
+                "destino": copia.destino,
+                "formato": copia.formato,
+                "datos_json": json.dumps(datos, ensure_ascii=False),
+                "orden": orden,
+            }
+            if existe:
+                conexion.execute(
+                    update(tabla_copias_informe)
+                    .where(tabla_copias_informe.c.id == copia.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_copias_informe).values(**valores))
+
+    def listar_copias(self, informe_id: str) -> list[CopiaInforme]:
+        """Lista las copias congeladas de un informe, en orden de exportación.
+
+        Args:
+            informe_id: id del informe.
+
+        Returns:
+            Copias con fecha, destino y formato.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_copias_informe)
+                .where(tabla_copias_informe.c.informe_id == informe_id)
+                .order_by(tabla_copias_informe.c.orden)
+            ).all()
+        return [_copia_de_fila(fila) for fila in filas]
+
+    # -- Actividad -------------------------------------------------------
+
+    def registrar_actividad(self, proyecto_id: str, texto: str, fecha: datetime) -> None:
+        """Apunta un hecho reciente del proyecto.
+
+        Args:
+            proyecto_id: id del proyecto.
+            texto: descripción breve en lenguaje llano.
+            fecha: momento del hecho, consciente de zona.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                insert(tabla_actividad).values(
+                    proyecto_id=proyecto_id, fecha=_fecha_a_texto(fecha), texto=texto
+                )
+            )
+
+    def listar_actividad(self, proyecto_id: str, limite: int = 10) -> list[dict]:
+        """Lista la actividad reciente de un proyecto, la última primero.
+
+        Args:
+            proyecto_id: id del proyecto.
+            limite: máximo de hechos a devolver.
+
+        Returns:
+            Lista de {"fecha": datetime, "texto": str}.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_actividad)
+                .where(tabla_actividad.c.proyecto_id == proyecto_id)
+                .order_by(tabla_actividad.c.id.desc())
+                .limit(limite)
+            ).all()
+        return [{"fecha": _fecha_de_texto(fila.fecha), "texto": fila.texto} for fila in filas]
+
+
+def crear_repositorio(url: str) -> RepositorioSql:
+    """Crea el repositorio sobre la URL indicada, con las tablas listas.
+
+    Args:
+        url: URL de SQLAlchemy; SQLite por defecto
+            (``sqlite:///etlmaster.db``) o Postgres con
+            ``postgresql+psycopg://…``.
+
+    Returns:
+        RepositorioSql listo para usar.
+    """
+    if url.startswith("sqlite"):
+        if ":memory:" in url:
+            motor = create_engine(
+                url,
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+        else:
+            ruta = url.split("///", 1)[-1].split("?", 1)[0]
+            if ruta and ruta != ":memory:":
+                padre = Path(ruta).expanduser().parent
+                if str(padre) not in ("", "."):
+                    padre.mkdir(parents=True, exist_ok=True)
+            motor = create_engine(url, connect_args={"check_same_thread": False})
+
+        @event.listens_for(motor, "connect")
+        def _activar_claves_foraneas(conexion_dbapi: Any, _registro: Any) -> None:
+            cursor = conexion_dbapi.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    else:
+        motor = create_engine(url, pool_pre_ping=True)
+    return RepositorioSql(motor)

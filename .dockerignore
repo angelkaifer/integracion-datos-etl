@@ -1,0 +1,22 @@
+# Lo que no entra en la imagen: entorno local, cachés, datos y documentos.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.git/
+.env
+*.db
+*.sqlite3
+dist/
+build/
+*.egg-info/
+tests/
+docs/
+iniciar.bat
+iniciar.sh
+docker-compose.yml
+.env.example
+CHANGELOG.md
+SECURITY.md
+CONTRIBUTING.md

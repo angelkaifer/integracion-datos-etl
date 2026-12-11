@@ -1,0 +1,301 @@
+fecha,canal,producto,unidades,importe
+2026-02-05,web,Monitor,3,597.00
+2026-03-13,telefono,Ratón,2,31.00
+2026-02-20,tienda,Webcam,2,99.98
+2026-03-23,marketplace,Auriculares,2,79.90
+2026-02-12,tienda,Auriculares,1,39.95
+2026-02-09,marketplace,Disco SSD,3,237.00
+2026-01-12,marketplace,Disco SSD,3,237.00
+2026-03-06,tienda,Ratón,5,77.50
+2026-01-10,telefono,Webcam,3,149.97
+2026-02-13,telefono,Ratón,4,62.00
+2026-02-27,web,Alfombrilla,3,29.97
+2026-02-08,tienda,Webcam,3,149.97
+2026-02-03,marketplace,Monitor,2,398.00
+2026-01-08,telefono,Disco SSD,3,237.00
+2026-02-24,marketplace,Webcam,2,99.98
+2026-02-27,tienda,Webcam,5,249.95
+2026-01-20,tienda,Auriculares,1,39.95
+2026-02-10,marketplace,Webcam,2,99.98
+2026-03-09,tienda,Auriculares,1,39.95
+2026-03-25,web,Ratón,5,77.50
+2026-02-23,telefono,Alfombrilla,5,49.95
+2026-01-07,marketplace,Teclado,2,59.98
+2026-03-09,tienda,Alfombrilla,1,9.99
+2026-02-15,marketplace,Auriculares,3,119.85
+2026-02-23,marketplace,Auriculares,3,119.85
+2026-03-10,web,Auriculares,1,39.95
+2026-03-13,marketplace,Disco SSD,4,316.00
+2026-01-05,telefono,Alfombrilla,5,49.95
+2026-02-16,web,Ratón,2,31.00
+2026-01-27,tienda,Teclado,1,29.99
+2026-01-17,marketplace,Monitor,1,199.00
+2026-03-02,tienda,Disco SSD,5,395.00
+2026-01-27,telefono,Disco SSD,5,395.00
+2026-02-08,tienda,Teclado,3,89.97
+2026-01-24,marketplace,Alfombrilla,1,9.99
+2026-01-27,telefono,Webcam,3,149.97
+2026-01-01,tienda,Alfombrilla,3,29.97
+2026-03-22,telefono,Ratón,5,77.50
+2026-02-21,marketplace,Disco SSD,2,158.00
+2026-02-05,tienda,Alfombrilla,4,39.96
+2026-02-23,telefono,Auriculares,1,39.95
+2026-03-11,tienda,Auriculares,2,79.90
+2026-01-21,marketplace,Auriculares,5,199.75
+2026-03-03,tienda,Disco SSD,1,79.00
+2026-03-27,telefono,Webcam,4,199.96
+2026-01-26,marketplace,Monitor,5,995.00
+2026-01-03,tienda,Webcam,5,249.95
+2026-03-28,marketplace,Teclado,3,89.97
+2026-02-13,web,Disco SSD,1,79.00
+2026-03-18,tienda,Alfombrilla,2,19.98
+2026-02-09,marketplace,Alfombrilla,1,9.99
+2026-01-18,web,Ratón,5,77.50
+2026-03-16,tienda,Monitor,1,199.00
+2026-01-21,tienda,Alfombrilla,4,39.96
+2026-01-15,marketplace,Disco SSD,5,395.00
+2026-02-26,web,Webcam,5,249.95
+2026-01-04,tienda,Webcam,2,99.98
+2026-02-04,tienda,Auriculares,2,79.90
+2026-01-10,tienda,Monitor,4,796.00
+2026-01-20,telefono,Webcam,3,149.97
+2026-01-11,telefono,Monitor,5,995.00
+2026-03-08,tienda,Monitor,1,199.00
+2026-01-06,marketplace,Disco SSD,4,316.00
+2026-01-24,tienda,Teclado,1,29.99
+2026-03-06,web,Alfombrilla,5,49.95
+2026-02-13,telefono,Monitor,3,597.00
+2026-02-06,telefono,Auriculares,3,119.85
+2026-03-10,telefono,Teclado,2,59.98
+2026-03-05,tienda,Alfombrilla,4,39.96
+2026-01-17,web,Ratón,1,15.50
+2026-03-01,marketplace,Webcam,2,99.98
+2026-02-02,tienda,Auriculares,1,39.95
+2026-01-27,web,Alfombrilla,4,39.96
+2026-03-03,telefono,Monitor,5,995.00
+2026-01-13,marketplace,Monitor,1,199.00
+2026-02-14,tienda,Ratón,1,15.50
+2026-02-02,web,Alfombrilla,3,29.97
+2026-02-05,web,Ratón,4,62.00
+2026-03-26,tienda,Ratón,4,62.00
+2026-02-27,marketplace,Disco SSD,3,237.00
+2026-03-08,marketplace,Monitor,4,796.00
+2026-03-27,web,Teclado,1,29.99
+2026-01-17,telefono,Disco SSD,1,79.00
+2026-02-04,marketplace,Auriculares,5,199.75
+2026-03-05,marketplace,Ratón,4,62.00
+2026-01-06,tienda,Teclado,1,29.99
+2026-02-09,tienda,Auriculares,3,119.85
+2026-02-24,tienda,Webcam,2,99.98
+2026-01-06,marketplace,Auriculares,2,79.90
+2026-01-22,web,Teclado,2,59.98
+2026-03-22,web,Disco SSD,1,79.00
+2026-02-10,telefono,Webcam,4,199.96
+2026-01-23,web,Monitor,4,796.00
+2026-02-01,tienda,Ratón,4,62.00
+2026-03-25,web,Monitor,2,398.00
+2026-02-18,web,Teclado,5,149.95
+2026-03-08,tienda,Alfombrilla,5,49.95
+2026-01-21,tienda,Disco SSD,5,395.00
+2026-02-14,marketplace,Alfombrilla,4,39.96
+2026-01-14,marketplace,Monitor,4,796.00
+2026-02-11,marketplace,Teclado,3,89.97
+2026-02-26,telefono,Auriculares,4,159.80
+2026-01-11,telefono,Webcam,5,249.95
+2026-02-12,tienda,Ratón,4,62.00
+2026-01-07,web,Monitor,2,398.00
+2026-01-25,telefono,Auriculares,1,39.95
+2026-03-22,web,Ratón,4,62.00
+2026-01-19,web,Monitor,3,597.00
+2026-01-02,web,Monitor,3,597.00
+2026-02-08,telefono,Disco SSD,3,237.00
+2026-02-27,tienda,Auriculares,2,79.90
+2026-01-23,web,Monitor,4,796.00
+2026-02-20,telefono,Teclado,4,119.96
+2026-03-06,tienda,Ratón,2,31.00
+2026-03-26,telefono,Auriculares,3,119.85
+2026-02-15,telefono,Ratón,1,15.50
+2026-03-05,tienda,Teclado,1,29.99
+2026-03-17,tienda,Auriculares,4,159.80
+2026-01-05,marketplace,Webcam,4,199.96
+2026-01-11,marketplace,Auriculares,3,119.85
+2026-02-09,tienda,Alfombrilla,2,19.98
+2026-03-15,web,Teclado,4,119.96
+2026-01-25,tienda,Teclado,4,119.96
+2026-02-16,web,Alfombrilla,4,39.96
+2026-01-14,web,Auriculares,2,79.90
+2026-02-22,marketplace,Teclado,2,59.98
+2026-02-01,telefono,Auriculares,5,199.75
+2026-01-01,tienda,Webcam,5,249.95
+2026-02-24,telefono,Monitor,5,995.00
+2026-02-23,tienda,Ratón,2,31.00
+2026-01-20,marketplace,Monitor,2,398.00
+2026-01-18,tienda,Monitor,4,796.00
+2026-03-25,tienda,Monitor,3,597.00
+2026-02-23,marketplace,Teclado,2,59.98
+2026-02-11,web,Webcam,3,149.97
+2026-03-09,tienda,Monitor,1,199.00
+2026-01-21,telefono,Alfombrilla,3,29.97
+2026-03-14,telefono,Monitor,1,199.00
+2026-02-22,telefono,Monitor,4,796.00
+2026-01-12,web,Webcam,4,199.96
+2026-01-14,tienda,Disco SSD,3,237.00
+2026-01-19,tienda,Monitor,1,199.00
+2026-01-20,web,Ratón,2,31.00
+2026-01-11,telefono,Webcam,4,199.96
+2026-01-08,marketplace,Monitor,3,597.00
+2026-01-06,marketplace,Webcam,5,249.95
+2026-03-27,marketplace,Auriculares,5,199.75
+2026-02-07,marketplace,Alfombrilla,2,19.98
+2026-03-09,marketplace,Monitor,3,597.00
+2026-01-05,tienda,Monitor,2,398.00
+2026-01-09,tienda,Auriculares,2,79.90
+2026-02-22,web,Alfombrilla,2,19.98
+2026-01-06,telefono,Webcam,4,199.96
+2026-01-15,telefono,Ratón,1,15.50
+2026-03-16,tienda,Teclado,4,119.96
+2026-03-07,marketplace,Alfombrilla,3,29.97
+2026-03-08,telefono,Auriculares,4,159.80
+2026-01-02,marketplace,Auriculares,3,119.85
+2026-01-03,tienda,Alfombrilla,3,29.97
+2026-01-11,web,Ratón,2,31.00
+2026-02-15,marketplace,Disco SSD,5,395.00
+2026-03-25,telefono,Monitor,3,597.00
+2026-02-21,tienda,Disco SSD,1,79.00
+2026-03-01,tienda,Monitor,2,398.00
+2026-01-21,tienda,Ratón,5,77.50
+2026-02-13,marketplace,Auriculares,1,39.95
+2026-02-11,telefono,Alfombrilla,2,19.98
+2026-01-24,tienda,Teclado,3,89.97
+2026-03-02,web,Alfombrilla,4,39.96
+2026-01-09,web,Auriculares,4,159.80
+2026-02-14,web,Disco SSD,4,316.00
+2026-01-27,tienda,Teclado,1,29.99
+2026-01-03,tienda,Auriculares,1,39.95
+2026-03-04,telefono,Ratón,3,46.50
+2026-02-20,telefono,Auriculares,5,199.75
+2026-01-12,telefono,Ratón,3,46.50
+2026-03-08,tienda,Disco SSD,3,237.00
+2026-02-05,marketplace,Ratón,2,31.00
+2026-01-24,web,Auriculares,3,119.85
+2026-02-22,tienda,Auriculares,5,199.75
+2026-03-13,tienda,Teclado,1,29.99
+2026-02-14,web,Auriculares,1,39.95
+2026-01-23,tienda,Auriculares,2,79.90
+2026-03-18,marketplace,Ratón,5,77.50
+2026-02-19,telefono,Alfombrilla,2,19.98
+2026-02-10,tienda,Disco SSD,2,158.00
+2026-03-01,marketplace,Disco SSD,4,316.00
+2026-01-03,marketplace,Auriculares,4,159.80
+2026-01-23,web,Disco SSD,2,158.00
+2026-02-06,marketplace,Auriculares,4,159.80
+2026-01-02,tienda,Teclado,2,59.98
+2026-01-01,web,Auriculares,1,39.95
+2026-01-27,web,Webcam,5,249.95
+2026-03-19,marketplace,Teclado,2,59.98
+2026-03-17,web,Monitor,2,398.00
+2026-03-12,marketplace,Ratón,4,62.00
+2026-01-20,marketplace,Alfombrilla,4,39.96
+2026-03-03,tienda,Disco SSD,4,316.00
+2026-01-06,marketplace,Webcam,1,49.99
+2026-03-20,marketplace,Auriculares,1,39.95
+2026-02-10,marketplace,Auriculares,5,199.75
+2026-02-13,telefono,Monitor,2,398.00
+2026-01-06,web,Auriculares,5,199.75
+2026-01-09,tienda,Ratón,2,31.00
+2026-03-20,web,Webcam,3,149.97
+2026-03-07,tienda,Ratón,3,46.50
+2026-02-04,web,Webcam,5,249.95
+2026-01-02,telefono,Webcam,3,149.97
+2026-02-08,web,Monitor,3,597.00
+2026-02-18,web,Webcam,3,149.97
+2026-03-10,tienda,Webcam,5,249.95
+2026-01-05,tienda,Teclado,3,89.97
+2026-03-19,web,Teclado,5,149.95
+2026-02-14,telefono,Ratón,2,31.00
+2026-01-08,marketplace,Ratón,2,31.00
+2026-02-02,telefono,Teclado,5,149.95
+2026-03-10,tienda,Alfombrilla,1,9.99
+2026-03-16,tienda,Webcam,4,199.96
+2026-03-28,tienda,Alfombrilla,3,29.97
+2026-01-14,web,Ratón,1,15.50
+2026-03-21,tienda,Alfombrilla,5,49.95
+2026-02-11,web,Alfombrilla,1,9.99
+2026-01-07,tienda,Monitor,2,398.00
+2026-02-06,marketplace,Auriculares,5,199.75
+2026-01-03,marketplace,Monitor,2,398.00
+2026-01-16,marketplace,Webcam,2,99.98
+2026-03-25,tienda,Monitor,5,995.00
+2026-03-16,web,Teclado,1,29.99
+2026-03-27,telefono,Ratón,1,15.50
+2026-02-09,web,Disco SSD,4,316.00
+2026-01-02,marketplace,Disco SSD,2,158.00
+2026-02-19,telefono,Alfombrilla,1,9.99
+2026-02-22,marketplace,Teclado,2,59.98
+2026-01-23,marketplace,Alfombrilla,4,39.96
+2026-02-12,web,Alfombrilla,2,19.98
+2026-03-21,web,Alfombrilla,1,9.99
+2026-01-15,marketplace,Alfombrilla,5,49.95
+2026-01-20,tienda,Ratón,2,31.00
+2026-01-18,tienda,Ratón,5,77.50
+2026-02-02,marketplace,Alfombrilla,3,29.97
+2026-01-04,marketplace,Auriculares,2,79.90
+2026-01-10,tienda,Monitor,1,199.00
+2026-02-07,web,Ratón,2,31.00
+2026-03-06,tienda,Ratón,4,62.00
+2026-03-02,telefono,Auriculares,5,199.75
+2026-03-16,marketplace,Monitor,4,796.00
+2026-03-01,marketplace,Disco SSD,1,79.00
+2026-03-28,telefono,Auriculares,1,39.95
+2026-01-21,web,Alfombrilla,2,19.98
+2026-03-14,web,Teclado,5,149.95
+2026-03-06,tienda,Alfombrilla,5,49.95
+2026-03-11,telefono,Ratón,2,31.00
+2026-02-06,tienda,Monitor,2,398.00
+2026-01-25,tienda,Ratón,3,46.50
+2026-01-20,web,Auriculares,1,39.95
+2026-01-02,telefono,Teclado,4,119.96
+2026-03-07,tienda,Disco SSD,1,79.00
+2026-02-10,marketplace,Ratón,4,62.00
+2026-01-24,web,Disco SSD,4,316.00
+2026-02-20,telefono,Teclado,2,59.98
+2026-02-17,tienda,Monitor,5,995.00
+2026-02-09,web,Webcam,4,199.96
+2026-03-13,marketplace,Auriculares,1,39.95
+2026-02-28,tienda,Monitor,1,199.00
+2026-03-04,marketplace,Monitor,1,199.00
+2026-02-18,telefono,Teclado,4,119.96
+2026-02-04,marketplace,Webcam,5,249.95
+2026-02-10,web,Teclado,1,29.99
+2026-03-28,telefono,Auriculares,5,199.75
+2026-01-01,telefono,Teclado,2,59.98
+2026-03-09,marketplace,Webcam,4,199.96
+2026-01-27,telefono,Teclado,5,149.95
+2026-01-23,telefono,Auriculares,4,159.80
+2026-01-28,telefono,Auriculares,4,159.80
+2026-02-01,web,Alfombrilla,5,49.95
+2026-02-02,web,Disco SSD,5,395.00
+2026-02-28,marketplace,Disco SSD,1,79.00
+2026-01-23,tienda,Auriculares,3,119.85
+2026-02-24,marketplace,Alfombrilla,5,49.95
+2026-03-24,marketplace,Ratón,5,77.50
+2026-03-20,telefono,Monitor,3,597.00
+2026-03-21,tienda,Teclado,3,89.97
+2026-02-24,marketplace,Ratón,5,77.50
+2026-03-13,marketplace,Ratón,5,77.50
+2026-01-14,telefono,Webcam,2,99.98
+2026-03-24,web,Ratón,2,31.00
+2026-02-08,marketplace,Disco SSD,3,237.00
+2026-01-25,marketplace,Monitor,4,796.00
+2026-03-14,marketplace,Ratón,2,31.00
+2026-02-12,web,Webcam,5,249.95
+2026-03-14,telefono,Alfombrilla,2,19.98
+2026-03-20,marketplace,Alfombrilla,1,9.99
+2026-03-12,web,Monitor,1,199.00
+2026-01-27,telefono,Ratón,2,31.00
+2026-01-20,web,Teclado,1,29.99
+2026-02-20,web,Ratón,1,15.50
+2026-03-22,marketplace,Alfombrilla,3,29.97
+2026-03-01,marketplace,Alfombrilla,4,39.96
+2026-02-28,web,Disco SSD,2,158.00
+2026-03-20,web,Auriculares,5,199.75

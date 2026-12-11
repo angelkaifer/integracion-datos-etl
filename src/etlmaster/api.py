@@ -1,0 +1,348 @@
+"""Transporte HTTP de ETLMaster: API FastAPI fina sobre el servicio de aplicación.
+
+La API no contiene reglas de negocio: valida la forma de la petición, llama al
+servicio inyectado y traduce sus errores (ValueError con texto llano) a códigos
+HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
+objetos del dominio; aquí se serializan a JSON de forma uniforme.
+"""
+
+import os
+import unicodedata
+from dataclasses import asdict, is_dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Annotated, Any
+from urllib.parse import quote
+
+from fastapi import FastAPI, File, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from pydantic import BaseModel, Field
+
+from etlmaster import __version__
+
+_RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
+
+
+class ProyectoEntrada(BaseModel):
+    """Cuerpo de creación de proyecto."""
+
+    nombre: str = Field(min_length=1)
+
+
+class FlujoEntrada(BaseModel):
+    """Cuerpo de guardado del flujo del lienzo."""
+
+    nodos: list[dict[str, Any]]
+    conexiones: list[dict[str, Any]]
+
+
+class InformeEntrada(BaseModel):
+    """Cuerpo de creación de informe."""
+
+    nombre: str = Field(min_length=1)
+    salida_id: str
+    agrupar: list[str] = Field(min_length=1, max_length=2)
+    medida: str
+    campo_medida: str | None = None
+
+
+class CopiaEntrada(BaseModel):
+    """Cuerpo de exportación de copia congelada de informe."""
+
+    formato: str
+
+
+def _a_jsonable(valor: Any) -> Any:
+    """Convierte dicts, objetos del dominio y fechas a datos JSON.
+
+    Args:
+        valor: dato devuelto por el servicio (dict, dataclass, objeto con
+            atributos, lista/tupla, fecha o escalar).
+
+    Returns:
+        Equivalente compuesto solo por dicts, listas y escalares JSON.
+    """
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    if isinstance(valor, datetime):
+        return valor.isoformat()
+    if isinstance(valor, date):
+        return valor.isoformat()
+    if isinstance(valor, dict):
+        return {str(clave): _a_jsonable(dato) for clave, dato in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_a_jsonable(dato) for dato in valor]
+    if is_dataclass(valor) and not isinstance(valor, type):
+        return _a_jsonable(asdict(valor))
+    if hasattr(valor, "__dict__"):
+        return {
+            clave: _a_jsonable(dato)
+            for clave, dato in vars(valor).items()
+            if not clave.startswith("_")
+        }
+    return str(valor)
+
+
+def _vista_previa_a_dict(resultado: Any) -> dict[str, Any]:
+    """Normaliza el resultado de vista previa a la forma JSON del contrato.
+
+    Args:
+        resultado: dict del servicio u objeto con tabla/filas_error/avisos.
+
+    Returns:
+        Dict con columnas, filas, total, mostrando, filas_error,
+        total_filas_error, avisos y descartadas.
+    """
+    if isinstance(resultado, dict):
+        return _a_jsonable(resultado)
+    tabla = getattr(resultado, "tabla", None)
+    columnas = getattr(tabla, "columnas", ()) if tabla is not None else ()
+    filas = getattr(tabla, "filas", ()) if tabla is not None else ()
+    filas_error = getattr(resultado, "filas_error", ())
+    return {
+        "columnas": _a_jsonable(list(columnas)),
+        "filas": _a_jsonable(list(filas)),
+        "total": getattr(resultado, "total", len(filas)),
+        "mostrando": len(filas),
+        "filas_error": _a_jsonable(list(filas_error)),
+        "total_filas_error": getattr(resultado, "total_filas_error", len(filas_error)),
+        "avisos": _a_jsonable(list(getattr(resultado, "avisos", ()))),
+        "descartadas": getattr(resultado, "descartadas", 0),
+    }
+
+
+def _flujo_a_dict(resultado: Any) -> dict[str, Any]:
+    """Normaliza el flujo (dict o tupla nodos/conexiones) a la forma JSON.
+
+    Args:
+        resultado: dict con nodos/conexiones o tupla (nodos, conexiones).
+
+    Returns:
+        Dict {"nodos": [...], "conexiones": [...]}.
+    """
+    if isinstance(resultado, dict):
+        return {
+            "nodos": _a_jsonable(resultado.get("nodos", [])),
+            "conexiones": _a_jsonable(resultado.get("conexiones", [])),
+        }
+    nodos, conexiones = resultado
+    return {"nodos": _a_jsonable(list(nodos)), "conexiones": _a_jsonable(list(conexiones))}
+
+
+def _respuesta_archivo(datos: bytes, nombre: str, mime: str) -> Response:
+    """Construye la respuesta de descarga con nombre seguro y UTF-8.
+
+    Args:
+        datos: contenido del archivo.
+        nombre: nombre de archivo deseado (puede llevar acentos).
+        mime: tipo MIME del archivo.
+
+    Returns:
+        Response con Content-Disposition (filename ASCII + filename* UTF-8).
+    """
+    ascii_seguro = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode("ascii")
+    ascii_seguro = "".join(c if c.isalnum() or c in "._-" else "_" for c in ascii_seguro)
+    if not ascii_seguro.strip("._-"):
+        ascii_seguro = "descarga"
+    cabecera = f"attachment; filename=\"{ascii_seguro}\"; filename*=UTF-8''{quote(nombre, safe='')}"
+    return Response(content=datos, media_type=mime, headers={"Content-Disposition": cabecera})
+
+
+def _servicio_por_defecto() -> Any:
+    """Crea el servicio real desde la configuración del entorno.
+
+    Returns:
+        Instancia de Servicio con repositorio según ETLMASTER_DATABASE_URL.
+    """
+    from etlmaster.aplicacion import Servicio
+    from etlmaster.config import obtener_config
+    from etlmaster.persistencia import crear_repositorio
+
+    config = obtener_config()
+    return Servicio(crear_repositorio(config.database_url))
+
+
+def crear_app(servicio: Any = None) -> FastAPI:
+    """Crea la aplicación FastAPI de ETLMaster.
+
+    Args:
+        servicio: servicio de aplicación inyectado; si es None se crea el real
+            desde la configuración.
+
+    Returns:
+        Aplicación FastAPI con la interfaz y las rutas /api del contrato.
+    """
+    if servicio is None:
+        servicio = _servicio_por_defecto()
+    app = FastAPI(title="ETLMaster", version=__version__)
+
+    @app.exception_handler(ValueError)
+    async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
+        texto = str(error) or "No se ha podido completar la operación."
+        codigo = 404 if "no existe" in texto.lower() else 400
+        return JSONResponse(status_code=codigo, content={"detail": texto})
+
+    @app.exception_handler(KeyError)
+    async def _error_no_existe(_peticion: Request, _error: KeyError) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "Eso que buscas no existe."})
+
+    @app.get("/", response_class=HTMLResponse)
+    def interfaz() -> HTMLResponse:
+        return HTMLResponse(_RUTA_INTERFAZ.read_text(encoding="utf-8"))
+
+    @app.get("/api/salud")
+    def salud() -> dict[str, str]:
+        return {"estado": "ok", "version": __version__}
+
+    @app.get("/api/configuracion")
+    def configuracion() -> dict[str, Any]:
+        """Ajustes vigentes que la interfaz enseña en Herramientas."""
+        retencion = 0
+        try:
+            from etlmaster.config import obtener_config
+
+            retencion = int(getattr(obtener_config(), "retencion_cargas", 0) or 0)
+        except Exception:
+            try:
+                retencion = int(os.environ.get("ETLMASTER_RETENCION_CARGAS", "0"))
+            except ValueError:
+                retencion = 0
+        return {"version": __version__, "retencion_cargas": retencion}
+
+    @app.get("/api/proyectos")
+    def listar_proyectos() -> Any:
+        return _a_jsonable(servicio.listar_proyectos())
+
+    @app.post("/api/proyectos", status_code=201)
+    def crear_proyecto(entrada: ProyectoEntrada) -> Any:
+        return _a_jsonable(servicio.crear_proyecto(entrada.nombre))
+
+    @app.delete("/api/proyectos/{proyecto_id}", status_code=204)
+    def borrar_proyecto(proyecto_id: str) -> Response:
+        servicio.borrar_proyecto(proyecto_id)
+        return Response(status_code=204)
+
+    @app.get("/api/proyectos/{proyecto_id}")
+    def detalle_proyecto(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.detalle_proyecto(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes", status_code=201)
+    async def subir_fuente(proyecto_id: str, archivo: Annotated[UploadFile, File()]) -> Any:
+        contenido = await archivo.read()
+        return _a_jsonable(
+            servicio.subir_fuente(proyecto_id, archivo.filename or "archivo", contenido)
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/recargar")
+    async def recargar_fuente(
+        proyecto_id: str, fuente_id: str, archivo: Annotated[UploadFile, File()]
+    ) -> Any:
+        contenido = await archivo.read()
+        return _a_jsonable(
+            servicio.recargar_fuente(
+                proyecto_id, fuente_id, archivo.filename or "archivo", contenido
+            )
+        )
+
+    @app.delete("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}", status_code=204)
+    def borrar_fuente(proyecto_id: str, fuente_id: str) -> Response:
+        servicio.borrar_fuente(proyecto_id, fuente_id)
+        return Response(status_code=204)
+
+    @app.get("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/filas")
+    def filas_fuente(
+        proyecto_id: str,
+        fuente_id: str,
+        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
+        desde: Annotated[int, Query(ge=0)] = 0,
+    ) -> Any:
+        return _a_jsonable(servicio.filas_fuente(proyecto_id, fuente_id, limite, desde))
+
+    @app.get("/api/menu")
+    def menu() -> Any:
+        metodo = getattr(servicio, "menu", None)
+        if callable(metodo):
+            grupos = metodo()
+        else:
+            from etlmaster.nodos import catalogo_menu
+
+            grupos = catalogo_menu()
+        if isinstance(grupos, dict):
+            return _a_jsonable(grupos)
+        return {"grupos": _a_jsonable(grupos)}
+
+    @app.get("/api/proyectos/{proyecto_id}/flujo")
+    def obtener_flujo(proyecto_id: str) -> Any:
+        return _flujo_a_dict(servicio.obtener_flujo(proyecto_id))
+
+    @app.put("/api/proyectos/{proyecto_id}/flujo")
+    def guardar_flujo(proyecto_id: str, entrada: FlujoEntrada) -> Any:
+        try:
+            servicio.guardar_flujo(proyecto_id, entrada.nodos, entrada.conexiones)
+        except ValueError as error:
+            texto = str(error) or "El flujo no es válido."
+            codigo = 404 if "no existe" in texto.lower() else 422
+            return JSONResponse(status_code=codigo, content={"detail": texto})
+        return {"ok": True}
+
+    @app.get("/api/proyectos/{proyecto_id}/nodos/{nodo_id}/vista-previa")
+    def vista_previa(
+        proyecto_id: str,
+        nodo_id: str,
+        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 15,
+    ) -> Any:
+        return _vista_previa_a_dict(servicio.vista_previa(proyecto_id, nodo_id, limite))
+
+    @app.get("/api/proyectos/{proyecto_id}/salidas")
+    def listar_salidas(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.listar_salidas(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}")
+    def resultado_salida(
+        proyecto_id: str,
+        salida_id: str,
+        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
+        desde: Annotated[int, Query(ge=0)] = 0,
+        buscar: str = "",
+    ) -> Any:
+        return _a_jsonable(servicio.resultado_salida(proyecto_id, salida_id, limite, desde, buscar))
+
+    @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}/descargar")
+    def descargar_salida(
+        proyecto_id: str,
+        salida_id: str,
+        formato: Annotated[str, Query(pattern="^(csv|xlsx|json)$")] = "csv",
+    ) -> Response:
+        datos, nombre, mime = servicio.descargar_salida(proyecto_id, salida_id, formato)
+        return _respuesta_archivo(datos, nombre, mime)
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard")
+    def dashboard(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.dashboard(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/informes", status_code=201)
+    def crear_informe(proyecto_id: str, entrada: InformeEntrada) -> Any:
+        return _a_jsonable(
+            servicio.crear_informe(
+                proyecto_id,
+                entrada.nombre,
+                entrada.salida_id,
+                entrada.agrupar,
+                entrada.medida,
+                entrada.campo_medida,
+            )
+        )
+
+    @app.delete("/api/proyectos/{proyecto_id}/informes/{informe_id}", status_code=204)
+    def borrar_informe(proyecto_id: str, informe_id: str) -> Response:
+        servicio.borrar_informe(proyecto_id, informe_id)
+        return Response(status_code=204)
+
+    @app.post("/api/proyectos/{proyecto_id}/informes/{informe_id}/exportar-copia")
+    def exportar_copia(proyecto_id: str, informe_id: str, entrada: CopiaEntrada) -> Response:
+        datos, nombre, mime = servicio.exportar_copia_informe(
+            proyecto_id, informe_id, entrada.formato
+        )
+        return _respuesta_archivo(datos, nombre, mime)
+
+    return app

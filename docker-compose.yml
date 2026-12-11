@@ -1,0 +1,55 @@
+# ETLMaster 0.1 — arranque con Docker Compose.
+#
+# Uso normal (SQLite en el volumen «datos», sin base de datos externa):
+#   docker compose up --build
+#   → http://127.0.0.1:8103/
+#
+# Uso con PostgreSQL (opcional): el servicio «db» está bajo el perfil
+# «postgres», así que no arranca por defecto. Para usarlo, apunta la app a
+# Postgres y levanta con el perfil:
+#   ETLMASTER_DATABASE_URL=postgresql+psycopg://etlmaster:etlmaster@db:5432/etlmaster \
+#     docker compose --profile postgres up --build
+# (En Windows PowerShell: $env:ETLMASTER_DATABASE_URL="postgresql+psycopg://etlmaster:etlmaster@db:5432/etlmaster"
+#  y después docker compose --profile postgres up --build)
+#
+# La contraseña «etlmaster» de abajo es solo un ejemplo para pruebas en local.
+# Si expones esto fuera de tu equipo, cámbiala por una de verdad y pásala por
+# entorno; nunca dejes la de ejemplo en un servidor accesible.
+
+services:
+  app:
+    build: .
+    # Solo en tu equipo: 127.0.0.1 evita publicar la app en toda la red local.
+    ports:
+      - "127.0.0.1:8103:8103"
+    environment:
+      ETLMASTER_HOST: "0.0.0.0"
+      ETLMASTER_PUERTO: "8103"
+      # Por defecto SQLite en el volumen. Para PostgreSQL, define esta
+      # variable en tu entorno antes de levantar (ver cabecera del archivo):
+      #   ETLMASTER_DATABASE_URL=postgresql+psycopg://etlmaster:etlmaster@db:5432/etlmaster
+      ETLMASTER_DATABASE_URL: "${ETLMASTER_DATABASE_URL:-sqlite:////datos/etlmaster.db}"
+    volumes:
+      - datos:/datos
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: etlmaster
+      POSTGRES_USER: etlmaster
+      # Contraseña de ejemplo, solo para local. Cámbiala fuera de tu equipo.
+      POSTGRES_PASSWORD: etlmaster
+    volumes:
+      - datos-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etlmaster -d etlmaster"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  datos:
+  datos-postgres:
