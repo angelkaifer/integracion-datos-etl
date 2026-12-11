@@ -1,0 +1,349 @@
+"""Llegada desde la web: una API JSON o un archivo CSV/JSON por URL.
+
+La llegada es en bruto, igual que con un archivo subido: los valores
+llegan tal cual vienen, sin limpiar textos ni corregir valores «malos»
+(eso es trabajo del lienzo). Los objetos o listas anidados dentro de una
+fila de API se conservan como texto JSON para no perder información.
+
+La clave de una API solo vive en la cabecera de la petición del momento:
+nunca se guarda en el proyecto ni aparece en mensajes de error.
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse, urlunparse
+
+import httpx
+
+from etlmaster.formatos import leer_archivo
+
+# Espera máxima de una petición web, en segundos.
+_ESPERA_SEGUNDOS = 15.0
+
+
+def validar_direccion(direccion: str) -> str:
+    """Normaliza una dirección web y comprueba que se puede pedir.
+
+    Args:
+        direccion: dirección tal cual la escribió la persona usuaria.
+
+    Returns:
+        La dirección normalizada (esquema y anfitrión en minúsculas, sin
+        el fragmento «#…», que nunca se envía al servidor).
+
+    Raises:
+        ValueError: en lenguaje llano si está vacía, no es http/https,
+            no lleva servidor o lleva usuario y contraseña dentro.
+    """
+    texto = (direccion or "").strip()
+    if not texto:
+        raise ValueError("Falta la dirección web.")
+    if any(caracter.isspace() for caracter in texto):
+        raise ValueError("Esa dirección web lleva espacios: revísala y vuelve a pegarla.")
+    partes = urlparse(texto)
+    if partes.scheme.lower() not in ("http", "https"):
+        raise ValueError(
+            f"La dirección debe empezar por http:// o https://. Has puesto: «{texto}»."
+        )
+    if not partes.hostname:
+        raise ValueError("A esa dirección le falta el servidor (por ejemplo, https://ejemplo.com).")
+    if partes.username or partes.password:
+        raise ValueError(
+            "No pongas el usuario ni la contraseña dentro de la dirección: "
+            "si la API pide clave, ponla en su campo."
+        )
+    try:
+        puerto = partes.port
+    except ValueError:
+        raise ValueError("El puerto de esa dirección no es válido: revísala.") from None
+    anfitrion = partes.hostname.lower()
+    if ":" in anfitrion and not anfitrion.startswith("["):
+        anfitrion = f"[{anfitrion}]"  # dirección IPv6
+    red = anfitrion if puerto is None else f"{anfitrion}:{puerto}"
+    return urlunparse((partes.scheme.lower(), red, partes.path or "/", "", partes.query, ""))
+
+
+def _proxy_para(direccion: str) -> str | None:
+    """Proxy del entorno para una dirección pública, si lo hay.
+
+    Args:
+        direccion: dirección web ya validada.
+
+    Returns:
+        El proxy del entorno para direcciones públicas; None para
+        direcciones locales o de red privada, que van directas. No se
+        lee ``no_proxy``: en algunos entornos trae entradas que httpx
+        no sabe interpretar, así que el proxy se decide aquí.
+    """
+    anfitrion = (urlparse(direccion).hostname or "").lower()
+    if (
+        anfitrion in ("localhost", "127.0.0.1", "::1")
+        or anfitrion.startswith(("10.", "192.168."))
+        or any(anfitrion.startswith(f"172.{numero}.") for numero in range(16, 32))
+    ):
+        return None
+    return (
+        os.environ.get("https_proxy")
+        or os.environ.get("HTTPS_PROXY")
+        or os.environ.get("http_proxy")
+        or os.environ.get("HTTP_PROXY")
+        or None
+    )
+
+
+def _cliente(
+    direccion: str,
+    cabeceras: dict[str, str],
+    transporte: httpx.BaseTransport | None,
+) -> httpx.Client:
+    """Cliente HTTP para pedir una dirección web.
+
+    Args:
+        direccion: dirección ya validada (decide el proxy del entorno).
+        cabeceras: cabeceras de la petición.
+        transporte: transporte alternativo, solo para las pruebas; con
+            transporte no se pone proxy, para que las pruebas sean locales.
+
+    Returns:
+        Cliente httpx listo para el GET; quien llama lo cierra.
+    """
+    return httpx.Client(
+        headers=cabeceras,
+        timeout=_ESPERA_SEGUNDOS,
+        follow_redirects=True,
+        transport=transporte,
+        trust_env=False,
+        proxy=None if transporte is not None else _proxy_para(direccion),
+    )
+
+
+def _pedir(
+    direccion: str,
+    cabeceras: dict[str, str],
+    transporte: httpx.BaseTransport | None,
+    que: str,
+) -> httpx.Response:
+    """Hace el GET y traduce los fallos a lenguaje llano.
+
+    Args:
+        direccion: dirección ya validada.
+        cabeceras: cabeceras de la petición.
+        transporte: transporte alternativo, solo para las pruebas.
+        que: qué se pedía («la API» o «el archivo»), para el mensaje.
+
+    Returns:
+        La respuesta con estado 200.
+
+    Raises:
+        ValueError: en lenguaje llano si no responde, rechaza la clave,
+            la dirección no existe o responde con otro error.
+    """
+    try:
+        with _cliente(direccion, cabeceras, transporte) as cliente:
+            respuesta = cliente.get(direccion)
+    except httpx.TransportError as exc:
+        raise ValueError(
+            f"No se ha podido conectar con {que} en esa dirección. Comprueba "
+            "que la dirección es correcta, que hay conexión a internet y "
+            "que el servidor está en marcha."
+        ) from exc
+    if respuesta.status_code in (401, 403):
+        if que == "la API":
+            raise ValueError(
+                "La API no acepta la clave (o falta la clave): revisa la "
+                "clave de acceso y vuelve a intentarlo."
+            )
+        raise ValueError(
+            "Esa dirección no deja descargar el archivo sin permiso "
+            f"(error {respuesta.status_code}). Comprueba que el enlace es público."
+        )
+    if respuesta.status_code == 404:
+        raise ValueError(
+            f"En esa dirección no hay nada (error 404): revisa que {que} "
+            "sigue publicada en esa dirección."
+        )
+    if respuesta.status_code >= 400:
+        raise ValueError(
+            f"El servidor respondió con un error {respuesta.status_code} al "
+            f"pedir {que}. Inténtalo de nuevo dentro de un rato."
+        )
+    return respuesta
+
+
+def _valor_en_bruto(valor: Any) -> Any:
+    """Deja un valor JSON como valor de celda en bruto.
+
+    Args:
+        valor: valor leído de la respuesta JSON.
+
+    Returns:
+        El valor tal cual si es escalar; un objeto o lista anidados se
+        conservan como texto JSON para no perder la información.
+    """
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    return json.dumps(valor, ensure_ascii=False)
+
+
+def _filas_desde_json(datos: Any) -> list[dict]:
+    """Saca la lista de filas de una respuesta JSON de API.
+
+    Args:
+        datos: JSON ya interpretado de la respuesta.
+
+    Returns:
+        La lista de objetos: la respuesta misma si es una lista, o la
+        primera clave cuyo valor es una lista de objetos si es un objeto
+        que la envuelve (por ejemplo ``{"datos": [...]}``).
+
+    Raises:
+        ValueError: en lenguaje llano si no hay filas que traer.
+    """
+    if isinstance(datos, dict):
+        for valor in datos.values():
+            if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor):
+                return valor
+        if any(isinstance(valor, list) for valor in datos.values()):
+            raise ValueError("La API respondió sin filas: la lista de datos viene vacía.")
+        raise ValueError(
+            "La API no devolvió una lista de filas: se esperaba una lista de "
+            'objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].'
+        )
+    if not isinstance(datos, list):
+        raise ValueError(
+            "La API no devolvió una lista de filas: se esperaba una lista de "
+            'objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].'
+        )
+    if not datos:
+        raise ValueError("La API respondió sin filas: la lista de datos viene vacía.")
+    if any(not isinstance(fila, dict) for fila in datos):
+        raise ValueError(
+            "La API devolvió una lista que no es de objetos: cada fila debe "
+            'ser un objeto, por ejemplo {"nombre": "Ana", "importe": 10}.'
+        )
+    return datos
+
+
+def leer_api(
+    direccion: str,
+    clave: str | None = None,
+    transporte: httpx.BaseTransport | None = None,
+) -> tuple[list[str], list[dict]]:
+    """Lee las filas de una API web que devuelve JSON, en bruto.
+
+    Args:
+        direccion: dirección http/https de la API.
+        clave: clave de acceso, si la API la pide; se envía como
+            ``Authorization: Bearer <clave>`` solo en esta petición y
+            no se guarda en ningún sitio.
+        transporte: transporte httpx alternativo, solo para las pruebas.
+
+    Returns:
+        Par (columnas, filas): las columnas son la unión de claves en
+        orden de aparición y cada fila lleva todas las columnas (None
+        donde falta) con los valores tal cual vinieron; los objetos o
+        listas anidados llegan como texto JSON.
+
+    Raises:
+        ValueError: en lenguaje llano si la dirección no vale, la API no
+            responde, rechaza la clave, no devuelve JSON o no trae filas.
+    """
+    direccion_valida = validar_direccion(direccion)
+    cabeceras = {"Accept": "application/json"}
+    if clave and clave.strip():
+        cabeceras["Authorization"] = f"Bearer {clave.strip()}"
+    respuesta = _pedir(direccion_valida, cabeceras, transporte, "la API")
+    try:
+        datos = respuesta.json()
+    except ValueError:
+        raise ValueError(
+            "Esa dirección no devolvió datos en formato JSON. Comprueba que "
+            "es la dirección de una API y no la de una página web."
+        ) from None
+    filas_crudas = _filas_desde_json(datos)
+    columnas: list[str] = []
+    for fila in filas_crudas:
+        for clave_fila in fila:
+            if clave_fila not in columnas:
+                columnas.append(clave_fila)
+    filas = [
+        {columna: _valor_en_bruto(fila.get(columna)) for columna in columnas}
+        for fila in filas_crudas
+    ]
+    return columnas, filas
+
+
+def _detectar_formato(direccion: str, tipo_contenido: str, contenido: bytes) -> str:
+    """Decide si lo descargado es CSV o JSON.
+
+    Args:
+        direccion: dirección ya validada (su extensión es una pista).
+        tipo_contenido: cabecera Content-Type de la respuesta.
+        contenido: bytes descargados.
+
+    Returns:
+        ``"csv"`` o ``"json"``: manda el contenido cuando es inequívoco
+        (empieza por ``[`` o ``{`` y se interpreta como JSON), luego el
+        tipo declarado y por último la extensión; sin pistas, CSV.
+    """
+    texto = contenido.decode("utf-8-sig", errors="ignore").lstrip()
+    if texto[:1] in ("[", "{"):
+        try:
+            json.loads(texto)
+        except ValueError:
+            pass
+        else:
+            return "json"
+    tipo = (tipo_contenido or "").lower()
+    if "json" in tipo:
+        return "json"
+    if "csv" in tipo:
+        return "csv"
+    extension = Path(urlparse(direccion).path).suffix.lower()
+    if extension == ".json":
+        return "json"
+    return "csv"
+
+
+def leer_archivo_url(
+    direccion: str,
+    transporte: httpx.BaseTransport | None = None,
+) -> tuple[list[str], list[dict], str]:
+    """Descarga un archivo CSV o JSON de una dirección web, en bruto.
+
+    El formato se detecta por el contenido, el tipo declarado o la
+    extensión, y la lectura reutiliza la de un archivo subido
+    (``formatos.leer_archivo``), con la misma llegada en bruto.
+
+    Args:
+        direccion: dirección http/https del archivo.
+        transporte: transporte httpx alternativo, solo para las pruebas.
+
+    Returns:
+        Terna (columnas, filas, formato), con formato ``"csv"`` o
+        ``"json"`` y los valores tal cual vinieron.
+
+    Raises:
+        ValueError: en lenguaje llano si la dirección no vale, no
+            responde, no deja descargar, viene vacío o el archivo está
+            corrupto.
+    """
+    direccion_valida = validar_direccion(direccion)
+    respuesta = _pedir(
+        direccion_valida,
+        {"Accept": "text/csv, application/json, */*"},
+        transporte,
+        "el archivo",
+    )
+    contenido = respuesta.content
+    if not contenido.strip():
+        raise ValueError("Esa dirección devolvió un archivo vacío: no hay datos que traer.")
+    formato = _detectar_formato(
+        direccion_valida, respuesta.headers.get("content-type", ""), contenido
+    )
+    nombre = Path(urlparse(direccion_valida).path).name
+    tallo = Path(nombre).stem if nombre else "archivo-descargado"
+    columnas, filas = leer_archivo(f"{tallo or 'archivo-descargado'}.{formato}", contenido)
+    return columnas, filas, formato

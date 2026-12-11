@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from etlmaster import bases_datos, fuentes_web
 from etlmaster.dominio import (
     Carga,
     Columna,
@@ -101,6 +102,23 @@ def _plural(cantidad: int, singular: str, plural: str) -> str:
         La forma que toca.
     """
     return singular if cantidad == 1 else plural
+
+
+def _nombre_desde_direccion(direccion: str, por_defecto: str) -> str:
+    """Nombre visible para una fuente web a partir de su dirección.
+
+    Args:
+        direccion: dirección http(s) de la fuente.
+        por_defecto: nombre si la dirección no da uno claro.
+
+    Returns:
+        Último tramo de la ruta, o el servidor, o el nombre por defecto.
+    """
+    from urllib.parse import unquote, urlparse
+
+    partes = urlparse(direccion)
+    tramo = unquote(partes.path.rstrip("/").rsplit("/", 1)[-1])
+    return tramo or partes.hostname or por_defecto
 
 
 class Servicio:
@@ -257,6 +275,8 @@ class Servicio:
         return {
             "id": fuente.id,
             "nombre": fuente.nombre,
+            "origen": fuente.origen,
+            "detalle": fuente.detalle,
             "tipo_archivo": fuente.tipo_archivo,
             "huella_sha256": fuente.huella_sha256,
             "columnas": _columnas_a_dicts(fuente.columnas),
@@ -445,7 +465,7 @@ class Servicio:
                     f"Ya hay una fuente con ese nombre en este proyecto: «{fuente.nombre}»."
                 )
         for fuente in existentes:
-            if fuente.huella_sha256 == huella:
+            if fuente.origen == "archivo" and fuente.huella_sha256 == huella:
                 raise ValueError(
                     "Ya hay una fuente con el mismo contenido en este proyecto "
                     f"(se subió como «{fuente.nombre}»)."
@@ -494,6 +514,455 @@ class Servicio:
             ahora,
         )
         return self._detalle_fuente(fuente)
+
+    def _registrar_fuente(
+        self,
+        proyecto_id: str,
+        nombre: str,
+        tipo_archivo: str,
+        origen: str,
+        identidad: str,
+        detalle: dict,
+        columnas_nombres: list,
+        filas: list,
+        mensaje_duplicado: str,
+    ) -> dict:
+        """Registra una fuente externa cargada en bruto, con su historial.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nombre: nombre visible de la fuente.
+            tipo_archivo: marca del origen (base_datos, api, url, sheets).
+            origen: origen de los datos.
+            identidad: clave de duplicados del origen, sin secretos.
+            detalle: datos no secretos de la conexión.
+            columnas_nombres: nombres de columna tal cual llegaron.
+            filas: filas en bruto, tal cual llegaron.
+            mensaje_duplicado: texto llano si la identidad ya existe.
+
+        Returns:
+            Detalle de la fuente creada.
+
+        Raises:
+            ValueError: si ya hay una fuente con esa identidad.
+        """
+        self._proyecto_o_error(proyecto_id)
+        for fuente in self.repo.listar_fuentes(proyecto_id):
+            if identidad and fuente.identidad.casefold() == identidad.casefold():
+                raise ValueError(mensaje_duplicado)
+        columnas = tuple(detectar_tipos(columnas_nombres, filas))
+        aviso = aviso_tipos(columnas_nombres, filas)
+        ahora = self._ahora()
+        huella = hashlib.sha256(
+            repr((columnas_nombres, filas)).encode("utf-8", "replace")
+        ).hexdigest()
+        fuente = Fuente(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            nombre=nombre,
+            tipo_archivo=tipo_archivo,
+            huella_sha256=huella,
+            columnas=columnas,
+            creado_en=ahora,
+            origen=origen,
+            identidad=identidad,
+            detalle=detalle,
+        )
+        carga = Carga(
+            id=_nuevo_id(),
+            fuente_id=fuente.id,
+            fecha=ahora,
+            num_filas=len(filas),
+            aviso_total=int(aviso["total"]),
+        )
+        self.repo.guardar_fuente(fuente)
+        self.repo.guardar_carga(carga, filas)
+        self._purgar_cargas_antiguas(fuente.id)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        num_fuentes = sum(1 for nodo in nodos if nodo.tipo == "fuente")
+        nodo = Nodo(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            tipo="fuente",
+            accion=None,
+            fuente_id=fuente.id,
+            nombre=nombre,
+            parametros={},
+            x=float(40 + (num_fuentes % 4) * 260),
+            y=float(40 + (num_fuentes // 4) * 170),
+        )
+        self.repo.guardar_flujo(proyecto_id, [*nodos, nodo], conexiones)
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Fuente «{nombre}» cargada con {len(filas)} "
+            f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
+            ahora,
+        )
+        return self._detalle_fuente(fuente)
+
+    # -- Fuentes: base de datos -------------------------------------------
+
+    def tipos_base_datos(self) -> dict:
+        """Catálogo de tipos de base de datos para la tarjeta de llegada.
+
+        Returns:
+            Dict {"tipos": [...]} con id, nombre, puerto, servidor, archivo.
+        """
+        return {"tipos": [dict(tipo) for tipo in bases_datos.TIPOS_BD]}
+
+    def probar_base_datos(self, datos: dict) -> dict:
+        """Prueba una conexión y lista sus tablas, sin guardar nada.
+
+        La contraseña solo se usa para conectar: no se guarda ni se
+        devuelve.
+
+        Args:
+            datos: {tipo, servidor, puerto, base_datos, usuario,
+                contrasena}.
+
+        Returns:
+            Dict {ok, mensaje, tablas}.
+
+        Raises:
+            ValueError: con el motivo llano si no se puede conectar.
+        """
+        tablas = bases_datos.probar_conexion(
+            datos.get("tipo") or "",
+            datos.get("servidor"),
+            datos.get("puerto"),
+            datos.get("base_datos"),
+            datos.get("usuario"),
+            datos.get("contrasena"),
+        )
+        tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        return {
+            "ok": True,
+            "mensaje": f"Conexión correcta con {tipo['nombre']}: "
+            f"{len(tablas)} {_plural(len(tablas), 'tabla', 'tablas')}.",
+            "tablas": tablas,
+        }
+
+    def cargar_base_datos(self, proyecto_id: str, datos: dict) -> dict:
+        """Carga una tabla de base de datos en bruto como fuente nueva.
+
+        Args:
+            proyecto_id: id del proyecto.
+            datos: {tipo, servidor, puerto, base_datos, usuario,
+                contrasena, tabla}. La contraseña no se guarda.
+
+        Returns:
+            Detalle de la fuente creada.
+
+        Raises:
+            ValueError: si falta la tabla, la conexión falla o esa misma
+                conexión y tabla ya están en el proyecto.
+        """
+        tabla = (datos.get("tabla") or "").strip()
+        if not tabla:
+            raise ValueError("Elige primero una tabla de la lista para cargarla.")
+        tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        servidor = (datos.get("servidor") or "").strip()
+        puerto = datos.get("puerto") or tipo["puerto"]
+        base = (datos.get("base_datos") or "").strip()
+        identidad = f"bd|{tipo['id']}|{servidor}|{puerto or ''}|{base}|{tabla}"
+        columnas_nombres, filas = bases_datos.leer_tabla_bd(
+            tipo["id"],
+            servidor or None,
+            datos.get("puerto"),
+            base or None,
+            datos.get("usuario"),
+            datos.get("contrasena"),
+            tabla,
+        )
+        detalle = {
+            "tipo": tipo["id"],
+            "tipo_nombre": tipo["nombre"],
+            "servidor": servidor,
+            "puerto": puerto,
+            "base_datos": base,
+            "usuario": datos.get("usuario") or "",
+            "tabla": tabla,
+        }
+        return self._registrar_fuente(
+            proyecto_id,
+            tabla,
+            "base_datos",
+            "base_datos",
+            identidad,
+            detalle,
+            columnas_nombres,
+            filas,
+            f"Esa tabla ya está en este proyecto: «{tabla}» de {tipo['nombre']}.",
+        )
+
+    # -- Fuentes: API web y dirección web de un archivo -------------------
+
+    def _clave_api(self, pide_clave: bool) -> str | None:
+        """Devuelve la clave de API del entorno si el servicio la pide.
+
+        Args:
+            pide_clave: si el usuario marcó que el servicio pide clave.
+
+        Returns:
+            La clave de ``ETLMASTER_FUENTE_API_CLAVE`` o None.
+
+        Raises:
+            ValueError: si pide clave y no está puesta en el .env.
+        """
+        if not pide_clave:
+            return None
+        from etlmaster.config import obtener_config
+
+        clave = obtener_config().fuente_api_clave
+        if not clave:
+            raise ValueError(
+                "Este servicio pide clave y aún no está puesta. Añade "
+                "ETLMASTER_FUENTE_API_CLAVE=tu-clave al archivo .env de "
+                "ETLMaster y vuelve a intentarlo. La clave nunca se guarda "
+                "en la base de datos."
+            )
+        return clave
+
+    def vista_previa_api(self, direccion: str, pide_clave: bool = False) -> dict:
+        """Vista previa de lo que devuelve una API web, sin guardar nada.
+
+        Args:
+            direccion: dirección del servicio.
+            pide_clave: si el servicio pide contraseña o clave.
+
+        Returns:
+            Dict {columnas, filas, total, nota_clave}.
+
+        Raises:
+            ValueError: con el motivo llano si no se puede leer.
+        """
+        direccion = fuentes_web.validar_direccion(direccion)
+        columnas_nombres, filas = fuentes_web.leer_api(direccion, self._clave_api(pide_clave))
+        columnas = detectar_tipos(columnas_nombres, filas)
+        return {
+            "columnas": _columnas_a_dicts(columnas),
+            "filas": filas[:15],
+            "total": len(filas),
+            "nota_clave": (
+                "La clave se lee de ETLMASTER_FUENTE_API_CLAVE en el .env; "
+                "nunca se guarda en la base de datos."
+                if pide_clave
+                else ""
+            ),
+        }
+
+    def cargar_api(self, proyecto_id: str, direccion: str, pide_clave: bool = False) -> dict:
+        """Carga una API web en bruto como fuente nueva.
+
+        Args:
+            proyecto_id: id del proyecto.
+            direccion: dirección del servicio.
+            pide_clave: si el servicio pide contraseña o clave.
+
+        Returns:
+            Detalle de la fuente creada.
+
+        Raises:
+            ValueError: si la dirección ya está en el proyecto o no se
+                puede leer.
+        """
+        direccion = fuentes_web.validar_direccion(direccion)
+        columnas_nombres, filas = fuentes_web.leer_api(direccion, self._clave_api(pide_clave))
+        nombre = _nombre_desde_direccion(direccion, "API web")
+        return self._registrar_fuente(
+            proyecto_id,
+            nombre,
+            "api",
+            "api",
+            f"api|{direccion.rstrip('/')}",
+            {"direccion": direccion, "pide_clave": bool(pide_clave)},
+            columnas_nombres,
+            filas,
+            "Esa dirección de API ya está en este proyecto.",
+        )
+
+    def cargar_url(self, proyecto_id: str, direccion: str) -> dict:
+        """Carga el archivo de una dirección web en bruto como fuente nueva.
+
+        Args:
+            proyecto_id: id del proyecto.
+            direccion: enlace directo a un CSV o JSON publicado.
+
+        Returns:
+            Detalle de la fuente creada.
+
+        Raises:
+            ValueError: si la dirección ya está en el proyecto o el archivo
+                no se puede leer.
+        """
+        direccion = fuentes_web.validar_direccion(direccion)
+        columnas_nombres, filas, formato = fuentes_web.leer_archivo_url(direccion)
+        nombre = _nombre_desde_direccion(direccion, "Archivo web")
+        return self._registrar_fuente(
+            proyecto_id,
+            nombre,
+            "url",
+            "url",
+            f"url|{direccion.rstrip('/')}",
+            {"direccion": direccion, "formato": formato},
+            columnas_nombres,
+            filas,
+            "Esa dirección web ya está en este proyecto.",
+        )
+
+    # -- Fuentes: Google Sheets -------------------------------------------
+
+    def _google(self) -> Any:
+        """Cliente OAuth de Google según la configuración del entorno.
+
+        Returns:
+            Instancia de GoogleOAuth (configurada o no).
+        """
+        if getattr(self, "_google_cliente", None) is None:
+            from pathlib import Path as _Ruta
+
+            from etlmaster.config import obtener_config
+            from etlmaster.google_oauth import GoogleOAuth
+
+            config = obtener_config()
+            ruta = (
+                _Ruta(config.google_token_path).expanduser()
+                if config.google_token_path
+                else _Ruta.home() / ".etlmaster" / "google_token.json"
+            )
+            self._google_cliente = GoogleOAuth(
+                config.google_client_id, config.google_client_secret, ruta
+            )
+        return self._google_cliente
+
+    def google_estado(self) -> dict:
+        """Estado de la conexión con Google para la tarjeta de Sheets.
+
+        Returns:
+            Dict {configurado, conectado, correo}.
+        """
+        google = self._google()
+        estado = google.estado()
+        return {
+            "configurado": bool(google.configurado),
+            "conectado": bool(estado.get("conectado")),
+            "correo": estado.get("correo") or "",
+        }
+
+    def google_url_login(self) -> str:
+        """Dirección de Google para conectar la cuenta.
+
+        Returns:
+            URL de autorización OAuth.
+
+        Raises:
+            ValueError: si faltan las credenciales en el .env.
+        """
+        google = self._google()
+        if not google.configurado:
+            raise ValueError(
+                "Google Sheets aún no está configurado: pon "
+                "ETLMASTER_GOOGLE_CLIENT_ID y ETLMASTER_GOOGLE_CLIENT_SECRET "
+                "en el archivo .env (ver .env.example)."
+            )
+        return google.url_login()
+
+    def google_callback(self, code: str, state: str) -> dict:
+        """Completa la conexión con Google tras autorizar en su página.
+
+        Args:
+            code: código de autorización de Google.
+            state: estado anti-CSRF devuelto por Google.
+
+        Returns:
+            Dict {conectado, correo}.
+
+        Raises:
+            ValueError: con el detalle llano si Google rechaza.
+        """
+        correo = self._google().intercambiar_codigo(code, state)
+        return {"conectado": True, "correo": correo}
+
+    def google_desconectar(self) -> dict:
+        """Desconecta la cuenta de Google y borra el token guardado.
+
+        Returns:
+            Dict {conectado: False}.
+        """
+        self._google().desconectar()
+        return {"conectado": False}
+
+    def google_hojas(self) -> dict:
+        """Hojas de cálculo de la cuenta conectada («Mis hojas»).
+
+        Returns:
+            Dict {"hojas": [{id, titulo}]}.
+
+        Raises:
+            ValueError: si no hay cuenta conectada.
+        """
+        return {"hojas": self._google().listar_hojas()}
+
+    def google_pestanas(self, hoja_id: str) -> dict:
+        """Pestañas de una hoja, con su título real.
+
+        Args:
+            hoja_id: id de la hoja o su dirección.
+
+        Returns:
+            Dict {titulo, pestanas}.
+
+        Raises:
+            ValueError: si no hay cuenta conectada o la hoja no existe.
+        """
+        from etlmaster.google_oauth import extraer_id_hoja
+
+        return self._google().pestanas(extraer_id_hoja(hoja_id))
+
+    def cargar_sheets(
+        self,
+        proyecto_id: str,
+        hoja_id: str = "",
+        direccion: str = "",
+        pestana: str = "",
+    ) -> dict:
+        """Carga una pestaña de Google Sheets en bruto como fuente nueva.
+
+        El nombre guardado es el título real de la hoja.
+
+        Args:
+            proyecto_id: id del proyecto.
+            hoja_id: id de la hoja elegida en «Mis hojas».
+            direccion: dirección pegada de la hoja, si no se eligió.
+            pestana: pestaña a cargar.
+
+        Returns:
+            Detalle de la fuente creada.
+
+        Raises:
+            ValueError: si falta hoja o pestaña, o esa hoja y pestaña ya
+                están en el proyecto.
+        """
+        from etlmaster.google_oauth import extraer_id_hoja
+
+        if not pestana.strip():
+            raise ValueError("Elige primero una pestaña de la hoja para cargarla.")
+        id_hoja = extraer_id_hoja(hoja_id or direccion)
+        google = self._google()
+        info = google.pestanas(id_hoja)
+        titulo = info.get("titulo") or "Hoja de Google"
+        columnas_nombres, filas = google.leer_hoja(id_hoja, pestana)
+        return self._registrar_fuente(
+            proyecto_id,
+            titulo,
+            "sheets",
+            "sheets",
+            f"sheets|{id_hoja}|{pestana}",
+            {"hoja_id": id_hoja, "titulo": titulo, "pestana": pestana},
+            columnas_nombres,
+            filas,
+            f"Esa hoja y pestaña ya están en este proyecto: «{titulo}» · {pestana}.",
+        )
 
     def recargar_fuente(
         self, proyecto_id: str, fuente_id: str, nombre_archivo: str, contenido: bytes

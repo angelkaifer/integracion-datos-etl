@@ -1,0 +1,110 @@
+# Servidores de pruebas para las bases de datos de ETLMaster.
+# Se usa junto al compose principal (misma red, los servicios se ven
+# por su nombre desde la app):
+#   docker compose -f docker-compose.yml -f docker-compose.bd.yml up -d --build
+# Cada servicio se puede arrancar por separado, por ejemplo:
+#   docker compose -f docker-compose.yml -f docker-compose.bd.yml up -d mariadb firebird
+# Las credenciales son solo para pruebas en local, no son secretos.
+# Oracle y Db2 descargan imágenes grandes y tardan varios minutos la
+# primera vez; arráncalos solo cuando los vayas a probar.
+# MySQL no está aquí: Angel ya tiene uno para probar. SQLite y Access
+# son archivos (ver bd-pruebas/README.md).
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: etl
+      POSTGRES_USER: etl
+      POSTGRES_PASSWORD: etl
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_datos:/var/lib/postgresql/data
+      - ./bd-pruebas/semilla-postgres.sql:/docker-entrypoint-initdb.d/semilla-postgres.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etl -d etl"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: demo1234
+      MARIADB_DATABASE: demo
+      MARIADB_USER: demo
+      MARIADB_PASSWORD: demo
+    ports:
+      # 3307 en el PC para no chocar con el MySQL de Angel (3306).
+      - "3307:3306"
+    volumes:
+      - mariadb_datos:/var/lib/mysql
+      - ./bd-pruebas/semilla-mariadb.sql:/docker-entrypoint-initdb.d/semilla-mariadb.sql:ro
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "demo", "-pdemo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  firebird:
+    image: jacobalberty/firebird:3.0
+    environment:
+      ISC_PASSWORD: masterkey
+      FIREBIRD_DATABASE: demo.fdb
+      FIREBIRD_USER: demo
+      FIREBIRD_PASSWORD: demo
+    ports:
+      - "3050:3050"
+    volumes:
+      - firebird_datos:/firebird/data
+      - ./bd-pruebas:/semilla:ro
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Demo1234!"
+      MSSQL_PID: Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_datos:/var/opt/mssql
+      - ./bd-pruebas:/semilla:ro
+    healthcheck:
+      test: ["CMD", "/opt/mssql-tools18/bin/sqlcmd", "-S", "localhost", "-U", "sa", "-P", "Demo1234!", "-C", "-Q", "SELECT 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  oracle:
+    image: gvenzl/oracle-xe:21-slim
+    environment:
+      ORACLE_PASSWORD: demo1234
+      APP_USER: demo
+      APP_USER_PASSWORD: demo
+    ports:
+      - "1521:1521"
+    volumes:
+      - oracle_datos:/opt/oracle/oradata
+      - ./bd-pruebas:/semilla:ro
+
+  db2:
+    image: ibmcom/db2
+    privileged: true
+    environment:
+      LICENSE: accept
+      DB2INST1_PASSWORD: demo1234
+      DBNAME: demo
+    ports:
+      - "50000:50000"
+    volumes:
+      - db2_datos:/database
+      - ./bd-pruebas:/semilla:ro
+
+volumes:
+  postgres_datos:
+  mariadb_datos:
+  firebird_datos:
+  sqlserver_datos:
+  oracle_datos:
+  db2_datos:

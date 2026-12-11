@@ -1,4 +1,4 @@
-"""Tests del dominio: tipos, entidades, catálogo y las 20 acciones."""
+"""Tests del dominio: tipos, entidades, catálogo y las 21 acciones."""
 
 import pytest
 
@@ -250,7 +250,7 @@ def test_nodo_parametros_copia():
 # --- Catálogo ---
 
 
-def test_catalogo_20_acciones_en_3_grupos():
+def test_catalogo_21_acciones_en_3_grupos():
     menu = catalogo_menu()
     assert [grupo["grupo"] for grupo in menu] == [
         "Limpieza",
@@ -258,7 +258,7 @@ def test_catalogo_20_acciones_en_3_grupos():
         "Operaciones",
     ]
     acciones = [a for grupo in menu for a in grupo["acciones"]]
-    assert len(acciones) == 20
+    assert len(acciones) == 21
     for accion in acciones:
         assert accion["num_entradas"] in (1, 2)
         for parametro in accion["parametros"]:

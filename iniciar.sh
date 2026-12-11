@@ -41,7 +41,7 @@ if [ ! -x ".venv/bin/python" ]; then
 fi
 
 echo "Instalando ETLMaster y sus dependencias..."
-.venv/bin/python -m pip install .
+.venv/bin/python -m pip install ".[todas-bd]"
 
 echo "Arrancando ETLMaster en $URL"
 echo "Para detenerlo, pulsa Ctrl+C en esta ventana."

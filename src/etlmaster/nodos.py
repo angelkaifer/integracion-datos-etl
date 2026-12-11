@@ -243,6 +243,26 @@ _CATALOGO: tuple[dict, ...] = (
         [],
     ),
     _accion(
+        "quitar_filas_con_celdas_vacias",
+        "Limpieza",
+        "Quitar filas con celdas vacías",
+        "Quita las filas que tienen alguna celda vacía en las columnas "
+        "elegidas. Una celda está vacía si no tiene valor o solo tiene "
+        "espacios. A diferencia de «Quitar filas vacías», basta con que "
+        "falle una celda, aunque el resto de la fila tenga datos.",
+        "La fila de Ana, sin teléfono, desaparece; la de Lucía, completa, se queda.",
+        "⌫",
+        1,
+        [
+            _parametro(
+                "columnas",
+                "Columnas a comprobar",
+                "columnas",
+                ayuda="Vacío: se comprueban todas las columnas.",
+            )
+        ],
+    ),
+    _accion(
         "quitar_filas_con_errores",
         "Limpieza",
         "Quitar filas con errores",
@@ -711,6 +731,34 @@ def _quitar_filas_vacias(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
     ]
     descartadas = len(tabla.filas) - len(filas)
     avisos = (f"Se han quitado {descartadas} fila(s) vacías.",) if descartadas else ()
+    return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
+
+
+def _quitar_filas_con_celdas_vacias(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """Quita las filas con alguna celda vacía en las columnas comprobadas.
+
+    Args:
+        parametros: ``columnas`` con las columnas a comprobar; vacío o
+            ausente significa todas las columnas de la tabla.
+        entradas: lista con la única tabla de entrada.
+
+    Returns:
+        Resultado con las filas completas particionadas por tipo, sin
+        filas de error propias y con las eliminadas contadas en
+        ``descartadas`` y avisadas en lenguaje llano.
+
+    Raises:
+        ValueError: si alguna columna pedida no existe en la tabla.
+    """
+    tabla = entradas[0]
+    nombres = _lista_columnas(tabla, parametros.get("columnas"), "columnas a comprobar")
+    if not nombres:
+        nombres = tabla.nombres()
+    filas = [
+        fila for fila in tabla.filas if all(not es_vacio(fila.get(nombre)) for nombre in nombres)
+    ]
+    descartadas = len(tabla.filas) - len(filas)
+    avisos = (f"Se han quitado {descartadas} fila(s) con celdas vacías.",) if descartadas else ()
     return particionar(tabla.con_filas(filas), avisos=avisos, descartadas=descartadas)
 
 
@@ -1419,6 +1467,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "minusculas": lambda p, e: _cambiar_caso(p, e, mayusculas=False),
     "quitar_duplicados": _quitar_duplicados,
     "quitar_filas_vacias": _quitar_filas_vacias,
+    "quitar_filas_con_celdas_vacias": _quitar_filas_con_celdas_vacias,
     "quitar_filas_con_errores": _quitar_filas_con_errores,
     "cambiar_tipo": _cambiar_tipo,
     "rellenar_vacios": _rellenar_vacios,

@@ -66,7 +66,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo Instalando ETLMaster y sus dependencias...
-".venv\Scripts\python.exe" -m pip install .
+".venv\Scripts\python.exe" -m pip install ".[todas-bd]"
 if errorlevel 1 (
     echo La instalacion ha fallado. Revisa el mensaje de arriba:
     echo lo habitual es que falte conexion a internet para descargar paquetes.

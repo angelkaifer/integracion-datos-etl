@@ -10,8 +10,11 @@ ves lo has subido tú.
 
 ## El flujo, en 4 etapas
 
-1. **Llegada de datos.** Subes tus archivos (CSV, JSON o Excel `.xlsx`) tal
-   cual vienen. Aquí no se limpia nada: cada fila se guarda en bruto, con sus
+1. **Llegada de datos.** Traes tus datos tal cual vienen: archivos (CSV,
+   JSON o Excel `.xlsx`), una tabla de una de las 10 bases de datos
+   (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM Db2,
+   Firebird, Access y SAP ASE), una API web, la dirección web de un
+   archivo o una hoja de Google Sheets. Aquí no se limpia nada: cada fila se guarda en bruto, con sus
    espacios, sus fechas raras y sus errores. Solo se detectan los tipos de
    cada columna y se avisa, a modo de resumen, de los valores que no encajan
    (por ejemplo un importe que dice «NO ES UN NÚMERO»). Si subes dos veces el
@@ -94,13 +97,15 @@ Orden sugerido para una primera prueba:
 6. En informes, añade un informe sobre esa salida (por ejemplo, ventas por
    canal sumando el importe) y exporta una copia.
 
-## Estado de la versión 0.1
+## Estado de la versión 0.2
 
 Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 
 **Incluye**
 
-- Proyectos locales, con fuentes desde archivos CSV, JSON y Excel.
+- Proyectos locales, con fuentes desde archivos CSV, JSON y Excel, bases
+  de datos (las 10), API web, dirección web de un archivo y Google Sheets.
+  Kit de servidores de prueba en `docker-compose.bd.yml` y `bd-pruebas/`.
 - Carga en bruto con detección de tipos, aviso de valores que no encajan,
   rechazo de duplicados e historial de cargas por fuente.
 - Lienzo de nodos con acciones de limpieza, uniones y operaciones, salida
@@ -112,9 +117,6 @@ Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 
 **Todavía no incluye**
 
-- Fuentes desde base de datos, API web, dirección web o Google Sheets: las
-  tarjetas se ven en la etapa de llegada, marcadas como «llega en una versión
-  siguiente», pero no funcionan aún.
 - Exportar el resultado a una base de datos (solo a archivo).
 - R en tiempo de ejecución.
 - Programación automática de cargas o ejecuciones.

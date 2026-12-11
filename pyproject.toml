@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.1.0"
+version = "0.2.0"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,13 +19,41 @@ dependencies = [
     "openpyxl>=3.1",
     "python-multipart>=0.0.9",
     "psycopg[binary]>=3.2",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
+# Controladores de bases de datos: solo se instala el que se usa.
+# PostgreSQL (psycopg) va en la instalación base; el resto son extras.
+mysql = [
+    "pymysql>=1.1",
+]
+oracle = [
+    "oracledb>=2.0",
+]
+sqlserver = [
+    # SQL Server, Access y SAP ASE van por ODBC (pyodbc) y necesitan
+    # además el controlador ODBC del fabricante instalado en el sistema.
+    "pyodbc>=5.0",
+]
+db2 = [
+    "ibm-db-sa>=0.4",
+]
+firebird = [
+    # Firebird no tiene dialecto en el núcleo de SQLAlchemy 2.x: va
+    # por el paquete externo sqlalchemy-firebird (con firebird-driver).
+    "sqlalchemy-firebird>=2.0",
+]
+todas-bd = [
+    "pymysql>=1.1",
+    "oracledb>=2.0",
+    "pyodbc>=5.0",
+    "ibm-db-sa>=0.4",
+    "sqlalchemy-firebird>=2.0",
+]
 dev = [
     "pytest>=8.3",
     "ruff>=0.6",
-    "httpx>=0.27",
 ]
 
 [project.scripts]

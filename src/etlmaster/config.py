@@ -24,6 +24,15 @@ class Config(BaseSettings):
             (``ETLMASTER_RETENCION_CARGAS``); 0 conserva todas, que es el
             valor por defecto, y N conserva las N más recientes purgando
             las antiguas al recargar.
+        google_client_id: cliente OAuth «Desktop application» de Google
+            (``ETLMASTER_GOOGLE_CLIENT_ID``); vacío = Sheets sin configurar.
+        google_client_secret: secreto de ese cliente
+            (``ETLMASTER_GOOGLE_CLIENT_SECRET``); solo en .env.
+        google_token_path: dónde se guarda el token de Google; por defecto
+            ``~/.etlmaster/google_token.json`` con permisos 0600.
+        fuente_api_clave: clave para APIs web que la piden
+            (``ETLMASTER_FUENTE_API_CLAVE``); solo en .env, nunca en la
+            base de datos.
     """
 
     model_config = SettingsConfigDict(env_prefix="ETLMASTER_", extra="ignore")
@@ -32,6 +41,10 @@ class Config(BaseSettings):
     puerto: int = 8103
     host: str = "127.0.0.1"
     retencion_cargas: int = Field(default=0, ge=0)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_token_path: str = ""
+    fuente_api_clave: str = ""
 
 
 def obtener_config() -> Config:

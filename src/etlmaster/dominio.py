@@ -33,6 +33,7 @@ __all__ = [
 ]
 
 TIPOS_ARCHIVO = ("csv", "json", "xlsx")
+TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets")
 TIPOS_NODO = ("fuente", "accion", "salida")
 SALIDAS_CONEXION = ("correcta", "error")
 MEDIDAS_INFORME = ("contar", "sumar")
@@ -49,6 +50,12 @@ class Proyecto:
             id: identificador único.
             nombre: nombre visible, no vacío.
             creado_en: marca de tiempo UTC con zona horaria.
+            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
+                ``sheets``.
+            identidad: clave de duplicados del origen; vacía en archivos,
+                que se comparan por nombre y huella.
+            detalle: datos no secretos de la conexión (tipo de base de
+                datos, servidor, tabla, dirección, hoja y pestaña).
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -96,7 +103,14 @@ class Proyecto:
 
 
 class Fuente:
-    """Archivo traído tal cual: nombre, huella y columnas detectadas."""
+    """Datos traídos tal cual: origen, identidad, huella y columnas.
+
+    El origen puede ser un archivo subido, una tabla de base de datos, una
+    API web, la dirección web de un archivo o una hoja de Google Sheets.
+    La identidad es la clave de duplicados de ese origen (misma conexión y
+    tabla, misma dirección, misma hoja y pestaña) y el detalle guarda solo
+    datos no secretos de la conexión: nunca contraseñas ni claves.
+    """
 
     def __init__(
         self,
@@ -107,6 +121,9 @@ class Fuente:
         huella_sha256: str,
         columnas: tuple[Columna, ...],
         creado_en: datetime,
+        origen: str = "archivo",
+        identidad: str = "",
+        detalle: dict | None = None,
     ) -> None:
         """Crea la fuente.
 
@@ -118,6 +135,12 @@ class Fuente:
             huella_sha256: huella del contenido, para detectar duplicados.
             columnas: columnas con su tipo detectado (solo avisa).
             creado_en: marca de tiempo UTC con zona horaria.
+            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
+                ``sheets``.
+            identidad: clave de duplicados del origen; vacía en archivos,
+                que se comparan por nombre y huella.
+            detalle: datos no secretos de la conexión (tipo de base de
+                datos, servidor, tabla, dirección, hoja y pestaña).
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -130,6 +153,9 @@ class Fuente:
         self.huella_sha256 = huella_sha256
         self.columnas = columnas
         self.creado_en = creado_en
+        self.origen = origen
+        self.identidad = identidad
+        self.detalle = detalle if detalle is not None else {}
 
     @property
     def id(self) -> str:
@@ -165,7 +191,9 @@ class Fuente:
 
     @tipo_archivo.setter
     def tipo_archivo(self, valor: str) -> None:
-        self._tipo_archivo = validar_en_opciones(valor, "tipo de archivo", TIPOS_ARCHIVO)
+        self._tipo_archivo = validar_en_opciones(
+            valor, "tipo de archivo", (*TIPOS_ARCHIVO, *TIPOS_FUENTE[1:])
+        )
 
     @property
     def huella_sha256(self) -> str:
@@ -193,6 +221,35 @@ class Fuente:
     @creado_en.setter
     def creado_en(self, valor: datetime) -> None:
         self._creado_en = validar_fecha_hora(valor, "creado_en")
+
+    @property
+    def origen(self) -> str:
+        """Origen de los datos: archivo, base_datos, api, url o sheets."""
+        return self._origen
+
+    @origen.setter
+    def origen(self, valor: str) -> None:
+        self._origen = validar_en_opciones(valor, "origen de la fuente", TIPOS_FUENTE)
+
+    @property
+    def identidad(self) -> str:
+        """Clave de duplicados del origen (sin secretos)."""
+        return self._identidad
+
+    @identidad.setter
+    def identidad(self, valor: str) -> None:
+        if not isinstance(valor, str):
+            raise TypeError(f"identidad: se esperaba un texto, recibido {type(valor).__name__}")
+        self._identidad = valor
+
+    @property
+    def detalle(self) -> dict:
+        """Datos no secretos de la conexión, como copia."""
+        return dict(self._detalle)
+
+    @detalle.setter
+    def detalle(self, valor: dict) -> None:
+        self._detalle = dict(validar_diccionario(valor, "detalle de la fuente"))
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Fuente) and self._id == otro._id
@@ -633,6 +690,12 @@ class Informe:
             campo_medida: campo a sumar; obligatorio si la medida es sumar
                 y vacío si es contar.
             creado_en: marca de tiempo UTC con zona horaria.
+            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
+                ``sheets``.
+            identidad: clave de duplicados del origen; vacía en archivos,
+                que se comparan por nombre y huella.
+            detalle: datos no secretos de la conexión (tipo de base de
+                datos, servidor, tabla, dirección, hoja y pestaña).
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.

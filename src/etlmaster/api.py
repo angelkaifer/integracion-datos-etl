@@ -15,7 +15,7 @@ from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from etlmaster import __version__
@@ -44,6 +44,39 @@ class InformeEntrada(BaseModel):
     agrupar: list[str] = Field(min_length=1, max_length=2)
     medida: str
     campo_medida: str | None = None
+
+
+class BaseDatosEntrada(BaseModel):
+    """Cuerpo de conexión a una base de datos (la contraseña no se guarda)."""
+
+    tipo: str
+    servidor: str | None = None
+    puerto: int | None = None
+    base_datos: str | None = None
+    usuario: str | None = None
+    contrasena: str | None = None
+    tabla: str | None = None
+
+
+class ApiWebEntrada(BaseModel):
+    """Cuerpo de carga desde una API web."""
+
+    direccion: str
+    pide_clave: bool = False
+
+
+class UrlEntrada(BaseModel):
+    """Cuerpo de carga desde la dirección web de un archivo."""
+
+    direccion: str
+
+
+class SheetsEntrada(BaseModel):
+    """Cuerpo de carga de una pestaña de Google Sheets."""
+
+    hoja_id: str = ""
+    direccion: str = ""
+    pestana: str = ""
 
 
 class CopiaEntrada(BaseModel):
@@ -148,6 +181,28 @@ def _respuesta_archivo(datos: bytes, nombre: str, mime: str) -> Response:
     return Response(content=datos, media_type=mime, headers={"Content-Disposition": cabecera})
 
 
+def _pagina_google(texto: str, bien: bool) -> str:
+    """Página llana de vuelta tras conectar (o no) la cuenta de Google.
+
+    Args:
+        texto: mensaje para la persona usuaria.
+        bien: si la conexión salió bien.
+
+    Returns:
+        HTML mínimo con enlace de vuelta a la aplicación.
+    """
+    color = "#15803d" if bien else "#b91c1c"
+    return (
+        '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
+        "<title>ETLMaster · Google</title></head>"
+        '<body style="font-family:system-ui,sans-serif;margin:3rem auto;'
+        'max-width:34rem;padding:0 1rem;color:#0f2233">'
+        f'<h1 style="color:{color};font-size:1.3rem">Google Sheets</h1>'
+        f"<p>{texto}</p>"
+        '<p><a href="/">Volver a ETLMaster</a></p></body></html>'
+    )
+
+
 def _servicio_por_defecto() -> Any:
     """Crea el servicio real desde la configuración del entorno.
 
@@ -231,6 +286,80 @@ def crear_app(servicio: Any = None) -> FastAPI:
         contenido = await archivo.read()
         return _a_jsonable(
             servicio.subir_fuente(proyecto_id, archivo.filename or "archivo", contenido)
+        )
+
+    @app.get("/api/bases-datos/tipos")
+    def tipos_base_datos() -> Any:
+        return _a_jsonable(servicio.tipos_base_datos())
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/base-datos/probar")
+    def probar_base_datos(proyecto_id: str, entrada: BaseDatosEntrada) -> Any:
+        servicio.detalle_proyecto(proyecto_id)
+        return _a_jsonable(servicio.probar_base_datos(entrada.model_dump()))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/base-datos", status_code=201)
+    def cargar_base_datos(proyecto_id: str, entrada: BaseDatosEntrada) -> Any:
+        return _a_jsonable(servicio.cargar_base_datos(proyecto_id, entrada.model_dump()))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/api/vista-previa")
+    def vista_previa_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
+        servicio.detalle_proyecto(proyecto_id)
+        return _a_jsonable(servicio.vista_previa_api(entrada.direccion, entrada.pide_clave))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/api", status_code=201)
+    def cargar_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
+        return _a_jsonable(servicio.cargar_api(proyecto_id, entrada.direccion, entrada.pide_clave))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/url", status_code=201)
+    def cargar_url(proyecto_id: str, entrada: UrlEntrada) -> Any:
+        return _a_jsonable(servicio.cargar_url(proyecto_id, entrada.direccion))
+
+    @app.get("/auth/google/estado")
+    def google_estado() -> Any:
+        return _a_jsonable(servicio.google_estado())
+
+    @app.get("/auth/google/login")
+    def google_login() -> Any:
+        return RedirectResponse(servicio.google_url_login())
+
+    @app.get("/auth/google/callback", response_class=HTMLResponse)
+    def google_callback(code: str = "", state: str = "", error: str = "") -> Any:
+        if error:
+            texto = "Google no ha conectado la cuenta: " + (
+                "has cancelado la autorización o tu cuenta no está en la "
+                "lista de usuarios de prueba de la aplicación."
+                if error == "access_denied"
+                else error
+            )
+            return HTMLResponse(_pagina_google(texto, False), status_code=400)
+        try:
+            resultado = servicio.google_callback(code, state)
+        except ValueError as fallo:
+            return HTMLResponse(_pagina_google(str(fallo), False), status_code=400)
+        return HTMLResponse(
+            _pagina_google(
+                f"Cuenta conectada: {resultado.get('correo') or ''}. "
+                "Ya puedes volver a ETLMaster y cargar tus hojas.",
+                True,
+            )
+        )
+
+    @app.post("/auth/google/desconectar")
+    def google_desconectar() -> Any:
+        return _a_jsonable(servicio.google_desconectar())
+
+    @app.get("/api/google/hojas")
+    def google_hojas() -> Any:
+        return _a_jsonable(servicio.google_hojas())
+
+    @app.get("/api/google/hojas/{hoja_id}/pestanas")
+    def google_pestanas(hoja_id: str) -> Any:
+        return _a_jsonable(servicio.google_pestanas(hoja_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/fuentes/sheets", status_code=201)
+    def cargar_sheets(proyecto_id: str, entrada: SheetsEntrada) -> Any:
+        return _a_jsonable(
+            servicio.cargar_sheets(proyecto_id, entrada.hoja_id, entrada.direccion, entrada.pestana)
         )
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/recargar")

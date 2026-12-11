@@ -80,6 +80,9 @@ tabla_fuentes = TablaSql(
     Column("huella_sha256", String, nullable=False),
     Column("columnas_json", Text, nullable=False),
     Column("creado_en", String, nullable=False),
+    Column("origen", String, nullable=False, server_default="archivo"),
+    Column("identidad", String, nullable=False, server_default=""),
+    Column("detalle_json", Text, nullable=False, server_default="{}"),
 )
 
 tabla_cargas = TablaSql(
@@ -335,6 +338,9 @@ def _fuente_de_fila(fila: Any) -> Fuente:
         huella_sha256=fila.huella_sha256,
         columnas=_columnas_de_json(fila.columnas_json),
         creado_en=_fecha_de_texto(fila.creado_en),
+        origen=getattr(fila, "origen", None) or "archivo",
+        identidad=getattr(fila, "identidad", None) or "",
+        detalle=json.loads(getattr(fila, "detalle_json", None) or "{}"),
     )
 
 
@@ -454,6 +460,30 @@ def _copia_de_fila(fila: Any) -> CopiaInforme:
     )
 
 
+def _columnas_que_faltan(motor: Engine) -> None:
+    """Añade a bases creadas por la 0.1 las columnas nuevas de fuentes.
+
+    Args:
+        motor: motor de SQLAlchemy ya configurado.
+    """
+    from sqlalchemy import inspect as inspeccionar
+    from sqlalchemy import text as texto_sql
+
+    inspector = inspeccionar(motor)
+    if "fuentes" not in inspector.get_table_names():
+        return
+    existentes = {columna["name"] for columna in inspector.get_columns("fuentes")}
+    nuevas = {
+        "origen": "VARCHAR NOT NULL DEFAULT 'archivo'",
+        "identidad": "VARCHAR NOT NULL DEFAULT ''",
+        "detalle_json": "TEXT NOT NULL DEFAULT '{}'",
+    }
+    with motor.begin() as conexion:
+        for nombre, definicion in nuevas.items():
+            if nombre not in existentes:
+                conexion.execute(texto_sql(f"ALTER TABLE fuentes ADD COLUMN {nombre} {definicion}"))
+
+
 class RepositorioSql:
     """Repositorio de ETLMaster sobre SQLAlchemy Core (SQLite o Postgres).
 
@@ -468,6 +498,7 @@ class RepositorioSql:
             motor: motor de SQLAlchemy ya configurado.
         """
         self.motor = motor
+        _columnas_que_faltan(motor)
         metadatos.create_all(motor)
 
     def cerrar(self) -> None:
@@ -555,6 +586,9 @@ class RepositorioSql:
             "huella_sha256": fuente.huella_sha256,
             "columnas_json": _columnas_a_json(tuple(fuente.columnas)),
             "creado_en": _fecha_a_texto(fuente.creado_en),
+            "origen": fuente.origen,
+            "identidad": fuente.identidad,
+            "detalle_json": json.dumps(fuente.detalle, ensure_ascii=False),
         }
         with self.motor.begin() as conexion:
             existe = conexion.execute(

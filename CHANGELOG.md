@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.2.0] - 2026-12-11
+
+Llegada completa: ya no solo archivos. Todo lo nuevo carga en bruto, con
+aviso resumen de tipos e historial de cargas, y rechaza duplicados.
+
+### Añadido
+
+- Bases de datos (10): PostgreSQL, MySQL, MariaDB, SQLite, SQL Server,
+  Oracle, IBM Db2, Firebird, Access y SAP ASE. Probar conexión, listar
+  tablas y cargar una tabla tal cual. La contraseña nunca se guarda.
+  Controladores como extras opcionales; Docker y el lanzador los instalan
+  todos. Kit de servidores de prueba en `docker-compose.bd.yml` y
+  `bd-pruebas/`.
+- API web guiada: dirección del servicio, vista previa y clave opcional
+  leída de `ETLMASTER_FUENTE_API_CLAVE` en el .env.
+- Dirección web de un archivo: enlace directo a un CSV o JSON publicado,
+  con autodetección de formato.
+- Google Sheets con OAuth 2.0 (PKCE): conectar cuenta, «Mis hojas» o
+  pegar dirección, elegir pestaña; el nombre guardado es el título real.
+- Nodo de limpieza «Quitar filas con celdas vacías», distinto de «Quitar
+  filas vacías»: retira las filas con al menos una celda vacía en las
+  columnas comprobadas.
+
 ## [0.1.0] - 2026-12-11
 
 Primera versión usable. La aplicación arranca vacía; los datos de ejemplo de

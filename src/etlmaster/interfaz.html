@@ -94,6 +94,23 @@ ul.limpia{list-style:none;padding:0;margin:.4rem 0}
 ul.limpia li{padding:.35rem 0;border-bottom:1px solid var(--linea)}
 ul.limpia li:last-child{border-bottom:0}
 
+/* Tarjetas de fuentes de la llegada */
+.rejilla-fuentes{align-items:start}
+details.tarjeta.fuente-tarjeta{margin:0}
+details.tarjeta.fuente-tarjeta>summary{cursor:pointer;color:var(--tinta);
+  font-weight:400;list-style-position:outside}
+details.tarjeta.fuente-tarjeta>summary h2{display:inline;margin:0}
+details.tarjeta.fuente-tarjeta>summary .descripcion-fuente{display:block;
+  color:var(--tinta-suave);margin-top:.2rem}
+details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
+.fuente-tarjeta input[type=text],.fuente-tarjeta input[type=url],
+.fuente-tarjeta input[type=number],.fuente-tarjeta input[type=password],
+.fuente-tarjeta select{width:100%}
+.fuente-tarjeta .casilla label{display:flex;gap:.5rem;align-items:center;font-weight:600}
+.fuente-tarjeta a.boton{display:inline-block;text-decoration:none}
+.tabla-pequena{max-height:260px;margin-top:.6rem;font-size:.88rem}
+.origen-fuente{overflow-wrap:anywhere}
+
 /* Lienzo */
 .lienzo-zona{display:grid;grid-template-columns:250px 1fr;gap:1rem;align-items:start}
 .menu-lateral{background:var(--superficie);border:1px solid var(--linea);
@@ -227,11 +244,14 @@ table.asignaciones select,table.asignaciones input{width:100%}
   <!-- 1 · Llegada -->
   <section class="etapa" id="etapa-llegada">
     <h1>1 · Llegada de datos</h1>
-    <p class="suave">Trae tus archivos tal cual vienen; aquí no se limpia nada.
-      El trabajo se hace después, en el lienzo.</p>
-    <div class="rejilla">
-      <div class="tarjeta">
-        <h2>Archivo</h2>
+    <p class="suave">Trae tus datos tal cual vienen, desde donde estén; aquí no se
+      limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para
+      desplegarla.</p>
+    <div class="rejilla rejilla-fuentes">
+      <details class="tarjeta fuente-tarjeta" open>
+        <summary><h2>Archivo</h2>
+          <span class="descripcion-fuente">Un archivo de tu equipo: CSV, JSON o Excel.</span>
+        </summary>
         <p>Sube un archivo CSV, JSON o Excel (.xlsx). Se guarda tal cual, con todas
           sus filas, y queda en el historial de cargas.</p>
         <form id="formulario-subida">
@@ -242,15 +262,166 @@ table.asignaciones select,table.asignaciones input{width:100%}
           <button type="submit" class="boton">Subir archivo</button>
           <div class="mensaje" id="mensaje-subida" role="status"></div>
         </form>
-      </div>
-      <div class="tarjeta cerrada"><h2>Base de datos</h2>
-        <p class="pronto">Llega en una versión siguiente.</p></div>
-      <div class="tarjeta cerrada"><h2>API web</h2>
-        <p class="pronto">Llega en una versión siguiente.</p></div>
-      <div class="tarjeta cerrada"><h2>Dirección web</h2>
-        <p class="pronto">Llega en una versión siguiente.</p></div>
-      <div class="tarjeta cerrada"><h2>Google Sheets</h2>
-        <p class="pronto">Llega en una versión siguiente.</p></div>
+      </details>
+      <details class="tarjeta fuente-tarjeta" id="tarjeta-base-datos">
+        <summary><h2>Base de datos</h2>
+          <span class="descripcion-fuente">Una tabla de una base de datos, en tu equipo
+            o en un servidor.</span>
+        </summary>
+        <p>Conecta con la base de datos, prueba la conexión y elige la tabla que
+          quieres traer. Se carga tal cual, con todas sus filas.</p>
+        <form id="formulario-base-datos">
+          <div class="campo">
+            <label for="bd-tipo">Tipo de base de datos</label>
+            <select id="bd-tipo">
+              <option value="">Elige el tipo de base de datos…</option>
+            </select>
+          </div>
+          <div id="bd-campos" hidden>
+            <div class="campo" id="bd-archivo-envoltura" hidden>
+              <label for="bd-archivo">Ruta del archivo</label>
+              <input type="text" id="bd-archivo"
+                placeholder="Por ejemplo: C:\datos\ventas.db">
+              <p class="ayuda">La ruta completa del archivo de la base de datos
+                en el equipo donde funciona ETLMaster.</p>
+            </div>
+            <div id="bd-servidor-envoltura" hidden>
+              <div class="campo">
+                <label for="bd-servidor">Servidor</label>
+                <input type="text" id="bd-servidor"
+                  placeholder="Por ejemplo: localhost">
+              </div>
+              <div class="campo">
+                <label for="bd-puerto">Puerto</label>
+                <input type="number" id="bd-puerto" min="1" max="65535">
+                <p class="ayuda">Ya viene puesto el habitual de este tipo de base
+                  de datos; cámbialo solo si el tuyo usa otro.</p>
+              </div>
+              <div class="campo">
+                <label for="bd-nombre">Base de datos</label>
+                <input type="text" id="bd-nombre"
+                  placeholder="El nombre de la base de datos">
+              </div>
+              <div class="campo">
+                <label for="bd-usuario">Usuario</label>
+                <input type="text" id="bd-usuario" autocomplete="username">
+              </div>
+              <div class="campo">
+                <label for="bd-contrasena">Contraseña</label>
+                <input type="password" id="bd-contrasena" autocomplete="current-password">
+                <p class="ayuda">La contraseña no se guarda: solo se usa para conectar.</p>
+              </div>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="bd-tabla">Tabla a cargar</label>
+            <select id="bd-tabla" disabled>
+              <option value="">Primero prueba la conexión</option>
+            </select>
+          </div>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="bd-probar">
+              Probar conexión</button>
+            <button type="submit" class="boton" id="bd-cargar" disabled>
+              Cargar tabla</button>
+          </div>
+          <div class="mensaje" id="mensaje-base-datos" role="status"></div>
+        </form>
+      </details>
+      <details class="tarjeta fuente-tarjeta">
+        <summary><h2>API web</h2>
+          <span class="descripcion-fuente">Datos que ofrece un servicio por internet.</span>
+        </summary>
+        <p>Escribe la dirección del servicio y mira una vista previa antes de
+          cargar nada. Los datos se traen tal cual vienen.</p>
+        <form id="formulario-api">
+          <div class="campo">
+            <label for="api-direccion">Dirección del servicio</label>
+            <input type="url" id="api-direccion" required
+              placeholder="https://ejemplo.com/api/ventas">
+          </div>
+          <div class="campo casilla">
+            <label for="api-pide-clave">
+              <input type="checkbox" id="api-pide-clave">
+              ¿Pide contraseña o clave?</label>
+            <p class="ayuda" id="api-nota-clave-ayuda" hidden>La clave no se escribe
+              aquí: se pone en el archivo <span class="mono">.env</span> del servidor,
+              para que no quede guardada en el proyecto.</p>
+          </div>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="api-vista-previa">
+              Vista previa</button>
+            <button type="submit" class="boton">Cargar</button>
+          </div>
+          <div class="mensaje" id="mensaje-api" role="status"></div>
+          <div class="aviso-caja" id="api-nota-clave" hidden></div>
+          <div id="api-previa"></div>
+        </form>
+      </details>
+      <details class="tarjeta fuente-tarjeta">
+        <summary><h2>Dirección web de un archivo</h2>
+          <span class="descripcion-fuente">Un enlace directo a un CSV o JSON publicado.</span>
+        </summary>
+        <p>Pega el enlace directo a un CSV o JSON publicado en internet y se
+          descarga tal cual, con todas sus filas.</p>
+        <form id="formulario-url">
+          <div class="campo">
+            <label for="url-direccion">Dirección del archivo</label>
+            <input type="url" id="url-direccion" required
+              placeholder="https://ejemplo.com/datos/ventas.csv">
+          </div>
+          <button type="submit" class="boton">Cargar</button>
+          <div class="mensaje" id="mensaje-url" role="status"></div>
+        </form>
+      </details>
+      <details class="tarjeta fuente-tarjeta" id="tarjeta-sheets">
+        <summary><h2>Google Sheets</h2>
+          <span class="descripcion-fuente">Una hoja de cálculo de tu cuenta de Google.</span>
+        </summary>
+        <p>Elige una de tus hojas de Google Sheets, o pega su dirección, y trae
+          la pestaña que quieras tal cual está.</p>
+        <p class="suave" id="sheets-comprobando">Comprobando la conexión con Google…</p>
+        <div id="sheets-sin-configurar" hidden>
+          <div class="aviso-caja">Faltan las credenciales de Google en el archivo
+            <span class="mono">.env</span> del servidor. Hasta que se pongan ahí, no se
+            puede conectar ninguna cuenta de Google.</div>
+        </div>
+        <div id="sheets-sin-conectar" hidden>
+          <p>Todavía no has conectado tu cuenta de Google.</p>
+          <div class="fila-botones">
+            <a class="boton" href="/auth/google/login">Conectar cuenta de Google</a>
+          </div>
+        </div>
+        <div id="sheets-conectado" hidden>
+          <p>Cuenta conectada: <strong id="sheets-correo"></strong></p>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="sheets-desconectar">
+              Desconectar</button>
+          </div>
+          <form id="formulario-sheets">
+            <div class="campo">
+              <label for="sheets-hoja">Mis hojas</label>
+              <select id="sheets-hoja">
+                <option value="">Elige una de tus hojas…</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="sheets-direccion">O pega la dirección de la hoja</label>
+              <input type="url" id="sheets-direccion"
+                placeholder="https://docs.google.com/spreadsheets/d/…">
+            </div>
+            <div class="campo">
+              <label for="sheets-pestana">Pestaña a cargar</label>
+              <select id="sheets-pestana" disabled>
+                <option value="">Primero elige una hoja</option>
+              </select>
+            </div>
+            <button type="submit" class="boton" id="sheets-cargar" disabled>
+              Cargar hoja</button>
+          </form>
+        </div>
+        <div class="mensaje" id="mensaje-sheets" role="status"></div>
+      </details>
     </div>
     <h2 style="margin-top:1.6rem">Fuentes de este proyecto</h2>
     <div id="lista-fuentes"></div>
@@ -432,7 +603,6 @@ table.asignaciones select,table.asignaciones input{width:100%}
     <div class="tarjeta">
       <h2>Qué viene después</h2>
       <ul>
-        <li>Fuentes nuevas: base de datos, API web, dirección web y Google Sheets.</li>
         <li>El resto del menú de acciones del lienzo.</li>
         <li>Exportar el resultado a una base de datos.</li>
         <li>Cálculos con R.</li>
@@ -487,6 +657,10 @@ const estado = {
   nodoEditando: null,
   columnasEntrada: { 0: null, 1: null },
   guardadoEn: null,
+  tiposBaseDatos: [],
+  tiposBaseDatosCargados: false,
+  baseDatosProbada: false,
+  googleEstadoCargado: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -511,6 +685,7 @@ function valorCelda(valor) {
   if (valor === null || valor === undefined || valor === "") return "—";
   if (valor === true) return "sí";
   if (valor === false) return "no";
+  if (typeof valor === "object") return JSON.stringify(valor);
   return String(valor);
 }
 function mensaje(id, texto, tipo) {
@@ -693,12 +868,35 @@ async function cargarLlegada() {
     pintarFuentes();
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 }
+const ORIGENES_FUENTE = {
+  archivo: "Archivo", base_datos: "Base de datos", api: "API web",
+  url: "Dirección web", sheets: "Google Sheets",
+};
+function etiquetaOrigen(fuente) {
+  if (fuente.origen && ORIGENES_FUENTE[fuente.origen]) return ORIGENES_FUENTE[fuente.origen];
+  if (fuente.origen) return String(fuente.origen);
+  return fuente.tipo_archivo ? "Archivo" : "Fuente";
+}
+function textoDetalleFuente(fuente) {
+  const detalle = fuente.detalle;
+  if (!detalle) return "";
+  if (typeof detalle === "string") return detalle;
+  if (typeof detalle === "object") {
+    const partes = [];
+    for (const clave of ["tipo_nombre", "tabla", "direccion", "formato", "hoja",
+      "pestana", "base_datos", "servidor", "ruta", "nombre"]) {
+      if (detalle[clave]) partes.push(String(detalle[clave]));
+    }
+    return partes.join(" · ");
+  }
+  return String(detalle);
+}
 function pintarFuentes() {
   const fuentes = (estado.proyecto && estado.proyecto.fuentes) || [];
   const zona = $("lista-fuentes");
   if (!fuentes.length) {
-    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has subido ' +
-      "ningún archivo a este proyecto. Sube el primero arriba.</p></div>";
+    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no hay fuentes ' +
+      "en este proyecto. Añade la primera arriba, desde la tarjeta que prefieras.</p></div>";
     return;
   }
   zona.innerHTML = fuentes.map((fuente) => {
@@ -715,18 +913,31 @@ function pintarFuentes() {
       "<li>" + escapar(fechaLegible(carga.fecha)) + " · " + carga.num_filas +
       " filas" + (carga.aviso_total ? " · ⚠ " + carga.aviso_total + " avisos" : "") + "</li>"
     ).join("");
+    const origen = etiquetaOrigen(fuente);
+    const detalle = textoDetalleFuente(fuente);
+    const tipoArchivo = fuente.tipo_archivo ? String(fuente.tipo_archivo) : "";
+    const etiquetas = ' <span class="etiqueta">' + escapar(origen) + "</span>" +
+      (tipoArchivo && tipoArchivo.toLowerCase() !== String(fuente.origen || "").toLowerCase() &&
+        tipoArchivo.toLowerCase() !== origen.toLowerCase()
+        ? ' <span class="etiqueta">' + escapar(tipoArchivo) + "</span>" : "");
+    const lineaOrigen = detalle
+      ? '<p class="suave origen-fuente">Origen: <strong>' + escapar(origen) +
+        "</strong> · " + escapar(detalle) + "</p>"
+      : "";
+    const esArchivo = !fuente.origen || fuente.origen === "archivo";
     return '<div class="tarjeta" data-fuente="' + escapar(fuente.id) + '">' +
-      "<h3>" + escapar(fuente.nombre) + ' <span class="etiqueta">' +
-      escapar(fuente.tipo_archivo) + "</span></h3>" +
+      "<h3>" + escapar(fuente.nombre) + etiquetas + "</h3>" + lineaOrigen +
       "<p><strong>" + fuente.num_filas + " filas cargadas tal cual</strong></p>" + aviso +
       "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
       "<h3>Historial de cargas</h3><ul class=\"limpia\">" + cargas + "</ul>" +
       '<div class="fila-botones">' +
       '<button type="button" class="boton secundario" data-ver-fuente="' + escapar(fuente.id) +
       '" data-nombre="' + escapar(fuente.nombre) + '">Ver datos</button>' +
-      '<label class="boton secundario" style="display:inline-block">Volver a cargar' +
-      '<input type="file" accept=".csv,.json,.xlsx" hidden data-recargar="' +
-      escapar(fuente.id) + '"></label>' +
+      (esArchivo
+        ? '<label class="boton secundario" style="display:inline-block">Volver a cargar' +
+          '<input type="file" accept=".csv,.json,.xlsx" hidden data-recargar="' +
+          escapar(fuente.id) + '"></label>'
+        : "") +
       '<button type="button" class="boton peligro" data-eliminar-fuente="' + escapar(fuente.id) +
       '" data-nombre="' + escapar(fuente.nombre) + '">Eliminar fuente</button></div>' +
       '<div class="mensaje" data-mensaje-fuente="' + escapar(fuente.id) + '" role="status"></div>' +
@@ -779,6 +990,324 @@ $("formulario-subida").addEventListener("submit", async (evento) => {
     mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía.", "exito");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 });
+/* ---------- 1 · Llegada: base de datos ---------- */
+function tipoBaseDatosElegido() {
+  const valor = $("bd-tipo").value;
+  return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
+}
+function invalidarPruebaBaseDatos() {
+  if (estado.baseDatosProbada) mensaje("mensaje-base-datos", "", "exito");
+  estado.baseDatosProbada = false;
+  const tablas = $("bd-tabla");
+  tablas.innerHTML = '<option value="">Primero prueba la conexión</option>';
+  tablas.disabled = true;
+  $("bd-cargar").disabled = true;
+}
+async function cargarTiposBaseDatos() {
+  if (estado.tiposBaseDatosCargados) return;
+  try {
+    const datos = await api("/api/bases-datos/tipos");
+    estado.tiposBaseDatos = datos.tipos || [];
+    estado.tiposBaseDatosCargados = true;
+    $("bd-tipo").innerHTML = '<option value="">Elige el tipo de base de datos…</option>' +
+      estado.tiposBaseDatos.map((t) => '<option value="' + escapar(t.id) + '">' +
+        escapar(t.nombre) + "</option>").join("");
+  } catch (error) { mensaje("mensaje-base-datos", error.message, "fallo"); }
+}
+$("tarjeta-base-datos").addEventListener("toggle", (evento) => {
+  if (evento.target.open) cargarTiposBaseDatos();
+});
+$("bd-tipo").addEventListener("change", () => {
+  const tipo = tipoBaseDatosElegido();
+  invalidarPruebaBaseDatos();
+  $("bd-campos").hidden = !tipo;
+  if (!tipo) return;
+  const esArchivo = Boolean(tipo.archivo);
+  $("bd-archivo-envoltura").hidden = !esArchivo;
+  $("bd-servidor-envoltura").hidden = esArchivo;
+  if (!esArchivo) $("bd-puerto").value = tipo.puerto || "";
+});
+for (const id of ["bd-archivo", "bd-servidor", "bd-puerto", "bd-nombre",
+  "bd-usuario", "bd-contrasena"]) {
+  $(id).addEventListener("input", invalidarPruebaBaseDatos);
+}
+function datosConexionBaseDatos() {
+  const tipo = tipoBaseDatosElegido();
+  if (!tipo) {
+    mensaje("mensaje-base-datos", "Elige primero el tipo de base de datos.", "fallo");
+    $("bd-tipo").focus();
+    return null;
+  }
+  if (tipo.archivo) {
+    const ruta = $("bd-archivo").value.trim();
+    if (!ruta) {
+      mensaje("mensaje-base-datos", "Escribe la ruta del archivo de la base de datos.", "fallo");
+      $("bd-archivo").focus();
+      return null;
+    }
+    return { tipo: tipo.id, servidor: "", puerto: tipo.puerto || null,
+      base_datos: ruta, usuario: "", contrasena: "" };
+  }
+  const servidor = $("bd-servidor").value.trim();
+  const nombre = $("bd-nombre").value.trim();
+  if (!servidor || !nombre) {
+    mensaje("mensaje-base-datos",
+      "Escribe el servidor y el nombre de la base de datos.", "fallo");
+    $(servidor ? "bd-nombre" : "bd-servidor").focus();
+    return null;
+  }
+  const puerto = parseInt($("bd-puerto").value, 10) || tipo.puerto || null;
+  if (puerto !== null && (puerto < 1 || puerto > 65535)) {
+    mensaje("mensaje-base-datos", "El puerto debe ser un número entre 1 y 65535.", "fallo");
+    $("bd-puerto").focus();
+    return null;
+  }
+  return { tipo: tipo.id, servidor, puerto, base_datos: nombre,
+    usuario: $("bd-usuario").value.trim(), contrasena: $("bd-contrasena").value };
+}
+$("bd-probar").addEventListener("click", async () => {
+  const datos = datosConexionBaseDatos();
+  if (!datos) return;
+  const boton = $("bd-probar");
+  boton.disabled = true;
+  try {
+    const resultado = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/fuentes/base-datos/probar", "POST", datos);
+    if (!resultado.ok) {
+      invalidarPruebaBaseDatos();
+      mensaje("mensaje-base-datos",
+        resultado.mensaje || "No se ha podido conectar con la base de datos.", "fallo");
+      return;
+    }
+    const tablas = (resultado.tablas || []).map((t) =>
+      typeof t === "object" && t !== null ? (t.nombre || "") : String(t)).filter(Boolean);
+    estado.baseDatosProbada = true;
+    const selector = $("bd-tabla");
+    if (!tablas.length) {
+      selector.innerHTML = '<option value="">No se ha encontrado ninguna tabla</option>';
+      selector.disabled = true;
+      $("bd-cargar").disabled = true;
+      mensaje("mensaje-base-datos", (resultado.mensaje ? resultado.mensaje + " " : "") +
+        "Pero no se ha encontrado ninguna tabla que cargar.", "aviso-msg");
+      return;
+    }
+    selector.innerHTML = '<option value="">Elige la tabla…</option>' + tablas.map((t) =>
+      '<option value="' + escapar(t) + '">' + escapar(t) + "</option>").join("");
+    selector.disabled = false;
+    if (tablas.length === 1) selector.value = tablas[0];
+    $("bd-cargar").disabled = !selector.value;
+    mensaje("mensaje-base-datos",
+      resultado.mensaje || "Conexión correcta. Elige la tabla que quieres cargar.", "exito");
+  } catch (error) {
+    invalidarPruebaBaseDatos();
+    mensaje("mensaje-base-datos", error.message, "fallo");
+  } finally { boton.disabled = false; }
+});
+$("bd-tabla").addEventListener("change", () => {
+  $("bd-cargar").disabled = !(estado.baseDatosProbada && $("bd-tabla").value);
+});
+$("formulario-base-datos").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const tabla = $("bd-tabla").value;
+  if (!estado.baseDatosProbada || !tabla) {
+    mensaje("mensaje-base-datos",
+      "Prueba primero la conexión y elige una tabla.", "fallo");
+    return;
+  }
+  const datos = datosConexionBaseDatos();
+  if (!datos) return;
+  const boton = $("bd-cargar");
+  boton.disabled = true;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes/base-datos", "POST", Object.assign({}, datos, { tabla }));
+    await cargarLlegada();
+    mensaje("mensaje-base-datos",
+      "Tabla «" + tabla + "» cargada correctamente, tal cual estaba.", "exito");
+  } catch (error) { mensaje("mensaje-base-datos", error.message, "fallo"); }
+  finally { boton.disabled = !(estado.baseDatosProbada && $("bd-tabla").value); }
+});
+
+/* ---------- 1 · Llegada: API web ---------- */
+$("api-pide-clave").addEventListener("change", (evento) => {
+  $("api-nota-clave-ayuda").hidden = !evento.target.checked;
+});
+function datosApi() {
+  const entrada = $("api-direccion");
+  if (!entrada.value.trim() || !entrada.checkValidity()) {
+    entrada.reportValidity();
+    return null;
+  }
+  return { direccion: entrada.value.trim(), pide_clave: $("api-pide-clave").checked };
+}
+$("api-vista-previa").addEventListener("click", async () => {
+  const datos = datosApi();
+  if (!datos) return;
+  const boton = $("api-vista-previa");
+  boton.disabled = true;
+  try {
+    const previa = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/fuentes/api/vista-previa", "POST", datos);
+    const nota = $("api-nota-clave");
+    nota.hidden = !previa.nota_clave;
+    nota.textContent = previa.nota_clave || "";
+    const filas = previa.filas || [];
+    const total = previa.total === undefined || previa.total === null
+      ? filas.length : previa.total;
+    $("api-previa").innerHTML = '<p class="suave">Primeras ' +
+      Math.min(filas.length, 5) + " filas de " + total + " en total:</p>" +
+      '<div class="tabla-envoltura tabla-pequena">' +
+      tablaHtml(previa.columnas || [], filas.slice(0, 5)) + "</div>";
+    mensaje("mensaje-api",
+      "Vista previa lista correctamente. Si es lo que buscabas, pulsa «Cargar».", "exito");
+  } catch (error) { mensaje("mensaje-api", error.message, "fallo"); }
+  finally { boton.disabled = false; }
+});
+$("formulario-api").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const datos = datosApi();
+  if (!datos) return;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes/api", "POST", datos);
+    await cargarLlegada();
+    mensaje("mensaje-api", "API web cargada correctamente, tal cual venía.", "exito");
+  } catch (error) { mensaje("mensaje-api", error.message, "fallo"); }
+});
+
+/* ---------- 1 · Llegada: dirección web de un archivo ---------- */
+$("formulario-url").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const direccion = $("url-direccion").value.trim();
+  if (!direccion) return;
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes/url", "POST", { direccion });
+    await cargarLlegada();
+    mensaje("mensaje-url",
+      "Archivo de la dirección web cargado correctamente, tal cual venía.", "exito");
+  } catch (error) { mensaje("mensaje-url", error.message, "fallo"); }
+});
+
+/* ---------- 1 · Llegada: Google Sheets ---------- */
+function reiniciarPestanasSheets(texto) {
+  const selector = $("sheets-pestana");
+  selector.innerHTML = '<option value="">' + escapar(texto || "Primero elige una hoja") +
+    "</option>";
+  selector.disabled = true;
+  $("sheets-cargar").disabled = true;
+}
+async function cargarPestanasSheets(hojaId) {
+  reiniciarPestanasSheets("Cargando las pestañas…");
+  try {
+    const datos = await api("/api/google/hojas/" + encodeURIComponent(hojaId) + "/pestanas");
+    const pestanas = (datos.pestanas || []).map((p) =>
+      typeof p === "object" && p !== null ? (p.nombre || p.titulo || "") : String(p))
+      .filter(Boolean);
+    if (!pestanas.length) {
+      reiniciarPestanasSheets("Esta hoja no tiene pestañas que cargar");
+      mensaje("mensaje-sheets",
+        "La hoja elegida no tiene pestañas que cargar.", "fallo");
+      return;
+    }
+    const selector = $("sheets-pestana");
+    selector.innerHTML = '<option value="">Elige la pestaña…</option>' + pestanas.map((p) =>
+      '<option value="' + escapar(p) + '">' + escapar(p) + "</option>").join("");
+    selector.disabled = false;
+    if (pestanas.length === 1) selector.value = pestanas[0];
+    $("sheets-cargar").disabled = !selector.value;
+    mensaje("mensaje-sheets", "Pestañas de «" + (datos.titulo || "la hoja") +
+      "» cargadas correctamente. Elige la que quieres traer.", "exito");
+  } catch (error) {
+    reiniciarPestanasSheets();
+    mensaje("mensaje-sheets", error.message, "fallo");
+  }
+}
+async function cargarHojasGoogle() {
+  try {
+    const datos = await api("/api/google/hojas");
+    const hojas = datos.hojas || [];
+    $("sheets-hoja").innerHTML = hojas.length
+      ? '<option value="">Elige una de tus hojas…</option>' + hojas.map((h) =>
+          '<option value="' + escapar(h.id) + '">' + escapar(h.titulo) + "</option>").join("")
+      : '<option value="">No se han encontrado hojas en tu cuenta</option>';
+  } catch (error) { mensaje("mensaje-sheets", error.message, "fallo"); }
+}
+async function cargarEstadoGoogle(forzar) {
+  if (estado.googleEstadoCargado && !forzar) return true;
+  try {
+    const datos = await api("/auth/google/estado");
+    estado.googleEstadoCargado = true;
+    $("sheets-comprobando").hidden = true;
+    $("sheets-sin-configurar").hidden = Boolean(datos.conectado) || datos.configurado !== false;
+    $("sheets-sin-conectar").hidden = Boolean(datos.conectado) || datos.configurado === false;
+    $("sheets-conectado").hidden = !datos.conectado;
+    if (datos.conectado) {
+      $("sheets-correo").textContent = datos.correo || "tu cuenta de Google";
+      await cargarHojasGoogle();
+    }
+    return true;
+  } catch (error) {
+    estado.googleEstadoCargado = false;
+    $("sheets-comprobando").hidden = true;
+    mensaje("mensaje-sheets", error.message, "fallo");
+    return false;
+  }
+}
+$("tarjeta-sheets").addEventListener("toggle", (evento) => {
+  if (evento.target.open) cargarEstadoGoogle(false);
+});
+$("sheets-desconectar").addEventListener("click", async () => {
+  try {
+    await api("/auth/google/desconectar", { method: "POST" });
+    $("sheets-hoja").innerHTML = '<option value="">Elige una de tus hojas…</option>';
+    $("sheets-direccion").value = "";
+    reiniciarPestanasSheets();
+    if (await cargarEstadoGoogle(true)) {
+      mensaje("mensaje-sheets", "Cuenta de Google desconectada correctamente.", "exito");
+    }
+  } catch (error) { mensaje("mensaje-sheets", error.message, "fallo"); }
+});
+$("sheets-hoja").addEventListener("change", (evento) => {
+  $("sheets-direccion").value = "";
+  if (evento.target.value) cargarPestanasSheets(evento.target.value);
+  else reiniciarPestanasSheets();
+});
+$("sheets-direccion").addEventListener("change", (evento) => {
+  const direccion = evento.target.value.trim();
+  $("sheets-hoja").value = "";
+  if (!direccion) { reiniciarPestanasSheets(); return; }
+  const coincidencia = direccion.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (!coincidencia) {
+    reiniciarPestanasSheets();
+    mensaje("mensaje-sheets", "Esa dirección no parece de una hoja de Google Sheets. " +
+      "Copia la dirección completa de la hoja desde el navegador.", "fallo");
+    return;
+  }
+  cargarPestanasSheets(coincidencia[1]);
+});
+$("sheets-pestana").addEventListener("change", () => {
+  $("sheets-cargar").disabled = !$("sheets-pestana").value;
+});
+$("formulario-sheets").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const pestana = $("sheets-pestana").value;
+  const direccion = $("sheets-direccion").value.trim();
+  const hojaId = $("sheets-hoja").value;
+  if (!pestana || (!direccion && !hojaId)) {
+    mensaje("mensaje-sheets", "Elige primero una hoja y una pestaña.", "fallo");
+    return;
+  }
+  const datos = direccion ? { direccion, pestana } : { hoja_id: hojaId, pestana };
+  try {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes/sheets", "POST", datos);
+    await cargarLlegada();
+    mensaje("mensaje-sheets",
+      "Hoja de Google Sheets cargada correctamente, tal cual estaba.", "exito");
+  } catch (error) { mensaje("mensaje-sheets", error.message, "fallo"); }
+});
+
 async function verDatosFuente(fuenteId, nombre) {
   estado.fuenteViendo = fuenteId;
   $("ver-datos-fuente").hidden = false;
@@ -931,7 +1460,9 @@ function detalleNodo(nodo) {
     const fuente = ((estado.proyecto && estado.proyecto.fuentes) || [])
       .find((f) => f.id === nodo.fuente_id);
     return fuente
-      ? escapar(fuente.tipo_archivo.toUpperCase()) + " · " + fuente.num_filas + " filas"
+      ? escapar(fuente.tipo_archivo
+          ? String(fuente.tipo_archivo).toUpperCase() : etiquetaOrigen(fuente)) +
+        " · " + fuente.num_filas + " filas"
       : "Fuente";
   }
   if (nodo.tipo === "salida") return "Salida · lista para exportar";
