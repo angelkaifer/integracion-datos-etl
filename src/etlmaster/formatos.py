@@ -116,7 +116,36 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     return str(valor)
 
 
-def _filas_csv(nombre: str, texto: str) -> list[list[str]]:
+def _delimitador_csv(texto: str) -> str:
+    """Detecta el separador de campos mirando la primera línea con contenido.
+
+    Excel en español guarda el CSV con punto y coma (la coma es el decimal),
+    así que contar solo comas rechazaría el archivo más común. Se cuentan
+    coma, punto y coma y tabulador fuera de comillas en la cabecera y gana
+    el más frecuente; en empate, la coma.
+
+    Args:
+        texto: contenido CSV ya decodificado.
+
+    Returns:
+        El separador detectado: ",", ";" o tabulador.
+    """
+    for linea in texto.splitlines():
+        if not linea.strip():
+            continue
+        conteo = {",": 0, ";": 0, "\t": 0}
+        en_comillas = False
+        for caracter in linea:
+            if caracter == '"':
+                en_comillas = not en_comillas
+            elif not en_comillas and caracter in conteo:
+                conteo[caracter] += 1
+        mejor = max(conteo, key=lambda sep: conteo[sep])
+        return mejor if conteo[mejor] > conteo[","] else ","
+    return ","
+
+
+def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str]]:
     """Parte el texto CSV en filas de campos tal cual vienen.
 
     Solo se quita un espacio tras cada coma, que es formato; el resto de
@@ -172,16 +201,16 @@ def _filas_csv(nombre: str, texto: str) -> list[list[str]]:
                 campo = "".join(partes)
                 # Lo que siga tras la comilla de cierre se conserva tal cual.
                 inicio = indice
-                while indice < total and texto[indice] not in ",\r\n":
+                while indice < total and texto[indice] not in delimitador + "\r\n":
                     indice += 1
                 campo += texto[inicio:indice]
             else:
                 inicio = indice
-                while indice < total and texto[indice] not in ",\r\n":
+                while indice < total and texto[indice] not in delimitador + "\r\n":
                     indice += 1
                 campo = texto[inicio:indice]
             campos.append(campo)
-            if indice < total and texto[indice] == ",":
+            if indice < total and texto[indice] == delimitador:
                 indice += 1
                 if indice >= total or texto[indice] in "\r\n":
                     campos.append("")
@@ -220,7 +249,9 @@ def _leer_csv(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
         ) from None
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
     # (,,,,,,) sí se conserva tal cual.
-    filas_crudas = [fila for fila in _filas_csv(nombre, texto) if fila != []]
+    filas_crudas = [
+        fila for fila in _filas_csv(nombre, texto, _delimitador_csv(texto)) if fila != []
+    ]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
     columnas = _nombres_unicos(list(filas_crudas[0]))
@@ -378,6 +409,25 @@ def _valor_texto(valor: Valor) -> str:
     return str(valor)
 
 
+def _texto_seguro_hoja(texto: str) -> str:
+    """Neutraliza un texto que Excel/LibreOffice ejecutarían como fórmula.
+
+    Una celda de texto que empieza por =, +, - o @ (o por tabulador o
+    retorno) se ejecuta al abrir el CSV/TSV en una hoja de cálculo; con
+    HYPERLINK o comandos externos es la inyección clásica al compartir el
+    archivo. Se antepone un apóstrofo, que la hoja muestra como texto.
+
+    Args:
+        texto: valor de celda ya convertido a texto.
+
+    Returns:
+        El texto tal cual, o con apóstrofo inicial si parecía fórmula.
+    """
+    if texto[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + texto
+    return texto
+
+
 def escribir_csv(tabla: "Tabla") -> bytes:
     """Escribe una tabla como CSV UTF-8 con BOM, listo para Excel.
 
@@ -390,9 +440,11 @@ def escribir_csv(tabla: "Tabla") -> bytes:
     columnas = _nombres_tabla(tabla)
     salida = io.StringIO(newline="")
     escritor = csv.writer(salida, lineterminator="\r\n")
-    escritor.writerow(columnas)
+    escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
-        escritor.writerow([_valor_texto(fila.get(columna)) for columna in columnas])
+        escritor.writerow(
+            [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
+        )
     return salida.getvalue().encode("utf-8-sig")
 
 
@@ -442,6 +494,12 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 for valor in (fila.get(columna) for columna in columnas)
             ]
         )
+    # Un texto que empieza por «=» es dato, no fórmula: openpyxl lo marcaría
+    # como fórmula ejecutable al abrirlo en Excel.
+    for fila_hoja in hoja.iter_rows(min_row=1):
+        for celda in fila_hoja:
+            if isinstance(celda.value, str) and celda.value.startswith("="):
+                celda.data_type = "s"
     for indice, columna in enumerate(columnas, start=1):
         hoja.column_dimensions[hoja.cell(row=1, column=indice).column_letter].width = min(
             max(len(columna) + 2, 12), 40
@@ -553,7 +611,9 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
     columnas = _nombres_tabla(tabla)
     salida = io.StringIO(newline="")
     escritor = csv.writer(salida, delimiter="\t", lineterminator="\r\n")
-    escritor.writerow(columnas)
+    escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
-        escritor.writerow([_valor_texto(fila.get(columna)) for columna in columnas])
+        escritor.writerow(
+            [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
+        )
     return salida.getvalue().encode("utf-8")

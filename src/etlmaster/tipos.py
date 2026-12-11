@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, time
+from functools import lru_cache
 
 from .validaciones import validar_en_opciones, validar_texto
 
@@ -208,7 +209,7 @@ def es_vacio(valor: object) -> bool:
     Returns:
         ``True`` si está vacío.
     """
-    return valor is None or (isinstance(valor, str) and not valor.strip())
+    return valor is None or (isinstance(valor, str) and (not valor or valor.isspace()))
 
 
 def _fecha_valida(texto: str) -> date | None:
@@ -253,6 +254,12 @@ def _hora_valida(texto: str) -> time | None:
         return None
 
 
+@lru_cache(maxsize=65536)
+def _clasificar_texto(texto_original: str) -> str:
+    """Clasifica un texto con caché: en una tabla los valores se repiten."""
+    return _clasificar_valor_sin_cache(texto_original)
+
+
 def clasificar_valor(valor: Valor) -> str:
     """Tipo más específico de un valor no vacío.
 
@@ -264,6 +271,13 @@ def clasificar_valor(valor: Valor) -> str:
         «45,99» y «1.250,50» son ``numero``; «juan@email» es ``texto``;
         una fecha imposible («32/13/2026») es ``texto``.
     """
+    if isinstance(valor, str):
+        return _clasificar_texto(valor)
+    return _clasificar_valor_sin_cache(valor)
+
+
+def _clasificar_valor_sin_cache(valor: Valor) -> str:
+    """Clasificación completa sin caché (ver ``clasificar_valor``)."""
     if isinstance(valor, bool):
         return "si_no"
     if isinstance(valor, int):
@@ -316,7 +330,8 @@ def encaja(valor: Valor, tipo: str) -> bool:
     Raises:
         ValueError: si el tipo no existe.
     """
-    validar_en_opciones(tipo, "tipo de columna", TIPOS)
+    if tipo not in TIPOS:
+        validar_en_opciones(tipo, "tipo de columna", TIPOS)
     if es_vacio(valor) or tipo == "texto":
         return True
     clasificado = clasificar_valor(valor)

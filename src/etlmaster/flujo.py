@@ -22,6 +22,7 @@ class ResultadoNodo(ResultadoAccion):
         avisos: tuple[str, ...] = (),
         descartadas: int = 0,
         nodo_id: str | None = None,
+        errores_previos: int = 0,
     ) -> None:
         """Crea el resultado del nodo.
 
@@ -31,9 +32,17 @@ class ResultadoNodo(ResultadoAccion):
             avisos: avisos en lenguaje llano.
             descartadas: filas descartadas a propósito.
             nodo_id: nodo que produjo el resultado.
+            errores_previos: filas apartadas en la salida de error de
+                nodos anteriores que no han llegado hasta aquí.
         """
         super().__init__(tabla, filas_error, avisos, descartadas)
         self._nodo_id = nodo_id
+        self._errores_previos = errores_previos
+
+    @property
+    def errores_previos(self) -> int:
+        """Filas apartadas en error antes de llegar a este nodo."""
+        return self._errores_previos
 
     @property
     def nodo_id(self) -> str | None:
@@ -46,7 +55,9 @@ class ResultadoNodo(ResultadoAccion):
         return self._tabla.columnas
 
     @classmethod
-    def desde_resultado(cls, resultado: ResultadoAccion, nodo_id: str) -> "ResultadoNodo":
+    def desde_resultado(
+        cls, resultado: ResultadoAccion, nodo_id: str, errores_previos: int = 0
+    ) -> "ResultadoNodo":
         """Envuelve el resultado de una acción como resultado de nodo.
 
         Args:
@@ -62,6 +73,7 @@ class ResultadoNodo(ResultadoAccion):
             resultado.avisos,
             resultado.descartadas,
             nodo_id,
+            errores_previos,
         )
 
 
@@ -328,11 +340,23 @@ def ejecutar_flujo(
                     previo.avisos,
                     previo.descartadas,
                     nodo.id,
+                    previo.errores_previos,
                 )
             else:
-                resultados[nodo.id] = ResultadoNodo(entradas[0], (), previo.avisos, 0, nodo.id)
+                resultados[nodo.id] = ResultadoNodo(
+                    entradas[0], (), previo.avisos, 0, nodo.id, previo.errores_previos
+                )
             continue
 
+        # Las filas apartadas en error en nodos anteriores no llegan aquí:
+        # se cuentan para avisar en la vista previa, no se pierden en silencio.
+        errores_previos = 0
+        for puerto in range(admitidas):
+            conexion = conexiones_entrada[puerto]
+            previo = resultados[conexion.origen_id]
+            errores_previos += previo.errores_previos
+            if conexion.salida == "correcta":
+                errores_previos += len(previo.filas_error)
         resultado = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
-        resultados[nodo.id] = ResultadoNodo.desde_resultado(resultado, nodo.id)
+        resultados[nodo.id] = ResultadoNodo.desde_resultado(resultado, nodo.id, errores_previos)
     return resultados

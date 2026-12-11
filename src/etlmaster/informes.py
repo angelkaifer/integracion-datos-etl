@@ -180,7 +180,13 @@ def _calcular_grupo(
         valores = _valores_campo(filas, campo_medida)
         if not valores:
             return None, 0
-        return (valores[0] if medida == "primero" else valores[-1]), 0
+        elegido = valores[0] if medida == "primero" else valores[-1]
+        # La columna calculada declara el tipo del campo: el valor sale
+        # convertido a ese tipo, igual que mínimo/máximo.
+        try:
+            return convertir(elegido, tipo_campo), 0
+        except ValueError:
+            return elegido, 1
     if medida in ("minimo", "maximo"):
         return _minimo_maximo(filas, campo_medida, tipo_campo, medida)
 

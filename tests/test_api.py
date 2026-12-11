@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from etlmaster import __version__
 from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
 from etlmaster.persistencia import crear_repositorio
@@ -107,7 +108,7 @@ def test_salud_e_interfaz(cliente):
     """La salud responde ok y la raíz sirve la página única."""
     respuesta = cliente.get("/api/salud")
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"estado": "ok", "version": "0.7.0"}
+    assert respuesta.json() == {"estado": "ok", "version": __version__}
 
     raiz = cliente.get("/")
     assert raiz.status_code == 200
@@ -368,5 +369,5 @@ def test_configuracion(cliente):
     respuesta = cliente.get("/api/configuracion")
     assert respuesta.status_code == 200
     datos = respuesta.json()
-    assert datos["version"] == "0.7.0"
+    assert datos["version"] == __version__
     assert datos["retencion_cargas"] == 0

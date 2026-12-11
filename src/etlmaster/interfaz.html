@@ -1352,12 +1352,14 @@ function pintarFuentes() {
       const datos = new FormData();
       datos.append("archivo", entrada.files[0]);
       try {
-        await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes/" +
-          encodeURIComponent(entrada.dataset.recargar) + "/recargar",
+        const recargada = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/fuentes/" + encodeURIComponent(entrada.dataset.recargar) + "/recargar",
           { method: "POST", body: datos });
         await cargarLlegada();
         mensaje("mensaje-subida", "Archivo vuelto a cargar correctamente: " +
-          "la carga nueva queda en el historial y la anterior se conserva.", "exito");
+          "la carga nueva queda en el historial y la anterior se conserva." +
+          (recargada.aviso_esquema ? " " + recargada.aviso_esquema : ""),
+          recargada.aviso_esquema ? "aviso-msg" : "exito");
       } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
       entrada.value = "";
     }));

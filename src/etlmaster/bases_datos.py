@@ -1597,6 +1597,28 @@ def escribir_tabla_bd(
         }
         for fila in filas
     ]
+    if modo == "actualizar":
+        # Con la clave repetida, la última fila pisaría a las anteriores en
+        # destino y el conteo mentiría; con la clave vacía no hay fila de
+        # destino que corresponda. Se avisa antes de escribir nada.
+        vistas: set[tuple] = set()
+        for fila in filas_preparadas:
+            valores_clave = tuple(fila[columna] for columna in clave)
+            if any(valor is None or valor == "" for valor in valores_clave):
+                raise ValueError(
+                    "Hay filas con la clave vacía y no se puede saber qué "
+                    "fila de destino actualizar. Completa la clave en el "
+                    "lienzo o quita esas filas; no se ha escrito nada."
+                )
+            if valores_clave in vistas:
+                raise ValueError(
+                    "La clave se repite en las filas a exportar: al "
+                    "actualizar, una fila pisaría a la otra en destino. "
+                    "Quita los repetidos en el lienzo (por ejemplo con "
+                    "«Quitar repetidos») o elige otra clave; no se ha "
+                    "escrito nada."
+                )
+            vistas.add(valores_clave)
     servidor = datos_conexion.get("servidor")
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")

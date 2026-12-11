@@ -5,6 +5,46 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.2] - 2026-12-11
+
+Auditoría completa de todas las funcionalidades y optimización medida
+con 100.000 filas. Detalle en el documento de auditoría de la entrega.
+
+### Corregido
+
+- Exportar CSV/TSV/XLSX ya no convierte un texto que empieza por «=»,
+  «+», «-» o «@» en fórmula ejecutable al abrirlo en Excel/LibreOffice.
+- El CSV con punto y coma (el que guarda Excel en español) y el de
+  tabulador se leen detectando el separador en la cabecera.
+- Un lienzo mal formado (nodo incompleto, parámetros que no son un
+  objeto, posición no numérica o NaN) devuelve un error en lenguaje
+  llano, nunca un 500.
+- Actualizar por clave al exportar a base de datos avisa antes de
+  escribir si la clave se repite o viene vacía en las filas a exportar.
+- La vista previa de un nodo avisa de las filas apartadas en la salida
+  de error de nodos anteriores que no han llegado hasta él.
+- Recargar una fuente con columnas distintas avisa de que el esquema
+  ha cambiado y de revisar lienzo e informes.
+- Las medidas «primer valor» y «último valor» salen convertidas al
+  tipo declarado de la columna, como mínimo y máximo.
+- Las rutas inexistentes responden en lenguaje llano.
+
+### Optimizado
+
+- «Ver datos» pagina en SQL: ver 100 filas de 100.000 pasa de ~1,2 s a
+  ~0,04 s.
+- La tabla en bruto y el aviso de tipos de cada carga se calculan una
+  vez y se reutilizan (la carga es inmutable): el detalle del proyecto
+  pasa de ~2 s a instantáneo con 100.000 filas.
+- Guardar el lienzo sin cambios ejecutables (mover o renombrar un
+  nodo) ya no re-ejecuta el flujo: de ~3,3 s a ~0,01 s.
+- El dashboard ejecuta el flujo una sola vez para salidas e informes:
+  de ~11,4 s a ~2,5 s con 100.000 filas y tres informes.
+- Clasificación de valores con caché y análisis de sugerencias en una
+  pasada: la vista previa de un nodo sobre 100.000 filas pasa de
+  ~3,9 s a ~2,5 s.
+- SQLite en modo WAL con synchronous NORMAL para cargas grandes.
+
 ## [0.7.1] - 2026-12-11
 
 SQL Server y Oracle probados contra servidor real, y dos fallos que esa

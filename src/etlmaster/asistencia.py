@@ -62,20 +62,20 @@ def _analizar(tabla: Tabla, filas_error: tuple) -> dict:
             errores[columna] += 1
             if ejemplo_error is None:
                 ejemplo_error = (columna, error.fila.get(columna))
+    nombres = tabla.nombres()
+    vistas: set[tuple] = set()
+    duplicadas = 0
     for fila in filas:
         for columna in tabla.columnas:
             valor = fila.get(columna.nombre)
             if es_vacio(valor):
                 vacios[columna.nombre] += 1
-            elif isinstance(valor, str):
-                if valor != valor.strip():
+            elif isinstance(valor, str) and (" " in valor or "\t" in valor):
+                limpio = valor.strip()
+                if valor != limpio:
                     espacios[columna.nombre] += 1
-                if re.search(r"\s{2,}", valor.strip()):
+                if "  " in limpio or re.search(r"\s{2,}", limpio):
                     dobles[columna.nombre] += 1
-    nombres = tabla.nombres()
-    vistas: set[tuple] = set()
-    duplicadas = 0
-    for fila in filas:
         clave = _clave_fila(fila, nombres)
         if clave in vistas:
             duplicadas += 1

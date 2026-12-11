@@ -756,6 +756,27 @@ class RepositorioSql:
             ).all()
         return [json.loads(fila.datos_json) for fila in filas]
 
+    def filas_de_carga_pagina(self, carga_id: str, limite: int, desde: int) -> list[dict]:
+        """Devuelve solo una página de filas de una carga, en su orden.
+
+        Args:
+            carga_id: id de la carga.
+            limite: máximo de filas a devolver.
+            desde: primera fila a devolver, desde 0.
+
+        Returns:
+            Filas de la página como dicts columna → valor tal cual llegó.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_filas_cargadas.c.datos_json)
+                .where(tabla_filas_cargadas.c.carga_id == carga_id)
+                .order_by(tabla_filas_cargadas.c.orden)
+                .limit(limite)
+                .offset(desde)
+            ).all()
+        return [json.loads(fila.datos_json) for fila in filas]
+
     def ultima_carga(self, fuente_id: str) -> Carga | None:
         """Devuelve la carga más reciente de una fuente.
 
@@ -1143,6 +1164,13 @@ def crear_repositorio(url: str) -> RepositorioSql:
         def _activar_claves_foraneas(conexion_dbapi: Any, _registro: Any) -> None:
             cursor = conexion_dbapi.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            # WAL + synchronous NORMAL: escribir cargas grandes deja de
+            # esperar al disco en cada transacción sin perder seguridad
+            # razonable para una aplicación local de un solo usuario.
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA cache_size=-64000")
+            cursor.execute("PRAGMA temp_store=MEMORY")
             cursor.close()
 
     else:

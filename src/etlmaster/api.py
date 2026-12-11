@@ -19,6 +19,7 @@ from fastapi import FastAPI, File, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
 
@@ -262,6 +263,19 @@ def crear_app(servicio: Any = None) -> FastAPI:
         codigo = 404 if "no existe" in texto.lower() else 400
         return JSONResponse(status_code=codigo, content={"detail": texto})
 
+    @app.exception_handler(TypeError)
+    async def _error_tipo(_peticion: Request, error: TypeError) -> JSONResponse:
+        # Un dato con la forma equivocada es error de quien lo envía (422),
+        # no un fallo del servidor; el detalle técnico va al registro.
+        logging.getLogger(__name__).warning("Dato con forma equivocada: %s", error)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": "Algún dato no tiene la forma esperada. "
+                "Revisa lo enviado y vuelve a intentarlo."
+            },
+        )
+
     @app.exception_handler(KeyError)
     async def _error_no_existe(_peticion: Request, _error: KeyError) -> JSONResponse:
         return JSONResponse(
@@ -292,6 +306,16 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 )
                 break
         return JSONResponse(status_code=422, content={"detail": detalle})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _error_http(_peticion: Request, error: StarletteHTTPException) -> JSONResponse:
+        if error.status_code == 404:
+            detalle = "Eso que buscas ya no está. Vuelve a la lista y elige otra cosa."
+        elif error.status_code == 405:
+            detalle = "Esa acción no se puede hacer así. Vuelve a intentarlo desde la pantalla."
+        else:
+            detalle = "No se ha podido completar la operación. Inténtalo de nuevo."
+        return JSONResponse(status_code=error.status_code, content={"detail": detalle})
 
     @app.exception_handler(Exception)
     async def _error_inesperado(_peticion: Request, error: Exception) -> JSONResponse:

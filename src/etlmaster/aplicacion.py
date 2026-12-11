@@ -19,6 +19,8 @@ los traduce a códigos HTTP (404 si el texto dice «no existe»).
 """
 
 import hashlib
+import json
+import math
 import re
 import uuid
 from collections.abc import Callable
@@ -89,6 +91,59 @@ NOMBRES_MEDIDA_EXTRA = {
 }
 
 
+def _firma_flujo(nodos: list, conexiones: list) -> str:
+    """Firma de lo que afecta al resultado: tipos, acciones, parámetros y conexiones.
+
+    Las posiciones y los nombres no entran: mover o renombrar un nodo no
+    cambia ninguna fila, así que no hace falta re-ejecutar el flujo.
+
+    Args:
+        nodos: nodos del lienzo.
+        conexiones: conexiones del lienzo.
+
+    Returns:
+        Huella hexadecimal de la parte ejecutable del flujo.
+    """
+    parte_nodos = sorted(
+        (
+            nodo.id,
+            nodo.tipo,
+            nodo.accion or "",
+            nodo.fuente_id or "",
+            json.dumps(dict(nodo.parametros), sort_keys=True, ensure_ascii=False, default=str),
+        )
+        for nodo in nodos
+    )
+    parte_conexiones = sorted(
+        (conexion.origen_id, conexion.destino_id, conexion.salida, conexion.puerto)
+        for conexion in conexiones
+    )
+    texto = json.dumps([parte_nodos, parte_conexiones], ensure_ascii=False)
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def _coordenada(valor: Any) -> float:
+    """Valida una coordenada del lienzo: número finito o cero si falta.
+
+    Args:
+        valor: coordenada tal cual llegó del transporte.
+
+    Returns:
+        La coordenada como float; 0.0 si no venía.
+
+    Raises:
+        ValueError: si no es un número o no es finito (NaN/infinito).
+    """
+    if valor is None:
+        return 0.0
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        raise ValueError("La posición de un nodo en el lienzo debe ser un número.")
+    numero = float(valor)
+    if not math.isfinite(numero):
+        raise ValueError("La posición de un nodo en el lienzo debe ser un número finito.")
+    return numero
+
+
 def _nuevo_id() -> str:
     """Genera un id nuevo en hexadecimal.
 
@@ -120,7 +175,9 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     Returns:
         Nombre con la extensión puesta y sin caracteres de ruta.
     """
-    limpio = re.sub(r'[\\/:*?"<>|]+', "-", nombre).strip(" .-") or "descarga"
+    limpio = re.sub(r'[\\/:*?"<>|]+', "-", nombre).strip(" .-")
+    if not any(caracter.isalnum() for caracter in limpio):
+        limpio = "descarga"
     if limpio.lower().endswith(f".{formato}"):
         return limpio
     return f"{limpio}.{formato}"
@@ -206,6 +263,10 @@ class Servicio:
                 "0 conserva todas y N conserva las N más recientes."
             )
         self.retencion_cargas = retencion_cargas
+        # Caché por carga: una carga es inmutable (recargar crea otra), así
+        # que su tabla en bruto y su aviso de tipos se calculan una vez y
+        # se reutilizan en cada ejecución, vista previa y dashboard.
+        self._cache_cargas: dict[str, tuple[Tabla, dict]] = {}
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
         """Purga las cargas que excedan la retención configurada.
@@ -321,8 +382,7 @@ class Servicio:
         ultima = cargas[-1] if cargas else None
         aviso: dict = {"total": 0, "detalle": []}
         if ultima is not None:
-            filas = self.repo.filas_de_carga(ultima.id)
-            aviso = aviso_tipos([columna.nombre for columna in fuente.columnas], filas)
+            aviso = self._tabla_y_aviso_carga(fuente, ultima)[1]
         return {
             "id": fuente.id,
             "nombre": fuente.nombre,
@@ -357,11 +417,38 @@ class Servicio:
         tablas: dict[str, Tabla] = {}
         for fuente in self.repo.listar_fuentes(proyecto_id):
             ultima = self.repo.ultima_carga(fuente.id)
-            filas = self.repo.filas_de_carga(ultima.id) if ultima else []
-            nombres = [columna.nombre for columna in fuente.columnas]
-            completas = tuple({nombre: fila.get(nombre) for nombre in nombres} for fila in filas)
-            tablas[fuente.id] = Tabla(columnas=tuple(fuente.columnas), filas=completas)
+            if ultima is None:
+                tablas[fuente.id] = Tabla(columnas=tuple(fuente.columnas), filas=())
+            else:
+                tablas[fuente.id] = self._tabla_y_aviso_carga(fuente, ultima)[0]
         return tablas
+
+    def _tabla_y_aviso_carga(self, fuente: Fuente, carga: Carga) -> tuple[Tabla, dict]:
+        """Tabla en bruto y aviso de tipos de una carga, con caché.
+
+        La carga es inmutable: recargar una fuente crea una carga nueva con
+        otro id, así que la caché nunca sirve datos rancios. Se guardan las
+        8 cargas más recientes como máximo.
+
+        Args:
+            fuente: fuente dueña de la carga (da las columnas detectadas).
+            carga: carga cuyas filas se piden.
+
+        Returns:
+            Par (tabla en bruto con todas las columnas, aviso de tipos).
+        """
+        guardado = self._cache_cargas.get(carga.id)
+        if guardado is not None:
+            return guardado
+        filas = self.repo.filas_de_carga(carga.id)
+        nombres = [columna.nombre for columna in fuente.columnas]
+        completas = tuple({nombre: fila.get(nombre) for nombre in nombres} for fila in filas)
+        tabla = Tabla(columnas=tuple(fuente.columnas), filas=completas)
+        aviso = aviso_tipos(nombres, filas)
+        if len(self._cache_cargas) >= 8:
+            self._cache_cargas.pop(next(iter(self._cache_cargas)))
+        self._cache_cargas[carga.id] = (tabla, aviso)
+        return tabla, aviso
 
     def _ejecutar(self, proyecto_id: str, hasta_nodo_id: str | None = None) -> dict:
         """Ejecuta el flujo guardado del proyecto.
@@ -1087,7 +1174,16 @@ class Servicio:
             f"{_plural(len(filas), 'fila', 'filas')}; el historial se conserva.",
             ahora,
         )
-        return self._detalle_fuente(actualizada)
+        detalle = self._detalle_fuente(actualizada)
+        antes = [columna.nombre for columna in fuente.columnas]
+        if antes != columnas_nombres:
+            detalle["aviso_esquema"] = (
+                "Ojo: las columnas han cambiado respecto a la carga "
+                f"anterior (antes: {', '.join(antes) or 'ninguna'}; ahora: "
+                f"{', '.join(columnas_nombres) or 'ninguna'}). Revisa el "
+                "lienzo y los informes que usaban las columnas de antes."
+            )
+        return detalle
 
     def borrar_fuente(self, proyecto_id: str, fuente_id: str) -> None:
         """Borra una fuente, su historial y su nodo del lienzo.
@@ -1136,12 +1232,18 @@ class Servicio:
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         self._validar_paginacion(limite, desde)
         ultima = self.repo.ultima_carga(fuente_id)
-        filas = self.repo.filas_de_carga(ultima.id) if ultima else []
-        pagina = filas[desde : desde + limite]
+        if ultima is None:
+            pagina, total = [], 0
+        elif hasattr(self.repo, "filas_de_carga_pagina"):
+            pagina = self.repo.filas_de_carga_pagina(ultima.id, limite, desde)
+            total = ultima.num_filas
+        else:
+            filas = self.repo.filas_de_carga(ultima.id)
+            pagina, total = filas[desde : desde + limite], len(filas)
         return {
             "columnas": _columnas_a_dicts(fuente.columnas),
             "filas": pagina,
-            "total": len(filas),
+            "total": total,
             "desde": desde,
             "mostrando": len(pagina),
         }
@@ -1178,6 +1280,9 @@ class Servicio:
             }
         if not isinstance(dato, dict):
             raise ValueError("Cada nodo del lienzo debe venir como un objeto con su tipo.")
+        parametros = dato.get("parametros") or {}
+        if not isinstance(parametros, dict):
+            raise ValueError("Los parámetros de un nodo deben venir como un objeto.")
         return Nodo(
             id=str(dato.get("id") or _nuevo_id()),
             proyecto_id=proyecto_id,
@@ -1185,9 +1290,9 @@ class Servicio:
             accion=dato.get("accion"),
             fuente_id=dato.get("fuente_id"),
             nombre=dato.get("nombre") or "",
-            parametros=dict(dato.get("parametros") or {}),
-            x=float(dato.get("x") or 0),
-            y=float(dato.get("y") or 0),
+            parametros=dict(parametros),
+            x=_coordenada(dato.get("x")),
+            y=_coordenada(dato.get("y")),
         )
 
     @staticmethod
@@ -1216,13 +1321,16 @@ class Servicio:
             }
         if not isinstance(dato, dict):
             raise ValueError("Cada conexión del lienzo debe venir como un objeto.")
+        puerto = dato.get("puerto") or 0
+        if isinstance(puerto, bool) or not isinstance(puerto, int):
+            raise ValueError("El puerto de una conexión debe ser un número entero.")
         return Conexion(
             id=str(dato.get("id") or _nuevo_id()),
             proyecto_id=proyecto_id,
             origen_id=dato.get("origen_id"),
             destino_id=dato.get("destino_id"),
             salida=dato.get("salida") or "correcta",
-            puerto=int(dato.get("puerto") or 0),
+            puerto=puerto,
         )
 
     def obtener_flujo(self, proyecto_id: str) -> dict:
@@ -1287,16 +1395,34 @@ class Servicio:
         nodos_dominio = [self._nodo_desde_dato(proyecto_id, dato) for dato in nodos]
         conexiones_dominio = [self._conexion_desde_dato(proyecto_id, dato) for dato in conexiones]
         validar_flujo(nodos_dominio, conexiones_dominio)
-        self.repo.guardar_flujo(proyecto_id, nodos_dominio, conexiones_dominio)
+        # Si solo han cambiado posiciones o nombres (arrastrar un nodo
+        # guarda el lienzo), el resultado es el mismo: no se re-ejecuta el
+        # flujo entero y cada salida conserva su esquema guardado.
+        nodos_antes, conexiones_antes = self.repo.cargar_flujo(proyecto_id)
+        sin_cambios = _firma_flujo(nodos_antes, conexiones_antes) == _firma_flujo(
+            nodos_dominio, conexiones_dominio
+        )
+        try:
+            self.repo.guardar_flujo(proyecto_id, nodos_dominio, conexiones_dominio)
+        except Exception as error:
+            if type(error).__name__ == "IntegrityError":
+                raise ValueError(
+                    "Algún nodo o conexión choca con otro ya guardado. "
+                    "Vuelve a cargar el lienzo y repite el cambio."
+                ) from None
+            raise
         salidas_anteriores = {
             salida.nodo_id: salida for salida in self.repo.listar_salidas(proyecto_id)
         }
-        try:
-            resultados = ejecutar_flujo(
-                nodos_dominio, conexiones_dominio, self._tablas_fuente(proyecto_id)
-            )
-        except Exception:  # una salida que no se puede ejecutar conserva su esquema
+        if sin_cambios and salidas_anteriores:
             resultados = {}
+        else:
+            try:
+                resultados = ejecutar_flujo(
+                    nodos_dominio, conexiones_dominio, self._tablas_fuente(proyecto_id)
+                )
+            except Exception:  # una salida que no se puede ejecutar conserva su esquema
+                resultados = {}
         salidas = []
         for nodo in nodos_dominio:
             if nodo.tipo != "salida":
@@ -1361,7 +1487,18 @@ class Servicio:
                 for error in filas_error[:50]
             ],
             "total_filas_error": len(filas_error),
-            "avisos": list(resultado.avisos),
+            "avisos": list(resultado.avisos)
+            + (
+                [
+                    f"Hay {resultado.errores_previos} "
+                    f"{'fila apartada' if resultado.errores_previos == 1 else 'filas apartadas'} "
+                    "en la salida de error de nodos anteriores que no han "
+                    "llegado hasta aquí; este resultado resume solo las "
+                    "filas buenas."
+                ]
+                if resultado.errores_previos
+                else []
+            ),
             "descartadas": resultado.descartadas,
             "sugerencias": sugerir_siguiente(
                 resultado.tabla,
@@ -1421,7 +1558,7 @@ class Servicio:
 
     # -- Salidas ----------------------------------------------------------
 
-    def listar_salidas(self, proyecto_id: str) -> list[dict]:
+    def listar_salidas(self, proyecto_id: str, resultados: dict | None = None) -> list[dict]:
         """Lista las salidas con su esquema guardado y su resultado actual.
 
         Args:
@@ -1436,13 +1573,13 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         salidas = self.repo.listar_salidas(proyecto_id)
-        try:
-            resultados = self._ejecutar(proyecto_id)
-        except Exception as error:  # el esquema guardado se sigue mostrando
-            resultados = {}
-            aviso_error = str(error)
-        else:
-            aviso_error = None
+        aviso_error = None
+        if resultados is None:
+            try:
+                resultados = self._ejecutar(proyecto_id)
+            except Exception as error:  # el esquema guardado se sigue mostrando
+                resultados = {}
+                aviso_error = str(error)
         listado = []
         for salida in salidas:
             resultado = resultados.get(salida.nodo_id)
@@ -1712,7 +1849,9 @@ class Servicio:
 
     # -- Informes ---------------------------------------------------------
 
-    def _calculo_informe(self, proyecto_id: str, informe: Informe) -> dict:
+    def _calculo_informe(
+        self, proyecto_id: str, informe: Informe, resultados: dict | None = None
+    ) -> dict:
         """Calcula ahora la tabla dinámica de un informe y sus avisos.
 
         Args:
@@ -1728,7 +1867,8 @@ class Servicio:
                 puede ejecutar.
         """
         salida = self._salida_o_error(proyecto_id, informe.salida_id)
-        resultados = self._ejecutar(proyecto_id, hasta_nodo_id=salida.nodo_id)
+        if resultados is None:
+            resultados = self._ejecutar(proyecto_id, hasta_nodo_id=salida.nodo_id)
         resultado = resultados.get(salida.nodo_id)
         if resultado is None:
             raise ValueError(
@@ -1807,7 +1947,9 @@ class Servicio:
             "filas_error": filas_error,
         }
 
-    def _detalle_informe(self, proyecto_id: str, informe: Informe) -> dict:
+    def _detalle_informe(
+        self, proyecto_id: str, informe: Informe, resultados: dict | None = None
+    ) -> dict:
         """Construye el detalle visible de un informe con su tabla dinámica.
 
         Args:
@@ -1821,7 +1963,7 @@ class Servicio:
         """
         salida = self.repo.obtener_salida(informe.salida_id)
         try:
-            calculo = self._calculo_informe(proyecto_id, informe)
+            calculo = self._calculo_informe(proyecto_id, informe, resultados)
             tabla = calculo["tabla"]
             tabla_dict = {
                 "columnas": _columnas_a_dicts(tabla.columnas),
@@ -2369,7 +2511,13 @@ class Servicio:
         """
         proyecto = self._proyecto_o_error(proyecto_id)
         detalle = self.detalle_proyecto(proyecto_id)
-        salidas = self.listar_salidas(proyecto_id)
+        # Una sola ejecución del flujo alimenta salidas e informes: antes
+        # cada informe re-ejecutaba el flujo entero hasta su salida.
+        try:
+            resultados = self._ejecutar(proyecto_id)
+        except Exception:
+            resultados = {}
+        salidas = self.listar_salidas(proyecto_id, resultados)
         total_filas_salidas = sum(salida["num_filas"] for salida in salidas)
         total_filas_fuentes = sum(fuente["num_filas"] for fuente in detalle["fuentes"])
         actividad_reciente = self.repo.listar_actividad(proyecto_id, limite=5)
@@ -2443,7 +2591,7 @@ class Servicio:
         return {
             "elementos": elementos,
             "informes": [
-                self._detalle_informe(proyecto_id, informe)
+                self._detalle_informe(proyecto_id, informe, resultados)
                 for informe in self.repo.listar_informes(proyecto_id)
             ],
             "salidas": [
