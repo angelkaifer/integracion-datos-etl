@@ -112,8 +112,9 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
         "Valores atípicos": int(atipicos.count()),
     }
     if len(atipicos):
-        lista = ", ".join(
-            str(_normalizar(float(valor))) for valor in np.sort(atipicos.to_numpy())[:10]
+        lista = "; ".join(
+            str(_normalizar(float(valor))).replace(".", ",")
+            for valor in np.sort(atipicos.to_numpy())[:10]
         )
         if len(atipicos) > 10:
             lista += ", …"

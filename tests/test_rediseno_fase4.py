@@ -136,7 +136,7 @@ def test_ejecutar_guarda_resultado_y_tarjeta(servicio):
     assert salida["num_filas"] == 2
     datos, nombre, _mime = servicio.descargar_salida(pid, salida["id"], "csv")
     assert nombre == "Ventas limpias.csv"
-    assert b"Ana,10" in datos and b"Luis,20" in datos
+    assert b"Ana;10" in datos and b"Luis;20" in datos
     tarjeta = servicio.listar_proyectos()[0]
     assert tarjeta["ultima_ejecucion"]["estado"] == "completada"
     assert tarjeta["ultima_ejecucion"]["filas_salida"] == 2
@@ -201,7 +201,7 @@ def test_recargar_fuente_marca_cambios_y_bloquea_bd(servicio, tmp_path):
         pid, salida["id"], "csv", confirmar_antiguo=True
     )
     assert "resultado del" in nombre
-    assert b"Ana,10" in datos  # el anterior, con su fecha en el nombre
+    assert b"Ana;10" in datos  # el anterior, con su fecha en el nombre
     servicio.ejecutar_transformacion(pid)
     assert servicio.listar_salidas(pid)[0]["num_filas"] == 1
 

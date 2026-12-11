@@ -527,6 +527,7 @@ body.con-panel-datos{padding-bottom:64px}
 .distintivo.estado-ok{background:var(--ok-fondo);color:var(--ok)}
 .distintivo.estado-aviso{background:var(--aviso-fondo);color:var(--aviso-texto)}
 .distintivo.estado-error{background:var(--error-fondo);color:var(--error)}
+.distintivo.estado-informe_roto{background:var(--error-fondo);color:var(--error);border:1px solid var(--error)}
 .panel-datos-controles{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;
   margin-left:auto}
 .conmutador-errores{display:inline-flex;border:1px solid var(--borde-control);
@@ -1183,6 +1184,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <h3>Descargar esta salida como</h3>
       <div class="mensaje" id="bloqueo-salida" role="status"></div>
       <div class="fila-botones" id="descargas-salida"></div>
+      <div id="apartadas-salida"></div>
       <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
         <div class="campo">
@@ -1271,11 +1273,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <div class="lista-casillas" id="expbd-clave"></div>
         </div>
         <div class="fila-botones">
+          <button type="button" class="boton secundario" id="expbd-previa" disabled>
+            Ver qué pasaría antes de escribir</button>
           <button type="submit" class="boton" id="expbd-exportar" disabled>
             Exportar</button>
-          <span class="suave">Se activa cuando la conexión esté probada y la
-            tabla destino elegida.</span>
+          <span class="suave">Primero prueba la conexión, elige la tabla y
+            mira la vista previa por números; exportar se activa después.</span>
         </div>
+        <div class="mensaje" id="previa-exportar-bd" role="status"></div>
         <div class="mensaje" id="resultado-exportar-bd" role="status"></div>
       </form>
       <h3>Añadir informe al dashboard desde esta salida</h3>
@@ -1780,6 +1785,7 @@ const estado = {
   baseDatosProbada: false,
   exportacionProbada: false,
   exportacionSalidaId: null,
+  previaExportar: null,
   informeEditando: null,
   copiaInformeId: null,
   copiaBdProbada: false,
@@ -6025,11 +6031,11 @@ function verDatosFuente(fuenteId, nombre, boton) {
 function seleccionarSalidaPanel(salida, modo, focoOrigen) {
   seleccionarPanel({
     tipo: "salida", id: salida.id, nombre: salida.nombre,
-    resumenLocal: numeroAgrupado(salida.num_filas || 0) + " filas" +
-      (salida.total_filas_error
-        ? " · ⚠ " + numeroAgrupado(salida.total_filas_error) +
-          (salida.total_filas_error === 1
-            ? " fila con errores" : " filas con errores")
+    resumenLocal: numeroAgrupado(salida.num_filas || 0) + " filas buenas" +
+      (salida.filas_apartadas
+        ? " · ⚠ " + numeroAgrupado(salida.filas_apartadas) +
+          (salida.filas_apartadas === 1
+            ? " apartada antes de la salida" : " apartadas antes de la salida")
         : ""),
     columnasLocales: salida.esquema || null,
   }, modo || "recogido", focoOrigen,
@@ -7056,10 +7062,14 @@ function pintarSalidas() {
         (salida.estado_datos.ejecutado_en
           ? " · " + escapar(fechaLegible(salida.estado_datos.ejecutado_en)) : "") +
         "</span></p>" : "") +
-    "<p><strong>" + (salida.num_filas || 0) + " filas</strong>" +
-    (salida.total_filas_error
+    "<p><strong>" + numeroAgrupado(salida.num_filas || 0) + " filas buenas</strong>" +
+    (salida.filas_apartadas
       ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
-        salida.total_filas_error + " filas con errores</span>" : "") + "</p>" +
+        numeroAgrupado(salida.filas_apartadas) +
+        (salida.filas_apartadas === 1
+          ? " apartada por errores antes de la salida"
+          : " apartadas por errores antes de la salida") +
+        " (no están en la descarga)</span>" : "") + "</p>" +
     "<p>" + chipsEsquema(salida.esquema) + "</p>" +
     (salida.avisos || []).map((aviso) =>
       '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("") +
@@ -7104,7 +7114,8 @@ function verSalida(salida, modo, focoOrigen) {
       "⚠ Cambios sin ejecutar: lo guardado es del " + fecha + ". " +
       "Ejecuta la transformación en «3 · Trabajo» para descargar lo " +
       "nuevo y poder guardarlo en una base de datos; si descargas " +
-      "ahora, bajas el resultado anterior con su fecha en el nombre.",
+      "ahora, bajas el resultado anterior con su fecha en el nombre." +
+      (salida.aviso_esquema ? " " + salida.aviso_esquema : ""),
       "aviso-msg");
     $("descargas-salida").innerHTML = formatos.map((formato) =>
       '<a class="boton secundario" style="text-decoration:none" href="' + base +
@@ -7112,6 +7123,7 @@ function verSalida(salida, modo, focoOrigen) {
       "Descargar anterior (" + escapar(fecha) + ") " +
       formato.toUpperCase() + "</a>").join("");
   }
+  pintarApartadasSalida(salida, base, estadoSalida);
   actualizarBotonExportar();
   mensaje("mensaje-salida", "", "exito");
   /* Las filas viven en el panel inferior único: recogido al entrar en la
@@ -7119,6 +7131,39 @@ function verSalida(salida, modo, focoOrigen) {
      salida» o «Ver datos». */
   seleccionarSalidaPanel(salida, modo || "recogido", focoOrigen);
   marcarSeleccionadosPanel();
+}
+function pintarApartadasSalida(salida, base, estadoSalida) {
+  const zona = $("apartadas-salida");
+  const apartadas = salida.filas_apartadas || 0;
+  if (!apartadas || estadoSalida.codigo === "sin_ejecutar") {
+    zona.innerHTML = "";
+    return;
+  }
+  const descargables = salida.filas_apartadas_descargables !== undefined
+    ? salida.filas_apartadas_descargables : apartadas;
+  const antiguo = estadoSalida.codigo !== "actual";
+  const fecha = estadoSalida.ejecutado_en ? fechaLegible(estadoSalida.ejecutado_en) : "";
+  const formatos = ["csv", "xlsx", "json", "ods", "xml", "tsv"];
+  zona.innerHTML =
+    '<div class="aviso-caja">⚠ La descarga de arriba lleva solo las ' +
+    numeroAgrupado(salida.num_filas || 0) + " filas buenas. Hay " +
+    numeroAgrupado(apartadas) +
+    (apartadas === 1 ? " fila apartada" : " filas apartadas") +
+    " por errores antes de llegar a esta salida: descárgala" +
+    (apartadas === 1 ? "" : "s") + " aparte con su motivo, o vuelve a " +
+    "«3 · Trabajo» a corregirla" + (apartadas === 1 ? "" : "s") + "." +
+    (descargables < apartadas
+      ? " De las " + numeroAgrupado(apartadas) + " apartadas se guardan " +
+        numeroAgrupado(descargables) + " filas (un paso muy grande guarda muestra)."
+      : "") + "</div>" +
+    '<div class="fila-botones"><span><strong>Descargar filas apartadas (' +
+    numeroAgrupado(descargables) + "):</strong></span>" +
+    formatos.map((formato) =>
+      '<a class="boton secundario" style="text-decoration:none" href="' + base +
+      "/descargar-apartadas?formato=" + formato +
+      (antiguo ? '&confirmar_antiguo=1' : '') + '" download>' +
+      (antiguo ? "Apartadas anteriores (" + escapar(fecha) + ") " : "") +
+      formato.toUpperCase() + "</a>").join("") + "</div>";
 }
 $("detalle-salida-ver").addEventListener("click", (evento) => {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
@@ -7207,13 +7252,22 @@ function claveExportar() {
   return Array.from($("expbd-clave").querySelectorAll("input:checked"))
     .map((c) => c.value);
 }
+function huellaPreviaExportar() {
+  return [estado.salidaElegida, tablaDestinoExportar(), modoExportar(),
+    claveExportar().join(",")].join("|");
+}
 function actualizarBotonExportar() {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
   const alDia = Boolean(salida && salida.estado_datos &&
     salida.estado_datos.codigo === "actual");
-  const listo = alDia && estado.exportacionProbada &&
+  const baseLista = alDia && estado.exportacionProbada &&
     Boolean(tablaDestinoExportar()) &&
     (modoExportar() !== "actualizar" || claveExportar().length > 0);
+  $("expbd-previa").disabled = !baseLista;
+  const previaVigente = Boolean(estado.previaExportar) &&
+    estado.previaExportar.huella === huellaPreviaExportar() &&
+    !estado.previaExportar.rechazadas;
+  const listo = baseLista && previaVigente;
   $("expbd-exportar").disabled = !listo;
   $("expbd-exportar").title = alDia ? ""
     : "Primero ejecuta la transformación en «3 · Trabajo»: en una base " +
@@ -7227,6 +7281,8 @@ function invalidarPruebaExportar() {
     mensaje("resultado-exportar-bd", "", "exito");
   }
   estado.exportacionProbada = false;
+  estado.previaExportar = null;
+  mensaje("previa-exportar-bd", "", "exito");
   const tablas = $("expbd-tabla");
   tablas.innerHTML = '<option value="">Primero prueba la conexión</option>';
   tablas.disabled = true;
@@ -7251,7 +7307,11 @@ function pintarExportarDesdeSalida(salida) {
       ")</span></label>").join("")
     : '<span class="suave">Esta salida todavía no tiene columnas que mostrar.</span>';
   $("expbd-clave").querySelectorAll("input").forEach((casilla) =>
-    casilla.addEventListener("change", actualizarBotonExportar));
+    casilla.addEventListener("change", () => {
+      estado.previaExportar = null;
+      mensaje("previa-exportar-bd", "", "exito");
+      actualizarBotonExportar();
+    }));
   $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
   actualizarBotonExportar();
 }
@@ -7272,15 +7332,45 @@ for (const id of ["expbd-archivo", "expbd-servidor", "expbd-puerto", "expbd-nomb
 $("expbd-tabla").addEventListener("change", () => {
   $("expbd-tabla-nueva-envoltura").hidden = $("expbd-tabla").value !== "__nueva__";
   if ($("expbd-tabla").value === "__nueva__") $("expbd-tabla-nueva").focus();
+  estado.previaExportar = null;
+  mensaje("previa-exportar-bd", "", "exito");
   actualizarBotonExportar();
 });
-$("expbd-tabla-nueva").addEventListener("input", actualizarBotonExportar);
+$("expbd-tabla-nueva").addEventListener("input", () => {
+  estado.previaExportar = null;
+  mensaje("previa-exportar-bd", "", "exito");
+  actualizarBotonExportar();
+});
 for (const id of ["expbd-modo-insertar", "expbd-modo-actualizar"]) {
   $(id).addEventListener("change", () => {
     $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
+    estado.previaExportar = null;
+    mensaje("previa-exportar-bd", "", "exito");
     actualizarBotonExportar();
   });
 }
+$("expbd-previa").addEventListener("click", async () => {
+  if (!estado.proyectoId || !estado.salidaElegida) {
+    mensaje("previa-exportar-bd", "Elige primero una salida.", "fallo");
+    return;
+  }
+  const datos = datosConexionExportar();
+  if (!datos) return;
+  const boton = $("expbd-previa");
+  boton.disabled = true;
+  try {
+    const previa = await apiJson(rutaExportarBd() + "/previa", "POST",
+      Object.assign({}, datos, { tabla_destino: tablaDestinoExportar(),
+        modo: modoExportar(), clave: claveExportar() }));
+    estado.previaExportar = { huella: huellaPreviaExportar(),
+      rechazadas: previa.rechazadas || 0 };
+    mensaje("previa-exportar-bd", previa.mensaje || "Vista previa lista.",
+      previa.rechazadas ? "aviso-msg" : "exito");
+  } catch (error) {
+    estado.previaExportar = null;
+    mensaje("previa-exportar-bd", error.message, "fallo");
+  } finally { actualizarBotonExportar(); }
+});
 function datosConexionExportar() {
   const tipo = tipoExportarElegido();
   if (!tipo) {
@@ -7443,14 +7533,23 @@ function tablaInformeHtml(informe, columnas, filas) {
   }
   html += "</tr></thead><tbody>";
   for (const fila of filas || []) {
-    html += "<tr>" + columnas.map((columna) =>
-      "<td>" + escapar(valorCelda(fila[columna.nombre])) + "</td>").join("") + "</tr>";
+    html += "<tr>" + columnas.map((columna) => {
+      /* Estadística: los conteos son enteros, el resto importe con coma. */
+      const esConteo = informe.tipo === "estadistica" &&
+        ["Valores", "Valores atípicos"].includes(fila.concepto);
+      const valor = esConteo && typeof fila[columna.nombre] === "number"
+        ? numeroAgrupado(fila[columna.nombre])
+        : formatearValorPanel(fila[columna.nombre], columna, false);
+      return "<td>" + escapar(valor) + "</td>";
+    }).join("") + "</tr>";
   }
   html += "</tbody>";
   if (informe.total !== null && informe.total !== undefined) {
     const campos = Math.max(1, (informe.agrupar || []).length);
+    const columnaMedida = columnas[columnas.length - 1];
     html += '<tfoot><tr><td colspan="' + campos + '">Total</td><td>' +
-      escapar(valorCelda(informe.total)) + "</td></tr></tfoot>";
+      escapar(formatearValorPanel(informe.total, columnaMedida, false)) +
+      "</td></tr></tfoot>";
   }
   return html + "</table>";
 }
@@ -7472,7 +7571,9 @@ function graficoInformeHtml(informe) {
       '</span><span class="pista-barra"><span class="eje-barra" style="left:' + cero +
       '%"></span><span class="barra-informe' + (valor < 0 ? " negativa" : "") +
       '" style="left:' + izquierda + "%;width:" + anchura + '%"></span></span>' +
-      '<span class="valor-barra">' + escapar(valorCelda(dato.valor)) + "</span></div>";
+      '<span class="valor-barra">' +
+      escapar(dato.valor === null || dato.valor === undefined ? "—"
+        : formatearNumeroPanel(dato.valor, { tipo: "numero" })) + "</span></div>";
   }).join("");
   return '<div class="grafico-barras" role="img" aria-label="Gráfico de barras de ' +
     escapar(grafico.columna) + '. Los valores exactos están en la tabla.">' +
@@ -7487,7 +7588,12 @@ function pintarDashboard() {
       : (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "");
     return '<div class="tarjeta elemento-defecto"><h2>' + escapar(elemento.titulo) +
       ' <span class="etiqueta">por defecto</span></h2>' +
-      '<div class="elemento-valor">' + escapar(valorCelda(elemento.valor)) + "</div>" +
+      '<div class="elemento-valor">' + escapar(
+        typeof elemento.valor === "number"
+          ? (Number.isInteger(elemento.valor)
+            ? numeroAgrupado(elemento.valor)
+            : formatearNumeroPanel(elemento.valor, { tipo: "numero" }))
+          : valorCelda(elemento.valor)) + "</div>" +
       detalle + "</div>";
   }).join("") ||
     '<div class="tarjeta"><p class="suave">Cuando tengas salidas, aquí verás sus totales.</p></div>';
@@ -7527,15 +7633,19 @@ function pintarDashboard() {
         : informe.campo_medida
           ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
           : informe.medida_nombre;
-    const resumen = informe.tipo === "estadistica"
+    const cuandoEjecucion = informe.ejecutado_en
+      ? " · cifras de la ejecución del " + escapar(fechaLegible(informe.ejecutado_en))
+      : "";
+    const resumen = (informe.tipo === "estadistica"
       ? "De la salida «" + escapar(informe.salida_nombre || "") + "», " +
         escapar(medida) + " · dinámico"
       : "De la salida «" + escapar(informe.salida_nombre || "") +
         "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
-          .join(", ") + " · " + escapar(medida) + " · dinámico";
-    const formatos = ["csv", "xlsx", "ods", "json", "xml", "tsv"].map((formato) =>
+          .join(", ") + " · " + escapar(medida) + " · dinámico") + cuandoEjecucion;
+    const formatos = ["pdf", "csv", "xlsx", "ods", "json", "xml", "tsv"].map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
-      escapar(informe.id) + '" data-formato="' + formato + '">' +
+      escapar(informe.id) + '" data-formato="' + formato + '"' +
+      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") + '>' +
       formato.toUpperCase() + "</button>").join("");
     return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
       escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span>' +
@@ -7553,6 +7663,9 @@ function pintarDashboard() {
       '<div class="fila-botones" style="margin-top:0">' +
       '<button type="button" class="boton secundario" data-editar-informe="' +
       escapar(informe.id) + '">Editar informe</button>' +
+      (informe.roto
+        ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
+          escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
       '<button type="button" class="boton peligro" data-eliminar-informe="' +
       escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
       '">Eliminar informe</button></div></div>' + avisos +
@@ -7562,7 +7675,9 @@ function pintarDashboard() {
       '<div class="fila-botones"><span><strong>Exportar copia congelada:</strong></span>' +
       formatos +
       '<button type="button" class="boton secundario" data-copia-bd="' +
-      escapar(informe.id) + '">Base de datos</button></div>' +
+      escapar(informe.id) + '"' +
+      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
+      '>Base de datos</button></div>' +
       (copias ? "<h3>Copias congeladas</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
       "</div>";
   }).join("") + htmlConservadas;
@@ -7571,6 +7686,8 @@ function pintarDashboard() {
       exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
   zona.querySelectorAll("[data-editar-informe]").forEach((boton) =>
     boton.addEventListener("click", () => editarInforme(boton.dataset.editarInforme)));
+  zona.querySelectorAll("[data-ir-trabajo-informe]").forEach((boton) =>
+    boton.addEventListener("click", () => mostrarEtapa("trabajo")));
   zona.querySelectorAll("[data-copia-bd]").forEach((boton) =>
     boton.addEventListener("click", () => abrirCopiaBd(boton.dataset.copiaBd)));
   zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>

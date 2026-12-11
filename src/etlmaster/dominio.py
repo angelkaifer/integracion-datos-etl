@@ -51,7 +51,7 @@ MEDIDAS_INFORME = (
     "ultimo",
     "mediana",
 )
-FORMATOS_COPIA = ("csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
+FORMATOS_COPIA = ("pdf", "csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
 TIPOS_INFORME = ("informe", "estadistica", "r")
 ESTADOS_EJECUCION = (
     "ejecutando",

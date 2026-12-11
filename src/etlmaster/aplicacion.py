@@ -85,6 +85,7 @@ from etlmaster.formatos import (
     escribir_csv,
     escribir_json,
     escribir_ods,
+    escribir_pdf,
     escribir_tsv,
     escribir_xlsx,
     escribir_xml,
@@ -112,6 +113,7 @@ _MIMES = {
     "json": "application/json",
     "xml": "application/xml; charset=utf-8",
     "tsv": "text/tab-separated-values; charset=utf-8",
+    "pdf": "application/pdf",
 }
 
 _ESCRITORES = {
@@ -612,6 +614,7 @@ def _estado_datos(
         "sin_ejecutar": "○ Sin ejecutar todavía",
         "error": "✕ Error en la última ejecución",
         "ejecutando": "◐ Ejecutando…",
+        "informe_roto": "✕ Informe roto",
     }
     return {
         "codigo": codigo,
@@ -677,6 +680,62 @@ def _aviso_errores_previos(errores_previos: int) -> str | None:
         "llegado hasta aquí; este resultado resume solo las "
         "filas buenas."
     )
+
+
+class InformeRotoError(ValueError):
+    """El informe ya no encaja con su salida: falta una columna o cambió.
+
+    Es un estado propio del elemento, distinto de «cambios sin
+    ejecutar»: el resto del dashboard sigue y el arreglo es editar el
+    informe o corregir el flujo en Trabajo.
+    """
+
+
+def _diferencia_esquema(actual: tuple, guardado: tuple) -> str | None:
+    """Diferencia llana entre el esquema actual y el del resultado guardado.
+
+    Args:
+        actual: columnas deducidas del flujo tal como está ahora.
+        guardado: columnas del resultado guardado al ejecutar.
+
+    Returns:
+        Frase con lo que falta, sobra o cambió de tipo, o ``None`` si
+        los dos esquemas coinciden (o falta alguno que comparar).
+    """
+    if not actual or not guardado:
+        return None
+    tipos_actual = {columna.nombre: columna.tipo for columna in actual}
+    tipos_guardado = {columna.nombre: columna.tipo for columna in guardado}
+    if tipos_actual == tipos_guardado and [c.nombre for c in actual] == [
+        c.nombre for c in guardado
+    ]:
+        return None
+    partes: list[str] = []
+    nuevas = [nombre for nombre in tipos_actual if nombre not in tipos_guardado]
+    desaparecidas = [nombre for nombre in tipos_guardado if nombre not in tipos_actual]
+    cambiadas = [
+        f"«{nombre}» pasa de {nombre_visible_tipo(tipos_guardado[nombre])} "
+        f"a {nombre_visible_tipo(tipos_actual[nombre])}"
+        for nombre in tipos_actual
+        if nombre in tipos_guardado and tipos_actual[nombre] != tipos_guardado[nombre]
+    ]
+    if nuevas:
+        partes.append(
+            "el flujo ahora produce "
+            + ", ".join(f"«{nombre}»" for nombre in nuevas)
+            + ", que no está en el resultado guardado"
+        )
+    if desaparecidas:
+        partes.append(
+            "el resultado guardado trae "
+            + ", ".join(f"«{nombre}»" for nombre in desaparecidas)
+            + ", que el flujo ya no produce"
+        )
+    if cambiadas:
+        partes.append("; ".join(cambiadas))
+    if not partes:
+        partes.append("el orden de las columnas ha cambiado")
+    return "El esquema ha cambiado desde la ejecución: " + "; ".join(partes) + "."
 
 
 def _plural(cantidad: int, singular: str, plural: str) -> str:
@@ -1102,6 +1161,46 @@ class Servicio:
                 intentos.setdefault(resultado.nodo_id, resultado)
         return completados, intentos
 
+    def _completados_vigentes(
+        self,
+        proyecto_id: str,
+        nodos: list,
+        conexiones: list,
+        resultados: list[ResultadoPaso],
+        huellas: dict | None = None,
+    ) -> tuple[dict[str, ResultadoPaso], dict[str, ResultadoPaso]]:
+        """Completados por nodo prefiriendo el de la huella vigente.
+
+        Si el flujo vuelve a un estado ya ejecutado (quitar un paso que
+        se había añadido), el resultado guardado de esa huella exacta
+        es el vigente aunque otro posterior sea más reciente: es el
+        mismo que la ejecución reutilizaría sin recalcular. Sin
+        resultado de la huella actual, manda el último completado,
+        que es el resultado anterior que se enseña como antiguo.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            resultados: resultados guardados, del más reciente al antiguo.
+            huellas: huellas actuales ya calculadas, si se tienen.
+
+        Returns:
+            Par (completados por nodo, intentos no completados por nodo).
+        """
+        completados, intentos = self._ultimo_por_nodo(resultados)
+        if huellas is None:
+            huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
+        por_huella: dict[tuple[str, str], ResultadoPaso] = {}
+        for resultado in resultados:
+            if resultado.estado == "completado":
+                por_huella.setdefault((resultado.nodo_id, resultado.huella), resultado)
+        for nodo in nodos:
+            vigente = por_huella.get((nodo.id, huellas[nodo.id][1]))
+            if vigente is not None:
+                completados[nodo.id] = vigente
+        return completados, intentos
+
     def _vigencia_nodos(
         self,
         proyecto_id: str,
@@ -1126,7 +1225,9 @@ class Servicio:
         if resultados is None:
             resultados = self.repo.listar_resultados_paso(proyecto_id)
         huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
-        completados, intentos = self._ultimo_por_nodo(resultados)
+        completados, intentos = self._completados_vigentes(
+            proyecto_id, nodos, conexiones, resultados, huellas
+        )
         en_curso = self._ejecuciones_en_curso.get(proyecto_id)
         nodos_en_curso = set()
         if en_curso:
@@ -2001,7 +2102,9 @@ class Servicio:
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         resultados = self.repo.listar_resultados_paso(proyecto_id)
         vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados)
-        completados, _intentos = self._ultimo_por_nodo(resultados)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id, nodos, conexiones, resultados
+        )
         guardado = completados.get(nodo_id)
         if guardado is not None and con_filas:
             guardado = (
@@ -4849,6 +4952,81 @@ class Servicio:
 
     # -- Salidas ----------------------------------------------------------
 
+    @staticmethod
+    def _nodos_apartadas(
+        nodo_salida_id: str, nodos: list, conexiones: list, completados: dict
+    ) -> list[tuple]:
+        """Pasos del camino cuyas filas apartadas no llegaron a la salida.
+
+        Una fila apartada vive en el resultado guardado del paso que la
+        apartó. Se recogen los pasos que alimentan la salida por su
+        salida correcta (si la salida recoge la de error, esas filas
+        son la propia salida, no apartadas). Cada paso cuenta una sola
+        vez aunque alimente dos ramas que luego se unen.
+
+        Args:
+            nodo_salida_id: nodo salida del que se parte.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            completados: último resultado completado por nodo.
+
+        Returns:
+            Lista de (nodo, resultado guardado) con apartadas, en orden
+            de cercanía a la salida.
+        """
+        nodo_por_id = {nodo.id: nodo for nodo in nodos}
+        entradas: dict[str, list] = {}
+        for conexion in conexiones:
+            entradas.setdefault(conexion.destino_id, []).append(conexion)
+        recogidos: list[tuple] = []
+        ids_recogidos: set[str] = set()
+        visitados = {nodo_salida_id}
+        pendientes = [nodo_salida_id]
+        while pendientes:
+            actual = pendientes.pop(0)
+            for conexion in entradas.get(actual, []):
+                origen_id = conexion.origen_id
+                if conexion.salida == "correcta" and origen_id not in ids_recogidos:
+                    guardado = completados.get(origen_id)
+                    nodo = nodo_por_id.get(origen_id)
+                    if guardado is not None and nodo is not None and guardado.total_filas_error:
+                        recogidos.append((nodo, guardado))
+                        ids_recogidos.add(origen_id)
+                if origen_id not in visitados:
+                    visitados.add(origen_id)
+                    pendientes.append(origen_id)
+        return recogidos
+
+    @classmethod
+    def _conteo_apartadas(
+        cls, nodo_salida_id: str, nodos: list, conexiones: list, completados: dict
+    ) -> tuple[int, int]:
+        """Apartadas exactas del camino y cuántas se pueden descargar.
+
+        Los pasos intermedios muy grandes guardan solo una muestra de
+        sus filas (conteos exactos, filas recortadas con aviso): la
+        descarga aparte lleva las guardadas y se dice cuántas son.
+
+        Args:
+            nodo_salida_id: nodo salida del que se parte.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            completados: último resultado completado por nodo.
+
+        Returns:
+            Par (apartadas exactas, apartadas guardadas descargables).
+        """
+        total = 0
+        descargables = 0
+        for _nodo, guardado in cls._nodos_apartadas(nodo_salida_id, nodos, conexiones, completados):
+            total += guardado.total_filas_error
+            descargables += (
+                guardado.total_filas_error
+                if guardado.completo
+                else min(guardado.total_filas_error, FILAS_MUESTRA_ALMACEN)
+            )
+        return total, descargables
+
     def listar_salidas(self, proyecto_id: str, resultados: dict | None = None) -> list[dict]:
         """Lista las salidas con su resultado guardado y su vigencia.
 
@@ -4873,7 +5051,9 @@ class Servicio:
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         resultados_guardados = self.repo.listar_resultados_paso(proyecto_id)
         vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados_guardados)
-        completados, _intentos = self._ultimo_por_nodo(resultados_guardados)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id, nodos, conexiones, resultados_guardados
+        )
         listado = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
@@ -4892,6 +5072,22 @@ class Servicio:
                     "Se enseña el resultado anterior: "
                     + (estado.get("motivo") or "hay cambios sin ejecutar.")
                 )
+            diferencia = (
+                _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
+                if guardado is not None
+                else None
+            )
+            if diferencia:
+                avisos.append(
+                    diferencia + " Lo que se descarga o se enseña es el resultado guardado, "
+                    "con su esquema de entonces; ejecuta la transformación "
+                    "para producir el esquema nuevo."
+                )
+            apartadas, apartadas_descargables = (
+                self._conteo_apartadas(salida.nodo_id, nodos, conexiones, completados)
+                if guardado is not None
+                else (0, 0)
+            )
             listado.append(
                 {
                     "id": salida.id,
@@ -4902,6 +5098,10 @@ class Servicio:
                     "total_filas_error": (
                         guardado.total_filas_error + guardado.errores_previos if guardado else 0
                     ),
+                    "filas_apartadas": apartadas,
+                    "filas_apartadas_descargables": apartadas_descargables,
+                    "esquema_cambiado": bool(diferencia),
+                    "aviso_esquema": diferencia,
                     "avisos": avisos,
                     "estado_datos": {
                         clave: estado[clave]
@@ -5115,27 +5315,48 @@ class Servicio:
             )
         nombre = salida.nombre
         constancia_antiguo = ""
+        diferencia = _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
         if vigencia["codigo"] != "actual":
             fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
             if not confirmar_antiguo:
                 raise ValueError(
                     f"La salida «{salida.nombre}» tiene cambios sin "
                     f"ejecutar: lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
-                    "Ejecuta la transformación para descargar lo nuevo, o "
+                    + (f"{diferencia} " if diferencia else "")
+                    + "Ejecuta la transformación para descargar lo nuevo, o "
                     "confirma que quieres el resultado anterior con su fecha."
                 )
             nombre = f"{salida.nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
             constancia_antiguo = (
                 f" Era el resultado anterior, del {fecha.strftime('%d/%m/%Y a las %H:%M')}, "
                 "descargado tras confirmarlo expresamente."
+                + (f" {diferencia}" if diferencia else "")
             )
         tabla = self._resultado_nodo_desde_guardado(guardado).tabla
         contenido = _ESCRITORES[formato](tabla)
         num_filas = len(tabla.filas)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id,
+            nodos,
+            conexiones,
+            self.repo.listar_resultados_paso(proyecto_id),
+        )
+        apartadas, _descargables = self._conteo_apartadas(
+            salida.nodo_id, nodos, conexiones, completados
+        )
+        constancia_apartadas = (
+            f" Sin las {apartadas} {_plural(apartadas, 'fila apartada', 'filas apartadas')} "
+            "por errores antes de la salida, que se descargan aparte."
+            if apartadas
+            else ""
+        )
         self.repo.registrar_actividad(
             proyecto_id,
             f"Salida «{salida.nombre}» descargada en {formato.upper()} con "
-            f"{num_filas} {_plural(num_filas, 'fila', 'filas')}." + constancia_antiguo,
+            f"{num_filas} {_plural(num_filas, 'fila', 'filas')}."
+            + constancia_apartadas
+            + constancia_antiguo,
             self._ahora(),
         )
         return (
@@ -5143,6 +5364,127 @@ class Servicio:
             _nombre_descarga(nombre, formato),
             _MIMES[formato],
         )
+
+    def descargar_apartadas_salida(
+        self,
+        proyecto_id: str,
+        salida_id: str,
+        formato: str,
+        *,
+        confirmar_antiguo: bool = False,
+    ) -> tuple[bytes, str, str]:
+        """Descarga aparte las filas apartadas por errores antes de la salida.
+
+        Nunca pérdida silenciosa: las filas que quedaron en la salida
+        de error de algún paso del camino se pueden bajar con su
+        motivo y el paso que las apartó, para corregirlas o entregarlas
+        a quien las revise. Salen de la última ejecución guardada de
+        cada paso; si un paso muy grande solo guardó una muestra de
+        sus filas, la descarga lleva las guardadas y el historial lo
+        dice con números. Con cambios sin ejecutar exige la misma
+        confirmación que la descarga normal.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida.
+            formato: csv, xlsx, ods, json, xml o tsv.
+            confirmar_antiguo: ``True`` solo si se aceptó bajar lo de
+                la ejecución anterior sabiendo su fecha.
+
+        Returns:
+            Tupla (bytes, nombre de archivo, tipo MIME).
+
+        Raises:
+            ValueError: si la salida no existe, el formato no se admite,
+                falta ejecutar o confirmar, o no hay apartadas.
+        """
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        formato = (formato or "").lower()
+        if formato not in _ESCRITORES:
+            raise ValueError(
+                "Solo puedes descargar las filas apartadas como CSV, XLSX, ODS, JSON, XML o TSV."
+            )
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
+            raise ValueError(
+                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y las "
+                "filas apartadas, si las hay, se podrán descargar aparte."
+            )
+        nombre = f"{salida.nombre} - filas apartadas"
+        constancia_antiguo = ""
+        if vigencia["codigo"] != "actual":
+            fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
+            if not confirmar_antiguo:
+                raise ValueError(
+                    f"La salida «{salida.nombre}» tiene cambios sin "
+                    f"ejecutar: lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
+                    "Ejecuta la transformación para descargar las apartadas "
+                    "de lo nuevo, o confirma que quieres las de la "
+                    "ejecución anterior con su fecha."
+                )
+            nombre = f"{nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
+            constancia_antiguo = (
+                f" Eran las de la ejecución anterior, del "
+                f"{fecha.strftime('%d/%m/%Y a las %H:%M')}, descargadas "
+                "tras confirmarlo expresamente."
+            )
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id,
+            nodos,
+            conexiones,
+            self.repo.listar_resultados_paso(proyecto_id),
+        )
+        pasos = self._nodos_apartadas(salida.nodo_id, nodos, conexiones, completados)
+        total_exactas = sum(paso.total_filas_error for _nodo, paso in pasos)
+        if not total_exactas:
+            raise ValueError(
+                f"La salida «{salida.nombre}» no tiene filas apartadas por "
+                "errores: todo lo que entró llegó a la salida."
+            )
+        # Columnas unión de los pasos que apartaron, en orden de aparición,
+        # más el motivo y el paso que apartó cada fila.
+        columnas: list[Columna] = []
+        nombres_vistos: set[str] = set()
+        for _nodo, paso in pasos:
+            for columna in paso.columnas:
+                if columna.nombre not in nombres_vistos:
+                    columnas.append(columna)
+                    nombres_vistos.add(columna.nombre)
+        nombre_motivo = "motivo" if "motivo" not in nombres_vistos else "motivo_apartada"
+        nombre_paso = "apartada_en" if "apartada_en" not in nombres_vistos else "apartada_en_paso"
+        filas: list[dict] = []
+        for nodo, paso in pasos:
+            con_filas = self.repo.resultado_por_huella(proyecto_id, nodo.id, paso.huella) or paso
+            for error in con_filas.filas_error:
+                fila = dict(error.get("fila") or {})
+                fila[nombre_motivo] = str(error.get("motivo") or "")
+                fila[nombre_paso] = nodo.nombre
+                filas.append(fila)
+        tabla = Tabla(
+            columnas=tuple(columnas)
+            + (Columna(nombre_motivo, "texto"), Columna(nombre_paso, "texto")),
+            filas=filas,
+        )
+        contenido = _ESCRITORES[formato](tabla)
+        constancia_muestra = (
+            f" De las {total_exactas} apartadas exactas se guardaban "
+            f"{len(filas)} filas (un paso muy grande guarda muestra); "
+            "la descarga lleva las guardadas."
+            if len(filas) < total_exactas
+            else ""
+        )
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Filas apartadas de la salida «{salida.nombre}» descargadas "
+            f"aparte en {formato.upper()} con {len(filas)} "
+            f"{_plural(len(filas), 'fila', 'filas')} y su motivo."
+            + constancia_muestra
+            + constancia_antiguo,
+            self._ahora(),
+        )
+        return (contenido, _nombre_descarga(nombre, formato), _MIMES[formato])
 
     @staticmethod
     def _conexion_exportacion(datos: dict) -> dict:
@@ -5189,6 +5531,148 @@ class Servicio:
                 bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
             ) from exc
 
+    def _preparar_exportacion_bd(
+        self, proyecto_id: str, salida_id: str, datos: dict
+    ) -> tuple[Salida, str, str, list[str], tuple, Tabla]:
+        """Valida lo común de previa y exportación a base de datos.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida.
+            datos: conexión más {tabla_destino, modo, clave}.
+
+        Returns:
+            Tupla (salida, modo, tabla_destino, clave, esquema, tabla)
+            con la salida exigida al día.
+
+        Raises:
+            ValueError: en llano si algo no vale o la salida no está
+                al día: en base de datos solo entra lo nuevo.
+        """
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        modo = datos.get("modo") or ""
+        if modo not in ("insertar", "actualizar"):
+            raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
+        tabla_destino = str(datos.get("tabla_destino") or "").strip()
+        if not tabla_destino:
+            raise ValueError("Pon el nombre de la tabla de destino: una de la lista o una nueva.")
+        clave_cruda = datos.get("clave") or []
+        if not isinstance(clave_cruda, list) or not all(
+            isinstance(columna, str) for columna in clave_cruda
+        ):
+            raise ValueError("La clave debe ser una lista de columnas de la salida.")
+        clave = [columna for columna in clave_cruda if columna]
+        guardado = self._exigir_salida_al_dia(proyecto_id, salida)
+        esquema = tuple(salida.esquema) or tuple(guardado.columnas)
+        tabla = self._resultado_nodo_desde_guardado(guardado).tabla
+        if not esquema:
+            esquema = tuple(tabla.columnas)
+        if modo == "actualizar":
+            if not clave:
+                raise ValueError(
+                    "Para actualizar, elige al menos una columna como clave: "
+                    "es la que dice qué fila de destino corresponde a cada "
+                    "fila de la salida."
+                )
+            nombres_esquema = [columna.nombre for columna in esquema]
+            for columna_clave in clave:
+                if columna_clave not in nombres_esquema:
+                    raise ValueError(
+                        f"La clave «{columna_clave}» no está en la salida "
+                        f"«{salida.nombre}». Elige columnas de la salida."
+                    )
+        return salida, modo, tabla_destino, clave, esquema, tabla
+
+    def previsualizar_exportacion_bd(self, proyecto_id: str, salida_id: str, datos: dict) -> dict:
+        """Vista previa por números de exportar a BD, sin escribir nada.
+
+        Enseña cuántas filas se insertarían, cuántas se actualizarían
+        y cuántas se rechazarían por clave vacía o repetida, que no se
+        borra ninguna fila en destino y que el lote es todo-o-nada.
+        Reexportar actualizando por clave no duplica: las claves que
+        ya están se actualizan. La contraseña solo se usa para mirar.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida.
+            datos: conexión más {tabla_destino, modo, clave}.
+
+        Returns:
+            Dict con el conteo, la tabla, las apartadas que no entran,
+            el aviso de esquema si lo hay y el mensaje en llano.
+
+        Raises:
+            ValueError: en llano si algo no vale, la salida no está al
+                día o no se puede conectar, sin la contraseña.
+        """
+        salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
+            proyecto_id, salida_id, datos
+        )
+        try:
+            previa = bases_datos.previsualizar_tabla_bd(
+                self._conexion_exportacion(datos),
+                tabla_destino,
+                _columnas_a_dicts(esquema),
+                [dict(fila) for fila in tabla.filas],
+                modo,
+                clave,
+            )
+        except ValueError as exc:
+            raise ValueError(
+                bases_datos.quitar_contrasena(str(exc), datos.get("contrasena"))
+            ) from exc
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id,
+            nodos,
+            conexiones,
+            self.repo.listar_resultados_paso(proyecto_id),
+        )
+        apartadas, _descargables = self._conteo_apartadas(
+            salida.nodo_id, nodos, conexiones, completados
+        )
+        guardado, _vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        diferencia = (
+            _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
+            if guardado is not None
+            else None
+        )
+        insertarian = previa["insertarian"]
+        actualizarian = previa["actualizarian"]
+        rechazadas = previa["rechazadas"]
+        mensaje = (
+            f"Se insertarían {insertarian} {_plural(insertarian, 'fila', 'filas')} "
+            f"y se actualizarían {actualizarian} en «{tabla_destino}»"
+            + (
+                f"; se rechazarían {rechazadas} por {previa['motivo_rechazo']} "
+                "y no se escribiría nada hasta corregirlas en el lienzo"
+                if rechazadas
+                else ""
+            )
+            + ". No se borra ninguna fila en destino y el lote es "
+            "todo-o-nada: si algo falla, no queda media escritura."
+            + (
+                " La tabla destino todavía no existe: se creará con el "
+                "esquema guardado de la salida al exportar."
+                if not previa["tabla_existe"]
+                else ""
+            )
+            + (
+                f" Las {apartadas} {_plural(apartadas, 'fila apartada', 'filas apartadas')} "
+                "por errores antes de la salida no entran en la base de "
+                "datos; se descargan aparte desde Salida."
+                if apartadas
+                else ""
+            )
+            + (f" {diferencia}" if diferencia else "")
+        )
+        return {
+            **previa,
+            "filas_apartadas": apartadas,
+            "aviso_esquema": diferencia,
+            "mensaje": mensaje,
+        }
+
     def exportar_salida_bd(self, proyecto_id: str, salida_id: str, datos: dict) -> dict:
         """Exporta el resultado de una salida a una tabla de base de datos.
 
@@ -5214,40 +5698,9 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con
                 el motivo en lenguaje llano y sin la contraseña.
         """
-        salida = self._salida_o_error(proyecto_id, salida_id)
-        modo = datos.get("modo") or ""
-        if modo not in ("insertar", "actualizar"):
-            raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
-        tabla_destino = str(datos.get("tabla_destino") or "").strip()
-        if not tabla_destino:
-            raise ValueError("Pon el nombre de la tabla de destino: una de la lista o una nueva.")
-        clave_cruda = datos.get("clave") or []
-        if not isinstance(clave_cruda, list) or not all(
-            isinstance(columna, str) for columna in clave_cruda
-        ):
-            raise ValueError("La clave debe ser una lista de columnas de la salida.")
-        clave = [columna for columna in clave_cruda if columna]
-        # Bloqueo por destino: en base de datos solo entra el resultado
-        # al día, nunca el anterior creyendo que es lo nuevo.
-        guardado = self._exigir_salida_al_dia(proyecto_id, salida)
-        esquema = tuple(salida.esquema) or tuple(guardado.columnas)
-        tabla = self._resultado_nodo_desde_guardado(guardado).tabla
-        if not esquema:
-            esquema = tuple(tabla.columnas)
-        if modo == "actualizar":
-            if not clave:
-                raise ValueError(
-                    "Para actualizar, elige al menos una columna como clave: "
-                    "es la que dice qué fila de destino corresponde a cada "
-                    "fila de la salida."
-                )
-            nombres_esquema = [columna.nombre for columna in esquema]
-            for columna_clave in clave:
-                if columna_clave not in nombres_esquema:
-                    raise ValueError(
-                        f"La clave «{columna_clave}» no está en la salida "
-                        f"«{salida.nombre}». Elige columnas de la salida."
-                    )
+        salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
+            proyecto_id, salida_id, datos
+        )
         resultado = bases_datos.escribir_tabla_bd(
             self._conexion_exportacion(datos),
             tabla_destino,
@@ -5258,11 +5711,28 @@ class Servicio:
         )
         insertadas = resultado["insertadas"]
         actualizadas = resultado["actualizadas"]
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id,
+            nodos,
+            conexiones,
+            self.repo.listar_resultados_paso(proyecto_id),
+        )
+        apartadas, _descargables = self._conteo_apartadas(
+            salida.nodo_id, nodos, conexiones, completados
+        )
         mensaje = (
             f"{'Insertada' if insertadas == 1 else 'Insertadas'} {insertadas} "
             f"{_plural(insertadas, 'fila', 'filas')}, "
             f"{'actualizada' if actualizadas == 1 else 'actualizadas'} {actualizadas} "
             f"en «{tabla_destino}»."
+            + (
+                f" Las {apartadas} {_plural(apartadas, 'fila apartada', 'filas apartadas')} "
+                "por errores antes de la salida no han entrado; se "
+                "descargan aparte desde Salida."
+                if apartadas
+                else ""
+            )
         )
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
         self.repo.registrar_actividad(
@@ -5274,6 +5744,8 @@ class Servicio:
         return {
             "insertadas": insertadas,
             "actualizadas": actualizadas,
+            "rechazadas": 0,
+            "filas_apartadas": apartadas,
             "tabla": tabla_destino,
             "mensaje": mensaje,
         }
@@ -5306,10 +5778,47 @@ class Servicio:
                 "informe se calculará sobre ese resultado."
             )
         resultado = self._resultado_nodo_desde_guardado(guardado)
+        # Informe roto: la columna que agrupa o mide ya no está en el
+        # resultado de la salida, o cambió a un tipo que la medida no
+        # admite. Estado propio, distinto del ámbar de cambios sin
+        # ejecutar (con cambios sin ejecutar se sigue calculando sobre
+        # el resultado anterior, que sí trae la columna).
+        tipos_resultado = {columna.nombre: columna.tipo for columna in resultado.tabla.columnas}
+        campos_necesarios = list(informe.agrupar)
+        if informe.campo_medida:
+            campos_necesarios.append(informe.campo_medida)
+        faltantes = [campo for campo in campos_necesarios if campo not in tipos_resultado]
+        if faltantes:
+            raise InformeRotoError(
+                "Este informe está roto: "
+                + ", ".join(f"«{campo}»" for campo in faltantes)
+                + f" ya no está en la salida «{salida.nombre}». Edita el "
+                "informe para elegir otra columna, o corrige el flujo en "
+                "«3 · Trabajo» y vuelve a ejecutar."
+            )
+        medida_numerica = informe.tipo in ("estadistica", "r") or (
+            informe.tipo == "informe" and informe.medida in MEDIDAS_NUMERICAS
+        )
+        if (
+            medida_numerica
+            and informe.campo_medida
+            and tipos_resultado.get(informe.campo_medida) not in ("entero", "numero")
+        ):
+            raise InformeRotoError(
+                f"Este informe está roto: «{informe.campo_medida}» ahora es "
+                f"de tipo {nombre_visible_tipo(tipos_resultado[informe.campo_medida])} "
+                f"en la salida «{salida.nombre}» y ya no se puede medir "
+                "como número. Edita el informe para elegir otra columna, "
+                "o cambia el tipo en «3 · Trabajo» y vuelve a ejecutar."
+            )
         # Conteos exactos de error guardados por paso para el aviso de
         # apartadas (sin cargar las filas de cada paso).
-        completados, _intentos = self._ultimo_por_nodo(
-            self.repo.listar_resultados_paso(proyecto_id)
+        nodos_informe, conexiones_informe = self.repo.cargar_flujo(proyecto_id)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id,
+            nodos_informe,
+            conexiones_informe,
+            self.repo.listar_resultados_paso(proyecto_id),
         )
         errores_por_nodo = {
             nodo_id: guardado_paso.total_filas_error
@@ -5438,6 +5947,16 @@ class Servicio:
             filas_error = calculo["filas_error"]
             grafico = self._grafico_informe(informe, tabla)
             estado_datos = calculo.get("estado_datos") or _estado_datos("sin_ejecutar")
+        except InformeRotoError as error:
+            # Estado propio: no es «sin ejecutar» ni el ámbar de cambios
+            # sin ejecutar, y no bloquea el resto del dashboard.
+            tabla_dict = {"columnas": [], "filas": []}
+            avisos = [str(error)]
+            total = None
+            filas_entrada = 0
+            filas_error = 0
+            grafico = None
+            estado_datos = _estado_datos("informe_roto", motivo=str(error))
         except ValueError as error:
             tabla_dict = {"columnas": [], "filas": []}
             avisos = [str(error)]
@@ -5462,6 +5981,8 @@ class Servicio:
             estado_datos = _estado_datos("error")
         return {
             "estado_datos": estado_datos,
+            "roto": estado_datos["codigo"] == "informe_roto",
+            "ejecutado_en": estado_datos.get("ejecutado_en"),
             "id": informe.id,
             "nombre": informe.nombre,
             "tipo": informe.tipo,
@@ -5828,19 +6349,23 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             informe_id: id del informe.
-            formato: csv, xlsx, ods, json, xml o tsv.
+            formato: pdf, csv, xlsx, ods, json, xml o tsv. El PDF es la
+                copia para entregar, con el origen de las cifras.
+            confirmar_antiguo: ``True`` solo si se aceptó congelar el
+                resultado anterior sabiendo su fecha.
 
         Returns:
             Tupla (bytes, nombre de archivo, tipo MIME).
 
         Raises:
-            ValueError: si el informe no existe o el formato no se admite.
+            ValueError: si el informe no existe, está roto o el formato
+                no se admite.
         """
         informe = self._informe_o_error(proyecto_id, informe_id)
         formato = (formato or "").lower()
-        if formato not in _ESCRITORES:
+        if formato not in _ESCRITORES and formato != "pdf":
             raise ValueError(
-                "La copia del informe se puede exportar como CSV, XLSX, ODS, JSON, XML o TSV."
+                "La copia del informe se puede exportar como PDF, CSV, XLSX, ODS, JSON, XML o TSV."
             )
         calculo = self._calculo_informe(proyecto_id, informe)
         if calculo["estado_datos"]["codigo"] != "actual" and not confirmar_antiguo:
@@ -5852,6 +6377,13 @@ class Servicio:
             )
         tabla = calculo["tabla"]
         ahora = self._ahora()
+        salida = self._salida_o_error(proyecto_id, informe.salida_id)
+        guardado, _vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        diferencia = (
+            _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
+            if guardado is not None
+            else None
+        )
         copia = CopiaInforme(
             id=_nuevo_id(),
             informe_id=informe.id,
@@ -5864,7 +6396,40 @@ class Servicio:
         # Primero los bytes: si el escritor falla, no queda copia
         # registrada de una exportación que no ocurrió.
         try:
-            contenido = _ESCRITORES[formato](tabla)
+            if formato == "pdf":
+                ejecutado_en = calculo["estado_datos"].get("ejecutado_en")
+                fecha_datos = (
+                    datetime.fromisoformat(ejecutado_en)
+                    .astimezone(ZoneInfo("Europe/Madrid"))
+                    .strftime("%d/%m/%Y a las %H:%M")
+                    if ejecutado_en
+                    else "sin fecha de ejecución"
+                )
+                origen = [
+                    f"Origen de estas cifras: salida «{salida.nombre}», "
+                    f"ejecución del {fecha_datos}.",
+                    "Fecha de esta copia congelada: "
+                    + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
+                    + ". El informe en la aplicación sigue siendo dinámico.",
+                    f"Resume {calculo['filas_entrada']} "
+                    f"{_plural(calculo['filas_entrada'], 'fila buena', 'filas buenas')} "
+                    f"de la salida; {calculo['filas_error']} "
+                    f"{_plural(calculo['filas_error'], 'fila apartada', 'filas apartadas')} "
+                    "por errores antes de la salida no están en estas cifras.",
+                ]
+                if calculo["estado_datos"]["codigo"] != "actual":
+                    origen.append(
+                        "Aviso: al congelar había cambios sin ejecutar; "
+                        "estas cifras son del resultado anterior, con su "
+                        "fecha arriba."
+                    )
+                if diferencia:
+                    origen.append(diferencia)
+                contenido = escribir_pdf(
+                    tabla, titulo=informe.nombre, origen=tuple(origen), total=calculo["total"]
+                )
+            else:
+                contenido = _ESCRITORES[formato](tabla)
         except Exception:
             raise ValueError(
                 "No se ha podido generar el archivo de la copia: algún "
@@ -5874,7 +6439,8 @@ class Servicio:
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
         self.repo.registrar_actividad(
             proyecto_id,
-            f"Copia del informe «{informe.nombre}» exportada como {copia.destino}.",
+            f"Copia del informe «{informe.nombre}» exportada como {copia.destino}."
+            + (f" {diferencia}" if diferencia else ""),
             ahora,
         )
         return (contenido, _nombre_descarga(informe.nombre, formato), _MIMES[formato])

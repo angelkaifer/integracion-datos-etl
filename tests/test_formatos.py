@@ -146,7 +146,7 @@ def test_escribir_csv_con_bom_y_releer() -> None:
     assert columnas == ["cliente", "importe", "pagado", "notas"]
     assert filas[0] == {
         "cliente": "Lucía",
-        "importe": "120.5",
+        "importe": "120,5",  # CSV español: coma decimal
         "pagado": "sí",
         "notas": "",
     }

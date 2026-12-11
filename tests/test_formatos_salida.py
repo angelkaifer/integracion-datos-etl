@@ -177,11 +177,11 @@ def test_escribir_tsv_ida_y_vuelta_y_tabulador_entrecomillado() -> None:
     assert filas[3] == ["", "", "", "", "", ""]
 
 
-def test_importe_texto_20_00_se_conserva_en_los_seis_formatos() -> None:
+def test_importe_texto_20_00_se_conserva_salvo_csv_espanol() -> None:
     tabla = _tabla_de_prueba()
 
     _columnas, filas_csv = leer_archivo("salida.csv", escribir_csv(tabla))
-    assert filas_csv[0]["importe texto"] == "20.00"
+    assert filas_csv[0]["importe texto"] == "20,00"  # CSV español
 
     datos_json = json.loads(escribir_json(tabla).decode("utf-8"))
     assert datos_json[0]["importe texto"] == "20.00"
@@ -199,9 +199,10 @@ def test_importe_texto_20_00_se_conserva_en_los_seis_formatos() -> None:
 def test_numero_20_0_sale_como_numero_sin_ceros_que_conservar() -> None:
     """Comportamiento documentado: si ya es número, no hay «20.00» que guardar.
 
-    El texto «20.00» se conserva como texto en los seis formatos (test
-    anterior); el número 20.0 sale como número (20.0 en JSON, celda
-    numérica en XLSX/ODS, «20.0» en CSV/TSV/XML).
+    El texto «20.00» se conserva como texto salvo en el CSV español,
+    donde sale «20,00» (test anterior); el número 20.0 sale como número
+    (20.0 en JSON, celda numérica en XLSX/ODS, «20,0» en CSV y «20.0»
+    en TSV/XML).
     """
     tabla = hacer_tabla(
         [("importe texto", "numero"), ("importe número", "numero")],
@@ -224,7 +225,7 @@ def test_numero_20_0_sale_como_numero_sin_ceros_que_conservar() -> None:
     assert float(filas_ods[1][1][1]) == 20.0
 
     _columnas, filas_csv = leer_archivo("salida.csv", escribir_csv(tabla))
-    assert filas_csv[0] == {"importe texto": "20.00", "importe número": "20.0"}
+    assert filas_csv[0] == {"importe texto": "20,00", "importe número": "20,0"}
     assert _leer_tsv(escribir_tsv(tabla))[1] == ["20.00", "20.0"]
     assert _leer_xml(escribir_xml(tabla))[0] == [
         ("importe texto", "20.00"),

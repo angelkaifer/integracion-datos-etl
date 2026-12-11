@@ -359,8 +359,8 @@ def test_dashboard_perfecto_sin_r_y_copia_congelada(tmp_path):
     base = f"/api/proyectos/{proyecto['id']}/informes/{estadistica.json()['id']}"
     copia = cliente.post(f"{base}/exportar-copia", json={"formato": "csv"})
     assert copia.status_code == 200, copia.text
-    assert "concepto,valor" in copia.text
-    assert "Mediana,20" in copia.text
+    assert "concepto;valor" in copia.text
+    assert "Mediana;20" in copia.text
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()
     guardado = next(
         item for item in dashboard["informes"] if item["nombre"] == "Resumen del importe"

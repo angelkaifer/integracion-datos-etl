@@ -333,6 +333,8 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
         "actualizadas": 0,
         "tabla": "clientes_exportados",
         "mensaje": "Insertadas 3 filas, actualizadas 0 en «clientes_exportados».",
+        "rechazadas": 0,
+        "filas_apartadas": 0,
     }
     with sqlite3.connect(ruta_destino) as bd:
         filas = bd.execute(

@@ -293,8 +293,8 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
     base = f"/api/proyectos/{proyecto['id']}/informes/{informe['id']}"
     copia_csv = cliente.post(f"{base}/exportar-copia", json={"formato": "csv"})
     assert copia_csv.status_code == 200, copia_csv.text
-    assert "canal,total de importe" in copia_csv.text
-    assert "web,60" in copia_csv.text
+    assert "canal;total de importe" in copia_csv.text
+    assert "web;60" in copia_csv.text
 
     ruta_destino = str(tmp_path / "copias.db")
     conexion = {"tipo": "sqlite", "base_datos": ruta_destino}

@@ -1830,3 +1830,268 @@ def escribir_tabla_bd(
         raise ValueError(
             _explicar_error_escritura(exc, tipo_id, servidor, puerto, fase[0], contrasena)
         ) from exc
+
+
+def _clasificar_lote_previa(
+    filas_preparadas: list[dict], modo: str, clave: list[str]
+) -> tuple[list[dict], int, str]:
+    """Separa las filas que se rechazarían al actualizar por clave.
+
+    Al actualizar, una fila con la clave vacía no tiene fila de destino
+    que corresponda y una clave repetida pisaría a la anterior: esas
+    son las rechazadas de la vista previa. Al insertar no se rechaza
+    ninguna por la clave (no hay clave).
+
+    Args:
+        filas_preparadas: filas ya convertidas según el esquema.
+        modo: insertar o actualizar.
+        clave: columnas clave elegidas.
+
+    Returns:
+        Tupla (filas válidas, rechazadas, motivo en llano o vacío).
+    """
+    if modo != "actualizar":
+        return list(filas_preparadas), 0, ""
+    validas: list[dict] = []
+    vistas: set[tuple] = set()
+    rechazadas = 0
+    motivos: list[str] = []
+    for fila in filas_preparadas:
+        valores_clave = tuple(fila[columna] for columna in clave)
+        if any(valor is None or valor == "" for valor in valores_clave):
+            rechazadas += 1
+            if "clave vacía" not in motivos:
+                motivos.append("clave vacía")
+            continue
+        if valores_clave in vistas:
+            rechazadas += 1
+            if "clave repetida" not in motivos:
+                motivos.append("clave repetida")
+            continue
+        vistas.add(valores_clave)
+        validas.append(fila)
+    return validas, rechazadas, " y ".join(motivos)
+
+
+def _conteo_previa(
+    validas: list[dict],
+    rechazadas: int,
+    motivo_rechazo: str,
+    modo: str,
+    clave: list[str],
+    claves_existentes: set[tuple] | None,
+    tabla_existe: bool,
+) -> dict:
+    """Conteo de la vista previa a partir de las claves ya en destino.
+
+    Args:
+        validas: filas que sí entrarían.
+        rechazadas: filas rechazadas por clave vacía o repetida.
+        motivo_rechazo: motivo llano de las rechazadas.
+        modo: insertar o actualizar.
+        clave: columnas clave.
+        claves_existentes: claves ya en destino (None si no hay tabla
+            o el modo es insertar).
+        tabla_existe: si la tabla destino ya existe.
+
+    Returns:
+        Dict {insertarian, actualizarian, rechazadas, motivo_rechazo,
+        tabla_existe}.
+    """
+    if modo == "actualizar" and claves_existentes is not None:
+        actualizarian = sum(
+            1
+            for fila in validas
+            if tuple(
+                None if fila.get(nombre) is None else str(fila.get(nombre)) for nombre in clave
+            )
+            in claves_existentes
+        )
+        insertarian = len(validas) - actualizarian
+    else:
+        insertarian = len(validas)
+        actualizarian = 0
+    return {
+        "insertarian": insertarian,
+        "actualizarian": actualizarian,
+        "rechazadas": rechazadas,
+        "motivo_rechazo": motivo_rechazo,
+        "tabla_existe": tabla_existe,
+    }
+
+
+def _validar_columnas_en_destino(
+    columnas: list[dict], columnas_destino: list[str], tabla: str
+) -> dict[str, str]:
+    """Comprueba que la tabla destino tiene las columnas de la salida.
+
+    Args:
+        columnas: esquema guardado de la salida.
+        columnas_destino: columnas reales de la tabla existente.
+        tabla: nombre de la tabla destino, para el mensaje.
+
+    Returns:
+        Dict nombre de la salida → nombre real en destino (acepta el
+        mismo nombre con otras mayúsculas).
+
+    Raises:
+        ValueError: en llano si falta alguna columna.
+    """
+    por_minusculas = {nombre.casefold(): nombre for nombre in columnas_destino}
+    destino: dict[str, str] = {}
+    for columna in columnas:
+        nombre = columna["nombre"]
+        real = nombre if nombre in columnas_destino else por_minusculas.get(nombre.casefold())
+        if real is None:
+            raise ValueError(
+                f"La tabla «{tabla}» ya existe en esa base de datos, pero no tiene "
+                f"la columna «{nombre}» de la salida. Añade esa columna a la tabla "
+                "o elige otra tabla de destino."
+            )
+        destino[nombre] = real
+    return destino
+
+
+def previsualizar_tabla_bd(
+    datos_conexion: dict,
+    tabla_destino: str,
+    columnas: list[dict],
+    filas: list[dict],
+    modo: str,
+    clave: list[str],
+) -> dict:
+    """Vista previa por números de exportar, sin escribir nada.
+
+    Conecta solo para mirar: si la tabla destino no existe, todas las
+    filas válidas se insertarían (y la tabla se crearía al exportar,
+    como hasta ahora); si existe y el modo es actualizar, se leen las
+    claves que ya están y se cuenta cuántas filas actualizarían y
+    cuántas se insertarían. Las de clave vacía o repetida cuentan
+    como rechazadas con su motivo: al exportar no se escribe nada
+    hasta corregirlas, porque el lote es todo-o-nada. La contraseña
+    solo se usa para conectar.
+
+    Args:
+        datos_conexion: {tipo, servidor, puerto, base_datos, usuario,
+            contrasena} de la base de destino.
+        tabla_destino: tabla existente o nombre para una nueva.
+        columnas: esquema guardado de la salida, {nombre, tipo}.
+        filas: filas de la salida como dicts por nombre de columna.
+        modo: insertar o actualizar.
+        clave: columnas clave para actualizar; vacía al insertar.
+
+    Returns:
+        Dict {insertarian, actualizarian, rechazadas, motivo_rechazo,
+        tabla_existe, tabla}.
+
+    Raises:
+        ValueError: en llano si el modo o la clave no valen, un valor
+            no encaja con su tipo, a la tabla existente le falta una
+            columna o no se puede conectar, sin la contraseña.
+    """
+    tipo_id = datos_conexion.get("tipo") or ""
+    tipo_bd(tipo_id)
+    _exigir_access_en_windows(tipo_id)
+    tabla = str(tabla_destino or "").strip()
+    if not tabla:
+        raise ValueError("Pon el nombre de la tabla de destino: una existente o una nueva.")
+    clave = list(clave or [])
+    nombres = _validar_columnas_y_clave(columnas, modo, clave)
+    tipos_columna = {columna["nombre"]: columna.get("tipo") or "texto" for columna in columnas}
+    filas_preparadas = [
+        {
+            nombre: _valor_para_escribir(fila.get(nombre), tipos_columna[nombre], tipo_id, nombre)
+            for nombre in nombres
+        }
+        for fila in filas
+    ]
+    validas, rechazadas, motivo_rechazo = _clasificar_lote_previa(filas_preparadas, modo, clave)
+    servidor = datos_conexion.get("servidor")
+    puerto = datos_conexion.get("puerto")
+    contrasena = datos_conexion.get("contrasena")
+    url = construir_url_bd(
+        tipo_id,
+        servidor,
+        puerto,
+        datos_conexion.get("base_datos"),
+        datos_conexion.get("usuario"),
+        contrasena,
+    )
+    try:
+        if tipo_id in ("sybase", "access"):
+            conexion = _conectar_sybase(url) if tipo_id == "sybase" else _conectar_access(url)
+            try:
+                cursor = conexion.cursor()
+                if tipo_id == "sybase":
+                    cursor.execute("SET QUOTED_IDENTIFIER ON")
+                existentes = sorted(
+                    fila.table_name
+                    for fila in cursor.tables(tableType="TABLE")
+                    if not fila.table_name.startswith("MSys")
+                )
+                if tabla not in existentes:
+                    _validar_nombre_tabla_nueva(tipo_id, tabla)
+                    conteo = _conteo_previa(
+                        validas, rechazadas, motivo_rechazo, modo, clave, None, False
+                    )
+                else:
+                    columnas_destino = [fila.column_name for fila in cursor.columns(table=tabla)]
+                    destino = _validar_columnas_en_destino(columnas, columnas_destino, tabla)
+                    claves_existentes = None
+                    if modo == "actualizar":
+                        claves_sql = ", ".join(
+                            _citar(tipo_id, destino[nombre], exacto=True) for nombre in clave
+                        )
+                        cursor.execute(
+                            f"SELECT {claves_sql} FROM {_citar_tabla(tipo_id, tabla, exacto=True)}"
+                        )
+                        claves_existentes = {
+                            tuple(None if valor is None else str(valor) for valor in fila_clave)
+                            for fila_clave in cursor.fetchall()
+                        }
+                    conteo = _conteo_previa(
+                        validas, rechazadas, motivo_rechazo, modo, clave, claves_existentes, True
+                    )
+            finally:
+                conexion.close()
+            return {**conteo, "tabla": tabla}
+        motor = _motor(url, tipo_id)
+        try:
+            existentes = _tablas_con_motor(motor, tipo_id)
+            existente = tabla if tabla in existentes else None
+            if existente is None and tipo_id in _MOTORES_NOMBRE_INSENSIBLE:
+                por_minusculas = {nombre.casefold(): nombre for nombre in existentes}
+                existente = por_minusculas.get(tabla.casefold())
+            if existente is None:
+                _validar_nombre_tabla_nueva(tipo_id, tabla)
+                conteo = _conteo_previa(
+                    validas, rechazadas, motivo_rechazo, modo, clave, None, False
+                )
+            else:
+                tabla_real, columnas_destino = _columnas_destino_motor(motor, tipo_id, existente)
+                destino = _validar_columnas_en_destino(columnas, columnas_destino, tabla)
+                claves_existentes = None
+                if modo == "actualizar":
+                    claves_sql = ", ".join(
+                        _citar(tipo_id, destino[nombre], exacto=True) for nombre in clave
+                    )
+                    tabla_sql = _citar_tabla(tipo_id, tabla_real or tabla, exacto=True)
+                    with motor.connect() as conexion:
+                        claves_existentes = {
+                            tuple(None if valor is None else str(valor) for valor in fila_clave)
+                            for fila_clave in conexion.execute(
+                                text(f"SELECT {claves_sql} FROM {tabla_sql}")
+                            )
+                        }
+                conteo = _conteo_previa(
+                    validas, rechazadas, motivo_rechazo, modo, clave, claves_existentes, True
+                )
+            return {**conteo, "tabla": tabla}
+        finally:
+            motor.dispose()
+    except ValueError as exc:
+        raise ValueError(quitar_contrasena(str(exc), contrasena)) from exc
+    except Exception as exc:
+        raise ValueError(
+            _explicar_error_escritura(exc, tipo_id, servidor, puerto, "conectar", contrasena)
+        ) from exc

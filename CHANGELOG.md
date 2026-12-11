@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.8] - 2026-12-12
+
+Rediseño, fase 9: Salida e Informes reforzados.
+
+### Añadido
+
+- **Filas apartadas con descarga aparte**: la tarjeta de Salida dice
+  «filas buenas» y cuántas quedaron apartadas por errores antes de la
+  salida (no están en la descarga). Esas filas se descargan aparte en
+  los seis formatos, con su motivo y el paso que las apartó, o se
+  vuelve a Trabajo a corregirlas. Nada se pierde en silencio.
+- **Vista previa antes de exportar a base de datos**: cuántas filas
+  se insertarían, cuántas se actualizarían y cuántas se rechazarían
+  por clave vacía o repetida, sin escribir nada. No se borra ninguna
+  fila en destino, el lote sigue siendo todo-o-nada y reexportar
+  actualizando por clave no duplica. Exportar se activa tras la
+  vista previa.
+- **Copia congelada en PDF** para entregar, con el origen de las
+  cifras (salida, fecha de la ejecución y fecha de la copia), aviso
+  si al congelar había cambios sin ejecutar y decimales con coma.
+  Queda registrada como las demás copias.
+- **Informe roto con estado propio**: si la columna que agrupa o
+  mide desaparece de la salida o cambia a un tipo que la medida no
+  admite, el elemento lo dice con el arreglo a un clic (editar el
+  informe o corregir en Trabajo), sin bloquear el dashboard. Cada
+  informe dice de qué salida y de qué ejecución son sus cifras.
+- **Aviso de esquema cambiado**: si el flujo ahora produce columnas
+  distintas de las del resultado guardado, la tarjeta de Salida lo
+  dice y viaja en la confirmación al descargar el resultado
+  anterior, en la vista previa de base de datos y en la copia PDF.
+
+### Cambiado
+
+- **Decimales con coma en Informes** (tabla, gráfico, total y
+  resumen estadístico), igual que en el panel de datos. Los datos no
+  cambian: JSON y XML siguen numéricos.
+- **CSV español**: separador punto y coma y coma decimal, como
+  guarda Excel en español. Se puede volver a subir tal cual.
+
 ## [0.8.7] - 2026-12-11
 
 Rediseño, fase 8: Proyectos completo e historial.

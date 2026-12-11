@@ -9,8 +9,11 @@ lienzo). Solo un archivo corrupto o no admitido es error de fuente, con un
 La escritura convierte una ``Tabla`` del dominio a bytes descargables sin
 limpiar nada: None sale vacío (``null`` en JSON) y los booleanos salen como
 «sí»/«no» (``true``/``false`` en JSON). Un importe guardado como texto
-«20.00» sale «20.00» en los seis formatos; si el valor ya es un número
-(20.0), sale como número y los ceros finales no existen que conservar.
+«20.00» sale «20.00» en los formatos máquina; en el CSV español sale
+«20,00» con separador punto y coma, como guarda Excel en español. Si el
+valor ya es un número (20.0), sale como número y los ceros finales no
+existen que conservar. La copia de informe en PDF va aparte
+(``escribir_pdf``), con el origen de las cifras.
 """
 
 import csv
@@ -599,8 +602,40 @@ def _texto_seguro_hoja(texto: str) -> str:
     return texto
 
 
+def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
+    """Valor de celda para el CSV español: decimal con coma.
+
+    Los números salen con coma decimal (140.75 → «140,75»), también
+    cuando el resultado los guarda como texto «100.25» en una columna
+    de tipo número o entero: con separador punto y coma, Excel en
+    español los lee como números. Un texto en columna de texto sale
+    tal cual, porque no se limpia nada al escribir.
+
+    Args:
+        valor: valor de la celda.
+        tipo: tipo de la columna en el esquema guardado.
+
+    Returns:
+        Texto listo para el CSV con separador punto y coma.
+    """
+    if isinstance(valor, float) and math.isfinite(valor):
+        return repr(valor).replace(".", ",")
+    if (
+        isinstance(valor, str)
+        and tipo in ("entero", "numero")
+        and re.fullmatch(r"-?\d+\.\d+", valor.strip())
+    ):
+        return valor.strip().replace(".", ",")
+    return _valor_texto(valor)
+
+
 def escribir_csv(tabla: "Tabla") -> bytes:
-    """Escribe una tabla como CSV UTF-8 con BOM, listo para Excel.
+    """Escribe una tabla como CSV español UTF-8 con BOM, listo para Excel.
+
+    Separador punto y coma y coma decimal, como guarda Excel en
+    español: así el archivo se abre en columnas sin asistente y los
+    importes se leen como números. La lectura de ETLMaster detecta el
+    separador, así que el archivo se puede volver a subir tal cual.
 
     Args:
         tabla: tabla a exportar.
@@ -609,12 +644,16 @@ def escribir_csv(tabla: "Tabla") -> bytes:
         Bytes del CSV con cabecera y una fila por registro.
     """
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
-    escritor = csv.writer(salida, lineterminator="\r\n")
+    escritor = csv.writer(salida, delimiter=";", lineterminator="\r\n")
     escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
         escritor.writerow(
-            [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
+            [
+                _texto_seguro_hoja(_valor_csv_espanol(fila.get(columna), tipos.get(columna, "")))
+                for columna in columnas
+            ]
         )
     return salida.getvalue().encode("utf-8-sig")
 
@@ -861,3 +900,288 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
             [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
         )
     return salida.getvalue().encode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Copia congelada en PDF (rediseño fase 9): escritor propio, sin dependencias.
+# PDF 1.4 mínimo y correcto: fuentes base Helvetica (WinAnsi), tabla paginada
+# con cabecera repetida y pie con número de página. El texto se codifica en
+# cp1252, que cubre el español completo; lo que no quepa sale como «?».
+# ---------------------------------------------------------------------------
+
+
+def _numero_visible(valor: Valor, tipo: str = "") -> str:
+    """Número en formato de negocio español para enseñar en papel.
+
+    Miles con punto y decimal con coma; una columna «número» se lee
+    como importe con dos decimales (320,50), igual que en el panel de
+    datos y en los informes. Los enteros no llevan decimales.
+
+    Args:
+        valor: valor de la celda.
+        tipo: tipo de la columna (entero, numero…).
+
+    Returns:
+        Texto listo para enseñar; vacío si no hay valor.
+    """
+    if valor is None or valor == "":
+        return ""
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    if isinstance(valor, int | float) and math.isfinite(float(valor)):
+        decimales = 2 if tipo == "numero" else 0
+        if isinstance(valor, float) and not float(valor).is_integer():
+            texto = repr(float(valor))
+            decimales = max(decimales, len(texto.split(".")[1]) if "." in texto else 0)
+            decimales = min(decimales, 10)
+        formato = f"{{:,.{decimales}f}}".format(float(valor))
+        return formato.replace(",", "\0").replace(".", ",").replace("\0", ".")
+    return str(valor)
+
+
+def _texto_pdf(valor: Valor, tipo: str = "") -> str:
+    """Texto de una celda para el PDF, con decimales en coma.
+
+    Args:
+        valor: valor de la celda.
+        tipo: tipo de la columna.
+
+    Returns:
+        Texto visible; vacío para None.
+    """
+    if isinstance(valor, int | float) and not isinstance(valor, bool):
+        return _numero_visible(valor, tipo)
+    return _valor_texto(valor)
+
+
+def _escapar_pdf(texto: str) -> bytes:
+    """Escapa un texto para una cadena literal PDF en WinAnsi.
+
+    Args:
+        texto: texto visible.
+
+    Returns:
+        Bytes cp1252 con paréntesis y barra escapados.
+    """
+    limpio = "".join(
+        caracter if caracter in "\t" or ord(caracter) >= 0x20 else "�" for caracter in texto
+    )
+    return (
+        limpio.replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .encode("cp1252", errors="replace")
+    )
+
+
+def _partir_linea(texto: str, maximo: int) -> list[str]:
+    """Parte un texto largo en líneas de como mucho ``maximo`` caracteres.
+
+    Args:
+        texto: texto a partir, por palabras si se puede.
+        maximo: caracteres por línea.
+
+    Returns:
+        Líneas en orden; al menos una, aunque venga vacía.
+    """
+    palabras = texto.split()
+    if not palabras:
+        return [""]
+    lineas: list[str] = []
+    actual = ""
+    for palabra in palabras:
+        while len(palabra) > maximo:
+            if actual:
+                lineas.append(actual)
+                actual = ""
+            lineas.append(palabra[:maximo])
+            palabra = palabra[maximo:]
+        candidata = f"{actual} {palabra}".strip()
+        if len(candidata) > maximo and actual:
+            lineas.append(actual)
+            actual = palabra
+        else:
+            actual = candidata
+    if actual:
+        lineas.append(actual)
+    return lineas
+
+
+def escribir_pdf(
+    tabla: "Tabla",
+    titulo: str = "Informe",
+    origen: tuple[str, ...] = (),
+    total: int | float | None = None,
+) -> bytes:
+    """Escribe una copia congelada de informe como PDF para entregar.
+
+    Título, origen de las cifras (salida, fecha de los datos y fecha
+    de la copia, sin rutas ni credenciales: eso lo compone quien
+    llama) y la tabla paginada con la cabecera repetida en cada
+    página y el total al final si lo hay. Decimales con coma, como
+    en pantalla. Sin dependencias: PDF 1.4 con fuentes base.
+
+    Args:
+        tabla: tabla del informe ya calculada.
+        titulo: nombre del informe.
+        origen: líneas de origen de las cifras, en lenguaje llano.
+        total: total general si la medida lo tiene; None si no.
+
+    Returns:
+        Bytes del PDF (empieza por ``%PDF-``).
+
+    Raises:
+        TypeError: si el título no es texto.
+        ValueError: si el título viene vacío.
+    """
+    if not isinstance(titulo, str):
+        raise TypeError(
+            f"El título del PDF debe ser texto; se ha recibido {type(titulo).__name__}."
+        )
+    if not titulo.strip():
+        raise ValueError("Pon un título a la copia en PDF.")
+    columnas = list(tabla.columnas)
+    nombres = [columna.nombre for columna in columnas]
+    tipos = {columna.nombre: columna.tipo for columna in columnas}
+    filas_texto = [
+        [_texto_pdf(fila.get(nombre), tipos[nombre]) for nombre in nombres] for fila in tabla.filas
+    ]
+
+    # Geometría A4 vertical y anchos de columna según el contenido.
+    ancho_pagina, alto_pagina, margen = 595.28, 841.89, 42.0
+    ancho_util = ancho_pagina - 2 * margen
+    if nombres:
+        pesos = []
+        for indice, nombre in enumerate(nombres):
+            mayor = max([len(nombre)] + [len(fila[indice]) for fila in filas_texto])
+            pesos.append(min(max(mayor, 6), 42))
+        suma_pesos = sum(pesos)
+        anchos = [ancho_util * peso / suma_pesos for peso in pesos]
+    else:
+        anchos = []
+
+    def recortar(texto: str, ancho: float, tamano: float) -> str:
+        """Recorta a lo que cabe en la columna, con «…» si se corta."""
+        maximo = max(3, int(ancho / (tamano * 0.52)))
+        return texto if len(texto) <= maximo else texto[: maximo - 1] + "…"
+
+    # Páginas como listas de operaciones de dibujo (texto y líneas).
+    paginas: list[bytes] = []
+    operaciones: list[bytes] = []
+    y = alto_pagina - margen
+
+    def texto_en(x: float, yy: float, texto: str, fuente: str, tamano: float) -> None:
+        operaciones.append(
+            b"BT /"
+            + fuente.encode()
+            + b" "
+            + f"{tamano:.1f}".encode()
+            + b" Tf "
+            + f"{x:.1f} {yy:.1f}".encode()
+            + b" Td ("
+            + _escapar_pdf(texto)
+            + b") Tj ET"
+        )
+
+    def linea(x1: float, x2: float, yy: float, grosor: float = 0.6) -> None:
+        operaciones.append(f"{grosor:.1f} w {x1:.1f} {yy:.1f} m {x2:.1f} {yy:.1f} l S".encode())
+
+    def nueva_pagina() -> None:
+        nonlocal operaciones, y
+        paginas.append(b"\n".join(operaciones))
+        operaciones = []
+        y = alto_pagina - margen
+
+    def cabecera_tabla() -> None:
+        nonlocal y
+        x = margen
+        for indice, nombre in enumerate(nombres):
+            texto_en(x + 3, y, recortar(nombre, anchos[indice] - 6, 9), "F2", 9)
+            x += anchos[indice]
+        y -= 5
+        linea(margen, margen + ancho_util, y, 1.0)
+        y -= 14
+
+    for linea_titulo in _partir_linea(titulo.strip(), 58):
+        texto_en(margen, y, linea_titulo, "F2", 16)
+        y -= 21
+    y -= 2
+    for texto_origen in origen:
+        for parte in _partir_linea(str(texto_origen), 104):
+            texto_en(margen, y, parte, "F1", 9)
+            y -= 12.5
+    y -= 8
+    if nombres:
+        cabecera_tabla()
+        for fila in filas_texto:
+            if y < margen + 28:
+                nueva_pagina()
+                cabecera_tabla()
+            x = margen
+            for indice, valor in enumerate(fila):
+                texto_en(x + 3, y, recortar(valor, anchos[indice] - 6, 9), "F1", 9)
+                x += anchos[indice]
+            y -= 5
+            linea(margen, margen + ancho_util, y, 0.3)
+            y -= 13
+        if total is not None:
+            if y < margen + 28:
+                nueva_pagina()
+                cabecera_tabla()
+            tipo_total = tipos[nombres[-1]] if nombres else "numero"
+            texto_en(margen + 3, y, "Total", "F2", 9)
+            x_total = margen + sum(anchos[:-1]) + 3 if len(anchos) > 1 else margen + 60
+            texto_en(x_total, y, _numero_visible(total, tipo_total), "F2", 9)
+            y -= 5
+            linea(margen, margen + ancho_util, y, 1.0)
+            y -= 14
+    else:
+        texto_en(margen, y, "Este informe no tiene filas que enseñar.", "F1", 10)
+        y -= 16
+    paginas.append(b"\n".join(operaciones))
+
+    # Objetos: catálogo, páginas, dos fuentes y, por página, página+contenido.
+    objetos: list[bytes] = []
+    total_paginas = len(paginas)
+    ids_pagina = [5 + 2 * indice for indice in range(total_paginas)]
+    objetos.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    hijos = " ".join(f"{id_pagina} 0 R" for id_pagina in ids_pagina)
+    objetos.append(f"<< /Type /Pages /Kids [{hijos}] /Count {total_paginas} >>".encode())
+    objetos.append(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    )
+    objetos.append(
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+    )
+    for indice, contenido in enumerate(paginas):
+        pie = (
+            b"BT /F1 8 Tf "
+            + f"{margen:.1f} {margen - 18:.1f}".encode()
+            + b" Td ("
+            + _escapar_pdf(f"Página {indice + 1} de {total_paginas}")
+            + b") Tj ET"
+        )
+        flujo = contenido + b"\n" + pie
+        objetos.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {ancho_pagina:.2f} {alto_pagina:.2f}] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> "
+            f"/Contents {ids_pagina[indice] + 1} 0 R >>".encode()
+        )
+        objetos.append(
+            b"<< /Length " + str(len(flujo)).encode() + b" >>\nstream\n" + flujo + b"\nendstream"
+        )
+
+    salida = bytearray(b"%PDF-1.4\n")
+    desplazamientos: list[int] = []
+    for numero, objeto in enumerate(objetos, start=1):
+        desplazamientos.append(len(salida))
+        salida += f"{numero} 0 obj\n".encode() + objeto + b"\nendobj\n"
+    inicio_xref = len(salida)
+    salida += f"xref\n0 {len(objetos) + 1}\n".encode()
+    salida += b"0000000000 65535 f \n"
+    for desplazamiento in desplazamientos:
+        salida += f"{desplazamiento:010d} 00000 n \n".encode()
+    salida += (
+        f"trailer\n<< /Size {len(objetos) + 1} /Root 1 0 R >>\nstartxref\n{inicio_xref}\n%%EOF\n"
+    ).encode()
+    return bytes(salida)
