@@ -1356,10 +1356,12 @@ function pintarFuentes() {
           "/fuentes/" + encodeURIComponent(entrada.dataset.recargar) + "/recargar",
           { method: "POST", body: datos });
         await cargarLlegada();
+        const avisosRecarga = [recargada.aviso_esquema]
+          .concat(recargada.avisos_archivo || []).filter(Boolean).join(" ");
         mensaje("mensaje-subida", "Archivo vuelto a cargar correctamente: " +
           "la carga nueva queda en el historial y la anterior se conserva." +
-          (recargada.aviso_esquema ? " " + recargada.aviso_esquema : ""),
-          recargada.aviso_esquema ? "aviso-msg" : "exito");
+          (avisosRecarga ? " " + avisosRecarga : ""),
+          avisosRecarga ? "aviso-msg" : "exito");
       } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
       entrada.value = "";
     }));
@@ -1385,11 +1387,13 @@ $("formulario-subida").addEventListener("submit", async (evento) => {
   const datos = new FormData();
   datos.append("archivo", entrada.files[0]);
   try {
-    await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes",
-      { method: "POST", body: datos });
+    const subida = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/fuentes", { method: "POST", body: datos });
     entrada.value = "";
     await cargarLlegada();
-    mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía.", "exito");
+    const avisos = (subida.avisos_archivo || []).join(" ");
+    mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía." +
+      (avisos ? " " + avisos : ""), avisos ? "aviso-msg" : "exito");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 });
 /* ---------- 1 · Llegada: base de datos ---------- */

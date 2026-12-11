@@ -141,8 +141,33 @@ def _pedir(
             la dirección no existe o responde con otro error.
     """
     try:
-        with _cliente(direccion, cabeceras, transporte) as cliente:
-            respuesta = cliente.get(direccion)
+        tope_mb = max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
+    except ValueError:
+        tope_mb = 100
+    try:
+        # En trozos y con tope: una respuesta desbocada no llena la
+        # memoria ni el disco antes de poder rechazarla.
+        with (
+            _cliente(direccion, cabeceras, transporte) as cliente,
+            cliente.stream("GET", direccion) as respuesta_stream,
+        ):
+            trozos: list[bytes] = []
+            total = 0
+            for trozo in respuesta_stream.iter_bytes():
+                total += len(trozo)
+                if total > tope_mb * 1024 * 1024:
+                    raise ValueError(
+                        f"Esa dirección devuelve más de {tope_mb} MB, el "
+                        "máximo que acepta la aplicación. Pide menos "
+                        "datos o sube el límite con "
+                        "ETLMASTER_MAX_SUBIDA_MB en el .env."
+                    )
+                trozos.append(trozo)
+            respuesta = httpx.Response(
+                respuesta_stream.status_code,
+                content=b"".join(trozos),
+                headers=respuesta_stream.headers,
+            )
     except httpx.TransportError as exc:
         raise ValueError(
             f"No se ha podido conectar con {que} en esa dirección. Comprueba "

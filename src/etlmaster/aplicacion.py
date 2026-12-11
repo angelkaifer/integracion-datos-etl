@@ -52,7 +52,7 @@ from etlmaster.formatos import (
     escribir_tsv,
     escribir_xlsx,
     escribir_xml,
-    leer_archivo,
+    leer_archivo_con_avisos,
 )
 from etlmaster.informes import (
     MEDIDAS_INFORME,
@@ -611,7 +611,7 @@ class Servicio:
                     f"(se subió como «{fuente.nombre}»). No hace falta subirla otra vez: "
                     "usa la que ya está. No se ha subido nada."
                 )
-        columnas_nombres, filas = leer_archivo(nombre, contenido)
+        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
         aviso = aviso_tipos(columnas_nombres, filas)
         ahora = self._ahora()
@@ -654,7 +654,10 @@ class Servicio:
             f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
             ahora,
         )
-        return self._detalle_fuente(fuente)
+        detalle = self._detalle_fuente(fuente)
+        if avisos_archivo:
+            detalle["avisos_archivo"] = avisos_archivo
+        return detalle
 
     def _registrar_fuente(
         self,
@@ -1145,7 +1148,7 @@ class Servicio:
                     f"(se subió como «{otra.nombre}»). No hace falta cargarla otra vez: "
                     "usa la que ya está. No se ha cambiado nada."
                 )
-        columnas_nombres, filas = leer_archivo(nombre, contenido)
+        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
         aviso = aviso_tipos(columnas_nombres, filas)
         ahora = self._ahora()
@@ -1175,6 +1178,8 @@ class Servicio:
             ahora,
         )
         detalle = self._detalle_fuente(actualizada)
+        if avisos_archivo:
+            detalle["avisos_archivo"] = avisos_archivo
         antes = [columna.nombre for columna in fuente.columnas]
         if antes != columnas_nombres:
             detalle["aviso_esquema"] = (

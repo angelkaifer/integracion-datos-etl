@@ -315,7 +315,7 @@ def _leer_json(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     return columnas, filas
 
 
-def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
+def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
     """Lee la primera hoja de un XLSX en bruto, valores tal cual.
 
     Args:
@@ -331,8 +331,17 @@ def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     """
     from openpyxl import load_workbook
 
+    avisos: list[str] = []
     try:
         libro = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+        if len(libro.worksheets) > 1:
+            otras = ", ".join(f"«{hoja.title}»" for hoja in libro.worksheets[1:])
+            avisos.append(
+                f"El libro tiene {len(libro.worksheets)} hojas y solo se ha "
+                f"leído la primera, «{libro.worksheets[0].title}». Las demás "
+                f"({otras}) no se han cargado: sube cada hoja por separado "
+                "si las necesitas."
+            )
         hoja = libro.worksheets[0]
         filas_crudas = [
             [_valor_xlsx(celda.value, celda.number_format) for celda in fila]
@@ -359,7 +368,26 @@ def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
         }
         for campos in filas_crudas[1:]
     ]
-    return columnas, filas
+    # Celdas con fórmula: llega su último valor calculado o vacío si el
+    # archivo nunca se calculó. Se avisa para que nada se pierda en silencio.
+    try:
+        libro_formulas = load_workbook(io.BytesIO(contenido), read_only=True, data_only=False)
+        formulas = sum(
+            1
+            for fila in libro_formulas.worksheets[0].iter_rows()
+            for celda in fila
+            if celda.data_type == "f"
+        )
+        libro_formulas.close()
+    except Exception:
+        formulas = 0
+    if formulas:
+        avisos.append(
+            f"Hay {formulas} {'celda' if formulas == 1 else 'celdas'} con "
+            "fórmula: ha llegado su último valor calculado, o vacío si el "
+            "archivo no se había calculado. La fórmula en sí no se carga."
+        )
+    return columnas, filas, avisos
 
 
 def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
@@ -377,13 +405,35 @@ def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
         ValueError: con texto llano si la extensión no se admite o el
             archivo está corrupto (error de fuente).
     """
+    columnas, filas, _avisos = leer_archivo_con_avisos(nombre, contenido)
+    return columnas, filas
+
+
+def leer_archivo_con_avisos(
+    nombre: str, contenido: bytes
+) -> tuple[list[str], list[dict], list[str]]:
+    """Como ``leer_archivo`` y además avisos de lo que no se ha cargado.
+
+    Args:
+        nombre: nombre del archivo; su extensión decide el formato.
+        contenido: bytes del archivo tal cual se subió.
+
+    Returns:
+        Tupla (columnas, filas, avisos en lenguaje llano): por ejemplo,
+        hojas extra de un XLSX que no se han leído o celdas con fórmula.
+
+    Raises:
+        ValueError: con texto llano si la extensión no se admite o el
+            archivo está corrupto (error de fuente).
+    """
     extension = Path(nombre).suffix.lower()
+    avisos: list[str] = []
     if extension == ".csv":
         columnas, filas = _leer_csv(nombre, contenido)
     elif extension == ".json":
         columnas, filas = _leer_json(nombre, contenido)
     elif extension == ".xlsx":
-        columnas, filas = _leer_xlsx(nombre, contenido)
+        columnas, filas, avisos = _leer_xlsx(nombre, contenido)
     else:
         columnas, filas = [], []
     if columnas or filas:
@@ -401,7 +451,7 @@ def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
                 f"tiene {len(filas)} filas y el máximo es 2.000.000. "
                 "Divídelo en partes y vuelve a subirlo.",
             )
-        return columnas, filas
+        return columnas, filas, avisos
     raise _error_lectura(
         nombre, "solo se admiten archivos CSV, JSON y XLSX. Sube uno de esos formatos."
     )

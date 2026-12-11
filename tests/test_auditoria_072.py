@@ -273,3 +273,36 @@ def test_servidor_bd_con_arroba_rechazado():
 
     with pytest.raises(ValueError, match="nombre o una IP"):
         construir_url_bd("postgres", "victima@evil.example", 5432, "db", "u", "p")
+
+
+def test_xlsx_segunda_hoja_y_formulas_avisan(tmp_path):
+    from openpyxl import Workbook
+
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Primera"
+    hoja.append(["canal", "importe"])
+    hoja.append(["web", 10])
+    hoja["B3"] = "=SUMA(B2:B2)"
+    segunda = libro.create_sheet("Segunda")
+    segunda.append(["secreto"])
+    segunda.append(["SOLO_SEGUNDA"])
+    destino = io.BytesIO()
+    libro.save(destino)
+    cliente = _cliente(tmp_path)
+    proyecto = cliente.post("/api/proyectos", json={"nombre": "XLSX"}).json()
+    respuesta = cliente.post(
+        f"/api/proyectos/{proyecto['id']}/fuentes",
+        files={"archivo": ("libro.xlsx", destino.getvalue(), "application/octet-stream")},
+    )
+    assert respuesta.status_code == 201, respuesta.text
+    avisos = " ".join(respuesta.json().get("avisos_archivo") or [])
+    assert "Segunda" in avisos
+    assert "fórmula" in avisos
+
+
+def test_base_de_datos_corrupta_error_llano(tmp_path):
+    ruta = tmp_path / "corrupta.db"
+    ruta.write_bytes(b"esto no es sqlite" * 100)
+    with pytest.raises(ValueError, match="No se ha podido abrir la base de datos"):
+        crear_repositorio(f"sqlite:///{ruta}")

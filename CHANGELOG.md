@@ -31,6 +31,10 @@ codificaciones y 1.000.000 de filas.
   millones de dígitos y colgarían la aplicación; la fila va a la
   salida de error con motivo llano.
 - El CSV «Texto Unicode» de Excel (UTF-16 con tabuladores) se lee.
+- XLSX: la subida avisa de las hojas no leídas y de las celdas con
+  fórmula; descargas de API/URL con el mismo tope de tamaño que las
+  subidas; arranque con la base de datos corrupta o sin permiso con
+  explicación en lenguaje llano en vez de traza técnica.
 
 ## [0.7.2] - 2026-12-11
 

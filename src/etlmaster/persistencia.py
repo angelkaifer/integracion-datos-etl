@@ -1145,6 +1145,26 @@ def crear_repositorio(url: str) -> RepositorioSql:
     Returns:
         RepositorioSql listo para usar.
     """
+    try:
+        return _crear_repositorio(url)
+    except ValueError:
+        raise
+    except Exception as exc:
+        # Arranque con la base corrupta, sin permiso o inalcanzable: la
+        # persona que lanza iniciar.bat merece una explicación llana y
+        # qué hacer, no una traza técnica. No se borra ni se toca nada.
+        raise ValueError(
+            "No se ha podido abrir la base de datos de la aplicación. "
+            "Si es el archivo local (etlmaster.db), puede estar corrupto "
+            "o en una carpeta sin permiso de escritura: haz una copia, "
+            "renómbralo y vuelve a arrancar para empezar de cero, o "
+            "revisa ETLMASTER_DATABASE_URL en el .env. "
+            f"Detalle para soporte: {type(exc).__name__}."
+        ) from None
+
+
+def _crear_repositorio(url: str) -> RepositorioSql:
+    """Crea el motor y el repositorio sin traducir errores."""
     if url.startswith("sqlite"):
         if ":memory:" in url:
             motor = create_engine(
