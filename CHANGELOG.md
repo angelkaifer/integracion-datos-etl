@@ -5,6 +5,58 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.3] - 2026-12-11
+
+Rediseño, fase 4: motor de ejecución «▶ Ejecutar transformación».
+
+### Añadido
+
+- Ejecución explícita estilo Spoon híbrido: al construir el flujo se
+  trabaja con una muestra etiquetada («◐ Muestra para preparar»,
+  primeras 1.000 filas de cada fuente) y el resultado completo existe
+  solo tras pulsar «▶ Ejecutar transformación» en Trabajo, siempre
+  visible, con progreso por paso, botón «■ Detener», resumen en una
+  línea y registro paso a paso en lenguaje llano.
+- Cinco estados con icono, color y texto en botón, nodos, salidas,
+  panel e informes: sin ejecutar, ejecutando, ejecutado y al día,
+  cambios sin ejecutar y error. El pie de cada nodo enseña filas que
+  entraron → salieron, errores y hora del último resultado.
+- Huella de vigencia encadenada por paso (acción, parámetros, huellas
+  de entrada y carga vigente de cada fuente): cualquier cambio que
+  afecte a una salida la marca «cambios sin ejecutar» con el motivo en
+  llano; mover o renombrar no invalida y deshacer hasta el estado
+  ejecutado devuelve el verde sin ejecutar.
+- Almacén de resultados por paso en la misma base de datos: salidas
+  siempre enteras; pasos intermedios enteros hasta 200.000 filas y
+  32 MiB, y el proyecto hasta 512 MiB con prioridad a las salidas; por
+  encima, conteos exactos y muestra de 1.000 filas etiquetada. Se
+  conservan las últimas 2 huellas por paso y el registro de
+  ejecuciones mientras viva el proyecto. Panel, descarga, exportación
+  a base de datos e informes leen el resultado guardado, nunca
+  re-ejecutan en silencio.
+- Bloqueo por salida y destino: guardar en base de datos exige
+  resultado al día; descargar con cambios pendientes solo baja el
+  resultado anterior confirmado y con su fecha en el nombre; sin
+  ejecutar no se descarga nada.
+- Detener entre pasos deja el estado coherente: lo terminado queda
+  guardado, lo demás conserva su resultado anterior etiquetado y nada
+  a medias se presenta como bueno. Una rama que falla no pisa su
+  resultado anterior ni bloquea las demás.
+- La tarjeta de proyecto enseña la última ejecución con su resultado
+  (estado, fecha, filas y errores).
+- Migración 0006 conservando datos: los proyectos existentes nacen
+  «sin ejecutar todavía», sin resultados inventados.
+- Costuras de la programación automática: ejecutar es una operación de
+  la aplicación invocable sin interfaz.
+
+### Cambiado
+
+- Guardar el lienzo ya no ejecuta la transformación: el esquema de
+  cada salida se deduce de la muestra y la vigencia, de la huella.
+- El panel de un nodo enseña el resultado guardado (antiguo etiquetado
+  si hay cambios) con conmutador «Ver muestra»; el de una salida nunca
+  se alimenta de la muestra.
+
 ## [0.8.2] - 2026-12-11
 
 Rediseño, fase 3: panel inferior único de datos.

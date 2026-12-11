@@ -7,6 +7,7 @@ from etlmaster import __version__
 from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
 from etlmaster.persistencia import crear_repositorio
+from fabricas import ejecutar_api
 
 CLIENTES = (
     "nombre,email,importe\n"
@@ -100,7 +101,7 @@ def _flujo_con_salida(cliente, proyecto_id):
         json={"nodos": flujo["nodos"] + [accion, salida], "conexiones": conexiones},
     )
     assert respuesta.status_code == 200, respuesta.text
-    assert respuesta.json() == {"ok": True}
+    assert respuesta.json()["ok"] is True
     return fuente, accion, salida
 
 
@@ -223,6 +224,7 @@ def test_flujo_vista_previa_y_salida(cliente, proyecto):
     """Guardar flujo, ver la previa del nodo y consultar la salida."""
     _subir_clientes(cliente, proyecto["id"])
     _fuente, accion, _salida = _flujo_con_salida(cliente, proyecto["id"])
+    ejecutar_api(cliente, proyecto["id"])
 
     flujo = cliente.get(f"/api/proyectos/{proyecto['id']}/flujo").json()
     assert len(flujo["nodos"]) == 3
@@ -292,6 +294,7 @@ def test_descargar_salida_formatos(cliente, proyecto):
     """La salida se descarga en CSV, XLSX y JSON con nombre adjunto."""
     _subir_clientes(cliente, proyecto["id"])
     _flujo_con_salida(cliente, proyecto["id"])
+    ejecutar_api(cliente, proyecto["id"])
     salida = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
 
     for formato in ("csv", "xlsx", "json"):
@@ -315,6 +318,7 @@ def test_dashboard_e_informes(cliente, proyecto):
     """Dashboard con elementos, crear informe, exportar copia y borrarlo."""
     _subir_clientes(cliente, proyecto["id"])
     _flujo_con_salida(cliente, proyecto["id"])
+    ejecutar_api(cliente, proyecto["id"])
     salida = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
 
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()

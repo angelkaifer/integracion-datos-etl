@@ -881,15 +881,29 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Pulsa una acción del menú para añadirla al lienzo (no se conecta sola). Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega al menú, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 abre su menú con Editar, Ver datos, Ayuda y Eliminar. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada; el resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status"></div>
-    <div class="barra-historial" role="group" aria-label="Deshacer y rehacer">
-      <button type="button" class="boton secundario" id="boton-deshacer" disabled
-        title="Ctrl+Z">↩ Deshacer</button>
-      <button type="button" class="boton secundario" id="boton-rehacer" disabled
-        title="Ctrl+Mayús+Z o Ctrl+Y">↪ Rehacer</button>
+    <div class="barra-ejecucion">
+      <button type="button" class="boton ejecutar" id="boton-ejecutar">▶ Ejecutar transformación</button>
+      <button type="button" class="boton peligro" id="boton-detener" hidden>■ Detener</button>
+      <span class="progreso-ejecucion" id="progreso-ejecucion" hidden>
+        <progress id="barra-progreso-ejecucion" max="1" value="0"
+          aria-label="Progreso de la ejecución"></progress>
+        <span id="texto-progreso-ejecucion"></span>
+      </span>
+      <span class="resumen-ejecucion" id="resumen-ejecucion" role="status"></span>
+      <span class="barra-historial" role="group" aria-label="Deshacer y rehacer">
+        <button type="button" class="boton secundario" id="boton-deshacer" disabled
+          title="Ctrl+Z">↩ Deshacer</button>
+        <button type="button" class="boton secundario" id="boton-rehacer" disabled
+          title="Ctrl+Mayús+Z o Ctrl+Y">↪ Rehacer</button>
+      </span>
     </div>
+    <details class="registro-ejecucion" id="registro-ejecucion" hidden>
+      <summary>Registro de la última ejecución, paso a paso</summary>
+      <ol id="lista-registro-ejecucion"></ol>
+    </details>
     <div class="lienzo-zona">
       <aside class="menu-lateral" aria-label="Acciones para el lienzo">
         <label for="buscador-acciones" class="suave">Buscar una acción</label>
@@ -904,7 +918,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
           <button type="button" class="boton peligro" id="boton-quitar-conexion">
             Quitar esta conexión</button>
         </div>
-        <div class="lienzo-envoltura" id="lienzo-envoltura">
+        <div class="lienzo-envoltura" id="lienzo-envoltura" tabindex="0" role="region" aria-label="Lienzo del flujo: desplázate con las flechas o el ratón">
           <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
             <p><strong>El lienzo está vacío.</strong> Sube tu primera fuente en la
               etapa 2 y su icono aparecerá aquí; después pulsa una acción del menú
@@ -931,6 +945,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
       </div>
       <div class="titulo-con-ayuda"><h3>Qué puedes hacer con esta salida</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Qué puedes hacer con esta salida" data-ayuda-texto="Varias cosas a la vez sobre el mismo resultado, sin duplicar la salida: descárgala, expórtala a una base de datos y, si quieres, añade también un informe al dashboard." aria-label="Ayuda: Qué puedes hacer con esta salida">ⓘ</button></div>
       <h3>Descargar esta salida como</h3>
+      <div class="mensaje" id="bloqueo-salida" role="status"></div>
       <div class="fila-botones" id="descargas-salida"></div>
       <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
@@ -1293,6 +1308,8 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
     <div class="panel-datos-controles">
       <button type="button" class="boton secundario" id="panel-datos-editar" hidden>
         Editar paso</button>
+      <button type="button" class="boton secundario" id="panel-datos-muestra" hidden>
+        Ver muestra</button>
       <div class="conmutador-errores" id="panel-datos-conmutador" role="group"
         aria-label="Qué filas se ven" hidden>
         <button type="button" id="panel-datos-todas" aria-pressed="true">Todas</button>
@@ -1469,6 +1486,7 @@ const estado = {
   panelOrdenPendienteFoco: null,
   panelExtrasAbierto: null,
   filasEntrada: { 0: null, 1: null },
+  ejecucion: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1762,9 +1780,16 @@ function tarjetaProyecto(p) {
       '<button type="button" class="boton peligro" data-purgar="' + escapar(p.id) +
       '" data-nombre="' + escapar(p.nombre) + '">Borrar del todo</button></div>';
   } else {
+    const ultima = p.ultima_ejecucion;
     html += '<p class="suave">' + escapar(actividadLegible(p.ultima_actividad)) + " · " +
-      (p.ultima_ejecucion ? "Ejecutado " + escapar(fechaLegible(p.ultima_ejecucion.fecha))
-        : "Sin ejecutar todavía") + "</p>";
+      (ultima
+        ? escapar(ultima.etiqueta || "Ejecutado") + " " +
+          escapar(fechaLegible(ultima.fecha)) +
+          (ultima.filas_salida !== null && ultima.filas_salida !== undefined
+            ? " · " + plural(ultima.filas_salida, "fila", "filas") +
+              (ultima.filas_error ? " · " + ultima.filas_error + " en error" : "")
+            : "")
+        : "○ Sin ejecutar todavía") + "</p>";
     html += '<div class="menu-proyecto">' +
       '<button type="button" class="boton-menu" data-menu-proyecto="' + escapar(p.id) +
       '" aria-haspopup="menu" aria-expanded="false" aria-label="Acciones del proyecto ' +
@@ -1938,6 +1963,7 @@ async function accionProyecto(id, accion) {
 }
 function soltarProyectoActivo() {
   estado.proyectoId = null; estado.proyecto = null;
+  reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
   localStorage.removeItem("etlmaster-proyecto");
   $("selector-proyecto").value = "";
@@ -2042,6 +2068,7 @@ async function abrirProyecto(id) {
     await cargarProyectos();
   }
   estado.proyectoId = id;
+  reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
   localStorage.setItem("etlmaster-proyecto", id);
   $("selector-proyecto").value = id;
@@ -2610,6 +2637,7 @@ async function cargarTrabajo() {
     estado.conexionSeleccionada = null;
     reiniciarHistorial();
     pintarLienzo();
+    if (estado.flujo.ejecucion) aplicarEjecucion(estado.flujo.ejecucion, false);
     validarSeleccionPanel();
     pintarPanelDatos();
   } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
@@ -2738,8 +2766,10 @@ function empujarHistorial() {
 }
 async function guardarFlujo(textoExito, registrar) {
   try {
-    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/flujo",
+    const respuesta = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/flujo",
       "PUT", { nodos: estado.flujo.nodos, conexiones: estado.flujo.conexiones });
+    if (respuesta && respuesta.ejecucion) aplicarEjecucion(respuesta.ejecucion, false);
     estado.guardadoEn = new Date();
     if (registrar !== false) empujarHistorial();
     pintarFranja();
@@ -2766,6 +2796,145 @@ async function viajarHistorial(delta) {
   pintarLienzo();
   await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false);
 }
+
+/* ---------- Motor de ejecución: ▶ Ejecutar transformación ---------- */
+/* Muestra para preparar; resultado completo solo al ejecutar. La vigencia
+   viene del servidor (huella encadenada): aquí solo se pinta, con icono,
+   color y texto, en botón, nodos, salidas y panel. */
+function reiniciarEjecucion() {
+  if (estado.ejecucion && estado.ejecucion.temporizador)
+    clearInterval(estado.ejecucion.temporizador);
+  estado.ejecucion = {
+    datos: null, proyectoId: estado.proyectoId, token: 0, temporizador: null,
+  };
+}
+function etiquetaEstadoNodo(vigencia) {
+  if (!vigencia) return "";
+  let texto = vigencia.etiqueta || "";
+  if (vigencia.filas_salida !== null && vigencia.filas_salida !== undefined &&
+      vigencia.codigo !== "sin_ejecutar") {
+    texto += " · entraron " + (vigencia.filas_entrada ?? "—") +
+      " → salieron " + vigencia.filas_salida;
+    if (vigencia.filas_error) texto += " · " + vigencia.filas_error + " en error";
+  }
+  if (vigencia.ejecutado_en && vigencia.codigo !== "sin_ejecutar")
+    texto += " · " + fechaLegible(vigencia.ejecutado_en);
+  return texto;
+}
+function pintarEstadosNodos() {
+  const datos = estado.ejecucion && estado.ejecucion.datos;
+  const vigencias = (datos && datos.nodos) || {};
+  document.querySelectorAll("#lienzo .nodo").forEach((elemento) => {
+    const vigencia = vigencias[elemento.dataset.nodo];
+    elemento.classList.remove("estado-actual", "estado-cambios_sin_ejecutar",
+      "estado-sin_ejecutar", "estado-error", "estado-ejecutando");
+    const pie = elemento.querySelector(".estado-nodo");
+    if (!vigencia) { if (pie) pie.textContent = ""; return; }
+    elemento.classList.add("estado-" + vigencia.codigo);
+    if (pie) pie.textContent = etiquetaEstadoNodo(vigencia);
+  });
+}
+function pintarEjecucion() {
+  const datos = estado.ejecucion && estado.ejecucion.datos;
+  const ejecutando = Boolean(datos && datos.ejecutando);
+  const boton = $("boton-ejecutar");
+  const detener = $("boton-detener");
+  if (!boton) return;
+  boton.disabled = ejecutando || !estado.proyectoId;
+  boton.textContent = ejecutando ? "◐ Ejecutando…" : "▶ Ejecutar transformación";
+  detener.hidden = !ejecutando;
+  detener.disabled = !ejecutando;
+  const progreso = $("progreso-ejecucion");
+  progreso.hidden = !ejecutando;
+  if (ejecutando) {
+    const barra = $("barra-progreso-ejecucion");
+    barra.max = Math.max(1, datos.pasos_total || 1);
+    barra.value = datos.paso_actual || 0;
+    $("texto-progreso-ejecucion").textContent =
+      "Paso " + (datos.paso_actual || 0) + " de " + (datos.pasos_total || 0) +
+      (datos.paso_nombre ? ": «" + datos.paso_nombre + "»" : "");
+  }
+  $("resumen-ejecucion").textContent = datos ? (datos.resumen || "") : "";
+  const registro = (datos && datos.registro) || [];
+  $("registro-ejecucion").hidden = !registro.length;
+  $("lista-registro-ejecucion").innerHTML = registro.map((paso) =>
+    "<li>" + escapar(paso.texto || paso.nombre || "") + "</li>").join("");
+  pintarEstadosNodos();
+}
+function aplicarEjecucion(datos, anunciarFin) {
+  if (!datos) return;
+  if (!estado.ejecucion) reiniciarEjecucion();
+  const estaba = Boolean(estado.ejecucion.datos && estado.ejecucion.datos.ejecutando);
+  estado.ejecucion.datos = datos;
+  estado.ejecucion.proyectoId = estado.proyectoId;
+  pintarEjecucion();
+  if (datos.ejecutando) {
+    if (!estado.ejecucion.temporizador) {
+      const token = ++estado.ejecucion.token;
+      const proyectoId = estado.proyectoId;
+      estado.ejecucion.temporizador = setInterval(async () => {
+        if (token !== estado.ejecucion.token || proyectoId !== estado.proyectoId) return;
+        try {
+          const nuevo = await api("/api/proyectos/" +
+            encodeURIComponent(proyectoId) + "/ejecucion");
+          if (token !== estado.ejecucion.token || proyectoId !== estado.proyectoId) return;
+          aplicarEjecucion(nuevo, true);
+        } catch (error) { /* el siguiente tick lo reintenta */ }
+      }, 400);
+    }
+  } else {
+    if (estado.ejecucion.temporizador) {
+      clearInterval(estado.ejecucion.temporizador);
+      estado.ejecucion.temporizador = null;
+      estado.ejecucion.token += 1;
+    }
+    if (estaba) {
+      /* Al terminar: el panel y la salida enseñan el resultado nuevo. */
+      Object.keys(estado.panelCache).forEach((clave) => {
+        if (clave.startsWith("nodo:") || clave.startsWith("salida:"))
+          delete estado.panelCache[clave];
+      });
+      if (estado.panelSeleccion &&
+          (estado.panelSeleccion.tipo === "nodo" ||
+           estado.panelSeleccion.tipo === "salida")) {
+        estado.panelSeleccion.modo = "resultado";
+        cargarDatosPanel({ conservarConsulta: true });
+      }
+      if (estado.etapa === "salida") cargarSalida();
+      if (anunciarFin && datos.resumen) anunciar(datos.resumen);
+      const boton = $("boton-ejecutar");
+      if (document.activeElement === $("boton-detener") && boton) boton.focus();
+    }
+  }
+}
+async function ejecutarTransformacion() {
+  if (!estado.proyectoId) return;
+  const boton = $("boton-ejecutar");
+  boton.disabled = true;
+  try {
+    const datos = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/ejecutar", "POST", {});
+    aplicarEjecucion(datos, true);
+    anunciar("Ejecutando la transformación…");
+    const detener = $("boton-detener");
+    if (detener && !detener.hidden) detener.focus();
+  } catch (error) {
+    mensaje("mensaje-lienzo", error.message, "fallo");
+    boton.disabled = false;
+  }
+}
+async function detenerEjecucion() {
+  if (!estado.proyectoId) return;
+  try {
+    const datos = await apiJson("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/ejecucion/detener", "POST", {});
+    aplicarEjecucion(datos, true);
+    anunciar("Deteniendo tras el paso en curso…");
+  } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
+}
+$("boton-ejecutar").addEventListener("click", ejecutarTransformacion);
+$("boton-detener").addEventListener("click", detenerEjecucion);
+
 $("boton-deshacer").addEventListener("click", () => viajarHistorial(-1));
 $("boton-rehacer").addEventListener("click", () => viajarHistorial(1));
 
@@ -2815,7 +2984,8 @@ function pintarLienzo() {
     elemento.innerHTML = '<span class="icono-nodo" aria-hidden="true">' +
       escapar(iconoNodo) + '</span><div class="texto-nodo">' +
       '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
-      '<div class="detalle">' + detalleNodo(nodo) + "</div></div>" +
+      '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
+      '<span class="estado-nodo"></span></div>' +
       (nodo.tipo === "salida"
         ? '<button type="button" class="boton verde enviar" data-enviar="' +
           escapar(nodo.id) + '">Enviar a exportar</button>' : "") +
@@ -2833,6 +3003,7 @@ function pintarLienzo() {
     plural(estado.flujo.nodos.length, "nodo", "nodos") + " · " +
     plural(salidas, "salida", "salidas");
   pintarBarraConexion();
+  pintarEstadosNodos();
 }
 function centroSalida(nodo) {
   const elemento = $("lienzo").querySelector('[data-nodo="' + nodo.id + '"]');
@@ -4066,6 +4237,8 @@ async function cargarDatosPanel(opciones) {
     parametros.set("direccion", consulta.direccion);
   }
   if (consulta.columnaTotal) parametros.set("columna_total", consulta.columnaTotal);
+  if (seleccion.tipo === "nodo" && seleccion.modo === "muestra")
+    parametros.set("modo", "muestra");
   try {
     const respuesta = await api(rutaDatosPanel(seleccion) + "?" + parametros);
     if (token !== estado.panelToken) return; /* llegó una petición más nueva */
@@ -4294,6 +4467,13 @@ function pintarPanelDatos() {
   const nodo = seleccion && seleccion.tipo === "nodo"
     ? nodoDe(seleccion.id) : null;
   $("panel-datos-editar").hidden = !(nodo && nodo.tipo !== "fuente");
+  const botonMuestra = $("panel-datos-muestra");
+  const esNodo = Boolean(seleccion && seleccion.tipo === "nodo");
+  botonMuestra.hidden = !esNodo;
+  if (esNodo) {
+    botonMuestra.textContent = seleccion.modo === "muestra"
+      ? "Ver resultado guardado" : "Ver muestra";
+  }
 
   const conmutador = $("panel-datos-conmutador");
   const hayErrores = (datos && datos.totalFilasErrorGeneral > 0) ||
@@ -4653,6 +4833,13 @@ $("panel-datos-editar").addEventListener("click", () => {
     ? nodoDe(seleccion.id) : null;
   if (nodo && nodo.tipo !== "fuente") abrirEditor(nodo);
 });
+$("panel-datos-muestra").addEventListener("click", () => {
+  const seleccion = estado.panelSeleccion;
+  if (!seleccion || seleccion.tipo !== "nodo") return;
+  seleccion.modo = seleccion.modo === "muestra" ? "resultado" : "muestra";
+  if (estado.panelConsulta) estado.panelConsulta.pagina = 1;
+  cargarDatosPanel();
+});
 $("panel-datos-todas").addEventListener("click", () => {
   if (!estado.panelConsulta || !estado.panelConsulta.soloErrores) return;
   estado.panelConsulta.soloErrores = false;
@@ -4840,8 +5027,14 @@ function pintarSalidas() {
     '<div class="tarjeta' + (estado.panelSeleccion &&
       estado.panelSeleccion.tipo === "salida" &&
       estado.panelSeleccion.id === salida.id ? " seleccionada-panel" : "") +
-    '" data-salida-tarjeta="' + escapar(salida.id) + '"><h3>' +
-    escapar(salida.nombre) + "</h3>" +
+    '" data-salida-tarjeta="' + escapar(salida.id) + '"><h2>' +
+    escapar(salida.nombre) + "</h2>" +
+    (salida.estado_datos
+      ? '<p><span class="distintivo estado-' + escapar(salida.estado_datos.codigo) +
+        '">' + escapar(salida.estado_datos.etiqueta) +
+        (salida.estado_datos.ejecutado_en
+          ? " · " + escapar(fechaLegible(salida.estado_datos.ejecutado_en)) : "") +
+        "</span></p>" : "") +
     "<p><strong>" + (salida.num_filas || 0) + " filas</strong>" +
     (salida.total_filas_error
       ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
@@ -4867,11 +5060,38 @@ function verSalida(salida, modo, focoOrigen) {
   pintarInformeDesdeSalida(salida);
   pintarExportarDesdeSalida(salida);
   cargarTiposBaseDatos("mensaje-exportar-bd");
-  $("descargas-salida").innerHTML =
-    ["csv", "xlsx", "json", "ods", "xml", "tsv"].map((formato) =>
+  const estadoSalida = salida.estado_datos || { codigo: "sin_ejecutar" };
+  const formatos = ["csv", "xlsx", "json", "ods", "xml", "tsv"];
+  if (estadoSalida.codigo === "actual") {
+    mensaje("bloqueo-salida", "", "exito");
+    $("descargas-salida").innerHTML = formatos.map((formato) =>
       '<a class="boton" style="text-decoration:none" href="' + base +
       "/descargar?formato=" + formato + '" download>Descargar ' +
       formato.toUpperCase() + "</a>").join("");
+  } else if (estadoSalida.codigo === "sin_ejecutar") {
+    mensaje("bloqueo-salida",
+      "○ Sin ejecutar todavía: pulsa «▶ Ejecutar transformación» en " +
+      "«3 · Trabajo» para producir el resultado y poder descargarlo o " +
+      "guardarlo en una base de datos.", "aviso-msg");
+    $("descargas-salida").innerHTML = formatos.map((formato) =>
+      '<button type="button" class="boton" disabled>Descargar ' +
+      formato.toUpperCase() + "</button>").join("");
+  } else {
+    const fecha = estadoSalida.ejecutado_en
+      ? fechaLegible(estadoSalida.ejecutado_en) : "";
+    mensaje("bloqueo-salida",
+      "⚠ Cambios sin ejecutar: lo guardado es del " + fecha + ". " +
+      "Ejecuta la transformación en «3 · Trabajo» para descargar lo " +
+      "nuevo y poder guardarlo en una base de datos; si descargas " +
+      "ahora, bajas el resultado anterior con su fecha en el nombre.",
+      "aviso-msg");
+    $("descargas-salida").innerHTML = formatos.map((formato) =>
+      '<a class="boton secundario" style="text-decoration:none" href="' + base +
+      "/descargar?formato=" + formato + '&confirmar_antiguo=1" download>' +
+      "Descargar anterior (" + escapar(fecha) + ") " +
+      formato.toUpperCase() + "</a>").join("");
+  }
+  actualizarBotonExportar();
   mensaje("mensaje-salida", "", "exito");
   /* Las filas viven en el panel inferior único: recogido al entrar en la
      etapa (no tapa las acciones sin pedirlo), amplio desde «Ver esta
@@ -4967,9 +5187,16 @@ function claveExportar() {
     .map((c) => c.value);
 }
 function actualizarBotonExportar() {
-  const listo = estado.exportacionProbada && Boolean(tablaDestinoExportar()) &&
+  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
+  const alDia = Boolean(salida && salida.estado_datos &&
+    salida.estado_datos.codigo === "actual");
+  const listo = alDia && estado.exportacionProbada &&
+    Boolean(tablaDestinoExportar()) &&
     (modoExportar() !== "actualizar" || claveExportar().length > 0);
   $("expbd-exportar").disabled = !listo;
+  $("expbd-exportar").title = alDia ? ""
+    : "Primero ejecuta la transformación en «3 · Trabajo»: en una base " +
+      "de datos solo entra el resultado al día.";
 }
 function invalidarPruebaExportar() {
   // Si cambia la conexión, hay que probar otra vez antes de exportar.
@@ -5176,7 +5403,14 @@ async function cargarInformes() {
       encodeURIComponent(estado.proyectoId) + "/dashboard");
     pintarDashboard();
     pintarFormularioInforme();
-  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  } catch (error) {
+    if (!confirmarAntiguo && /cambios sin ejecutar/i.test(error.message) &&
+        confirm(error.message + "\n\n¿Congelar el resultado anterior con su fecha?")) {
+      exportarCopia(informeId, formato, true);
+      return;
+    }
+    mensaje("mensaje-informes", error.message, "fallo");
+  }
 }
 function tablaInformeHtml(informe, columnas, filas) {
   if (!columnas.length) return tablaHtml(columnas, filas);
@@ -5230,8 +5464,8 @@ function pintarDashboard() {
       ? "<ul>" + String(elemento.detalle).split("\n").map((linea) =>
         "<li>" + escapar(linea) + "</li>").join("") + "</ul>"
       : (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "");
-    return '<div class="tarjeta elemento-defecto"><h3>' + escapar(elemento.titulo) +
-      ' <span class="etiqueta">por defecto</span></h3>' +
+    return '<div class="tarjeta elemento-defecto"><h2>' + escapar(elemento.titulo) +
+      ' <span class="etiqueta">por defecto</span></h2>' +
       '<div class="elemento-valor">' + escapar(valorCelda(elemento.valor)) + "</div>" +
       detalle + "</div>";
   }).join("") ||
@@ -5287,7 +5521,14 @@ function pintarDashboard() {
       (informe.tipo && informe.tipo !== "informe"
         ? ' <span class="etiqueta">' + escapar(informe.tipo_nombre || "") + "</span>"
         : "") + "</h3>" +
-      '<p class="informe-resumen">' + resumen + "</p></div>" +
+      '<p class="informe-resumen">' + resumen + "</p>" +
+      (informe.estado_datos
+        ? '<p><span class="distintivo estado-' +
+          escapar(informe.estado_datos.codigo) + '">' +
+          escapar(informe.estado_datos.etiqueta) +
+          (informe.estado_datos.ejecutado_en
+            ? " · " + escapar(fechaLegible(informe.estado_datos.ejecutado_en))
+            : "") + "</span></p>" : "") + "</div>" +
       '<div class="fila-botones" style="margin-top:0">' +
       '<button type="button" class="boton secundario" data-editar-informe="' +
       escapar(informe.id) + '">Editar informe</button>' +
@@ -5330,14 +5571,14 @@ function pintarDashboard() {
       } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
     }));
 }
-async function exportarCopia(informeId, formato) {
+async function exportarCopia(informeId, formato, confirmarAntiguo) {
   try {
     const respuesta = await fetch("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/informes/" +
       encodeURIComponent(informeId) + "/exportar-copia", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ formato }),
+        body: JSON.stringify({ formato, confirmar_antiguo: Boolean(confirmarAntiguo) }),
       });
     if (!respuesta.ok) {
       const datos = await respuesta.json().catch(() => null);

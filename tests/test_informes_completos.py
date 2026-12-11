@@ -16,6 +16,7 @@ from etlmaster.aplicacion import Servicio
 from etlmaster.informes import MEDIDAS_INFORME, calcular_informe
 from etlmaster.persistencia import crear_repositorio
 from etlmaster.tipos import Columna, Tabla
+from fabricas import ejecutar_api
 
 VENTAS = (
     b"canal,zona,vendedor,importe,cliente\n"
@@ -243,6 +244,7 @@ def _proyecto_con_salida(cliente) -> tuple[dict, dict]:
         json={"nodos": nodos, "conexiones": conexiones},
     )
     assert guardado.status_code == 200, guardado.text
+    ejecutar_api(cliente, proyecto["id"])
     salida = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
     return proyecto, salida
 

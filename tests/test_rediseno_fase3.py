@@ -18,12 +18,16 @@ from etlmaster.aplicacion import Servicio
 from etlmaster.panel_datos import consultar_panel, preparar_resultado
 from etlmaster.persistencia import crear_repositorio
 from etlmaster.tipos import Columna
+from fabricas import ejecutar_api
 
-ESTADO_ACTUAL = {
+# Fase 4: el contrato estado_datos lleva valores reales. La fuente enseña
+# sus datos en bruto; nodo y salida, el resultado guardado al ejecutar.
+ESTADO_FUENTE = {
     "codigo": "actual",
-    "etiqueta": "Datos actuales",
+    "etiqueta": "✓ Datos en bruto de la última carga",
     "ejecutado_en": None,
     "cambios_sin_ejecutar": False,
+    "motivo": "",
 }
 
 # Una fila mala (Marcos: correo, importe y fecha), un vacío (Bruno), un
@@ -112,6 +116,7 @@ def _flujo_salida_directa(cliente, pid):
         }
     ]
     _guardar_flujo(cliente, pid, [salida], conexiones)
+    ejecutar_api(cliente, pid)
     listadas = cliente.get(f"/api/proyectos/{pid}/salidas").json()
     return fuente_nodo, listadas[0]
 
@@ -157,6 +162,7 @@ def _flujo_con_accion(cliente, pid, accion, parametros, nombre):
         },
     ]
     _guardar_flujo(cliente, pid, [nodo_accion, salida], conexiones)
+    ejecutar_api(cliente, pid)
     return nodo_accion, cliente.get(f"/api/proyectos/{pid}/salidas").json()[0]
 
 
@@ -169,7 +175,7 @@ def test_fuente_contrato_y_estado(cliente, escenario):
     panel = cliente.get(_url_fuente(pid, fuente)).json()
     assert panel["nombre"] == "datos.csv"
     assert "en bruto" in panel["origen"] and "última carga" in panel["origen"]
-    assert panel["estado_datos"] == ESTADO_ACTUAL
+    assert panel["estado_datos"] == ESTADO_FUENTE
     assert panel["total"] == 5
     assert panel["total_general"] == 5
     assert panel["total_filas_error"] == 1
@@ -374,10 +380,13 @@ def test_nodo_fuente_buenas_y_errores_juntos(cliente, escenario):
     pid, _fuente = escenario
     flujo = cliente.get(f"/api/proyectos/{pid}/flujo").json()
     nodo = flujo["nodos"][0]
+    ejecutar_api(cliente, pid)
     panel = cliente.get(f"/api/proyectos/{pid}/nodos/{nodo['id']}/vista-previa").json()
     assert panel["nombre"] == "datos.csv"
     assert "en bruto" in panel["origen"]
-    assert panel["estado_datos"] == ESTADO_ACTUAL
+    assert panel["estado_datos"]["codigo"] == "actual"
+    assert panel["estado_datos"]["ejecutado_en"] is not None
+    assert panel["estado_datos"]["cambios_sin_ejecutar"] is False
     assert panel["total"] == 5 and panel["total_general"] == 5
     assert panel["total_filas_error"] == 1
     assert [fila["numero"] for fila in panel["filas_panel"]] == [1, 2, 3, 4, 5]
@@ -463,7 +472,9 @@ def test_salida_directa_hereda_errores(cliente, escenario):
     assert panel["nombre"] == "Datos tal cual"
     assert "Resultado de la salida" in panel["origen"]
     assert "viene de «datos.csv»" in panel["origen"]
-    assert panel["estado_datos"] == ESTADO_ACTUAL
+    assert panel["estado_datos"]["codigo"] == "actual"
+    assert panel["estado_datos"]["ejecutado_en"] is not None
+    assert panel["estado_datos"]["cambios_sin_ejecutar"] is False
     assert panel["total"] == 5 and panel["total_filas_error"] == 1
     assert panel["filas_panel"][-1]["valores"]["nombre"] == "Marcos"
     assert panel["filas_panel"][-1]["es_error"] is True

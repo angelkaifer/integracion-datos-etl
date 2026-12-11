@@ -11,10 +11,12 @@ from .dominio import (
     Carga,
     Conexion,
     CopiaInforme,
+    Ejecucion,
     Fuente,
     Informe,
     Nodo,
     Proyecto,
+    ResultadoPaso,
     Salida,
     Tabla,
 )
@@ -296,6 +298,40 @@ class Repositorio(Protocol):
         Returns:
             Lista de ``{"fecha": ..., "texto": ...}``, de reciente a antigua.
         """
+        ...
+
+    # --- Ejecuciones y resultados ---
+
+    def guardar_ejecucion(self, ejecucion: Ejecucion, resultados: list[ResultadoPaso]) -> None:
+        """Guarda una ejecución y sus resultados, con retención."""
+        ...
+
+    def listar_ejecuciones(self, proyecto_id: str, limite: int = 20) -> list[Ejecucion]:
+        """Ejecuciones del proyecto, de la más reciente a la más antigua."""
+        ...
+
+    def ultima_ejecucion(self, proyecto_id: str) -> Ejecucion | None:
+        """Última ejecución del proyecto, o ``None`` si nunca se ejecutó."""
+        ...
+
+    def listar_resultados_paso(
+        self, proyecto_id: str, *, incluir_filas: bool = False
+    ) -> list[ResultadoPaso]:
+        """Resultados guardados del proyecto, del más reciente al antiguo."""
+        ...
+
+    def resultado_por_huella(
+        self, proyecto_id: str, nodo_id: str, huella: str
+    ) -> ResultadoPaso | None:
+        """Resultado completado de un paso con esa huella exacta, o ``None``."""
+        ...
+
+    def cerrar_ejecuciones_interrumpidas(self, fecha: datetime) -> None:
+        """Marca detenidas las ejecuciones que quedaron «ejecutando»."""
+        ...
+
+    def liberar_resultados(self, proyecto_id: str) -> int:
+        """Borra los resultados guardados y devuelve los bytes liberados."""
         ...
 
 

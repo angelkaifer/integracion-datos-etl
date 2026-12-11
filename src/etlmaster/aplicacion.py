@@ -9,10 +9,16 @@ Reglas que este servicio hace cumplir:
 - Historial conservado: recargar una fuente añade una carga nueva; por
   defecto se conservan todas y solo se purgan las antiguas si la retención
   configurable (``ETLMASTER_RETENCION_CARGAS``) pide un máximo por fuente.
-- La salida guarda su esquema resultante, que se refresca ejecutando el
-  flujo cada vez que se guarda el lienzo.
-- El informe es dinámico (se calcula al verlo) y exportar congela una
-  copia con fecha y destino.
+- Muestra para preparar, resultado completo solo al ejecutar: construir
+  el flujo trabaja con una muestra etiquetada; el resultado completo
+  existe solo tras «▶ Ejecutar transformación» y queda guardado por
+  paso. Panel, descarga, exportación a base de datos e informes leen
+  ese resultado guardado, nunca re-ejecutan en silencio.
+- Vigencia por huella encadenada: cualquier cambio que afecte a un paso
+  lo marca «cambios sin ejecutar»; mover o renombrar no invalida, y
+  deshacer hasta el estado ejecutado devuelve el verde.
+- El informe se calcula sobre el resultado guardado de su salida y
+  exportar congela una copia con fecha y destino.
 
 Los errores de negocio son ``ValueError`` con texto llano; el transporte
 los traduce a códigos HTTP (404 si el texto dice «no existe»).
@@ -23,6 +29,7 @@ import json
 import math
 import re
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -38,12 +45,24 @@ from etlmaster.dominio import (
     Carga,
     Conexion,
     CopiaInforme,
+    Ejecucion,
     Fuente,
     Informe,
     Nodo,
     Proyecto,
+    ResultadoPaso,
     Salida,
     Tabla,
+)
+from etlmaster.ejecucion import (
+    FILAS_MUESTRA_ALMACEN,
+    FILAS_MUESTRA_PREPARAR,
+    MAX_BYTES_PASO_COMPLETO,
+    MAX_BYTES_PROYECTO,
+    MAX_FILAS_PASO_COMPLETO,
+    componentes_y_huellas,
+    motivo_cambio,
+    tamano_serializado,
 )
 from etlmaster.estadistica import resumen_columna
 from etlmaster.flujo import ResultadoNodo, ejecutar_flujo, validar_flujo
@@ -62,7 +81,7 @@ from etlmaster.informes import (
     NOMBRES_MEDIDA,
     calcular_informe,
 )
-from etlmaster.nodos import accion_por_id, existe_accion
+from etlmaster.nodos import FilaError, accion_por_id, existe_accion
 from etlmaster.panel_datos import (
     DatosPanel,
     consultar_panel,
@@ -192,18 +211,40 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     return f"{limpio}.{formato}"
 
 
-def _estado_datos() -> dict:
-    """Estado de los datos del panel: siempre actuales en esta fase.
+def _estado_datos(
+    codigo: str = "actual",
+    *,
+    ejecutado_en: datetime | None = None,
+    motivo: str = "",
+    etiqueta: str | None = None,
+) -> dict:
+    """Estado de vigencia de los datos que enseña el panel.
+
+    Args:
+        codigo: actual, muestra, cambios_sin_ejecutar, sin_ejecutar,
+            error o ejecutando.
+        ejecutado_en: cuándo se produjo el resultado guardado que se
+            está enseñando, si lo hay.
+        motivo: explicación llana de por qué quedó antiguo o falló.
 
     Returns:
-        Dict {codigo, etiqueta, ejecutado_en, cambios_sin_ejecutar}; el
-        panel ejecuta al pedir, así que nunca enseña datos de antes.
+        Dict {codigo, etiqueta, ejecutado_en, cambios_sin_ejecutar,
+        motivo}; la etiqueta lleva icono y texto, nunca solo color.
     """
+    etiquetas = {
+        "actual": "✓ Ejecutado y al día",
+        "muestra": "◐ Muestra para preparar",
+        "cambios_sin_ejecutar": "⚠ Cambios sin ejecutar",
+        "sin_ejecutar": "○ Sin ejecutar todavía",
+        "error": "✕ Error en la última ejecución",
+        "ejecutando": "◐ Ejecutando…",
+    }
     return {
-        "codigo": "actual",
-        "etiqueta": "Datos actuales",
-        "ejecutado_en": None,
-        "cambios_sin_ejecutar": False,
+        "codigo": codigo,
+        "etiqueta": etiqueta or etiquetas.get(codigo, etiquetas["actual"]),
+        "ejecutado_en": ejecutado_en.isoformat() if ejecutado_en else None,
+        "cambios_sin_ejecutar": codigo == "cambios_sin_ejecutar",
+        "motivo": motivo,
     }
 
 
@@ -334,6 +375,15 @@ class Servicio:
         # antes de que se pidan los datos. Acotada por filas preparadas.
         self._cache_panel: dict[tuple, DatosPanel] = {}
         self._cerrojo = threading.RLock()
+        # Ejecución en curso por proyecto: progreso y señal de detención.
+        # La operación de ejecutar no depende de la interfaz (costura de
+        # la programación automática futura); esto solo la observa.
+        self._ejecuciones_en_curso: dict[str, dict] = {}
+        self._cerrojo_ejecucion = threading.Lock()
+        # Si la aplicación se cerró ejecutando, no finge seguir: las
+        # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
+        if hasattr(self.repo, "cerrar_ejecuciones_interrumpidas"):
+            self.repo.cerrar_ejecuciones_interrumpidas(self._ahora())
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
         """Purga las cargas que excedan la retención configurada.
@@ -479,11 +529,15 @@ class Servicio:
             ],
         }
 
-    def _tablas_fuente(self, proyecto_id: str) -> dict[str, Tabla]:
+    def _tablas_fuente(
+        self, proyecto_id: str, *, limite_muestra: int | None = None
+    ) -> dict[str, Tabla]:
         """Carga la tabla en bruto de la última carga de cada fuente.
 
         Args:
             proyecto_id: id del proyecto.
+            limite_muestra: si se da, solo las primeras filas de cada
+                fuente (muestra para preparar el flujo).
 
         Returns:
             Dict fuente_id → Tabla con las columnas detectadas y las filas
@@ -495,7 +549,10 @@ class Servicio:
             if ultima is None:
                 tablas[fuente.id] = Tabla(columnas=tuple(fuente.columnas), filas=())
             else:
-                tablas[fuente.id] = self._tabla_y_aviso_carga(fuente, ultima)[0]
+                tabla = self._tabla_y_aviso_carga(fuente, ultima)[0]
+                if limite_muestra is not None:
+                    tabla = Tabla(tabla.columnas, tabla.filas[:limite_muestra])
+                tablas[fuente.id] = tabla
         return tablas
 
     def _tabla_y_aviso_carga(self, fuente: Fuente, carga: Carga) -> tuple[Tabla, dict]:
@@ -556,18 +613,792 @@ class Servicio:
                 self._cache_panel.pop(next(iter(self._cache_panel)))
         return datos
 
-    def _ejecutar(self, proyecto_id: str, hasta_nodo_id: str | None = None) -> dict:
-        """Ejecuta el flujo guardado del proyecto.
+    def _ejecutar_muestra(self, proyecto_id: str, hasta_nodo_id: str | None = None) -> dict:
+        """Ejecuta con muestra para preparar: nunca es el resultado oficial.
 
         Args:
             proyecto_id: id del proyecto.
             hasta_nodo_id: si se da, ejecuta solo hasta ese nodo.
 
         Returns:
-            Dict nodo_id → resultado del nodo.
+            Dict nodo_id → resultado sobre las primeras filas de cada
+            fuente. No se guarda ni marca nada como ejecutado.
         """
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        return ejecutar_flujo(nodos, conexiones, self._tablas_fuente(proyecto_id), hasta_nodo_id)
+        return ejecutar_flujo(
+            nodos,
+            conexiones,
+            self._tablas_fuente(proyecto_id, limite_muestra=FILAS_MUESTRA_PREPARAR),
+            hasta_nodo_id,
+        )
+
+    # -- Motor de ejecución ------------------------------------------------
+
+    def _fecha_negocio(self) -> Any:
+        """Fecha de hoy en Europe/Madrid para huellas que dependan de «hoy».
+
+        Returns:
+            Fecha de negocio actual según el reloj inyectado.
+        """
+        return self._ahora().astimezone(ZoneInfo("Europe/Madrid")).date()
+
+    def _huellas_actuales(
+        self, proyecto_id: str, nodos: list, conexiones: list
+    ) -> dict[str, tuple[dict, str]]:
+        """Componentes y huella actual de cada nodo del lienzo.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+
+        Returns:
+            Dict nodo_id → (componentes, huella).
+        """
+        fuentes = {fuente.id: fuente for fuente in self.repo.listar_fuentes(proyecto_id)}
+        cargas = {fuente_id: self.repo.ultima_carga(fuente_id) for fuente_id in fuentes}
+        return componentes_y_huellas(nodos, conexiones, fuentes, cargas, self._fecha_negocio())
+
+    @staticmethod
+    def _ultimo_por_nodo(
+        resultados: list[ResultadoPaso],
+    ) -> tuple[dict[str, ResultadoPaso], dict[str, ResultadoPaso]]:
+        """Último resultado completado y último intento por nodo.
+
+        Args:
+            resultados: resultados guardados, del más reciente al antiguo.
+
+        Returns:
+            Par (completados por nodo, intentos no completados por nodo).
+        """
+        completados: dict[str, ResultadoPaso] = {}
+        intentos: dict[str, ResultadoPaso] = {}
+        for resultado in resultados:
+            if resultado.estado == "completado":
+                completados.setdefault(resultado.nodo_id, resultado)
+            else:
+                intentos.setdefault(resultado.nodo_id, resultado)
+        return completados, intentos
+
+    def _vigencia_nodos(
+        self,
+        proyecto_id: str,
+        nodos: list,
+        conexiones: list,
+        resultados: list[ResultadoPaso] | None = None,
+    ) -> dict[str, dict]:
+        """Estado de vigencia de cada nodo frente a su resultado guardado.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            resultados: resultados guardados ya cargados, si se tienen.
+
+        Returns:
+            Dict nodo_id → {codigo, etiqueta, ejecutado_en, motivo,
+            filas_entrada, filas_salida, filas_error, completo} con los
+            cinco estados: sin_ejecutar, ejecutando, actual,
+            cambios_sin_ejecutar o error.
+        """
+        if resultados is None:
+            resultados = self.repo.listar_resultados_paso(proyecto_id)
+        huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
+        completados, intentos = self._ultimo_por_nodo(resultados)
+        en_curso = self._ejecuciones_en_curso.get(proyecto_id)
+        nodos_en_curso = set()
+        if en_curso:
+            nodos_en_curso = {
+                paso["nodo_id"] for paso in en_curso["registro"] if paso["estado"] == "ejecutando"
+            }
+        vigencia: dict[str, dict] = {}
+        for nodo in nodos:
+            componentes, huella = huellas[nodo.id]
+            guardado = completados.get(nodo.id)
+            intento = intentos.get(nodo.id)
+            base = {
+                "filas_entrada": guardado.filas_entrada if guardado else None,
+                "filas_salida": guardado.filas_salida if guardado else None,
+                "filas_error": guardado.total_filas_error if guardado else None,
+                "completo": guardado.completo if guardado else None,
+            }
+            if nodo.id in nodos_en_curso:
+                estado = _estado_datos("ejecutando")
+            elif guardado is not None and guardado.huella == huella:
+                estado = _estado_datos("actual", ejecutado_en=guardado.creado_en)
+            elif (
+                intento is not None
+                and intento.huella == huella
+                and (guardado is None or intento.creado_en >= guardado.creado_en)
+            ):
+                motivo = intento.avisos[0] if intento.avisos else "Este paso falló."
+                if intento.estado == "error":
+                    estado = _estado_datos(
+                        "error",
+                        ejecutado_en=guardado.creado_en if guardado else intento.creado_en,
+                        motivo=motivo,
+                    )
+                    if guardado is not None:
+                        estado["motivo"] = (
+                            f"{motivo} Se enseña el resultado anterior, de antes del fallo."
+                        )
+                elif guardado is not None:
+                    # Omitido (detención o rama anterior) o sin conectar:
+                    # no es un error del paso; su resultado anterior
+                    # quedó antiguo y se etiqueta como tal.
+                    estado = _estado_datos(
+                        "cambios_sin_ejecutar",
+                        ejecutado_en=guardado.creado_en,
+                        motivo=motivo,
+                    )
+                else:
+                    estado = _estado_datos("sin_ejecutar", motivo=motivo)
+            elif guardado is not None:
+                estado = _estado_datos(
+                    "cambios_sin_ejecutar",
+                    ejecutado_en=guardado.creado_en,
+                    motivo=motivo_cambio(guardado.componentes, componentes),
+                )
+            elif intento is not None and intento.huella == huella:
+                motivo = intento.avisos[0] if intento.avisos else "Este paso falló."
+                if intento.estado == "error":
+                    estado = _estado_datos("error", ejecutado_en=intento.creado_en, motivo=motivo)
+                else:
+                    estado = _estado_datos("sin_ejecutar", motivo=motivo)
+            else:
+                estado = _estado_datos("sin_ejecutar")
+            vigencia[nodo.id] = {**estado, **base}
+        return vigencia
+
+    def _ultima_ejecucion_dict(self, proyecto_id: str) -> dict | None:
+        """Última ejecución en dict para tarjeta y resumen, o ``None``.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict con fecha, estado, etiqueta, duración, filas y errores
+            de las salidas, o ``None`` si nunca se ejecutó.
+        """
+        en_curso = self._ejecuciones_en_curso.get(proyecto_id)
+        if en_curso:
+            return {
+                "fecha": en_curso["iniciada_en"],
+                "estado": "ejecutando",
+                "etiqueta": "◐ Ejecutando…",
+                "duracion_ms": None,
+                "filas_salida": None,
+                "filas_error": None,
+                "resumen": "Ejecutando la transformación…",
+            }
+        ejecucion = self.repo.ultima_ejecucion(proyecto_id)
+        if ejecucion is None:
+            return None
+        etiquetas = {
+            "completada": "✓ Ejecutado",
+            "completada_con_errores": "⚠ Ejecutado con errores",
+            "detenida": "■ Ejecución detenida",
+            "error": "✕ La ejecución falló",
+            "ejecutando": "◐ Ejecutando…",
+        }
+        return {
+            "fecha": (ejecucion.terminada_en or ejecucion.iniciada_en).isoformat(),
+            "estado": ejecucion.estado,
+            "etiqueta": etiquetas.get(ejecucion.estado, ejecucion.estado),
+            "duracion_ms": ejecucion.duracion_ms,
+            "filas_salida": ejecucion.resumen.get("filas_salida"),
+            "filas_error": ejecucion.resumen.get("filas_error"),
+            "resumen": ejecucion.resumen.get("texto", ""),
+        }
+
+    def estado_ejecucion(self, proyecto_id: str) -> dict:
+        """Estado de ejecución del proyecto para la interfaz.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict con si está ejecutando, progreso por paso, resumen en
+            una línea, registro en llano, vigencia por nodo y última
+            ejecución.
+        """
+        self._proyecto_o_error(proyecto_id)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        en_curso = self._ejecuciones_en_curso.get(proyecto_id)
+        if en_curso:
+            return {
+                "ejecutando": True,
+                "paso_actual": en_curso["paso_actual"],
+                "pasos_total": en_curso["pasos_total"],
+                "paso_nombre": en_curso["paso_nombre"],
+                "resumen": en_curso["resumen"],
+                "registro": list(en_curso["registro"]),
+                "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
+                "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
+            }
+        ejecucion = self.repo.ultima_ejecucion(proyecto_id)
+        return {
+            "ejecutando": False,
+            "paso_actual": 0,
+            "pasos_total": 0,
+            "paso_nombre": "",
+            "resumen": ejecucion.resumen.get("texto", "") if ejecucion else "",
+            "registro": list(ejecucion.registro) if ejecucion else [],
+            "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
+            "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
+        }
+
+    def _comprobar_no_ejecutando(self, proyecto_id: str) -> None:
+        """Bloquea cambios ejecutables mientras se ejecuta.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Raises:
+            ValueError: si hay una ejecución en curso.
+        """
+        if proyecto_id in self._ejecuciones_en_curso:
+            raise ValueError(
+                "Se está ejecutando la transformación: espera a que termine "
+                "o detén la ejecución para cambiar el flujo o las fuentes."
+            )
+
+    def ejecutar_transformacion(self, proyecto_id: str) -> dict:
+        """Ejecuta la transformación completa y guarda los resultados.
+
+        Operación de aplicación invocable sin interfaz (la programación
+        automática futura la llamará igual): ejecuta cada paso con los
+        datos completos, guarda el resultado por paso con su huella y
+        deja registro en llano. Reutiliza los pasos cuyo resultado
+        guardado ya está al día. Una rama que falla no pisa su resultado
+        anterior ni bloquea las demás.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict con la ejecución (estado, resumen, registro) y la
+            vigencia por nodo tras ejecutar.
+
+        Raises:
+            ValueError: si el proyecto no existe, ya se está ejecutando
+                o el flujo no es válido.
+        """
+        self._proyecto_o_error(proyecto_id)
+        with self._cerrojo_ejecucion:
+            if proyecto_id in self._ejecuciones_en_curso:
+                raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
+            registro_en_curso: dict[str, Any] = {
+                "iniciada_en": self._ahora().isoformat(),
+                "paso_actual": 0,
+                "pasos_total": 0,
+                "paso_nombre": "",
+                "resumen": "Ejecutando la transformación…",
+                "registro": [],
+                "detener": threading.Event(),
+            }
+            self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
+        try:
+            return self._ejecutar_transformacion_interna(proyecto_id, registro_en_curso)
+        finally:
+            with self._cerrojo_ejecucion:
+                self._ejecuciones_en_curso.pop(proyecto_id, None)
+
+    def iniciar_ejecucion(self, proyecto_id: str) -> dict:
+        """Inicia la ejecución en segundo plano y devuelve su estado.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Estado de ejecución con progreso inicial.
+
+        Raises:
+            ValueError: si ya se está ejecutando.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if proyecto_id in self._ejecuciones_en_curso:
+            raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
+        error: dict[str, str] = {}
+
+        def trabajar() -> None:
+            try:
+                self.ejecutar_transformacion(proyecto_id)
+            except ValueError as fallo:
+                error["mensaje"] = str(fallo)
+
+        hilo = threading.Thread(target=trabajar, name=f"ejecucion-{proyecto_id}", daemon=True)
+        hilo.start()
+        # Esperar a que el registro exista para que la primera consulta
+        # de progreso ya enseñe «ejecutando» y no el estado anterior.
+        for _ in range(200):
+            if proyecto_id in self._ejecuciones_en_curso or error:
+                break
+            time.sleep(0.005)
+        if error and proyecto_id not in self._ejecuciones_en_curso:
+            raise ValueError(error["mensaje"])
+        return self.estado_ejecucion(proyecto_id)
+
+    def detener_ejecucion(self, proyecto_id: str) -> dict:
+        """Pide detener la ejecución en curso entre pasos.
+
+        El paso que esté trabajando termina; los que faltan quedan
+        omitidos y sus salidas conservan el resultado anterior marcado
+        como antiguo. Nunca se presenta un resultado a medias como bueno.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Estado de ejecución tras pedir la detención.
+        """
+        self._proyecto_o_error(proyecto_id)
+        en_curso = self._ejecuciones_en_curso.get(proyecto_id)
+        if en_curso:
+            en_curso["detener"].set()
+            en_curso["resumen"] = "Deteniendo tras el paso en curso…"
+        return self.estado_ejecucion(proyecto_id)
+
+    def _ejecutar_transformacion_interna(self, proyecto_id: str, en_curso: dict) -> dict:
+        """Ejecuta, guarda resultados con presupuesto y registra en llano.
+
+        Args:
+            proyecto_id: id del proyecto.
+            en_curso: registro vivo de progreso y señal de detención.
+
+        Returns:
+            Dict con la ejecución guardada y la vigencia por nodo.
+        """
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        salidas = self.repo.listar_salidas(proyecto_id)
+        salida_por_nodo = {salida.nodo_id: salida for salida in salidas}
+        huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
+        # Reutilizar pasos vigentes con resultado completo guardado.
+        reutilizables: dict[str, ResultadoNodo] = {}
+        for nodo in nodos:
+            guardado = self.repo.resultado_por_huella(proyecto_id, nodo.id, huellas[nodo.id][1])
+            if guardado is not None and guardado.completo:
+                reutilizables[nodo.id] = self._resultado_nodo_desde_guardado(guardado)
+        registro: list[dict] = en_curso["registro"]
+
+        def al_empezar(nodo: Nodo, paso: int, total: int) -> None:
+            en_curso["paso_actual"] = paso
+            en_curso["pasos_total"] = total
+            en_curso["paso_nombre"] = nodo.nombre
+            en_curso["resumen"] = f"Ejecutando paso {paso} de {total}: «{nodo.nombre}»…"
+            registro.append(
+                {
+                    "nodo_id": nodo.id,
+                    "nombre": nodo.nombre,
+                    "estado": "ejecutando",
+                    "texto": f"Ejecutando «{nodo.nombre}»…",
+                }
+            )
+
+        def al_terminar(nodo: Nodo, resultado: ResultadoNodo, paso: int, total: int) -> None:
+            texto = self._texto_paso(nodo, resultado)
+            for entrada in registro:
+                if entrada["nodo_id"] == nodo.id and entrada["estado"] == "ejecutando":
+                    entrada["estado"] = resultado.estado
+                    entrada["texto"] = texto
+                    entrada["filas_entrada"] = resultado.filas_entrada
+                    entrada["filas_salida"] = len(resultado.tabla.filas)
+                    entrada["filas_error"] = len(resultado.filas_error)
+                    entrada["duracion_ms"] = resultado.duracion_ms
+                    break
+
+        iniciada = self._ahora()
+        inicio_mono = time.perf_counter()
+        resultados = ejecutar_flujo(
+            nodos,
+            conexiones,
+            self._tablas_fuente(proyecto_id),
+            reutilizables=reutilizables,
+            al_empezar_paso=al_empezar,
+            al_terminar_paso=al_terminar,
+            debe_detener=en_curso["detener"].is_set,
+        )
+        duracion_ms = int((time.perf_counter() - inicio_mono) * 1000)
+        terminada = self._ahora()
+        detenido = en_curso["detener"].is_set() and any(
+            resultado.estado == "omitido" and "detenida" in resultado.motivo
+            for resultado in resultados.values()
+        )
+        fallos = [n for n in nodos if resultados[n.id].estado == "error"]
+        omitidos = [n for n in nodos if resultados[n.id].estado == "omitido"]
+        sin_conectar = [n for n in nodos if resultados[n.id].estado == "sin_conectar"]
+        salidas_ok = [
+            salida
+            for salida in salidas
+            if resultados.get(salida.nodo_id) is not None
+            and resultados[salida.nodo_id].estado == "completado"
+        ]
+        filas_salida = sum(len(resultados[s.nodo_id].tabla.filas) for s in salidas_ok)
+        filas_error = sum(len(resultados[s.nodo_id].filas_error) for s in salidas_ok)
+        if detenido:
+            estado_ejecucion = "detenida"
+            texto_resumen = (
+                "Ejecución detenida: los pasos terminados quedaron guardados "
+                "y el resto conserva su resultado anterior."
+            )
+        elif fallos or omitidos or sin_conectar:
+            estado_ejecucion = "completada_con_errores"
+            partes = []
+            if fallos:
+                partes.append(
+                    f"{len(fallos)} {_plural(len(fallos), 'paso con error', 'pasos con error')}"
+                )
+            if omitidos:
+                partes.append(
+                    f"{len(omitidos)} {_plural(len(omitidos), 'paso omitido', 'pasos omitidos')}"
+                )
+            if sin_conectar:
+                partes.append(
+                    f"{len(sin_conectar)} "
+                    f"{_plural(len(sin_conectar), 'paso sin conectar', 'pasos sin conectar')}"
+                )
+            texto_resumen = (
+                "Ejecución terminada con avisos: "
+                + ", ".join(partes)
+                + f". Salidas al día: {len(salidas_ok)} de {len(salidas)}."
+            )
+        else:
+            estado_ejecucion = "completada"
+            texto_resumen = (
+                f"✓ Ejecutado: {filas_salida} "
+                f"{_plural(filas_salida, 'fila', 'filas')} en "
+                f"{len(salidas_ok)} {_plural(len(salidas_ok), 'salida', 'salidas')}"
+                + (f", {filas_error} en error." if filas_error else ", sin filas en error.")
+            )
+        ejecucion_id = _nuevo_id()
+        guardados = self._preparar_resultados_guardados(
+            proyecto_id,
+            ejecucion_id,
+            nodos,
+            resultados,
+            huellas,
+            salida_por_nodo,
+            terminada,
+        )
+        ejecucion = Ejecucion(
+            id=ejecucion_id,
+            proyecto_id=proyecto_id,
+            estado=estado_ejecucion,
+            iniciada_en=iniciada,
+            terminada_en=terminada,
+            duracion_ms=duracion_ms,
+            resumen={
+                "texto": texto_resumen,
+                "filas_salida": filas_salida,
+                "filas_error": filas_error,
+                "salidas_al_dia": len(salidas_ok),
+                "salidas_total": len(salidas),
+                "pasos_error": len(fallos),
+                "pasos_omitidos": len(omitidos),
+                "pasos_sin_conectar": len(sin_conectar),
+            },
+            registro=tuple(registro),
+        )
+        self.repo.guardar_ejecucion(ejecucion, guardados)
+        # Esquema guardado de cada salida al día, desde su resultado.
+        if salidas_ok:
+            self.repo.guardar_salidas(
+                proyecto_id,
+                [
+                    Salida(
+                        id=salida.id,
+                        proyecto_id=salida.proyecto_id,
+                        nodo_id=salida.nodo_id,
+                        nombre=salida.nombre,
+                        esquema=(
+                            tuple(resultados[salida.nodo_id].tabla.columnas)
+                            if salida in salidas_ok
+                            else tuple(salida.esquema)
+                        ),
+                    )
+                    for salida in salidas
+                ],
+            )
+        self.repo.registrar_actividad(proyecto_id, texto_resumen, terminada)
+        return {
+            "ejecucion": {
+                "fecha": terminada.isoformat(),
+                "estado": estado_ejecucion,
+                "etiqueta": {
+                    "completada": "✓ Ejecutado",
+                    "completada_con_errores": "⚠ Ejecutado con errores",
+                    "detenida": "■ Ejecución detenida",
+                }.get(estado_ejecucion, estado_ejecucion),
+                "duracion_ms": duracion_ms,
+                "filas_salida": filas_salida,
+                "filas_error": filas_error,
+                "resumen": texto_resumen,
+            },
+            "resumen": texto_resumen,
+            "registro": list(registro),
+            "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
+        }
+
+    @staticmethod
+    def _texto_paso(nodo: Nodo, resultado: ResultadoNodo) -> str:
+        """Línea en llano de un paso para el registro de ejecución.
+
+        Args:
+            nodo: nodo ejecutado.
+            resultado: su resultado con estado y conteos.
+
+        Returns:
+            Texto como «✓ «Limpiar» — entraron 100, salieron 98, 2 en error».
+        """
+        if resultado.estado == "error":
+            return f"✕ {resultado.motivo or f'«{nodo.nombre}» falló.'}"
+        if resultado.estado == "sin_conectar":
+            return f"○ «{nodo.nombre}» sin conectar: no se ejecutó."
+        if resultado.estado == "omitido":
+            return f"○ {resultado.motivo or f'«{nodo.nombre}» no se ejecutó.'}"
+        salieron = len(resultado.tabla.filas)
+        errores = len(resultado.filas_error)
+        texto = f"✓ «{nodo.nombre}» — entraron {resultado.filas_entrada}, salieron {salieron}"
+        if errores:
+            texto += f", {errores} en error"
+        if resultado.descartadas:
+            texto += f", {resultado.descartadas} descartadas"
+        if resultado.reutilizado:
+            texto += " (ya estaba al día, sin recalcular)"
+        return texto + "."
+
+    def _preparar_resultados_guardados(
+        self,
+        proyecto_id: str,
+        ejecucion_id: str,
+        nodos: list,
+        resultados: dict,
+        huellas: dict[str, tuple[dict, str]],
+        salida_por_nodo: dict,
+        fecha: datetime,
+    ) -> list[ResultadoPaso]:
+        """Aplica el presupuesto del almacén a los resultados de ejecutar.
+
+        Salidas siempre enteras; pasos intermedios enteros hasta 200.000
+        filas y 32 MiB, y el proyecto hasta 512 MiB con prioridad a las
+        salidas. Por encima: conteos exactos y muestra de 1.000 filas
+        etiquetada como resumen, nunca un recorte en silencio.
+
+        Args:
+            proyecto_id: id del proyecto.
+            ejecucion_id: id de la ejecución.
+            nodos: nodos en orden del lienzo.
+            resultados: resultado por nodo.
+            huellas: componentes y huella por nodo.
+            salida_por_nodo: salida por id de nodo salida.
+            fecha: cuándo terminó la ejecución.
+
+        Returns:
+            Resultados listos para guardar.
+        """
+        preparados: dict[str, dict] = {}
+        for nodo in nodos:
+            resultado = resultados[nodo.id]
+            filas = [dict(fila) for fila in resultado.tabla.filas]
+            filas_error = [
+                {
+                    "fila": dict(error.fila),
+                    "columnas_malas": list(error.columnas_malas),
+                    "motivo": error.motivo,
+                }
+                for error in resultado.filas_error
+            ]
+            preparados[nodo.id] = {
+                "nodo": nodo,
+                "resultado": resultado,
+                "filas": filas,
+                "filas_error": filas_error,
+                "bytes": tamano_serializado(filas, filas_error),
+                "completo": True,
+            }
+        # Presupuesto por paso (las salidas van enteras siempre).
+        for nodo in nodos:
+            datos = preparados[nodo.id]
+            if nodo.tipo == "salida" or datos["resultado"].estado != "completado":
+                continue
+            total_filas = len(datos["filas"]) + len(datos["filas_error"])
+            if total_filas > MAX_FILAS_PASO_COMPLETO or datos["bytes"] > MAX_BYTES_PASO_COMPLETO:
+                datos["completo"] = False
+        # Presupuesto del proyecto: salidas primero, luego el resto.
+        orden_presupuesto = [n for n in nodos if n.tipo == "salida"] + [
+            n for n in nodos if n.tipo != "salida"
+        ]
+        gastado = 0
+        for nodo in orden_presupuesto:
+            datos = preparados[nodo.id]
+            if datos["resultado"].estado != "completado":
+                continue
+            if nodo.tipo != "salida" and gastado + datos["bytes"] > MAX_BYTES_PROYECTO:
+                datos["completo"] = False
+            if datos["completo"]:
+                gastado += datos["bytes"]
+        guardados: list[ResultadoPaso] = []
+        for nodo in nodos:
+            datos = preparados[nodo.id]
+            resultado = datos["resultado"]
+            completo = datos["completo"] and resultado.estado == "completado"
+            filas_guardadas = datos["filas"] if completo else datos["filas"][:FILAS_MUESTRA_ALMACEN]
+            errores_guardados = (
+                datos["filas_error"] if completo else datos["filas_error"][:FILAS_MUESTRA_ALMACEN]
+            )
+            avisos = list(resultado.avisos)
+            if resultado.estado == "completado" and not completo:
+                avisos.append(
+                    "Este paso es muy grande: se guardan los conteos exactos "
+                    f"y una muestra de {FILAS_MUESTRA_ALMACEN} filas. La "
+                    "salida sí se guarda entera."
+                )
+            componentes, huella = huellas[nodo.id]
+            salida = salida_por_nodo.get(nodo.id)
+            guardados.append(
+                ResultadoPaso(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto_id,
+                    ejecucion_id=ejecucion_id,
+                    nodo_id=nodo.id,
+                    salida_id=salida.id if salida else None,
+                    huella=huella,
+                    componentes=componentes,
+                    estado=resultado.estado,
+                    columnas=tuple(resultado.tabla.columnas),
+                    creado_en=fecha,
+                    filas=tuple(filas_guardadas),
+                    filas_error=tuple(errores_guardados),
+                    filas_entrada=resultado.filas_entrada,
+                    filas_salida=len(datos["filas"]),
+                    total_filas_error=len(datos["filas_error"]),
+                    errores_previos=resultado.errores_previos,
+                    descartadas=resultado.descartadas,
+                    avisos=tuple(avisos),
+                    completo=completo,
+                    bytes_guardados=tamano_serializado(filas_guardadas, errores_guardados),
+                    duracion_ms=resultado.duracion_ms,
+                    reutilizado=resultado.reutilizado,
+                )
+            )
+        return guardados
+
+    @staticmethod
+    def _resultado_nodo_desde_guardado(guardado: ResultadoPaso) -> ResultadoNodo:
+        """Reconstruye el resultado de un nodo desde el almacén.
+
+        Args:
+            guardado: resultado guardado con sus filas.
+
+        Returns:
+            ResultadoNodo equivalente al de ejecutar, sin recalcular.
+        """
+        tabla = Tabla(
+            columnas=tuple(guardado.columnas),
+            filas=tuple(dict(fila) for fila in guardado.filas),
+        )
+        filas_error = tuple(
+            FilaError(
+                fila=dict(error["fila"]),
+                columnas_malas=tuple(error.get("columnas_malas") or ()),
+                motivo=str(error.get("motivo") or ""),
+            )
+            for error in guardado.filas_error
+        )
+        return ResultadoNodo(
+            tabla,
+            filas_error,
+            tuple(guardado.avisos),
+            guardado.descartadas,
+            guardado.nodo_id,
+            guardado.errores_previos,
+            estado="completado",
+            filas_entrada=guardado.filas_entrada,
+            duracion_ms=guardado.duracion_ms,
+            reutilizado=True,
+        )
+
+    def _guardado_y_vigencia(
+        self, proyecto_id: str, nodo_id: str, *, con_filas: bool = True
+    ) -> tuple[ResultadoPaso | None, dict]:
+        """Último resultado completado guardado de un nodo y su vigencia.
+
+        Args:
+            proyecto_id: id del proyecto.
+            nodo_id: id del nodo.
+            con_filas: si se cargan las filas guardadas.
+
+        Returns:
+            Par (resultado guardado o ``None``, vigencia del nodo).
+        """
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        resultados = self.repo.listar_resultados_paso(proyecto_id)
+        vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados)
+        completados, _intentos = self._ultimo_por_nodo(resultados)
+        guardado = completados.get(nodo_id)
+        if guardado is not None and con_filas:
+            guardado = (
+                self.repo.resultado_por_huella(proyecto_id, nodo_id, guardado.huella) or guardado
+            )
+        return guardado, vigencia.get(nodo_id, _estado_datos("sin_ejecutar"))
+
+    def _exigir_salida_al_dia(self, proyecto_id: str, salida: Salida) -> ResultadoPaso:
+        """Exige resultado guardado al día para guardar en base de datos.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida: salida que se quiere guardar fuera.
+
+        Returns:
+            El resultado guardado vigente, entero.
+
+        Raises:
+            ValueError: en llano, si nunca se ejecutó, hay cambios sin
+                ejecutar o la última ejecución falló: no se guarda en
+                una base de datos creyendo que es lo nuevo.
+        """
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if vigencia["codigo"] == "actual" and guardado is not None:
+            return guardado
+        if vigencia["codigo"] == "sin_ejecutar":
+            raise ValueError(
+                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y "
+                "después guarda en la base de datos."
+            )
+        if vigencia["codigo"] == "error":
+            raise ValueError(
+                f"La salida «{salida.nombre}» no se puede guardar en la "
+                "base de datos: la última ejecución falló en su camino. "
+                "Corrige el paso en «3 · Trabajo», vuelve a ejecutar y "
+                "después guarda."
+            )
+        raise ValueError(
+            f"La salida «{salida.nombre}» tiene cambios sin ejecutar "
+            f"({vigencia.get('motivo') or 'cambió el flujo'}): pulsa "
+            "«▶ Ejecutar transformación» en «3 · Trabajo» para guardar "
+            "en la base de datos el resultado nuevo, no el anterior."
+        )
+
+    def liberar_espacio_resultados(self, proyecto_id: str) -> dict:
+        """Borra los resultados guardados del proyecto, no el registro.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict con los bytes liberados y el texto en llano.
+        """
+        self._proyecto_o_error(proyecto_id)
+        self._comprobar_no_ejecutando(proyecto_id)
+        liberados = self.repo.liberar_resultados(proyecto_id)
+        return {
+            "bytes_liberados": liberados,
+            "mensaje": (
+                "Resultados guardados borrados: el proyecto queda «sin "
+                "ejecutar todavía» y el registro de ejecuciones se conserva."
+            ),
+        }
 
     @staticmethod
     def _validar_paginacion(limite: int, desde: int) -> None:
@@ -615,8 +1446,8 @@ class Servicio:
 
         Returns:
             Dict con conteos, fuentes, salida principal, avisos, última
-            actividad y el contrato de última ejecución (``None`` hasta
-            que el motor de ejecución de la fase 4 lo rellene).
+            actividad y la última ejecución con su resultado (``None``
+            si nunca se ejecutó: no se inventan valores).
         """
         fuentes = self.repo.listar_fuentes(proyecto.id)
         nodos, _conexiones = self.repo.cargar_flujo(proyecto.id)
@@ -649,9 +1480,7 @@ class Servicio:
             "salida_principal": salidas[0].nombre if len(salidas) == 1 else None,
             "avisos_total": avisos,
             "ultima_actividad": ultima_actividad.isoformat(),
-            # Contrato para la fase 4 (motor de ejecución): hoy no hay
-            # ejecuciones registradas y no se inventan valores.
-            "ultima_ejecucion": None,
+            "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto.id),
         }
 
     def _purgar_papelera_caducada(self) -> None:
@@ -1189,6 +2018,7 @@ class Servicio:
             ValueError: si ya hay una fuente con esa identidad.
         """
         self._proyecto_o_error(proyecto_id)
+        self._comprobar_no_ejecutando(proyecto_id)
         for fuente in self.repo.listar_fuentes(proyecto_id):
             if identidad and fuente.identidad.casefold() == identidad.casefold():
                 raise ValueError(mensaje_duplicado)
@@ -1634,6 +2464,7 @@ class Servicio:
                 última carga (también renombrado) se carga igual y queda
                 constancia en el historial, con aviso de que no ha cambiado.
         """
+        self._comprobar_no_ejecutando(proyecto_id)
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         nombre = Path(nombre_archivo or fuente.nombre).name.strip() or fuente.nombre
         huella = hashlib.sha256(contenido).hexdigest()
@@ -1707,6 +2538,7 @@ class Servicio:
         Raises:
             ValueError: si la fuente no existe en ese proyecto.
         """
+        self._comprobar_no_ejecutando(proyecto_id)
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         ids_borrados = {nodo.id for nodo in nodos if nodo.fuente_id == fuente_id}
@@ -1799,7 +2631,7 @@ class Servicio:
         return {
             "nombre": fuente.nombre,
             "origen": origen,
-            "estado_datos": _estado_datos(),
+            "estado_datos": _estado_datos(etiqueta="✓ Datos en bruto de la última carga"),
             **panel,
             "avisos": [],
         }
@@ -1904,6 +2736,7 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         return {
+            "ejecucion": self.estado_ejecucion(proyecto_id),
             "nodos": [
                 {
                     "id": nodo.id,
@@ -1931,11 +2764,12 @@ class Servicio:
 
     @_con_cerrojo
     def guardar_flujo(self, proyecto_id: str, nodos: list, conexiones: list) -> dict:
-        """Valida y guarda el lienzo, refrescando el esquema de cada salida.
+        """Valida y guarda el lienzo sin ejecutar la transformación.
 
-        El flujo se ejecuta tras guardarlo para que cada salida conserve su
-        esquema resultante; si una salida no se puede ejecutar, conserva el
-        esquema que ya tenía guardado.
+        Guardar no ejecuta: el esquema de cada salida se deduce de la
+        muestra de preparación (o se conserva el anterior si el paso aún
+        no puede trabajar) y la vigencia se deriva de la huella. Mover o
+        renombrar no marca cambios sin ejecutar.
 
         Args:
             proyecto_id: id del proyecto.
@@ -1959,6 +2793,8 @@ class Servicio:
         sin_cambios = _firma_flujo(nodos_antes, conexiones_antes) == _firma_flujo(
             nodos_dominio, conexiones_dominio
         )
+        if not sin_cambios:
+            self._comprobar_no_ejecutando(proyecto_id)
         try:
             self.repo.guardar_flujo(proyecto_id, nodos_dominio, conexiones_dominio)
         except Exception as error:
@@ -1975,8 +2811,12 @@ class Servicio:
             resultados = {}
         else:
             try:
+                # Solo muestra para deducir el esquema: guardar el lienzo
+                # nunca produce el resultado oficial ni lo marca al día.
                 resultados = ejecutar_flujo(
-                    nodos_dominio, conexiones_dominio, self._tablas_fuente(proyecto_id)
+                    nodos_dominio,
+                    conexiones_dominio,
+                    self._tablas_fuente(proyecto_id, limite_muestra=FILAS_MUESTRA_PREPARAR),
                 )
             except Exception:  # una salida que no se puede ejecutar conserva su esquema
                 resultados = {}
@@ -1986,7 +2826,7 @@ class Servicio:
                 continue
             anterior = salidas_anteriores.get(nodo.id)
             resultado = resultados.get(nodo.id)
-            if resultado is not None:
+            if resultado is not None and resultado.estado == "completado":
                 esquema = tuple(resultado.tabla.columnas)
             elif anterior is not None:
                 esquema = tuple(anterior.esquema)
@@ -2059,8 +2899,14 @@ class Servicio:
         ordenar: str = "",
         direccion: str = "asc",
         columna_total: str = "",
+        modo: str = "resultado",
     ) -> dict:
-        """Panel de datos de un nodo: ejecuta el flujo hasta él y lo enseña.
+        """Panel de datos de un nodo: resultado guardado o muestra.
+
+        Con resultado guardado se enseña ese, entero, etiquetado al día
+        o con cambios sin ejecutar; ``modo="muestra"`` enseña la muestra
+        de preparación de la configuración actual, etiquetada como
+        muestra. Sin ejecutar nunca, se enseña la muestra.
 
         El conjunto son las filas buenas y las de error propias del nodo
         juntas (buenas 1..N y errores a continuación). Las apartadas en
@@ -2078,6 +2924,7 @@ class Servicio:
             ordenar: columna por la que ordenar; vacío, orden de número.
             direccion: ``asc`` o ``desc``.
             columna_total: columna de los totales; vacío, sin totales.
+            modo: ``resultado`` (guardado, por defecto) o ``muestra``.
 
         Returns:
             Dict del panel con nombre, origen, estado_datos y la consulta
@@ -2096,7 +2943,40 @@ class Servicio:
         nodo = next((n for n in nodos if n.id == nodo_id), None)
         if nodo is None:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
-        resultado = self._ejecutar(proyecto_id, hasta_nodo_id=nodo_id)[nodo_id]
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, nodo_id)
+        es_muestra = modo == "muestra" or guardado is None
+        avisos_extra: list[str] = []
+        if es_muestra:
+            resultado = self._ejecutar_muestra(proyecto_id, hasta_nodo_id=nodo_id)[nodo_id]
+            estado = _estado_datos("muestra")
+            avisos_extra.append(
+                f"Muestra para preparar: primeras {FILAS_MUESTRA_PREPARAR} "
+                "filas de cada fuente. El resultado completo existe solo "
+                "tras «▶ Ejecutar transformación»."
+            )
+            if vigencia["codigo"] == "cambios_sin_ejecutar":
+                avisos_extra.append(
+                    "Hay cambios sin ejecutar: esta muestra ya los incluye, "
+                    "pero el resultado guardado sigue siendo el anterior."
+                )
+        else:
+            resultado = self._resultado_nodo_desde_guardado(guardado)
+            estado = {
+                clave: vigencia[clave]
+                for clave in (
+                    "codigo",
+                    "etiqueta",
+                    "ejecutado_en",
+                    "cambios_sin_ejecutar",
+                    "motivo",
+                )
+            }
+            if not guardado.completo:
+                avisos_extra.append(
+                    "Este paso es muy grande: se guardaron los conteos "
+                    f"exactos y una muestra de {FILAS_MUESTRA_ALMACEN} "
+                    "filas. La salida sí está entera."
+                )
         datos = preparar_resultado(
             tuple(resultado.tabla.columnas),
             list(resultado.tabla.filas),
@@ -2117,18 +2997,28 @@ class Servicio:
         return {
             "nombre": nombre,
             "origen": origen,
-            "estado_datos": _estado_datos(),
+            "estado_datos": estado,
             **panel,
-            "avisos": list(resultado.avisos) + ([aviso_previos] if aviso_previos else []),
+            "avisos": avisos_extra
+            + list(resultado.avisos)
+            + ([aviso_previos] if aviso_previos else []),
             "descartadas": resultado.descartadas,
-            "sugerencias": sugerir_siguiente(
-                resultado.tabla,
-                resultado.filas_error,
-                accion=nodo.accion,
-                tipo_nodo=nodo.tipo,
-                es_hoja=not any(c.origen_id == nodo_id for c in conexiones),
+            "sugerencias": (
+                []
+                if not es_muestra and vigencia["codigo"] != "actual"
+                else sugerir_siguiente(
+                    resultado.tabla,
+                    resultado.filas_error,
+                    accion=nodo.accion,
+                    tipo_nodo=nodo.tipo,
+                    es_hoja=not any(c.origen_id == nodo_id for c in conexiones),
+                )
             ),
-            "correcciones": correcciones_error(resultado.tabla, resultado.filas_error),
+            "correcciones": (
+                []
+                if not es_muestra and vigencia["codigo"] != "actual"
+                else correcciones_error(resultado.tabla, resultado.filas_error)
+            ),
         }
 
     def deducir_ejemplos(
@@ -2157,7 +3047,9 @@ class Servicio:
         nodos, _conexiones = self.repo.cargar_flujo(proyecto_id)
         if entrada_nodo_id not in {nodo.id for nodo in nodos}:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
-        resultado = self._ejecutar(proyecto_id, hasta_nodo_id=entrada_nodo_id)[entrada_nodo_id]
+        resultado = self._ejecutar_muestra(proyecto_id, hasta_nodo_id=entrada_nodo_id)[
+            entrada_nodo_id
+        ]
         if resultado.tabla.columna(nombre) is not None:
             raise ValueError(f"Ya hay una columna llamada «{nombre}». Elige otro nombre.")
         deduccion = deducir_desde_ejemplos(
@@ -2180,85 +3072,106 @@ class Servicio:
     # -- Salidas ----------------------------------------------------------
 
     def listar_salidas(self, proyecto_id: str, resultados: dict | None = None) -> list[dict]:
-        """Lista las salidas con su esquema guardado y su resultado actual.
+        """Lista las salidas con su resultado guardado y su vigencia.
+
+        Nunca ejecuta: sin ejecutar todavía, la salida enseña 0 filas y
+        su estado; con cambios sin ejecutar enseña el resultado anterior
+        etiquetado como antiguo.
 
         Args:
             proyecto_id: id del proyecto.
+            resultados: compatibilidad interna; ya no se usa porque el
+                resultado sale del almacén, no de re-ejecutar.
 
         Returns:
             Lista de dicts {id, nodo_id, nombre, esquema, num_filas,
-            total_filas_error, avisos}.
+            total_filas_error, avisos, estado_datos}.
 
         Raises:
             ValueError: si el proyecto no existe.
         """
         self._proyecto_o_error(proyecto_id)
         salidas = self.repo.listar_salidas(proyecto_id)
-        aviso_error = None
-        if resultados is None:
-            try:
-                resultados = self._ejecutar(proyecto_id)
-            except Exception as error:  # el esquema guardado se sigue mostrando
-                resultados = {}
-                aviso_error = str(error)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        resultados_guardados = self.repo.listar_resultados_paso(proyecto_id)
+        vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados_guardados)
+        completados, _intentos = self._ultimo_por_nodo(resultados_guardados)
         listado = []
         for salida in salidas:
-            resultado = resultados.get(salida.nodo_id)
+            guardado = completados.get(salida.nodo_id)
+            estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
             esquema = tuple(salida.esquema)
-            if not esquema and resultado is not None:
-                esquema = tuple(resultado.tabla.columnas)
+            if not esquema and guardado is not None:
+                esquema = tuple(guardado.columnas)
+            avisos = list(guardado.avisos) if guardado else []
+            if estado["codigo"] == "sin_ejecutar":
+                avisos.append(
+                    "Sin ejecutar todavía: pulsa «▶ Ejecutar transformación» "
+                    "en «3 · Trabajo» para producir el resultado."
+                )
+            elif estado["codigo"] in ("cambios_sin_ejecutar", "error"):
+                avisos.append(
+                    "Se enseña el resultado anterior: "
+                    + (estado.get("motivo") or "hay cambios sin ejecutar.")
+                )
             listado.append(
                 {
                     "id": salida.id,
                     "nodo_id": salida.nodo_id,
                     "nombre": salida.nombre,
                     "esquema": _columnas_a_dicts(esquema),
-                    "num_filas": len(resultado.tabla.filas) if resultado else 0,
+                    "num_filas": guardado.filas_salida if guardado else 0,
                     "total_filas_error": (
-                        len(resultado.filas_error) + resultado.errores_previos if resultado else 0
+                        guardado.total_filas_error + guardado.errores_previos if guardado else 0
                     ),
-                    "avisos": list(resultado.avisos)
-                    if resultado
-                    else ([aviso_error] if aviso_error else []),
+                    "avisos": avisos,
+                    "estado_datos": {
+                        clave: estado[clave]
+                        for clave in (
+                            "codigo",
+                            "etiqueta",
+                            "ejecutado_en",
+                            "cambios_sin_ejecutar",
+                            "motivo",
+                        )
+                    },
                 }
             )
         return listado
 
     def _resultado_salida(self, proyecto_id: str, salida: Salida) -> ResultadoNodo:
-        """Ejecuta el flujo hasta una salida y devuelve su resultado entero.
+        """Resultado guardado de una salida, sin re-ejecutar en silencio.
 
         Args:
             proyecto_id: id del proyecto.
             salida: salida cuyo resultado se pide.
 
         Returns:
-            Resultado con la tabla que llega a la salida y, si viene por la
-            rama correcta, las filas apartadas en la salida de error.
+            Resultado guardado entero (las salidas siempre van enteras).
 
         Raises:
-            ValueError: si el flujo no se puede ejecutar.
+            ValueError: si la salida nunca se ejecutó, en llano.
         """
-        resultados = self._ejecutar(proyecto_id, hasta_nodo_id=salida.nodo_id)
-        resultado = resultados.get(salida.nodo_id)
-        if resultado is None:
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» no está en el lienzo; "
-                "revisa el flujo y vuelve a guardarlo."
+                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                "pulsa «▶ Ejecutar transformación» en «3 · Trabajo»."
             )
-        return resultado
+        return self._resultado_nodo_desde_guardado(guardado)
 
     def _tabla_salida(self, proyecto_id: str, salida: Salida) -> Tabla:
-        """Ejecuta el flujo y devuelve la tabla resultante de una salida.
+        """Tabla del resultado guardado de una salida.
 
         Args:
             proyecto_id: id del proyecto.
             salida: salida cuyo resultado se pide.
 
         Returns:
-            Tabla con las filas que llegan a la salida.
+            Tabla guardada al ejecutar.
 
         Raises:
-            ValueError: si el flujo no se puede ejecutar.
+            ValueError: si la salida nunca se ejecutó.
         """
         return self._resultado_salida(proyecto_id, salida).tabla
 
@@ -2302,7 +3215,45 @@ class Servicio:
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
         self._validar_paginacion(limite, desde)
-        resultado = self._resultado_salida(proyecto_id, salida)
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
+            # Nunca ejecutada: estado vacío útil, sin inventar filas ni
+            # alimentar la salida con la muestra de preparación.
+            datos = preparar_resultado(tuple(salida.esquema), [], [])
+            panel = consultar_panel(
+                datos,
+                limite=limite,
+                desde=desde,
+                buscar=buscar,
+                solo_errores=solo_errores,
+                ordenar=ordenar,
+                direccion=direccion,
+                columna_total=columna_total,
+            )
+            nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+            nodo_salida = next((n for n in nodos if n.id == salida.nodo_id), None)
+            origen = (
+                self._origen_nodo(nodo_salida, nodos, conexiones)[1]
+                if nodo_salida is not None
+                else "Resultado de la salida"
+            )
+            return {
+                "nombre": salida.nombre,
+                "origen": origen,
+                "estado_datos": _estado_datos(
+                    "sin_ejecutar",
+                    motivo=(
+                        vigencia.get("motivo")
+                        or "Pulsa «▶ Ejecutar transformación» en «3 · Trabajo»."
+                    ),
+                ),
+                **panel,
+                "avisos": [
+                    "Esta salida todavía no tiene resultado. Ve a "
+                    "«3 · Trabajo» y pulsa «▶ Ejecutar transformación»."
+                ],
+            }
+        resultado = self._resultado_nodo_desde_guardado(guardado)
         datos = preparar_resultado(
             tuple(resultado.tabla.columnas),
             list(resultado.tabla.filas),
@@ -2328,26 +3279,48 @@ class Servicio:
         return {
             "nombre": salida.nombre,
             "origen": origen,
-            "estado_datos": _estado_datos(),
+            "estado_datos": {
+                clave: vigencia[clave]
+                for clave in (
+                    "codigo",
+                    "etiqueta",
+                    "ejecutado_en",
+                    "cambios_sin_ejecutar",
+                    "motivo",
+                )
+            },
             **panel,
             "avisos": list(resultado.avisos) + ([aviso_previos] if aviso_previos else []),
         }
 
     def descargar_salida(
-        self, proyecto_id: str, salida_id: str, formato: str
+        self,
+        proyecto_id: str,
+        salida_id: str,
+        formato: str,
+        *,
+        confirmar_antiguo: bool = False,
     ) -> tuple[bytes, str, str]:
-        """Descarga el resultado completo de una salida como archivo.
+        """Descarga el resultado guardado de una salida como archivo.
+
+        Al día descarga sin más. Con cambios sin ejecutar solo descarga
+        el resultado anterior si se confirma expresamente, y el nombre
+        del archivo lleva su fecha para que no se confunda con lo nuevo.
+        Nunca ejecutada no descarga nada.
 
         Args:
             proyecto_id: id del proyecto.
             salida_id: id de la salida.
             formato: csv, xlsx, ods, json, xml o tsv.
+            confirmar_antiguo: ``True`` solo si el usuario aceptó
+                descargar el resultado anterior sabiendo su fecha.
 
         Returns:
             Tupla (bytes, nombre de archivo, tipo MIME).
 
         Raises:
-            ValueError: si la salida no existe o el formato no se admite.
+            ValueError: si la salida no existe, el formato no se admite
+                o falta ejecutar/confirmar, en llano.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
         formato = (formato or "").lower()
@@ -2355,10 +3328,28 @@ class Servicio:
             raise ValueError(
                 "Solo puedes descargar la salida como CSV, XLSX, ODS, JSON, XML o TSV."
             )
-        tabla = self._tabla_salida(proyecto_id, salida)
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
+            raise ValueError(
+                f"La salida «{salida.nombre}» todavía no tiene resultado "
+                "que descargar: pulsa «▶ Ejecutar transformación» en "
+                "«3 · Trabajo»."
+            )
+        nombre = salida.nombre
+        if vigencia["codigo"] != "actual":
+            fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
+            if not confirmar_antiguo:
+                raise ValueError(
+                    f"La salida «{salida.nombre}» tiene cambios sin "
+                    f"ejecutar: lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
+                    "Ejecuta la transformación para descargar lo nuevo, o "
+                    "confirma que quieres el resultado anterior con su fecha."
+                )
+            nombre = f"{salida.nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
+        tabla = self._resultado_nodo_desde_guardado(guardado).tabla
         return (
             _ESCRITORES[formato](tabla),
-            _nombre_descarga(salida.nombre, formato),
+            _nombre_descarga(nombre, formato),
             _MIMES[formato],
         )
 
@@ -2445,8 +3436,11 @@ class Servicio:
         ):
             raise ValueError("La clave debe ser una lista de columnas de la salida.")
         clave = [columna for columna in clave_cruda if columna]
-        esquema = tuple(salida.esquema)
-        tabla = self._tabla_salida(proyecto_id, salida)
+        # Bloqueo por destino: en base de datos solo entra el resultado
+        # al día, nunca el anterior creyendo que es lo nuevo.
+        guardado = self._exigir_salida_al_dia(proyecto_id, salida)
+        esquema = tuple(salida.esquema) or tuple(guardado.columnas)
+        tabla = self._resultado_nodo_desde_guardado(guardado).tabla
         if not esquema:
             esquema = tuple(tabla.columnas)
         if modo == "actualizar":
@@ -2513,14 +3507,23 @@ class Servicio:
                 puede ejecutar.
         """
         salida = self._salida_o_error(proyecto_id, informe.salida_id)
-        if resultados is None:
-            resultados = self._ejecutar(proyecto_id, hasta_nodo_id=salida.nodo_id)
-        resultado = resultados.get(salida.nodo_id)
-        if resultado is None:
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» no está en el lienzo; "
-                "revisa el flujo y vuelve a guardarlo."
+                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y el "
+                "informe se calculará sobre ese resultado."
             )
+        resultado = self._resultado_nodo_desde_guardado(guardado)
+        # Conteos exactos de error guardados por paso para el aviso de
+        # apartadas (sin cargar las filas de cada paso).
+        completados, _intentos = self._ultimo_por_nodo(
+            self.repo.listar_resultados_paso(proyecto_id)
+        )
+        errores_por_nodo = {
+            nodo_id: guardado_paso.total_filas_error
+            for nodo_id, guardado_paso in completados.items()
+        }
         if informe.tipo == "estadistica":
             tabla, avisos_calculo = resumen_columna(resultado.tabla, informe.campo_medida or "")
             total = None
@@ -2539,6 +3542,20 @@ class Servicio:
                 informe.campo_medida,
             )
         avisos = list(avisos_calculo)
+        if vigencia["codigo"] == "cambios_sin_ejecutar":
+            fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
+            avisos.insert(
+                0,
+                f"⚠ Cambios sin ejecutar: este informe se calcula sobre "
+                f"el resultado del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
+                "Ejecuta la transformación para actualizarlo.",
+            )
+        elif vigencia["codigo"] == "error":
+            avisos.insert(
+                0,
+                "✕ La última ejecución falló en el camino de esta salida: "
+                "este informe se calcula sobre el resultado anterior.",
+            )
         _nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         conexion = next(
             (item for item in conexiones if item.destino_id == salida.nodo_id),
@@ -2559,9 +3576,7 @@ class Servicio:
             for entrada in entradas.get(nodo_id, []):
                 total_apartadas += apartadas_previas(entrada.origen_id, vistos)
                 if entrada.salida == "correcta":
-                    previo = resultados.get(entrada.origen_id)
-                    if previo is not None:
-                        total_apartadas += len(previo.filas_error)
+                    total_apartadas += errores_por_nodo.get(entrada.origen_id, 0)
             return total_apartadas
 
         filas_error = apartadas_previas(salida.nodo_id, set())
@@ -2591,6 +3606,17 @@ class Servicio:
             "total": total,
             "filas_entrada": len(resultado.tabla.filas),
             "filas_error": filas_error,
+            "estado_datos": {
+                clave: vigencia[clave]
+                for clave in (
+                    "codigo",
+                    "etiqueta",
+                    "ejecutado_en",
+                    "cambios_sin_ejecutar",
+                    "motivo",
+                )
+            },
+            "salida_nombre": salida.nombre,
         }
 
     def _detalle_informe(
@@ -2620,6 +3646,7 @@ class Servicio:
             filas_entrada = calculo["filas_entrada"]
             filas_error = calculo["filas_error"]
             grafico = self._grafico_informe(informe, tabla)
+            estado_datos = calculo.get("estado_datos") or _estado_datos("sin_ejecutar")
         except ValueError as error:
             tabla_dict = {"columnas": [], "filas": []}
             avisos = [str(error)]
@@ -2627,6 +3654,7 @@ class Servicio:
             filas_entrada = 0
             filas_error = 0
             grafico = None
+            estado_datos = _estado_datos("sin_ejecutar", motivo=str(error))
         except Exception:
             # Un valor que desborda el cálculo (p. ej. un entero de 400
             # cifras) avisa en este informe, no bloquea el dashboard.
@@ -2640,7 +3668,9 @@ class Servicio:
             filas_entrada = 0
             filas_error = 0
             grafico = None
+            estado_datos = _estado_datos("error")
         return {
+            "estado_datos": estado_datos,
             "id": informe.id,
             "nombre": informe.nombre,
             "tipo": informe.tipo,
@@ -2750,9 +3780,14 @@ class Servicio:
             raise ValueError("El tipo de elemento debe ser «informe», «estadistica» o «r».")
         esquema = {columna.nombre: columna.tipo for columna in salida.esquema}
         if not esquema:
+            # Sin ejecutar aún, el esquema sale de la muestra de
+            # preparación: crear el informe no ejecuta la transformación.
+            muestra = self._ejecutar_muestra(proyecto_id, hasta_nodo_id=salida.nodo_id).get(
+                salida.nodo_id
+            )
             esquema = {
                 columna.nombre: columna.tipo
-                for columna in self._tabla_salida(proyecto_id, salida).columnas
+                for columna in (muestra.tabla.columnas if muestra else ())
             }
         if tipo in ("estadistica", "r"):
             return self._validar_definicion_estadistica_r(
@@ -2986,7 +4021,12 @@ class Servicio:
         )
 
     def exportar_copia_informe(
-        self, proyecto_id: str, informe_id: str, formato: str
+        self,
+        proyecto_id: str,
+        informe_id: str,
+        formato: str,
+        *,
+        confirmar_antiguo: bool = False,
     ) -> tuple[bytes, str, str]:
         """Exporta una copia congelada del informe a archivo.
 
@@ -3011,7 +4051,15 @@ class Servicio:
             raise ValueError(
                 "La copia del informe se puede exportar como CSV, XLSX, ODS, JSON, XML o TSV."
             )
-        tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
+        calculo = self._calculo_informe(proyecto_id, informe)
+        if calculo["estado_datos"]["codigo"] != "actual" and not confirmar_antiguo:
+            raise ValueError(
+                "El informe se calcula sobre un resultado anterior con "
+                "cambios sin ejecutar: ejecuta la transformación para "
+                "congelar lo nuevo, o confirma que quieres congelar el "
+                "resultado anterior con su fecha."
+            )
+        tabla = calculo["tabla"]
         ahora = self._ahora()
         copia = CopiaInforme(
             id=_nuevo_id(),
@@ -3101,6 +4149,9 @@ class Servicio:
         ):
             raise ValueError("La clave debe ser una lista de columnas del informe.")
         clave = [columna for columna in clave_cruda if columna]
+        # En base de datos solo entra lo al día, igual que en Salida.
+        salida_informe = self._salida_o_error(proyecto_id, informe.salida_id)
+        self._exigir_salida_al_dia(proyecto_id, salida_informe)
         tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
         nombres = tabla.nombres()
         if modo == "actualizar":
@@ -3185,13 +4236,9 @@ class Servicio:
         """
         proyecto = self._proyecto_o_error(proyecto_id)
         detalle = self.detalle_proyecto(proyecto_id)
-        # Una sola ejecución del flujo alimenta salidas e informes: antes
-        # cada informe re-ejecutaba el flujo entero hasta su salida.
-        try:
-            resultados = self._ejecutar(proyecto_id)
-        except Exception:
-            resultados = {}
-        salidas = self.listar_salidas(proyecto_id, resultados)
+        # Salidas e informes leen el resultado guardado al ejecutar:
+        # abrir Informes nunca ejecuta la transformación en silencio.
+        salidas = self.listar_salidas(proyecto_id)
         total_filas_salidas = sum(salida["num_filas"] for salida in salidas)
         total_filas_fuentes = sum(fuente["num_filas"] for fuente in detalle["fuentes"])
         actividad_reciente = self.repo.listar_actividad(proyecto_id, limite=5)
@@ -3265,9 +4312,10 @@ class Servicio:
         return {
             "elementos": elementos,
             "informes": [
-                self._detalle_informe(proyecto_id, informe, resultados)
+                self._detalle_informe(proyecto_id, informe)
                 for informe in self.repo.listar_informes(proyecto_id)
             ],
+            "ejecucion": self.estado_ejecucion(proyecto_id),
             "salidas": [
                 {"id": salida["id"], "nombre": salida["nombre"], "esquema": salida["esquema"]}
                 for salida in salidas

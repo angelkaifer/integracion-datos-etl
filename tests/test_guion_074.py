@@ -16,7 +16,7 @@ from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
 from etlmaster.flujo import ejecutar_flujo
 from etlmaster.persistencia import crear_repositorio
-from fabricas import conexion, nodo_accion, nodo_fuente, nodo_salida, tabla_ventas
+from fabricas import conexion, ejecutar_api, nodo_accion, nodo_fuente, nodo_salida, tabla_ventas
 
 
 def test_nodo_sin_configurar_no_contamina_otras_ramas():
@@ -82,6 +82,7 @@ def _proyecto_con_salida(cliente):
         },
     )
     assert respuesta.status_code == 200, respuesta.text
+    ejecutar_api(cliente, proyecto["id"])
     salida_guardada = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
     return proyecto, salida_guardada
 
@@ -162,7 +163,7 @@ def test_migracion_0004_conserva_copias_con_proyecto(tmp_path):
     assert conservadas[0].destino == "archivo CSV"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0005"
+    assert version == "0006"
     repo.cerrar()
 
 

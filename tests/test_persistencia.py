@@ -389,9 +389,14 @@ def test_servicio_flujo_salida_con_esquema_informe_y_copia_congelada(
         ],
     )
 
+    # Guardar el flujo no ejecuta: sin ejecutar todavía, 0 filas.
+    salidas = servicio.listar_salidas(proyecto["id"])
+    assert salidas[0]["estado_datos"]["codigo"] == "sin_ejecutar"
+    assert salidas[0]["num_filas"] == 0
+    servicio.ejecutar_transformacion(proyecto["id"])
     salidas = servicio.listar_salidas(proyecto["id"])
     assert len(salidas) == 1
-    # El esquema resultante quedó guardado al guardar el flujo.
+    # El esquema resultante quedó guardado.
     assert salidas[0]["esquema"] == [
         {"nombre": "cliente", "tipo": "texto"},
         {"nombre": "importe", "tipo": "entero"},
@@ -422,8 +427,15 @@ def test_servicio_flujo_salida_con_esquema_informe_y_copia_congelada(
     assert copias[0]["destino"] == "archivo CSV"
     assert copias[0]["formato"] == "csv"
     assert copias[0]["fecha"] == AHORA.isoformat()
-    # El informe sigue siendo dinámico tras recargar la fuente.
+    # Tras recargar, el informe enseña el resultado anterior etiquetado
+    # hasta ejecutar; al ejecutar, se calcula sobre el resultado nuevo.
     servicio.recargar_fuente(proyecto["id"], fuente["id"], "clientes.csv", CSV_VENTAS_NUEVO)
+    tablero = servicio.dashboard(proyecto["id"])
+    assert tablero["informes"][0]["estado_datos"]["codigo"] == "cambios_sin_ejecutar"
+    assert {"cliente": "Marta", "total de importe": 7} not in tablero["informes"][0]["tabla"][
+        "filas"
+    ]
+    servicio.ejecutar_transformacion(proyecto["id"])
     tablero = servicio.dashboard(proyecto["id"])
     assert {"cliente": "Marta", "total de importe": 7} in tablero["informes"][0]["tabla"]["filas"]
     assert len(tablero["informes"][0]["copias"]) == 1  # la copia no cambia

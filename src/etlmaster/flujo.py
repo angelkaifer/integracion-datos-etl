@@ -1,4 +1,15 @@
-"""Validación y ejecución del flujo del lienzo (nodos y conexiones)."""
+"""Validación y ejecución del flujo del lienzo (nodos y conexiones).
+
+Ejecutar es explícito: este módulo solo calcula cuando la aplicación se
+lo pide (muestra para preparar o ejecución completa), informa del
+progreso paso a paso y se detiene entre pasos si se le pide. Un paso que
+falla no contamina las demás ramas: su resultado lleva estado ``error``
+y los pasos que dependen de él quedan ``omitido``, nunca con datos
+inventados.
+"""
+
+import time
+from collections.abc import Callable
 
 from .dominio import Conexion, Nodo
 from .nodos import (
@@ -23,6 +34,11 @@ class ResultadoNodo(ResultadoAccion):
         descartadas: int = 0,
         nodo_id: str | None = None,
         errores_previos: int = 0,
+        estado: str = "completado",
+        motivo: str = "",
+        filas_entrada: int = 0,
+        duracion_ms: int = 0,
+        reutilizado: bool = False,
     ) -> None:
         """Crea el resultado del nodo.
 
@@ -34,10 +50,20 @@ class ResultadoNodo(ResultadoAccion):
             nodo_id: nodo que produjo el resultado.
             errores_previos: filas apartadas en la salida de error de
                 nodos anteriores que no han llegado hasta aquí.
+            estado: completado, error, omitido o sin_conectar.
+            motivo: explicación llana si no se completó.
+            filas_entrada: filas que entraron en el nodo.
+            duracion_ms: tiempo del nodo en milisegundos.
+            reutilizado: si viene de un resultado vigente ya guardado.
         """
         super().__init__(tabla, filas_error, avisos, descartadas)
         self._nodo_id = nodo_id
         self._errores_previos = errores_previos
+        self._estado = estado
+        self._motivo = motivo
+        self._filas_entrada = filas_entrada
+        self._duracion_ms = duracion_ms
+        self._reutilizado = reutilizado
 
     @property
     def errores_previos(self) -> int:
@@ -50,13 +76,43 @@ class ResultadoNodo(ResultadoAccion):
         return self._nodo_id
 
     @property
+    def estado(self) -> str:
+        """Estado del nodo: completado, error, omitido o sin_conectar."""
+        return self._estado
+
+    @property
+    def motivo(self) -> str:
+        """Motivo llano si el nodo no se completó."""
+        return self._motivo
+
+    @property
+    def filas_entrada(self) -> int:
+        """Filas que entraron en el nodo."""
+        return self._filas_entrada
+
+    @property
+    def duracion_ms(self) -> int:
+        """Tiempo del nodo en milisegundos."""
+        return self._duracion_ms
+
+    @property
+    def reutilizado(self) -> bool:
+        """Si el resultado viene de uno vigente ya guardado."""
+        return self._reutilizado
+
+    @property
     def columnas(self) -> tuple[Columna, ...]:
         """Columnas de la tabla resultante."""
         return self._tabla.columnas
 
     @classmethod
     def desde_resultado(
-        cls, resultado: ResultadoAccion, nodo_id: str, errores_previos: int = 0
+        cls,
+        resultado: ResultadoAccion,
+        nodo_id: str,
+        errores_previos: int = 0,
+        filas_entrada: int = 0,
+        duracion_ms: int = 0,
     ) -> "ResultadoNodo":
         """Envuelve el resultado de una acción como resultado de nodo.
 
@@ -74,6 +130,8 @@ class ResultadoNodo(ResultadoAccion):
             resultado.descartadas,
             nodo_id,
             errores_previos,
+            filas_entrada=filas_entrada,
+            duracion_ms=duracion_ms,
         )
 
 
@@ -258,6 +316,11 @@ def ejecutar_flujo(
     conexiones: list[Conexion],
     tablas_fuente: dict[str, Tabla],
     hasta_nodo_id: str | None = None,
+    *,
+    reutilizables: dict[str, ResultadoNodo] | None = None,
+    al_empezar_paso: Callable[[Nodo, int, int], None] | None = None,
+    al_terminar_paso: Callable[[Nodo, ResultadoNodo, int, int], None] | None = None,
+    debe_detener: Callable[[], bool] | None = None,
 ) -> dict[str, ResultadoNodo]:
     """Ejecuta el flujo en orden topológico, con memo por nodo.
 
@@ -266,19 +329,28 @@ def ejecutar_flujo(
         conexiones: conexiones entre nodos.
         tablas_fuente: tabla en bruto de cada fuente, por id de fuente.
         hasta_nodo_id: si se da, solo se ejecuta ese nodo y los que lo
-            alimentan (para la vista previa).
+            alimentan (para la muestra de preparación).
+        reutilizables: resultados vigentes ya guardados por id de nodo;
+            se usan tal cual sin recalcular el paso.
+        al_empezar_paso: aviso de progreso (nodo, paso, total) antes de
+            cada paso.
+        al_terminar_paso: aviso de progreso (nodo, resultado, paso,
+            total) tras cada paso.
+        debe_detener: si devuelve ``True`` entre pasos, la ejecución se
+            detiene y los pasos que faltan quedan ``omitido`` con el
+            motivo «Ejecución detenida», nunca como resultado bueno.
 
     Returns:
-        Resultado por id de nodo. Un nodo sin entrada conectada (y que no es
-        fuente) produce una tabla vacía con el aviso «Conecta este nodo…»,
-        sin excepción. La entrada de un nodo es la salida correcta o de
-        error de su predecesor según la conexión. El nodo salida pasa su
-        entrada tal cual.
+        Resultado por id de nodo, con estado por paso. Un nodo sin
+        entrada conectada queda ``sin_conectar``; un nodo que falla
+        queda ``error`` con el motivo en llano y sus dependientes
+        ``omitido``; las demás ramas siguen. La entrada de un nodo es la
+        salida correcta o de error de su predecesor según la conexión.
+        El nodo salida pasa su entrada tal cual.
 
     Raises:
-        ValueError: si el flujo no es válido (ver ``validar_flujo``), si el
-            nodo pedido no existe o si los parámetros de una acción no
-            encajan con su entrada.
+        ValueError: si el flujo no es válido (ver ``validar_flujo``) o si
+            el nodo pedido no existe.
     """
     validar_flujo(nodos, conexiones)
     por_id = {nodo.id: nodo for nodo in nodos}
@@ -291,24 +363,72 @@ def ejecutar_flujo(
     entradas_de: dict[str, dict[int, Conexion]] = {}
     for conexion in conexiones:
         entradas_de.setdefault(conexion.destino_id, {})[conexion.puerto] = conexion
-
+    reutilizables = reutilizables or {}
+    orden = [nodo for nodo in _orden_topologico(nodos, conexiones) if nodo.id in necesarios]
+    total = len(orden)
     resultados: dict[str, ResultadoNodo] = {}
-    for nodo in _orden_topologico(nodos, conexiones):
-        if nodo.id not in necesarios:
+    detenido = False
+    for indice, nodo in enumerate(orden, start=1):
+        if al_empezar_paso is not None:
+            al_empezar_paso(nodo, indice, total)
+        inicio = time.perf_counter()
+        if not detenido and debe_detener is not None and debe_detener():
+            detenido = True
+        if detenido:
+            resultado = ResultadoNodo(
+                Tabla(),
+                (),
+                ("Ejecución detenida antes de este paso.",),
+                0,
+                nodo.id,
+                estado="omitido",
+                motivo="Ejecución detenida antes de este paso.",
+            )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
+            continue
+        if nodo.id in reutilizables:
+            guardado = reutilizables[nodo.id]
+            resultado = ResultadoNodo(
+                guardado.tabla,
+                guardado.filas_error,
+                guardado.avisos,
+                guardado.descartadas,
+                nodo.id,
+                guardado.errores_previos,
+                estado="completado",
+                filas_entrada=guardado.filas_entrada,
+                duracion_ms=0,
+                reutilizado=True,
+            )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
             continue
         if nodo.tipo == "fuente":
             tabla = tablas_fuente.get(nodo.fuente_id or "")
             if tabla is None:
-                resultados[nodo.id] = ResultadoNodo(
+                resultado = ResultadoNodo(
                     Tabla(),
                     (),
                     ("Esta fuente todavía no tiene datos cargados.",),
                     0,
                     nodo.id,
+                    estado="error",
+                    motivo="Esta fuente todavía no tiene datos cargados.",
                 )
             else:
                 # La fuente también particiona: buenas a correcta, malas a error.
-                resultados[nodo.id] = ResultadoNodo.desde_resultado(particionar(tabla), nodo.id)
+                resultado = ResultadoNodo.desde_resultado(
+                    particionar(tabla),
+                    nodo.id,
+                    filas_entrada=len(tabla.filas),
+                    duracion_ms=int((time.perf_counter() - inicio) * 1000),
+                )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
             continue
 
         admitidas = _entradas_admitidas(nodo)
@@ -321,35 +441,71 @@ def ejecutar_flujo(
                 )
             else:
                 aviso = "Conecta este nodo a una tabla para ver el resultado."
-            resultados[nodo.id] = ResultadoNodo(Tabla(), (), (aviso,), 0, nodo.id)
+            resultado = ResultadoNodo(
+                Tabla(), (), (aviso,), 0, nodo.id, estado="sin_conectar", motivo=aviso
+            )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
+            continue
+
+        # Una rama que falló no alimenta a sus dependientes: quedan
+        # omitidos con el motivo, y las demás ramas siguen su camino.
+        fallidos = [
+            por_id[conexiones_entrada[puerto].origen_id]
+            for puerto in range(admitidas)
+            if resultados[conexiones_entrada[puerto].origen_id].estado != "completado"
+        ]
+        if fallidos:
+            nombres = ", ".join(f"«{fallido.nombre}»" for fallido in fallidos)
+            motivo = f"No se ejecutó porque {nombres} no se completó."
+            resultado = ResultadoNodo(
+                Tabla(), (), (motivo,), 0, nodo.id, estado="omitido", motivo=motivo
+            )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
             continue
 
         entradas: list[Tabla] = []
         for puerto in range(admitidas):
             conexion = conexiones_entrada[puerto]
             entradas.append(_tabla_de_salida(resultados[conexion.origen_id], conexion.salida))
+        filas_entrada = sum(len(entrada.filas) for entrada in entradas)
 
         if nodo.tipo == "salida":
             conexion = conexiones_entrada[0]
             previo = resultados[conexion.origen_id]
             if conexion.salida == "correcta":
                 # Pasa tal cual: tabla buena y filas de error del predecesor.
-                resultados[nodo.id] = ResultadoNodo(
+                resultado = ResultadoNodo(
                     previo.tabla,
                     previo.filas_error,
                     previo.avisos,
                     previo.descartadas,
                     nodo.id,
                     previo.errores_previos,
+                    filas_entrada=filas_entrada,
+                    duracion_ms=int((time.perf_counter() - inicio) * 1000),
                 )
             else:
-                resultados[nodo.id] = ResultadoNodo(
-                    entradas[0], (), previo.avisos, 0, nodo.id, previo.errores_previos
+                resultado = ResultadoNodo(
+                    entradas[0],
+                    (),
+                    previo.avisos,
+                    0,
+                    nodo.id,
+                    previo.errores_previos,
+                    filas_entrada=filas_entrada,
+                    duracion_ms=int((time.perf_counter() - inicio) * 1000),
                 )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
             continue
 
         # Las filas apartadas en error en nodos anteriores no llegan aquí:
-        # se cuentan para avisar en la vista previa, no se pierden en silencio.
+        # se cuentan para avisar en el panel, no se pierden en silencio.
         errores_previos = 0
         for puerto in range(admitidas):
             conexion = conexiones_entrada[puerto]
@@ -358,20 +514,58 @@ def ejecutar_flujo(
             if conexion.salida == "correcta":
                 errores_previos += len(previo.filas_error)
         try:
-            resultado = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
+            resultado_accion = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
         except ValueError as error:
-            # Un nodo sin configurar o con parámetros que no encajan no
-            # contamina el resto del lienzo: su resultado es una tabla
-            # vacía con el motivo en lenguaje llano y las demás ramas
-            # (salidas e informes incluidos) siguen calculando.
-            resultados[nodo.id] = ResultadoNodo(
+            # Un nodo sin configurar o con parámetros que no encajan queda
+            # en error con el motivo en llano; no contamina las demás
+            # ramas ni se presenta como resultado vacío bueno.
+            motivo = f"El nodo «{nodo.nombre}» todavía no puede trabajar: {error}"
+            resultado = ResultadoNodo(
                 Tabla(),
                 (),
-                (f"El nodo «{nodo.nombre}» todavía no puede trabajar: {error}",),
+                (motivo,),
                 0,
                 nodo.id,
                 errores_previos,
+                estado="error",
+                motivo=motivo,
+                filas_entrada=filas_entrada,
+                duracion_ms=int((time.perf_counter() - inicio) * 1000),
             )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
             continue
-        resultados[nodo.id] = ResultadoNodo.desde_resultado(resultado, nodo.id, errores_previos)
+        except Exception:
+            motivo = (
+                f"El nodo «{nodo.nombre}» no ha podido trabajar con estos "
+                "datos: algún valor es demasiado grande o no encaja. "
+                "Revisa su configuración y las filas de entrada."
+            )
+            resultado = ResultadoNodo(
+                Tabla(),
+                (),
+                (motivo,),
+                0,
+                nodo.id,
+                errores_previos,
+                estado="error",
+                motivo=motivo,
+                filas_entrada=filas_entrada,
+                duracion_ms=int((time.perf_counter() - inicio) * 1000),
+            )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
+            continue
+        resultado = ResultadoNodo.desde_resultado(
+            resultado_accion,
+            nodo.id,
+            errores_previos,
+            filas_entrada=filas_entrada,
+            duracion_ms=int((time.perf_counter() - inicio) * 1000),
+        )
+        resultados[nodo.id] = resultado
+        if al_terminar_paso is not None:
+            al_terminar_paso(nodo, resultado, indice, total)
     return resultados

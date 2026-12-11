@@ -24,6 +24,7 @@ from etlmaster.estadistica import resumen_columna
 from etlmaster.persistencia import crear_repositorio
 from etlmaster.r_externo import MotorRscript, url_instalador_r, url_paquete_cran
 from etlmaster.tipos import Columna, Tabla
+from fabricas import ejecutar_api
 
 AHORA = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
 HAY_R = shutil.which("Rscript") is not None
@@ -281,6 +282,7 @@ def _proyecto_con_salida(cliente) -> tuple[dict, dict]:
     assert guardado.status_code == 200, guardado.text
     salidas = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()
     salida = next(s for s in salidas if s["nombre"] == "Ventas limpias")
+    ejecutar_api(cliente, proyecto["id"])
     return proyecto, salida
 
 
@@ -460,7 +462,7 @@ def test_migracion_desde_esquema_06_conserva_datos(tmp_path):
     assert informes[0].tipo == "informe"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0005"
+    assert version == "0006"
     repo.cerrar()
 
 
@@ -496,7 +498,7 @@ def test_base_nueva_nace_migrada(tmp_path):
         tablas = {
             fila[0] for fila in bd.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-    assert version == "0005"
+    assert version == "0006"
     assert {"proyectos", "informes", "nodos", "conexiones"} <= tablas
 
 

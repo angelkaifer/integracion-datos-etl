@@ -17,6 +17,7 @@ from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
 from etlmaster.bases_datos import escribir_tabla_bd, probar_conexion
 from etlmaster.persistencia import crear_repositorio
+from fabricas import ejecutar_api
 
 COLUMNAS = [
     {"nombre": "email", "tipo": "email"},
@@ -271,6 +272,7 @@ def _proyecto_con_salida(cliente, nombre_salida="Clientes áéí ñ"):
         json={"nodos": flujo["nodos"] + [salida], "conexiones": [conexion]},
     )
     assert respuesta.status_code == 200, respuesta.text
+    ejecutar_api(cliente, proyecto["id"])
     salida_guardada = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
     return proyecto, fuente, salida_guardada
 
@@ -348,6 +350,20 @@ def test_exportar_bd_por_api_insertar_y_actualizar(cliente, tmp_path):
         files={"archivo": ("clientes.csv", CLIENTES_NUEVOS, "text/csv")},
     )
     assert recarga.status_code == 200, recarga.text
+    # Recargar marca cambios sin ejecutar: guardar en BD se bloquea hasta
+    # ejecutar, nunca entra el resultado anterior como si fuera nuevo.
+    bloqueado = cliente.post(
+        base,
+        json={
+            **conexion,
+            "tabla_destino": "clientes_exportados",
+            "modo": "actualizar",
+            "clave": ["email"],
+        },
+    )
+    assert bloqueado.status_code == 400
+    assert "cambios sin ejecutar" in bloqueado.json()["detail"]
+    ejecutar_api(cliente, proyecto["id"])
     actualizar = cliente.post(
         base,
         json={
@@ -440,6 +456,7 @@ def test_mensaje_singular_y_plural_en_el_servicio(tmp_path):
             }
         ],
     )
+    servicio.ejecutar_transformacion(proyecto["id"])
     salida = servicio.listar_salidas(proyecto["id"])[0]
     conexion = {"tipo": "sqlite", "base_datos": str(tmp_path / "destino.db")}
     insertar = servicio.exportar_salida_bd(

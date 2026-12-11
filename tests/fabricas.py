@@ -163,3 +163,25 @@ def conexion(
 ) -> Conexion:
     """Conexión de prueba."""
     return Conexion(id_, proyecto_id, origen_id, destino_id, salida, puerto)
+
+
+def ejecutar_api(cliente, proyecto_id):
+    """Pulsa «▶ Ejecutar transformación» por API y espera a que termine.
+
+    Args:
+        cliente: TestClient de la prueba.
+        proyecto_id: id del proyecto.
+
+    Returns:
+        Estado de ejecución final (sin ejecutar, con resumen y registro).
+    """
+    import time
+
+    respuesta = cliente.post(f"/api/proyectos/{proyecto_id}/ejecutar")
+    assert respuesta.status_code == 202, respuesta.text
+    for _ in range(600):
+        estado = cliente.get(f"/api/proyectos/{proyecto_id}/ejecucion").json()
+        if not estado["ejecutando"]:
+            return estado
+        time.sleep(0.05)
+    raise AssertionError("La ejecución no terminó en 30 segundos.")

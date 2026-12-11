@@ -4,6 +4,7 @@ Dominio puro: sin FastAPI, SQLAlchemy ni formatos de archivo. Las propiedades
 validan con ``validaciones.py`` y el constructor asigna ``self.x = x``.
 """
 
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from .tipos import TIPOS, Columna, Tabla
@@ -25,10 +26,12 @@ __all__ = [
     "Columna",
     "Conexion",
     "CopiaInforme",
+    "Ejecucion",
     "Fuente",
     "Informe",
     "Nodo",
     "Proyecto",
+    "ResultadoPaso",
     "Salida",
     "Tabla",
 ]
@@ -50,6 +53,14 @@ MEDIDAS_INFORME = (
 )
 FORMATOS_COPIA = ("csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
 TIPOS_INFORME = ("informe", "estadistica", "r")
+ESTADOS_EJECUCION = (
+    "ejecutando",
+    "completada",
+    "completada_con_errores",
+    "detenida",
+    "error",
+)
+ESTADOS_RESULTADO_PASO = ("completado", "error", "omitido", "sin_conectar")
 
 
 class Proyecto:
@@ -1068,3 +1079,157 @@ class CopiaInforme:
 
     def __repr__(self) -> str:
         return f"CopiaInforme(id={self._id!r}, informe_id={self._informe_id!r})"
+
+
+@dataclass(frozen=True)
+class Ejecucion:
+    """Una ejecución completa pedida expresamente sobre un proyecto.
+
+    Args:
+        id: identificador único.
+        proyecto_id: proyecto ejecutado.
+        estado: ejecutando, completada, completada_con_errores, detenida
+            o error.
+        iniciada_en: cuándo empezó (UTC consciente de zona).
+        terminada_en: cuándo terminó; ``None`` mientras ejecuta.
+        duracion_ms: duración total en milisegundos.
+        resumen: conteos y texto llano del resultado.
+        registro: una entrada por paso con entraron, salieron, errores,
+            estado y tiempo, en orden de ejecución.
+    """
+
+    id: str
+    proyecto_id: str
+    estado: str
+    iniciada_en: datetime
+    terminada_en: datetime | None = None
+    duracion_ms: int = 0
+    resumen: dict = field(default_factory=dict)
+    registro: tuple[dict, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Valida la ejecución y copia sus valores compuestos.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el estado no existe o un conteo es negativo.
+        """
+        object.__setattr__(self, "id", validar_texto(self.id, "id"))
+        object.__setattr__(self, "proyecto_id", validar_texto(self.proyecto_id, "proyecto_id"))
+        object.__setattr__(
+            self,
+            "estado",
+            validar_en_opciones(self.estado, "estado de ejecución", ESTADOS_EJECUCION),
+        )
+        object.__setattr__(self, "iniciada_en", validar_fecha_hora(self.iniciada_en, "iniciada_en"))
+        if self.terminada_en is not None:
+            object.__setattr__(
+                self, "terminada_en", validar_fecha_hora(self.terminada_en, "terminada_en")
+            )
+        object.__setattr__(
+            self, "duracion_ms", validar_entero(self.duracion_ms, "duracion_ms", minimo=0)
+        )
+        object.__setattr__(self, "resumen", validar_diccionario(self.resumen, "resumen"))
+        registro = validar_tupla(self.registro, "registro", tipo_elemento=dict)
+        object.__setattr__(self, "registro", tuple(dict(entrada) for entrada in registro))
+
+
+@dataclass(frozen=True)
+class ResultadoPaso:
+    """Resultado guardado de un paso tras una ejecución completa.
+
+    La huella identifica exactamente qué se ejecutó: acción y versión,
+    parámetros, huellas de las entradas y carga vigente de cada origen.
+    Si la huella actual coincide, el resultado está vigente; si no, es el
+    último resultado y debe enseñarse como antiguo, nunca como actual.
+
+    Args:
+        id: identificador único.
+        proyecto_id: proyecto dueño.
+        ejecucion_id: ejecución que lo produjo.
+        nodo_id: nodo del lienzo.
+        salida_id: salida guardada si el nodo es una salida.
+        huella: huella encadenada de vigencia.
+        componentes: piezas de la huella para explicar el motivo de un
+            cambio en lenguaje llano.
+        estado: completado, error, omitido o sin_conectar.
+        columnas: esquema resultante.
+        filas: filas buenas guardadas (todas si ``completo``; muestra si no).
+        filas_error: filas apartadas guardadas, cada una con ``fila``,
+            ``columnas_malas`` y ``motivo``.
+        filas_entrada: filas que entraron en el paso.
+        filas_salida: filas buenas exactas, aunque solo se guarde muestra.
+        total_filas_error: filas de error exactas del propio paso.
+        errores_previos: filas apartadas antes que no llegaron al paso.
+        descartadas: filas descartadas a propósito.
+        avisos: avisos en lenguaje llano.
+        completo: si las filas guardadas son el resultado entero.
+        bytes_guardados: tamaño serializado de las filas guardadas.
+        duracion_ms: tiempo del paso en milisegundos.
+        creado_en: cuándo se produjo (UTC consciente de zona).
+        reutilizado: si se reutilizó un resultado vigente ya guardado.
+    """
+
+    id: str
+    proyecto_id: str
+    ejecucion_id: str
+    nodo_id: str
+    huella: str
+    componentes: dict
+    estado: str
+    columnas: tuple[Columna, ...]
+    creado_en: datetime
+    salida_id: str | None = None
+    filas: tuple[dict, ...] = ()
+    filas_error: tuple[dict, ...] = ()
+    filas_entrada: int = 0
+    filas_salida: int = 0
+    total_filas_error: int = 0
+    errores_previos: int = 0
+    descartadas: int = 0
+    avisos: tuple[str, ...] = ()
+    completo: bool = True
+    bytes_guardados: int = 0
+    duracion_ms: int = 0
+    reutilizado: bool = False
+
+    def __post_init__(self) -> None:
+        """Valida el resultado y copia sus valores compuestos.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el estado no existe o un conteo es negativo.
+        """
+        for campo in ("id", "proyecto_id", "ejecucion_id", "nodo_id", "huella"):
+            object.__setattr__(self, campo, validar_texto(getattr(self, campo), campo))
+        object.__setattr__(self, "salida_id", validar_texto_opcional(self.salida_id, "salida_id"))
+        object.__setattr__(
+            self, "componentes", validar_diccionario(self.componentes, "componentes de la huella")
+        )
+        object.__setattr__(
+            self,
+            "estado",
+            validar_en_opciones(self.estado, "estado del resultado", ESTADOS_RESULTADO_PASO),
+        )
+        object.__setattr__(
+            self, "columnas", validar_tupla(self.columnas, "columnas", tipo_elemento=Columna)
+        )
+        object.__setattr__(self, "creado_en", validar_fecha_hora(self.creado_en, "creado_en"))
+        filas = validar_tupla(self.filas, "filas", tipo_elemento=dict)
+        object.__setattr__(self, "filas", tuple(dict(fila) for fila in filas))
+        errores = validar_tupla(self.filas_error, "filas_error", tipo_elemento=dict)
+        object.__setattr__(self, "filas_error", tuple(dict(fila) for fila in errores))
+        for campo in (
+            "filas_entrada",
+            "filas_salida",
+            "total_filas_error",
+            "errores_previos",
+            "descartadas",
+            "bytes_guardados",
+            "duracion_ms",
+        ):
+            object.__setattr__(self, campo, validar_entero(getattr(self, campo), campo, minimo=0))
+        avisos = validar_tupla(self.avisos, "avisos", tipo_elemento=str)
+        object.__setattr__(self, "avisos", avisos)
+        object.__setattr__(self, "completo", validar_booleano(self.completo, "completo"))
+        object.__setattr__(self, "reutilizado", validar_booleano(self.reutilizado, "reutilizado"))

@@ -129,6 +129,7 @@ class CopiaEntrada(BaseModel):
     """Cuerpo de exportación de copia congelada de informe."""
 
     formato: str
+    confirmar_antiguo: bool = False
 
 
 def _a_jsonable(valor: Any) -> Any:
@@ -203,6 +204,7 @@ def _flujo_a_dict(resultado: Any) -> dict[str, Any]:
         return {
             "nodos": _a_jsonable(resultado.get("nodos", [])),
             "conexiones": _a_jsonable(resultado.get("conexiones", [])),
+            "ejecucion": _a_jsonable(resultado.get("ejecucion")),
         }
     nodos, conexiones = resultado
     return {"nodos": _a_jsonable(list(nodos)), "conexiones": _a_jsonable(list(conexiones))}
@@ -687,12 +689,34 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.put("/api/proyectos/{proyecto_id}/flujo")
     def guardar_flujo(proyecto_id: str, entrada: FlujoEntrada) -> Any:
         try:
-            servicio.guardar_flujo(proyecto_id, entrada.nodos, entrada.conexiones)
+            resultado = servicio.guardar_flujo(proyecto_id, entrada.nodos, entrada.conexiones)
         except ValueError as error:
             texto = str(error) or "El flujo no es válido."
             codigo = 404 if "no existe" in texto.lower() else 422
             return JSONResponse(status_code=codigo, content={"detail": texto})
-        return {"ok": True}
+        # Guardar no ejecuta: devuelve la vigencia para pintar los
+        # estados «cambios sin ejecutar» sin otra petición.
+        return {"ok": True, "ejecucion": _a_jsonable(resultado.get("ejecucion"))}
+
+    @app.post("/api/proyectos/{proyecto_id}/ejecutar", status_code=202)
+    def ejecutar(proyecto_id: str) -> Any:
+        """Inicia «▶ Ejecutar transformación» en segundo plano."""
+        return _a_jsonable(servicio.iniciar_ejecucion(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/ejecucion")
+    def estado_ejecucion(proyecto_id: str) -> Any:
+        """Progreso, resumen, registro y vigencia por nodo."""
+        return _a_jsonable(servicio.estado_ejecucion(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/ejecucion/detener")
+    def detener_ejecucion(proyecto_id: str) -> Any:
+        """Pide detener la ejecución entre pasos."""
+        return _a_jsonable(servicio.detener_ejecucion(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/resultados/liberar")
+    def liberar_resultados(proyecto_id: str) -> Any:
+        """Borra los resultados guardados conservando el registro."""
+        return _a_jsonable(servicio.liberar_espacio_resultados(proyecto_id))
 
     @app.get("/api/proyectos/{proyecto_id}/nodos/{nodo_id}/vista-previa")
     def vista_previa(
@@ -705,6 +729,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
         ordenar: str = "",
         direccion: str = "asc",
         columna_total: str = "",
+        modo: str = "resultado",
     ) -> Any:
         return _vista_previa_a_dict(
             servicio.vista_previa(
@@ -717,6 +742,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 ordenar,
                 direccion,
                 columna_total,
+                modo,
             )
         )
 
@@ -763,8 +789,11 @@ def crear_app(servicio: Any = None) -> FastAPI:
         proyecto_id: str,
         salida_id: str,
         formato: Annotated[str, Query(pattern="^(csv|xlsx|ods|json|xml|tsv)$")] = "csv",
+        confirmar_antiguo: bool = False,
     ) -> Response:
-        datos, nombre, mime = servicio.descargar_salida(proyecto_id, salida_id, formato)
+        datos, nombre, mime = servicio.descargar_salida(
+            proyecto_id, salida_id, formato, confirmar_antiguo=confirmar_antiguo
+        )
         return _respuesta_archivo(datos, nombre, mime)
 
     @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/exportar-bd/probar")
@@ -820,7 +849,10 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.post("/api/proyectos/{proyecto_id}/informes/{informe_id}/exportar-copia")
     def exportar_copia(proyecto_id: str, informe_id: str, entrada: CopiaEntrada) -> Response:
         datos, nombre, mime = servicio.exportar_copia_informe(
-            proyecto_id, informe_id, entrada.formato
+            proyecto_id,
+            informe_id,
+            entrada.formato,
+            confirmar_antiguo=entrada.confirmar_antiguo,
         )
         return _respuesta_archivo(datos, nombre, mime)
 
