@@ -166,12 +166,12 @@ def test_flujo_guardado_reproduce_el_esperado(nombre_archivo, datos):
 
 
 def test_cobertura_del_catalogo_tras_la_fase_6():
-    """Menú de 36; los fixtures cubren el catálogo de 35 de la fase 0."""
+    """Menú de 37; los fixtures cubren el catálogo de 35 de la fase 0."""
     cubiertas = {
         n["accion"] for _, datos in FIXTURES for n in datos["nodos"] if n["tipo"] == "accion"
     }
     catalogo = {accion["id"] for grupo in catalogo_menu() for accion in grupo["acciones"]}
-    assert len(catalogo) == 36
+    assert len(catalogo) == 37
     assert len(cubiertas) == 35
     # Las retiradas ya no están en el menú, pero siguen en los flujos.
     assert ACCIONES_RETIRADAS.isdisjoint(catalogo)

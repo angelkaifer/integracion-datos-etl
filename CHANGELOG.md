@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.9] - 2026-12-12
+
+### Añadido
+
+- **«Buscar parecidos en otra tabla» en «Unir tablas» (matching
+  difuso).** Propone la pareja más parecida de cada nombre o texto
+  aunque venga con acentos, mayúsculas, abreviaturas («Mª», «Hnos.»,
+  «Cía.»), formas jurídicas («S.L.») o alguna letra cambiada, con el
+  parecido en % y un estado: «seguro», «revisar» o «sin pareja».
+  Nunca fusiona ni asigna en silencio: las columnas a traer solo se
+  rellenan en «seguro» (90 % o más y ningún otro candidato cerca:
+  a menos de 5 puntos, o por encima del 90 % a 10 puntos o menos); si otro candidato queda cerca sale también para
+  decidir a mano, y un nombre repetido en la otra tabla con datos
+  distintos baja a «revisar». Parecido mínimo configurable en llano
+  (85 por defecto) y tope de comparaciones con error en llano en
+  vez de cuelgue en tablas grandes. Menú de 36 a 37 pasos.
+
 ## [0.10.8] - 2026-12-12
 
 ### Añadido

@@ -827,6 +827,59 @@ _CATALOGO: tuple[dict, ...] = (
         ],
     ),
     _accion(
+        "buscar_parecidos",
+        "Unir tablas",
+        "Buscar parecidos en otra tabla",
+        "Propone la pareja más parecida de cada nombre o texto en la "
+        "otra tabla, aunque venga con acentos, mayúsculas, abreviaturas "
+        "o alguna letra cambiada: añade el candidato propuesto, su "
+        "parecido en % y un estado («seguro», «revisar» o «sin "
+        "pareja»). Nunca fusiona ni asigna en silencio: las columnas a "
+        "traer solo se rellenan cuando el estado es «seguro»; si hay "
+        "otro candidato casi igual de parecido, sale también para que "
+        "decidas tú y las columnas traídas quedan vacías.",
+        "Cruzar «J. GARCÍA LÓPEZ» del banco con «Juan García López» de clientes.",
+        "≈",
+        2,
+        [
+            _parametro(
+                "columna_principal",
+                "Nombre o texto en la tabla principal",
+                "columna",
+                tipos_columna=["texto", "email", "url"],
+                ayuda="Por ejemplo el nombre tal como viene en el banco.",
+            ),
+            _parametro(
+                "columna_secundaria",
+                "Nombre o texto en la otra tabla",
+                "columna",
+                tipos_columna=["texto", "email", "url"],
+                ayuda="Por ejemplo el nombre en tu tabla de clientes.",
+            ),
+            _parametro(
+                "columnas_a_traer",
+                "Columnas a traer solo si es seguro",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Solo se rellenan con estado «seguro»; "
+                "en «revisar» y «sin pareja» quedan vacías para que "
+                "nadie dé por buena una pareja dudosa.",
+            ),
+            _parametro(
+                "umbral",
+                "Parecido mínimo para proponer (%)",
+                "numero",
+                por_defecto=85,
+                ayuda="85 es un buen punto de partida. Súbelo si "
+                "propone parejas que no son; bájalo si se le escapan "
+                "nombres muy abreviados. «Seguro» exige además 90 % o "
+                "más y que ningún otro candidato quede cerca del mejor "
+                "(a menos de 5 puntos, o por encima del 90 % a 10 "
+                "puntos o menos).",
+            ),
+        ],
+    ),
+    _accion(
         "filas_sin_pareja",
         "Unir tablas",
         "Filas sin pareja en la otra tabla",
@@ -1604,6 +1657,7 @@ _SUBGRUPOS: dict[str, str] = {
     # Unir tablas
     "unir_tablas": "Tablas",
     "buscar_en_otra": "Tablas",
+    "buscar_parecidos": "Tablas",
     "filas_sin_pareja": "Tablas",
     "generar_esperadas": "Tablas",
     "apilar": "Tablas",
@@ -1718,6 +1772,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "cartera demanda",
     ),
     "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
+    "buscar_parecidos": (
+        "parecidos",
+        "nombres parecidos",
+        "casi igual",
+        "fuzzy",
+        "matching",
+        "duplicados parecidos",
+        "mismo cliente",
+        "errores de nombre",
+        "abreviaturas",
+    ),
     "filas_sin_pareja": (
         "sin pareja",
         "sin coincidencia",
@@ -4116,6 +4181,343 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 
+# Abreviaturas comunes que no deben bajar el parecido: se expanden a la
+# misma palabra en los dos lados. Las formas jurídicas se quitan: «Talleres
+# Pérez S.L.» y «Talleres Pérez» son el mismo nombre a estos efectos.
+_ABREVIATURAS_PARECIDO = {
+    "cia": "compania",
+    "hnos": "hermanos",
+    "hno": "hermano",
+    "fco": "francisco",
+    "fca": "francisca",
+    "ma": "maria",
+    "compañia": "compania",
+    "sta": "santa",
+    "sto": "santo",
+    "sra": "senora",
+    "sr": "senor",
+    "dra": "doctora",
+    "dr": "doctor",
+    "avda": "avenida",
+    "av": "avenida",
+    "pza": "plaza",
+    "ntra": "nuestra",
+    "nta": "nuestra",
+    "gral": "general",
+    "adm": "administracion",
+    "dist": "distribuciones",
+    "serv": "servicios",
+    "com": "comercial",
+    "ind": "industrial",
+}
+_FORMAS_JURIDICAS = {"sa", "sl", "slu", "sc", "scoop", "cb", "sau", "sll"}
+_PALABRAS_VACIAS_PARECIDO = {"de", "la", "el", "los", "las", "y", "e", "en", "del", "al"}
+# Comparaciones texto a texto que se hacen como máximo en un paso: por
+# encima, se para en llano en vez de colgar la aplicación.
+_MAX_COMPARACIONES_PARECIDOS = 2_000_000
+# Por debajo de este producto se compara todo con todo (exacto); por
+# encima se bloquea por palabras compartidas o que empiezan igual.
+_UMBRAL_BLOQUEO_PARECIDOS = 200_000
+
+
+def _tokens_parecido(valor: object) -> tuple[str, ...]:
+    """Texto normalizado en palabras para comparar parecidos.
+
+    Sin acentos (la ñ se conserva), en minúsculas, sin puntuación,
+    abreviaturas expandidas y sin formas jurídicas ni palabras vacías.
+    «J. GARCÍA LÓPEZ» → («j», «garcia», «lopez»).
+    """
+    if es_vacio(valor):
+        return ()
+    texto = _sin_acentos(str(valor).casefold()).replace("mª", "maria")
+    # Formas jurídicas con puntos («s.l.», «s. a.») antes de quitarlos.
+    texto = re.sub(r"\bs\.?\s?[al]\.?\s?u?\.?\b", " ", texto)
+    texto = re.sub(r"[^a-zñ0-9]+", " ", texto)
+    tokens: list[str] = []
+    for token in texto.split():
+        if token in _FORMAS_JURIDICAS or token in _PALABRAS_VACIAS_PARECIDO:
+            continue
+        tokens.append(_ABREVIATURAS_PARECIDO.get(token, token))
+    return tuple(tokens)
+
+
+def _distancia_edicion(a: str, b: str) -> int:
+    """Distancia de Levenshtein entre dos textos cortos."""
+    if a == b:
+        return 0
+    if not a:
+        return len(b)
+    if not b:
+        return len(a)
+    anterior = list(range(len(b) + 1))
+    for i, letra_a in enumerate(a, start=1):
+        actual = [i]
+        for j, letra_b in enumerate(b, start=1):
+            actual.append(
+                min(
+                    anterior[j] + 1,
+                    actual[j - 1] + 1,
+                    anterior[j - 1] + (0 if letra_a == letra_b else 1),
+                )
+            )
+        anterior = actual
+    return anterior[-1]
+
+
+def _parecido_palabra(a: str, b: str) -> float:
+    """Parecido 0–1 entre dos palabras: igual, inicial o letras cambiadas."""
+    if a == b:
+        return 1.0
+    # Una inicial vale por la palabra que empieza por esa letra
+    # («j» por «juan»), pero no del todo: también podría ser «jose».
+    if len(a) == 1 and b.startswith(a):
+        return 0.9
+    if len(b) == 1 and a.startswith(b):
+        return 0.9
+    return 1.0 - _distancia_edicion(a, b) / max(len(a), len(b))
+
+
+def _parecido_textos(tokens_a: tuple[str, ...], tokens_b: tuple[str, ...]) -> float:
+    """Parecido 0–1 explicable entre dos textos ya normalizados.
+
+    Combina el parecido palabra a palabra (cada palabra busca su mejor
+    pareja en el otro lado, así el orden no importa: «García López,
+    Juan» casa con «Juan García López») con el parecido de letras del
+    texto entero, y se queda con el mayor de los dos.
+    """
+    if not tokens_a or not tokens_b:
+        return 0.0
+    if tokens_a == tokens_b:
+        return 1.0
+    # Emparejado voraz por mejor parecido de palabra.
+    pares = sorted(
+        (
+            (_parecido_palabra(a, b), i, j)
+            for i, a in enumerate(tokens_a)
+            for j, b in enumerate(tokens_b)
+        ),
+        reverse=True,
+    )
+    usados_a: set[int] = set()
+    usados_b: set[int] = set()
+    suma = 0.0
+    for parecido, i, j in pares:
+        if i in usados_a or j in usados_b:
+            continue
+        usados_a.add(i)
+        usados_b.add(j)
+        suma += parecido
+    por_palabras = 2.0 * suma / (len(tokens_a) + len(tokens_b))
+    texto_a = " ".join(tokens_a)
+    texto_b = " ".join(tokens_b)
+    por_letras = 1.0 - _distancia_edicion(texto_a, texto_b) / max(len(texto_a), len(texto_b))
+    return max(por_palabras, por_letras)
+
+
+def _buscar_parecidos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Buscar parecidos en otra tabla»: propone, nunca asigna en silencio.
+
+    Cada fila de la principal sale con el candidato más parecido de la
+    otra tabla, su parecido en %, el estado («seguro», «revisar» o
+    «sin pareja») y el segundo candidato cuando queda cerca del mejor.
+    Las columnas a traer solo se rellenan en «seguro» (90 % o más, o el
+    umbral si es mayor, y ningún otro candidato cerca: a menos
+    de 5 puntos, o por encima del 90 % a 10 puntos o menos);
+    un candidato repetido en la otra tabla con datos distintos a traer
+    también baja a «revisar», porque no se sabe cuál de los dos es.
+    """
+    principal, secundaria = entradas[0], entradas[1]
+    columna_principal = _columna_existente(
+        principal, parametros.get("columna_principal"), "columna de la principal"
+    ).nombre
+    columna_secundaria = _columna_existente(
+        secundaria, parametros.get("columna_secundaria"), "columna de la otra tabla"
+    ).nombre
+    a_traer = _lista_columnas(secundaria, parametros.get("columnas_a_traer"), "columnas a traer")
+    umbral_crudo = parametros.get("umbral", 85)
+    if isinstance(umbral_crudo, bool) or not isinstance(umbral_crudo, int | float | str):
+        raise ValueError("El parecido mínimo debe ser un número entre 50 y 100.")
+    try:
+        umbral = float(convertir(umbral_crudo, "numero"))  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ValueError("El parecido mínimo debe ser un número entre 50 y 100.") from exc
+    if not 50 <= umbral <= 100:
+        raise ValueError(
+            f"El parecido mínimo debe estar entre 50 y 100; has puesto {umbral:g}. "
+            "85 es un buen punto de partida."
+        )
+    # Candidatos distintos por texto normalizado: el mismo nombre
+    # repetido es un solo candidato, pero si las columnas a traer
+    # difieren entre las repeticiones no se puede asignar sin mirar.
+    candidatos: list[dict] = []
+    por_tokens: dict[tuple[str, ...], dict] = {}
+    for fila in secundaria.filas:
+        tokens = _tokens_parecido(fila.get(columna_secundaria))
+        if not tokens:
+            continue
+        candidato = por_tokens.get(tokens)
+        if candidato is None:
+            candidato = {
+                "texto": fila.get(columna_secundaria),
+                "tokens": tokens,
+                "fila": fila,
+                "repetido_distinto": False,
+            }
+            por_tokens[tokens] = candidato
+            candidatos.append(candidato)
+        elif a_traer and any(
+            _clave_valor(fila.get(nombre)) != _clave_valor(candidato["fila"].get(nombre))
+            for nombre in a_traer
+        ):
+            candidato["repetido_distinto"] = True
+    # Bloqueo por palabra o comienzo de palabra cuando comparar todo
+    # con todo sería demasiado; en tablas pequeñas, todo con todo.
+    bloquear = len(principal.filas) * len(candidatos) > _UMBRAL_BLOQUEO_PARECIDOS
+    indice_bloqueo: dict[str, list[int]] = {}
+    if bloquear:
+        for indice, candidato in enumerate(candidatos):
+            claves = set()
+            for token in candidato["tokens"]:
+                claves.add(token)
+                claves.add(token[:3])
+                claves.add(token[:1])
+            for clave in claves:
+                indice_bloqueo.setdefault(clave, []).append(indice)
+    usados = set(principal.nombres())
+    nombre_candidato = _nombre_libre("candidato propuesto", usados)
+    usados.add(nombre_candidato)
+    nombre_parecido = _nombre_libre("parecido", usados)
+    usados.add(nombre_parecido)
+    nombre_estado = _nombre_libre("estado del parecido", usados)
+    usados.add(nombre_estado)
+    nombre_otro = _nombre_libre("otro candidato", usados)
+    usados.add(nombre_otro)
+    nombre_parecido_otro = _nombre_libre("parecido del otro", usados)
+    usados.add(nombre_parecido_otro)
+    traidas: list[tuple[Columna, str]] = []
+    for nombre in a_traer:
+        columna = secundaria.columna(nombre)
+        assert columna is not None  # ya validada en _lista_columnas
+        nombre_salida = _nombre_libre(nombre, usados)
+        usados.add(nombre_salida)
+        traidas.append((columna, nombre_salida))
+    columnas = (
+        principal.columnas
+        + (
+            Columna(nombre_candidato, "texto"),
+            Columna(nombre_parecido, "porcentaje"),
+            Columna(nombre_estado, "texto"),
+            Columna(nombre_otro, "texto"),
+            Columna(nombre_parecido_otro, "porcentaje"),
+        )
+        + tuple(Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas)
+    )
+    # Primera pasada barata: qué candidatos toca comparar por fila. Si
+    # son demasiados se para aquí, antes de puntuar ni uno.
+    planes: list[tuple[tuple[str, ...], list[int]]] = []
+    comparaciones = 0
+    for fila in principal.filas:
+        tokens = _tokens_parecido(fila.get(columna_principal))
+        if not tokens or not candidatos:
+            planes.append((tokens, []))
+            continue
+        if bloquear:
+            indices: set[int] = set()
+            for token in tokens:
+                for clave in (token, token[:3], token[:1]):
+                    indices.update(indice_bloqueo.get(clave, ()))
+            a_comparar = sorted(indices)
+        else:
+            a_comparar = list(range(len(candidatos)))
+        comparaciones += len(a_comparar)
+        if comparaciones > _MAX_COMPARACIONES_PARECIDOS:
+            raise ValueError(
+                "Hay demasiados nombres que comparar entre las dos tablas y "
+                "el paso se ha parado antes de colgar la aplicación. Filtra "
+                "antes una de las tablas (por ejemplo, por ciudad o por "
+                "letra inicial) o divide el trabajo en tandas."
+            )
+        planes.append((tokens, a_comparar))
+    filas: list[dict] = []
+    conteos = {"seguro": 0, "revisar": 0, "sin pareja": 0}
+    vacios = 0
+    for fila, (tokens, a_comparar) in zip(principal.filas, planes, strict=True):
+        nueva = dict(fila)
+        if not tokens:
+            vacios += 1
+            nueva[nombre_candidato] = None
+            nueva[nombre_parecido] = None
+            nueva[nombre_estado] = "sin pareja"
+            nueva[nombre_otro] = None
+            nueva[nombre_parecido_otro] = None
+            for _, nombre_salida in traidas:
+                nueva[nombre_salida] = None
+            conteos["sin pareja"] += 1
+            filas.append(nueva)
+            continue
+        puntuados = sorted(
+            ((_parecido_textos(tokens, candidatos[i]["tokens"]) * 100.0, i) for i in a_comparar),
+            key=lambda par: (-par[0], par[1]),
+        )
+        mejor = puntuados[0] if puntuados else None
+        segundo = puntuados[1] if len(puntuados) > 1 else None
+        # Duda real: otro candidato que también propone y queda cerca
+        # del mejor, o muy parecido (90 % o más) aunque el mejor sea
+        # exacto: «Ana López» frente a «Ana Lopes» pueden ser dos
+        # personas distintas.
+        dudoso = (
+            mejor is not None
+            and segundo is not None
+            and segundo[0] >= umbral
+            and (
+                mejor[0] - segundo[0] < 5.0
+                or (segundo[0] >= 90.0 and mejor[0] - segundo[0] <= 10.0)
+            )
+        )
+        if mejor is None or mejor[0] < umbral:
+            estado = "sin pareja"
+        elif (
+            mejor[0] >= max(umbral, 90.0)
+            and not dudoso
+            and not candidatos[mejor[1]]["repetido_distinto"]
+        ):
+            estado = "seguro"
+        else:
+            estado = "revisar"
+        conteos[estado] += 1
+        nueva[nombre_candidato] = candidatos[mejor[1]]["texto"] if mejor else None
+        nueva[nombre_parecido] = round(mejor[0], 1) if mejor else None
+        nueva[nombre_estado] = estado
+        # El segundo candidato solo se enseña cuando crea duda.
+        if dudoso and segundo is not None:
+            nueva[nombre_otro] = candidatos[segundo[1]]["texto"]
+            nueva[nombre_parecido_otro] = round(segundo[0], 1)
+        else:
+            nueva[nombre_otro] = None
+            nueva[nombre_parecido_otro] = None
+        for columna, nombre_salida in traidas:
+            nueva[nombre_salida] = (
+                candidatos[mejor[1]]["fila"].get(columna.nombre)
+                if estado == "seguro" and mejor is not None
+                else None
+            )
+        filas.append(nueva)
+    total = len(principal.filas)
+    avisos = [
+        f"Parecidos: {conteos['seguro']} seguro, {conteos['revisar']} a revisar "
+        f"y {conteos['sin pareja']} sin pareja, de {total} filas. "
+        "Solo «seguro» trae columnas de la otra tabla; «revisar» es una "
+        "propuesta para que decidas tú, no una asignación."
+    ]
+    if vacios:
+        avisos.append(
+            f"{vacios} fila tiene «{columna_principal}» vacío y no puede tener pareja."
+            if vacios == 1
+            else f"{vacios} filas tienen «{columna_principal}» vacío y no pueden tener pareja."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+
+
 # --- Operaciones ---
 
 
@@ -6351,6 +6753,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "generar_esperadas": _generar_esperadas,
     "apilar": _apilar,
     "buscar_en_otra": _buscar_en_otra,
+    "buscar_parecidos": _buscar_parecidos,
     "mapear": _mapear,
     "seleccionar_renombrar": _seleccionar_renombrar,
     "calculadora": _calculadora,
