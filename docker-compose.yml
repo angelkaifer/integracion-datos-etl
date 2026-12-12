@@ -26,6 +26,9 @@ services:
       # Fijos dentro del contenedor: el puerto publicado arriba es el
       # 8103 y solo en 127.0.0.1, así que host y puerto no se heredan
       # del .env del equipo.
+      # Dentro del contenedor no se puede instalar R en tu Windows:
+      # Herramientas lo dice en llano en vez de ofrecer un botón inútil.
+      ETLMASTER_EN_CONTENEDOR: "1"
       ETLMASTER_HOST: "0.0.0.0"
       ETLMASTER_PUERTO: "8103"
       # Por defecto SQLite en el volumen. Para PostgreSQL, define esta

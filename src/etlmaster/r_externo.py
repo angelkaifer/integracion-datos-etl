@@ -35,6 +35,8 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
@@ -101,6 +103,55 @@ for (paquete in paquetes) {
 """
 
 
+def en_contenedor() -> bool:
+    """True si la app corre dentro de un contenedor (Docker o similar).
+
+    Dentro de un contenedor la app no puede instalar nada en el sistema
+    del usuario que abre el navegador: prometer «Instalar R con ayuda
+    guiada» ahí era el bucle de pulsar, conceder el permiso y que no
+    pasara nada (el proceso es Linux y solo devolvía pasos de apt que
+    el usuario sin privilegios del contenedor ni siquiera puede seguir).
+    La imagen Docker lo declara con ``ETLMASTER_EN_CONTENEDOR=1``; sin
+    esa variable se miran las marcas habituales del entorno.
+    """
+    declarado = os.environ.get("ETLMASTER_EN_CONTENEDOR", "").strip().lower()
+    if declarado in ("1", "true", "si", "sí"):
+        return True
+    if declarado in ("0", "false", "no"):
+        return False
+    if Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
+        return True
+    try:
+        cgroup = Path("/proc/1/cgroup").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(marca in cgroup for marca in ("docker", "containerd", "kubepods", "lxc"))
+
+
+# Mensaje único para el camino Docker: en llano, con el camino correcto.
+MENSAJE_R_EN_DOCKER = (
+    "ETLMaster está corriendo dentro de Docker, así que desde aquí no "
+    "puede instalar R en tu Windows: el botón de instalación guiada no "
+    "funcionaría y por eso no se ofrece. Además, un R instalado en tu "
+    "Windows no lo vería el contenedor. El dashboard funciona perfecto "
+    "sin R. Si quieres los elementos «Análisis con R», arranca "
+    "ETLMaster con iniciar.bat en tu Windows y pulsa «Instalar R con "
+    "ayuda guiada» en Herramientas desde esa copia: ahí sí se descarga "
+    "de CRAN y se instala en la carpeta de datos de la app, sin "
+    "permisos de administrador."
+)
+
+# Significado llano de los códigos de salida del instalador de R
+# (Inno Setup), para no tirar el código a la basura al fallar.
+_SIGNIFICADO_CODIGO_INSTALADOR = {
+    1: "el instalador no ha podido ni arrancar",
+    2: "la instalación se ha cancelado antes de empezar",
+    3: "ha habido un error grave preparando la instalación",
+    4: "ha habido un error grave durante la instalación",
+    5: "la instalación se ha cancelado mientras instalaba",
+}
+
+
 def url_paquete_cran(paquete: str, version: str) -> str:
     """Dirección del paquete fijado en el archivo de CRAN.
 
@@ -141,6 +192,8 @@ class MotorRscript:
         datos_dir: str | Path | None = None,
         paquetes: dict[str, str] | None = None,
         tiempo_limite: int = TIEMPO_LIMITE_SEGUNDOS,
+        plataforma: str | None = None,
+        contenedor: bool | None = None,
     ) -> None:
         """Guarda la configuración de detección y paquetes.
 
@@ -153,9 +206,31 @@ class MotorRscript:
             paquetes: paquetes necesarios con versión fijada; por defecto
                 ``PAQUETES_R`` (hoy ninguno, R base basta).
             tiempo_limite: segundos máximos por análisis.
+            plataforma: sistema donde corre la app (``win32`` habilita la
+                instalación guiada); por defecto el real. Inyectable
+                para probar el flujo Windows con simulación.
+            contenedor: True si la app corre en Docker; por defecto se
+                detecta. Inyectable para pruebas.
         """
         self.rscript_path = rscript_path
+        self.plataforma = plataforma or sys.platform
+        self._contenedor_forzado = contenedor
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else Path.home() / ".etlmaster"
+        # Instalación guiada: un solo intento a la vez y progreso visible.
+        # Sin esto, repetir el clic mientras descargaba lanzaba una
+        # segunda descarga sobre el mismo archivo y ambas se estropeaban.
+        self._bloqueo_instalacion = threading.Lock()
+        self._hilo_instalacion: threading.Thread | None = None
+        self._progreso: dict = {
+            "fase": "sin_empezar",
+            "mensaje": "",
+            "porcentaje": None,
+            "bytes_descargados": None,
+            "bytes_totales": None,
+            "error": None,
+            "resultado": None,
+        }
+        self._progreso_iniciado_en: float | None = None
         self.paquetes = dict(PAQUETES_R if paquetes is None else paquetes)
         for paquete, version in self.paquetes.items():
             if not _PATRON_PAQUETE_R.fullmatch(paquete) or not _PATRON_VERSION_R.fullmatch(version):
@@ -171,14 +246,33 @@ class MotorRscript:
         """Biblioteca de paquetes de R gestionada por la app."""
         return self.datos_dir / "r-paquetes"
 
+    @property
+    def en_contenedor(self) -> bool:
+        """True si la app corre en Docker (detectado o forzado en pruebas)."""
+        if self._contenedor_forzado is not None:
+            return self._contenedor_forzado
+        return en_contenedor()
+
+    @property
+    def entorno(self) -> str:
+        """``docker``, ``windows`` u ``otro``: decide qué promete la UI."""
+        if self.en_contenedor:
+            return "docker"
+        return "windows" if self.plataforma == "win32" else "otro"
+
+    @property
+    def instalacion_guiada_posible(self) -> bool:
+        """Solo en Windows sin Docker el botón puede instalar de verdad."""
+        return self.entorno == "windows"
+
     def _rscript_portable(self) -> Path:
         """Ruta del Rscript del R portable de la instalación guiada."""
-        nombre = "Rscript.exe" if sys.platform == "win32" else "Rscript"
+        nombre = "Rscript.exe" if self.plataforma == "win32" else "Rscript"
         return self.datos_dir / "r" / "bin" / nombre
 
     def _rscript_portable_x64(self) -> Path:
         """Ruta del Rscript de 64 bits del R portable (instalador Windows)."""
-        nombre = "Rscript.exe" if sys.platform == "win32" else "Rscript"
+        nombre = "Rscript.exe" if self.plataforma == "win32" else "Rscript"
         return self.datos_dir / "r" / "bin" / "x64" / nombre
 
     def _rscript_registro_windows(self) -> str | None:
@@ -188,26 +282,97 @@ class MotorRscript:
         valor raro) devuelve ``None`` y el estado se dice en lenguaje
         llano, nunca una excepción sin respuesta en Herramientas. Se
         miran la máquina y el usuario, y ``bin`` y ``bin\\x64``.
+
+        La ruta no cuelga de ``R`` directamente: el instalador escribe
+        ``R\\Current Version`` y ``R\\<versión>\\InstallPath`` (y lo mismo
+        bajo ``R64``). Leer ``InstallPath`` de ``R`` a secas, como se
+        hacía, no encontraba nunca un R instalado a mano.
         """
-        if sys.platform != "win32":
+        if self.plataforma != "win32":
             return None
         try:
             import winreg
 
             for raiz in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                for base in (r"SOFTWARE\R-core\R", r"SOFTWARE\R-core\R64"):
+                    for ruta in self._rutas_registro_windows(winreg, raiz, base):
+                        for candidato in (
+                            Path(ruta) / "bin" / "Rscript.exe",
+                            Path(ruta) / "bin" / "x64" / "Rscript.exe",
+                        ):
+                            if candidato.is_file():
+                                return str(candidato)
+        except Exception:  # noqa: BLE001 - el registro no debe tumbar el estado
+            return None
+        return None
+
+    @staticmethod
+    def _rutas_registro_windows(winreg, raiz, base: str) -> list[str]:
+        """InstallPath de la versión actual y de cada subclave de versión."""
+        rutas: list[str] = []
+        try:
+            with winreg.OpenKey(raiz, base) as clave:
                 try:
-                    with winreg.OpenKey(raiz, r"SOFTWARE\R-core\R") as clave:
-                        ruta, _tipo = winreg.QueryValueEx(clave, "InstallPath")
+                    version, _tipo = winreg.QueryValueEx(clave, "Current Version")
+                    subclaves = [str(version)]
                 except OSError:
-                    continue
+                    subclaves = []
+                indice = 0
+                while True:
+                    try:
+                        nombre = winreg.EnumKey(clave, indice)
+                    except OSError:
+                        break
+                    if nombre not in subclaves:
+                        subclaves.append(nombre)
+                    indice += 1
+        except OSError:
+            return rutas
+        for subclave in subclaves:
+            try:
+                with winreg.OpenKey(raiz, base + "\\" + subclave) as clave:
+                    ruta, _tipo = winreg.QueryValueEx(clave, "InstallPath")
+            except OSError:
+                continue
+            if ruta and str(ruta) not in rutas:
+                rutas.append(str(ruta))
+        return rutas
+
+    def _rscript_carpetas_habituales_windows(self) -> str | None:
+        """R instalado a mano en su sitio habitual, sin pasar por registro.
+
+        Desde R 4.2 el instalador sin administrador deja R en
+        ``%LOCALAPPDATA%\\Programs\\R\\R-<versión>`` y con administrador
+        en ``Program Files\\R\\R-<versión>``. Si el usuario desmarcó
+        guardar la versión en el registro, esta es la única pista; sin
+        mirarla, «instálalo tú y la app lo detectará sola» era falso.
+        """
+        if self.plataforma != "win32":
+            return None
+        bases: list[Path] = []
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            bases.append(Path(local) / "Programs" / "R")
+        for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+            valor = os.environ.get(variable)
+            if valor:
+                bases.append(Path(valor) / "R")
+        for base in bases:
+            try:
+                versiones = sorted(
+                    (carpeta for carpeta in base.iterdir() if carpeta.is_dir()),
+                    key=lambda carpeta: carpeta.name,
+                    reverse=True,
+                )
+            except OSError:
+                continue
+            for carpeta in versiones:
                 for candidato in (
-                    Path(str(ruta)) / "bin" / "Rscript.exe",
-                    Path(str(ruta)) / "bin" / "x64" / "Rscript.exe",
+                    carpeta / "bin" / "Rscript.exe",
+                    carpeta / "bin" / "x64" / "Rscript.exe",
                 ):
                     if candidato.is_file():
                         return str(candidato)
-        except Exception:  # noqa: BLE001 - el registro no debe tumbar el estado
-            return None
         return None
 
     @staticmethod
@@ -248,6 +413,13 @@ class MotorRscript:
             and all(registro != ruta for _origen, ruta in candidatos)
         ):
             candidatos.append(("del registro de Windows", registro))
+        habitual = self._rscript_carpetas_habituales_windows()
+        if (
+            habitual
+            and self._es_ejecutable(habitual)
+            and all(habitual != ruta for _origen, ruta in candidatos)
+        ):
+            candidatos.append(("instalado en Windows", habitual))
         return candidatos
 
     def buscar_rscript(self) -> str | None:
@@ -271,10 +443,62 @@ class MotorRscript:
             "SYSTEMROOT",
             "WINDIR",
             "COMSPEC",
+            # R en Windows busca su biblioteca personal bajo LOCALAPPDATA
+            # y el perfil bajo APPDATA; sin ellas puede no arrancar igual
+            # que en la consola del usuario.
+            "APPDATA",
+            "LOCALAPPDATA",
+            "USERNAME",
         )
         entorno = {clave: os.environ[clave] for clave in permitidas if clave in os.environ}
         entorno["R_LIBS_USER"] = str(self.carpeta_paquetes)
         return entorno
+
+    def _entorno_instalador(self) -> dict[str, str]:
+        """Entorno para el instalador de R y para PowerShell (firma).
+
+        Lista blanca de variables del sistema, sin secretos de la app.
+        El instalador (Inno Setup) y PowerShell necesitan las carpetas
+        del usuario y del sistema (APPDATA, LOCALAPPDATA, ProgramData,
+        ProgramFiles…): lanzar el instalador con el entorno mínimo de
+        Rscript lo dejaba sin saber dónde están esas carpetas.
+        """
+        permitidas = (
+            "PATH",
+            "PATHEXT",
+            "HOME",
+            "USERPROFILE",
+            "USERNAME",
+            "USERDOMAIN",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "PROGRAMDATA",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "COMMONPROGRAMFILES",
+            "COMMONPROGRAMFILES(X86)",
+            "TEMP",
+            "TMP",
+            "SYSTEMROOT",
+            "WINDIR",
+            "COMSPEC",
+            "OS",
+            "PROCESSOR_ARCHITECTURE",
+            "PROCESSOR_IDENTIFIER",
+            "NUMBER_OF_PROCESSORS",
+            "LANG",
+            "LC_ALL",
+        )
+        # En Windows las claves del entorno no distinguen mayúsculas:
+        # se busca cada permitida sin importar cómo venga escrita.
+        por_mayusculas = {clave.upper(): valor for clave, valor in os.environ.items()}
+        return {
+            clave: por_mayusculas[clave.upper()]
+            for clave in permitidas
+            if clave.upper() in por_mayusculas
+        }
 
     def _ejecutar(
         self, rscript: str, script: str, argumentos: list[str], tiempo_limite: int
@@ -353,6 +577,51 @@ class MotorRscript:
 
     # -- Estado -----------------------------------------------------------
 
+    def _con_entorno(self, estado: dict) -> dict:
+        """Añade entorno, si el botón puede instalar y el progreso vivo."""
+        return {
+            **estado,
+            "entorno": self.entorno,
+            "instalacion_guiada_posible": self.instalacion_guiada_posible,
+            "instalacion": self.progreso_instalacion_r(),
+        }
+
+    def progreso_instalacion_r(self) -> dict:
+        """Progreso de la instalación guiada, para pintarlo en Herramientas.
+
+        La descarga son unos 91 MB y la instalación tarda: sin progreso
+        visible el usuario solo veía un mensaje fijo, repetía el clic o
+        comprobaba y seguía «no encontrado». Esto responde al instante,
+        también tras recargar la página.
+        """
+        progreso = dict(self._progreso)
+        progreso["en_curso"] = progreso["fase"] not in (
+            "sin_empezar",
+            "listo",
+            "error",
+            "pasos",
+        )
+        progreso["segundos"] = (
+            round(time.monotonic() - self._progreso_iniciado_en)
+            if self._progreso_iniciado_en is not None
+            else None
+        )
+        return progreso
+
+    def _fijar_progreso(self, fase: str, mensaje: str, **extra) -> dict:
+        """Actualiza el progreso visible y lo devuelve."""
+        if fase not in ("listo", "error", "pasos") and self._progreso["fase"] in (
+            "sin_empezar",
+            "listo",
+            "error",
+            "pasos",
+        ):
+            self._progreso_iniciado_en = time.monotonic()
+            self._progreso["error"] = None
+            self._progreso["resultado"] = None
+        self._progreso.update({"fase": fase, "mensaje": mensaje, **extra})
+        return self.progreso_instalacion_r()
+
     def estado(self) -> dict:
         """Salud de R en lenguaje llano, con el arreglo si falta algo.
 
@@ -371,6 +640,7 @@ class MotorRscript:
                 "perfecto sin R; solo los elementos «Análisis con R» lo "
                 "necesitan."
             )
+            pasos: list[str] = []
             if self.rscript_path:
                 mensaje = (
                     "La ruta de R configurada en ETLMASTER_RSCRIPT no "
@@ -378,17 +648,29 @@ class MotorRscript:
                     "Corrígela en el .env o quita la variable para que la "
                     "app busque R sola. El dashboard funciona perfecto sin R."
                 )
-            return {
-                "disponible": False,
-                "estado": "no_encontrado",
-                "mensaje": mensaje,
-                "version": None,
-                "origen": None,
-                "paquetes_faltantes": [],
-                "paquetes_detalle": [],
-                "arreglo": "instalar_r",
-                "enlace_oficial": ENLACE_OFICIAL_R,
-            }
+            if self.en_contenedor:
+                # En Docker no se ofrece un botón que promete lo
+                # imposible: se dice en llano y se da el camino bueno.
+                mensaje = MENSAJE_R_EN_DOCKER
+                if self.rscript_path:
+                    mensaje += (
+                        f" Además, la ruta configurada en ETLMASTER_RSCRIPT "
+                        f"(«{self.rscript_path}») no existe dentro del contenedor."
+                    )
+            return self._con_entorno(
+                {
+                    "disponible": False,
+                    "estado": "no_encontrado",
+                    "mensaje": mensaje,
+                    "version": None,
+                    "origen": None,
+                    "paquetes_faltantes": [],
+                    "paquetes_detalle": [],
+                    "arreglo": None if self.en_contenedor else "instalar_r",
+                    "enlace_oficial": ENLACE_OFICIAL_R,
+                    "pasos": pasos,
+                }
+            )
         ultimo_error = ""
         for origen, rscript in candidatos:
             try:
@@ -435,51 +717,61 @@ class MotorRscript:
                     for item in detalle
                     if item["paquete"] in faltantes
                 )
-                return {
+                return self._con_entorno(
+                    {
+                        "disponible": True,
+                        "estado": "faltan_paquetes",
+                        "mensaje": (
+                            f"Falta el paquete {lista} de R en su versión fijada. "
+                            "La app lo instala en su propia carpeta, sin tocar "
+                            "el resto de tu R."
+                        ),
+                        "version": version,
+                        "origen": origen,
+                        "ruta": rscript,
+                        "paquetes_faltantes": faltantes,
+                        "paquetes_detalle": detalle,
+                        "arreglo": "instalar_paquetes",
+                        "enlace_oficial": ENLACE_OFICIAL_R,
+                    }
+                )
+            return self._con_entorno(
+                {
                     "disponible": True,
-                    "estado": "faltan_paquetes",
+                    "estado": "listo",
                     "mensaje": (
-                        f"Falta el paquete {lista} de R en su versión fijada. "
-                        "La app lo instala en su propia carpeta, sin tocar "
-                        "el resto de tu R."
+                        f"R listo ({origen}): los elementos «Análisis con R» pueden calcularse."
                     ),
                     "version": version,
                     "origen": origen,
                     "ruta": rscript,
-                    "paquetes_faltantes": faltantes,
+                    "paquetes_faltantes": [],
                     "paquetes_detalle": detalle,
-                    "arreglo": "instalar_paquetes",
+                    "arreglo": None,
                     "enlace_oficial": ENLACE_OFICIAL_R,
                 }
-            return {
-                "disponible": True,
-                "estado": "listo",
-                "mensaje": (
-                    f"R listo ({origen}): los elementos «Análisis con R» pueden calcularse."
-                ),
-                "version": version,
-                "origen": origen,
-                "ruta": rscript,
+            )
+        mensaje = (
+            (ultimo_error + " " if ultimo_error else "")
+            + "Revisa su instalación o instálalo de nuevo desde "
+            "Herramientas. El dashboard funciona perfecto sin R."
+        )
+        if self.en_contenedor:
+            mensaje = MENSAJE_R_EN_DOCKER
+        return self._con_entorno(
+            {
+                "disponible": False,
+                "estado": "no_encontrado",
+                "mensaje": mensaje,
+                "version": None,
+                "origen": None,
                 "paquetes_faltantes": [],
-                "paquetes_detalle": detalle,
-                "arreglo": None,
+                "paquetes_detalle": [],
+                "arreglo": None if self.en_contenedor else "instalar_r",
                 "enlace_oficial": ENLACE_OFICIAL_R,
+                "pasos": [],
             }
-        return {
-            "disponible": False,
-            "estado": "no_encontrado",
-            "mensaje": (
-                (ultimo_error + " " if ultimo_error else "")
-                + "Revisa su instalación o instálalo de nuevo desde "
-                "Herramientas. El dashboard funciona perfecto sin R."
-            ),
-            "version": None,
-            "origen": None,
-            "paquetes_faltantes": [],
-            "paquetes_detalle": [],
-            "arreglo": "instalar_r",
-            "enlace_oficial": ENLACE_OFICIAL_R,
-        }
+        )
 
     # -- Análisis -----------------------------------------------------------
 
@@ -612,14 +904,79 @@ class MotorRscript:
 
     # -- Instalación guiada -------------------------------------------------
 
+    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
+        """Arranca la instalación guiada en segundo plano y da el progreso.
+
+        La petición HTTP ya no se queda minutos esperando sin decir
+        nada: responde al instante con la fase y Herramientas pregunta
+        el progreso hasta que termina bien o con el error en llano. Si
+        ya hay una instalación en curso, devuelve su progreso en vez de
+        lanzar otra encima.
+
+        Raises:
+            ValueError: sin consentimiento, o en Docker, donde el botón
+                no puede instalar en el Windows del usuario.
+        """
+        if not consentimiento:
+            raise ValueError(
+                "Instalar R necesita tu permiso expreso: pulsa el botón "
+                "de instalación en Herramientas cuando quieras hacerlo."
+            )
+        if self.progreso_instalacion_r()["en_curso"]:
+            return self.progreso_instalacion_r()
+        if self.en_contenedor:
+            raise ValueError(MENSAJE_R_EN_DOCKER)
+        estado = self.estado()
+        if estado["disponible"]:
+            return self._fijar_progreso(
+                "listo", estado["mensaje"], error=None, resultado={**estado, "pasos": []}
+            )
+        if self.plataforma != "win32":
+            resultado = self.instalar_r(True)
+            return self._fijar_progreso(
+                "pasos",
+                "Sigue los pasos de arriba para terminar de instalar R.",
+                error=None,
+                resultado=resultado,
+            )
+        self._fijar_progreso(
+            "comprobando",
+            "Preparando la instalación de R…",
+            porcentaje=None,
+            bytes_descargados=None,
+            bytes_totales=None,
+            error=None,
+            resultado=None,
+        )
+        hilo = threading.Thread(
+            target=self._instalar_en_segundo_plano, name="etlmaster-instalar-r", daemon=True
+        )
+        self._hilo_instalacion = hilo
+        hilo.start()
+        return self.progreso_instalacion_r()
+
+    def _instalar_en_segundo_plano(self) -> None:
+        """Hilo de la instalación: el error queda en el progreso, visible."""
+        # instalar_r ya dejó el error en el progreso visible.
+        with contextlib.suppress(ValueError):
+            self.instalar_r(True)
+
     def instalar_r(self, consentimiento: bool) -> dict:
         """Instalación guiada de R con consentimiento expreso.
 
         En Windows descarga el instalador oficial de CRAN y lo instala en
-        silencio en la carpeta de datos de la app, sin permisos de
-        administrador. En otros sistemas devuelve los pasos y el enlace
-        oficial, porque instalar R ahí pide el gestor de paquetes del
-        sistema y la app no debe pedir la contraseña del equipo.
+        silencio para el usuario actual (``/CURRENTUSER``, sin permisos
+        de administrador ni ventana de elevación) en la carpeta de
+        datos de la app. En Docker se niega en llano: desde el
+        contenedor no se puede instalar en el Windows del usuario. En
+        otros sistemas devuelve los pasos y el enlace oficial, porque
+        instalar R ahí pide el gestor de paquetes del sistema y la app
+        no debe pedir la contraseña del equipo.
+
+        Cada fase actualiza el progreso visible y cada fallo dice qué
+        ha fallado (red, huella, firma, código del instalador, Rscript
+        que no aparece) con el siguiente paso; nada se traga en silencio
+        y reintentar limpia los parciales.
 
         Args:
             consentimiento: True solo si el usuario lo ha pedido.
@@ -630,18 +987,46 @@ class MotorRscript:
 
         Raises:
             ValueError: si no hay consentimiento o la descarga o la
-                instalación fallan, en lenguaje llano.
+                instalación fallan, en lenguaje llano y con detalle.
         """
         if not consentimiento:
             raise ValueError(
                 "Instalar R necesita tu permiso expreso: pulsa el botón "
                 "de instalación en Herramientas cuando quieras hacerlo."
             )
+        if not self._bloqueo_instalacion.acquire(blocking=False):
+            raise ValueError(
+                "Ya hay una instalación de R en curso: mira su progreso "
+                "en Herramientas y espera a que termine antes de repetir."
+            )
+        try:
+            return self._instalar_r_con_bloqueo()
+        except ValueError as error:
+            self._fijar_progreso("error", str(error), error=str(error), resultado=None)
+            raise
+        finally:
+            self._bloqueo_instalacion.release()
+
+    def _instalar_r_con_bloqueo(self) -> dict:
+        """Cuerpo de la instalación guiada, con el bloqueo ya tomado."""
+        if self.en_contenedor:
+            raise ValueError(MENSAJE_R_EN_DOCKER)
+        self._fijar_progreso(
+            "comprobando",
+            "Comprobando si R ya está en este equipo…",
+            porcentaje=None,
+            bytes_descargados=None,
+            bytes_totales=None,
+            error=None,
+            resultado=None,
+        )
         estado = self.estado()
         if estado["disponible"]:
-            return {**estado, "pasos": []}
-        if sys.platform != "win32":
-            return {
+            resultado = {**estado, "pasos": []}
+            self._fijar_progreso("listo", estado["mensaje"], resultado=resultado)
+            return resultado
+        if self.plataforma != "win32":
+            resultado = {
                 **estado,
                 "pasos": [
                     "Instala R con el gestor de paquetes de tu sistema "
@@ -651,54 +1036,48 @@ class MotorRscript:
                     "detecta R sola, sin reiniciar.",
                 ],
             }
+            self._fijar_progreso(
+                "pasos",
+                "Sigue los pasos de arriba para terminar de instalar R.",
+                resultado=resultado,
+            )
+            return resultado
         destino = self.datos_dir / "r"
         instalador = self.datos_dir / f"R-{VERSION_R_GUIADA}-win.exe"
+        parcial = self.datos_dir / f"R-{VERSION_R_GUIADA}-win.exe.part"
+        registro = self.datos_dir / "r-instalacion.log"
         self.datos_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            import httpx
-
-            # Solo HTTPS de CRAN (con sus espejos https), con tope de
-            # tamaño y escritura exclusiva: un enlace previo en la ruta
-            # no debe desviar la descarga a otro archivo.
-            with httpx.stream(
-                "GET", url_instalador_r(), follow_redirects=True, timeout=300
-            ) as respuesta:
-                respuesta.raise_for_status()
-                if respuesta.url.scheme != "https" or not (
-                    respuesta.url.host == "cran.r-project.org"
-                    or respuesta.url.host.endswith(".r-project.org")
-                ):
-                    raise ValueError("descarga no segura")
-                instalador.unlink(missing_ok=True)
-                descriptor = os.open(instalador, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                total = 0
-                huella = hashlib.md5(usedforsecurity=False)
-                try:
-                    for trozo in respuesta.iter_bytes():
-                        total += len(trozo)
-                        if total > 500 * 1024 * 1024:
-                            raise ValueError("descarga demasiado grande")
-                        huella.update(trozo)
-                        os.write(descriptor, trozo)
-                finally:
-                    os.close(descriptor)
-                if total < 10 * 1024 * 1024 or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA:
-                    instalador.unlink(missing_ok=True)
-                    raise ValueError("la huella del instalador no coincide con la de CRAN")
-        except Exception as error:
-            raise ValueError(
-                "No se ha podido descargar R desde CRAN. Comprueba tu "
-                "conexión o descárgalo tú desde el enlace oficial e "
-                "instálalo; la app lo detectará sola."
-            ) from error
-        if not self._firma_instalador_valida(instalador):
+        self._limpiar_parciales(destino, parcial)
+        if instalador.is_file() and self._huella_md5_archivo(instalador) == MD5_INSTALADOR_R_GUIADA:
+            # Reintento tras un fallo del instalador: el archivo ya
+            # descargado y verificado no se vuelve a bajar (91 MB).
+            self._fijar_progreso(
+                "verificando_firma",
+                "El instalador de R ya estaba descargado y su huella "
+                "coincide con la de CRAN; comprobando su firma…",
+                porcentaje=100,
+            )
+        else:
+            instalador.unlink(missing_ok=True)
+            self._descargar_instalador(parcial)
+            os.replace(parcial, instalador)
+        firma_valida, detalle_firma = self._verificar_firma(instalador)
+        if not firma_valida:
             instalador.unlink(missing_ok=True)
             raise ValueError(
                 "La firma del instalador de R no se ha podido verificar "
-                "como válida de la R Foundation, así que no se ha "
-                "ejecutado. Descárgalo tú desde el enlace oficial si "
-                "quieres instalarlo a mano."
+                f"como válida de la R Foundation ({detalle_firma}), así "
+                "que no se ha ejecutado y se ha borrado la descarga. "
+                "Vuelve a intentarlo desde Herramientas; si se repite, "
+                "descárgalo tú desde el enlace oficial e instálalo a mano."
             )
+        self._fijar_progreso(
+            "instalando",
+            "Instalando R en la carpeta de datos de ETLMaster, sin "
+            "permisos de administrador… puede tardar un par de minutos.",
+            porcentaje=None,
+        )
+        registro.unlink(missing_ok=True)
         try:
             proceso = subprocess.run(
                 [
@@ -706,43 +1085,260 @@ class MotorRscript:
                     "/VERYSILENT",
                     "/SUPPRESSMSGBOXES",
                     "/NOICONS",
+                    "/NORESTART",
+                    "/SP-",
+                    # Sin /CURRENTUSER, con una cuenta con privilegios de
+                    # administrador el instalador entra en modo
+                    # administrativo y pide elevación (UAC) o falla sin
+                    # instalar para el usuario: era un camino de «pide
+                    # permiso pero no instala». Para el usuario actual
+                    # no necesita administrador.
+                    "/CURRENTUSER",
                     f"/DIR={destino}",
+                    f"/LOG={registro}",
                 ],
                 capture_output=True,
                 text=True,
                 timeout=TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
                 check=False,
-                env=self._entorno(),
+                env=self._entorno_instalador(),
                 stdin=subprocess.DEVNULL,
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
+        except subprocess.TimeoutExpired as error:
             raise ValueError(
-                "El instalador de R no ha terminado bien. Puedes "
-                "instalarlo tú desde el enlace oficial; la app lo "
-                "detectará sola."
+                "El instalador de R ha tardado demasiado y se ha "
+                f"detenido. Su registro está en «{registro}». Vuelve a "
+                "intentarlo desde Herramientas (se limpian los parciales) "
+                "o instálalo tú desde el enlace oficial."
             ) from error
-        estado = self.estado()
-        if proceso.returncode != 0 or not estado["disponible"]:
+        except OSError as error:
             raise ValueError(
-                "R no ha quedado instalado en la carpeta de la app. "
-                "Puedes instalarlo tú desde el enlace oficial; la app lo "
-                "detectará sola."
+                "No se ha podido arrancar el instalador de R "
+                f"({error}). Puede que un antivirus lo esté bloqueando. "
+                "Vuelve a intentarlo desde Herramientas o instálalo tú "
+                "desde el enlace oficial; la app lo detectará sola."
+            ) from error
+        self._fijar_progreso(
+            "comprobando_resultado",
+            "Comprobando que R ha quedado instalado y responde…",
+        )
+        estado = self.estado()
+        if proceso.returncode != 0:
+            significado = _SIGNIFICADO_CODIGO_INSTALADOR.get(
+                proceso.returncode, "el instalador ha terminado con error"
             )
-        return {**estado, "pasos": []}
+            raise ValueError(
+                f"El instalador de R ha terminado con código "
+                f"{proceso.returncode}: {significado}. "
+                + self._cola_registro_instalador(registro)
+                + "Vuelve a intentarlo desde Herramientas (se limpian "
+                "los parciales y no se vuelve a descargar) o instálalo "
+                "tú desde el enlace oficial; la app lo detectará sola."
+            )
+        if not estado["disponible"]:
+            raise ValueError(
+                "El instalador de R ha terminado sin error, pero R no "
+                f"aparece donde la app lo busca («{self._rscript_portable()}» "
+                f"ni «{self._rscript_portable_x64()}»). "
+                + self._cola_registro_instalador(registro)
+                + "Vuelve a intentarlo desde Herramientas o instálalo tú "
+                "desde el enlace oficial; la app lo detectará sola."
+            )
+        resultado = {**estado, "pasos": []}
+        self._fijar_progreso(
+            "listo",
+            "R instalado correctamente. Ya puedes añadir elementos «Análisis con R».",
+            porcentaje=100,
+            resultado=resultado,
+        )
+        return resultado
 
-    def _firma_instalador_valida(self, instalador: Path) -> bool:
-        """Firma Authenticode válida y de la R Foundation (solo Windows).
+    def _limpiar_parciales(self, destino: Path, parcial: Path) -> None:
+        """Borra descarga a medias e instalación parcial antes de reintentar.
 
-        La ruta viaja por variable de entorno, nunca interpolada en el
-        comando, para que un nombre raro no inyecte PowerShell.
+        Solo toca la carpeta ``r`` dentro de la carpeta de datos de la
+        app (su R portable gestionado) y solo cuando R no está
+        disponible: un R que funciona nunca se borra aquí.
         """
-        if sys.platform != "win32":
-            return False
-        entorno = self._entorno()
+        parcial.unlink(missing_ok=True)
+        if destino.name != "r" or destino.parent != self.datos_dir:
+            return
+        if destino.exists():
+            try:
+                shutil.rmtree(destino)
+            except OSError as error:
+                raise ValueError(
+                    "Queda una instalación de R a medias en "
+                    f"«{destino}» y no se ha podido limpiar ({error}). "
+                    "Cierra cualquier programa de R que esté abierto y "
+                    "vuelve a intentarlo desde Herramientas."
+                ) from error
+
+    @staticmethod
+    def _huella_md5_archivo(ruta: Path) -> str | None:
+        """MD5 de un archivo ya descargado, o None si no se puede leer."""
+        huella = hashlib.md5(usedforsecurity=False)
+        try:
+            with ruta.open("rb") as archivo:
+                for trozo in iter(lambda: archivo.read(1024 * 1024), b""):
+                    huella.update(trozo)
+        except OSError:
+            return None
+        return huella.hexdigest()
+
+    def _descargar_instalador(self, parcial: Path) -> None:
+        """Descarga el instalador de CRAN a un .part, con progreso.
+
+        Solo HTTPS de CRAN (con sus espejos https), con tope de tamaño
+        y escritura exclusiva: un enlace previo en la ruta no debe
+        desviar la descarga a otro archivo. Cada fallo se dice con su
+        motivo (red, respuesta HTTP, huella), no con un genérico.
+
+        Raises:
+            ValueError: en lenguaje llano, con el motivo concreto.
+        """
+        import httpx
+
+        self._fijar_progreso(
+            "descargando",
+            f"Descargando R {VERSION_R_GUIADA} desde CRAN (sitio oficial)…",
+            porcentaje=0,
+            bytes_descargados=0,
+            bytes_totales=None,
+        )
+        try:
+            with httpx.stream(
+                "GET",
+                url_instalador_r(),
+                follow_redirects=True,
+                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
+            ) as respuesta:
+                respuesta.raise_for_status()
+                if respuesta.url.scheme != "https" or not (
+                    respuesta.url.host == "cran.r-project.org"
+                    or respuesta.url.host.endswith(".r-project.org")
+                ):
+                    raise ValueError(
+                        "La descarga de R se ha desviado fuera de CRAN "
+                        f"(«{respuesta.url.host}»), así que se ha detenido "
+                        "por seguridad y no se ha ejecutado nada. Vuelve a "
+                        "intentarlo o descárgalo tú desde el enlace oficial."
+                    )
+                cabecera_total = respuesta.headers.get("content-length", "")
+                bytes_totales = int(cabecera_total) if cabecera_total.isdigit() else None
+                parcial.unlink(missing_ok=True)
+                descriptor = os.open(parcial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                total = 0
+                huella = hashlib.md5(usedforsecurity=False)
+                try:
+                    for trozo in respuesta.iter_bytes(chunk_size=256 * 1024):
+                        total += len(trozo)
+                        if total > 500 * 1024 * 1024:
+                            raise ValueError(
+                                "La descarga de R es demasiado grande para "
+                                "ser el instalador oficial, así que se ha "
+                                "detenido y no se ha ejecutado nada."
+                            )
+                        huella.update(trozo)
+                        os.write(descriptor, trozo)
+                        porcentaje = (
+                            min(100, round(total * 100 / bytes_totales)) if bytes_totales else None
+                        )
+                        self._fijar_progreso(
+                            "descargando",
+                            "Descargando R "
+                            f"{VERSION_R_GUIADA} desde CRAN: "
+                            f"{total / 1048576:.0f} MB"
+                            + (
+                                f" de {bytes_totales / 1048576:.0f} MB ({porcentaje} %)."
+                                if bytes_totales
+                                else "."
+                            ),
+                            porcentaje=porcentaje,
+                            bytes_descargados=total,
+                            bytes_totales=bytes_totales,
+                        )
+                finally:
+                    os.close(descriptor)
+        except ValueError:
+            parcial.unlink(missing_ok=True)
+            raise
+        except httpx.HTTPStatusError as error:
+            parcial.unlink(missing_ok=True)
+            raise ValueError(
+                "CRAN ha respondido con un error al descargar R "
+                f"(código HTTP {error.response.status_code}). Vuelve a "
+                "intentarlo dentro de un rato o descárgalo tú desde el "
+                "enlace oficial e instálalo; la app lo detectará sola."
+            ) from error
+        except httpx.HTTPError as error:
+            parcial.unlink(missing_ok=True)
+            raise ValueError(
+                "No se ha podido descargar R desde CRAN por un problema "
+                f"de red ({type(error).__name__}). Comprueba tu conexión "
+                "y vuelve a intentarlo desde Herramientas, o descárgalo "
+                "tú desde el enlace oficial; la app lo detectará sola."
+            ) from error
+        except OSError as error:
+            parcial.unlink(missing_ok=True)
+            raise ValueError(
+                "No se ha podido guardar la descarga de R en "
+                f"«{parcial.parent}» ({error}). Comprueba que hay "
+                "espacio en disco y vuelve a intentarlo."
+            ) from error
+        self._fijar_progreso(
+            "verificando_huella",
+            "Descarga completa. Comprobando que su huella coincide con la publicada por CRAN…",
+            porcentaje=100,
+        )
+        if total < 10 * 1024 * 1024 or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA:
+            parcial.unlink(missing_ok=True)
+            raise ValueError(
+                "Lo descargado no coincide con el instalador oficial de "
+                f"R {VERSION_R_GUIADA}: su huella MD5 es "
+                f"{huella.hexdigest()} y la publicada por CRAN es "
+                f"{MD5_INSTALADOR_R_GUIADA}. No se ha ejecutado nada y se "
+                "ha borrado la descarga. Vuelve a intentarlo desde "
+                "Herramientas; si se repite, descárgalo tú desde el "
+                "enlace oficial."
+            )
+
+    @staticmethod
+    def _cola_registro_instalador(registro: Path) -> str:
+        """Últimas líneas del registro del instalador, si existe."""
+        try:
+            lineas = [
+                linea.strip()
+                for linea in registro.read_text(encoding="utf-8", errors="replace").splitlines()
+                if linea.strip()
+            ]
+        except OSError:
+            return ""
+        if not lineas:
+            return ""
+        cola = " | ".join(lineas[-3:])[:400]
+        return f"El registro del instalador («{registro}») termina: «{cola}». "
+
+    def _verificar_firma(self, instalador: Path) -> tuple[bool, str]:
+        """Firma Authenticode válida y de la R Foundation, con detalle.
+
+        Returns:
+            ``(True, detalle)`` solo si el estado es Valid y el firmante
+            es la R Foundation; si no, ``(False, motivo llano)`` con el
+            estado y el firmante que devolvió Windows, para que el fallo
+            no sea un silencio.
+        """
+        if self.plataforma != "win32":
+            return False, "la firma solo se puede comprobar en Windows"
+        entorno = self._entorno_instalador()
         entorno["ETLMASTER_INSTALADOR_R"] = str(instalador)
+        # La ruta viaja por variable de entorno, nunca interpolada en el
+        # comando, para que un nombre raro no inyecte PowerShell.
         comando = (
             "$firma = Get-AuthenticodeSignature -LiteralPath "
             "$env:ETLMASTER_INSTALADOR_R; "
+            "Write-Output ($firma.Status.ToString() + '|' + "
+            "$firma.SignerCertificate.Subject); "
             "if ($firma.Status -eq 'Valid' -and "
             "$firma.SignerCertificate.Subject -match 'R Foundation') "
             "{ exit 0 } else { exit 1 }"
@@ -751,14 +1347,28 @@ class MotorRscript:
             proceso = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
                 capture_output=True,
+                text=True,
                 timeout=60,
                 check=False,
                 env=entorno,
                 stdin=subprocess.DEVNULL,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-        return proceso.returncode == 0
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return False, f"Windows no ha podido comprobar la firma ({error})"
+        salida = (proceso.stdout or "").strip().splitlines()
+        detalle = salida[-1] if salida else ""
+        estado_firma, _, firmante = detalle.partition("|")
+        if proceso.returncode == 0:
+            return True, f"firma válida de «{firmante}»"
+        if estado_firma:
+            return False, f"estado de la firma: {estado_firma}" + (
+                f", firmante: «{firmante}»" if firmante else ", sin firmante"
+            )
+        return False, "Windows no ha devuelto el estado de la firma"
+
+    def _firma_instalador_valida(self, instalador: Path) -> bool:
+        """Firma Authenticode válida y de la R Foundation (solo Windows)."""
+        return self._verificar_firma(instalador)[0]
 
     def instalar_paquetes(self) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.

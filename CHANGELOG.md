@@ -5,6 +5,38 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.41] - 2026-12-13
+
+### Corregido
+
+- **«Instalar R con ayuda guiada» instala de verdad o dice por qué no**
+  (punto 13 del testeo de Angel: pulsaba, concedía el permiso y no se
+  instalaba por más que repitiera y comprobara). Causas encontradas en
+  el código y corregidas: en Docker el botón prometía lo imposible
+  (desde el contenedor no se puede instalar en el Windows del usuario;
+  devolvía pasos de apt en verde y el botón seguía ahí), así que ahora
+  Herramientas lo dice en llano, sin botón, con el camino correcto
+  (arrancar con `iniciar.bat` e instalar desde esa copia); en Windows
+  el instalador se lanzaba sin `/CURRENTUSER` (con cuenta con
+  privilegios entraba en modo administrativo y pedía elevación o
+  fallaba sin instalar para el usuario) y con un entorno sin las
+  carpetas del usuario. La instalación va ahora en segundo plano con
+  progreso visible (fase, MB y porcentaje de la descarga de unos
+  91 MB, segundos), un segundo clic no lanza otra encima, recargar la
+  página retoma el progreso, y cada fallo se dice con su motivo: red,
+  código HTTP de CRAN, huella MD5 que no coincide (con ambas huellas),
+  firma Authenticode (con su estado y firmante), código del instalador
+  con su significado y la cola de su registro, o Rscript que no aparece
+  donde se buscó. Reintentar limpia los parciales y no vuelve a
+  descargar lo ya verificado. La detección de un R instalado a mano
+  también se corrige: el registro guarda la ruta en
+  `R\<versión>\InstallPath` (se leía de `R` a secas y nunca se
+  encontraba) y se miran las carpetas habituales
+  (`%LOCALAPPDATA%\Programs\R`, `Program Files\R`). Se mantienen la
+  huella fijada y la firma de la R Foundation antes de ejecutar, el
+  consentimiento expreso, sin administrador, y el dashboard perfecto
+  sin R. La prueba en Windows real queda para el PC de Angel.
+
 ## [0.10.40] - 2026-12-13
 
 ### Añadido

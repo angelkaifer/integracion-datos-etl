@@ -41,7 +41,10 @@ USER app
 # Dentro del contenedor hay que escuchar en todas las interfaces para que el
 # puerto publicado por Docker llegue a la app; fuera, el acceso sigue siendo
 # el que decida quien publica el puerto (ver docker-compose.yml).
-ENV ETLMASTER_HOST=0.0.0.0 \
+# La app sabe que corre en contenedor: en Herramientas no promete
+# instalar R en el Windows del usuario, porque desde aquí no puede.
+ENV ETLMASTER_EN_CONTENEDOR=1 \
+    ETLMASTER_HOST=0.0.0.0 \
     ETLMASTER_PUERTO=8103 \
     ETLMASTER_DATABASE_URL=sqlite:////datos/etlmaster.db
 

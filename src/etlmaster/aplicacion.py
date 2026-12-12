@@ -7723,6 +7723,26 @@ class Servicio:
         """
         return self.motor_r.instalar_r(consentimiento)
 
+    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
+        """Arranca la instalación guiada de R y devuelve su progreso.
+
+        Args:
+            consentimiento: True solo si el usuario lo ha pedido.
+
+        Returns:
+            Progreso de la instalación (fase, mensaje, porcentaje y,
+            al terminar, resultado o error en lenguaje llano).
+
+        Raises:
+            ValueError: sin consentimiento o en Docker, donde desde el
+                contenedor no se puede instalar en el Windows del usuario.
+        """
+        return self.motor_r.iniciar_instalacion_r(consentimiento)
+
+    def progreso_instalacion_r(self) -> dict:
+        """Progreso vivo de la instalación guiada de R, al instante."""
+        return self.motor_r.progreso_instalacion_r()
+
     def instalar_paquetes_r(self, consentimiento: bool = False) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.
 

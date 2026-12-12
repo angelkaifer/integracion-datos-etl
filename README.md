@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.40)
+## Estado (0.10.41)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -163,11 +163,15 @@ Resumen honesto:
 - Parquet/Feather/ORC probados con el extra instalado (0.10.16). BC3/EIAC
   y SEPA (pain.001/pain.008/camt.053) probados solo con archivos
   sintéticos; falta la primera carga real.
-- R en condiciones (0.10.34): detección portable/sistema/registro con
-  origen visible, paquetes solo en versión fijada exacta, instalador
-  guiado Windows fijado a R 4.6.2 con huella y firma verificadas antes
-  de ejecutar, límites de tiempo/filas/salida y dashboard perfecto sin R.
-  La prueba en Windows queda para el PC de Angel.
+- R en condiciones (0.10.34) e instalación guiada que instala o dice
+  por qué no (0.10.41): detección portable/sistema/registro/carpetas
+  habituales con origen y ruta visibles, paquetes solo en versión
+  fijada exacta, instalador guiado Windows fijado a R 4.6.2 con huella
+  y firma verificadas antes de ejecutar, `/CURRENTUSER` sin
+  administrador, progreso visible y error con motivo y siguiente paso;
+  en Docker no se ofrece el botón y se explica el camino correcto.
+  Dashboard perfecto sin R. La prueba en Windows real queda para el PC
+  de Angel.
 - Auditoría de seguridad y accesibilidad en 0.10.17. La app escucha solo
   en tu equipo (`127.0.0.1`); exponerla fuera exigiría autenticación,
   decisión aún sin tomar.

@@ -1198,7 +1198,14 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.post("/api/r/instalar")
     def instalar_r(entrada: InstalarREntrada) -> Any:
-        return _a_jsonable(servicio.instalar_r(entrada.consentimiento))
+        # Arranca en segundo plano y responde al instante con el
+        # progreso: la descarga y la instalación tardan minutos y la
+        # interfaz los va contando, sin petición colgada ni silencio.
+        return _a_jsonable(servicio.iniciar_instalacion_r(entrada.consentimiento))
+
+    @app.get("/api/r/instalacion")
+    def progreso_instalacion_r() -> Any:
+        return _a_jsonable(servicio.progreso_instalacion_r())
 
     @app.post("/api/r/paquetes")
     def instalar_paquetes_r(entrada: InstalarREntrada) -> Any:

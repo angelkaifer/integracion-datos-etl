@@ -397,6 +397,18 @@ class MotorR(Protocol):
         """
         ...
 
+    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
+        """Arranca la instalación guiada en segundo plano.
+
+        Returns:
+            Progreso (fase, mensaje, porcentaje, resultado o error).
+        """
+        ...
+
+    def progreso_instalacion_r(self) -> dict:
+        """Progreso vivo de la instalación guiada, al instante."""
+        ...
+
     def instalar_paquetes(self) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.
 

@@ -244,6 +244,8 @@ section.etapa.visible{display:block}
   padding:.65rem .8rem;display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:baseline}
 .lista-informes-salida .nombre-informe{font-weight:600;color:var(--titulo)}
 .mensaje{display:none;border-radius:var(--radio-control);padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
+#barra-r{display:block;width:min(100%,34rem);height:1rem;margin:.35rem 0 .6rem}
+#barra-r[hidden]{display:none}
 .mensaje.exito{display:block;background:var(--ok-fondo);color:var(--ok)}
 .mensaje.fallo{display:block;background:var(--error-fondo);color:var(--error)}
 .mensaje.aviso-msg{display:block;background:var(--aviso-fondo);color:var(--aviso)}
@@ -1859,6 +1861,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         que corre en tu equipo. Es un añadido: el dashboard funciona perfecto
         sin R y, si R falta o falla, solo falla ese elemento.</p>
       <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
+      <p id="progreso-r" role="status" hidden></p>
+      <progress id="barra-r" max="100" value="0" hidden
+        aria-label="Progreso de la instalación de R"></progress>
       <div class="fila-botones">
         <button type="button" class="boton" id="instalar-r" hidden>
           Instalar R con ayuda guiada</button>
@@ -1876,7 +1881,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         su huella fijada y su firma de la R Foundation. Los paquetes que hagan
         falta van a una biblioteca propia de la app, con versiones fijadas
         exactas. En Linux o macOS se dan los pasos para instalarlo con tu
-        sistema, sin pedirte la contraseña.</p>
+        sistema, sin pedirte la contraseña. Si ETLMaster corre en Docker,
+        desde el contenedor no se puede instalar R en tu Windows: la
+        tarjeta lo dice y da el camino correcto en vez de un botón que no
+        puede cumplir.</p>
     </div>
     <div class="tarjeta">
       <h2>Qué viene después</h2>
@@ -11173,17 +11181,91 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
 });
 
 /* ---------- Herramientas: estado de R ---------- */
+let ultimoEstadoR = null;
+let siguiendoInstalacionR = false;
 function pintarEstadoR(estadoR) {
+  ultimoEstadoR = estadoR;
   const caja = $("estado-r");
   const version = estadoR.version ? " (" + estadoR.version + ")" : "";
   caja.textContent = estadoR.mensaje + version;
+  if (estadoR.disponible && estadoR.ruta) {
+    caja.textContent += " Está en «" + estadoR.ruta + "».";
+  }
   $("instalar-r").hidden = estadoR.arreglo !== "instalar_r";
   $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
+  // El botón promete solo lo que puede cumplir en este entorno: en
+  // Windows instala de verdad; en Linux/macOS enseña los pasos; en
+  // Docker ni aparece (arreglo viene vacío y el mensaje lo explica).
+  if (estadoR.entorno === "windows") {
+    $("instalar-r").textContent = "Instalar R con ayuda guiada";
+  } else if (estadoR.entorno === "otro") {
+    $("instalar-r").textContent = "Cómo instalar R en este sistema";
+  }
   if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
   const pasos = estadoR.pasos || [];
   if (pasos.length) {
     caja.textContent += " " + pasos.join(" ");
+  }
+  const instalacion = estadoR.instalacion;
+  if (instalacion && instalacion.en_curso) seguirInstalacionR();
+  else if (instalacion && instalacion.error && !estadoR.disponible) {
+    mensaje("mensaje-r", instalacion.error, "fallo");
+    if (estadoR.entorno === "windows") {
+      $("instalar-r").textContent = "Reintentar la instalación de R";
+    }
+  }
+}
+function pintarProgresoR(progreso) {
+  const caja = $("progreso-r");
+  const barra = $("barra-r");
+  caja.hidden = false;
+  const segundos = progreso.segundos != null && progreso.segundos > 2
+    ? " (" + progreso.segundos + " s)" : "";
+  caja.textContent = progreso.mensaje + segundos;
+  if (progreso.porcentaje != null) {
+    barra.hidden = false;
+    barra.value = progreso.porcentaje;
+  } else {
+    barra.hidden = true;
+  }
+}
+async function seguirInstalacionR() {
+  if (siguiendoInstalacionR) return;
+  siguiendoInstalacionR = true;
+  const boton = $("instalar-r");
+  boton.disabled = true;
+  try {
+    for (;;) {
+      const progreso = await api("/api/r/instalacion", { timeout_ms: 15000 });
+      pintarProgresoR(progreso);
+      if (progreso.en_curso) {
+        await new Promise((resolver) => setTimeout(resolver, 1000));
+        continue;
+      }
+      $("progreso-r").hidden = true;
+      $("barra-r").hidden = true;
+      if (progreso.error) {
+        await cargarEstadoR();
+        mensaje("mensaje-r", progreso.error, "fallo");
+        if (ultimoEstadoR && ultimoEstadoR.entorno === "windows") {
+          boton.textContent = "Reintentar la instalación de R";
+        }
+      } else if (progreso.resultado) {
+        pintarEstadoR(progreso.resultado);
+        mensaje("mensaje-r", progreso.resultado.disponible
+          ? "R instalado correctamente. Ya puedes añadir elementos «Análisis con R»."
+          : "Sigue los pasos de arriba para terminar de instalar R.",
+          progreso.resultado.disponible ? "exito" : "fallo");
+      }
+      break;
+    }
+  } catch (error) {
+    mensaje("mensaje-r", "No se ha podido seguir la instalación de R: " +
+      error.message + " Pulsa «Comprobar de nuevo» para ver cómo va.", "fallo");
+  } finally {
+    siguiendoInstalacionR = false;
+    boton.disabled = false;
   }
 }
 async function cargarEstadoR() {
@@ -11211,20 +11293,22 @@ async function cargarEstadoR() {
 }
 $("comprobar-r").addEventListener("click", cargarEstadoR);
 $("instalar-r").addEventListener("click", async () => {
-  if (!confirm("Se descargará R desde CRAN (sitio oficial) y se instalará " +
+  const enWindows = !ultimoEstadoR || ultimoEstadoR.entorno === "windows";
+  if (enWindows && !confirm("Se descargará R desde CRAN (sitio oficial) y se instalará " +
     "en la carpeta de datos de ETLMaster, sin permisos de administrador. " +
     "¿Quieres hacerlo ahora?")) return;
   const boton = $("instalar-r");
   boton.disabled = true;
-  mensaje("mensaje-r", "Descargando e instalando R… puede tardar unos minutos.", "exito");
+  mensaje("mensaje-r", "", "exito");
   try {
-    const estadoR = await apiJson("/api/r/instalar", "POST", { consentimiento: true });
-    pintarEstadoR(estadoR);
-    mensaje("mensaje-r", estadoR.disponible
-      ? "R instalado correctamente. Ya puedes añadir elementos «Análisis con R»."
-      : "Sigue los pasos de arriba para terminar de instalar R.", "exito");
-  } catch (error) { mensaje("mensaje-r", error.message, "fallo"); }
-  finally { boton.disabled = false; }
+    const progreso = await apiJson("/api/r/instalar", "POST", { consentimiento: true });
+    pintarProgresoR(progreso);
+    boton.disabled = false;
+    await seguirInstalacionR();
+  } catch (error) {
+    mensaje("mensaje-r", error.message, "fallo");
+    boton.disabled = false;
+  }
 });
 $("instalar-paquetes-r").addEventListener("click", async () => {
   const boton = $("instalar-paquetes-r");
