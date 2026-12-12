@@ -2331,6 +2331,86 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "consumo_entre_lecturas",
+        "Operaciones",
+        "Consumo entre lecturas",
+        "Para contadores que solo dan la lectura acumulada (luz, "
+        "agua, gas, horas de máquina): ordena las lecturas de cada "
+        "contador por fecha y añade el consumo del periodo (esta "
+        "lectura menos la anterior), los días del periodo, el "
+        "consumo por día y el estado de la lectura. La primera "
+        "lectura de cada contador no tiene consumo: no se inventa "
+        "desde cero. Si una lectura baja, por defecto va a la "
+        "salida de error con su motivo, porque un contador no baja "
+        "solo; si en tus datos baja porque se cambió el contador "
+        "(reinicio desde cero) o porque dio la vuelta a sus "
+        "dígitos (de 99999 a 00010), dilo en la opción y el "
+        "consumo se calcula así, dicho en el estado. Los huecos "
+        "no se inventan: un periodo largo queda con sus días y el "
+        "aviso cuenta los periodos de más de 45 días. Fila sin "
+        "contador, sin fecha válida o sin lectura válida va a la "
+        "salida de error con su motivo.",
+        "Contador de luz: 1.000 kWh el 1 de enero y 1.310 el 31: "
+        "consumo 310 kWh en 30 días, 10,33 por día.",
+        "🔌",
+        1,
+        [
+            _parametro(
+                "columnas_grupo",
+                "Un contador para cada valor de…",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Por ejemplo el contador, el punto "
+                "de suministro o la máquina: cada uno lleva su "
+                "propia serie y una lectura nunca resta de otro. "
+                "Vacío: toda la tabla es un solo contador.",
+            ),
+            _parametro(
+                "columna_fecha",
+                "Columna con la fecha de la lectura",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "texto"],
+                ayuda="Cuándo se tomó cada lectura. La salida sale "
+                "ordenada por esta fecha dentro de cada contador.",
+            ),
+            _parametro(
+                "columna_lectura",
+                "Columna con la lectura acumulada",
+                "columna",
+                tipos_columna=["entero", "numero"],
+                ayuda="Lo que marca el contador en total: kWh "
+                "acumulados, metros cúbicos, horas… El consumo es "
+                "la diferencia entre lecturas seguidas.",
+            ),
+            _parametro(
+                "si_baja",
+                "Si una lectura es menor que la anterior",
+                "seleccion",
+                opciones=_opciones(
+                    ("error", "es un error: a la salida de error con su motivo"),
+                    ("reinicio", "se cambió el contador: empieza de cero"),
+                    ("vuelta", "dio la vuelta a sus dígitos (99999 → 00010)"),
+                ),
+                por_defecto="error",
+                ayuda="Un contador no baja solo. Error es lo seguro: "
+                "la fila baja no entra y la siguiente resta de la "
+                "última buena. Reinicio: el consumo del periodo es "
+                "la lectura nueva entera. Vuelta: se suma lo que "
+                "faltaba hasta el tope más la lectura nueva.",
+            ),
+            _parametro(
+                "tope_contador",
+                "Tope del contador si da la vuelta",
+                "numero",
+                por_defecto=99999,
+                ayuda="Solo con la vuelta de dígitos: lo máximo que "
+                "marca antes de volver a cero, por ejemplo 99999 "
+                "en un contador de 5 dígitos o 9999,9 si lleva un "
+                "decimal.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2542,6 +2622,7 @@ _SUBGRUPOS: dict[str, str] = {
     "ultima_fila_grupo": "Resumir",
     "comparar_cantidades": "Resumir",
     "vencimientos_caducidades": "Resumir",
+    "consumo_entre_lecturas": "Resumir",
     "convertir_unidades": "Crear columnas",
 }
 
@@ -2829,6 +2910,16 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "alerta vencimiento",
         "documentos caducados",
         "expiry",
+    ),
+    "consumo_entre_lecturas": (
+        "consumo",
+        "contador",
+        "lecturas",
+        "kwh",
+        "consumo entre lecturas",
+        "lectura acumulada",
+        "reinicio contador",
+        "vuelta contador",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -10088,6 +10179,284 @@ def _vencimientos_caducidades(parametros: dict, entradas: list[Tabla]) -> Result
     )
 
 
+def _consumo_entre_lecturas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Consumo entre lecturas»: diferencia de lecturas acumuladas.
+
+    Cada contador se ordena por fecha (estable a igual fecha) y cada
+    fila lleva consumo del periodo, días, consumo por día y estado.
+    La primera lectura no tiene consumo. Lectura que baja: a error
+    con motivo por defecto y no entra (la siguiente resta de la
+    última buena); reinicio declarado consume la lectura nueva
+    entera; vuelta de dígitos suma hasta el tope más la nueva.
+    Huecos: periodo largo queda con sus días, sin inventar filas.
+    """
+    tabla = entradas[0]
+    grupos = _lista_columnas(tabla, parametros.get("columnas_grupo"), "columnas de contador")
+    fecha_nombre = _columna_existente(
+        tabla, parametros.get("columna_fecha"), "columna con la fecha de la lectura"
+    ).nombre
+    columna_lectura = _columna_existente(
+        tabla, parametros.get("columna_lectura"), "columna con la lectura acumulada"
+    )
+    lectura_nombre = columna_lectura.nombre
+    if fecha_nombre == lectura_nombre or fecha_nombre in grupos or lectura_nombre in grupos:
+        raise ValueError(
+            "El contador, la fecha y la lectura deben ser columnas "
+            "distintas: el contador dice de quién, la fecha cuándo y "
+            "la lectura cuánto marca."
+        )
+    si_baja = parametros.get("si_baja") or "error"
+    if si_baja not in ("error", "reinicio", "vuelta"):
+        raise ValueError(
+            "Di qué pasa si una lectura baja: es un error, se cambió "
+            "el contador (reinicio) o dio la vuelta a sus dígitos."
+        )
+    tope = None
+    if si_baja == "vuelta":
+        crudo_tope = parametros.get("tope_contador", 99999)
+        try:
+            tope = _decimal_serie(crudo_tope, "numero")
+        except ValueError as exc:
+            raise ValueError(
+                "Escribe el tope del contador, por ejemplo 99999 si tiene 5 dígitos."
+            ) from exc
+        if tope <= 0:
+            raise ValueError(
+                "El tope del contador debe ser mayor que cero, por "
+                "ejemplo 99999 en un contador de 5 dígitos."
+            )
+
+    errores: list[tuple[int, FilaError]] = []
+    por_grupo: dict[tuple, list[tuple[int, dict, datetime, Decimal]]] = {}
+    orden_grupos: list[tuple] = []
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if grupos and any(es_vacio(fila.get(nombre)) for nombre in grupos):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(n for n in grupos if es_vacio(fila.get(n))),
+                        "El contador está vacío: sin saber de qué contador es "
+                        "esta lectura no se sabe de cuál restarla.",
+                    ),
+                )
+            )
+            continue
+        cruda_fecha = fila.get(fecha_nombre)
+        if es_vacio(cruda_fecha):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (fecha_nombre,),
+                        f"La fecha está vacía en «{fecha_nombre}»: sin fecha no "
+                        "se sabe dónde va esta lectura en la serie.",
+                    ),
+                )
+            )
+            continue
+        try:
+            momento, clase = _momento_solape(cruda_fecha)  # type: ignore[arg-type]
+            if clase == "hora":
+                raise ValueError("solo hora")
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (fecha_nombre,),
+                        f"«{cruda_fecha}» no es una fecha válida en "
+                        f"«{fecha_nombre}»: esa lectura no puede entrar.",
+                    ),
+                )
+            )
+            continue
+        cruda_lectura = fila.get(lectura_nombre)
+        if es_vacio(cruda_lectura):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (lectura_nombre,),
+                        f"La lectura está vacía en «{lectura_nombre}»: no se "
+                        "inventa un cero, así que esa fila no entra.",
+                    ),
+                )
+            )
+            continue
+        try:
+            lectura = _decimal_serie(cruda_lectura, columna_lectura.tipo)
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (lectura_nombre,),
+                        f"«{cruda_lectura}» en «{lectura_nombre}» no es un "
+                        "número y no se puede restar de la lectura anterior.",
+                    ),
+                )
+            )
+            continue
+        if lectura < 0:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (lectura_nombre,),
+                        f"La lectura «{cruda_lectura}» en «{lectura_nombre}» es "
+                        "negativa: un contador acumulado no marca negativo, "
+                        "revisa si es un consumo ya calculado.",
+                    ),
+                )
+            )
+            continue
+        clave = tuple(fila.get(nombre) for nombre in grupos)
+        if clave not in por_grupo:
+            por_grupo[clave] = []
+            orden_grupos.append(clave)
+        por_grupo[clave].append((numero, fila, momento, lectura))
+
+    usados = set(tabla.nombres())
+    nombre_consumo = _nombre_libre("consumo del periodo", usados)
+    usados.add(nombre_consumo)
+    nombre_dias = _nombre_libre("días del periodo", usados)
+    usados.add(nombre_dias)
+    nombre_por_dia = _nombre_libre("consumo por día", usados)
+    usados.add(nombre_por_dia)
+    nombre_estado = _nombre_libre("estado de la lectura", usados)
+    columnas = tabla.columnas + (
+        Columna(nombre_consumo, "numero"),
+        Columna(nombre_dias, "numero"),
+        Columna(nombre_por_dia, "numero"),
+        Columna(nombre_estado, "texto"),
+    )
+    filas: list[dict] = []
+    periodos = reinicios = vueltas = huecos = mismo_dia = 0
+    total_consumo = Decimal(0)
+    for clave in orden_grupos:
+        serie = sorted(por_grupo[clave], key=lambda item: (item[2], item[0]))
+        anterior: tuple[datetime, Decimal] | None = None
+        for numero, fila, momento, lectura in serie:
+            nueva = dict(fila)
+            if anterior is None:
+                nueva[nombre_consumo] = None
+                nueva[nombre_dias] = None
+                nueva[nombre_por_dia] = None
+                nueva[nombre_estado] = "primera lectura"
+                filas.append(nueva)
+                anterior = (momento, lectura)
+                continue
+            momento_ant, lectura_ant = anterior
+            dias = Decimal(str((momento - momento_ant).total_seconds())) / Decimal(86400)
+            if lectura < lectura_ant and si_baja == "error":
+                errores.append(
+                    (
+                        numero,
+                        FilaError(
+                            dict(fila),
+                            (lectura_nombre,),
+                            f"La lectura baja de {_numero_sin_ceros(lectura_ant)} a "
+                            f"{_numero_sin_ceros(lectura)} en «{lectura_nombre}»: un "
+                            "contador no baja solo. Si se cambió el contador o dio "
+                            "la vuelta a sus dígitos, dilo en la opción del paso; "
+                            "si no, corrige la lectura.",
+                        ),
+                    )
+                )
+                continue
+            if lectura < lectura_ant and si_baja == "reinicio":
+                consumo = lectura
+                estado = "reinicio de contador"
+                reinicios += 1
+            elif lectura < lectura_ant and si_baja == "vuelta":
+                assert tope is not None
+                if lectura_ant > tope or lectura > tope:
+                    errores.append(
+                        (
+                            numero,
+                            FilaError(
+                                dict(fila),
+                                (lectura_nombre,),
+                                f"La lectura supera el tope declarado "
+                                f"({_numero_sin_ceros(tope)}): revisa el tope del "
+                                "contador, porque así la vuelta no cuadra.",
+                            ),
+                        )
+                    )
+                    continue
+                # Paso por el cero: un dígito más que el tope (99999 -> 100000).
+                paso = Decimal(1)
+                while paso <= tope:
+                    paso *= 10
+                consumo = (paso - lectura_ant) + lectura
+                estado = "vuelta de contador"
+                vueltas += 1
+            else:
+                consumo = lectura - lectura_ant
+                estado = "normal"
+            periodos += 1
+            total_consumo += consumo
+            if dias > 45:
+                huecos += 1
+            if dias == 0:
+                mismo_dia += 1
+            nueva[nombre_consumo] = _salida_serie(consumo)
+            nueva[nombre_dias] = _salida_serie(dias)
+            nueva[nombre_por_dia] = (
+                _salida_serie(consumo / dias, redondear=True) if dias > 0 else None
+            )
+            nueva[nombre_estado] = estado
+            filas.append(nueva)
+            anterior = (momento, lectura)
+
+    avisos = [
+        f"Consumo entre lecturas: {periodos} "
+        f"{'periodo' if periodos == 1 else 'periodos'} en "
+        f"{len(orden_grupos)} {'contador' if len(orden_grupos) == 1 else 'contadores'}, "
+        f"consumo total {_numero_sin_ceros(total_consumo)} según "
+        f"«{lectura_nombre}»; la primera lectura de cada contador no "
+        "tiene consumo, no se ha inventado desde cero."
+    ]
+    if reinicios:
+        avisos.append(
+            f"{reinicios} reinicio(s) de contador declarados: "
+            "el consumo de ese periodo es la lectura nueva entera."
+        )
+    if vueltas:
+        avisos.append(
+            f"{vueltas} vuelta(s) de contador declaradas con tope "
+            f"{_numero_sin_ceros(tope)}: consumo calculado pasando por cero."
+        )
+    if huecos:
+        avisos.append(
+            f"{huecos} periodo(s) de más de 45 días: posible hueco "
+            "de lecturas; quedan con sus días reales, sin inventar filas."
+        )
+    if mismo_dia:
+        avisos.append(
+            f"{mismo_dia} periodo(s) de 0 días (dos lecturas el mismo "
+            "momento): consumo por día vacío, no se divide entre cero."
+        )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han entrado "
+            "en la serie."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -10150,6 +10519,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "comparar_cantidades": _comparar_cantidades,
     "convertir_unidades": _convertir_unidades,
     "vencimientos_caducidades": _vencimientos_caducidades,
+    "consumo_entre_lecturas": _consumo_entre_lecturas,
 }
 
 

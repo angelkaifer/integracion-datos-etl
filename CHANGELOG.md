@@ -5,6 +5,18 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.26] - 2026-12-12
+
+### Añadido
+
+- **Consumo entre lecturas.** Paso nuevo en Operaciones (menú 47)
+  para contadores acumulados (luz, agua, gas): ordena cada
+  contador por fecha y añade consumo del periodo, días, consumo
+  por día y estado. La primera lectura no tiene consumo. Lectura
+  que baja va a error con motivo salvo reinicio o vuelta de
+  dígitos declarados (con tope); huecos de más de 45 días
+  contados en el aviso, sin inventar filas.
+
 ## [0.10.25] - 2026-12-12
 
 ### Añadido
