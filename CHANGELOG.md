@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.20] - 2026-12-12
+
+### Añadido
+
+- **«Quedarse con la última fila de cada grupo».** Paso nuevo en
+  Operaciones (menú de 42 a 43), buscable por «último registro»,
+  «último de cada», «más reciente» o «una fila por grupo». Grupo de
+  una o varias columnas (vacío: toda la tabla es un grupo), orden
+  por fecha, fecha con hora, hora, número, porcentaje o duración, y
+  modo última (valor más alto) o primera (más bajo). Si varias
+  filas empatan en el valor ganador, por defecto se conservan todas
+  las empatadas y el aviso lo cuenta: nunca se elige una en
+  silencio. Quedarse con la primera o la última que llegó es
+  elección expresa y también queda dicha en el aviso. Las filas
+  que no ganan se cuentan como descartadas; fila sin grupo o sin
+  valor válido en la columna de orden va a la salida de error con
+  su motivo y no compite. La salida conserva el orden de llegada
+  de las filas que se quedan.
+
 ## [0.10.19] - 2026-12-12
 
 ### Cambiado

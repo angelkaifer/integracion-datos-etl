@@ -1915,6 +1915,83 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "ultima_fila_grupo",
+        "Operaciones",
+        "Quedarse con la última fila de cada grupo",
+        "Deja una fila por grupo: la de fecha o número más alto "
+        "(la última) o más bajo (la primera), según elijas. Por "
+        "ejemplo, el último pedido de cada cliente o la foto más "
+        "reciente de cada centro. El grupo puede ser una o varias "
+        "columnas; vacío, toda la tabla es un solo grupo. Si dos o "
+        "más filas empatan en el valor elegido, por defecto se "
+        "conservan todas las empatadas y el aviso lo dice: nunca se "
+        "elige una en silencio. Si prefieres una sola, puedes decir "
+        "que se quede la primera o la última que llegó, y también "
+        "quedará dicho en el aviso. Las filas que no se quedan se "
+        "cuentan como descartadas; fila sin grupo o sin fecha o "
+        "número válido en la columna de orden va a la salida de "
+        "error con su motivo y no compite. La salida conserva el "
+        "orden en que llegaron las filas que se quedan.",
+        "Pedidos de Ana en enero, marzo y febrero: se queda el de marzo.",
+        "⤓",
+        1,
+        [
+            _parametro(
+                "columnas_grupo",
+                "Una fila para cada valor de…",
+                "columnas",
+                opcional=True,
+                ayuda="Por ejemplo el cliente o el centro. Puedes "
+                "marcar varias columnas: el grupo es la combinación. "
+                "Vacío: toda la tabla es un solo grupo y se queda "
+                "una sola fila (o las empatadas).",
+            ),
+            _parametro(
+                "columna_orden",
+                "Columna que dice cuál es la última",
+                "columna",
+                tipos_columna=[
+                    "fecha",
+                    "fecha_hora",
+                    "hora",
+                    "entero",
+                    "numero",
+                    "porcentaje",
+                    "duracion",
+                ],
+                ayuda="La fecha del pedido, el número de versión, "
+                "la hora… Se comparan los valores de esta columna "
+                "dentro de cada grupo.",
+            ),
+            _parametro(
+                "modo",
+                "Qué fila se queda",
+                "seleccion",
+                opciones=_opciones(
+                    ("ultima", "la última (fecha o número más alto)"),
+                    ("primera", "la primera (fecha o número más bajo)"),
+                ),
+                por_defecto="ultima",
+            ),
+            _parametro(
+                "empates",
+                "Si varias filas empatan",
+                "seleccion",
+                opciones=_opciones(
+                    ("conservar", "conservar todas las empatadas"),
+                    ("primera_llegada", "quedarse con la primera que llegó"),
+                    ("ultima_llegada", "quedarse con la última que llegó"),
+                ),
+                por_defecto="conservar",
+                ayuda="Conservar es lo seguro: si dos pedidos del "
+                "mismo cliente son del mismo día y nada dice cuál "
+                "manda, se quedan los dos y el aviso lo cuenta. "
+                "Elegir por llegada solo si en tus datos la llegada "
+                "significa algo.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2123,6 +2200,7 @@ _SUBGRUPOS: dict[str, str] = {
     "detectar_solapes": "Resumir",
     "repartir_total": "Resumir",
     "acumulado_media_movil": "Resumir",
+    "ultima_fila_grupo": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2356,6 +2434,21 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "serie temporal",
         "rolling",
         "running total",
+    ),
+    "ultima_fila_grupo": (
+        "ultima fila",
+        "ultimo registro",
+        "ultimo por grupo",
+        "ultimo de cada",
+        "primera fila",
+        "primer registro",
+        "mas reciente",
+        "foto mas reciente",
+        "ultimo pedido",
+        "una fila por grupo",
+        "una por cliente",
+        "quedarse con la ultima",
+        "latest per group",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -8960,6 +9053,176 @@ def _acumulado_media_movil(parametros: dict, entradas: list[Tabla]) -> Resultado
     )
 
 
+def _ultima_fila_grupo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Quedarse con la última fila de cada grupo»: una por grupo.
+
+    Dentro de cada grupo gana el valor más alto de la columna de
+    orden (modo «ultima») o el más bajo (modo «primera»): fecha,
+    fecha con hora, hora, número, porcentaje o duración. Si varias
+    filas empatan en el valor ganador, el parámetro ``empates``
+    decide a la vista: «conservar» (por defecto) se queda con todas
+    las empatadas, «primera_llegada» o «ultima_llegada» se queda con
+    una según el orden en que llegaron; en los tres casos el aviso
+    cuenta los grupos con empate. Nunca se elige una empatada en
+    silencio. Fila sin grupo (con grupo elegido) o sin valor válido
+    en la columna de orden va a error con su motivo y no compite.
+    Las filas válidas que no ganan se cuentan en ``descartadas`` y
+    la salida conserva el orden de llegada de las que se quedan.
+    """
+    tabla = entradas[0]
+    grupos = _lista_columnas(tabla, parametros.get("columnas_grupo"), "columnas de grupo")
+    columna_orden = _columna_existente(
+        tabla, parametros.get("columna_orden"), "columna que dice cuál es la última"
+    )
+    orden_nombre = columna_orden.nombre
+    if orden_nombre in grupos:
+        raise ValueError(
+            f"«{orden_nombre}» no puede ser a la vez grupo y orden: "
+            "el grupo dice de quién es la fila (el cliente) y el "
+            "orden dice cuál manda (la fecha o el número)."
+        )
+    modo = parametros.get("modo") or "ultima"
+    if modo not in ("ultima", "primera"):
+        raise ValueError(
+            "Elige qué fila se queda: la última (fecha o número más "
+            "alto) o la primera (fecha o número más bajo)."
+        )
+    empates = parametros.get("empates") or "conservar"
+    if empates not in ("conservar", "primera_llegada", "ultima_llegada"):
+        raise ValueError(
+            "Elige qué hacer si varias filas empatan: conservar "
+            "todas las empatadas, quedarse con la primera que llegó "
+            "o con la última que llegó."
+        )
+
+    errores: list[tuple[int, FilaError]] = []
+    # grupo -> [(nº llegada, fila, clave de orden)] en orden de llegada.
+    por_grupo: dict[tuple, list[tuple[int, dict, tuple]]] = {}
+    validas = 0
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if grupos and any(es_vacio(fila.get(nombre)) for nombre in grupos):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(n for n in grupos if es_vacio(fila.get(n))),
+                        "El grupo está vacío: sin saber de quién es "
+                        "esta fila no se sabe contra cuáles compite "
+                        "por ser la última de su grupo.",
+                    ),
+                )
+            )
+            continue
+        crudo = fila.get(orden_nombre)
+        if es_vacio(crudo):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (orden_nombre,),
+                        f"«{orden_nombre}» está vacío: sin fecha ni "
+                        "número no se sabe si esta fila es la última "
+                        "de su grupo, así que no compite.",
+                    ),
+                )
+            )
+            continue
+        try:
+            convertir(crudo, columna_orden.tipo)  # type: ignore[arg-type]
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (orden_nombre,),
+                        f"«{crudo}» no es un valor válido en "
+                        f"«{orden_nombre}»: para decidir cuál es la "
+                        "última de su grupo hace falta una fecha o "
+                        "un número que se pueda comparar.",
+                    ),
+                )
+            )
+            continue
+        validas += 1
+        clave = tuple(_clave_historico(fila.get(nombre)) for nombre in grupos)
+        por_grupo.setdefault(clave, []).append(
+            (numero, dict(fila), _clave_orden(crudo, columna_orden.tipo))
+        )
+
+    quedan: list[tuple[int, dict]] = []
+    grupos_con_empate = 0
+    filas_empatadas = 0
+    for miembros in por_grupo.values():
+        claves = [miembro[2] for miembro in miembros]
+        ganadora = max(claves) if modo == "ultima" else min(claves)
+        empatadas = [miembro for miembro in miembros if miembro[2] == ganadora]
+        if len(empatadas) > 1:
+            grupos_con_empate += 1
+            filas_empatadas += len(empatadas)
+        if empates == "conservar" or len(empatadas) == 1:
+            elegidas = empatadas
+        elif empates == "primera_llegada":
+            elegidas = [empatadas[0]]
+        else:
+            elegidas = [empatadas[-1]]
+        quedan.extend((numero, fila) for numero, fila, _clave in elegidas)
+
+    quedan.sort(key=lambda item: item[0])
+    filas = [fila for _numero, fila in quedan]
+    descartadas = validas - len(filas)
+    cual = "última" if modo == "ultima" else "primera"
+    avisos = [
+        f"Se ha quedado la {cual} fila de cada grupo según "
+        f"«{orden_nombre}»: {len(filas)} "
+        f"{'fila' if len(filas) == 1 else 'filas'} en "
+        f"{len(por_grupo)} {'grupo' if len(por_grupo) == 1 else 'grupos'}"
+        + (
+            f" y {descartadas} "
+            f"{'descartada' if descartadas == 1 else 'descartadas'} "
+            "por no ser la elegida de su grupo."
+            if descartadas
+            else ", sin descartar ninguna."
+        )
+    ]
+    if grupos_con_empate:
+        if empates == "conservar":
+            avisos.append(
+                f"Empate en {grupos_con_empate} "
+                f"{'grupo' if grupos_con_empate == 1 else 'grupos'}: "
+                f"{filas_empatadas} filas comparten el valor "
+                f"{'más alto' if modo == 'ultima' else 'más bajo'} "
+                f"de «{orden_nombre}» y se han conservado todas, "
+                "porque nada dice cuál manda. Si solo debe quedar "
+                "una, elige en «Si varias filas empatan» quedarse "
+                "con la primera o la última que llegó."
+            )
+        else:
+            llegada = "primera" if empates == "primera_llegada" else "última"
+            avisos.append(
+                f"Empate en {grupos_con_empate} "
+                f"{'grupo' if grupos_con_empate == 1 else 'grupos'}: "
+                f"{filas_empatadas} filas compartían el valor "
+                f"{'más alto' if modo == 'ultima' else 'más bajo'} "
+                f"de «{orden_nombre}» y, como elegiste, se ha "
+                f"quedado la {llegada} que llegó de cada grupo."
+            )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han competido "
+            "por ser la elegida de su grupo."
+        )
+    return particionar(
+        tabla.con_filas(filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+        descartadas=descartadas,
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -9018,6 +9281,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "detectar_solapes": _detectar_solapes,
     "repartir_total": _repartir_total,
     "acumulado_media_movil": _acumulado_media_movil,
+    "ultima_fila_grupo": _ultima_fila_grupo,
 }
 
 
