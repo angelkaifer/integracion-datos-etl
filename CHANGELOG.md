@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.16] - 2026-12-12
+
+### Corregido
+
+- **Extra «parquet» probado de verdad (pyarrow 26.0.1) y duración
+  externa legible.** Parquet, Feather y ORC se han probado con el extra
+  instalado en un entorno desechable, sin tocar la instalación base:
+  ida y vuelta de los tres formatos y subida/descarga en la app con
+  fecha, importe, porcentaje, duración y vacíos. Al hacerlo apareció
+  un fallo: una columna de duración de un Parquet/Feather externo
+  (tipo duration de Arrow) llegaba como texto JSON entrecomillado
+  («"7:30:00"», «"1 day, 6:15:00"»), ilegible para el tipo duración.
+  Ahora llega «7:30» y «30:15» —con signo si es negativa y segundos si
+  los hay— y un UUID llega como su texto sin comillas. ORC no admite
+  el tipo duration en pyarrow; la salida ORC propia ya salía como
+  número de minutos y no cambia.
+
 ## [0.10.15] - 2026-12-12
 
 ### Añadido

@@ -13,7 +13,10 @@ import io
 import json
 import sqlite3
 import struct
+import uuid
 import zipfile
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -590,6 +593,91 @@ def test_parquet_feather_orc_ida_y_vuelta_con_extra() -> None:
         _c, filas = leer_archivo(f"salida.{extension}", escritor(_tabla()))
         assert filas[0]["importe"] == "120.5"  # columna con misfit: texto
         assert filas[1]["importe"] == "NO ES NUMERO"
+
+    # Tabla tipada: fecha texto ISO, dinero/porcentaje/duración número
+    # (duración en minutos, porcentaje en puntos) y vacíos como None.
+    tipada = Tabla(
+        columnas=(
+            Columna("fecha", "fecha"),
+            Columna("importe", "numero"),
+            Columna("margen", "porcentaje"),
+            Columna("jornada", "duracion"),
+            Columna("notas", "texto"),
+        ),
+        filas=(
+            {
+                "fecha": "2026-12-01",
+                "importe": 120.50,
+                "margen": 28.5,
+                "jornada": 450,
+                "notas": None,
+            },
+            {
+                "fecha": None,
+                "importe": None,
+                "margen": None,
+                "jornada": None,
+                "notas": "",
+            },
+        ),
+    )
+    for escritor, extension in (
+        (escribir_parquet, "parquet"),
+        (escribir_feather, "feather"),
+        (escribir_orc, "orc"),
+    ):
+        _c, filas = leer_archivo(f"salida.{extension}", escritor(tipada))
+        assert filas[0] == {
+            "fecha": "2026-12-01",
+            "importe": 120.5,
+            "margen": 28.5,
+            "jornada": 450.0,
+            "notas": None,
+        }
+        assert filas[1]["importe"] is None
+        assert filas[1]["notas"] == ""
+
+    # Archivo externo con tipos Arrow ricos: fecha/momento ISO, decimal
+    # exacto como texto y duración como «H:MM» (ORC no admite duration).
+    import pyarrow as pa
+    import pyarrow.feather as feather
+    import pyarrow.parquet as pq
+
+    externa = pa.table(
+        {
+            "fecha": pa.array([date(2026, 12, 1)], type=pa.date32()),
+            "momento": pa.array([datetime(2026, 12, 1, 7, 30)], type=pa.timestamp("us")),
+            "importe": pa.array([Decimal("1234.56")], type=pa.decimal128(12, 2)),
+            "jornada": pa.array([timedelta(hours=30, minutes=15)], type=pa.duration("us")),
+        }
+    )
+    for extension, escribir in (
+        ("parquet", pq.write_table),
+        ("feather", feather.write_feather),
+    ):
+        destino = io.BytesIO()
+        escribir(externa, destino)
+        _c, filas = leer_archivo(f"externo.{extension}", destino.getvalue())
+        assert filas == [
+            {
+                "fecha": "2026-12-01",
+                "momento": "2026-12-01T07:30:00",
+                "importe": "1234.56",
+                "jornada": "30:15",
+            }
+        ]
+
+
+def test_valor_celda_duracion_y_uuid_sin_comillas() -> None:
+    """Duration de Arrow llega «H:MM» legible, no JSON entrecomillado."""
+    from etlmaster.formatos import _valor_celda
+
+    assert _valor_celda(timedelta(hours=7, minutes=30)) == "7:30"
+    assert _valor_celda(timedelta(hours=30, minutes=15)) == "30:15"
+    assert _valor_celda(timedelta(minutes=-90)) == "-1:30"
+    assert _valor_celda(timedelta(seconds=90)) == "0:01:30"
+    assert _valor_celda(timedelta(microseconds=-500_000)) == "-0:00:00.5"
+    assert _valor_celda(uuid.UUID(int=1)) == "00000000-0000-0000-0000-000000000001"
 
 
 def test_formato_no_admitido_lista_real_en_llano() -> None:

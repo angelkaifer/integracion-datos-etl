@@ -35,11 +35,12 @@ import re
 import sqlite3
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 if TYPE_CHECKING:
     from etlmaster.dominio import Tabla
@@ -199,8 +200,12 @@ def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
     """Deja un valor de cualquier formato como valor de celda en bruto.
 
     Escalar (texto, entero, decimal, sí/no, vacío) tal cual. Fecha, hora y
-    fecha-hora como texto ISO; un decimal exacto (``Decimal``) como texto
-    sin perder precisión; binario como texto si es UTF-8 válido y si no en
+    fecha-hora como texto ISO; una duración (``timedelta``, tipo duration
+    de Arrow) como «H:MM» —«30:15» si pasa de un día, «-1:30» si es
+    negativa y con segundos si los hay—, que es como la lee el tipo
+    duración; un decimal exacto (``Decimal``) como texto sin perder
+    precisión; un UUID como su texto, sin comillas; binario como texto si
+    es UTF-8 válido y si no en
     hexadecimal con prefijo ``0x`` (se cuenta en ``avisos_contador`` para
     avisar); objeto o lista anidados como texto JSON (también contado).
     """
@@ -208,7 +213,21 @@ def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
         return valor
     if isinstance(valor, (datetime, date, time)):
         return valor.isoformat()
-    if isinstance(valor, Decimal):
+    if isinstance(valor, timedelta):
+        # Sin esto caía al JSON con default=str y llegaba «"7:30:00"»
+        # entrecomillado (o «"1 day, 6:15:00"»), ilegible como duración.
+        signo = "-" if valor < timedelta(0) else ""
+        total_us = abs((valor.days * 86_400 + valor.seconds) * 1_000_000 + valor.microseconds)
+        horas, resto_us = divmod(total_us, 3_600_000_000)
+        minutos, resto_us = divmod(resto_us, 60_000_000)
+        segundos, microsegundos = divmod(resto_us, 1_000_000)
+        texto = f"{signo}{horas}:{minutos:02d}"
+        if segundos or microsegundos:
+            texto += f":{segundos:02d}"
+            if microsegundos:
+                texto += "." + f"{microsegundos:06d}".rstrip("0")
+        return texto
+    if isinstance(valor, (Decimal, UUID)):
         return str(valor)
     if isinstance(valor, (bytes, bytearray, memoryview)):
         crudo = bytes(valor)
