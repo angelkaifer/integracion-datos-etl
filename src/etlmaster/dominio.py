@@ -36,7 +36,51 @@ __all__ = [
     "Tabla",
 ]
 
-TIPOS_ARCHIVO = ("csv", "json", "xlsx")
+# Formatos de archivo que se pueden subir como fuente (0.9.2); el .gz
+# sobre texto se guarda con su extensión compuesta («csv.gz»).
+_FORMATOS_TEXTO_GZ = (
+    "csv",
+    "tsv",
+    "txt",
+    "dat",
+    "json",
+    "jsonl",
+    "ndjson",
+    "xml",
+    "yaml",
+    "yml",
+    "html",
+    "htm",
+)
+TIPOS_ARCHIVO = (
+    "csv",
+    "tsv",
+    "txt",
+    "dat",
+    "json",
+    "jsonl",
+    "ndjson",
+    "xml",
+    "xlsx",
+    "xlsm",
+    "xls",
+    "ods",
+    "yaml",
+    "yml",
+    "html",
+    "htm",
+    "avro",
+    "sqlite",
+    "db",
+    "sqlite3",
+    "zip",
+    "parquet",
+    "feather",
+    "arrow",
+    "orc",
+    "gz",
+    *(f"{formato}.gz" for formato in _FORMATOS_TEXTO_GZ),
+)
 TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets")
 # Qué hacer con las filas cuyos valores no encajan en el tipo de su
 # columna al llegar a una salida: sin decidir todavía (se omiten, como
@@ -195,7 +239,7 @@ class Fuente:
             id: identificador único.
             proyecto_id: proyecto al que pertenece.
             nombre: nombre del archivo.
-            tipo_archivo: ``csv``, ``json`` o ``xlsx``.
+            tipo_archivo: extensión del archivo subido (ver ``TIPOS_ARCHIVO``).
             huella_sha256: huella del contenido, para detectar duplicados.
             columnas: columnas con su tipo detectado (solo avisa).
             creado_en: marca de tiempo UTC con zona horaria.
@@ -250,7 +294,7 @@ class Fuente:
 
     @property
     def tipo_archivo(self) -> str:
-        """Tipo de archivo: csv, json o xlsx."""
+        """Tipo de archivo: extensión admitida (ver ``TIPOS_ARCHIVO``)."""
         return self._tipo_archivo
 
     @tipo_archivo.setter

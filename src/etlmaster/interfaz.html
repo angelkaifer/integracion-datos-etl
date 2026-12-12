@@ -313,11 +313,51 @@ details.seccion-proyectos>summary{font-size:1.1rem;color:var(--titulo)}
 .zona-carga .icono-subida svg{width:26px;height:26px}
 .zona-carga h2{margin:.2rem 0 .3rem}
 .zona-carga .o-separador{color:var(--tinta-suave);margin:.55rem 0}
-.zona-carga .formatos-carga{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;
-  margin:.9rem 0 .5rem}
+.zona-carga .formatos-carga{display:flex;flex-wrap:wrap;gap:.6rem;
+  justify-content:center;margin:1.1rem 0 .5rem}
+/* Variante A: nombre amable manda y la extensión va subordinada debajo,
+   en gris pequeño monoespaciado; nunca nombre y extensión en la misma línea.
+   Tarjetas no interactivas: solo orientan. En estrecho, dos filas. */
+.tarjeta-formato{flex:0 1 104px;min-width:84px;background:var(--superficie);
+  border:1px solid var(--linea);border-radius:12px;padding:.7rem .35rem .6rem;
+  text-align:center}
+.tarjeta-formato .icono-formato{display:inline-flex;line-height:0}
+.tarjeta-formato .icono-formato svg{width:38px;height:46px}
+.tarjeta-formato .nombre-formato{display:block;font-weight:600;color:var(--tinta);
+  margin-top:.45rem;overflow-wrap:anywhere}
+.tarjeta-formato .extensiones-formato{display:block;color:var(--tinta-suave);
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.72rem;
+  line-height:1.4;margin-top:.1rem}
+.tarjeta-formato .extensiones-formato span{display:block}
+.zona-carga .formatos-resto{color:var(--tinta-suave);font-size:.9rem;
+  max-width:580px;margin:.35rem auto 0}
 .chip-formato{background:var(--superficie);color:var(--chip-texto);
   border:1px solid var(--linea);border-radius:999px;padding:.15rem .7rem;
   font-size:.86rem;font-weight:600}
+/* Extensión subordinada en botones de descarga (tras el nombre amable,
+   más pequeña y monoespaciada, sin competir con él). */
+.extension-formato{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-size:.72em;font-weight:400;opacity:.8}
+/* Diálogo de elección (ZIP, SQLite, clave JSON): opciones como botones. */
+.lista-eleccion{display:grid;gap:.5rem;margin:.8rem 0}
+.lista-eleccion .opcion-eleccion{justify-content:flex-start;text-align:left;
+  overflow-wrap:anywhere;white-space:normal;font-weight:600}
+/* Diálogo de ancho fijo: líneas en monoespaciado con regla de posiciones. */
+#dialogo-ancho-fijo{max-width:880px}
+.ancho-lineas-envoltura{overflow:auto;border:1px solid var(--linea);
+  border-radius:var(--radio-control);background:var(--fila-alt);
+  padding:.6rem .8rem;margin:.6rem 0}
+.ancho-lineas-envoltura pre{margin:0;font-family:ui-monospace,SFMono-Regular,
+  Consolas,monospace;font-size:.88rem;line-height:1.5;color:var(--tinta)}
+.ancho-lineas-envoltura .regla-posiciones{color:var(--tinta-suave)}
+table.tabla-ancho{width:100%;border-collapse:collapse;margin:.4rem 0}
+table.tabla-ancho th{text-align:left;padding:.35rem .4rem;color:var(--tinta-suave)}
+table.tabla-ancho td{padding:.3rem .4rem;border-top:1px solid var(--linea);
+  vertical-align:middle}
+table.tabla-ancho input{width:100%}
+table.tabla-ancho td.posicion{width:110px}
+table.tabla-ancho td.quitar{width:52px}
+#ancho-previa{margin-top:.4rem}
 .zona-carga .frase-carga{color:var(--tinta-suave);margin:.4rem 0 0}
 .input-oculto{position:absolute;width:1px;height:1px;overflow:hidden;
   clip-path:inset(50%);white-space:nowrap}
@@ -983,7 +1023,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <p class="subtitulo-llegada">Trae tus datos tal cual vienen, desde donde estén.
       El trabajo se hace después, en el lienzo.</p>
     <div class="mesa-llegada">
@@ -994,13 +1034,30 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <button type="button" class="boton" id="boton-seleccionar-archivo"
           aria-describedby="frase-zona-carga">Seleccionar archivo</button>
         <input type="file" id="archivo-subida" class="input-oculto"
-          accept=".csv,.json,.xlsx" tabindex="-1"
+          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc" tabindex="-1"
           aria-label="Seleccionar archivo para cargar">
-        <div class="formatos-carga" aria-label="Formatos que se pueden cargar">
-          <span class="chip-formato">CSV</span>
-          <span class="chip-formato">JSON</span>
-          <span class="chip-formato">Excel .xlsx</span>
+        <!-- Orientación visual (Variante A): no interactiva y oculta al
+             lector de pantalla, que recibe la lista completa debajo. -->
+        <div class="formatos-carga" aria-hidden="true">
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#1d7a4f"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M16 20l8 11M24 20l-8 11" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/></svg></span><span class="nombre-formato">Excel</span><span class="extensiones-formato"><span>.xlsx</span><span>.xls · .xlsm</span></span></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#0e7490"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 21h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 26h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 31h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">CSV</span><span class="extensiones-formato"><span>.csv</span></span></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#b45309"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700">{ }</text></svg></span><span class="nombre-formato">JSON</span><span class="extensiones-formato"><span>.json</span><span>.jsonl</span></span></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#2563eb"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><rect x="14" y="19" width="12" height="13" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M14 23.5h12M14 28h12M18 19v13M22 19v13" stroke="#ffffff" stroke-width="1.6"/></svg></span><span class="nombre-formato">LibreOffice</span><span class="extensiones-formato"><span>.ods</span></span></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#5d6b76"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 20h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 24.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 29h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 33.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">Texto</span><span class="extensiones-formato"><span>.txt · .tsv</span></span></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#7c3aed"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">&lt;/&gt;</text></svg></span><span class="nombre-formato">XML</span><span class="extensiones-formato"><span>.xml</span></span></div>
         </div>
+        <p class="solo-lector">Formatos que se pueden cargar: Excel
+          (.xlsx, .xls y .xlsm), CSV (.csv), JSON (.json, .jsonl y
+          .ndjson), LibreOffice (.ods), texto (.txt y .tsv), XML (.xml),
+          YAML (.yaml y .yml), HTML con tablas (.html y .htm), Avro
+          (.avro), SQLite (.sqlite, .db y .sqlite3), archivos comprimidos
+          ZIP (.zip) y .gz, texto de ancho fijo (.dat) y, con un extra
+          opcional instalado, Parquet (.parquet), Feather (.feather y
+          .arrow) y ORC (.orc).</p>
+        <p class="formatos-resto">También admitimos YAML, HTML con tablas,
+          Avro, SQLite, archivos comprimidos ZIP y .gz y texto de ancho
+          fijo (.dat). Parquet, Feather y ORC necesitan un extra opcional
+          instalado.</p>
         <p class="frase-carga" id="frase-zona-carga">Se carga tal cual viene, con
           todas sus filas. Aquí no se limpia nada.</p>
         <div class="estado-carga" id="estado-carga" hidden>
@@ -1106,8 +1163,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </form>
       </details>
       <details class="tarjeta fuente-tarjeta">
-        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg></span><span class="textos-fuente"><h3>Dirección web de un archivo</h3><span class="descripcion-fuente">Un enlace directo a un CSV o JSON publicado.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Dirección web de un archivo" data-ayuda-texto="Pega el enlace directo a un CSV o JSON publicado en internet y se descarga tal cual, con todas sus filas." aria-label="Ayuda: Dirección web de un archivo">ⓘ</button>
+        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg></span><span class="textos-fuente"><h3>Dirección web de un archivo</h3><span class="descripcion-fuente">Un enlace directo a un archivo de texto publicado (CSV, JSON, texto, XML, YAML o HTML).</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Dirección web de un archivo" data-ayuda-texto="Pega el enlace directo a un archivo de texto publicado en internet (CSV, TSV, TXT, JSON, JSONL, XML, YAML o HTML con tablas) y se descarga tal cual, con todas sus filas. Por dirección web solo entran los formatos de texto; el resto se carga desde la zona de carga." aria-label="Ayuda: Dirección web de un archivo">ⓘ</button>
         <form id="formulario-url">
           <div class="campo">
             <label for="url-direccion">Dirección del archivo</label>
@@ -1270,6 +1327,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <h3>Descargar esta salida como</h3>
       <div class="mensaje" id="bloqueo-salida" role="status"></div>
       <div class="fila-botones" id="descargas-salida"></div>
+      <div class="mensaje" id="mensaje-descarga-salida" role="status"></div>
       <div id="apartadas-salida"></div>
       <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
@@ -1842,6 +1900,50 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
 </dialog>
 
+<dialog id="dialogo-eleccion" aria-labelledby="dialogo-eleccion-titulo"
+        aria-describedby="dialogo-eleccion-texto">
+  <h2 id="dialogo-eleccion-titulo">Elige qué cargar</h2>
+  <p class="suave" id="dialogo-eleccion-texto"></p>
+  <div class="lista-eleccion" id="eleccion-opciones" role="group"
+    aria-label="Opciones para cargar"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario" id="eleccion-cancelar">Cancelar</button>
+  </div>
+</dialog>
+
+<dialog id="dialogo-ancho-fijo" aria-labelledby="dialogo-ancho-titulo"
+        aria-describedby="dialogo-ancho-texto">
+  <h2 id="dialogo-ancho-titulo">Define las columnas del archivo</h2>
+  <p class="suave" id="dialogo-ancho-texto"></p>
+  <div class="ancho-lineas-envoltura" tabindex="0" role="region"
+    aria-label="Primeras líneas del archivo, tal cual vienen">
+    <pre id="ancho-lineas"></pre>
+  </div>
+  <table class="tabla-ancho">
+    <thead><tr>
+      <th scope="col">Nombre de la columna</th>
+      <th scope="col">Desde la posición</th>
+      <th scope="col">Hasta la posición</th>
+      <th scope="col"><span class="solo-lector">Acciones</span></th>
+    </tr></thead>
+    <tbody id="ancho-columnas"></tbody>
+  </table>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario" id="ancho-anadir">＋ Añadir columna</button>
+  </div>
+  <h3>Vista previa</h3>
+  <p class="suave">Así quedarán las primeras líneas con estas columnas.
+    Las posiciones cuentan desde 1 y los espacios de los extremos se
+    recortan al cargar.</p>
+  <div class="tabla-envoltura tabla-pequena" id="ancho-previa" tabindex="0"
+    role="region" aria-label="Vista previa de las columnas definidas"></div>
+  <p class="error-campo" id="ancho-error" aria-live="polite" hidden></p>
+  <div class="fila-botones">
+    <button type="button" class="boton" id="ancho-cargar">Cargar con estas columnas</button>
+    <button type="button" class="boton secundario" id="ancho-cancelar">Cancelar</button>
+  </div>
+</dialog>
+
 <dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
   <h2 id="dialogo-ayuda-titulo">Ayuda</h2>
   <p id="dialogo-ayuda-descripcion"></p>
@@ -2031,7 +2133,12 @@ async function api(ruta, opciones) {
     const texto = datos && (datos.detalle || datos.detail);
     const detalle = texto && typeof texto === "string" ? texto
       : "Algo ha fallado y no se ha guardado nada. Inténtalo de nuevo.";
-    throw new Error(detalle);
+    const error = new Error(detalle);
+    error.estadoHttp = respuesta.status;
+    /* 409 con elección: el servidor pide elegir (archivo del ZIP, tabla
+       SQLite, lista JSON o columnas de ancho fijo) antes de cargar. */
+    if (datos && datos.eleccion) error.eleccion = datos.eleccion;
+    throw error;
   }
   return datos;
 }
@@ -3112,7 +3219,7 @@ function pintarFuentes() {
       '»">Ver datos</button>' +
       (esArchivo
         ? '<label class="opcion-menu" role="menuitem" tabindex="-1">Volver a cargar' +
-          ' desde el archivo<input type="file" accept=".csv,.json,.xlsx" ' +
+          ' desde el archivo<input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc" ' +
           'class="solo-lector" aria-label="Volver a cargar la fuente «' +
           escapar(fuente.nombre) + '»" data-recargar="' +
           escapar(fuente.id) + '"></label>'
@@ -3157,12 +3264,19 @@ function pintarFuentes() {
       if (!entrada.files.length) return;
       cerrarMenusFuente();
       const fuenteId = entrada.dataset.recargar;
-      const datos = new FormData();
-      datos.append("archivo", entrada.files[0]);
+      const archivoRecarga = entrada.files[0];
+      mostrarEstadoCarga(archivoRecarga);
       try {
-        const recargada = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+        const recargada = await enviarArchivoConEleccion(
+          "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/fuentes/" + encodeURIComponent(fuenteId) + "/recargar",
-          { method: "POST", body: datos });
+          archivoRecarga);
+        if (!recargada) {
+          mensajeFuente(fuenteId,
+            "Recarga cancelada: no se ha cargado nada y la fuente queda como estaba.",
+            "aviso-msg");
+          return;
+        }
         await cargarLlegada();
         refrescarPanelSiEs("fuente", fuenteId);
         const avisosRecarga = [recargada.aviso_recarga, recargada.aviso_esquema]
@@ -3173,8 +3287,10 @@ function pintarFuentes() {
         mensajeFuente(fuenteId, texto, avisosRecarga ? "aviso-msg" : "exito");
       } catch (error) {
         mensajeFuente(fuenteId, error.message, "fallo");
+      } finally {
+        ocultarEstadoCarga();
+        entrada.value = "";
       }
-      entrada.value = "";
     }));
   zona.querySelectorAll("[data-eliminar-fuente]").forEach((boton) =>
     boton.addEventListener("click", async () => {
@@ -3208,30 +3324,363 @@ function mostrarEstadoCarga(archivo) {
   const nombre = archivo.name || "";
   const extension = nombre.includes(".")
     ? nombre.split(".").pop().toUpperCase() : "Archivo";
-  $("estado-carga-formato").textContent = extension === "XLSX" ? "Excel" : extension;
+  const nombresFormato = { XLSX: "Excel", XLS: "Excel", XLSM: "Excel",
+    ODS: "LibreOffice", TXT: "Texto", DAT: "Ancho fijo" };
+  $("estado-carga-formato").textContent = nombresFormato[extension] || extension;
   $("estado-carga-nombre").textContent = nombre;
   $("estado-carga-detalle").textContent =
     tamanoLegible(archivo.size) + " · cargando…";
   $("estado-carga").hidden = false;
 }
 function ocultarEstadoCarga() { $("estado-carga").hidden = true; }
+/* Formatos de entrada admitidos (0.9.2). La lista completa vive en el
+   accept de los selectores y en el texto para lector de pantalla; en
+   pantalla solo se orienta con las tarjetas de la Variante A. Los
+   formatos no admitidos no se anuncian en ningún texto. */
+const EXTENSIONES_ENTRADA = ["csv", "tsv", "txt", "json", "jsonl", "ndjson",
+  "xml", "xlsx", "xls", "xlsm", "ods", "yaml", "yml", "html", "htm", "gz",
+  "zip", "avro", "dat", "sqlite", "db", "sqlite3", "parquet", "feather",
+  "arrow", "orc"];
+const TEXTO_FORMATOS_ADMITIDOS =
+  "Admitimos Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, " +
+  "HTML con tablas, Avro, SQLite, archivos comprimidos ZIP y .gz y texto " +
+  "de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra " +
+  "opcional instalado.";
+function extensionAdmitida(nombre) {
+  const coincidencia = /\.([^.]+)$/.exec(String(nombre || "").trim());
+  return Boolean(coincidencia) &&
+    EXTENSIONES_ENTRADA.includes(coincidencia[1].toLowerCase());
+}
+/* Envío multipart del contrato: «archivo» y, si hace falta elegir,
+   «opciones» como JSON. Si el servidor responde 409 con «eleccion», se
+   muestra el diálogo y se reenvía el MISMO archivo con las opciones;
+   cancelar devuelve null y no se carga nada. Si la elección destapa otra
+   (p. ej. un ZIP que contiene una base SQLite), se pregunta otra vez y
+   las opciones se acumulan. */
+async function enviarArchivo(ruta, archivo, opciones) {
+  const datos = new FormData();
+  datos.append("archivo", archivo);
+  if (opciones && Object.keys(opciones).length) {
+    datos.append("opciones", JSON.stringify(opciones));
+  }
+  return api(ruta, { method: "POST", body: datos });
+}
+async function enviarArchivoConEleccion(ruta, archivo) {
+  let opciones = {};
+  for (;;) {
+    try {
+      return await enviarArchivo(ruta, archivo, opciones);
+    } catch (error) {
+      if (!error.eleccion) throw error;
+      const elegidas = await pedirEleccion(error.eleccion, archivo,
+        error.message);
+      if (!elegidas) return null;
+      opciones = Object.assign({}, opciones, elegidas);
+    }
+  }
+}
+const OPCION_POR_TIPO_ELECCION = {
+  zip: "archivo_zip", sqlite: "tabla_sqlite", clave_json: "clave_json",
+};
+const TITULO_POR_TIPO_ELECCION = {
+  zip: "Elige el archivo a cargar",
+  sqlite: "Elige la tabla a cargar",
+  clave_json: "Elige la lista a cargar",
+  ancho_fijo: "Define las columnas del archivo",
+};
+function pedirEleccion(eleccion, archivo, detalle) {
+  const focoPrevio = document.activeElement;
+  const promesa = eleccion.tipo === "ancho_fijo"
+    ? pedirColumnasAnchoFijo(eleccion, archivo, detalle)
+    : pedirOpcionEleccion(eleccion, archivo, detalle);
+  return promesa.finally(() => {
+    /* Retorno de foco a quien abrió el diálogo, si sigue en la página. */
+    if (focoPrevio && document.contains(focoPrevio) &&
+        typeof focoPrevio.focus === "function") focoPrevio.focus();
+  });
+}
+function pedirOpcionEleccion(eleccion, archivo, detalle) {
+  return new Promise((resolver) => {
+    const dialogo = $("dialogo-eleccion");
+    $("dialogo-eleccion-titulo").textContent = eleccion.titulo ||
+      TITULO_POR_TIPO_ELECCION[eleccion.tipo] || "Elige qué cargar";
+    $("dialogo-eleccion-texto").textContent = detalle ||
+      ("Elige qué quieres cargar de «" + (archivo.name || "el archivo") +
+       "»; se cargará tal cual, con todas sus filas.");
+    const zona = $("eleccion-opciones");
+    zona.innerHTML = "";
+    let resuelto = false;
+    const terminar = (valor) => {
+      if (resuelto) return;
+      resuelto = true;
+      dialogo.oncancel = null;
+      if (dialogo.open) dialogo.close();
+      resolver(valor);
+    };
+    for (const opcion of eleccion.opciones || []) {
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.className = "boton secundario opcion-eleccion";
+      boton.textContent = opcion;
+      boton.addEventListener("click", () => {
+        const clave = OPCION_POR_TIPO_ELECCION[eleccion.tipo];
+        terminar(clave ? { [clave]: opcion } : null);
+      });
+      zona.appendChild(boton);
+    }
+    $("eleccion-cancelar").onclick = () => terminar(null);
+    /* Escape cancela sin cargar nada (evento cancel del diálogo). */
+    dialogo.oncancel = () => terminar(null);
+    dialogo.showModal();
+    const primera = zona.querySelector("button");
+    if (primera) primera.focus();
+    else $("eleccion-cancelar").focus();
+  });
+}
+/* Ancho fijo: primeras líneas con regla de posiciones, tabla editable de
+   columnas (nombre, desde, hasta; 1-based inclusivo), vista previa en
+   vivo y validación en llano antes de enviar. */
+let contadorFilasAncho = 0;
+function columnasSugeridasAncho(lineas) {
+  const linea = (lineas || []).find((l) => String(l).trim()) || "";
+  const campos = [];
+  const patron = /[^ \t]+(?: [^ \t]+)*(?= {2,}|\t|$)/g;
+  let coincidencia;
+  while ((coincidencia = patron.exec(linea)) && campos.length < 12) {
+    campos.push({ nombre: "columna_" + (campos.length + 1),
+      desde: coincidencia.index + 1,
+      hasta: coincidencia.index + coincidencia[0].length });
+    if (!coincidencia[0].length) patron.lastIndex += 1;
+  }
+  if (campos.length > 1) return campos;
+  const longitud = Math.max(1, ...(lineas || []).map((l) => String(l).length));
+  return [{ nombre: "columna_1", desde: 1, hasta: longitud }];
+}
+function pedirColumnasAnchoFijo(eleccion, archivo, detalle) {
+  return new Promise((resolver) => {
+    const dialogo = $("dialogo-ancho-fijo");
+    const lineas = (eleccion.lineas || []).map((l) => String(l));
+    $("dialogo-ancho-titulo").textContent = eleccion.titulo ||
+      TITULO_POR_TIPO_ELECCION.ancho_fijo;
+    $("dialogo-ancho-texto").textContent = detalle ||
+      ("«" + (archivo.name || "El archivo") + "» es texto de ancho fijo: " +
+       "cada columna ocupa siempre las mismas posiciones. Define dónde " +
+       "empieza y termina cada una; la vista previa se actualiza al momento.");
+    /* Regla de posiciones (decenas y unidades) sobre las líneas tal cual. */
+    const longitud = Math.max(1, ...lineas.map((l) => l.length));
+    let decenas = "";
+    let unidades = "";
+    for (let i = 1; i <= longitud; i++) {
+      decenas += i % 10 === 0 ? String(Math.floor(i / 10) % 10) : " ";
+      unidades += String(i % 10);
+    }
+    const pre = $("ancho-lineas");
+    pre.innerHTML = "";
+    const regla = document.createElement("span");
+    regla.className = "regla-posiciones";
+    regla.setAttribute("aria-hidden", "true");
+    regla.textContent = decenas + "\n" + unidades + "\n";
+    pre.appendChild(regla);
+    pre.appendChild(document.createTextNode(lineas.join("\n")));
+    const cuerpo = $("ancho-columnas");
+    cuerpo.innerHTML = "";
+    let resuelto = false;
+    const terminar = (valor) => {
+      if (resuelto) return;
+      resuelto = true;
+      dialogo.oncancel = null;
+      if (dialogo.open) dialogo.close();
+      resolver(valor);
+    };
+    function filas() {
+      return Array.from(cuerpo.querySelectorAll("tr")).map((fila) => ({
+        nombre: fila.querySelector("[data-ancho-nombre]"),
+        desde: fila.querySelector("[data-ancho-desde]"),
+        hasta: fila.querySelector("[data-ancho-hasta]"),
+      }));
+    }
+    function renumerar() {
+      filas().forEach((fila, indice) => {
+        const n = indice + 1;
+        fila.nombre.setAttribute("aria-label", "Nombre de la columna " + n);
+        fila.desde.setAttribute("aria-label",
+          "Posición desde la que empieza la columna " + n);
+        fila.hasta.setAttribute("aria-label",
+          "Posición hasta la que llega la columna " + n);
+        const quitar = fila.nombre.closest("tr")
+          .querySelector("[data-ancho-quitar]");
+        quitar.setAttribute("aria-label", "Quitar la columna " + n);
+      });
+    }
+    function validar() {
+      const lista = filas();
+      const errores = [];
+      const columnas = [];
+      const nombres = new Set();
+      if (!lista.length) {
+        errores.push({ mensaje: "Añade al menos una columna para poder cargar.",
+          campo: $("ancho-anadir") });
+      }
+      lista.forEach((fila, indice) => {
+        const n = indice + 1;
+        const nombre = fila.nombre.value.trim();
+        const desde = Number(fila.desde.value);
+        const hasta = Number(fila.hasta.value);
+        if (!nombre) {
+          errores.push({ mensaje: "La columna " + n + " no tiene nombre: " +
+            "escribe uno, por ejemplo «cliente».", campo: fila.nombre });
+        } else if (nombres.has(nombre.toLowerCase())) {
+          errores.push({ mensaje: "El nombre «" + nombre + "» está repetido: " +
+            "cada columna necesita un nombre distinto.", campo: fila.nombre });
+        } else nombres.add(nombre.toLowerCase());
+        if (!Number.isInteger(desde) || desde < 1) {
+          errores.push({ mensaje: "La columna " + n + " debe empezar en una " +
+            "posición de 1 en adelante.", campo: fila.desde });
+        }
+        if (!Number.isInteger(hasta) || hasta < 1) {
+          errores.push({ mensaje: "La columna " + n + " debe terminar en una " +
+            "posición de 1 en adelante.", campo: fila.hasta });
+        }
+        if (Number.isInteger(desde) && Number.isInteger(hasta) &&
+            desde >= 1 && hasta >= 1 && desde > hasta) {
+          errores.push({ mensaje: "La columna " + n + " empieza en la posición " +
+            desde + " y termina en la " + hasta + ": la posición de inicio " +
+            "no puede ir después de la de fin.", campo: fila.hasta });
+        }
+        columnas.push({ nombre, desde, hasta });
+      });
+      const ordenadas = columnas
+        .map((columna, indice) => ({ columna, indice }))
+        .filter(({ columna }) => Number.isInteger(columna.desde) &&
+          Number.isInteger(columna.hasta) && columna.desde <= columna.hasta)
+        .sort((a, b) => a.columna.desde - b.columna.desde);
+      for (let i = 1; i < ordenadas.length; i++) {
+        const anterior = ordenadas[i - 1].columna;
+        const actual = ordenadas[i].columna;
+        if (actual.desde <= anterior.hasta) {
+          errores.push({ mensaje: "Las columnas «" +
+            (anterior.nombre || "sin nombre") + "» y «" +
+            (actual.nombre || "sin nombre") + "» se solapan: la segunda " +
+            "empieza en la posición " + actual.desde + " y la primera " +
+            "llega hasta la " + anterior.hasta + ".",
+            campo: lista[ordenadas[i].indice].desde });
+        }
+      }
+      return { columnas, errores };
+    }
+    function pintarPrevia() {
+      const { columnas } = validar();
+      const cabecera = columnas.map((c) =>
+        '<th scope="col">' + escapar(c.nombre || "(sin nombre)") + "</th>")
+        .join("");
+      const filasPrevia = lineas.map((linea) => "<tr>" + columnas.map((c) => {
+        const valida = Number.isInteger(c.desde) && Number.isInteger(c.hasta) &&
+          c.desde >= 1 && c.hasta >= c.desde;
+        const valor = valida ? linea.slice(c.desde - 1, c.hasta).trim() : "";
+        return "<td>" + escapar(valor || "—") + "</td>";
+      }).join("") + "</tr>").join("");
+      $("ancho-previa").innerHTML = columnas.length
+        ? '<table class="datos"><thead><tr>' + cabecera +
+          "</tr></thead><tbody>" + filasPrevia + "</tbody></table>"
+        : '<p class="suave">Añade una columna para ver la vista previa.</p>';
+    }
+    function alCambiar() {
+      const { errores } = validar();
+      const caja = $("ancho-error");
+      caja.hidden = !errores.length;
+      caja.textContent = errores.length ? errores[0].mensaje : "";
+      $("ancho-cargar").disabled = Boolean(errores.length);
+      pintarPrevia();
+    }
+    function anadirFila(columna) {
+      contadorFilasAncho += 1;
+      const id = "ancho-columna-" + contadorFilasAncho;
+      const fila = document.createElement("tr");
+      fila.innerHTML =
+        '<td><label class="solo-lector" for="' + id + '-nombre">Nombre</label>' +
+        '<input type="text" id="' + id + '-nombre" data-ancho-nombre value="' +
+        escapar(columna.nombre) + '"></td>' +
+        '<td class="posicion"><label class="solo-lector" for="' + id +
+        '-desde">Desde</label><input type="number" id="' + id +
+        '-desde" data-ancho-desde min="1" step="1" value="' +
+        escapar(columna.desde) + '"></td>' +
+        '<td class="posicion"><label class="solo-lector" for="' + id +
+        '-hasta">Hasta</label><input type="number" id="' + id +
+        '-hasta" data-ancho-hasta min="1" step="1" value="' +
+        escapar(columna.hasta) + '"></td>' +
+        '<td class="quitar"><button type="button" class="boton secundario" ' +
+        'data-ancho-quitar aria-label="Quitar esta columna">✕</button></td>';
+      cuerpo.appendChild(fila);
+      fila.querySelectorAll("input").forEach((campo) =>
+        campo.addEventListener("input", alCambiar));
+      fila.querySelector("[data-ancho-quitar]")
+        .addEventListener("click", () => {
+          fila.remove();
+          renumerar();
+          alCambiar();
+          const primera = cuerpo.querySelector("[data-ancho-nombre]");
+          (primera || $("ancho-anadir")).focus();
+        });
+      renumerar();
+      return fila;
+    }
+    for (const columna of columnasSugeridasAncho(lineas)) anadirFila(columna);
+    $("ancho-anadir").onclick = () => {
+      const { columnas } = validar();
+      const desde = columnas.reduce((maximo, c) =>
+        Number.isInteger(c.hasta) ? Math.max(maximo, c.hasta + 1) : maximo, 1);
+      let n = columnas.length + 1;
+      const usados = new Set(columnas.map((c) => c.nombre.toLowerCase()));
+      while (usados.has("columna_" + n)) n += 1;
+      const fila = anadirFila({ nombre: "columna_" + n, desde,
+        hasta: desde + 9 });
+      alCambiar();
+      fila.querySelector("[data-ancho-nombre]").focus();
+      fila.querySelector("[data-ancho-nombre]").select();
+    };
+    $("ancho-cargar").onclick = () => {
+      const { columnas, errores } = validar();
+      if (errores.length) {
+        alCambiar();
+        if (errores[0].campo) errores[0].campo.focus();
+        return;
+      }
+      terminar({ columnas_ancho_fijo: columnas });
+    };
+    $("ancho-cancelar").onclick = () => terminar(null);
+    /* Escape cancela sin cargar nada (evento cancel del diálogo). */
+    dialogo.oncancel = () => terminar(null);
+    alCambiar();
+    dialogo.showModal();
+    const primerNombre = cuerpo.querySelector("[data-ancho-nombre]");
+    if (primerNombre) primerNombre.focus();
+  });
+}
 let subiendoArchivo = false;
 async function subirArchivo(archivo) {
   if (!archivo || subiendoArchivo) return;
-  if (!/\.(csv|json|xlsx)$/i.test(archivo.name || "")) {
+  if (!extensionAdmitida(archivo.name)) {
     mensaje("mensaje-subida",
-      "Ese archivo no se pudo leer: parece dañado o no es CSV, JSON ni Excel. " +
-      "Prueba con otro; no se ha cargado nada.", "fallo");
+      "Ese archivo no se puede cargar: su formato no está entre los " +
+      "admitidos. " + TEXTO_FORMATOS_ADMITIDOS +
+      " Prueba con otro archivo; no se ha cargado nada.", "fallo");
     return;
   }
   subiendoArchivo = true;
   mostrarEstadoCarga(archivo);
   mensaje("mensaje-subida", "", "exito");
-  const datos = new FormData();
-  datos.append("archivo", archivo);
   try {
-    const subida = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-      "/fuentes", { method: "POST", body: datos });
+    /* Los errores del servidor se enseñan tal cual vienen (p. ej. Parquet
+       sin el extra instalado o un ZIP demasiado grande al descomprimir):
+       son más precisos que cualquier texto genérico de la interfaz. */
+    const subida = await enviarArchivoConEleccion(
+      "/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes",
+      archivo);
+    if (!subida) {
+      mensaje("mensaje-subida",
+        "Carga cancelada: no se ha cargado nada.", "aviso-msg");
+      return;
+    }
     await cargarLlegada();
     const avisos = (subida.avisos_archivo || []).join(" ");
     mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía." +
@@ -7551,6 +8000,75 @@ if (window.ResizeObserver) {
   }).observe($("panel-datos"));
 }
 
+/* Formatos de descarga (0.9.2): nombre amable manda y la extensión va
+   subordinada tras él, pequeña y monoespaciada; cuando el nombre ya es
+   la extensión (CSV, JSON, XML, TSV, PDF) no se repite. Parquet, Feather
+   y ORC necesitan un extra opcional: si falta, el servidor devuelve un
+   error en llano y hay que enseñarlo, así que todas las descargas van
+   por fetch (un enlace download se tragaría el error en silencio). */
+const FORMATOS_DESCARGA = [
+  { id: "csv", nombre: "CSV" },
+  { id: "xlsx", nombre: "Excel", extension: ".xlsx" },
+  { id: "ods", nombre: "LibreOffice", extension: ".ods" },
+  { id: "json", nombre: "JSON" },
+  { id: "jsonl", nombre: "JSON por líneas", extension: ".jsonl" },
+  { id: "xml", nombre: "XML" },
+  { id: "tsv", nombre: "TSV" },
+  { id: "yaml", nombre: "YAML", extension: ".yaml" },
+  { id: "html", nombre: "HTML", extension: ".html" },
+  { id: "sqlite", nombre: "SQLite", extension: ".sqlite" },
+  { id: "avro", nombre: "Avro", extension: ".avro" },
+  { id: "parquet", nombre: "Parquet", extension: ".parquet" },
+  { id: "feather", nombre: "Feather", extension: ".feather" },
+  { id: "orc", nombre: "ORC", extension: ".orc" },
+];
+const FORMATO_PDF = { id: "pdf", nombre: "PDF" };
+function formatoDescarga(id) {
+  return FORMATOS_DESCARGA.find((f) => f.id === id) ||
+    (id === "pdf" ? FORMATO_PDF : { id, nombre: String(id).toUpperCase() });
+}
+function etiquetaFormato(formato) {
+  return escapar(formato.nombre) + (formato.extension
+    ? ' <span class="extension-formato">' + escapar(formato.extension) +
+      "</span>" : "");
+}
+function nombreFormatoConExtension(formato) {
+  return formato.nombre + (formato.extension
+    ? " (" + formato.extension + ")" : "");
+}
+async function descargarArchivo(url, boton, mensajeId) {
+  if (boton) boton.disabled = true;
+  try {
+    const respuesta = await fetch(url);
+    if (!respuesta.ok) {
+      const datos = await respuesta.json().catch(() => null);
+      const texto = datos && (datos.detalle || datos.detail);
+      throw new Error(texto && typeof texto === "string" ? texto
+        : "No se ha podido descargar el archivo. Inténtalo de nuevo.");
+    }
+    /* Nombre de archivo tal cual lo manda el servidor. */
+    const cabecera = respuesta.headers.get("Content-Disposition") || "";
+    const coincidencia = cabecera.match(/filename\*=UTF-8''([^;]+)/) ||
+      cabecera.match(/filename="([^"]+)"/);
+    const nombre = coincidencia
+      ? decodeURIComponent(coincidencia[1])
+      : "descarga." + ((boton && boton.dataset.formato) || "csv");
+    const enlace = document.createElement("a");
+    enlace.href = URL.createObjectURL(await respuesta.blob());
+    enlace.download = nombre;
+    document.body.appendChild(enlace);
+    enlace.click();
+    enlace.remove();
+    setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+  } catch (error) { mensaje(mensajeId, error.message, "fallo"); }
+  finally { if (boton) boton.disabled = false; }
+}
+function conectarDescargas(zona, mensajeId) {
+  zona.querySelectorAll("[data-descargar-archivo]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      descargarArchivo(boton.dataset.descargarArchivo, boton, mensajeId)));
+}
+
 /* ---------- 4 · Salida ---------- */
 async function cargarSalida() {
   try {
@@ -7635,21 +8153,23 @@ function verSalida(salida, modo, focoOrigen) {
   pintarExportarDesdeSalida(salida);
   cargarTiposBaseDatos("mensaje-exportar-bd");
   const estadoSalida = salida.estado_datos || { codigo: "sin_ejecutar" };
-  const formatos = ["csv", "xlsx", "json", "ods", "xml", "tsv"];
+  mensaje("mensaje-descarga-salida", "", "exito");
   if (estadoSalida.codigo === "actual") {
     mensaje("bloqueo-salida", "", "exito");
-    $("descargas-salida").innerHTML = formatos.map((formato) =>
-      '<a class="boton" style="text-decoration:none" href="' + base +
-      "/descargar?formato=" + formato + '" download>Descargar ' +
-      formato.toUpperCase() + "</a>").join("");
+    $("descargas-salida").innerHTML = FORMATOS_DESCARGA.map((formato) =>
+      '<button type="button" class="boton" data-formato="' + formato.id +
+      '" data-descargar-archivo="' + base + "/descargar?formato=" +
+      formato.id + '" aria-label="Descargar esta salida en ' +
+      escapar(nombreFormatoConExtension(formato)) + '">Descargar ' +
+      etiquetaFormato(formato) + "</button>").join("");
   } else if (estadoSalida.codigo === "sin_ejecutar") {
     mensaje("bloqueo-salida",
       "○ Sin ejecutar todavía: pulsa «▶ Ejecutar transformación» en " +
       "«3 · Trabajo» para producir el resultado y poder descargarlo o " +
       "guardarlo en una base de datos.", "aviso-msg");
-    $("descargas-salida").innerHTML = formatos.map((formato) =>
+    $("descargas-salida").innerHTML = FORMATOS_DESCARGA.map((formato) =>
       '<button type="button" class="boton" disabled>Descargar ' +
-      formato.toUpperCase() + "</button>").join("");
+      etiquetaFormato(formato) + "</button>").join("");
   } else {
     const fecha = estadoSalida.ejecutado_en
       ? fechaLegible(estadoSalida.ejecutado_en) : "";
@@ -7660,12 +8180,17 @@ function verSalida(salida, modo, focoOrigen) {
       "ahora, bajas el resultado anterior con su fecha en el nombre." +
       (salida.aviso_esquema ? " " + salida.aviso_esquema : ""),
       "aviso-msg");
-    $("descargas-salida").innerHTML = formatos.map((formato) =>
-      '<a class="boton secundario" style="text-decoration:none" href="' + base +
-      "/descargar?formato=" + formato + '&confirmar_antiguo=1" download>' +
-      "Descargar anterior (" + escapar(fecha) + ") " +
-      formato.toUpperCase() + "</a>").join("");
+    $("descargas-salida").innerHTML = FORMATOS_DESCARGA.map((formato) =>
+      '<button type="button" class="boton secundario" data-formato="' +
+      formato.id + '" data-descargar-archivo="' + base +
+      "/descargar?formato=" + formato.id +
+      '&confirmar_antiguo=1" aria-label="Descargar el resultado anterior (' +
+      escapar(fecha) + ") en " +
+      escapar(nombreFormatoConExtension(formato)) + '">Anterior (' +
+      escapar(fecha) + ") · " + etiquetaFormato(formato) +
+      "</button>").join("");
   }
+  conectarDescargas($("descargas-salida"), "mensaje-descarga-salida");
   pintarApartadasSalida(salida, base, estadoSalida);
   actualizarBotonExportar();
   mensaje("mensaje-salida", "", "exito");
@@ -7682,7 +8207,6 @@ function pintarApartadasSalida(salida, base, estadoSalida) {
     ? salida.filas_apartadas_descargables : apartadas;
   const antiguo = estadoSalida.codigo !== "actual";
   const fecha = estadoSalida.ejecutado_en ? fechaLegible(estadoSalida.ejecutado_en) : "";
-  const formatos = ["csv", "xlsx", "json", "ods", "xml", "tsv"];
   const opcion =
     '<div class="tarjeta"><label><input type="checkbox" id="incluir-apartadas"' +
     (salida.incluir_apartadas ? " checked" : "") +
@@ -7723,14 +8247,19 @@ function pintarApartadasSalida(salida, base, estadoSalida) {
   const descargaAparte = apartadas && estadoSalida.codigo !== "sin_ejecutar"
     ? '<div class="fila-botones"><span><strong>Descargar filas apartadas (' +
       numeroAgrupado(descargables) + "):</strong></span>" +
-      formatos.map((formato) =>
-        '<a class="boton secundario" style="text-decoration:none" href="' + base +
-        "/descargar-apartadas?formato=" + formato +
-        (antiguo ? '&confirmar_antiguo=1' : '') + '" download>' +
-        (antiguo ? "Apartadas anteriores (" + escapar(fecha) + ") " : "") +
-        formato.toUpperCase() + "</a>").join("") + "</div>"
+      FORMATOS_DESCARGA.map((formato) =>
+        '<button type="button" class="boton secundario" data-formato="' +
+        formato.id + '" data-descargar-archivo="' + base +
+        "/descargar-apartadas?formato=" + formato.id +
+        (antiguo ? "&confirmar_antiguo=1" : "") +
+        '" aria-label="Descargar las filas apartadas' +
+        (antiguo ? " anteriores (" + escapar(fecha) + ")" : "") + " en " +
+        escapar(nombreFormatoConExtension(formato)) + '">' +
+        (antiguo ? "Anteriores (" + escapar(fecha) + ") · " : "") +
+        etiquetaFormato(formato) + "</button>").join("") + "</div>"
     : "";
   zona.innerHTML = opcion + aviso + descargaAparte;
+  conectarDescargas(zona, "mensaje-descarga-salida");
   const casilla = $("incluir-apartadas");
   if (casilla) casilla.addEventListener("change", async () => {
     casilla.disabled = true;
@@ -8104,14 +8633,7 @@ async function cargarInformes() {
       encodeURIComponent(estado.proyectoId) + "/dashboard");
     pintarDashboard();
     pintarFormularioInforme();
-  } catch (error) {
-    if (!confirmarAntiguo && /cambios sin ejecutar/i.test(error.message) &&
-        confirm(error.message + "\n\n¿Congelar el resultado anterior con su fecha?")) {
-      exportarCopia(informeId, formato, true);
-      return;
-    }
-    mensaje("mensaje-informes", error.message, "fallo");
-  }
+  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
 }
 function tablaInformeHtml(informe, columnas, filas) {
   if (!columnas.length) return tablaHtml(columnas, filas);
@@ -8193,7 +8715,9 @@ function pintarDashboard() {
     "<li>«" + escapar(copia.informe_nombre || "Informe eliminado") + "» · " +
     escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
     " (" + escapar(copia.formato === "base_datos"
-      ? "base de datos" : String(copia.formato).toUpperCase()) + ")</li>").join("");
+      ? "base de datos"
+      : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
+    ")</li>").join("");
   const htmlConservadas = conservadas
     ? '<div class="tarjeta"><h3>Copias congeladas conservadas</h3>' +
       '<p class="suave">Registro de copias de informes ya eliminados: ' +
@@ -8213,7 +8737,9 @@ function pintarDashboard() {
     const copias = (informe.copias || []).map((copia) =>
       "<li>" + escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
       " (" + escapar(copia.formato === "base_datos"
-        ? "base de datos" : String(copia.formato).toUpperCase()) + ")</li>").join("");
+        ? "base de datos"
+        : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
+      ")</li>").join("");
     const avisos = (informe.avisos && informe.avisos.length
       ? informe.avisos : (informe.aviso ? [informe.aviso] : []))
       .map((aviso) => '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
@@ -8233,11 +8759,13 @@ function pintarDashboard() {
       : "De la salida «" + escapar(informe.salida_nombre || "") +
         "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
           .join(", ") + " · " + escapar(medida) + " · dinámico") + cuandoEjecucion;
-    const formatos = ["pdf", "csv", "xlsx", "ods", "json", "xml", "tsv"].map((formato) =>
+    const formatos = [FORMATO_PDF].concat(FORMATOS_DESCARGA).map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
-      escapar(informe.id) + '" data-formato="' + formato + '"' +
+      escapar(informe.id) + '" data-formato="' + formato.id +
+      '" aria-label="Exportar copia congelada en ' +
+      escapar(nombreFormatoConExtension(formato)) + '"' +
       (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") + '>' +
-      formato.toUpperCase() + "</button>").join("");
+      etiquetaFormato(formato) + "</button>").join("");
     return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
       escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span>' +
       (informe.tipo && informe.tipo !== "informe"
@@ -8334,7 +8862,17 @@ async function exportarCopia(informeId, formato, confirmarAntiguo) {
     await cargarInformes();
     mensaje("mensaje-informes", "Copia congelada exportada correctamente: " +
       "queda guardada con su fecha y destino en el informe.", "exito");
-  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  } catch (error) {
+    /* Con cambios sin ejecutar se ofrece congelar el resultado anterior
+       con su fecha (confirmar_antiguo); el resto de errores, tal cual
+       vienen del servidor (p. ej. Parquet sin el extra instalado). */
+    if (!confirmarAntiguo && /cambios sin ejecutar/i.test(error.message) &&
+        confirm(error.message + "\n\n¿Congelar el resultado anterior con su fecha?")) {
+      exportarCopia(informeId, formato, true);
+      return;
+    }
+    mensaje("mensaje-informes", error.message, "fallo");
+  }
 }
 function pintarFormularioInforme() {
   const salidas = (estado.dashboard && estado.dashboard.salidas) || [];

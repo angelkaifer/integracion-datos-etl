@@ -368,7 +368,7 @@ def test_interfaz_fase9_textos(servicio, cliente):
     assert "Ver qué pasaría antes de escribir" in html
     assert "exportar-bd/previa" not in html  # va por rutaExportarBd() + "/previa"
     assert '"/previa"' in html
-    assert '"pdf", "csv"' in html
+    assert "FORMATO_PDF" in html and "FORMATOS_DESCARGA" in html
     assert "Corregir en Trabajo" in html
     assert "cifras de la ejecución del" in html
 

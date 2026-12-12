@@ -1,4 +1,12 @@
-"""Lectura y escritura de archivos en bruto: CSV, JSON, XLSX, ODS, XML y TSV.
+"""Lectura y escritura de archivos en bruto en todos los formatos admitidos.
+
+Entrada: CSV, TSV, texto delimitado (.txt), ancho fijo (.dat y .txt sin
+separador, definiendo columnas), JSON (lista de objetos u objeto con una
+lista dentro), JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls antiguo),
+ODS, YAML, HTML con tablas, Avro, SQLite arrastrado, ZIP con archivos de
+datos, Parquet/Feather/ORC con el extra opcional «parquet» y los formatos
+de texto comprimidos en .gz. Salida: CSV, XLSX, ODS, JSON, XML, TSV,
+JSONL, YAML, HTML, SQLite, Avro y Parquet/Feather/ORC con el extra.
 
 La llegada es en bruto: ``leer_archivo`` devuelve las filas tal cual vienen,
 sin limpiar, convertir ni rechazar valores («NO ES UN NÚMERO», una fecha
@@ -17,13 +25,18 @@ existen que conservar. La copia de informe en PDF va aparte
 """
 
 import csv
+import gzip
+import html as html_modulo
 import io
 import json
 import math
 import re
+import sqlite3
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, time
+from decimal import Decimal
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +45,90 @@ if TYPE_CHECKING:
 
 # Valor de celda tal cual llegó (mismo criterio que el dominio).
 Valor = str | int | float | bool | None
+
+# Topes contra archivos desbocados, antes de materializar donde se puede:
+# filas y columnas como siempre, y bytes descomprimidos (gz, zip, ODS,
+# XLSX/XLSM) con un máximo holgado sobre el de subida (100 MB por defecto).
+MAX_FILAS = 2_000_000
+MAX_COLUMNAS = 1000
+MAX_BYTES_DESCOMPRIMIDOS = 200 * 1024 * 1024
+MAX_ENTRADAS_ZIP = 1000
+# Una entrada que descomprime más de 100 veces su tamaño y pasa de 10 MB
+# es una bomba de descompresión, no un archivo de datos.
+_RATIO_BOMBA = 100
+_BYTES_BOMBA = 10 * 1024 * 1024
+
+# Extensiones que cuentan como archivo de datos (también dentro de un ZIP).
+EXTENSIONES_DATOS = frozenset(
+    {
+        ".csv",
+        ".tsv",
+        ".txt",
+        ".dat",
+        ".json",
+        ".jsonl",
+        ".ndjson",
+        ".xml",
+        ".xlsx",
+        ".xlsm",
+        ".xls",
+        ".ods",
+        ".yaml",
+        ".yml",
+        ".html",
+        ".htm",
+        ".avro",
+        ".sqlite",
+        ".db",
+        ".sqlite3",
+        ".parquet",
+        ".feather",
+        ".arrow",
+        ".orc",
+        ".gz",
+    }
+)
+# Formatos de texto que pueden venir comprimidos en .gz.
+_EXTENSIONES_TEXTO_GZ = frozenset(
+    {
+        ".csv",
+        ".tsv",
+        ".txt",
+        ".dat",
+        ".json",
+        ".jsonl",
+        ".ndjson",
+        ".xml",
+        ".yaml",
+        ".yml",
+        ".html",
+        ".htm",
+    }
+)
+
+_FORMATOS_ADMITIDOS = (
+    "CSV, TSV, texto delimitado (.txt), ancho fijo (.dat), JSON, "
+    "JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls), ODS, YAML, HTML con "
+    "tablas, Avro, SQLite (.sqlite, .db o .sqlite3), un ZIP con archivos "
+    "de datos, Parquet/Feather/ORC (con el extra «parquet») y los formatos "
+    "de texto comprimidos en .gz"
+)
+
+
+class EleccionNecesariaError(ValueError):
+    """El archivo trae varias tablas posibles y hay que elegir una.
+
+    No es un archivo corrupto: la interfaz enseña las opciones y vuelve a
+    subir el mismo archivo con ``opciones`` (``archivo_zip``,
+    ``tabla_sqlite``, ``clave_json`` o ``columnas_ancho_fijo``). El
+    atributo ``eleccion`` lleva el contrato con la interfaz:
+    ``{"tipo": ..., "titulo": str, "opciones": [str, ...]}`` y, para
+    ancho fijo, además ``"lineas"`` con las primeras líneas del archivo.
+    """
+
+    def __init__(self, mensaje: str, eleccion: dict) -> None:
+        super().__init__(mensaje)
+        self.eleccion = eleccion
 
 
 def _error_lectura(nombre: str, motivo: str) -> ValueError:
@@ -45,6 +142,225 @@ def _error_lectura(nombre: str, motivo: str) -> ValueError:
         ValueError listo para mostrar a la persona usuaria.
     """
     return ValueError(f"No se ha podido leer el archivo «{nombre}»: {motivo}")
+
+
+def _decodificar_texto(nombre: str, contenido: bytes, que: str = "texto") -> str:
+    """Decodifica un archivo de texto: UTF-8 (con o sin BOM) o UTF-16 con marca.
+
+    Args:
+        nombre: nombre del archivo, para los mensajes de error.
+        contenido: bytes del archivo.
+        que: nombre llano del formato («JSON», «YAML»…) para el error.
+
+    Returns:
+        El texto decodificado, sin tocar su contenido.
+
+    Raises:
+        ValueError: en llano si no es texto UTF-8/UTF-16 válido.
+    """
+    if contenido[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return contenido.decode("utf-16")
+        except UnicodeDecodeError:
+            raise _error_lectura(
+                nombre,
+                f"no es un archivo de {que} válido. Guárdalo en UTF-8 y vuelve a subirlo.",
+            ) from None
+    try:
+        return contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise _error_lectura(
+            nombre,
+            f"no es un archivo de {que} en UTF-8. Guárdalo en UTF-8 y vuelve a subirlo.",
+        ) from None
+
+
+def _texto_guardable(valor: object) -> bool:
+    """True si ningún texto del valor lleva surrogates sueltos sin guardar."""
+    if isinstance(valor, str):
+        try:
+            valor.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+    elif isinstance(valor, list):
+        return all(_texto_guardable(v) for v in valor)
+    elif isinstance(valor, dict):
+        return all(_texto_guardable(clave) and _texto_guardable(v) for clave, v in valor.items())
+    return True
+
+
+def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
+    """Deja un valor de cualquier formato como valor de celda en bruto.
+
+    Escalar (texto, entero, decimal, sí/no, vacío) tal cual. Fecha, hora y
+    fecha-hora como texto ISO; un decimal exacto (``Decimal``) como texto
+    sin perder precisión; binario como texto si es UTF-8 válido y si no en
+    hexadecimal con prefijo ``0x`` (se cuenta en ``avisos_contador`` para
+    avisar); objeto o lista anidados como texto JSON (también contado).
+    """
+    if valor is None or isinstance(valor, (str, int, float, bool)):
+        return valor
+    if isinstance(valor, (datetime, date, time)):
+        return valor.isoformat()
+    if isinstance(valor, Decimal):
+        return str(valor)
+    if isinstance(valor, (bytes, bytearray, memoryview)):
+        crudo = bytes(valor)
+        try:
+            return crudo.decode("utf-8")
+        except UnicodeDecodeError:
+            if avisos_contador is not None:
+                avisos_contador["binario"] = avisos_contador.get("binario", 0) + 1
+            return "0x" + crudo.hex()
+    if avisos_contador is not None:
+        avisos_contador["anidado"] = avisos_contador.get("anidado", 0) + 1
+    return json.dumps(valor, ensure_ascii=False, default=str)
+
+
+def _filas_desde_objetos(
+    datos: list[dict], avisos_contador: dict | None = None
+) -> tuple[list[str], list[dict]]:
+    """Columnas (unión de claves en orden) y filas desde una lista de objetos."""
+    claves: list[str] = []
+    for fila in datos:
+        for clave in fila:
+            texto_clave = clave if isinstance(clave, str) else str(clave)
+            if texto_clave not in claves:
+                claves.append(texto_clave)
+    columnas = _nombres_unicos(list(claves))
+    renombre = dict(zip(claves, columnas, strict=True))
+    filas = []
+    for fila in datos:
+        por_clave = {
+            (clave if isinstance(clave, str) else str(clave)): valor
+            for clave, valor in fila.items()
+        }
+        filas.append(
+            {
+                renombre[clave]: _valor_celda(por_clave.get(clave), avisos_contador)
+                for clave in claves
+            }
+        )
+    return columnas, filas
+
+
+def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
+    """Pasa los contadores de binarios/anidados a avisos en llano."""
+    if avisos_contador.get("anidado"):
+        avisos.append(
+            f"Hay {avisos_contador['anidado']} valores con objetos o listas "
+            "dentro: han llegado como texto JSON en su celda, sin perder nada."
+        )
+    if avisos_contador.get("binario"):
+        avisos.append(
+            f"Hay {avisos_contador['binario']} valores binarios que no son "
+            "texto: han llegado en hexadecimal (empiezan por «0x») para no "
+            "perderlos."
+        )
+
+
+def _tabla_desde_filas_crudas(
+    nombre: str, filas_crudas: list[list], que: str
+) -> tuple[list[str], list[dict]]:
+    """Tabla desde filas crudas con cabecera en la primera fila.
+
+    Las filas vacías del final son formato, no datos; una vacía entre
+    datos se conserva. Si una fila trae más celdas que la cabecera, la
+    cabecera se amplía con «columna N» para no perder ninguna celda.
+    """
+    while filas_crudas and all(valor is None or valor == "" for valor in filas_crudas[-1]):
+        filas_crudas.pop()
+    if not filas_crudas:
+        raise _error_lectura(nombre, f"{que} está vacío, no tiene ni cabecera.")
+    ancho = max(len(fila) for fila in filas_crudas)
+    cabecera = list(filas_crudas[0]) + [None] * (ancho - len(filas_crudas[0]))
+    columnas = _nombres_unicos(cabecera)
+    filas = [
+        {
+            columna: campos[indice] if indice < len(campos) else None
+            for indice, columna in enumerate(columnas)
+        }
+        for campos in filas_crudas[1:]
+    ]
+    return columnas, filas
+
+
+def _comprobar_topes(nombre: str, columnas: list[str], filas: list[dict]) -> None:
+    """Topes de filas/columnas con error llano, no cuelgue."""
+    if len(columnas) > MAX_COLUMNAS:
+        raise _error_lectura(
+            nombre,
+            f"tiene {len(columnas)} columnas y el máximo es 1000. "
+            "Quita las que no necesites y vuelve a subirlo. No se ha cargado nada.",
+        )
+    if len(filas) > MAX_FILAS:
+        raise _error_lectura(
+            nombre,
+            "tiene más de 2.000.000 de filas, el máximo. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+        )
+
+
+def _comprobar_paquete_zip(
+    nombre: str, paquete: zipfile.ZipFile, max_entradas: int = 10_000
+) -> list[zipfile.ZipInfo]:
+    """Topes de un contenedor zip (ZIP, ODS, XLSX/XLSM) antes de leerlo.
+
+    Comprueba número de entradas, tamaño descomprimido total y ratio de
+    descompresión por entrada (bomba) usando los metadatos, sin
+    descomprimir nada todavía.
+    """
+    entradas = paquete.infolist()
+    if len(entradas) > max_entradas:
+        raise _error_lectura(
+            nombre,
+            f"trae {len(entradas)} archivos dentro y el máximo es "
+            f"{max_entradas}. No se ha cargado nada.",
+        )
+    total = 0
+    for entrada in entradas:
+        total += entrada.file_size
+        if (
+            entrada.file_size > _BYTES_BOMBA
+            and entrada.compress_size > 0
+            and entrada.file_size > _RATIO_BOMBA * entrada.compress_size
+        ):
+            raise _error_lectura(
+                nombre,
+                "parece una bomba de descompresión (un archivo de dentro "
+                "crece más de 100 veces al abrirlo) y se ha rechazado por "
+                "seguridad. No se ha cargado nada.",
+            )
+    if total > MAX_BYTES_DESCOMPRIMIDOS:
+        raise _error_lectura(
+            nombre,
+            "al descomprimirlo pasa de 200 MB, el máximo. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+        )
+    return entradas
+
+
+def _leer_entrada_zip(nombre: str, paquete: zipfile.ZipFile, entrada: zipfile.ZipInfo) -> bytes:
+    """Lee una entrada zip en memoria con tope, nunca a disco."""
+    try:
+        with paquete.open(entrada) as flujo:
+            datos = flujo.read(MAX_BYTES_DESCOMPRIMIDOS + 1)
+    except RuntimeError:
+        raise _error_lectura(
+            nombre,
+            "lleva archivos protegidos con contraseña y no se pueden leer. "
+            "Quita la contraseña y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+    except Exception:
+        raise _error_lectura(
+            nombre, "está dañado por dentro y no se ha podido abrir. No se ha cargado nada."
+        ) from None
+    if len(datos) > MAX_BYTES_DESCOMPRIMIDOS:
+        raise _error_lectura(
+            nombre,
+            "al descomprimirlo pasa de 200 MB, el máximo. No se ha cargado nada.",
+        )
+    return datos
 
 
 def _nombres_unicos(cabeceras: list[Any]) -> list[str]:
@@ -124,29 +440,56 @@ def _delimitador_csv(texto: str) -> str:
     """Detecta el separador de campos mirando la primera línea con contenido.
 
     Excel en español guarda el CSV con punto y coma (la coma es el decimal),
-    así que contar solo comas rechazaría el archivo más común. Se cuentan
-    coma, punto y coma y tabulador fuera de comillas en la cabecera y gana
-    el más frecuente; en empate, la coma.
+    así que contar solo comas rechazaría el archivo más común; los ERP y la
+    banca exportan .txt con «|». Se cuentan coma, punto y coma, tabulador
+    y «|» fuera de comillas en la cabecera y gana el más frecuente; en
+    empate manda ese orden (primero la coma).
 
     Args:
         texto: contenido CSV ya decodificado.
 
     Returns:
-        El separador detectado: ",", ";" o tabulador.
+        El separador detectado: ",", ";", tabulador o "|".
     """
     for linea in texto.splitlines():
         if not linea.strip():
             continue
-        conteo = {",": 0, ";": 0, "\t": 0}
+        conteo = {",": 0, ";": 0, "\t": 0, "|": 0}
         en_comillas = False
         for caracter in linea:
             if caracter == '"':
                 en_comillas = not en_comillas
             elif not en_comillas and caracter in conteo:
                 conteo[caracter] += 1
-        mejor = max(conteo, key=lambda sep: conteo[sep])
-        return mejor if conteo[mejor] > conteo[","] else ","
+        mejor = ","
+        for candidato in (";", "\t", "|"):
+            if conteo[candidato] > conteo[mejor]:
+                mejor = candidato
+        return mejor
     return ","
+
+
+def _delimitador_claro(texto: str) -> str | None:
+    """Separador evidente en la primera línea con contenido, o None.
+
+    Para un .txt: si la cabecera no lleva coma, punto y coma, tabulador
+    ni «|» fuera de comillas, no se adivina: puede ser ancho fijo y se
+    pide definir las columnas.
+    """
+    for linea in texto.splitlines():
+        if not linea.strip():
+            continue
+        conteo = {",": 0, ";": 0, "\t": 0, "|": 0}
+        en_comillas = False
+        for caracter in linea:
+            if caracter == '"':
+                en_comillas = not en_comillas
+            elif not en_comillas and caracter in conteo:
+                conteo[caracter] += 1
+        if not any(conteo.values()):
+            return None
+        return _delimitador_csv(texto)
+    return None
 
 
 def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str]]:
@@ -229,43 +572,37 @@ def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str
     return filas
 
 
-def _leer_csv(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
-    """Lee un CSV en bruto: valores tal cual, sin limpiar nada.
+def _leer_delimitado(
+    nombre: str, contenido: bytes, delimitador: str | None = None, que: str = "CSV"
+) -> tuple[list[str], list[dict]]:
+    """Lee texto delimitado en bruto: valores tal cual, sin limpiar nada.
+
+    Sirve para CSV (separador detectado entre coma, punto y coma,
+    tabulador y «|»), TSV (tabulador fijo) y .txt delimitado.
 
     Args:
         nombre: nombre del archivo, para los mensajes de error.
         contenido: bytes del archivo.
+        delimitador: separador fijo, o None para detectarlo.
+        que: nombre llano del formato para los errores.
 
     Returns:
         Par (columnas, filas); cada fila es un dict con todas las columnas
         (None en los campos que faltan).
 
     Raises:
-        ValueError: si el archivo está vacío, no es texto UTF-8, el CSV está
-            mal formado o una fila tiene más campos que la cabecera.
+        ValueError: si el archivo está vacío, no es texto UTF-8, está mal
+            formado o una fila tiene más campos que la cabecera.
     """
     # Excel guarda «Texto Unicode» en UTF-16 con tabuladores: se acepta
     # por su marca de orden de bytes, sin tocar los valores.
-    if contenido[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        try:
-            texto = contenido.decode("utf-16")
-        except UnicodeDecodeError:
-            raise _error_lectura(
-                nombre,
-                "no es un archivo de texto válido. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
-            ) from None
-    else:
-        try:
-            texto = contenido.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise _error_lectura(
-                nombre,
-                "no es un archivo de texto en UTF-8. Guárdalo como CSV UTF-8 y vuelve a subirlo.",
-            ) from None
+    texto = _decodificar_texto(nombre, contenido, que)
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
     # (,,,,,,) sí se conserva tal cual.
     filas_crudas = [
-        fila for fila in _filas_csv(nombre, texto, _delimitador_csv(texto)) if fila != []
+        fila
+        for fila in _filas_csv(nombre, texto, delimitador or _delimitador_csv(texto))
+        if fila != []
     ]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
@@ -283,73 +620,172 @@ def _leer_csv(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
     return columnas, filas
 
 
-def _leer_json(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
-    """Lee un JSON en bruto: lista de objetos, valores tal cual.
+def _lista_de_objetos_elegida(
+    nombre: str, datos: Any, opciones: dict | None, que: str
+) -> tuple[list[dict], list[str]]:
+    """Saca la lista de filas de una raíz lista u objeto con listas dentro.
+
+    Lista de objetos tal cual. Objeto (``{"datos": [...]}``): si lleva una
+    sola lista de objetos se carga avisando de la clave; si lleva varias
+    se pide elegir con ``EleccionNecesariaError`` tipo ``clave_json`` (la
+    respuesta llega en ``opciones["clave_json"]``).
+
+    Returns:
+        Par (filas crudas, avisos).
+    """
+    avisos: list[str] = []
+    if isinstance(datos, list):
+        if any(not isinstance(fila, dict) for fila in datos):
+            raise _error_lectura(
+                nombre,
+                'debe ser una lista de objetos, por ejemplo [{"nombre": "Ana", '
+                '"importe": 10}], o un objeto con una lista de objetos dentro.',
+            )
+        if not datos:
+            raise _error_lectura(nombre, "la lista viene vacía: no trae ninguna fila.")
+        return datos, avisos
+    if isinstance(datos, dict):
+        candidatas = [
+            str(clave)
+            for clave, valor in datos.items()
+            if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor)
+        ]
+        elegida = (opciones or {}).get("clave_json")
+        if elegida is not None:
+            if elegida not in candidatas:
+                raise _error_lectura(
+                    nombre,
+                    f"no trae una lista de filas llamada «{elegida}»"
+                    + (
+                        f"; las que trae son: {', '.join('«' + c + '»' for c in candidatas)}."
+                        if candidatas
+                        else "."
+                    )
+                    + " No se ha cargado nada.",
+                )
+            avisos.append(f"Se ha cargado la lista «{elegida}» del archivo {que}.")
+            return datos[elegida], avisos
+        if len(candidatas) == 1:
+            clave = candidatas[0]
+            avisos.append(
+                f"El archivo {que} traía las filas dentro de «{clave}» y se ha cargado esa lista."
+            )
+            return datos[clave], avisos
+        if len(candidatas) > 1:
+            raise EleccionNecesariaError(
+                f"No se ha podido leer el archivo «{nombre}»: trae varias "
+                f"listas de filas ({', '.join('«' + c + '»' for c in candidatas)}) "
+                "y hay que elegir cuál cargar. No se ha cargado nada.",
+                {
+                    "tipo": "clave_json",
+                    "titulo": "El archivo trae varias listas: elige cuál cargar",
+                    "opciones": candidatas,
+                },
+            )
+    raise _error_lectura(
+        nombre,
+        'debe ser una lista de objetos, por ejemplo [{"nombre": "Ana", '
+        '"importe": 10}], o un objeto con una lista de objetos dentro.',
+    )
+
+
+def _leer_json(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un JSON en bruto: lista de objetos u objeto con la lista dentro.
 
     Args:
         nombre: nombre del archivo, para los mensajes de error.
         contenido: bytes del archivo.
+        opciones: puede llevar ``clave_json`` si el objeto raíz trae
+            varias listas de objetos.
 
     Returns:
-        Par (columnas, filas); las columnas son la unión de claves en orden
-        de aparición y cada fila lleva todas las columnas (None si falta).
+        Terna (columnas, filas, avisos); las columnas son la unión de
+        claves en orden de aparición y cada fila lleva todas las
+        columnas (None si falta). Anidados como texto JSON, avisado.
 
     Raises:
-        ValueError: si no es JSON válido o no es una lista de objetos.
+        ValueError: si no es JSON válido o no trae filas que cargar.
+        EleccionNecesariaError: si trae varias listas y hay que elegir.
     """
 
     def _constante_no_valida(constante: str) -> None:
         raise ValueError(constante)
 
     try:
-        datos = json.loads(contenido.decode("utf-8-sig"), parse_constant=_constante_no_valida)
+        datos = json.loads(
+            _decodificar_texto(nombre, contenido, "JSON"),
+            parse_constant=_constante_no_valida,
+        )
     except RecursionError:
         raise _error_lectura(
             nombre,
             "está anidado demasiado profundo para leerlo. "
             "Simplifica el archivo y vuelve a subirlo.",
         ) from None
-    except (UnicodeDecodeError, ValueError):
+    except ValueError:
         raise _error_lectura(
             nombre, "no es un JSON válido. Revisa el archivo y vuelve a subirlo."
         ) from None
-
     # Caracteres que no se pueden guardar como texto (surrogates sueltos):
     # error llano de fuente, no el mensaje técnico de la codificación.
-    def _texto_guardable(valor: object) -> bool:
-        if isinstance(valor, str):
-            try:
-                valor.encode("utf-8")
-            except UnicodeEncodeError:
-                return False
-        elif isinstance(valor, list):
-            return all(_texto_guardable(v) for v in valor)
-        elif isinstance(valor, dict):
-            return all(
-                _texto_guardable(clave) and _texto_guardable(v) for clave, v in valor.items()
-            )
-        return True
-
     if not _texto_guardable(datos):
         raise _error_lectura(
             nombre,
             "lleva caracteres que no se pueden guardar como texto. "
             "Revisa el archivo y vuelve a subirlo.",
         )
-    if not isinstance(datos, list) or any(not isinstance(fila, dict) for fila in datos):
-        raise _error_lectura(
-            nombre,
-            'debe ser una lista de objetos, por ejemplo [{"nombre": "Ana", "importe": 10}].',
-        )
-    claves: list[str] = []
-    for fila in datos:
-        for clave in fila:
-            if clave not in claves:
-                claves.append(clave)
-    columnas = _nombres_unicos(claves)
-    renombre = dict(zip(claves, columnas, strict=True))
-    filas = [{renombre[clave]: _valor_json(fila.get(clave)) for clave in claves} for fila in datos]
-    return columnas, filas
+    crudas, avisos = _lista_de_objetos_elegida(nombre, datos, opciones, "JSON")
+    contador: dict = {}
+    columnas, filas = _filas_desde_objetos(crudas, contador)
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
+def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee JSONL/NDJSON en bruto: un objeto JSON por línea.
+
+    Las líneas en blanco se saltan (son formato); una línea que no sea un
+    objeto JSON válido es error con su número, sin descartar nada en
+    silencio.
+    """
+
+    def _constante_no_valida(constante: str) -> None:
+        raise ValueError(constante)
+
+    texto = _decodificar_texto(nombre, contenido, "JSONL")
+    crudas: list[dict] = []
+    for numero, linea in enumerate(texto.splitlines(), start=1):
+        if not linea.strip():
+            continue
+        try:
+            fila = json.loads(linea, parse_constant=_constante_no_valida)
+        except (ValueError, RecursionError):
+            raise _error_lectura(
+                nombre,
+                f"la línea {numero} no es un objeto JSON válido. "
+                "Revisa esa línea y vuelve a subirlo. No se ha cargado nada.",
+            ) from None
+        if not isinstance(fila, dict) or not _texto_guardable(fila):
+            raise _error_lectura(
+                nombre,
+                f"la línea {numero} no es un objeto JSON válido. "
+                "Revisa esa línea y vuelve a subirlo. No se ha cargado nada.",
+            )
+        crudas.append(fila)
+        if len(crudas) > MAX_FILAS:
+            raise _error_lectura(
+                nombre,
+                "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
+            )
+    if not crudas:
+        raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
+    contador: dict = {}
+    columnas, filas = _filas_desde_objetos(crudas, contador)
+    avisos: list[str] = []
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
 
 
 def _contar_formulas_xlsx(contenido: bytes) -> int:
@@ -393,23 +829,42 @@ def _contar_formulas_xlsx(contenido: bytes) -> int:
     return xml_hoja.count(b"<f>") + xml_hoja.count(b"<f ")
 
 
-def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
-    """Lee la primera hoja de un XLSX en bruto, valores tal cual.
+def _leer_xlsx(
+    nombre: str, contenido: bytes, con_macros: bool = False
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee la primera hoja de un XLSX/XLSM en bruto, valores tal cual.
 
     Args:
         nombre: nombre del archivo, para los mensajes de error.
         contenido: bytes del archivo.
+        con_macros: True si es .xlsm; las macros nunca se ejecutan ni se
+            cargan, y se avisa de ello.
 
     Returns:
-        Par (columnas, filas); la primera fila es la cabecera y las fechas
-        llegan como texto ISO.
+        Terna (columnas, filas, avisos); la primera fila es la cabecera y
+        las fechas llegan como texto ISO.
 
     Raises:
-        ValueError: si el archivo no es un XLSX legible o la hoja está vacía.
+        ValueError: si el archivo no es legible o la hoja está vacía.
     """
     from openpyxl import load_workbook
 
+    # Topes del contenedor zip antes de que openpyxl descomprima nada.
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
+            _comprobar_paquete_zip(nombre, paquete)
+    except zipfile.BadZipFile:
+        raise _error_lectura(
+            nombre,
+            "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
+            "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
+        ) from None
     avisos: list[str] = []
+    if con_macros:
+        avisos.append(
+            "Es un Excel con macros (.xlsm): se han leído los datos de la "
+            "primera hoja, pero las macros no se han ejecutado ni cargado."
+        )
     try:
         libro = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
         if len(libro.worksheets) > 1:
@@ -471,71 +926,1240 @@ def _leer_xlsx(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     return columnas, filas, avisos
 
 
-def leer_archivo(nombre: str, contenido: bytes) -> tuple[list[str], list[dict]]:
-    """Lee un archivo CSV, JSON o XLSX en bruto, sin limpiar nada.
+def _nombre_local(etiqueta: str) -> str:
+    """Nombre de etiqueta XML sin su espacio de nombres."""
+    return etiqueta.rsplit("}", 1)[-1] if isinstance(etiqueta, str) else ""
+
+
+def _texto_xml(elemento: ET.Element) -> str:
+    """Texto de un elemento XML hoja, tal cual salvo sangría de formato.
+
+    Si el texto lleva saltos de línea es sangría del archivo bonito y se
+    recorta; sin saltos se conserva tal cual, espacios incluidos.
+    """
+    texto = elemento.text or ""
+    return texto.strip() if "\n" in texto or "\r" in texto else texto
+
+
+def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
+    """Elemento XML anidado como dict/texto para conservarlo en una celda."""
+    hijos = list(elemento)
+    if not hijos and not elemento.attrib:
+        return _texto_xml(elemento)
+    datos: dict[str, Any] = {}
+    for clave, valor in elemento.attrib.items():
+        datos[_nombre_local(clave)] = valor
+    for hijo in hijos:
+        clave = _nombre_local(hijo.tag)
+        valor = _dict_xml(hijo, contador)
+        if clave in datos:
+            anterior = datos[clave]
+            datos[clave] = anterior + [valor] if isinstance(anterior, list) else [anterior, valor]
+        else:
+            datos[clave] = valor
+    texto = _texto_xml(elemento)
+    if texto.strip():
+        datos["texto"] = texto
+    return datos
+
+
+def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un XML en bruto con defusedxml: repetidos = filas.
+
+    Mapeo: los elementos repetidos bajo la raíz son las filas (se carga
+    la colección mayor y se avisa de las demás, que no se cargan); sin
+    repetidos, la raíz es una sola fila. En cada fila, los hijos hoja y
+    los atributos son columnas (un atributo que choca con un hijo sale
+    como «nombre (atributo)»); un hijo repetido o con hijos dentro llega
+    como texto JSON en su celda, avisado. El formato propio de salida
+    ``<tabla><fila><columna nombre="…">`` se lee de vuelta con los
+    nombres exactos (celda vacía llega como texto vacío).
+
+    Entidades externas (XXE) y entidades que se expanden («billion
+    laughs») se rechazan en llano: defusedxml no las resuelve nunca.
+    """
+    from defusedxml.common import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as _desde_texto
+
+    try:
+        raiz = _desde_texto(contenido)
+    except DefusedXmlException:
+        raise _error_lectura(
+            nombre,
+            "lleva definiciones de entidades que no se aceptan por "
+            "seguridad (podrían leer archivos del equipo o expandirse sin "
+            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+    except ET.ParseError:
+        raise _error_lectura(
+            nombre, "no es un XML válido. Revisa el archivo y vuelve a subirlo."
+        ) from None
+    avisos: list[str] = []
+    hijos_raiz = list(raiz)
+    # Formato propio: ida y vuelta exacta de nombres de columna.
+    if _nombre_local(raiz.tag) == "tabla" and all(
+        _nombre_local(hijo.tag) == "fila" for hijo in hijos_raiz
+    ):
+        crudas: list[dict] = []
+        for fila in hijos_raiz:
+            registro: dict[str, Valor] = {}
+            for celda in fila:
+                if _nombre_local(celda.tag) == "columna" and "nombre" in celda.attrib:
+                    registro[celda.attrib["nombre"]] = celda.text or ""
+            crudas.append(registro)
+        if not crudas:
+            raise _error_lectura(nombre, "la tabla XML viene sin filas.")
+        columnas, filas = _filas_desde_objetos(crudas)
+        return columnas, filas, avisos
+    if not hijos_raiz and not raiz.attrib:
+        raise _error_lectura(nombre, "el XML viene vacío: no trae ninguna fila.")
+    # Colección repetida mayor = filas; el resto se avisa, no se carga.
+    grupos: dict[str, list[ET.Element]] = {}
+    for hijo in hijos_raiz:
+        grupos.setdefault(_nombre_local(hijo.tag), []).append(hijo)
+    repetidos = {tag: grupo for tag, grupo in grupos.items() if len(grupo) > 1}
+    if repetidos:
+        tag_filas = max(repetidos, key=lambda tag: len(repetidos[tag]))
+        elementos_fila = repetidos[tag_filas]
+        no_cargados = [
+            f"«{tag}» ({len(grupo)})" for tag, grupo in grupos.items() if tag != tag_filas
+        ]
+        if no_cargados:
+            avisos.append(
+                f"Se han cargado los {len(elementos_fila)} elementos "
+                f"«{tag_filas}» como filas. Lo demás que trae el XML "
+                f"({', '.join(no_cargados)}) no se ha cargado."
+            )
+    else:
+        elementos_fila = [raiz]
+    contador: dict = {}
+    crudas = []
+    for elemento in elementos_fila:
+        registro: dict[str, Any] = {}
+        for hijo in elemento:
+            clave = _nombre_local(hijo.tag)
+            valor: Any = (
+                _dict_xml(hijo, contador) if list(hijo) or hijo.attrib else _texto_xml(hijo)
+            )
+            if clave in registro:
+                anterior = registro[clave]
+                registro[clave] = (
+                    anterior + [valor] if isinstance(anterior, list) else [anterior, valor]
+                )
+                contador["anidado"] = contador.get("anidado", 0) + 1
+            else:
+                registro[clave] = valor
+                if isinstance(valor, (dict, list)):
+                    contador["anidado"] = contador.get("anidado", 0) + 1
+        for clave_cruda, valor in elemento.attrib.items():
+            clave = _nombre_local(clave_cruda)
+            if clave in registro:
+                clave = f"{clave} (atributo)"
+            registro[clave] = valor
+        texto = _texto_xml(elemento)
+        if texto.strip() and list(elemento):
+            registro.setdefault("texto", texto)
+        elif not registro:
+            registro["valor"] = texto
+        crudas.append(registro)
+        if len(crudas) > MAX_FILAS:
+            raise _error_lectura(
+                nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
+            )
+    columnas, filas = _filas_desde_objetos(crudas)
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
+# Espacios de nombres OpenDocument que usa el lector ODS.
+_NS_ODS = {
+    "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+}
+
+
+def _texto_celda_ods(celda: ET.Element) -> str:
+    """Texto visible de una celda ODS: párrafos unidos con salto de línea."""
+    parrafos: list[str] = []
+    for parrafo in celda.findall("text:p", _NS_ODS):
+        partes: list[str] = []
+
+        def _recoger(elemento: ET.Element, partes: list[str] = partes) -> None:
+            if elemento.text:
+                partes.append(elemento.text)
+            for hijo in elemento:
+                etiqueta = _nombre_local(hijo.tag)
+                if etiqueta == "s":
+                    partes.append(" " * int(hijo.get(f"{{{_NS_ODS['text']}}}c", "1")))
+                elif etiqueta == "tab":
+                    partes.append("\t")
+                elif etiqueta == "line-break":
+                    partes.append("\n")
+                else:
+                    _recoger(hijo)
+                if hijo.tail:
+                    partes.append(hijo.tail)
+
+        _recoger(parrafo)
+        parrafos.append("".join(partes))
+    return "\n".join(parrafos)
+
+
+def _valor_celda_ods(celda: ET.Element) -> Valor:
+    """Valor en bruto de una celda ODS según su tipo declarado.
+
+    Número como número, fecha/hora como texto ISO, sí/no como booleano y
+    texto tal cual (un «NO ES NUMERO» en celda de texto llega intacto).
+    """
+    oficina = f"{{{_NS_ODS['office']}}}"
+    tipo = celda.get(f"{oficina}value-type", "")
+    if tipo in ("float", "percentage", "currency"):
+        crudo = celda.get(f"{oficina}value", "")
+        try:
+            numero = float(crudo)
+        except ValueError:
+            return _texto_celda_ods(celda)
+        return (
+            int(numero)
+            if numero.is_integer() and "." not in crudo and "e" not in crudo.lower()
+            else numero
+        )
+    if tipo == "date":
+        return celda.get(f"{oficina}date-value", "") or _texto_celda_ods(celda)
+    if tipo == "time":
+        return celda.get(f"{oficina}time-value", "") or _texto_celda_ods(celda)
+    if tipo == "boolean":
+        return celda.get(f"{oficina}boolean-value", "") == "true"
+    texto = _texto_celda_ods(celda)
+    return texto if texto != "" or tipo == "string" else None
+
+
+def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee la primera hoja de un ODS en bruto, como el XLSX.
+
+    Lector propio sobre zip + XML con defusedxml (el escritor ODS ya era
+    manual por rendimiento): primera hoja, aviso de hojas extra y de
+    celdas con fórmula (llega su último valor calculado), topes de
+    contenedor antes de descomprimir y de filas/columnas al leer.
+    """
+    from defusedxml.common import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as _desde_texto
+
+    try:
+        paquete = zipfile.ZipFile(io.BytesIO(contenido))
+    except zipfile.BadZipFile:
+        raise _error_lectura(
+            nombre,
+            "no parece un ODS válido. Ábrelo en LibreOffice Calc, guárdalo "
+            "de nuevo como .ods y vuelve a subirlo.",
+        ) from None
+    with paquete:
+        _comprobar_paquete_zip(nombre, paquete)
+        try:
+            entrada = paquete.getinfo("content.xml")
+        except KeyError:
+            raise _error_lectura(
+                nombre,
+                "no parece un ODS válido (le falta el contenido). Ábrelo en "
+                "LibreOffice Calc, guárdalo de nuevo como .ods y vuelve a subirlo.",
+            ) from None
+        xml = _leer_entrada_zip(nombre, paquete, entrada)
+    try:
+        raiz = _desde_texto(xml)
+    except (DefusedXmlException, ET.ParseError):
+        raise _error_lectura(
+            nombre,
+            "no parece un ODS válido o lleva definiciones no aceptadas por "
+            "seguridad. Guárdalo de nuevo como .ods y vuelve a subirlo.",
+        ) from None
+    tablas = raiz.findall(".//table:table", _NS_ODS)
+    if not tablas:
+        raise _error_lectura(nombre, "el ODS no trae ninguna hoja con datos.")
+    avisos: list[str] = []
+    tabla_ns = f"{{{_NS_ODS['table']}}}"
+    if len(tablas) > 1:
+        otras = ", ".join(f"«{tabla.get(f'{tabla_ns}name', 'sin nombre')}»" for tabla in tablas[1:])
+        avisos.append(
+            f"El libro tiene {len(tablas)} hojas y solo se ha leído la "
+            f"primera, «{tablas[0].get(f'{tabla_ns}name', 'sin nombre')}». "
+            f"Las demás ({otras}) no se han cargado: sube cada hoja por "
+            "separado si las necesitas."
+        )
+    formulas = 0
+    filas_crudas: list[list] = []
+    vacias_pendientes = 0
+    for fila_xml in tablas[0].iter(f"{tabla_ns}table-row"):
+        # iter() también entra en tablas anidadas; las filas directas e
+        # indirectas de la primera hoja se tratan igual, sin perder datos.
+        repeticiones = int(fila_xml.get(f"{tabla_ns}number-rows-repeated", "1"))
+        celdas: list[Valor] = []
+        for celda in fila_xml:
+            if _nombre_local(celda.tag) not in ("table-cell", "covered-table-cell"):
+                continue
+            if celda.get(f"{tabla_ns}formula"):
+                formulas += 1
+            repite = int(celda.get(f"{tabla_ns}number-columns-repeated", "1"))
+            if len(celdas) + repite > MAX_COLUMNAS + 1:
+                # Una celda perdida muy lejos no debe materializar la hoja.
+                if _valor_celda_ods(celda) is not None:
+                    raise _error_lectura(
+                        nombre,
+                        "la primera hoja llega más allá de la columna 1000, "
+                        "el máximo. Suele ser una celda perdida muy lejos: "
+                        "bórrala, guarda y vuelve a subirlo.",
+                    )
+                repite = max(0, MAX_COLUMNAS + 1 - len(celdas))
+            celdas.extend([_valor_celda_ods(celda)] * repite)
+        while celdas and celdas[-1] is None:
+            celdas.pop()
+        if not celdas:
+            # Vacías repetidas (LibreOffice repite el resto de la hoja):
+            # solo cuentan si después viene una fila con datos.
+            vacias_pendientes += repeticiones
+            continue
+        if vacias_pendientes:
+            if len(filas_crudas) + vacias_pendientes > MAX_FILAS + 1:
+                raise _error_lectura(
+                    nombre,
+                    "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
+                )
+            filas_crudas.extend([[]] * vacias_pendientes)
+            vacias_pendientes = 0
+        if len(filas_crudas) + repeticiones > MAX_FILAS + 1:
+            raise _error_lectura(
+                nombre,
+                "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
+            )
+        filas_crudas.extend([list(celdas) for _ in range(repeticiones)])
+    if formulas:
+        avisos.append(
+            f"Hay {formulas} {'celda' if formulas == 1 else 'celdas'} con "
+            "fórmula: ha llegado su último valor calculado, o vacío si el "
+            "archivo no se había calculado. La fórmula en sí no se carga."
+        )
+    columnas, filas = _tabla_desde_filas_crudas(nombre, filas_crudas, "la primera hoja")
+    return columnas, filas, avisos
+
+
+def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee la primera hoja de un Excel antiguo (.xls) en bruto con xlrd.
+
+    Fechas como texto ISO y sí/no como booleano, igual que en XLSX; una
+    celda de error llega como su texto («#DIV/0!»). Nunca se escribe
+    .xls: es formato heredado, solo entrada.
+    """
+    import xlrd
+
+    try:
+        libro = xlrd.open_workbook(file_contents=contenido)
+    except Exception:
+        raise _error_lectura(
+            nombre,
+            "no parece un Excel antiguo (.xls) válido. Ábrelo en tu hoja de "
+            "cálculo, guárdalo como .xlsx y vuelve a subirlo.",
+        ) from None
+    avisos = [
+        "Es un Excel antiguo (.xls): se ha leído la primera hoja y las "
+        "fórmulas, si las hay, llegan con su último valor calculado."
+    ]
+    if libro.nsheets > 1:
+        otras = ", ".join(f"«{libro.sheet_by_index(i).name}»" for i in range(1, libro.nsheets))
+        avisos.append(
+            f"El libro tiene {libro.nsheets} hojas y solo se ha leído la "
+            f"primera, «{libro.sheet_by_index(0).name}». Las demás "
+            f"({otras}) no se han cargado: sube cada hoja por separado si "
+            "las necesitas."
+        )
+    hoja = libro.sheet_by_index(0)
+    if hoja.nrows > MAX_FILAS + 1 or hoja.ncols > MAX_COLUMNAS:
+        raise _error_lectura(
+            nombre,
+            "la primera hoja pasa del máximo (2.000.000 de filas y 1000 "
+            "columnas). No se ha cargado nada.",
+        )
+    filas_crudas: list[list] = []
+    for indice_fila in range(hoja.nrows):
+        celdas: list[Valor] = []
+        for indice_columna in range(hoja.ncols):
+            tipo = hoja.cell_type(indice_fila, indice_columna)
+            valor = hoja.cell_value(indice_fila, indice_columna)
+            if tipo == xlrd.XL_CELL_EMPTY or tipo == xlrd.XL_CELL_BLANK:
+                celdas.append(None)
+            elif tipo == xlrd.XL_CELL_DATE:
+                try:
+                    momento = xlrd.xldate_as_datetime(valor, libro.datemode)
+                except Exception:
+                    celdas.append(str(valor))
+                else:
+                    celdas.append(_valor_xlsx(momento))
+            elif tipo == xlrd.XL_CELL_BOOLEAN:
+                celdas.append(bool(valor))
+            elif tipo == xlrd.XL_CELL_ERROR:
+                celdas.append(xlrd.error_text_from_code.get(valor, "#ERROR"))
+            elif isinstance(valor, float) and valor.is_integer():
+                celdas.append(int(valor))
+            else:
+                celdas.append(valor)
+        filas_crudas.append(celdas)
+    columnas, filas = _tabla_desde_filas_crudas(nombre, filas_crudas, "la primera hoja")
+    return columnas, filas, avisos
+
+
+def _leer_yaml(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un YAML en bruto con ``safe_load`` (nunca código del archivo).
+
+    Lista de objetos, o mapa con una lista de objetos dentro (avisando
+    la clave; varias listas, elección ``clave_json``). YAML convierte
+    algunos escalares al leer (``yes/no/on/off`` a sí/no, fechas a fecha,
+    ``0123`` a número octal): llegan ya convertidos y se avisa en llano
+    para que nada se transforme en silencio. Una etiqueta de Python
+    (``!!python/object`` y similares) se rechaza: ejecutaría código.
+    """
+    import yaml
+
+    texto = _decodificar_texto(nombre, contenido, "YAML")
+    if not texto.strip():
+        raise _error_lectura(nombre, "está vacío: no trae ninguna fila.")
+    # Bomba de alias: el tamaño expandido se calcula sobre el grafo de
+    # nodos (con memoria por nodo) antes de construir los objetos.
+    try:
+        nodo = yaml.compose(texto)
+    except yaml.YAMLError:
+        raise _error_lectura(
+            nombre, "no es un YAML válido. Revisa el archivo y vuelve a subirlo."
+        ) from None
+    if nodo is None:
+        raise _error_lectura(nombre, "está vacío: no trae ninguna fila.")
+    tamanos: dict[int, int] = {}
+
+    def _expandido(actual: Any, profundidad: int = 0) -> int:
+        if profundidad > 200:
+            raise _error_lectura(
+                nombre,
+                "está anidado demasiado profundo para leerlo. "
+                "Simplifica el archivo y vuelve a subirlo.",
+            )
+        if id(actual) in tamanos:
+            return tamanos[id(actual)]
+        total = 1
+        if isinstance(actual, yaml.MappingNode):
+            for clave, valor in actual.value:
+                total += _expandido(clave, profundidad + 1) + _expandido(valor, profundidad + 1)
+                if total > 10_000_000:
+                    break
+        elif isinstance(actual, yaml.SequenceNode):
+            for valor in actual.value:
+                total += _expandido(valor, profundidad + 1)
+                if total > 10_000_000:
+                    break
+        tamanos[id(actual)] = total
+        return total
+
+    if _expandido(nodo) > 10_000_000:
+        raise _error_lectura(
+            nombre,
+            "al expandir sus referencias internas crece demasiado y se ha "
+            "rechazado por seguridad. No se ha cargado nada.",
+        )
+    try:
+        datos = yaml.safe_load(texto)
+    except yaml.constructor.ConstructorError:
+        raise _error_lectura(
+            nombre,
+            "lleva etiquetas especiales que podrían ejecutar código y se "
+            "ha rechazado por seguridad. Quítalas y vuelve a subirlo. "
+            "No se ha cargado nada.",
+        ) from None
+    except (yaml.YAMLError, RecursionError):
+        raise _error_lectura(
+            nombre, "no es un YAML válido. Revisa el archivo y vuelve a subirlo."
+        ) from None
+    if not _texto_guardable(datos):
+        raise _error_lectura(
+            nombre,
+            "lleva caracteres que no se pueden guardar como texto. "
+            "Revisa el archivo y vuelve a subirlo.",
+        )
+    crudas, avisos = _lista_de_objetos_elegida(nombre, datos, opciones, "YAML")
+    # Conversiones propias de YAML: se avisan, no se esconden.
+    convierte = bool(
+        re.search(r"(?im)(?::\s*|-\s+)(?:yes|no|on|off)\s*(?:#.*)?$", texto)
+        or re.search(r"(?m)(?::\s*|-\s+)0[0-7]+\s*(?:#.*)?$", texto)
+        or any(isinstance(valor, (date, datetime)) for fila in crudas for valor in fila.values())
+    )
+    if convierte:
+        avisos.append(
+            "YAML convierte algunos valores al leerlos (yes/no/on/off pasan "
+            "a sí/no, las fechas llegan como fecha y un número como 0123 "
+            "se lee en octal): han llegado ya convertidos. Si en el "
+            "archivo eran texto, ponlos entre comillas y vuelve a subirlo."
+        )
+    contador: dict = {}
+    columnas, filas = _filas_desde_objetos(crudas, contador)
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
+class _AnalizadorTablasHtml(HTMLParser):
+    """Recoge las tablas de un HTML sin ejecutar nada (scripts fuera)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tablas: list[list[list[tuple[str, int, int]]]] = []
+        self._pila_tablas: list[list] = []
+        self._fila: list | None = None
+        self._celda: list | None = None
+        self._ignorando = 0
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in ("script", "style"):
+            self._ignorando += 1
+            return
+        atributos = dict(attrs)
+        if tag == "table":
+            tabla: list = []
+            self.tablas.append(tabla)
+            self._pila_tablas.append(tabla)
+        elif tag == "tr" and self._pila_tablas:
+            self._fila = []
+            self._pila_tablas[-1].append(self._fila)
+        elif tag in ("td", "th") and self._fila is not None:
+
+            def _entero(clave: str) -> int:
+                try:
+                    return max(1, min(1000, int(atributos.get(clave) or 1)))
+                except ValueError:
+                    return 1
+
+            self._celda = [[], _entero("colspan"), _entero("rowspan")]
+            self._fila.append(self._celda)
+        elif tag == "br" and self._celda is not None:
+            self._celda[0].append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style"):
+            self._ignorando = max(0, self._ignorando - 1)
+        elif tag == "table" and self._pila_tablas:
+            self._pila_tablas.pop()
+            self._fila = None
+            self._celda = None
+        elif tag == "tr":
+            self._fila = None
+            self._celda = None
+        elif tag in ("td", "th"):
+            self._celda = None
+
+    def handle_data(self, data: str) -> None:
+        if self._celda is not None and not self._ignorando:
+            self._celda[0].append(data)
+
+
+def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee la tabla mayor de un HTML en bruto, sin ejecutar scripts.
+
+    Si hay varias tablas se carga la mayor (más filas) y se avisa de las
+    demás. Una celda que abarca varias columnas o filas (colspan/
+    rowspan) repite su valor en las celdas que cubre, avisado. El texto
+    de cada celda se recorta por los extremos (es formato HTML) y el
+    interior llega tal cual.
+    """
+    texto = _decodificar_texto(nombre, contenido, "HTML")
+    analizador = _AnalizadorTablasHtml()
+    try:
+        analizador.feed(texto)
+        analizador.close()
+    except Exception:
+        raise _error_lectura(
+            nombre, "no se ha podido leer como HTML. Revisa el archivo y vuelve a subirlo."
+        ) from None
+    tablas = [tabla for tabla in analizador.tablas if tabla]
+    if not tablas:
+        raise _error_lectura(
+            nombre,
+            "no lleva ninguna tabla que cargar. Si es una página web, "
+            "exporta los datos a CSV o Excel y sube ese archivo.",
+        )
+    avisos: list[str] = []
+    elegida = max(tablas, key=lambda tabla: (len(tabla), sum(len(f) for f in tabla)))
+    if len(tablas) > 1:
+        avisos.append(
+            f"El HTML trae {len(tablas)} tablas y se ha cargado la mayor "
+            f"({len(elegida)} filas). Las demás no se han cargado."
+        )
+    # Rejilla con colspan/rowspan: el valor se repite en lo que cubre.
+    rejilla: list[list[Valor]] = []
+    pendientes: dict[tuple[int, int], Valor] = {}
+    abarca = False
+    for indice_fila, fila in enumerate(elegida):
+        if indice_fila > MAX_FILAS:
+            raise _error_lectura(
+                nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
+            )
+        salida: list[Valor] = []
+        columna = 0
+        for partes, colspan, rowspan in fila:
+            while (indice_fila, columna) in pendientes:
+                salida.append(pendientes.pop((indice_fila, columna)))
+                columna += 1
+            valor = "".join(partes).strip()
+            if colspan > 1 or rowspan > 1:
+                abarca = True
+            for desplazamiento in range(colspan):
+                salida.append(valor)
+                for abajo in range(1, rowspan):
+                    pendientes[(indice_fila + abajo, columna + desplazamiento)] = valor
+            columna += colspan
+            if columna > MAX_COLUMNAS:
+                raise _error_lectura(
+                    nombre,
+                    "la tabla pasa de 1000 columnas, el máximo. No se ha cargado nada.",
+                )
+        while (indice_fila, columna) in pendientes:
+            salida.append(pendientes.pop((indice_fila, columna)))
+            columna += 1
+        rejilla.append(salida)
+    if abarca:
+        avisos.append(
+            "Hay celdas que abarcan varias columnas o filas: su valor se "
+            "ha repetido en las celdas que cubren."
+        )
+    columnas, filas = _tabla_desde_filas_crudas(nombre, rejilla, "la tabla HTML")
+    return columnas, filas, avisos
+
+
+def _eleccion_ancho_fijo(nombre: str, texto: str) -> EleccionNecesariaError:
+    """Pide definir las columnas de ancho fijo enseñando las primeras líneas."""
+    return EleccionNecesariaError(
+        f"No se ha podido leer el archivo «{nombre}»: no se ve un separador "
+        "claro entre columnas, así que parece de ancho fijo. Define qué "
+        "columnas hay (nombre y posiciones desde/hasta) y vuelve a "
+        "intentarlo. No se ha cargado nada.",
+        {
+            "tipo": "ancho_fijo",
+            "titulo": "Define las columnas del archivo de ancho fijo",
+            "opciones": [],
+            "lineas": texto.splitlines()[:10],
+        },
+    )
+
+
+def _leer_ancho_fijo(
+    nombre: str, contenido: bytes, opciones: dict | None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un archivo de ancho fijo cortando por posiciones definidas.
+
+    Sin ``opciones["columnas_ancho_fijo"]`` pide definirlas
+    (``EleccionNecesariaError`` con las primeras líneas). Cada columna es
+    ``{"nombre", "desde", "hasta"}`` con posiciones desde 1 e inclusivas;
+    se validan nombres únicos, rangos y que no se solapen. El valor es
+    el trozo tal cual, SIN recortar espacios: en ancho fijo los espacios
+    son relleno del formato pero también pueden ser dato, y recortarlos
+    es trabajo del lienzo. Todas las líneas con contenido son datos (no
+    hay cabecera: los nombres los pone quien define las columnas); una
+    línea más corta deja el trozo corto o vacío.
+    """
+    texto = _decodificar_texto(nombre, contenido, "texto")
+    definicion = (opciones or {}).get("columnas_ancho_fijo")
+    if not definicion:
+        raise _eleccion_ancho_fijo(nombre, texto)
+    if not isinstance(definicion, list) or len(definicion) > MAX_COLUMNAS:
+        raise _error_lectura(
+            nombre,
+            "la definición de columnas de ancho fijo no vale: debe ser una "
+            "lista de columnas con nombre, desde y hasta. No se ha cargado nada.",
+        )
+    columnas_def: list[tuple[str, int, int]] = []
+    nombres_vistos: set[str] = set()
+    for posicion, columna in enumerate(definicion, start=1):
+        if not isinstance(columna, dict):
+            raise _error_lectura(
+                nombre,
+                f"la columna {posicion} de ancho fijo no vale: debe llevar "
+                "nombre, desde y hasta. No se ha cargado nada.",
+            )
+        nombre_columna = columna.get("nombre")
+        desde, hasta = columna.get("desde"), columna.get("hasta")
+        if not isinstance(nombre_columna, str) or not nombre_columna.strip():
+            raise _error_lectura(
+                nombre,
+                f"la columna {posicion} de ancho fijo necesita un nombre. No se ha cargado nada.",
+            )
+        if nombre_columna in nombres_vistos:
+            raise _error_lectura(
+                nombre,
+                f"hay dos columnas de ancho fijo llamadas «{nombre_columna}»: "
+                "cada una necesita su nombre. No se ha cargado nada.",
+            )
+        if (
+            isinstance(desde, bool)
+            or isinstance(hasta, bool)
+            or not isinstance(desde, int)
+            or not isinstance(hasta, int)
+            or desde < 1
+            or hasta < desde
+            or hasta > 100_000
+        ):
+            raise _error_lectura(
+                nombre,
+                f"las posiciones de «{nombre_columna}» no valen: «desde» y "
+                "«hasta» deben ser números enteros con 1 ≤ desde ≤ hasta. "
+                "No se ha cargado nada.",
+            )
+        nombres_vistos.add(nombre_columna)
+        columnas_def.append((nombre_columna, desde, hasta))
+    ordenadas = sorted(columnas_def, key=lambda c: c[1])
+    for anterior, siguiente in zip(ordenadas, ordenadas[1:], strict=False):
+        if siguiente[1] <= anterior[2]:
+            raise _error_lectura(
+                nombre,
+                f"las columnas «{anterior[0]}» y «{siguiente[0]}» se solapan "
+                f"({anterior[1]}–{anterior[2]} y {siguiente[1]}–{siguiente[2]}): "
+                "ajusta las posiciones. No se ha cargado nada.",
+            )
+    filas: list[dict] = []
+    for linea in texto.splitlines():
+        if not linea.strip():
+            continue
+        filas.append(
+            {nombre_c: linea[desde - 1 : hasta] for nombre_c, desde, hasta in columnas_def}
+        )
+        if len(filas) > MAX_FILAS:
+            raise _error_lectura(
+                nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
+            )
+    if not filas:
+        raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
+    return [c[0] for c in columnas_def], filas, []
+
+
+def _descomprimir_gz(nombre: str, contenido: bytes) -> bytes:
+    """Descomprime un .gz en memoria con tope de bytes descomprimidos."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(contenido)) as flujo:
+            datos = flujo.read(MAX_BYTES_DESCOMPRIMIDOS + 1)
+    except Exception:
+        raise _error_lectura(
+            nombre,
+            "no es un .gz válido o está truncado. Vuelve a comprimirlo y "
+            "súbelo de nuevo. No se ha cargado nada.",
+        ) from None
+    if len(datos) > MAX_BYTES_DESCOMPRIMIDOS:
+        raise _error_lectura(
+            nombre,
+            "al descomprimirlo pasa de 200 MB, el máximo. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+        )
+    return datos
+
+
+def _leer_gz(
+    nombre: str, contenido: bytes, opciones: dict | None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un .gz sobre un formato de texto admitido, en bruto.
+
+    Con extensión compuesta (``ventas.csv.gz``) manda la interior. Un
+    ``.gz`` a secas se detecta por contenido solo si es inequívoco:
+    JSONL (cada línea un objeto) o texto delimitado con separador claro
+    en la cabecera; si no, error llano pidiendo el nombre compuesto.
+    """
+    datos = _descomprimir_gz(nombre, contenido)
+    interior = Path(nombre[:-3]).name if nombre.lower().endswith(".gz") else nombre
+    extension_interior = Path(interior).suffix.lower()
+    if extension_interior in _EXTENSIONES_TEXTO_GZ:
+        columnas, filas, avisos = leer_archivo_con_avisos(interior, datos, opciones)
+        return (
+            columnas,
+            filas,
+            [
+                f"Venía comprimido en .gz y se ha leído como «{interior}».",
+                *avisos,
+            ],
+        )
+    if extension_interior:
+        raise _error_lectura(
+            nombre,
+            f"el .gz solo se admite sobre formatos de texto (CSV, TSV, "
+            f"texto, JSON, JSONL, XML, YAML o HTML), no sobre "
+            f"«{extension_interior}». Descomprímelo y sube el archivo de "
+            "dentro. No se ha cargado nada.",
+        )
+    texto = _decodificar_texto(nombre, datos, "texto")
+    primera = next((linea for linea in texto.splitlines() if linea.strip()), "")
+    if primera.lstrip().startswith("{"):
+        columnas, filas, avisos = _leer_jsonl(nombre, datos)
+        return (
+            columnas,
+            filas,
+            [
+                "Venía comprimido en .gz sin decir el formato y se ha detectado "
+                "como JSONL (un objeto por línea).",
+                *avisos,
+            ],
+        )
+    if _delimitador_claro(texto):
+        columnas, filas = _leer_delimitado(nombre, datos, que="texto")
+        return (
+            columnas,
+            filas,
+            [
+                "Venía comprimido en .gz sin decir el formato y se ha detectado "
+                "como texto delimitado."
+            ],
+        )
+    raise _error_lectura(
+        nombre,
+        "venía comprimido en .gz sin decir qué formato lleva dentro y no "
+        "se ha podido detectar con seguridad. Renómbralo con la extensión "
+        "compuesta (por ejemplo «ventas.csv.gz») y vuelve a subirlo. "
+        "No se ha cargado nada.",
+    )
+
+
+def _leer_zip(
+    nombre: str, contenido: bytes, opciones: dict | None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un ZIP con archivos de datos, en memoria y nunca a disco.
+
+    Solo cuentan como datos las entradas con extensión admitida (un ZIP
+    dentro de otro no cuenta). Con un archivo de datos se carga; con
+    varios se pide elegir (``EleccionNecesariaError`` tipo ``zip``; la
+    respuesta llega en ``opciones["archivo_zip"]``). Rutas que salen del
+    ZIP (``../`` o absolutas) se ignoran con aviso. Topes de entradas,
+    tamaño descomprimido y ratio anti bomba antes de leer nada.
+    """
+    try:
+        paquete = zipfile.ZipFile(io.BytesIO(contenido))
+    except zipfile.BadZipFile:
+        raise _error_lectura(
+            nombre, "no es un ZIP válido o está dañado. No se ha cargado nada."
+        ) from None
+    with paquete:
+        entradas = _comprobar_paquete_zip(nombre, paquete, MAX_ENTRADAS_ZIP)
+        datos_entradas: list[zipfile.ZipInfo] = []
+        ignoradas_ruta = 0
+        ignoradas_otras = 0
+        for entrada in entradas:
+            ruta = entrada.filename.replace("\\", "/")
+            if entrada.is_dir() or ruta.startswith("__MACOSX/"):
+                continue
+            if ruta.startswith("/") or ".." in ruta.split("/"):
+                ignoradas_ruta += 1
+                continue
+            if Path(ruta).suffix.lower() in EXTENSIONES_DATOS:
+                datos_entradas.append(entrada)
+            else:
+                ignoradas_otras += 1
+        if not datos_entradas:
+            raise _error_lectura(
+                nombre,
+                "el ZIP no trae ningún archivo de datos admitido "
+                f"({_FORMATOS_ADMITIDOS}). No se ha cargado nada.",
+            )
+        elegida_ruta = (opciones or {}).get("archivo_zip")
+        if elegida_ruta is not None:
+            elegida = next(
+                (e for e in datos_entradas if e.filename.replace("\\", "/") == elegida_ruta),
+                None,
+            )
+            if elegida is None:
+                raise _error_lectura(
+                    nombre,
+                    f"el ZIP no trae un archivo de datos llamado "
+                    f"«{elegida_ruta}». No se ha cargado nada.",
+                )
+        elif len(datos_entradas) > 1:
+            rutas = [e.filename.replace("\\", "/") for e in datos_entradas]
+            raise EleccionNecesariaError(
+                f"No se ha podido leer el archivo «{nombre}»: el ZIP trae "
+                f"{len(rutas)} archivos de datos y hay que elegir cuál "
+                "cargar. No se ha cargado nada.",
+                {
+                    "tipo": "zip",
+                    "titulo": "El ZIP trae varios archivos: elige cuál cargar",
+                    "opciones": rutas,
+                },
+            )
+        else:
+            elegida = datos_entradas[0]
+        ruta_elegida = elegida.filename.replace("\\", "/")
+        datos = _leer_entrada_zip(nombre, paquete, elegida)
+    columnas, filas, avisos = leer_archivo_con_avisos(Path(ruta_elegida).name, datos, opciones)
+    avisos_zip = [f"Se ha cargado «{ruta_elegida}» de dentro del ZIP."]
+    if ignoradas_ruta:
+        avisos_zip.append(
+            f"Se han ignorado {ignoradas_ruta} rutas del ZIP que apuntaban "
+            "fuera de él, por seguridad."
+        )
+    if ignoradas_otras:
+        avisos_zip.append(
+            f"El ZIP traía {ignoradas_otras} archivos que no son datos "
+            "admitidos y no se han cargado."
+        )
+    return columnas, filas, [*avisos_zip, *avisos]
+
+
+def _leer_sqlite(
+    nombre: str, contenido: bytes, opciones: dict | None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee una tabla de un archivo SQLite arrastrado, en solo lectura.
+
+    Se deserializa en memoria (``sqlite3`` de la stdlib): no se toca el
+    archivo del usuario ni se ejecuta SQL que venga dentro (solo se
+    listan tablas y se lee la elegida con consultas propias). Con varias
+    tablas se pide elegir (tipo ``sqlite``; respuesta en
+    ``opciones["tabla_sqlite"]``); las vistas no se cargan y se avisa.
+    Un BLOB llega como texto si es UTF-8 y si no en hexadecimal «0x…»,
+    avisado.
+    """
+    if not contenido.startswith(b"SQLite format 3\x00"):
+        raise _error_lectura(
+            nombre,
+            "no es un archivo SQLite válido. Comprueba que es un .sqlite, "
+            ".db o .sqlite3 y vuelve a subirlo.",
+        )
+    conexion = sqlite3.connect(":memory:")
+    try:
+        conexion.deserialize(contenido)
+        conexion.execute("PRAGMA query_only = ON")
+        conexion.text_factory = bytes
+        tablas = [
+            fila[0].decode("utf-8", errors="replace")
+            for fila in conexion.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            )
+        ]
+        vistas = conexion.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'view'"
+        ).fetchone()[0]
+        if not tablas:
+            raise _error_lectura(nombre, "la base de datos SQLite no trae ninguna tabla.")
+        elegida = (opciones or {}).get("tabla_sqlite")
+        if elegida is not None and elegida not in tablas:
+            raise _error_lectura(
+                nombre,
+                f"la base de datos no trae una tabla llamada «{elegida}»; "
+                f"las que trae son: {', '.join('«' + t + '»' for t in tablas)}. "
+                "No se ha cargado nada.",
+            )
+        if elegida is None and len(tablas) > 1:
+            raise EleccionNecesariaError(
+                f"No se ha podido leer el archivo «{nombre}»: la base de "
+                f"datos trae {len(tablas)} tablas y hay que elegir cuál "
+                "cargar. No se ha cargado nada.",
+                {
+                    "tipo": "sqlite",
+                    "titulo": "La base de datos trae varias tablas: elige cuál cargar",
+                    "opciones": tablas,
+                },
+            )
+        tabla = elegida or tablas[0]
+        citada = '"' + tabla.replace('"', '""') + '"'
+        total = conexion.execute(f"SELECT COUNT(*) FROM {citada}").fetchone()[0]
+        if total > MAX_FILAS:
+            raise _error_lectura(
+                nombre,
+                f"la tabla «{tabla}» tiene más de 2.000.000 de filas, el "
+                "máximo. No se ha cargado nada.",
+            )
+        cursor = conexion.execute(f"SELECT * FROM {citada}")
+        nombres = [
+            descripcion[0].decode("utf-8", errors="replace")
+            if isinstance(descripcion[0], bytes)
+            else descripcion[0]
+            for descripcion in cursor.description
+        ]
+        contador: dict = {}
+        crudas: list[dict] = []
+        for fila in cursor:
+            registro: dict[str, Valor] = {}
+            for clave, valor in zip(nombres, fila, strict=True):
+                if isinstance(valor, bytes):
+                    # Texto y BLOB llegan como bytes: texto UTF-8 tal cual,
+                    # binario en hexadecimal avisado (ver _valor_celda).
+                    registro[clave] = _valor_celda(valor, contador)
+                else:
+                    registro[clave] = valor
+            crudas.append(registro)
+    except EleccionNecesariaError:
+        raise
+    except ValueError:
+        raise
+    except sqlite3.Error:
+        raise _error_lectura(
+            nombre,
+            "la base de datos SQLite está dañada o no se ha podido leer. No se ha cargado nada.",
+        ) from None
+    finally:
+        conexion.close()
+    avisos = [f"Se ha cargado la tabla «{tabla}» de la base de datos SQLite."]
+    if vistas:
+        avisos.append(
+            f"La base de datos trae {vistas} vistas que no se han cargado: solo se cargan tablas."
+        )
+    _avisos_contador(contador, avisos)
+    columnas = _nombres_unicos(nombres)
+    renombre = dict(zip(nombres, columnas, strict=True))
+    filas = [{renombre[clave]: fila[clave] for clave in nombres} for fila in crudas]
+    return columnas, filas, avisos
+
+
+def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un Avro en bruto con fastavro: esquema incrustado, filas tal cual.
+
+    Registros anidados y listas llegan como texto JSON en su celda
+    (avisado), binario como texto UTF-8 o hexadecimal «0x…», fechas y
+    decimales como texto ISO/sin perder precisión. Si el archivo lo
+    escribió ETLMaster, los nombres de columna originales se restauran
+    desde la documentación del campo (Avro no admite espacios ni acentos
+    en nombres de campo).
+    """
+    import fastavro
+
+    try:
+        lector = fastavro.reader(io.BytesIO(contenido))
+        esquema = lector.writer_schema or {}
+        campos = esquema.get("fields", []) if isinstance(esquema, dict) else []
+        originales: dict[str, str] = {}
+        for campo in campos:
+            doc = campo.get("doc", "") if isinstance(campo, dict) else ""
+            if isinstance(doc, str) and doc.startswith("etlmaster:nombre-original:"):
+                try:
+                    originales[campo["name"]] = json.loads(doc.split(":", 2)[2])
+                except (ValueError, KeyError):
+                    continue  # doc ajeno o dañado: se usa el nombre del campo
+        contador: dict = {}
+        crudas: list[dict] = []
+        for registro in lector:
+            if not isinstance(registro, dict):
+                raise _error_lectura(nombre, "el Avro no trae registros que cargar como filas.")
+            crudas.append(
+                {
+                    originales.get(clave, clave): _valor_celda(valor, contador)
+                    for clave, valor in registro.items()
+                }
+            )
+            if len(crudas) > MAX_FILAS:
+                raise _error_lectura(
+                    nombre,
+                    "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
+                )
+    except ValueError as fallo:
+        if str(fallo).startswith("No se ha podido leer"):
+            raise
+        raise _error_lectura(
+            nombre, "no es un Avro válido o está dañado. No se ha cargado nada."
+        ) from None
+    except Exception:
+        raise _error_lectura(
+            nombre, "no es un Avro válido o está dañado. No se ha cargado nada."
+        ) from None
+    if not crudas:
+        columnas = _nombres_unicos(
+            [originales.get(campo["name"], campo["name"]) for campo in campos]
+        )
+        if not columnas:
+            raise _error_lectura(nombre, "el Avro viene sin filas ni columnas.")
+        return columnas, [], []
+    columnas, filas = _filas_desde_objetos(crudas)
+    avisos: list[str] = []
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
+def _error_sin_pyarrow(nombre: str) -> ValueError:
+    """Error llano exacto cuando falta el extra opcional «parquet»."""
+    return _error_lectura(
+        nombre,
+        "Parquet, Feather y ORC necesitan el extra opcional «parquet», que "
+        "no está instalado. Actívalo con «uv sync --extra parquet» (o "
+        '«pip install "etlmaster[parquet]"») y vuelve a intentarlo. '
+        "No se ha cargado nada.",
+    )
+
+
+def _pyarrow(nombre: str) -> Any:
+    """Importa pyarrow (extra opcional) o error llano de activación."""
+    try:
+        import pyarrow
+    except ImportError:
+        raise _error_sin_pyarrow(nombre) from None
+    return pyarrow
+
+
+def _leer_pyarrow(
+    nombre: str, contenido: bytes, formato: str
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee Parquet/Feather/ORC con pyarrow (extra «parquet»), en bruto.
+
+    Mapeo de tipos: entero y decimal con precisión tal cual (el decimal
+    exacto llega como texto sin perder dígitos), fecha/hora/timestamp
+    como texto ISO, sí/no como booleano, binario como texto UTF-8 o
+    hexadecimal «0x…», y listas/objetos anidados como texto JSON en su
+    celda, avisado. Nulos como vacío (None).
+    """
+    _pyarrow(nombre)
+    try:
+        if formato == "parquet":
+            import pyarrow.parquet as pq
+
+            tabla = pq.read_table(io.BytesIO(contenido))
+        elif formato == "feather":
+            import pyarrow.feather as feather
+
+            tabla = feather.read_table(io.BytesIO(contenido))
+        else:
+            import pyarrow.orc as orc
+
+            tabla = orc.ORCFile(io.BytesIO(contenido)).read()
+    except Exception:
+        raise _error_lectura(
+            nombre,
+            f"no es un {formato.capitalize()} válido o está dañado. No se ha cargado nada.",
+        ) from None
+    if tabla.num_rows > MAX_FILAS or tabla.num_columns > MAX_COLUMNAS:
+        raise _error_lectura(
+            nombre,
+            "pasa del máximo (2.000.000 de filas y 1000 columnas). No se ha cargado nada.",
+        )
+    contador: dict = {}
+    crudas = [
+        {clave: _valor_celda(valor, contador) for clave, valor in fila.items()}
+        for fila in tabla.to_pylist()
+    ]
+    columnas, filas = _filas_desde_objetos(crudas)
+    if not columnas:
+        columnas = _nombres_unicos(list(tabla.column_names))
+    avisos: list[str] = []
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
+def leer_archivo(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict]]:
+    """Lee un archivo de datos en bruto, sin limpiar nada.
 
     Args:
         nombre: nombre del archivo; su extensión decide el formato.
         contenido: bytes del archivo tal cual se subió.
+        opciones: elección previa si el archivo trae varias tablas
+            posibles (``archivo_zip``, ``tabla_sqlite``, ``clave_json``
+            o ``columnas_ancho_fijo``).
 
     Returns:
-        Par (columnas, filas): nombres de columna únicos y filas como dicts
-        con todas las columnas y los valores tal cual llegaron.
+        Par (columnas, filas): nombres de columna únicos y filas como
+        dicts con todas las columnas y los valores tal cual llegaron.
 
     Raises:
         ValueError: con texto llano si la extensión no se admite o el
             archivo está corrupto (error de fuente).
+        EleccionNecesariaError: si hay que elegir tabla/archivo/columnas.
     """
-    columnas, filas, _avisos = leer_archivo_con_avisos(nombre, contenido)
+    columnas, filas, _avisos = leer_archivo_con_avisos(nombre, contenido, opciones)
     return columnas, filas
 
 
 def leer_archivo_con_avisos(
-    nombre: str, contenido: bytes
+    nombre: str, contenido: bytes, opciones: dict | None = None
 ) -> tuple[list[str], list[dict], list[str]]:
     """Como ``leer_archivo`` y además avisos de lo que no se ha cargado.
+
+    Formatos de entrada: CSV, TSV, texto delimitado (.txt; sin separador
+    claro pide definir ancho fijo), ancho fijo (.dat), JSON, JSONL/
+    NDJSON, XML, Excel (.xlsx/.xlsm/.xls), ODS, YAML, HTML con tablas,
+    Avro, SQLite, ZIP con datos, Parquet/Feather/ORC con el extra
+    «parquet» y texto comprimido en .gz. Llegada siempre en bruto.
 
     Args:
         nombre: nombre del archivo; su extensión decide el formato.
         contenido: bytes del archivo tal cual se subió.
+        opciones: dict opcional con la elección ya hecha:
+            ``{"archivo_zip": "ruta/dentro.zip"}``,
+            ``{"tabla_sqlite": "ventas"}``, ``{"clave_json": "datos"}``
+            o ``{"columnas_ancho_fijo": [{"nombre", "desde", "hasta"}]}``
+            con posiciones desde 1 e inclusivas.
 
     Returns:
         Tupla (columnas, filas, avisos en lenguaje llano): por ejemplo,
-        hojas extra de un XLSX que no se han leído o celdas con fórmula.
+        hojas extra que no se han leído o macros no ejecutadas.
 
     Raises:
         ValueError: con texto llano si la extensión no se admite o el
             archivo está corrupto (error de fuente).
+        EleccionNecesariaError: si hay que elegir tabla/archivo/columnas;
+            lleva el contrato ``eleccion`` para la interfaz.
     """
+    if opciones is not None and not isinstance(opciones, dict):
+        raise _error_lectura(
+            nombre,
+            "las opciones de lectura no tienen la forma esperada. "
+            "Vuelve a intentarlo. No se ha cargado nada.",
+        )
     extension = Path(nombre).suffix.lower()
-    avisos: list[str] = []
     if extension == ".csv":
-        columnas, filas = _leer_csv(nombre, contenido)
+        columnas, filas = _leer_delimitado(nombre, contenido)
+        avisos: list[str] = []
+    elif extension == ".tsv":
+        columnas, filas = _leer_delimitado(nombre, contenido, "\t", "TSV")
+        avisos = []
+    elif extension == ".txt":
+        if (opciones or {}).get("columnas_ancho_fijo"):
+            columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
+        else:
+            texto = _decodificar_texto(nombre, contenido, "texto")
+            delimitador = _delimitador_claro(texto)
+            if delimitador is None:
+                raise _eleccion_ancho_fijo(nombre, texto)
+            columnas, filas = _leer_delimitado(nombre, contenido, delimitador, "texto")
+            avisos = []
+    elif extension == ".dat":
+        columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
     elif extension == ".json":
-        columnas, filas = _leer_json(nombre, contenido)
+        columnas, filas, avisos = _leer_json(nombre, contenido, opciones)
+    elif extension in (".jsonl", ".ndjson"):
+        columnas, filas, avisos = _leer_jsonl(nombre, contenido)
+    elif extension == ".xml":
+        columnas, filas, avisos = _leer_xml(nombre, contenido)
     elif extension == ".xlsx":
         columnas, filas, avisos = _leer_xlsx(nombre, contenido)
+    elif extension == ".xlsm":
+        columnas, filas, avisos = _leer_xlsx(nombre, contenido, con_macros=True)
+    elif extension == ".xls":
+        columnas, filas, avisos = _leer_xls(nombre, contenido)
+    elif extension == ".ods":
+        columnas, filas, avisos = _leer_ods(nombre, contenido)
+    elif extension in (".yaml", ".yml"):
+        columnas, filas, avisos = _leer_yaml(nombre, contenido, opciones)
+    elif extension in (".html", ".htm"):
+        columnas, filas, avisos = _leer_html(nombre, contenido)
+    elif extension == ".gz":
+        columnas, filas, avisos = _leer_gz(nombre, contenido, opciones)
+    elif extension == ".zip":
+        columnas, filas, avisos = _leer_zip(nombre, contenido, opciones)
+    elif extension in (".sqlite", ".db", ".sqlite3"):
+        columnas, filas, avisos = _leer_sqlite(nombre, contenido, opciones)
+    elif extension == ".avro":
+        columnas, filas, avisos = _leer_avro(nombre, contenido)
+    elif extension == ".parquet":
+        columnas, filas, avisos = _leer_pyarrow(nombre, contenido, "parquet")
+    elif extension in (".feather", ".arrow"):
+        columnas, filas, avisos = _leer_pyarrow(nombre, contenido, "feather")
+    elif extension == ".orc":
+        columnas, filas, avisos = _leer_pyarrow(nombre, contenido, "orc")
     else:
-        columnas, filas = [], []
-    if columnas or filas:
-        # Topes contra archivos desbocados (un XLSX de 29 KB puede traer
-        # millones de filas descomprimidas): error llano, no cuelgue.
-        if len(columnas) > 1000:
-            raise _error_lectura(
-                nombre,
-                f"tiene {len(columnas)} columnas y el máximo es 1000. "
-                "Quita las que no necesites y vuelve a subirlo.",
-            )
-        if len(filas) > 2_000_000:
-            raise _error_lectura(
-                nombre,
-                f"tiene {len(filas)} filas y el máximo es 2.000.000. "
-                "Divídelo en partes y vuelve a subirlo.",
-            )
-        return columnas, filas, avisos
-    raise _error_lectura(
-        nombre, "solo se admiten archivos CSV, JSON y XLSX. Sube uno de esos formatos."
-    )
+        raise _error_lectura(
+            nombre,
+            f"solo se admiten archivos {_FORMATOS_ADMITIDOS}. "
+            "Sube uno de esos formatos. No se ha cargado nada.",
+        )
+    if not columnas:
+        raise _error_lectura(nombre, "no trae ninguna columna que cargar. No se ha cargado nada.")
+    _comprobar_topes(nombre, columnas, filas)
+    return columnas, filas, avisos
 
 
 def _nombres_tabla(tabla: "Tabla") -> list[str]:
@@ -900,6 +2524,298 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
             [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
         )
     return salida.getvalue().encode("utf-8")
+
+
+def _valor_salida_maquina(valor: Valor) -> Valor:
+    """Valor para JSON/JSONL/YAML: tal cual; no finito como texto fiel."""
+    if isinstance(valor, float) and not math.isfinite(valor):
+        return str(valor)
+    return valor
+
+
+def escribir_jsonl(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como JSONL: un objeto JSON por línea, tal cual.
+
+    Mismo criterio que JSON: un importe guardado como texto «20.00» sale
+    como texto y un número sale como número; None sale ``null``.
+    """
+    columnas = _nombres_tabla(tabla)
+    lineas = [
+        json.dumps(
+            {columna: _valor_salida_maquina(fila.get(columna)) for columna in columnas},
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+        for fila in tabla.filas
+    ]
+    return ("\n".join(lineas) + ("\n" if lineas else "")).encode("utf-8")
+
+
+def escribir_yaml(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como YAML con ``safe_dump``: lista de objetos.
+
+    Valores tal cual (texto como texto, número como número, None como
+    ``null``); al releerlo con ETLMaster llega igual.
+    """
+    import yaml
+
+    columnas = _nombres_tabla(tabla)
+    datos = [
+        {columna: _valor_salida_maquina(fila.get(columna)) for columna in columnas}
+        for fila in tabla.filas
+    ]
+    return yaml.safe_dump(datos, allow_unicode=True, sort_keys=False).encode("utf-8")
+
+
+def escribir_html(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como página HTML con una tabla, todo escapado.
+
+    Los valores salen como texto fiel (booleanos «sí»/«no», None vacío)
+    y cualquier ``<``, ``&`` o comilla del dato se escapa: el archivo se
+    puede compartir y abrir en el navegador sin ejecutar nada del dato.
+    """
+    columnas = _nombres_tabla(tabla)
+    partes = [
+        "<!DOCTYPE html>",
+        '<html lang="es">',
+        "<head>",
+        '<meta charset="utf-8">',
+        "<title>Datos</title>",
+        "<style>table{border-collapse:collapse;font-family:sans-serif}"
+        "th,td{border:1px solid #999;padding:4px 8px;text-align:left}</style>",
+        "</head>",
+        "<body>",
+        "<table>",
+        "<thead><tr>"
+        + "".join(f'<th scope="col">{html_modulo.escape(columna)}</th>' for columna in columnas)
+        + "</tr></thead>",
+        "<tbody>",
+    ]
+    for fila in tabla.filas:
+        partes.append(
+            "<tr>"
+            + "".join(
+                f"<td>{html_modulo.escape(_valor_texto(fila.get(columna)))}</td>"
+                for columna in columnas
+            )
+            + "</tr>"
+        )
+    partes.extend(["</tbody>", "</table>", "</body>", "</html>"])
+    return ("\n".join(partes) + "\n").encode("utf-8")
+
+
+def _columna_encaja(tipo: str, valores: list[Valor]) -> bool:
+    """True si todos los valores no vacíos encajan en el tipo de columna.
+
+    Decide el tipo físico al escribir formatos con esquema (SQLite,
+    Avro, Parquet): si algún valor no encaja («NO ES NUMERO» en una
+    columna número, un texto «20.00» donde se espera número), la columna
+    sale como texto con los valores tal cual, sin convertir en silencio.
+    """
+    for valor in valores:
+        if valor is None:
+            continue
+        if tipo == "entero":
+            if isinstance(valor, bool) or not isinstance(valor, int):
+                return False
+            if not -(2**63) <= valor < 2**63:  # long de Avro / int64 de Arrow
+                return False
+        elif tipo == "numero":
+            if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+                return False
+            if isinstance(valor, int) and abs(valor) > 2**63:
+                return False
+            if isinstance(valor, float) and not math.isfinite(valor):
+                return False
+        elif tipo == "si_no":
+            if not isinstance(valor, bool):
+                return False
+        elif not isinstance(valor, str):
+            return False
+    return True
+
+
+def _tipos_salida(tabla: "Tabla") -> list[tuple[str, str, bool]]:
+    """Por columna: (nombre, tipo del esquema, encaja todo en ese tipo)."""
+    return [
+        (
+            columna.nombre,
+            columna.tipo,
+            _columna_encaja(columna.tipo, [fila.get(columna.nombre) for fila in tabla.filas]),
+        )
+        for columna in tabla.columnas
+    ]
+
+
+def escribir_sqlite(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como archivo SQLite con una tabla «Datos».
+
+    Tipos según el esquema de la salida: entero → INTEGER, número →
+    REAL, sí/no → INTEGER (1/0), el resto (texto, fecha, correo…) →
+    TEXT. Coherente con exportar a base de datos (0.9.1) y aprovechando
+    que en un archivo SQLite propio cabe texto en una columna tipada: un
+    valor que no encaja en el tipo de su columna («NO ES NUMERO» en una
+    columna número) se guarda como su texto original en esa misma
+    columna, sin convertirlo ni perderlo, y los que encajan salen con
+    su tipo. None sale NULL. Ojo: por la afinidad de tipos de SQLite,
+    un texto que parece número («20.00») guardado en columna REAL se
+    lee de vuelta como el número 20.0 (mismo valor, sin los ceros).
+    Los nombres de columna van entrecomillados tal cual.
+    """
+    conexion = sqlite3.connect(":memory:")
+    try:
+        tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
+        definiciones = []
+        for nombre, tipo in tipos.items():
+            fisico = {"entero": "INTEGER", "numero": "REAL", "si_no": "INTEGER"}.get(tipo, "TEXT")
+            definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}" {fisico}')
+        conexion.execute(f'CREATE TABLE "Datos" ({", ".join(definiciones)})')
+        columnas = _nombres_tabla(tabla)
+        for fila in tabla.filas:
+            valores: list[Any] = []
+            for columna in columnas:
+                valor = fila.get(columna)
+                tipo = tipos[columna]
+                if valor is None:
+                    valores.append(None)
+                elif tipo == "si_no" and isinstance(valor, bool):
+                    valores.append(1 if valor else 0)
+                elif isinstance(valor, bool):
+                    valores.append("sí" if valor else "no")
+                else:
+                    # Encaje o no: tal cual. SQLite guarda el texto que no
+                    # encaja en la columna tipada sin convertirlo.
+                    valores.append(valor)
+            marcas = ", ".join("?" for _ in columnas)
+            conexion.execute(f'INSERT INTO "Datos" VALUES ({marcas})', valores)
+        conexion.commit()
+        return conexion.serialize()
+    finally:
+        conexion.close()
+
+
+def _nombre_campo_avro(nombre: str, usados: set[str]) -> str:
+    """Nombre de campo Avro válido desde un nombre de columna cualquiera."""
+    limpio = re.sub(r"[^A-Za-z0-9_]", "_", nombre)
+    if not limpio or limpio[0].isdigit():
+        limpio = "c_" + limpio
+    base, sufijo = limpio, 2
+    while limpio in usados:
+        limpio = f"{base}_{sufijo}"
+        sufijo += 1
+    usados.add(limpio)
+    return limpio
+
+
+def escribir_avro(tabla: "Tabla") -> bytes:
+    """Escribe una tabla como Avro con fastavro y esquema desde la salida.
+
+    Mapeo: entero → ``long``, número → ``double``, sí/no → ``boolean``
+    y el resto → ``string``; todo admite nulos (None). Si algún valor no
+    encaja en el tipo de su columna, esa columna entera sale como
+    ``string`` con los valores tal cual (sin convertir en silencio).
+    Avro no admite espacios ni acentos en nombres de campo: se
+    sustituyen por «_» y el nombre original queda en la documentación
+    del campo, desde donde ETLMaster lo restaura al releer.
+    """
+    import fastavro
+
+    usados: set[str] = set()
+    campos = []
+    plan: list[tuple[str, str, str, bool]] = []
+    for nombre, tipo, encaja in _tipos_salida(tabla):
+        campo = _nombre_campo_avro(nombre, usados)
+        tipo_avro = (
+            {"entero": "long", "numero": "double", "si_no": "boolean"}.get(tipo, "string")
+            if encaja
+            else "string"
+        )
+        campos.append(
+            {
+                "name": campo,
+                "type": ["null", tipo_avro],
+                "default": None,
+                "doc": "etlmaster:nombre-original:" + json.dumps(nombre, ensure_ascii=False),
+            }
+        )
+        plan.append((nombre, campo, tipo_avro, encaja))
+    esquema = {"type": "record", "name": "Datos", "fields": campos}
+    registros = []
+    for fila in tabla.filas:
+        registro: dict[str, Any] = {}
+        for nombre, campo, tipo_avro, _encaja in plan:
+            valor = fila.get(nombre)
+            if valor is None:
+                registro[campo] = None
+            elif tipo_avro == "string":
+                registro[campo] = _valor_texto(valor)
+            elif tipo_avro == "double":
+                registro[campo] = float(valor)  # type: ignore[arg-type]
+            else:
+                registro[campo] = valor
+        registros.append(registro)
+    destino = io.BytesIO()
+    fastavro.writer(destino, esquema, registros)
+    return destino.getvalue()
+
+
+def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
+    """Tabla Arrow desde la salida, o error llano si falta el extra.
+
+    Mapeo: entero → int64, número → float64, sí/no → bool y el resto
+    (texto, fecha, correo…) → string con el valor tal cual; None es
+    nulo. Si algún valor no encaja en el tipo de su columna, esa columna
+    entera sale como string con los valores tal cual.
+    """
+    pa = _pyarrow(f"salida.{formato}")
+    datos: dict[str, list[Any]] = {}
+    tipos_arrow: dict[str, Any] = {}
+    for nombre, tipo, encaja in _tipos_salida(tabla):
+        valores = [fila.get(nombre) for fila in tabla.filas]
+        if encaja and tipo == "entero":
+            datos[nombre] = valores
+            tipos_arrow[nombre] = pa.int64()
+        elif encaja and tipo == "numero":
+            datos[nombre] = [None if v is None else float(v) for v in valores]  # type: ignore[arg-type]
+            tipos_arrow[nombre] = pa.float64()
+        elif encaja and tipo == "si_no":
+            datos[nombre] = valores
+            tipos_arrow[nombre] = pa.bool_()
+        else:
+            datos[nombre] = [None if v is None else _valor_texto(v) for v in valores]
+            tipos_arrow[nombre] = pa.string()
+    esquema = pa.schema([(nombre, tipos_arrow[nombre]) for nombre in datos])
+    return pa.table(datos, schema=esquema)
+
+
+def escribir_parquet(tabla: "Tabla") -> bytes:
+    """Escribe Parquet con pyarrow (extra «parquet»); ver ``_tabla_pyarrow``."""
+    _pyarrow("salida.parquet")
+    import pyarrow.parquet as pq
+
+    destino = io.BytesIO()
+    pq.write_table(_tabla_pyarrow(tabla, "parquet"), destino)
+    return destino.getvalue()
+
+
+def escribir_feather(tabla: "Tabla") -> bytes:
+    """Escribe Feather/Arrow IPC con pyarrow (extra «parquet»)."""
+    _pyarrow("salida.feather")
+    import pyarrow.feather as feather
+
+    destino = io.BytesIO()
+    feather.write_feather(_tabla_pyarrow(tabla, "feather"), destino)
+    return destino.getvalue()
+
+
+def escribir_orc(tabla: "Tabla") -> bytes:
+    """Escribe ORC con pyarrow (extra «parquet»); ver ``_tabla_pyarrow``."""
+    _pyarrow("salida.orc")
+    import pyarrow.orc as orc
+
+    destino = io.BytesIO()
+    orc.write_table(_tabla_pyarrow(tabla, "orc"), destino)
+    return destino.getvalue()
 
 
 # ---------------------------------------------------------------------------

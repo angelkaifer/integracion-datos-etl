@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.9.1"
+version = "0.9.2"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,9 +24,18 @@ dependencies = [
     "pandas>=2.2",
     "numpy>=1.26",
     "alembic>=1.13",
+    "defusedxml>=0.7.1",
+    "xlrd>=2.0.2",
+    "pyyaml>=6.0.4",
+    "fastavro>=1.14.0",
 ]
 
 [project.optional-dependencies]
+# Parquet/Feather/ORC: pyarrow es pesado (binario), así que es extra
+# opcional y no va en la instalación base. Activación: uv sync --extra parquet
+parquet = [
+    "pyarrow>=17",
+]
 # Controladores de bases de datos: solo se instala el que se usa.
 # PostgreSQL (psycopg) va en la instalación base; el resto son extras.
 mysql = [

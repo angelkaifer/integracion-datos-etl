@@ -6,6 +6,7 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import json
 import logging
 import os
 import unicodedata
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
@@ -28,6 +29,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
+from etlmaster.formatos import EleccionNecesariaError
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
 _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
@@ -355,6 +357,30 @@ async def _leer_subida(archivo: UploadFile) -> bytes:
     return b"".join(trozos)
 
 
+def _opciones_lectura(opciones: str | None) -> dict | None:
+    """Interpreta el campo de formulario ``opciones`` (JSON) de una subida.
+
+    Lleva la elección ya hecha cuando el archivo trae varias tablas
+    posibles: ``archivo_zip``, ``tabla_sqlite``, ``clave_json`` o
+    ``columnas_ancho_fijo``. Sin campo, None.
+    """
+    if opciones is None or not opciones.strip():
+        return None
+    try:
+        datos = json.loads(opciones)
+    except ValueError:
+        raise ValueError(
+            "Las opciones de lectura no tienen la forma esperada. "
+            "Vuelve a intentarlo. No se ha subido nada."
+        ) from None
+    if not isinstance(datos, dict):
+        raise ValueError(
+            "Las opciones de lectura no tienen la forma esperada. "
+            "Vuelve a intentarlo. No se ha subido nada."
+        )
+    return datos
+
+
 def _hosts_permitidos() -> set[str]:
     """Hosts desde los que se acepta hablar con la aplicación local.
 
@@ -442,6 +468,15 @@ def crear_app(servicio: Any = None) -> FastAPI:
     from starlette.middleware.gzip import GZipMiddleware
 
     app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+    @app.exception_handler(EleccionNecesariaError)
+    async def _error_eleccion(_peticion: Request, error: EleccionNecesariaError) -> JSONResponse:
+        # No es un fallo: hay que elegir tabla/archivo/columnas y re-subir
+        # el mismo archivo con el campo «opciones».
+        return JSONResponse(
+            status_code=409,
+            content={"detail": str(error), "eleccion": error.eleccion},
+        )
 
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
@@ -644,10 +679,19 @@ def crear_app(servicio: Any = None) -> FastAPI:
         return _a_jsonable(servicio.detalle_proyecto(proyecto_id))
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes", status_code=201)
-    async def subir_fuente(proyecto_id: str, archivo: Annotated[UploadFile, File()]) -> Any:
+    async def subir_fuente(
+        proyecto_id: str,
+        archivo: Annotated[UploadFile, File()],
+        opciones: Annotated[str | None, Form()] = None,
+    ) -> Any:
         contenido = await _leer_subida(archivo)
         return _a_jsonable(
-            servicio.subir_fuente(proyecto_id, archivo.filename or "archivo", contenido)
+            servicio.subir_fuente(
+                proyecto_id,
+                archivo.filename or "archivo",
+                contenido,
+                _opciones_lectura(opciones),
+            )
         )
 
     @app.get("/api/bases-datos/tipos")
@@ -726,12 +770,19 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/recargar")
     async def recargar_fuente(
-        proyecto_id: str, fuente_id: str, archivo: Annotated[UploadFile, File()]
+        proyecto_id: str,
+        fuente_id: str,
+        archivo: Annotated[UploadFile, File()],
+        opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
         contenido = await _leer_subida(archivo)
         return _a_jsonable(
             servicio.recargar_fuente(
-                proyecto_id, fuente_id, archivo.filename or "archivo", contenido
+                proyecto_id,
+                fuente_id,
+                archivo.filename or "archivo",
+                contenido,
+                _opciones_lectura(opciones),
             )
         )
 
@@ -951,7 +1002,12 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def descargar_salida(
         proyecto_id: str,
         salida_id: str,
-        formato: Annotated[str, Query(pattern="^(csv|xlsx|ods|json|xml|tsv)$")] = "csv",
+        formato: Annotated[
+            str,
+            Query(
+                pattern="^(csv|xlsx|ods|json|xml|tsv|jsonl|yaml|html|sqlite|avro|parquet|feather|orc)$"
+            ),
+        ] = "csv",
         confirmar_antiguo: bool = False,
     ) -> Response:
         datos, nombre, mime = servicio.descargar_salida(
@@ -963,7 +1019,12 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def descargar_apartadas_salida(
         proyecto_id: str,
         salida_id: str,
-        formato: Annotated[str, Query(pattern="^(csv|xlsx|ods|json|xml|tsv)$")] = "csv",
+        formato: Annotated[
+            str,
+            Query(
+                pattern="^(csv|xlsx|ods|json|xml|tsv|jsonl|yaml|html|sqlite|avro|parquet|feather|orc)$"
+            ),
+        ] = "csv",
         confirmar_antiguo: bool = False,
     ) -> Response:
         datos, nombre, mime = servicio.descargar_apartadas_salida(

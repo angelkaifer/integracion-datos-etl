@@ -5,6 +5,40 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.2] - 2026-12-12
+
+Formatos de archivo, tandas 1 y 2 con Parquet opcional (decisión de
+Angel: admitir todos los formatos válidos para estos procesos).
+
+### Añadido
+
+- **Entrada**: TSV, texto delimitado (también con `|`), JSONL/NDJSON,
+  XML seguro, ODS, XLS, XLSM (macros nunca ejecutadas), YAML seguro,
+  HTML con tablas, `.gz`, Avro, SQLite arrastrado con elección de
+  tabla, ZIP con elección de archivo (nunca se extrae a disco, topes
+  anti zip-bomb), texto de ancho fijo definiendo columnas (nombre,
+  desde, hasta) con vista previa, y JSON objeto raíz con lista.
+  Todo llega en bruto; la detección de tipos solo avisa. La dirección
+  web de un archivo admite los mismos formatos de texto.
+- **Salida**: JSONL, YAML, HTML, SQLite archivo y Avro, además de los
+  seis de antes (CSV, XLSX, ODS, JSON, XML, TSV).
+- **Parquet, Feather y ORC como extra opcional** (`pyarrow`, fuera de
+  la instalación base): `uv sync --extra parquet` o
+  `pip install "etlmaster[parquet]"`. Sin el extra, la aplicación lo
+  explica en llano y no carga nada a medias.
+- **Presentación Variante A en la Mesa de carga**: seis tarjetas con
+  icono de color (Excel, CSV, JSON, LibreOffice, Texto, XML), nombre
+  amable y extensión subordinada en gris pequeño, y subtexto con el
+  resto admitido. Nada de «Excel .xlsx» en la misma línea.
+
+### Seguridad
+
+- XML solo con `defusedxml` (sin entidades externas ni expansión),
+  YAML solo con `safe_load`, ZIP/gz con topes de entradas, tamaño
+  descomprimido y ratio, HTML sin ejecutar scripts, SQLite en solo
+  lectura desde memoria. Dependencias ligeras nuevas: `defusedxml`,
+  `xlrd`, `PyYAML`, `fastavro`.
+
 ## [0.9.1] - 2026-12-12
 
 Corrección de diseño pedida por Angel tras la fase 10: las filas con

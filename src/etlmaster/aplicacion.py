@@ -82,13 +82,21 @@ from etlmaster.flujo import (
     validar_flujo,
 )
 from etlmaster.formatos import (
+    escribir_avro,
     escribir_csv,
+    escribir_feather,
+    escribir_html,
     escribir_json,
+    escribir_jsonl,
     escribir_ods,
+    escribir_orc,
+    escribir_parquet,
     escribir_pdf,
+    escribir_sqlite,
     escribir_tsv,
     escribir_xlsx,
     escribir_xml,
+    escribir_yaml,
     leer_archivo_con_avisos,
 )
 from etlmaster.informes import (
@@ -113,6 +121,14 @@ _MIMES = {
     "json": "application/json",
     "xml": "application/xml; charset=utf-8",
     "tsv": "text/tab-separated-values; charset=utf-8",
+    "jsonl": "application/x-ndjson; charset=utf-8",
+    "yaml": "application/yaml; charset=utf-8",
+    "html": "text/html; charset=utf-8",
+    "sqlite": "application/vnd.sqlite3",
+    "avro": "application/vnd.apache.avro",
+    "parquet": "application/vnd.apache.parquet",
+    "feather": "application/vnd.apache.arrow.file",
+    "orc": "application/vnd.apache.orc",
     "pdf": "application/pdf",
 }
 
@@ -123,7 +139,20 @@ _ESCRITORES = {
     "json": escribir_json,
     "xml": escribir_xml,
     "tsv": escribir_tsv,
+    "jsonl": escribir_jsonl,
+    "yaml": escribir_yaml,
+    "html": escribir_html,
+    "sqlite": escribir_sqlite,
+    "avro": escribir_avro,
+    "parquet": escribir_parquet,
+    "feather": escribir_feather,
+    "orc": escribir_orc,
 }
+
+# Lista llana de formatos de descarga para los mensajes de error.
+_FORMATOS_SALIDA = (
+    "CSV, XLSX, ODS, JSON, XML, TSV, JSONL, YAML, HTML, SQLite, Avro, Parquet, Feather u ORC"
+)
 
 NOMBRES_TIPO_INFORME = {
     "informe": "Informe",
@@ -215,7 +244,7 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
 
     Args:
         nombre: nombre visible de la salida o del informe.
-        formato: extensión sin punto (csv, xlsx, ods, json, xml o tsv).
+        formato: extensión sin punto (csv, jsonl, parquet…).
 
     Returns:
         Nombre con la extensión puesta y sin caracteres de ruta.
@@ -226,6 +255,19 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     if limpio.lower().endswith(f".{formato}"):
         return limpio
     return f"{limpio}.{formato}"
+
+
+def _tipo_archivo(nombre: str) -> str:
+    """Extensión de un archivo subido; compuesta si es texto en .gz.
+
+    «ventas.csv.gz» guarda «csv.gz» para que la fuente diga qué formato
+    lleva dentro; el resto, su extensión sin punto en minúsculas.
+    """
+    bajo = nombre.lower()
+    if bajo.endswith(".gz"):
+        interior = Path(bajo[:-3]).suffix.lstrip(".")
+        return f"{interior}.gz" if interior else "gz"
+    return Path(bajo).suffix.lstrip(".")
 
 
 _ETIQUETAS_EJECUCION = {
@@ -3627,7 +3669,13 @@ class Servicio:
     # -- Fuentes: llegada en bruto ----------------------------------------
 
     @_con_cerrojo
-    def subir_fuente(self, proyecto_id: str, nombre_archivo: str, contenido: bytes) -> dict:
+    def subir_fuente(
+        self,
+        proyecto_id: str,
+        nombre_archivo: str,
+        contenido: bytes,
+        opciones: dict | None = None,
+    ) -> dict:
         """Sube un archivo como fuente nueva, tal cual viene.
 
         Guarda fuente, carga y filas en bruto, detecta tipos solo para
@@ -3638,6 +3686,9 @@ class Servicio:
             proyecto_id: id del proyecto.
             nombre_archivo: nombre del archivo subido.
             contenido: bytes del archivo tal cual.
+            opciones: elección ya hecha si el archivo trae varias tablas
+                posibles (archivo_zip, tabla_sqlite, clave_json o
+                columnas_ancho_fijo); ver formatos.leer_archivo_con_avisos.
 
         Returns:
             Detalle de la fuente creada.
@@ -3645,6 +3696,7 @@ class Servicio:
         Raises:
             ValueError: si el proyecto no existe, ya hay una fuente con ese
                 nombre o con el mismo contenido, o el archivo está corrupto.
+            EleccionNecesariaError: si hay que elegir tabla/archivo/columnas.
         """
         self._proyecto_o_error(proyecto_id)
         nombre = Path(nombre_archivo or "archivo").name.strip() or "archivo"
@@ -3669,7 +3721,9 @@ class Servicio:
                     f"«{fuente.nombre}»; si la quieres como fuente aparte, "
                     "elimina primero la que ya está. No se ha subido nada."
                 )
-        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
+        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(
+            nombre, contenido, opciones
+        )
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
         aviso = aviso_tipos(columnas_nombres, filas)
         ahora = self._ahora()
@@ -3677,7 +3731,7 @@ class Servicio:
             id=_nuevo_id(),
             proyecto_id=proyecto_id,
             nombre=nombre,
-            tipo_archivo=Path(nombre).suffix.lower().lstrip("."),
+            tipo_archivo=_tipo_archivo(nombre),
             huella_sha256=huella,
             columnas=columnas,
             creado_en=ahora,
@@ -3993,7 +4047,8 @@ class Servicio:
 
         Args:
             proyecto_id: id del proyecto.
-            direccion: enlace directo a un CSV o JSON publicado.
+            direccion: enlace directo a un archivo de texto publicado
+                (CSV, TSV, texto, JSON, JSONL, XML, YAML, HTML o .gz).
 
         Returns:
             Detalle de la fuente creada.
@@ -4177,7 +4232,12 @@ class Servicio:
 
     @_con_cerrojo
     def recargar_fuente(
-        self, proyecto_id: str, fuente_id: str, nombre_archivo: str, contenido: bytes
+        self,
+        proyecto_id: str,
+        fuente_id: str,
+        nombre_archivo: str,
+        contenido: bytes,
+        opciones: dict | None = None,
     ) -> dict:
         """Vuelve a cargar una fuente añadiendo una carga a su historial.
 
@@ -4189,6 +4249,8 @@ class Servicio:
             fuente_id: id de la fuente a recargar.
             nombre_archivo: nombre del archivo nuevo.
             contenido: bytes del archivo tal cual.
+            opciones: elección ya hecha si el archivo trae varias tablas
+                posibles; ver formatos.leer_archivo_con_avisos.
 
         Returns:
             Detalle de la fuente con su historial completo.
@@ -4213,7 +4275,9 @@ class Servicio:
                     f"Usa «Volver a cargar» en la tarjeta de «{otra.nombre}» "
                     "si quieres actualizarla. No se ha cambiado nada."
                 )
-        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(nombre, contenido)
+        columnas_nombres, filas, avisos_archivo = leer_archivo_con_avisos(
+            nombre, contenido, opciones
+        )
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
         aviso = aviso_tipos(columnas_nombres, filas)
         ahora = self._ahora()
@@ -4221,7 +4285,7 @@ class Servicio:
             id=fuente.id,
             proyecto_id=proyecto_id,
             nombre=fuente.nombre,
-            tipo_archivo=Path(nombre).suffix.lower().lstrip("."),
+            tipo_archivo=_tipo_archivo(nombre),
             huella_sha256=huella,
             columnas=columnas,
             creado_en=fuente.creado_en,
@@ -5652,7 +5716,8 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             salida_id: id de la salida.
-            formato: csv, xlsx, ods, json, xml o tsv.
+            formato: csv, xlsx, ods, json, xml, tsv, jsonl, yaml, html,
+                sqlite, avro, parquet, feather u orc.
             confirmar_antiguo: ``True`` solo si el usuario aceptó
                 descargar el resultado anterior sabiendo su fecha.
 
@@ -5666,9 +5731,7 @@ class Servicio:
         salida = self._salida_o_error(proyecto_id, salida_id)
         formato = (formato or "").lower()
         if formato not in _ESCRITORES:
-            raise ValueError(
-                "Solo puedes descargar la salida como CSV, XLSX, ODS, JSON, XML o TSV."
-            )
+            raise ValueError(f"Solo puedes descargar la salida como {_FORMATOS_SALIDA}.")
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
@@ -5763,7 +5826,8 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             salida_id: id de la salida.
-            formato: csv, xlsx, ods, json, xml o tsv.
+            formato: csv, xlsx, ods, json, xml, tsv, jsonl, yaml, html,
+                sqlite, avro, parquet, feather u orc.
             confirmar_antiguo: ``True`` solo si se aceptó bajar lo de
                 la ejecución anterior sabiendo su fecha.
 
@@ -5777,9 +5841,7 @@ class Servicio:
         salida = self._salida_o_error(proyecto_id, salida_id)
         formato = (formato or "").lower()
         if formato not in _ESCRITORES:
-            raise ValueError(
-                "Solo puedes descargar las filas apartadas como CSV, XLSX, ODS, JSON, XML o TSV."
-            )
+            raise ValueError(f"Solo puedes descargar las filas apartadas como {_FORMATOS_SALIDA}.")
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
@@ -6795,7 +6857,9 @@ class Servicio:
         Args:
             proyecto_id: id del proyecto.
             informe_id: id del informe.
-            formato: pdf, csv, xlsx, ods, json, xml o tsv. El PDF es la
+            formato: pdf o cualquiera de los de datos (csv, xlsx, ods,
+                json, xml, tsv, jsonl, yaml, html, sqlite, avro,
+                parquet, feather, orc). El PDF es la
                 copia para entregar, con el origen de las cifras.
             confirmar_antiguo: ``True`` solo si se aceptó congelar el
                 resultado anterior sabiendo su fecha.
@@ -6811,7 +6875,7 @@ class Servicio:
         formato = (formato or "").lower()
         if formato not in _ESCRITORES and formato != "pdf":
             raise ValueError(
-                "La copia del informe se puede exportar como PDF, CSV, XLSX, ODS, JSON, XML o TSV."
+                f"La copia del informe se puede exportar como PDF o como {_FORMATOS_SALIDA}."
             )
         calculo = self._calculo_informe(proyecto_id, informe)
         if calculo["estado_datos"]["codigo"] != "actual" and not confirmar_antiguo:
@@ -6886,6 +6950,8 @@ class Servicio:
                 )
             else:
                 contenido = _ESCRITORES[formato](tabla)
+        except ValueError:
+            raise  # error llano del escritor (p. ej. falta el extra parquet)
         except Exception:
             raise ValueError(
                 "No se ha podido generar el archivo de la copia: algún "

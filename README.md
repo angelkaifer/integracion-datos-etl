@@ -10,8 +10,9 @@ ves lo has subido tú.
 
 ## El flujo, en 4 etapas
 
-1. **Llegada de datos.** Traes tus datos tal cual vienen: archivos (CSV,
-   JSON o Excel `.xlsx`), una tabla de una de las 10 bases de datos
+1. **Llegada de datos.** Traes tus datos tal cual vienen: archivos
+   (Excel, CSV, JSON, LibreOffice, texto, XML y muchos más; ver
+   «Formatos de archivo»), una tabla de una de las 10 bases de datos
    (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM Db2,
    Firebird, Access y SAP ASE), una API web, la dirección web de un
    archivo o una hoja de Google Sheets. Aquí no se limpia nada: cada fila se guarda en bruto, con sus
@@ -27,7 +28,7 @@ ves lo has subido tú.
    falla y por qué, sin perder ninguna fila por el camino.
 3. **Salida de datos.** Cada nodo de salida es una tabla resultado con su
    esquema (columnas y tipos). Puedes verla, buscar en ella y descargarla
-   como CSV, Excel o JSON.
+   en los formatos de «Formatos de archivo».
 4. **Informes.** Un dashboard con los totales del proyecto y los informes
    que añadas: agrupar por uno o más campos de una salida, sin máximo, con
    9 medidas (contar, sumar, media, mínimo, máximo, distintos, primero,
@@ -72,6 +73,37 @@ etlmaster
 python -m etlmaster.cli
 ```
 
+## Formatos de archivo
+
+**Entrada** (arrastrar a la Mesa de carga o seleccionar): Excel
+(`.xlsx`, `.xls`, `.xlsm`), CSV (`.csv`), JSON (`.json`, `.jsonl`,
+`.ndjson`), LibreOffice (`.ods`), texto delimitado (`.txt`, `.tsv`),
+XML (`.xml`), YAML (`.yaml`, `.yml`), HTML con tablas (`.html`,
+`.htm`), Avro (`.avro`), SQLite (`.sqlite`, `.db`, `.sqlite3`),
+texto de ancho fijo (`.dat` y `.txt` sin separador, definiendo las
+columnas en pantalla) y comprimidos ZIP y `.gz` con un archivo de
+datos dentro (si hay varios, eliges cuál). Todo llega en bruto, tal
+cual viene; la detección de tipos solo avisa.
+
+**Salida** (descarga de la tabla resultado, de las filas apartadas y
+de la copia de un informe): CSV, Excel (`.xlsx`), LibreOffice
+(`.ods`), JSON, JSON por líneas (`.jsonl`), XML, TSV, YAML, HTML,
+SQLite (`.sqlite`) y Avro (`.avro`), además del PDF de informes.
+
+**Parquet, Feather y ORC** (`.parquet`, `.feather`, `.arrow`, `.orc`)
+son un **extra opcional**: necesitan la biblioteca `pyarrow`, pesada,
+y no va en la instalación base. Para activarlos:
+
+```bash
+uv sync --extra parquet
+# o, si instalaste con pip:
+pip install "etlmaster[parquet]"
+```
+
+Sin el extra, soltar un `.parquet` no rompe nada: la aplicación lo
+explica en llano y no carga nada a medias.
+
+
 ## Datos de ejemplo y orden de prueba sugerido
 
 En `src/etlmaster/examples/` hay archivos de ejemplo para subir a mano desde
@@ -106,14 +138,15 @@ Esto es una primera versión usable, no el producto terminado. Siendo honestos:
 
 **Incluye**
 
-- Proyectos locales, con fuentes desde archivos CSV, JSON y Excel, bases
+- Proyectos locales, con fuentes desde archivos (ver «Formatos de
+  archivo»), bases
   de datos (las 10), API web, dirección web de un archivo y Google Sheets.
   Kit de servidores de prueba en `docker-compose.bd.yml` y `bd-pruebas/`.
 - Carga en bruto con detección de tipos, aviso de valores que no encajan,
   rechazo de duplicados e historial de cargas por fuente.
 - Lienzo de nodos con acciones de limpieza, uniones y operaciones, salida
   correcta y salida de error por nodo, y vista previa de cada paso.
-- Salidas con esquema guardado, buscador, descarga en 6 formatos y
+- Salidas con esquema guardado, buscador, descarga en 14 formatos y
   exportación a base de datos.
 - Dashboard con elementos por defecto e informes agrupados por uno o más
   campos con 9 medidas, gráfico de barras, edición y copias congeladas a

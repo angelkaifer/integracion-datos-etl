@@ -1,4 +1,4 @@
-"""Llegada desde la web: una API JSON o un archivo CSV/JSON por URL.
+"""Llegada desde la web: una API JSON o un archivo de texto por URL.
 
 La llegada es en bruto, igual que con un archivo subido: los valores
 llegan tal cual vienen, sin limpiar textos ni corregir valores «malos»
@@ -334,35 +334,70 @@ def leer_api(
     return columnas, filas
 
 
-def _detectar_formato(direccion: str, tipo_contenido: str, contenido: bytes) -> str:
-    """Decide si lo descargado es CSV o JSON.
+# Formatos de texto que una dirección web puede traer, como la subida.
+_FORMATOS_TEXTO_URL = {
+    ".csv": "csv",
+    ".tsv": "tsv",
+    ".txt": "txt",
+    ".json": "json",
+    ".jsonl": "jsonl",
+    ".ndjson": "ndjson",
+    ".xml": "xml",
+    ".yaml": "yaml",
+    ".yml": "yml",
+    ".html": "html",
+    ".htm": "htm",
+}
+_TIPOS_CONTENIDO_URL = (
+    ("ndjson", "jsonl"),
+    ("json", "json"),
+    ("tab-separated", "tsv"),
+    ("csv", "csv"),
+    ("xml", "xml"),
+    ("yaml", "yaml"),
+    ("html", "html"),
+)
 
-    Args:
-        direccion: dirección ya validada (su extensión es una pista).
-        tipo_contenido: cabecera Content-Type de la respuesta.
-        contenido: bytes descargados.
+
+def _detectar_formato(direccion: str, tipo_contenido: str, contenido: bytes) -> str:
+    """Decide el formato de texto de lo descargado, como en la subida.
 
     Returns:
-        ``"csv"`` o ``"json"``: manda el contenido cuando es inequívoco
-        (empieza por ``[`` o ``{`` y se interpreta como JSON), luego el
-        tipo declarado y por último la extensión; sin pistas, CSV.
+        Extensión sin punto (``csv``, ``json``, ``jsonl``, ``xml``… o
+        compuesta ``csv.gz``): manda la extensión de la dirección si es
+        un formato de texto admitido, luego el contenido cuando es
+        inequívoco (JSON, JSONL, XML o HTML), luego el tipo declarado y
+        sin pistas, CSV.
     """
+    nombre = Path(urlparse(direccion).path).name.lower()
+    if nombre.endswith(".gz"):
+        interior = Path(nombre[:-3]).suffix.lower()
+        if interior in _FORMATOS_TEXTO_URL:
+            return f"{_FORMATOS_TEXTO_URL[interior]}.gz"
+        return "gz"
+    extension = Path(nombre).suffix.lower()
+    if extension in _FORMATOS_TEXTO_URL:
+        return _FORMATOS_TEXTO_URL[extension]
     texto = contenido.decode("utf-8-sig", errors="ignore").lstrip()
     if texto[:1] in ("[", "{"):
         try:
             json.loads(texto)
         except ValueError:
-            pass
+            # Varias líneas-objeto: JSONL, no JSON roto.
+            lineas = [linea for linea in texto.splitlines() if linea.strip()]
+            if len(lineas) > 1 and all(linea.lstrip().startswith("{") for linea in lineas):
+                return "jsonl"
         else:
             return "json"
+    bajo = texto[:200].lower()
+    if bajo.startswith("<!doctype html") or bajo.startswith("<html"):
+        return "html"
+    if texto[:1] == "<":
+        return "xml"
     tipo = (tipo_contenido or "").lower()
-    if "json" in tipo:
-        return "json"
-    if "csv" in tipo:
-        return "csv"
-    extension = Path(urlparse(direccion).path).suffix.lower()
-    if extension == ".json":
-        return "json"
+    for pista, formato in _TIPOS_CONTENIDO_URL:
+        if pista in tipo:
+            return formato
     return "csv"
 
 
@@ -370,19 +405,24 @@ def leer_archivo_url(
     direccion: str,
     transporte: httpx.BaseTransport | None = None,
 ) -> tuple[list[str], list[dict], str]:
-    """Descarga un archivo CSV o JSON de una dirección web, en bruto.
+    """Descarga un archivo de texto de una dirección web, en bruto.
 
-    El formato se detecta por el contenido, el tipo declarado o la
-    extensión, y la lectura reutiliza la de un archivo subido
-    (``formatos.leer_archivo``), con la misma llegada en bruto.
+    Acepta los mismos formatos de texto que la subida (CSV, TSV, texto
+    delimitado, JSON, JSONL/NDJSON, XML, YAML, HTML con tablas y esos
+    comprimidos en .gz). El formato se detecta por la extensión, el
+    contenido o el tipo declarado, y la lectura reutiliza la de un
+    archivo subido (``formatos.leer_archivo``), con la misma llegada en
+    bruto. Un .txt sin separador claro o un JSON con varias listas
+    devuelve el error llano de elección (por URL no hay pantalla de
+    elección: sube el archivo para elegir).
 
     Args:
         direccion: dirección http/https del archivo.
         transporte: transporte httpx alternativo, solo para las pruebas.
 
     Returns:
-        Terna (columnas, filas, formato), con formato ``"csv"`` o
-        ``"json"`` y los valores tal cual vinieron.
+        Terna (columnas, filas, formato), con el formato detectado y los
+        valores tal cual vinieron.
 
     Raises:
         ValueError: en lenguaje llano si la dirección no vale, no
@@ -392,7 +432,11 @@ def leer_archivo_url(
     direccion_valida = validar_direccion(direccion)
     respuesta = _pedir(
         direccion_valida,
-        {"Accept": "text/csv, application/json, */*"},
+        {
+            "Accept": "text/csv, text/tab-separated-values, application/json, "
+            "application/x-ndjson, application/xml, application/yaml, "
+            "text/html, application/gzip, */*"
+        },
         transporte,
         "el archivo",
     )
@@ -404,5 +448,7 @@ def leer_archivo_url(
     )
     nombre = Path(urlparse(direccion_valida).path).name
     tallo = Path(nombre).stem if nombre else "archivo-descargado"
+    if formato.endswith(".gz") and tallo.lower().endswith("." + formato[:-3]):
+        tallo = tallo[: -(len(formato) - 2)]
     columnas, filas = leer_archivo(f"{tallo or 'archivo-descargado'}.{formato}", contenido)
     return columnas, filas, formato

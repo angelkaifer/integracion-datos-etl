@@ -51,20 +51,25 @@ def html(cliente):
 
 
 def test_mesa_de_carga_protagonista(html):
-    """Zona de arrastre con botón moderno, chips y frase en bruto."""
+    """Zona de arrastre con botón moderno, tarjetas y frase en bruto."""
     assert 'class="zona-carga"' in html
     assert "Arrastra tu archivo aquí" in html
     assert "Suelta el archivo para cargarlo" in html
     assert 'id="boton-seleccionar-archivo"' in html
     assert "Seleccionar archivo" in html
-    for chip in ("CSV", "JSON", "Excel .xlsx"):
-        assert f'<span class="chip-formato">{chip}</span>' in html
+    # Variante A (0.9.2): seis tarjetas con icono, nombre amable y
+    # extensión subordinada; nada de «Excel .xlsx» en la misma línea.
+    assert html.count('class="tarjeta-formato"') == 6
+    for nombre in ("Excel", "CSV", "JSON", "LibreOffice", "Texto", "XML"):
+        assert f'class="nombre-formato">{nombre}</span>' in html
+    assert "Excel .xlsx" not in html
+    assert "También admitimos YAML, HTML con tablas," in html.replace("\n          ", " ")
+    assert "Parquet, Feather y ORC necesitan un extra opcional" in html
     assert "Se carga tal cual viene, con" in html
     assert "Aquí no se limpia nada" in html
     # El selector nativo queda oculto tras el botón, no a la vista.
     assert 'id="archivo-subida" class="input-oculto"' in html
     assert "Choose File" not in html
-    assert "Elige el archivo" not in html
     assert "Subir archivo" not in html
 
 
@@ -73,7 +78,8 @@ def test_soltar_y_seleccionar_mismo_camino(html):
     assert "async function subirArchivo(archivo)" in html
     assert "subirArchivo(evento.target.files[0])" in html
     assert "subirArchivo(archivos[0])" in html
-    assert '"/fuentes", { method: "POST", body: datos }' in html
+    assert "enviarArchivoConEleccion(" in html
+    assert '"/fuentes",' in html
     assert 'document.addEventListener("dragover"' in html
     assert 'document.addEventListener("drop"' in html
     assert "Suelta un archivo cada vez" in html
@@ -85,8 +91,8 @@ def test_estado_de_carga_y_error_en_llano(html):
     assert 'role="progressbar"' in html
     assert "cargando…" in html
     assert "function tamanoLegible(bytes)" in html
-    assert "Ese archivo no se pudo leer: parece dañado o no es CSV, JSON ni Excel. " in html
-    assert "Prueba con otro; no se ha cargado nada." in html
+    assert "Ese archivo no se puede cargar: su formato no está entre los " in html
+    assert "Prueba con otro archivo; no se ha cargado nada." in html
 
 
 def test_otras_formas_con_chevron_dentro(html):
