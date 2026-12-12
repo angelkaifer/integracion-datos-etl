@@ -157,9 +157,10 @@ class GoogleOAuth:
         """
         if not self.configurado:
             raise ValueError(
-                "Falta configurar la conexión con Google: pon "
-                "ETLMASTER_GOOGLE_CLIENT_ID y ETLMASTER_GOOGLE_CLIENT_SECRET "
-                "en el .env. Se crean en Google Cloud Console: crea un "
+                "Google Sheets todavía no está preparado en este equipo. "
+                "Quien instaló la aplicación puede prepararlo: credenciales "
+                "de Google en el archivo .env, creadas en Google Cloud "
+                "Console: crea un "
                 "proyecto, activa las API de Google Sheets y de Drive y crea "
                 "credenciales OAuth de tipo «Aplicación de escritorio»."
             )
@@ -305,9 +306,9 @@ class GoogleOAuth:
             )
         if codigo in ("invalid_client", "unauthorized_client"):
             return ValueError(
-                "Google no reconoce las credenciales de la aplicación: "
-                "revisa ETLMASTER_GOOGLE_CLIENT_ID y "
-                "ETLMASTER_GOOGLE_CLIENT_SECRET en el .env."
+                "Google no reconoce la conexión preparada en este equipo. "
+                "Quien instaló la aplicación puede revisar las credenciales "
+                "de Google en el archivo .env."
             )
         if codigo == "invalid_grant":
             return ValueError(

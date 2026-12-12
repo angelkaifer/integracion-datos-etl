@@ -439,7 +439,7 @@ def test_google_sin_configurar_no_deja_empezar(tmp_path: Path) -> None:
     google = GoogleOAuth("", "", tmp_path / "token.json")
     assert google.configurado is False
     assert google.estado() == {"conectado": False, "correo": None}
-    with pytest.raises(ValueError, match="Falta configurar la conexión con Google"):
+    with pytest.raises(ValueError, match="Google Sheets todavía no está preparado"):
         google.url_login()
     with pytest.raises(ValueError, match="No hay sesión con Google"):
         google.token_valido()

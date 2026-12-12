@@ -42,7 +42,14 @@ class Config(BaseSettings):
             gestiona la app.
     """
 
-    model_config = SettingsConfigDict(env_prefix="ETLMASTER_", extra="ignore")
+    # El archivo .env junto a la aplicación sí se lee (fase 10: antes los
+    # textos lo prometían y nadie lo cargaba). El entorno real manda.
+    model_config = SettingsConfigDict(
+        env_prefix="ETLMASTER_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     database_url: str = "sqlite:///etlmaster.db"
     puerto: int = 8103

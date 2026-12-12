@@ -183,7 +183,7 @@ def test_interfaz_auditoria_frontend_segura(cliente):
     """Arreglos seguros de la auditoría frontend de la tarde."""
     html = cliente.get("/").text
     # «Volver a cargar» alcanzable con teclado: input focable, no hidden.
-    assert 'class="solo-lector" data-recargar' in html
+    assert 'aria-label="Volver a cargar la fuente' in html
     assert "label.boton:focus-within" in html
     # Panel inferior único fijo: título focable y sin tarjetas aparte.
     assert 'id="panel-datos-titulo" tabindex="-1"' in html

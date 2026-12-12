@@ -2713,9 +2713,13 @@ class Servicio:
         cargas.sort(key=lambda carga: carga["_orden"], reverse=True)
         for carga in cargas:
             del carga["_orden"]
+        # La ejecución ya va como entrada propia con su detalle: la
+        # actividad gemela (misma fecha y mismo texto) no se repite.
+        gemelas = {(e["fecha"], e["resumen"]) for e in ejecuciones if e["resumen"]}
         actividad = [
             {"fecha": hecho["fecha"].isoformat(), "texto": hecho["texto"]}
             for hecho in self.repo.listar_actividad(proyecto_id, limite=100)
+            if (hecho["fecha"].isoformat(), hecho["texto"]) not in gemelas
         ]
         return {
             "ejecuciones": ejecuciones,
@@ -3907,10 +3911,11 @@ class Servicio:
         clave = obtener_config().fuente_api_clave
         if not clave:
             raise ValueError(
-                "Este servicio pide clave y aún no está puesta. Añade "
-                "ETLMASTER_FUENTE_API_CLAVE=tu-clave al archivo .env de "
-                "ETLMaster y vuelve a intentarlo. La clave nunca se guarda "
-                "en la base de datos."
+                "Este servicio pide clave y aún no está puesta en la "
+                "configuración de ETLMaster en este equipo. Pide a quien "
+                "instaló la aplicación que la ponga (variable "
+                "ETLMASTER_FUENTE_API_CLAVE en el archivo .env) y vuelve a "
+                "intentarlo. La clave nunca se guarda en la base de datos."
             )
         return clave
 
@@ -3935,8 +3940,8 @@ class Servicio:
             "filas": filas[:15],
             "total": len(filas),
             "nota_clave": (
-                "La clave se lee de ETLMASTER_FUENTE_API_CLAVE en el .env; "
-                "nunca se guarda en la base de datos."
+                "La clave se lee de la configuración de ETLMaster en este "
+                "equipo; nunca se guarda en la base de datos."
                 if pide_clave
                 else ""
             ),
@@ -4054,9 +4059,11 @@ class Servicio:
         google = self._google()
         if not google.configurado:
             raise ValueError(
-                "Google Sheets aún no está configurado: pon "
-                "ETLMASTER_GOOGLE_CLIENT_ID y ETLMASTER_GOOGLE_CLIENT_SECRET "
-                "en el archivo .env (ver .env.example)."
+                "Google Sheets todavía no está preparado en este equipo: "
+                "falta conectar ETLMaster con Google una primera vez. "
+                "Quien instaló la aplicación puede prepararlo siguiendo "
+                "la guía de instalación (credenciales de Google en el "
+                "archivo .env)."
             )
         return google.url_login()
 
@@ -5094,6 +5101,9 @@ class Servicio:
                     "nodo_id": salida.nodo_id,
                     "nombre": salida.nombre,
                     "esquema": _columnas_a_dicts(esquema),
+                    "esquema_guardado": _columnas_a_dicts(
+                        tuple(guardado.columnas) if guardado is not None else ()
+                    ),
                     "num_filas": guardado.filas_salida if guardado else 0,
                     "total_filas_error": (
                         guardado.total_filas_error + guardado.errores_previos if guardado else 0

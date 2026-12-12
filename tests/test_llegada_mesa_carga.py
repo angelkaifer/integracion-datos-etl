@@ -117,7 +117,7 @@ def test_fuentes_cargadas_con_menu_y_distintivo(html):
     assert "Acciones de la fuente " in html
     assert "Historial de cargas" in html
     assert "Volver a cargar" in html
-    assert 'class="solo-lector" data-recargar' in html
+    assert 'aria-label="Volver a cargar la fuente' in html
     assert "Eliminar fuente" in html
     assert "filas cargadas tal cual" in html
     # Menú navegable: flechas, Escape con retorno de foco y cierre fuera.

@@ -120,7 +120,7 @@ try {
   --nodo-accion-borde:#7a7568; --grafico-fondo:#fdfcf9; --pista:#e8e2d4;
   --eje:#6f6a5f; --tfoot-fondo:#e0f2f7; --sombra:rgba(63,52,32,.14);
   --velo:rgba(15,34,51,.45); --desactivado-fondo:#e7e2d6;
-  --desactivado-texto:#5d6b76;
+  --desactivado-texto:#52616c;
   --familia-limpieza:#155e75; --familia-limpieza-fondo:#e0f2f7;
   --familia-limpieza-acento:#0891b2; --familia-uniones:#6d28d9;
   --familia-uniones-fondo:#ede9fe; --familia-uniones-acento:#7c3aed;
@@ -133,7 +133,8 @@ try {
   header.barra,.franja,.aviso-tema,.panel-datos{display:none!important}
 }
 @media (forced-colors:active){
-  .tarjeta,.nodo,.boton,input,select,textarea,dialog{border:1px solid ButtonText}
+  .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,
+  .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida{border:1px solid ButtonText}
   :focus-visible{outline:3px solid Highlight}
 }
 *{box-sizing:border-box}
@@ -162,10 +163,10 @@ p{margin:.35rem 0}
 /* Barra superior */
 .barra{background:var(--consola);color:var(--consola-texto);display:flex;flex-wrap:wrap;gap:.6rem 1rem;
   align-items:center;padding:.55rem 1rem;position:sticky;top:0;z-index:40}
-.logo{font-size:1.35rem;font-weight:600;letter-spacing:.02em;color:#fff}
+.logo{font-size:1.35rem;font-weight:600;letter-spacing:.02em;color:var(--consola-texto)}
 .logo span{color:var(--logo-acento)}
 .barra .proyecto-actual{display:flex;align-items:center;gap:.45rem;color:var(--consola-suave)}
-.barra select{background:var(--consola-campo);color:#fff;border-color:var(--consola-borde);max-width:240px}
+.barra select{background:var(--consola-campo);color:var(--consola-texto);border-color:var(--consola-borde);max-width:240px}
 nav.etapas{display:flex;flex-wrap:wrap;gap:.35rem;margin-left:auto;align-items:center}
 nav.etapas button{background:transparent;border:0;color:var(--consola-nav);padding:.5rem .9rem;
   border-radius:999px;font-weight:600}
@@ -181,7 +182,8 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .franja .con-errores{color:var(--error);font-weight:700}
 .franja .guardado{color:var(--ok);font-weight:600}
 
-main{max-width:1440px;margin:0 auto;padding:1.5rem 1rem 3rem}
+html{scroll-padding-top:9rem;scroll-padding-bottom:6rem}
+main{max-width:1440px;margin:0 auto;padding:1.5rem 1rem 3rem;scroll-margin-top:9rem}
 section.etapa{display:none}
 section.etapa.visible{display:block}
 .tarjeta{overflow-wrap:anywhere;background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
@@ -216,9 +218,9 @@ section.etapa.visible{display:block}
 .error-caja{background:var(--error-fondo);border:1px solid var(--error-borde);color:var(--error);
   border-radius:var(--radio-control);padding:.6rem .8rem;margin:.6rem 0}
 table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
-table.datos th{background:var(--consola);color:#fff;text-align:left;padding:.65rem .75rem;height:40px;font-weight:600;
+table.datos th{background:var(--consola);color:var(--consola-texto);text-align:left;padding:.65rem .75rem;height:40px;font-weight:600;
   position:sticky;top:0}
-table.datos th .suave{color:#c7d8e5;font-weight:400}
+table.datos th .suave{color:var(--consola-suave);font-weight:400}
 table.datos td{border-bottom:1px solid var(--linea);padding:.55rem .75rem;height:40px;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
 table.datos th{overflow-wrap:anywhere;max-width:340px}
 table.datos tr:nth-child(even) td{background:var(--fila-alt)}
@@ -435,7 +437,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .panel-pasos-cabecera h2{margin:0;font-size:1.05rem}
 .panel-pasos-cabecera .boton{margin-left:auto}
 .columnas-pasos{display:grid;gap:.2rem 1.6rem;
-  grid-template-columns:repeat(auto-fit,minmax(235px,1fr))}
+  grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
 .subgrupo-pasos h3{margin:.55rem 0 .3rem;font-size:.78rem;
   letter-spacing:.08em;text-transform:uppercase;color:var(--tinta-suave)}
 .subgrupo-pasos ul,.resultados-pasos{list-style:none;margin:0;padding:0}
@@ -463,7 +465,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .familia-operaciones .accion-paso .icono{background:var(--familia-operaciones-fondo);
   color:var(--familia-operaciones)}
 .ayuda-paso{flex:0 0 auto;background:none;border:0;color:var(--tinta-suave);
-  width:36px;min-height:44px;border-radius:var(--radio-control);
+  width:40px;min-height:44px;border-radius:var(--radio-control);
   cursor:pointer;font-size:1rem}
 .ayuda-paso:hover{color:var(--flujo-oscuro);background:var(--chip-fondo)}
 .resultados-pasos .grupo-resultado{display:inline-block;font-size:.78rem;
@@ -488,9 +490,14 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 @media (max-width:900px){
   .buscador-pasos{flex-basis:150px;min-width:100px}
 }
+@media (max-width:860px){
+  .cinta-pasos{flex-wrap:wrap}
+  .grupos-pasos{flex-wrap:wrap}
+  .buscador-pasos{flex:1 1 180px}
+  .cinta-pasos .boton-salida{margin-left:0}
+}
 @media (max-width:680px){
-  .buscador-pasos{flex:0 0 52px;min-width:52px;transition:flex-basis .15s ease}
-  .buscador-pasos:focus-within{flex-basis:190px}
+  .buscador-pasos{flex:1 1 100%;min-width:0}
   .buscador-pasos input[type=search]{padding:0 .7rem}
   .chip-grupo{padding:0 .65rem}
   .cinta-pasos{gap:.4rem}
@@ -518,6 +525,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .nodo.seleccionado-teclado{box-shadow:0 0 0 3px var(--foco)}
 .nodo .nombre{font-size:.9375rem;line-height:1.25;font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
 .nodo .detalle{color:var(--tinta-suave);font-size:.8125rem;line-height:1.3;overflow-wrap:anywhere}
+.nodo .estado-nodo{color:var(--tinta-suave);font-size:.8125rem;line-height:1.3;overflow-wrap:anywhere}
 .nodo .icono-nodo{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;
   border-radius:50%;background:var(--chip-fondo);color:var(--chip-texto);font-size:1rem}
 .nodo .texto-nodo{min-width:0}
@@ -534,7 +542,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .nodo.familia-operaciones .icono-nodo{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
-  padding:.3rem .9rem;min-width:44px;min-height:36px;cursor:crosshair;touch-action:none}
+  padding:.3rem .9rem;min-width:44px;min-height:40px;cursor:crosshair;touch-action:none}
 .nodo .enviar{grid-column:1/-1;margin-top:.5rem;width:100%}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
@@ -548,7 +556,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 /* Panel inferior único de datos (rediseño fase 3): fijo abajo, tres estados.
    Recogido es una barra que nunca desaparece en Llegada/Trabajo/Salida;
    vistazo y amplio son el mismo panel a dos alturas. */
-body.con-panel-datos{padding-bottom:64px}
+body.con-panel-datos{padding-bottom:96px}
 .panel-datos{position:fixed;left:0;right:0;bottom:0;z-index:60;
   background:var(--superficie);border-top:1px solid var(--linea);
   border-radius:16px 16px 0 0;box-shadow:0 -12px 36px -18px var(--sombra);
@@ -561,12 +569,12 @@ body.con-panel-datos{padding-bottom:64px}
   cursor:ns-resize;touch-action:none;display:flex;align-items:flex-start;
   justify-content:center;padding-top:5px;border-radius:16px 16px 0 0}
 .panel-datos-asa span{display:block;width:56px;height:5px;border-radius:999px;
-  background:var(--borde-control);opacity:.55}
-.panel-datos-asa:hover span,.panel-datos-asa:focus-visible span{opacity:1;
+  background:var(--borde-control)}
+.panel-datos-asa:hover span,.panel-datos-asa:focus-visible span{
   background:var(--flujo)}
 .panel-datos-asa:focus-visible{outline:3px solid var(--foco);outline-offset:-3px}
 .panel-datos-barra{display:none;align-items:center;gap:.8rem;
-  padding:.1rem 1rem;min-height:44px}
+  padding:1.15rem 1rem .35rem;min-height:44px}
 .panel-datos.recogido .panel-datos-barra{display:flex}
 .panel-datos-resumen{flex:1 1 auto;min-width:0;margin:0;font-weight:600;
   color:var(--titulo);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -577,9 +585,9 @@ body.con-panel-datos{padding-bottom:64px}
 .panel-datos.recogido .panel-datos-pie{display:none}
 .panel-datos:not(.amplio) .panel-datos-pie{display:none}
 .panel-datos-cabecera{flex:0 0 auto;display:flex;flex-wrap:wrap;
-  gap:.5rem 1rem;align-items:center;padding:.8rem 1rem .55rem;
+  gap:.5rem 1rem;align-items:center;padding:1.25rem 1rem .55rem;
   overflow-y:auto;max-height:58dvh}
-.panel-datos.vistazo .panel-datos-cabecera{padding-top:.65rem;padding-bottom:.4rem}
+.panel-datos.vistazo .panel-datos-cabecera{padding-top:1.25rem;padding-bottom:.4rem}
 .panel-datos-titulo-bloque{flex:1 1 320px;min-width:0;display:flex;flex-wrap:wrap;
   gap:.3rem .7rem;align-items:baseline}
 .panel-datos-titulo-bloque h2{margin:0;font-size:1.15rem;overflow-wrap:anywhere}
@@ -739,7 +747,7 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .fila-barra .etiqueta-barra{overflow-wrap:anywhere}
 .fila-barra .valor-barra{text-align:right;font-variant-numeric:tabular-nums}
 .pista-barra{position:relative;height:18px;background:var(--pista);border-radius:5px;overflow:hidden}
-.barra-informe{position:absolute;top:0;bottom:0;background:var(--flujo);border-radius:5px;
+.barra-informe{position:absolute;top:0;bottom:0;background:var(--flujo-oscuro);border-radius:5px;
   min-width:2px}
 .barra-informe.negativa{background:var(--aviso)}
 .eje-barra{position:absolute;top:0;bottom:0;width:1px;background:var(--eje)}
@@ -874,8 +882,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
   </nav>
 </header>
-<div class="franja" id="franja-estado" aria-live="polite"></div>
-<div class="aviso-tema" id="aviso-tema" hidden>
+<div class="franja" id="franja-estado"></div>
+<div class="aviso-tema" id="aviso-tema" role="status" hidden>
   <span>Tu equipo usa tema oscuro. ETLMaster empieza en claro para trabajar
     con datos; puedes cambiarlo cuando quieras.</span>
   <span class="fila-botones">
@@ -986,7 +994,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <button type="button" class="boton" id="boton-seleccionar-archivo"
           aria-describedby="frase-zona-carga">Seleccionar archivo</button>
         <input type="file" id="archivo-subida" class="input-oculto"
-          accept=".csv,.json,.xlsx" tabindex="-1" aria-hidden="true">
+          accept=".csv,.json,.xlsx" tabindex="-1"
+          aria-label="Seleccionar archivo para cargar">
         <div class="formatos-carga" aria-label="Formatos que se pueden cargar">
           <span class="chip-formato">CSV</span>
           <span class="chip-formato">JSON</span>
@@ -1082,8 +1091,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
               <input type="checkbox" id="api-pide-clave">
               ¿Pide contraseña o clave?</label>
             <p class="ayuda" id="api-nota-clave-ayuda" hidden>La clave no se escribe
-              aquí: se pone en el archivo <span class="mono">.env</span> del servidor,
-              para que no quede guardada en el proyecto.</p>
+              aquí ni queda guardada en el proyecto: se guarda aparte, en la
+              configuración de ETLMaster en este equipo. Si no sabes dónde,
+              pregunta a quien te instaló la aplicación.</p>
           </div>
           <div class="fila-botones">
             <button type="button" class="boton secundario" id="api-vista-previa">
@@ -1113,9 +1123,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <button type="button" class="ayuda-info" data-ayuda-titulo="Google Sheets" data-ayuda-texto="Elige una de tus hojas de Google Sheets, o pega su dirección, y trae la pestaña que quieras tal cual está." aria-label="Ayuda: Google Sheets">ⓘ</button>
         <p class="suave" id="sheets-comprobando">Comprobando la conexión con Google…</p>
         <div id="sheets-sin-configurar" hidden>
-          <div class="aviso-caja">Faltan las credenciales de Google en el archivo
-            <span class="mono">.env</span> del servidor. Hasta que se pongan ahí, no se
-            puede conectar ninguna cuenta de Google.</div>
+          <div class="aviso-caja">Google Sheets todavía no está preparado en
+            este equipo: falta conectar ETLMaster con Google una primera vez.
+            Hasta entonces no se puede usar ninguna cuenta de Google; el resto
+            de formas de traer datos funciona igual. Quien instaló la
+            aplicación puede prepararlo siguiendo la guía de instalación.</div>
         </div>
         <div id="sheets-sin-conectar" hidden>
           <p>Todavía no has conectado tu cuenta de Google.</p>
@@ -1173,7 +1185,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div class="buscador-pasos">
         <label class="solo-lectores" for="buscador-acciones">Buscar un paso</label>
         <input type="search" id="buscador-acciones" autocomplete="off"
-          placeholder="Buscar un paso…  Ctrl+K"
+          placeholder="Buscar un paso…  Ctrl+K" role="combobox"
+          aria-expanded="false" aria-controls="panel-pasos"
           aria-describedby="ayuda-buscador-pasos">
         <span class="solo-lectores" id="ayuda-buscador-pasos">Escribe lo que
           quieres hacer, por ejemplo «duplicados», «BUSCARV» o «iva». Con las
@@ -1560,10 +1573,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <p class="suave">Versión <span id="version-herramientas">0.8.1</span></p>
       <p id="retencion-herramientas">Historial de cargas: se conservan todas.</p>
       <details><summary class="suave">Opción avanzada: limitar el historial</summary>
-        <p class="suave">Puedes cambiarlo con la variable de entorno
-          <span class="mono">ETLMASTER_RETENCION_CARGAS</span> en el archivo
-          <span class="mono">.env</span> (0 = conservar todas; un número N =
-          conservar las N cargas más recientes por fuente).</p></details>
+        <p class="suave">Quien instaló la aplicación puede cambiarlo en su
+          configuración: conservar todas las cargas o solo las N más
+          recientes por fuente.</p></details>
     </div>
     <div class="tarjeta">
       <h2>R para análisis estadístico</h2>
@@ -1952,18 +1964,32 @@ function valorCelda(valor) {
   if (typeof valor === "object") return JSON.stringify(valor);
   return String(valor);
 }
-function mensajeFuente(fuenteId, texto, tipo) {
-  const caja = document.querySelector(
-    '[data-mensaje-fuente="' + CSS.escape(String(fuenteId)) + '"]');
+/* Mensajes temporales (fase 10): el éxito caduca solo; el fallo se
+   anuncia con role=alert y se limpia al cambiar de etapa o proyecto,
+   para que ningún mensaje viejo siga visible tras seguir trabajando. */
+const temporizadoresMensaje = new Map();
+function pintarMensaje(caja, texto, tipo) {
   if (!caja) return;
+  const clave = caja.id || caja.dataset.mensajeFuente || "";
+  clearTimeout(temporizadoresMensaje.get(clave));
   caja.textContent = texto || "";
   caja.className = "mensaje" + (texto ? " " + (tipo || "exito") : "");
+  caja.setAttribute("role", tipo === "fallo" ? "alert" : "status");
+  if (texto && (tipo || "exito") === "exito") {
+    temporizadoresMensaje.set(clave, setTimeout(() => {
+      caja.textContent = ""; caja.className = "mensaje";
+    }, 10000));
+  }
 }
-function mensaje(id, texto, tipo) {
-  const caja = $(id);
-  if (!caja) return;
-  caja.textContent = texto || "";
-  caja.className = "mensaje" + (texto ? " " + (tipo || "exito") : "");
+function mensajeFuente(fuenteId, texto, tipo) {
+  pintarMensaje(document.querySelector(
+    '[data-mensaje-fuente="' + CSS.escape(String(fuenteId)) + '"]'), texto, tipo);
+}
+function mensaje(id, texto, tipo) { pintarMensaje($(id), texto, tipo); }
+function limpiarMensajes() {
+  document.querySelectorAll(".mensaje").forEach((caja) => {
+    if (caja.textContent) pintarMensaje(caja, "", "exito");
+  });
 }
 async function api(ruta, opciones) {
   const opts = Object.assign({}, opciones || {});
@@ -2064,6 +2090,7 @@ const NOMBRES_ETAPA = {
   informes: "5 · Informes de datos", herramientas: "Herramientas",
 };
 function mostrarEtapa(etapa) {
+  limpiarMensajes();
   if (!estado.proyectoId && etapa !== "proyectos" && etapa !== "herramientas") {
     etapa = "proyectos";
     mensaje("mensaje-proyecto",
@@ -2100,7 +2127,8 @@ function pintarFranja() {
   if (estado.guardadoEn) {
     partes.push('<span class="guardado">Guardado a las ' +
       escapar(estado.guardadoEn.toLocaleTimeString("es-ES",
-        { hour: "2-digit", minute: "2-digit", second: "2-digit" })) + "</span>");
+        { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit",
+          second: "2-digit" })) + "</span>");
   }
   const avisos = estado.proyecto ? (estado.proyecto.avisos_total || 0) : 0;
   if (avisos > 0) {
@@ -2132,8 +2160,9 @@ function actividadLegible(iso) {
   const fecha = new Date(iso);
   if (isNaN(fecha)) return "";
   const hoy = new Date();
-  const mismoDia = (a, b) => a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const diaMadrid = (d) => d.toLocaleDateString("es-ES",
+    { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" });
+  const mismoDia = (a, b) => diaMadrid(a) === diaMadrid(b);
   const hora = fecha.toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid",
     hour: "2-digit", minute: "2-digit" });
   if (mismoDia(fecha, hoy)) return "Editado hoy " + hora;
@@ -2389,7 +2418,7 @@ async function accionProyecto(id, accion, botonMenu) {
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
 }
 function soltarProyectoActivo() {
-  estado.proyectoId = null; estado.proyecto = null;
+  estado.proyectoId = null; estado.proyecto = null; estado.guardadoEn = null;
   reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
   localStorage.removeItem("etlmaster-proyecto");
@@ -2433,9 +2462,11 @@ $("eliminar-confirmar").addEventListener("click", async () => {
     $("dialogo-eliminar-proyecto").close();
     if (estado.proyectoId === proyectoEnMenu.id) soltarProyectoActivo();
     mensaje("mensaje-proyecto",
-      "Proyecto movido a la papelera. Puedes restaurarlo durante 30 días.", "exito");
+      "", "exito");
     await cargarProyectos(); pintarFranja();
     mostrarEtapa("proyectos");
+    mensaje("mensaje-lista-proyectos",
+      "Proyecto movido a la papelera. Puedes restaurarlo durante 30 días.", "exito");
   } catch (error) { mensaje("mensaje-eliminar", error.message, "fallo"); }
 });
 async function cargarProyectos() {
@@ -2484,7 +2515,8 @@ for (const idDialogo of ["dialogo-plantillas", "dialogo-importar",
     if (destino && destino.isConnected && !destino.hidden) destino.focus();
   });
 }
-const numeroLegible = (n) => Number(n || 0).toLocaleString("es-ES");
+const numeroLegible = (n) => Number(n || 0).toLocaleString("es-ES",
+  { useGrouping: "always" });
 const pluralNumero = (n, singular, plural_) =>
   numeroLegible(n) + " " + (Number(n) === 1 ? singular : plural_);
 function alcanceLegible(alcance) {
@@ -2854,7 +2886,7 @@ async function abrirProyecto(id) {
       { archivado: false });
     await cargarProyectos();
   }
-  estado.proyectoId = id;
+  estado.proyectoId = id; estado.guardadoEn = null;
   reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
   localStorage.setItem("etlmaster-proyecto", id);
@@ -3052,24 +3084,30 @@ function pintarFuentes() {
       '<div class="acciones-fuente">' +
       '<button type="button" class="boton secundario" data-ver-fuente="' +
       escapar(fuente.id) + '" data-nombre="' + escapar(fuente.nombre) +
-      '">Ver datos</button>' +
+      '" aria-label="Ver datos de la fuente «' + escapar(fuente.nombre) +
+      '»">Ver datos</button>' +
       '<div class="menu-fuente">' +
       '<button type="button" class="boton-menu" data-menu-fuente="' +
       escapar(fuente.id) + '" aria-haspopup="menu" aria-expanded="false" ' +
       'aria-label="Acciones de la fuente ' + escapar(fuente.nombre) + '">⋯</button>' +
       '<div class="menu-desplegable" role="menu" hidden>' +
       '<button type="button" role="menuitem" data-menu-ver="' + escapar(fuente.id) +
-      '" data-nombre="' + escapar(fuente.nombre) + '">Ver datos</button>' +
+      '" data-nombre="' + escapar(fuente.nombre) +
+      '" aria-label="Ver datos de la fuente «' + escapar(fuente.nombre) +
+      '»">Ver datos</button>' +
       (esArchivo
         ? '<label class="opcion-menu" role="menuitem" tabindex="-1">Volver a cargar' +
           ' desde el archivo<input type="file" accept=".csv,.json,.xlsx" ' +
-          'class="solo-lector" data-recargar="' + escapar(fuente.id) + '"></label>'
+          'class="solo-lector" aria-label="Volver a cargar la fuente «' +
+          escapar(fuente.nombre) + '»" data-recargar="' +
+          escapar(fuente.id) + '"></label>'
         : "") +
       '<button type="button" role="menuitem" data-menu-historial="' +
       escapar(fuente.id) + '">Historial de cargas</button>' +
       '<button type="button" role="menuitem" class="peligro-texto" ' +
       'data-eliminar-fuente="' + escapar(fuente.id) + '" data-nombre="' +
-      escapar(fuente.nombre) + '">Eliminar fuente</button>' +
+      escapar(fuente.nombre) + '" aria-label="Eliminar la fuente «' +
+      escapar(fuente.nombre) + '»">Eliminar fuente</button>' +
       "</div></div></div></div>" + lineaOrigen + aviso +
       "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
       '<div class="historial-fuente" data-historial-fuente="' + escapar(fuente.id) +
@@ -3624,6 +3662,9 @@ const familiaGrupo = (grupo) => FAMILIAS_GRUPO[grupo] ||
 estado.panelPasos = { grupo: null, buscando: false, fijado: false };
 
 function pintarCintaPasos() {
+  const buscador = $("buscador-acciones");
+  if (buscador) buscador.setAttribute("aria-expanded",
+    String(Boolean(estado.panelPasos.buscando)));
   $("grupos-pasos").innerHTML = estado.menu.map((grupo) => {
     const abierto = estado.panelPasos.grupo === grupo.grupo &&
       !estado.panelPasos.buscando;
@@ -3894,24 +3935,33 @@ $("lienzo-envoltura").addEventListener("drop", (evento) => {
   anadirDesdePanel(accionId, { x, y });
 });
 
+/* Colocación sin tapar (fase 10): rejilla anclada al flujo, no al
+   desplazamiento actual; hueco de 250×185 por nodo y dentro del
+   lienzo de 2600×1800. Si todo está lleno, cascada predecible. */
 function posicionLibre() {
-  const envoltura = $("lienzo-envoltura");
-  const baseX = envoltura.scrollLeft + 24;
-  const baseY = envoltura.scrollTop + 24;
-  const columnas = Math.max(1, Math.floor((envoltura.clientWidth - 48) / 250));
-  for (let intento = 0; intento < 400; intento++) {
-    const x = baseX + (intento % columnas) * 250;
-    const y = baseY + Math.floor(intento / columnas) * 185;
-    const choca = estado.flujo.nodos.some((n) =>
-      Math.abs(n.x - x) < 240 && Math.abs(n.y - y) < 175);
-    if (!choca) return { x, y };
+  const nodos = estado.flujo.nodos;
+  const baseX = nodos.length ? Math.min(...nodos.map((n) => n.x || 24)) : 24;
+  const baseY = nodos.length ? Math.min(...nodos.map((n) => n.y || 24)) : 24;
+  const choca = (x, y) => nodos.some((n) =>
+    Math.abs((n.x || 0) - x) < 250 && Math.abs((n.y || 0) - y) < 185);
+  for (let fila = 0; fila < 12; fila++) {
+    for (let columna = 0; columna < 10; columna++) {
+      const x = Math.min(baseX + columna * 250, 2600 - 216);
+      const y = Math.min(baseY + fila * 185, 1800 - 160);
+      if (!choca(x, y)) return { x, y };
+    }
   }
-  return { x: baseX, y: baseY + estado.flujo.nodos.length * 185 };
+  const paso = nodos.length % 8;
+  return { x: 24 + paso * 40, y: 24 + paso * 40 };
 }
 function mostrarNodoNuevo(nodo) {
   const envoltura = $("lienzo-envoltura");
-  envoltura.scrollLeft = Math.max(0, nodo.x - 24);
-  envoltura.scrollTop = Math.max(0, nodo.y - 24);
+  const visibleX = nodo.x >= envoltura.scrollLeft &&
+    nodo.x + 192 <= envoltura.scrollLeft + envoltura.clientWidth;
+  const visibleY = nodo.y >= envoltura.scrollTop &&
+    nodo.y + 120 <= envoltura.scrollTop + envoltura.clientHeight;
+  if (!visibleX) envoltura.scrollLeft = Math.max(0, nodo.x - 24);
+  if (!visibleY) envoltura.scrollTop = Math.max(0, nodo.y - 24);
 }
 function parametrosPorDefecto(accion) {
   const parametros = {};
@@ -3948,13 +3998,16 @@ async function anadirNodoAccion(accionId, posicionDada) {
 }
 $("boton-anadir-salida").addEventListener("click", async () => {
   const posicion = posicionLibre();
-  const numero = estado.flujo.nodos.filter((n) => n.tipo === "salida").length + 1;
-  estado.flujo.nodos.push({
+  const nodoSalida = {
     id: nuevoId(), tipo: "salida", accion: null, fuente_id: null,
-    nombre: "Salida " + numero, parametros: {}, x: posicion.x, y: posicion.y,
-  });
+    nombre: nombreSalidaLibre(), parametros: {}, x: posicion.x, y: posicion.y,
+  };
+  estado.flujo.nodos.push(nodoSalida);
   pintarLienzo();
-  mostrarNodoNuevo(estado.flujo.nodos[estado.flujo.nodos.length - 1]);
+  mostrarNodoNuevo(nodoSalida);
+  const elementoSalida = document.querySelector(
+    '[data-nodo="' + nodoSalida.id + '"]');
+  if (elementoSalida) elementoSalida.focus();
   await guardarFlujo("Salida añadida. Conéctale el último paso de tu flujo y ponle nombre.");
 });
 
@@ -4017,7 +4070,8 @@ async function viajarHistorial(delta) {
   estado.conexionSeleccionada = null;
   actualizarBotonesHistorial();
   pintarLienzo();
-  await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false);
+  if (await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false))
+    invalidarPanelTrasFlujo();
 }
 
 /* ---------- Muestra configurable (fase 7) ---------- */
@@ -4103,6 +4157,9 @@ function pintarEstadosNodos() {
     if (!vigencia) { if (pie) pie.textContent = ""; return; }
     elemento.classList.add("estado-" + vigencia.codigo);
     if (pie) pie.textContent = etiquetaEstadoNodo(vigencia);
+    if (elemento.dataset.etiquetaBase)
+      elemento.setAttribute("aria-label", elemento.dataset.etiquetaBase +
+        " Estado: " + etiquetaEstadoNodo(vigencia) + ".");
   });
 }
 function pintarEjecucion() {
@@ -4359,7 +4416,25 @@ function pintarLienzo() {
     elemento.style.top = nodo.y + "px";
     elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
-    elemento.setAttribute("aria-label", "Paso " + nodo.nombre + ". " +
+    const tipoNodo = nodo.tipo === "fuente" ? "Fuente"
+      : nodo.tipo === "salida" ? "Salida" : "Paso";
+    const detalleTexto = detalleNodo(nodo).replace(/<[^>]*>/g, "");
+    const entradasTexto = estado.flujo.conexiones
+      .filter((c) => c.destino_id === nodo.id)
+      .map((c) => { const o = nodoDe(c.origen_id);
+        return "Recibe de «" + (o ? o.nombre : "?") + "» (" +
+          (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
+      .join(". ");
+    const salidasTexto = estado.flujo.conexiones
+      .filter((c) => c.origen_id === nodo.id)
+      .map((c) => { const d = nodoDe(c.destino_id);
+        return "Envía a «" + (d ? d.nombre : "?") + "» (" +
+          (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
+      .join(". ");
+    elemento.dataset.etiquetaBase = tipoNodo + " " + nodo.nombre + ". " +
+      (detalleTexto ? detalleTexto + ". " : "") +
+      (entradasTexto ? entradasTexto + ". " : "") +
+      (salidasTexto ? salidasTexto + ". " : "") +
       (nodo.retirada
         ? "Paso retirado del menú: sigue funcionando y se puede sustituir. "
         : "") +
@@ -4369,7 +4444,8 @@ function pintarLienzo() {
       "foco al panel. Doble clic para " +
       (nodo.tipo === "fuente" ? "verlos en grande. " : "editarlo. ") +
       "Flechas para moverlo" +
-      (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo."));
+      (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo.");
+    elemento.setAttribute("aria-label", elemento.dataset.etiquetaBase);
     const iconoNodo = nodo.tipo === "fuente" ? "▦"
       : nodo.tipo === "salida" ? "→" : ((accionNodo && accionNodo.icono) || "·");
     elemento.innerHTML = '<span class="icono-nodo" aria-hidden="true">' +
@@ -4396,7 +4472,7 @@ function pintarLienzo() {
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
   $("resumen-lienzo").textContent = plural(fuentes, "fuente", "fuentes") + " · " +
-    plural(estado.flujo.nodos.length, "paso", "pasos") + " · " +
+    plural(estado.flujo.nodos.filter((n) => n.tipo === "accion").length, "paso", "pasos") + " · " +
     plural(salidas, "salida", "salidas");
   pintarBarraConexion();
   pintarEstadosNodos();
@@ -4458,7 +4534,8 @@ async function quitarConexionSeleccionada() {
     .filter((c) => c.id !== estado.conexionSeleccionada);
   estado.conexionSeleccionada = null;
   pintarLienzo();
-  await guardarFlujo("Conexión quitada correctamente.");
+  if (await guardarFlujo("Conexión quitada correctamente."))
+    invalidarPanelTrasFlujo();
 }
 $("boton-quitar-conexion").addEventListener("click", quitarConexionSeleccionada);
 document.addEventListener("keydown", (evento) => {
@@ -4712,6 +4789,17 @@ function cerrarSelectorSalida(devolverFoco) {
     }
   }
 }
+/* Tras cambiar conexiones, el panel no enseña datos viejos (fase 10). */
+function invalidarPanelTrasFlujo() {
+  if (!estado.panelCache) return;
+  for (const clave of Object.keys(estado.panelCache))
+    if (clave.startsWith("nodo:") || clave.startsWith("salida:"))
+      delete estado.panelCache[clave];
+  const seleccion = estado.panelSeleccion;
+  if (seleccion && (seleccion.tipo === "nodo" || seleccion.tipo === "salida") &&
+      typeof cargarDatosPanel === "function")
+    cargarDatosPanel({ conservarConsulta: true }).catch(() => {});
+}
 async function conectar(origen, destino, salida) {
   const maximo = entradasDe(destino);
   if (maximo === 0) {
@@ -4734,8 +4822,15 @@ async function conectar(origen, destino, salida) {
     id: nuevoId(), origen_id: origen.id, destino_id: destino.id, salida, puerto,
   });
   pintarLienzo();
-  await guardarFlujo("Conectado «" + origen.nombre + "» → «" + destino.nombre + "» (" +
+  const guardadoConexion = await guardarFlujo("Conectado «" + origen.nombre +
+    "» → «" + destino.nombre + "» (" +
     (salida === "error" ? "salida de error" : "salida correcta") + ") correctamente.");
+  if (guardadoConexion) {
+    invalidarPanelTrasFlujo();
+    anunciar("Conectado «" + origen.nombre + "» con «" + destino.nombre + "».");
+    const destinoEl = document.querySelector('[data-nodo="' + destino.id + '"]');
+    if (destinoEl && document.activeElement === document.body) destinoEl.focus();
+  }
 }
 
 /* Menú contextual del nodo */
@@ -4770,20 +4865,30 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   }
   const motivoHasta = ejecutando ? "Ya se está ejecutando." : "";
   const opcionEjecutar = (op, texto, motivo) =>
-    '<button type="button" data-op="' + op + '"' +
+    '<button type="button" role="menuitem" data-op="' + op + '"' +
     (motivo ? ' disabled title="' + escapar(motivo) +
       '" aria-describedby="motivo-' + op + '"' : "") +
     ">" + texto + "</button>" +
     (motivo ? '<p class="motivo-menu" id="motivo-' + op + '">' +
       escapar(motivo) + "</p>" : "");
+  const conexionesNodo = estado.flujo.conexiones.filter(
+    (c) => c.origen_id === nodo.id || c.destino_id === nodo.id);
+  const opcionesConexion = conexionesNodo.map((c) => {
+    const o = nodoDe(c.origen_id); const d = nodoDe(c.destino_id);
+    return '<button type="button" role="menuitem" data-quitar-conexion="' +
+      escapar(c.id) + '">Quitar conexión «' + escapar(o ? o.nombre : "?") +
+      "» → «" + escapar(d ? d.nombre : "?") + "» (" +
+      (c.salida === "error" ? "error" : "correcta") + ")</button>";
+  }).join("");
   menu.innerHTML =
-    '<button type="button" data-op="editar">Editar</button>' +
-    '<button type="button" data-op="ver">Ver datos</button>' +
-    (nodo.tipo === "accion" ? '<button type="button" data-op="ayuda">Ayuda</button>' : "") +
+    '<button type="button" role="menuitem" data-op="editar">Editar</button>' +
+    '<button type="button" role="menuitem" data-op="ver">Ver datos</button>' +
+    (nodo.tipo === "accion" ? '<button type="button" role="menuitem" data-op="ayuda">Ayuda</button>' : "") +
+    opcionesConexion +
     opcionEjecutar("ejecutar-hasta", "▶ Ejecutar hasta aquí", motivoHasta) +
     opcionEjecutar("ejecutar-desde", "▶ Ejecutar desde aquí", motivoDesde) +
     (nodo.tipo !== "fuente"
-      ? '<button type="button" data-op="eliminar">Eliminar</button>' : "");
+      ? '<button type="button" role="menuitem" data-op="eliminar">Eliminar</button>' : "");
   document.body.appendChild(menu);
   const rectMenu = menu.getBoundingClientRect();
   menu.style.left = Math.max(8,
@@ -4809,6 +4914,28 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
           await quitarNodo(nodo);
       }
     }));
+  menu.querySelectorAll("[data-quitar-conexion]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      estado.conexionSeleccionada = boton.dataset.quitarConexion;
+      cerrarMenuContextual();
+      await quitarConexionSeleccionada();
+      const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+      if (elemento) elemento.focus();
+    }));
+  menu.addEventListener("keydown", (evento) => {
+    const items = [...menu.querySelectorAll("button:not(:disabled)")];
+    const indice = items.indexOf(document.activeElement);
+    if (evento.key === "Escape") { evento.preventDefault(); cerrarMenuContextual(true); }
+    else if (evento.key === "Tab") cerrarMenuContextual();
+    else if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+      evento.preventDefault();
+      const paso = evento.key === "ArrowDown" ? 1 : -1;
+      items[(indice + paso + items.length) % items.length].focus();
+    } else if (evento.key === "Home") { evento.preventDefault(); items[0].focus(); }
+    else if (evento.key === "End") {
+      evento.preventDefault(); items[items.length - 1].focus();
+    }
+  });
   setTimeout(() => document.addEventListener("click",
     () => cerrarMenuContextual(), { once: true }), 0);
   if (conTeclado) menu.querySelector("[data-op]").focus();
@@ -4829,7 +4956,10 @@ async function quitarNodo(nodo) {
   estado.flujo.conexiones = estado.flujo.conexiones
     .filter((c) => c.origen_id !== nodo.id && c.destino_id !== nodo.id);
   pintarLienzo();
-  await guardarFlujo("Paso «" + nodo.nombre + "» quitado correctamente.");
+  if (await guardarFlujo("Paso «" + nodo.nombre + "» quitado correctamente."))
+    invalidarPanelTrasFlujo();
+  const siguiente = document.querySelector(".nodo") || $("boton-anadir-salida");
+  if (siguiente && document.activeElement === document.body) siguiente.focus();
 }
 function abrirAyuda(nodo) {
   abrirAyudaAccion(accionDeNodo(nodo), null, nodo);
@@ -5663,6 +5793,18 @@ function pintarParametros(nodo, accion) {
         escapar(parametro.clave) + '" data-tipo="texto" value="' +
         escapar(valor === undefined ? "" : valor) + '">';
     }
+    const esGrupo = ["columnas", "ejemplos"].includes(parametro.tipo) ||
+      parametro.clave === "medidas";
+    if (esGrupo) {
+      return '<fieldset class="campo grupo-param" data-param-campo="' +
+        escapar(parametro.clave) + '"><legend>' +
+        escapar(parametro.etiqueta) + "</legend>" + control +
+        (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
+          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          "</div>" : "") +
+        '<p class="error-campo" id="error-param-' +
+        escapar(parametro.clave) + '" hidden></p></fieldset>';
+    }
     return '<div class="campo" data-param-campo="' + escapar(parametro.clave) +
       '"><label for="' + id + '">' + escapar(parametro.etiqueta) +
       "</label>" + control +
@@ -6113,9 +6255,12 @@ function posicionJuntoA(origen) {
   let x = (origen.x || 40) + 270;
   let y = origen.y || 40;
   const ocupada = () => estado.flujo.nodos.some((n) =>
-    Math.abs((n.x || 0) - x) < 240 && Math.abs((n.y || 0) - y) < 120);
-  while (ocupada()) y += 130;
-  return { x, y };
+    Math.abs((n.x || 0) - x) < 250 && Math.abs((n.y || 0) - y) < 185);
+  while (ocupada() && y < 1800 - 160) y += 185;
+  if (ocupada()) { x = Math.max(24, (origen.x || 40) - 270); y = origen.y || 40;
+    while (ocupada() && y < 1800 - 160) y += 185; }
+  return { x: Math.min(Math.max(0, x), 2600 - 216),
+    y: Math.min(Math.max(0, y), 1800 - 160) };
 }
 function nombreSalidaLibre() {
   const usados = new Set(estado.flujo.nodos.map((n) => n.nombre));
@@ -6167,7 +6312,7 @@ function htmlBotonesAccion(lista, clase, titulo) {
 
 const ETAPA_DE_SELECCION = { fuente: "llegada", nodo: "trabajo", salida: "salida" };
 const formateadorEntero = new Intl.NumberFormat("es-ES",
-  { maximumFractionDigits: 0 });
+  { useGrouping: "always", maximumFractionDigits: 0 });
 const numeroAgrupado = (n) => formateadorEntero.format(Number(n) || 0);
 const esColumnaNumerica = (columna) =>
   Boolean(columna) && (columna.tipo === "entero" || columna.tipo === "numero");
@@ -6562,7 +6707,7 @@ function formatearNumeroPanel(valor, columna) {
      valor trae más decimales, se conservan todos. */
   const minimo = columna && columna.tipo === "numero"
     ? Math.max(2, decimales) : decimales;
-  return new Intl.NumberFormat("es-ES", {
+  return new Intl.NumberFormat("es-ES", { useGrouping: "always",
     minimumFractionDigits: minimo,
     maximumFractionDigits: Math.max(minimo, decimales),
   }).format(Number(valor));
@@ -6809,8 +6954,10 @@ function tablaPanelHtml() {
     const ordenada = consulta && consulta.ordenar === columna.nombre;
     const direccion = ordenada ? consulta.direccion : "";
     html += '<th scope="col"' + (esColumnaNumerica(columna) ? ' class="numerica"' : "") +
-      ' aria-sort="' + (ordenada
-        ? (direccion === "desc" ? "descending" : "ascending") : "none") + '">' +
+      (ordenada
+        ? ' aria-sort="' +
+          (direccion === "desc" ? "descending" : "ascending") + '"' : "") +
+      ">" +
       '<button type="button" class="ordenar" data-ordenar="' +
       escapar(columna.nombre) + '">' +
       '<span class="solo-lector">Ordenar por </span>' +
@@ -6858,7 +7005,8 @@ function tablaPanelHtml() {
         typeof valor === "number";
       html += "<td" + (esMala ? ' class="mala' : ' class="') +
         (numerica ? " numerica" : "") + '">' +
-        (esMala ? '<span aria-hidden="true">⚠ </span>' : "") +
+        (esMala ? '<span aria-hidden="true">⚠ </span>' +
+          '<span class="solo-lector">valor que no encaja: </span>' : "") +
         escapar(formatearValorPanel(valor, columna, esMala)) + "</td>";
     }
     if (hayMotivo) {
@@ -7034,7 +7182,7 @@ function pintarPiePanel() {
     " · suma " + (totales.suma === null || totales.suma === undefined
       ? "—" : formatearNumeroPanel(totales.suma, columna)) +
     " · media " + (totales.media === null || totales.media === undefined
-      ? "—" : new Intl.NumberFormat("es-ES", {
+      ? "—" : new Intl.NumberFormat("es-ES", { useGrouping: "always",
           minimumFractionDigits: 2, maximumFractionDigits: 4,
         }).format(Number(totales.media)));
 }
@@ -7314,11 +7462,17 @@ function pintarSalidas() {
           ? " apartada por errores antes de la salida"
           : " apartadas por errores antes de la salida") +
         " (no están en la descarga)</span>" : "") + "</p>" +
-    "<p>" + chipsEsquema(salida.esquema) + "</p>" +
+    (salida.esquema_cambiado
+      ? '<p class="suave">Columnas del resultado guardado (lo que se ' +
+        "descarga ahora):</p><p>" + chipsEsquema(salida.esquema_guardado) +
+        '</p><p class="suave">Columnas nuevas al ejecutar:</p><p>' +
+        chipsEsquema(salida.esquema) + "</p>"
+      : "<p>" + chipsEsquema(salida.esquema) + "</p>") +
     (salida.avisos || []).map((aviso) =>
       '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("") +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
-    'data-ver-salida="' + escapar(salida.id) + '">Ver esta salida</button></div></div>'
+    'data-ver-salida="' + escapar(salida.id) + '" aria-label="Ver la salida «' +
+    escapar(salida.nombre) + '»">Ver esta salida</button></div></div>'
   ).join("") + "</div>";
   zona.querySelectorAll("[data-ver-salida]").forEach((boton) =>
     boton.addEventListener("click", () => {
@@ -7517,6 +7671,11 @@ function actualizarBotonExportar() {
     : "Primero ejecuta la transformación en «3 · Trabajo»: en una base " +
       "de datos solo entra el resultado al día.";
 }
+function limpiarPreviaExportar(limpiarResultado) {
+  estado.previaExportar = null;
+  mensaje("previa-exportar-bd", "", "exito");
+  if (limpiarResultado) mensaje("resultado-exportar-bd", "", "exito");
+}
 function invalidarPruebaExportar() {
   // Si cambia la conexión, hay que probar otra vez antes de exportar.
   // Lo escrito (tabla nueva, modo, clave) se conserva.
@@ -7552,8 +7711,7 @@ function pintarExportarDesdeSalida(salida) {
     : '<span class="suave">Esta salida todavía no tiene columnas que mostrar.</span>';
   $("expbd-clave").querySelectorAll("input").forEach((casilla) =>
     casilla.addEventListener("change", () => {
-      estado.previaExportar = null;
-      mensaje("previa-exportar-bd", "", "exito");
+      limpiarPreviaExportar(true);
       actualizarBotonExportar();
     }));
   $("expbd-clave-envoltura").hidden = modoExportar() !== "actualizar";
@@ -7576,13 +7734,11 @@ for (const id of ["expbd-archivo", "expbd-servidor", "expbd-puerto", "expbd-nomb
 $("expbd-tabla").addEventListener("change", () => {
   $("expbd-tabla-nueva-envoltura").hidden = $("expbd-tabla").value !== "__nueva__";
   if ($("expbd-tabla").value === "__nueva__") $("expbd-tabla-nueva").focus();
-  estado.previaExportar = null;
-  mensaje("previa-exportar-bd", "", "exito");
+  limpiarPreviaExportar(true);
   actualizarBotonExportar();
 });
 $("expbd-tabla-nueva").addEventListener("input", () => {
-  estado.previaExportar = null;
-  mensaje("previa-exportar-bd", "", "exito");
+  limpiarPreviaExportar(true);
   actualizarBotonExportar();
 });
 for (const id of ["expbd-modo-insertar", "expbd-modo-actualizar"]) {
@@ -7606,6 +7762,7 @@ $("expbd-previa").addEventListener("click", async () => {
     const previa = await apiJson(rutaExportarBd() + "/previa", "POST",
       Object.assign({}, datos, { tabla_destino: tablaDestinoExportar(),
         modo: modoExportar(), clave: claveExportar() }));
+    mensaje("resultado-exportar-bd", "", "exito");
     estado.previaExportar = { huella: huellaPreviaExportar(),
       rechazadas: previa.rechazadas || 0 };
     mensaje("previa-exportar-bd", previa.mensaje || "Vista previa lista.",
@@ -7677,6 +7834,7 @@ $("expbd-probar").addEventListener("click", async () => {
     const tablas = (resultado.tablas || []).map((t) =>
       typeof t === "object" && t !== null ? (t.nombre || "") : String(t))
       .filter(Boolean);
+    limpiarPreviaExportar(true);
     estado.exportacionProbada = true;
     const selector = $("expbd-tabla");
     selector.innerHTML = '<option value="">Elige la tabla destino…</option>' +
@@ -7740,7 +7898,9 @@ $("formulario-exportar-bd").addEventListener("submit", async (evento) => {
       ("Insertadas " + ((resultado && resultado.insertadas) || 0) +
         " filas, actualizadas " + ((resultado && resultado.actualizadas) || 0) +
         " en la tabla «" + ((resultado && resultado.tabla) || tablaDestino) + "».");
-    mensaje("resultado-exportar-bd", texto, "exito");
+    limpiarPreviaExportar(false);
+    mensaje("resultado-exportar-bd", texto +
+      " Para repetir, mira otra vez la vista previa.", "exito");
   } catch (error) {
     // Sin perder lo escrito: el formulario queda como estaba para corregir.
     mensaje("resultado-exportar-bd", error.message, "fallo");
@@ -7771,7 +7931,7 @@ function tablaInformeHtml(informe, columnas, filas) {
   if (!columnas.length) return tablaHtml(columnas, filas);
   let html = '<table class="datos"><thead><tr>';
   for (const columna of columnas) {
-    html += "<th>" + escapar(columna.nombre) +
+    html += '<th scope="col">' + escapar(columna.nombre) +
       (columna.tipo ? ' <span class="suave">(' + escapar(nombreTipo(columna.tipo)) + ")</span>" : "") +
       "</th>";
   }
@@ -7819,9 +7979,10 @@ function graficoInformeHtml(informe) {
       escapar(dato.valor === null || dato.valor === undefined ? "—"
         : formatearNumeroPanel(dato.valor, { tipo: "numero" })) + "</span></div>";
   }).join("");
-  return '<div class="grafico-barras" role="img" aria-label="Gráfico de barras de ' +
-    escapar(grafico.columna) + '. Los valores exactos están en la tabla.">' +
-    "<h4>Gráfico de barras · " + escapar(grafico.columna) + "</h4>" + filas + "</div>";
+  return '<div class="grafico-barras"><h4>Gráfico de barras · ' +
+    escapar(grafico.columna) + '</h4><div role="img" ' +
+    'aria-label="Gráfico de barras de ' + escapar(grafico.columna) +
+    '. Los valores exactos están en la tabla.">' + filas + "</div></div>";
 }
 function pintarDashboard() {
   const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
@@ -7906,15 +8067,19 @@ function pintarDashboard() {
             : "") + "</span></p>" : "") + "</div>" +
       '<div class="fila-botones" style="margin-top:0">' +
       '<button type="button" class="boton secundario" data-editar-informe="' +
-      escapar(informe.id) + '">Editar informe</button>' +
+      escapar(informe.id) + '" aria-label="Editar el informe «' +
+      escapar(informe.nombre) + '»">Editar informe</button>' +
       (informe.roto
         ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
           escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
       '<button type="button" class="boton peligro" data-eliminar-informe="' +
       escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
-      '">Eliminar informe</button></div></div>' + avisos +
+      '" aria-label="Eliminar el informe «' + escapar(informe.nombre) +
+      '»">Eliminar informe</button></div></div>' + avisos +
       graficoInformeHtml(informe) +
-      '<div class="tabla-envoltura">' + tablaInformeHtml(informe, columnas, tabla.filas) +
+      '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+      'aria-label="Tabla del informe «' + escapar(informe.nombre) + '»">' +
+      tablaInformeHtml(informe, columnas, tabla.filas) +
       "</div>" +
       '<div class="fila-botones"><span><strong>Exportar copia congelada:</strong></span>' +
       formatos +

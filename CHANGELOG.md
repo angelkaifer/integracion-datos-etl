@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.0] - 2026-12-12
+
+Rediseño, fase 10 y última: accesibilidad completa, tema oscuro y
+cierre de las observaciones bajas acumuladas de QA. Con esta versión
+queda cerrado el rediseño por fases 0–10.
+
+### Cambiado
+
+- **Accesibilidad**: conexiones quitables desde el menú del nodo con
+  teclado, nombres accesibles de nodo con tipo, detalle, estado y
+  conexiones, foco no tapado por la barra ni el panel de datos,
+  errores anunciados como alerta, mensajes de éxito que caducan y se
+  limpian al cambiar de etapa o proyecto, grupos de parámetros con
+  `fieldset`, botones repetidos con nombre propio, tablas de informe
+  enfocables con cabeceras de columna y cinta de pasos que se reparte
+  en ventana estrecha sin desplazamiento horizontal de página.
+- **Tema oscuro** completo desde las variables de la dirección B, con
+  interruptor Claro/Oscuro/Automático persistente en todas las
+  pestañas; contraste de texto AA calculado en claro y oscuro.
+- **Observaciones de QA cerradas**: nodos nuevos sin tapar a los
+  existentes, panel de datos que se refresca al conectar o
+  desconectar, mismo conteo de pasos en tarjeta y Trabajo, historial
+  sin duplicar ejecución y actividad, una sola hora en pantalla
+  (Europe/Madrid), miles con punto en la web como en el PDF, chips de
+  esquema etiquetadas al cambiar, previa de exportación sin convivir
+  con el resultado anterior, barra del panel sin solape en estrecho y
+  textos de Sheets y API en lenguaje llano. El archivo `.env` junto a
+  la aplicación ahora sí se lee.
+
 ## [0.8.9] - 2026-12-12
 
 Llegada: mesa de carga (propuesta A elegida por Angel).
