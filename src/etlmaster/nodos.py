@@ -1992,6 +1992,65 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "comparar_cantidades",
+        "Operaciones",
+        "Comparar dos cantidades (arqueo)",
+        "Compara lo esperado con lo real de cada fila, por ejemplo "
+        "la caja que debería haber con la contada en el arqueo. "
+        "Añade la diferencia (real menos esperada), la diferencia "
+        "en porcentaje y el estado: «cuadra», «cuadra con "
+        "diferencia de redondeo» o «no cuadra». Una diferencia "
+        "pequeña solo se da por buena si entra en la tolerancia "
+        "que declares, en céntimos o en porcentaje de lo esperado; "
+        "la diferencia nunca se esconde: queda en su columna y el "
+        "aviso suma las diferencias aceptadas. Si lo esperado es "
+        "cero, la tolerancia en porcentaje no perdona nada. Fila "
+        "con alguna cantidad vacía o que no sea número va a la "
+        "salida de error con su motivo.",
+        "Caja esperada 1.250,00 y contada 1.249,99: cuadra con "
+        "diferencia de redondeo de -0,01 con tolerancia de 1 céntimo.",
+        "≈",
+        1,
+        [
+            _parametro(
+                "columna_esperada",
+                "Cantidad esperada",
+                "columna",
+                tipos_columna=["entero", "numero", "porcentaje"],
+                ayuda="Lo que debería haber: la caja según el "
+                "programa, el importe de la factura, el stock teórico.",
+            ),
+            _parametro(
+                "columna_real",
+                "Cantidad real",
+                "columna",
+                tipos_columna=["entero", "numero", "porcentaje"],
+                ayuda="Lo que hay de verdad: la caja contada, lo cobrado, el stock contado.",
+            ),
+            _parametro(
+                "tolerancia_centimos",
+                "Tolerancia de redondeo (céntimos)",
+                "numero",
+                por_defecto=1,
+                ayuda="Diferencias de hasta estos céntimos se dan "
+                "por buenas como redondeo, pero quedan escritas en "
+                "la columna de diferencia y sumadas en el aviso. "
+                "0: solo cuadra lo exacto.",
+            ),
+            _parametro(
+                "tolerancia_porcentaje",
+                "Tolerancia en porcentaje de lo esperado",
+                "numero",
+                por_defecto=0,
+                ayuda="Opcional, para cantidades grandes: 0,5 "
+                "perdona hasta un 0,5 % de lo esperado. Se suma a "
+                "la de céntimos: basta que la diferencia entre en "
+                "una de las dos. Si lo esperado es cero, esta no "
+                "perdona nada.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2201,6 +2260,7 @@ _SUBGRUPOS: dict[str, str] = {
     "repartir_total": "Resumir",
     "acumulado_media_movil": "Resumir",
     "ultima_fila_grupo": "Resumir",
+    "comparar_cantidades": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2449,6 +2509,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "una por cliente",
         "quedarse con la ultima",
         "latest per group",
+    ),
+    "comparar_cantidades": (
+        "arqueo",
+        "caja diaria",
+        "tolerancia redondeo",
+        "diferencia de redondeo",
+        "cuadra",
+        "no cuadra",
+        "esperado contra real",
+        "comparar cantidades",
+        "descuadre",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -9223,6 +9294,156 @@ def _ultima_fila_grupo(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     )
 
 
+def _comparar_cantidades(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Comparar dos cantidades (arqueo)»: esperado contra real.
+
+    La diferencia es real menos esperada y siempre queda escrita.
+    Cero exacto es «cuadra»; diferencia distinta de cero dentro de
+    la tolerancia declarada (céntimos o porcentaje de lo esperado,
+    basta una) es «cuadra con diferencia de redondeo»; el resto es
+    «no cuadra». Nunca se oculta una diferencia real ni se redondea
+    a cero: el aviso cuenta cada estado y suma las diferencias
+    aceptadas como redondeo, con signo y en valor absoluto. La
+    tolerancia en porcentaje no perdona nada si lo esperado es cero.
+    Cantidad vacía o no numérica va a error con su motivo.
+    """
+    tabla = entradas[0]
+    esperada = _columna_existente(
+        tabla, parametros.get("columna_esperada"), "columna de cantidad esperada"
+    )
+    real = _columna_existente(tabla, parametros.get("columna_real"), "columna de cantidad real")
+    if esperada.nombre == real.nombre:
+        raise ValueError(
+            "La cantidad esperada y la real no pueden ser la misma "
+            "columna: elige dos columnas distintas, por ejemplo la "
+            "caja que debería haber y la contada."
+        )
+    centimos = _decimal_llano(
+        parametros.get("tolerancia_centimos", 1), "la tolerancia de redondeo en céntimos"
+    )
+    porcentaje = _decimal_llano(
+        parametros.get("tolerancia_porcentaje", 0), "la tolerancia en porcentaje"
+    )
+    if centimos < 0 or porcentaje < 0:
+        raise ValueError(
+            "La tolerancia no puede ser negativa: escribe 0 si solo quieres que cuadre lo exacto."
+        )
+    tolerancia = centimos / Decimal(100)
+
+    usados = set(tabla.nombres())
+    nombre_diferencia = _nombre_libre("diferencia", usados)
+    usados.add(nombre_diferencia)
+    nombre_porcentaje = _nombre_libre("diferencia %", usados)
+    usados.add(nombre_porcentaje)
+    nombre_estado = _nombre_libre("estado del arqueo", usados)
+    tipo_diferencia = "porcentaje" if esperada.tipo == real.tipo == "porcentaje" else "numero"
+    columnas = (
+        *tabla.columnas,
+        Columna(nombre_diferencia, tipo_diferencia),
+        Columna(nombre_porcentaje, "porcentaje"),
+        Columna(nombre_estado, "texto"),
+    )
+
+    filas: list[dict] = []
+    errores: list[tuple[int, FilaError]] = []
+    exactas = aceptadas = no_cuadran = 0
+    suma_aceptadas = Decimal(0)
+    suma_abs_aceptadas = Decimal(0)
+    suma_no_cuadran = Decimal(0)
+    for numero, fila in enumerate(tabla.filas, start=1):
+        valores: dict[str, Decimal] = {}
+        malas: list[str] = []
+        motivos: list[str] = []
+        for columna in (esperada, real):
+            crudo = fila.get(columna.nombre)
+            if es_vacio(crudo):
+                malas.append(columna.nombre)
+                motivos.append(f"«{columna.nombre}» está vacío")
+                continue
+            try:
+                valor = _numero_o_none(crudo, columna.nombre)
+            except ValueError:
+                malas.append(columna.nombre)
+                motivos.append(f"«{crudo}» en «{columna.nombre}» no es un número")
+                continue
+            assert valor is not None
+            valores[columna.nombre] = valor
+        if malas:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(malas),
+                        "No se puede hacer el arqueo: "
+                        + " y ".join(motivos)
+                        + ". Sin las dos cantidades no se sabe si cuadra.",
+                    ),
+                )
+            )
+            continue
+        esperado = valores[esperada.nombre]
+        diferencia = valores[real.nombre] - esperado
+        if diferencia == 0:
+            estado = "cuadra"
+            exactas += 1
+        elif abs(diferencia) <= tolerancia or (
+            porcentaje > 0
+            and esperado != 0
+            and abs(diferencia) <= abs(esperado) * porcentaje / Decimal(100)
+        ):
+            estado = "cuadra con diferencia de redondeo"
+            aceptadas += 1
+            suma_aceptadas += diferencia
+            suma_abs_aceptadas += abs(diferencia)
+        else:
+            estado = "no cuadra"
+            no_cuadran += 1
+            suma_no_cuadran += diferencia
+        nueva = dict(fila)
+        nueva[nombre_diferencia] = _normalizar_numero(float(diferencia))
+        nueva[nombre_porcentaje] = (
+            _normalizar_numero(float(diferencia / abs(esperado) * 100)) if esperado != 0 else None
+        )
+        nueva[nombre_estado] = estado
+        filas.append(nueva)
+
+    avisos = [
+        f"Arqueo de «{esperada.nombre}» contra «{real.nombre}»: "
+        f"{exactas} {'cuadra' if exactas == 1 else 'cuadran'} exacto, "
+        f"{aceptadas} con diferencia de redondeo dentro de la "
+        f"tolerancia declarada y {no_cuadran} no "
+        f"{'cuadra' if no_cuadran == 1 else 'cuadran'}, de "
+        f"{len(filas)} {'fila comparada' if len(filas) == 1 else 'filas comparadas'}."
+    ]
+    if aceptadas:
+        avisos.append(
+            "Las diferencias aceptadas como redondeo suman "
+            f"{_dinero_texto(suma_aceptadas)} con signo "
+            f"({_dinero_texto(suma_abs_aceptadas)} en valor absoluto) "
+            "y quedan escritas en la columna de diferencia: darlas "
+            "por buenas no las borra."
+        )
+    if no_cuadran:
+        avisos.append(
+            "Las que no cuadran suman "
+            f"{_dinero_texto(suma_no_cuadran)} de diferencia con "
+            "signo (real menos esperada): revísalas antes de dar "
+            "el arqueo por bueno."
+        )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han entrado "
+            "en el arqueo."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -9282,6 +9503,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "repartir_total": _repartir_total,
     "acumulado_media_movil": _acumulado_media_movil,
     "ultima_fila_grupo": _ultima_fila_grupo,
+    "comparar_cantidades": _comparar_cantidades,
 }
 
 

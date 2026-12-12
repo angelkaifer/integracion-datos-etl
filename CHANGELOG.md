@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.21] - 2026-12-12
+
+### Añadido
+
+- **«Comparar dos cantidades (arqueo)» con tolerancia de redondeo.**
+  Paso nuevo en Operaciones (menú de 43 a 44), buscable por
+  «arqueo», «caja diaria», «tolerancia redondeo» o «descuadre».
+  Compara lo esperado con lo real de cada fila y añade la
+  diferencia (real menos esperada), la diferencia en porcentaje y
+  el estado: «cuadra», «cuadra con diferencia de redondeo» o «no
+  cuadra». La tolerancia se declara en céntimos (1 por defecto) o
+  en porcentaje de lo esperado; basta entrar en una. La diferencia
+  nunca se esconde: queda en su columna y el aviso suma las
+  diferencias aceptadas como redondeo, con signo y en valor
+  absoluto, y también las que no cuadran. Si lo esperado es cero,
+  la tolerancia en porcentaje no perdona nada. Cantidad vacía o
+  no numérica va a la salida de error con su motivo. Cierra el
+  hueco de caja diaria/arqueo de la tabla de cierre; conciliar ya
+  tenía su tolerancia de céntimos.
+
 ## [0.10.20] - 2026-12-12
 
 ### Añadido

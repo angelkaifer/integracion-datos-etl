@@ -1,6 +1,6 @@
 # Estado y hoja de ruta de ETLMaster
 
-Estado a **0.10.20** (2026-12-12). Este documento dice qué hay de verdad,
+Estado a **0.10.21** (2026-12-12). Este documento dice qué hay de verdad,
 qué está probado, qué falta y qué decisiones esperan. No promete fechas.
 
 ## Qué es hoy
@@ -12,7 +12,7 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
 
 - **Llegada en bruto.** Todas las filas tal cual; la detección de tipos solo
   avisa. Se corrige en el lienzo, nunca al cargar.
-- **Trabajo.** Lienzo libre con **43 pasos** (Limpiar, Unir tablas y
+- **Trabajo.** Lienzo libre con **44 pasos** (Limpiar, Unir tablas y
   Operaciones), muestra etiquetada para preparar y ejecución explícita
   completa. Incluye, entre otros: rescate de filas apartadas al cambiar el
   tipo, conciliar por grupo con signo y cobro agrupado/parcial, unión por
@@ -126,7 +126,7 @@ Nada de esto se puede comprobar en la máquina de desarrollo:
 - **Hecho:** llegada completa, lienzo, salida, informes, accesibilidad,
   estadística Python/R, rediseño «Mesa de trabajo clara», formatos,
   filas apartadas sin rastro y los huecos de las simulaciones por sector
-  (18 entornos, 244 procesos) hasta el menú de 43 pasos.
+  (18 entornos, 244 procesos) hasta el menú de 44 pasos.
 - **Siguiente, según decida Angel:** plantillas y calendarios (G2),
   sublienzo repetir-rama, diseño de programación automática.
 - **Después:** candidata presentable y 1.0 en repositorio nuevo.
