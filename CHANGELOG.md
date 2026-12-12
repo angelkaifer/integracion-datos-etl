@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.3] - 2026-12-12
+
+### Añadido
+
+- **Cobro agrupado y pago parcial con reparto en «Conciliar».** Hueco
+  del entorno Javier: un cobro que pagaba 2 facturas no se emparejaba
+  y el cobro parcial no tenía estado propio. Con la opción «Un cobro
+  puede pagar varias facturas y una factura puede pagarse en partes»
+  el importe se reparte dentro de cada grupo y signo: primero cuadran
+  las parejas exactas y después se asigna por orden de fecha hasta
+  agotar cobro o factura. Sale una fila por asignación con «estado
+  del cobro» («pagada del todo», «pagada en parte: faltan 100,00»,
+  «sobran 150,00 sin asignar»), «importe asignado» e «importe
+  pendiente», al céntimo. Si había varias formas de repartir igual de
+  válidas, el aviso lo dice. Sin la opción, el uno a uno de siempre.
+
 ## [0.10.2] - 2026-12-12
 
 ### Añadido

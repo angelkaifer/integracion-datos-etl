@@ -561,9 +561,10 @@ _CATALOGO: tuple[dict, ...] = (
         "columna «está en». "
         "Si eliges una columna de grupo (por ejemplo el cliente), cada "
         "valor se concilia por separado y un importe nunca se cruza con "
-        "otro grupo; "
-        "un cobro que paga varias facturas a la vez no se empareja solo: "
-        "hay que repartirlo antes.",
+        "otro grupo. "
+        "Con «un cobro puede pagar varias facturas» el importe se "
+        "reparte: una fila por asignación, con el estado del cobro, lo "
+        "asignado y lo pendiente, también si el pago es parcial.",
         "Pedidos con el nombre del cliente, uniendo por el correo; o el "
         "banco contra la contabilidad en modo conciliar.",
         "⇋",
@@ -609,8 +610,23 @@ _CATALOGO: tuple[dict, ...] = (
                 "Modo conciliar",
                 "si_no",
                 por_defecto=False,
-                ayuda="Empareja uno a uno por importe. Un cobro que paga "
-                "varias facturas queda fuera.",
+                ayuda="Empareja por importe. Sin reparto, uno a uno: un "
+                "cobro que paga varias facturas queda fuera.",
+            ),
+            _parametro(
+                "reparto",
+                "Un cobro puede pagar varias facturas y una factura "
+                "puede pagarse en partes (conciliar)",
+                "si_no",
+                por_defecto=False,
+                ayuda="Reparte el importe entre varias filas: un cobro "
+                "de 620,00 puede pagar dos facturas de 500,00 y 120,00, "
+                "y un cobro de 400,00 deja una factura de 500,00 pagada "
+                "en parte, con 100,00 pendientes. Sale una fila por "
+                "asignación, con «estado del cobro», «importe asignado» "
+                "e «importe pendiente». Primero cuadran las parejas "
+                "exactas y después se reparte por orden de fecha; si "
+                "había varias formas de repartir, el aviso lo dice.",
             ),
             _parametro(
                 "signo_importes",
@@ -2894,6 +2910,256 @@ def _numero_o_none(valor: Valor, columna: str) -> Decimal | None:
     return Decimal(str(convertido))
 
 
+def _dinero_texto(cantidad: Decimal) -> str:
+    """Importe en llano con coma decimal: «1.234,50»."""
+    texto = f"{abs(cantidad):,.2f}"
+    entero, _, decimales = texto.partition(".")
+    return f"{'-' if cantidad < 0 else ''}{entero.replace(',', '.')},{decimales}"
+
+
+def _conciliar_con_reparto(
+    *,
+    principales: list,
+    secundarias: list,
+    errores: list,
+    principal: Tabla,
+    traidas: list,
+    columnas_base: tuple,
+    nombre_esta_en: str,
+    etiquetas: dict,
+    grupo_principal: str | None,
+    grupo_secundaria: str | None,
+    con_fecha: bool,
+    tolerancia_dias: Decimal,
+    tolerancia_centimos: Decimal,
+    clave_grupo: Callable,
+    importe_comparable: Callable,
+    aviso_signo: str,
+) -> ResultadoAccion:
+    """Conciliar repartiendo: cobro agrupado y pago parcial.
+
+    Primero cuadran las parejas exactas uno a uno (como sin reparto) y
+    después el resto se reparte dentro del mismo grupo y signo, por
+    orden de fecha y de llegada, hasta agotar cobro o factura. Sale
+    una fila por asignación, con «estado del cobro», «importe
+    asignado» (suma el total asignado) e «importe pendiente» (en la
+    última asignación de cada factura, para no contarlo dos veces).
+    Lo que sobra de un cobro sale en su fila de secundaria. La suma
+    asignada es el menor de los totales compatibles, al céntimo salvo
+    la tolerancia de céntimos, que se perdona y se dice en el aviso.
+    Si en algún reparto había varias candidatas igual de válidas, el
+    aviso lo dice: no se inventa la asignación en silencio.
+    """
+    tolerancia = tolerancia_centimos / Decimal(100)
+    usados = {columna.nombre for columna in columnas_base}
+    nombre_estado = _nombre_libre("estado del cobro", usados)
+    usados.add(nombre_estado)
+    nombre_asignado = _nombre_libre("importe asignado", usados)
+    usados.add(nombre_asignado)
+    nombre_pendiente = _nombre_libre("importe pendiente", usados)
+    columnas = columnas_base + (
+        Columna(nombre_estado, "texto"),
+        Columna(nombre_asignado, "numero"),
+        Columna(nombre_pendiente, "numero"),
+    )
+
+    necesarios: list[Decimal | None] = []
+    for fila, cantidad, _dia in principales:
+        comparable = importe_comparable(fila, cantidad)
+        necesarios.append(-comparable if comparable is not None else None)
+    resto_principal = [
+        abs(necesario) if necesario is not None else Decimal(0) for necesario in necesarios
+    ]
+    resto_secundaria = [
+        abs(cantidad) if cantidad is not None else Decimal(0)
+        for _fila, cantidad, _dia in secundarias
+    ]
+    asignaciones: list[list[tuple[int, Decimal]]] = [[] for _ in principales]
+    veces_secundaria = [0] * len(secundarias)
+    ambigua = False
+
+    def signo(valor: Decimal) -> int:
+        return (valor > 0) - (valor < 0)
+
+    def compatible(i: int, j: int) -> bool:
+        necesario = necesarios[i]
+        cantidad_secundaria = secundarias[j][1]
+        if necesario is None or cantidad_secundaria is None:
+            return False
+        if clave_grupo(principales[i][0], grupo_principal) is None:
+            return False
+        if clave_grupo(principales[i][0], grupo_principal) != clave_grupo(
+            secundarias[j][0], grupo_secundaria
+        ):
+            return False
+        if signo(necesario) != signo(cantidad_secundaria):
+            return False
+        if con_fecha:
+            dia, otro_dia = principales[i][2], secundarias[j][2]
+            if dia is None or otro_dia is None:
+                return False
+            if abs((dia - otro_dia).days) > tolerancia_dias:
+                return False
+        return True
+
+    def asignar(i: int, j: int, cantidad: Decimal) -> None:
+        asignaciones[i].append((j, cantidad))
+        veces_secundaria[j] += 1
+        resto_principal[i] -= cantidad
+        resto_secundaria[j] -= cantidad
+        if resto_principal[i] <= tolerancia:
+            resto_principal[i] = Decimal(0)
+        if resto_secundaria[j] <= tolerancia:
+            resto_secundaria[j] = Decimal(0)
+
+    # 1) Parejas exactas primero, como en el uno a uno de siempre.
+    for i in range(len(principales)):
+        if necesarios[i] is None or resto_principal[i] == 0 and necesarios[i] != 0:
+            continue
+        candidatas = []
+        for j in range(len(secundarias)):
+            if veces_secundaria[j] or not compatible(i, j):
+                continue
+            diferencia = abs(necesarios[i] - secundarias[j][1])  # type: ignore[operator]
+            if diferencia <= tolerancia:
+                dias = 0
+                if con_fecha:
+                    dias = abs((principales[i][2] - secundarias[j][2]).days)
+                candidatas.append((diferencia, dias, j))
+        if not candidatas:
+            continue
+        candidatas.sort()
+        if len(candidatas) > 1 and candidatas[0][:2] == candidatas[1][:2]:
+            ambigua = True
+        j = candidatas[0][2]
+        asignar(i, j, resto_principal[i])
+        resto_secundaria[j] = Decimal(0)
+
+    # 2) Reparto del resto por fecha (las sin fecha, al final) y, a
+    # igual fecha, por orden de llegada; cobros igual. Así el cobro
+    # agrupado paga primero las facturas más antiguas.
+    orden_principal = sorted(
+        range(len(principales)),
+        key=lambda i: (
+            principales[i][2] is None,
+            principales[i][2] or date.min,
+            i,
+        ),
+    )
+    orden_secundaria = sorted(
+        range(len(secundarias)),
+        key=lambda j: (secundarias[j][2] is None, secundarias[j][2] or date.min, j),
+    )
+    for i in orden_principal:
+        while resto_principal[i] > 0:
+            candidatas = [
+                j for j in orden_secundaria if resto_secundaria[j] > 0 and compatible(i, j)
+            ]
+            if not candidatas:
+                break
+            if len(candidatas) > 1:
+                fechas = [secundarias[j][2] for j in candidatas[:2]]
+                if not con_fecha or fechas[0] == fechas[1]:
+                    ambigua = True
+            j = candidatas[0]
+            asignar(i, j, min(resto_principal[i], resto_secundaria[j]))
+
+    filas: list[dict] = []
+    pagadas = en_parte = sin_pagar = 0
+    total_asignado = Decimal(0)
+    for i, (fila, _cantidad, _dia) in enumerate(principales):
+        asignado_total = sum((cantidad for _j, cantidad in asignaciones[i]), Decimal(0))
+        total_asignado += asignado_total
+        pendiente = resto_principal[i]
+        if necesarios[i] is None:
+            estado = "sin importe"
+        elif pendiente == 0:
+            estado = "pagada del todo"
+            pagadas += 1
+        elif asignado_total > 0:
+            estado = f"pagada en parte: faltan {_dinero_texto(pendiente)}"
+            en_parte += 1
+        else:
+            estado = "sin pagar"
+            sin_pagar += 1
+        if not asignaciones[i]:
+            nueva = dict(fila)
+            for _columna, nombre_salida in traidas:
+                nueva[nombre_salida] = None
+            nueva[nombre_esta_en] = etiquetas["etiqueta_principal"]
+            nueva[nombre_estado] = estado
+            nueva[nombre_asignado] = 0.0
+            nueva[nombre_pendiente] = float(pendiente) if necesarios[i] is not None else None
+            filas.append(nueva)
+            continue
+        for posicion, (j, cantidad) in enumerate(asignaciones[i]):
+            nueva = dict(fila)
+            otra = secundarias[j][0]
+            for columna, nombre_salida in traidas:
+                nueva[nombre_salida] = otra.get(columna.nombre)
+            nueva[nombre_esta_en] = etiquetas["etiqueta_ambas"]
+            texto_estado = estado
+            if veces_secundaria[j] > 1:
+                texto_estado += f"; el cobro se reparte entre {veces_secundaria[j]} facturas"
+            nueva[nombre_estado] = texto_estado
+            nueva[nombre_asignado] = float(cantidad)
+            # El pendiente va solo en la última asignación: sumarlo en
+            # todas las filas lo contaría varias veces.
+            nueva[nombre_pendiente] = (
+                float(pendiente) if posicion == len(asignaciones[i]) - 1 else None
+            )
+            filas.append(nueva)
+    sobra_total = Decimal(0)
+    cobros_repartidos = sum(1 for veces in veces_secundaria if veces > 1)
+    for j, (otra, cantidad, _dia) in enumerate(secundarias):
+        sobra = resto_secundaria[j]
+        if veces_secundaria[j] and sobra == 0:
+            continue
+        sobra_total += sobra
+        nueva = {nombre: None for nombre in principal.nombres()}
+        if grupo_principal is not None and grupo_secundaria is not None:
+            nueva[grupo_principal] = otra.get(grupo_secundaria)
+        for columna, nombre_salida in traidas:
+            nueva[nombre_salida] = otra.get(columna.nombre)
+        nueva[nombre_esta_en] = etiquetas["etiqueta_secundaria"]
+        if cantidad is None:
+            nueva[nombre_estado] = "sin importe"
+        elif veces_secundaria[j]:
+            nueva[nombre_estado] = f"sobran {_dinero_texto(sobra)} sin asignar"
+        else:
+            nueva[nombre_estado] = "sin asignar"
+        nueva[nombre_asignado] = 0.0
+        nueva[nombre_pendiente] = float(sobra) if cantidad is not None else None
+        filas.append(nueva)
+    aviso = (
+        f"Reparto hecho: asignados {_dinero_texto(total_asignado)} en "
+        f"{sum(len(a) for a in asignaciones)} asignaciones; {pagadas} "
+        f"pagadas del todo, {en_parte} en parte y {sin_pagar} sin pagar; "
+        f"{cobros_repartidos} cobros repartidos entre varias facturas; "
+        f"sobran {_dinero_texto(sobra_total)} sin asignar. Primero han "
+        "cuadrado las parejas exactas y después se ha repartido por "
+        "orden de fecha dentro de cada grupo."
+    )
+    if tolerancia > 0:
+        aviso += (
+            f" Las diferencias de hasta {_dinero_texto(tolerancia)} se "
+            "han dado por pagadas (tolerancia de céntimos)."
+        )
+    if ambigua:
+        aviso += (
+            " Ojo: había varias formas de repartir igual de válidas y se "
+            "ha seguido el orden de fecha y de llegada; revísalo antes "
+            "de darlo por bueno."
+        )
+    if grupo_principal is not None:
+        aviso += (
+            f" Cada valor de «{grupo_principal}» se ha repartido por "
+            "separado: ningún importe se ha cruzado entre grupos."
+        )
+    aviso += aviso_signo
+    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=(aviso,))
+
+
 def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> ResultadoAccion:
     """Modo conciliar de «Unir dos tablas»: uno a uno por importe.
 
@@ -3080,6 +3346,35 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
             if isinstance(valor, str) and valor.strip().casefold() in valores_signo_cambiado:
                 return -cantidad
         return cantidad
+
+    if _es_si(parametros.get("reparto"), "reparto en conciliar"):
+        aviso_signo = ""
+        if signo_importes == "mismo":
+            aviso_signo = " Importes comparados con el mismo signo en las dos tablas."
+        elif signo_importes == "segun_valor":
+            aviso_signo = (
+                f" Importes comparados según «{columna_signo}»: "
+                f"«{'», «'.join(sorted(valores_signo_cambiado))}» con el "
+                "signo cambiado."
+            )
+        return _conciliar_con_reparto(
+            principales=principales,
+            secundarias=secundarias,
+            errores=errores,
+            principal=principal,
+            traidas=traidas,
+            columnas_base=columnas,
+            nombre_esta_en=nombre_esta_en,
+            etiquetas=etiquetas,
+            grupo_principal=grupo_principal,
+            grupo_secundaria=grupo_secundaria,
+            con_fecha=fecha_principal is not None,
+            tolerancia_dias=Decimal(str(tolerancia_dias)),
+            tolerancia_centimos=Decimal(str(tolerancia_centimos)),
+            clave_grupo=clave_grupo,
+            importe_comparable=importe_comparable,
+            aviso_signo=aviso_signo,
+        )
 
     filas: list[dict] = []
     emparejadas = 0
