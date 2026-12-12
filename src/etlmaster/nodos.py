@@ -162,9 +162,12 @@ def _parametro(
     por_defecto: object = None,
     ayuda: str | None = None,
     tipos_columna: list[str] | None = None,
+    opcional: bool = False,
 ) -> dict:
     """Esquema de un parámetro para el formulario de la interfaz."""
     parametro: dict = {"clave": clave, "etiqueta": etiqueta, "tipo": tipo}
+    if opcional:
+        parametro["opcional"] = True
     if opciones is not None:
         parametro["opciones"] = opciones
     if por_defecto is not None:
@@ -545,7 +548,10 @@ _CATALOGO: tuple[dict, ...] = (
         "la principal le añade los datos de la secundaria que coincidan. "
         "Las claves vacías nunca coinciden entre sí. En modo conciliar "
         "empareja uno a uno importes iguales con el signo contrario, con "
-        "tolerancia de días y de céntimos, y añade la columna «está en»; "
+        "tolerancia de días y de céntimos, y añade la columna «está en». "
+        "Si eliges una columna de grupo (por ejemplo el cliente), cada "
+        "valor se concilia por separado y un importe nunca se cruza con "
+        "otro grupo; "
         "un cobro que paga varias facturas a la vez no se empareja solo: "
         "hay que repartirlo antes.",
         "Pedidos con el nombre del cliente, uniendo por el correo; o el "
@@ -609,6 +615,25 @@ _CATALOGO: tuple[dict, ...] = (
                 "columna_fecha_secundaria",
                 "Fecha en la secundaria (conciliar)",
                 "columna",
+            ),
+            _parametro(
+                "columna_grupo_principal",
+                "Conciliar por separado para cada valor de… (principal)",
+                "columna",
+                opcional=True,
+                ayuda="Opcional. Por ejemplo el cliente: cada cliente se "
+                "concilia por separado y un importe de un cliente nunca "
+                "se cruza con otro. Vacío: todas las filas juntas. Si lo "
+                "eliges aquí, elige también la columna equivalente en la "
+                "otra tabla.",
+            ),
+            _parametro(
+                "columna_grupo_secundaria",
+                "…y en la otra tabla (conciliar)",
+                "columna",
+                opcional=True,
+                ayuda="La columna equivalente en la otra tabla, por "
+                "ejemplo el cliente en el extracto del banco.",
             ),
             _parametro(
                 "tolerancia_dias",
@@ -676,8 +701,11 @@ _CATALOGO: tuple[dict, ...] = (
         "Pone las filas de dos o más tablas una debajo de otra, uniendo "
         "las columnas de todas: lo que una tabla no tenga queda vacío. "
         "Puede añadir una columna de origen que diga de qué tabla viene "
-        "cada fila.",
-        "Las ventas de enero, febrero y marzo en una sola tabla.",
+        "cada fila. Si la misma limpieza se repite por fuente (los leads "
+        "de cada portal, por ejemplo), apila primero con columna de "
+        "origen y limpia una sola vez sobre la tabla junta.",
+        "Las ventas de enero, febrero y marzo en una sola tabla; o los "
+        "leads de tres portales con su origen.",
         "☰",
         2,
         [
@@ -2570,7 +2598,10 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
     de céntimos) y cuya fecha diste como mucho la tolerancia de días, si
     se dan las columnas de fecha. Añade la columna «está en» con la
     etiqueta de cada lado o la de las dos. Un cobro que paga varias
-    facturas no se empareja: queda sin pareja en su lado.
+    facturas no se empareja: queda sin pareja en su lado. Con columna
+    de grupo, cada valor se concilia por separado (un importe de un
+    cliente nunca se cruza con otro) y el grupo vacío no empareja con
+    nada, como las claves vacías de la unión.
     """
     importe_principal = _columna_existente(
         principal, parametros.get("columna_importe_principal"), "columna de importe principal"
@@ -2584,6 +2615,25 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         raise ValueError(
             "Para conciliar por fecha elige la columna de fecha en las dos tablas, o en ninguna."
         )
+    grupo_principal_crudo = parametros.get("columna_grupo_principal")
+    grupo_secundaria_crudo = parametros.get("columna_grupo_secundaria")
+    if bool(grupo_principal_crudo) != bool(grupo_secundaria_crudo):
+        raise ValueError(
+            "Para conciliar por grupo elige la columna de grupo en las dos "
+            "tablas (por ejemplo el cliente en las dos), o en ninguna."
+        )
+    grupo_principal = (
+        _columna_existente(principal, grupo_principal_crudo, "columna de grupo principal").nombre
+        if grupo_principal_crudo
+        else None
+    )
+    grupo_secundaria = (
+        _columna_existente(
+            secundaria, grupo_secundaria_crudo, "columna de grupo de la otra tabla"
+        ).nombre
+        if grupo_secundaria_crudo
+        else None
+    )
     fecha_principal = (
         _columna_existente(principal, fecha_principal_cruda, "columna de fecha principal").nombre
         if fecha_principal_cruda
@@ -2660,14 +2710,38 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         else:
             secundarias.append((fila, cantidad, dia))
 
+    # Con grupo, las secundarias libres se reparten por valor de grupo:
+    # una principal solo mira las de su mismo grupo. Sin grupo, un solo
+    # saco (clave None) y el comportamiento es el de siempre.
+    def clave_grupo(fila: dict, columna: str | None) -> tuple | None:
+        if columna is None:
+            return ("todas",)
+        return _clave_union(fila.get(columna))
+
+    libres_por_grupo: dict[tuple, set[int]] = {}
+    for indice, (fila_secundaria, _, _) in enumerate(secundarias):
+        clave = clave_grupo(fila_secundaria, grupo_secundaria)
+        if clave is not None:
+            libres_por_grupo.setdefault(clave, set()).add(indice)
     libres = set(range(len(secundarias)))
     filas: list[dict] = []
     emparejadas = 0
+    # Resumen por grupo para el aviso: valor visible → [parejas, solo
+    # principal, solo secundaria], en orden de primera aparición.
+    resumen_grupos: dict[tuple, list] = {}
+
+    def anotar_grupo(clave: tuple | None, valor: object, posicion: int) -> None:
+        if grupo_principal is None:
+            return
+        entrada = resumen_grupos.setdefault(clave or ("vacio",), [valor, 0, 0, 0])
+        entrada[posicion] += 1
+
     for fila, cantidad, dia in principales:
+        clave_fila = clave_grupo(fila, grupo_principal)
         mejor: int | None = None
         mejor_clave: tuple[Decimal, int, int] | None = None
-        if cantidad is not None:
-            for indice in sorted(libres):
+        if cantidad is not None and clave_fila is not None:
+            for indice in sorted(libres_por_grupo.get(clave_fila, ())):
                 _, otra_cantidad, otro_dia = secundarias[indice]
                 if otra_cantidad is None:
                     continue
@@ -2687,29 +2761,55 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         nueva = dict(fila)
         if mejor is not None:
             libres.discard(mejor)
+            if clave_fila is not None:
+                libres_por_grupo[clave_fila].discard(mejor)
             emparejadas += 1
             otra = secundarias[mejor][0]
             for columna, nombre_salida in traidas:
                 nueva[nombre_salida] = otra.get(columna.nombre)
             nueva[nombre_esta_en] = etiquetas["etiqueta_ambas"]
+            anotar_grupo(clave_fila, fila.get(grupo_principal or ""), 1)
         else:
             for _, nombre_salida in traidas:
                 nueva[nombre_salida] = None
             nueva[nombre_esta_en] = etiquetas["etiqueta_principal"]
+            anotar_grupo(clave_fila, fila.get(grupo_principal or ""), 2)
         filas.append(nueva)
     for indice in sorted(libres):
         otra = secundarias[indice][0]
         nueva = {nombre: None for nombre in principal.nombres()}
+        if grupo_principal is not None and grupo_secundaria is not None:
+            # La fila que solo está en la secundaria enseña su grupo en
+            # la columna de grupo de la principal, para reconocerla.
+            nueva[grupo_principal] = otra.get(grupo_secundaria)
+            anotar_grupo(clave_grupo(otra, grupo_secundaria), otra.get(grupo_secundaria), 3)
         for columna, nombre_salida in traidas:
             nueva[nombre_salida] = otra.get(columna.nombre)
         nueva[nombre_esta_en] = etiquetas["etiqueta_secundaria"]
         filas.append(nueva)
-    avisos = (
+    aviso = (
         f"Conciliadas {emparejadas} parejas uno a uno; quedan "
         f"{len(principales) - emparejadas} solo en la principal y "
         f"{len(libres)} solo en la secundaria. Un cobro que paga varias "
-        "facturas no se empareja solo.",
+        "facturas no se empareja solo."
     )
+    if grupo_principal is not None:
+        partes = []
+        for valor, parejas, solo_principal, solo_secundaria in list(resumen_grupos.values())[:8]:
+            nombre = "sin grupo" if es_vacio(valor) else f"«{valor}»"
+            partes.append(
+                f"{nombre}: {parejas} conciliadas, {solo_principal} solo "
+                f"en la principal, {solo_secundaria} solo en la secundaria"
+            )
+        resto = len(resumen_grupos) - len(partes)
+        if resto > 0:
+            partes.append(f"y {resto} grupos más")
+        aviso = (
+            f"Conciliado por separado para cada valor de «{grupo_principal}» "
+            f"({len(resumen_grupos)} grupos; ningún importe se ha cruzado "
+            f"entre grupos). " + aviso + " Por grupo: " + "; ".join(partes) + "."
+        )
+    avisos = (aviso,)
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 

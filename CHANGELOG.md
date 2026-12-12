@@ -5,6 +5,32 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.6] - 2026-12-12
+
+### Añadido
+
+- **Conciliar por grupo.** Hueco del entorno Carmen gestoría: repetir
+  filtrar+filtrar+conciliar por cliente costaba 24 pasos para 5
+  clientes. El modo conciliar de «Unir dos tablas» admite ahora una
+  columna de grupo en cada tabla («Conciliar por separado para cada
+  valor de…», por ejemplo el cliente): cada valor se concilia por
+  separado, un importe repetido entre clientes nunca se cruza, el
+  grupo vacío no empareja con nada y el aviso del paso resume las
+  conciliadas por grupo. Sin grupo, el comportamiento es el de
+  siempre. La ayuda de «Apilar tablas» explica el camino para la
+  limpieza repetida por fuente: apilar con columna de origen y
+  limpiar una sola vez.
+
+### Corregido
+
+- **El aviso de 10 segundos ya no cuenta doble las rescatadas**
+  (observación media de QA sobre la 0.9.5). Con el rescate hecho
+  decía «116 filas no han pasado» cuando a la salida solo le
+  faltaban 9: sumaba las apartadas de la fuente y las del paso sin
+  descontar las recuperadas. Ahora cuenta solo las filas que de
+  verdad no llegan a la salida, por su columna real, tanto en la
+  muestra al conectar como tras ejecutar.
+
 ## [0.9.5] - 2026-12-12
 
 ### Corregido

@@ -5055,7 +5055,11 @@ class Servicio:
         apartó. Se recogen los pasos que alimentan la salida por su
         salida correcta (si la salida recoge la de error, esas filas
         son la propia salida, no apartadas). Cada paso cuenta una sola
-        vez aunque alimente dos ramas que luego se unen.
+        vez aunque alimente dos ramas que luego se unen. Las apartadas
+        que un «Cambiar el tipo» posterior ha recibido para rescatarlas
+        no cuentan en su paso de origen: las que sigan sin encajar ya
+        viven en la salida de error del propio «Cambiar el tipo», y
+        contar las dos sería contar doble las rescatadas (QA 0.9.5).
 
         Args:
             nodo_salida_id: nodo salida del que se parte.
@@ -5077,9 +5081,17 @@ class Servicio:
         pendientes = [nodo_salida_id]
         while pendientes:
             actual = pendientes.pop(0)
+            destino = nodo_por_id.get(actual)
             for conexion in entradas.get(actual, []):
                 origen_id = conexion.origen_id
-                if conexion.salida == "correcta" and origen_id not in ids_recogidos:
+                # «Cambiar el tipo» sobre la rama buena recibe las
+                # apartadas de su predecesor: ya no cuentan en origen.
+                rescata = (
+                    destino is not None
+                    and destino.accion == "cambiar_tipo"
+                    and conexion.salida == "correcta"
+                )
+                if conexion.salida == "correcta" and not rescata and origen_id not in ids_recogidos:
                     guardado = completados.get(origen_id)
                     nodo = nodo_por_id.get(origen_id)
                     if guardado is not None and nodo is not None and guardado.total_filas_error:
@@ -5281,9 +5293,17 @@ class Servicio:
         recogidos: set[str] = set()
         while pendientes:
             actual = pendientes.pop(0)
+            destino = nodo_por_id.get(actual)
             for conexion in entradas.get(actual, []):
                 origen_id = conexion.origen_id
-                if conexion.salida == "correcta" and origen_id not in recogidos:
+                # Como en ejecución: las apartadas que un «Cambiar el
+                # tipo» recibe para rescatar no cuentan en su origen.
+                rescata = (
+                    destino is not None
+                    and destino.accion == "cambiar_tipo"
+                    and conexion.salida == "correcta"
+                )
+                if conexion.salida == "correcta" and not rescata and origen_id not in recogidos:
                     resultado = resultados.get(origen_id)
                     nodo = nodo_por_id.get(origen_id)
                     if resultado is not None and nodo is not None and resultado.filas_error:

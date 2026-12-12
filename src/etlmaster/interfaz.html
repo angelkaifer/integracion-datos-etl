@@ -6110,6 +6110,8 @@ const VISIBILIDAD_PARAMETRO = {
     columna_importe_secundaria: ["conciliar", true],
     columna_fecha_principal: ["conciliar", true],
     columna_fecha_secundaria: ["conciliar", true],
+    columna_grupo_principal: ["conciliar", true],
+    columna_grupo_secundaria: ["conciliar", true],
     tolerancia_dias: ["conciliar", true],
     tolerancia_centimos: ["conciliar", true],
     etiqueta_principal: ["conciliar", true],
@@ -6203,8 +6205,14 @@ function validarDialogo(nodo, accion, parametros) {
         '"] [data-columna-editor]');
     const requerido = parametro.requerido || parametro.obligatorio;
     let falta = "";
-    if (parametro.tipo === "columna" && !valor)
+    if (parametro.tipo === "columna" && !valor && !parametro.opcional)
       falta = "Elige la columna sobre la que trabaja este paso.";
+    else if (accion.id === "unir_tablas" &&
+        ["columna_grupo_principal", "columna_grupo_secundaria"]
+          .includes(parametro.clave) && !valor &&
+        (parametros.columna_grupo_principal ||
+         parametros.columna_grupo_secundaria))
+      falta = "Elige la columna de grupo en las dos tablas, o en ninguna.";
     else if (parametro.tipo === "numero" &&
         (valor === "" || valor === undefined || Number.isNaN(Number(valor))))
       falta = "Escribe un número en «" + parametro.etiqueta + "».";
@@ -6449,8 +6457,10 @@ async function abrirEditor(nodo) {
   $("nodo-nombre").focus();
   if (nodo.tipo === "accion") pedirPreviaImpacto();
 }
-function opcionesColumna(columnas, valorActual, incluirTodas, tipos) {
-  let html = '<option value="">Elige una columna…</option>';
+function opcionesColumna(columnas, valorActual, incluirTodas, tipos,
+    etiquetaVacia) {
+  let html = '<option value="">' +
+    escapar(etiquetaVacia || "Elige una columna…") + "</option>";
   if (incluirTodas) {
     html += '<option value="todas"' + (valorActual === "todas" ? " selected" : "") +
       ">Todas las columnas</option>";
@@ -6537,7 +6547,9 @@ function pintarParametros(nodo, accion) {
           '" data-tipo="columna">' +
           opcionesColumna(columnas, valor || "",
             accion.id === "recortar_espacios" || valor === "todas",
-            parametro.tipos_columna) + "</select>"
+            parametro.tipos_columna,
+            parametro.opcional ? "Sin grupo (todas juntas)" : "") +
+          "</select>"
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna" value="' + escapar(valor || "") +
           '" placeholder="Nombre de la columna (conecta el paso para elegirla de una lista)">';
