@@ -409,7 +409,7 @@ def test_caja_sin_configurar_error_llano():
 def test_catalogo_menu_repetir_en_operaciones():
     grupos = {g["grupo"]: [a["id"] for a in g["acciones"]] for g in catalogo_menu()}
     assert "repetir_por_cada" in grupos["Operaciones"]
-    assert sum(len(v) for v in grupos.values()) == 50
+    assert sum(len(v) for v in grupos.values()) == 53
 
 
 def _servicio_con_carmen(tmp_path):

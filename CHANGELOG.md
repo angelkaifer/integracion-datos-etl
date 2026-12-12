@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.30] - 2026-12-12
+
+### Añadido
+
+- **Recetas, necesidades y jerarquías (opción B).** Tres pasos de
+  tarea sobre un mismo motor (menú 53, subgrupo «Recetas y
+  jerarquías» en Operaciones): «Coste de una receta o producto»
+  suma todo lo que cuelga de un plato o producto con sub-recetas,
+  merma y coste propio declarados y precio comprado frente a
+  calculado sin doble conteo; «Qué necesito fabricar o comprar»
+  explota la lista de materiales de un pedido hasta pieza comprada
+  con neto contra almacén en cada nivel (explosión sí, MRP
+  completo no: sin plazos, capacidad ni lote mínimo); y
+  «Organigrama y categorías» da ruta, nivel, dependientes directos
+  y totales y la suma de lo que cuelga. El componente compartido
+  (rombo) se cuenta por cada uso, un ciclo va a la salida de error
+  con su camino en llano, el huérfano queda marcado sin inventar
+  raíz, cantidad cero o negativa y unidades mezcladas sin declarar
+  van a error con motivo, y el coste sin precio sale parcial y
+  declarado, nunca como total bueno. Trazabilidad de lote fuera
+  hasta que un caso real la pida.
+
 ## [0.10.29] - 2026-12-12
 
 ### Añadido

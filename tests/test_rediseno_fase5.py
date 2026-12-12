@@ -75,7 +75,7 @@ def test_catalogo_con_35_opciones_y_grupos_de_la_propuesta():
         "Unir tablas",
         "Operaciones",
     ]
-    assert [len(grupo["acciones"]) for grupo in grupos] == [13, 9, 28]
+    assert [len(grupo["acciones"]) for grupo in grupos] == [13, 9, 31]
 
 
 def test_cada_accion_tiene_subgrupo_y_sinonimos():
@@ -88,13 +88,18 @@ def test_cada_accion_tiene_subgrupo_y_sinonimos():
 
 
 def test_subgrupos_son_los_de_la_propuesta():
-    """Limpiar: Filas/Valores/Texto. Operaciones: Crear/Dar forma/Resumir."""
+    """Limpiar: Filas/Valores/Texto. Operaciones: Crear/Dar forma/Resumir/Recetas."""
     subgrupos = {
         grupo["grupo"]: {accion["subgrupo"] for accion in grupo["acciones"]}
         for grupo in catalogo_menu()
     }
     assert subgrupos["Limpiar"] == {"Filas", "Valores", "Texto"}
-    assert subgrupos["Operaciones"] == {"Crear columnas", "Dar forma", "Resumir"}
+    assert subgrupos["Operaciones"] == {
+        "Crear columnas",
+        "Dar forma",
+        "Resumir",
+        "Recetas y jerarquías",
+    }
     assert subgrupos["Unir tablas"] == {"Tablas"}
 
 
@@ -136,7 +141,7 @@ def test_api_menu_lleva_subgrupo_y_sinonimos(tmp_path):
     assert respuesta.status_code == 200
     grupos = respuesta.json()["grupos"]
     acciones = [accion for grupo in grupos for accion in grupo["acciones"]]
-    assert len(acciones) == 50
+    assert len(acciones) == 53
     assert all(accion["subgrupo"] and accion["sinonimos"] for accion in acciones)
 
 

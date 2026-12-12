@@ -133,13 +133,13 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.29)
+## Estado (0.10.30)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
 Resumen honesto:
 
-- Lienzo con **50 pasos** de limpieza, uniones y operaciones; llegada en
+- Lienzo con **53 pasos** de limpieza, uniones y operaciones; llegada en
   bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
@@ -158,9 +158,10 @@ Resumen honesto:
   decisión aún sin tomar.
 - Todavía no incluye programación automática de cargas o ejecuciones:
   su diseño va después de aprobar el flujo. Plantillas por sector
-  (opción C), caja «Repetir pasos por cada…» y calendarios de dominio
+  (opción C), caja «Repetir pasos por cada…», calendarios de dominio
   en híbrido por fases (mecanismo genérico editable, sin contenido
-  oficial precargado) ya están implementados.
+  oficial precargado) y recetas/necesidades/organigrama sobre un
+  motor común ya están implementados.
 
 ## Configuración
 
