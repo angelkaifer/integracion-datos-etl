@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 from etlmaster import bases_datos, fuentes_web
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.dominio import (
+    TIPOS_ARCHIVO,
     TIPOS_INFORME,
     Carga,
     Conexion,
@@ -852,6 +853,155 @@ class Servicio:
             if informe.id == informe_id:
                 return informe
         raise ValueError("Ese informe no existe en este proyecto.")
+
+    # -- Nombre visible de una salida (0.10.40) ---------------------------
+    # Si la persona no renombró el nodo Salida (sigue «Salida N»), la
+    # salida se presenta con el nombre de su origen sin extensión; si
+    # viene de una unión de varias fuentes, «nombre1 / nombre2» en orden
+    # de llegada al flujo y sin duplicados. Si la renombró
+    # (``nombre_propio``), ese nombre manda en todas partes. «Salida N»
+    # solo queda si no hay origen conocido (sin conectar).
+    # Fuentes que no son archivo: manda su nombre visible (la tabla en
+    # una base de datos, el título en Sheets, el nombre sacado de la
+    # dirección en web/API, el nombre de la foto o del ejemplo), al que
+    # solo se le quita una extensión de archivo conocida si la lleva.
+
+    @staticmethod
+    def _nombre_origen_fuente(nombre: str) -> str:
+        """Nombre de una fuente sin su extensión de archivo conocida.
+
+        Args:
+            nombre: nombre visible de la fuente (archivo, tabla, hoja…).
+
+        Returns:
+            El nombre sin carpeta ni extensión conocida; tal cual si no
+            lleva ninguna (una tabla «clientes» o una hoja «Ventas»).
+        """
+        limpio = Path(str(nombre or "")).name.strip()
+        minusculas = limpio.casefold()
+        for extension in sorted(TIPOS_ARCHIVO, key=len, reverse=True):
+            sufijo = "." + extension
+            if minusculas.endswith(sufijo) and len(limpio) > len(sufijo):
+                return limpio[: -len(sufijo)].strip() or limpio
+        return limpio
+
+    def _origenes_de_nodo(
+        self, nodo_id: str, nodos: list, conexiones: list, fuentes: dict
+    ) -> list[str]:
+        """Nombres de origen que alimentan un nodo, en orden de llegada.
+
+        Recorre el flujo hacia atrás siguiendo las entradas por su puerto
+        (la principal primero, luego la secundaria de una unión y las
+        siguientes al apilar), así el orden es el de llegada al flujo.
+
+        Args:
+            nodo_id: nodo del que se buscan los orígenes.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            fuentes: fuentes del proyecto por id.
+
+        Returns:
+            Nombres de origen sin extensión, sin duplicados.
+        """
+        por_id = {nodo.id: nodo for nodo in nodos}
+        entradas: dict[str, list] = {}
+        for orden, conexion in enumerate(conexiones):
+            entradas.setdefault(conexion.destino_id, []).append((conexion.puerto, orden, conexion))
+        for lista in entradas.values():
+            lista.sort(key=lambda trio: (trio[0], trio[1]))
+        nombres: list[str] = []
+        vistos_nodo: set[str] = set()
+        vistos_nombre: set[str] = set()
+
+        def visitar(actual_id: str) -> None:
+            if actual_id in vistos_nodo:
+                return
+            vistos_nodo.add(actual_id)
+            nodo = por_id.get(actual_id)
+            if nodo is None:
+                return
+            if nodo.tipo == "fuente":
+                fuente = fuentes.get(nodo.fuente_id or "")
+                crudo = fuente.nombre if fuente is not None else nodo.nombre
+                nombre = self._nombre_origen_fuente(crudo)
+                if nombre and nombre.casefold() not in vistos_nombre:
+                    vistos_nombre.add(nombre.casefold())
+                    nombres.append(nombre)
+                return
+            for _puerto, _orden, conexion in entradas.get(actual_id, []):
+                visitar(conexion.origen_id)
+
+        visitar(nodo_id)
+        return nombres
+
+    def _nombre_visible_nodo(self, nodo: Nodo, nodos: list, conexiones: list, fuentes: dict) -> str:
+        """Nombre con el que se presenta un nodo salida en todas partes.
+
+        Args:
+            nodo: nodo salida.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+            fuentes: fuentes del proyecto por id.
+
+        Returns:
+            El nombre puesto por la persona, o el de su origen (unido
+            con « / » si son varios), o «Salida N» sin origen conocido.
+        """
+        if nodo.nombre_propio:
+            return nodo.nombre
+        origenes = self._origenes_de_nodo(nodo.id, nodos, conexiones, fuentes)
+        return " / ".join(origenes) if origenes else nodo.nombre
+
+    def _nombre_visible_salida(
+        self,
+        proyecto_id: str,
+        salida: Salida,
+        nodos: list | None = None,
+        conexiones: list | None = None,
+        fuentes: dict | None = None,
+    ) -> str:
+        """Nombre con el que se presenta una salida en todas partes.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida: salida a nombrar.
+            nodos: nodos ya cargados, si se tienen a mano.
+            conexiones: conexiones ya cargadas, si se tienen a mano.
+            fuentes: fuentes por id ya cargadas, si se tienen a mano.
+
+        Returns:
+            El nombre propio si la persona renombró la salida; si no, el
+            de su origen sin extensión («nombre1 / nombre2» en una
+            unión, sin duplicados); «Salida N» solo sin origen conocido.
+        """
+        if salida.nombre_propio:
+            return salida.nombre
+        if nodos is None or conexiones is None:
+            nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        if fuentes is None:
+            fuentes = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
+        origenes = self._origenes_de_nodo(salida.nodo_id, nodos, conexiones, fuentes)
+        return " / ".join(origenes) if origenes else salida.nombre
+
+    def _nombres_visibles_salidas(
+        self, proyecto_id: str, salidas: list, nodos: list, conexiones: list
+    ) -> dict[str, str]:
+        """Nombres visibles de varias salidas cargando las fuentes una vez.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salidas: salidas a nombrar.
+            nodos: nodos del lienzo.
+            conexiones: conexiones del lienzo.
+
+        Returns:
+            Dict id de salida -> nombre visible.
+        """
+        fuentes = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
+        return {
+            salida.id: self._nombre_visible_salida(proyecto_id, salida, nodos, conexiones, fuentes)
+            for salida in salidas
+        }
 
     def _detalle_fuente(self, fuente: Fuente) -> dict:
         """Construye el detalle visible de una fuente con su historial.
@@ -1931,6 +2081,7 @@ class Servicio:
                         proyecto_id=salida.proyecto_id,
                         nodo_id=salida.nodo_id,
                         nombre=salida.nombre,
+                        nombre_propio=salida.nombre_propio,
                         esquema=(
                             tuple(resultados[salida.nodo_id].tabla.columnas)
                             if salida in salidas_completadas
@@ -2229,30 +2380,31 @@ class Servicio:
                 una base de datos creyendo que es lo nuevo.
         """
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         if vigencia["codigo"] == "actual" and guardado is not None:
             return guardado
         if vigencia["codigo"] == "parcial":
             raise ValueError(
-                f"La salida «{salida.nombre}» está parcial "
+                f"La salida «{nombre_visible}» está parcial "
                 f"({vigencia.get('motivo') or 'no se completó para todos los valores'}): "
                 "no se guarda en la base de datos un resultado a medias. "
                 "Corrige el valor que falla en «3 · Trabajo» y vuelve a ejecutar."
             )
         if vigencia["codigo"] == "sin_ejecutar":
             raise ValueError(
-                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                f"La salida «{nombre_visible}» todavía no tiene resultado: "
                 "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y "
                 "después guarda en la base de datos."
             )
         if vigencia["codigo"] == "error":
             raise ValueError(
-                f"La salida «{salida.nombre}» no se puede guardar en la "
+                f"La salida «{nombre_visible}» no se puede guardar en la "
                 "base de datos: la última ejecución falló en su camino. "
                 "Corrige el paso en «3 · Trabajo», vuelve a ejecutar y "
                 "después guarda."
             )
         raise ValueError(
-            f"La salida «{salida.nombre}» tiene cambios sin ejecutar "
+            f"La salida «{nombre_visible}» tiene cambios sin ejecutar "
             f"({vigencia.get('motivo') or 'cambió el flujo'}): pulsa "
             "«▶ Ejecutar transformación» en «3 · Trabajo» para guardar "
             "en la base de datos el resultado nuevo, no el anterior."
@@ -2328,8 +2480,9 @@ class Servicio:
             si nunca se ejecutó: no se inventan valores).
         """
         fuentes = self.repo.listar_fuentes(proyecto.id)
-        nodos, _conexiones = self.repo.cargar_flujo(proyecto.id)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto.id)
         salidas = self.repo.listar_salidas(proyecto.id)
+        visibles = self._nombres_visibles_salidas(proyecto.id, salidas, nodos, conexiones)
         informes = self.repo.listar_informes(proyecto.id)
         avisos = 0
         for fuente in fuentes:
@@ -2354,8 +2507,8 @@ class Servicio:
                 {"nombre": f.nombre, "origen": f.origen, "tipo_archivo": f.tipo_archivo}
                 for f in fuentes
             ],
-            "salidas_nombres": [salida.nombre for salida in salidas],
-            "salida_principal": salidas[0].nombre if len(salidas) == 1 else None,
+            "salidas_nombres": [visibles[salida.id] for salida in salidas],
+            "salida_principal": visibles[salidas[0].id] if len(salidas) == 1 else None,
             "avisos_total": avisos,
             "ultima_actividad": ultima_actividad.isoformat(),
             "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto.id),
@@ -2598,6 +2751,7 @@ class Servicio:
                     x=nodo.x,
                     y=nodo.y,
                     padre_id=mapa_nodos.get(nodo.padre_id) if nodo.padre_id else None,
+                    nombre_propio=nodo.nombre_propio,
                 )
             )
         conexiones_copia = [
@@ -2623,6 +2777,7 @@ class Servicio:
                     proyecto_id=copia.id,
                     nodo_id=mapa_nodos.get(salida.nodo_id, salida.nodo_id),
                     nombre=salida.nombre,
+                    nombre_propio=salida.nombre_propio,
                     esquema=salida.esquema,
                 )
             )
@@ -2892,6 +3047,7 @@ class Servicio:
                 "accion": nodo.accion,
                 "fuente_clave": clave_fuente.get(nodo.fuente_id) if nodo.fuente_id else None,
                 "nombre": nodo.nombre,
+                "nombre_propio": nodo.nombre_propio,
                 "parametros": _sin_secretos(dict(nodo.parametros)),
                 "x": nodo.x,
                 "y": nodo.y,
@@ -2920,6 +3076,7 @@ class Servicio:
                 "clave": clave_salida[salida.id],
                 "nodo_clave": clave_nodo[salida.nodo_id],
                 "nombre": salida.nombre,
+                "nombre_propio": salida.nombre_propio,
                 "esquema": _columnas_a_dicts(salida.esquema),
             }
             for salida in salidas
@@ -3335,6 +3492,11 @@ class Servicio:
                     parametros=_sin_secretos(parametros),
                     x=_coordenada(crudo.get("x")),
                     y=_coordenada(crudo.get("y")),
+                    nombre_propio=(
+                        bool(crudo["nombre_propio"])
+                        if isinstance(crudo.get("nombre_propio"), bool)
+                        else None
+                    ),
                 )
             except (TypeError, ValueError) as error:
                 raise ValueError(
@@ -3425,6 +3587,11 @@ class Servicio:
                     proyecto_id=proyecto.id,
                     nodo_id=nodo_salida.id,
                     nombre=str(cruda.get("nombre") or nodo_salida.nombre),
+                    nombre_propio=(
+                        bool(cruda["nombre_propio"])
+                        if isinstance(cruda.get("nombre_propio"), bool)
+                        else nodo_salida.nombre_propio
+                    ),
                     esquema=self._columnas_de_archivo(
                         cruda.get("esquema"), f"la salida «{nodo_salida.nombre}»"
                     ),
@@ -3741,6 +3908,7 @@ class Servicio:
             fuente_id=None,
             nombre=plantilla["salida"]["nombre"],
             parametros={},
+            nombre_propio=True,
             x=float(420 + len(plantilla["pasos"]) * 300),
             y=140.0,
         )
@@ -3761,6 +3929,7 @@ class Servicio:
             proyecto_id=proyecto.id,
             nodo_id=nodo_salida.id,
             nombre=plantilla["salida"]["nombre"],
+            nombre_propio=True,
             esquema=(),
         )
         self.repo.guardar_proyecto(proyecto)
@@ -4616,6 +4785,7 @@ class Servicio:
                 "x": dato.x,
                 "y": dato.y,
                 "padre_id": dato.padre_id,
+                "nombre_propio": dato.nombre_propio,
             }
         if not isinstance(dato, dict):
             raise ValueError("Cada nodo del lienzo debe venir como un objeto con su tipo.")
@@ -4633,6 +4803,9 @@ class Servicio:
             x=_coordenada(dato.get("x")),
             y=_coordenada(dato.get("y")),
             padre_id=dato.get("padre_id"),
+            nombre_propio=(
+                bool(dato["nombre_propio"]) if isinstance(dato.get("nombre_propio"), bool) else None
+            ),
         )
 
     @staticmethod
@@ -4714,6 +4887,7 @@ class Servicio:
                     x=nodo.x,
                     y=nodo.y,
                     padre_id=nodo.padre_id,
+                    nombre_propio=nodo.nombre_propio,
                 )
             convertidos.append(nodo)
         return convertidos, avisos
@@ -4747,6 +4921,7 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         nodos, avisos_migracion = self._migrar_nodos(nodos)
+        fuentes = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
         return {
             "ejecucion": self.estado_ejecucion(proyecto_id),
             "avisos_migracion": avisos_migracion,
@@ -4757,6 +4932,12 @@ class Servicio:
                     "accion": nodo.accion,
                     "fuente_id": nodo.fuente_id,
                     "nombre": nodo.nombre,
+                    "nombre_propio": nodo.nombre_propio,
+                    "nombre_visible": (
+                        self._nombre_visible_nodo(nodo, nodos, conexiones, fuentes)
+                        if nodo.tipo == "salida"
+                        else nodo.nombre
+                    ),
                     "parametros": dict(nodo.parametros),
                     "x": nodo.x,
                     "y": nodo.y,
@@ -4806,6 +4987,22 @@ class Servicio:
         # guarda el lienzo), el resultado es el mismo: no se re-ejecuta el
         # flujo entero y cada salida conserva su esquema guardado.
         nodos_antes, conexiones_antes = self.repo.cargar_flujo(proyecto_id)
+        # Compatibilidad: un cliente que no manda la marca de nombre
+        # propio no la pierde ni la inventa. Si el nombre cambió respecto
+        # a lo guardado, la persona renombró (propio, aunque escriba otro
+        # «Salida N»); si no cambió, se conserva la marca anterior.
+        sin_marca = {
+            str(dato.get("id"))
+            for dato in nodos
+            if isinstance(dato, dict) and not isinstance(dato.get("nombre_propio"), bool)
+        }
+        antes_por_id = {nodo.id: nodo for nodo in nodos_antes}
+        for nodo in nodos_dominio:
+            anterior_nodo = antes_por_id.get(nodo.id)
+            if nodo.id in sin_marca and anterior_nodo is not None:
+                nodo.nombre_propio = (
+                    True if nodo.nombre != anterior_nodo.nombre else anterior_nodo.nombre_propio
+                )
         sin_cambios = _firma_flujo(nodos_antes, conexiones_antes) == _firma_flujo(
             nodos_dominio, conexiones_dominio
         )
@@ -4854,6 +5051,7 @@ class Servicio:
                     proyecto_id=proyecto_id,
                     nodo_id=nodo.id,
                     nombre=nodo.nombre,
+                    nombre_propio=nodo.nombre_propio,
                     esquema=esquema,
                 )
             )
@@ -5486,7 +5684,7 @@ class Servicio:
             informe = self._informe_no_encajan_muestra(proyecto_id, salida, nodos, conexiones)
         return {
             "salida_id": salida.id,
-            "nombre": salida.nombre,
+            "nombre": self._nombre_visible_salida(proyecto_id, salida, nodos, conexiones),
             "informe": informe,
         }
 
@@ -5567,8 +5765,10 @@ class Servicio:
                 resultado sale del almacén, no de re-ejecutar.
 
         Returns:
-            Lista de dicts {id, nodo_id, nombre, esquema, num_filas,
-            avisos, estado_datos}. Sin mención a filas que no han
+            Lista de dicts {id, nodo_id, nombre, nombre_guardado,
+            nombre_propio, esquema, num_filas, avisos, estado_datos}:
+            ``nombre`` es el visible (el propio si renombró; si no, el
+            de su origen sin extensión). Sin mención a filas que no han
             pasado: tras el aviso de 10 s no queda rastro (0.9.4).
 
         Raises:
@@ -5582,6 +5782,7 @@ class Servicio:
         completados, _intentos = self._completados_vigentes(
             proyecto_id, nodos, conexiones, resultados_guardados
         )
+        visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
         listado = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
@@ -5623,7 +5824,9 @@ class Servicio:
                 {
                     "id": salida.id,
                     "nodo_id": salida.nodo_id,
-                    "nombre": salida.nombre,
+                    "nombre": visibles[salida.id],
+                    "nombre_guardado": salida.nombre,
+                    "nombre_propio": salida.nombre_propio,
                     "esquema": _columnas_a_dicts(esquema),
                     "esquema_guardado": _columnas_a_dicts(
                         tuple(guardado.columnas) if guardado is not None else ()
@@ -5663,7 +5866,8 @@ class Servicio:
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                f"La salida «{self._nombre_visible_salida(proyecto_id, salida)}» "
+                "todavía no tiene resultado: "
                 "pulsa «▶ Ejecutar transformación» en «3 · Trabajo»."
             )
         return self._resultado_nodo_desde_guardado(guardado)
@@ -5744,7 +5948,7 @@ class Servicio:
                 else "Resultado de la salida"
             )
             return {
-                "nombre": salida.nombre,
+                "nombre": self._nombre_visible_salida(proyecto_id, salida, nodos, conexiones),
                 "origen": origen,
                 "estado_datos": _estado_datos(
                     "sin_ejecutar",
@@ -5785,7 +5989,7 @@ class Servicio:
         else:
             origen = "Resultado de la salida"
         return {
-            "nombre": salida.nombre,
+            "nombre": self._nombre_visible_salida(proyecto_id, salida, nodos, conexiones),
             "origen": origen,
             "estado_datos": {
                 clave: vigencia[clave]
@@ -5836,30 +6040,31 @@ class Servicio:
                 o falta ejecutar/confirmar, en llano.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         formato = (formato or "").lower()
         if formato not in _ESCRITORES:
             raise ValueError(f"Solo puedes descargar la salida como {_FORMATOS_SALIDA}.")
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» todavía no tiene resultado "
+                f"La salida «{nombre_visible}» todavía no tiene resultado "
                 "que descargar: pulsa «▶ Ejecutar transformación» en "
                 "«3 · Trabajo»."
             )
-        nombre = salida.nombre
+        nombre = nombre_visible
         constancia_antiguo = ""
         diferencia = _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
         if vigencia["codigo"] != "actual":
             fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
             if not confirmar_antiguo:
                 raise ValueError(
-                    f"La salida «{salida.nombre}» tiene cambios sin "
+                    f"La salida «{nombre_visible}» tiene cambios sin "
                     f"ejecutar: lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
                     + (f"{diferencia} " if diferencia else "")
                     + "Ejecuta la transformación para descargar lo nuevo, o "
                     "confirma que quieres el resultado anterior con su fecha."
                 )
-            nombre = f"{salida.nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
+            nombre = f"{nombre_visible} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
             constancia_antiguo = (
                 f" Era el resultado anterior, del {fecha.strftime('%d/%m/%Y a las %H:%M')}, "
                 "descargado tras confirmarlo expresamente."
@@ -5877,7 +6082,7 @@ class Servicio:
         num_filas = len(tabla.filas)
         self._actividad_segura(
             proyecto_id,
-            f"Salida «{salida.nombre}» descargada en {formato.upper()} con "
+            f"Salida «{nombre_visible}» descargada en {formato.upper()} con "
             f"{num_filas} {_plural(num_filas, 'fila', 'filas')}." + constancia_antiguo,
             self._ahora(),
         )
@@ -5927,17 +6132,18 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         self._comprobar_no_ejecutando(proyecto_id)
         salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                f"La salida «{nombre_visible}» todavía no tiene resultado: "
                 "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y "
                 "después guarda la foto. No se ha guardado nada."
             )
         if vigencia["codigo"] != "actual" and not confirmar_antiguo:
             fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
             raise ValueError(
-                f"La salida «{salida.nombre}» tiene cambios sin ejecutar: "
+                f"La salida «{nombre_visible}» tiene cambios sin ejecutar: "
                 f"lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
                 "Ejecuta la transformación para congelar lo nuevo, o "
                 "confirma que quieres la foto del resultado anterior."
@@ -5945,7 +6151,7 @@ class Servicio:
         ahora = self._ahora()
         fecha = self._fecha_foto(fecha_foto, ahora)
         nombre_limpio = " ".join((nombre or "").split()) or (
-            f"{salida.nombre} · foto {fecha.strftime('%d/%m/%Y')}"
+            f"{nombre_visible} · foto {fecha.strftime('%d/%m/%Y')}"
         )
         existentes = self.repo.listar_fuentes(proyecto_id)
         for fuente in existentes:
@@ -5989,7 +6195,7 @@ class Servicio:
                 and fuente.huella_sha256 == huella
             ):
                 raise ValueError(
-                    f"Ya hay una foto igual de «{salida.nombre}» con fecha "
+                    f"Ya hay una foto igual de «{nombre_visible}» con fecha "
                     f"{fecha.strftime('%d/%m/%Y')}: «{fuente.nombre}». "
                     "No hace falta guardarla otra vez."
                 )
@@ -6007,7 +6213,7 @@ class Servicio:
             detalle={
                 "foto": True,
                 "salida_id": salida.id,
-                "salida_nombre": salida.nombre,
+                "salida_nombre": nombre_visible,
                 "fecha_foto": fecha.isoformat(),
                 "guardada_en": ahora.isoformat(),
                 "ejecutado_en": guardado.creado_en.isoformat(),
@@ -6027,7 +6233,7 @@ class Servicio:
             carga,
             filas,
             f"Foto congelada «{nombre_limpio}» guardada desde la salida "
-            f"«{salida.nombre}» con {len(filas)} "
+            f"«{nombre_visible}» con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')}.",
         )
         detalle = self._detalle_fuente(fuente)
@@ -6256,6 +6462,7 @@ class Servicio:
                 al día: en base de datos solo entra lo nuevo.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         modo = datos.get("modo") or ""
         if modo not in ("insertar", "actualizar"):
             raise ValueError("Elige si quieres insertar las filas o actualizar por clave.")
@@ -6290,7 +6497,7 @@ class Servicio:
                 if columna_clave not in nombres_esquema:
                     raise ValueError(
                         f"La clave «{columna_clave}» no está en la salida "
-                        f"«{salida.nombre}». Elige columnas de la salida."
+                        f"«{nombre_visible}». Elige columnas de la salida."
                     )
         return salida, modo, tabla_destino, clave, esquema, tabla
 
@@ -6394,6 +6601,7 @@ class Servicio:
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
         )
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         resultado = bases_datos.escribir_tabla_bd(
             self._conexion_exportacion(datos),
             tabla_destino,
@@ -6413,7 +6621,7 @@ class Servicio:
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
         self.repo.registrar_actividad(
             proyecto_id,
-            f"Salida «{salida.nombre}» exportada a la tabla «{tabla_destino}» "
+            f"Salida «{nombre_visible}» exportada a la tabla «{tabla_destino}» "
             f"de {tipo['nombre']}: {mensaje}",
             self._ahora(),
         )
@@ -6445,10 +6653,11 @@ class Servicio:
                 puede ejecutar.
         """
         salida = self._salida_o_error(proyecto_id, informe.salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
-                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                f"La salida «{nombre_visible}» todavía no tiene resultado: "
                 "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y el "
                 "informe se calculará sobre ese resultado."
             )
@@ -6470,7 +6679,7 @@ class Servicio:
             raise InformeRotoError(
                 "Este informe está roto: "
                 + ", ".join(f"«{campo}»" for campo in faltantes)
-                + f" ya no está en la salida «{salida.nombre}». Edita el "
+                + f" ya no está en la salida «{nombre_visible}». Edita el "
                 "informe para elegir otra columna, o corrige el flujo en "
                 "«3 · Trabajo» y vuelve a ejecutar."
             )
@@ -6486,7 +6695,7 @@ class Servicio:
             raise InformeRotoError(
                 f"Este informe está roto: «{informe.campo_medida}» ahora es "
                 f"de tipo {nombre_visible_tipo(tipos_resultado[informe.campo_medida])} "
-                f"en la salida «{salida.nombre}» y ya no se puede medir "
+                f"en la salida «{nombre_visible}» y ya no se puede medir "
                 "como número. Edita el informe para elegir otra columna, "
                 "o cambia el tipo en «3 · Trabajo» y vuelve a ejecutar."
             )
@@ -6500,7 +6709,7 @@ class Servicio:
                 f"Este informe está roto: «{campo_base}», la columna "
                 f"respecto a la que se calcula el porcentaje, ahora es de "
                 f"tipo {nombre_visible_tipo(tipos_resultado[campo_base])} "
-                f"en la salida «{salida.nombre}» y ya no se puede usar "
+                f"en la salida «{nombre_visible}» y ya no se puede usar "
                 "como denominador. Edita el informe para elegir otra "
                 "columna, o cambia el tipo en «3 · Trabajo» y vuelve a "
                 "ejecutar."
@@ -6578,8 +6787,52 @@ class Servicio:
                     "motivo",
                 )
             },
-            "salida_nombre": salida.nombre,
+            "salida_nombre": nombre_visible,
         }
+
+    def resumen_informes(self, proyecto_id: str) -> list[dict]:
+        """Resumen de los informes del proyecto para la etapa Salida.
+
+        No calcula el dashboard ni toca R: solo lista cada informe con
+        la salida de la que viene (con su nombre visible) y cuándo se
+        actualizaron por última vez los datos de esa salida, si ya se
+        ejecutó. La pestaña Informes sigue siendo el dashboard entero;
+        esto es el resumen y acceso desde Salida.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Lista de dicts {id, nombre, tipo, tipo_nombre, salida_id,
+            salida_nombre, creado_en, actualizado_en}.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        self._proyecto_o_error(proyecto_id)
+        salidas = self.repo.listar_salidas(proyecto_id)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
+        resultados = self.repo.listar_resultados_paso(proyecto_id)
+        vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados)
+        salida_por_id = {salida.id: salida for salida in salidas}
+        resumen = []
+        for informe in self.repo.listar_informes(proyecto_id):
+            salida = salida_por_id.get(informe.salida_id)
+            estado = vigencia.get(salida.nodo_id, {}) if salida is not None else {}
+            resumen.append(
+                {
+                    "id": informe.id,
+                    "nombre": informe.nombre,
+                    "tipo": informe.tipo,
+                    "tipo_nombre": NOMBRES_TIPO_INFORME[informe.tipo],
+                    "salida_id": informe.salida_id,
+                    "salida_nombre": visibles.get(informe.salida_id, ""),
+                    "creado_en": informe.creado_en.isoformat(),
+                    "actualizado_en": estado.get("ejecutado_en"),
+                }
+            )
+        return resumen
 
     def _detalle_informe(
         self, proyecto_id: str, informe: Informe, resultados: dict | None = None
@@ -6661,7 +6914,7 @@ class Servicio:
             "tipo": informe.tipo,
             "tipo_nombre": NOMBRES_TIPO_INFORME[informe.tipo],
             "salida_id": informe.salida_id,
-            "salida_nombre": salida.nombre if salida else "",
+            "salida_nombre": (self._nombre_visible_salida(proyecto_id, salida) if salida else ""),
             "agrupar": list(informe.agrupar),
             "medida": informe.medida,
             "medida_nombre": NOMBRES_MEDIDA.get(
@@ -6766,6 +7019,7 @@ class Servicio:
             ValueError: si algo no encaja, con el motivo en lenguaje llano.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         nombre_limpio = (nombre or "").strip()
         if not nombre_limpio:
             raise ValueError("Pon un nombre al informe para poder añadirlo.")
@@ -6785,7 +7039,13 @@ class Servicio:
         if tipo in ("estadistica", "r"):
             salida_v, nombre_v, campos_v, campo_v, medida_v = (
                 self._validar_definicion_estadistica_r(
-                    salida, nombre_limpio, agrupar, campo_medida, tipo, esquema
+                    salida,
+                    nombre_limpio,
+                    agrupar,
+                    campo_medida,
+                    tipo,
+                    esquema,
+                    nombre_visible,
                 )
             )
             return salida_v, nombre_v, campos_v, campo_v, medida_v, None
@@ -6800,7 +7060,7 @@ class Servicio:
         for campo in campos:
             if campo not in esquema:
                 raise ValueError(
-                    f"El campo «{campo}» no está en la salida «{salida.nombre}». "
+                    f"El campo «{campo}» no está en la salida «{nombre_visible}». "
                     "Elige una columna de la salida."
                 )
         if medida not in MEDIDAS_INFORME:
@@ -6812,7 +7072,7 @@ class Servicio:
             raise ValueError("Elige el campo que quieres medir en el informe.")
         if campo_medida not in esquema:
             raise ValueError(
-                f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
+                f"El campo «{campo_medida}» no está en la salida «{nombre_visible}». "
                 "Elige una columna de la salida."
             )
         if medida in MEDIDAS_NUMERICAS and esquema[campo_medida] not in (
@@ -6851,7 +7111,7 @@ class Servicio:
             if campo_base not in esquema:
                 raise ValueError(
                     f"El campo «{campo_base}» no está en la salida "
-                    f"«{salida.nombre}». Elige una columna de la salida."
+                    f"«{nombre_visible}». Elige una columna de la salida."
                 )
             if esquema[campo_base] not in ("entero", "numero", "porcentaje", "duracion"):
                 raise ValueError(
@@ -6876,6 +7136,7 @@ class Servicio:
         campo_medida: str | None,
         tipo: str,
         esquema: dict[str, str],
+        nombre_visible: str,
     ) -> tuple[Salida, str, tuple[str, ...], str | None, str]:
         """Valida un resumen estadístico o un análisis con R.
 
@@ -6886,6 +7147,7 @@ class Servicio:
             campo_medida: columna numérica a resumir.
             tipo: ``estadistica`` o ``r``.
             esquema: columnas de la salida con su tipo.
+            nombre_visible: nombre con el que se presenta la salida.
 
         Returns:
             Tupla (salida, nombre, campos, campo, medida final).
@@ -6905,14 +7167,14 @@ class Servicio:
             if elegidos[0] not in esquema:
                 raise ValueError(
                     f"El campo «{elegidos[0]}» no está en la salida "
-                    f"«{salida.nombre}». Elige una columna de la salida."
+                    f"«{nombre_visible}». Elige una columna de la salida."
                 )
             campos = elegidos
         if not campo_medida:
             raise ValueError("Elige la columna numérica que quieres resumir.")
         if campo_medida not in esquema:
             raise ValueError(
-                f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
+                f"El campo «{campo_medida}» no está en la salida «{nombre_visible}». "
                 "Elige una columna de la salida."
             )
         if esquema[campo_medida] not in ("entero", "numero", "porcentaje", "duracion"):
@@ -7123,6 +7385,7 @@ class Servicio:
         tabla = calculo["tabla"]
         ahora = self._ahora()
         salida = self._salida_o_error(proyecto_id, informe.salida_id)
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         guardado, _vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         diferencia = (
             _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
@@ -7151,7 +7414,7 @@ class Servicio:
                     else "sin fecha de ejecución"
                 )
                 origen = [
-                    f"Origen de estas cifras: salida «{salida.nombre}», "
+                    f"Origen de estas cifras: salida «{nombre_visible}», "
                     f"ejecución del {fecha_datos}.",
                     "Fecha de esta copia congelada: "
                     + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")

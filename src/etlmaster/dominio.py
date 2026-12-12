@@ -4,6 +4,7 @@ Dominio puro: sin FastAPI, SQLAlchemy ni formatos de archivo. Las propiedades
 validan con ``validaciones.py`` y el constructor asigna ``self.x = x``.
 """
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -19,6 +20,21 @@ from .validaciones import (
     validar_texto_opcional,
     validar_tupla,
 )
+
+_NOMBRE_SALIDA_DEFECTO = re.compile(r"^Salida \d+$")
+
+
+def es_nombre_salida_por_defecto(nombre: object) -> bool:
+    """Dice si un nombre es el «Salida N» que pone la aplicación sola.
+
+    Args:
+        nombre: nombre a comprobar.
+
+    Returns:
+        ``True`` si es «Salida» seguido de un número, sin más.
+    """
+    return isinstance(nombre, str) and bool(_NOMBRE_SALIDA_DEFECTO.match(nombre.strip()))
+
 
 __all__ = [
     "TIPOS",
@@ -520,6 +536,7 @@ class Nodo:
         x: float,
         y: float,
         padre_id: str | None = None,
+        nombre_propio: bool | None = None,
     ) -> None:
         """Crea el nodo.
 
@@ -535,6 +552,11 @@ class Nodo:
             parametros: parámetros de la acción (se guarda una copia).
             x: posición horizontal en el lienzo.
             y: posición vertical en el lienzo.
+            nombre_propio: ``True`` si la persona puso el nombre (en una
+                salida se respeta tal cual); ``False`` si es el «Salida N»
+                por defecto y la salida se presenta con el nombre de su
+                origen. ``None`` (datos antiguos) se deduce del nombre:
+                «Salida N» es por defecto y cualquier otro, propio.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -550,6 +572,9 @@ class Nodo:
         self.x = x
         self.y = y
         self.padre_id = padre_id
+        self.nombre_propio = (
+            not es_nombre_salida_por_defecto(nombre) if nombre_propio is None else nombre_propio
+        )
 
     @property
     def id(self) -> str:
@@ -640,6 +665,15 @@ class Nodo:
     @padre_id.setter
     def padre_id(self, valor: str | None) -> None:
         self._padre_id = validar_texto_opcional(valor, "padre_id")
+
+    @property
+    def nombre_propio(self) -> bool:
+        """Si la persona puso el nombre o es el de por defecto."""
+        return self._nombre_propio
+
+    @nombre_propio.setter
+    def nombre_propio(self, valor: bool) -> None:
+        self._nombre_propio = validar_booleano(valor, "nombre_propio")
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Nodo) and self._id == otro._id
@@ -766,6 +800,7 @@ class Salida:
         nodo_id: str,
         nombre: str,
         esquema: tuple[Columna, ...],
+        nombre_propio: bool | None = None,
     ) -> None:
         """Crea la salida.
 
@@ -773,8 +808,12 @@ class Salida:
             id: identificador único.
             proyecto_id: proyecto al que pertenece.
             nodo_id: nodo salida del que nace.
-            nombre: nombre visible, no vacío.
+            nombre: nombre guardado del nodo salida, no vacío.
             esquema: columnas resultantes (puede estar vacío hasta ejecutar).
+            nombre_propio: ``True`` si la persona renombró la salida y ese
+                nombre manda en todas partes; ``False`` si sigue el
+                «Salida N» por defecto y se presenta con el nombre de su
+                origen. ``None`` (datos antiguos) se deduce del nombre.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -785,6 +824,9 @@ class Salida:
         self.nodo_id = nodo_id
         self.nombre = nombre
         self.esquema = esquema
+        self.nombre_propio = (
+            not es_nombre_salida_por_defecto(nombre) if nombre_propio is None else nombre_propio
+        )
 
     @property
     def id(self) -> str:
@@ -830,6 +872,15 @@ class Salida:
     @esquema.setter
     def esquema(self, valor: tuple[Columna, ...]) -> None:
         self._esquema = validar_tupla(valor, "esquema", tipo_elemento=Columna)
+
+    @property
+    def nombre_propio(self) -> bool:
+        """Si la persona puso el nombre o es el de por defecto."""
+        return self._nombre_propio
+
+    @nombre_propio.setter
+    def nombre_propio(self, valor: bool) -> None:
+        self._nombre_propio = validar_booleano(valor, "nombre_propio")
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Salida) and self._id == otro._id

@@ -213,7 +213,7 @@ def test_migracion_bd_antigua_con_incluir(servicio, tmp_path):
         columnas = {fila[1] for fila in bd.execute("PRAGMA table_info(salidas)")}
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     assert "decision_apartadas" not in columnas
-    assert version == "0009"
+    assert version == "0010"
 
     salida = otro.listar_salidas(proyecto_id)[0]
     assert salida["num_filas"] == 4

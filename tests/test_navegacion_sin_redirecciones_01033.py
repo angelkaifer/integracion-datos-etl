@@ -107,6 +107,9 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         'boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));',
         'if (estado.proyectoId) mostrarEtapa("llegada");',
         'mostrarEtapa("salida");',
+        # «Ir a Informes» en la sección Informes de Salida (0.10.40):
+        # botón opcional, solo navega si la persona lo pulsa.
+        'mostrarEtapa("informes"));',
         'boton.addEventListener("click", () => mostrarEtapa("trabajo")));',
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]',
         'mostrarEtapa("proyectos");',

@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.39)
+## Estado (0.10.40)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -145,7 +145,12 @@ Resumen honesto:
   (0.10.39): «12/11» sin año vale el año en curso y los decimales con
   coma y con punto se mezclan en la misma columna. Modificar un único
   valor, si encuentra 0 o más de 1 filas, da error con la cifra y no
-  cambia nada; llegada en bruto, ejecución explícita, salida con esquema, foto congelada
+  cambia nada; la salida sin renombrar se presenta con el nombre de su
+  origen sin extensión («nombre1 / nombre2» en una unión), exportar se
+  resume en un desplegable junto a «Ver esta salida» (Archivo con icono
+  y nombre de cada formato, Foto de los datos y Base de datos) y la
+  sección «Informes» vive en la etapa Salida como resumen y acceso
+  (0.10.40); llegada en bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
   Salida ni Informes.

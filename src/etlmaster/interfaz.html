@@ -218,6 +218,31 @@ section.etapa.visible{display:block}
 .boton.peligro{background:var(--superficie);color:var(--error);border:1px solid var(--error)}
 .boton:disabled{background:var(--desactivado-fondo);color:var(--desactivado-texto);border-color:var(--linea);cursor:not-allowed}
 .fila-botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.7rem}
+
+/* Exportar resumido e Informes en Salida (0.10.40) */
+.menu-exportar{position:relative;display:inline-block}
+.menu-exportar-lista{position:absolute;left:0;top:calc(100% + .35rem);z-index:40;
+  min-width:230px;background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);box-shadow:0 12px 32px -12px var(--sombra);
+  padding:.35rem;display:grid;gap:.15rem}
+.menu-exportar-lista[hidden]{display:none}
+.menu-exportar-lista button{text-align:left;background:none;border:0;
+  border-radius:8px;padding:.6rem .7rem;min-height:44px;cursor:pointer;
+  color:var(--tinta);font:inherit}
+.menu-exportar-lista button:hover,.menu-exportar-lista button:focus-visible{
+  background:var(--chip-fondo);outline:2px solid var(--foco);outline-offset:-2px}
+.rejilla-formatos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+  gap:.6rem;margin:.8rem 0}
+.rejilla-formatos .boton{display:flex;align-items:center;gap:.6rem;
+  justify-content:flex-start;text-align:left;min-height:52px}
+.icono-formato{display:inline-flex;align-items:center;justify-content:center;
+  width:38px;height:38px;flex:0 0 auto;border-radius:10px;
+  background:var(--chip-fondo);color:var(--chip-texto);font-size:1rem;
+  font-weight:700}
+.lista-informes-salida{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.5rem}
+.lista-informes-salida li{border:1px solid var(--linea);border-radius:var(--radio);
+  padding:.65rem .8rem;display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:baseline}
+.lista-informes-salida .nombre-informe{font-weight:600;color:var(--titulo)}
 .mensaje{display:none;border-radius:var(--radio-control);padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
 .mensaje.exito{display:block;background:var(--ok-fondo);color:var(--ok)}
 .mensaje.fallo{display:block;background:var(--error-fondo);color:var(--error)}
@@ -1423,20 +1448,104 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver esta salida», reúne archivo, foto de los datos y base de datos. Debajo quedan tus informes resumidos. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
     <div id="lista-salidas"></div>
+    <!-- El banco de construcción de resultados (siguiente entrega) se
+         añade justo debajo de las salidas, aquí: construirá piezas paso
+         a paso y enviará al dashboard solo lo que la persona elija. La
+         sección «Informes» de abajo presenta y enlaza lo ya creado, sin
+         duplicarse con el banco. -->
     <div class="tarjeta" id="detalle-salida" hidden>
       <div class="panel-cabecera">
         <h2 id="detalle-salida-titulo">Salida</h2>
         <span class="suave">Sus filas se ven en el panel de datos de abajo.</span>
         <button type="button" class="boton secundario cerrar" id="detalle-salida-ver">Ver datos</button>
       </div>
-      <div class="titulo-con-ayuda"><h3>Qué puedes hacer con esta salida</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Qué puedes hacer con esta salida" data-ayuda-texto="Varias cosas a la vez sobre el mismo resultado, sin duplicar la salida: descárgala, expórtala a una base de datos y, si quieres, añade también un informe al dashboard." aria-label="Ayuda: Qué puedes hacer con esta salida">ⓘ</button></div>
+      <p class="suave">Para llevarte esta salida, usa el botón
+        <strong>Exportar</strong> de su tarjeta, junto a «Ver esta salida»:
+        archivo en el formato que elijas, foto de los datos o base de datos.</p>
+      <h3>Añadir informe al dashboard desde esta salida</h3>
+      <form id="formulario-informe-salida">
+        <div class="campo">
+          <label for="informe-salida-nombre">Nombre del informe</label>
+          <input type="text" id="informe-salida-nombre" required
+            placeholder="Por ejemplo: Ventas por canal">
+        </div>
+        <div class="campo">
+          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
+          <div class="lista-casillas" id="informe-salida-agrupar"></div>
+        </div>
+        <div class="campo">
+          <label for="informe-salida-medida">Qué quieres calcular</label>
+          <select id="informe-salida-medida">
+            <option value="contar">Contar filas</option>
+            <option value="sumar">Sumar</option>
+            <option value="media">Media</option>
+            <option value="minimo">Mínimo</option>
+            <option value="maximo">Máximo</option>
+            <option value="distintos">Valores distintos</option>
+            <option value="primero">Primer valor</option>
+            <option value="ultimo">Último valor</option>
+            <option value="mediana">Mediana</option>
+            <option value="percentil_25">Percentil 25 (valor bajo típico)</option>
+            <option value="percentil_75">Percentil 75 (valor alto típico)</option>
+            <option value="percentil_90">Percentil 90 (casi el máximo)</option>
+            <option value="media_ponderada">Media ponderada (según otra columna)</option>
+            <option value="porcentaje">Porcentaje de otra columna</option>
+            <option value="porcentaje_total">Porcentaje del total</option>
+          </select>
+          <p class="ayuda">Sumar, media, mediana, percentiles, media ponderada y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El percentil 25 es el valor bajo el que queda uno de cada cuatro datos y el 90, el que solo supera uno de cada diez. La media ponderada pesa cada valor según otra columna, por ejemplo precio medio según unidades vendidas.</p>
+        </div>
+        <div class="campo" id="informe-salida-campo-envoltura" hidden>
+          <label for="informe-salida-campo">Campo a medir</label>
+          <select id="informe-salida-campo"></select>
+        </div>
+        <div class="campo" id="informe-salida-base-envoltura" hidden>
+          <label for="informe-salida-base">Respecto a qué columna</label>
+          <select id="informe-salida-base"></select>
+          <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo.</p>
+        </div>
+        <button type="submit" class="boton">Añadir informe al dashboard</button>
+        <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
+      </form>
+      <h3>Programar</h3>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario" disabled
+          title="Todavía no se puede usar">Programar</button>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Programar que este flujo se ejecute solo llegará cuando el flujo esté resuelto a tu gusto; todavía no se puede usar." aria-label="Ayuda: Programar">ⓘ</button>
+      </div>
+    <!-- Informes en Salida (0.10.40): resumen y acceso en el espacio que
+         liberó el desplegable Exportar; el dashboard entero sigue en
+         «5 · Informes». Sin redirección automática: se va con el botón. -->
+    <div class="tarjeta" id="seccion-informes-salida">
+      <div class="titulo-con-ayuda"><h2>Informes</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Informes" data-ayuda-texto="Los informes de este proyecto, con la salida de la que viene cada uno. Se calculan al momento en el dashboard de «5 · Informes»; desde aquí los ves resumidos y puedes ir allí cuando quieras, sin que la aplicación te lleve sola." aria-label="Ayuda: Informes">ⓘ</button></div>
+      <div id="resumen-informes-salida">
+        <p class="suave">Todavía no hay informes. Cuando añadas uno desde una
+          salida o desde «5 · Informes», aparecerá aquí con la salida de la
+          que viene.</p>
+      </div>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario"
+          id="ir-a-informes-desde-salida">Ir a Informes</button>
+      </div>
+    </div>
+    <!-- Cuadros de exportación (0.10.40): las mismas acciones de siempre,
+         alcanzables desde el desplegable Exportar de cada salida. -->
+    <dialog id="dialogo-exportar-archivo" aria-labelledby="dialogo-exportar-archivo-titulo">
+      <h2 id="dialogo-exportar-archivo-titulo">Exportar a archivo</h2>
+      <p class="suave">Salida: <strong id="exportar-archivo-nombre"></strong>.
+        Elige el formato y se descarga tal cual está guardado el resultado.</p>
       <h3>Descargar esta salida como</h3>
       <div class="mensaje" id="bloqueo-salida" role="status"></div>
-      <div class="fila-botones" id="descargas-salida"></div>
+      <div class="rejilla-formatos" id="descargas-salida"></div>
       <div class="mensaje" id="mensaje-descarga-salida" role="status"></div>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario" data-cerrar-exportar>Cerrar</button>
+      </div>
+    </dialog>
+    <dialog id="dialogo-exportar-foto" aria-labelledby="dialogo-exportar-foto-titulo">
+      <h2 id="dialogo-exportar-foto-titulo" hidden>Foto de los datos</h2>
       <div class="titulo-con-ayuda"><h3>Guardar foto de estos datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Guardar foto de estos datos" data-ayuda-texto="Congela el resultado tal como está ahora, con nombre y fecha de cierre. Queda como fuente en Llegada y como nodo en el lienzo para apilarla con fotos de otros meses o compararla; no cambiará aunque vuelvas a ejecutar el origen." aria-label="Ayuda: Guardar foto de estos datos">ⓘ</button></div>
       <form id="formulario-foto-salida">
         <div class="campo">
@@ -1453,6 +1562,12 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div class="mensaje" id="mensaje-foto-salida" role="status"></div>
       </form>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario" data-cerrar-exportar>Cerrar</button>
+      </div>
+    </dialog>
+    <dialog id="dialogo-exportar-bd" aria-labelledby="dialogo-exportar-bd-titulo">
+      <h2 id="dialogo-exportar-bd-titulo" hidden>Base de datos</h2>
       <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
         <div class="campo">
@@ -1551,57 +1666,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <div class="mensaje" id="previa-exportar-bd" role="status"></div>
         <div class="mensaje" id="resultado-exportar-bd" role="status"></div>
       </form>
-      <h3>Añadir informe al dashboard desde esta salida</h3>
-      <form id="formulario-informe-salida">
-        <div class="campo">
-          <label for="informe-salida-nombre">Nombre del informe</label>
-          <input type="text" id="informe-salida-nombre" required
-            placeholder="Por ejemplo: Ventas por canal">
-        </div>
-        <div class="campo">
-          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
-          <div class="lista-casillas" id="informe-salida-agrupar"></div>
-        </div>
-        <div class="campo">
-          <label for="informe-salida-medida">Qué quieres calcular</label>
-          <select id="informe-salida-medida">
-            <option value="contar">Contar filas</option>
-            <option value="sumar">Sumar</option>
-            <option value="media">Media</option>
-            <option value="minimo">Mínimo</option>
-            <option value="maximo">Máximo</option>
-            <option value="distintos">Valores distintos</option>
-            <option value="primero">Primer valor</option>
-            <option value="ultimo">Último valor</option>
-            <option value="mediana">Mediana</option>
-            <option value="percentil_25">Percentil 25 (valor bajo típico)</option>
-            <option value="percentil_75">Percentil 75 (valor alto típico)</option>
-            <option value="percentil_90">Percentil 90 (casi el máximo)</option>
-            <option value="media_ponderada">Media ponderada (según otra columna)</option>
-            <option value="porcentaje">Porcentaje de otra columna</option>
-            <option value="porcentaje_total">Porcentaje del total</option>
-          </select>
-          <p class="ayuda">Sumar, media, mediana, percentiles, media ponderada y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El percentil 25 es el valor bajo el que queda uno de cada cuatro datos y el 90, el que solo supera uno de cada diez. La media ponderada pesa cada valor según otra columna, por ejemplo precio medio según unidades vendidas.</p>
-        </div>
-        <div class="campo" id="informe-salida-campo-envoltura" hidden>
-          <label for="informe-salida-campo">Campo a medir</label>
-          <select id="informe-salida-campo"></select>
-        </div>
-        <div class="campo" id="informe-salida-base-envoltura" hidden>
-          <label for="informe-salida-base">Respecto a qué columna</label>
-          <select id="informe-salida-base"></select>
-          <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo.</p>
-        </div>
-        <button type="submit" class="boton">Añadir informe al dashboard</button>
-        <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
-      </form>
-      <h3>Programar</h3>
       <div class="fila-botones">
-        <button type="button" class="boton secundario" disabled
-          title="Todavía no se puede usar">Programar</button>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Programar que este flujo se ejecute solo llegará cuando el flujo esté resuelto a tu gusto; todavía no se puede usar." aria-label="Ayuda: Programar">ⓘ</button>
+        <button type="button" class="boton secundario" data-cerrar-exportar>Cerrar</button>
       </div>
-    </div>
+    </dialog>
   </section>
 
   <!-- 5 · Informes -->
@@ -1924,7 +1992,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <form id="formulario-nodo" novalidate>
     <div class="campo">
       <label for="nodo-nombre" id="nodo-nombre-etiqueta">Nombre del paso</label>
-      <input type="text" id="nodo-nombre" aria-describedby="error-nodo-nombre">
+      <input type="text" id="nodo-nombre" aria-describedby="error-nodo-nombre nodo-nombre-ayuda">
+      <p class="ayuda" id="nodo-nombre-ayuda" hidden></p>
       <p class="error-campo" id="error-nodo-nombre" hidden></p>
     </div>
     <div id="nodo-parametros"></div>
@@ -5013,7 +5082,9 @@ async function anadirNodoSalida(posicionDada) {
   const posicion = posicionDada || posicionLibre();
   const nodoSalida = {
     id: nuevoId(), tipo: "salida", accion: null, fuente_id: null,
-    nombre: nombreSalidaLibre(), parametros: {}, x: posicion.x, y: posicion.y,
+    nombre: nombreSalidaLibre(), nombre_propio: false,
+    nombre_visible: nombreSalidaLibre(), parametros: {},
+    x: posicion.x, y: posicion.y,
   };
   estado.flujo.nodos.push(nodoSalida);
   pintarLienzo();
@@ -5021,7 +5092,7 @@ async function anadirNodoSalida(posicionDada) {
   const elementoSalida = document.querySelector(
     '[data-nodo="' + nodoSalida.id + '"]');
   if (elementoSalida) elementoSalida.focus();
-  await guardarFlujo("Salida añadida. Conéctale el último paso de tu flujo y ponle nombre.");
+  await guardarFlujo("Salida añadida. Conéctale el último paso de tu flujo; si no la renombras, se presentará con el nombre de su origen.");
 }
 $("boton-anadir-salida").addEventListener("click", () => anadirNodoSalida());
 $("boton-anadir-salida").addEventListener("dragstart", (evento) => {
@@ -5065,6 +5136,17 @@ async function guardarFlujo(textoExito, registrar, mensajeId) {
     if (respuesta && respuesta.avisos_migracion)
       pintarAvisosMigracion(respuesta.avisos_migracion);
     if (respuesta && respuesta.ejecucion) aplicarEjecucion(respuesta.ejecucion, false);
+    if (respuesta && Array.isArray(respuesta.nodos)) {
+      const frescos = new Map(respuesta.nodos.map((n) => [n.id, n]));
+      for (const nodo of estado.flujo.nodos) {
+        const fresco = frescos.get(nodo.id);
+        if (fresco) {
+          nodo.nombre_propio = fresco.nombre_propio;
+          nodo.nombre_visible = fresco.nombre_visible;
+        }
+      }
+      if (estado.etapa === "trabajo") pintarLienzo();
+    }
     estado.guardadoEn = new Date();
     if (registrar !== false) empujarHistorial();
     pintarFranja();
@@ -5423,6 +5505,13 @@ function fraseResumenParametros(parametros) {
   return "";
 }
 
+/* Nombre con el que se presenta un nodo: en una salida sin renombrar,
+   el de su origen (lo calcula el servidor en nombre_visible); si la
+   persona la renombró, ese nombre manda en todas partes. */
+function nombreNodoVisible(nodo) {
+  return nodo.tipo === "salida" && nodo.nombre_visible
+    ? nodo.nombre_visible : nodo.nombre;
+}
 function detalleNodo(nodo) {
   if (nodo.tipo === "fuente") {
     const fuente = ((estado.proyecto && estado.proyecto.fuentes) || [])
@@ -5500,16 +5589,16 @@ function pintarLienzo() {
     const entradasTexto = estado.flujo.conexiones
       .filter((c) => c.destino_id === nodo.id && !esPuertoCaja(c))
       .map((c) => { const o = nodoDe(c.origen_id);
-        return "Recibe de «" + (o ? o.nombre : "?") + "» (" +
+        return "Recibe de «" + (o ? nombreNodoVisible(o) : "?") + "» (" +
           (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
       .join(". ");
     const salidasTexto = estado.flujo.conexiones
       .filter((c) => c.origen_id === nodo.id && !esPuertoCaja(c))
       .map((c) => { const d = nodoDe(c.destino_id);
-        return "Envía a «" + (d ? d.nombre : "?") + "» (" +
+        return "Envía a «" + (d ? nombreNodoVisible(d) : "?") + "» (" +
           (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
       .join(". ");
-    elemento.dataset.etiquetaBase = tipoNodo + " " + nodo.nombre + ". " +
+    elemento.dataset.etiquetaBase = tipoNodo + " " + nombreNodoVisible(nodo) + ". " +
       (detalleTexto ? detalleTexto + ". " : "") +
       (entradasTexto ? entradasTexto + ". " : "") +
       (salidasTexto ? salidasTexto + ". " : "") +
@@ -5539,7 +5628,7 @@ function pintarLienzo() {
         !cajaAbierta;
       elemento.innerHTML = '<div class="cabecera-caja">' +
         '<span class="icono-nodo" aria-hidden="true">↻</span>' +
-        '<div class="texto-nodo"><div class="nombre">' + escapar(nodo.nombre) +
+        '<div class="texto-nodo"><div class="nombre">' + escapar(nombreNodoVisible(nodo)) +
         '</div><div class="detalle">' + detalleNodo(nodo) + "</div>" +
         '<span class="estado-nodo"></span></div>' +
         (cajaAbierta
@@ -5553,7 +5642,7 @@ function pintarLienzo() {
             (recogida ? "Desplegar" : "Recoger") + "</button>") +
         "</div>" +
         '<button type="button" class="flecha" data-flecha="' + escapar(nodo.id) +
-        '" aria-label="Conectar desde ' + escapar(nodo.nombre) +
+        '" aria-label="Conectar desde ' + escapar(nombreNodoVisible(nodo)) +
         '" title="Arrastra hasta otro nodo para conectar, o pulsa Enter y elige el destino con Tab"><span aria-hidden="true">↓</span></button>';
       lienzo.appendChild(elemento);
       prepararNodo(elemento, nodo);
@@ -5561,7 +5650,7 @@ function pintarLienzo() {
     }
     elemento.innerHTML = '<span class="icono-nodo" aria-hidden="true">' +
       escapar(iconoNodo) + '</span><div class="texto-nodo">' +
-      '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
+      '<div class="nombre">' + escapar(nombreNodoVisible(nodo)) + "</div>" +
       '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
       (nodo.retirada
         ? '<span class="distintivo-retirado">Paso retirado</span>' +
@@ -5573,7 +5662,7 @@ function pintarLienzo() {
         ? '<button type="button" class="boton verde enviar" data-enviar="' +
           escapar(nodo.id) + '">Enviar a exportar</button>' : "") +
       '<button type="button" class="flecha" data-flecha="' + escapar(nodo.id) +
-      '" aria-label="Conectar desde ' + escapar(nodo.nombre) +
+      '" aria-label="Conectar desde ' + escapar(nombreNodoVisible(nodo)) +
       '" title="Arrastra hasta otro nodo para conectar, o pulsa Enter y elige el destino con Tab"><span aria-hidden="true">↓</span></button>';
     lienzo.appendChild(elemento);
     prepararNodo(elemento, nodo);
@@ -7728,7 +7817,7 @@ async function abrirEditor(nodo) {
   $("dialogo-nodo-descripcion").textContent = accion
     ? (accion.descripcion || "") +
       (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
-    : "Ponle un nombre claro: así se llamará la tabla en la etapa de salida.";
+    : "Si no la renombras, la salida se presenta con el nombre de su origen sin extensión; si le pones nombre, ese manda en todas partes.";
   const avisoRetirado = $("dialogo-nodo-retirado");
   avisoRetirado.hidden = !nodo.retirada;
   avisoRetirado.textContent = nodo.retirada
@@ -7740,6 +7829,14 @@ async function abrirEditor(nodo) {
     ? "Nombre de la salida"
     : nodo.tipo === "repetir" ? "Nombre de la caja" : "Nombre del paso";
   $("nodo-nombre").value = nodo.nombre;
+  const ayudaNombre = $("nodo-nombre-ayuda");
+  if (nodo.tipo === "salida" && !nodo.nombre_propio) {
+    ayudaNombre.hidden = false;
+    ayudaNombre.textContent = "Si lo dejas como «" + nodo.nombre +
+      "», la salida se presenta con el nombre de su origen" +
+      (nodo.nombre_visible && nodo.nombre_visible !== nodo.nombre
+        ? ": «" + nodo.nombre_visible + "»." : ".");
+  } else ayudaNombre.hidden = true;
   $("nodo-ayuda").hidden = nodo.tipo !== "accion" && nodo.tipo !== "repetir";
   $("nodo-previa").hidden = nodo.tipo !== "accion";
   limpiarErroresDialogo();
@@ -8420,8 +8517,13 @@ async function guardarDialogoNodo() {
     return;
   }
   const nombre = $("nodo-nombre").value.trim();
-  const anterior = { nombre: nodo.nombre, parametros: nodo.parametros,
+  const anterior = { nombre: nodo.nombre, nombre_propio: nodo.nombre_propio,
+    nombre_visible: nodo.nombre_visible, parametros: nodo.parametros,
     conexiones: JSON.parse(JSON.stringify(estado.flujo.conexiones)) };
+  if (nodo.tipo === "salida" && nombre !== nodo.nombre) {
+    nodo.nombre_propio = true;
+    nodo.nombre_visible = nombre;
+  }
   nodo.nombre = nodo.tipo === "repetir" && parametros.columna &&
       /^Repetir por cada /.test(nombre)
     ? "Repetir por cada " + parametros.columna : nombre;
@@ -8458,6 +8560,8 @@ async function guardarDialogoNodo() {
     refrescarPanelSiEs("nodo", nodo.id, nombre);
   } else {
     nodo.nombre = anterior.nombre;
+    nodo.nombre_propio = anterior.nombre_propio;
+    nodo.nombre_visible = anterior.nombre_visible;
     nodo.parametros = anterior.parametros;
     estado.flujo.conexiones = anterior.conexiones;
     pintarLienzo();
@@ -8581,6 +8685,7 @@ async function anadirNodoTras(origen, sugerencia, opciones) {
   let nodo;
   if (sugerencia.accion === "salida") {
     nodo = { id: nuevoId(), tipo: "salida", accion: null, nombre: nombreSalidaLibre(),
+      nombre_propio: false, nombre_visible: nombreSalidaLibre(),
       parametros: {}, fuente_id: null, x: posicion.x, y: posicion.y };
   } else {
     nodo = { id: nuevoId(), tipo: "accion", accion: sugerencia.accion,
@@ -9775,20 +9880,20 @@ if (window.ResizeObserver) {
    error en llano y hay que enseñarlo, así que todas las descargas van
    por fetch (un enlace download se tragaría el error en silencio). */
 const FORMATOS_DESCARGA = [
-  { id: "csv", nombre: "CSV" },
-  { id: "xlsx", nombre: "Excel", extension: ".xlsx" },
-  { id: "ods", nombre: "LibreOffice", extension: ".ods" },
-  { id: "json", nombre: "JSON" },
-  { id: "jsonl", nombre: "JSON por líneas", extension: ".jsonl" },
-  { id: "xml", nombre: "XML" },
-  { id: "tsv", nombre: "TSV" },
-  { id: "yaml", nombre: "YAML", extension: ".yaml" },
-  { id: "html", nombre: "HTML", extension: ".html" },
-  { id: "sqlite", nombre: "SQLite", extension: ".sqlite" },
-  { id: "avro", nombre: "Avro", extension: ".avro" },
-  { id: "parquet", nombre: "Parquet", extension: ".parquet" },
-  { id: "feather", nombre: "Feather", extension: ".feather" },
-  { id: "orc", nombre: "ORC", extension: ".orc" },
+  { id: "csv", nombre: "CSV", icono: "▤" },
+  { id: "xlsx", nombre: "Excel", extension: ".xlsx", icono: "▦" },
+  { id: "ods", nombre: "LibreOffice", extension: ".ods", icono: "▦" },
+  { id: "json", nombre: "JSON", icono: "{}" },
+  { id: "jsonl", nombre: "JSON por líneas", extension: ".jsonl", icono: "{}" },
+  { id: "xml", nombre: "XML", icono: "</>" },
+  { id: "tsv", nombre: "TSV", icono: "▤" },
+  { id: "yaml", nombre: "YAML", extension: ".yaml", icono: "≡" },
+  { id: "html", nombre: "HTML", icono: "</>" },
+  { id: "sqlite", nombre: "SQLite", extension: ".sqlite", icono: "▣" },
+  { id: "avro", nombre: "Avro", extension: ".avro", icono: "◆" },
+  { id: "parquet", nombre: "Parquet", extension: ".parquet", icono: "▥" },
+  { id: "feather", nombre: "Feather", extension: ".feather", icono: "≋" },
+  { id: "orc", nombre: "ORC", extension: ".orc", icono: "●" },
 ];
 const FORMATO_PDF = { id: "pdf", nombre: "PDF" };
 function formatoDescarga(id) {
@@ -9796,9 +9901,11 @@ function formatoDescarga(id) {
     (id === "pdf" ? FORMATO_PDF : { id, nombre: String(id).toUpperCase() });
 }
 function etiquetaFormato(formato) {
-  return escapar(formato.nombre) + (formato.extension
+  return '<span class="icono-formato" aria-hidden="true">' +
+    escapar(formato.icono || "▤") + '</span><span>' +
+    escapar(formato.nombre) + (formato.extension
     ? ' <span class="extension-formato">' + escapar(formato.extension) +
-      "</span>" : "");
+      "</span>" : "") + "</span>";
 }
 function nombreFormatoConExtension(formato) {
   return formato.nombre + (formato.extension
@@ -9844,6 +9951,7 @@ async function cargarSalida() {
     estado.salidas = await api("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/salidas");
     pintarSalidas();
+    cargarResumenInformesSalida();
     const elegida = estado.salidas.find((s) => s.nodo_id === estado.salidaElegida) ||
       estado.salidas.find((s) => s.id === estado.salidaElegida) || estado.salidas[0];
     if (elegida) verSalida(elegida, "recogido");
@@ -9889,18 +9997,164 @@ function pintarSalidas() {
       '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("") +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
     'data-ver-salida="' + escapar(salida.id) + '" aria-label="Ver la salida «' +
-    escapar(salida.nombre) + '»">Ver esta salida</button></div></div>'
+    escapar(salida.nombre) + '»">Ver esta salida</button>' +
+    '<span class="menu-exportar"><button type="button" class="boton" ' +
+    'data-exportar-menu="' + escapar(salida.id) + '" aria-haspopup="menu" ' +
+    'aria-expanded="false" aria-label="Exportar la salida «' +
+    escapar(salida.nombre) + '">Exportar ▾</button>' +
+    '<span class="menu-exportar-lista" role="menu" hidden ' +
+    'aria-label="Exportar la salida «' + escapar(salida.nombre) + '">' +
+    '<button type="button" role="menuitem" data-exportar-opcion="archivo" ' +
+    'data-salida-id="' + escapar(salida.id) + '">Archivo…</button>' +
+    '<button type="button" role="menuitem" data-exportar-opcion="foto" ' +
+    'data-salida-id="' + escapar(salida.id) + '">Foto de los datos…</button>' +
+    '<button type="button" role="menuitem" data-exportar-opcion="bd" ' +
+    'data-salida-id="' + escapar(salida.id) + '">Base de datos…</button>' +
+    "</span></span></div></div>"
   ).join("") + "</div>";
   zona.querySelectorAll("[data-ver-salida]").forEach((boton) =>
     boton.addEventListener("click", () => {
       const salida = estado.salidas.find((s) => s.id === boton.dataset.verSalida);
       if (salida) verSalida(salida, "amplio", boton);
     }));
+  conectarMenusExportar(zona);
 }
+
+/* Exportar resumido (0.10.40): un desplegable por salida junto a «Ver
+   esta salida» con Archivo, Foto de los datos y Base de datos. Cada
+   opción abre su cuadro con la misma acción de siempre (descargas en
+   los 14 formatos, foto congelada y exportación a BD con probar,
+   previa y todo-o-nada); ninguna se pierde al resumir. */
+function cerrarMenusExportar(excepto) {
+  document.querySelectorAll("[data-exportar-menu]").forEach((boton) => {
+    if (boton === excepto) return;
+    boton.setAttribute("aria-expanded", "false");
+    const lista = boton.parentElement.querySelector(".menu-exportar-lista");
+    if (lista) lista.hidden = true;
+  });
+}
+function abrirMenuExportar(boton, enfocar) {
+  const lista = boton.parentElement.querySelector(".menu-exportar-lista");
+  const abierto = boton.getAttribute("aria-expanded") === "true";
+  cerrarMenusExportar(boton);
+  boton.setAttribute("aria-expanded", abierto ? "false" : "true");
+  lista.hidden = abierto;
+  if (!abierto && enfocar) {
+    const opciones = lista.querySelectorAll("[role=menuitem]");
+    (enfocar === "ultima" ? opciones[opciones.length - 1] : opciones[0]).focus();
+  }
+  return !abierto;
+}
+function conectarMenusExportar(zona) {
+  zona.querySelectorAll("[data-exportar-menu]").forEach((boton) => {
+    boton.addEventListener("click", () => abrirMenuExportar(boton));
+    boton.addEventListener("keydown", (evento) => {
+      if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+        evento.preventDefault();
+        if (boton.getAttribute("aria-expanded") !== "true")
+          abrirMenuExportar(boton, evento.key === "ArrowUp" ? "ultima" : "primera");
+        else {
+          const opciones = boton.parentElement
+            .querySelectorAll("[role=menuitem]");
+          (evento.key === "ArrowUp" ? opciones[opciones.length - 1]
+            : opciones[0]).focus();
+        }
+      } else if (evento.key === "Escape") {
+        cerrarMenusExportar();
+      }
+    });
+  });
+  zona.querySelectorAll("[data-exportar-opcion]").forEach((opcion) => {
+    opcion.addEventListener("click", () => {
+      const salida = estado.salidas.find((s) => s.id === opcion.dataset.salidaId);
+      const boton = opcion.closest(".menu-exportar")
+        .querySelector("[data-exportar-menu]");
+      cerrarMenusExportar();
+      if (salida) abrirExportarSalida(salida, opcion.dataset.exportarOpcion, boton);
+    });
+    opcion.addEventListener("keydown", (evento) => {
+      const lista = opcion.closest(".menu-exportar-lista");
+      const opciones = Array.from(lista.querySelectorAll("[role=menuitem]"));
+      const indice = opciones.indexOf(opcion);
+      const boton = opcion.closest(".menu-exportar")
+        .querySelector("[data-exportar-menu]");
+      if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+        evento.preventDefault();
+        const paso = evento.key === "ArrowDown" ? 1 : -1;
+        opciones[(indice + paso + opciones.length) % opciones.length].focus();
+      } else if (evento.key === "Home") {
+        evento.preventDefault(); opciones[0].focus();
+      } else if (evento.key === "End") {
+        evento.preventDefault(); opciones[opciones.length - 1].focus();
+      } else if (evento.key === "Escape") {
+        evento.preventDefault(); evento.stopPropagation();
+        cerrarMenusExportar(); boton.focus();
+      } else if (evento.key === "Tab") {
+        cerrarMenusExportar();
+      }
+    });
+  });
+}
+document.addEventListener("click", (evento) => {
+  if (!evento.target.closest(".menu-exportar")) cerrarMenusExportar();
+});
+const DIALOGOS_EXPORTAR = { archivo: "dialogo-exportar-archivo",
+  foto: "dialogo-exportar-foto", bd: "dialogo-exportar-bd" };
+function abrirExportarSalida(salida, opcion, botonOrigen) {
+  /* Elegir la salida pinta descargas, foto y BD como siempre (panel
+     recogido: no tapa nada) y el cuadro abre encima. */
+  verSalida(salida, "recogido", botonOrigen);
+  estado.focoExportar = botonOrigen || document.activeElement;
+  const dialogo = $(DIALOGOS_EXPORTAR[opcion]);
+  if (dialogo && !dialogo.open) dialogo.showModal();
+}
+for (const idDialogo of Object.values(DIALOGOS_EXPORTAR)) {
+  const dialogo = $(idDialogo);
+  dialogo.querySelectorAll("[data-cerrar-exportar]").forEach((boton) =>
+    boton.addEventListener("click", () => dialogo.close()));
+  dialogo.addEventListener("click", (evento) => {
+    if (clicFueraDeDialogo(dialogo, evento)) dialogo.close();
+  });
+  dialogo.addEventListener("close", () => {
+    const destino = estado.focoExportar;
+    estado.focoExportar = null;
+    if (destino && destino.isConnected) destino.focus();
+  });
+}
+/* Informes en Salida (0.10.40): resumen ligero, sin calcular el
+   dashboard; el botón lleva a Informes solo si la persona lo pulsa. */
+async function cargarResumenInformesSalida() {
+  if (!estado.proyectoId) return;
+  try {
+    const informes = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/informes/resumen");
+    pintarResumenInformesSalida(informes);
+  } catch (error) { /* el resumen no bloquea la etapa Salida */ }
+}
+function pintarResumenInformesSalida(informes) {
+  const zona = $("resumen-informes-salida");
+  if (!informes.length) {
+    zona.innerHTML = '<p class="suave">Todavía no hay informes. Cuando ' +
+      "añadas uno desde una salida o desde «5 · Informes», aparecerá aquí " +
+      "con la salida de la que viene.</p>";
+    return;
+  }
+  zona.innerHTML = '<ul class="lista-informes-salida">' + informes.map((informe) =>
+    '<li><span class="nombre-informe">' + escapar(informe.nombre) + "</span>" +
+    (informe.tipo && informe.tipo !== "informe"
+      ? '<span class="suave">' + escapar(informe.tipo_nombre || "") + "</span>" : "") +
+    '<span class="suave">de «' + escapar(informe.salida_nombre || "") + "»</span>" +
+    '<span class="suave">' + (informe.actualizado_en
+      ? "datos actualizados el " + escapar(fechaLegible(informe.actualizado_en))
+      : "sin ejecutar todavía") + "</span></li>").join("") + "</ul>";
+}
+$("ir-a-informes-desde-salida").addEventListener("click", () =>
+  mostrarEtapa("informes"));
 function verSalida(salida, modo, focoOrigen) {
   estado.salidaElegida = salida.id;
   $("detalle-salida").hidden = false;
   $("detalle-salida-titulo").textContent = salida.nombre;
+  $("exportar-archivo-nombre").textContent = salida.nombre;
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
   pintarInformeDesdeSalida(salida);
@@ -9914,7 +10168,7 @@ function verSalida(salida, modo, focoOrigen) {
       '<button type="button" class="boton" data-formato="' + formato.id +
       '" data-descargar-archivo="' + base + "/descargar?formato=" +
       formato.id + '" aria-label="Descargar esta salida en ' +
-      escapar(nombreFormatoConExtension(formato)) + '">Descargar ' +
+      escapar(nombreFormatoConExtension(formato)) + '">' +
       etiquetaFormato(formato) + "</button>").join("");
   } else if (estadoSalida.codigo === "sin_ejecutar") {
     mensaje("bloqueo-salida",
@@ -9922,7 +10176,7 @@ function verSalida(salida, modo, focoOrigen) {
       "«3 · Trabajo» para producir el resultado y poder descargarlo o " +
       "guardarlo en una base de datos.", "aviso-msg");
     $("descargas-salida").innerHTML = FORMATOS_DESCARGA.map((formato) =>
-      '<button type="button" class="boton" disabled>Descargar ' +
+      '<button type="button" class="boton" disabled>' +
       etiquetaFormato(formato) + "</button>").join("");
   } else {
     const fecha = estadoSalida.ejecutado_en
@@ -9940,8 +10194,8 @@ function verSalida(salida, modo, focoOrigen) {
       "/descargar?formato=" + formato.id +
       '&confirmar_antiguo=1" aria-label="Descargar el resultado anterior (' +
       escapar(fecha) + ") en " +
-      escapar(nombreFormatoConExtension(formato)) + '">Anterior (' +
-      escapar(fecha) + ") · " + etiquetaFormato(formato) +
+      escapar(nombreFormatoConExtension(formato)) + '">' +
+      etiquetaFormato(formato) + "<span>Anterior (" + escapar(fecha) + ")</span>" +
       "</button>").join("");
   }
   $("boton-guardar-foto").disabled = estadoSalida.codigo === "sin_ejecutar";
@@ -10047,6 +10301,7 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
           ? $("informe-salida-base").value : null,
       });
     $("informe-salida-nombre").value = "";
+    cargarResumenInformesSalida();
     mensajeConIrA("mensaje-informe-salida",
       "Informe añadido al dashboard correctamente. Te quedas en Salida.",
       "informes");

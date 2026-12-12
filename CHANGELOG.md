@@ -5,6 +5,41 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.40] - 2026-12-13
+
+### Añadido
+
+- **La salida se presenta con el nombre de su origen** (punto 9 del
+  testeo de Angel): si no renombraste el nodo Salida, ya no aparece
+  como «Salida 1» sino con el nombre del archivo de donde viene, sin
+  extensión («pedidos noviembre», «clientes_zaragoza»); si viene de
+  una unión de dos o más fuentes, «nombre1 / nombre2 / nombre3» en
+  orden de llegada al flujo y sin duplicados. Si la renombraste, tu
+  nombre manda en todas partes: etapa Salida, lienzo, selector de
+  salida en informes, nombre del archivo al descargar y nombre por
+  defecto de la foto. «Salida N» solo queda si no hay origen conocido.
+  Fuentes que no son archivo (base de datos, web, Sheets, foto,
+  ejemplo): manda su nombre visible (la tabla, el título de la hoja…),
+  al que solo se le quita una extensión de archivo conocida si la
+  lleva. La marca de «nombre puesto por la persona» se guarda
+  (migración 0010): lo existente llamado «Salida N» sin renombrar pasa
+  a nombre de origen y cualquier otro nombre se respeta.
+- **Exportar resumido en un desplegable** (punto 10): junto a «Ver
+  esta salida», un botón «Exportar» con tres opciones —Archivo (cuadro
+  con icono y nombre de cada formato: los 14 de siempre), Foto de los
+  datos y Base de datos (el cuadro de siempre, con probar conexión,
+  vista previa y todo-o-nada)—. Ninguna acción de exportación se
+  pierde; el desplegable se maneja con teclado y Escape devuelve el
+  foco.
+- **Informes en la etapa Salida** (punto 11): el espacio liberado deja
+  ahí la sección «Informes» con el resumen de los informes del
+  proyecto (nombre, salida de la que viene y última actualización de
+  sus datos si existe), estado vacío en llano si no hay ninguno y
+  botón opcional «Ir a Informes», sin redirección automática. Crear un
+  informe desde Salida sigue donde estaba. La estructura queda
+  preparada para que el banco de construcción de resultados se añada
+  debajo de las salidas sin duplicar esta sección.
+
 ## [0.10.39] - 2026-12-12
 
 ### Corregido

@@ -219,6 +219,9 @@ tabla_nodos = TablaSql(
         index=True,
     ),
     Column("nombre", String, nullable=False),
+    # 0.10.40: si la persona puso el nombre o es el «Salida N» por
+    # defecto (entonces la salida se presenta con su origen).
+    Column("nombre_propio", Integer, nullable=False, server_default="0"),
     Column("parametros_json", Text, nullable=False),
     Column("x", Float, nullable=False),
     Column("y", Float, nullable=False),
@@ -275,6 +278,7 @@ tabla_salidas = TablaSql(
     # nodos y la salida (con su esquema guardado) debe sobrevivir a eso.
     Column("nodo_id", String, nullable=False, index=True),
     Column("nombre", String, nullable=False),
+    Column("nombre_propio", Integer, nullable=False, server_default="0"),
     Column("esquema_json", Text, nullable=False),
     Column("orden", Integer, nullable=False),
 )
@@ -562,6 +566,9 @@ def _nodo_de_fila(fila: Any) -> Nodo:
         x=fila.x,
         y=fila.y,
         padre_id=getattr(fila, "padre_id", None),
+        nombre_propio=(
+            bool(fila.nombre_propio) if getattr(fila, "nombre_propio", None) is not None else None
+        ),
     )
 
 
@@ -599,6 +606,9 @@ def _salida_de_fila(fila: Any) -> Salida:
         nodo_id=fila.nodo_id,
         nombre=fila.nombre,
         esquema=_columnas_de_json(fila.esquema_json),
+        nombre_propio=(
+            bool(fila.nombre_propio) if getattr(fila, "nombre_propio", None) is not None else None
+        ),
     )
 
 
@@ -1156,6 +1166,7 @@ class RepositorioSql:
                     "accion": nodo.accion,
                     "fuente_id": nodo.fuente_id,
                     "nombre": nodo.nombre,
+                    "nombre_propio": int(nodo.nombre_propio),
                     "parametros_json": json.dumps(dict(nodo.parametros), ensure_ascii=False),
                     "x": float(nodo.x),
                     "y": float(nodo.y),
@@ -1251,6 +1262,7 @@ class RepositorioSql:
                     "proyecto_id": proyecto_id,
                     "nodo_id": salida.nodo_id,
                     "nombre": salida.nombre,
+                    "nombre_propio": int(salida.nombre_propio),
                     "esquema_json": _columnas_a_json(tuple(salida.esquema)),
                     "orden": orden,
                 }

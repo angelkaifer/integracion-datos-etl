@@ -1121,6 +1121,11 @@ def crear_app(servicio: Any = None) -> FastAPI:
             servicio.exportar_salida_bd(proyecto_id, salida_id, entrada.model_dump())
         )
 
+    @app.get("/api/proyectos/{proyecto_id}/informes/resumen")
+    def resumen_informes(proyecto_id: str) -> Any:
+        """Resumen ligero de informes para la sección de Salida."""
+        return _a_jsonable(servicio.resumen_informes(proyecto_id))
+
     @app.get("/api/proyectos/{proyecto_id}/dashboard")
     def dashboard(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.dashboard(proyecto_id))
