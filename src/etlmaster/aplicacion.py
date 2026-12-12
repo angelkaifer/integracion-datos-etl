@@ -6141,7 +6141,7 @@ class Servicio:
         campos_necesarios = list(informe.agrupar)
         if informe.campo_medida:
             campos_necesarios.append(informe.campo_medida)
-        if informe.medida == "porcentaje" and campo_base:
+        if informe.medida in ("porcentaje", "media_ponderada") and campo_base:
             campos_necesarios.append(campo_base)
         faltantes = [campo for campo in campos_necesarios if campo not in tipos_resultado]
         if faltantes:
@@ -6169,7 +6169,7 @@ class Servicio:
                 "o cambia el tipo en «3 · Trabajo» y vuelve a ejecutar."
             )
         if (
-            informe.medida == "porcentaje"
+            informe.medida in ("porcentaje", "media_ponderada")
             and campo_base
             and tipos_resultado.get(campo_base)
             not in ("entero", "numero", "porcentaje", "duracion")
@@ -6497,11 +6497,16 @@ class Servicio:
             "entero",
             "numero",
             "porcentaje",
+            "duracion",
         ):
             verbo = {
                 "sumar": "sumar",
                 "media": "sacar la media de",
                 "mediana": "sacar la mediana de",
+                "percentil_25": "sacar el percentil 25 de",
+                "percentil_75": "sacar el percentil 75 de",
+                "percentil_90": "sacar el percentil 90 de",
+                "media_ponderada": "sacar la media ponderada de",
                 "porcentaje": "calcular el porcentaje de",
                 "porcentaje_total": "calcular el porcentaje de",
             }[medida]
@@ -6511,11 +6516,15 @@ class Servicio:
                 "o cambia su tipo en el lienzo."
             )
         base_final: str | None = None
-        if medida == "porcentaje":
+        if medida in ("porcentaje", "media_ponderada"):
             if not campo_base:
                 raise ValueError(
                     "Elige la columna respecto a la que quieres el "
                     "porcentaje: por ejemplo, coste como % de ventas."
+                    if medida == "porcentaje"
+                    else "Elige la columna que hace de peso en la media "
+                    "ponderada: por ejemplo, precio medio según las "
+                    "unidades vendidas."
                 )
             if campo_base not in esquema:
                 raise ValueError(
@@ -6526,8 +6535,13 @@ class Servicio:
                 raise ValueError(
                     f"«{campo_base}» es de tipo "
                     f"{nombre_visible_tipo(esquema[campo_base])} y no puede "
-                    "ser el denominador del porcentaje. Elige una columna "
-                    "de números o cambia su tipo en el lienzo."
+                    + (
+                        "ser el denominador del porcentaje"
+                        if medida == "porcentaje"
+                        else "hacer de peso en la media ponderada"
+                    )
+                    + ". Elige una columna de números o cambia su tipo "
+                    "en el lienzo."
                 )
             base_final = campo_base
         return salida, nombre_limpio, campos, campo_medida, medida, base_final

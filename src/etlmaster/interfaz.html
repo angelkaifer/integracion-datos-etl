@@ -1480,10 +1480,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <option value="primero">Primer valor</option>
             <option value="ultimo">Último valor</option>
             <option value="mediana">Mediana</option>
+            <option value="percentil_25">Percentil 25 (valor bajo típico)</option>
+            <option value="percentil_75">Percentil 75 (valor alto típico)</option>
+            <option value="percentil_90">Percentil 90 (casi el máximo)</option>
+            <option value="media_ponderada">Media ponderada (según otra columna)</option>
             <option value="porcentaje">Porcentaje de otra columna</option>
             <option value="porcentaje_total">Porcentaje del total</option>
           </select>
-          <p class="ayuda">Sumar, media, mediana y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El porcentaje es, por ejemplo, coste como % de ventas, o qué parte del total suma cada grupo.</p>
+          <p class="ayuda">Sumar, media, mediana, percentiles, media ponderada y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El percentil 25 es el valor bajo el que queda uno de cada cuatro datos y el 90, el que solo supera uno de cada diez. La media ponderada pesa cada valor según otra columna, por ejemplo precio medio según unidades vendidas.</p>
         </div>
         <div class="campo" id="informe-salida-campo-envoltura" hidden>
           <label for="informe-salida-campo">Campo a medir</label>
@@ -1643,10 +1647,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <option value="primero">Primer valor</option>
             <option value="ultimo">Último valor</option>
             <option value="mediana">Mediana</option>
+            <option value="percentil_25">Percentil 25 (valor bajo típico)</option>
+            <option value="percentil_75">Percentil 75 (valor alto típico)</option>
+            <option value="percentil_90">Percentil 90 (casi el máximo)</option>
+            <option value="media_ponderada">Media ponderada (según otra columna)</option>
             <option value="porcentaje">Porcentaje de otra columna</option>
             <option value="porcentaje_total">Porcentaje del total</option>
           </select>
-          <p class="ayuda">Sumar, media, mediana y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El porcentaje es, por ejemplo, coste como % de ventas, o qué parte del total suma cada grupo.</p>
+          <p class="ayuda">Sumar, media, mediana, percentiles, media ponderada y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El percentil 25 es el valor bajo el que queda uno de cada cuatro datos y el 90, el que solo supera uno de cada diez. La media ponderada pesa cada valor según otra columna, por ejemplo precio medio según unidades vendidas.</p>
         </div>
         <div class="campo" id="campo-medida-envoltura" hidden>
           <label for="informe-campo-medida" id="informe-campo-etiqueta">Campo a medir</label>
@@ -6898,7 +6906,12 @@ function pintarEditorMedidas(nodo, zona) {
   const medidas = Array.isArray(nodo.parametros.medidas) && nodo.parametros.medidas.length
     ? nodo.parametros.medidas : [{ campo: "", medida: "contar", nombre: "" }];
   const tiposMedida = [["contar", "Contar filas"], ["sumar", "Sumar"],
-    ["media", "Media"], ["minimo", "Mínimo"], ["maximo", "Máximo"],
+    ["media", "Media"], ["mediana", "Mediana"],
+    ["percentil_25", "Percentil 25 (valor bajo típico)"],
+    ["percentil_75", "Percentil 75 (valor alto típico)"],
+    ["percentil_90", "Percentil 90 (casi el máximo)"],
+    ["media_ponderada", "Media ponderada (según otra columna)"],
+    ["minimo", "Mínimo"], ["maximo", "Máximo"],
     ["distintos", "Valores distintos"],
     ["porcentaje", "Porcentaje de otra columna"],
     ["porcentaje_total", "Porcentaje del total"]];
@@ -6912,12 +6925,16 @@ function pintarEditorMedidas(nodo, zona) {
       (indice + 1) + '">' + tiposMedida.map(([v, etiqueta]) =>
         '<option value="' + v + '"' + (medida.medida === v ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></td>" +
-      '<td><select data-medida-base aria-label="Columna respecto a la que ' +
-      'se calcula el porcentaje ' + (indice + 1) + '"' +
-      (medida.medida === "porcentaje" ? "" : " hidden") + ">" +
+      '<td><select data-medida-base aria-label="' +
+      (medida.medida === "media_ponderada"
+        ? "Columna que hace de peso en la media ponderada "
+        : "Columna respecto a la que se calcula el porcentaje ") +
+      (indice + 1) + '"' +
+      (["porcentaje", "media_ponderada"].includes(medida.medida)
+        ? "" : " hidden") + ">" +
       opcionesColumna(columnas.filter(esColumnaNumerica),
         medida.campo_base || "", false) + "</select>" +
-      (medida.medida === "porcentaje" ? "" :
+      (["porcentaje", "media_ponderada"].includes(medida.medida) ? "" :
         '<span class="suave" data-medida-base-vacio>—</span>') + "</td>" +
       '<td><input type="text" data-medida-nombre aria-label="Nombre del resultado ' +
       (indice + 1) + '" value="' + escapar(medida.nombre || "") +
@@ -6929,7 +6946,11 @@ function pintarEditorMedidas(nodo, zona) {
     '<div class="ayuda">Para contar filas no hace falta elegir campo. ' +
     "«Porcentaje de otra columna» es, por ejemplo, coste como % de " +
     "ventas; «Porcentaje del total», qué parte del total suma cada " +
-    "grupo. Si el denominador suma cero, el porcentaje queda vacío.</div>";
+    "grupo. El percentil 25 es el valor bajo el que queda uno de " +
+    "cada cuatro datos y el 90, el que solo supera uno de cada " +
+    "diez. La media ponderada pesa cada valor según la columna de " +
+    "«Respecto a», por ejemplo precio medio según unidades. Si el " +
+    "denominador o el peso suma cero, el resultado queda vacío.</div>";
   zona.querySelectorAll("[data-medida-tipo]").forEach((selector) =>
     selector.addEventListener("change", () => {
       nodo.parametros.medidas = leerMedidas();
@@ -6951,7 +6972,8 @@ function leerMedidas() {
   return Array.from(document.querySelectorAll("[data-medida]")).map((fila) => ({
     campo: fila.querySelector("[data-medida-campo]").value || null,
     medida: fila.querySelector("[data-medida-tipo]").value,
-    campo_base: fila.querySelector("[data-medida-tipo]").value === "porcentaje"
+    campo_base: ["porcentaje", "media_ponderada"].includes(
+      fila.querySelector("[data-medida-tipo]").value)
       ? (fila.querySelector("[data-medida-base]").value || null) : null,
     nombre: fila.querySelector("[data-medida-nombre]").value.trim(),
   }));
@@ -8699,7 +8721,9 @@ $("detalle-salida-ver").addEventListener("click", (evento) => {
   if (salida) verSalida(salida, "amplio", evento.currentTarget);
 });
 
-const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana", "porcentaje", "porcentaje_total"];
+const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana", "percentil_25",
+  "percentil_75", "percentil_90", "media_ponderada", "porcentaje",
+  "porcentaje_total"];
 function columnasParaMedida(esquema, medida) {
   // Sumar/media/mediana/porcentaje solo numéricas; el resto, cualquiera.
   if (!MEDIDAS_NUMERICAS.includes(medida)) return esquema;
@@ -8727,7 +8751,11 @@ function pintarInformeDesdeSalida(salida) {
   $("informe-salida-campo-envoltura").hidden = medida === "contar";
   pintarOpcionesCampoMedida($("informe-salida-base"), esquema, "porcentaje",
     $("informe-salida-base").value);
-  $("informe-salida-base-envoltura").hidden = medida !== "porcentaje";
+  $("informe-salida-base-envoltura").hidden =
+    !(medida === "porcentaje" || medida === "media_ponderada");
+  document.querySelector('label[for="informe-salida-base"]').textContent =
+    medida === "media_ponderada" ? "Columna que hace de peso"
+      : "Respecto a qué columna";
   mensaje("mensaje-informe-salida", "", "exito");
 }
 $("informe-salida-medida").addEventListener("change", () => {
@@ -8753,7 +8781,8 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
         agrupar,
         medida,
         campo_medida: medida === "contar" ? null : $("informe-salida-campo").value,
-        campo_base: medida === "porcentaje" ? $("informe-salida-base").value : null,
+        campo_base: (medida === "porcentaje" || medida === "media_ponderada")
+          ? $("informe-salida-base").value : null,
       });
     $("informe-salida-nombre").value = "";
     const caja = $("mensaje-informe-salida");
@@ -9173,6 +9202,9 @@ function pintarDashboard() {
         ? "mediana de «" + informe.campo_medida + "» por grupo y valores atípicos, con R"
         : informe.medida === "porcentaje" && informe.campo_base
           ? "«" + informe.campo_medida + "» como % de «" + informe.campo_base + "»"
+          : informe.medida === "media_ponderada" && informe.campo_base
+            ? "media ponderada de «" + informe.campo_medida +
+              "» según «" + informe.campo_base + "»"
           : informe.medida === "porcentaje_total"
             ? "«" + informe.campo_medida + "» como % del total"
             : informe.campo_medida
@@ -9351,7 +9383,11 @@ function pintarCamposInforme(agruparElegidos, campoElegido, baseElegida) {
   pintarOpcionesCampoMedida($("informe-campo-base"), esquema, "porcentaje",
     baseElegida || $("informe-campo-base").value);
   $("campo-base-envoltura").hidden =
-    !(tipo === "informe" && medida === "porcentaje");
+    !(tipo === "informe" &&
+      (medida === "porcentaje" || medida === "media_ponderada"));
+  document.querySelector('label[for="informe-campo-base"]').textContent =
+    medida === "media_ponderada" ? "Columna que hace de peso"
+      : "Respecto a qué columna";
 }
 function reiniciarFormularioInforme() {
   estado.informeEditando = null;
@@ -9428,7 +9464,8 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
         medida,
         campo_medida: tipo === "informe" && medida === "contar"
           ? null : $("informe-campo-medida").value,
-        campo_base: tipo === "informe" && medida === "porcentaje"
+        campo_base: tipo === "informe" &&
+          (medida === "porcentaje" || medida === "media_ponderada")
           ? $("informe-campo-base").value : null,
         tipo,
       });

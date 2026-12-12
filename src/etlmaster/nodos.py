@@ -19,6 +19,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
+from .informes import PERCENTILES, media_ponderada, percentil
 from .tipos import (
     TIPOS,
     Columna,
@@ -1556,10 +1557,12 @@ _CATALOGO: tuple[dict, ...] = (
         "Operaciones",
         "Agrupar y resumir",
         "Agrupa las filas por una o varias columnas y resume cada grupo "
-        "contando, sumando, con la media, el mínimo, el máximo, el "
-        "primero, el último, cuántos valores distintos hay, juntando los "
-        "textos o con el porcentaje de una columna respecto a otra "
-        "(coste como % de ventas) o respecto al total. Las filas con la "
+        "contando, sumando, con la media, la mediana, los percentiles "
+        "25, 75 y 90, la media ponderada según otra columna (precio "
+        "medio según unidades), el mínimo, el máximo, el primero, el "
+        "último, cuántos valores distintos hay, juntando los textos o "
+        "con el porcentaje de una columna respecto a otra (coste como "
+        "% de ventas) o respecto al total. Las filas con la "
         "clave vacía no forman un grupo entre "
         "sí: cada una va por su lado.",
         "Total de importe y pedidos distintos por canal de venta.",
@@ -2218,7 +2221,18 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "filas_a_columnas": ("pivotar", "tabla dinamica", "pivot", "filas a columnas"),
     "tomar_muestra": ("muestra", "probar con pocos", "primeras filas", "tomar una muestra"),
     "duplicar_tabla": ("copiar tabla", "rama", "duplicar"),
-    "agrupar_resumir": ("total por", "sumar por", "resumen", "agrupar", "media por", "distintos"),
+    "agrupar_resumir": (
+        "total por",
+        "sumar por",
+        "resumen",
+        "agrupar",
+        "media por",
+        "distintos",
+        "mediana",
+        "percentil",
+        "media ponderada",
+        "ponderada",
+    ),
     "historico_cambios": (
         "historico",
         "scd2",
@@ -5229,6 +5243,11 @@ _MEDIDAS = (
     "juntar_textos",
     "primero",
     "ultimo",
+    "mediana",
+    "percentil_25",
+    "percentil_75",
+    "percentil_90",
+    "media_ponderada",
     "porcentaje",
     "porcentaje_total",
 )
@@ -5273,14 +5292,24 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
         else:
             _columna_existente(tabla, campo, "campo de la medida")
         campo_base = cruda.get("campo_base") or None
-        if medida == "porcentaje":
+        if medida in ("porcentaje", "media_ponderada"):
             if not campo_base:
                 raise ValueError(
                     "Para el porcentaje hay que elegir la columna "
                     "respecto a la que se calcula: por ejemplo, coste "
                     "como % de ventas."
+                    if medida == "porcentaje"
+                    else "Para la media ponderada hay que elegir la "
+                    "columna que hace de peso: por ejemplo, precio "
+                    "medio según las unidades vendidas."
                 )
-            _columna_existente(tabla, campo_base, "columna respecto a la que se calcula")
+            _columna_existente(
+                tabla,
+                campo_base,
+                "columna respecto a la que se calcula"
+                if medida == "porcentaje"
+                else "columna que hace de peso",
+            )
         else:
             campo_base = None
         nombre_crudo = cruda.get("nombre")
@@ -5337,6 +5366,15 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     )
     lista_avisos: list[str] = []
     for medida in medidas:
+        if medida["medida"] == "media_ponderada":
+            vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
+            if vacios:
+                lista_avisos.append(
+                    f"En {vacios} {'grupo' if vacios == 1 else 'grupos'} "
+                    f"«{medida.get('campo_base')}» suma cero o no tiene "
+                    "valores, así que la media ponderada no se puede "
+                    "calcular y queda vacía."
+                )
         if medida["medida"] in ("porcentaje", "porcentaje_total"):
             vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
             if vacios:
@@ -5369,11 +5407,24 @@ def _tipo_medido_resumir(medida: dict, tabla: Tabla) -> str | None:
     campo = medida["campo"]
     if tipo_medida in ("contar", "distintos", "juntar_textos") or not campo:
         return None
-    if tipo_medida in ("sumar", "media") and campo:
+    if tipo_medida in ("sumar", "media", "mediana", "media_ponderada") or (
+        tipo_medida in PERCENTILES
+    ):
         columna = tabla.columna(campo)
         if columna is not None and columna.tipo == "duracion":
             return "duracion"
-    if tipo_medida in ("sumar", "media", "porcentaje", "porcentaje_total"):
+    if (
+        tipo_medida
+        in (
+            "sumar",
+            "media",
+            "mediana",
+            "media_ponderada",
+            "porcentaje",
+            "porcentaje_total",
+        )
+        or tipo_medida in PERCENTILES
+    ):
         return "numero"
     columna = tabla.columna(campo)
     tipo_campo = columna.tipo if columna is not None else "texto"
@@ -5413,7 +5464,7 @@ def _validar_medida_resumir(medida: dict, tabla: Tabla, grupos: list[list[dict]]
             malos.append(valor)
     if malos:
         raise error_valores_que_no_encajan(campo, malos, tipo)
-    if medida["medida"] == "porcentaje" and medida.get("campo_base"):
+    if medida["medida"] in ("porcentaje", "media_ponderada") and medida.get("campo_base"):
         base = medida["campo_base"]
         malos_base: list[Valor] = []
         for valor in [f.get(base) for f in tabla.filas if not es_vacio(f.get(base))]:
@@ -5423,6 +5474,9 @@ def _validar_medida_resumir(medida: dict, tabla: Tabla, grupos: list[list[dict]]
                 malos_base.append(valor)
         if malos_base:
             raise error_valores_que_no_encajan(base, malos_base, "numero")
+        if medida["medida"] == "media_ponderada":
+            # Peso negativo: error en llano antes de calcular nada.
+            media_ponderada(_pares_ponderados_resumir(medida, list(tabla.filas), tabla))
 
 
 def _tipo_medida(tabla: Tabla, medida: dict) -> str:
@@ -5442,6 +5496,11 @@ def _tipo_medida(tabla: Tabla, medida: dict) -> str:
             in (
                 "sumar",
                 "media",
+                "mediana",
+                "percentil_25",
+                "percentil_75",
+                "percentil_90",
+                "media_ponderada",
                 "minimo",
                 "maximo",
                 "primero",
@@ -5449,11 +5508,43 @@ def _tipo_medida(tabla: Tabla, medida: dict) -> str:
             )
         ):
             return "duracion"
+    if medida["campo"] and medida["medida"] in (
+        "media",
+        "mediana",
+        "percentil_25",
+        "percentil_75",
+        "percentil_90",
+        "media_ponderada",
+    ):
+        columna = tabla.columna(medida["campo"])
+        if columna is not None and columna.tipo == "porcentaje":
+            return "porcentaje"
     if medida["medida"] in ("minimo", "maximo", "primero", "ultimo") and medida["campo"]:
         columna = tabla.columna(medida["campo"])
         if columna is not None and columna.tipo not in ("entero", "numero"):
             return columna.tipo
     return "numero"
+
+
+def _pares_ponderados_resumir(
+    medida: dict, filas: list[dict], tabla: Tabla
+) -> list[tuple[int | float, int | float]]:
+    """Pares (valor, peso) con ambos presentes; vacío no entra."""
+    campo = medida["campo"]
+    base = medida["campo_base"]
+    columna = tabla.columna(campo) if campo else None
+    pares: list[tuple[int | float, int | float]] = []
+    for fila in filas:
+        if es_vacio(fila.get(campo)) or es_vacio(fila.get(base)):
+            continue
+        valor = convertir(
+            fila.get(campo),
+            "duracion" if columna is not None and columna.tipo == "duracion" else "porcentaje",
+        )
+        peso = convertir(fila.get(base), "porcentaje")
+        assert isinstance(valor, int | float) and isinstance(peso, int | float)
+        pares.append((valor, peso))
+    return pares
 
 
 def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
@@ -5520,6 +5611,21 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             numeros.append(convertido_suma)
         return sum(numeros) if numeros else None
 
+    if tipo_medida == "media_ponderada":
+        return media_ponderada(_pares_ponderados_resumir(medida, filas, tabla))
+    if tipo_medida == "mediana" or tipo_medida in PERCENTILES:
+        columna = tabla.columna(campo) if campo else None
+        numeros: list[int | float] = []
+        for valor in valores:
+            convertido = convertir(
+                valor,
+                "duracion" if columna is not None and columna.tipo == "duracion" else "porcentaje",
+            )
+            assert isinstance(convertido, int | float)
+            numeros.append(convertido)
+        if tipo_medida == "mediana":
+            return percentil(numeros, 50)
+        return percentil(numeros, PERCENTILES[tipo_medida])
     total = _suma(filas, campo)
     if total is None:
         return None

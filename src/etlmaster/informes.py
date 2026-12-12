@@ -27,10 +27,28 @@ MEDIDAS_INFORME = (
     "primero",
     "ultimo",
     "mediana",
+    "percentil_25",
+    "percentil_75",
+    "percentil_90",
+    "media_ponderada",
     "porcentaje",
     "porcentaje_total",
 )
-MEDIDAS_NUMERICAS = ("sumar", "media", "mediana", "porcentaje", "porcentaje_total")
+MEDIDAS_NUMERICAS = (
+    "sumar",
+    "media",
+    "mediana",
+    "percentil_25",
+    "percentil_75",
+    "percentil_90",
+    "media_ponderada",
+    "porcentaje",
+    "porcentaje_total",
+)
+# Percentil de cada medida percentil_*: el valor bajo el que queda ese
+# porcentaje de los datos (percentil 25: uno de cada cuatro queda por
+# debajo; percentil 90: solo uno de cada diez lo supera).
+PERCENTILES = {"percentil_25": 25, "percentil_75": 75, "percentil_90": 90}
 # Medidas cuyo resultado es un porcentaje (puntos porcentuales).
 MEDIDAS_PORCENTAJE = ("porcentaje", "porcentaje_total")
 NOMBRES_MEDIDA = {
@@ -43,6 +61,10 @@ NOMBRES_MEDIDA = {
     "primero": "Primer valor",
     "ultimo": "Último valor",
     "mediana": "Mediana",
+    "percentil_25": "Percentil 25 (valor bajo típico)",
+    "percentil_75": "Percentil 75 (valor alto típico)",
+    "percentil_90": "Percentil 90 (casi el máximo)",
+    "media_ponderada": "Media ponderada (según otra columna)",
     "porcentaje": "Porcentaje de otra columna",
     "porcentaje_total": "Porcentaje del total",
 }
@@ -56,6 +78,10 @@ _NOMBRE_COLUMNA = {
     "primero": "primer valor de {campo}",
     "ultimo": "último valor de {campo}",
     "mediana": "mediana de {campo}",
+    "percentil_25": "percentil 25 de {campo}",
+    "percentil_75": "percentil 75 de {campo}",
+    "percentil_90": "percentil 90 de {campo}",
+    "media_ponderada": "media ponderada de {campo} según {base}",
     "porcentaje": "{campo} como % de {base}",
     "porcentaje_total": "{campo} (% del total)",
 }
@@ -86,6 +112,11 @@ def nombre_columna_medida(
         raise ValueError(
             "Elige la columna respecto a la que quieres el porcentaje: "
             "por ejemplo, coste como % de ventas."
+        )
+    if medida == "media_ponderada" and not campo_base:
+        raise ValueError(
+            "Elige la columna que hace de peso en la media ponderada: "
+            "por ejemplo, precio medio según las unidades vendidas."
         )
     return _NOMBRE_COLUMNA[medida].format(campo=campo_medida, base=campo_base)
 
@@ -210,6 +241,67 @@ def _porcentaje(numerador: float, denominador: float) -> int | float | None:
     return _normalizar_numero(numerador / denominador * 100)
 
 
+def percentil(numeros: list[int | float], porcentaje: int) -> int | float | None:
+    """Percentil con interpolación lineal (como Excel PERCENTILE.INC).
+
+    El percentil 50 coincide con la mediana. Sin valores devuelve
+    ``None``: vacío, nunca un cero inventado.
+    """
+    if not numeros:
+        return None
+    ordenados = sorted(numeros)
+    if len(ordenados) == 1:
+        return _normalizar_numero(ordenados[0])
+    rango = porcentaje / 100 * (len(ordenados) - 1)
+    bajo = math.floor(rango)
+    alto = math.ceil(rango)
+    if bajo == alto:
+        return _normalizar_numero(ordenados[int(rango)])
+    fraccion = rango - bajo
+    return _normalizar_numero(ordenados[bajo] + (ordenados[alto] - ordenados[bajo]) * fraccion)
+
+
+def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float | None:
+    """Media de valores pesados por su peso; ``None`` si no pesa nada.
+
+    Los pares con peso cero no aportan. Un peso negativo no tiene
+    sentido como peso (unidades, metros, horas) y bloquea en llano
+    en vez de dar una media rara en silencio.
+
+    Raises:
+        ValueError: si algún peso es negativo.
+    """
+    if any(peso < 0 for _valor, peso in pares):
+        raise ValueError(
+            "La columna de peso tiene valores negativos y no puede "
+            "hacer de peso en la media ponderada. Revisa esa columna "
+            "o elige otra."
+        )
+    peso_total = sum(peso for _valor, peso in pares)
+    if not peso_total:
+        return None
+    return _normalizar_numero(sum(valor * peso for valor, peso in pares) / peso_total)
+
+
+def _pares_ponderados(
+    filas: list[dict], campo: str, campo_peso: str, tipo_campo: str
+) -> list[tuple[int | float, int | float]]:
+    """Pares (valor, peso) con ambos presentes; vacío no entra.
+
+    Una fila sin valor o sin peso no puede pesar en la media: queda
+    fuera, igual que los vacíos en el resto de medidas.
+    """
+    pares: list[tuple[int | float, int | float]] = []
+    for fila in filas:
+        if es_vacio(fila.get(campo)) or es_vacio(fila.get(campo_peso)):
+            continue
+        valor = convertir(fila.get(campo), "duracion" if tipo_campo == "duracion" else "porcentaje")
+        peso = convertir(fila.get(campo_peso), "porcentaje")
+        assert isinstance(valor, int | float) and isinstance(peso, int | float)
+        pares.append((valor, peso))
+    return pares
+
+
 def _calcular_grupo(
     filas: list[dict],
     medida: str,
@@ -237,6 +329,9 @@ def _calcular_grupo(
     if medida in ("minimo", "maximo"):
         return _minimo_maximo(filas, campo_medida, tipo_campo, medida)
 
+    if medida == "media_ponderada":
+        assert campo_base is not None
+        return media_ponderada(_pares_ponderados(filas, campo_medida, campo_base, tipo_campo))
     numeros = _numeros(filas, campo_medida, tipo_campo)
     if medida == "porcentaje":
         assert campo_base is not None
@@ -254,6 +349,8 @@ def _calcular_grupo(
         return None
     if medida == "media":
         return _normalizar_numero(sum(numeros) / len(numeros))
+    if medida in PERCENTILES:
+        return percentil(numeros, PERCENTILES[medida])
     return _normalizar_numero(float(median(numeros)))
 
 
@@ -309,10 +406,15 @@ def _validar_valores_medida(
         # Numéricas y porcentaje: «28,5 %» vale sus puntos; el error
         # habla de número, que es el tipo de la columna medida.
         _numeros(list(tabla.filas), campo_medida, tipo_campo)
-        if medida == "porcentaje" and campo_base is not None:
-            # La columna denominador también bloquea si trae un valor
-            # que no es número: sin obviarlo en el porcentaje.
+        if medida in ("porcentaje", "media_ponderada") and campo_base is not None:
+            # La columna denominador/peso también bloquea si trae un
+            # valor que no es número: sin obviarlo en el cálculo.
             _numeros(list(tabla.filas), campo_base)
+            if medida == "media_ponderada":
+                # Peso negativo: error en llano antes de calcular nada.
+                media_ponderada(
+                    _pares_ponderados(list(tabla.filas), campo_medida, campo_base, tipo_campo)
+                )
 
 
 def _tipo_columna_medida(medida: str, tipo_campo: str) -> str:
@@ -322,11 +424,21 @@ def _tipo_columna_medida(medida: str, tipo_campo: str) -> str:
     if medida in MEDIDAS_PORCENTAJE:
         return "porcentaje"
     if medida in MEDIDAS_NUMERICAS:
-        return (
-            "duracion"
-            if tipo_campo == "duracion" and medida in ("sumar", "media", "mediana")
-            else "numero"
-        )
+        # La media/mediana/percentil/ponderada de duraciones es una
+        # duración y la de porcentajes, un porcentaje; sumar duraciones
+        # también. Sumar porcentajes no: eso es puntos, un número.
+        if tipo_campo == "duracion" and medida != "porcentaje_total":
+            return "duracion"
+        if tipo_campo == "porcentaje" and medida in (
+            "media",
+            "mediana",
+            "percentil_25",
+            "percentil_75",
+            "percentil_90",
+            "media_ponderada",
+        ):
+            return "porcentaje"
+        return "numero"
     return tipo_campo
 
 
@@ -352,9 +464,11 @@ def calcular_informe(
 
     Returns:
         Tupla ``(tabla_informe, avisos, total)``. ``total`` se calcula al
-        contar o sumar (sumando los grupos) y en porcentaje (el
-        porcentaje general, no la suma de porcentajes); en el resto es
-        ``None``. Un grupo cuyo denominador suma cero o no tiene
+        contar o sumar (sumando los grupos), en porcentaje (el
+        porcentaje general, no la suma de porcentajes) y en media,
+        mediana, percentiles y media ponderada (recalculado sobre
+        todas las filas, nunca promediando los grupos); en el resto es
+        ``None``. Un grupo cuyo denominador o peso suma cero o no tiene
         valores queda vacío, con aviso, sin cifra engañosa.
 
     Raises:
@@ -375,7 +489,7 @@ def calcular_informe(
         if columna_campo is None:
             raise ValueError(f"El campo «{campo_medida}» no está en la salida.")
         tipo_campo = columna_campo.tipo
-    if medida == "porcentaje":
+    if medida in ("porcentaje", "media_ponderada"):
         assert campo_base is not None  # lo exige nombre_columna_medida
         if tabla.columna(campo_base) is None:
             raise ValueError(f"El campo «{campo_base}» no está en la salida.")
@@ -395,12 +509,15 @@ def calcular_informe(
     filas: list[dict] = []
     desbordados = 0
     sin_denominador = 0
+    sin_peso = 0
     for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
         valor = _calcular_grupo(
             grupos[clave], medida, campo_medida, tipo_campo, campo_base, denominador_total
         )
         if medida in MEDIDAS_PORCENTAJE and valor is None:
             sin_denominador += 1
+        if medida == "media_ponderada" and valor is None:
+            sin_peso += 1
         if isinstance(valor, float) and not math.isfinite(valor):
             # Desborda a infinito: vacío con aviso, no un hueco silencioso.
             valor = None
@@ -425,6 +542,12 @@ def calcular_informe(
             f"«{base_nombre}» suma cero o no tiene valores, así que el "
             "porcentaje no se puede calcular y queda vacío."
         )
+    if sin_peso:
+        lista_avisos.append(
+            f"En {sin_peso} {'grupo' if sin_peso == 1 else 'grupos'} "
+            f"«{campo_base}» suma cero o no tiene valores, así que la "
+            "media ponderada no se puede calcular y queda vacía."
+        )
     avisos = tuple(lista_avisos)
     total: int | float | None = None
     if medida in ("contar", "sumar"):
@@ -437,6 +560,11 @@ def calcular_informe(
         total = _porcentaje(numerador, denominador) if numerador or denominador else None
     elif medida == "porcentaje_total":
         total = _porcentaje(denominador_total or 0, denominador_total or 0)
+    elif medida in ("media", "mediana", "media_ponderada") or medida in PERCENTILES:
+        # El total general se recalcula sobre todas las filas, nunca
+        # promediando los grupos (un grupo grande pesa más que uno
+        # pequeño, y la mediana general no es la media de medianas).
+        total = _calcular_grupo(list(tabla.filas), medida, campo_medida, tipo_campo, campo_base)
     if isinstance(total, float) and not math.isfinite(total):
         total = None
     return Tabla(columnas, filas), avisos, total

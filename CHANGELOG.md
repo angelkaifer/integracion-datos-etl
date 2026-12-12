@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.14] - 2026-12-12
+
+### Añadido
+
+- **Mediana en «Agrupar/resumir», percentiles y media ponderada.**
+  El paso de agrupar gana la mediana que ya tenían los informes, y
+  ambos sitios ganan «Percentil 25 (valor bajo típico)», «Percentil
+  75 (valor alto típico)», «Percentil 90 (casi el máximo)» y «Media
+  ponderada (según otra columna)»: precio medio según unidades,
+  nota media según créditos. El percentil usa interpolación lineal
+  (como Excel PERCENTILE.INC; de 1 a 10, el 25 da 3,25 y el 90 da
+  9,1) y el 50 coincide con la mediana. En la ponderada, la fila
+  sin valor o sin peso no entra; si el peso suma cero en un grupo,
+  queda vacío con aviso, nunca un cero engañoso, y un peso negativo
+  bloquea con error en llano. El resultado conserva el tipo: el
+  percentil de duraciones es una duración y la media ponderada de
+  porcentajes, un porcentaje. En informes, el total general de
+  media, mediana, percentiles y ponderada se recalcula sobre todas
+  las filas, nunca promediando los grupos.
+
 ## [0.10.13] - 2026-12-12
 
 ### Añadido

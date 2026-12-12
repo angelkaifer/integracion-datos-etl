@@ -101,6 +101,10 @@ MEDIDAS_INFORME = (
     "primero",
     "ultimo",
     "mediana",
+    "percentil_25",
+    "percentil_75",
+    "percentil_90",
+    "media_ponderada",
     "porcentaje",
     "porcentaje_total",
 )

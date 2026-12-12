@@ -111,13 +111,13 @@ def _valores(tabla: Tabla) -> dict[str, object]:
     [
         ("contar", None, {"tienda": 3, "web": 3}, 6),
         ("sumar", "importe", {"tienda": 5, "web": 60}, 65),
-        ("media", "importe", {"tienda": 5, "web": 20}, None),
+        ("media", "importe", {"tienda": 5, "web": 20}, 16.25),
         ("minimo", "importe", {"tienda": 5, "web": 10}, None),
         ("maximo", "importe", {"tienda": 5, "web": 30}, None),
         ("distintos", "cliente", {"tienda": 2, "web": 2}, None),
         ("primero", "cliente", {"tienda": "c3", "web": "c1"}, None),
         ("ultimo", "cliente", {"tienda": "c4", "web": "c1"}, None),
-        ("mediana", "importe", {"tienda": 5, "web": 20}, None),
+        ("mediana", "importe", {"tienda": 5, "web": 20}, 15),
     ],
 )
 def test_nueve_medidas_calculadas_a_mano(medida, campo, esperado, total):
