@@ -15,7 +15,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
@@ -1741,6 +1741,99 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "repartir_total",
+        "Operaciones",
+        "Repartir un total",
+        "Reparte un importe total entre las filas según el peso de "
+        "cada una (prorrateo): por ejemplo, el coste común del mes "
+        "entre centros según sus metros, o un descuento global entre "
+        "líneas según su importe. El total puede ser un importe fijo "
+        "que escribes, o venir en una columna (el total de cada "
+        "grupo, repetido en sus filas: así cada grupo reparte el "
+        "suyo; si el total está en otra tabla, tráelo antes con "
+        "«Buscar en otra tabla»). Añade «parte del total», su "
+        "porcentaje y «cómo se ha repartido» en llano. El reparto "
+        "cuadra al céntimo: las partes suman exactamente el total, "
+        "con el ajuste de un céntimo en las filas a las que más les "
+        "faltaba para redondear, dicho en su explicación. Peso cero "
+        "recibe cero; peso vacío, negativo o que no es número va a "
+        "la salida de error con su motivo y no entra en el reparto. "
+        "Si los pesos de un grupo suman cero y el total no es cero, "
+        "no hay forma de repartir: esas filas van a error con el "
+        "motivo, nunca se inventa un reparto a partes iguales.",
+        "Repartir 100,00 entre tres filas con el mismo peso: 33,34, 33,33 y 33,33.",
+        "÷",
+        1,
+        [
+            _parametro(
+                "columnas_grupo",
+                "Repartir por separado para cada valor de…",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Por ejemplo el centro o el mes: "
+                "cada grupo reparte su propio total entre sus filas "
+                "y un peso de un grupo nunca cuenta en otro. Vacío: "
+                "todas las filas reparten el mismo total.",
+            ),
+            _parametro(
+                "columna_peso",
+                "Peso de cada fila",
+                "columna",
+                tipos_columna=["numero", "entero", "porcentaje", "duracion"],
+                ayuda="Según qué se reparte: metros, horas, ventas, "
+                "importe de la línea… Quien tenga el doble de peso "
+                "recibe el doble de parte.",
+            ),
+            _parametro(
+                "origen_total",
+                "De dónde sale el total a repartir",
+                "seleccion",
+                opciones=_opciones(
+                    ("fijo", "un importe fijo que escribo"),
+                    ("columna", "una columna con el total de cada grupo"),
+                ),
+                por_defecto="fijo",
+                ayuda="Fijo: el mismo total para todas las filas (o "
+                "para cada grupo, si agrupas). Columna: cada grupo "
+                "reparte el total que traiga en esa columna, "
+                "repetido en sus filas; si dentro de un grupo hay "
+                "totales distintos, es un conflicto y esas filas van "
+                "a error con el motivo.",
+            ),
+            _parametro(
+                "total_fijo",
+                "Importe total a repartir",
+                "texto",
+                opcional=True,
+                ayuda="Solo si el total es fijo. Por ejemplo 100, "
+                "1.234,56 o -250,00 para repartir un abono. Se "
+                "reparte al céntimo: si trae más decimales, se "
+                "redondea al céntimo y el aviso lo dice.",
+            ),
+            _parametro(
+                "columna_total",
+                "Columna con el total de cada grupo",
+                "columna",
+                tipos_columna=["numero", "entero"],
+                opcional=True,
+                etiqueta_vacia="Sin columna de total: uso el importe fijo",
+                ayuda="Solo si el total viene en una columna. Debe "
+                "traer el mismo total en todas las filas del grupo "
+                "(por ejemplo, traído con «Buscar en otra tabla» "
+                "desde la tabla de centros).",
+            ),
+            _parametro(
+                "nombre_parte",
+                "Nombre de la columna con la parte",
+                "texto",
+                por_defecto="parte del total",
+                ayuda="Por ejemplo «coste repartido». A su lado "
+                "salen también su porcentaje y la explicación del "
+                "reparto fila a fila.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -1947,6 +2040,7 @@ _SUBGRUPOS: dict[str, str] = {
     "agrupar_resumir": "Resumir",
     "historico_cambios": "Resumir",
     "detectar_solapes": "Resumir",
+    "repartir_total": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2145,6 +2239,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "conflictos de horario",
         "intervalos",
         "overlap",
+    ),
+    "repartir_total": (
+        "prorrateo",
+        "prorratear",
+        "repartir",
+        "reparto proporcional",
+        "repartir un coste",
+        "coste comun",
+        "segun el peso",
+        "proporcional",
+        "asignar coste",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -7947,6 +8052,337 @@ def _detectar_solapes(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
     )
 
 
+def _decimal_llano(valor: object, papel: str) -> Decimal:
+    """Número escrito por el usuario («1.234,56») como Decimal exacto."""
+    if isinstance(valor, bool) or valor is None or (isinstance(valor, str) and not valor.strip()):
+        raise ValueError(f"Escribe {papel}, por ejemplo 1.234,56.")
+    try:
+        convertido = convertir(valor, "numero")  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ValueError(f"«{valor}» no es un importe válido para {papel}.") from exc
+    assert isinstance(convertido, int | float)
+    return Decimal(str(convertido))
+
+
+def _peso_decimal(valor: object, tipo: str) -> Decimal:
+    """Peso de una fila como Decimal; la duración cuenta en minutos."""
+    convertido = convertir(valor, "duracion" if tipo == "duracion" else "numero")  # type: ignore[arg-type]
+    assert isinstance(convertido, int | float)
+    return Decimal(str(convertido))
+
+
+def _numero_sin_ceros(cantidad: Decimal) -> str:
+    """Decimal en llano sin ceros de más: «1.234,5», «3»."""
+    texto = format(cantidad.normalize(), "f")
+    entero, _, decimales = texto.partition(".")
+    signo = "-" if entero.startswith("-") else ""
+    entero = entero.lstrip("-")
+    agrupado = f"{int(entero):,}".replace(",", ".") if entero else "0"
+    return f"{signo}{agrupado}" + (f",{decimales}" if decimales else "")
+
+
+def _repartir_total(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Repartir un total»: prorrateo proporcional exacto al céntimo.
+
+    Cada grupo (o toda la tabla) reparte su total según el peso de
+    cada fila. Método del mayor resto, determinista: cada parte se
+    trunca al céntimo y los céntimos que faltan van, de uno en uno, a
+    las filas con mayor resto; en empate, a la de mayor peso y, si
+    sigue el empate, a la primera en el orden de llegada. Así las
+    partes suman exactamente el total, también con total negativo
+    (se reparte el valor absoluto y se aplica el signo). Peso cero
+    recibe cero; peso vacío, negativo o no numérico, grupo vacío y
+    total vacío o en conflicto dentro del grupo van a error con su
+    motivo y no entran en el reparto. Si los pesos suman cero y el
+    total no es cero, el grupo entero va a error: no se inventa un
+    reparto a partes iguales.
+    """
+    tabla = entradas[0]
+    grupos = _lista_columnas(tabla, parametros.get("columnas_grupo"), "columnas de grupo")
+    columna_peso = _columna_existente(tabla, parametros.get("columna_peso"), "columna de peso")
+    peso_nombre = columna_peso.nombre
+    origen = parametros.get("origen_total") or "fijo"
+    if origen not in ("fijo", "columna"):
+        raise ValueError(
+            "Elige de dónde sale el total: un importe fijo o una "
+            "columna con el total de cada grupo."
+        )
+    total_fijo: Decimal | None = None
+    total_nombre: str | None = None
+    if origen == "fijo":
+        total_fijo = _decimal_llano(parametros.get("total_fijo"), "el importe total a repartir")
+    else:
+        total_nombre = _columna_existente(
+            tabla, parametros.get("columna_total"), "columna con el total de cada grupo"
+        ).nombre
+        if total_nombre == peso_nombre:
+            raise ValueError(
+                f"«{total_nombre}» no puede ser a la vez el peso y el "
+                "total: el peso dice cuánto le toca a cada fila y el "
+                "total es lo que se reparte entre todas."
+            )
+    if peso_nombre in grupos or (total_nombre is not None and total_nombre in grupos):
+        raise ValueError(
+            "El peso y el total no pueden ser también grupo: el grupo "
+            "es entre quiénes se reparte (el centro, el mes), no cuánto."
+        )
+    nombre_pedido = parametros.get("nombre_parte")
+    if nombre_pedido is not None and not isinstance(nombre_pedido, str):
+        raise ValueError("El nombre de la columna con la parte debe ser un texto.")
+    usados = set(tabla.nombres())
+    nombre_parte = _nombre_libre((nombre_pedido or "").strip() or "parte del total", usados)
+    usados.add(nombre_parte)
+    nombre_pct = _nombre_libre(f"{nombre_parte} (%)", usados)
+    usados.add(nombre_pct)
+    nombre_explicacion = _nombre_libre("cómo se ha repartido", usados)
+
+    # Primera pasada: filas utilizables agrupadas, resto a error.
+    errores: list[tuple[int, FilaError]] = []
+    # grupo -> [(nº fila, fila, peso, total de su fila o None)]
+    por_grupo: dict[tuple, list[tuple[int, dict, Decimal, Decimal | None]]] = {}
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if grupos and any(es_vacio(fila.get(nombre)) for nombre in grupos):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(n for n in grupos if es_vacio(fila.get(n))),
+                        "El grupo está vacío: sin saber a qué grupo "
+                        "pertenece esta fila no se sabe qué total le toca repartir.",
+                    ),
+                )
+            )
+            continue
+        crudo_peso = fila.get(peso_nombre)
+        if es_vacio(crudo_peso):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (peso_nombre,),
+                        f"El peso está vacío en «{peso_nombre}»: sin "
+                        "peso no se sabe qué parte le toca a esta fila.",
+                    ),
+                )
+            )
+            continue
+        try:
+            peso = _peso_decimal(crudo_peso, columna_peso.tipo)
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (peso_nombre,),
+                        f"«{crudo_peso}» no es un peso válido en "
+                        f"«{peso_nombre}»: el peso debe ser un número "
+                        "(metros, horas, importe…); esa fila no entra en el reparto.",
+                    ),
+                )
+            )
+            continue
+        if peso < 0:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (peso_nombre,),
+                        f"El peso es negativo ({_numero_sin_ceros(peso)}) "
+                        f"en «{peso_nombre}»: un peso negativo no tiene "
+                        "sentido al repartir; revisa si ese valor debería "
+                        "ser positivo o ir en otro grupo.",
+                    ),
+                )
+            )
+            continue
+        total_fila: Decimal | None = None
+        if total_nombre is not None:
+            crudo_total = fila.get(total_nombre)
+            if es_vacio(crudo_total):
+                errores.append(
+                    (
+                        numero,
+                        FilaError(
+                            dict(fila),
+                            (total_nombre,),
+                            f"El total está vacío en «{total_nombre}»: "
+                            "sin el total de su grupo no se sabe qué "
+                            "repartir a esta fila.",
+                        ),
+                    )
+                )
+                continue
+            try:
+                total_fila = _peso_decimal(crudo_total, "numero")
+            except ValueError:
+                errores.append(
+                    (
+                        numero,
+                        FilaError(
+                            dict(fila),
+                            (total_nombre,),
+                            f"«{crudo_total}» no es un total válido en "
+                            f"«{total_nombre}»: el total debe ser un importe.",
+                        ),
+                    )
+                )
+                continue
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in grupos)
+        por_grupo.setdefault(clave, []).append((numero, dict(fila), peso, total_fila))
+
+    avisos: list[str] = []
+    partes: dict[int, tuple[Decimal, Decimal, str]] = {}
+    filas_repartidas = 0
+    ajustes = 0
+    con_peso_cero = 0
+    totales_repartidos: list[Decimal] = []
+    for miembros in por_grupo.values():
+        if total_nombre is not None:
+            distintos = sorted({miembro[3] for miembro in miembros if miembro[3] is not None})
+            if len(distintos) > 1:
+                lista = ", ".join(_dinero_texto(total) for total in distintos)
+                for numero, fila, _peso, _total in miembros:
+                    errores.append(
+                        (
+                            numero,
+                            FilaError(
+                                fila,
+                                (total_nombre,),
+                                f"En este grupo hay totales distintos en "
+                                f"«{total_nombre}» ({lista}): todas las "
+                                "filas del grupo deben traer el mismo "
+                                "total para poder repartirlo; revisa cuál es el bueno.",
+                            ),
+                        )
+                    )
+                continue
+            total = distintos[0] if distintos else Decimal(0)
+        else:
+            assert total_fijo is not None
+            total = total_fijo
+        total_centimos = int((abs(total) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        total_redondeado = Decimal(total_centimos) / 100
+        if total < 0:
+            total_redondeado = -total_redondeado
+        if total_redondeado != total:
+            avisos.append(
+                f"El total {_numero_sin_ceros(total)} se ha redondeado "
+                f"al céntimo ({_dinero_texto(total_redondeado)}) para "
+                "poder repartirlo exacto; las partes suman el total redondeado."
+            )
+        suma_pesos = sum((miembro[2] for miembro in miembros), Decimal(0))
+        if suma_pesos == 0 and total_centimos != 0:
+            for numero, fila, _peso, _total in miembros:
+                errores.append(
+                    (
+                        numero,
+                        FilaError(
+                            fila,
+                            (peso_nombre,),
+                            f"Los pesos de este grupo suman cero y hay "
+                            f"{_dinero_texto(total_redondeado)} que "
+                            "repartir: sin peso en ninguna fila no hay "
+                            "forma de saber qué parte le toca a cada "
+                            "una. Revisa la columna de peso; no se ha "
+                            "repartido a partes iguales por nuestra cuenta.",
+                        ),
+                    )
+                )
+            continue
+        signo = -1 if total < 0 else 1
+        # Mayor resto determinista sobre el valor absoluto en céntimos.
+        calculo: list[tuple[int, dict, Decimal, int, Decimal]] = []
+        for numero, fila, peso, _total in miembros:
+            exacta = Decimal(total_centimos) * peso / suma_pesos if suma_pesos else Decimal(0)
+            base = int(exacta)  # exacta >= 0: truncar es redondear hacia abajo.
+            calculo.append((numero, fila, peso, base, exacta - base))
+        faltan = total_centimos - sum(item[3] for item in calculo)
+        orden_ajuste = sorted(
+            (item for item in calculo if item[2] > 0),
+            key=lambda item: (-item[4], -item[2], item[0]),
+        )
+        con_ajuste = {item[0] for item in orden_ajuste[:faltan]}
+        ajustes += len(con_ajuste)
+        totales_repartidos.append(total_redondeado)
+        for numero, _fila, peso, base, _resto in calculo:
+            centimos = signo * (base + (1 if numero in con_ajuste else 0))
+            parte = Decimal(centimos) / 100
+            porcentaje = peso / suma_pesos * 100 if suma_pesos else Decimal(0)
+            explicacion = (
+                f"peso {_numero_sin_ceros(peso)} de {_numero_sin_ceros(suma_pesos)} "
+                f"({f'{porcentaje:.2f}'.replace('.', ',')} %): le tocan "
+                f"{_dinero_texto(parte)} de {_dinero_texto(total_redondeado)}"
+            )
+            if numero in con_ajuste:
+                explicacion += ", con el ajuste de un céntimo para que la suma cuadre al céntimo"
+            if peso == 0:
+                con_peso_cero += 1
+                explicacion += "; peso cero, parte cero"
+            partes[numero] = (parte, porcentaje, explicacion + ".")
+            filas_repartidas += 1
+
+    if grupos:
+        avisos.insert(
+            0,
+            f"Reparto por grupo: {len(totales_repartidos)} "
+            f"{'grupo' if len(totales_repartidos) == 1 else 'grupos'}, "
+            f"{filas_repartidas} filas según «{peso_nombre}»; en cada "
+            "grupo las partes suman exactamente su total, al céntimo.",
+        )
+    elif totales_repartidos:
+        avisos.insert(
+            0,
+            f"Reparto: {_dinero_texto(totales_repartidos[0])} entre "
+            f"{filas_repartidas} filas según «{peso_nombre}»; las "
+            "partes suman exactamente el total, al céntimo.",
+        )
+    if ajustes:
+        avisos.append(
+            f"Ajuste de un céntimo en {ajustes} "
+            f"{'fila' if ajustes == 1 else 'filas'} (la de mayor resto "
+            "al redondear) para que la suma cuadre al céntimo; viene "
+            "dicho en la explicación de cada una."
+        )
+    if con_peso_cero:
+        avisos.append(
+            f"{con_peso_cero} {'fila' if con_peso_cero == 1 else 'filas'} "
+            "con peso cero recibe cero, como toca."
+            if con_peso_cero == 1
+            else f"{con_peso_cero} filas con peso cero reciben cero, como toca."
+        )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han entrado en el "
+            "reparto, que se ha hecho entre las demás."
+        )
+
+    columnas = tabla.columnas + (
+        Columna(nombre_parte, "numero"),
+        Columna(nombre_pct, "porcentaje"),
+        Columna(nombre_explicacion, "texto"),
+    )
+    filas = []
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if numero not in partes:
+            continue
+        parte, porcentaje, explicacion = partes[numero]
+        nueva = dict(fila)
+        nueva[nombre_parte] = float(parte)
+        nueva[nombre_pct] = float(porcentaje.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
+        nueva[nombre_explicacion] = explicacion
+        filas.append(nueva)
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -8003,6 +8439,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "numerar_filas": _numerar_filas,
     "historico_cambios": _historico_cambios,
     "detectar_solapes": _detectar_solapes,
+    "repartir_total": _repartir_total,
 }
 
 

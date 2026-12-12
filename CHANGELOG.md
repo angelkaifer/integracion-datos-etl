@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.13] - 2026-12-12
+
+### Añadido
+
+- **«Repartir un total» en «Operaciones».** Prorrateo proporcional
+  en llano: reparte un importe total entre las filas según el peso
+  de cada una (coste común entre centros según metros, descuento
+  global entre líneas según importe). El total puede ser un importe
+  fijo escrito (también negativo, para un abono) o venir en una
+  columna con el total de cada grupo repetido en sus filas, para
+  repartir por grupo; si el total está en otra tabla se trae antes
+  con «Buscar en otra tabla». Añade «parte del total», su porcentaje
+  y «cómo se ha repartido» fila a fila. El reparto cuadra al
+  céntimo por el método del mayor resto, determinista: 100,00 entre
+  tres pesos iguales da 33,34, 33,33 y 33,33, y el ajuste de un
+  céntimo viene dicho en la explicación de la fila que lo recibe.
+  Peso cero recibe cero; peso vacío, negativo o no numérico, grupo
+  vacío y total vacío o distinto dentro del grupo van a la salida
+  de error con su motivo y no entran en el reparto. Si los pesos de
+  un grupo suman cero y el total no es cero, el grupo va a error:
+  no se inventa un reparto a partes iguales. Menú de 40 a 41 pasos.
+
 ## [0.10.12] - 2026-12-12
 
 ### Añadido
