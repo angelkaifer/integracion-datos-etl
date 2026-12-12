@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.34)
+## Estado (0.10.35)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -163,7 +163,8 @@ Resumen honesto:
   decisión aún sin tomar.
 - Todavía no incluye programación automática de cargas o ejecuciones:
   su diseño va después de aprobar el flujo. Plantillas por sector
-  (opción C), caja «Repetir pasos por cada…», calendarios de dominio
+  (opción C, 20 en el catálogo con cobertura de los 18 tipos de
+  negocio simulados), caja «Repetir pasos por cada…», calendarios de dominio
   en híbrido por fases (mecanismo genérico editable, sin contenido
   oficial precargado) y recetas/necesidades/organigrama sobre un
   motor común ya están implementados.

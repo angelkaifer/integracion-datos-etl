@@ -118,7 +118,7 @@ def test_catalogo_como_datos_extensible(cliente):
     assert respuesta.status_code == 200, respuesta.text
     plantillas = respuesta.json()
     assert [p["id"] for p in plantillas[:8]] == SECTOR
-    assert len(plantillas) == 11
+    assert len(plantillas) == 20
     for plantilla in plantillas:
         assert plantilla["sector"]
         assert plantilla["ritmo"]

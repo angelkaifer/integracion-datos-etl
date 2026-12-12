@@ -3626,6 +3626,7 @@ class Servicio:
                 "nombre": plantilla["nombre"],
                 "sector": plantilla["sector"],
                 "tipos_negocio": plantilla["tipos_negocio"],
+                "entornos": plantilla["entornos"],
                 "ritmo": plantilla["ritmo"],
                 "para_quien": plantilla["para_quien"],
                 "necesitas": plantilla["necesitas"],

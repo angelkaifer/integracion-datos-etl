@@ -5,6 +5,18 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.35] - 2026-12-12
+
+### Añadido
+
+- **Plantillas para los 18 tipos de negocio simulados.** El catálogo
+  como datos pasa de 11 a 20 plantillas (17 de sector y 3 genéricas):
+  analista de macroempresa, distribuidora, inmobiliaria, fábrica,
+  correduría, energía, cooperativa, municipal y RRHH se suman a las
+  existentes. Cada una declara su entorno simulado, flujo montado,
+  huecos sin datos, guía de tres pasos e informe; el asistente C y
+  Proyectos no cambian.
+
 ## [0.10.34] - 2026-12-12
 
 ### Corregido

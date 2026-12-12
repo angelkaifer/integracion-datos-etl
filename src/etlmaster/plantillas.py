@@ -41,6 +41,7 @@ def _plantilla(**datos):
         "obtienes": "",
         "palabras_clave": [],
         "informe": None,
+        "entornos": [],
     }
     base.update(datos)
     return base
@@ -49,6 +50,7 @@ def _plantilla(**datos):
 _CATALOGO = (
     _plantilla(
         id="conciliar-banco-facturas",
+        entornos=["autonomo", "gestoria"],
         nombre="Conciliar banco con facturas",
         sector="Autónomo y gestoría",
         tipos_negocio=["autónomo", "gestoría", "pyme", "asesoría"],
@@ -116,6 +118,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="resumen-trimestral-autonomo",
+        entornos=["autonomo", "gestoria"],
         nombre="Resumen trimestral del autónomo",
         sector="Autónomo y gestoría",
         tipos_negocio=["autónomo", "gestoría", "asesoría"],
@@ -178,6 +181,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="ventas-stock-tienda",
+        entornos=["tienda"],
         nombre="Ventas y stock de tienda",
         sector="Comercio",
         tipos_negocio=["tienda", "comercio", "retail"],
@@ -274,6 +278,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="pedidos-tienda-online",
+        entornos=["ecommerce"],
         nombre="Pedidos de tienda online",
         sector="Comercio",
         tipos_negocio=["tienda online", "ecommerce", "comercio"],
@@ -336,6 +341,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="informe-mensual-agencia",
+        entornos=["agencia"],
         nombre="Informe mensual de agencia",
         sector="Agencia y marketing",
         tipos_negocio=["agencia", "marketing", "publicidad"],
@@ -415,6 +421,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="food-cost-restaurante",
+        entornos=["restaurante"],
         nombre="Food cost de restaurante",
         sector="Hostelería",
         tipos_negocio=["restaurante", "bar", "hostelería", "cocina"],
@@ -510,6 +517,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="control-economico-obra",
+        entornos=["constructora"],
         nombre="Control económico de obra",
         sector="Construcción",
         tipos_negocio=["constructora", "obra", "reformas"],
@@ -582,6 +590,7 @@ _CATALOGO = (
     ),
     _plantilla(
         id="cobros-impagos",
+        entornos=["clinica", "academia"],
         nombre="Cobros e impagos",
         sector="Academia y clínica",
         tipos_negocio=["academia", "clínica", "escuela", "consulta"],
@@ -633,6 +642,563 @@ _CATALOGO = (
             "agrupar": ["estado del vencimiento"],
             "medida": "sumar",
             "campo_medida": "cuota",
+        },
+    ),
+    _plantilla(
+        id="consolidar-sedes-analista",
+        entornos=["analista"],
+        nombre="Consolidar ventas de varias sedes",
+        sector="Empresa y análisis",
+        tipos_negocio=["analista de datos", "macroempresa", "empresa", "analista"],
+        ritmo="mensual",
+        para_quien="Para consolidar exportaciones de varias sedes en un resumen mensual.",
+        necesitas="Pedidos con sede, fecha e importe.",
+        obtienes="Pedidos e importe por sede y mes.",
+        descripcion=(
+            "Resume pedidos e importe por sede y mes. Espera columnas: sede, fecha, importe."
+        ),
+        que_no_hace="No se conecta a tus sistemas: trabaja con las exportaciones que sueltes.",
+        palabras_clave=["sedes", "consolidar", "analista", "macroempresa", "mensual"],
+        fuentes=[
+            _fuente(
+                "pedidos",
+                "pedidos-sedes.csv",
+                "Suelta aquí tus pedidos — CSV o Excel con sede, fecha e importe. Aún sin cargar",
+                [("sede", "texto"), ("fecha", "fecha"), ("importe", "numero")],
+            )
+        ],
+        pasos=[
+            _paso(
+                "mes",
+                "sacar_parte_fecha",
+                "Sacar el mes",
+                {"columna": "fecha", "parte": "mes_anno", "nueva_columna": "mes"},
+                ["pedidos"],
+            ),
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Resumir por sede y mes",
+                {
+                    "agrupar": ["sede", "mes"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "pedidos"},
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                    ],
+                },
+                ["mes"],
+            ),
+        ],
+        salida={"nombre": "Ventas por sede y mes", "entrada": "resumen"},
+        informe={
+            "nombre": "Importe por sede",
+            "agrupar": ["sede"],
+            "medida": "sumar",
+            "campo_medida": "importe_total",
+        },
+    ),
+    _plantilla(
+        id="descuadres-almacen-distribuidora",
+        entornos=["distribuidora"],
+        nombre="Descuadres de almacén",
+        sector="Distribución y almacén",
+        tipos_negocio=["distribuidora", "almacén", "distribución", "logística"],
+        ritmo="semanal",
+        para_quien="Para cruzar el stock del programa con el recuento de estanterías.",
+        necesitas="Stock del programa + recuento físico por referencia.",
+        obtienes="Diferencia por referencia y qué cuadra o no.",
+        descripcion=(
+            "Cruza por referencia el stock del programa con el contado. "
+            "Espera en programa: referencia, stock_sistema; en recuento: "
+            "referencia, stock_contado."
+        ),
+        que_no_hace="No ajusta tu almacén ni tu programa: señala los descuadres.",
+        palabras_clave=["distribuidora", "almacen", "recuento", "descuadre", "stock"],
+        fuentes=[
+            _fuente(
+                "sistema",
+                "stock-programa.csv",
+                "Suelta aquí el stock del programa — CSV o Excel con "
+                "referencia y stock_sistema. Aún sin cargar",
+                [("referencia", "texto"), ("stock_sistema", "entero")],
+            ),
+            _fuente(
+                "recuento",
+                "recuento.csv",
+                "Suelta aquí tu recuento — CSV o Excel con referencia y "
+                "stock_contado. Aún sin cargar",
+                [("referencia", "texto"), ("stock_contado", "entero")],
+            ),
+        ],
+        pasos=[
+            _paso(
+                "cruce",
+                "buscar_en_otra",
+                "Traer lo contado de cada referencia",
+                {
+                    "clave_principal": "referencia",
+                    "clave_secundaria": "referencia",
+                    "columnas_a_traer": ["stock_contado"],
+                },
+                ["sistema", "recuento"],
+            ),
+            _paso(
+                "diferencia",
+                "calculadora",
+                "Diferencia contado menos programa",
+                {
+                    "nombre_nueva": "diferencia",
+                    "expresion": "[stock_contado] - [stock_sistema]",
+                },
+                ["cruce"],
+            ),
+            _paso(
+                "situacion",
+                "columna_segun_condicion",
+                "Marcar si cuadra",
+                {
+                    "nueva_columna": "situacion",
+                    "reglas": [
+                        {
+                            "columna": "diferencia",
+                            "operador": "igual",
+                            "valor": "0",
+                            "resultado": "cuadra",
+                        }
+                    ],
+                    "valor_defecto": "descuadre",
+                },
+                ["diferencia"],
+            ),
+        ],
+        salida={"nombre": "Descuadres por referencia", "entrada": "situacion"},
+        informe={
+            "nombre": "Referencias por situación",
+            "agrupar": ["situacion"],
+            "medida": "contar",
+            "campo_medida": None,
+        },
+    ),
+    _plantilla(
+        id="leads-portales-inmobiliaria",
+        entornos=["inmobiliaria"],
+        nombre="Leads de portales sin repetidos",
+        sector="Inmobiliaria",
+        tipos_negocio=["inmobiliaria", "agencia inmobiliaria"],
+        ritmo="semanal",
+        para_quien="Para juntar leads de portales sin contar dos veces a la misma persona.",
+        necesitas="Leads con portal, cliente, correo y fecha.",
+        obtienes="Un lead por correo, ordenado por fecha, y conteo por portal.",
+        descripcion=(
+            "Quita repetidos exactos por correo y ordena por fecha. "
+            "Espera columnas: portal, cliente, correo, fecha."
+        ),
+        que_no_hace="No contacta con nadie ni fusiona parecidos: solo repetidos exactos.",
+        palabras_clave=["inmobiliaria", "leads", "portales", "clientes", "demanda"],
+        fuentes=[
+            _fuente(
+                "leads",
+                "leads.csv",
+                "Suelta aquí tus leads — CSV o Excel con portal, cliente, "
+                "correo y fecha. Aún sin cargar",
+                [
+                    ("portal", "texto"),
+                    ("cliente", "texto"),
+                    ("correo", "email"),
+                    ("fecha", "fecha"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "repetidos",
+                "quitar_duplicados",
+                "Quitar repetidos por correo",
+                {"columnas": ["correo"]},
+                ["leads"],
+            ),
+            _paso(
+                "ordenar",
+                "ordenar",
+                "Ordenar por fecha",
+                {"columna": "fecha", "direccion": "ascendente"},
+                ["repetidos"],
+            ),
+        ],
+        salida={"nombre": "Leads sin repetidos", "entrada": "ordenar"},
+        informe={
+            "nombre": "Leads por portal",
+            "agrupar": ["portal"],
+            "medida": "contar",
+            "campo_medida": None,
+        },
+    ),
+    _plantilla(
+        id="produccion-calidad-fabrica",
+        entornos=["fabrica"],
+        nombre="Producción y calidad por orden",
+        sector="Fábrica e industria",
+        tipos_negocio=["fábrica", "industria", "producción"],
+        ritmo="semanal",
+        para_quien="Para ver por orden cuánto se fabricó bien y cuánto se desechó.",
+        necesitas="Partes de turno con orden, piezas buenas y malas.",
+        obtienes="Piezas buenas, malas, total y porcentaje bueno por orden.",
+        descripcion=(
+            "Resume los partes por orden y calcula el porcentaje bueno. "
+            "Espera columnas: orden, turno, piezas_buenas, piezas_malas."
+        ),
+        que_no_hace="No para máquinas ni planifica producción: resume tus partes.",
+        palabras_clave=["fabrica", "produccion", "calidad", "orden", "turno", "piezas"],
+        fuentes=[
+            _fuente(
+                "partes",
+                "partes-turno.csv",
+                "Suelta aquí tus partes de turno — CSV o Excel con orden, "
+                "turno, piezas_buenas y piezas_malas. Aún sin cargar",
+                [
+                    ("orden", "texto"),
+                    ("turno", "texto"),
+                    ("piezas_buenas", "entero"),
+                    ("piezas_malas", "entero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "por_orden",
+                "agrupar_resumir",
+                "Resumir por orden",
+                {
+                    "agrupar": ["orden"],
+                    "medidas": [
+                        {"campo": "piezas_buenas", "medida": "sumar", "nombre": "buenas"},
+                        {"campo": "piezas_malas", "medida": "sumar", "nombre": "malas"},
+                    ],
+                },
+                ["partes"],
+            ),
+            _paso(
+                "total",
+                "calculadora",
+                "Total de piezas",
+                {"nombre_nueva": "total", "expresion": "[buenas] + [malas]"},
+                ["por_orden"],
+            ),
+            _paso(
+                "porcentaje",
+                "calculadora",
+                "Porcentaje de piezas buenas",
+                {
+                    "nombre_nueva": "porcentaje_buenas",
+                    "expresion": "[buenas] / [total] * 100",
+                },
+                ["total"],
+            ),
+        ],
+        salida={"nombre": "Producción por orden", "entrada": "porcentaje"},
+        informe={
+            "nombre": "Piezas buenas por orden",
+            "agrupar": ["orden"],
+            "medida": "sumar",
+            "campo_medida": "buenas",
+        },
+    ),
+    _plantilla(
+        id="renovaciones-correduria",
+        entornos=["correduria"],
+        nombre="Renovaciones de pólizas",
+        sector="Seguros",
+        tipos_negocio=["correduría", "seguros", "corredor de seguros"],
+        ritmo="mensual",
+        para_quien="Para que ninguna renovación se escape por fecha.",
+        necesitas="Pólizas con cliente, ramo, prima, vencimiento y estado.",
+        obtienes="Pólizas no anuladas ordenadas por urgencia de vencimiento.",
+        descripcion=(
+            "Aparta las anuladas y ordena por vencimiento. Espera "
+            "columnas: cliente, ramo, prima, vencimiento, estado "
+            "(en estado, «anulada» para las canceladas)."
+        ),
+        que_no_hace="No renueva ni avisa a clientes: prepara la lista por urgencia.",
+        palabras_clave=["correduria", "seguros", "polizas", "renovaciones", "cartera"],
+        fuentes=[
+            _fuente(
+                "polizas",
+                "polizas.csv",
+                "Suelta aquí tus pólizas — CSV o Excel con cliente, ramo, "
+                "prima, vencimiento y estado. Aún sin cargar",
+                [
+                    ("cliente", "texto"),
+                    ("ramo", "texto"),
+                    ("prima", "numero"),
+                    ("vencimiento", "fecha"),
+                    ("estado", "texto"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "vigentes",
+                "filtrar",
+                "Quedarse con las no anuladas",
+                {"columna": "estado", "operador": "distinto", "valor": "anulada"},
+                ["polizas"],
+            ),
+            _paso(
+                "urgencia",
+                "vencimientos_caducidades",
+                "Ordenar por urgencia de vencimiento",
+                {"columna": "vencimiento"},
+                ["vigentes"],
+            ),
+        ],
+        salida={"nombre": "Renovaciones por urgencia", "entrada": "urgencia"},
+        informe={
+            "nombre": "Prima por estado del vencimiento",
+            "agrupar": ["estado del vencimiento"],
+            "medida": "sumar",
+            "campo_medida": "prima",
+        },
+    ),
+    _plantilla(
+        id="consumo-energia",
+        entornos=["energia"],
+        nombre="Consumo por suministro y mes",
+        sector="Energía",
+        tipos_negocio=["energía", "asesoría energética", "electricidad"],
+        ritmo="mensual",
+        para_quien="Para resumir la curva de carga por suministro sin sumar horas a mano.",
+        necesitas="Lecturas o curva con suministro, fecha y kWh.",
+        obtienes="kWh por suministro y mes.",
+        descripcion=("Suma los kWh por suministro y mes. Espera columnas: suministro, fecha, kwh."),
+        que_no_hace="No factura ni aplica tarifas oficiales: suma tu consumo.",
+        palabras_clave=["energia", "consumo", "kwh", "cups", "curva", "suministro"],
+        fuentes=[
+            _fuente(
+                "lecturas",
+                "curva-consumo.csv",
+                "Suelta aquí tu curva o lecturas — CSV o Excel con "
+                "suministro, fecha y kwh. Aún sin cargar",
+                [("suministro", "texto"), ("fecha", "fecha"), ("kwh", "numero")],
+            )
+        ],
+        pasos=[
+            _paso(
+                "mes",
+                "sacar_parte_fecha",
+                "Sacar el mes",
+                {"columna": "fecha", "parte": "mes_anno", "nueva_columna": "mes"},
+                ["lecturas"],
+            ),
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Consumo por suministro y mes",
+                {
+                    "agrupar": ["suministro", "mes"],
+                    "medidas": [{"campo": "kwh", "medida": "sumar", "nombre": "kwh_total"}],
+                },
+                ["mes"],
+            ),
+        ],
+        salida={"nombre": "Consumo por suministro y mes", "entrada": "resumen"},
+        informe={
+            "nombre": "Consumo por suministro",
+            "agrupar": ["suministro"],
+            "medida": "sumar",
+            "campo_medida": "kwh_total",
+        },
+    ),
+    _plantilla(
+        id="entregas-cooperativa",
+        entornos=["cooperativa"],
+        nombre="Entregas por socio y parcela",
+        sector="Cooperativa y campo",
+        tipos_negocio=["cooperativa", "agrícola", "campo"],
+        ritmo="mensual",
+        para_quien="Para cerrar la campaña por socio sin sumar entregas a mano.",
+        necesitas="Entregas con socio, parcela, kilos e importe.",
+        obtienes="Kilos, importe y precio medio por kilo por socio y parcela.",
+        descripcion=(
+            "Resume entregas por socio y parcela. Espera columnas: socio, parcela, kilos, importe."
+        ),
+        que_no_hace="No liquida ni paga a socios: prepara las cifras de campaña.",
+        palabras_clave=["cooperativa", "socios", "parcela", "entregas", "campana"],
+        fuentes=[
+            _fuente(
+                "entregas",
+                "entregas.csv",
+                "Suelta aquí tus entregas — CSV o Excel con socio, parcela, "
+                "kilos e importe. Aún sin cargar",
+                [
+                    ("socio", "texto"),
+                    ("parcela", "texto"),
+                    ("kilos", "numero"),
+                    ("importe", "numero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Resumir por socio y parcela",
+                {
+                    "agrupar": ["socio", "parcela"],
+                    "medidas": [
+                        {"campo": "kilos", "medida": "sumar", "nombre": "kilos_total"},
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                    ],
+                },
+                ["entregas"],
+            ),
+            _paso(
+                "precio",
+                "calculadora",
+                "Precio medio por kilo",
+                {
+                    "nombre_nueva": "precio_por_kilo",
+                    "expresion": "[importe_total] / [kilos_total]",
+                },
+                ["resumen"],
+            ),
+        ],
+        salida={"nombre": "Entregas por socio y parcela", "entrada": "precio"},
+        informe={
+            "nombre": "Kilos por socio",
+            "agrupar": ["socio"],
+            "medida": "sumar",
+            "campo_medida": "kilos_total",
+        },
+    ),
+    _plantilla(
+        id="ejecucion-presupuestaria-municipal",
+        entornos=["municipal"],
+        nombre="Ejecución presupuestaria por capítulo",
+        sector="Administración y municipal",
+        tipos_negocio=["municipal", "ayuntamiento", "administración"],
+        ritmo="trimestral",
+        para_quien="Para publicar la ejecución por capítulo con lo pendiente a la vista.",
+        necesitas="Partidas con capítulo, crédito y obligaciones.",
+        obtienes="Crédito, obligaciones, pendiente y porcentaje ejecutado por capítulo.",
+        descripcion=(
+            "Resume por capítulo y calcula lo pendiente. Espera columnas: "
+            "capitulo, partida, credito, obligaciones."
+        ),
+        que_no_hace="No certifica la contabilidad oficial: prepara la foto para revisarla.",
+        palabras_clave=["municipal", "ayuntamiento", "presupuesto", "ejecucion", "transparencia"],
+        fuentes=[
+            _fuente(
+                "partidas",
+                "ejecucion.csv",
+                "Suelta aquí tu ejecución — CSV o Excel con capitulo, "
+                "partida, credito y obligaciones. Aún sin cargar",
+                [
+                    ("capitulo", "texto"),
+                    ("partida", "texto"),
+                    ("credito", "numero"),
+                    ("obligaciones", "numero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "por_capitulo",
+                "agrupar_resumir",
+                "Resumir por capítulo",
+                {
+                    "agrupar": ["capitulo"],
+                    "medidas": [
+                        {"campo": "credito", "medida": "sumar", "nombre": "credito_total"},
+                        {
+                            "campo": "obligaciones",
+                            "medida": "sumar",
+                            "nombre": "obligaciones_total",
+                        },
+                    ],
+                },
+                ["partidas"],
+            ),
+            _paso(
+                "pendiente",
+                "calculadora",
+                "Pendiente por capítulo",
+                {
+                    "nombre_nueva": "pendiente",
+                    "expresion": "[credito_total] - [obligaciones_total]",
+                },
+                ["por_capitulo"],
+            ),
+            _paso(
+                "ejecutado",
+                "calculadora",
+                "Porcentaje ejecutado",
+                {
+                    "nombre_nueva": "porcentaje_ejecutado",
+                    "expresion": "[obligaciones_total] / [credito_total] * 100",
+                },
+                ["pendiente"],
+            ),
+        ],
+        salida={"nombre": "Ejecución por capítulo", "entrada": "ejecutado"},
+        informe={
+            "nombre": "Crédito por capítulo",
+            "agrupar": ["capitulo"],
+            "medida": "sumar",
+            "campo_medida": "credito_total",
+        },
+    ),
+    _plantilla(
+        id="horas-rrhh",
+        entornos=["rrhh"],
+        nombre="Horas por empleado y centro",
+        sector="Recursos humanos",
+        tipos_negocio=["rrhh", "recursos humanos", "personal"],
+        ritmo="mensual",
+        para_quien="Para preparar la prenómina con horas por persona y centro.",
+        necesitas="Fichajes o jornadas con empleado, centro, fecha y horas.",
+        obtienes="Jornadas y horas por empleado y centro.",
+        descripcion=(
+            "Resume jornadas y horas por empleado y centro. Espera "
+            "columnas: empleado, centro, fecha, horas. Usa códigos, "
+            "sin nombres, si lo prefieres."
+        ),
+        que_no_hace="No hace nóminas ni juzga incidencias: suma las horas que traes.",
+        palabras_clave=["rrhh", "horas", "fichajes", "jornada", "prenomina", "centro"],
+        fuentes=[
+            _fuente(
+                "fichajes",
+                "fichajes.csv",
+                "Suelta aquí tus fichajes — CSV o Excel con empleado, "
+                "centro, fecha y horas. Aún sin cargar",
+                [
+                    ("empleado", "texto"),
+                    ("centro", "texto"),
+                    ("fecha", "fecha"),
+                    ("horas", "numero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Horas por empleado y centro",
+                {
+                    "agrupar": ["empleado", "centro"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "jornadas"},
+                        {"campo": "horas", "medida": "sumar", "nombre": "horas_total"},
+                    ],
+                },
+                ["fichajes"],
+            )
+        ],
+        salida={"nombre": "Horas por empleado y centro", "entrada": "resumen"},
+        informe={
+            "nombre": "Horas por centro",
+            "agrupar": ["centro"],
+            "medida": "sumar",
+            "campo_medida": "horas_total",
         },
     ),
     _plantilla(
