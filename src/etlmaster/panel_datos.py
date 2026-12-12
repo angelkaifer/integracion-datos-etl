@@ -35,9 +35,12 @@ from .tipos import (
     Columna,
     Valor,
     clasificar_valor,
+    decimal_desde_texto,
     es_correo_valido,
     es_direccion_web_valida,
     es_vacio,
+    interpretar_fecha,
+    interpretar_momento,
 )
 from .validaciones import validar_booleano, validar_entero
 
@@ -128,48 +131,30 @@ def normalizar_texto(texto: str) -> str:
 
 
 def _decimal_desde_texto(texto: str) -> Decimal | None:
-    """Decimal exacto desde texto numérico español o con punto, si se puede.
+    """Decimal desde texto numérico en cualquier estilo habitual.
 
-    Args:
-        texto: valor ya clasificado como entero o número.
-
-    Returns:
-        El Decimal («1.250,50» → 1250.50; «1.250.000» → 1250000; «1.250» es
-        decimal con punto, 1.250, como en la detección de tipos), o ``None``
-        si no se puede interpretar.
+    Delega en la conversión central de tipos («1.234,56», «1,234.56»,
+    «1 234,56», «1.234» decimal como siempre) para que buscar, ordenar
+    y sumar vean el mismo número que ve «Cambiar el tipo».
     """
     limpio = texto.strip()
-    if "," in limpio:
-        limpio = limpio.replace(".", "").replace(",", ".")
-    elif limpio.count(".") > 1:
-        limpio = limpio.replace(".", "")
+    if limpio.endswith("%"):
+        limpio = limpio[:-1].strip()
     try:
-        return Decimal(limpio)
+        return decimal_desde_texto(limpio)
     except DecimalException:
         return None
 
 
 def _fecha_desde_texto(texto: str) -> date | None:
-    """Fecha desde texto ISO o dd/mm/aaaa ya clasificado como fecha."""
-    limpio = texto.strip()
-    try:
-        if "/" in limpio:
-            return datetime.strptime(limpio, "%d/%m/%Y").date()
-        return date.fromisoformat(limpio)
-    except ValueError:
-        return None
+    """Fecha en cualquier estilo habitual, con la conversión central."""
+    return interpretar_fecha(texto)
 
 
 def _momento_desde_texto(texto: str) -> datetime | None:
-    """Fecha y hora ISO ya clasificada, en UTC sin zona para comparar."""
-    limpio = texto.strip().replace(" ", "T", 1)
-    if limpio.endswith(("Z", "z")):
-        limpio = limpio[:-1] + "+00:00"
-    try:
-        momento = datetime.fromisoformat(limpio)
-    except ValueError:
-        return None
-    if momento.tzinfo is not None:
+    """Fecha y hora en cualquier estilo, en UTC sin zona para comparar."""
+    momento = interpretar_momento(texto)
+    if momento is not None and momento.tzinfo is not None:
         momento = momento.astimezone(UTC).replace(tzinfo=None)
     return momento
 

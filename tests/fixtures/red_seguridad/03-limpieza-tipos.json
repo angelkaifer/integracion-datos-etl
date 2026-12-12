@@ -198,7 +198,7 @@
           "columnas_malas": [
             "fecha_texto"
           ],
-          "motivo": "«ayer» no es una fecha válida (por ejemplo, 05/02/2026)."
+          "motivo": "«ayer» no es una fecha válida (por ejemplo, 05/02/2026, 05/02 sin año —vale el año en curso—, 2026-02-05 o 5 de febrero de 2026; en español manda día/mes)."
         }
       ],
       "avisos": [],
@@ -243,7 +243,7 @@
           "columnas_malas": [
             "importe_texto"
           ],
-          "motivo": "«abc» no es un número (por ejemplo, 45,99)."
+          "motivo": "«abc» no es un número (por ejemplo, 45,99, 45.99 o 1.234,56)."
         },
         {
           "fila": {
@@ -255,7 +255,7 @@
           "columnas_malas": [
             "fecha_texto"
           ],
-          "motivo": "«ayer» no es una fecha válida (por ejemplo, 05/02/2026)."
+          "motivo": "«ayer» no es una fecha válida (por ejemplo, 05/02/2026, 05/02 sin año —vale el año en curso—, 2026-02-05 o 5 de febrero de 2026; en español manda día/mes)."
         }
       ],
       "avisos": [],

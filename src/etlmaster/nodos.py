@@ -488,8 +488,13 @@ _CATALOGO: tuple[dict, ...] = (
         "filas que no se puedan convertir van a la salida de error, y las "
         "que el paso anterior apartó por esas columnas vuelven con las "
         "buenas si con el tipo nuevo ya encajan.",
-        "«05/02/2026» pasa a la fecha «2026-02-05» y «7:30» a duración, "
-        "a 7,5 horas decimales o a 450 minutos.",
+        "«05/02/2026» y «05/02» (sin año vale el año en curso) pasan a la "
+        "fecha «2026-02-05»; «1.234,56» y «1,234.56» al número 1234,56; "
+        "«7:30» a duración, a 7,5 horas decimales o a 450 minutos. "
+        "Fechas: día/mes siempre (05/02 es 5 de febrero), con guiones, "
+        "puntos, año de dos cifras o mes en texto («5 feb 2026»). "
+        "Números: decimal con coma o con punto, miles con el otro "
+        "signo o con espacio («1 234,56»); «1.234» a secas es decimal.",
         "⇄",
         1,
         [
@@ -501,6 +506,9 @@ _CATALOGO: tuple[dict, ...] = (
                 "seleccion",
                 opciones=[*TIPOS, "horas_decimales", "minutos"],
                 por_defecto="texto",
+                ayuda="A fecha valen 05/02/2026, 05/02 (sin año, el año "
+                "en curso), 2026-02-05 y 5 de febrero de 2026. A número "
+                "valen 45,99, 45.99, 1.234,56, 1,234.56 y 1 234,56.",
             ),
         ],
     ),

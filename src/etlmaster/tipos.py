@@ -6,10 +6,13 @@ llegó. La detección de tipos solo avisa; nunca limpia ni reescribe datos.
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta, timezone
+from decimal import Decimal
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 from .validaciones import validar_en_opciones, validar_texto
 
@@ -102,21 +105,20 @@ def error_valores_que_no_encajan(
 
 _SI = {"sí", "si", "true"}
 _NO = {"no", "false"}
-_ENTERO_RE = re.compile(r"^[+-]?\d+$")
-# Decimal con coma (miles opcionales con punto): «45,99», «1.250,50», «-0,5».
-_NUMERO_COMA_RE = re.compile(r"^[+-]?(\d{1,3}(\.\d{3})+|\d+),\d+$")
-# Decimal con punto: «45.99», «.5», exponente opcional «1.5e3».
-_NUMERO_PUNTO_RE = re.compile(r"^[+-]?(\d+\.\d+|\.\d+)([eE][+-]?\d+)?$")
-_NUMERO_ENTERO_EXP_RE = re.compile(r"^[+-]?\d+[eE][+-]?\d+$")
-# Miles con punto sin decimales: «1.250.000» (un solo punto es decimal: «1.250»).
-_MILES_RE = re.compile(r"^[+-]?\d{1,3}(\.\d{3}){2,}$")
-_FECHA_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_FECHA_ES_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+# Fecha y hora ISO con zona opcional: «2026-11-12T09:30:00+01:00».
 _FECHA_HORA_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?"
     r"(Z|[+-]\d{2}:?\d{2})?$"
 )
-_HORA_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+_HORA_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?"
+    r"(Z|[+-]\d{2}:?\d{2})?$"
+)
+_HORA_RE = re.compile(
+    r"^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?"
+    r"\s*(a\.?\s?m\.?|p\.?\s?m\.?|am|pm)?$",
+    re.IGNORECASE,
+)
 # Duración: puede pasar de 24 h y ser negativa; «7:30» a secas es
 # ambiguo con la hora del día y se clasifica como hora, pero encaja
 # también como duración si la persona elige ese tipo a propósito.
@@ -267,46 +269,193 @@ def es_vacio(valor: object) -> bool:
     return valor is None or (isinstance(valor, str) and (not valor or valor.isspace()))
 
 
-def _fecha_valida(texto: str) -> date | None:
-    """Interpreta una fecha ISO o dd/mm/aaaa si existe en el calendario."""
-    if _FECHA_ISO_RE.match(texto):
-        try:
-            return date.fromisoformat(texto)
-        except ValueError:
-            return None
-    coincidencia = _FECHA_ES_RE.match(texto)
+# Meses en español, nombre completo y abreviatura habitual, sin acentos.
+_MESES: dict[str, int] = {
+    "enero": 1,
+    "ene": 1,
+    "febrero": 2,
+    "feb": 2,
+    "marzo": 3,
+    "mar": 3,
+    "abril": 4,
+    "abr": 4,
+    "mayo": 5,
+    "may": 5,
+    "junio": 6,
+    "jun": 6,
+    "julio": 7,
+    "jul": 7,
+    "agosto": 8,
+    "ago": 8,
+    "septiembre": 9,
+    "setiembre": 9,
+    "sep": 9,
+    "sept": 9,
+    "octubre": 10,
+    "oct": 10,
+    "noviembre": 11,
+    "nov": 11,
+    "diciembre": 12,
+    "dic": 12,
+}
+# Día de semana delante («lunes, 12 de noviembre de 2026»): se acepta y
+# no se comprueba contra el calendario, manda la fecha escrita.
+_DIA_SEMANA_RE = re.compile(
+    r"^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)"
+    r"\.?\s*,?\s+"
+    r"|^(?:lun|mar|mie|jue|vie|sab|dom)(?:\.|,)\s*"
+)
+_FECHA_ISO_ORDEN_RE = re.compile(r"^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$")
+# En español manda día/mes siempre: «05/02» es 5 de febrero, nunca 2 de mayo.
+_FECHA_DIA_MES_RE = re.compile(r"^(\d{1,2})([-/.])(\d{1,2})(?:\2(\d{2}|\d{4}))?$")
+_FECHA_DIA_MES_TEXTO_RE = re.compile(r"^(\d{1,2})(?: de)? ([a-z]+)\.?(?: de)?(?: (\d{2}|\d{4}))?$")
+_FECHA_MES_TEXTO_DIA_RE = re.compile(r"^([a-z]+)\.? (\d{1,2})(?: (\d{2}|\d{4}))?$")
+
+
+def _sin_acentos(texto: str) -> str:
+    """Minúsculas sin acentos para reconocer meses y días de semana."""
+    descompuesto = unicodedata.normalize("NFD", texto.casefold())
+    return "".join(c for c in descompuesto if not unicodedata.combining(c))
+
+
+def _anio_resuelto(anio: str | None) -> int:
+    """Año de una fecha escrita.
+
+    Sin año, el año en curso en Europe/Madrid (declarado en la ayuda:
+    «12/11» es el 12 de noviembre de este año). Con dos cifras,
+    00–49 son 2000–2049 y 50–99 son 1950–1999.
+    """
+    if anio is None:
+        return datetime.now(ZoneInfo("Europe/Madrid")).year
+    valor = int(anio)
+    if len(anio) == 2:
+        return 2000 + valor if valor <= 49 else 1900 + valor
+    return valor
+
+
+def _fecha_segura(anio: str | None, mes: int, dia: int) -> date | None:
+    """Fecha si existe en el calendario; «31/02» no se inventa."""
+    try:
+        return date(_anio_resuelto(anio), mes, dia)
+    except ValueError:
+        return None
+
+
+def interpretar_fecha(texto: str) -> date | None:
+    """Fecha desde cualquier estilo habitual, o ``None`` si no lo es.
+
+    Acepta, entre otros: «12/11» y «5/2» (sin año: el año en curso en
+    Europe/Madrid), «12/11/26», «12/11/2026», «12-11-2026»,
+    «12.11.2026», «2026-11-12», «2026/11/12», «12 nov 2026»,
+    «12-nov-2026», «12 de noviembre de 2026», «noviembre 12, 2026» y
+    con día de semana delante («lunes, 12 de noviembre de 2026»).
+    En español manda día/mes siempre. Una fecha imposible («31/02»)
+    devuelve ``None``: nunca se inventa otra.
+
+    Args:
+        texto: valor tal cual llegó.
+
+    Returns:
+        La fecha, o ``None`` si el texto no es una fecha válida.
+    """
+    limpio = " ".join(_sin_acentos(texto.strip()).split())
+    limpio = _DIA_SEMANA_RE.sub("", limpio, count=1)
+    coincidencia = _FECHA_ISO_ORDEN_RE.match(limpio)
     if coincidencia:
-        dia, mes, anio = (int(parte) for parte in coincidencia.groups())
-        try:
-            return date(anio, mes, dia)
-        except ValueError:
-            return None
+        anio, _sep, mes, dia = coincidencia.groups()
+        return _fecha_segura(anio, int(mes), int(dia))
+    coincidencia = _FECHA_DIA_MES_RE.match(limpio)
+    if coincidencia:
+        dia, _sep, mes, anio = coincidencia.groups()
+        return _fecha_segura(anio, int(mes), int(dia))
+    # Mes en texto: los separadores y la coma pasan a espacios.
+    con_espacios = " ".join(limpio.replace("-", " ").replace("/", " ").replace(",", " ").split())
+    coincidencia = _FECHA_DIA_MES_TEXTO_RE.match(con_espacios)
+    if coincidencia:
+        dia, mes_texto, anio = coincidencia.groups()
+        mes = _MESES.get(mes_texto)
+        return _fecha_segura(anio, mes, int(dia)) if mes else None
+    coincidencia = _FECHA_MES_TEXTO_DIA_RE.match(con_espacios)
+    if coincidencia:
+        mes_texto, dia, anio = coincidencia.groups()
+        mes = _MESES.get(mes_texto)
+        return _fecha_segura(anio, mes, int(dia)) if mes else None
     return None
 
 
-def _fecha_hora_valida(texto: str) -> datetime | None:
-    """Interpreta una fecha con hora ISO si es válida."""
-    if not _FECHA_HORA_RE.match(texto):
-        return None
-    normalizado = texto.replace(" ", "T", 1)
-    if normalizado.endswith("Z"):
-        normalizado = normalizado[:-1] + "+00:00"
+def _hora_desde_partes(
+    hora: str, minuto: str, segundo: str | None, fraccion: str | None, am_pm: str | None
+) -> time | None:
+    """Hora válida desde sus partes, con a. m./p. m. si viene."""
+    valor_hora = int(hora)
+    if am_pm:
+        if not 1 <= valor_hora <= 12:
+            return None
+        es_pm = am_pm.casefold().replace(".", "").replace(" ", "").startswith("p")
+        valor_hora = valor_hora % 12 + (12 if es_pm else 0)
+    microsegundos = int((fraccion or "0").ljust(6, "0"))
     try:
-        return datetime.fromisoformat(normalizado)
+        return time(valor_hora, int(minuto), int(segundo or 0), microsegundos)
     except ValueError:
         return None
+
+
+_FECHA_HORA_TEXTO_RE = re.compile(
+    r"^(.+?)[T ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?"
+    r"\s*(a\.?\s?m\.?|p\.?\s?m\.?|am|pm)?"
+    r"\s*(Z|[+-]\d{2}:?\d{2})?$",
+    re.IGNORECASE,
+)
+
+
+def interpretar_momento(texto: str) -> datetime | None:
+    """Fecha con hora desde cualquier estilo habitual, o ``None``.
+
+    Acepta la fecha en cualquier estilo de ``interpretar_fecha`` seguida
+    de la hora («12/11/2026 09:30», «12 nov 2026 09:30:15») y el ISO con
+    T y zona («2026-11-12T09:30:00+01:00»), que conserva su zona.
+
+    Args:
+        texto: valor tal cual llegó.
+
+    Returns:
+        El momento, o ``None`` si el texto no es una fecha con hora válida.
+    """
+    limpio = texto.strip()
+    if _FECHA_HORA_RE.match(limpio):
+        normalizado = limpio.replace(" ", "T", 1)
+        if normalizado.endswith(("Z", "z")):
+            normalizado = normalizado[:-1] + "+00:00"
+        try:
+            return datetime.fromisoformat(normalizado)
+        except ValueError:
+            return None
+    coincidencia = _FECHA_HORA_TEXTO_RE.match(limpio)
+    if not coincidencia:
+        return None
+    parte_fecha, hora, minuto, segundo, fraccion, am_pm, zona = coincidencia.groups()
+    fecha = interpretar_fecha(parte_fecha)
+    hora_valida = _hora_desde_partes(hora, minuto, segundo, fraccion, am_pm)
+    if fecha is None or hora_valida is None:
+        return None
+    momento = datetime.combine(fecha, hora_valida)
+    if zona:
+        if zona in ("Z", "z"):
+            return momento.replace(tzinfo=UTC)
+        digitos = zona[1:].replace(":", "")
+        desplazamiento = timedelta(hours=int(digitos[:2]), minutes=int(digitos[2:]))
+        if zona[0] == "-":
+            desplazamiento = -desplazamiento
+        return momento.replace(tzinfo=timezone(desplazamiento))
+    return momento
 
 
 def _hora_valida(texto: str) -> time | None:
-    """Interpreta una hora hh:mm[:ss] si es válida."""
+    """Interpreta una hora hh:mm[:ss] (con a. m./p. m. si viene)."""
     coincidencia = _HORA_RE.match(texto)
     if not coincidencia:
         return None
-    hora, minuto, segundo = coincidencia.groups()
-    try:
-        return time(int(hora), int(minuto), int(segundo or 0))
-    except ValueError:
-        return None
+    return _hora_desde_partes(*coincidencia.groups())
 
 
 def minutos_desde_texto(texto: str) -> int | float | None:
@@ -358,8 +507,9 @@ def clasificar_valor(valor: Valor) -> str:
 
     Returns:
         Uno de los tipos cerrados. ``1``/``0`` nunca son ``si_no``;
-        «45,99» y «1.250,50» son ``numero``; «juan@email» es ``texto``;
-        una fecha imposible («32/13/2026») es ``texto``.
+        «45,99», «45.99» y «1.250,50» son ``numero``; «12/11» es
+        ``fecha`` (año en curso); «juan@email» es ``texto``; una
+        fecha imposible («31/02») es ``texto``.
     """
     if isinstance(valor, str):
         return _clasificar_texto(valor)
@@ -385,31 +535,20 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
         return "si_no"
     if texto.endswith("%"):
         interior = texto[:-1].strip()
-        if (
-            _ENTERO_RE.match(interior)
-            or _NUMERO_COMA_RE.match(interior)
-            or _NUMERO_PUNTO_RE.match(interior)
-        ):
-            try:
-                return "porcentaje" if math.isfinite(_numero_desde_texto(interior)) else "texto"
-            except (ValueError, OverflowError):
-                return "texto"
-    if _ENTERO_RE.match(texto) or _MILES_RE.match(texto):
-        return "entero"
-    if (
-        _NUMERO_COMA_RE.match(texto)
-        or _NUMERO_PUNTO_RE.match(texto)
-        or _NUMERO_ENTERO_EXP_RE.match(texto)
-    ):
-        # «1e309» tiene forma de número pero desborda a infinito.
-        try:
-            return "numero" if math.isfinite(_numero_desde_texto(texto)) else "texto"
-        except (ValueError, OverflowError):
-            return "texto"
-    if _fecha_valida(texto) is not None:
-        return "fecha"
-    if _fecha_hora_valida(texto) is not None:
+        if interpretar_numero(interior) is not None:
+            return "porcentaje"
+    # Un teléfono con espacios («654 987 321») no es una cantidad,
+    # aunque como miles con espacio encajaría: se queda en texto y
+    # solo se convierte si la persona lo pide a propósito.
+    if _TELEFONO_RE.match(texto):
+        return "texto"
+    numero = interpretar_numero(texto)
+    if numero is not None:
+        return "entero" if isinstance(numero, int) else "numero"
+    if interpretar_momento(texto) is not None:
         return "fecha_hora"
+    if interpretar_fecha(texto) is not None:
+        return "fecha"
     minutos = minutos_desde_texto(texto)
     if minutos is not None and (
         texto.startswith(("-", "+"))
@@ -495,6 +634,16 @@ def encaja(valor: Valor, tipo: str) -> bool:
 def _encaja_texto(valor: str, tipo: str) -> bool:
     """``encaja`` para textos con caché: los valores se repiten mucho."""
     clasificado = _clasificar_texto(valor)
+    if tipo in ("entero", "numero", "porcentaje"):
+        # «654 987 321» se clasifica texto (teléfono), pero encaja como
+        # número si la columna se declaró número a propósito.
+        texto = valor.strip()
+        if tipo == "porcentaje" and texto.endswith("%"):
+            texto = texto[:-1].strip()
+        numero = interpretar_numero(texto)
+        if numero is None:
+            return False
+        return tipo != "entero" or float(numero).is_integer()
     if tipo == "duracion":
         # «7:30» se clasifica hora por ambiguo, pero encaja como
         # duración si la columna se declaró duración a propósito.
@@ -640,17 +789,153 @@ def aviso_tipos(columnas: list[str], filas: list[dict]) -> dict:
     return {"total": total, "detalle": detalle, "columnas": resumen}
 
 
+_ESPACIOS_MILES = " \u00a0\u202f\u2009"
+_NUMERO_ESPACIOS_RE = re.compile(r"^(\d{1,3}(?: \d{3})+)(?:([.,])(\d*))?$")
+_EXPONENTE_RE = re.compile(r"^(.+?)[eE]([+-]?\d+)$")
+
+
+def _grupos_miles_validos(parte_entera: str, separador: str) -> str | None:
+    """Dígitos de la parte entera si los grupos de miles son de tres."""
+    grupos = parte_entera.split(separador)
+    if not grupos[0].isdigit() or len(grupos[0]) > 3:
+        return None
+    if any(len(grupo) != 3 or not grupo.isdigit() for grupo in grupos[1:]):
+        return None
+    return "".join(grupos)
+
+
+def _numero_canonico(texto: str) -> str | None:
+    """Número desde cualquier estilo habitual, o ``None`` si no lo es.
+
+    Acepta decimal con coma o con punto mezclados en la misma columna
+    («1234,56» y «1234.56»), miles con el otro signo («1.234,56» y
+    «1,234.56»: manda como decimal el último signo), miles con espacio
+    normal o fino («1 234,56»), signo, contable entre paréntesis
+    («(1.234,56)» es negativo), «,5» y «.5», «5,» y «5.», y exponente
+    («1,5e3»). Regla ambigua declarada, la de siempre en la app:
+    «1.234» y «1,234» con un solo signo son decimales (1,234), no
+    miles; los miles sin decimales necesitan dos grupos («1.250.000»)
+    o espacio («1 250»). Lo que no encaja devuelve ``None``: nunca
+    cero ni un truncado en silencio.
+
+    Args:
+        texto: valor tal cual llegó.
+
+    Returns:
+        Texto canónico con punto decimal («-1234.56», con los ceros
+        finales tal cual vinieron) o ``None`` si no es un número.
+    """
+    limpio = texto.strip()
+    if not limpio:
+        return None
+    negativo = False
+    if limpio.startswith("(") and limpio.endswith(")"):
+        # Contable: «(1.234,56)» es -1234,56; sin signo dentro.
+        negativo = True
+        limpio = limpio[1:-1].strip()
+        if limpio[:1] in "+-":
+            return None
+    if limpio[:1] in "+-":
+        negativo = limpio[0] == "-"
+        limpio = limpio[1:].strip()
+    if not limpio or any(c.isalpha() and c not in "eE" for c in limpio):
+        return None
+    exponente = 0
+    coincidencia = _EXPONENTE_RE.match(limpio)
+    if coincidencia and coincidencia.group(1)[-1:].isdigit():
+        limpio, exponente = coincidencia.group(1), int(coincidencia.group(2))
+    for espacio in _ESPACIOS_MILES[1:]:
+        limpio = limpio.replace(espacio, " ")
+    canonico: str | None
+    if " " in limpio:
+        coincidencia = _NUMERO_ESPACIOS_RE.match(limpio)
+        if not coincidencia:
+            return None
+        entero, _sep, decimales = coincidencia.groups()
+        digitos = entero.replace(" ", "")
+        canonico = f"{digitos}.{decimales}" if decimales else digitos
+        if _sep and not decimales:
+            canonico = f"{digitos}.0"
+    elif "." in limpio and "," in limpio:
+        # Con los dos signos, el último es el decimal y el otro, miles.
+        decimal = "." if limpio.rfind(".") > limpio.rfind(",") else ","
+        miles = "," if decimal == "." else "."
+        parte_entera, _, decimales = limpio.rpartition(decimal)
+        digitos = _grupos_miles_validos(parte_entera, miles)
+        if digitos is None or not decimales.isdigit():
+            return None
+        canonico = f"{digitos}.{decimales}"
+    elif "." in limpio or "," in limpio:
+        separador = "." if "." in limpio else ","
+        if limpio.count(separador) > 1:
+            digitos = _grupos_miles_validos(limpio, separador)
+            canonico = digitos
+        else:
+            parte_entera, _, decimales = limpio.partition(separador)
+            if parte_entera and not parte_entera.isdigit():
+                return None
+            if decimales and not decimales.isdigit():
+                return None
+            if not parte_entera and not decimales:
+                return None
+            canonico = f"{parte_entera or '0'}.{decimales or '0'}"
+    elif limpio.isdigit():
+        canonico = limpio
+    else:
+        return None
+    if canonico is None:
+        return None
+    if exponente:
+        canonico = f"{canonico}e{exponente}"
+    return ("-" if negativo else "") + canonico
+
+
+def interpretar_numero(texto: str) -> int | float | None:
+    """Número desde cualquier estilo habitual, o ``None`` si no lo es.
+
+    Ver ``_numero_canonico`` para los estilos y la regla ambigua
+    declarada («1.234» y «1,234» son decimales).
+
+    Args:
+        texto: valor tal cual llegó.
+
+    Returns:
+        ``int`` si no hay decimales, ``float`` si los hay, o ``None``
+        (también si desborda, como «1e309»).
+    """
+    canonico = _numero_canonico(texto)
+    if canonico is None:
+        return None
+    if "." not in canonico and "e" not in canonico:
+        return int(canonico)
+    numero = float(canonico)
+    return numero if math.isfinite(numero) else None
+
+
+def decimal_desde_texto(texto: str) -> Decimal | None:
+    """Decimal exacto desde cualquier estilo habitual, o ``None``.
+
+    Conserva la escala escrita («1.250,50» es Decimal('1250.50')) para
+    buscar, ordenar y sumar sin perder los ceros finales.
+
+    Args:
+        texto: valor tal cual llegó.
+
+    Returns:
+        El ``Decimal`` exacto, o ``None`` si no es un número.
+    """
+    canonico = _numero_canonico(texto)
+    return Decimal(canonico) if canonico is not None else None
+
+
 def _numero_desde_texto(texto: str) -> int | float:
-    """Número desde texto español o con punto; entero si no hay decimales."""
-    if _ENTERO_RE.match(texto):
-        return int(texto)
-    if _MILES_RE.match(texto):
-        return int(texto.replace(".", ""))
-    if _NUMERO_COMA_RE.match(texto):
-        return float(texto.replace(".", "").replace(",", "."))
-    if _NUMERO_PUNTO_RE.match(texto) or _NUMERO_ENTERO_EXP_RE.match(texto):
-        return float(texto)
-    raise ValueError(f"«{texto}» no es un número (por ejemplo, 45,99).")
+    """Número desde texto en cualquier estilo, o error en llano."""
+    numero = interpretar_numero(texto)
+    if numero is None:
+        if _numero_canonico(texto) is not None:
+            raise ValueError(f"«{texto}» es demasiado grande para ser un número usable.")
+        raise ValueError(f"«{texto}» no es un número (por ejemplo, 45,99, 45.99 o 1.234,56).")
+    return numero
 
 
 def convertir(valor: Valor, tipo: str) -> Valor:
@@ -728,7 +1013,7 @@ def _convertir_numero(valor: Valor, tipo: str) -> int | float:
     elif isinstance(valor, str):
         numero = _numero_desde_texto(valor.strip())
     else:
-        raise ValueError(f"«{valor}» no es un número (por ejemplo, 45,99).")
+        raise ValueError(f"«{valor}» no es un número (por ejemplo, 45,99, 45.99 o 1.234,56).")
     if isinstance(numero, float) and not math.isfinite(numero):
         raise ValueError(f"«{valor}» es demasiado grande para ser un número usable.")
     if tipo == "entero":
@@ -763,22 +1048,27 @@ def _convertir_fecha(valor: Valor, tipo: str) -> str:
     if not isinstance(valor, str):
         raise ValueError(f"«{valor}» no es una fecha ni una hora.")
     texto = valor.strip()
-    fecha = _fecha_valida(texto)
-    momento = _fecha_hora_valida(texto)
+    fecha = interpretar_fecha(texto)
+    momento = interpretar_momento(texto)
     hora = _hora_valida(texto)
     if tipo == "fecha":
         if fecha is not None:
             return fecha.isoformat()
         if momento is not None:
             return momento.date().isoformat()
-        raise ValueError(f"«{valor}» no es una fecha válida (por ejemplo, 05/02/2026).")
+        raise ValueError(
+            f"«{valor}» no es una fecha válida (por ejemplo, 05/02/2026, "
+            "05/02 sin año —vale el año en curso—, 2026-02-05 o "
+            "5 de febrero de 2026; en español manda día/mes)."
+        )
     if tipo == "fecha_hora":
         if momento is not None:
             return momento.isoformat()
         if fecha is not None:
             return datetime(fecha.year, fecha.month, fecha.day).isoformat()
         raise ValueError(
-            f"«{valor}» no es una fecha con hora válida (por ejemplo, 05/02/2026 09:30)."
+            f"«{valor}» no es una fecha con hora válida (por ejemplo, "
+            "05/02/2026 09:30 o 2026-02-05T09:30)."
         )
     if hora is not None:
         return hora.isoformat(timespec="seconds" if hora.second else "minutes")

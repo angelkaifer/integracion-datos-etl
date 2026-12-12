@@ -133,16 +133,19 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.38)
+## Estado (0.10.39)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
 Resumen honesto:
 
 - Lienzo con **54 pasos** de limpieza, uniones y operaciones, incluido
-  «Modificar un único valor» (0.10.38): cambia una sola celda de la
-  única fila identificada y, si encuentra 0 o más de 1, da error con
-  la cifra y no cambia nada; llegada en bruto, ejecución explícita, salida con esquema, foto congelada
+  «Modificar un único valor» (0.10.38), que cambia una sola celda de la
+  única fila identificada, y fechas/decimales en todo estilo habitual
+  (0.10.39): «12/11» sin año vale el año en curso y los decimales con
+  coma y con punto se mezclan en la misma columna. Modificar un único
+  valor, si encuentra 0 o más de 1 filas, da error con la cifra y no
+  cambia nada; llegada en bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
   Salida ni Informes.

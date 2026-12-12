@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.39] - 2026-12-12
+
+### Corregido
+
+- **Fechas y decimales en todo estilo habitual** (punto 8 del testeo
+  de Angel): un Excel con fechas «dd/mm» ya no se queda en texto sin
+  poder pasar a fecha. La conversión central acepta «12/11» y «5/2»
+  (sin año vale el año en curso en Europe/Madrid, declarado en la
+  ayuda de «Cambiar el tipo»), año de dos cifras (00–49 → 2000–2049,
+  50–99 → 1950–1999), guiones y puntos, año primero, mes en texto
+  español («12 nov 2026», «12 de noviembre de 2026»,
+  «noviembre 12, 2026»), día de semana delante y fecha con hora en
+  esos estilos e ISO con zona. En español manda día/mes siempre.
+  Decimales con coma y con punto mezclados en la misma columna,
+  miles con el otro signo («1.234,56», «1,234.56») o con espacio
+  normal o fino («1 234,56»), contable «(1.234,56)», «,5», «5.» y
+  porcentajes en ambos estilos. Regla ambigua de siempre, declarada:
+  «1.234» y «1,234» con un solo signo son decimales. Lo imposible
+  («31/02», «1.23,45») da error en llano, nunca se inventa ni se
+  trunca; la detección en llegada solo avisa y el bruto queda intacto.
+
 ## [0.10.38] - 2026-12-12
 
 ### Añadido
