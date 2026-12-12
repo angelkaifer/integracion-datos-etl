@@ -2177,6 +2177,21 @@ def _nombres_tabla(tabla: "Tabla") -> list[str]:
     return [columna.nombre for columna in tabla.columnas]
 
 
+def _numero_limpio(valor: int | float) -> int | float:
+    """Quita el ruido binario de un float al presentarlo (0.9.9).
+
+    Sumar importes en binario deja colas como 89719.660000000000406 en
+    la descarga. La presentación redondea a 10 decimales —la misma
+    regla que informes y estadística—, conservando el tipo float
+    (20.0 sigue saliendo 20.0). El valor guardado no se toca; una
+    precisión legítima de más de 10 decimales se presenta redondeada
+    a 10.
+    """
+    if isinstance(valor, float) and math.isfinite(valor):
+        return round(valor, 10)
+    return valor
+
+
 def _valor_texto(valor: Valor) -> str:
     """Convierte un valor de celda a texto para CSV, TSV y XML.
 
@@ -2190,6 +2205,8 @@ def _valor_texto(valor: Valor) -> str:
         return ""
     if isinstance(valor, bool):
         return "sí" if valor else "no"
+    if isinstance(valor, float):
+        return str(_numero_limpio(valor))
     return str(valor)
 
 
@@ -2221,6 +2238,12 @@ def _texto_seguro_hoja(texto: str) -> str:
         El texto tal cual, o con apóstrofo inicial si parecía fórmula.
     """
     despojado = texto.lstrip(" \t\r\n")
+    # Un número negativo legítimo («-123,45») no es una fórmula: sale
+    # sin apóstrofo, que era el artefacto visto en los entornos. El
+    # texto que sí puede ejecutarse («-2+3», «=HYPERLINK…») se sigue
+    # neutralizando igual.
+    if re.fullmatch(r"-?\d+([.,]\d+)?", despojado):
+        return texto
     if despojado[:1] in ("=", "+", "-", "@", "|", "%"):
         return "'" + texto
     return texto
@@ -2243,13 +2266,19 @@ def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
         Texto listo para el CSV con separador punto y coma.
     """
     if isinstance(valor, float) and math.isfinite(valor):
-        return repr(valor).replace(".", ",")
+        return repr(_numero_limpio(valor)).replace(".", ",")
     if (
         isinstance(valor, str)
         and tipo in ("entero", "numero")
         and re.fullmatch(r"-?\d+\.\d+", valor.strip())
     ):
-        return valor.strip().replace(".", ",")
+        # También si el artefacto quedó guardado como texto en una
+        # columna número: se presenta sin la cola binaria. Con 10
+        # decimales o menos se conserva tal cual («20.00» → «20,00»).
+        texto = valor.strip()
+        if len(texto.split(".")[1]) > 10:
+            return repr(_numero_limpio(float(texto))).replace(".", ",")
+        return texto.replace(".", ",")
     return _valor_texto(valor)
 
 
@@ -2301,6 +2330,8 @@ def escribir_json(tabla: "Tabla") -> bytes:
     def _valor_json_salida(valor: Valor) -> Valor:
         if isinstance(valor, float) and not math.isfinite(valor):
             return str(valor)
+        if isinstance(valor, float):
+            return _numero_limpio(valor)
         return valor
 
     datos = [
@@ -2335,6 +2366,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             celdas = []
             for columna in columnas:
                 valor = fila.get(columna)
+                if isinstance(valor, float):
+                    valor = _numero_limpio(valor)
                 if isinstance(valor, str):
                     valor = _texto_xml_valido(valor)
                 if isinstance(valor, bool):
@@ -2363,6 +2396,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 if isinstance(valor, bool)
                 else _texto_xml_valido(valor)
                 if isinstance(valor, str)
+                else _numero_limpio(valor)
+                if isinstance(valor, float)
                 else valor
                 for valor in (fila.get(columna) for columna in columnas)
             ]
@@ -2434,9 +2469,10 @@ def escribir_ods(tabla: "Tabla") -> bytes:
                 # Número de verdad: Calc puede sumar y ordenar por él. Un
                 # float no finito (inf/nan) no es un número ODS válido y
                 # sale como texto fiel, sin inventar un valor.
+                limpio = _numero_limpio(valor)
                 partes.append(
-                    f'<table:table-cell office:value-type="float" office:value="{valor}">'
-                    f"<text:p>{valor}</text:p></table:table-cell>"
+                    f'<table:table-cell office:value-type="float" office:value="{limpio}">'
+                    f"<text:p>{limpio}</text:p></table:table-cell>"
                 )
             else:
                 partes.append(
@@ -2527,9 +2563,14 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
 
 
 def _valor_salida_maquina(valor: Valor) -> Valor:
-    """Valor para JSON/JSONL/YAML: tal cual; no finito como texto fiel."""
+    """Valor para JSON/JSONL/YAML: tal cual; no finito como texto fiel.
+
+    Los float se presentan sin ruido binario (ver ``_numero_limpio``).
+    """
     if isinstance(valor, float) and not math.isfinite(valor):
         return str(valor)
+    if isinstance(valor, float):
+        return _numero_limpio(valor)
     return valor
 
 
@@ -2683,9 +2724,10 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
                 elif isinstance(valor, bool):
                     valores.append("sí" if valor else "no")
                 else:
-                    # Encaje o no: tal cual. SQLite guarda el texto que no
-                    # encaja en la columna tipada sin convertirlo.
-                    valores.append(valor)
+                    # Encaje o no: tal cual (float sin ruido binario).
+                    # SQLite guarda el texto que no encaja en la columna
+                    # tipada sin convertirlo.
+                    valores.append(_numero_limpio(valor) if isinstance(valor, float) else valor)
             marcas = ", ".join("?" for _ in columnas)
             conexion.execute(f'INSERT INTO "Datos" VALUES ({marcas})', valores)
         conexion.commit()
@@ -2750,7 +2792,7 @@ def escribir_avro(tabla: "Tabla") -> bytes:
             elif tipo_avro == "string":
                 registro[campo] = _valor_texto(valor)
             elif tipo_avro == "double":
-                registro[campo] = float(valor)  # type: ignore[arg-type]
+                registro[campo] = float(_numero_limpio(float(valor)))  # type: ignore[arg-type]
             else:
                 registro[campo] = valor
         registros.append(registro)
@@ -2776,7 +2818,9 @@ def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
             datos[nombre] = valores
             tipos_arrow[nombre] = pa.int64()
         elif encaja and tipo == "numero":
-            datos[nombre] = [None if v is None else float(v) for v in valores]  # type: ignore[arg-type]
+            datos[nombre] = [
+                None if v is None else float(_numero_limpio(float(v))) for v in valores
+            ]  # type: ignore[arg-type]
             tipos_arrow[nombre] = pa.float64()
         elif encaja and tipo == "si_no":
             datos[nombre] = valores
@@ -2845,6 +2889,7 @@ def _numero_visible(valor: Valor, tipo: str = "") -> str:
     if isinstance(valor, bool):
         return "sí" if valor else "no"
     if isinstance(valor, int | float) and math.isfinite(float(valor)):
+        valor = _numero_limpio(valor)
         decimales = 2 if tipo == "numero" else 0
         if isinstance(valor, float) and not float(valor).is_integer():
             texto = repr(float(valor))

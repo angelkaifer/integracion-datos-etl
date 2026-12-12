@@ -1504,9 +1504,12 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
     <div class="mensaje" id="mensaje-informes" role="status"></div>
-    <div class="elementos-defecto" id="elementos-dashboard"></div>
-    <h2 style="margin-top:1.6rem">Tus informes</h2>
+    <!-- 0.9.9: primero el informe del usuario; las tarjetas por
+         defecto son el resumen general y van después, sin borrarse. -->
+    <h2>Tus informes</h2>
     <div id="lista-informes"></div>
+    <h2 style="margin-top:1.6rem">Resumen general</h2>
+    <div class="elementos-defecto" id="elementos-dashboard"></div>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
       <div class="titulo-con-ayuda"><h2>Copia congelada a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia congelada a base de datos" data-ayuda-texto="La copia se congela tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia congelada a base de datos">ⓘ</button></div>
       <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
@@ -2111,6 +2114,9 @@ function valorCelda(valor) {
   if (valor === true) return "sí";
   if (valor === false) return "no";
   if (typeof valor === "object") return JSON.stringify(valor);
+  if (typeof valor === "number" && Number.isFinite(valor)) {
+    return String(Math.round(valor * 1e10) / 1e10);
+  }
   return String(valor);
 }
 /* Mensajes temporales (fase 10): el éxito caduca solo; el fallo se
@@ -7519,6 +7525,10 @@ async function cargarDatosPanel(opciones) {
 /* ---------- Formato español de valores ---------- */
 
 function formatearNumeroPanel(valor, columna) {
+  /* Sin ruido binario: 89719.660000000000406 se enseña 89.719,66.
+     Misma regla que la descarga: redondeo a 10 decimales. */
+  const numero = Number(valor);
+  if (Number.isFinite(numero)) valor = Math.round(numero * 1e10) / 1e10;
   const texto = String(valor);
   let decimales = 0;
   if (/^-?\d+\.\d+$/.test(texto)) decimales = texto.split(".")[1].length;
@@ -7576,6 +7586,9 @@ function formatearValorPanel(valor, columna, esMala) {
     if (hora) return hora[1] + ":" + hora[2];
   }
   if (typeof valor === "object") return JSON.stringify(valor);
+  if (typeof valor === "number" && Number.isFinite(valor)) {
+    return String(Math.round(valor * 1e10) / 1e10);
+  }
   return String(valor);
 }
 

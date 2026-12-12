@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.9] - 2026-12-12
+
+### Corregido
+
+- **Presentación: primero tu informe.** Hueco de los entornos de
+  simulación: en Informes, «Tus informes» sale antes que las tarjetas
+  por defecto, que pasan a «Resumen general» debajo, sin borrarse. El
+  orden guardado de los informes no cambia.
+- **Sin artefactos float en las descargas.** Sumar importes dejaba
+  colas binarias tipo 89719.660000000000406 en el CSV. El cálculo y
+  la presentación redondean el ruido binario a 10 decimales (la misma
+  regla que informes) en todos los formatos de descarga, el PDF y la
+  pantalla, sin tocar el valor guardado ni los totales.
+- **Negativos sin apóstrofo en CSV/TSV.** Un importe negativo
+  legítimo sale «-123,45», no «'-123,45». La protección anti-fórmula
+  sigue para el texto que sí puede ejecutarse («=HYPERLINK…», «-2+3»).
+- Columnas técnicas: conciliar ya no crea signo/importe_contable
+  desde la 0.9.7 y ninguna otra columna interna aparece en salida,
+  descarga o informe; una columna del usuario con ese nombre se
+  conserva tal cual.
+
 ## [0.9.8] - 2026-12-12
 
 ### Corregido

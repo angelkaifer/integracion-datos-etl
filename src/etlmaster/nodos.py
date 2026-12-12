@@ -3314,9 +3314,16 @@ def _evaluar(nodo: ast.AST, valores: dict[str, int | float]) -> int | float:
 
 
 def _normalizar_numero(numero: int | float) -> int | float:
-    """Entero si el decimal no tiene parte fraccionaria (5.0 → 5)."""
-    if isinstance(numero, float) and numero.is_integer():
-        return int(numero)
+    """Sin ruido binario y entero si no hay fracción (5.0 → 5).
+
+    Sumar importes en binario dejaba artefactos tipo
+    89719.660000000000406 en la salida (entornos tienda/restaurante):
+    se redondea a 10 decimales, la misma regla que informes, sin
+    tocar una precisión legítima de hasta 10 decimales.
+    """
+    if isinstance(numero, float) and math.isfinite(numero):
+        redondeado = round(numero, 10)
+        return int(redondeado) if redondeado.is_integer() else redondeado
     return numero
 
 
