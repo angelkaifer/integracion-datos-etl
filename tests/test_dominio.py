@@ -259,8 +259,8 @@ def test_catalogo_40_acciones_en_3_grupos():
         "Operaciones",
     ]
     acciones = [a for grupo in menu for a in grupo["acciones"]]
-    assert [len(grupo["acciones"]) for grupo in menu] == [13, 8, 24]
-    assert len(acciones) == 45
+    assert [len(grupo["acciones"]) for grupo in menu] == [13, 8, 25]
+    assert len(acciones) == 46
     for accion in acciones:
         assert accion["descripcion"]
         assert accion["ejemplo"]

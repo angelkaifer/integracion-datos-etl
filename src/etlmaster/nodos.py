@@ -2269,6 +2269,68 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "vencimientos_caducidades",
+        "Operaciones",
+        "Vencimientos y caducidades",
+        "Dice cuánto falta para que caduque cada documento, contrato, "
+        "seguro o producto: añade los días que quedan y el estado "
+        "(«vencido», «vence hoy», «vence muy pronto», «próximo», "
+        "«vigente» o «sin fecha») y ordena la lista por urgencia, "
+        "lo más vencido primero, para renovar a tiempo. La fecha de "
+        "referencia es hoy en España (Europe/Madrid) salvo que "
+        "escribas otra, por ejemplo para preparar el cierre del mes. "
+        "«Muy pronto» y «próximo» se declaran en días (7 y 30 por "
+        "defecto). Es una lista para mirar y exportar: no envía "
+        "correos ni alertas a nadie. Fecha que no vale va a la "
+        "salida de error con su motivo; sin fecha queda marcada "
+        "«sin fecha», nunca se inventa.",
+        "Seguros que vencen: los vencidos y los de esta semana "
+        "arriba, para llamar antes de que caduquen.",
+        "⏰",
+        1,
+        [
+            _parametro(
+                "columna",
+                "Columna con la fecha de vencimiento",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "texto"],
+                ayuda="La fecha en que caduca o vence cada fila.",
+            ),
+            _parametro(
+                "fecha_referencia",
+                "Fecha de referencia (vacío: hoy)",
+                "texto",
+                por_defecto="",
+                ayuda="Vacío: hoy en España. O escribe una fecha, "
+                "por ejemplo 31/12/2026, para ver cómo estará la "
+                "lista ese día.",
+            ),
+            _parametro(
+                "umbral_urgente",
+                "«Vence muy pronto» hasta (días)",
+                "numero",
+                por_defecto=7,
+                ayuda="Vence en estos días o menos: «vence muy pronto».",
+            ),
+            _parametro(
+                "umbral_proximo",
+                "«Próximo» hasta (días)",
+                "numero",
+                por_defecto=30,
+                ayuda="Vence en estos días o menos, sin ser muy "
+                "pronto: «próximo». Más allá: «vigente».",
+            ),
+            _parametro(
+                "ordenar_urgencia",
+                "Ordenar por urgencia",
+                "si_no",
+                por_defecto=True,
+                ayuda="Lo más vencido primero y lo sin fecha al "
+                "final. Si no, se respeta el orden que traían.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2479,6 +2541,7 @@ _SUBGRUPOS: dict[str, str] = {
     "acumulado_media_movil": "Resumir",
     "ultima_fila_grupo": "Resumir",
     "comparar_cantidades": "Resumir",
+    "vencimientos_caducidades": "Resumir",
     "convertir_unidades": "Crear columnas",
 }
 
@@ -2753,6 +2816,19 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "docenas",
         "pasar a kilos",
         "conversion de unidades",
+    ),
+    "vencimientos_caducidades": (
+        "caducidad",
+        "caducidades",
+        "vencimientos",
+        "vence",
+        "vencido",
+        "caducado",
+        "renovacion",
+        "renovar",
+        "alerta vencimiento",
+        "documentos caducados",
+        "expiry",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -9872,6 +9948,146 @@ def _convertir_unidades(parametros: dict, entradas: list[Tabla]) -> ResultadoAcc
     )
 
 
+def _vencimientos_caducidades(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Vencimientos y caducidades»: días que quedan y estado por fila.
+
+    Referencia hoy en Europe/Madrid o la fecha escrita; umbrales
+    «muy pronto» (7) y «próximo» (30) declarados en días. Orden por
+    urgencia por defecto: lo más vencido primero, sin fecha al final,
+    estable a igual días. Sin fecha queda marcada; fecha que no vale
+    va a error con motivo. No envía alertas: es una lista.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(
+        tabla, parametros.get("columna"), "columna con la fecha de vencimiento"
+    )
+    cruda_referencia = parametros.get("fecha_referencia")
+    if cruda_referencia is None or (
+        isinstance(cruda_referencia, str) and cruda_referencia.strip().casefold() in ("", "hoy")
+    ):
+        referencia = _hoy()
+    else:
+        try:
+            referencia = _fecha_de_valor(cruda_referencia)  # type: ignore[arg-type]
+        except ValueError as exc:
+            raise ValueError(
+                f"La fecha de referencia «{cruda_referencia}» no es una "
+                "fecha válida: escríbela como 31/12/2026 o déjala "
+                "vacía para usar hoy."
+            ) from exc
+    urgente = _numero_parametro(parametros, "umbral_urgente", 7)
+    proximo = _numero_parametro(parametros, "umbral_proximo", 30)
+    if urgente < 0 or proximo < 0:
+        raise ValueError(
+            "Los umbrales de días no pueden ser negativos: «vence muy "
+            "pronto» y «próximo» cuentan días desde la fecha de "
+            "referencia."
+        )
+    if urgente > proximo:
+        raise ValueError(
+            f"«Vence muy pronto» ({urgente} días) no puede llegar más "
+            f"lejos que «próximo» ({proximo} días): deja muy pronto "
+            "en 7 y próximo en 30, por ejemplo."
+        )
+    ordenar = parametros.get("ordenar_urgencia", True)
+    if not isinstance(ordenar, bool):
+        ordenar = bool(ordenar)
+    usados = set(tabla.nombres())
+    nombre_dias = _nombre_libre("días restantes", usados)
+    usados.add(nombre_dias)
+    nombre_estado = _nombre_libre("estado del vencimiento", usados)
+    columnas = tabla.columnas + (
+        Columna(nombre_dias, "entero"),
+        Columna(nombre_estado, "texto"),
+    )
+
+    filas: list[dict] = []
+    errores: list[tuple[int, FilaError]] = []
+    conteos = {
+        "vencido": 0,
+        "vence hoy": 0,
+        "vence muy pronto": 0,
+        "próximo": 0,
+        "vigente": 0,
+        "sin fecha": 0,
+    }
+    for numero, fila in enumerate(tabla.filas, start=1):
+        crudo = fila.get(columna.nombre)
+        nueva = dict(fila)
+        if es_vacio(crudo):
+            nueva[nombre_dias] = None
+            nueva[nombre_estado] = "sin fecha"
+            conteos["sin fecha"] += 1
+            filas.append(nueva)
+            continue
+        try:
+            vencimiento = _fecha_de_valor(crudo)
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (columna.nombre,),
+                        f"«{crudo}» en «{columna.nombre}» no es una "
+                        "fecha válida y no se sabe si está vencido: "
+                        "corrige la fecha o déjala vacía si no tiene.",
+                    ),
+                )
+            )
+            continue
+        dias = (vencimiento - referencia).days
+        if dias < 0:
+            estado = "vencido"
+        elif dias == 0:
+            estado = "vence hoy"
+        elif dias <= urgente:
+            estado = "vence muy pronto"
+        elif dias <= proximo:
+            estado = "próximo"
+        else:
+            estado = "vigente"
+        nueva[nombre_dias] = dias
+        nueva[nombre_estado] = estado
+        conteos[estado] += 1
+        filas.append(nueva)
+
+    if ordenar:
+        # Urgencia: días restantes de menor a mayor; sin fecha, al
+        # final. Estable: a igual días manda el orden de llegada.
+        filas.sort(
+            key=lambda f: (
+                f[nombre_dias] is None,
+                f[nombre_dias] if f[nombre_dias] is not None else 0,
+            )
+        )
+    detalle = ", ".join(f"{conteos[estado]} {estado}" for estado in conteos if conteos[estado])
+    avisos = [
+        f"Vencimientos a {referencia.strftime('%d/%m/%Y')}: "
+        + (detalle or "sin filas")
+        + f", de {len(tabla.filas)} "
+        f"{'fila' if len(tabla.filas) == 1 else 'filas'}"
+        + ("; lista ordenada por urgencia." if ordenar else ".")
+        + " Es una lista para mirar o exportar: no se ha enviado "
+        "ninguna alerta."
+    ]
+    if conteos["sin fecha"]:
+        avisos.append(
+            f"{conteos['sin fecha']} sin fecha de vencimiento: quedan "
+            "marcadas «sin fecha», no se les ha inventado ninguna."
+        )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: su fecha no vale."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -9933,6 +10149,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "ultima_fila_grupo": _ultima_fila_grupo,
     "comparar_cantidades": _comparar_cantidades,
     "convertir_unidades": _convertir_unidades,
+    "vencimientos_caducidades": _vencimientos_caducidades,
 }
 
 

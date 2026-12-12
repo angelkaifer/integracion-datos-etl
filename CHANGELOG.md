@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.23] - 2026-12-12
+
+### Añadido
+
+- **«Vencimientos y caducidades».** Paso nuevo en Operaciones
+  (menú de 45 a 46), buscable por «caducidad», «vencimientos»,
+  «renovación» o «documentos caducados». Añade los días que
+  quedan y el estado de cada fila: «vencido», «vence hoy»,
+  «vence muy pronto» (7 días por defecto), «próximo» (30),
+  «vigente» o «sin fecha», con umbrales configurables. La fecha
+  de referencia es hoy en España (Europe/Madrid) o la que se
+  escriba, por ejemplo para preparar el cierre del mes. La lista
+  sale ordenada por urgencia salvo que se pida respetar el orden.
+  Es una lista para mirar o exportar: no envía correos ni alertas
+  a nadie. Sin fecha queda marcada sin inventar ninguna; fecha
+  que no vale va a la salida de error con su motivo.
+
 ## [0.10.22] - 2026-12-12
 
 ### Añadido
