@@ -5,6 +5,42 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.3] - 2026-12-12
+
+Rechazo sí o sí de las filas que no encajan en el tipado (decisión de
+Angel tras la investigación: ningún contexto gana metiendo el valor
+inválido en la tabla tipada; la llegada en bruto y la descarga de
+rechazadas ya cubren conservarlo).
+
+### Cambiado
+
+- **Fuera «Incluirlas tal cual en la salida» y el diálogo de la
+  0.9.1.** Una salida tipada lleva solo filas buenas, siempre. Al
+  conectar a Salida y al ejecutar, las filas con valores que no
+  encajan no pasan, sin preguntar.
+- **Aviso pequeño no modal de 10 segundos** con «Deshacer» (deshace
+  la conexión y vuelve a Trabajo con todas las filas) y «Omitir»
+  (confirma y cierra sin esperar). No bloquea el trabajo: es la red
+  para quien se salta eliminar registros inválidos llevándolos
+  directo a Salida, sin frenar a quien ya sabe lo que hace.
+- **Registro permanente** en la tarjeta de Salida y en la actividad,
+  con ver/descargar las filas que no han pasado y su motivo, en
+  todos los formatos de salida. Texto en llano: «filas que no han
+  pasado a la salida», recuperables corrigiendo en Trabajo,
+  cambiando la columna a Texto o descargándolas.
+- **Ningún cálculo parcial**: informes, resumen estadístico, R,
+  totales del panel, agrupar/resumir y pivotar sumando ya no obvian
+  valores que no encajan presentando un total que no es el total;
+  bloquean con error en llano, sin cifra. Sin opción de cálculo
+  parcial.
+
+### Migración
+
+- Bases y proyectos de la 0.9.1/0.9.2 con la opción «incluir tal
+  cual» migran a rechazo automático (migración 0008 retira la
+  columna de decisión): no se pierden filas buenas, informes ni el
+  registro de las que no pasan.
+
 ## [0.9.2] - 2026-12-12
 
 Formatos de archivo, tandas 1 y 2 con Parquet opcional (decisión de

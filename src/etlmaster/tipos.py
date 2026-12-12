@@ -55,6 +55,45 @@ def nombre_visible_tipo(tipo: str) -> str:
     return NOMBRE_VISIBLE_TIPO.get(tipo, tipo)
 
 
+class ValorQueNoEncajaError(ValueError):
+    """Un cálculo se bloquea porque algún valor no encaja en su tipo.
+
+    Es un ``ValueError`` en lenguaje llano como el resto, pero con tipo
+    propio para que el dashboard lo enseñe como error del elemento (sin
+    cifra) y no como «sin ejecutar». Ningún agregado obvia valores y
+    presenta un total que no es el total.
+    """
+
+
+def error_valores_que_no_encajan(
+    campo: str, valores_malos: list[Valor], tipo: str
+) -> ValorQueNoEncajaError:
+    """Error llano que bloquea un cálculo con valores que no encajan.
+
+    Args:
+        campo: columna medida.
+        valores_malos: valores no vacíos que no encajan en ``tipo``;
+            al menos uno.
+        tipo: tipo medido (identificador interno).
+
+    Returns:
+        Error con la columna, cuántos valores no encajan y un ejemplo,
+        sin ninguna cifra calculada y con los dos arreglos: corregir en
+        Trabajo o cambiar la columna a Texto.
+    """
+    ejemplo = str(valores_malos[0])[:60]
+    cuantos = len(valores_malos)
+    return ValorQueNoEncajaError(
+        f"No se ha calculado: en «{campo}» hay {cuantos} "
+        f"{'valor' if cuantos == 1 else 'valores'} que no "
+        f"{'encaja' if cuantos == 1 else 'encajan'} en el tipo de su "
+        f"columna ({nombre_visible_tipo(tipo)}), por ejemplo «{ejemplo}». "
+        "Corrige esos valores en «3 · Trabajo» o cambia la columna a "
+        "Texto si son intencionados; mientras tanto no se enseña ninguna "
+        "cifra para no dar un total que no es el total."
+    )
+
+
 _SI = {"sí", "si", "true"}
 _NO = {"no", "false"}
 _ENTERO_RE = re.compile(r"^[+-]?\d+$")

@@ -82,10 +82,9 @@ TIPOS_ARCHIVO = (
     *(f"{formato}.gz" for formato in _FORMATOS_TEXTO_GZ),
 )
 TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets")
-# Qué hacer con las filas cuyos valores no encajan en el tipo de su
-# columna al llegar a una salida: sin decidir todavía (se omiten, como
-# siempre, y se avisa con informe), omitirlas o incluirlas tal cual.
-DECISIONES_APARTADAS = ("sin_decidir", "omitir", "incluir")
+# Las filas cuyos valores no encajan en el tipo de su columna no pasan
+# a la salida, sin excepción: la salida lleva solo filas buenas y las
+# demás se descargan aparte con su motivo o se corrigen en Trabajo.
 TIPOS_NODO = ("fuente", "accion", "salida")
 SALIDAS_CONEXION = ("correcta", "error")
 MEDIDAS_INFORME = (
@@ -718,7 +717,11 @@ class Conexion:
 
 
 class Salida:
-    """Salida guardada: nombre y esquema resultante de un nodo salida."""
+    """Salida guardada: nombre y esquema resultante de un nodo salida.
+
+    La salida lleva solo filas buenas: las que traen algún valor que no
+    encaja en el tipo de su columna no pasan, sin opción de incluirlas.
+    """
 
     def __init__(
         self,
@@ -727,7 +730,6 @@ class Salida:
         nodo_id: str,
         nombre: str,
         esquema: tuple[Columna, ...],
-        decision_apartadas: str = "sin_decidir",
     ) -> None:
         """Crea la salida.
 
@@ -737,9 +739,6 @@ class Salida:
             nodo_id: nodo salida del que nace.
             nombre: nombre visible, no vacío.
             esquema: columnas resultantes (puede estar vacío hasta ejecutar).
-            decision_apartadas: qué hacer con las filas cuyos valores no
-                encajan en el tipo de su columna: ``sin_decidir`` (se
-                omiten y se avisa), ``omitir`` o ``incluir`` tal cual.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -750,12 +749,6 @@ class Salida:
         self.nodo_id = nodo_id
         self.nombre = nombre
         self.esquema = esquema
-        self.decision_apartadas = decision_apartadas
-
-    @property
-    def incluir_apartadas(self) -> bool:
-        """Si las filas que no encajan entran en la salida tal cual."""
-        return self._decision_apartadas == "incluir"
 
     @property
     def id(self) -> str:
@@ -801,17 +794,6 @@ class Salida:
     @esquema.setter
     def esquema(self, valor: tuple[Columna, ...]) -> None:
         self._esquema = validar_tupla(valor, "esquema", tipo_elemento=Columna)
-
-    @property
-    def decision_apartadas(self) -> str:
-        """Decisión registrada sobre las filas que no encajan."""
-        return self._decision_apartadas
-
-    @decision_apartadas.setter
-    def decision_apartadas(self, valor: str) -> None:
-        self._decision_apartadas = validar_en_opciones(
-            valor, "decisión sobre las filas que no encajan", DECISIONES_APARTADAS
-        )
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Salida) and self._id == otro._id

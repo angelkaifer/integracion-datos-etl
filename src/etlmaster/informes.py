@@ -3,8 +3,10 @@
 Un informe agrupa por uno o más campos (sin máximo) y calcula una de las
 nueve medidas del dashboard. El cálculo es puro: recibe la tabla ya
 ejecutada y no toca el archivo original ni limpia valores por su cuenta.
-Los valores vacíos no cuentan en las medidas de campo; los no numéricos
-en una medida numérica se ignoran y se avisan contados.
+Los valores vacíos no cuentan en las medidas de campo. Si un valor no
+vacío no encaja en el tipo medido, el cálculo se bloquea con un error en
+llano y sin cifra: ningún agregado obvia valores presentando un total
+que no es el total. Contar filas y contar distintos no bloquean.
 """
 
 import math
@@ -12,7 +14,7 @@ from decimal import Decimal
 from statistics import median
 from typing import Any
 
-from .tipos import Columna, Tabla, convertir, es_vacio
+from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
 
 MEDIDAS_INFORME = (
     "contar",
@@ -103,102 +105,140 @@ def _valores_campo(filas: list[dict], campo: str) -> list[Any]:
     return [fila.get(campo) for fila in filas if not es_vacio(fila.get(campo))]
 
 
-def _numeros(filas: list[dict], campo: str) -> tuple[list[int | float], int]:
-    """Números de un campo y cuántos valores no numéricos se ignoraron."""
-    numeros: list[int | float] = []
-    ignorados = 0
+def _convertidos(filas: list[dict], campo: str, tipo: str) -> list[Valor]:
+    """Valores no vacíos convertidos a ``tipo``, o error si alguno no encaja.
+
+    Raises:
+        ValorQueNoEncajaError: si algún valor no vacío no encaja en el
+            tipo medido, con cuántos y un ejemplo, sin cifra.
+    """
+    convertidos: list[Valor] = []
+    malos: list[Valor] = []
     for valor in _valores_campo(filas, campo):
         try:
-            convertido = convertir(valor, "numero")
+            convertidos.append(convertir(valor, tipo))
         except ValueError:
-            ignorados += 1
-        else:
-            assert isinstance(convertido, int | float)
-            numeros.append(convertido)
-    return numeros, ignorados
+            malos.append(valor)
+    if malos:
+        raise error_valores_que_no_encajan(campo, malos, tipo)
+    return convertidos
 
 
-def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) -> tuple[Any, int]:
-    """Mínimo o máximo según el tipo declarado de la columna."""
+def _numeros(filas: list[dict], campo: str) -> list[int | float]:
+    """Números de un campo; un valor que no es número bloquea el cálculo."""
+    numeros: list[int | float] = []
+    for convertido in _convertidos(filas, campo, "numero"):
+        assert isinstance(convertido, int | float)
+        numeros.append(convertido)
+    return numeros
+
+
+def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) -> Any:
+    """Mínimo o máximo según el tipo declarado de la columna.
+
+    Un valor que no encaja en ese tipo (número, fecha u hora, sí/no)
+    bloquea el cálculo: no se obvia presentando el extremo del resto.
+    En texto, correo y dirección web se ordena como texto, como siempre.
+    """
     valores = _valores_campo(filas, campo)
     if not valores:
-        return None, 0
-    if tipo_campo in ("entero", "numero"):
-        numeros, ignorados = _numeros(filas, campo)
-        if not numeros:
-            return None, ignorados
-        elegido = min(numeros) if medida == "minimo" else max(numeros)
-        return _normalizar_numero(elegido), ignorados
-    if tipo_campo in ("fecha", "fecha_hora", "hora"):
-        convertidos: list[tuple[str, Any]] = []
-        ignorados = 0
-        for valor in valores:
-            try:
-                convertido = convertir(valor, tipo_campo)
-            except ValueError:
-                ignorados += 1
-            else:
-                convertidos.append((str(convertido), convertido))
-        if not convertidos:
-            return None, ignorados
-        elegido = min(convertidos) if medida == "minimo" else max(convertidos)
-        return elegido[1], ignorados
-    if tipo_campo == "si_no":
-        convertidos_si_no: list[bool] = []
-        ignorados = 0
-        for valor in valores:
-            try:
-                convertido = convertir(valor, "si_no")
-            except ValueError:
-                ignorados += 1
-            else:
-                assert isinstance(convertido, bool)
-                convertidos_si_no.append(convertido)
-        if not convertidos_si_no:
-            return None, ignorados
-        return (
-            min(convertidos_si_no) if medida == "minimo" else max(convertidos_si_no),
-            ignorados,
-        )
+        return None
+    if tipo_campo in ("entero", "numero", "fecha", "fecha_hora", "hora", "si_no"):
+        convertidos = _convertidos(filas, campo, tipo_campo)
+        if tipo_campo in ("entero", "numero"):
+            numeros = [valor for valor in convertidos if isinstance(valor, int | float)]
+            elegido_numero = min(numeros) if medida == "minimo" else max(numeros)
+            return _normalizar_numero(elegido_numero)
+        if tipo_campo == "si_no":
+            booleanos = [valor for valor in convertidos if isinstance(valor, bool)]
+            return min(booleanos) if medida == "minimo" else max(booleanos)
+        textos_iso = [str(valor) for valor in convertidos]
+        elegido = min(textos_iso) if medida == "minimo" else max(textos_iso)
+        return convertidos[textos_iso.index(elegido)]
     textos = [str(valor) for valor in valores]
     elegido_texto = (
         min(textos, key=str.casefold) if medida == "minimo" else max(textos, key=str.casefold)
     )
-    return valores[textos.index(elegido_texto)], 0
+    return valores[textos.index(elegido_texto)]
 
 
 def _calcular_grupo(
     filas: list[dict], medida: str, campo_medida: str | None, tipo_campo: str
-) -> tuple[Any, int]:
-    """Calcula una medida en un grupo y cuenta valores ignorados."""
+) -> Any:
+    """Calcula una medida en un grupo; lo que no encaja bloquea antes."""
     if medida == "contar":
-        return len(filas), 0
+        return len(filas)
     assert campo_medida is not None
     if medida == "distintos":
         valores = _valores_campo(filas, campo_medida)
-        return len({_clave_distinto(valor) for valor in valores}), 0
+        return len({_clave_distinto(valor) for valor in valores})
     if medida in ("primero", "ultimo"):
         valores = _valores_campo(filas, campo_medida)
         if not valores:
-            return None, 0
+            return None
         elegido = valores[0] if medida == "primero" else valores[-1]
         # La columna calculada declara el tipo del campo: el valor sale
-        # convertido a ese tipo, igual que mínimo/máximo.
-        try:
-            return convertir(elegido, tipo_campo), 0
-        except ValueError:
-            return elegido, 1
+        # convertido a ese tipo, igual que mínimo/máximo. Si el elegido
+        # no convierte, ya bloqueó la validación previa con el conteo.
+        return convertir(elegido, tipo_campo)
     if medida in ("minimo", "maximo"):
         return _minimo_maximo(filas, campo_medida, tipo_campo, medida)
 
-    numeros, ignorados = _numeros(filas, campo_medida)
+    numeros = _numeros(filas, campo_medida)
     if medida == "sumar":
-        return _normalizar_numero(sum(numeros)), ignorados
+        return _normalizar_numero(sum(numeros))
     if not numeros:
-        return None, ignorados
+        return None
     if medida == "media":
-        return _normalizar_numero(sum(numeros) / len(numeros)), ignorados
-    return _normalizar_numero(float(median(numeros))), ignorados
+        return _normalizar_numero(sum(numeros) / len(numeros))
+    return _normalizar_numero(float(median(numeros)))
+
+
+def _validar_valores_medida(
+    tabla: Tabla,
+    grupos: dict[tuple[Any, ...], list[dict]],
+    medida: str,
+    campo_medida: str | None,
+    tipo_campo: str,
+) -> None:
+    """Bloquea si algún valor medido no encaja, contando sobre todo.
+
+    Sumar, media, mediana y mínimo/máximo miran todos los valores no
+    vacíos de la columna; primero/último solo el valor elegido de cada
+    grupo (los demás no entran en ese resultado). Contar y distintos
+    no bloquean. Los vacíos quedan fuera, como siempre: vacío no es un
+    valor que no encaja.
+
+    Raises:
+        ValorQueNoEncajaError: con columna, cuántos y un ejemplo.
+    """
+    if campo_medida is None or medida in ("contar", "distintos"):
+        return
+    if medida in ("primero", "ultimo"):
+        malos: list[Valor] = []
+        for filas_grupo in grupos.values():
+            valores = _valores_campo(filas_grupo, campo_medida)
+            if not valores:
+                continue
+            elegido = valores[0] if medida == "primero" else valores[-1]
+            try:
+                convertir(elegido, tipo_campo)
+            except ValueError:
+                malos.append(elegido)
+        if malos:
+            raise error_valores_que_no_encajan(campo_medida, malos, tipo_campo)
+        return
+    if medida in ("minimo", "maximo") and tipo_campo not in (
+        "entero",
+        "numero",
+        "fecha",
+        "fecha_hora",
+        "hora",
+        "si_no",
+    ):
+        return
+    tipo_medido = tipo_campo if medida in ("minimo", "maximo") else "numero"
+    _convertidos(list(tabla.filas), campo_medida, tipo_medido)
 
 
 def _tipo_columna_medida(medida: str, tipo_campo: str) -> str:
@@ -229,8 +269,8 @@ def calcular_informe(
         al contar o sumar, sumando los grupos; en el resto es ``None``.
 
     Raises:
-        ValueError: si falta un campo, la medida no existe o el campo de
-            medida no encaja con la medida.
+        ValueError: si falta un campo, la medida no existe o algún valor
+            no vacío no encaja en el tipo medido (sin cifra).
     """
     if not agrupar:
         raise ValueError("Elige al menos un campo para agrupar el informe.")
@@ -254,12 +294,12 @@ def calcular_informe(
         clave = tuple(fila.get(campo) for campo in agrupar)
         grupos.setdefault(clave, []).append(fila)
 
+    _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo)
+
     filas: list[dict] = []
-    ignorados_total = 0
     desbordados = 0
     for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
-        valor, ignorados = _calcular_grupo(grupos[clave], medida, campo_medida, tipo_campo)
-        ignorados_total += ignorados
+        valor = _calcular_grupo(grupos[clave], medida, campo_medida, tipo_campo)
         if isinstance(valor, float) and not math.isfinite(valor):
             # Desborda a infinito: vacío con aviso, no un hueco silencioso.
             valor = None
@@ -272,21 +312,8 @@ def calcular_informe(
         Columna(nombre_medida, _tipo_columna_medida(medida, tipo_campo)),
     )
     avisos: tuple[str, ...] = ()
-    if ignorados_total:
-        # En llano y con la base: qué se calculó y qué no pudo entrar.
-        avisos = (
-            f"«{NOMBRES_MEDIDA[medida]}» se calcula solo con los valores "
-            f"que encajan en «{campo_medida}»: "
-            + (
-                "1 valor que no encaja no ha entrado "
-                if ignorados_total == 1
-                else f"{ignorados_total} valores que no encajan no han entrado "
-            )
-            + "en la cuenta (por ejemplo, un texto donde va un número no "
-            "suma). No se ha convertido ninguno en silencio.",
-        )
     if desbordados:
-        avisos = avisos + (
+        avisos = (
             "Algún grupo suma cantidades tan grandes que el resultado no "
             "cabe en un número usable; ese grupo queda vacío.",
         )

@@ -320,8 +320,12 @@ def test_fuente_totales_cuenta_suma_media(cliente, escenario):
     panel = cliente.get(url, params={"columna_total": "importe", "limite": 1}).json()
     assert panel["totales"]["columna"] == "importe"
     assert panel["totales"]["cuenta"] == 4  # no vacíos, incluido el texto malo
-    assert panel["totales"]["suma"] == pytest.approx(1306.49)
-    assert panel["totales"]["media"] == pytest.approx(1306.49 / 3)
+    # Con un valor que no es número no hay suma parcial: bloquea sin cifra.
+    assert panel["totales"]["suma"] is None
+    assert panel["totales"]["media"] is None
+    assert any(
+        "No se ha calculado la suma ni la media" in aviso for aviso in panel["avisos_totales"]
+    )
     panel = cliente.get(url, params={"buscar": "example.com", "columna_total": "importe"}).json()
     assert panel["totales"]["cuenta"] == 3
     assert panel["totales"]["suma"] == pytest.approx(1306.49)
@@ -420,7 +424,7 @@ def test_nodo_accion_errores_previos_solo_en_aviso(cliente, escenario):
     assert panel["total"] == 4 and panel["total_general"] == 4
     assert panel["total_filas_error"] == 0
     assert panel["total_filas_error_general"] == 0
-    assert any("apartada" in aviso for aviso in panel["avisos"])
+    assert any("pasado hasta aquí" in aviso for aviso in panel["avisos"])
     panel = cliente.get(url, params={"buscar": "marcos", "solo_errores": "true"}).json()
     assert panel["total"] == 0 and panel["total_filas_error"] == 0
 
@@ -449,7 +453,12 @@ def test_nodo_con_errores_propios(cliente):
     assert panel["total_filas_error"] == 3
     assert [fila["numero"] for fila in panel["filas_panel"] if fila["es_error"]] == [3, 4, 5]
     assert panel["totales"]["cuenta"] == 5
-    assert panel["totales"]["suma"] == pytest.approx(55.99)
+    # Tres valores que no son número: suma y media bloqueadas sin cifra.
+    assert panel["totales"]["suma"] is None
+    assert panel["totales"]["media"] is None
+    assert any(
+        "No se ha calculado la suma ni la media" in aviso for aviso in panel["avisos_totales"]
+    )
     panel = cliente.get(url, params={"buscar": "lucia", "solo_errores": "true"}).json()
     assert panel["total"] == 0 and panel["total_filas_error"] == 0
     assert panel["total_filas_error_general"] == 3
@@ -496,7 +505,7 @@ def test_salida_avisa_errores_previos_no_visibles(cliente, escenario):
     panel = cliente.get(f"/api/proyectos/{pid}/salidas/{salida['id']}").json()
     assert panel["total"] == 4
     assert panel["total_filas_error"] == 0
-    assert any("apartada" in aviso for aviso in panel["avisos"])
+    assert any("pasado hasta aquí" in aviso for aviso in panel["avisos"])
 
 
 # -- Parámetros malos en lenguaje llano --------------------------------------
@@ -563,9 +572,18 @@ def test_panel_puro_errores_y_totales():
         [({"importe": "mal"}, ("importe",), "«importe» no es un número.")],
     )
     panel = consultar_panel(datos, limite=10, columna_total="importe")
-    assert panel["totales"]["suma"] == pytest.approx(0.3)
+    # La fila de error «mal» bloquea la suma: sin cifra parcial.
+    assert panel["totales"]["suma"] is None
+    assert panel["totales"]["media"] is None
     assert panel["totales"]["cuenta"] == 3
+    assert any(
+        "No se ha calculado la suma ni la media" in aviso for aviso in panel["avisos_totales"]
+    )
+    # Sin la fila mala, la suma con Decimal exacto es 0,1 + 0,2 = 0,3.
     assert panel["filas_panel"][-1]["numero"] == 3
+    limpios = preparar_resultado(columnas, [{"importe": "0,1"}, {"importe": "0,2"}], [])
+    panel = consultar_panel(limpios, limite=10, columna_total="importe")
+    assert panel["totales"]["suma"] == pytest.approx(0.3)
     with pytest.raises(ValueError, match="ascendente o descendente"):
         consultar_panel(datos, limite=10, direccion="de_lado")
     with pytest.raises(ValueError, match="no está en estos datos"):

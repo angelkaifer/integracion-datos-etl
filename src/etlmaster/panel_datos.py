@@ -601,10 +601,12 @@ def _totales(
 ) -> tuple[dict, list[str]]:
     """Cuenta, suma y media de una columna sobre el conjunto ya filtrado.
 
-    La cuenta es de valores no vacíos; suma y media solo de los valores
-    numéricos que encajan (incluido el texto numérico español), con Decimal
-    para no arrastrar errores de float. Si el resultado desborda, suma y
-    media van a ``None`` con un aviso llano: nunca un 500.
+    La cuenta es de valores no vacíos. Suma y media usan Decimal para no
+    arrastrar errores de float, pero si un valor no vacío no encaja como
+    número (o trae decimales en una columna sin decimales) no se calculan:
+    van a ``None`` con un aviso de error en llano, sin cifra parcial. La
+    cuenta sí sigue. Si el resultado desborda, también ``None`` con aviso:
+    nunca un 500.
 
     Args:
         filas: filas tras buscar y solo_errores (no solo la página).
@@ -616,6 +618,8 @@ def _totales(
     """
     cuenta = 0
     numericos = 0
+    malos = 0
+    ejemplo_malo = ""
     suma = Decimal(0)
     try:
         with localcontext() as contexto:
@@ -625,9 +629,15 @@ def _totales(
                 if decimal is False:
                     continue
                 cuenta += 1
-                if decimal is not None:
+                if decimal is not None and not (
+                    columna.tipo == "entero" and decimal != decimal.to_integral_value()
+                ):
                     numericos += 1
                     suma += decimal
+                else:
+                    malos += 1
+                    if not ejemplo_malo:
+                        ejemplo_malo = str(fila.valores.get(columna.nombre))[:60]
             media = suma / numericos if numericos else None
     except (DecimalException, OverflowError, ValueError):
         return (
@@ -637,26 +647,27 @@ def _totales(
                 "para calcularlos; la cuenta sí es correcta."
             ],
         )
-    no_numericos = cuenta - numericos
-    avisos_no_numericos = (
-        [
-            f"La suma y la media de «{columna.nombre}» son sobre los "
-            f"{numericos} {_plural_panel(numericos, 'valor numérico', 'valores numéricos')}; "
-            f"{no_numericos} "
-            + _plural_panel(
-                no_numericos,
-                "valor que no es número no suma",
-                "valores que no son número no suman",
-            )
-            + "."
-        ]
-        if no_numericos and numericos
-        else []
-    )
+    if malos and (columna.tipo in ("entero", "numero") or numericos):
+        # Bloqueo, no suma parcial: en una columna de texto sin ningún
+        # número no hay total que bloquear y suma/media ya van a None.
+        tipo_visible = "número sin decimales" if columna.tipo == "entero" else "número"
+        return (
+            {"columna": columna.nombre, "cuenta": cuenta, "suma": None, "media": None},
+            [
+                f"No se ha calculado la suma ni la media de «{columna.nombre}»: "
+                f"hay {malos} {_plural_panel(malos, 'valor', 'valores')} que no "
+                f"{_plural_panel(malos, 'encaja', 'encajan')} en el tipo de su "
+                f"columna ({tipo_visible}), por ejemplo «{ejemplo_malo}». "
+                "La cuenta sí es correcta. Corrige esos valores en "
+                "«3 · Trabajo» o cambia la columna a Texto si son "
+                "intencionados; mientras tanto no se enseña ninguna cifra "
+                "para no dar un total que no es el total."
+            ],
+        )
     if not numericos:
         return (
             {"columna": columna.nombre, "cuenta": cuenta, "suma": None, "media": None},
-            avisos_no_numericos,
+            [],
         )
     suma_json = _numero_json(suma)
     media_json = _numero_json(media) if media is not None else None
@@ -670,7 +681,7 @@ def _totales(
         )
     return (
         {"columna": columna.nombre, "cuenta": cuenta, "suma": suma_json, "media": media_json},
-        avisos_no_numericos,
+        [],
     )
 
 

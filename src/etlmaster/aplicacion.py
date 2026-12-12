@@ -24,6 +24,10 @@ Reglas que este servicio hace cumplir:
   deshacer hasta el estado ejecutado devuelve el verde.
 - El informe se calcula sobre el resultado guardado de su salida y
   exportar congela una copia con fecha y destino.
+- La salida lleva solo filas buenas: las que traen algún valor que no
+  encaja en el tipo de su columna no pasan, sin opción de incluirlas;
+  se descargan aparte con su motivo o se corrigen en Trabajo. Ningún
+  cálculo obvia valores presentando un total que no es el total.
 
 Los errores de negocio son ``ValueError`` con texto llano; el transporte
 los traduce a códigos HTTP (404 si el texto dice «no existe»).
@@ -112,7 +116,13 @@ from etlmaster.panel_datos import (
     preparar_fuente,
     preparar_resultado,
 )
-from etlmaster.tipos import Columna, aviso_tipos, detectar_tipos, nombre_visible_tipo
+from etlmaster.tipos import (
+    Columna,
+    ValorQueNoEncajaError,
+    aviso_tipos,
+    detectar_tipos,
+    nombre_visible_tipo,
+)
 
 _MIMES = {
     "csv": "text/csv; charset=utf-8",
@@ -657,6 +667,7 @@ def _estado_datos(
         "error": "✕ Error en la última ejecución",
         "ejecutando": "◐ Ejecutando…",
         "informe_roto": "✕ Informe roto",
+        "error_calculo": "✕ No se ha calculado",
     }
     return {
         "codigo": codigo,
@@ -705,10 +716,11 @@ def _alcance_de_resumen(resumen: dict) -> dict:
 
 
 def _aviso_errores_previos(errores_previos: int) -> str | None:
-    """Aviso llano de filas apartadas aguas arriba que no se ven en el panel.
+    """Aviso llano de filas que no han llegado hasta aquí.
 
     Args:
-        errores_previos: filas apartadas en nodos anteriores.
+        errores_previos: filas con valores que no encajan en pasos
+            anteriores, que no se ven en este panel.
 
     Returns:
         El aviso, o ``None`` si no hay ninguna.
@@ -717,10 +729,12 @@ def _aviso_errores_previos(errores_previos: int) -> str | None:
         return None
     return (
         f"Hay {errores_previos} "
-        f"{'fila apartada' if errores_previos == 1 else 'filas apartadas'} "
-        "en la salida de error de nodos anteriores que no han "
-        "llegado hasta aquí; este resultado resume solo las "
-        "filas buenas."
+        f"{_plural(errores_previos, 'fila', 'filas')} que no "
+        f"{_plural(errores_previos, 'ha', 'han')} pasado hasta aquí por "
+        "valores que no encajan en el tipo de su columna en pasos "
+        "anteriores; este resultado lleva solo las filas buenas. "
+        "Corrígelas en «3 · Trabajo» o cambia la columna a Texto si "
+        "esos valores son intencionados."
     )
 
 
@@ -1923,7 +1937,6 @@ class Servicio:
                             if salida in salidas_completadas
                             else tuple(salida.esquema)
                         ),
-                        decision_apartadas=salida.decision_apartadas,
                     )
                     for salida in salidas
                 ],
@@ -2560,7 +2573,6 @@ class Servicio:
                     nodo_id=mapa_nodos.get(salida.nodo_id, salida.nodo_id),
                     nombre=salida.nombre,
                     esquema=salida.esquema,
-                    decision_apartadas=salida.decision_apartadas,
                 )
             )
         self.repo.guardar_salidas(copia.id, salidas_copia)
@@ -2857,7 +2869,6 @@ class Servicio:
                 "nodo_clave": clave_nodo[salida.nodo_id],
                 "nombre": salida.nombre,
                 "esquema": _columnas_a_dicts(salida.esquema),
-                "decision_apartadas": salida.decision_apartadas,
             }
             for salida in salidas
         ]
@@ -3347,13 +3358,12 @@ class Servicio:
                     esquema=self._columnas_de_archivo(
                         cruda.get("esquema"), f"la salida «{nodo_salida.nombre}»"
                     ),
-                    # Archivos de versiones anteriores no traen la
-                    # decisión: nacen sin decidir, como siempre.
-                    decision_apartadas=(
-                        cruda.get("decision_apartadas")
-                        if cruda.get("decision_apartadas") in ("sin_decidir", "omitir", "incluir")
-                        else "sin_decidir"
-                    ),
+                    # Archivos de la 0.9.1/0.9.2 pueden traer
+                    # «decision_apartadas» (incluso «incluir»): se ignora
+                    # a propósito. La salida importada nace en rechazo
+                    # automático, como todas; no se pierden las filas
+                    # buenas ni el registro de las que no pasaron, que
+                    # se descargan aparte con su motivo tras ejecutar.
                 )
             except (TypeError, ValueError) as error:
                 raise ValueError(
@@ -4700,7 +4710,6 @@ class Servicio:
                     nodo_id=nodo.id,
                     nombre=nodo.nombre,
                     esquema=esquema,
-                    decision_apartadas=(anterior.decision_apartadas if anterior else "sin_decidir"),
                 )
             )
         self.repo.guardar_salidas(proyecto_id, salidas)
@@ -5188,59 +5197,6 @@ class Servicio:
             "columnas": list(por_columna.values()),
         }
 
-    def _tabla_efectiva_salida(
-        self,
-        proyecto_id: str,
-        salida: Salida,
-        guardado: ResultadoPaso,
-        nodos: list,
-        conexiones: list,
-        completados: dict,
-    ) -> tuple[Tabla, dict]:
-        """Tabla de la salida según la decisión registrada del usuario.
-
-        Sin incluir, es el resultado guardado tal cual. Incluyendo, se
-        le añaden las filas que no encajan guardadas en el camino, con
-        sus valores originales y proyectadas a las columnas de la
-        salida (una fila apartada antes de un paso que renombra o quita
-        columnas no pasó por ese paso: lo que ya no es columna de la
-        salida no viaja, y la descarga aparte lo conserva con motivo).
-        Se compone de resultados guardados, así que cambiar la decisión
-        no exige re-ejecutar ni marca cambios sin ejecutar; la vigencia
-        del flujo sigue mandando sobre el resultado de partida.
-
-        Args:
-            proyecto_id: id del proyecto.
-            salida: salida con su decisión.
-            guardado: resultado guardado del nodo salida, con filas.
-            nodos: nodos del lienzo.
-            conexiones: conexiones del lienzo.
-            completados: último resultado completado por nodo.
-
-        Returns:
-            Par (tabla efectiva, info) con filas_buenas, apartadas
-            exactas, apartadas guardadas e incluidas.
-        """
-        exactas, guardadas = self._conteo_apartadas(salida.nodo_id, nodos, conexiones, completados)
-        info = {
-            "filas_buenas": guardado.filas_salida,
-            "apartadas_exactas": exactas,
-            "apartadas_guardadas": guardadas,
-            "incluidas": 0,
-        }
-        tabla = self._resultado_nodo_desde_guardado(guardado).tabla
-        if not salida.incluir_apartadas or not exactas:
-            return tabla, info
-        apartadas = self._filas_apartadas_guardadas(
-            proyecto_id, salida.nodo_id, nodos, conexiones, completados
-        )
-        nombres = [columna.nombre for columna in tabla.columnas]
-        filas = [dict(fila) for fila in tabla.filas]
-        for apartada in apartadas:
-            filas.append({nombre: apartada["fila"].get(nombre) for nombre in nombres})
-        info["incluidas"] = len(apartadas)
-        return Tabla(columnas=tuple(tabla.columnas), filas=filas), info
-
     def _contexto_salida(self, proyecto_id: str) -> tuple[list, list, dict]:
         """Nodos, conexiones y completados vigentes para una salida.
 
@@ -5256,44 +5212,6 @@ class Servicio:
         )
         return nodos, conexiones, completados
 
-    @_con_cerrojo
-    def decidir_apartadas_salida(self, proyecto_id: str, salida_id: str, decision: str) -> dict:
-        """Registra qué hacer con las filas que no encajan en una salida.
-
-        Args:
-            proyecto_id: id del proyecto.
-            salida_id: id de la salida.
-            decision: ``omitir`` o ``incluir`` (tal cual).
-
-        Returns:
-            La salida listada ya con la decisión aplicada.
-
-        Raises:
-            ValueError: si la salida no existe o la decisión no vale.
-        """
-        salida = self._salida_o_error(proyecto_id, salida_id)
-        if decision not in ("omitir", "incluir"):
-            raise ValueError("Elige «Omitir esas filas» o «Incluirlas tal cual en la salida».")
-        if salida.decision_apartadas != decision:
-            salida.decision_apartadas = decision
-            salidas = [
-                salida if otra.id == salida.id else otra
-                for otra in self.repo.listar_salidas(proyecto_id)
-            ]
-            self.repo.guardar_salidas(proyecto_id, salidas)
-            self.repo.registrar_actividad(
-                proyecto_id,
-                f"Salida «{salida.nombre}»: "
-                + (
-                    "las filas con valores que no encajan se incluyen tal cual."
-                    if decision == "incluir"
-                    else "las filas con valores que no encajan se omiten "
-                    "de la salida y se descargan aparte con su motivo."
-                ),
-                self._ahora(),
-            )
-        return next(item for item in self.listar_salidas(proyecto_id) if item["id"] == salida_id)
-
     def informe_no_encajan_salida(self, proyecto_id: str, salida_id: str) -> dict:
         """Informe de valores que no encajan camino de una salida.
 
@@ -5306,8 +5224,9 @@ class Servicio:
             salida_id: id de la salida.
 
         Returns:
-            Dict {salida_id, nombre, decision_apartadas, informe} con
-            el informe o ``None`` si todo encaja.
+            Dict {salida_id, nombre, informe} con el informe o ``None``
+            si todo encaja. Sin claves de decisión: las filas que no
+            encajan no pasan a la salida, sin elección que registrar.
 
         Raises:
             ValueError: si la salida no existe.
@@ -5328,8 +5247,6 @@ class Servicio:
         return {
             "salida_id": salida.id,
             "nombre": salida.nombre,
-            "decision_apartadas": salida.decision_apartadas,
-            "incluir_apartadas": salida.incluir_apartadas,
             "informe": informe,
         }
 
@@ -5448,7 +5365,6 @@ class Servicio:
                 if guardado is not None
                 else (0, 0)
             )
-            incluidas = apartadas_descargables if salida.incluir_apartadas else 0
             informe_no_encajan = None
             if guardado is not None and apartadas:
                 informe_no_encajan = self._informe_no_encajan(
@@ -5458,16 +5374,22 @@ class Servicio:
                     apartadas,
                     "ejecucion",
                 )
-            if salida.incluir_apartadas and apartadas:
+            if apartadas:
+                buenas = guardado.filas_salida if guardado else 0
                 avisos.append(
-                    f"Esta salida incluye tal cual {incluidas} "
-                    f"{_plural(incluidas, 'fila', 'filas')} con valores que "
-                    "no encajan en el tipo de su columna, con sus valores "
-                    "originales."
+                    f"La salida lleva solo las {buenas} "
+                    f"{_plural(buenas, 'fila buena', 'filas buenas')}. "
+                    f"{apartadas} {_plural(apartadas, 'fila', 'filas')} no "
+                    f"{_plural(apartadas, 'ha', 'han')} pasado a la salida "
+                    "por valores que no encajan en el tipo de su columna: "
+                    "puedes descargarlas aparte con su motivo, corregirlas "
+                    "en «3 · Trabajo» o cambiar la columna a Texto si esos "
+                    "valores son intencionados."
                     + (
-                        f" De las {apartadas} exactas se guardan {incluidas} "
-                        "(un paso muy grande guarda muestra)."
-                        if incluidas < apartadas
+                        f" De las {apartadas}, se guardan "
+                        f"{apartadas_descargables} para descargar (un paso "
+                        "muy grande guarda muestra)."
+                        if apartadas_descargables < apartadas
                         else ""
                     )
                 )
@@ -5480,11 +5402,8 @@ class Servicio:
                     "esquema_guardado": _columnas_a_dicts(
                         tuple(guardado.columnas) if guardado is not None else ()
                     ),
-                    "num_filas": (guardado.filas_salida + incluidas) if guardado else 0,
+                    "num_filas": guardado.filas_salida if guardado else 0,
                     "filas_buenas": guardado.filas_salida if guardado else 0,
-                    "filas_incluidas_tal_cual": incluidas,
-                    "decision_apartadas": salida.decision_apartadas,
-                    "incluir_apartadas": salida.incluir_apartadas,
                     "informe_no_encajan": informe_no_encajan,
                     "total_filas_error": (
                         guardado.total_filas_error + guardado.errores_previos if guardado else 0
@@ -5558,10 +5477,11 @@ class Servicio:
     ) -> dict:
         """Panel de datos de una salida: su resultado con errores heredados.
 
-        El conjunto son las filas buenas y las de error heredadas del
-        predecesor que ya trae el resultado (buenas 1..N y errores a
-        continuación). Si además hay filas apartadas aguas arriba que no
-        se ven, se añade un aviso llano.
+        El conjunto son las filas buenas de la salida y, marcadas, las
+        de error heredadas del predecesor que ya trae el resultado
+        (buenas 1..N y errores a continuación): las marcadas no están en
+        la salida. Si además hay filas que no han pasado aguas arriba y
+        no se ven, se añade un aviso llano.
 
         Args:
             proyecto_id: id del proyecto.
@@ -5623,38 +5543,14 @@ class Servicio:
                 ],
             }
         resultado = self._resultado_nodo_desde_guardado(guardado)
-        nodos_panel, conexiones_panel, completados_panel = self._contexto_salida(proyecto_id)
-        if salida.incluir_apartadas:
-            # Las incluidas tal cual se ven en el panel marcadas como
-            # filas con valores que no encajan: están en la salida,
-            # pero nadie debe confundirlas con filas buenas.
-            apartadas_panel = self._filas_apartadas_guardadas(
-                proyecto_id, salida.nodo_id, nodos_panel, conexiones_panel, completados_panel
-            )
-            nombres_panel = [columna.nombre for columna in resultado.tabla.columnas]
-            datos = preparar_resultado(
-                tuple(resultado.tabla.columnas),
-                list(resultado.tabla.filas),
-                [
-                    (
-                        {nombre: apartada["fila"].get(nombre) for nombre in nombres_panel},
-                        apartada["columnas_malas"],
-                        apartada["motivo"]
-                        or "Valor que no encaja en el tipo de su columna; "
-                        "incluida tal cual en esta salida.",
-                    )
-                    for apartada in apartadas_panel
-                ],
-            )
-        else:
-            datos = preparar_resultado(
-                tuple(resultado.tabla.columnas),
-                list(resultado.tabla.filas),
-                [
-                    (error.fila, error.columnas_malas, error.motivo)
-                    for error in resultado.filas_error
-                ],
-            )
+        # La salida lleva solo filas buenas; las de error heredadas se
+        # enseñan marcadas para verlas y corregirlas, pero no están en
+        # la salida ni en su descarga.
+        datos = preparar_resultado(
+            tuple(resultado.tabla.columnas),
+            list(resultado.tabla.filas),
+            [(error.fila, error.columnas_malas, error.motivo) for error in resultado.filas_error],
+        )
         panel = consultar_panel(
             datos,
             limite=limite,
@@ -5672,18 +5568,9 @@ class Servicio:
         else:
             origen = "Resultado de la salida"
         aviso_previos = _aviso_errores_previos(resultado.errores_previos)
-        if salida.incluir_apartadas:
-            # Ya están dentro: el aviso de apartadas aguas arriba sobra.
-            aviso_previos = (
-                "Las filas marcadas con ⚠ están incluidas tal cual en "
-                "esta salida, con sus valores originales, porque así lo "
-                "elegiste. Los totales suman solo los valores numéricos."
-            )
         return {
             "nombre": salida.nombre,
             "origen": origen,
-            "decision_apartadas": salida.decision_apartadas,
-            "incluir_apartadas": salida.incluir_apartadas,
             "estado_datos": {
                 clave: vigencia[clave]
                 for clave in (
@@ -5764,32 +5651,24 @@ class Servicio:
         guardado_entero = (
             self.repo.resultado_por_huella(proyecto_id, salida.nodo_id, guardado.huella) or guardado
         )
-        tabla, info_tabla = self._tabla_efectiva_salida(
-            proyecto_id, salida, guardado_entero, nodos, conexiones, completados
-        )
+        # La salida es siempre el resultado guardado limpio: solo filas
+        # buenas, sin excepción.
+        tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
         contenido = _ESCRITORES[formato](tabla)
         num_filas = len(tabla.filas)
-        apartadas = info_tabla["apartadas_exactas"]
-        if salida.incluir_apartadas and apartadas:
-            constancia_apartadas = (
-                f" Incluye tal cual {info_tabla['incluidas']} "
-                f"{_plural(info_tabla['incluidas'], 'fila', 'filas')} con "
-                "valores que no encajan en el tipo de su columna, con sus "
-                "valores originales."
-                + (
-                    f" De las {apartadas} exactas se guardaban "
-                    f"{info_tabla['incluidas']} (muestra de un paso muy grande)."
-                    if info_tabla["incluidas"] < apartadas
-                    else ""
-                )
-            )
-        else:
-            constancia_apartadas = (
-                f" Sin las {apartadas} {_plural(apartadas, 'fila apartada', 'filas apartadas')} "
-                "por errores antes de la salida, que se descargan aparte."
-                if apartadas
-                else ""
-            )
+        apartadas, _descargables = self._conteo_apartadas(
+            salida.nodo_id, nodos, conexiones, completados
+        )
+        constancia_apartadas = (
+            f" La salida lleva solo filas buenas; {apartadas} "
+            f"{_plural(apartadas, 'fila', 'filas')} no "
+            f"{_plural(apartadas, 'ha', 'han')} pasado a la salida por "
+            "valores que no encajan en el tipo de su columna, "
+            "recuperables descargándolas aparte con su motivo o "
+            "corrigiendo en «3 · Trabajo» / cambiando la columna a Texto."
+            if apartadas
+            else ""
+        )
         self.repo.registrar_actividad(
             proyecto_id,
             f"Salida «{salida.nombre}» descargada en {formato.upper()} con "
@@ -5812,11 +5691,11 @@ class Servicio:
         *,
         confirmar_antiguo: bool = False,
     ) -> tuple[bytes, str, str]:
-        """Descarga aparte las filas apartadas por errores antes de la salida.
+        """Descarga aparte las filas que no han pasado a la salida.
 
         Nunca pérdida silenciosa: las filas que quedaron en la salida
         de error de algún paso del camino se pueden bajar con su
-        motivo y el paso que las apartó, para corregirlas o entregarlas
+        motivo y el paso en el que no pasaron, para corregirlas o entregarlas
         a quien las revise. Salen de la última ejecución guardada de
         cada paso; si un paso muy grande solo guardó una muestra de
         sus filas, la descarga lleva las guardadas y el historial lo
@@ -5836,20 +5715,25 @@ class Servicio:
 
         Raises:
             ValueError: si la salida no existe, el formato no se admite,
-                falta ejecutar o confirmar, o no hay apartadas.
+                falta ejecutar o confirmar, o no hay filas que no hayan
+                pasado.
         """
         salida = self._salida_o_error(proyecto_id, salida_id)
         formato = (formato or "").lower()
         if formato not in _ESCRITORES:
-            raise ValueError(f"Solo puedes descargar las filas apartadas como {_FORMATOS_SALIDA}.")
+            raise ValueError(
+                "Solo puedes descargar las filas que no han pasado a la "
+                f"salida como {_FORMATOS_SALIDA}."
+            )
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
             raise ValueError(
                 f"La salida «{salida.nombre}» todavía no tiene resultado: "
                 "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y las "
-                "filas apartadas, si las hay, se podrán descargar aparte."
+                "filas que no han pasado a la salida, si las hay, se "
+                "podrán descargar aparte con su motivo."
             )
-        nombre = f"{salida.nombre} - filas apartadas"
+        nombre = f"{salida.nombre} - filas que no han pasado a la salida"
         constancia_antiguo = ""
         if vigencia["codigo"] != "actual":
             fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
@@ -5857,9 +5741,9 @@ class Servicio:
                 raise ValueError(
                     f"La salida «{salida.nombre}» tiene cambios sin "
                     f"ejecutar: lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
-                    "Ejecuta la transformación para descargar las apartadas "
-                    "de lo nuevo, o confirma que quieres las de la "
-                    "ejecución anterior con su fecha."
+                    "Ejecuta la transformación para descargar las filas "
+                    "que no han pasado a la salida de lo nuevo, o confirma "
+                    "que quieres las de la ejecución anterior con su fecha."
                 )
             nombre = f"{nombre} (resultado del {fecha.strftime('%Y-%m-%d %H-%M')})"
             constancia_antiguo = (
@@ -5878,11 +5762,11 @@ class Servicio:
         total_exactas = sum(paso.total_filas_error for _nodo, paso in pasos)
         if not total_exactas:
             raise ValueError(
-                f"La salida «{salida.nombre}» no tiene filas apartadas por "
-                "errores: todo lo que entró llegó a la salida."
+                f"La salida «{salida.nombre}» no tiene filas que no hayan "
+                "pasado por errores: todo lo que entró llegó a la salida."
             )
-        # Columnas unión de los pasos que apartaron, en orden de aparición,
-        # más el motivo y el paso que apartó cada fila.
+        # Columnas unión de los pasos donde no pasaron, en orden de
+        # aparición, más el motivo y ese paso.
         columnas: list[Columna] = []
         nombres_vistos: set[str] = set()
         for _nodo, paso in pasos:
@@ -5890,8 +5774,8 @@ class Servicio:
                 if columna.nombre not in nombres_vistos:
                     columnas.append(columna)
                     nombres_vistos.add(columna.nombre)
-        nombre_motivo = "motivo" if "motivo" not in nombres_vistos else "motivo_apartada"
-        nombre_paso = "apartada_en" if "apartada_en" not in nombres_vistos else "apartada_en_paso"
+        nombre_motivo = "motivo" if "motivo" not in nombres_vistos else "motivo_no_paso"
+        nombre_paso = "no_paso_en" if "no_paso_en" not in nombres_vistos else "no_paso_en_paso"
         filas: list[dict] = []
         for nodo, paso in pasos:
             con_filas = self.repo.resultado_por_huella(proyecto_id, nodo.id, paso.huella) or paso
@@ -5907,16 +5791,16 @@ class Servicio:
         )
         contenido = _ESCRITORES[formato](tabla)
         constancia_muestra = (
-            f" De las {total_exactas} apartadas exactas se guardaban "
-            f"{len(filas)} filas (un paso muy grande guarda muestra); "
+            f" De las {total_exactas} filas que no han pasado se guardaban "
+            f"{len(filas)} (un paso muy grande guarda muestra); "
             "la descarga lleva las guardadas."
             if len(filas) < total_exactas
             else ""
         )
         self.repo.registrar_actividad(
             proyecto_id,
-            f"Filas apartadas de la salida «{salida.nombre}» descargadas "
-            f"aparte en {formato.upper()} con {len(filas)} "
+            f"Filas que no han pasado a la salida «{salida.nombre}» "
+            f"descargadas aparte en {formato.upper()} con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')} y su motivo."
             + constancia_muestra
             + constancia_antiguo,
@@ -6002,13 +5886,12 @@ class Servicio:
         clave = [columna for columna in clave_cruda if columna]
         guardado = self._exigir_salida_al_dia(proyecto_id, salida)
         esquema = tuple(salida.esquema) or tuple(guardado.columnas)
-        nodos_exp, conexiones_exp, completados_exp = self._contexto_salida(proyecto_id)
         guardado_entero = (
             self.repo.resultado_por_huella(proyecto_id, salida.nodo_id, guardado.huella) or guardado
         )
-        tabla, _info_exp = self._tabla_efectiva_salida(
-            proyecto_id, salida, guardado_entero, nodos_exp, conexiones_exp, completados_exp
-        )
+        # Solo filas buenas: a la base de datos nunca llega un valor que
+        # no encaja en el tipo de su columna.
+        tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
         if not esquema:
             esquema = tuple(tabla.columnas)
         if modo == "actualizar":
@@ -6042,8 +5925,8 @@ class Servicio:
             datos: conexión más {tabla_destino, modo, clave}.
 
         Returns:
-            Dict con el conteo, la tabla, las apartadas que no entran,
-            el aviso de esquema si lo hay y el mensaje en llano.
+            Dict con el conteo, la tabla, las filas que no han pasado a
+            la salida, el aviso de esquema si lo hay y el mensaje en llano.
 
         Raises:
             ValueError: en llano si algo no vale, la salida no está al
@@ -6102,19 +5985,13 @@ class Servicio:
                 else ""
             )
             + (
-                (
-                    f" Las {apartadas} {_plural(apartadas, 'fila', 'filas')} con "
-                    "valores que no encajan están incluidas tal cual en esta "
-                    "salida: una columna con tipo en la base de datos no "
-                    "puede guardar un valor de otro tipo, así que esas "
-                    "filas cuentan como rechazadas arriba y no se "
-                    "escribirá nada hasta omitirlas o corregirlas."
-                    if salida.incluir_apartadas
-                    else f" Las {apartadas} "
-                    f"{_plural(apartadas, 'fila apartada', 'filas apartadas')} "
-                    "por errores antes de la salida no entran en la base de "
-                    "datos; se descargan aparte desde Salida."
-                )
+                f" Las {apartadas} {_plural(apartadas, 'fila', 'filas')} que "
+                "no han pasado a la salida por valores que no encajan en "
+                "el tipo de su columna no entran en la base de datos: la "
+                "salida lleva solo filas buenas. Puedes descargarlas "
+                "aparte desde Salida con su motivo, corregirlas en "
+                "«3 · Trabajo» o cambiar la columna a Texto si esos "
+                "valores son intencionados."
                 if apartadas
                 else ""
             )
@@ -6181,16 +6058,10 @@ class Servicio:
             f"{'actualizada' if actualizadas == 1 else 'actualizadas'} {actualizadas} "
             f"en «{tabla_destino}»."
             + (
-                (
-                    f" Incluye tal cual {apartadas} "
-                    f"{_plural(apartadas, 'fila', 'filas')} con valores que "
-                    "no encajan en el tipo de su columna."
-                    if salida.incluir_apartadas
-                    else f" Las {apartadas} "
-                    f"{_plural(apartadas, 'fila apartada', 'filas apartadas')} "
-                    "por errores antes de la salida no han entrado; se "
-                    "descargan aparte desde Salida."
-                )
+                f" Las {apartadas} {_plural(apartadas, 'fila', 'filas')} que "
+                "no han pasado a la salida por valores que no encajan en "
+                "el tipo de su columna no han entrado en la base de "
+                "datos; se descargan aparte desde Salida con su motivo."
                 if apartadas
                 else ""
             )
@@ -6224,7 +6095,7 @@ class Servicio:
 
         Returns:
             Dict con tabla, avisos, total (solo contar/sumar), filas que
-            entraron y filas apartadas en la salida de error.
+            entraron y filas que no han pasado a la salida.
 
         Raises:
             ValueError: si la salida del informe no existe o el flujo no se
@@ -6273,7 +6144,7 @@ class Servicio:
                 "o cambia el tipo en «3 · Trabajo» y vuelve a ejecutar."
             )
         # Conteos exactos de error guardados por paso para el aviso de
-        # apartadas (sin cargar las filas de cada paso).
+        # filas que no han pasado (sin cargar las filas de cada paso).
         nodos_informe, conexiones_informe = self.repo.cargar_flujo(proyecto_id)
         completados, _intentos = self._completados_vigentes(
             proyecto_id,
@@ -6285,21 +6156,14 @@ class Servicio:
             nodo_id: guardado_paso.total_filas_error
             for nodo_id, guardado_paso in completados.items()
         }
-        # La tabla que resume el informe es la efectiva de la salida:
-        # con la decisión de incluir, las filas que no encajan entran
-        # tal cual y los agregados dicen qué valores no pudieron usar.
+        # La tabla que resume el informe es el resultado guardado de la
+        # salida, solo filas buenas. Si aun así trae un valor que no
+        # encaja (p. ej. una salida que recoge la salida de error), el
+        # cálculo se bloquea sin cifra en vez de obviarlo.
         guardado_entero = (
             self.repo.resultado_por_huella(proyecto_id, salida.nodo_id, guardado.huella) or guardado
         )
-        tabla_efectiva, info_tabla = self._tabla_efectiva_salida(
-            proyecto_id,
-            salida,
-            guardado_entero,
-            nodos_informe,
-            conexiones_informe,
-            completados,
-        )
-        resultado_tabla = tabla_efectiva
+        resultado_tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
         if informe.tipo == "estadistica":
             tabla, avisos_calculo = resumen_columna(resultado_tabla, informe.campo_medida or "")
             total = None
@@ -6337,9 +6201,9 @@ class Servicio:
             (item for item in conexiones if item.destino_id == salida.nodo_id),
             None,
         )
-        # Filas apartadas en cualquier salida de error del camino hasta la
-        # Salida (también en la fuente), no solo en el nodo anterior: el
-        # total del informe no debe cuadrar en silencio sin ellas.
+        # Filas que no han pasado en cualquier salida de error del camino
+        # hasta la Salida (también en la fuente), no solo en el nodo
+        # anterior: el informe dice sobre qué filas calcula.
         entradas: dict[str, list] = {}
         for item in conexiones:
             entradas.setdefault(item.destino_id, []).append(item)
@@ -6356,53 +6220,39 @@ class Servicio:
             return total_apartadas
 
         filas_error = apartadas_previas(salida.nodo_id, set())
-        if salida.incluir_apartadas and filas_error:
-            avisos.append(
-                f"Este informe resume las {len(resultado_tabla.filas)} "
-                f"{_plural(len(resultado_tabla.filas), 'fila', 'filas')} de "
-                f"la salida, incluidas tal cual {info_tabla['incluidas']} "
-                f"{_plural(info_tabla['incluidas'], 'fila', 'filas')} con "
-                "valores que no encajan en el tipo de su columna. Los "
-                "valores que no son número no suman ni hacen media: se "
-                "cuentan en el aviso de arriba, nunca se convierten en "
-                "silencio."
-                + (
-                    f" De las {filas_error} exactas se guardan "
-                    f"{info_tabla['incluidas']} (muestra de un paso muy grande)."
-                    if info_tabla["incluidas"] < filas_error
-                    else ""
-                )
-            )
-        elif conexion is not None and conexion.salida == "error":
+        if conexion is not None and conexion.salida == "error":
             avisos.append(
                 f"Esta salida recoge {len(resultado.tabla.filas)} "
-                f"{_plural(len(resultado.tabla.filas), 'fila apartada', 'filas apartadas')} "
-                "en la salida de error; el informe resume esas filas."
+                f"{_plural(len(resultado.tabla.filas), 'fila', 'filas')} que "
+                "no pasaron en la salida de error; el informe resume esas filas."
             )
             if filas_error:
                 avisos.append(
                     f"Además hay {filas_error} "
-                    f"{_plural(filas_error, 'fila apartada', 'filas apartadas')} "
-                    "antes en el flujo que no están en este informe."
+                    f"{_plural(filas_error, 'fila', 'filas')} que no "
+                    f"{_plural(filas_error, 'ha', 'han')} pasado antes en "
+                    "el flujo y quedan fuera de este informe."
                 )
         elif filas_error:
             avisos.append(
-                f"Hay {filas_error} "
-                f"{_plural(filas_error, 'fila apartada', 'filas apartadas')} "
-                f"en la salida de error antes de llegar a «{salida.nombre}»; "
-                f"este informe resume solo las {len(resultado.tabla.filas)} "
-                "filas buenas que llegaron a la salida."
+                f"Este informe resume solo las {len(resultado_tabla.filas)} "
+                f"{_plural(len(resultado_tabla.filas), 'fila buena', 'filas buenas')} "
+                f"de la salida «{salida.nombre}». {filas_error} "
+                f"{_plural(filas_error, 'fila', 'filas')} no "
+                f"{_plural(filas_error, 'ha', 'han')} pasado a la salida "
+                "por valores que no encajan en el tipo de su columna y "
+                "quedan fuera de estas cifras: puedes descargarlas aparte "
+                "desde Salida con su motivo, corregirlas en «3 · Trabajo» "
+                "o cambiar la columna a Texto si esos valores son "
+                "intencionados."
             )
         return {
             "tabla": tabla,
             "avisos": avisos,
             "total": total,
             "filas_entrada": len(resultado_tabla.filas),
-            "filas_buenas": info_tabla["filas_buenas"],
-            "filas_incluidas_tal_cual": info_tabla["incluidas"],
-            "decision_apartadas": salida.decision_apartadas,
-            "incluir_apartadas": salida.incluir_apartadas,
-            "filas_error": 0 if salida.incluir_apartadas else filas_error,
+            "filas_buenas": len(resultado_tabla.filas),
+            "filas_error": filas_error,
             "filas_no_encajan_exactas": filas_error,
             "estado_datos": {
                 clave: vigencia[clave]
@@ -6443,8 +6293,6 @@ class Servicio:
             total = calculo["total"]
             filas_entrada = calculo["filas_entrada"]
             filas_error = calculo["filas_error"]
-            filas_incluidas = calculo.get("filas_incluidas_tal_cual", 0)
-            incluir_apartadas = bool(calculo.get("incluir_apartadas"))
             grafico = self._grafico_informe(informe, tabla)
             estado_datos = calculo.get("estado_datos") or _estado_datos("sin_ejecutar")
         except InformeRotoError as error:
@@ -6455,18 +6303,25 @@ class Servicio:
             total = None
             filas_entrada = 0
             filas_error = 0
-            filas_incluidas = 0
-            incluir_apartadas = False
             grafico = None
             estado_datos = _estado_datos("informe_roto", motivo=str(error))
+        except ValorQueNoEncajaError as error:
+            # Cálculo bloqueado por valores que no encajan: el elemento
+            # se ve con su error en llano y sin ninguna cifra; el resto
+            # del dashboard sigue igual.
+            tabla_dict = {"columnas": [], "filas": []}
+            avisos = [str(error)]
+            total = None
+            filas_entrada = 0
+            filas_error = 0
+            grafico = None
+            estado_datos = _estado_datos("error_calculo", motivo=str(error))
         except ValueError as error:
             tabla_dict = {"columnas": [], "filas": []}
             avisos = [str(error)]
             total = None
             filas_entrada = 0
             filas_error = 0
-            filas_incluidas = 0
-            incluir_apartadas = False
             grafico = None
             estado_datos = _estado_datos("sin_ejecutar", motivo=str(error))
         except Exception:
@@ -6481,8 +6336,6 @@ class Servicio:
             total = None
             filas_entrada = 0
             filas_error = 0
-            filas_incluidas = 0
-            incluir_apartadas = False
             grafico = None
             estado_datos = _estado_datos("error")
         return {
@@ -6506,8 +6359,6 @@ class Servicio:
             "total": total,
             "filas_entrada": filas_entrada,
             "filas_error": filas_error,
-            "filas_incluidas_tal_cual": filas_incluidas,
-            "incluir_apartadas": incluir_apartadas,
             "avisos": avisos,
             "aviso": " ".join(avisos) if avisos else None,
             "copias": [
@@ -6923,18 +6774,19 @@ class Servicio:
                     + ". El informe en la aplicación sigue siendo dinámico.",
                     (
                         f"Resume {calculo['filas_entrada']} "
-                        f"{_plural(calculo['filas_entrada'], 'fila', 'filas')} de "
-                        f"la salida, incluidas tal cual "
-                        f"{calculo.get('filas_incluidas_tal_cual', 0)} con "
-                        "valores que no encajan en el tipo de su columna; "
-                        "los valores que no son número no suman."
-                        if calculo.get("incluir_apartadas")
-                        and calculo.get("filas_no_encajan_exactas")
+                        f"{_plural(calculo['filas_entrada'], 'fila buena', 'filas buenas')} "
+                        "de la salida; la salida lleva solo filas buenas y "
+                        f"{calculo['filas_error']} "
+                        f"{_plural(calculo['filas_error'], 'fila', 'filas')} no "
+                        f"{_plural(calculo['filas_error'], 'ha', 'han')} pasado "
+                        "a la salida por valores que no encajan en el tipo "
+                        "de su columna: quedan fuera de estas cifras y se "
+                        "pueden descargar aparte con su motivo o corregir "
+                        "en «3 · Trabajo» / cambiar la columna a Texto."
+                        if calculo["filas_error"]
                         else f"Resume {calculo['filas_entrada']} "
                         f"{_plural(calculo['filas_entrada'], 'fila buena', 'filas buenas')} "
-                        f"de la salida; {calculo['filas_error']} "
-                        f"{_plural(calculo['filas_error'], 'fila apartada', 'filas apartadas')} "
-                        "por errores antes de la salida no están en estas cifras."
+                        "de la salida."
                     ),
                 ]
                 if calculo["estado_datos"]["codigo"] != "actual":

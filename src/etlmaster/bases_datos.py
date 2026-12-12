@@ -1998,9 +1998,11 @@ def previsualizar_tabla_bd(
     clave = list(clave or [])
     nombres = _validar_columnas_y_clave(columnas, modo, clave)
     tipos_columna = {columna["nombre"]: columna.get("tipo") or "texto" for columna in columnas}
-    # Una fila incluida tal cual puede traer un valor que no encaja en
-    # el tipo de su columna: en la previa cuenta como rechazada con su
-    # motivo, no como un fallo al escribir. El lote sigue todo-o-nada.
+    # La salida lleva solo filas buenas, así que aquí ya no llegan
+    # valores que no encajan; si alguno apareciera (p. ej. una salida
+    # que recoge la salida de error), en la previa cuenta como
+    # rechazado con su motivo, no como un fallo al escribir. El lote
+    # sigue todo-o-nada.
     filas_preparadas = []
     rechazadas_valor = 0
     for fila in filas:

@@ -33,7 +33,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .tipos import Columna, Tabla, convertir, es_vacio
+from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
 
 ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
 VERSION_R_GUIADA = "4.5.1"
@@ -372,25 +372,19 @@ class MotorRscript:
             Tupla ``(tabla_resultado, avisos)`` con una fila por grupo:
             el grupo, la mediana de la columna, cuántas filas numéricas
             entraron y cuántos valores atípicos hay en el grupo. Los
-            avisos cuentan los valores vacíos y no numéricos dejados
-            fuera, sin tocar ninguno.
+            avisos cuentan los valores vacíos dejados fuera, sin tocar
+            ninguno.
 
         Raises:
-            ValueError: si un campo no está en la salida, R no está
-                disponible o el análisis falla, en lenguaje llano.
+            ValueError: si un campo no está en la salida, algún valor no
+                vacío no es número (sin cifra), R no está disponible o
+                el análisis falla, en lenguaje llano.
         """
         for campo in (campo_grupo, campo_medida):
             if tabla.columna(campo) is None:
                 raise ValueError(f"El campo «{campo}» no está en la salida.")
-        rscript = self.buscar_rscript()
-        if rscript is None:
-            raise ValueError(
-                "R no encontrado en este equipo, así que este elemento no "
-                "se puede calcular. El resto del dashboard sigue igual. "
-                "Puedes instalar R desde Herramientas, con tu permiso."
-            )
         vacios = 0
-        ignorados = 0
+        malos: list[Valor] = []
         filas_csv: list[dict[str, str]] = []
         for fila in tabla.filas:
             valor = fila.get(campo_medida)
@@ -400,7 +394,7 @@ class MotorRscript:
             try:
                 convertido = convertir(valor, "numero")
             except ValueError:
-                ignorados += 1
+                malos.append(valor)
                 continue
             grupo = fila.get(campo_grupo)
             filas_csv.append(
@@ -409,23 +403,21 @@ class MotorRscript:
                     "valor": repr(float(convertido)),  # type: ignore[arg-type]
                 }
             )
+        if malos:
+            raise error_valores_que_no_encajan(campo_medida, malos, "numero")
+        rscript = self.buscar_rscript()
+        if rscript is None:
+            raise ValueError(
+                "R no encontrado en este equipo, así que este elemento no "
+                "se puede calcular. El resto del dashboard sigue igual. "
+                "Puedes instalar R desde Herramientas, con tu permiso."
+            )
         avisos: list[str] = []
         if vacios:
             avisos.append(
                 f"Se {'ha dejado' if vacios == 1 else 'han dejado'} fuera "
                 f"{vacios} {'valor vacío' if vacios == 1 else 'valores vacíos'} "
                 f"de «{campo_medida}» al analizar con R."
-            )
-        if ignorados:
-            avisos.append(
-                f"El análisis con R se calcula solo con los valores "
-                f"numéricos de «{campo_medida}»: "
-                + (
-                    "1 valor que no es número no ha entrado "
-                    if ignorados == 1
-                    else f"{ignorados} valores que no son número no han entrado "
-                )
-                + "en la cuenta. No se ha convertido ninguno en silencio."
             )
         columnas = (
             Columna(campo_grupo, "texto"),

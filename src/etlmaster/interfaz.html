@@ -134,7 +134,7 @@ try {
 }
 @media (forced-colors:active){
   .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,
-  .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida{border:1px solid ButtonText}
+  .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida,.aviso-no-encajan{border:1px solid ButtonText}
   :focus-visible{outline:3px solid Highlight}
 }
 *{box-sizing:border-box}
@@ -743,6 +743,30 @@ table.datos.tabla-panel td.mala{color:var(--error);font-weight:600;
 .menu-contextual button:disabled:hover{background:none}
 .menu-contextual .motivo-menu{margin:0;padding:0 .7rem .5rem;max-width:240px;
   color:var(--tinta-suave);font-size:.82rem;line-height:1.35}
+/* Aviso flotante de filas que no han pasado a la salida (0.9.3): no modal,
+   no roba el foco y se cierra solo a los 10 s. Va sobre el panel de datos
+   (z-index 60) y bajo menús y selectores (80); en pantallas estrechas
+   ocupa el ancho útil sin desbordar. */
+.aviso-no-encajan{position:fixed;right:1rem;bottom:6.5rem;z-index:70;
+  width:min(420px,calc(100vw - 2rem));max-height:calc(100dvh - 8rem);
+  overflow:auto;overflow-wrap:anywhere;background:var(--superficie);
+  color:var(--tinta);border:1px solid var(--aviso-borde);
+  border-left:6px solid var(--aviso-borde);border-radius:var(--radio);
+  box-shadow:0 12px 36px -12px var(--sombra);padding:.9rem 1rem}
+.aviso-no-encajan h2{font-size:1rem;margin:0 0 .35rem}
+.aviso-no-encajan p{margin:.3rem 0}
+.aviso-no-encajan ul{margin:.3rem 0;padding-left:1.15rem}
+.aviso-no-encajan .fila-botones{margin-top:.6rem}
+.aviso-no-encajan-cuenta{color:var(--tinta-suave);font-size:.88rem;
+  margin-top:.6rem}
+.aviso-no-encajan-barra{display:block;height:6px;border-radius:999px;background:var(--pista);
+  overflow:hidden;margin-top:.25rem}
+.aviso-no-encajan-barra span{display:block;height:100%;width:100%;
+  background:var(--aviso-borde)}
+@media (max-width:480px){
+  .aviso-no-encajan{left:.75rem;right:.75rem;bottom:6rem;width:auto;
+    padding:.8rem .85rem}
+}
 dialog{background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);padding:1.25rem;
   box-shadow:0 18px 48px -18px var(--sombra);
   max-width:640px;width:calc(100vw - 2rem);max-height:calc(100vh - 3rem);overflow:auto;
@@ -1667,6 +1691,27 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </section>
 </main>
 
+<!-- Aviso flotante no modal (0.9.3): filas que no han pasado a una salida
+     por valores que no encajan en su columna. Se rellena y se enseña sin
+     robar el foco; Deshacer y Omitir se alcanzan con Tab tras el contenido
+     principal. El contador y la barra van aria-hidden: el anuncio inicial
+     único lo hace anunciar() y no se repite cada segundo. -->
+<div class="aviso-no-encajan" id="aviso-no-encajan" role="status"
+     aria-live="polite" hidden>
+  <h2 id="aviso-no-encajan-titulo"></h2>
+  <div id="aviso-no-encajan-texto"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton secundario"
+      id="aviso-no-encajan-deshacer">Deshacer</button>
+    <button type="button" class="boton" id="aviso-no-encajan-omitir">Omitir</button>
+  </div>
+  <p class="aviso-no-encajan-cuenta" aria-hidden="true">
+    <span id="aviso-no-encajan-cuenta-texto">Este aviso se cierra en 10 s.</span>
+    <span class="aviso-no-encajan-barra"><span
+      id="aviso-no-encajan-barra"></span></span>
+  </p>
+</div>
+
 <!-- Panel inferior único de datos: fijo abajo en Llegada, Trabajo y Salida.
      Recogido (barra), vistazo y amplio son el mismo panel a tres alturas. -->
 <section id="panel-datos" class="panel-datos recogido" role="region"
@@ -1886,17 +1931,6 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <div class="mensaje" id="mensaje-historial" role="status"></div>
   <div class="fila-botones">
     <button type="button" class="boton secundario" id="historial-cerrar">Cerrar</button>
-  </div>
-</dialog>
-
-<dialog id="dialogo-no-encajan" aria-labelledby="dialogo-no-encajan-titulo"
-        aria-describedby="dialogo-no-encajan-texto">
-  <h2 id="dialogo-no-encajan-titulo">Hay valores que no encajan en su columna</h2>
-  <div id="dialogo-no-encajan-texto"></div>
-  <div class="fila-botones">
-    <button type="button" class="boton" id="no-encajan-omitir">Omitir esas filas</button>
-    <button type="button" class="boton secundario" id="no-encajan-incluir">Incluirlas tal cual en la salida</button>
-    <button type="button" class="boton secundario" id="no-encajan-luego">Decidir luego</button>
   </div>
 </dialog>
 
@@ -2536,6 +2570,7 @@ async function accionProyecto(id, accion, botonMenu) {
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
 }
 function soltarProyectoActivo() {
+  cerrarAvisoNoEncajan();
   estado.proyectoId = null; estado.proyecto = null; estado.guardadoEn = null;
   reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
@@ -3004,6 +3039,7 @@ async function abrirProyecto(id) {
       { archivado: false });
     await cargarProyectos();
   }
+  cerrarAvisoNoEncajan();
   estado.proyectoId = id; estado.guardadoEn = null;
   reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
@@ -4855,8 +4891,11 @@ function detalleNodo(nodo) {
   if (nodo.tipo === "salida") {
     const conectada = estado.flujo.conexiones.some((c) => c.destino_id === nodo.id);
     const salida = (estado.salidas || []).find((s) => s.nodo_id === nodo.id);
-    if (salida && salida.incluir_apartadas) {
-      return "Salida · incluye tal cual las filas que no encajan";
+    if (salida && salida.filas_apartadas) {
+      return "Salida · ⚠ " + numeroAgrupado(salida.filas_apartadas) +
+        (salida.filas_apartadas === 1
+          ? " fila no ha pasado por valores que no encajan"
+          : " filas no han pasado por valores que no encajan");
     }
     return conectada ? "Salida · lista para exportar" : "Salida · sin conectar todavía";
   }
@@ -5270,112 +5309,296 @@ function invalidarPanelTrasFlujo() {
     cargarDatosPanel({ conservarConsulta: true }).catch(() => {});
 }
 
-/* ---------- Valores que no encajan camino de una salida (0.9.1) ----------
-   Al conectar a Salida y al terminar de ejecutar, si hay filas con
-   valores que no encajan en el tipo de su columna y aún no se ha
-   decidido, se enseña el informe en ese momento con Omitir/Incluir.
-   La elección queda registrada por salida; Escape o «Decidir luego»
-   no inventan decisión: de momento se omiten, como siempre. */
-let salidaInformeNoEncajan = null;
-function textoInformeNoEncajan(nombreSalida, informe) {
-  const filas = informe.filas || 0;
-  const muestra = informe.origen === "muestra";
-  let html = "<p>Camino de la salida «" + escapar(nombreSalida) + "» hay <strong>" +
-    numeroAgrupado(filas) + (filas === 1 ? " fila" : " filas") +
-    " con valores que no encajan en el tipo de su columna</strong>" +
-    (muestra
-      ? " en la muestra de preparación (al ejecutar se confirman los números reales)"
-      : " según la última ejecución") +
-    ": por ejemplo, un texto donde la columna es de números, o una " +
-    "fecha imposible donde la columna es de fechas.</p><ul>";
-  for (const columna of informe.columnas || []) {
-    html += "<li>Columna «" + escapar(columna.columna) + "» (" +
-      escapar(nombreTipo(columna.tipo)) + "): " +
-      numeroAgrupado(columna.filas) +
-      (columna.filas === 1 ? " fila" : " filas") +
+/* ---------- Filas que no han pasado a una salida (0.9.3) ----------
+   Decisión de Angel: rechazo sí o sí de las filas con valores que no
+   encajan en el tipo de su columna; no hay opción de incluirlas tal
+   cual ni diálogo que bloquee. Al conectar a Salida y al terminar de
+   ejecutar se enseña un aviso flotante pequeño, no modal, de 10 s:
+   atrapa a quien se salta eliminar los registros inválidos llevándolos
+   directo a Salida, sin frenar a quien ya sabe lo que hace. «Omitir»
+   confirma y cierra ya; «Deshacer» quita la conexión correcta hacia
+   esa salida y vuelve a Trabajo; si expira, se cierra solo y el
+   registro permanente queda en la tarjeta de la salida. */
+const AVISO_NO_ENCAJAN_MS = 10000;
+let avisoNoEncajan = null; /* {salida, informe, conexionId, origenId,
+  proyectoId, clave, temporizador, limite, focoPrevio} */
+const avisosNoEncajanVistos = new Set();
+function claveInformeNoEncajan(salida, informe) {
+  return [estado.proyectoId, salida.id, informe.origen, informe.filas,
+    (informe.columnas || []).map((c) =>
+      [c.columna, c.tipo, c.filas, (c.ejemplos || []).join(",")].join(":")
+    ).join("|")].join("·");
+}
+function filasBuenasSalida(salida) {
+  return salida.filas_buenas !== undefined && salida.filas_buenas !== null
+    ? salida.filas_buenas : (salida.num_filas || 0);
+}
+function textoColumnasNoEncajan(informe, maximo) {
+  const columnas = informe.columnas || [];
+  let html = "<ul>";
+  for (const columna of columnas.slice(0, maximo)) {
+    html += "<li>En «" + escapar(columna.columna) +
+      "» hay valores que no son «" + escapar(nombreTipo(columna.tipo)) + "»" +
       ((columna.ejemplos || []).length
-        ? ", por ejemplo " + columna.ejemplos.map((ejemplo) =>
-            "«" + escapar(ejemplo) + "»").join(", ")
-        : "") + ".</li>";
+        ? ": " + columna.ejemplos.slice(0, 2).map((ejemplo) =>
+            "«" + escapar(recortar(ejemplo, 40)) + "»").join(", ")
+        : "") +
+      " (" + numeroAgrupado(columna.filas) +
+      (columna.filas === 1 ? " fila" : " filas") + ").</li>";
   }
   html += "</ul>";
-  if (!muestra && informe.filas_guardadas < filas) {
-    html += "<p>De las " + numeroAgrupado(filas) + " se guardan " +
-      numeroAgrupado(informe.filas_guardadas) +
-      " filas (un paso muy grande guarda muestra): incluir tal cual " +
-      "incluye las guardadas.</p>";
+  if (columnas.length > maximo) {
+    html += "<p>Y " + numeroAgrupado(columnas.length - maximo) +
+      (columnas.length - maximo === 1
+        ? " columna más con valores que no encajan."
+        : " columnas más con valores que no encajan.") + "</p>";
   }
-  html += "<p><strong>Si las omites</strong>, la salida llevará solo las " +
-    "filas que encajan y esas filas se podrán descargar aparte con su " +
-    "motivo. <strong>Si las incluyes tal cual</strong>, la salida " +
-    "guardará también esas filas con sus valores originales; los " +
-    "totales e informes dirán qué valores no pudieron sumar. Podrás " +
-    "cambiarlo cuando quieras en la salida, con la opción «Incluir las " +
-    "filas apartadas tal cual».</p>";
   return html;
 }
-function mostrarInformeNoEncajan(salida, informe) {
-  if (!salida || !informe) return;
-  salidaInformeNoEncajan = salida;
-  $("dialogo-no-encajan-texto").innerHTML =
-    textoInformeNoEncajan(salida.nombre, informe);
-  const dialogo = $("dialogo-no-encajan");
-  if (!dialogo.open) dialogo.showModal();
-  $("no-encajan-omitir").focus();
+function tituloAvisoNoEncajan(informe) {
+  const filas = informe.filas || 0;
+  return numeroAgrupado(filas) + (filas === 1
+    ? " fila no ha pasado a la salida"
+    : " filas no han pasado a la salida");
 }
-async function registrarDecisionApartadas(salidaId, decision) {
-  const actualizada = await apiJson("/api/proyectos/" +
-    encodeURIComponent(estado.proyectoId) + "/salidas/" +
-    encodeURIComponent(salidaId) + "/decision-apartadas", "PUT", { decision });
-  const indice = estado.salidas.findIndex((s) => s.id === salidaId);
-  if (indice >= 0) estado.salidas[indice] = actualizada;
-  else estado.salidas.push(actualizada);
-  return actualizada;
+function textoAvisoNoEncajan(salida, informe, hayMasSalidas) {
+  const filas = informe.filas || 0;
+  const muestra = informe.origen === "muestra";
+  const buenas = filasBuenasSalida(salida);
+  let html = "";
+  if (!muestra && buenas === 0) {
+    html += "<p><strong>No ha pasado ninguna fila a «" +
+      escapar(salida.nombre) + "»: la salida queda vacía.</strong></p>";
+  } else if (!muestra) {
+    html += "<p>La salida «" + escapar(salida.nombre) + "» lleva las " +
+      numeroAgrupado(buenas) +
+      (buenas === 1 ? " fila buena" : " filas buenas") + ".</p>";
+  }
+  html += textoColumnasNoEncajan(informe, 3);
+  if (muestra) {
+    html += "<p>Esto se ve en la muestra de preparación; al ejecutar se " +
+      "confirman los números. La salida llevará solo las filas que " +
+      "encajan.</p>";
+  }
+  if (!muestra && informe.filas_guardadas !== undefined &&
+      informe.filas_guardadas !== null && informe.filas_guardadas < filas) {
+    html += "<p>De las " + numeroAgrupado(filas) + " se guardan " +
+      numeroAgrupado(informe.filas_guardadas) +
+      " para descargar (un paso muy grande guarda muestra).</p>";
+  }
+  html += "<p>Para recuperarlas: corrígelas en «3 · Trabajo», cambia la " +
+    "columna a Texto si era intencionado, o descárgalas con su motivo " +
+    "desde la salida" +
+    (muestra ? " tras ejecutar" : "") + ". " +
+    (muestra
+      ? "Al ejecutar quedarán registradas en la tarjeta de la salida."
+      : "Quedan registradas en la tarjeta de la salida.") + "</p>";
+  if (hayMasSalidas) {
+    html += "<p>Hay más salidas con filas que no han pasado: están " +
+      "registradas en sus tarjetas de «4 · Salida».</p>";
+  }
+  return html;
 }
-async function elegirDecisionApartadas(decision) {
-  const salida = salidaInformeNoEncajan;
-  $("dialogo-no-encajan").close();
-  salidaInformeNoEncajan = null;
-  if (!salida) return;
-  try {
-    await registrarDecisionApartadas(salida.id, decision);
-    anunciar(decision === "incluir"
-      ? "Las filas con valores que no encajan se incluirán tal cual en «" +
-        salida.nombre + "»."
-      : "Las filas con valores que no encajan se omitirán de «" +
-        salida.nombre + "» y se podrán descargar aparte.");
-    if (estado.etapa === "trabajo") pintarLienzo();
-    if (estado.etapa === "salida") cargarSalida();
-  } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
+function pintarCuentaAtrasNoEncajan() {
+  if (!avisoNoEncajan) return;
+  const restante = Math.max(0, avisoNoEncajan.limite - Date.now());
+  const segundos = Math.ceil(restante / 1000);
+  $("aviso-no-encajan-cuenta-texto").textContent =
+    "Este aviso se cierra en " + segundos + " s.";
+  $("aviso-no-encajan-barra").style.width =
+    (restante / AVISO_NO_ENCAJAN_MS * 100) + "%";
 }
-$("no-encajan-omitir").addEventListener("click", () => elegirDecisionApartadas("omitir"));
-$("no-encajan-incluir").addEventListener("click", () => elegirDecisionApartadas("incluir"));
-$("no-encajan-luego").addEventListener("click", () => {
-  $("dialogo-no-encajan").close();
-  salidaInformeNoEncajan = null;
-  anunciar("De momento esas filas se omiten de la salida; puedes decidir " +
-    "en la salida con la opción «Incluir las filas apartadas tal cual».");
-});
-async function revisarNoEncajanAlConectar(destino) {
+function cerrarAvisoNoEncajan(devolverFoco) {
+  if (avisoNoEncajan && avisoNoEncajan.temporizador)
+    clearInterval(avisoNoEncajan.temporizador);
+  const aviso = avisoNoEncajan;
+  avisoNoEncajan = null;
+  const caja = $("aviso-no-encajan");
+  if (!caja) return;
+  const focoDentro = caja.contains(document.activeElement);
+  caja.hidden = true;
+  /* Si el foco estaba en Deshacer/Omitir y el aviso se cierra (Omitir o
+     expiración), vuelve a donde estaba antes de enseñarlo si sigue
+     visible; si no, al contenido principal. Nunca queda en el vacío. */
+  if (devolverFoco !== false && focoDentro && aviso) {
+    const previo = aviso.focoPrevio;
+    if (previo && previo.isConnected && previo.offsetParent !== null &&
+        previo !== document.body) previo.focus();
+    else $("contenido").focus();
+  }
+}
+function mostrarAvisoNoEncajan(salida, informe, opciones) {
+  if (!salida || !informe || !(informe.filas > 0)) return;
+  const clave = claveInformeNoEncajan(salida, informe);
+  /* No repetir el mismo informe en bucle: tras Omitir o expirar no se
+     reenseña hasta una nueva conexión o ejecución, que es quien limpia
+     la marca en revisarNoEncajanAlConectar/TrasEjecutar. */
+  if (avisosNoEncajanVistos.has(clave)) return;
+  avisosNoEncajanVistos.add(clave);
+  const focoPrevio = avisoNoEncajan
+    ? avisoNoEncajan.focoPrevio : document.activeElement;
+  const cajaPrevia = $("aviso-no-encajan");
+  const focoEnAviso = cajaPrevia && cajaPrevia.contains(document.activeElement)
+    ? document.activeElement : null;
+  /* Si llega otro aviso, sustituye al anterior y reinicia el temporizador. */
+  cerrarAvisoNoEncajan(false);
+  const caja = $("aviso-no-encajan");
+  $("aviso-no-encajan-titulo").textContent = tituloAvisoNoEncajan(informe);
+  $("aviso-no-encajan-texto").innerHTML =
+    textoAvisoNoEncajan(salida, informe, Boolean(opciones && opciones.hayMasSalidas));
+  $("aviso-no-encajan-deshacer").setAttribute("aria-label",
+    "Deshacer: quitar la conexión a la salida «" + salida.nombre +
+    "» y volver a Trabajo a corregir las filas");
+  $("aviso-no-encajan-omitir").setAttribute("aria-label",
+    "Omitir: la salida «" + salida.nombre +
+    "» lleva solo las filas buenas");
+  avisoNoEncajan = {
+    salida, informe, clave, proyectoId: estado.proyectoId,
+    conexionId: (opciones && opciones.conexionId) || null,
+    origenId: (opciones && opciones.origenId) || null,
+    focoPrevio, limite: Date.now() + AVISO_NO_ENCAJAN_MS,
+    temporizador: null,
+  };
+  pintarCuentaAtrasNoEncajan();
+  /* Se rellena oculto y se enseña sin mover el foco; el anuncio inicial
+     único lo hace anunciar() y el contador va aria-hidden. */
+  caja.hidden = false;
+  /* Ocultar para rellenar manda el foco al cuerpo si estaba en un botón
+     del aviso anterior: se devuelve al mismo botón del aviso nuevo. */
+  if (focoEnAviso) focoEnAviso.focus();
+  anunciar(tituloAvisoNoEncajan(informe) + " «" + salida.nombre + "». " +
+    (informe.origen === "muestra"
+      ? "En la muestra de preparación; al ejecutar se confirman los " +
+        "números. La salida llevará solo las filas que encajan."
+      : "La salida lleva solo las filas buenas y quedan registradas " +
+        "en su tarjeta.") +
+    " Puedes deshacer la conexión u omitir; el aviso se cierra en 10 segundos.");
+  avisoNoEncajan.temporizador = setInterval(() => {
+    if (!avisoNoEncajan) return;
+    pintarCuentaAtrasNoEncajan();
+    if (Date.now() >= avisoNoEncajan.limite) cerrarAvisoNoEncajan();
+  }, 250);
+}
+async function deshacerAvisoNoEncajan() {
+  const aviso = avisoNoEncajan;
+  if (!aviso) return;
+  cerrarAvisoNoEncajan(false);
+  if (aviso.proyectoId !== estado.proyectoId) return;
+  /* La conexión a quitar: la recién creada al conectar; tras ejecutar,
+     la conexión correcta de entrada a ese nodo salida. Si el flujo aún
+     no está cargado en esta etapa, se trae antes de tocar nada. */
+  let conexion = estado.flujo.conexiones.find((c) =>
+    aviso.conexionId ? c.id === aviso.conexionId
+      : c.destino_id === aviso.salida.nodo_id && c.salida === "correcta");
+  if (!conexion && !estado.flujo.nodos.length) {
+    try {
+      estado.flujo = await api("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/flujo");
+      conexion = estado.flujo.conexiones.find((c) =>
+        aviso.conexionId ? c.id === aviso.conexionId
+          : c.destino_id === aviso.salida.nodo_id && c.salida === "correcta");
+    } catch (error) { /* se anuncia abajo como no encontrada */ }
+  }
+  const origenId = aviso.origenId || (conexion && conexion.origen_id);
+  const origen = origenId ? nodoDe(origenId) : null;
+  let texto;
+  if (!conexion) {
+    texto = "Esa conexión ya no está: no hay nada que deshacer. " +
+      "Estás en «3 · Trabajo» para corregir las filas.";
+  } else {
+    estado.flujo.conexiones = estado.flujo.conexiones
+      .filter((c) => c.id !== conexion.id);
+    if (estado.conexionSeleccionada === conexion.id)
+      estado.conexionSeleccionada = null;
+    const guardado = await guardarFlujo("");
+    if (guardado) {
+      invalidarPanelTrasFlujo();
+      texto = "Deshecho: se ha quitado la conexión" +
+        (origen ? " de «" + origen.nombre + "»" : "") +
+        " a la salida «" + aviso.salida.nombre +
+        "». Corrige las filas en Trabajo y vuelve a conectar cuando encajen.";
+    } else {
+      texto = "No se ha podido quitar la conexión a la salida «" +
+        aviso.salida.nombre + "»; se ha recargado el flujo guardado.";
+    }
+  }
+  const estabaEnTrabajo = estado.etapa === "trabajo";
+  if (!estabaEnTrabajo) mostrarEtapa("trabajo");
+  else pintarLienzo();
+  mensaje("mensaje-lienzo", texto,
+    texto.startsWith("Deshecho") || texto.startsWith("Esa conexión")
+      ? "exito" : "fallo");
+  anunciar(texto);
+  /* Foco al nodo origen si ya estábamos en Trabajo; si cambiamos de
+     etapa, cargarTrabajo repinta los nodos, así que el foco va al
+     lienzo, que no se recrea. */
+  const nodoOrigen = estabaEnTrabajo && origenId
+    ? document.querySelector('[data-nodo="' + origenId + '"]') : null;
+  if (nodoOrigen) nodoOrigen.focus();
+  else $("lienzo-envoltura").focus();
+}
+function omitirAvisoNoEncajan() {
+  const aviso = avisoNoEncajan;
+  if (!aviso) return;
+  const muestra = aviso.informe.origen === "muestra";
+  const buenas = filasBuenasSalida(aviso.salida);
+  cerrarAvisoNoEncajan();
+  anunciar(muestra
+    ? "De acuerdo: «" + aviso.salida.nombre +
+      "» llevará solo las filas que encajan; al ejecutar, las que no " +
+      "han pasado quedarán registradas en la tarjeta de la salida."
+    : "De acuerdo: «" + aviso.salida.nombre + "» lleva solo las " +
+      numeroAgrupado(buenas) +
+      (buenas === 1 ? " fila buena" : " filas buenas") +
+      "; las que no han pasado quedan registradas en la tarjeta de la salida.");
+}
+$("aviso-no-encajan-deshacer").addEventListener("click", deshacerAvisoNoEncajan);
+$("aviso-no-encajan-omitir").addEventListener("click", omitirAvisoNoEncajan);
+async function revisarNoEncajanAlConectar(destino, conexionId, origenId) {
+  const proyectoId = estado.proyectoId;
   try {
     estado.salidas = await api("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/salidas");
+      encodeURIComponent(proyectoId) + "/salidas");
+    if (proyectoId !== estado.proyectoId) return;
     const salida = estado.salidas.find((s) => s.nodo_id === destino.id);
-    if (!salida || salida.decision_apartadas !== "sin_decidir") return;
+    if (!salida) return;
     const respuesta = await api("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/salidas/" +
+      encodeURIComponent(proyectoId) + "/salidas/" +
       encodeURIComponent(salida.id) + "/informe-no-encajan");
-    if (respuesta && respuesta.informe) mostrarInformeNoEncajan(salida, respuesta.informe);
+    if (proyectoId !== estado.proyectoId) return;
+    if (respuesta && respuesta.informe) {
+      /* Nueva conexión: el mismo informe puede volver a avisarse. */
+      avisosNoEncajanVistos.delete(
+        claveInformeNoEncajan(salida, respuesta.informe));
+      mostrarAvisoNoEncajan(salida, respuesta.informe,
+        { conexionId, origenId });
+    }
   } catch (error) { /* conectar ya salió bien; el aviso se repite al ejecutar */ }
 }
 async function revisarNoEncajanTrasEjecutar() {
+  const proyectoId = estado.proyectoId;
   try {
     estado.salidas = await api("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/salidas");
-    const salida = estado.salidas.find((s) =>
-      s.decision_apartadas === "sin_decidir" && s.informe_no_encajan);
-    if (salida) mostrarInformeNoEncajan(salida, salida.informe_no_encajan);
-  } catch (error) { /* la tarjeta de Salida sigue enseñando el aviso */ }
+      encodeURIComponent(proyectoId) + "/salidas");
+    if (proyectoId !== estado.proyectoId) return;
+    const conInforme = estado.salidas.filter((s) => s.informe_no_encajan);
+    if (!conInforme.length) return;
+    /* Si varias salidas tienen filas que no han pasado, se avisa de la
+       primera y se dice que hay más en sus tarjetas: encadenar avisos
+       de 10 s uno tras otro frenaría igual que el diálogo que se quita,
+       y el registro permanente de cada tarjeta no se pierde. */
+    const salida = conInforme[0];
+    /* Nueva ejecución: el mismo informe puede volver a avisarse. */
+    avisosNoEncajanVistos.delete(
+      claveInformeNoEncajan(salida, salida.informe_no_encajan));
+    const conexion = estado.flujo.conexiones.find((c) =>
+      c.destino_id === salida.nodo_id && c.salida === "correcta");
+    mostrarAvisoNoEncajan(salida, salida.informe_no_encajan, {
+      hayMasSalidas: conInforme.length > 1,
+      conexionId: conexion ? conexion.id : null,
+      origenId: conexion ? conexion.origen_id : null,
+    });
+  } catch (error) { /* la tarjeta de Salida sigue enseñando el registro */ }
 }
 
 async function conectar(origen, destino, salida) {
@@ -5396,9 +5619,10 @@ async function conectar(origen, destino, salida) {
       "ocupadas. Quita una conexión antes de añadir otra.", "fallo");
     return;
   }
-  estado.flujo.conexiones.push({
+  const conexionNueva = {
     id: nuevoId(), origen_id: origen.id, destino_id: destino.id, salida, puerto,
-  });
+  };
+  estado.flujo.conexiones.push(conexionNueva);
   pintarLienzo();
   const guardadoConexion = await guardarFlujo("Conectado «" + origen.nombre +
     "» → «" + destino.nombre + "» (" +
@@ -5409,7 +5633,7 @@ async function conectar(origen, destino, salida) {
     const destinoEl = document.querySelector('[data-nodo="' + destino.id + '"]');
     if (destinoEl && document.activeElement === document.body) destinoEl.focus();
     if (destino.tipo === "salida" && salida === "correcta") {
-      revisarNoEncajanAlConectar(destino);
+      revisarNoEncajanAlConectar(destino, conexionNueva.id, origen.id);
     }
   }
 }
@@ -7001,11 +7225,14 @@ function verDatosFuente(fuenteId, nombre, boton) {
 function seleccionarSalidaPanel(salida, modo, focoOrigen) {
   seleccionarPanel({
     tipo: "salida", id: salida.id, nombre: salida.nombre,
-    resumenLocal: numeroAgrupado(salida.num_filas || 0) + " filas buenas" +
+    resumenLocal: numeroAgrupado(filasBuenasSalida(salida)) +
+      (filasBuenasSalida(salida) === 1
+        ? " fila en la salida" : " filas en la salida") +
       (salida.filas_apartadas
         ? " · ⚠ " + numeroAgrupado(salida.filas_apartadas) +
           (salida.filas_apartadas === 1
-            ? " apartada antes de la salida" : " apartadas antes de la salida")
+            ? " no ha pasado por valores que no encajan"
+            : " no han pasado por valores que no encajan")
         : ""),
     columnasLocales: salida.esquema || null,
   }, modo || "recogido", focoOrigen,
@@ -8107,24 +8334,16 @@ function pintarSalidas() {
         (salida.estado_datos.ejecutado_en
           ? " · " + escapar(fechaLegible(salida.estado_datos.ejecutado_en)) : "") +
         "</span></p>" : "") +
-    (salida.incluir_apartadas
-      ? "<p><strong>" + numeroAgrupado(salida.num_filas || 0) +
-        " filas en la salida</strong>" +
-        (salida.filas_incluidas_tal_cual
-          ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
-            numeroAgrupado(salida.filas_incluidas_tal_cual) +
-            " incluidas tal cual con valores que no encajan en su columna</span>"
-          : "") + "</p>"
-      : "<p><strong>" + numeroAgrupado(salida.filas_buenas !== undefined
-          ? salida.filas_buenas : (salida.num_filas || 0)) +
-        " filas buenas</strong>" +
-        (salida.filas_apartadas
-          ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
-            numeroAgrupado(salida.filas_apartadas) +
-            (salida.filas_apartadas === 1
-              ? " apartada por errores antes de la salida"
-              : " apartadas por errores antes de la salida") +
-            " (no están en la descarga)</span>" : "") + "</p>") +
+    "<p><strong>" + numeroAgrupado(filasBuenasSalida(salida)) +
+      (filasBuenasSalida(salida) === 1
+        ? " fila en la salida</strong>" : " filas en la salida</strong>") +
+      (salida.filas_apartadas
+        ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
+          numeroAgrupado(salida.filas_apartadas) +
+          (salida.filas_apartadas === 1
+            ? " no ha pasado por valores que no encajan"
+            : " no han pasado por valores que no encajan") +
+          " (no están en la descarga)</span>" : "") + "</p>" +
     (salida.esquema_cambiado
       ? '<p class="suave">Columnas del resultado guardado (lo que se ' +
         "descarga ahora):</p><p>" + chipsEsquema(salida.esquema_guardado) +
@@ -8201,82 +8420,55 @@ function verSalida(salida, modo, focoOrigen) {
   marcarSeleccionadosPanel();
 }
 function pintarApartadasSalida(salida, base, estadoSalida) {
+  /* Registro permanente en la tarjeta (0.9.3): sin casilla ni decisión,
+     las filas que no encajan no pasan nunca a la salida; aquí quedan
+     contadas, con el detalle por columna y la descarga con su motivo. */
   const zona = $("apartadas-salida");
-  const apartadas = salida.filas_apartadas || 0;
-  const descargables = salida.filas_apartadas_descargables !== undefined
-    ? salida.filas_apartadas_descargables : apartadas;
+  const informe = salida.informe_no_encajan || null;
+  const noPasaron = salida.filas_apartadas ||
+    (informe ? informe.filas || 0 : 0);
+  if (!noPasaron) { zona.innerHTML = ""; return; }
+  const descargables = salida.filas_apartadas_descargables !== undefined &&
+      salida.filas_apartadas_descargables !== null
+    ? salida.filas_apartadas_descargables : noPasaron;
+  const buenas = filasBuenasSalida(salida);
   const antiguo = estadoSalida.codigo !== "actual";
   const fecha = estadoSalida.ejecutado_en ? fechaLegible(estadoSalida.ejecutado_en) : "";
-  const opcion =
-    '<div class="tarjeta"><label><input type="checkbox" id="incluir-apartadas"' +
-    (salida.incluir_apartadas ? " checked" : "") +
-    "> <strong>Incluir las filas apartadas tal cual</strong></label>" +
-    '<p class="suave">Las filas con valores que no encajan en el tipo ' +
-    "de su columna (por ejemplo, «NO ES NUMERO» en una columna de " +
-    "números) normalmente se apartan antes de la salida para no guardar " +
-    "una tabla inconsistente. Si marcas esta opción, llegan a la salida " +
-    "y se descargan con sus valores originales; los totales e informes " +
-    "dirán qué valores no pudieron sumar. Tu elección queda guardada " +
-    "en esta salida.</p></div>";
-  let aviso = "";
-  if (apartadas && estadoSalida.codigo !== "sin_ejecutar") {
-    aviso = salida.incluir_apartadas
-      ? '<div class="aviso-caja">⚠ La descarga de arriba lleva ' +
-        numeroAgrupado(salida.num_filas || 0) + " filas: las " +
-        numeroAgrupado(salida.filas_buenas || 0) + " buenas más " +
-        numeroAgrupado(salida.filas_incluidas_tal_cual || 0) +
-        " incluidas tal cual con valores que no encajan en su columna." +
-        (descargables < apartadas
-          ? " De las " + numeroAgrupado(apartadas) + " exactas se guardan " +
-            numeroAgrupado(descargables) + " (un paso muy grande guarda muestra)."
-          : "") + "</div>"
-      : '<div class="aviso-caja">⚠ La descarga de arriba lleva solo las ' +
-        numeroAgrupado(salida.filas_buenas !== undefined
-          ? salida.filas_buenas : (salida.num_filas || 0)) + " filas buenas. Hay " +
-        numeroAgrupado(apartadas) +
-        (apartadas === 1 ? " fila apartada" : " filas apartadas") +
-        " por errores antes de llegar a esta salida: descárgala" +
-        (apartadas === 1 ? "" : "s") + " aparte con su motivo, vuelve a " +
-        "«3 · Trabajo» a corregirla" + (apartadas === 1 ? "" : "s") +
-        ", o marca «Incluir las filas apartadas tal cual»." +
-        (descargables < apartadas
-          ? " De las " + numeroAgrupado(apartadas) + " apartadas se guardan " +
-            numeroAgrupado(descargables) + " filas (un paso muy grande guarda muestra)."
-          : "") + "</div>";
+  let html = "<h3>Filas que no han pasado</h3>" +
+    '<div class="aviso-caja">⚠ <strong>' + numeroAgrupado(buenas) +
+    (buenas === 1 ? " fila en la salida" : " filas en la salida") +
+    " · " + numeroAgrupado(noPasaron) +
+    (noPasaron === 1
+      ? " no ha pasado por valores que no encajan."
+      : " no han pasado por valores que no encajan.") +
+    "</strong> Esas filas no están en la descarga de arriba ni en los " +
+    "informes: ningún cálculo las incluye a medias.</div>";
+  if (informe) html += textoColumnasNoEncajan(informe, 10);
+  if (descargables < noPasaron) {
+    html += "<p>De las " + numeroAgrupado(noPasaron) + " se guardan " +
+      numeroAgrupado(descargables) +
+      " para descargar (un paso muy grande guarda muestra).</p>";
   }
-  const descargaAparte = apartadas && estadoSalida.codigo !== "sin_ejecutar"
-    ? '<div class="fila-botones"><span><strong>Descargar filas apartadas (' +
-      numeroAgrupado(descargables) + "):</strong></span>" +
+  html += "<p>Para recuperarlas: corrígelas en «3 · Trabajo» y vuelve a " +
+    "ejecutar, cambia la columna a Texto si era intencionado, o descarga " +
+    "las filas que no han pasado con su motivo.</p>";
+  if (estadoSalida.codigo !== "sin_ejecutar") {
+    html += '<div class="fila-botones"><span><strong>Descargar las filas ' +
+      "que no han pasado (" + numeroAgrupado(descargables) +
+      "):</strong></span>" +
       FORMATOS_DESCARGA.map((formato) =>
         '<button type="button" class="boton secundario" data-formato="' +
         formato.id + '" data-descargar-archivo="' + base +
         "/descargar-apartadas?formato=" + formato.id +
         (antiguo ? "&confirmar_antiguo=1" : "") +
-        '" aria-label="Descargar las filas apartadas' +
+        '" aria-label="Descargar las filas que no han pasado' +
         (antiguo ? " anteriores (" + escapar(fecha) + ")" : "") + " en " +
         escapar(nombreFormatoConExtension(formato)) + '">' +
         (antiguo ? "Anteriores (" + escapar(fecha) + ") · " : "") +
-        etiquetaFormato(formato) + "</button>").join("") + "</div>"
-    : "";
-  zona.innerHTML = opcion + aviso + descargaAparte;
+        etiquetaFormato(formato) + "</button>").join("") + "</div>";
+  }
+  zona.innerHTML = html;
   conectarDescargas(zona, "mensaje-descarga-salida");
-  const casilla = $("incluir-apartadas");
-  if (casilla) casilla.addEventListener("change", async () => {
-    casilla.disabled = true;
-    try {
-      await registrarDecisionApartadas(salida.id,
-        casilla.checked ? "incluir" : "omitir");
-      anunciar(casilla.checked
-        ? "Las filas apartadas se incluirán tal cual en «" + salida.nombre + "»."
-        : "Las filas apartadas se omitirán de «" + salida.nombre +
-          "» y se podrán descargar aparte.");
-      cargarSalida();
-    } catch (error) {
-      casilla.checked = !casilla.checked;
-      casilla.disabled = false;
-      mensaje("mensaje-salida", error.message, "fallo");
-    }
-  });
 }
 $("detalle-salida-ver").addEventListener("click", (evento) => {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);

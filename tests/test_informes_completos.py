@@ -2,8 +2,8 @@
 
 Los valores esperados están calculados a mano. El flujo por API cubre
 salida → informe por canal con sumar → dashboard → copia CSV y copia a
-SQLite real, con fecha y destino registrados y filas apartadas en error
-dichas en lenguaje llano.
+SQLite real, con fecha y destino registrados y filas que no han pasado
+a la salida dichas en lenguaje llano.
 """
 
 import sqlite3
@@ -15,7 +15,7 @@ from etlmaster.api import crear_app
 from etlmaster.aplicacion import Servicio
 from etlmaster.informes import MEDIDAS_INFORME, calcular_informe
 from etlmaster.persistencia import crear_repositorio
-from etlmaster.tipos import Columna, Tabla
+from etlmaster.tipos import Columna, Tabla, ValorQueNoEncajaError
 from fabricas import ejecutar_api
 
 VENTAS = (
@@ -91,6 +91,15 @@ def _tabla_ventas() -> Tabla:
     return Tabla(columnas, filas)
 
 
+def _tabla_ventas_limpia() -> Tabla:
+    """La misma tabla sin el importe imposible: solo buenas y un vacío."""
+    tabla = _tabla_ventas()
+    return Tabla(
+        tabla.columnas,
+        [fila for fila in tabla.filas if fila["importe"] != "NO ES NUMERO"],
+    )
+
+
 def _valores(tabla: Tabla) -> dict[str, object]:
     """Devuelve {canal: medida} de una tabla agrupada por canal."""
     columna_medida = tabla.columnas[-1].nombre
@@ -114,18 +123,29 @@ def _valores(tabla: Tabla) -> dict[str, object]:
 def test_nueve_medidas_calculadas_a_mano(medida, campo, esperado, total):
     """Las 9 medidas por canal dan el valor calculado a mano y el total."""
     assert medida in MEDIDAS_INFORME
-    tabla, avisos, total_calculado = calcular_informe(_tabla_ventas(), ("canal",), medida, campo)
+    if medida == "contar":
+        esperado = {"tienda": 2, "web": 3}
+        total = 5
+    if medida == "distintos":
+        esperado = {"tienda": 1, "web": 2}
+    if medida == "ultimo":
+        esperado = {"tienda": "c3", "web": "c1"}
+    tabla, _avisos, total_calculado = calcular_informe(
+        _tabla_ventas_limpia(), ("canal",), medida, campo
+    )
     assert _valores(tabla) == esperado
     assert total_calculado == total
     if medida in ("sumar", "media", "minimo", "maximo", "mediana"):
-        # El vacío no cuenta y «NO ES NUMERO» se aparta avisando, sin limpiar.
-        assert any("1 valor que no encaja no ha entrado" in aviso for aviso in avisos)
+        # Con «NO ES NUMERO» dentro, la medida bloquea sin cifra: nunca
+        # un total parcial obviando el valor que no encaja.
+        with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+            calcular_informe(_tabla_ventas(), ("canal",), medida, campo)
 
 
 def test_agrupar_por_tres_campos_sin_maximo():
     """Agrupar por canal+zona+vendedor: grupos y sumas a mano."""
     tabla, _avisos, total = calcular_informe(
-        _tabla_ventas(),
+        _tabla_ventas_limpia(),
         ("canal", "zona", "vendedor"),
         "sumar",
         "importe",
@@ -143,7 +163,6 @@ def test_agrupar_por_tres_campos_sin_maximo():
     assert grupos == {
         ("tienda", "norte", "Ana"): 5,
         ("tienda", "norte", "Luis"): 0,
-        ("tienda", "sur", "Luis"): 0,
         ("web", "norte", "Ana"): 30,
         ("web", "sur", "Luis"): 30,
     }
@@ -184,8 +203,7 @@ def cliente(tmp_path):
 def _proyecto_con_salida(cliente) -> tuple[dict, dict]:
     """Proyecto con ventas y salida tras cambiar importe a número.
 
-    La fila con «NO ES NUMERO» queda apartada en la salida de error del
-    nodo; a la Salida llegan 4 filas buenas.
+    La fila con «NO ES NUMERO» no pasa a la Salida; llegan 4 filas buenas.
 
     Args:
         cliente: cliente HTTP de la prueba.
@@ -286,7 +304,7 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
     assert sum(filas.values()) == detalle["total"]
     assert detalle["filas_entrada"] == 4
     assert detalle["filas_error"] == 1
-    assert any("1 fila apartada" in aviso for aviso in detalle["avisos"])
+    assert any("1 fila no ha pasado a la salida" in aviso for aviso in detalle["avisos"])
     assert detalle["grafico"]["tipo"] == "barras"
     assert {dato["etiqueta"]: dato["valor"] for dato in detalle["grafico"]["datos"]} == filas
 

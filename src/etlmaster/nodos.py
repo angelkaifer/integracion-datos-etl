@@ -25,6 +25,7 @@ from .tipos import (
     Valor,
     convertir,
     encaja,
+    error_valores_que_no_encajan,
     es_correo_valido,
     es_vacio,
     nombre_visible_tipo,
@@ -3055,8 +3056,9 @@ _NOMBRE_MEDIDA = {
 
 
 def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    # Excepción a la partición: agrega; lo no numérico en una medida numérica
-    # se ignora con aviso contado.
+    # Excepción a la partición: agrega. Si un valor no vacío no encaja en
+    # el tipo medido, el paso se bloquea con error en llano y sin cifra:
+    # ningún resumen obvia valores presentando un total que no es el total.
     tabla = entradas[0]
     agrupar = _lista_columnas(tabla, parametros.get("agrupar"), "columnas de agrupación")
     medidas_crudas = parametros.get("medidas") or []
@@ -3107,7 +3109,8 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     if not agrupar and not orden:
         orden = [()]
         grupos[()] = []
-    ignorados: set[tuple[int, str]] = set()
+    for medida in medidas:
+        _validar_medida_resumir(medida, tabla, [grupos[clave] for clave in orden])
     filas: list[dict] = []
     for clave in orden:
         filas_grupo = grupos[clave]
@@ -3116,9 +3119,7 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             for nombre in agrupar:
                 nueva[nombre] = filas_grupo[0].get(nombre)
         for medida in medidas:
-            valor, ignorados_medida = _calcular_medida(medida, filas_grupo, tabla)
-            ignorados |= ignorados_medida
-            nueva[medida["nombre"]] = valor
+            nueva[medida["nombre"]] = _calcular_medida(medida, filas_grupo, tabla)
         filas.append(nueva)
     columnas = tuple(
         tabla.columna(nombre) or Columna(nombre, "texto") for nombre in agrupar
@@ -3138,11 +3139,60 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             else f"{sin_clave} filas sin valor en la clave de agrupación no se "
             "han agrupado entre sí: cada una va por su lado."
         )
-    if len(ignorados) == 1:
-        lista_avisos.append("Se ha ignorado 1 valor no numérico al resumir.")
-    elif ignorados:
-        lista_avisos.append(f"Se han ignorado {len(ignorados)} valores no numéricos al resumir.")
     return ResultadoAccion(Tabla(columnas, filas), (), tuple(lista_avisos), 0)
+
+
+def _tipo_medido_resumir(medida: dict, tabla: Tabla) -> str | None:
+    """Tipo que una medida exige a sus valores, o ``None`` si no bloquea.
+
+    Sumar y media miden número; mínimo/máximo y primero/último, el tipo
+    declarado de la columna (en texto, correo y dirección web el
+    mínimo/máximo ordena como texto y no bloquea). Contar, distintos y
+    juntar textos no bloquean.
+    """
+    tipo_medida = medida["medida"]
+    campo = medida["campo"]
+    if tipo_medida in ("contar", "distintos", "juntar_textos") or not campo:
+        return None
+    if tipo_medida in ("sumar", "media"):
+        return "numero"
+    columna = tabla.columna(campo)
+    tipo_campo = columna.tipo if columna is not None else "texto"
+    if tipo_medida in ("minimo", "maximo") and tipo_campo in ("texto", "email", "url"):
+        return None
+    return tipo_campo
+
+
+def _validar_medida_resumir(medida: dict, tabla: Tabla, grupos: list[list[dict]]) -> None:
+    """Bloquea el resumen si algún valor medido no encaja en su tipo.
+
+    Primero/último solo miran el valor elegido de cada grupo; el resto
+    de medidas, todos los valores no vacíos de la columna. Los vacíos
+    quedan fuera: vacío no es un valor que no encaja.
+
+    Raises:
+        ValorQueNoEncajaError: con columna, cuántos y un ejemplo.
+    """
+    tipo = _tipo_medido_resumir(medida, tabla)
+    if tipo is None:
+        return
+    campo = medida["campo"]
+    if medida["medida"] in ("primero", "ultimo"):
+        candidatos: list[Valor] = []
+        for filas_grupo in grupos:
+            valores = [fila.get(campo) for fila in filas_grupo if not es_vacio(fila.get(campo))]
+            if valores:
+                candidatos.append(valores[0] if medida["medida"] == "primero" else valores[-1])
+    else:
+        candidatos = [fila.get(campo) for fila in tabla.filas if not es_vacio(fila.get(campo))]
+    malos: list[Valor] = []
+    for valor in candidatos:
+        try:
+            convertir(valor, tipo)
+        except ValueError:
+            malos.append(valor)
+    if malos:
+        raise error_valores_que_no_encajan(campo, malos, tipo)
 
 
 def _tipo_medida(tabla: Tabla, medida: dict) -> str:
@@ -3158,69 +3208,63 @@ def _tipo_medida(tabla: Tabla, medida: dict) -> str:
     return "numero"
 
 
-def _calcular_medida(
-    medida: dict, filas: list[dict], tabla: Tabla
-) -> tuple[Valor, set[tuple[int, str]]]:
-    """Valor de una medida en un grupo y qué celdas se ignoraron."""
+def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
+    """Valor de una medida en un grupo; lo que no encaja bloqueó antes."""
     campo = medida["campo"]
     tipo_medida = medida["medida"]
     if tipo_medida == "contar":
         if campo is None:
-            return len(filas), set()
-        return sum(1 for fila in filas if not es_vacio(fila.get(campo))), set()
-    celdas = [(fila, fila.get(campo)) for fila in filas if not es_vacio(fila.get(campo))]
-    valores = [valor for _, valor in celdas]
+            return len(filas)
+        return sum(1 for fila in filas if not es_vacio(fila.get(campo)))
+    valores = [fila.get(campo) for fila in filas if not es_vacio(fila.get(campo))]
     if tipo_medida == "distintos":
-        return len({_clave_valor(valor) for valor in valores}), set()
+        return len({_clave_valor(valor) for valor in valores})
     if tipo_medida == "juntar_textos":
         # Todos los textos en orden, separados por coma; los vacíos no
         # dejan huecos en la lista.
-        return (", ".join(_texto_resultado(valor) or "" for valor in valores) or None), set()
+        return ", ".join(_texto_resultado(valor) or "" for valor in valores) or None
     if tipo_medida in ("primero", "ultimo"):
         if not valores:
-            return None, set()
-        return (valores[0] if tipo_medida == "primero" else valores[-1]), set()
+            return None
+        return valores[0] if tipo_medida == "primero" else valores[-1]
     if tipo_medida in ("minimo", "maximo"):
         if not valores:
-            return None, set()
+            return None
         columna = tabla.columna(campo) if campo else None
-        if columna is not None and columna.tipo in ("entero", "numero"):
-            # Medida numérica: lo no numérico se ignora y se cuenta.
+        tipo_campo = columna.tipo if columna is not None else "texto"
+        if tipo_campo in ("entero", "numero"):
             numeros: list[int | float] = []
-            ignorados: set[tuple[int, str]] = set()
-            for fila, valor in celdas:
-                try:
-                    convertido = convertir(valor, "numero")
-                except ValueError:
-                    ignorados.add((id(fila), campo or ""))
-                else:
-                    assert isinstance(convertido, int | float)
-                    numeros.append(convertido)
-            if not numeros:
-                return None, ignorados
+            for valor in valores:
+                convertido = convertir(valor, tipo_campo)
+                assert isinstance(convertido, int | float)
+                numeros.append(convertido)
             elegido = min(numeros) if tipo_medida == "minimo" else max(numeros)
-            return _normalizar_numero(elegido), ignorados
-        # Fechas y textos ISO se ordenan bien como texto.
+            return _normalizar_numero(elegido)
+        if tipo_campo in ("fecha", "fecha_hora", "hora", "si_no"):
+            # Se ordena por el valor convertido (fecha ISO, sí/no), pero
+            # sale el valor original elegido, como hasta ahora.
+            convertidos = [convertir(valor, tipo_campo) for valor in valores]
+            claves = [str(convertido) for convertido in convertidos]
+            if tipo_campo == "si_no":
+                claves = ["1" if convertido else "0" for convertido in convertidos]
+            elegida = min(claves) if tipo_medida == "minimo" else max(claves)
+            return valores[claves.index(elegida)]
+        # Textos, correos y direcciones web se ordenan como texto.
         textos = [str(valor) for valor in valores]
         elegido_texto = min(textos) if tipo_medida == "minimo" else max(textos)
-        return valores[textos.index(elegido_texto)], set()
+        return valores[textos.index(elegido_texto)]
     # sumar y media
-    numeros: list[int | float] = []
-    ignorados: set[tuple[int, str]] = set()
-    for fila, valor in celdas:
-        try:
-            convertido = convertir(valor, "numero")
-        except ValueError:
-            ignorados.add((id(fila), campo or ""))
-        else:
-            assert isinstance(convertido, int | float)
-            numeros.append(convertido)
-    if not numeros:
-        return None, ignorados
-    total = sum(numeros)
+    numeros_suma: list[int | float] = []
+    for valor in valores:
+        convertido = convertir(valor, "numero")
+        assert isinstance(convertido, int | float)
+        numeros_suma.append(convertido)
+    if not numeros_suma:
+        return None
+    total = sum(numeros_suma)
     if tipo_medida == "sumar":
-        return _normalizar_numero(total), ignorados
-    return _normalizar_numero(total / len(numeros)), ignorados
+        return _normalizar_numero(total)
+    return _normalizar_numero(total / len(numeros_suma))
 
 
 def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
@@ -4457,6 +4501,21 @@ def _filas_a_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
         raise ValueError(
             "La columna clave y la de valores no pueden estar también en «agrupar por»."
         )
+    if medida == "sumar":
+        # Sumar obviando un valor que no es número daría un total que no
+        # es el total: se bloquea con error en llano, sin cifra, igual
+        # que agrupar y resumir (decisión de Angel, 0.9.3).
+        malos = []
+        for fila in tabla.filas:
+            valor = fila.get(valor_col.nombre)
+            if es_vacio(valor):
+                continue
+            try:
+                convertir(valor, "numero")
+            except ValueError:
+                malos.append(valor)
+        if malos:
+            raise error_valores_que_no_encajan(valor_col.nombre, malos, "numero")
     errores: list[FilaError] = []
     nombres_nuevos: list[str] = []
     grupos: dict[tuple, dict] = {}
@@ -4515,24 +4574,14 @@ def _filas_a_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
             if medida == "contar":
                 nueva[nombre_nuevo] = len(celdas) if celdas else None
             elif medida == "sumar":
+                # Ya validado arriba: todo valor no vacío es número.
                 numeros: list[int | float] = []
                 for f in celdas:
                     if es_vacio(f.get(valor_col.nombre)):
                         continue
-                    try:
-                        convertido = convertir(f.get(valor_col.nombre), "numero")
-                    except ValueError:
-                        errores.append(
-                            FilaError(
-                                f,
-                                (valor_col.nombre,),
-                                f"«{valor_col.nombre}» vale «{f.get(valor_col.nombre)}» "
-                                "y no es un número: no se ha podido sumar.",
-                            )
-                        )
-                    else:
-                        assert isinstance(convertido, int | float)
-                        numeros.append(convertido)
+                    convertido = convertir(f.get(valor_col.nombre), "numero")
+                    assert isinstance(convertido, int | float)
+                    numeros.append(convertido)
                 # Sin valores la celda queda vacía: vacío no es 0.
                 nueva[nombre_nuevo] = _normalizar_numero(sum(numeros)) if numeros else None
             else:  # primero

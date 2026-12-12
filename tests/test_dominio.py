@@ -7,6 +7,7 @@ from etlmaster.nodos import accion_por_id, catalogo_menu, ejecutar_accion
 from etlmaster.tipos import (
     Columna,
     Tabla,
+    ValorQueNoEncajaError,
     aviso_tipos,
     clasificar_valor,
     convertir,
@@ -653,40 +654,49 @@ def test_calculadora_rechaza_codigo():
 
 
 def test_agrupar_resumir():
-    resultado = ejecutar_accion(
-        "agrupar_resumir",
-        {
-            "agrupar": ["canal"],
-            "medidas": [
-                {"campo": None, "medida": "contar", "nombre": "filas"},
-                {"campo": "importe", "medida": "sumar", "nombre": "total"},
-                {"campo": "importe", "medida": "media", "nombre": "media"},
-            ],
-        },
-        [tabla_ventas()],
+    parametros = {
+        "agrupar": ["canal"],
+        "medidas": [
+            {"campo": None, "medida": "contar", "nombre": "filas"},
+            {"campo": "importe", "medida": "sumar", "nombre": "total"},
+            {"campo": "importe", "medida": "media", "nombre": "media"},
+        ],
+    }
+    # «NO ES UN NÚMERO» bloquea el resumen sin cifra: ningún total parcial.
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+        ejecutar_accion("agrupar_resumir", parametros, [tabla_ventas()])
+    tabla = tabla_ventas()
+    limpia = Tabla(
+        tabla.columnas,
+        [fila for fila in tabla.filas if fila["importe"] != "NO ES UN NÚMERO"],
     )
+    resultado = ejecutar_accion("agrupar_resumir", parametros, [limpia])
     por_canal = {fila["canal"]: fila for fila in resultado.tabla.filas}
-    assert por_canal["web"]["filas"] == 3
-    # «NO ES UN NÚMERO» se ignora con aviso; 120.50 + 45,99 = 166.49.
+    assert por_canal["web"]["filas"] == 2
+    # 120.50 + 45,99 = 166.49; la fila vacía forma su propio grupo.
     assert por_canal["web"]["total"] == pytest.approx(166.49)
     assert por_canal["tienda"]["total"] == 85
-    assert any("ignorado 1" in aviso for aviso in resultado.avisos)
     assert resultado.filas_error == ()
 
 
 def test_agrupar_distintos_minimo_maximo():
-    resultado = ejecutar_accion(
-        "agrupar_resumir",
-        {
-            "agrupar": [],
-            "medidas": [
-                {"campo": "canal", "medida": "distintos", "nombre": "canales"},
-                {"campo": "importe", "medida": "minimo", "nombre": "minimo"},
-                {"campo": "importe", "medida": "maximo", "nombre": "maximo"},
-            ],
-        },
-        [tabla_ventas()],
+    parametros = {
+        "agrupar": [],
+        "medidas": [
+            {"campo": "canal", "medida": "distintos", "nombre": "canales"},
+            {"campo": "importe", "medida": "minimo", "nombre": "minimo"},
+            {"campo": "importe", "medida": "maximo", "nombre": "maximo"},
+        ],
+    }
+    # Mínimo/máximo con «NO ES UN NÚMERO» dentro bloquean sin cifra.
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+        ejecutar_accion("agrupar_resumir", parametros, [tabla_ventas()])
+    tabla = tabla_ventas()
+    limpia = Tabla(
+        tabla.columnas,
+        [fila for fila in tabla.filas if fila["importe"] != "NO ES UN NÚMERO"],
     )
+    resultado = ejecutar_accion("agrupar_resumir", parametros, [limpia])
     fila = resultado.tabla.filas[0]
     assert fila["canales"] == 2
     assert fila["minimo"] == 45.99

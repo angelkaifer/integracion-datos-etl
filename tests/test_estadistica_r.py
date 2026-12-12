@@ -23,7 +23,7 @@ from etlmaster.dominio import Informe
 from etlmaster.estadistica import resumen_columna
 from etlmaster.persistencia import crear_repositorio
 from etlmaster.r_externo import MotorRscript, url_instalador_r, url_paquete_cran
-from etlmaster.tipos import Columna, Tabla
+from etlmaster.tipos import Columna, Tabla, ValorQueNoEncajaError
 from fabricas import ejecutar_api
 
 AHORA = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
@@ -58,6 +58,15 @@ def _tabla_ventas() -> Tabla:
     return Tabla(columnas, filas)
 
 
+def _tabla_ventas_limpia() -> Tabla:
+    """La misma tabla sin el importe imposible: buenas y un vacío."""
+    tabla = _tabla_ventas()
+    return Tabla(
+        tabla.columnas,
+        [fila for fila in tabla.filas if fila["importe"] != "NO ES NUMERO"],
+    )
+
+
 # -- Resumen estadístico en Python ------------------------------------------
 
 
@@ -74,7 +83,14 @@ def test_resumen_columna_calculado_a_mano():
             {"importe": "NO ES NUMERO"},
         ],
     )
-    resumen, avisos = resumen_columna(tabla, "importe")
+    # Con «NO ES NUMERO» dentro, el resumen bloquea sin cifra.
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+        resumen_columna(tabla, "importe")
+    limpia = Tabla(
+        tabla.columnas,
+        [fila for fila in tabla.filas if fila["importe"] != "NO ES NUMERO"],
+    )
+    resumen, avisos = resumen_columna(limpia, "importe")
     valores = {fila["concepto"]: fila["valor"] for fila in resumen.filas}
     assert valores["Valores"] == 4
     assert valores["Media"] == 25
@@ -87,19 +103,20 @@ def test_resumen_columna_calculado_a_mano():
     assert valores["Máximo"] == 40
     assert valores["Valores atípicos"] == 0
     assert any("1 valor vacío" in aviso for aviso in avisos)
-    assert any("1 valor que no es número no ha entrado" in aviso for aviso in avisos)
 
 
 def test_resumen_columna_atipicos_y_sin_numericos():
     """El 1000 es atípico y se nombra; sin numéricos, aviso llano."""
-    resumen, avisos = resumen_columna(_tabla_ventas(), "importe")
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+        resumen_columna(_tabla_ventas(), "importe")
+    resumen, avisos = resumen_columna(_tabla_ventas_limpia(), "importe")
     valores = {fila["concepto"]: fila["valor"] for fila in resumen.filas}
     assert valores["Valores"] == 5
     assert valores["Mediana"] == 20
     assert valores["Valores atípicos"] == 1
     assert any("atípicos" in aviso and "1000" in aviso for aviso in avisos)
 
-    vacia = Tabla((Columna("importe", "numero"),), [{"importe": "NO"}, {"importe": ""}])
+    vacia = Tabla((Columna("importe", "numero"),), [{"importe": ""}, {"importe": None}])
     resumen, avisos = resumen_columna(vacia, "importe")
     assert all(fila["valor"] is None for fila in resumen.filas)
     assert any("no tiene valores numéricos" in aviso for aviso in avisos)
@@ -147,6 +164,9 @@ def test_motor_sin_r_estado_y_fallo_limitado(tmp_path):
     assert estado["arreglo"] == "instalar_r"
     assert "funciona perfecto sin R" in estado["mensaje"]
     with pytest.raises(ValueError, match="R no encontrado"):
+        motor.analizar(_tabla_ventas_limpia(), "canal", "importe")
+    # Con un valor que no encaja bloquea por tipado, haya R o no.
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
         motor.analizar(_tabla_ventas(), "canal", "importe")
     with pytest.raises(ValueError, match="primero hay que instalar R"):
         motor.instalar_paquetes()
@@ -192,7 +212,9 @@ def test_motor_con_r_real_estado_y_analisis(tmp_path):
     assert estado["version"].startswith("R version")
     assert estado["arreglo"] is None
 
-    tabla, avisos = motor.analizar(_tabla_ventas(), "canal", "importe")
+    with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
+        motor.analizar(_tabla_ventas(), "canal", "importe")
+    tabla, avisos = motor.analizar(_tabla_ventas_limpia(), "canal", "importe")
     filas = {fila["canal"]: fila for fila in tabla.filas}
     # web: 10, 20, 30, 1000 → mediana 25 y el 1000 atípico. tienda: solo 5.
     assert filas["web"]["mediana de importe"] == 25
@@ -201,7 +223,6 @@ def test_motor_con_r_real_estado_y_analisis(tmp_path):
     assert filas["tienda"]["mediana de importe"] == 5
     assert filas["tienda"]["filas"] == 1
     assert any("1 valor vacío" in aviso for aviso in avisos)
-    assert any("1 valor que no es número no ha entrado" in aviso for aviso in avisos)
     # Sin paquetes que falten, instalar paquetes no hace nada y sigue listo.
     assert motor.instalar_paquetes()["estado"] == "listo"
 
@@ -462,7 +483,7 @@ def test_migracion_desde_esquema_06_conserva_datos(tmp_path):
     assert informes[0].tipo == "informe"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0007"
+    assert version == "0008"
     repo.cerrar()
 
 
@@ -498,7 +519,7 @@ def test_base_nueva_nace_migrada(tmp_path):
         tablas = {
             fila[0] for fila in bd.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-    assert version == "0007"
+    assert version == "0008"
     assert {"proyectos", "informes", "nodos", "conexiones"} <= tablas
 
 

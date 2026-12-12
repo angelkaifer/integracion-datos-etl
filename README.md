@@ -85,7 +85,7 @@ columnas en pantalla) y comprimidos ZIP y `.gz` con un archivo de
 datos dentro (si hay varios, eliges cuál). Todo llega en bruto, tal
 cual viene; la detección de tipos solo avisa.
 
-**Salida** (descarga de la tabla resultado, de las filas apartadas y
+**Salida** (descarga de la tabla resultado, de las filas que no han pasado a la salida y
 de la copia de un informe): CSV, Excel (`.xlsx`), LibreOffice
 (`.ods`), JSON, JSON por líneas (`.jsonl`), XML, TSV, YAML, HTML,
 SQLite (`.sqlite`) y Avro (`.avro`), además del PDF de informes.

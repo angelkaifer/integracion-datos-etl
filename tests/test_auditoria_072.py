@@ -125,7 +125,7 @@ def test_vista_previa_avisa_filas_apartadas_aguas_arriba(tmp_path):
         == 200
     )
     vista = cliente.get(f"/api/proyectos/{pid}/nodos/agrupar/vista-previa").json()
-    assert any("apartada" in aviso for aviso in vista["avisos"]), vista["avisos"]
+    assert any("pasado hasta aquí" in aviso for aviso in vista["avisos"]), vista["avisos"]
 
 
 def test_exportar_actualizar_clave_repetida_o_vacia_avisa(tmp_path):

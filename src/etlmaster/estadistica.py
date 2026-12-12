@@ -2,12 +2,13 @@
 
 Es el elemento «Resumen estadístico» del dashboard: funciona siempre, sin
 R. El cálculo recibe la tabla ya ejecutada de una salida y no limpia nada
-por su cuenta: los valores vacíos se dejan fuera contados y los no
-numéricos se ignoran contados, igual que en los informes. Los atípicos se
+por su cuenta: los valores vacíos se dejan fuera contados y un valor que
+no es número bloquea el resumen con un error en llano y sin cifra, igual
+que en los informes. Los atípicos se
 detectan con el criterio habitual de 1,5 veces el rango intercuartílico.
 """
 
-from .tipos import Columna, Tabla, convertir, es_vacio
+from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
 
 CONCEPTOS_RESUMEN = (
     "Valores",
@@ -40,16 +41,17 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
         concepto (``concepto`` texto, ``valor`` número; ``None`` cuando el
         concepto no se puede calcular, por ejemplo la desviación con un
         solo valor). Los avisos cuentan en lenguaje llano los valores
-        vacíos y no numéricos dejados fuera y nombran los atípicos.
+        vacíos dejados fuera y nombran los atípicos.
 
     Raises:
-        ValueError: si el campo no está en la salida.
+        ValueError: si el campo no está en la salida o algún valor no
+            vacío no es número (sin cifra).
     """
     if tabla.columna(campo) is None:
         raise ValueError(f"El campo «{campo}» no está en la salida.")
     numeros: list[float] = []
     vacios = 0
-    ignorados = 0
+    malos: list[Valor] = []
     for fila in tabla.filas:
         valor = fila.get(campo)
         if es_vacio(valor):
@@ -58,10 +60,12 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
         try:
             convertido = convertir(valor, "numero")
         except ValueError:
-            ignorados += 1
+            malos.append(valor)
         else:
             assert isinstance(convertido, int | float)
             numeros.append(float(convertido))
+    if malos:
+        raise error_valores_que_no_encajan(campo, malos, "numero")
 
     avisos: list[str] = []
     if vacios:
@@ -70,18 +74,6 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
             f"{vacios} {'valor vacío' if vacios == 1 else 'valores vacíos'} "
             f"de «{campo}» al resumir."
         )
-    if ignorados:
-        avisos.append(
-            f"El resumen se calcula solo con los valores numéricos de "
-            f"«{campo}»: "
-            + (
-                "1 valor que no es número no ha entrado "
-                if ignorados == 1
-                else f"{ignorados} valores que no son número no han entrado "
-            )
-            + "en la cuenta. No se ha convertido ninguno en silencio."
-        )
-
     if not numeros:
         avisos.append(
             f"«{campo}» no tiene valores numéricos que resumir. "

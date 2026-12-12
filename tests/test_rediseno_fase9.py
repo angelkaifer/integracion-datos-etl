@@ -1,7 +1,7 @@
 """Pruebas de la fase 9 del rediseño: Salida e Informes reforzados.
 
-Filas apartadas con descarga aparte y motivo, tarjeta que aclara que
-las apartadas no están en la descarga, decimales con coma (CSV español
+Filas que no han pasado a la salida con descarga aparte y motivo,
+tarjeta que aclara que no están en la descarga, decimales con coma (CSV español
 e informe en papel), aviso de esquema cambiado, vista previa por
 números antes de exportar a base de datos, informe roto con estado
 propio y copia congelada en PDF con el origen de las cifras.
@@ -166,7 +166,7 @@ def _proyecto_ejecutado(servicio):
 
 
 def test_tarjeta_aclara_apartadas_y_descarga_aparte_con_motivo(servicio, cliente):
-    """4 buenas, 2 apartadas fuera de la descarga y bajables con motivo."""
+    """4 buenas, 2 que no han pasado fuera de la descarga y bajables con motivo."""
     proyecto_id, salida = _proyecto_ejecutado(servicio)
 
     assert salida["num_filas"] == 4
@@ -182,12 +182,12 @@ def test_tarjeta_aclara_apartadas_y_descarga_aparte_con_motivo(servicio, cliente
 
     datos, nombre, mime = servicio.descargar_apartadas_salida(proyecto_id, salida["id"], "csv")
     texto = datos.decode("utf-8-sig")
-    assert "apartadas" in nombre
+    assert "filas que no han pasado a la salida" in nombre
     assert "NO ES NUMERO" in texto
     assert "31/02/2026" in texto
     assert "motivo" in texto.splitlines()[0]
-    assert "apartada_en" in texto.splitlines()[0]
-    assert "ventas.csv" in texto  # la fuente apartó las que no encajan
+    assert "no_paso_en" in texto.splitlines()[0]
+    assert "ventas.csv" in texto  # en la fuente no pasaron las que no encajan
 
     respuesta = cliente.get(
         f"/api/proyectos/{proyecto_id}/salidas/{salida['id']}/descargar-apartadas",
@@ -363,7 +363,7 @@ def test_interfaz_fase9_textos(servicio, cliente):
     """La interfaz trae tarjeta aclarada, apartadas, previa y PDF."""
     html = cliente.get("/").text
     assert "filas buenas" in html
-    assert "apartadas por errores antes de la salida" in html
+    assert "no han pasado por valores que no encajan" in html
     assert "descargar-apartadas" in html
     assert "Ver qué pasaría antes de escribir" in html
     assert "exportar-bd/previa" not in html  # va por rutaExportarBd() + "/previa"
