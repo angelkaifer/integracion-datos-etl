@@ -165,6 +165,33 @@ def conexion(
     return Conexion(id_, proyecto_id, origen_id, destino_id, salida, puerto)
 
 
+def esperar_ejecucion(cliente, proyecto_id, limite_segundos=60):
+    """Espera a que la ejecución por API termine, con pausa entre consultas.
+
+    Sin pausa, el sondeo satura el proceso y compite con el hilo que
+    ejecuta: bajo carga agota sus intentos antes de que termine y el
+    test falla sin que el código haya fallado (QA 0.10.2).
+
+    Args:
+        cliente: TestClient de la prueba.
+        proyecto_id: id del proyecto.
+        limite_segundos: plazo máximo de espera.
+
+    Returns:
+        Estado de ejecución final (sin ejecutar, con resumen y registro).
+    """
+    import time
+
+    plazo = time.monotonic() + limite_segundos
+    while True:
+        estado = cliente.get(f"/api/proyectos/{proyecto_id}/ejecucion").json()
+        if not estado["ejecutando"]:
+            return estado
+        if time.monotonic() >= plazo:
+            raise AssertionError(f"La ejecución no terminó en {limite_segundos} segundos.")
+        time.sleep(0.05)
+
+
 def ejecutar_api(cliente, proyecto_id):
     """Pulsa «▶ Ejecutar transformación» por API y espera a que termine.
 
@@ -175,13 +202,6 @@ def ejecutar_api(cliente, proyecto_id):
     Returns:
         Estado de ejecución final (sin ejecutar, con resumen y registro).
     """
-    import time
-
     respuesta = cliente.post(f"/api/proyectos/{proyecto_id}/ejecutar")
     assert respuesta.status_code == 202, respuesta.text
-    for _ in range(600):
-        estado = cliente.get(f"/api/proyectos/{proyecto_id}/ejecucion").json()
-        if not estado["ejecutando"]:
-            return estado
-        time.sleep(0.05)
-    raise AssertionError("La ejecución no terminó en 30 segundos.")
+    return esperar_ejecucion(cliente, proyecto_id)

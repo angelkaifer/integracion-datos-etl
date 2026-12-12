@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.4] - 2026-12-12
+
+### Corregido
+
+- **La ejecución consta en curso desde que se pide, también bajo
+  carga.** Al iniciar se esperaba hasta 1 segundo a que el hilo de
+  ejecución se registrara; con la máquina cargada ese plazo vencía y
+  se devolvía el estado anterior como si ya hubiera terminado, así
+  que el error de disco lleno podía leerse antes de existir (test
+  inestable visto por QA en la 0.10.2). Ahora la ejecución se
+  registra antes de lanzar el hilo y el estado dice «ejecutando»
+  hasta que termina de verdad, con su error en llano si lo hay.
+
 ## [0.10.3] - 2026-12-12
 
 ### Añadido

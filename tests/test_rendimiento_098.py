@@ -10,6 +10,8 @@ del aviso sumaba 11 sobre un titular de 9 por filas solapadas.
 """
 
 import errno
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,7 +25,7 @@ from etlmaster.persistencia import (
     crear_repositorio,
     es_error_espacio,
 )
-from fabricas import ejecutar_api
+from fabricas import ejecutar_api, esperar_ejecucion
 
 VENTAS = ("cliente,canal,importe\nLucía,web,120.50\nMarcos,tienda,85\nAna,web,45.99\n").encode()
 
@@ -108,10 +110,7 @@ def test_disco_lleno_al_ejecutar_en_llano_y_resultado_anterior_intacto(tmp_path,
     monkeypatch.setattr(repo, "guardar_ejecucion", _disco_lleno)
     respuesta = cliente.post(f"/api/proyectos/{proyecto_id}/ejecutar")
     assert respuesta.status_code == 202
-    for _ in range(200):
-        estado = cliente.get(f"/api/proyectos/{proyecto_id}/ejecucion").json()
-        if not estado["ejecutando"]:
-            break
+    estado = esperar_ejecucion(cliente, proyecto_id)
     assert estado["error"] == MENSAJE_SIN_ESPACIO
     assert estado["resumen"] == MENSAJE_SIN_ESPACIO
     # El proyecto se abre y la salida anterior sigue descargable.
@@ -123,6 +122,43 @@ def test_disco_lleno_al_ejecutar_en_llano_y_resultado_anterior_intacto(tmp_path,
     )
     assert descarga.status_code == 200
     assert "Lucía" in descarga.text
+
+
+def test_iniciar_ejecucion_consta_en_curso_aunque_el_hilo_tarde(tmp_path, monkeypatch):
+    """QA 0.10.2: bajo carga el hilo tardaba más de 1 s en registrarse.
+
+    Iniciar esperaba ese plazo y devolvía el estado anterior con
+    «ejecutando» falso; quien consultaba creía que ya había terminado
+    y leía un error que aún no existía. Ahora la ejecución consta en
+    curso antes de lanzar el hilo, tarde lo que tarde en arrancar.
+    """
+    cliente, repo = _cliente(tmp_path)
+    proyecto_id = _proyecto_con_salida(cliente)
+    ejecutar_api(cliente, proyecto_id)
+    servicio = Servicio(repo)
+    soltar = threading.Event()
+    cargar_flujo = repo.cargar_flujo
+
+    def cargar_flujo_lento(pid):
+        if threading.current_thread().name.startswith("ejecucion-"):
+            soltar.wait(timeout=30)
+        return cargar_flujo(pid)
+
+    monkeypatch.setattr(repo, "cargar_flujo", cargar_flujo_lento)
+    monkeypatch.setattr(repo, "guardar_ejecucion", _disco_lleno)
+    try:
+        estado = servicio.iniciar_ejecucion(proyecto_id)
+        assert estado["ejecutando"] is True
+        assert servicio.estado_ejecucion(proyecto_id)["ejecutando"] is True
+    finally:
+        soltar.set()
+    plazo = time.monotonic() + 60
+    while servicio.estado_ejecucion(proyecto_id)["ejecutando"]:
+        assert time.monotonic() < plazo, "La ejecución no terminó en 60 segundos."
+        time.sleep(0.05)
+    estado = servicio.estado_ejecucion(proyecto_id)
+    assert estado["error"] == MENSAJE_SIN_ESPACIO
+    assert estado["resumen"] == MENSAJE_SIN_ESPACIO
 
 
 def test_disco_lleno_al_descargar_en_llano_sin_500(tmp_path, monkeypatch):

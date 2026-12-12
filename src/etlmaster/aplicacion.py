@@ -1650,12 +1650,37 @@ class Servicio:
             "aviso_espacio": aviso_espacio,
         }
 
+    def _registro_en_curso(self, alcance: dict) -> dict[str, Any]:
+        """Registro vivo de progreso de una ejecución que arranca.
+
+        Args:
+            alcance: alcance ya validado o el de la completa.
+
+        Returns:
+            Dict mutable que el hilo actualiza paso a paso.
+        """
+        return {
+            "iniciada_en": self._ahora().isoformat(),
+            "paso_actual": 0,
+            "pasos_total": 0,
+            "paso_nombre": "",
+            "resumen": (
+                "Ejecutando la transformación…"
+                if alcance["tipo"] == "completa"
+                else f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
+            ),
+            "registro": [],
+            "alcance": alcance,
+            "detener": threading.Event(),
+        }
+
     def ejecutar_transformacion(
         self,
         proyecto_id: str,
         *,
         hasta_nodo_id: str | None = None,
         desde_nodo_id: str | None = None,
+        _registro_previo: dict | None = None,
     ) -> dict:
         """Ejecuta la transformación (completa o parcial) y guarda resultados.
 
@@ -1683,39 +1708,38 @@ class Servicio:
                 nodo objetivo no existe o una entrada externa de
                 «desde» no está ejecutada y al día.
         """
-        self._proyecto_o_error(proyecto_id)
-        # El alcance (sin tocar resultados) se valida antes de abrir la
-        # ejecución: un rechazo en llano no deja registro. Después se
-        # registra la ejecución en curso y solo entonces se cargan los
-        # reutilizables, para que el lienzo no cambie bajo el plan.
-        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        alcance, _solo_nodos = self._alcance_ejecucion(
-            nodos, conexiones, hasta_nodo_id, desde_nodo_id
-        )
-        with self._cerrojo_ejecucion:
-            if proyecto_id in self._ejecuciones_en_curso:
-                raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
-            registro_en_curso: dict[str, Any] = {
-                "iniciada_en": self._ahora().isoformat(),
-                "paso_actual": 0,
-                "pasos_total": 0,
-                "paso_nombre": "",
-                "resumen": (
-                    "Ejecutando la transformación…"
-                    if alcance["tipo"] == "completa"
-                    else f"Ejecutando {alcance['tipo']} «{alcance['nodo_nombre']}»…"
-                ),
-                "registro": [],
-                "alcance": alcance,
-                "detener": threading.Event(),
-            }
-            self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
+        # Con registro previo (hilo de iniciar_ejecucion) la ejecución
+        # ya consta en curso desde antes de lanzar el hilo: se adopta
+        # ese registro y se retira al terminar, falle donde falle.
+        registro_en_curso = _registro_previo
         try:
+            self._proyecto_o_error(proyecto_id)
+            # El alcance (sin tocar resultados) se valida antes de abrir
+            # la ejecución: un rechazo en llano no deja registro. Después
+            # se registra la ejecución en curso y solo entonces se cargan
+            # los reutilizables, para que el lienzo no cambie bajo el plan.
+            nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+            alcance, _solo_nodos = self._alcance_ejecucion(
+                nodos, conexiones, hasta_nodo_id, desde_nodo_id
+            )
+            with self._cerrojo_ejecucion:
+                if registro_en_curso is None:
+                    if proyecto_id in self._ejecuciones_en_curso:
+                        raise ValueError(
+                            "Ya se está ejecutando la transformación de este proyecto."
+                        )
+                    registro_en_curso = self._registro_en_curso(alcance)
+                    self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
+                else:
+                    registro_en_curso["alcance"] = alcance
+                    registro_en_curso["resumen"] = self._registro_en_curso(alcance)["resumen"]
             plan = self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
             return self._ejecutar_transformacion_interna(proyecto_id, registro_en_curso, plan)
         finally:
-            with self._cerrojo_ejecucion:
-                self._ejecuciones_en_curso.pop(proyecto_id, None)
+            if registro_en_curso is not None:
+                with self._cerrojo_ejecucion:
+                    if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
+                        self._ejecuciones_en_curso.pop(proyecto_id, None)
 
     def iniciar_ejecucion(
         self,
@@ -1743,13 +1767,21 @@ class Servicio:
                 pierda en segundo plano.
         """
         self._proyecto_o_error(proyecto_id)
-        if proyecto_id in self._ejecuciones_en_curso:
-            raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
+        alcance = _alcance_completa()
         if hasta_nodo_id is not None or desde_nodo_id is not None:
-            self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
-        error: dict[str, str] = {}
-
-        self._errores_ejecucion.pop(proyecto_id, None)
+            alcance = self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)["alcance"]
+        # La ejecución consta en curso ANTES de lanzar el hilo, en el
+        # mismo cerrojo que comprueba el duplicado. Antes se esperaba
+        # hasta 1 s a que el hilo se registrara y bajo carga ese plazo
+        # vencía: se devolvía el estado anterior con «ejecutando»
+        # falso y quien consultaba creía que ya había terminado
+        # (test de disco lleno inestable en QA 0.10.2).
+        with self._cerrojo_ejecucion:
+            if proyecto_id in self._ejecuciones_en_curso:
+                raise ValueError("Ya se está ejecutando la transformación de este proyecto.")
+            registro_en_curso = self._registro_en_curso(alcance)
+            self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
+            self._errores_ejecucion.pop(proyecto_id, None)
 
         def trabajar() -> None:
             try:
@@ -1757,30 +1789,20 @@ class Servicio:
                     proyecto_id,
                     hasta_nodo_id=hasta_nodo_id,
                     desde_nodo_id=desde_nodo_id,
+                    _registro_previo=registro_en_curso,
                 )
             except ValueError as fallo:
-                error["mensaje"] = str(fallo)
                 self._errores_ejecucion[proyecto_id] = str(fallo)
             except Exception as fallo:  # disco lleno y demás: en llano, nunca en silencio
-                mensaje = (
+                self._errores_ejecucion[proyecto_id] = (
                     MENSAJE_SIN_ESPACIO
                     if es_error_espacio(fallo)
                     else "Algo ha fallado al ejecutar y no se ha guardado "
                     "el resultado nuevo; el anterior sigue ahí. Inténtalo de nuevo."
                 )
-                error["mensaje"] = mensaje
-                self._errores_ejecucion[proyecto_id] = mensaje
 
         hilo = threading.Thread(target=trabajar, name=f"ejecucion-{proyecto_id}", daemon=True)
         hilo.start()
-        # Esperar a que el registro exista para que la primera consulta
-        # de progreso ya enseñe «ejecutando» y no el estado anterior.
-        for _ in range(200):
-            if proyecto_id in self._ejecuciones_en_curso or error:
-                break
-            time.sleep(0.005)
-        if error and proyecto_id not in self._ejecuciones_en_curso:
-            raise ValueError(error["mensaje"])
         return self.estado_ejecucion(proyecto_id)
 
     def detener_ejecucion(self, proyecto_id: str) -> dict:
