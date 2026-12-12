@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.22] - 2026-12-12
+
+### Añadido
+
+- **«Convertir unidades».** Paso nuevo en Operaciones (menú de 44 a
+  45), buscable por «unidades», «gramos a kilos», «kwh» o «cajas a
+  unidades». Convierte dentro de la misma familia con factor exacto:
+  masa (mg/g/kg/t), volumen (ml/cl/l/m³), longitud (mm/cm/m/km),
+  superficie (cm²/m²/ha/km²), energía (Wh/kWh/MWh) y tiempo
+  (s/min/h/días/semanas). La unidad de origen puede ser fija o venir
+  en una columna fila a fila («g», «Kilos», «toneladas»…), para
+  proveedores que mandan cada uno en su unidad. Para lo que no está
+  en la lista (cajas a unidades, docenas) se declara el factor
+  propio por el que se multiplica; sin factor no se inventa. La
+  convertida sale en columna nueva «cantidad (destino)» y la
+  original se conserva salvo que se pida lo contrario. Unidad
+  desconocida, de otra familia o vacía, y cantidad vacía o no
+  numérica, van a la salida de error con su motivo.
+
 ## [0.10.21] - 2026-12-12
 
 ### Añadido

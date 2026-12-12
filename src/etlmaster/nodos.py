@@ -237,6 +237,132 @@ _OPCIONES_OPERADOR = _opciones(
     ("no_vacio", "no está vacío"),
 )
 
+# Unidades de «Convertir unidades»: clave -> (etiqueta corta, familia,
+# cuántas unidades base vale una). Factores exactos en Decimal: la
+# conversión es cantidad × factor origen ÷ factor destino, sin
+# redondear por el camino. Solo se convierte dentro de la misma
+# familia; para lo demás (cajas a unidades, docenas…) está el factor
+# propio que declara la persona.
+_UNIDADES: dict[str, tuple[str, str, Decimal]] = {
+    # Masa, base gramo
+    "mg": ("mg", "masa", Decimal("0.001")),
+    "g": ("g", "masa", Decimal(1)),
+    "kg": ("kg", "masa", Decimal(1000)),
+    "t": ("t", "masa", Decimal(1000000)),
+    # Volumen, base mililitro
+    "ml": ("ml", "volumen", Decimal(1)),
+    "cl": ("cl", "volumen", Decimal(10)),
+    "l": ("l", "volumen", Decimal(1000)),
+    "m3": ("m³", "volumen", Decimal(1000000)),
+    # Longitud, base milímetro
+    "mm": ("mm", "longitud", Decimal(1)),
+    "cm": ("cm", "longitud", Decimal(10)),
+    "m": ("m", "longitud", Decimal(1000)),
+    "km": ("km", "longitud", Decimal(1000000)),
+    # Superficie, base metro cuadrado
+    "cm2": ("cm²", "superficie", Decimal("0.0001")),
+    "m2": ("m²", "superficie", Decimal(1)),
+    "ha": ("ha", "superficie", Decimal(10000)),
+    "km2": ("km²", "superficie", Decimal(1000000)),
+    # Energía, base vatio hora
+    "wh": ("Wh", "energía", Decimal(1)),
+    "kwh": ("kWh", "energía", Decimal(1000)),
+    "mwh": ("MWh", "energía", Decimal(1000000)),
+    # Tiempo, base segundo (cantidad numérica; la duración «7:30»
+    # es otro tipo y se convierte con «Cambiar el tipo»)
+    "s": ("s", "tiempo", Decimal(1)),
+    "min": ("min", "tiempo", Decimal(60)),
+    "h": ("h", "tiempo", Decimal(3600)),
+    "dia": ("días", "tiempo", Decimal(86400)),
+    "semana": ("semanas", "tiempo", Decimal(604800)),
+}
+
+# Cómo puede venir escrita la unidad en una columna de la tabla.
+_ALIAS_UNIDAD: dict[str, str] = {
+    "miligramo": "mg",
+    "miligramos": "mg",
+    "gramo": "g",
+    "gramos": "g",
+    "gr": "g",
+    "kilo": "kg",
+    "kilos": "kg",
+    "kilogramo": "kg",
+    "kilogramos": "kg",
+    "tonelada": "t",
+    "toneladas": "t",
+    "tn": "t",
+    "mililitro": "ml",
+    "mililitros": "ml",
+    "centilitro": "cl",
+    "centilitros": "cl",
+    "litro": "l",
+    "litros": "l",
+    "lt": "l",
+    "metrocubico": "m3",
+    "metroscubicos": "m3",
+    "milimetro": "mm",
+    "milimetros": "mm",
+    "centimetro": "cm",
+    "centimetros": "cm",
+    "metro": "m",
+    "metros": "m",
+    "mt": "m",
+    "kilometro": "km",
+    "kilometros": "km",
+    "centimetrocuadrado": "cm2",
+    "centimetroscuadrados": "cm2",
+    "metrocuadrado": "m2",
+    "metroscuadrados": "m2",
+    "hectarea": "ha",
+    "hectareas": "ha",
+    "kilometrocuadrado": "km2",
+    "kilometroscuadrados": "km2",
+    "vatiohora": "wh",
+    "vatioshora": "wh",
+    "kilovatiohora": "kwh",
+    "kilovatioshora": "kwh",
+    "megavatiohora": "mwh",
+    "megavatioshora": "mwh",
+    "segundo": "s",
+    "segundos": "s",
+    "seg": "s",
+    "minuto": "min",
+    "minutos": "min",
+    "hora": "h",
+    "horas": "h",
+    "hr": "h",
+    "dias": "dia",
+    "semanas": "semana",
+}
+
+_OPCIONES_UNIDAD = _opciones(
+    ("mg", "miligramos (mg)"),
+    ("g", "gramos (g)"),
+    ("kg", "kilos (kg)"),
+    ("t", "toneladas (t)"),
+    ("ml", "mililitros (ml)"),
+    ("cl", "centilitros (cl)"),
+    ("l", "litros (l)"),
+    ("m3", "metros cúbicos (m³)"),
+    ("mm", "milímetros (mm)"),
+    ("cm", "centímetros (cm)"),
+    ("m", "metros (m)"),
+    ("km", "kilómetros (km)"),
+    ("cm2", "centímetros cuadrados (cm²)"),
+    ("m2", "metros cuadrados (m²)"),
+    ("ha", "hectáreas (ha)"),
+    ("km2", "kilómetros cuadrados (km²)"),
+    ("wh", "vatios hora (Wh)"),
+    ("kwh", "kilovatios hora (kWh)"),
+    ("mwh", "megavatios hora (MWh)"),
+    ("s", "segundos (s)"),
+    ("min", "minutos (min)"),
+    ("h", "horas (h)"),
+    ("dia", "días"),
+    ("semana", "semanas"),
+    ("propia", "otra unidad, con mi factor (cajas, docenas…)"),
+)
+
 
 _CATALOGO: tuple[dict, ...] = (
     # --- Limpiar (13) ---
@@ -1108,7 +1234,7 @@ _CATALOGO: tuple[dict, ...] = (
             )
         ],
     ),
-    # --- Operaciones: Crear columnas (10) ---
+    # --- Operaciones: Crear columnas (11) ---
     _accion(
         "calculadora",
         "Operaciones",
@@ -1419,6 +1545,98 @@ _CATALOGO: tuple[dict, ...] = (
                 ayuda="Vacío: «id» al principio y «nº de fila» al final.",
             ),
             _parametro("empezar_en", "Empezar en", "numero", por_defecto=1),
+        ],
+    ),
+    _accion(
+        "convertir_unidades",
+        "Operaciones",
+        "Convertir unidades",
+        "Pasa una cantidad de una unidad a otra de la misma familia: "
+        "gramos a kilos, litros a metros cúbicos, metros a "
+        "kilómetros, metros cuadrados a hectáreas, vatios hora a "
+        "kilovatios hora o minutos a horas. La unidad de origen "
+        "puede ser la misma para todas las filas o venir en una "
+        "columna, fila a fila («g», «kg», «litros»…), para cuando "
+        "cada proveedor manda en su unidad. Para lo que no está en "
+        "la lista (cajas a unidades, docenas) declaras tu factor: "
+        "por cuánto se multiplica. Añade una columna nueva con la "
+        "cantidad convertida; la original se conserva si quieres. "
+        "Unidad desconocida o de otra familia va a la salida de "
+        "error con su motivo, nunca se adivina.",
+        "Pesos mezclados en gramos y kilos: todo a kilos para sumar.",
+        "⇄",
+        1,
+        [
+            _parametro(
+                "columna",
+                "Columna con la cantidad",
+                "columna",
+                tipos_columna=["entero", "numero"],
+                ayuda="La cantidad a convertir, tal como viene.",
+            ),
+            _parametro(
+                "modo_origen",
+                "La unidad de origen",
+                "seleccion",
+                opciones=_opciones(
+                    ("fija", "es la misma en todas las filas"),
+                    ("columna", "viene en una columna, fila a fila"),
+                ),
+                por_defecto="fija",
+            ),
+            _parametro(
+                "unidad_origen",
+                "Unidad de origen (todas las filas)",
+                "seleccion",
+                opciones=_OPCIONES_UNIDAD,
+                por_defecto="g",
+            ),
+            _parametro(
+                "columna_unidad",
+                "Columna con la unidad de cada fila",
+                "columna",
+                tipos_columna=["texto"],
+                opcional=True,
+                etiqueta_vacia="(sin columna de unidad)",
+                ayuda="Solo si la unidad viene fila a fila: «g», "
+                "«kg», «litros», «m³»… Lo que no se reconozca va a "
+                "la salida de error con su motivo.",
+            ),
+            _parametro(
+                "unidad_destino",
+                "Convertir a",
+                "seleccion",
+                opciones=_OPCIONES_UNIDAD,
+                por_defecto="kg",
+            ),
+            _parametro(
+                "factor_propio",
+                "Mi factor (solo con «otra unidad»)",
+                "numero",
+                por_defecto=0,
+                ayuda="Si eliges «otra unidad» en el origen o en "
+                "el destino, escribe por cuánto se multiplica la "
+                "cantidad: cajas de 12 a unidades, factor 12; "
+                "unidades a docenas, factor 0,0833333. Sin factor "
+                "no se inventa la conversión.",
+            ),
+            _parametro(
+                "nombre_unidad_propia",
+                "Nombre de mi unidad",
+                "texto",
+                por_defecto="",
+                ayuda="Para el nombre de la columna nueva si el "
+                "destino es tu unidad: «unidades», «docenas»…",
+            ),
+            _parametro(
+                "conservar_original",
+                "Conservar la columna original",
+                "si_no",
+                por_defecto=True,
+                ayuda="La convertida sale en una columna nueva, "
+                "por ejemplo «peso (kg)». Si no conservas la "
+                "original, esa columna desaparece de la salida.",
+            ),
         ],
     ),
     # --- Operaciones: Dar forma (6) ---
@@ -2261,6 +2479,7 @@ _SUBGRUPOS: dict[str, str] = {
     "acumulado_media_movil": "Resumir",
     "ultima_fila_grupo": "Resumir",
     "comparar_cantidades": "Resumir",
+    "convertir_unidades": "Crear columnas",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2520,6 +2739,20 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "esperado contra real",
         "comparar cantidades",
         "descuadre",
+    ),
+    "convertir_unidades": (
+        "unidades",
+        "gramos a kilos",
+        "kilos a gramos",
+        "litros",
+        "metros cubicos",
+        "hectareas",
+        "kilovatios",
+        "kwh",
+        "cajas a unidades",
+        "docenas",
+        "pasar a kilos",
+        "conversion de unidades",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -9444,6 +9677,201 @@ def _comparar_cantidades(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
     )
 
 
+def _clave_unidad(texto: object) -> str | None:
+    """Unidad escrita en una celda («Kilos», «m³», «litros») como clave.
+
+    Sin acentos, sin espacios ni puntos y con los superíndices en
+    cifra, para que «m ³», «m3» y «metros cúbicos» sean lo mismo.
+    Lo que no se reconoce devuelve None: nunca se adivina.
+    """
+    if not isinstance(texto, str):
+        return None
+    limpio = unicodedata.normalize("NFKD", texto.strip().lower())
+    limpio = "".join(c for c in limpio if not unicodedata.combining(c))
+    limpio = limpio.replace("³", "3").replace("²", "2").replace("µ", "m")
+    limpio = re.sub(r"[\s._/()-]+", "", limpio)
+    if limpio in _UNIDADES:
+        return limpio
+    return _ALIAS_UNIDAD.get(limpio)
+
+
+def _convertir_unidades(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Convertir unidades»: misma familia, factor exacto en Decimal.
+
+    La unidad de origen es fija para todas las filas o viene en una
+    columna, fila a fila. Solo se convierte dentro de la misma
+    familia (masa, volumen, longitud, superficie, energía, tiempo);
+    para lo demás la persona declara su factor («otra unidad» en el
+    origen o en el destino) y la cantidad se multiplica por él, sin
+    inventar nada si falta. La convertida sale en columna nueva
+    «cantidad (destino)»; la original se conserva salvo que se pida
+    lo contrario. Cantidad vacía o no numérica, unidad vacía,
+    desconocida o de otra familia van a error con su motivo.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna con la cantidad")
+    modo = parametros.get("modo_origen") or "fija"
+    if modo not in ("fija", "columna"):
+        raise ValueError(
+            "Elige si la unidad de origen es la misma en todas las "
+            "filas o viene en una columna, fila a fila."
+        )
+    destino = parametros.get("unidad_destino") or "kg"
+    if destino != "propia" and destino not in _UNIDADES:
+        raise ValueError(f"«{destino}» no es una unidad de la lista: elige una del desplegable.")
+    origen_fijo = parametros.get("unidad_origen") or "g"
+    if modo == "fija" and origen_fijo != "propia" and origen_fijo not in _UNIDADES:
+        raise ValueError(
+            f"«{origen_fijo}» no es una unidad de la lista: elige una del desplegable."
+        )
+    columna_unidad: Columna | None = None
+    if modo == "columna":
+        columna_unidad = _columna_existente(
+            tabla, parametros.get("columna_unidad"), "columna con la unidad de cada fila"
+        )
+        if columna_unidad.nombre == columna.nombre:
+            raise ValueError(
+                f"«{columna.nombre}» no puede ser a la vez la cantidad "
+                "y la unidad: elige la columna donde viene escrita la "
+                "unidad de cada fila."
+            )
+    con_factor = destino == "propia" or (modo == "fija" and origen_fijo == "propia")
+    factor: Decimal | None = None
+    if con_factor:
+        factor = _decimal_llano(
+            parametros.get("factor_propio"), "tu factor de conversión, por ejemplo 12"
+        )
+        if factor <= 0:
+            raise ValueError(
+                "Tu factor tiene que ser mayor que cero: es por cuánto "
+                "se multiplica la cantidad, por ejemplo 12 para pasar "
+                "cajas de 12 a unidades."
+            )
+    elif modo == "fija":
+        familia_origen = _UNIDADES[origen_fijo][1]
+        familia_destino = _UNIDADES[destino][1]
+        if familia_origen != familia_destino:
+            raise ValueError(
+                f"No se puede convertir de {_UNIDADES[origen_fijo][0]} "
+                f"({familia_origen}) a {_UNIDADES[destino][0]} "
+                f"({familia_destino}): son familias distintas. Si es "
+                "una equivalencia tuya, elige «otra unidad» y declara "
+                "tu factor."
+            )
+    conservar = parametros.get("conservar_original", True)
+    if not isinstance(conservar, bool):
+        conservar = bool(conservar)
+    if destino == "propia":
+        etiqueta_destino = str(parametros.get("nombre_unidad_propia") or "").strip() or "convertida"
+    else:
+        etiqueta_destino = _UNIDADES[destino][0]
+    usados = set(tabla.nombres())
+    nombre_nueva = _nombre_libre(f"{columna.nombre} ({etiqueta_destino})", usados)
+    columnas = tuple(c for c in tabla.columnas if conservar or c.nombre != columna.nombre) + (
+        Columna(nombre_nueva, "numero"),
+    )
+
+    filas: list[dict] = []
+    errores: list[tuple[int, FilaError]] = []
+    convertidas = 0
+    for numero, fila in enumerate(tabla.filas, start=1):
+        crudo = fila.get(columna.nombre)
+        malas: list[str] = []
+        motivos: list[str] = []
+        cantidad: Decimal | None = None
+        if es_vacio(crudo):
+            malas.append(columna.nombre)
+            motivos.append(f"«{columna.nombre}» está vacío")
+        else:
+            try:
+                cantidad = _numero_o_none(crudo, columna.nombre)
+            except ValueError:
+                malas.append(columna.nombre)
+                motivos.append(f"«{crudo}» en «{columna.nombre}» no es un número")
+        clave_origen: str | None = None
+        if factor is None:
+            if modo == "fija":
+                clave_origen = origen_fijo
+            else:
+                assert columna_unidad is not None
+                texto_unidad = fila.get(columna_unidad.nombre)
+                if es_vacio(texto_unidad):
+                    malas.append(columna_unidad.nombre)
+                    motivos.append(
+                        f"«{columna_unidad.nombre}» está vacío y sin unidad "
+                        "no se sabe de qué convertir"
+                    )
+                else:
+                    clave_origen = _clave_unidad(texto_unidad)
+                    if clave_origen is None:
+                        malas.append(columna_unidad.nombre)
+                        motivos.append(
+                            f"«{texto_unidad}» en «{columna_unidad.nombre}» no es "
+                            "una unidad conocida (g, kg, t, ml, l, m³, m, km, "
+                            "m², ha, Wh, kWh, min, h…); si es una equivalencia "
+                            "tuya, usa «otra unidad» con tu factor"
+                        )
+                    elif _UNIDADES[clave_origen][1] != _UNIDADES[destino][1]:
+                        malas.append(columna_unidad.nombre)
+                        motivos.append(
+                            f"«{texto_unidad}» es de {_UNIDADES[clave_origen][1]} "
+                            f"y el destino {_UNIDADES[destino][0]} es de "
+                            f"{_UNIDADES[destino][1]}: no se convierte entre "
+                            "familias distintas"
+                        )
+                        clave_origen = None
+        if malas or cantidad is None:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(malas),
+                        "No se puede convertir: " + " y ".join(motivos) + ".",
+                    ),
+                )
+            )
+            continue
+        if factor is not None:
+            convertido = cantidad * factor
+        else:
+            assert clave_origen is not None
+            convertido = cantidad * _UNIDADES[clave_origen][2] / _UNIDADES[destino][2]
+        nueva = dict(fila)
+        if not conservar:
+            nueva.pop(columna.nombre, None)
+        nueva[nombre_nueva] = _normalizar_numero(float(convertido))
+        filas.append(nueva)
+        convertidas += 1
+
+    if factor is not None:
+        detalle = f"multiplicando por tu factor {_numero_sin_ceros(factor)}"
+    elif modo == "fija":
+        detalle = f"de {_UNIDADES[origen_fijo][0]} a {_UNIDADES[destino][0]}"
+    else:
+        assert columna_unidad is not None
+        detalle = (
+            f"desde la unidad de cada fila en «{columna_unidad.nombre}» a {_UNIDADES[destino][0]}"
+        )
+    avisos = [
+        f"Convertidas {convertidas} de {len(tabla.filas)} "
+        f"{'fila' if len(tabla.filas) == 1 else 'filas'} de "
+        f"«{columna.nombre}» {detalle}, en la columna nueva "
+        f"«{nombre_nueva}»"
+        + ("." if conservar else f"; la columna original «{columna.nombre}» no se conserva.")
+    ]
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no se han convertido."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -9504,6 +9932,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "acumulado_media_movil": _acumulado_media_movil,
     "ultima_fila_grupo": _ultima_fila_grupo,
     "comparar_cantidades": _comparar_cantidades,
+    "convertir_unidades": _convertir_unidades,
 }
 
 

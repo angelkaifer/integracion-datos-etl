@@ -139,7 +139,7 @@ El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
 Resumen honesto:
 
-- Lienzo con **44 pasos** de limpieza, uniones y operaciones; llegada en
+- Lienzo con **45 pasos** de limpieza, uniones y operaciones; llegada en
   bruto, ejecución explícita, salida con esquema e informes con copia
   congelada. Filas que no pasan: aviso de 10 segundos con Deshacer/Omitir
   y después sin rastro en Salida ni Informes.

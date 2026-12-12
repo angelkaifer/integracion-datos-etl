@@ -1,6 +1,6 @@
 # Estado y hoja de ruta de ETLMaster
 
-Estado a **0.10.21** (2026-12-12). Este documento dice qué hay de verdad,
+Estado a **0.10.22** (2026-12-12). Este documento dice qué hay de verdad,
 qué está probado, qué falta y qué decisiones esperan. No promete fechas.
 
 ## Qué es hoy
@@ -12,7 +12,7 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
 
 - **Llegada en bruto.** Todas las filas tal cual; la detección de tipos solo
   avisa. Se corrige en el lienzo, nunca al cargar.
-- **Trabajo.** Lienzo libre con **44 pasos** (Limpiar, Unir tablas y
+- **Trabajo.** Lienzo libre con **45 pasos** (Limpiar, Unir tablas y
   Operaciones), muestra etiquetada para preparar y ejecución explícita
   completa. Incluye, entre otros: rescate de filas apartadas al cambiar el
   tipo, conciliar por grupo con signo y cobro agrupado/parcial, unión por
@@ -22,7 +22,10 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
   histórico de cambios, valor vigente en la fecha, detectar solapes,
   repartir un total exacto al céntimo, acumulado/media móvil y
   quedarse con la última (o primera) fila de cada grupo con empates
-  conservados por defecto.
+  conservados por defecto, comparar dos cantidades con tolerancia de
+  redondeo sin esconder la diferencia y convertir unidades (masa,
+  volumen, longitud, superficie, energía y tiempo, con unidad por fila
+  o factor propio declarado).
 - **Filas que no pasan.** Rechazo sí o sí, sin cálculo parcial: aviso
   pequeño de 10 segundos con Deshacer/Omitir como única mención; después,
   sin rastro en Salida, Informes, PDF ni copias.
@@ -126,7 +129,7 @@ Nada de esto se puede comprobar en la máquina de desarrollo:
 - **Hecho:** llegada completa, lienzo, salida, informes, accesibilidad,
   estadística Python/R, rediseño «Mesa de trabajo clara», formatos,
   filas apartadas sin rastro y los huecos de las simulaciones por sector
-  (18 entornos, 244 procesos) hasta el menú de 44 pasos.
+  (18 entornos, 244 procesos) hasta el menú de 45 pasos.
 - **Siguiente, según decida Angel:** plantillas y calendarios (G2),
   sublienzo repetir-rama, diseño de programación automática.
 - **Después:** candidata presentable y 1.0 en repositorio nuevo.
