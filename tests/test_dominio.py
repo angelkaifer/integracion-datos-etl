@@ -53,7 +53,7 @@ from fabricas import (
         ("2026-01-05 10:30", "fecha_hora"),
         ("10:30", "hora"),
         ("10:30:15", "hora"),
-        ("25:00", "texto"),
+        ("25:00", "duracion"),
         ("lucia@example.com", "email"),
         ("JUAN@EJEMPLO.COM", "email"),
         ("juan@email", "texto"),  # sin dominio completo no es correo

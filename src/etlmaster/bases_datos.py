@@ -1107,7 +1107,7 @@ def _valor_para_escribir(valor: Any, tipo_columna: str, tipo_id: str, columna: s
             if isinstance(valor, str):
                 return valor
             return convertir(valor, "texto")
-        if tipo_columna in ("entero", "numero", "porcentaje"):
+        if tipo_columna in ("entero", "numero", "porcentaje", "duracion"):
             numero = convertir(valor, tipo_columna)
             if isinstance(numero, int) and not -(2**63) <= numero < 2**63:
                 raise ValueError(

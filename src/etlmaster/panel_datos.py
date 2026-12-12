@@ -54,6 +54,7 @@ _MOTIVO_TIPO = {
     "fecha": "no es una fecha válida",
     "fecha_hora": "no es una fecha y hora válida",
     "hora": "no es una hora válida",
+    "duracion": "no es una duración válida",
     "si_no": "no es un sí o no",
     "email": "no es un correo válido",
     "url": "no es una dirección web válida",
@@ -217,7 +218,7 @@ def _texto_busqueda(
             formas.append(momento.strftime("%d/%m/%Y"))
             formas.append(momento.strftime("%d/%m/%Y %H:%M"))
             formas.append(momento.isoformat())
-    elif clasificacion in ("entero", "numero", "porcentaje"):
+    elif clasificacion in ("entero", "numero", "porcentaje", "duracion"):
         if "." in texto:
             formas.append(texto.replace(".", ","))
         if "," in texto:
@@ -237,7 +238,7 @@ def _clave_tipada(
     """Clave según el tipo del propio valor, o ``None`` si es texto llano."""
     if isinstance(valor, bool):
         return (0, int(valor))
-    if clasificacion in ("entero", "numero", "porcentaje") and decimal is not None:
+    if clasificacion in ("entero", "numero", "porcentaje", "duracion") and decimal is not None:
         return (1, decimal)
     if clasificacion == "si_no":
         return (0, 1 if str(valor).strip().casefold() in ("sí", "si", "true") else 0)
@@ -283,6 +284,7 @@ def _clave_orden(
         clasificacion == tipo_columna
         or (clasificacion == "entero" and tipo_columna == "numero")
         or (clasificacion in ("entero", "numero") and tipo_columna == "porcentaje")
+        or (clasificacion in ("entero", "numero", "hora") and tipo_columna == "duracion")
         or (clasificacion in ("fecha", "fecha_hora") and tipo_columna in ("fecha", "fecha_hora"))
     )
     if encaja_tipo and tipada is not None:
@@ -348,7 +350,14 @@ def _analizar(
             return ("email", None, (False, 0, base), base)
     clasificacion = _clasificar_para_panel(valor, tipo_columna)
     decimal: Decimal | None = None
-    if clasificacion in ("entero", "numero", "porcentaje") and not isinstance(valor, bool):
+    if tipo_columna == "duracion" and isinstance(valor, str):
+        from .tipos import minutos_desde_texto
+
+        minutos = minutos_desde_texto(valor.strip())
+        decimal = Decimal(str(minutos)) if minutos is not None else None
+    elif clasificacion in ("entero", "numero", "porcentaje", "duracion") and not isinstance(
+        valor, bool
+    ):
         if isinstance(valor, int):
             decimal = Decimal(valor)
         elif isinstance(valor, float):
@@ -464,6 +473,7 @@ def preparar_fuente(columnas: tuple[Columna, ...], filas: list[dict]) -> DatosPa
             and clasificacion != columna.tipo
             and not (clasificacion == "entero" and columna.tipo == "numero")
             and not (clasificacion in ("entero", "numero") and columna.tipo == "porcentaje")
+            and not (clasificacion in ("entero", "numero", "hora") and columna.tipo == "duracion")
             and not es_vacio(fila.get(columna.nombre))
         )
         motivo = None
@@ -651,12 +661,13 @@ def _totales(
                 "para calcularlos; la cuenta sí es correcta."
             ],
         )
-    if malos and (columna.tipo in ("entero", "numero", "porcentaje") or numericos):
+    if malos and (columna.tipo in ("entero", "numero", "porcentaje", "duracion") or numericos):
         # Bloqueo, no suma parcial: en una columna de texto sin ningún
         # número no hay total que bloquear y suma/media ya van a None.
         tipo_visible = {
             "entero": "número sin decimales",
             "porcentaje": "porcentaje",
+            "duracion": "duración (horas:minutos)",
         }.get(columna.tipo, "número")
         return (
             {"columna": columna.nombre, "cuenta": cuenta, "suma": None, "media": None},

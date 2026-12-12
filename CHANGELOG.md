@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.7] - 2026-12-12
+
+### Añadido
+
+- **Tipo «duración (horas:minutos)».** «7:30» se puede convertir en
+  «Cambiar el tipo» a duración, a horas decimales (7,5) o a minutos
+  (450), sin los cinco pasos que costaba en el entorno de RRHH. La
+  duración se guarda en minutos y se enseña «7:30»; puede pasar de
+  24 horas y ser negativa, y se suma y promedia en «Agrupar» y en
+  informes. «7:30» a secas sigue detectándose como hora del día,
+  porque es ambiguo: duración automática solo si no puede ser hora
+  («30:15», «-1:30», «7h 30min»).
+
 ## [0.10.6] - 2026-12-12
 
 ### Añadido

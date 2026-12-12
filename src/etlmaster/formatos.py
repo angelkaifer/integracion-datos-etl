@@ -2275,6 +2275,12 @@ def _valor_visible_tipo(valor: Valor, tipo: str = "") -> str:
         if isinstance(valor, float) and not math.isfinite(valor):
             return _valor_texto(valor)
         return repr(_numero_limpio(valor)).replace(".", ",") + " %"
+    if tipo == "duracion" and isinstance(valor, int | float) and not isinstance(valor, bool):
+        if isinstance(valor, float) and not math.isfinite(valor):
+            return _valor_texto(valor)
+        from etlmaster.tipos import formatear_duracion
+
+        return formatear_duracion(valor)
     return _valor_texto(valor)
 
 
@@ -2294,7 +2300,7 @@ def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
     Returns:
         Texto listo para el CSV con separador punto y coma.
     """
-    if tipo == "porcentaje":
+    if tipo in ("porcentaje", "duracion"):
         return _valor_visible_tipo(valor, tipo)
     if isinstance(valor, float) and math.isfinite(valor):
         return repr(_numero_limpio(valor)).replace(".", ",")
@@ -2405,6 +2411,14 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 if isinstance(valor, bool):
                     valor = "sí" if valor else "no"
                 if (
+                    tipos.get(columna) == "duracion"
+                    and isinstance(valor, int | float)
+                    and not isinstance(valor, bool)
+                ):
+                    celda = WriteOnlyCell(hoja_grande, value=float(valor) / 1440)
+                    celda.number_format = "[h]:mm"
+                    celdas.append(celda)
+                elif (
                     tipos.get(columna) == "porcentaje"
                     and isinstance(valor, int | float)
                     and not isinstance(valor, bool)
@@ -2438,6 +2452,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 if isinstance(valor, bool)
                 else _texto_xml_valido(valor)
                 if isinstance(valor, str)
+                else float(valor) / 1440
+                if tipos.get(columna) == "duracion" and isinstance(valor, int | float)
                 else float(valor) / 100
                 if tipos.get(columna) == "porcentaje" and isinstance(valor, int | float)
                 else _numero_limpio(valor)
@@ -2448,11 +2464,13 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
         )
     # Formato porcentaje en las celdas de columnas porcentaje.
     for indice, columna in enumerate(columnas, start=1):
-        if tipos.get(columna) == "porcentaje":
+        if tipos.get(columna) in ("porcentaje", "duracion"):
             for fila_hoja in hoja.iter_rows(min_row=2, min_col=indice, max_col=indice):
                 for celda in fila_hoja:
                     if isinstance(celda.value, int | float):
-                        celda.number_format = "0.00%"
+                        celda.number_format = (
+                            "[h]:mm" if tipos.get(columna) == "duracion" else "0.00%"
+                        )
     # Un texto que empieza por «=» es dato, no fórmula: openpyxl lo marcaría
     # como fórmula ejecutable al abrirlo en Excel.
     for fila_hoja in hoja.iter_rows(min_row=1):
@@ -2524,7 +2542,13 @@ def escribir_ods(tabla: "Tabla") -> bytes:
                 # porcentaje guarda la fracción (0,285) como porcentaje
                 # de Calc y se lee «28,5 %».
                 limpio = _numero_limpio(valor)
-                if tipos.get(columna) == "porcentaje":
+                if tipos.get(columna) == "duracion":
+                    visible = _valor_visible_tipo(valor, "duracion")
+                    partes.append(
+                        '<table:table-cell office:value-type="string">'
+                        f"<text:p>{visible}</text:p></table:table-cell>"
+                    )
+                elif tipos.get(columna) == "porcentaje":
                     fraccion = repr(float(limpio) / 100)
                     visible = _valor_visible_tipo(valor, "porcentaje")
                     partes.append(
@@ -2735,7 +2759,7 @@ def _columna_encaja(tipo: str, valores: list[Valor]) -> bool:
                 return False
             if not -(2**63) <= valor < 2**63:  # long de Avro / int64 de Arrow
                 return False
-        elif tipo in ("numero", "porcentaje"):
+        elif tipo in ("numero", "porcentaje", "duracion"):
             if isinstance(valor, bool) or not isinstance(valor, (int, float)):
                 return False
             if isinstance(valor, int) and abs(valor) > 2**63:
@@ -2786,6 +2810,7 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
                 "entero": "INTEGER",
                 "numero": "REAL",
                 "porcentaje": "REAL",
+                "duracion": "REAL",
                 "si_no": "INTEGER",
             }.get(tipo, "TEXT")
             definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}" {fisico}')
@@ -2847,9 +2872,13 @@ def escribir_avro(tabla: "Tabla") -> bytes:
     for nombre, tipo, encaja in _tipos_salida(tabla):
         campo = _nombre_campo_avro(nombre, usados)
         tipo_avro = (
-            {"entero": "long", "numero": "double", "porcentaje": "double", "si_no": "boolean"}.get(
-                tipo, "string"
-            )
+            {
+                "entero": "long",
+                "numero": "double",
+                "porcentaje": "double",
+                "duracion": "double",
+                "si_no": "boolean",
+            }.get(tipo, "string")
             if encaja
             else "string"
         )
@@ -2898,7 +2927,7 @@ def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
         if encaja and tipo == "entero":
             datos[nombre] = valores
             tipos_arrow[nombre] = pa.int64()
-        elif encaja and tipo in ("numero", "porcentaje"):
+        elif encaja and tipo in ("numero", "porcentaje", "duracion"):
             datos[nombre] = [
                 None if v is None else float(_numero_limpio(float(v))) for v in valores
             ]  # type: ignore[arg-type]

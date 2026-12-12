@@ -122,6 +122,7 @@ from etlmaster.tipos import (
     ValorQueNoEncajaError,
     aviso_tipos,
     detectar_tipos,
+    formatear_duracion,
     nombre_visible_tipo,
 )
 
@@ -5134,8 +5135,28 @@ class Servicio:
         filas_antes = sum(len(tabla.filas) for tabla in tablas)
         ejemplo = []
         if tablas:
+            # La previa se lee en llano: una duración sale «7:30», no
+            # sus minutos guardados (450), igual que en el panel.
+            def _legible(fila: dict, columnas: Any) -> dict:
+                tipos = {columna.nombre: columna.tipo for columna in columnas}
+                return {
+                    nombre: (
+                        formatear_duracion(valor)
+                        if tipos.get(nombre) == "duracion"
+                        and isinstance(valor, int | float)
+                        and not isinstance(valor, bool)
+                        else valor
+                    )
+                    for nombre, valor in fila.items()
+                }
+
             for antes, despues in zip(tablas[0].filas[:5], resultado.tabla.filas[:5], strict=False):
-                ejemplo.append({"antes": dict(antes), "despues": dict(despues)})
+                ejemplo.append(
+                    {
+                        "antes": _legible(dict(antes), tablas[0].columnas),
+                        "despues": _legible(dict(despues), resultado.tabla.columnas),
+                    }
+                )
         return {
             "filas_antes": filas_antes,
             "filas_despues": len(resultado.tabla.filas),
@@ -5327,6 +5348,7 @@ class Servicio:
                         "columnas_malas": tuple(error.get("columnas_malas") or ()),
                         "motivo": str(error.get("motivo") or ""),
                         "paso": nodo.nombre,
+                        "accion": nodo.accion,
                         "tipos": tipos,
                     }
                 )
@@ -5359,11 +5381,17 @@ class Servicio:
             # (solapada), se dice en llano sin contar doble (QA 0.9.6:
             # «presupuesto: 2 filas» sumaba 11 sobre un titular de 9).
             columna = malas[0]
+            # Tipado y calidad son motivos distintos: un NIE que
+            # incumple la regla NIF no es «un valor que no es texto»
+            # (QA 0.10.6). Cada clase cuenta y se explica por separado.
+            clase = "calidad" if apartada.get("accion") == "comprobar_calidad" else "tipado"
             entrada = por_columna.setdefault(
-                columna,
+                (columna, clase),
                 {
                     "columna": columna,
                     "tipo": apartada.get("tipos", {}).get(columna, "texto"),
+                    "clase": clase,
+                    "motivo": str(apartada.get("motivo") or "")[:160] if clase == "calidad" else "",
                     "filas": 0,
                     "solapadas": 0,
                     "ejemplos": [],
@@ -5490,6 +5518,7 @@ class Servicio:
                                     "columnas_malas": error.columnas_malas,
                                     "motivo": error.motivo,
                                     "paso": nodo.nombre,
+                                    "accion": nodo.accion,
                                     "tipos": tipos,
                                 }
                             )
@@ -6120,7 +6149,8 @@ class Servicio:
         if (
             medida_numerica
             and informe.campo_medida
-            and tipos_resultado.get(informe.campo_medida) not in ("entero", "numero", "porcentaje")
+            and tipos_resultado.get(informe.campo_medida)
+            not in ("entero", "numero", "porcentaje", "duracion")
         ):
             raise InformeRotoError(
                 f"Este informe está roto: «{informe.campo_medida}» ahora es "
@@ -6132,7 +6162,8 @@ class Servicio:
         if (
             informe.medida == "porcentaje"
             and campo_base
-            and tipos_resultado.get(campo_base) not in ("entero", "numero", "porcentaje")
+            and tipos_resultado.get(campo_base)
+            not in ("entero", "numero", "porcentaje", "duracion")
         ):
             raise InformeRotoError(
                 f"Este informe está roto: «{campo_base}», la columna "
@@ -6348,7 +6379,7 @@ class Servicio:
         # En el análisis con R se grafica la mediana por grupo (segunda
         # columna), no los atípicos de la última.
         columna_medida = tabla.columnas[1] if informe.tipo == "r" else tabla.columnas[-1]
-        if columna_medida.tipo not in ("entero", "numero", "porcentaje"):
+        if columna_medida.tipo not in ("entero", "numero", "porcentaje", "duracion"):
             return None
         datos = []
         for fila in tabla.filas:
@@ -6482,7 +6513,7 @@ class Servicio:
                     f"El campo «{campo_base}» no está en la salida "
                     f"«{salida.nombre}». Elige una columna de la salida."
                 )
-            if esquema[campo_base] not in ("entero", "numero", "porcentaje"):
+            if esquema[campo_base] not in ("entero", "numero", "porcentaje", "duracion"):
                 raise ValueError(
                     f"«{campo_base}» es de tipo "
                     f"{nombre_visible_tipo(esquema[campo_base])} y no puede "
@@ -6539,7 +6570,7 @@ class Servicio:
                 f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
                 "Elige una columna de la salida."
             )
-        if esquema[campo_medida] not in ("entero", "numero", "porcentaje"):
+        if esquema[campo_medida] not in ("entero", "numero", "porcentaje", "duracion"):
             accion = "resumir estadísticamente" if tipo == "estadistica" else "analizar con R"
             raise ValueError(
                 f"«{campo_medida}» es de tipo {nombre_visible_tipo(esquema[campo_medida])} "

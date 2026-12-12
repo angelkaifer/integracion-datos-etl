@@ -23,6 +23,7 @@ TIPOS: tuple[str, ...] = (
     "fecha",
     "fecha_hora",
     "hora",
+    "duracion",
     "si_no",
     "email",
     "url",
@@ -40,6 +41,7 @@ NOMBRE_VISIBLE_TIPO: dict[str, str] = {
     "fecha": "fecha",
     "fecha_hora": "fecha y hora",
     "hora": "hora",
+    "duracion": "duración (horas:minutos)",
     "si_no": "sí o no",
     "email": "correo",
     "url": "dirección web",
@@ -115,6 +117,15 @@ _FECHA_HORA_RE = re.compile(
     r"(Z|[+-]\d{2}:?\d{2})?$"
 )
 _HORA_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+# Duración: puede pasar de 24 h y ser negativa; «7:30» a secas es
+# ambiguo con la hora del día y se clasifica como hora, pero encaja
+# también como duración si la persona elige ese tipo a propósito.
+_DURACION_RE = re.compile(r"^([+-]?)(\d+):([0-5]\d)(?::([0-5]\d))?$")
+_DURACION_HM_RE = re.compile(
+    r"^([+-]?)\s*(?:(\d+(?:[.,]\d+)?)\s*h(?:oras?)?)?\s*"
+    r"(?:(\d+)\s*(?:min(?:utos?)?|m))?$",
+    re.IGNORECASE,
+)
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 _URL_RE = re.compile(r"^https?://[^\s/$.?#][^\s]*$", re.IGNORECASE)
 # Teléfono español tal cual suele venir: 9 cifras empezando por 6, 7, 8 o 9,
@@ -298,6 +309,41 @@ def _hora_valida(texto: str) -> time | None:
         return None
 
 
+def minutos_desde_texto(texto: str) -> int | float | None:
+    """Minutos de una duración escrita, o ``None`` si no lo es.
+
+    Acepta «7:30», «30:15», «-1:30», «7:30:30», «7h 30min», «7,5 h»
+    y «90 min». Los minutos y segundos de la forma con dos puntos
+    deben ser 00–59: «7:75» no es una duración.
+    """
+    limpio = texto.strip()
+    coincidencia = _DURACION_RE.match(limpio)
+    if coincidencia:
+        signo, horas, minutos, segundos = coincidencia.groups()
+        total = int(horas) * 60 + int(minutos) + int(segundos or 0) / 60
+        total = -total if signo == "-" else total
+        return int(total) if float(total).is_integer() else total
+    coincidencia = _DURACION_HM_RE.match(limpio)
+    if coincidencia and (coincidencia.group(2) or coincidencia.group(3)):
+        signo, horas, minutos = coincidencia.groups()
+        total = float((horas or "0").replace(",", ".")) * 60 + int(minutos or 0)
+        if not math.isfinite(total):
+            return None
+        total = -total if signo == "-" else total
+        return int(total) if float(total).is_integer() else total
+    return None
+
+
+def formatear_duracion(minutos: int | float) -> str:
+    """Duración en minutos como «7:30» (con segundos si hacen falta)."""
+    signo = "-" if minutos < 0 else ""
+    segundos_totales = round(abs(float(minutos)) * 60)
+    horas, resto = divmod(segundos_totales, 3600)
+    minutos_resto, segundos = divmod(resto, 60)
+    base = f"{signo}{horas}:{minutos_resto:02d}"
+    return base + (f":{segundos:02d}" if segundos else "")
+
+
 @lru_cache(maxsize=65536)
 def _clasificar_texto(texto_original: str) -> str:
     """Clasifica un texto con caché: en una tabla los valores se repiten."""
@@ -364,6 +410,14 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
         return "fecha"
     if _fecha_hora_valida(texto) is not None:
         return "fecha_hora"
+    minutos = minutos_desde_texto(texto)
+    if minutos is not None and (
+        texto.startswith(("-", "+"))
+        or abs(minutos) >= 24 * 60
+        or "h" in texto.casefold()
+        or "min" in texto.casefold()
+    ):
+        return "duracion"
     if _hora_valida(texto) is not None:
         return "hora"
     if es_correo_valido(texto):
@@ -431,13 +485,20 @@ def encaja(valor: Valor, tipo: str) -> bool:
         return True
     # Un número guardado en una columna porcentaje son sus puntos
     # porcentuales (28,5 en la columna es 28,5 %): encaja.
-    return clasificado in ("entero", "numero") and tipo == "porcentaje"
+    if clasificado in ("entero", "numero") and tipo == "porcentaje":
+        return True
+    # Un número en una columna duración son sus minutos (450 = 7:30).
+    return clasificado in ("entero", "numero") and tipo == "duracion"
 
 
 @lru_cache(maxsize=65536)
 def _encaja_texto(valor: str, tipo: str) -> bool:
     """``encaja`` para textos con caché: los valores se repiten mucho."""
     clasificado = _clasificar_texto(valor)
+    if tipo == "duracion":
+        # «7:30» se clasifica hora por ambiguo, pero encaja como
+        # duración si la columna se declaró duración a propósito.
+        return minutos_desde_texto(valor.strip()) is not None
     return (
         clasificado == tipo
         or (clasificado == "entero" and tipo == "numero")
@@ -505,6 +566,10 @@ def _detectar_tipo(valores: list[Valor]) -> str:
     if _parece_telefono(valores) or _parece_codigo_con_ceros(valores):
         return "texto"
     conteo: Counter[str] = Counter(clasificar_valor(valor) for valor in valores)
+    # Una duración inconfundible («30:15») tiñe la columna: los «7:30»
+    # de al lado son duraciones, no horas del día.
+    if conteo["duracion"] and conteo["hora"]:
+        conteo["duracion"] += conteo.pop("hora")
     numericos = conteo["entero"] + conteo["numero"]
     candidatos: dict[str, int] = {
         tipo: cantidad for tipo, cantidad in conteo.items() if tipo != "texto"
@@ -621,6 +686,17 @@ def convertir(valor: Valor, tipo: str) -> Valor:
         if isinstance(valor, str) and valor.strip().endswith("%"):
             return _convertir_numero(valor.strip()[:-1].strip(), "numero")
         return _convertir_numero(valor, "numero")
+    if tipo == "duracion":
+        if isinstance(valor, bool):
+            raise ValueError(f"«{valor}» es un sí/no, no una duración.")
+        if isinstance(valor, int | float):
+            if isinstance(valor, float) and not math.isfinite(valor):
+                raise ValueError(f"«{valor}» no es una duración usable.")
+            return valor  # ya son minutos
+        minutos = minutos_desde_texto(valor.strip()) if isinstance(valor, str) else None
+        if minutos is None:
+            raise ValueError(f"«{valor}» no es una duración válida (por ejemplo, 7:30 o 7h 30min).")
+        return minutos
     if tipo == "si_no":
         return _convertir_si_no(valor)
     if tipo in ("fecha", "fecha_hora", "hora"):

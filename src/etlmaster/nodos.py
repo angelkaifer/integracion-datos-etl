@@ -29,6 +29,7 @@ from .tipos import (
     error_valores_que_no_encajan,
     es_correo_valido,
     es_vacio,
+    formatear_duracion,
     nombre_visible_tipo,
 )
 
@@ -337,14 +338,19 @@ _CATALOGO: tuple[dict, ...] = (
         "filas que no se puedan convertir van a la salida de error, y las "
         "que el paso anterior apartó por esas columnas vuelven con las "
         "buenas si con el tipo nuevo ya encajan.",
-        "«05/02/2026» pasa a la fecha «2026-02-05».",
+        "«05/02/2026» pasa a la fecha «2026-02-05» y «7:30» a duración, "
+        "a 7,5 horas decimales o a 450 minutos.",
         "⇄",
         1,
         [
             _parametro("columnas", "Columnas", "columnas", ayuda="Puedes marcar varias."),
             _parametro("columna", "Columna", "columna"),
             _parametro(
-                "tipo_nuevo", "Tipo nuevo", "seleccion", opciones=list(TIPOS), por_defecto="texto"
+                "tipo_nuevo",
+                "Tipo nuevo",
+                "seleccion",
+                opciones=[*TIPOS, "horas_decimales", "minutos"],
+                por_defecto="texto",
             ),
         ],
     ),
@@ -1228,11 +1234,14 @@ _CATALOGO: tuple[dict, ...] = (
                 "columnas",
                 "Columnas",
                 "columnas",
-                tipos_columna=["entero", "numero", "porcentaje"],
+                tipos_columna=["entero", "numero", "porcentaje", "duracion"],
                 ayuda="Puedes marcar varias.",
             ),
             _parametro(
-                "columna", "Columna", "columna", tipos_columna=["entero", "numero", "porcentaje"]
+                "columna",
+                "Columna",
+                "columna",
+                tipos_columna=["entero", "numero", "porcentaje", "duracion"],
             ),
             _parametro("decimales", "Decimales", "numero", por_defecto=2),
         ],
@@ -1529,7 +1538,10 @@ _CATALOGO: tuple[dict, ...] = (
         1,
         [
             _parametro(
-                "columna", "Columna", "columna", tipos_columna=["entero", "numero", "porcentaje"]
+                "columna",
+                "Columna",
+                "columna",
+                tipos_columna=["entero", "numero", "porcentaje", "duracion"],
             )
         ],
         retirada=True,
@@ -1637,7 +1649,15 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "huecos",
         "quitar filas con celdas vacias",
     ),
-    "cambiar_tipo": ("convertir", "pasar a numero", "pasar a fecha", "tipo"),
+    "cambiar_tipo": (
+        "convertir",
+        "pasar a numero",
+        "pasar a fecha",
+        "tipo",
+        "duracion",
+        "horas",
+        "minutos",
+    ),
     "recortar_espacios": (
         "espacios",
         "limpiar espacios",
@@ -2454,7 +2474,10 @@ def _quitar_filas_con_errores(parametros: dict, entradas: list[Tabla]) -> Result
 
 
 def _convertir_filas_tipo(
-    filas: list[dict], nombres: list[str], tipo_nuevo: str
+    filas: list[dict],
+    nombres: list[str],
+    tipo_nuevo: str,
+    tabla: Tabla | None = None,
 ) -> tuple[list[dict], list[FilaError]]:
     """Convierte las columnas objetivo de cada fila al tipo nuevo.
 
@@ -2475,7 +2498,24 @@ def _convertir_filas_tipo(
         motivos: list[str] = []
         for nombre in nombres:
             try:
-                convertida[nombre] = convertir(fila.get(nombre), tipo_nuevo)
+                valor = fila.get(nombre)
+                columna = tabla.columna(nombre) if tabla is not None else None
+                if tipo_nuevo in ("horas_decimales", "minutos"):
+                    minutos = convertir(valor, "duracion")
+                    if minutos is None:
+                        convertida[nombre] = None
+                    elif tipo_nuevo == "minutos":
+                        convertida[nombre] = minutos
+                    else:
+                        assert isinstance(minutos, int | float)
+                        convertida[nombre] = _normalizar_numero(minutos / 60)
+                elif columna is not None and columna.tipo == "duracion" and tipo_nuevo == "texto":
+                    minutos = convertir(valor, "duracion")
+                    convertida[nombre] = (
+                        None if minutos is None else formatear_duracion(minutos)  # type: ignore[arg-type]
+                    )
+                else:
+                    convertida[nombre] = convertir(valor, tipo_nuevo)
             except ValueError as exc:
                 malas.append(nombre)
                 motivos.append(str(exc))
@@ -2497,12 +2537,13 @@ def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     tabla = entradas[0]
     nombres = _columnas_objetivo(tabla, parametros)
     tipo_nuevo = parametros.get("tipo_nuevo")
-    if tipo_nuevo not in TIPOS:
+    if tipo_nuevo not in (*TIPOS, "horas_decimales", "minutos"):
         lista = ", ".join(TIPOS)
         raise ValueError(f"Elige el tipo nuevo entre: {lista}.")
-    filas, errores = _convertir_filas_tipo(list(tabla.filas), nombres, tipo_nuevo)
+    filas, errores = _convertir_filas_tipo(list(tabla.filas), nombres, tipo_nuevo, tabla)
+    tipo_real = "numero" if tipo_nuevo in ("horas_decimales", "minutos") else tipo_nuevo
     return particionar(
-        Tabla(_columnas_con_tipo(tabla, nombres, tipo_nuevo), filas),
+        Tabla(_columnas_con_tipo(tabla, nombres, tipo_real), filas),
         errores_previos=tuple(errores),
     )
 
@@ -2554,7 +2595,7 @@ def cambiar_tipo_con_rescate(
             # tipo» posterior sobre su otra columna mala la rescate
             # entera y no a medias.
             convertidas, errores_conversion = _convertir_filas_tipo(
-                [apartada.fila], nombres, tipo_nuevo
+                [apartada.fila], nombres, tipo_nuevo, tabla
             )
             if convertidas:
                 quedan.append(FilaError(convertidas[0], apartada.columnas_malas, apartada.motivo))
@@ -2567,8 +2608,9 @@ def cambiar_tipo_con_rescate(
                         f"{apartada.motivo} {fallo.motivo}",
                     )
                 )
-    convertidas, errores = _convertir_filas_tipo(candidatas, nombres, tipo_nuevo)
-    columnas = _columnas_con_tipo(tabla, nombres, tipo_nuevo)
+    convertidas, errores = _convertir_filas_tipo(candidatas, nombres, tipo_nuevo, tabla)
+    tipo_real = "numero" if tipo_nuevo in ("horas_decimales", "minutos") else tipo_nuevo
+    columnas = _columnas_con_tipo(tabla, nombres, tipo_real)
     tabla_nueva = Tabla(columnas, convertidas)
     recuperadas: list[dict] = []
     for fila in tabla_nueva.filas:
@@ -4515,6 +4557,10 @@ def _tipo_medido_resumir(medida: dict, tabla: Tabla) -> str | None:
     campo = medida["campo"]
     if tipo_medida in ("contar", "distintos", "juntar_textos") or not campo:
         return None
+    if tipo_medida in ("sumar", "media") and campo:
+        columna = tabla.columna(campo)
+        if columna is not None and columna.tipo == "duracion":
+            return "duracion"
     if tipo_medida in ("sumar", "media", "porcentaje", "porcentaje_total"):
         return "numero"
     columna = tabla.columna(campo)
@@ -4575,6 +4621,22 @@ def _tipo_medida(tabla: Tabla, medida: dict) -> str:
         return "texto"
     if medida["medida"] in ("porcentaje", "porcentaje_total"):
         return "porcentaje"
+    if medida["campo"]:
+        columna = tabla.columna(medida["campo"])
+        if (
+            columna is not None
+            and columna.tipo == "duracion"
+            and medida["medida"]
+            in (
+                "sumar",
+                "media",
+                "minimo",
+                "maximo",
+                "primero",
+                "ultimo",
+            )
+        ):
+            return "duracion"
     if medida["medida"] in ("minimo", "maximo", "primero", "ultimo") and medida["campo"]:
         columna = tabla.columna(medida["campo"])
         if columna is not None and columna.tipo not in ("entero", "numero"):
@@ -4606,7 +4668,7 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             return None
         columna = tabla.columna(campo) if campo else None
         tipo_campo = columna.tipo if columna is not None else "texto"
-        if tipo_campo in ("entero", "numero", "porcentaje"):
+        if tipo_campo in ("entero", "numero", "porcentaje", "duracion"):
             numeros: list[int | float] = []
             for valor in valores:
                 convertido = convertir(valor, tipo_campo)
@@ -4635,7 +4697,13 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             valor_suma = fila_suma.get(campo_suma)
             if es_vacio(valor_suma):
                 continue
-            convertido_suma = convertir(valor_suma, "porcentaje")
+            columna_suma = tabla.columna(campo_suma)
+            convertido_suma = convertir(
+                valor_suma,
+                "duracion"
+                if columna_suma is not None and columna_suma.tipo == "duracion"
+                else "porcentaje",
+            )
             assert isinstance(convertido_suma, int | float)
             numeros.append(convertido_suma)
         return sum(numeros) if numeros else None

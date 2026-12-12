@@ -2209,7 +2209,8 @@ const NOMBRE_TIPO = {
   texto: "texto", entero: "número sin decimales", numero: "número",
   fecha: "fecha", fecha_hora: "fecha y hora", hora: "hora", email: "correo",
   telefono: "teléfono", si_no: "sí o no", url: "dirección web", lista: "lista",
-  porcentaje: "porcentaje",
+  porcentaje: "porcentaje", duracion: "duración (horas:minutos)",
+  horas_decimales: "horas decimales (7,5)", minutos: "minutos (450)",
 };
 const nombreTipo = (tipo) => NOMBRE_TIPO[tipo] || tipo;
 const plural = (n, singular, plural_) => n + " " + (n === 1 ? singular : plural_);
@@ -5376,7 +5377,7 @@ const avisosNoEncajanVistos = new Set();
 function claveInformeNoEncajan(salida, informe) {
   return [estado.proyectoId, salida.id, informe.origen, informe.filas,
     (informe.columnas || []).map((c) =>
-      [c.columna, c.tipo, c.filas, (c.ejemplos || []).join(",")].join(":")
+      [c.columna, c.tipo, c.clase || "", c.filas, (c.ejemplos || []).join(",")].join(":")
     ).join("|")].join("·");
 }
 function filasBuenasSalida(salida) {
@@ -5387,8 +5388,13 @@ function textoColumnasNoEncajan(informe, maximo) {
   const columnas = informe.columnas || [];
   let html = "<ul>";
   for (const columna of columnas.slice(0, maximo)) {
-    html += "<li>En «" + escapar(columna.columna) +
-      "» hay valores que no son «" + escapar(nombreTipo(columna.tipo)) + "»" +
+    html += columna.clase === "calidad"
+      ? "<li>En «" + escapar(columna.columna) +
+        "» hay valores que no cumplen la regla de calidad" +
+        (columna.motivo ? " (" + escapar(recortar(columna.motivo, 90)) + ")" : "")
+      : "<li>En «" + escapar(columna.columna) +
+        "» hay valores que no son «" + escapar(nombreTipo(columna.tipo)) + "»";
+    html += "" +
       ((columna.ejemplos || []).length
         ? ": " + columna.ejemplos.slice(0, 1).map((ejemplo) =>
             "«" + escapar(recortar(ejemplo, 40)) + "»").join(", ")
@@ -6775,7 +6781,8 @@ function pintarParametros(nodo, accion) {
         '" data-tipo="seleccion">' + (parametro.opciones || []).map((opcion) => {
           const v = typeof opcion === "object" ? opcion.valor : opcion;
           const etiqueta = typeof opcion === "object"
-            ? (opcion.etiqueta || opcion.valor) : opcion;
+            ? (opcion.etiqueta || opcion.valor)
+            : (parametro.clave === "tipo_nuevo" ? nombreTipo(opcion) : opcion);
           return '<option value="' + escapar(v) + '"' +
             (String(v) === String(valor) ? " selected" : "") + ">" +
             escapar(etiqueta) + "</option>";
@@ -7360,7 +7367,7 @@ const formateadorEntero = new Intl.NumberFormat("es-ES",
 const numeroAgrupado = (n) => formateadorEntero.format(Number(n) || 0);
 const esColumnaNumerica = (columna) =>
   Boolean(columna) && (columna.tipo === "entero" || columna.tipo === "numero" ||
-    columna.tipo === "porcentaje");
+    columna.tipo === "porcentaje" || columna.tipo === "duracion");
 
 function consultaPanelPorDefecto(columnas) {
   const lista = columnas || [];
@@ -7745,6 +7752,14 @@ async function cargarDatosPanel(opciones) {
 function formatearNumeroPanel(valor, columna) {
   /* Porcentaje: puntos porcentuales con coma y signo, dos decimales
      como mucho y sin ceros de relleno (28,5 %; 76,92 %; 30 %). */
+  if (columna && columna.tipo === "duracion" &&
+      Number.isFinite(Number(valor))) {
+    const total = Math.round(Math.abs(Number(valor)) * 60);
+    const signo = Number(valor) < 0 ? "-" : "";
+    const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), seg = total % 60;
+    return signo + h + ":" + String(m).padStart(2, "0") +
+      (seg ? ":" + String(seg).padStart(2, "0") : "");
+  }
   if (columna && columna.tipo === "porcentaje" &&
       Number.isFinite(Number(valor))) {
     return new Intl.NumberFormat("es-ES", { useGrouping: "always",
@@ -8248,7 +8263,7 @@ function pintarPiePanel() {
     " · suma " + (totales.suma === null || totales.suma === undefined
       ? "—" : formatearNumeroPanel(totales.suma, columna)) +
     " · media " + (totales.media === null || totales.media === undefined
-      ? "—" : columna.tipo === "porcentaje"
+      ? "—" : columna.tipo === "porcentaje" || columna.tipo === "duracion"
         ? formatearNumeroPanel(totales.media, columna)
         : new Intl.NumberFormat("es-ES", { useGrouping: "always",
             minimumFractionDigits: 2, maximumFractionDigits: 4,

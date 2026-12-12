@@ -144,14 +144,16 @@ def _convertidos(
     return convertidos
 
 
-def _numeros(filas: list[dict], campo: str) -> list[int | float]:
+def _numeros(filas: list[dict], campo: str, tipo_campo: str = "numero") -> list[int | float]:
     """Números de un campo; un valor que no es número bloquea el cálculo.
 
     Un texto «28,5 %» vale sus puntos porcentuales (28,5), igual que en
     una columna de tipo porcentaje.
     """
     numeros: list[int | float] = []
-    for convertido in _convertidos(filas, campo, "porcentaje", "numero"):
+    for convertido in _convertidos(
+        filas, campo, "duracion" if tipo_campo == "duracion" else "porcentaje", tipo_campo
+    ):
         assert isinstance(convertido, int | float)
         numeros.append(convertido)
     return numeros
@@ -167,9 +169,18 @@ def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) 
     valores = _valores_campo(filas, campo)
     if not valores:
         return None
-    if tipo_campo in ("entero", "numero", "porcentaje", "fecha", "fecha_hora", "hora", "si_no"):
+    if tipo_campo in (
+        "entero",
+        "numero",
+        "porcentaje",
+        "duracion",
+        "fecha",
+        "fecha_hora",
+        "hora",
+        "si_no",
+    ):
         convertidos = _convertidos(filas, campo, tipo_campo)
-        if tipo_campo in ("entero", "numero", "porcentaje"):
+        if tipo_campo in ("entero", "numero", "porcentaje", "duracion"):
             numeros = [valor for valor in convertidos if isinstance(valor, int | float)]
             elegido_numero = min(numeros) if medida == "minimo" else max(numeros)
             return _normalizar_numero(elegido_numero)
@@ -226,7 +237,7 @@ def _calcular_grupo(
     if medida in ("minimo", "maximo"):
         return _minimo_maximo(filas, campo_medida, tipo_campo, medida)
 
-    numeros = _numeros(filas, campo_medida)
+    numeros = _numeros(filas, campo_medida, tipo_campo)
     if medida == "porcentaje":
         assert campo_base is not None
         base = _numeros(filas, campo_base)
@@ -285,6 +296,7 @@ def _validar_valores_medida(
         "entero",
         "numero",
         "porcentaje",
+        "duracion",
         "fecha",
         "fecha_hora",
         "hora",
@@ -296,7 +308,7 @@ def _validar_valores_medida(
     else:
         # Numéricas y porcentaje: «28,5 %» vale sus puntos; el error
         # habla de número, que es el tipo de la columna medida.
-        _numeros(list(tabla.filas), campo_medida)
+        _numeros(list(tabla.filas), campo_medida, tipo_campo)
         if medida == "porcentaje" and campo_base is not None:
             # La columna denominador también bloquea si trae un valor
             # que no es número: sin obviarlo en el porcentaje.
@@ -310,7 +322,11 @@ def _tipo_columna_medida(medida: str, tipo_campo: str) -> str:
     if medida in MEDIDAS_PORCENTAJE:
         return "porcentaje"
     if medida in MEDIDAS_NUMERICAS:
-        return "numero"
+        return (
+            "duracion"
+            if tipo_campo == "duracion" and medida in ("sumar", "media", "mediana")
+            else "numero"
+        )
     return tipo_campo
 
 
@@ -375,7 +391,7 @@ def calcular_informe(
 
     denominador_total: float | None = None
     if medida == "porcentaje_total" and campo_medida is not None:
-        denominador_total = sum(_numeros(list(tabla.filas), campo_medida))
+        denominador_total = sum(_numeros(list(tabla.filas), campo_medida, tipo_campo))
     filas: list[dict] = []
     desbordados = 0
     sin_denominador = 0
@@ -416,7 +432,7 @@ def calcular_informe(
     elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
         # El total es el porcentaje general, nunca la suma de los
         # porcentajes de cada grupo.
-        numerador = sum(_numeros(list(tabla.filas), campo_medida))
+        numerador = sum(_numeros(list(tabla.filas), campo_medida, tipo_campo))
         denominador = sum(_numeros(list(tabla.filas), campo_base))
         total = _porcentaje(numerador, denominador) if numerador or denominador else None
     elif medida == "porcentaje_total":
