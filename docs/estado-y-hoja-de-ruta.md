@@ -1,6 +1,6 @@
 # Estado y hoja de ruta de ETLMaster
 
-Estado a **0.10.24** (2026-12-12). Este documento dice qué hay de verdad,
+Estado a **0.10.25** (2026-12-12). Este documento dice qué hay de verdad,
 qué está probado, qué falta y qué decisiones esperan. No promete fechas.
 
 ## Qué es hoy
@@ -49,6 +49,7 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
 - **Entrada:** Excel (`.xlsx/.xls/.xlsm`, macros nunca ejecutadas), CSV,
   JSON/JSONL/NDJSON, ODS, texto delimitado y de ancho fijo, XML, YAML,
   HTML con tablas, Avro, BC3 de construcción, EIAC de seguros (XML),
+  SEPA bancario (XML pain.001/pain.008/camt.053, también `.sepa`),
   SQLite arrastrado, ZIP y `.gz`; además base de datos, API web, dirección
   web de un archivo y Google Sheets.
 - **Salida:** CSV, XLSX, ODS, JSON, JSONL, XML, TSV, YAML, HTML, SQLite,
@@ -56,11 +57,13 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
 - **Parquet/Feather/ORC:** extra opcional `[parquet]` con pyarrow, fuera de
   la instalación base. Probado de verdad en 0.10.16 (ida y vuelta y
   subida/descarga en la app). Sin el extra, la app lo explica en llano.
-- **BC3/EIAC:** probados solo con archivos sintéticos fieles a la
-  especificación pública. Pendiente la primera carga real de un archivo
-  BC3/EIAC para validar contra el programa de origen. Límites declarados
-  en el aviso de carga (en BC3, importe sin coeficientes; en EIAC no se
-  valida el esquema, que no es público).
+- **BC3/EIAC/SEPA:** probados solo con archivos sintéticos fieles a la
+  especificación pública. Pendiente la primera carga real para validar
+  contra el programa/banco de origen. Límites declarados en el aviso de
+  carga (en BC3, importe sin coeficientes; en EIAC no se valida el
+  esquema, que no es público; en SEPA solo se lee, sin validar el
+  esquema oficial ni enviar nada al banco, con totales de cabecera,
+  lotes, resumen y saldos contrastados y descuadres avisados).
 - DBF, estadísticos (`.sav/.dta/.sas7bdat`) y XLSB: solo si aparece demanda.
 
 ## Bases de datos: 7 de 10 probadas contra servidor real
@@ -109,7 +112,7 @@ Nada de esto se puede comprobar en la máquina de desarrollo:
 3. NVDA, ratón/teclado físicos y tacto móvil.
 4. Google Sheets con la cuenta real.
 5. Db2 con el kit `bd-pruebas/` y Access con un `.accdb` real.
-6. Primera carga real BC3/EIAC.
+6. Primera carga real BC3/EIAC/SEPA.
 
 ## Decisiones que esperan (puerta G2, sin implementar)
 

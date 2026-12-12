@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.24)
+## Estado (0.10.25)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -151,7 +151,8 @@ Resumen honesto:
   Access solo en Windows con el controlador del fabricante; SAP ASE no
   tiene servidor gratuito ni descarga sin registro.
 - Parquet/Feather/ORC probados con el extra instalado (0.10.16). BC3/EIAC
-  probados solo con archivos sintéticos; falta la primera carga real.
+  y SEPA (pain.001/pain.008/camt.053) probados solo con archivos
+  sintéticos; falta la primera carga real.
 - Auditoría de seguridad y accesibilidad en 0.10.17. La app escucha solo
   en tu equipo (`127.0.0.1`); exponerla fuera exigiría autenticación,
   decisión aún sin tomar.

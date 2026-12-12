@@ -53,6 +53,7 @@ _FORMATOS_TEXTO_GZ = (
     "htm",
     "bc3",
     "eiac",
+    "sepa",
 )
 TIPOS_ARCHIVO = (
     "csv",
@@ -74,6 +75,7 @@ TIPOS_ARCHIVO = (
     "avro",
     "bc3",
     "eiac",
+    "sepa",
     "sqlite",
     "db",
     "sqlite3",

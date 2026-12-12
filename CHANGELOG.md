@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.25] - 2026-12-12
+
+### Añadido
+
+- **Lectura SEPA bancaria.** Un XML pain.008 (adeudos), pain.001
+  (transferencias) o camt.053 (extracto) —también con extensión
+  `.sepa` o dentro de ZIP/.gz— se reconoce por su cuerpo ISO 20022 y
+  se carga como una fila por operación: deudor y acreedor con su
+  IBAN, importe y moneda, fecha de cobro/ejecución/apunte, mandato,
+  fecha de firma, tipo de adeudo (FRST/RCUR…), identificador del
+  acreedor, referencias y concepto. En el extracto el importe lleva
+  signo (abono positivo, cargo negativo) para conciliar como un CSV.
+  Los totales declarados en cabecera, lotes, resumen y saldos se
+  contrastan con lo leído y cualquier descuadre se avisa con la
+  diferencia, nunca se corrige en silencio. Solo lectura: no se
+  valida el esquema oficial SEPA ni se envía nada al banco; valores
+  tal cual y entidades XML peligrosas rechazadas por seguridad.
+
 ## [0.10.24] - 2026-12-12
 
 ### Añadido

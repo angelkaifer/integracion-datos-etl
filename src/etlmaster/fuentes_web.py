@@ -442,6 +442,7 @@ _FORMATOS_TEXTO_URL = {
     ".htm": "htm",
     ".bc3": "bc3",
     ".eiac": "eiac",
+    ".sepa": "sepa",
 }
 _TIPOS_CONTENIDO_URL = (
     ("ndjson", "jsonl"),

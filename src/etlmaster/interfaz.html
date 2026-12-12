@@ -1056,7 +1056,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <p class="subtitulo-llegada">Trae tus datos tal cual vienen, desde donde estén.
       El trabajo se hace después, en el lienzo.</p>
     <div class="mesa-llegada">
@@ -1067,7 +1067,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <button type="button" class="boton" id="boton-seleccionar-archivo"
           aria-describedby="frase-zona-carga">Seleccionar archivo</button>
         <input type="file" id="archivo-subida" class="input-oculto"
-          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc,.bc3,.eiac" tabindex="-1"
+          accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc,.bc3,.eiac,.sepa" tabindex="-1"
           aria-label="Seleccionar archivo para cargar">
         <!-- Orientación visual (Variante A): no interactiva y oculta al
              lector de pantalla, que recibe la lista completa debajo. -->
@@ -1083,13 +1083,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           (.xlsx, .xls y .xlsm), CSV (.csv), JSON (.json, .jsonl y
           .ndjson), LibreOffice (.ods), texto (.txt y .tsv), XML (.xml),
           YAML (.yaml y .yml), HTML con tablas (.html y .htm), Avro
-          (.avro), BC3 de construcción (.bc3), EIAC de seguros (.eiac),
+          (.avro), BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml y .sepa),
           SQLite (.sqlite, .db y .sqlite3), archivos comprimidos
           ZIP (.zip) y .gz, texto de ancho fijo (.dat) y, con un extra
           opcional instalado, Parquet (.parquet), Feather (.feather y
           .arrow) y ORC (.orc).</p>
         <p class="formatos-resto">También admitimos YAML, HTML con tablas,
-          Avro, BC3 de construcción, EIAC de seguros, SQLite, archivos
+          Avro, BC3 de construcción, EIAC de seguros, SEPA bancario, SQLite, archivos
           comprimidos ZIP y .gz y texto de ancho
           fijo (.dat). Parquet, Feather y ORC necesitan un extra opcional
           instalado.</p>
@@ -3315,7 +3315,7 @@ function pintarFuentes() {
       '»">Ver datos</button>' +
       (esArchivo
         ? '<label class="opcion-menu" role="menuitem" tabindex="-1">Volver a cargar' +
-          ' desde el archivo<input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc,.bc3,.eiac" ' +
+          ' desde el archivo<input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc,.bc3,.eiac,.sepa" ' +
           'class="solo-lector" aria-label="Volver a cargar la fuente «' +
           escapar(fuente.nombre) + '»" data-recargar="' +
           escapar(fuente.id) + '"></label>'
@@ -3436,10 +3436,10 @@ function ocultarEstadoCarga() { $("estado-carga").hidden = true; }
 const EXTENSIONES_ENTRADA = ["csv", "tsv", "txt", "json", "jsonl", "ndjson",
   "xml", "xlsx", "xls", "xlsm", "ods", "yaml", "yml", "html", "htm", "gz",
   "zip", "avro", "dat", "sqlite", "db", "sqlite3", "parquet", "feather",
-  "arrow", "orc", "bc3", "eiac"];
+  "arrow", "orc", "bc3", "eiac", "sepa"];
 const TEXTO_FORMATOS_ADMITIDOS =
   "Admitimos Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, " +
-  "HTML con tablas, Avro, BC3 de construcción, EIAC de seguros, SQLite, " +
+  "HTML con tablas, Avro, BC3 de construcción, EIAC de seguros, SEPA bancario, SQLite, " +
   "archivos comprimidos ZIP y .gz y texto " +
   "de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra " +
   "opcional instalado.";

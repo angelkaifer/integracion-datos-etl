@@ -4,9 +4,10 @@ Entrada: CSV, TSV, texto delimitado (.txt), ancho fijo (.dat y .txt sin
 separador, definiendo columnas), JSON (lista de objetos u objeto con una
 lista dentro), JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls antiguo),
 ODS, YAML, HTML con tablas, Avro, BC3 de construcción (FIEBDC-3),
-EIAC de seguros (XML), SQLite arrastrado, ZIP con archivos de
-datos, Parquet/Feather/ORC con el extra opcional «parquet» y los formatos
-de texto comprimidos en .gz. Salida: CSV, XLSX, ODS, JSON, XML, TSV,
+EIAC de seguros (XML), SEPA bancario (XML pain.001/pain.008/
+camt.053), SQLite arrastrado, ZIP con archivos de datos,
+Parquet/Feather/ORC con el extra opcional «parquet» y los formatos de
+texto comprimidos en .gz. Salida: CSV, XLSX, ODS, JSON, XML, TSV,
 JSONL, YAML, HTML, SQLite, Avro y Parquet/Feather/ORC con el extra.
 
 La llegada es en bruto: ``leer_archivo`` devuelve las filas tal cual vienen,
@@ -89,6 +90,7 @@ EXTENSIONES_DATOS = frozenset(
         ".orc",
         ".bc3",
         ".eiac",
+        ".sepa",
         ".gz",
     }
 )
@@ -109,6 +111,7 @@ _EXTENSIONES_TEXTO_GZ = frozenset(
         ".htm",
         ".bc3",
         ".eiac",
+        ".sepa",
     }
 )
 
@@ -116,6 +119,7 @@ _FORMATOS_ADMITIDOS = (
     "CSV, TSV, texto delimitado (.txt), ancho fijo (.dat), JSON, "
     "JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls), ODS, YAML, HTML con "
     "tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), "
+    "SEPA bancario (.xml o .sepa), "
     "SQLite (.sqlite, .db o .sqlite3), un ZIP con archivos "
     "de datos, Parquet/Feather/ORC (con el extra «parquet») y los formatos "
     "de texto comprimidos en .gz"
@@ -1040,6 +1044,10 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         raise _error_lectura(
             nombre, "no es un XML válido. Revisa el archivo y vuelve a subirlo."
         ) from None
+    # Un SEPA bancario llega casi siempre como .xml: se reconoce por su
+    # cuerpo ISO 20022 y se lee como operaciones, no como XML genérico.
+    if _tipo_sepa(raiz) is not None:
+        return _leer_sepa(nombre, contenido)
     avisos: list[str] = []
     hijos_raiz = list(raiz)
     # Formato propio: ida y vuelta exacta de nombres de columna.
@@ -2339,6 +2347,589 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     return columnas, filas, avisos
 
 
+# Columnas comunes de una operación SEPA, sea adeudo, transferencia o
+# apunte de extracto: una fila por operación y nombres en llano para
+# poder conciliar sin conocer las etiquetas ISO 20022.
+_COLUMNAS_SEPA = [
+    "tipo",
+    "mensaje",
+    "fecha_creacion",
+    "lote",
+    "fecha",
+    "deudor",
+    "iban_deudor",
+    "acreedor",
+    "iban_acreedor",
+    "cuenta_extracto",
+    "importe",
+    "moneda",
+    "sentido",
+    "estado",
+    "mandato",
+    "fecha_mandato",
+    "tipo_adeudo",
+    "identificador_acreedor",
+    "referencia",
+    "referencia_interna",
+    "concepto",
+    "referencia_estructurada",
+]
+
+
+def _hijos_xml(elemento: Any, nombre: str) -> list[Any]:
+    """Hijos directos con ese nombre local, sin importar el espacio."""
+    return [hijo for hijo in elemento if _nombre_local(hijo.tag) == nombre]
+
+
+def _hijo_xml(elemento: Any, nombre: str) -> Any | None:
+    """Primer hijo directo con ese nombre local, o None."""
+    hijos = _hijos_xml(elemento, nombre)
+    return hijos[0] if hijos else None
+
+
+def _texto_ruta_xml(elemento: Any | None, *nombres: str) -> str:
+    """Texto siguiendo hijos directos por nombre local; vacío si falta."""
+    actual = elemento
+    for nombre in nombres:
+        if actual is None:
+            return ""
+        actual = _hijo_xml(actual, nombre)
+    return _texto_xml(actual).strip() if actual is not None else ""
+
+
+def _primer_texto_xml(elemento: Any | None, rutas: tuple[tuple[str, ...], ...]) -> str:
+    """Primer texto no vacío entre varias rutas posibles del estándar."""
+    for ruta in rutas:
+        texto = _texto_ruta_xml(elemento, *ruta)
+        if texto:
+            return texto
+    return ""
+
+
+def _importe_sepa(elemento: Any | None) -> tuple[str, str]:
+    """Importe y moneda de un elemento Amt/InstdAmt tal cual vienen."""
+    if elemento is None:
+        return "", ""
+    return _texto_xml(elemento).strip(), elemento.attrib.get("Ccy", "").strip()
+
+
+def _concepto_sepa(elemento: Any | None) -> tuple[str, str]:
+    """Concepto libre y referencia estructurada de RmtInf."""
+    if elemento is None:
+        return "", ""
+    libres = [_texto_xml(u).strip() for u in _hijos_xml(elemento, "Ustrd")]
+    estructurada = _primer_texto_xml(
+        elemento,
+        (
+            ("Strd", "CdtrRefInf", "Ref"),
+            ("Strd", "AddtlRmtInf"),
+        ),
+    )
+    return " ".join(texto for texto in libres if texto), estructurada
+
+
+def _fila_sepa(**valores: str) -> dict:
+    """Fila SEPA con todas las columnas comunes, vacías si no aplican."""
+    return {columna: valores.get(columna, "") for columna in _COLUMNAS_SEPA}
+
+
+def _contraste_sepa(
+    avisos: list[str],
+    donde: str,
+    declarado_numero: str,
+    declarado_total: str,
+    numero: int,
+    total: Decimal,
+    importes_malos: int,
+) -> None:
+    """Contrasta NbOfTxs/CtrlSum declarados con lo leído, en el aviso.
+
+    Nunca corrige ni esconde: si no cuadra, se dice cuánto declara la
+    cabecera y cuánto suman las operaciones leídas.
+    """
+    problemas: list[str] = []
+    if declarado_numero:
+        try:
+            declarado_n = int(declarado_numero)
+        except ValueError:
+            problemas.append(f"declara un número de operaciones no válido («{declarado_numero}»)")
+        else:
+            if declarado_n != numero:
+                problemas.append(f"declara {declarado_n} operaciones y se han leído {numero}")
+    total_declarado = _decimal_bc3(declarado_total) if declarado_total else None
+    if declarado_total and total_declarado is None:
+        problemas.append(f"declara un total no válido («{declarado_total}»)")
+    elif total_declarado is not None and not importes_malos and total_declarado != total:
+        problemas.append(
+            f"declara un total de {format(total_declarado, 'f')} y las "
+            f"operaciones leídas suman {format(total, 'f')} "
+            f"(diferencia {format(total - total_declarado, 'f')})"
+        )
+    if importes_malos:
+        problemas.append(
+            f"{importes_malos} importes no son números y no han entrado en la suma de contraste"
+        )
+    if problemas:
+        avisos.append(f"Ojo con {donde}: " + "; ".join(problemas) + ".")
+    elif declarado_numero or declarado_total:
+        avisos.append(
+            f"Totales de {donde} contrastados: {numero} operaciones "
+            f"que suman {format(total, 'f')}, como declara el archivo."
+        )
+
+
+def _leer_sepa_pain(
+    nombre: str, cuerpo: Any, adeudo: bool, version: str
+) -> tuple[list[str], list[dict], list[str]]:
+    """Operaciones de un pain.008 (adeudos) o pain.001 (transferencias)."""
+    cabecera = _hijo_xml(cuerpo, "GrpHdr")
+    mensaje = _texto_ruta_xml(cabecera, "MsgId")
+    creacion = _texto_ruta_xml(cabecera, "CreDtTm")
+    tipo = "adeudo SEPA" if adeudo else "transferencia SEPA"
+    filas: list[dict] = []
+    avisos: list[str] = []
+    total = Decimal(0)
+    importes_malos = 0
+    for lote in _hijos_xml(cuerpo, "PmtInf"):
+        referencia_lote = _texto_ruta_xml(lote, "PmtInfId")
+        fecha = _primer_texto_xml(
+            lote,
+            (
+                ("ReqdColltnDt",),
+                ("ReqdExctnDt",),
+                ("ReqdExctnDt", "Dt"),
+                ("ReqdExctnDt", "DtTm"),
+            ),
+        )
+        # La parte que ordena el lote: acreedor en adeudos, deudor en
+        # transferencias. La otra parte va en cada operación.
+        if adeudo:
+            nombre_lote = _texto_ruta_xml(lote, "Cdtr", "Nm")
+            iban_lote = _texto_ruta_xml(lote, "CdtrAcct", "Id", "IBAN")
+            identificador_acreedor = _primer_texto_xml(
+                lote,
+                (
+                    ("CdtrSchmeId", "Id", "PrvtId", "Othr", "Id"),
+                    ("CdtrSchmeId", "Id", "OrgId", "Othr", "Id"),
+                ),
+            )
+            tipo_adeudo = _texto_ruta_xml(lote, "PmtTpInf", "SeqTp")
+            operaciones = _hijos_xml(lote, "DrctDbtTxInf")
+        else:
+            nombre_lote = _texto_ruta_xml(lote, "Dbtr", "Nm")
+            iban_lote = _texto_ruta_xml(lote, "DbtrAcct", "Id", "IBAN")
+            identificador_acreedor = ""
+            tipo_adeudo = ""
+            operaciones = _hijos_xml(lote, "CdtTrfTxInf")
+        total_lote = Decimal(0)
+        malos_lote = 0
+        for operacion in operaciones:
+            if adeudo:
+                importe, moneda = _importe_sepa(_hijo_xml(operacion, "InstdAmt"))
+                deudor = _texto_ruta_xml(operacion, "Dbtr", "Nm")
+                iban_deudor = _texto_ruta_xml(operacion, "DbtrAcct", "Id", "IBAN")
+                acreedor, iban_acreedor = nombre_lote, iban_lote
+                mandato = _texto_ruta_xml(operacion, "DrctDbtTx", "MndtRltdInf", "MndtId")
+                fecha_mandato = _texto_ruta_xml(operacion, "DrctDbtTx", "MndtRltdInf", "DtOfSgntr")
+                tipo_adeudo_op = _texto_ruta_xml(operacion, "PmtTpInf", "SeqTp") or tipo_adeudo
+            else:
+                importe, moneda = _importe_sepa(
+                    _hijo_xml(_hijo_xml(operacion, "Amt"), "InstdAmt")
+                    if _hijo_xml(operacion, "Amt") is not None
+                    else None
+                )
+                if not importe:
+                    importe, moneda = _importe_sepa(
+                        _hijo_xml(_hijo_xml(_hijo_xml(operacion, "Amt"), "EqvtAmt"), "Amt")
+                        if _hijo_xml(operacion, "Amt") is not None
+                        else None
+                    )
+                deudor, iban_deudor = nombre_lote, iban_lote
+                acreedor = _texto_ruta_xml(operacion, "Cdtr", "Nm")
+                iban_acreedor = _texto_ruta_xml(operacion, "CdtrAcct", "Id", "IBAN")
+                mandato = ""
+                fecha_mandato = ""
+                tipo_adeudo_op = ""
+            concepto, estructurada = _concepto_sepa(_hijo_xml(operacion, "RmtInf"))
+            filas.append(
+                _fila_sepa(
+                    tipo=tipo,
+                    mensaje=mensaje,
+                    fecha_creacion=creacion,
+                    lote=referencia_lote,
+                    fecha=fecha,
+                    deudor=deudor,
+                    iban_deudor=iban_deudor,
+                    acreedor=acreedor,
+                    iban_acreedor=iban_acreedor,
+                    importe=importe,
+                    moneda=moneda,
+                    mandato=mandato,
+                    fecha_mandato=fecha_mandato,
+                    tipo_adeudo=tipo_adeudo_op,
+                    identificador_acreedor=identificador_acreedor,
+                    referencia=_texto_ruta_xml(operacion, "PmtId", "EndToEndId"),
+                    referencia_interna=_texto_ruta_xml(operacion, "PmtId", "InstrId"),
+                    concepto=concepto,
+                    referencia_estructurada=estructurada,
+                )
+            )
+            valor = _decimal_bc3(importe) if importe else None
+            if valor is None:
+                malos_lote += 1
+            else:
+                total_lote += valor
+            if len(filas) > MAX_FILAS:
+                raise _error_lectura(
+                    nombre,
+                    "tiene más de 2.000.000 de operaciones, el máximo. No se ha cargado nada.",
+                )
+        _contraste_sepa(
+            avisos,
+            f"el lote «{referencia_lote or 'sin referencia'}»",
+            _texto_ruta_xml(lote, "NbOfTxs"),
+            _texto_ruta_xml(lote, "CtrlSum"),
+            len(operaciones),
+            total_lote,
+            malos_lote,
+        )
+        total += total_lote
+        importes_malos += malos_lote
+    if not filas:
+        raise _error_lectura(
+            nombre,
+            f"es un archivo SEPA {version or ''} pero no trae ninguna "
+            "operación que cargar. No se ha cargado nada.".replace("  ", " "),
+        )
+    _contraste_sepa(
+        avisos,
+        "la cabecera del mensaje",
+        _texto_ruta_xml(cabecera, "NbOfTxs"),
+        _texto_ruta_xml(cabecera, "CtrlSum"),
+        len(filas),
+        total,
+        importes_malos,
+    )
+    avisos.insert(
+        0,
+        f"SEPA {version} cargado: {len(filas)} operaciones de "
+        f"{'adeudo (cobros por domiciliación)' if adeudo else 'transferencia'} "
+        "como filas. Solo se ha leído el archivo: no se ha validado el "
+        "esquema oficial SEPA ni se ha enviado nada al banco. Importes, "
+        "fechas e IBAN llegan tal cual; comprueba los IBAN con «Comprobar "
+        "calidad» si lo necesitas.",
+    )
+    return list(_COLUMNAS_SEPA), filas, avisos
+
+
+def _saldo_camt(extracto: Any, codigo: str) -> Decimal | None:
+    """Saldo OPBD/CLBD con signo (DBIT negativo) de un extracto camt."""
+    for saldo in _hijos_xml(extracto, "Bal"):
+        if _texto_ruta_xml(saldo, "Tp", "CdOrPrtry", "Cd") != codigo:
+            continue
+        importe, _moneda = _importe_sepa(_hijo_xml(saldo, "Amt"))
+        valor = _decimal_bc3(importe) if importe else None
+        if valor is None:
+            return None
+        if _texto_ruta_xml(saldo, "CdtDbtInd") == "DBIT":
+            return -abs(valor)
+        return abs(valor)
+    return None
+
+
+def _leer_sepa_camt(
+    nombre: str, cuerpo: Any, version: str
+) -> tuple[list[str], list[dict], list[str]]:
+    """Apuntes de un camt.053 (extracto de cuenta), una fila por apunte.
+
+    Importe con signo desde la cuenta: abono positivo, cargo negativo,
+    para conciliar igual que un extracto CSV. Si un apunte agrupa
+    varios detalles con importe propio, sale una fila por detalle y se
+    avisa; los totales se contrastan sobre los apuntes, no detalles.
+    """
+    cabecera = _hijo_xml(cuerpo, "GrpHdr")
+    mensaje = _texto_ruta_xml(cabecera, "MsgId")
+    creacion = _texto_ruta_xml(cabecera, "CreDtTm")
+    filas: list[dict] = []
+    avisos: list[str] = []
+    for extracto in _hijos_xml(cuerpo, "Stmt"):
+        cuenta = _texto_ruta_xml(extracto, "Acct", "Id", "IBAN")
+        titular = _texto_ruta_xml(extracto, "Acct", "Ownr", "Nm")
+        apuntes = _hijos_xml(extracto, "Ntry")
+        creditos = Decimal(0)
+        debitos = Decimal(0)
+        num_creditos = 0
+        num_debitos = 0
+        importes_malos = 0
+        detalles_expandidos = 0
+        for apunte in apuntes:
+            importe_txt, moneda = _importe_sepa(_hijo_xml(apunte, "Amt"))
+            valor = _decimal_bc3(importe_txt) if importe_txt else None
+            sentido_codigo = _texto_ruta_xml(apunte, "CdtDbtInd")
+            sentido = (
+                "abono"
+                if sentido_codigo == "CRDT"
+                else "cargo"
+                if sentido_codigo == "DBIT"
+                else sentido_codigo
+            )
+            if valor is None:
+                importes_malos += 1
+            elif sentido_codigo == "CRDT":
+                creditos += abs(valor)
+                num_creditos += 1
+            elif sentido_codigo == "DBIT":
+                debitos += abs(valor)
+                num_debitos += 1
+            fecha = _primer_texto_xml(
+                apunte, (("BookgDt", "Dt"), ("BookgDt", "DtTm"), ("ValDt", "Dt"))
+            )
+            detalles: list[Any] = []
+            for grupo in _hijos_xml(apunte, "NtryDtls"):
+                detalles.extend(_hijos_xml(grupo, "TxDtls"))
+            # Solo se expande si cada detalle trae su importe; si no,
+            # el apunte es la operación y el detalle aporta referencias.
+            con_importe = [
+                d
+                for d in detalles
+                if _primer_texto_xml(
+                    d,
+                    (
+                        ("AmtDtls", "TxAmt", "Amt"),
+                        ("AmtDtls", "InstdAmt", "Amt"),
+                        ("Amt",),
+                    ),
+                )
+            ]
+            unidades = con_importe if len(con_importe) > 1 else [detalles[0] if detalles else None]
+            if len(unidades) > 1:
+                detalles_expandidos += len(unidades)
+            for detalle in unidades:
+                importe_fila = importe_txt
+                moneda_fila = moneda
+                if detalle is not None and len(unidades) > 1:
+                    for ruta in (
+                        ("AmtDtls", "TxAmt", "Amt"),
+                        ("AmtDtls", "InstdAmt", "Amt"),
+                        ("Amt",),
+                    ):
+                        elemento = detalle
+                        for paso in ruta:
+                            elemento = _hijo_xml(elemento, paso) if elemento is not None else None
+                        if elemento is not None:
+                            importe_fila, moneda_fila = _importe_sepa(elemento)
+                            break
+                valor_fila = _decimal_bc3(importe_fila) if importe_fila else None
+                if valor_fila is not None and sentido_codigo == "DBIT":
+                    importe_fila = format(-abs(valor_fila), "f")
+                elif valor_fila is not None and sentido_codigo == "CRDT":
+                    importe_fila = format(abs(valor_fila), "f")
+                concepto, estructurada = _concepto_sepa(
+                    _hijo_xml(detalle, "RmtInf") if detalle is not None else None
+                )
+                if not concepto:
+                    concepto = _texto_ruta_xml(apunte, "AddtlNtryInf")
+                deudor = (
+                    _texto_ruta_xml(detalle, "RltdPties", "Dbtr", "Nm")
+                    if detalle is not None
+                    else ""
+                )
+                acreedor = (
+                    _texto_ruta_xml(detalle, "RltdPties", "Cdtr", "Nm")
+                    if detalle is not None
+                    else ""
+                )
+                # En un cargo el deudor es el titular y en un abono el
+                # acreedor, si el detalle no lo repite.
+                if sentido_codigo == "DBIT" and not deudor:
+                    deudor = titular
+                if sentido_codigo == "CRDT" and not acreedor:
+                    acreedor = titular
+                filas.append(
+                    _fila_sepa(
+                        tipo="apunte de extracto SEPA",
+                        mensaje=mensaje,
+                        fecha_creacion=creacion,
+                        lote=_texto_ruta_xml(extracto, "Id"),
+                        fecha=fecha,
+                        deudor=deudor,
+                        iban_deudor=(
+                            _texto_ruta_xml(detalle, "RltdPties", "DbtrAcct", "Id", "IBAN")
+                            if detalle is not None
+                            else ""
+                        )
+                        or (cuenta if sentido_codigo == "DBIT" else ""),
+                        acreedor=acreedor,
+                        iban_acreedor=(
+                            _texto_ruta_xml(detalle, "RltdPties", "CdtrAcct", "Id", "IBAN")
+                            if detalle is not None
+                            else ""
+                        )
+                        or (cuenta if sentido_codigo == "CRDT" else ""),
+                        cuenta_extracto=cuenta,
+                        importe=importe_fila,
+                        moneda=moneda_fila,
+                        sentido=sentido,
+                        estado=_texto_ruta_xml(apunte, "Sts"),
+                        mandato=(
+                            _texto_ruta_xml(detalle, "Refs", "MndtId")
+                            if detalle is not None
+                            else ""
+                        ),
+                        referencia=(
+                            _primer_texto_xml(
+                                detalle,
+                                (("Refs", "EndToEndId"), ("Refs", "TxId")),
+                            )
+                            if detalle is not None
+                            else ""
+                        ),
+                        referencia_interna=_texto_ruta_xml(apunte, "AcctSvcrRef"),
+                        concepto=concepto,
+                        referencia_estructurada=estructurada,
+                    )
+                )
+                if len(filas) > MAX_FILAS:
+                    raise _error_lectura(
+                        nombre,
+                        "tiene más de 2.000.000 de apuntes, el máximo. No se ha cargado nada.",
+                    )
+        resumen = _hijo_xml(extracto, "TxsSummry")
+        _contraste_sepa(
+            avisos,
+            "el resumen del extracto",
+            _texto_ruta_xml(resumen, "TotalEntries", "NbOfNtries"),
+            _texto_ruta_xml(resumen, "TotalEntries", "Sum"),
+            len(apuntes),
+            creditos + debitos,
+            importes_malos,
+        )
+        _contraste_sepa(
+            avisos,
+            "los abonos del resumen",
+            _texto_ruta_xml(resumen, "TotalCdtNtries", "NbOfNtries"),
+            _texto_ruta_xml(resumen, "TotalCdtNtries", "Sum"),
+            num_creditos,
+            creditos,
+            0,
+        )
+        _contraste_sepa(
+            avisos,
+            "los cargos del resumen",
+            _texto_ruta_xml(resumen, "TotalDbtNtries", "NbOfNtries"),
+            _texto_ruta_xml(resumen, "TotalDbtNtries", "Sum"),
+            num_debitos,
+            debitos,
+            0,
+        )
+        apertura = _saldo_camt(extracto, "OPBD")
+        cierre = _saldo_camt(extracto, "CLBD")
+        if apertura is not None and cierre is not None and not importes_malos:
+            calculado = apertura + creditos - debitos
+            if calculado == cierre:
+                avisos.append(
+                    f"Saldos contrastados: apertura {format(apertura, 'f')} "
+                    f"+ abonos {format(creditos, 'f')} − cargos "
+                    f"{format(debitos, 'f')} = cierre {format(cierre, 'f')}."
+                )
+            else:
+                avisos.append(
+                    f"Ojo con los saldos: apertura {format(apertura, 'f')} "
+                    f"+ abonos {format(creditos, 'f')} − cargos "
+                    f"{format(debitos, 'f')} da {format(calculado, 'f')} y "
+                    f"el cierre declarado es {format(cierre, 'f')} "
+                    f"(diferencia {format(calculado - cierre, 'f')})."
+                )
+        if detalles_expandidos:
+            avisos.append(
+                f"Hay apuntes agrupados que se han abierto en "
+                f"{detalles_expandidos} filas de detalle con su importe; "
+                "los totales se han contrastado sobre los apuntes."
+            )
+    if not filas:
+        raise _error_lectura(
+            nombre,
+            "es un extracto SEPA pero no trae ningún apunte que cargar. No se ha cargado nada.",
+        )
+    avisos.insert(
+        0,
+        f"SEPA {version} cargado: {len(filas)} apuntes de extracto como "
+        "filas, importe con signo (abono positivo, cargo negativo). Solo "
+        "se ha leído el archivo: no se ha validado el esquema oficial "
+        "SEPA ni se ha enviado nada al banco.",
+    )
+    return list(_COLUMNAS_SEPA), filas, avisos
+
+
+def _tipo_sepa(raiz: Any) -> tuple[str, Any, str] | None:
+    """Tipo SEPA de un XML por su cuerpo ISO 20022, o None si no lo es.
+
+    Devuelve (clase, cuerpo, versión): clase «adeudo», «transferencia»
+    o «extracto». La versión sale del espacio de nombres
+    (``pain.008.001.02``…); sin espacio, se reconoce por las etiquetas
+    y la versión queda como el nombre genérico.
+    """
+    cuerpos = {
+        "CstmrDrctDbtInitn": ("adeudo", "pain.008"),
+        "CstmrCdtTrfInitn": ("transferencia", "pain.001"),
+        "BkToCstmrStmt": ("extracto", "camt.053"),
+    }
+    for hijo in raiz:
+        encontrado = cuerpos.get(_nombre_local(hijo.tag))
+        if encontrado:
+            clase, generica = encontrado
+            espacio = hijo.tag[1:].split("}", 1)[0] if hijo.tag.startswith("{") else ""
+            coincidencia = re.search(r"(pain|camt)\.\d{3}\.\d{3}\.\d{2}", espacio)
+            return clase, hijo, coincidencia.group(0) if coincidencia else generica
+    return None
+
+
+def _leer_sepa(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un archivo SEPA bancario (XML ISO 20022) como operaciones.
+
+    Adeudos pain.008, transferencias pain.001 y extractos camt.053,
+    con una fila por operación: deudor y acreedor con su IBAN, importe
+    y moneda, fecha de cobro/ejecución/apunte, mandato y tipo de
+    adeudo, referencias y concepto. Los totales declarados en
+    cabecera, lotes y resumen/saldos del extracto se contrastan con
+    lo leído y cualquier descuadre se avisa, nunca se corrige en
+    silencio. Límites declarados: solo lectura, no se valida el
+    esquema oficial SEPA ni se envía nada al banco; valores tal cual.
+    """
+    from defusedxml.common import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as _desde_texto
+
+    try:
+        raiz = _desde_texto(contenido)
+    except DefusedXmlException:
+        raise _error_lectura(
+            nombre,
+            "lleva definiciones de entidades que no se aceptan por "
+            "seguridad (podrían leer archivos del equipo o expandirse sin "
+            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+    except ET.ParseError:
+        raise _error_lectura(
+            nombre,
+            "no es un SEPA válido: los ficheros SEPA son XML "
+            "(pain.001, pain.008 o camt.053) y este no se puede leer "
+            "como XML. Revisa el archivo o pide al banco que lo vuelva "
+            "a generar. No se ha cargado nada.",
+        ) from None
+    detectado = _tipo_sepa(raiz)
+    if detectado is None:
+        raise _error_lectura(
+            nombre,
+            "es XML pero no parece un SEPA de adeudos (pain.008), "
+            "transferencias (pain.001) ni extracto (camt.053). Si es "
+            "otro XML, súbelo con extensión .xml. No se ha cargado nada.",
+        )
+    clase, cuerpo, version = detectado
+    if clase == "extracto":
+        return _leer_sepa_camt(nombre, cuerpo, version)
+    return _leer_sepa_pain(nombre, cuerpo, adeudo=clase == "adeudo", version=version)
+
+
 def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
     """Lee un Avro en bruto con fastavro: esquema incrustado, filas tal cual.
 
@@ -2543,8 +3134,9 @@ def _leer_archivo_con_avisos_sin_red(
     Formatos de entrada: CSV, TSV, texto delimitado (.txt; sin separador
     claro pide definir ancho fijo), ancho fijo (.dat), JSON, JSONL/
     NDJSON, XML, Excel (.xlsx/.xlsm/.xls), ODS, YAML, HTML con tablas,
-    Avro, BC3, EIAC, SQLite, ZIP con datos, Parquet/Feather/ORC con el extra
-    «parquet» y texto comprimido en .gz. Llegada siempre en bruto.
+    Avro, BC3, EIAC, SEPA (pain.001/pain.008/camt.053), SQLite, ZIP
+    con datos, Parquet/Feather/ORC con el extra «parquet» y texto
+    comprimido en .gz. Llegada siempre en bruto.
 
     Args:
         nombre: nombre del archivo; su extensión decide el formato.
@@ -2620,6 +3212,8 @@ def _leer_archivo_con_avisos_sin_red(
         columnas, filas, avisos = _leer_bc3(nombre, contenido)
     elif extension == ".eiac":
         columnas, filas, avisos = _leer_eiac(nombre, contenido)
+    elif extension == ".sepa":
+        columnas, filas, avisos = _leer_sepa(nombre, contenido)
     elif extension == ".parquet":
         columnas, filas, avisos = _leer_pyarrow(nombre, contenido, "parquet")
     elif extension in (".feather", ".arrow"):
