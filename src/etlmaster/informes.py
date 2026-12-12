@@ -273,17 +273,18 @@ def calcular_informe(
     )
     avisos: tuple[str, ...] = ()
     if ignorados_total:
-        if ignorados_total == 1:
-            avisos = (
-                f"Se ha ignorado 1 valor no válido de «{campo_medida}» "
-                f"al calcular «{NOMBRES_MEDIDA[medida].lower()}».",
+        # En llano y con la base: qué se calculó y qué no pudo entrar.
+        avisos = (
+            f"«{NOMBRES_MEDIDA[medida]}» se calcula solo con los valores "
+            f"que encajan en «{campo_medida}»: "
+            + (
+                "1 valor que no encaja no ha entrado "
+                if ignorados_total == 1
+                else f"{ignorados_total} valores que no encajan no han entrado "
             )
-        else:
-            avisos = (
-                f"Se han ignorado {ignorados_total} valores no válidos "
-                f"de «{campo_medida}» al calcular "
-                f"«{NOMBRES_MEDIDA[medida].lower()}».",
-            )
+            + "en la cuenta (por ejemplo, un texto donde va un número no "
+            "suma). No se ha convertido ninguno en silencio.",
+        )
     if desbordados:
         avisos = avisos + (
             "Algún grupo suma cantidades tan grandes que el resultado no "

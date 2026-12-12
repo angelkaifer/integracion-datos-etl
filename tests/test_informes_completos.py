@@ -119,7 +119,7 @@ def test_nueve_medidas_calculadas_a_mano(medida, campo, esperado, total):
     assert total_calculado == total
     if medida in ("sumar", "media", "minimo", "maximo", "mediana"):
         # El vacío no cuenta y «NO ES NUMERO» se aparta avisando, sin limpiar.
-        assert any("1 valor no válido de «importe»" in aviso for aviso in avisos)
+        assert any("1 valor que no encaja no ha entrado" in aviso for aviso in avisos)
 
 
 def test_agrupar_por_tres_campos_sin_maximo():

@@ -65,6 +65,12 @@ class FlujoEntrada(BaseModel):
     conexiones: list[dict[str, Any]]
 
 
+class DecisionApartadasEntrada(BaseModel):
+    """Cuerpo de la decisión sobre filas que no encajan en una salida."""
+
+    decision: str = ""
+
+
 class InformeEntrada(BaseModel):
     """Cuerpo de creación de un elemento del dashboard."""
 
@@ -894,6 +900,26 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.get("/api/proyectos/{proyecto_id}/salidas")
     def listar_salidas(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.listar_salidas(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}/informe-no-encajan")
+    def informe_no_encajan_salida(proyecto_id: str, salida_id: str) -> Any:
+        """Informe de valores que no encajan camino de la salida."""
+        try:
+            return _a_jsonable(servicio.informe_no_encajan_salida(proyecto_id, salida_id))
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido revisar la salida.")
+
+    @app.put("/api/proyectos/{proyecto_id}/salidas/{salida_id}/decision-apartadas")
+    def decidir_apartadas_salida(
+        proyecto_id: str, salida_id: str, entrada: DecisionApartadasEntrada
+    ) -> Any:
+        """Registra omitir o incluir tal cual las filas que no encajan."""
+        try:
+            return _a_jsonable(
+                servicio.decidir_apartadas_salida(proyecto_id, salida_id, entrada.decision)
+            )
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido guardar tu elección.")
 
     @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}")
     def resultado_salida(

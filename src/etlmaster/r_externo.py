@@ -418,10 +418,14 @@ class MotorRscript:
             )
         if ignorados:
             avisos.append(
-                f"Se {'ha ignorado' if ignorados == 1 else 'han ignorado'} "
-                f"{ignorados} "
-                f"{'valor no válido' if ignorados == 1 else 'valores no válidos'} "
-                f"de «{campo_medida}» al analizar con R."
+                f"El análisis con R se calcula solo con los valores "
+                f"numéricos de «{campo_medida}»: "
+                + (
+                    "1 valor que no es número no ha entrado "
+                    if ignorados == 1
+                    else f"{ignorados} valores que no son número no han entrado "
+                )
+                + "en la cuenta. No se ha convertido ninguno en silencio."
             )
         columnas = (
             Columna(campo_grupo, "texto"),

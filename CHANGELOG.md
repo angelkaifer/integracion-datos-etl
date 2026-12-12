@@ -5,6 +5,44 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.1] - 2026-12-12
+
+Corrección de diseño pedida por Angel tras la fase 10: las filas con
+valores que no encajan en el tipo de su columna ya no se apartan en
+silencio camino de la salida.
+
+### Añadido
+
+- **Aviso con informe al conectar a Salida y al ejecutar**: si hay
+  valores que no encajan en el tipo de su columna, se enseña en ese
+  momento cuántas filas son, en qué columnas y con ejemplos, y qué
+  pasará según la opción. Acciones abajo: «Omitir esas filas» e
+  «Incluirlas tal cual en la salida». Al conectar el informe es de la
+  muestra de preparación y lo dice; al ejecutar se confirma con los
+  números reales. Escape o «Decidir luego» no inventan decisión.
+- **Opción por salida «Incluir las filas apartadas tal cual»**: la
+  elección queda registrada en la salida (migración 0007; las salidas
+  existentes nacen sin decidir), sobrevive a recargar, duplicar y
+  exportar/importar el proyecto, y se ve en la tarjeta y en el nodo.
+  Activada, esas filas llegan a la salida y se descargan con sus
+  valores originales en los seis formatos. La descarga aparte con
+  motivo sigue en ambos modos. Cambiar la opción no exige re-ejecutar:
+  se compone de los resultados guardados; la vigencia del flujo sigue
+  mandando sobre el resultado de partida.
+
+### Cambiado
+
+- **Informes, totales y copia congelada declaran sus filas**: con las
+  filas incluidas tal cual, los agregados dicen qué valores no
+  pudieron entrar en la cuenta («1 valor que no encaja no ha entrado»)
+  y nunca convierten en silencio; el PDF declara el modo en el origen
+  de las cifras. Los totales del panel dicen sobre cuántos valores
+  numéricos suman y cuántos no suman.
+- **Base de datos honesta**: una columna con tipo no puede guardar un
+  valor de otro tipo; con la opción activada, la vista previa cuenta
+  esas filas como rechazadas con su motivo y no se escribe nada hasta
+  omitirlas o corregirlas. Nunca conversión silenciosa.
+
 ## [0.9.0] - 2026-12-12
 
 Rediseño, fase 10 y última: accesibilidad completa, tema oscuro y

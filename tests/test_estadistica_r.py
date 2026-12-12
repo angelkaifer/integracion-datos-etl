@@ -87,7 +87,7 @@ def test_resumen_columna_calculado_a_mano():
     assert valores["Máximo"] == 40
     assert valores["Valores atípicos"] == 0
     assert any("1 valor vacío" in aviso for aviso in avisos)
-    assert any("1 valor no válido" in aviso for aviso in avisos)
+    assert any("1 valor que no es número no ha entrado" in aviso for aviso in avisos)
 
 
 def test_resumen_columna_atipicos_y_sin_numericos():
@@ -201,7 +201,7 @@ def test_motor_con_r_real_estado_y_analisis(tmp_path):
     assert filas["tienda"]["mediana de importe"] == 5
     assert filas["tienda"]["filas"] == 1
     assert any("1 valor vacío" in aviso for aviso in avisos)
-    assert any("1 valor no válido" in aviso for aviso in avisos)
+    assert any("1 valor que no es número no ha entrado" in aviso for aviso in avisos)
     # Sin paquetes que falten, instalar paquetes no hace nada y sigue listo.
     assert motor.instalar_paquetes()["estado"] == "listo"
 
@@ -462,7 +462,7 @@ def test_migracion_desde_esquema_06_conserva_datos(tmp_path):
     assert informes[0].tipo == "informe"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0006"
+    assert version == "0007"
     repo.cerrar()
 
 
@@ -498,7 +498,7 @@ def test_base_nueva_nace_migrada(tmp_path):
         tablas = {
             fila[0] for fila in bd.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-    assert version == "0006"
+    assert version == "0007"
     assert {"proyectos", "informes", "nodos", "conexiones"} <= tablas
 
 

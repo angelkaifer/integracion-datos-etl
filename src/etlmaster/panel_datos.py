@@ -582,6 +582,20 @@ def _numero_json(decimal: Decimal) -> int | float | None:
     return numero if math.isfinite(numero) else None
 
 
+def _plural_panel(numero: int, singular: str, plural: str) -> str:
+    """Singular o plural según el número, para avisos del panel.
+
+    Args:
+        numero: cantidad que manda.
+        singular: forma para uno.
+        plural: forma para el resto.
+
+    Returns:
+        La forma que toca.
+    """
+    return singular if numero == 1 else plural
+
+
 def _totales(
     filas: list[FilaPanel] | tuple[FilaPanel, ...], columna: Columna, indice: int
 ) -> tuple[dict, list[str]]:
@@ -623,8 +637,27 @@ def _totales(
                 "para calcularlos; la cuenta sí es correcta."
             ],
         )
+    no_numericos = cuenta - numericos
+    avisos_no_numericos = (
+        [
+            f"La suma y la media de «{columna.nombre}» son sobre los "
+            f"{numericos} {_plural_panel(numericos, 'valor numérico', 'valores numéricos')}; "
+            f"{no_numericos} "
+            + _plural_panel(
+                no_numericos,
+                "valor que no es número no suma",
+                "valores que no son número no suman",
+            )
+            + "."
+        ]
+        if no_numericos and numericos
+        else []
+    )
     if not numericos:
-        return {"columna": columna.nombre, "cuenta": cuenta, "suma": None, "media": None}, []
+        return (
+            {"columna": columna.nombre, "cuenta": cuenta, "suma": None, "media": None},
+            avisos_no_numericos,
+        )
     suma_json = _numero_json(suma)
     media_json = _numero_json(media) if media is not None else None
     if suma_json is None or media_json is None:
@@ -637,7 +670,7 @@ def _totales(
         )
     return (
         {"columna": columna.nombre, "cuenta": cuenta, "suma": suma_json, "media": media_json},
-        [],
+        avisos_no_numericos,
     )
 
 

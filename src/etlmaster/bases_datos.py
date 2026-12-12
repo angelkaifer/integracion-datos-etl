@@ -1998,14 +1998,28 @@ def previsualizar_tabla_bd(
     clave = list(clave or [])
     nombres = _validar_columnas_y_clave(columnas, modo, clave)
     tipos_columna = {columna["nombre"]: columna.get("tipo") or "texto" for columna in columnas}
-    filas_preparadas = [
-        {
-            nombre: _valor_para_escribir(fila.get(nombre), tipos_columna[nombre], tipo_id, nombre)
-            for nombre in nombres
-        }
-        for fila in filas
-    ]
+    # Una fila incluida tal cual puede traer un valor que no encaja en
+    # el tipo de su columna: en la previa cuenta como rechazada con su
+    # motivo, no como un fallo al escribir. El lote sigue todo-o-nada.
+    filas_preparadas = []
+    rechazadas_valor = 0
+    for fila in filas:
+        try:
+            filas_preparadas.append(
+                {
+                    nombre: _valor_para_escribir(
+                        fila.get(nombre), tipos_columna[nombre], tipo_id, nombre
+                    )
+                    for nombre in nombres
+                }
+            )
+        except ValueError:
+            rechazadas_valor += 1
     validas, rechazadas, motivo_rechazo = _clasificar_lote_previa(filas_preparadas, modo, clave)
+    if rechazadas_valor:
+        rechazadas += rechazadas_valor
+        motivo_valor = "valores que no encajan en el tipo de su columna"
+        motivo_rechazo = f"{motivo_rechazo} y {motivo_valor}" if motivo_rechazo else motivo_valor
     servidor = datos_conexion.get("servidor")
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")

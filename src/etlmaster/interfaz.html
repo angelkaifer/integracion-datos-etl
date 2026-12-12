@@ -1831,6 +1831,17 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
 </dialog>
 
+<dialog id="dialogo-no-encajan" aria-labelledby="dialogo-no-encajan-titulo"
+        aria-describedby="dialogo-no-encajan-texto">
+  <h2 id="dialogo-no-encajan-titulo">Hay valores que no encajan en su columna</h2>
+  <div id="dialogo-no-encajan-texto"></div>
+  <div class="fila-botones">
+    <button type="button" class="boton" id="no-encajan-omitir">Omitir esas filas</button>
+    <button type="button" class="boton secundario" id="no-encajan-incluir">Incluirlas tal cual en la salida</button>
+    <button type="button" class="boton secundario" id="no-encajan-luego">Decidir luego</button>
+  </div>
+</dialog>
+
 <dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
   <h2 id="dialogo-ayuda-titulo">Ayuda</h2>
   <p id="dialogo-ayuda-descripcion"></p>
@@ -2940,6 +2951,10 @@ async function corregirDesdeFuente(boton) {
     }
     estado.flujo = await api("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/flujo");
+    try {
+      estado.salidas = await api("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/salidas");
+    } catch (error) { /* el distintivo del nodo es informativo */ }
     reiniciarHistorial();
     const origen = estado.flujo.nodos.find(
       (n) => n.tipo === "fuente" && n.fuente_id === boton.dataset.corregirFuente);
@@ -4231,6 +4246,7 @@ function aplicarEjecucion(datos, anunciarFin) {
       }
       if (estado.etapa === "salida") cargarSalida();
       if (anunciarFin && datos.resumen) anunciar(datos.resumen);
+      revisarNoEncajanTrasEjecutar();
       const boton = $("boton-ejecutar");
       if (document.activeElement === $("boton-detener") && boton) boton.focus();
     }
@@ -4389,6 +4405,10 @@ function detalleNodo(nodo) {
   }
   if (nodo.tipo === "salida") {
     const conectada = estado.flujo.conexiones.some((c) => c.destino_id === nodo.id);
+    const salida = (estado.salidas || []).find((s) => s.nodo_id === nodo.id);
+    if (salida && salida.incluir_apartadas) {
+      return "Salida · incluye tal cual las filas que no encajan";
+    }
     return conectada ? "Salida · lista para exportar" : "Salida · sin conectar todavía";
   }
   const accion = accionDe(nodo.accion);
@@ -4800,6 +4820,115 @@ function invalidarPanelTrasFlujo() {
       typeof cargarDatosPanel === "function")
     cargarDatosPanel({ conservarConsulta: true }).catch(() => {});
 }
+
+/* ---------- Valores que no encajan camino de una salida (0.9.1) ----------
+   Al conectar a Salida y al terminar de ejecutar, si hay filas con
+   valores que no encajan en el tipo de su columna y aún no se ha
+   decidido, se enseña el informe en ese momento con Omitir/Incluir.
+   La elección queda registrada por salida; Escape o «Decidir luego»
+   no inventan decisión: de momento se omiten, como siempre. */
+let salidaInformeNoEncajan = null;
+function textoInformeNoEncajan(nombreSalida, informe) {
+  const filas = informe.filas || 0;
+  const muestra = informe.origen === "muestra";
+  let html = "<p>Camino de la salida «" + escapar(nombreSalida) + "» hay <strong>" +
+    numeroAgrupado(filas) + (filas === 1 ? " fila" : " filas") +
+    " con valores que no encajan en el tipo de su columna</strong>" +
+    (muestra
+      ? " en la muestra de preparación (al ejecutar se confirman los números reales)"
+      : " según la última ejecución") +
+    ": por ejemplo, un texto donde la columna es de números, o una " +
+    "fecha imposible donde la columna es de fechas.</p><ul>";
+  for (const columna of informe.columnas || []) {
+    html += "<li>Columna «" + escapar(columna.columna) + "» (" +
+      escapar(nombreTipo(columna.tipo)) + "): " +
+      numeroAgrupado(columna.filas) +
+      (columna.filas === 1 ? " fila" : " filas") +
+      ((columna.ejemplos || []).length
+        ? ", por ejemplo " + columna.ejemplos.map((ejemplo) =>
+            "«" + escapar(ejemplo) + "»").join(", ")
+        : "") + ".</li>";
+  }
+  html += "</ul>";
+  if (!muestra && informe.filas_guardadas < filas) {
+    html += "<p>De las " + numeroAgrupado(filas) + " se guardan " +
+      numeroAgrupado(informe.filas_guardadas) +
+      " filas (un paso muy grande guarda muestra): incluir tal cual " +
+      "incluye las guardadas.</p>";
+  }
+  html += "<p><strong>Si las omites</strong>, la salida llevará solo las " +
+    "filas que encajan y esas filas se podrán descargar aparte con su " +
+    "motivo. <strong>Si las incluyes tal cual</strong>, la salida " +
+    "guardará también esas filas con sus valores originales; los " +
+    "totales e informes dirán qué valores no pudieron sumar. Podrás " +
+    "cambiarlo cuando quieras en la salida, con la opción «Incluir las " +
+    "filas apartadas tal cual».</p>";
+  return html;
+}
+function mostrarInformeNoEncajan(salida, informe) {
+  if (!salida || !informe) return;
+  salidaInformeNoEncajan = salida;
+  $("dialogo-no-encajan-texto").innerHTML =
+    textoInformeNoEncajan(salida.nombre, informe);
+  const dialogo = $("dialogo-no-encajan");
+  if (!dialogo.open) dialogo.showModal();
+  $("no-encajan-omitir").focus();
+}
+async function registrarDecisionApartadas(salidaId, decision) {
+  const actualizada = await apiJson("/api/proyectos/" +
+    encodeURIComponent(estado.proyectoId) + "/salidas/" +
+    encodeURIComponent(salidaId) + "/decision-apartadas", "PUT", { decision });
+  const indice = estado.salidas.findIndex((s) => s.id === salidaId);
+  if (indice >= 0) estado.salidas[indice] = actualizada;
+  else estado.salidas.push(actualizada);
+  return actualizada;
+}
+async function elegirDecisionApartadas(decision) {
+  const salida = salidaInformeNoEncajan;
+  $("dialogo-no-encajan").close();
+  salidaInformeNoEncajan = null;
+  if (!salida) return;
+  try {
+    await registrarDecisionApartadas(salida.id, decision);
+    anunciar(decision === "incluir"
+      ? "Las filas con valores que no encajan se incluirán tal cual en «" +
+        salida.nombre + "»."
+      : "Las filas con valores que no encajan se omitirán de «" +
+        salida.nombre + "» y se podrán descargar aparte.");
+    if (estado.etapa === "trabajo") pintarLienzo();
+    if (estado.etapa === "salida") cargarSalida();
+  } catch (error) { mensaje("mensaje-lienzo", error.message, "fallo"); }
+}
+$("no-encajan-omitir").addEventListener("click", () => elegirDecisionApartadas("omitir"));
+$("no-encajan-incluir").addEventListener("click", () => elegirDecisionApartadas("incluir"));
+$("no-encajan-luego").addEventListener("click", () => {
+  $("dialogo-no-encajan").close();
+  salidaInformeNoEncajan = null;
+  anunciar("De momento esas filas se omiten de la salida; puedes decidir " +
+    "en la salida con la opción «Incluir las filas apartadas tal cual».");
+});
+async function revisarNoEncajanAlConectar(destino) {
+  try {
+    estado.salidas = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/salidas");
+    const salida = estado.salidas.find((s) => s.nodo_id === destino.id);
+    if (!salida || salida.decision_apartadas !== "sin_decidir") return;
+    const respuesta = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/salidas/" +
+      encodeURIComponent(salida.id) + "/informe-no-encajan");
+    if (respuesta && respuesta.informe) mostrarInformeNoEncajan(salida, respuesta.informe);
+  } catch (error) { /* conectar ya salió bien; el aviso se repite al ejecutar */ }
+}
+async function revisarNoEncajanTrasEjecutar() {
+  try {
+    estado.salidas = await api("/api/proyectos/" +
+      encodeURIComponent(estado.proyectoId) + "/salidas");
+    const salida = estado.salidas.find((s) =>
+      s.decision_apartadas === "sin_decidir" && s.informe_no_encajan);
+    if (salida) mostrarInformeNoEncajan(salida, salida.informe_no_encajan);
+  } catch (error) { /* la tarjeta de Salida sigue enseñando el aviso */ }
+}
+
 async function conectar(origen, destino, salida) {
   const maximo = entradasDe(destino);
   if (maximo === 0) {
@@ -4830,6 +4959,9 @@ async function conectar(origen, destino, salida) {
     anunciar("Conectado «" + origen.nombre + "» con «" + destino.nombre + "».");
     const destinoEl = document.querySelector('[data-nodo="' + destino.id + '"]');
     if (destinoEl && document.activeElement === document.body) destinoEl.focus();
+    if (destino.tipo === "salida" && salida === "correcta") {
+      revisarNoEncajanAlConectar(destino);
+    }
   }
 }
 
@@ -6625,6 +6757,7 @@ function normalizarDatosPanel(datos, seleccion) {
     paginas: datos.paginas || Math.max(1, Math.ceil(total / limite)),
     totales: datos.totales || null,
     avisos: datos.avisos || [],
+    avisosTotales: datos.avisos_totales || [],
     sugerencias: datos.sugerencias || [],
     correcciones: datos.correcciones || [],
     descartadas: datos.descartadas || 0,
@@ -7184,7 +7317,9 @@ function pintarPiePanel() {
     " · media " + (totales.media === null || totales.media === undefined
       ? "—" : new Intl.NumberFormat("es-ES", { useGrouping: "always",
           minimumFractionDigits: 2, maximumFractionDigits: 4,
-        }).format(Number(totales.media)));
+        }).format(Number(totales.media))) +
+    ((datos.avisosTotales || []).length
+      ? " ⚠ " + datos.avisosTotales.join(" ") : "");
 }
 
 /* ---------- Altura del panel: arrastrar, teclado y memoria ---------- */
@@ -7454,14 +7589,24 @@ function pintarSalidas() {
         (salida.estado_datos.ejecutado_en
           ? " · " + escapar(fechaLegible(salida.estado_datos.ejecutado_en)) : "") +
         "</span></p>" : "") +
-    "<p><strong>" + numeroAgrupado(salida.num_filas || 0) + " filas buenas</strong>" +
-    (salida.filas_apartadas
-      ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
-        numeroAgrupado(salida.filas_apartadas) +
-        (salida.filas_apartadas === 1
-          ? " apartada por errores antes de la salida"
-          : " apartadas por errores antes de la salida") +
-        " (no están en la descarga)</span>" : "") + "</p>" +
+    (salida.incluir_apartadas
+      ? "<p><strong>" + numeroAgrupado(salida.num_filas || 0) +
+        " filas en la salida</strong>" +
+        (salida.filas_incluidas_tal_cual
+          ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
+            numeroAgrupado(salida.filas_incluidas_tal_cual) +
+            " incluidas tal cual con valores que no encajan en su columna</span>"
+          : "") + "</p>"
+      : "<p><strong>" + numeroAgrupado(salida.filas_buenas !== undefined
+          ? salida.filas_buenas : (salida.num_filas || 0)) +
+        " filas buenas</strong>" +
+        (salida.filas_apartadas
+          ? ' · <span style="color:var(--error);font-weight:700">⚠ ' +
+            numeroAgrupado(salida.filas_apartadas) +
+            (salida.filas_apartadas === 1
+              ? " apartada por errores antes de la salida"
+              : " apartadas por errores antes de la salida") +
+            " (no están en la descarga)</span>" : "") + "</p>") +
     (salida.esquema_cambiado
       ? '<p class="suave">Columnas del resultado guardado (lo que se ' +
         "descarga ahora):</p><p>" + chipsEsquema(salida.esquema_guardado) +
@@ -7533,35 +7678,76 @@ function verSalida(salida, modo, focoOrigen) {
 function pintarApartadasSalida(salida, base, estadoSalida) {
   const zona = $("apartadas-salida");
   const apartadas = salida.filas_apartadas || 0;
-  if (!apartadas || estadoSalida.codigo === "sin_ejecutar") {
-    zona.innerHTML = "";
-    return;
-  }
   const descargables = salida.filas_apartadas_descargables !== undefined
     ? salida.filas_apartadas_descargables : apartadas;
   const antiguo = estadoSalida.codigo !== "actual";
   const fecha = estadoSalida.ejecutado_en ? fechaLegible(estadoSalida.ejecutado_en) : "";
   const formatos = ["csv", "xlsx", "json", "ods", "xml", "tsv"];
-  zona.innerHTML =
-    '<div class="aviso-caja">⚠ La descarga de arriba lleva solo las ' +
-    numeroAgrupado(salida.num_filas || 0) + " filas buenas. Hay " +
-    numeroAgrupado(apartadas) +
-    (apartadas === 1 ? " fila apartada" : " filas apartadas") +
-    " por errores antes de llegar a esta salida: descárgala" +
-    (apartadas === 1 ? "" : "s") + " aparte con su motivo, o vuelve a " +
-    "«3 · Trabajo» a corregirla" + (apartadas === 1 ? "" : "s") + "." +
-    (descargables < apartadas
-      ? " De las " + numeroAgrupado(apartadas) + " apartadas se guardan " +
-        numeroAgrupado(descargables) + " filas (un paso muy grande guarda muestra)."
-      : "") + "</div>" +
-    '<div class="fila-botones"><span><strong>Descargar filas apartadas (' +
-    numeroAgrupado(descargables) + "):</strong></span>" +
-    formatos.map((formato) =>
-      '<a class="boton secundario" style="text-decoration:none" href="' + base +
-      "/descargar-apartadas?formato=" + formato +
-      (antiguo ? '&confirmar_antiguo=1' : '') + '" download>' +
-      (antiguo ? "Apartadas anteriores (" + escapar(fecha) + ") " : "") +
-      formato.toUpperCase() + "</a>").join("") + "</div>";
+  const opcion =
+    '<div class="tarjeta"><label><input type="checkbox" id="incluir-apartadas"' +
+    (salida.incluir_apartadas ? " checked" : "") +
+    "> <strong>Incluir las filas apartadas tal cual</strong></label>" +
+    '<p class="suave">Las filas con valores que no encajan en el tipo ' +
+    "de su columna (por ejemplo, «NO ES NUMERO» en una columna de " +
+    "números) normalmente se apartan antes de la salida para no guardar " +
+    "una tabla inconsistente. Si marcas esta opción, llegan a la salida " +
+    "y se descargan con sus valores originales; los totales e informes " +
+    "dirán qué valores no pudieron sumar. Tu elección queda guardada " +
+    "en esta salida.</p></div>";
+  let aviso = "";
+  if (apartadas && estadoSalida.codigo !== "sin_ejecutar") {
+    aviso = salida.incluir_apartadas
+      ? '<div class="aviso-caja">⚠ La descarga de arriba lleva ' +
+        numeroAgrupado(salida.num_filas || 0) + " filas: las " +
+        numeroAgrupado(salida.filas_buenas || 0) + " buenas más " +
+        numeroAgrupado(salida.filas_incluidas_tal_cual || 0) +
+        " incluidas tal cual con valores que no encajan en su columna." +
+        (descargables < apartadas
+          ? " De las " + numeroAgrupado(apartadas) + " exactas se guardan " +
+            numeroAgrupado(descargables) + " (un paso muy grande guarda muestra)."
+          : "") + "</div>"
+      : '<div class="aviso-caja">⚠ La descarga de arriba lleva solo las ' +
+        numeroAgrupado(salida.filas_buenas !== undefined
+          ? salida.filas_buenas : (salida.num_filas || 0)) + " filas buenas. Hay " +
+        numeroAgrupado(apartadas) +
+        (apartadas === 1 ? " fila apartada" : " filas apartadas") +
+        " por errores antes de llegar a esta salida: descárgala" +
+        (apartadas === 1 ? "" : "s") + " aparte con su motivo, vuelve a " +
+        "«3 · Trabajo» a corregirla" + (apartadas === 1 ? "" : "s") +
+        ", o marca «Incluir las filas apartadas tal cual»." +
+        (descargables < apartadas
+          ? " De las " + numeroAgrupado(apartadas) + " apartadas se guardan " +
+            numeroAgrupado(descargables) + " filas (un paso muy grande guarda muestra)."
+          : "") + "</div>";
+  }
+  const descargaAparte = apartadas && estadoSalida.codigo !== "sin_ejecutar"
+    ? '<div class="fila-botones"><span><strong>Descargar filas apartadas (' +
+      numeroAgrupado(descargables) + "):</strong></span>" +
+      formatos.map((formato) =>
+        '<a class="boton secundario" style="text-decoration:none" href="' + base +
+        "/descargar-apartadas?formato=" + formato +
+        (antiguo ? '&confirmar_antiguo=1' : '') + '" download>' +
+        (antiguo ? "Apartadas anteriores (" + escapar(fecha) + ") " : "") +
+        formato.toUpperCase() + "</a>").join("") + "</div>"
+    : "";
+  zona.innerHTML = opcion + aviso + descargaAparte;
+  const casilla = $("incluir-apartadas");
+  if (casilla) casilla.addEventListener("change", async () => {
+    casilla.disabled = true;
+    try {
+      await registrarDecisionApartadas(salida.id,
+        casilla.checked ? "incluir" : "omitir");
+      anunciar(casilla.checked
+        ? "Las filas apartadas se incluirán tal cual en «" + salida.nombre + "»."
+        : "Las filas apartadas se omitirán de «" + salida.nombre +
+          "» y se podrán descargar aparte.");
+      cargarSalida();
+    } catch (error) {
+      casilla.checked = !casilla.checked;
+      casilla.disabled = false;
+      mensaje("mensaje-salida", error.message, "fallo");
+    }
+  });
 }
 $("detalle-salida-ver").addEventListener("click", (evento) => {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);

@@ -198,6 +198,9 @@ tabla_salidas = TablaSql(
     Column("nombre", String, nullable=False),
     Column("esquema_json", Text, nullable=False),
     Column("orden", Integer, nullable=False),
+    # Decisión del usuario sobre las filas que no encajan (0.9.1):
+    # sin_decidir (omitir y avisar), omitir o incluir tal cual.
+    Column("decision_apartadas", String, nullable=False, server_default="sin_decidir"),
 )
 
 tabla_informes = TablaSql(
@@ -519,6 +522,7 @@ def _salida_de_fila(fila: Any) -> Salida:
         nodo_id=fila.nodo_id,
         nombre=fila.nombre,
         esquema=_columnas_de_json(fila.esquema_json),
+        decision_apartadas=getattr(fila, "decision_apartadas", None) or "sin_decidir",
     )
 
 
@@ -1104,6 +1108,7 @@ class RepositorioSql:
                     "nodo_id": salida.nodo_id,
                     "nombre": salida.nombre,
                     "esquema_json": _columnas_a_json(tuple(salida.esquema)),
+                    "decision_apartadas": salida.decision_apartadas,
                     "orden": orden,
                 }
                 if salida.id in existentes:
