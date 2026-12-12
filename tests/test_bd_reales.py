@@ -104,6 +104,14 @@ def _conexiones(tmp_path) -> dict[str, dict]:
             "usuario": USUARIO,
             "contrasena": CONTRASENA,
         },
+        "db2": {
+            "tipo": "db2",
+            "servidor": os.environ.get("ETLMASTER_TEST_DB2_SERVIDOR", "127.0.0.1"),
+            "puerto": int(os.environ.get("ETLMASTER_TEST_DB2_PUERTO", "50000")),
+            "base_datos": os.environ.get("ETLMASTER_TEST_DB2_BASE", "demo"),
+            "usuario": os.environ.get("ETLMASTER_TEST_DB2_USUARIO", "db2inst1"),
+            "contrasena": os.environ.get("ETLMASTER_TEST_DB2_CONTRASENA", "demo1234"),
+        },
         "sqlite": {"tipo": "sqlite", "base_datos": str(tmp_path / "reales.db")},
     }
 
@@ -173,7 +181,7 @@ def _sembrar(datos: dict) -> None:
 
 
 @pytest.fixture(
-    params=["postgres", "mysql", "mariadb", "sqlserver", "oracle", "firebird", "sqlite"]
+    params=["postgres", "mysql", "mariadb", "sqlserver", "oracle", "firebird", "db2", "sqlite"]
 )
 def motor_real(request, tmp_path):
     """Datos de conexión de un motor real, sembrado y disponible.

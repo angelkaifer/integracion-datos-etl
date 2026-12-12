@@ -1471,16 +1471,35 @@ def _escribir_con(
                     _valores.append(valor)
                     return marcador(len(_valores) - 1)
 
+                tipos = {columna["nombre"]: columna["tipo"] for columna in columnas}
                 cambios = []
                 for nombre in resto:
+                    # Oracle no mezcla NUMBER y CHAR en un CASE: si la
+                    # tabla existente guarda el importe como texto
+                    # (VARCHAR), THEN número / ELSE texto da ORA-00932
+                    # (Oracle XE 21 real, 2026-12-12). Con TO_CHAR en
+                    # ambas ramas el CASE es texto y Oracle convierte
+                    # al asignar, sirva la columna destino numérica o
+                    # de texto.
+                    texto_oracle = tipo_id == "oracle" and tipos.get(nombre) in (
+                        "entero",
+                        "numero",
+                        "porcentaje",
+                    )
                     casos = []
                     for fila in lote:
                         condicion = " AND ".join(
                             f"{citados[c]} = {marca(fila.get(c))}" for c in clave
                         )
-                        casos.append(f"WHEN {condicion} THEN {marca(fila.get(nombre))}")
+                        valor = marca(fila.get(nombre))
+                        if texto_oracle:
+                            valor = f"TO_CHAR({valor})"
+                        casos.append(f"WHEN {condicion} THEN {valor}")
+                    else_sql = citados[nombre]
+                    if texto_oracle:
+                        else_sql = f"TO_CHAR({else_sql})"
                     cambios.append(
-                        f"{citados[nombre]} = CASE {' '.join(casos)} ELSE {citados[nombre]} END"
+                        f"{citados[nombre]} = CASE {' '.join(casos)} ELSE {else_sql} END"
                     )
                 donde = " OR ".join(
                     "(" + " AND ".join(f"{citados[c]} = {marca(fila.get(c))}" for c in clave) + ")"

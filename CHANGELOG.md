@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.18] - 2026-12-12
+
+### Corregido
+
+- **Actualizar por clave en Oracle con la columna destino de texto.**
+  Reintentando los servidores reales, Oracle XE 21 rechazaba con
+  ORA-00932 actualizar una tabla existente que guarda el importe
+  como VARCHAR: el CASE por lotes mezclaba NUMBER (valor nuevo) y
+  CHAR (valor guardado). Ahora ambas ramas van con TO_CHAR en
+  columnas numéricas y Oracle convierte al asignar, sirva la
+  columna destino numérica o de texto. La prueba de servidores
+  reales gana además el parámetro Db2 (puerto 50000, base demo,
+  usuario db2inst1 del kit), que se salta con motivo si no hay
+  servidor Db2 levantado.
+
 ## [0.10.17] - 2026-12-12
 
 ### Corregido
