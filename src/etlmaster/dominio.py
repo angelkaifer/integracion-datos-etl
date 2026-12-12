@@ -85,7 +85,7 @@ TIPOS_ARCHIVO = (
     "gz",
     *(f"{formato}.gz" for formato in _FORMATOS_TEXTO_GZ),
 )
-TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets")
+TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets", "foto")
 # Las filas cuyos valores no encajan en el tipo de su columna no pasan
 # a la salida, sin excepción: la salida lleva solo filas buenas y las
 # demás se descargan aparte con su motivo o se corrigen en Trabajo.
@@ -223,7 +223,8 @@ class Fuente:
     """Datos traídos tal cual: origen, identidad, huella y columnas.
 
     El origen puede ser un archivo subido, una tabla de base de datos, una
-    API web, la dirección web de un archivo o una hoja de Google Sheets.
+    API web, la dirección web de un archivo, una hoja de Google Sheets
+    o una foto congelada de una salida (inmutable).
     La identidad es la clave de duplicados de ese origen (misma conexión y
     tabla, misma dirección, misma hoja y pestaña) y el detalle guarda solo
     datos no secretos de la conexión: nunca contraseñas ni claves.
@@ -252,8 +253,8 @@ class Fuente:
             huella_sha256: huella del contenido, para detectar duplicados.
             columnas: columnas con su tipo detectado (solo avisa).
             creado_en: marca de tiempo UTC con zona horaria.
-            origen: ``archivo``, ``base_datos``, ``api``, ``url`` o
-                ``sheets``.
+            origen: ``archivo``, ``base_datos``, ``api``, ``url``,
+                ``sheets`` o ``foto``.
             identidad: clave de duplicados del origen; vacía en archivos,
                 que se comparan por nombre y huella.
             detalle: datos no secretos de la conexión (tipo de base de
@@ -370,7 +371,7 @@ class Fuente:
 
     @property
     def origen(self) -> str:
-        """Origen de los datos: archivo, base_datos, api, url o sheets."""
+        """Origen: archivo, base_datos, api, url, sheets o foto."""
         return self._origen
 
     @origen.setter

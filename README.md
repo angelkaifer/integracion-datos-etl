@@ -133,16 +133,17 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.19)
+## Estado (0.10.24)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
 Resumen honesto:
 
 - Lienzo con **46 pasos** de limpieza, uniones y operaciones; llegada en
-  bruto, ejecución explícita, salida con esquema e informes con copia
-  congelada. Filas que no pasan: aviso de 10 segundos con Deshacer/Omitir
-  y después sin rastro en Salida ni Informes.
+  bruto, ejecución explícita, salida con esquema, foto congelada
+  reutilizable como fuente e informes con copia congelada. Filas que no
+  pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
+  Salida ni Informes.
 - **Bases de datos: 7 de 10 probadas contra servidor real** (lectura y
   escritura, reverificadas el 2026-12-12): PostgreSQL 16, MySQL y MariaDB
   (servidor MariaDB 11.8), Firebird 3.0, SQLite, SQL Server 2022 y Oracle

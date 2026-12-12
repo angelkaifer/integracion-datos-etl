@@ -42,7 +42,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -121,6 +121,7 @@ from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
     aviso_tipos,
+    convertir,
     detectar_tipos,
     formatear_duracion,
     nombre_visible_tipo,
@@ -3854,7 +3855,15 @@ class Servicio:
             self.repo.guardar_carga(carga, filas)
             self._purgar_cargas_antiguas(fuente.id)
             nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-            num_fuentes = sum(1 for nodo in nodos if nodo.tipo == "fuente")
+            # Primer hueco de la rejilla que no pise ningún nodo: una
+            # foto guardada desde Salida no debe caer encima de la salida.
+            hueco = 0
+            while any(
+                abs(nodo.x - (40 + (hueco % 4) * 260)) < 230
+                and abs(nodo.y - (40 + (hueco // 4) * 170)) < 150
+                for nodo in nodos
+            ):
+                hueco += 1
             nodo = Nodo(
                 id=_nuevo_id(),
                 proyecto_id=proyecto_id,
@@ -3863,8 +3872,8 @@ class Servicio:
                 fuente_id=fuente.id,
                 nombre=fuente.nombre,
                 parametros={},
-                x=float(40 + (num_fuentes % 4) * 260),
-                y=float(40 + (num_fuentes // 4) * 170),
+                x=float(40 + (hueco % 4) * 260),
+                y=float(40 + (hueco // 4) * 170),
             )
             self.repo.guardar_flujo(proyecto_id, [*nodos, nodo], conexiones)
         except Exception as error:
@@ -4437,6 +4446,12 @@ class Servicio:
         """
         self._comprobar_no_ejecutando(proyecto_id)
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
+        if fuente.origen == "foto":
+            raise ValueError(
+                "Una foto congelada no se puede volver a cargar ni cambiar: "
+                "es el cierre tal como quedó. Guarda otra foto desde la "
+                "salida si quieres una nueva; no se ha cambiado nada."
+            )
         nombre = Path(nombre_archivo or fuente.nombre).name.strip() or fuente.nombre
         huella = hashlib.sha256(contenido).hexdigest()
         identico = huella == fuente.huella_sha256
@@ -5876,6 +5891,311 @@ class Servicio:
             _nombre_descarga(nombre, formato),
             _MIMES[formato],
         )
+
+    @_con_cerrojo
+    def guardar_foto_salida(
+        self,
+        proyecto_id: str,
+        salida_id: str,
+        nombre: str = "",
+        fecha_foto: str = "",
+        *,
+        confirmar_antiguo: bool = False,
+    ) -> dict:
+        """Guarda una foto congelada del resultado de una salida.
+
+        La foto queda como fuente inmutable del proyecto, con su nodo en
+        el lienzo, para apilarla con fotos de otros cierres, cruzarla o
+        meterla en «Histórico de cambios». Cada fila lleva además la
+        columna «fecha de la foto». Reejecutar el origen después no la
+        toca y no se puede volver a cargar encima.
+
+        Args:
+            proyecto_id: id del proyecto.
+            salida_id: id de la salida cuyo resultado se congela.
+            nombre: nombre visible; vacío, «salida · foto fecha».
+            fecha_foto: fecha del cierre en ISO (aaaa-mm-dd) o
+                dd/mm/aaaa; vacía, hoy en Europe/Madrid.
+            confirmar_antiguo: ``True`` solo si se acepta congelar el
+                resultado anterior habiendo cambios sin ejecutar.
+
+        Returns:
+            Detalle de la fuente foto creada, con ``mensaje`` y, si ya
+            había otra foto de esta salida, ``comparacion`` con filas,
+            columnas y totales numéricos frente a la anterior.
+
+        Raises:
+            ValueError: si la salida no existe, no se ha ejecutado, hay
+                cambios sin ejecutar sin confirmar, la fecha no vale o
+                ya hay una foto igual o con ese nombre, en llano.
+        """
+        self._proyecto_o_error(proyecto_id)
+        self._comprobar_no_ejecutando(proyecto_id)
+        salida = self._salida_o_error(proyecto_id, salida_id)
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        if guardado is None:
+            raise ValueError(
+                f"La salida «{salida.nombre}» todavía no tiene resultado: "
+                "pulsa «▶ Ejecutar transformación» en «3 · Trabajo» y "
+                "después guarda la foto. No se ha guardado nada."
+            )
+        if vigencia["codigo"] != "actual" and not confirmar_antiguo:
+            fecha = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid"))
+            raise ValueError(
+                f"La salida «{salida.nombre}» tiene cambios sin ejecutar: "
+                f"lo guardado es del {fecha.strftime('%d/%m/%Y a las %H:%M')}. "
+                "Ejecuta la transformación para congelar lo nuevo, o "
+                "confirma que quieres la foto del resultado anterior."
+            )
+        ahora = self._ahora()
+        fecha = self._fecha_foto(fecha_foto, ahora)
+        nombre_limpio = " ".join((nombre or "").split()) or (
+            f"{salida.nombre} · foto {fecha.strftime('%d/%m/%Y')}"
+        )
+        existentes = self.repo.listar_fuentes(proyecto_id)
+        for fuente in existentes:
+            if fuente.nombre.casefold() == nombre_limpio.casefold():
+                raise ValueError(
+                    f"Ya hay una fuente con ese nombre en este proyecto: "
+                    f"«{fuente.nombre}». Ponle otro nombre a la foto; "
+                    "no se ha guardado nada."
+                )
+        guardado_entero = (
+            self.repo.resultado_por_huella(proyecto_id, salida.nodo_id, guardado.huella) or guardado
+        )
+        # Solo las filas que lleva la salida: las que no pasaron no se
+        # mencionan ni entran en la foto (sin rastro, 0.9.4).
+        tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
+        nombres = [columna.nombre for columna in tabla.columnas]
+        columna_fecha = "fecha de la foto"
+        sufijo = 2
+        while columna_fecha in nombres:
+            columna_fecha = f"fecha de la foto ({sufijo})"
+            sufijo += 1
+        columnas = (*tabla.columnas, Columna(nombre=columna_fecha, tipo="fecha"))
+        filas = [{**fila, columna_fecha: fecha.isoformat()} for fila in tabla.filas]
+        huella = hashlib.sha256(
+            json.dumps(
+                {
+                    "columnas": [(c.nombre, c.tipo) for c in columnas],
+                    "filas": filas,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                default=str,
+            ).encode("utf-8")
+        ).hexdigest()
+        for fuente in existentes:
+            detalle = fuente.detalle
+            if (
+                fuente.origen == "foto"
+                and detalle.get("salida_id") == salida.id
+                and detalle.get("fecha_foto") == fecha.isoformat()
+                and fuente.huella_sha256 == huella
+            ):
+                raise ValueError(
+                    f"Ya hay una foto igual de «{salida.nombre}» con fecha "
+                    f"{fecha.strftime('%d/%m/%Y')}: «{fuente.nombre}». "
+                    "No hace falta guardarla otra vez."
+                )
+        anterior = self._foto_anterior(existentes, salida.id)
+        fuente = Fuente(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            nombre=nombre_limpio,
+            tipo_archivo="foto",
+            huella_sha256=huella,
+            columnas=columnas,
+            creado_en=ahora,
+            origen="foto",
+            identidad=f"foto|{salida.id}|{fecha.isoformat()}|{huella}",
+            detalle={
+                "foto": True,
+                "salida_id": salida.id,
+                "salida_nombre": salida.nombre,
+                "fecha_foto": fecha.isoformat(),
+                "guardada_en": ahora.isoformat(),
+                "ejecutado_en": guardado.creado_en.isoformat(),
+                "num_filas": len(filas),
+                "columna_fecha": columna_fecha,
+            },
+        )
+        carga = Carga(
+            id=_nuevo_id(),
+            fuente_id=fuente.id,
+            fecha=ahora,
+            num_filas=len(filas),
+            aviso_total=0,
+        )
+        self._guardar_fuente_nueva(
+            fuente,
+            carga,
+            filas,
+            f"Foto congelada «{nombre_limpio}» guardada desde la salida "
+            f"«{salida.nombre}» con {len(filas)} "
+            f"{_plural(len(filas), 'fila', 'filas')}.",
+        )
+        detalle = self._detalle_fuente(fuente)
+        detalle["mensaje"] = (
+            f"Foto congelada «{nombre_limpio}» guardada con {len(filas)} "
+            f"{_plural(len(filas), 'fila', 'filas')}. Queda como fuente "
+            "en «2 · Llegada» y como nodo en el lienzo; no cambiará "
+            "aunque vuelvas a ejecutar el origen."
+        )
+        if anterior is not None:
+            detalle["comparacion"] = self._comparar_fotos(anterior, fuente, filas)
+            detalle["mensaje"] += " " + detalle["comparacion"]["resumen"]
+        return detalle
+
+    @staticmethod
+    def _fecha_foto(texto: str, ahora: datetime) -> date:
+        """Fecha del cierre escrita por la persona, o hoy en España.
+
+        Args:
+            texto: fecha ISO o dd/mm/aaaa; vacía vale hoy.
+            ahora: instante actual UTC.
+
+        Returns:
+            Fecha de la foto.
+
+        Raises:
+            ValueError: si el texto no es una fecha válida, en llano.
+        """
+        limpio = (texto or "").strip()
+        if not limpio:
+            return ahora.astimezone(ZoneInfo("Europe/Madrid")).date()
+        for formato in ("%Y-%m-%d", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(limpio, formato).date()
+            except ValueError:
+                continue
+        raise ValueError(
+            f"La fecha de la foto «{limpio}» no vale: escríbela como "
+            "aaaa-mm-dd o dd/mm/aaaa, por ejemplo 2026-12-31."
+        )
+
+    def _foto_anterior(self, fuentes: list[Fuente], salida_id: str) -> Fuente | None:
+        """Foto más reciente ya guardada de una salida, si la hay.
+
+        Args:
+            fuentes: fuentes del proyecto.
+            salida_id: salida de la que se busca foto anterior.
+
+        Returns:
+            La foto anterior o ``None``.
+        """
+        fotos = [
+            fuente
+            for fuente in fuentes
+            if fuente.origen == "foto" and fuente.detalle.get("salida_id") == salida_id
+        ]
+        return max(fotos, key=lambda fuente: fuente.creado_en) if fotos else None
+
+    def _comparar_fotos(self, anterior: Fuente, nueva: Fuente, filas_nuevas: list[dict]) -> dict:
+        """Compara la foto nueva con la anterior de la misma salida.
+
+        Args:
+            anterior: foto ya guardada.
+            nueva: foto recién guardada.
+            filas_nuevas: filas de la foto nueva, con fecha incluida.
+
+        Returns:
+            Dict con filas, columnas que aparecen/desaparecen, totales
+            de las columnas numéricas comunes y resumen en llano.
+        """
+        carga = self.repo.ultima_carga(anterior.id)
+        filas_antes = self.repo.filas_de_carga(carga.id) if carga else []
+        columna_fecha_antes = anterior.detalle.get("columna_fecha")
+        columna_fecha_nueva = nueva.detalle.get("columna_fecha")
+        nombres_antes = [c.nombre for c in anterior.columnas if c.nombre != columna_fecha_antes]
+        nombres_nuevos = [c.nombre for c in nueva.columnas if c.nombre != columna_fecha_nueva]
+        tipos_antes = {c.nombre: c.tipo for c in anterior.columnas}
+        totales = []
+        for columna in nueva.columnas:
+            if columna.nombre == columna_fecha_nueva:
+                continue
+            if columna.tipo not in ("entero", "numero", "porcentaje", "duracion"):
+                continue
+            if tipos_antes.get(columna.nombre) != columna.tipo:
+                continue
+            antes = self._suma_columna(filas_antes, columna.nombre, columna.tipo)
+            ahora_total = self._suma_columna(filas_nuevas, columna.nombre, columna.tipo)
+            if antes is None or ahora_total is None:
+                continue
+            totales.append(
+                {
+                    "columna": columna.nombre,
+                    "antes": antes,
+                    "ahora": ahora_total,
+                    "diferencia": round(ahora_total - antes, 10),
+                }
+            )
+        diferencia_filas = len(filas_nuevas) - len(filas_antes)
+        partes = [
+            f"Frente a la foto anterior «{anterior.nombre}»: "
+            f"{len(filas_antes)} → {len(filas_nuevas)} filas"
+            + (f" ({diferencia_filas:+d})." if diferencia_filas else " (las mismas).")
+        ]
+        for total in totales:
+            partes.append(
+                f"«{total['columna']}» suma {self._numero_foto(total['antes'])} → "
+                f"{self._numero_foto(total['ahora'])} "
+                f"({self._numero_foto(total['diferencia'], signo=True)})."
+            )
+        return {
+            "foto_anterior": anterior.nombre,
+            "fecha_anterior": anterior.detalle.get("fecha_foto"),
+            "filas_antes": len(filas_antes),
+            "filas_ahora": len(filas_nuevas),
+            "diferencia_filas": diferencia_filas,
+            "columnas_nuevas": [n for n in nombres_nuevos if n not in nombres_antes],
+            "columnas_que_ya_no_estan": [n for n in nombres_antes if n not in nombres_nuevos],
+            "totales": totales,
+            "resumen": " ".join(partes),
+        }
+
+    @staticmethod
+    def _numero_foto(valor: float, *, signo: bool = False) -> str:
+        """Número en español para el resumen de comparación de fotos.
+
+        Args:
+            valor: cantidad a enseñar.
+            signo: si se enseña el ``+`` en los positivos.
+
+        Returns:
+            Texto con coma decimal y sin ceros de relleno.
+        """
+        texto = f"{valor:+,.4f}" if signo else f"{valor:,.4f}"
+        texto = texto.replace(",", " ").replace(".", ",").replace(" ", ".")
+        texto = texto.rstrip("0").rstrip(",")
+        return texto if texto not in ("", "-0", "+0") else "0"
+
+    @staticmethod
+    def _suma_columna(filas: list[dict], columna: str, tipo: str) -> float | None:
+        """Suma una columna numérica; ``None`` si algún valor no encaja.
+
+        Args:
+            filas: filas de la foto.
+            columna: columna a sumar.
+            tipo: tipo de la columna.
+
+        Returns:
+            Suma redondeada a 10 decimales, o ``None`` si hay un valor
+            que no encaja (no se presenta un total que no es el total).
+        """
+        total = 0.0
+        for fila in filas:
+            valor = fila.get(columna)
+            if valor is None or valor == "":
+                continue
+            try:
+                convertido = convertir(valor, tipo)
+            except (TypeError, ValueError):
+                return None
+            if not isinstance(convertido, (int, float)) or isinstance(convertido, bool):
+                return None
+            total += float(convertido)
+        return round(total, 10)
 
     @staticmethod
     def _conexion_exportacion(datos: dict) -> dict:

@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.24] - 2026-12-12
+
+### Añadido
+
+- **Foto congelada de una salida.** En «4 · Salida», «Guardar foto de
+  estos datos» congela el resultado tal como está, con nombre y fecha
+  de cierre (hoy en España si no se escribe). Queda como fuente
+  inmutable en «2 · Llegada» y como nodo en el lienzo, para apilarla
+  con fotos de otros cierres, cruzarla o meterla en «Histórico de
+  cambios»; cada fila lleva la columna «fecha de la foto». No cambia
+  aunque se recargue y reejecute el origen, y no se puede volver a
+  cargar encima. Si ya había otra foto de la misma salida, el mensaje
+  compara filas y totales numéricos frente a la anterior. Con cambios
+  sin ejecutar solo congela el resultado anterior si se confirma
+  expresamente. Cierra el hueco de foto congelada de cierre de la
+  tabla de cierre; la copia congelada de informe ya existía.
+
 ## [0.10.23] - 2026-12-12
 
 ### Añadido

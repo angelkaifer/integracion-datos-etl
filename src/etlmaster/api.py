@@ -159,6 +159,14 @@ class DeducirEjemplosEntrada(BaseModel):
     nueva_columna: str
 
 
+class FotoEntrada(BaseModel):
+    """Cuerpo para guardar una foto congelada de una salida."""
+
+    nombre: str = ""
+    fecha_foto: str = ""
+    confirmar_antiguo: bool = False
+
+
 class CopiaEntrada(BaseModel):
     """Cuerpo de exportación de copia congelada de informe."""
 
@@ -1076,6 +1084,22 @@ def crear_app(servicio: Any = None) -> FastAPI:
             proyecto_id, salida_id, formato, confirmar_antiguo=confirmar_antiguo
         )
         return _respuesta_archivo(datos, nombre, mime)
+
+    @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/foto", status_code=201)
+    def guardar_foto_salida(proyecto_id: str, salida_id: str, entrada: FotoEntrada) -> Any:
+        """Guarda la foto congelada del resultado de una salida."""
+        try:
+            return _a_jsonable(
+                servicio.guardar_foto_salida(
+                    proyecto_id,
+                    salida_id,
+                    entrada.nombre,
+                    entrada.fecha_foto,
+                    confirmar_antiguo=entrada.confirmar_antiguo,
+                )
+            )
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido guardar la foto.")
 
     @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/exportar-bd/probar")
     def probar_exportacion_bd(proyecto_id: str, salida_id: str, entrada: BaseDatosEntrada) -> Any:

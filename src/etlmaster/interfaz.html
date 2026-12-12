@@ -1363,6 +1363,22 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div class="mensaje" id="bloqueo-salida" role="status"></div>
       <div class="fila-botones" id="descargas-salida"></div>
       <div class="mensaje" id="mensaje-descarga-salida" role="status"></div>
+      <div class="titulo-con-ayuda"><h3>Guardar foto de estos datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Guardar foto de estos datos" data-ayuda-texto="Congela el resultado tal como está ahora, con nombre y fecha de cierre. Queda como fuente en Llegada y como nodo en el lienzo para apilarla con fotos de otros meses o compararla; no cambiará aunque vuelvas a ejecutar el origen." aria-label="Ayuda: Guardar foto de estos datos">ⓘ</button></div>
+      <form id="formulario-foto-salida">
+        <div class="campo">
+          <label for="foto-nombre">Nombre de la foto</label>
+          <input type="text" id="foto-nombre" placeholder="Por ejemplo: Cierre obra diciembre">
+        </div>
+        <div class="campo">
+          <label for="foto-fecha">Fecha del cierre</label>
+          <input type="date" id="foto-fecha">
+          <p class="ayuda">Si la dejas vacía se usa hoy. Cada fila llevará esta fecha en la columna «fecha de la foto».</p>
+        </div>
+        <div class="fila-botones">
+          <button type="submit" class="boton" id="boton-guardar-foto">Guardar foto congelada</button>
+        </div>
+        <div class="mensaje" id="mensaje-foto-salida" role="status"></div>
+      </form>
       <div class="titulo-con-ayuda"><h3>Exportar a base de datos</h3><button type="button" class="ayuda-info" data-ayuda-titulo="Exportar a base de datos" data-ayuda-texto="Escribe las filas de esta salida en una tabla de una base de datos. Prueba primero la conexión y luego elige la tabla destino." aria-label="Ayuda: Exportar a base de datos">ⓘ</button></div>
       <form id="formulario-exportar-bd">
         <div class="campo">
@@ -3101,7 +3117,7 @@ async function cargarLlegada() {
 }
 const ORIGENES_FUENTE = {
   archivo: "Archivo", base_datos: "Base de datos", api: "API web",
-  url: "Dirección web", sheets: "Google Sheets",
+  url: "Dirección web", sheets: "Google Sheets", foto: "Foto congelada",
 };
 function etiquetaOrigen(fuente) {
   if (fuente.origen && ORIGENES_FUENTE[fuente.origen]) return ORIGENES_FUENTE[fuente.origen];
@@ -3114,6 +3130,10 @@ function textoDetalleFuente(fuente) {
   if (typeof detalle === "string") return detalle;
   if (typeof detalle === "object") {
     const partes = [];
+    if (detalle.foto) {
+      return "salida «" + (detalle.salida_nombre || "") + "» · fecha " +
+        (detalle.fecha_foto || "") + " · no cambia al reejecutar";
+    }
     for (const clave of ["tipo_nombre", "tabla", "direccion", "formato", "hoja",
       "pestana", "base_datos", "servidor", "ruta", "nombre"]) {
       if (detalle[clave]) partes.push(String(detalle[clave]));
@@ -8727,6 +8747,8 @@ function verSalida(salida, modo, focoOrigen) {
       escapar(fecha) + ") · " + etiquetaFormato(formato) +
       "</button>").join("");
   }
+  $("boton-guardar-foto").disabled = estadoSalida.codigo === "sin_ejecutar";
+  mensaje("mensaje-foto-salida", "", "exito");
   conectarDescargas($("descargas-salida"), "mensaje-descarga-salida");
   actualizarBotonExportar();
   mensaje("mensaje-salida", "", "exito");
@@ -8739,6 +8761,29 @@ function verSalida(salida, modo, focoOrigen) {
 $("detalle-salida-ver").addEventListener("click", (evento) => {
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
   if (salida) verSalida(salida, "amplio", evento.currentTarget);
+});
+$("formulario-foto-salida").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
+  if (!salida) return;
+  const antiguo = salida.estado_datos && salida.estado_datos.codigo !== "actual";
+  if (antiguo && !confirm("Esta salida tiene cambios sin ejecutar. " +
+      "¿Guardar la foto del resultado anterior, con su fecha?")) return;
+  const boton = $("boton-guardar-foto");
+  boton.disabled = true;
+  try {
+    const foto = await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/salidas/" + encodeURIComponent(salida.id) + "/foto", "POST", {
+        nombre: $("foto-nombre").value,
+        fecha_foto: $("foto-fecha").value,
+        confirmar_antiguo: Boolean(antiguo),
+      });
+    await refrescarProyecto();
+    mensaje("mensaje-foto-salida", foto.mensaje ||
+      "Foto congelada guardada.", "exito");
+  } catch (error) {
+    mensaje("mensaje-foto-salida", error.message, "fallo");
+  } finally { boton.disabled = false; }
 });
 
 const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana", "percentil_25",

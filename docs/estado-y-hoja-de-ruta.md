@@ -1,6 +1,6 @@
 # Estado y hoja de ruta de ETLMaster
 
-Estado a **0.10.23** (2026-12-12). Este documento dice qué hay de verdad,
+Estado a **0.10.24** (2026-12-12). Este documento dice qué hay de verdad,
 qué está probado, qué falta y qué decisiones esperan. No promete fechas.
 
 ## Qué es hoy
@@ -31,7 +31,10 @@ Arranca vacía: nada precargado. Flujo en cinco pestañas: **1 Proyectos →
   sin rastro en Salida, Informes, PDF ni copias.
 - **Salida.** Esquema guardado, varias acciones a la vez, descarga en los
   formatos de abajo y exportación a base de datos con previa por números,
-  todo o nada, sin borrar en destino.
+  todo o nada, sin borrar en destino. «Guardar foto de estos datos»
+  congela el resultado con nombre y fecha de cierre como fuente inmutable
+  reutilizable en el lienzo (apilar, cruzar, histórico), con comparación
+  frente a la foto anterior de la misma salida.
 - **Informes.** Dashboard dinámico con «Tus informes» primero; copia
   congelada al exportar a archivo (incluido PDF) o base de datos. Medidas:
   contar, sumar, media, mínimo, máximo, distintos, primero, último,
