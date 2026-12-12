@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.9] - 2026-12-12
+
+Llegada: mesa de carga (propuesta A elegida por Angel).
+
+### Cambiado
+
+- **Pestaña 2 · Llegada de datos** con zona de arrastrar y soltar
+  protagonista (estados al pasar y al arrastrar encima, botón
+  «Seleccionar archivo», chips CSV · JSON · Excel .xlsx, estado de
+  carga con nombre y tamaño y error en lenguaje llano). El selector
+  nativo sin estilar desaparece de la vista.
+- **Otras formas de traer datos** (base de datos, API web, dirección
+  web y Google Sheets) en lista compacta a la derecha, cada una
+  desplegable en su sitio con icono y chevron dentro de la tarjeta;
+  el triángulo que salía de la tarjeta ya no existe.
+- **Fuentes cargadas** como filas con distintivo de avisos, botón
+  «Ver datos» y menú ⋯ accesible por teclado (Ver datos, Volver a
+  cargar desde el archivo, Historial de cargas y Eliminar fuente).
+  Los avisos de llegada en bruto se mantienen, jerarquizados bajo la
+  fuente sin tapar los datos.
+- Sin cambios de datos: la llegada en bruto, las fuentes y los
+  contratos son los mismos; soltar un archivo carga por el mismo
+  camino que seleccionarlo.
+
 ## [0.8.8] - 2026-12-12
 
 Rediseño, fase 9: Salida e Informes reforzados.

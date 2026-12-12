@@ -293,20 +293,85 @@ details.seccion-proyectos{margin:1rem 0}
 .historial-detalle{color:var(--tinta-suave);margin:.2rem 0}
 details.seccion-proyectos>summary{font-size:1.1rem;color:var(--titulo)}
 
-/* Tarjetas de fuentes de la llegada */
-.rejilla-fuentes{align-items:start}
-details.tarjeta.fuente-tarjeta{margin:0}
+/* Llegada: mesa de carga (propuesta A). La zona de arrastrar manda;
+   las demás fuentes, en lista compacta a la derecha. Todo sale de las
+   variables de la dirección B, así el oscuro no necesita reglas aparte. */
+.subtitulo-llegada{color:var(--tinta-suave);margin:.1rem 0 1rem}
+.mesa-llegada{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);
+  gap:1.2rem;align-items:start}
+.zona-carga{border:2px dashed var(--flujo);border-radius:var(--radio);
+  background:var(--chip-fondo);padding:2rem 1.4rem 1.4rem;text-align:center;
+  transition:border-color .15s,background .15s}
+.zona-carga:hover{border-color:var(--flujo-oscuro)}
+.zona-carga.activa{border-style:solid;border-color:var(--flujo-oscuro);
+  background:var(--superficie);box-shadow:0 0 0 4px var(--chip-fondo)}
+.zona-carga .icono-subida{display:inline-flex;align-items:center;justify-content:center;
+  width:56px;height:56px;border-radius:50%;background:var(--superficie);
+  color:var(--flujo-oscuro);margin-bottom:.6rem}
+.zona-carga .icono-subida svg{width:26px;height:26px}
+.zona-carga h2{margin:.2rem 0 .3rem}
+.zona-carga .o-separador{color:var(--tinta-suave);margin:.55rem 0}
+.zona-carga .formatos-carga{display:flex;flex-wrap:wrap;gap:.4rem;justify-content:center;
+  margin:.9rem 0 .5rem}
+.chip-formato{background:var(--superficie);color:var(--chip-texto);
+  border:1px solid var(--linea);border-radius:999px;padding:.15rem .7rem;
+  font-size:.86rem;font-weight:600}
+.zona-carga .frase-carga{color:var(--tinta-suave);margin:.4rem 0 0}
+.input-oculto{position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+.estado-carga{margin-top:1.1rem;background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio-control);padding:.8rem 1rem;text-align:left}
+.estado-carga .fila-estado{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.estado-carga .nombre-archivo{font-weight:600;overflow-wrap:anywhere}
+.estado-carga .detalle-archivo{color:var(--tinta-suave)}
+.barra-progreso{height:8px;border-radius:999px;background:var(--pista);
+  overflow:hidden;margin-top:.6rem}
+.barra-progreso>span{display:block;height:100%;width:40%;border-radius:999px;
+  background:var(--boton-fondo);animation:progreso-carga 1.1s ease-in-out infinite alternate}
+@keyframes progreso-carga{from{margin-left:0}to{margin-left:60%}}
+.otras-formas h2{margin:.2rem 0 .7rem}
+.otras-formas details.tarjeta.fuente-tarjeta{margin:0 0 .8rem;padding:.9rem 1rem}
 details.tarjeta.fuente-tarjeta>summary{cursor:pointer;color:var(--tinta);
-  font-weight:400;list-style-position:outside}
-details.tarjeta.fuente-tarjeta>summary h2{display:inline;margin:0}
+  font-weight:400;list-style:none;display:flex;align-items:center;gap:.8rem;
+  min-height:44px}
+details.tarjeta.fuente-tarjeta>summary::-webkit-details-marker{display:none}
+details.tarjeta.fuente-tarjeta>summary .textos-fuente{flex:1;min-width:0}
+details.tarjeta.fuente-tarjeta>summary h3{display:block;margin:0;font-size:1.05rem}
 details.tarjeta.fuente-tarjeta>summary .descripcion-fuente{display:block;
-  color:var(--tinta-suave);margin-top:.2rem}
-details.tarjeta.fuente-tarjeta>summary:hover h2{color:var(--flujo-oscuro)}
+  color:var(--tinta-suave);margin-top:.15rem}
+details.tarjeta.fuente-tarjeta>summary:hover h3{color:var(--flujo-oscuro)}
+.icono-fuente{display:inline-flex;align-items:center;justify-content:center;flex:0 0 44px;
+  width:44px;height:44px;border-radius:12px;background:var(--familia-fuente-fondo);
+  color:var(--familia-fuente)}
+.icono-fuente svg{width:22px;height:22px}
+.chevron-fuente{display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;
+  width:32px;height:32px;border:1px solid var(--linea);border-radius:50%;
+  color:var(--tinta-suave);font-size:1.05rem;line-height:1;transition:transform .15s}
+details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90deg)}
 .fuente-tarjeta input[type=text],.fuente-tarjeta input[type=url],
 .fuente-tarjeta input[type=number],.fuente-tarjeta input[type=password],
 .fuente-tarjeta select{width:100%}
 .fuente-tarjeta .casilla label{display:flex;gap:.5rem;align-items:center;font-weight:600}
 .fuente-tarjeta a.boton{display:inline-block;text-decoration:none}
+.fuente-tarjeta form,.fuente-tarjeta .cuerpo-fuente{margin-top:.8rem}
+/* Fuentes cargadas: fila con estado, avisos y menú ⋯ */
+.fuente-cargada{position:relative}
+.fuente-cargada .cabecera-fuente{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.fuente-cargada .cabecera-fuente .textos-fuente{flex:1;min-width:min(260px,100%)}
+.fuente-cargada h3{margin:0;display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.fuente-cargada .resumen-fuente{color:var(--tinta-suave);margin:.2rem 0 0}
+.fuente-cargada .acciones-fuente{display:flex;align-items:center;gap:.5rem;margin-left:auto}
+.menu-fuente{position:relative}
+.menu-fuente .menu-desplegable{min-width:250px}
+.menu-fuente .menu-desplegable label.opcion-menu{display:block;width:100%;text-align:left;
+  padding:.55rem .7rem;border-radius:8px;color:var(--tinta);cursor:pointer;min-height:40px}
+.menu-fuente .menu-desplegable label.opcion-menu:hover,
+.menu-fuente .menu-desplegable label.opcion-menu:focus-within{background:var(--chip-fondo)}
+.historial-fuente{margin-top:.8rem;border-top:1px solid var(--linea);padding-top:.4rem}
+@media (max-width:900px){
+  .mesa-llegada{grid-template-columns:minmax(0,1fr)}
+  .zona-carga{padding:1.4rem 1rem 1.1rem}
+}
 .tabla-pequena{max-height:260px;margin-top:.6rem;font-size:.88rem}
 .origen-fuente{overflow-wrap:anywhere}
 
@@ -694,7 +759,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   flex:0 0 40px;border:1px solid var(--linea);border-radius:50%;background:var(--chip-fondo);
   color:var(--chip-texto);font-weight:600;line-height:1}
 .ayuda-info:hover{border-color:var(--flujo)}
-.fuente-tarjeta .ayuda-info{float:right;margin-top:-.35rem}
+.fuente-tarjeta .ayuda-info{float:right;margin:.7rem 0 .3rem .6rem}
 .selector-tema{display:flex;align-items:center;gap:.45rem;color:var(--consola-suave)}
 .selector-tema select{max-width:150px}
 .aviso-tema{background:var(--aviso-fondo);color:var(--aviso-texto);border-bottom:1px solid var(--aviso-borde);
@@ -910,27 +975,40 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Pulsa una tarjeta para desplegarla. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
-    <div class="rejilla rejilla-fuentes">
-      <details class="tarjeta fuente-tarjeta" open>
-        <summary><h2>Archivo</h2>
-          <span class="descripcion-fuente">Un archivo de tu equipo: CSV, JSON o Excel.</span>
-        </summary>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Archivo" data-ayuda-texto="Sube un archivo CSV, JSON o Excel (.xlsx). Se guarda tal cual, con todas sus filas, y queda en el historial de cargas." aria-label="Ayuda: Archivo">ⓘ</button>
-        <form id="formulario-subida">
-          <div class="campo">
-            <label for="archivo-subida">Elige el archivo</label>
-            <input type="file" id="archivo-subida" accept=".csv,.json,.xlsx" required>
+    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <p class="subtitulo-llegada">Trae tus datos tal cual vienen, desde donde estén.
+      El trabajo se hace después, en el lienzo.</p>
+    <div class="mesa-llegada">
+      <form id="formulario-subida" class="zona-carga" aria-label="Cargar un archivo">
+        <span class="icono-subida" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
+        <h2 id="titulo-zona-carga">Arrastra tu archivo aquí</h2>
+        <p class="o-separador" aria-hidden="true">o</p>
+        <button type="button" class="boton" id="boton-seleccionar-archivo"
+          aria-describedby="frase-zona-carga">Seleccionar archivo</button>
+        <input type="file" id="archivo-subida" class="input-oculto"
+          accept=".csv,.json,.xlsx" tabindex="-1" aria-hidden="true">
+        <div class="formatos-carga" aria-label="Formatos que se pueden cargar">
+          <span class="chip-formato">CSV</span>
+          <span class="chip-formato">JSON</span>
+          <span class="chip-formato">Excel .xlsx</span>
+        </div>
+        <p class="frase-carga" id="frase-zona-carga">Se carga tal cual viene, con
+          todas sus filas. Aquí no se limpia nada.</p>
+        <div class="estado-carga" id="estado-carga" hidden>
+          <div class="fila-estado">
+            <span class="chip-formato" id="estado-carga-formato"></span>
+            <span class="nombre-archivo" id="estado-carga-nombre"></span>
           </div>
-          <button type="submit" class="boton">Subir archivo</button>
-          <div class="mensaje" id="mensaje-subida" role="status"></div>
-        </form>
-      </details>
+          <p class="detalle-archivo" id="estado-carga-detalle"></p>
+          <div class="barra-progreso" role="progressbar"
+            aria-label="Cargando el archivo"><span></span></div>
+        </div>
+        <div class="mensaje" id="mensaje-subida" role="status"></div>
+      </form>
+      <aside class="otras-formas" aria-label="Otras formas de traer datos">
+        <h2>Otras formas de traer datos</h2>
       <details class="tarjeta fuente-tarjeta" id="tarjeta-base-datos">
-        <summary><h2>Base de datos</h2>
-          <span class="descripcion-fuente">Una tabla de una base de datos, en tu equipo
-            o en un servidor.</span>
-        </summary>
+        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg></span><span class="textos-fuente"><h3>Base de datos</h3><span class="descripcion-fuente">Una tabla de una base de datos, en tu equipo o en un servidor.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
         <button type="button" class="ayuda-info" data-ayuda-titulo="Base de datos" data-ayuda-texto="Conecta con la base de datos, prueba la conexión y elige la tabla que quieres traer. Se carga tal cual, con todas sus filas." aria-label="Ayuda: Base de datos">ⓘ</button>
         <form id="formulario-base-datos">
           <div class="campo">
@@ -991,9 +1069,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </form>
       </details>
       <details class="tarjeta fuente-tarjeta">
-        <summary><h2>API web</h2>
-          <span class="descripcion-fuente">Datos que ofrece un servicio por internet.</span>
-        </summary>
+        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5Z"/></svg></span><span class="textos-fuente"><h3>API web</h3><span class="descripcion-fuente">Datos que ofrece un servicio por internet.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
         <button type="button" class="ayuda-info" data-ayuda-titulo="API web" data-ayuda-texto="Escribe la dirección del servicio y mira una vista previa antes de cargar nada. Los datos se traen tal cual vienen." aria-label="Ayuda: API web">ⓘ</button>
         <form id="formulario-api">
           <div class="campo">
@@ -1020,9 +1096,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </form>
       </details>
       <details class="tarjeta fuente-tarjeta">
-        <summary><h2>Dirección web de un archivo</h2>
-          <span class="descripcion-fuente">Un enlace directo a un CSV o JSON publicado.</span>
-        </summary>
+        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/></svg></span><span class="textos-fuente"><h3>Dirección web de un archivo</h3><span class="descripcion-fuente">Un enlace directo a un CSV o JSON publicado.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
         <button type="button" class="ayuda-info" data-ayuda-titulo="Dirección web de un archivo" data-ayuda-texto="Pega el enlace directo a un CSV o JSON publicado en internet y se descarga tal cual, con todas sus filas." aria-label="Ayuda: Dirección web de un archivo">ⓘ</button>
         <form id="formulario-url">
           <div class="campo">
@@ -1035,9 +1109,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </form>
       </details>
       <details class="tarjeta fuente-tarjeta" id="tarjeta-sheets">
-        <summary><h2>Google Sheets</h2>
-          <span class="descripcion-fuente">Una hoja de cálculo de tu cuenta de Google.</span>
-        </summary>
+        <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M4 9h16M4 14.5h16M10 9v11.5M15.5 9v11.5"/></svg></span><span class="textos-fuente"><h3>Google Sheets</h3><span class="descripcion-fuente">Una hoja de cálculo de tu cuenta de Google.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
         <button type="button" class="ayuda-info" data-ayuda-titulo="Google Sheets" data-ayuda-texto="Elige una de tus hojas de Google Sheets, o pega su dirección, y trae la pestaña que quieras tal cual está." aria-label="Ayuda: Google Sheets">ⓘ</button>
         <p class="suave" id="sheets-comprobando">Comprobando la conexión con Google…</p>
         <div id="sheets-sin-configurar" hidden>
@@ -1081,6 +1153,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div class="mensaje" id="mensaje-sheets" role="status"></div>
       </details>
+      </aside>
     </div>
     <h2 style="margin-top:1.6rem">Fuentes de este proyecto</h2>
     <div id="lista-fuentes"></div>
@@ -2193,7 +2266,8 @@ function pintarProyectos() {
   conectarTarjetasProyecto();
 }
 function cerrarMenusProyecto() {
-  document.querySelectorAll(".menu-desplegable").forEach((m) => { m.hidden = true; });
+  document.querySelectorAll(".menu-proyecto .menu-desplegable")
+    .forEach((m) => { m.hidden = true; });
   document.querySelectorAll("[data-menu-proyecto]").forEach((b) =>
     b.setAttribute("aria-expanded", "false"));
 }
@@ -2846,12 +2920,55 @@ async function corregirDesdeFuente(boton) {
       parametros, salida: "error" });
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 }
+function cerrarMenusFuente() {
+  document.querySelectorAll(".menu-fuente .menu-desplegable")
+    .forEach((m) => { m.hidden = true; });
+  document.querySelectorAll("[data-menu-fuente]").forEach((b) =>
+    b.setAttribute("aria-expanded", "false"));
+}
+function conectarMenusFuente(zona) {
+  zona.querySelectorAll("[data-menu-fuente]").forEach((boton) => {
+    const menu = boton.parentElement.querySelector(".menu-desplegable");
+    boton.addEventListener("click", () => {
+      const abierto = !menu.hidden;
+      cerrarMenusFuente();
+      if (!abierto) {
+        menu.hidden = false;
+        boton.setAttribute("aria-expanded", "true");
+        const primero = menu.querySelector("button, label.opcion-menu");
+        if (primero) primero.focus();
+      }
+    });
+    menu.addEventListener("keydown", (evento) => {
+      const opciones = [...menu.querySelectorAll("button, label.opcion-menu")];
+      const indice = opciones.indexOf(document.activeElement);
+      if (evento.key === "Escape") { cerrarMenusFuente(); boton.focus(); }
+      else if (evento.key === "ArrowDown") {
+        evento.preventDefault();
+        opciones[(indice + 1) % opciones.length].focus();
+      } else if (evento.key === "ArrowUp") {
+        evento.preventDefault();
+        opciones[(indice - 1 + opciones.length) % opciones.length].focus();
+      } else if (evento.key === "Tab") cerrarMenusFuente();
+      else if ((evento.key === "Enter" || evento.key === " ") &&
+          document.activeElement.classList.contains("opcion-menu")) {
+        evento.preventDefault();
+        const entrada = document.activeElement.querySelector("input[type=file]");
+        if (entrada) entrada.click();
+      }
+    });
+  });
+}
+document.addEventListener("click", (evento) => {
+  if (!evento.target.closest(".menu-fuente")) cerrarMenusFuente();
+});
 function pintarFuentes() {
   const fuentes = (estado.proyecto && estado.proyecto.fuentes) || [];
   const zona = $("lista-fuentes");
   if (!fuentes.length) {
     zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no hay fuentes ' +
-      "en este proyecto. Añade la primera arriba, desde la tarjeta que prefieras.</p></div>";
+      "en este proyecto. Añade la primera arriba, arrastrando un archivo a la zona " +
+      "de carga o desde otra forma de traer datos.</p></div>";
     return;
   }
   zona.innerHTML = fuentes.map((fuente) => {
@@ -2915,23 +3032,51 @@ function pintarFuentes() {
     const seleccionada = estado.panelSeleccion &&
       estado.panelSeleccion.tipo === "fuente" &&
       estado.panelSeleccion.id === fuente.id;
-    return '<div class="tarjeta' + (seleccionada ? " seleccionada-panel" : "") +
+    const ultimaCarga = (fuente.cargas || [])[0];
+    const distintivoAvisos = fuente.aviso && fuente.aviso.total > 0
+      ? '<span class="distintivo avisos">⚠ ' +
+        plural(fuente.aviso.total, "aviso", "avisos") + "</span>" : "";
+    const iconoArchivo = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M6 3.5h8L19 8.5v12H6z"/><path d="M13.5 3.5v5.5H19"/></svg>';
+    return '<div class="tarjeta fuente-cargada' +
+      (seleccionada ? " seleccionada-panel" : "") +
       '" data-fuente="' + escapar(fuente.id) + '">' +
-      "<h3>" + escapar(fuente.nombre) + etiquetas + "</h3>" + lineaOrigen +
-      "<p><strong>" + fuente.num_filas + " filas cargadas tal cual</strong></p>" + aviso +
-      "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
-      "<h3>Historial de cargas</h3><ul class=\"limpia\">" + cargas + "</ul>" +
-      '<div class="fila-botones">' +
-      '<button type="button" class="boton secundario" data-ver-fuente="' + escapar(fuente.id) +
+      '<div class="cabecera-fuente">' +
+      '<span class="icono-fuente" aria-hidden="true">' + iconoArchivo + "</span>" +
+      '<div class="textos-fuente"><h3>' + escapar(fuente.nombre) + etiquetas + "</h3>" +
+      '<p class="resumen-fuente"><strong>' + fuente.num_filas +
+      " filas cargadas tal cual</strong>" +
+      (ultimaCarga ? " · " + escapar(fechaLegible(ultimaCarga.fecha)) : "") +
+      "</p></div>" + distintivoAvisos +
+      '<div class="acciones-fuente">' +
+      '<button type="button" class="boton secundario" data-ver-fuente="' +
+      escapar(fuente.id) + '" data-nombre="' + escapar(fuente.nombre) +
+      '">Ver datos</button>' +
+      '<div class="menu-fuente">' +
+      '<button type="button" class="boton-menu" data-menu-fuente="' +
+      escapar(fuente.id) + '" aria-haspopup="menu" aria-expanded="false" ' +
+      'aria-label="Acciones de la fuente ' + escapar(fuente.nombre) + '">⋯</button>' +
+      '<div class="menu-desplegable" role="menu" hidden>' +
+      '<button type="button" role="menuitem" data-menu-ver="' + escapar(fuente.id) +
       '" data-nombre="' + escapar(fuente.nombre) + '">Ver datos</button>' +
       (esArchivo
-        ? '<label class="boton secundario" style="display:inline-block">Volver a cargar' +
-          '<input type="file" accept=".csv,.json,.xlsx" class="solo-lector" data-recargar="' +
-          escapar(fuente.id) + '"></label>'
+        ? '<label class="opcion-menu" role="menuitem" tabindex="-1">Volver a cargar' +
+          ' desde el archivo<input type="file" accept=".csv,.json,.xlsx" ' +
+          'class="solo-lector" data-recargar="' + escapar(fuente.id) + '"></label>'
         : "") +
-      '<button type="button" class="boton peligro" data-eliminar-fuente="' + escapar(fuente.id) +
-      '" data-nombre="' + escapar(fuente.nombre) + '">Eliminar fuente</button></div>' +
-      '<div class="mensaje" data-mensaje-fuente="' + escapar(fuente.id) + '" role="status"></div>' +
+      '<button type="button" role="menuitem" data-menu-historial="' +
+      escapar(fuente.id) + '">Historial de cargas</button>' +
+      '<button type="button" role="menuitem" class="peligro-texto" ' +
+      'data-eliminar-fuente="' + escapar(fuente.id) + '" data-nombre="' +
+      escapar(fuente.nombre) + '">Eliminar fuente</button>' +
+      "</div></div></div></div>" + lineaOrigen + aviso +
+      "<p>" + chipsEsquema(fuente.columnas) + "</p>" +
+      '<div class="historial-fuente" data-historial-fuente="' + escapar(fuente.id) +
+      '" hidden><h3 tabindex="-1">Historial de cargas</h3><ul class="limpia">' +
+      cargas + "</ul></div>" +
+      '<div class="mensaje" data-mensaje-fuente="' + escapar(fuente.id) +
+      '" role="status"></div>' +
       "</div>";
   }).join("");
   zona.querySelectorAll("[data-corregir-fuente]").forEach((boton) =>
@@ -2939,9 +3084,25 @@ function pintarFuentes() {
   zona.querySelectorAll("[data-ver-fuente]").forEach((boton) =>
     boton.addEventListener("click", () => verDatosFuente(boton.dataset.verFuente,
       boton.dataset.nombre, boton)));
+  zona.querySelectorAll("[data-menu-ver]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      cerrarMenusFuente();
+      verDatosFuente(boton.dataset.menuVer, boton.dataset.nombre, boton);
+    }));
+  zona.querySelectorAll("[data-menu-historial]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      cerrarMenusFuente();
+      const historial = zona.querySelector('[data-historial-fuente="' +
+        CSS.escape(boton.dataset.menuHistorial) + '"]');
+      if (!historial) return;
+      historial.hidden = !historial.hidden;
+      if (!historial.hidden) historial.querySelector("h3").focus();
+    }));
+  conectarMenusFuente(zona);
   zona.querySelectorAll("[data-recargar]").forEach((entrada) =>
     entrada.addEventListener("change", async () => {
       if (!entrada.files.length) return;
+      cerrarMenusFuente();
       const fuenteId = entrada.dataset.recargar;
       const datos = new FormData();
       datos.append("archivo", entrada.files[0]);
@@ -2964,6 +3125,7 @@ function pintarFuentes() {
     }));
   zona.querySelectorAll("[data-eliminar-fuente]").forEach((boton) =>
     boton.addEventListener("click", async () => {
+      cerrarMenusFuente();
       if (!confirm("¿Seguro que quieres eliminar la fuente «" + boton.dataset.nombre +
         "»? También se quita su nodo del lienzo.")) return;
       try {
@@ -2975,25 +3137,107 @@ function pintarFuentes() {
       } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
     }));
 }
-$("formulario-subida").addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  const entrada = $("archivo-subida");
-  if (!entrada.files.length) return;
-  const desbloquear = bloquearDobleEnvio(evento.target);
-  if (!desbloquear) return;
+/* Mesa de carga: seleccionar y soltar van por el mismo camino y al
+   mismo endpoint; la llegada en bruto no cambia, solo la cara. */
+function tamanoLegible(bytes) {
+  if (!bytes && bytes !== 0) return "";
+  if (bytes < 1024) return bytes + " B";
+  const unidades = ["KB", "MB", "GB"];
+  let valor = bytes / 1024;
+  let unidad = unidades[0];
+  for (let i = 1; i < unidades.length && valor >= 1024; i++) {
+    valor /= 1024;
+    unidad = unidades[i];
+  }
+  return valor.toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " " + unidad;
+}
+function mostrarEstadoCarga(archivo) {
+  const nombre = archivo.name || "";
+  const extension = nombre.includes(".")
+    ? nombre.split(".").pop().toUpperCase() : "Archivo";
+  $("estado-carga-formato").textContent = extension === "XLSX" ? "Excel" : extension;
+  $("estado-carga-nombre").textContent = nombre;
+  $("estado-carga-detalle").textContent =
+    tamanoLegible(archivo.size) + " · cargando…";
+  $("estado-carga").hidden = false;
+}
+function ocultarEstadoCarga() { $("estado-carga").hidden = true; }
+let subiendoArchivo = false;
+async function subirArchivo(archivo) {
+  if (!archivo || subiendoArchivo) return;
+  if (!/\.(csv|json|xlsx)$/i.test(archivo.name || "")) {
+    mensaje("mensaje-subida",
+      "Ese archivo no se pudo leer: parece dañado o no es CSV, JSON ni Excel. " +
+      "Prueba con otro; no se ha cargado nada.", "fallo");
+    return;
+  }
+  subiendoArchivo = true;
+  mostrarEstadoCarga(archivo);
+  mensaje("mensaje-subida", "", "exito");
   const datos = new FormData();
-  datos.append("archivo", entrada.files[0]);
+  datos.append("archivo", archivo);
   try {
     const subida = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/fuentes", { method: "POST", body: datos });
-    entrada.value = "";
     await cargarLlegada();
     const avisos = (subida.avisos_archivo || []).join(" ");
     mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía." +
       (avisos ? " " + avisos : ""), avisos ? "aviso-msg" : "exito");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
-  finally { desbloquear(); }
+  finally {
+    subiendoArchivo = false;
+    ocultarEstadoCarga();
+    $("archivo-subida").value = "";
+  }
+}
+$("boton-seleccionar-archivo").addEventListener("click", () =>
+  $("archivo-subida").click());
+$("archivo-subida").addEventListener("change", (evento) => {
+  if (evento.target.files.length) subirArchivo(evento.target.files[0]);
 });
+$("formulario-subida").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  const entrada = $("archivo-subida");
+  if (entrada.files.length) subirArchivo(entrada.files[0]);
+});
+const zonaCarga = $("formulario-subida");
+let arrastreDentro = 0;
+function pintarArrastre(activo) {
+  zonaCarga.classList.toggle("activa", activo);
+  $("titulo-zona-carga").textContent = activo
+    ? "Suelta el archivo para cargarlo" : "Arrastra tu archivo aquí";
+}
+zonaCarga.addEventListener("dragenter", (evento) => {
+  evento.preventDefault();
+  arrastreDentro += 1;
+  pintarArrastre(true);
+});
+zonaCarga.addEventListener("dragover", (evento) => {
+  evento.preventDefault();
+  if (evento.dataTransfer) evento.dataTransfer.dropEffect = "copy";
+  pintarArrastre(true);
+});
+zonaCarga.addEventListener("dragleave", () => {
+  arrastreDentro = Math.max(0, arrastreDentro - 1);
+  if (!arrastreDentro) pintarArrastre(false);
+});
+zonaCarga.addEventListener("drop", (evento) => {
+  evento.preventDefault();
+  arrastreDentro = 0;
+  pintarArrastre(false);
+  const archivos = evento.dataTransfer ? evento.dataTransfer.files : null;
+  if (!archivos || !archivos.length) return;
+  if (archivos.length > 1) {
+    mensaje("mensaje-subida",
+      "Suelta un archivo cada vez: así cada fuente queda con su nombre y su " +
+      "historial. No se ha cargado nada.", "fallo");
+    return;
+  }
+  subirArchivo(archivos[0]);
+});
+/* Soltar fuera de la zona nunca abre el archivo en el navegador. */
+document.addEventListener("dragover", (evento) => evento.preventDefault());
+document.addEventListener("drop", (evento) => evento.preventDefault());
 /* ---------- 2 · Llegada: base de datos ---------- */
 function tipoBaseDatosElegido() {
   const valor = $("bd-tipo").value;
