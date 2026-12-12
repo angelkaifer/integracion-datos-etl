@@ -165,11 +165,14 @@ def _parametro(
     ayuda: str | None = None,
     tipos_columna: list[str] | None = None,
     opcional: bool = False,
+    etiqueta_vacia: str | None = None,
 ) -> dict:
     """Esquema de un parámetro para el formulario de la interfaz."""
     parametro: dict = {"clave": clave, "etiqueta": etiqueta, "tipo": tipo}
     if opcional:
         parametro["opcional"] = True
+    if etiqueta_vacia is not None:
+        parametro["etiqueta_vacia"] = etiqueta_vacia
     if opciones is not None:
         parametro["opciones"] = opciones
     if por_defecto is not None:
@@ -876,6 +879,93 @@ _CATALOGO: tuple[dict, ...] = (
                 "más y que ningún otro candidato quede cerca del mejor "
                 "(a menos de 5 puntos, o por encima del 90 % a 10 "
                 "puntos o menos).",
+            ),
+        ],
+    ),
+    _accion(
+        "valor_vigente_fecha",
+        "Unir tablas",
+        "Valor vigente en la fecha",
+        "Trae de la otra tabla el valor que valía en la fecha de "
+        "cada fila: por ejemplo, el precio que tenía un producto el "
+        "día de cada pedido, aunque el precio cambiara a mitad de "
+        "mes. Conecta primero la tabla de los hechos (pedidos, con "
+        "su fecha y su clave) y después la de los valores con su "
+        "vigencia: desde cuándo vale cada uno y, si la tienes, hasta "
+        "cuándo (la salida de «Histórico de cambios» encaja tal "
+        "cual, con su «válido desde» y su «válido hasta»). Sin fecha "
+        "de fin, vale el último cambio anterior o del mismo día. "
+        "Añade las columnas que elijas, «valor vigente desde» y un "
+        "«estado vigencia» en llano. Si en esa fecha no valía "
+        "ninguno, las columnas traídas quedan vacías y el aviso lo "
+        "cuenta; si dos valores distintos valían a la vez, es un "
+        "conflicto y no se elige ninguno en silencio. Puedes poner "
+        "una antigüedad máxima: un valor que empezó a valer hace "
+        "más días de los que digas no se trae, por si es un dato "
+        "viejo que ya no debería aplicar.",
+        "Cada pedido con el precio que valía el día del pedido.",
+        "⧗",
+        2,
+        [
+            _parametro(
+                "claves_principal",
+                "Clave en la tabla principal",
+                "columnas",
+                ayuda="Lo que identifica a cada uno en los hechos, "
+                "por ejemplo el código de producto del pedido. "
+                "Marca las mismas, en el mismo orden, en las dos "
+                "tablas.",
+            ),
+            _parametro(
+                "fecha_principal",
+                "Fecha de cada fila",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+                ayuda="La fecha en la que quieres saber qué valía: "
+                "por ejemplo la fecha del pedido.",
+            ),
+            _parametro(
+                "claves_secundaria",
+                "Clave en la tabla de vigencias",
+                "columnas",
+                ayuda="La misma clave en la otra tabla, en el mismo orden que en la principal.",
+            ),
+            _parametro(
+                "vigencia_desde_secundaria",
+                "Desde cuándo vale cada valor",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+                ayuda="Por ejemplo «válido desde» del histórico, o "
+                "la fecha en la que cambió el precio.",
+            ),
+            _parametro(
+                "vigencia_hasta_secundaria",
+                "Hasta cuándo vale (si la tienes)",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+                opcional=True,
+                etiqueta_vacia="Sin fecha de fin: vale hasta el siguiente cambio",
+                ayuda="Opcional. Si la marcas, un valor solo vale "
+                "entre su desde y su hasta (vacío = sigue "
+                "vigente), como «válido hasta» del histórico. Si "
+                "no la marcas, vale el último cambio anterior o "
+                "del mismo día.",
+            ),
+            _parametro(
+                "columnas_a_traer",
+                "Columnas a traer",
+                "columnas",
+                ayuda="Lo que quieres traer del valor vigente, por ejemplo el precio o la tarifa.",
+            ),
+            _parametro(
+                "antiguedad_maxima_dias",
+                "Antigüedad máxima en días (opcional)",
+                "numero",
+                opcional=True,
+                ayuda="Opcional. Vacío = sin límite. Si escribes "
+                "90, un valor que empezó a valer más de 90 días "
+                "antes de la fecha de la fila no se trae y el "
+                "aviso lo cuenta como demasiado antiguo.",
             ),
         ],
     ),
@@ -1719,6 +1809,7 @@ _SUBGRUPOS: dict[str, str] = {
     "unir_tablas": "Tablas",
     "buscar_en_otra": "Tablas",
     "buscar_parecidos": "Tablas",
+    "valor_vigente_fecha": "Tablas",
     "filas_sin_pareja": "Tablas",
     "generar_esperadas": "Tablas",
     "apilar": "Tablas",
@@ -1844,6 +1935,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "mismo cliente",
         "errores de nombre",
         "abreviaturas",
+    ),
+    "valor_vigente_fecha": (
+        "vigente en la fecha",
+        "precio vigente",
+        "tarifa vigente",
+        "precio de entonces",
+        "valor en esa fecha",
+        "as of",
+        "asof",
+        "precio historico",
+        "que valia",
     ),
     "filas_sin_pareja": (
         "sin pareja",
@@ -2329,6 +2431,20 @@ def _nombre_derivado(parametros: dict, clave: str, derivado: str) -> str:
 def _hoy() -> date:
     """Fecha de hoy en la zona de negocio (Europe/Madrid)."""
     return datetime.now(ZONA_NEGOCIO).date()
+
+
+def _momento_de_valor(valor: Valor) -> tuple[date | datetime, bool]:
+    """Fecha o fecha con hora de una celda, y si trae hora.
+
+    Raises:
+        ValueError: si el valor no es una fecha válida.
+    """
+    momento: date | datetime = _fecha_de_valor(valor)
+    texto = str(valor).strip()
+    if "T" in texto or (" " in texto and ":" in texto):
+        convertido = convertir(valor, "fecha_hora")
+        return datetime.fromisoformat(str(convertido)), True
+    return momento, False
 
 
 def _fecha_de_valor(valor: Valor) -> date:
@@ -6902,12 +7018,8 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
             )
             continue
         try:
-            momento: date | datetime = _fecha_de_valor(cruda)  # type: ignore[arg-type]
-            texto = str(cruda).strip()
-            if "T" in texto or (" " in texto and ":" in texto):
-                convertido = convertir(cruda, "fecha_hora")
-                momento = datetime.fromisoformat(str(convertido))
-                con_hora = True
+            momento, trae_hora = _momento_de_valor(cruda)  # type: ignore[arg-type]
+            con_hora = con_hora or trae_hora
         except ValueError:
             errores.append(
                 FilaError(
@@ -7087,6 +7199,266 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     )
 
 
+def _antiguedad_maxima(valor: object) -> int | None:
+    """Antigüedad máxima en días: vacío sin límite, entero no negativo."""
+    if valor is None or (isinstance(valor, str) and not valor.strip()):
+        return None
+    if isinstance(valor, bool):
+        raise ValueError(
+            "La antigüedad máxima debe ser un número de días, por "
+            "ejemplo 90, o quedar vacía para no poner límite."
+        )
+    try:
+        numero = float(str(valor).strip().replace(",", "."))
+    except ValueError:
+        raise ValueError(
+            "La antigüedad máxima debe ser un número de días, por "
+            "ejemplo 90, o quedar vacía para no poner límite."
+        ) from None
+    if numero < 0 or numero != int(numero):
+        raise ValueError(
+            "La antigüedad máxima debe ser un número entero de días "
+            "no negativo, por ejemplo 90, o quedar vacía."
+        )
+    return int(numero)
+
+
+def _valor_vigente_fecha(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Valor vigente en la fecha»: el valor que valía ese día (as-of).
+
+    Sin fecha de fin vale el último cambio anterior o del mismo día;
+    con fecha de fin, el intervalo que contiene la fecha (así encaja
+    la salida de «Histórico de cambios»). Sin valor vigente, conflicto
+    de dos valores a la vez o valor demasiado antiguo: las columnas
+    traídas quedan vacías, el «estado vigencia» lo dice por fila y el
+    aviso lo cuenta. Nunca se elige un valor en silencio.
+    """
+    principal, secundaria = entradas[0], entradas[1]
+    claves_principal = _lista_columnas(
+        principal, parametros.get("claves_principal"), "clave principal"
+    )
+    claves_secundaria = _lista_columnas(
+        secundaria, parametros.get("claves_secundaria"), "clave de la tabla de vigencias"
+    )
+    if not claves_principal or not claves_secundaria:
+        raise ValueError(
+            "Marca la clave en las dos tablas: lo que identifica a "
+            "cada uno, por ejemplo el código de producto."
+        )
+    if len(claves_principal) != len(claves_secundaria):
+        raise ValueError(
+            "Marca el mismo número de columnas clave en las dos "
+            "tablas, en el mismo orden: cada columna de la principal "
+            "se empareja con la de su posición en la de vigencias."
+        )
+    fecha_principal = _columna_existente(
+        principal, parametros.get("fecha_principal"), "fecha de cada fila"
+    ).nombre
+    if fecha_principal in claves_principal:
+        raise ValueError("La fecha de cada fila no puede ser también clave.")
+    desde = _columna_existente(
+        secundaria, parametros.get("vigencia_desde_secundaria"), "desde cuándo vale"
+    ).nombre
+    crudo_hasta = parametros.get("vigencia_hasta_secundaria")
+    hasta = (
+        _columna_existente(secundaria, crudo_hasta, "hasta cuándo vale").nombre
+        if isinstance(crudo_hasta, str) and crudo_hasta.strip()
+        else None
+    )
+    if hasta is not None and hasta == desde:
+        raise ValueError(
+            "«Desde cuándo vale» y «hasta cuándo vale» no pueden ser "
+            "la misma columna: elige dos columnas distintas o deja "
+            "el hasta vacío."
+        )
+    for nombre in (desde, hasta):
+        if nombre is not None and nombre in claves_secundaria:
+            raise ValueError(
+                f"«{nombre}» no puede ser también clave: ya es la "
+                "fecha de vigencia en la otra tabla."
+            )
+    a_traer = _lista_columnas(secundaria, parametros.get("columnas_a_traer"), "columnas a traer")
+    if not a_traer:
+        raise ValueError(
+            "Elige al menos una columna a traer del valor vigente, "
+            "por ejemplo el precio o la tarifa."
+        )
+    antiguedad = _antiguedad_maxima(parametros.get("antiguedad_maxima_dias"))
+
+    # Vigencias utilizables por clave, ordenadas por desde. Las que no
+    # se pueden usar (clave o desde vacío o inválido, hasta inválido o
+    # anterior al desde) se cuentan y se avisan, no se usan en silencio.
+    con_hora = False
+    indice: dict[tuple, list[tuple[date | datetime, date | datetime | None, dict]]] = {}
+    vigencias_ignoradas = 0
+    for fila in secundaria.filas:
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in claves_secundaria)
+        crudo_desde = fila.get(desde)
+        if any(parte is None for parte in clave) or es_vacio(crudo_desde):
+            vigencias_ignoradas += 1
+            continue
+        try:
+            momento_desde, trae_hora = _momento_de_valor(crudo_desde)  # type: ignore[arg-type]
+            momento_hasta: date | datetime | None = None
+            if hasta is not None and not es_vacio(fila.get(hasta)):
+                momento_hasta, trae_hora_hasta = _momento_de_valor(fila.get(hasta))  # type: ignore[arg-type]
+                trae_hora = trae_hora or trae_hora_hasta
+        except ValueError:
+            vigencias_ignoradas += 1
+            continue
+        con_hora = con_hora or trae_hora
+        indice.setdefault(clave, []).append((momento_desde, momento_hasta, dict(fila)))
+    # Fechas de la principal, parseadas una vez.
+    momentos: list[date | datetime | None] = []
+    for fila in principal.filas:
+        cruda = fila.get(fecha_principal)
+        if es_vacio(cruda):
+            momentos.append(None)
+            continue
+        try:
+            momento, trae_hora = _momento_de_valor(cruda)  # type: ignore[arg-type]
+        except ValueError:
+            momentos.append(None)
+            continue
+        con_hora = con_hora or trae_hora
+        momentos.append(momento)
+    if con_hora:
+        # Mezcla de fechas y fechas con hora: todo a fecha con hora.
+        def _con_hora(momento: date | datetime) -> datetime:
+            return (
+                momento
+                if isinstance(momento, datetime)
+                else datetime(momento.year, momento.month, momento.day)
+            )
+
+        indice = {
+            clave: [
+                (_con_hora(d), _con_hora(h) if h is not None else None, fila)
+                for d, h, fila in vigencias
+            ]
+            for clave, vigencias in indice.items()
+        }
+        momentos = [_con_hora(m) if m is not None else None for m in momentos]
+    for vigencias in indice.values():
+        vigencias.sort(key=lambda vigencia: vigencia[0])
+    # Hasta anterior al desde: intervalo imposible, no se usa.
+    for clave, vigencias in indice.items():
+        buenas = [v for v in vigencias if v[1] is None or v[1] >= v[0]]
+        vigencias_ignoradas += len(vigencias) - len(buenas)
+        indice[clave] = buenas
+
+    usados = set(principal.nombres())
+    traidas: list[tuple[Columna, str]] = []
+    for nombre in a_traer:
+        columna = secundaria.columna(nombre)
+        assert columna is not None  # ya validada en _lista_columnas
+        nombre_salida = _nombre_libre(nombre, usados)
+        usados.add(nombre_salida)
+        traidas.append((columna, nombre_salida))
+    nombre_desde = _nombre_libre("valor vigente desde", usados)
+    usados.add(nombre_desde)
+    nombre_estado = _nombre_libre("estado vigencia", usados)
+    columnas = (
+        principal.columnas
+        + tuple(Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas)
+        + (
+            Columna(nombre_desde, "fecha_hora" if con_hora else "fecha"),
+            Columna(nombre_estado, "texto"),
+        )
+    )
+
+    filas: list[dict] = []
+    conteos = {"vigente": 0, "sin": 0, "conflicto": 0, "antiguo": 0, "sin_clave_fecha": 0}
+    for fila, momento in zip(principal.filas, momentos, strict=True):
+        nueva = dict(fila)
+        for _, nombre_salida in traidas:
+            nueva[nombre_salida] = None
+        nueva[nombre_desde] = None
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in claves_principal)
+        if momento is None or any(parte is None for parte in clave):
+            nueva[nombre_estado] = "sin clave o sin fecha: no se puede buscar"
+            conteos["sin_clave_fecha"] += 1
+            filas.append(nueva)
+            continue
+        vigencias = indice.get(clave, [])
+        # Solo pueden valer las que ya habían empezado en esa fecha.
+        empezadas = vigencias[: bisect.bisect_right([v[0] for v in vigencias], momento)]
+        if hasta is not None:
+            candidatas = [v for v in empezadas if v[1] is None or momento <= v[1]]
+        elif empezadas:
+            ultimo_desde = empezadas[-1][0]
+            candidatas = [v for v in empezadas if v[0] == ultimo_desde]
+        else:
+            candidatas = []
+        if not candidatas:
+            nueva[nombre_estado] = "sin valor vigente en esa fecha"
+            conteos["sin"] += 1
+            filas.append(nueva)
+            continue
+        # Duplicadas que traen lo mismo no son conflicto; dos valores
+        # distintos a la vez sí, y no se elige ninguno.
+        huellas = {
+            tuple(_clave_historico(v[2].get(columna.nombre)) for columna, _ in traidas)
+            for v in candidatas
+        }
+        if len(huellas) > 1:
+            nueva[nombre_estado] = "conflicto: dos valores vigentes a la vez"
+            conteos["conflicto"] += 1
+            filas.append(nueva)
+            continue
+        elegida = candidatas[-1]
+        if antiguedad is not None:
+            dias = (momento - elegida[0]).total_seconds() / 86400  # type: ignore[operator]
+            if dias > antiguedad:
+                nueva[nombre_estado] = "valor demasiado antiguo"
+                nueva[nombre_desde] = elegida[0].isoformat()
+                conteos["antiguo"] += 1
+                filas.append(nueva)
+                continue
+        for columna, nombre_salida in traidas:
+            nueva[nombre_salida] = elegida[2].get(columna.nombre)
+        nueva[nombre_desde] = elegida[0].isoformat()
+        nueva[nombre_estado] = "vigente"
+        conteos["vigente"] += 1
+        filas.append(nueva)
+
+    total = len(principal.filas)
+    avisos = [
+        f"Valor vigente: {conteos['vigente']} de {total} "
+        f"{'fila con' if total == 1 else 'filas con'} el valor que "
+        "valía en su fecha."
+    ]
+    if conteos["sin"]:
+        avisos.append(
+            f"{conteos['sin']} sin valor vigente en su fecha: las columnas traídas quedan vacías."
+        )
+    if conteos["conflicto"]:
+        avisos.append(
+            f"{conteos['conflicto']} en conflicto: dos valores "
+            "distintos valían a la vez y no se ha elegido ninguno; "
+            "corrige las vigencias y repite."
+        )
+    if conteos["antiguo"]:
+        avisos.append(
+            f"{conteos['antiguo']} con el valor demasiado antiguo "
+            f"(empezó a valer más de {antiguedad} días antes): no se "
+            "ha traído."
+        )
+    if conteos["sin_clave_fecha"]:
+        avisos.append(
+            f"{conteos['sin_clave_fecha']} sin clave o sin fecha: no "
+            "se ha podido buscar su valor vigente."
+        )
+    if vigencias_ignoradas:
+        avisos.append(
+            f"{vigencias_ignoradas} "
+            f"{'vigencia ignorada' if vigencias_ignoradas == 1 else 'vigencias ignoradas'} "
+            "en la otra tabla por clave o fecha de vigencia vacía o "
+            "inválida, o por terminar antes de empezar."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -7103,6 +7475,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "apilar": _apilar,
     "buscar_en_otra": _buscar_en_otra,
     "buscar_parecidos": _buscar_parecidos,
+    "valor_vigente_fecha": _valor_vigente_fecha,
     "mapear": _mapear,
     "seleccionar_renombrar": _seleccionar_renombrar,
     "calculadora": _calculadora,

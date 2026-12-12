@@ -5381,17 +5381,26 @@ class Servicio:
             # (solapada), se dice en llano sin contar doble (QA 0.9.6:
             # «presupuesto: 2 filas» sumaba 11 sobre un titular de 9).
             columna = malas[0]
-            # Tipado y calidad son motivos distintos: un NIE que
-            # incumple la regla NIF no es «un valor que no es texto»
-            # (QA 0.10.6). Cada clase cuenta y se explica por separado.
-            clase = "calidad" if apartada.get("accion") == "comprobar_calidad" else "tipado"
+            # Tipado y motivo propio del paso son cosas distintas: un
+            # NIE que incumple la regla NIF no es «un valor que no es
+            # texto» (QA 0.10.6) y un conflicto del histórico tampoco
+            # (QA 0.10.10: «no son texto: Leon»). Solo es tipado el
+            # motivo de partición por tipo (o sin motivo); el resto se
+            # explica con su motivo real, en llano y por separado.
+            motivo = str(apartada.get("motivo") or "")
+            if apartada.get("accion") == "comprobar_calidad":
+                clase = "calidad"
+            elif not motivo or motivo.startswith("Hay valores que no encajan"):
+                clase = "tipado"
+            else:
+                clase = "motivo"
             entrada = por_columna.setdefault(
                 (columna, clase),
                 {
                     "columna": columna,
                     "tipo": apartada.get("tipos", {}).get(columna, "texto"),
                     "clase": clase,
-                    "motivo": str(apartada.get("motivo") or "")[:160] if clase == "calidad" else "",
+                    "motivo": motivo[:160] if clase != "tipado" else "",
                     "filas": 0,
                     "solapadas": 0,
                     "ejemplos": [],

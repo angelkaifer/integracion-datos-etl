@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.11] - 2026-12-12
+
+### Añadido
+
+- **«Valor vigente en la fecha» en «Unir tablas» (join as-of en
+  llano).** Trae de la otra tabla el valor que valía en la fecha de
+  cada fila (el precio del día de cada pedido, aunque cambiara a
+  mitad de mes): clave en las dos tablas, fecha de cada fila, desde
+  cuándo vale cada valor y hasta cuándo opcional — la salida de
+  «Histórico de cambios» encaja tal cual con su «válido desde» y su
+  «válido hasta» —. Sin fecha de fin vale el último cambio anterior
+  o del mismo día. Añade las columnas elegidas, «valor vigente
+  desde» y un «estado vigencia» en llano. Sin valor vigente en esa
+  fecha las columnas quedan vacías y el aviso lo cuenta; dos valores
+  distintos vigentes a la vez son conflicto y no se elige ninguno en
+  silencio (las duplicadas que traen lo mismo no cuentan como
+  conflicto). Antigüedad máxima opcional en días: un valor que
+  empezó a valer hace más días no se trae. Vigencias con clave o
+  fecha inválida se ignoran contadas en el aviso. Menú de 38 a 39
+  pasos.
+
+### Corregido
+
+- **El aviso de 10 segundos ya no redacta un conflicto del
+  histórico como tipado** (observación baja QA 0.10.10: «valores que
+  no son texto: Leon»). El informe separa tipado, calidad y motivo
+  propio del paso, y el aviso enseña el motivo real en llano
+  («En «ciudad» no ha pasado: Conflicto: la misma clave tiene dos
+  valores distintos el mismo día…»).
+
 ## [0.10.10] - 2026-12-12
 
 ### Añadido

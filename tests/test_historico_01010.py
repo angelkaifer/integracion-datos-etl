@@ -144,6 +144,41 @@ def test_errores_de_parametros_en_llano():
         ejecutar_accion("historico_cambios", {**PARAMETROS, "si_desaparece": "borrar"}, [_fotos()])
 
 
+def test_aviso_conflicto_no_se_redacta_como_tipado():
+    # QA 0.10.10: el aviso de 10 s decía «valores que no son texto:
+    # Leon» para un conflicto del mismo día. El motivo real va
+    # separado del tipado, en llano.
+    from etlmaster.aplicacion import Servicio
+
+    apartadas = [
+        {
+            "fila": {"cliente": "C3", "ciudad": "Leon"},
+            "columnas_malas": ("ciudad",),
+            "motivo": (
+                "Conflicto: la misma clave tiene dos valores distintos "
+                "el mismo día en lo vigilado. No se ha elegido ninguno; "
+                "corrige la foto y repite."
+            ),
+            "accion": "historico_cambios",
+            "tipos": {"ciudad": "texto"},
+        },
+        {
+            "fila": {"importe": "NO ES NUMERO"},
+            "columnas_malas": ("importe",),
+            "motivo": "Hay valores que no encajan: «importe» debería ser número.",
+            "accion": "fuente",
+            "tipos": {"importe": "numero"},
+        },
+    ]
+    informe = Servicio._informe_no_encajan(apartadas, 2, "ejecucion")
+    por_clase = {c["clase"]: c for c in informe["columnas"]}
+    assert por_clase["motivo"]["columna"] == "ciudad"
+    assert "Conflicto" in por_clase["motivo"]["motivo"]
+    assert "mismo día" in por_clase["motivo"]["motivo"]
+    assert por_clase["tipado"]["columna"] == "importe"
+    assert por_clase["tipado"]["motivo"] == ""
+
+
 def test_catalogo_descubrible_en_el_menu():
     operaciones = next(g for g in catalogo_menu() if g["grupo"] == "Operaciones")
     nombres = [a["nombre"] for a in operaciones["acciones"]]

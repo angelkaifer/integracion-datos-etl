@@ -5395,8 +5395,11 @@ function textoColumnasNoEncajan(informe, maximo) {
       ? "<li>En «" + escapar(columna.columna) +
         "» hay valores que no cumplen la regla de calidad" +
         (columna.motivo ? " (" + escapar(recortar(columna.motivo, 90)) + ")" : "")
-      : "<li>En «" + escapar(columna.columna) +
-        "» hay valores que no son «" + escapar(nombreTipo(columna.tipo)) + "»";
+      : columna.clase === "motivo"
+        ? "<li>En «" + escapar(columna.columna) + "» no ha pasado: " +
+          escapar(recortar(columna.motivo || "motivo del paso", 120))
+        : "<li>En «" + escapar(columna.columna) +
+          "» hay valores que no son «" + escapar(nombreTipo(columna.tipo)) + "»";
     html += "" +
       ((columna.ejemplos || []).length
         ? ": " + columna.ejemplos.slice(0, 1).map((ejemplo) =>
@@ -6409,7 +6412,7 @@ function validarDialogo(nodo, accion, parametros) {
         !String(valor || "").trim() &&
         parametros.signo_importes === "segun_valor")
       falta = "Di qué valor va con el signo cambiado, por ejemplo «emitida».";
-    else if (parametro.tipo === "numero" &&
+    else if (parametro.tipo === "numero" && !parametro.opcional &&
         (valor === "" || valor === undefined || Number.isNaN(Number(valor))))
       falta = "Escribe un número en «" + parametro.etiqueta + "».";
     else if (TIPOS_LISTA_EDITOR.includes(parametro.tipo)) {
@@ -6759,7 +6762,9 @@ function pintarParametros(nodo, accion) {
           opcionesColumna(columnas, valor || "",
             accion.id === "recortar_espacios" || valor === "todas",
             parametro.tipos_columna,
-            parametro.opcional ? "Sin grupo (todas juntas)" : "") +
+            parametro.opcional
+              ? (parametro.etiqueta_vacia || "Sin grupo (todas juntas)")
+              : "") +
           "</select>"
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columna" value="' + escapar(valor || "") +
