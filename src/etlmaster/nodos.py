@@ -1485,6 +1485,67 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "historico_cambios",
+        "Operaciones",
+        "Histórico de cambios",
+        "Convierte fotos repetidas de lo mismo (por ejemplo, los "
+        "clientes de enero, febrero y marzo apilados, con la fecha de "
+        "cada foto) en una fila por versión: qué valía, «válido "
+        "desde», «válido hasta» (el día anterior al cambio; vacío si "
+        "sigue vigente), «vigente» sí o no y «cambios» en llano "
+        "(«ciudad: Madrid → Valencia»). Si una foto no cambia nada de "
+        "lo vigilado no crea versión nueva. Dos valores distintos "
+        "para la misma clave el mismo día son un conflicto: van a la "
+        "salida de error con su motivo, nunca se elige uno en "
+        "silencio. Si una clave desaparece de una foto puedes dejar "
+        "su versión vigente (por defecto, puede ser solo un hueco) o "
+        "cerrarla como baja en esa fecha; si vuelve a aparecer, abre "
+        "versión nueva aunque no haya cambiado.",
+        "Clientes mes a mes: qué ciudad y tarifa tenía cada uno y desde cuándo.",
+        "◷",
+        1,
+        [
+            _parametro(
+                "columnas_clave",
+                "Columnas que identifican a cada uno",
+                "columnas",
+                ayuda="Por ejemplo el código de cliente. Cada "
+                "combinación distinta tiene su propio histórico.",
+            ),
+            _parametro(
+                "columnas_vigilar",
+                "Columnas que vigilar",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Solo un cambio en estas columnas "
+                "abre versión nueva. Vacío: todas menos la clave y "
+                "la fecha.",
+            ),
+            _parametro(
+                "columna_fecha",
+                "Columna con la fecha de cada foto",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+                ayuda="La fecha en la que valían esos datos: el mes "
+                "de la foto apilada o la fecha del cambio.",
+            ),
+            _parametro(
+                "si_desaparece",
+                "Si una clave desaparece de una foto",
+                "seleccion",
+                opciones=_opciones(
+                    ("mantener", "dejar su versión vigente (puede ser un hueco)"),
+                    ("cerrar", "cerrarla como baja en esa fecha"),
+                ),
+                por_defecto="mantener",
+                ayuda="Solo tiene sentido si cada foto trae a todos: "
+                "quien no está en la foto de febrero se da de baja "
+                "en febrero. Si tus filas son solo cambios sueltos, "
+                "déjalo en mantener.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -1688,6 +1749,7 @@ _SUBGRUPOS: dict[str, str] = {
     "tomar_muestra": "Dar forma",
     "duplicar_tabla": "Dar forma",
     "agrupar_resumir": "Resumir",
+    "historico_cambios": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -1855,6 +1917,16 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "tomar_muestra": ("muestra", "probar con pocos", "primeras filas", "tomar una muestra"),
     "duplicar_tabla": ("copiar tabla", "rama", "duplicar"),
     "agrupar_resumir": ("total por", "sumar por", "resumen", "agrupar", "media por", "distintos"),
+    "historico_cambios": (
+        "historico",
+        "scd2",
+        "versiones",
+        "vigente",
+        "valido desde",
+        "cambios en el tiempo",
+        "fotos mensuales",
+        "como era antes",
+    ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
     "minusculas": ("capitalizar", "minusculas"),
@@ -6738,6 +6810,283 @@ def _filas_a_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 
+def _clave_historico(valor: Valor) -> tuple[str, object]:
+    """Identidad de un valor en el histórico: texto recortado, número exacto."""
+    if es_vacio(valor):
+        return ("vacio", None)
+    if isinstance(valor, bool):
+        return ("si_no", valor)
+    if isinstance(valor, int | float):
+        return ("numero", Decimal(str(valor)))
+    return ("texto", str(valor).strip())
+
+
+def _texto_historico(valor: Valor) -> str:
+    """Valor en llano para la columna «cambios»."""
+    if es_vacio(valor):
+        return "vacío"
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    return str(valor).strip()
+
+
+def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Histórico de cambios»: una fila por versión, con vigencia.
+
+    Las fotos repetidas (meses apilados) se ordenan por clave y fecha.
+    Sin cambio en lo vigilado no hay versión nueva; dos valores
+    distintos para la misma clave el mismo día van a error con su
+    motivo, nunca se elige uno en silencio. «Válido hasta» es el día
+    anterior al cambio (o al cierre por baja) y queda vacío en la
+    versión vigente.
+    """
+    tabla = entradas[0]
+    claves = _lista_columnas(tabla, parametros.get("columnas_clave"), "columnas clave")
+    if not claves:
+        raise ValueError(
+            "Elige al menos una columna clave: la que identifica a cada "
+            "uno en todas las fotos, por ejemplo el código de cliente."
+        )
+    columna_fecha = _columna_existente(
+        tabla, parametros.get("columna_fecha"), "columna de fecha"
+    ).nombre
+    if columna_fecha in claves:
+        raise ValueError("La columna de fecha no puede ser también clave del histórico.")
+    vigilar = _lista_columnas(tabla, parametros.get("columnas_vigilar"), "columnas a vigilar")
+    if not vigilar:
+        vigilar = [n for n in tabla.nombres() if n not in claves and n != columna_fecha]
+    if not vigilar:
+        raise ValueError(
+            "No queda ninguna columna que vigilar: elige al menos una "
+            "además de la clave y la fecha."
+        )
+    for nombre in vigilar:
+        if nombre in claves or nombre == columna_fecha:
+            raise ValueError(
+                f"«{nombre}» no puede ser también columna vigilada: ya es "
+                "clave o fecha del histórico."
+            )
+    si_desaparece = parametros.get("si_desaparece") or "mantener"
+    if si_desaparece not in ("mantener", "cerrar"):
+        raise ValueError(
+            "Elige qué hacer si una clave desaparece de una foto: dejar "
+            "su versión vigente o cerrarla como baja en esa fecha."
+        )
+
+    errores: list[FilaError] = []
+    # Observaciones válidas por clave, en orden de primera aparición.
+    por_clave: dict[tuple, list[tuple[date | datetime, dict]]] = {}
+    orden_claves: list[tuple] = []
+    fechas_foto: set[date | datetime] = set()
+    con_hora = False
+    for fila in tabla.filas:
+        if any(es_vacio(fila.get(nombre)) for nombre in claves):
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    tuple(n for n in claves if es_vacio(fila.get(n))),
+                    "La clave está vacía: sin identificar a quién pertenece "
+                    "la foto no puede entrar en el histórico.",
+                )
+            )
+            continue
+        cruda = fila.get(columna_fecha)
+        if es_vacio(cruda):
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    (columna_fecha,),
+                    "La fecha está vacía: sin saber de cuándo es la foto "
+                    "no puede entrar en el histórico.",
+                )
+            )
+            continue
+        try:
+            momento: date | datetime = _fecha_de_valor(cruda)  # type: ignore[arg-type]
+            texto = str(cruda).strip()
+            if "T" in texto or (" " in texto and ":" in texto):
+                convertido = convertir(cruda, "fecha_hora")
+                momento = datetime.fromisoformat(str(convertido))
+                con_hora = True
+        except ValueError:
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    (columna_fecha,),
+                    f"«{cruda}» no es una fecha válida en «{columna_fecha}»: "
+                    "esa foto no puede entrar en el histórico.",
+                )
+            )
+            continue
+        clave = tuple(_clave_historico(fila.get(nombre)) for nombre in claves)
+        if clave not in por_clave:
+            por_clave[clave] = []
+            orden_claves.append(clave)
+        por_clave[clave].append((momento, dict(fila)))
+        fechas_foto.add(momento)
+    if con_hora:
+        # Mezcla de fechas y fechas con hora: todo a fecha con hora.
+        fechas_foto = {
+            f if isinstance(f, datetime) else datetime(f.year, f.month, f.day) for f in fechas_foto
+        }
+        por_clave = {
+            clave: [
+                (
+                    m if isinstance(m, datetime) else datetime(m.year, m.month, m.day),
+                    fila,
+                )
+                for m, fila in observaciones
+            ]
+            for clave, observaciones in por_clave.items()
+        }
+    paso = timedelta(seconds=1) if con_hora else timedelta(days=1)
+    fotos_ordenadas = sorted(fechas_foto)
+
+    versiones: list[dict] = []
+    conflictos = 0
+    bajas = 0
+    cambios_detectados = 0
+    observaciones_validas = 0
+    for clave in orden_claves:
+        observaciones = sorted(por_clave[clave], key=lambda par: par[0])
+        # Mismo día: repetida igual se absorbe; distinta es conflicto.
+        limpias: list[tuple[date | datetime, dict]] = []
+        indice = 0
+        while indice < len(observaciones):
+            momento = observaciones[indice][0]
+            grupo = []
+            while indice < len(observaciones) and observaciones[indice][0] == momento:
+                grupo.append(observaciones[indice][1])
+                indice += 1
+            huellas = {
+                tuple(_clave_historico(fila.get(nombre)) for nombre in vigilar) for fila in grupo
+            }
+            if len(huellas) > 1:
+                conflictos += 1
+                for fila in grupo:
+                    errores.append(
+                        FilaError(
+                            fila,
+                            tuple(vigilar),
+                            "Conflicto: la misma clave tiene dos valores "
+                            "distintos el mismo día en lo vigilado. No se "
+                            "ha elegido ninguno; corrige la foto y repite.",
+                        )
+                    )
+                continue
+            observaciones_validas += len(grupo)
+            limpias.append((momento, grupo[0]))
+        if not limpias:
+            continue
+        presentes = {momento for momento, _ in limpias}
+        # Eventos: observaciones y, si se cierra, la primera foto en
+        # la que la clave ya no está tras haber estado.
+        eventos: list[tuple[date | datetime, dict | None]] = list(limpias)
+        if si_desaparece == "cerrar":
+            primera = limpias[0][0]
+            for foto in fotos_ordenadas:
+                if foto > primera and foto not in presentes:
+                    eventos.append((foto, None))
+            eventos.sort(key=lambda par: par[0])
+        actual: dict | None = None
+        huella_actual: tuple | None = None
+        for momento, fila in eventos:
+            if fila is None:
+                if actual is not None:
+                    actual["_hasta"] = momento - paso
+                    actual["_vigente"] = False
+                    versiones.append(actual)
+                    actual = None
+                    huella_actual = None
+                    bajas += 1
+                continue
+            huella = tuple(_clave_historico(fila.get(nombre)) for nombre in vigilar)
+            if actual is not None and huella == huella_actual:
+                continue  # Sin cambios: no duplica.
+            if actual is not None:
+                actual["_hasta"] = momento - paso
+                actual["_vigente"] = False
+                versiones.append(actual)
+                cambios_detectados += 1
+                anterior = actual["_fila"]
+                detalle = "; ".join(
+                    f"{nombre}: {_texto_historico(anterior.get(nombre))} → "
+                    f"{_texto_historico(fila.get(nombre))}"
+                    for nombre in vigilar
+                    if _clave_historico(anterior.get(nombre)) != _clave_historico(fila.get(nombre))
+                )
+            elif versiones and versiones[-1]["_clave"] == clave:
+                detalle = "vuelve a aparecer"
+            else:
+                detalle = "alta"
+            actual = {
+                "_clave": clave,
+                "_fila": fila,
+                "_desde": momento,
+                "_hasta": None,
+                "_vigente": True,
+                "_cambios": detalle,
+            }
+            huella_actual = huella
+        if actual is not None:
+            versiones.append(actual)
+
+    usados = set(tabla.nombres()) - {columna_fecha}
+    nombre_desde = _nombre_libre("válido desde", usados)
+    usados.add(nombre_desde)
+    nombre_hasta = _nombre_libre("válido hasta", usados)
+    usados.add(nombre_hasta)
+    nombre_vigente = _nombre_libre("vigente", usados)
+    usados.add(nombre_vigente)
+    nombre_cambios = _nombre_libre("cambios", usados)
+    tipo_fecha = "fecha_hora" if con_hora else "fecha"
+    columnas = tuple(c for c in tabla.columnas if c.nombre != columna_fecha) + (
+        Columna(nombre_desde, tipo_fecha),
+        Columna(nombre_hasta, tipo_fecha),
+        Columna(nombre_vigente, "si_no"),
+        Columna(nombre_cambios, "texto"),
+    )
+    filas = []
+    for version in versiones:
+        nueva = {
+            c.nombre: version["_fila"].get(c.nombre)
+            for c in tabla.columnas
+            if c.nombre != columna_fecha
+        }
+        nueva[nombre_desde] = version["_desde"].isoformat()
+        nueva[nombre_hasta] = version["_hasta"].isoformat() if version["_hasta"] else None
+        nueva[nombre_vigente] = version["_vigente"]
+        nueva[nombre_cambios] = version["_cambios"]
+        filas.append(nueva)
+    vigentes = sum(1 for v in versiones if v["_vigente"])
+    avisos = [
+        f"Histórico: {len(versiones)} "
+        f"{'versión' if len(versiones) == 1 else 'versiones'} de "
+        f"{len(orden_claves)} {'clave' if len(orden_claves) == 1 else 'claves'} "
+        f"({vigentes} vigentes, {len(versiones) - vigentes} cerradas); "
+        f"{cambios_detectados} "
+        f"{'cambio detectado' if cambios_detectados == 1 else 'cambios detectados'}. "
+        "Las fotos sin cambios no crean versión nueva."
+    ]
+    if conflictos:
+        avisos.append(
+            f"{conflictos} {'conflicto' if conflictos == 1 else 'conflictos'} "
+            "del mismo día en la salida de error: no se ha elegido "
+            "ningún valor en silencio."
+        )
+    if bajas:
+        avisos.append(
+            f"{bajas} {'baja' if bajas == 1 else 'bajas'} por desaparecer "
+            "de una foto; si vuelve a aparecer abre versión nueva."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(errores),
+        avisos=tuple(avisos),
+        descartadas=max(0, observaciones_validas - len(versiones)),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -6791,6 +7140,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "columnas_a_filas": _columnas_a_filas,
     "filas_a_columnas": _filas_a_columnas,
     "numerar_filas": _numerar_filas,
+    "historico_cambios": _historico_cambios,
 }
 
 

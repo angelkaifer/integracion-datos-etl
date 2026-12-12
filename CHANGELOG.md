@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.10] - 2026-12-12
+
+### Añadido
+
+- **«Histórico de cambios» en «Operaciones» (SCD2 en llano).**
+  Convierte fotos repetidas apiladas (clientes de enero, febrero y
+  marzo con la fecha de cada foto) en una fila por versión: clave,
+  columnas vigiladas, «válido desde», «válido hasta» (día anterior
+  al cambio; vacío si sigue vigente), «vigente» sí o no y «cambios»
+  en llano («ciudad: Madrid → Valencia»). Sin cambios en lo
+  vigilado no crea versión nueva. Dos valores distintos para la
+  misma clave el mismo día van a la salida de error como conflicto,
+  nunca se elige uno en silencio; clave o fecha vacía también.
+  Si una clave desaparece de una foto, por defecto su versión
+  queda vigente; opcionalmente se cierra como baja en esa fecha y
+  si vuelve a aparecer abre versión nueva. Menú de 37 a 38 pasos.
+
 ## [0.10.9] - 2026-12-12
 
 ### Añadido
