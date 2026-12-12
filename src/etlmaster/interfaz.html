@@ -4257,8 +4257,8 @@ const accionDe = (id) => {
 };
 const nodoDe = (id) => estado.flujo.nodos.find((n) => n.id === id) || null;
 const entradasDe = (nodo) => nodo.tipo === "accion" || nodo.tipo === "repetir"
-  ? ((accionDe(nodo.accion) || {}).max_entradas ||
-     (accionDe(nodo.accion) || {}).num_entradas || 1)
+  ? ((accionDe(nodo.accion) || {}).max_entradas ??
+     (accionDe(nodo.accion) || {}).num_entradas ?? 1)
   : (nodo.tipo === "salida" ? 1 : 0);
 const hijosDe = (caja) => estado.flujo.nodos.filter((n) => n.padre_id === caja.id);
 const esPuertoCaja = (c) => String(c.salida || "").startsWith("entrada_") ||
@@ -6694,7 +6694,8 @@ const entradasConectadas = (nodo) => estado.flujo.conexiones
   .filter((c) => c.destino_id === nodo.id && c.salida !== "salida_caja")
   .sort((a, b) => (a.puerto || 0) - (b.puerto || 0));
 function pasoConectado(nodo, accion) {
-  const necesarias = accion && accion.num_entradas ? accion.num_entradas : 1;
+  const necesarias = accion && typeof accion.num_entradas === "number"
+    ? accion.num_entradas : 1;
   return entradasConectadas(nodo).length >= necesarias;
 }
 /* Qué falta para guardar. Sin conectar se deja guardar la configuración

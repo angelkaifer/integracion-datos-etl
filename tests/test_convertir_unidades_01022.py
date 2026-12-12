@@ -165,6 +165,6 @@ def test_catalogo_menu_y_buscador():
     assert accion["nombre"] == "Convertir unidades"
     assert accion["grupo"] == "Operaciones"
     menu = catalogo_menu()
-    assert sum(len(g["acciones"]) for g in menu) == 48
+    assert sum(len(g["acciones"]) for g in menu) == 50
     operaciones = next(g for g in menu if g["grupo"] == "Operaciones")
-    assert len(operaciones["acciones"]) == 27
+    assert len(operaciones["acciones"]) == 28

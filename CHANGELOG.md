@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.29] - 2026-12-12
+
+### Añadido
+
+- **Calendarios de dominio, híbrido por fases.** Dos pasos nuevos
+  (menú 50): «Crear un calendario», sin tabla de entrada, genera el
+  calendario como tabla visible con procedencia en cada fila
+  (nombre, ámbito, vigencia, fuente y versión) en cinco estructuras
+  como datos editables —laboral con festivos y cierres por tramo,
+  turnos que se repiten con minutos planificados para el tiempo de
+  planta, periodos tarifarios P1–P6 por hora como ejemplo ilustrativo
+  no normativo, escolar por trimestres y ejercicio que no empieza en
+  enero— y «Aplicar un calendario» cruza los datos con ese calendario
+  o con uno importado en CSV/Excel: marca laborable, nombre, tipo y
+  periodo, excluye no laborables solo si se pide, desplaza a una
+  fecha ajustada sin tocar la original y cuenta días laborables
+  entre dos fechas. Sin contenido oficial precargado: los festivos
+  los declara la persona con su fuente («sin fuente declarada» si no
+  la dice), lo fuera de vigencia queda sin comprobar, los solapes se
+  cuentan y una contradicción entre filas o ámbitos sale como
+  conflicto visible, nunca elegida en silencio. El contenido real
+  versionado con fuente citada queda para la segunda fase.
+
 ## [0.10.28] - 2026-12-12
 
 ### Añadido

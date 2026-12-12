@@ -19,6 +19,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
+from .calendarios import (
+    DIAS_SEMANA,
+    FRANJA_POR_HORA,
+    PERIODO_FESTIVO,
+    PERIODO_TARIFARIO,
+    TEMPORADA_POR_MES,
+    TRIMESTRE_ESCOLAR_POR_MES,
+    estructura_por_clave,
+)
 from .informes import PERCENTILES, media_ponderada, percentil
 from .tipos import (
     TIPOS,
@@ -2455,6 +2464,243 @@ _CATALOGO: tuple[dict, ...] = (
         ],
         max_entradas=4,
     ),
+    _accion(
+        "crear_calendario",
+        "Operaciones",
+        "Crear un calendario",
+        "Genera una tabla de calendario, una fila por día (por hora "
+        "en el tarifario), entre las fechas que digas y con su "
+        "procedencia en cada fila: nombre, ámbito, vigencia, fuente "
+        "y versión. Tipos: laboral con tus festivos y cierres por "
+        "tramo, turnos que se repiten con minutos planificados, "
+        "periodos tarifarios P1–P6 como ejemplo ilustrativo no "
+        "normativo, escolar por trimestres y ejercicio que no "
+        "empieza en enero. No trae festivos de la casa ni fechas "
+        "oficiales: los festivos los escribes tú o importas tu "
+        "calendario como archivo y lo aplicas con «Aplicar un "
+        "calendario». Lo que el calendario no dice no se supone: sin "
+        "regla de días laborables declarada, un día queda sin "
+        "comprobar, no laborable por defecto. Si dos festivos o "
+        "tramos se solapan el mismo día, el aviso lo cuenta y la "
+        "fila lleva ambos nombres.",
+        "Festivos de tu localidad en 2027 para contar días laborables "
+        "y ver qué vencimientos caen en festivo.",
+        "📅",
+        0,
+        [
+            _parametro(
+                "nombre",
+                "Nombre del calendario",
+                "texto",
+                por_defecto="Mi calendario",
+                ayuda="Por ejemplo «Festivos de mi localidad 2027». "
+                "Viaja en cada fila para saber qué calendario se aplicó.",
+            ),
+            _parametro(
+                "ambito",
+                "Ámbito (localidad, centro, convenio…)",
+                "texto",
+                por_defecto="",
+                ayuda="A quién aplica: tu localidad, un centro, un convenio. Vacío si es general.",
+            ),
+            _parametro(
+                "tipo_calendario",
+                "Tipo de calendario",
+                "seleccion",
+                opciones=_opciones(
+                    ("laboral", "laboral con festivos"),
+                    ("turnos", "turnos que se repiten"),
+                    ("tarifario", "periodos tarifarios P1–P6 (ejemplo ilustrativo)"),
+                    ("escolar", "escolar por trimestres"),
+                    ("ejercicio", "ejercicio que no empieza en enero"),
+                ),
+                por_defecto="laboral",
+                ayuda="El tarifario y el escolar son estructuras de "
+                "ejemplo: ajusta festivos y tramos a tu sitio antes "
+                "de usarlos para decidir.",
+            ),
+            _parametro(
+                "desde",
+                "Desde (fecha)",
+                "texto",
+                por_defecto="",
+                ayuda="Primera fecha del calendario, por ejemplo "
+                "01/01/2027. Es también el inicio de su vigencia.",
+            ),
+            _parametro(
+                "hasta",
+                "Hasta (fecha)",
+                "texto",
+                por_defecto="",
+                ayuda="Última fecha, por ejemplo 31/12/2027. Fuera de "
+                "la vigencia, aplicar el calendario avisa de que esos "
+                "días quedan sin comprobar.",
+            ),
+            _parametro(
+                "dias_laborables",
+                "Días laborables de la semana",
+                "seleccion",
+                opciones=_opciones(
+                    ("lunes_viernes", "de lunes a viernes"),
+                    ("lunes_sabado", "de lunes a sábado"),
+                    ("todos", "todos los días"),
+                    ("sin_declarar", "sin declarar (solo cuentan festivos y tramos)"),
+                ),
+                por_defecto="lunes_viernes",
+                ayuda="La regla queda escrita aquí, no supuesta: si "
+                "tu convenio trabaja el sábado, dilo. «Sin declarar» "
+                "deja cada día sin comprobar salvo festivo o cierre.",
+            ),
+            _parametro(
+                "festivos",
+                "Festivos y tramos (uno por línea o separados por ;)",
+                "texto",
+                por_defecto="",
+                ayuda="Por ejemplo: 01/01/2027 Año Nuevo; "
+                "06/01/2027 Reyes; 01/08/2027..15/08/2027 Cierre de "
+                "agosto. Un tramo se expande a una fila por día.",
+            ),
+            _parametro(
+                "patron_turnos",
+                "Patrón de turnos que se repite",
+                "texto",
+                por_defecto="mañana, mañana, tarde, tarde, noche, noche, descanso, descanso",
+                ayuda="Solo en turnos: se repite desde la fecha de "
+                "inicio. «Descanso» no es laborable; el resto sí.",
+            ),
+            _parametro(
+                "minutos_turno",
+                "Minutos de turno",
+                "numero",
+                por_defecto=480,
+                ayuda="Solo en turnos: duración del turno para los "
+                "minutos planificados del día (tiempo de planta).",
+            ),
+            _parametro(
+                "minutos_descanso",
+                "Minutos de descanso dentro del turno",
+                "numero",
+                por_defecto=30,
+                ayuda="Se restan del turno: 480 − 30 = 450 minutos planificados por día trabajado.",
+            ),
+            _parametro(
+                "inicio_ejercicio",
+                "El ejercicio empieza el (día/mes)",
+                "texto",
+                por_defecto="01/07",
+                ayuda="Solo en ejercicio: por ejemplo 01/07 si tu ejercicio va de julio a junio.",
+            ),
+            _parametro(
+                "fuente",
+                "Fuente de las fechas",
+                "texto",
+                por_defecto="",
+                ayuda="De dónde salieron: «boletín de mi comunidad, "
+                "consultado en enero» o «hoja de la asesoría». Vacío "
+                "queda «sin fuente declarada» a la vista; nunca se "
+                "llama oficial a lo que no lo declara.",
+            ),
+            _parametro(
+                "version",
+                "Versión del calendario",
+                "texto",
+                por_defecto="1",
+                ayuda="Si corriges festivos, sube la versión: el "
+                "flujo guardado dice qué versión aplicó.",
+            ),
+        ],
+    ),
+    _accion(
+        "aplicar_calendario",
+        "Unir tablas",
+        "Aplicar un calendario",
+        "Cruza tus datos con una tabla de calendario (la de «Crear "
+        "un calendario» o la tuya importada en CSV o Excel con una "
+        "columna de fecha y, si las trae, nombre, tipo, es "
+        "laborable, periodo y ámbito) y marca cada fila: si es "
+        "laborable, el nombre y tipo del día y su periodo. Por "
+        "defecto marca y no quita nada; excluir los no laborables "
+        "es una opción y el aviso dice cuántas filas se excluyeron. "
+        "Una fecha fuera del calendario queda «sin comprobar», "
+        "nunca laborable por defecto, y el aviso cuenta los huecos "
+        "de cobertura. Si el calendario se contradice ese día "
+        "(dos capas o dos filas distintas), la fila sale marcada "
+        "«conflicto en el calendario» y no se elige en silencio. "
+        "Puedes desplazar la fecha al siguiente o anterior día "
+        "laborable en una columna nueva, con la original intacta, "
+        "y contar los días laborables entre dos fechas de la fila.",
+        "Vencimientos que caen en festivo, días laborables de unas "
+        "vacaciones o el periodo P1–P6 de cada hora de consumo.",
+        "🗓",
+        2,
+        [
+            _parametro(
+                "columna",
+                "Columna con la fecha en tus datos",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "texto"],
+                ayuda="La fecha que se comprueba contra el calendario.",
+            ),
+            _parametro(
+                "fecha_secundaria",
+                "Columna de fecha en el calendario",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "texto"],
+                opcional=True,
+                etiqueta_vacia="La que se llame «fecha»",
+                ayuda="Vacío: se usa la columna «fecha» del "
+                "calendario. Si tu calendario importado la llama "
+                "«día» o «festivo», elígela aquí.",
+            ),
+            _parametro(
+                "ambito",
+                "Aplicar solo el ámbito…",
+                "texto",
+                por_defecto="",
+                ayuda="Si el calendario lleva varias localidades o "
+                "centros en su columna «ámbito», escribe el tuyo. "
+                "Vacío: se aplican todos y una contradicción entre "
+                "ámbitos sale como conflicto.",
+            ),
+            _parametro(
+                "modo",
+                "Qué hacer con los días no laborables",
+                "seleccion",
+                opciones=_opciones(
+                    ("marcar", "marcarlos y conservar todas las filas"),
+                    ("excluir", "excluir las filas de días no laborables"),
+                ),
+                por_defecto="marcar",
+                ayuda="Marcar es lo seguro: excluir esconde "
+                "esperados. Lo sin comprobar nunca se excluye.",
+            ),
+            _parametro(
+                "desplazar",
+                "Si cae en no laborable, la fecha ajustada va…",
+                "seleccion",
+                opciones=_opciones(
+                    ("no", "sin desplazar"),
+                    ("siguiente", "al siguiente día laborable"),
+                    ("anterior", "al anterior día laborable"),
+                ),
+                por_defecto="no",
+                ayuda="Añade «fecha ajustada» sin tocar la original. "
+                "Si el calendario no llega a un laborable, queda "
+                "vacía y el aviso lo cuenta: nunca se inventa.",
+            ),
+            _parametro(
+                "columna_hasta",
+                "Contar días laborables hasta esta otra fecha",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "texto"],
+                opcional=True,
+                etiqueta_vacia="Sin conteo entre fechas",
+                ayuda="Por ejemplo vacaciones desde/hasta: añade "
+                "los días laborables entre ambas, contando los dos "
+                "extremos, y los días sin comprobar del rango.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2669,6 +2915,8 @@ _SUBGRUPOS: dict[str, str] = {
     "consumo_entre_lecturas": "Resumir",
     "repetir_por_cada": "Resumir",
     "convertir_unidades": "Crear columnas",
+    "crear_calendario": "Resumir",
+    "aplicar_calendario": "Tablas",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2974,6 +3222,30 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "lectura acumulada",
         "reinicio contador",
         "vuelta contador",
+    ),
+    "crear_calendario": (
+        "calendario",
+        "festivos",
+        "dias laborables",
+        "laborables",
+        "turnos",
+        "tarifario",
+        "periodo tarifario",
+        "p1",
+        "p6",
+        "escolar",
+        "trimestre escolar",
+        "ejercicio",
+        "crear calendario",
+    ),
+    "aplicar_calendario": (
+        "calendario",
+        "festivos",
+        "dias laborables",
+        "es laborable",
+        "aplicar calendario",
+        "periodo",
+        "desplazar vencimiento",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -10529,6 +10801,681 @@ def _consumo_entre_lecturas(parametros: dict, entradas: list[Tabla]) -> Resultad
     )
 
 
+_FECHA_EN_TEXTO = re.compile(r"^(\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})")
+
+
+def _fecha_parametro(parametros: dict, clave: str, papel: str) -> date:
+    """Fecha escrita en un parámetro, o error llano si falta o no vale."""
+    crudo = parametros.get(clave)
+    if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
+        raise ValueError(f"Escribe la fecha {papel} del calendario, por ejemplo 01/01/2027.")
+    try:
+        return _fecha_de_valor(crudo)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise ValueError(
+            f"La fecha {papel} «{crudo}» no es una fecha válida: escríbela como 01/01/2027."
+        ) from exc
+
+
+def _texto_parametro(parametros: dict, clave: str, por_defecto: str = "") -> str:
+    crudo = parametros.get(clave)
+    if crudo is None:
+        return por_defecto
+    if not isinstance(crudo, str):
+        raise ValueError(f"«{clave}» debe ser texto.")
+    return crudo.strip()
+
+
+def _festivos_declarados(texto: str) -> dict[date, list[tuple[str, str]]]:
+    """Festivos y tramos escritos por la persona, día a día.
+
+    Formato: entradas separadas por «;» o salto de línea, cada una
+    «fecha nombre» o «fecha..fecha nombre» para un tramo de cierre.
+    """
+    por_dia: dict[date, list[tuple[str, str]]] = {}
+    for entrada in re.split(r"[;\n]+", texto):
+        entrada = entrada.strip()
+        if not entrada:
+            continue
+        coincidencia = _FECHA_EN_TEXTO.match(entrada)
+        if coincidencia is None:
+            raise ValueError(
+                f"«{entrada}» no empieza por una fecha: escribe cada "
+                "festivo como «01/01/2027 Año Nuevo» y cada tramo "
+                "como «01/08/2027..15/08/2027 Cierre», separados por «;»."
+            )
+        try:
+            inicio = _fecha_de_valor(coincidencia.group(1))
+        except ValueError as exc:
+            raise ValueError(
+                f"«{coincidencia.group(1)}» en los festivos no es una fecha válida."
+            ) from exc
+        resto = entrada[coincidencia.end() :].strip()
+        fin = inicio
+        tipo = "festivo"
+        if resto.startswith(".."):
+            resto = resto[2:].strip()
+            coincidencia_fin = _FECHA_EN_TEXTO.match(resto)
+            if coincidencia_fin is None:
+                raise ValueError(
+                    f"El tramo «{entrada}» no dice hasta qué fecha llega: "
+                    "escríbelo como «01/08/2027..15/08/2027 Cierre»."
+                )
+            try:
+                fin = _fecha_de_valor(coincidencia_fin.group(1))
+            except ValueError as exc:
+                raise ValueError(
+                    f"«{coincidencia_fin.group(1)}» en el tramo no es una fecha válida."
+                ) from exc
+            resto = resto[coincidencia_fin.end() :].strip()
+            tipo = "cierre"
+            if fin < inicio:
+                raise ValueError(
+                    f"El tramo «{entrada}» termina antes de empezar: revisa las dos fechas."
+                )
+            if (fin - inicio).days > 366:
+                raise ValueError(
+                    f"El tramo «{entrada}» pasa de un año: divídelo o revisa las fechas."
+                )
+        nombre = resto or ("Cierre" if tipo == "cierre" else "Festivo")
+        dia = inicio
+        while dia <= fin:
+            por_dia.setdefault(dia, []).append((tipo, nombre))
+            dia += timedelta(days=1)
+    return por_dia
+
+
+def _crear_calendario(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Crear un calendario»: tabla visible con procedencia por fila.
+
+    Mecanismo genérico del híbrido: estructura de dominio como dato
+    (laboral, turnos, tarifario ilustrativo, escolar, ejercicio),
+    festivos y tramos de la persona, sin contenido oficial precargado.
+    """
+    estructura = estructura_por_clave(
+        _texto_parametro(parametros, "tipo_calendario", "laboral") or "laboral"
+    )
+    nombre = _texto_parametro(parametros, "nombre", "Mi calendario") or "Mi calendario"
+    ambito = _texto_parametro(parametros, "ambito")
+    desde = _fecha_parametro(parametros, "desde", "de inicio")
+    hasta = _fecha_parametro(parametros, "hasta", "de fin")
+    if hasta < desde:
+        raise ValueError(
+            f"El calendario termina el {hasta.strftime('%d/%m/%Y')} antes de "
+            f"empezar el {desde.strftime('%d/%m/%Y')}: revisa las fechas."
+        )
+    dias = (hasta - desde).days + 1
+    if estructura.clave == "tarifario" and dias > 366:
+        raise ValueError(
+            f"Un calendario tarifario de {dias} días serían {dias * 24} "
+            "filas por horas: crea un año cada vez (366 días como mucho)."
+        )
+    if dias > 1827:
+        raise ValueError(
+            f"Un calendario de {dias} días pasa de cinco años: crea uno "
+            "por año o por vigencia, como se revisan los festivos."
+        )
+    regla = _texto_parametro(parametros, "dias_laborables", "lunes_viernes")
+    laborables_semana: set[int] | None = {
+        "lunes_viernes": {0, 1, 2, 3, 4},
+        "lunes_sabado": {0, 1, 2, 3, 4, 5},
+        "todos": set(range(7)),
+        "sin_declarar": None,
+    }.get(regla, {0, 1, 2, 3, 4})
+    festivos = _festivos_declarados(_texto_parametro(parametros, "festivos"))
+    fuera = sum(1 for dia in festivos if dia < desde or dia > hasta)
+    patron = [
+        parte.strip()
+        for parte in _texto_parametro(
+            parametros,
+            "patron_turnos",
+            "mañana, mañana, tarde, tarde, noche, noche, descanso, descanso",
+        ).split(",")
+        if parte.strip()
+    ]
+    if estructura.clave == "turnos" and not patron:
+        raise ValueError(
+            "Escribe el patrón de turnos que se repite, por ejemplo "
+            "«mañana, mañana, tarde, tarde, noche, noche, descanso, descanso»."
+        )
+    minutos_turno = _numero_parametro(parametros, "minutos_turno", 480)
+    minutos_descanso = _numero_parametro(parametros, "minutos_descanso", 30)
+    if minutos_turno < 0 or minutos_descanso < 0 or minutos_descanso > minutos_turno:
+        raise ValueError(
+            "Los minutos de turno y descanso no encajan: el descanso no "
+            "puede pasar del turno ni ser negativo."
+        )
+    inicio_ejercicio = (7, 1)
+    if estructura.clave == "ejercicio":
+        crudo_inicio = _texto_parametro(parametros, "inicio_ejercicio", "01/07")
+        partes = crudo_inicio.split("/")
+        try:
+            dia_inicio, mes_inicio = int(partes[0]), int(partes[1])
+            date(2024, mes_inicio, dia_inicio)
+        except (ValueError, IndexError) as exc:
+            raise ValueError(
+                f"«{crudo_inicio}» no dice cuándo empieza el ejercicio: "
+                "escríbelo como día/mes, por ejemplo 01/07."
+            ) from exc
+        inicio_ejercicio = (mes_inicio, dia_inicio)
+    fuente = _texto_parametro(parametros, "fuente") or "sin fuente declarada"
+    version = _texto_parametro(parametros, "version", "1") or "1"
+    vigencia = f"{desde.strftime('%d/%m/%Y')} a {hasta.strftime('%d/%m/%Y')}"
+
+    columnas = (
+        Columna("fecha", "fecha"),
+        Columna("hora", "entero"),
+        Columna("día de la semana", "texto"),
+        Columna("nombre", "texto"),
+        Columna("tipo", "texto"),
+        Columna("ámbito", "texto"),
+        Columna("es laborable", "si_no"),
+        Columna("periodo", "texto"),
+        Columna("turno", "texto"),
+        Columna("minutos planificados", "entero"),
+        Columna("calendario", "texto"),
+        Columna("vigencia", "texto"),
+        Columna("fuente", "texto"),
+        Columna("versión", "texto"),
+        Columna("notas", "texto"),
+    )
+    filas: list[dict] = []
+    solapes = 0
+    dias_festivos = 0
+    for desplazamiento in range(dias):
+        dia = desde + timedelta(days=desplazamiento)
+        declarados = festivos.get(dia, [])
+        if len(declarados) > 1:
+            solapes += 1
+        if declarados:
+            dias_festivos += 1
+        turno = ""
+        minutos: int | None = None
+        periodo = ""
+        notas = ""
+        if estructura.clave == "turnos":
+            turno = patron[desplazamiento % len(patron)]
+            es_laborable: bool | None = turno.casefold() != "descanso"
+            minutos = minutos_turno - minutos_descanso if es_laborable else 0
+            tipo_dia = "descanso" if not es_laborable else "turno"
+        elif laborables_semana is None:
+            es_laborable = None
+            tipo_dia = "sin comprobar"
+        else:
+            es_laborable = dia.weekday() in laborables_semana
+            tipo_dia = "laborable" if es_laborable else "no laborable"
+        if estructura.clave == "escolar":
+            periodo = TRIMESTRE_ESCOLAR_POR_MES[dia.month]
+            notas = "Estructura escolar ilustrativa: ajusta los no lectivos a tu centro."
+        if estructura.clave == "ejercicio":
+            mes_inicio, dia_inicio = inicio_ejercicio
+            anno = dia.year if (dia.month, dia.day) >= (mes_inicio, dia_inicio) else dia.year - 1
+            meses = (dia.year - anno) * 12 + dia.month - mes_inicio
+            if dia.day < dia_inicio:
+                meses -= 1
+            periodo = f"ejercicio {anno}-{anno + 1} · trimestre {meses // 3 + 1}"
+        if declarados:
+            # Festivo o cierre manda sobre la regla semanal y el turno
+            # queda escrito: no se esconde ninguna de las dos cosas.
+            es_laborable = False
+            tipo_dia = declarados[0][0]
+            if estructura.clave == "turnos":
+                minutos = 0
+            if len(declarados) > 1:
+                notas = (
+                    "Solape en este día: "
+                    + " y ".join(f"{tipo} «{nombre_dia}»" for tipo, nombre_dia in declarados)
+                    + "."
+                )
+        base = {
+            "fecha": dia.isoformat(),
+            "día de la semana": DIAS_SEMANA[dia.weekday()],
+            "nombre": " + ".join(nombre_dia for _tipo, nombre_dia in declarados),
+            "tipo": tipo_dia,
+            "ámbito": ambito,
+            "es laborable": es_laborable,
+            "periodo": periodo,
+            "turno": turno,
+            "minutos planificados": minutos,
+            "calendario": nombre,
+            "vigencia": vigencia,
+            "fuente": fuente,
+            "versión": version,
+            "notas": notas,
+        }
+        if estructura.clave == "tarifario":
+            temporada = TEMPORADA_POR_MES[dia.month]
+            for hora in range(24):
+                fila = dict(base)
+                fila["hora"] = hora
+                fila["periodo"] = (
+                    PERIODO_FESTIVO
+                    if es_laborable is False
+                    else PERIODO_TARIFARIO[(temporada, FRANJA_POR_HORA[hora])]
+                )
+                fila["notas"] = (
+                    "Periodo ilustrativo, no normativo: sustituye esta "
+                    "estructura por la tabla de tu tarifa y zona."
+                )
+                filas.append(fila)
+        else:
+            fila = dict(base)
+            fila["hora"] = None
+            filas.append(fila)
+    avisos = [
+        f"Calendario «{nombre}» creado: {len(filas)} "
+        f"{'fila' if len(filas) == 1 else 'filas'} con vigencia {vigencia}"
+        + (f", ámbito {ambito}" if ambito else "")
+        + f", fuente: {fuente}, versión {version}. "
+        f"{dias_festivos} días con festivo o cierre declarado."
+    ]
+    if estructura.ilustrativa:
+        avisos.append(
+            f"«{estructura.nombre}» es una estructura ilustrativa, no "
+            "normativa: ajusta festivos, tramos y reglas a tu sitio "
+            "antes de usarla para decidir o facturar."
+        )
+    if fuente == "sin fuente declarada":
+        avisos.append(
+            "Sin fuente declarada: el calendario lo dice en cada fila. "
+            "Escribe de dónde salieron las fechas para poder defenderlo."
+        )
+    if solapes:
+        avisos.append(
+            f"{solapes} {'día con solape' if solapes == 1 else 'días con solape'} "
+            "de festivos o tramos: la fila lleva todos los nombres y la nota lo dice."
+        )
+    if fuera:
+        avisos.append(
+            f"{fuera} {'festivo o tramo' if fuera == 1 else 'festivos o tramos'} "
+            "fuera de la vigencia no han entrado en el calendario."
+        )
+    if laborables_semana is None and estructura.clave != "turnos":
+        avisos.append(
+            "Sin regla de días laborables declarada: cada día queda sin "
+            "comprobar salvo festivo o cierre; no se ha supuesto lunes a viernes."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+
+
+def _normalizar_nombre(texto: str) -> str:
+    return "".join(
+        caracter
+        for caracter in unicodedata.normalize("NFKD", texto.strip().casefold())
+        if not unicodedata.combining(caracter)
+    )
+
+
+def _columna_calendario(tabla: Tabla, *nombres: str) -> str | None:
+    buscados = {_normalizar_nombre(nombre) for nombre in nombres}
+    for columna in tabla.columnas:
+        if _normalizar_nombre(columna.nombre) in buscados:
+            return columna.nombre
+    return None
+
+
+def _laborable_de_calendario(fila: dict, columna: str | None, tipo: str) -> bool | None:
+    if columna is not None and not es_vacio(fila.get(columna)):
+        valor = fila[columna]
+        if isinstance(valor, bool):
+            return valor
+        texto = _normalizar_nombre(str(valor))
+        if texto in ("si", "true", "1", "laborable", "lectivo"):
+            return True
+        if texto in ("no", "false", "0", "no laborable", "festivo", "cierre"):
+            return False
+        return None
+    texto_tipo = _normalizar_nombre(tipo)
+    if texto_tipo in ("festivo", "cierre", "no laborable", "descanso", "no lectivo"):
+        return False
+    if texto_tipo in ("laborable", "lectivo", "turno"):
+        return True
+    return None
+
+
+def _aplicar_calendario(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Aplicar un calendario»: marcar, excluir, desplazar o contar.
+
+    El calendario puede ser el de «Crear un calendario» o uno
+    importado por la persona. Fecha fuera de cobertura = sin
+    comprobar; contradicción entre filas o capas = conflicto visible;
+    nunca se elige en silencio ni se supone laborable.
+    """
+    datos, calendario = entradas
+    columna = _columna_existente(
+        datos, parametros.get("columna"), "columna con la fecha en tus datos"
+    )
+    cruda_fecha_cal = parametros.get("fecha_secundaria")
+    if cruda_fecha_cal:
+        columna_fecha_cal = _columna_existente(
+            calendario, cruda_fecha_cal, "columna de fecha en el calendario"
+        ).nombre
+    else:
+        encontrada = _columna_calendario(calendario, "fecha", "día", "dia")
+        if encontrada is None:
+            raise ValueError(
+                "El calendario no tiene una columna «fecha»: elige cuál "
+                "de sus columnas es la fecha de cada día."
+            )
+        columna_fecha_cal = encontrada
+    col_nombre = _columna_calendario(calendario, "nombre")
+    col_tipo = _columna_calendario(calendario, "tipo")
+    col_laborable = _columna_calendario(calendario, "es laborable", "laborable")
+    col_periodo = _columna_calendario(calendario, "periodo", "período")
+    col_ambito = _columna_calendario(calendario, "ámbito", "ambito")
+    col_hora = _columna_calendario(calendario, "hora")
+    col_fuente = _columna_calendario(calendario, "fuente")
+    col_version = _columna_calendario(calendario, "versión", "version")
+    ambito = _texto_parametro(parametros, "ambito")
+    if ambito and col_ambito is None:
+        raise ValueError(
+            f"Has pedido el ámbito «{ambito}» pero el calendario no "
+            "tiene columna «ámbito» para distinguirlo."
+        )
+    modo = _texto_parametro(parametros, "modo", "marcar") or "marcar"
+    if modo not in ("marcar", "excluir"):
+        raise ValueError("Elige marcar los no laborables o excluirlos.")
+    desplazar = _texto_parametro(parametros, "desplazar", "no") or "no"
+    if desplazar not in ("no", "siguiente", "anterior"):
+        raise ValueError("Elige sin desplazar, al siguiente laborable o al anterior.")
+    cruda_hasta = parametros.get("columna_hasta")
+    columna_hasta = (
+        _columna_existente(datos, cruda_hasta, "columna de fecha final").nombre
+        if cruda_hasta
+        else None
+    )
+
+    # Índice del calendario: (fecha, hora o None) → entradas del día.
+    indice: dict[tuple[date, int | None], list[dict]] = {}
+    fechas_cal: list[date] = []
+    filas_cal_invalidas = 0
+    for fila in calendario.filas:
+        if ambito and _normalizar_nombre(str(fila.get(col_ambito) or "")) != _normalizar_nombre(
+            ambito
+        ):
+            continue
+        cruda = fila.get(columna_fecha_cal)
+        if es_vacio(cruda):
+            filas_cal_invalidas += 1
+            continue
+        try:
+            dia = _fecha_de_valor(cruda)
+        except ValueError:
+            filas_cal_invalidas += 1
+            continue
+        hora: int | None = None
+        if col_hora is not None and not es_vacio(fila.get(col_hora)):
+            try:
+                hora = int(float(str(fila[col_hora]).replace(",", ".")))
+            except ValueError:
+                filas_cal_invalidas += 1
+                continue
+        tipo = str(fila.get(col_tipo) or "") if col_tipo else ""
+        entrada = {
+            "laborable": _laborable_de_calendario(fila, col_laborable, tipo),
+            "nombre": str(fila.get(col_nombre) or "") if col_nombre else "",
+            "tipo": tipo,
+            "periodo": str(fila.get(col_periodo) or "") if col_periodo else "",
+            "fuente": str(fila.get(col_fuente) or "") if col_fuente else "",
+            "version": str(fila.get(col_version) or "") if col_version else "",
+        }
+        indice.setdefault((dia, hora), []).append(entrada)
+        fechas_cal.append(dia)
+
+    def estado_dia(dia: date, hora: int | None) -> tuple[str, dict | None]:
+        """laborable / no laborable / sin comprobar / conflicto + entrada."""
+        entradas_dia = indice.get((dia, hora))
+        if entradas_dia is None and hora is not None:
+            entradas_dia = indice.get((dia, None))
+        if not entradas_dia:
+            return "sin comprobar", None
+        firmas = {
+            (entrada["laborable"], entrada["tipo"], entrada["periodo"]) for entrada in entradas_dia
+        }
+        if len(firmas) > 1:
+            return "conflicto en el calendario", entradas_dia[0]
+        laborable = entradas_dia[0]["laborable"]
+        if laborable is True:
+            return "sí", entradas_dia[0]
+        if laborable is False:
+            return "no", entradas_dia[0]
+        return "sin comprobar", entradas_dia[0]
+
+    def laborable_en(dia: date) -> bool | None:
+        estados = {
+            estado_dia(dia, hora)[0] for (fecha_indice, hora) in indice if fecha_indice == dia
+        }
+        if estados == {"sí"}:
+            return True
+        if estados and estados <= {"no"}:
+            return False
+        return None
+
+    usados = set(datos.nombres())
+    nombre_laborable = _nombre_libre("es laborable", usados)
+    usados.add(nombre_laborable)
+    nombre_dia = _nombre_libre("nombre del día", usados)
+    usados.add(nombre_dia)
+    nombre_tipo = _nombre_libre("tipo de día", usados)
+    usados.add(nombre_tipo)
+    nombre_periodo = _nombre_libre("periodo", usados)
+    usados.add(nombre_periodo)
+    columnas = datos.columnas + (
+        Columna(nombre_laborable, "texto"),
+        Columna(nombre_dia, "texto"),
+        Columna(nombre_tipo, "texto"),
+        Columna(nombre_periodo, "texto"),
+    )
+    nombre_ajustada = ""
+    if desplazar != "no":
+        nombre_ajustada = _nombre_libre("fecha ajustada", usados)
+        usados.add(nombre_ajustada)
+        columnas += (Columna(nombre_ajustada, "fecha"),)
+    nombre_conteo = nombre_sin = ""
+    if columna_hasta:
+        nombre_conteo = _nombre_libre("días laborables", usados)
+        usados.add(nombre_conteo)
+        nombre_sin = _nombre_libre("días sin comprobar", usados)
+        columnas += (Columna(nombre_conteo, "entero"), Columna(nombre_sin, "entero"))
+
+    filas: list[dict] = []
+    errores: list[tuple[int, FilaError]] = []
+    conteos = {
+        "sí": 0,
+        "no": 0,
+        "sin comprobar": 0,
+        "conflicto en el calendario": 0,
+        "sin fecha": 0,
+    }
+    excluidas = 0
+    sin_ajuste = 0
+    for numero, fila in enumerate(datos.filas, start=1):
+        crudo = fila.get(columna.nombre)
+        nueva = dict(fila)
+        if es_vacio(crudo):
+            conteos["sin fecha"] += 1
+            nueva[nombre_laborable] = "sin fecha"
+            nueva[nombre_dia] = nueva[nombre_tipo] = nueva[nombre_periodo] = ""
+            if nombre_ajustada:
+                nueva[nombre_ajustada] = None
+            if columna_hasta:
+                nueva[nombre_conteo] = nueva[nombre_sin] = None
+            filas.append(nueva)
+            continue
+        try:
+            momento, con_hora = _momento_de_valor(crudo)
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (columna.nombre,),
+                        f"«{crudo}» en «{columna.nombre}» no es una fecha "
+                        "válida y no se puede comprobar contra el calendario.",
+                    ),
+                )
+            )
+            continue
+        dia = momento.date() if isinstance(momento, datetime) else momento
+        hora = momento.hour if con_hora and isinstance(momento, datetime) else None
+        estado, entrada = estado_dia(dia, hora)
+        conteos[estado] += 1
+        if modo == "excluir" and estado == "no":
+            excluidas += 1
+            continue
+        nueva[nombre_laborable] = estado
+        nueva[nombre_dia] = entrada["nombre"] if entrada else ""
+        nueva[nombre_tipo] = entrada["tipo"] if entrada else ""
+        nueva[nombre_periodo] = entrada["periodo"] if entrada else ""
+        if nombre_ajustada:
+            ajustada: date | None = dia if estado == "sí" else None
+            if estado == "no" and fechas_cal:
+                paso = timedelta(days=1 if desplazar == "siguiente" else -1)
+                candidato = dia + paso
+                limite = max(fechas_cal) if desplazar == "siguiente" else min(fechas_cal)
+                while (candidato - limite).days * paso.days <= 0:
+                    if laborable_en(candidato) is True:
+                        ajustada = candidato
+                        break
+                    candidato += paso
+            if ajustada is None and estado in ("no", "sin comprobar", "conflicto en el calendario"):
+                sin_ajuste += 1
+            nueva[nombre_ajustada] = ajustada.isoformat() if ajustada else None
+        if columna_hasta:
+            crudo_hasta = fila.get(columna_hasta)
+            if es_vacio(crudo_hasta):
+                nueva[nombre_conteo] = nueva[nombre_sin] = None
+            else:
+                try:
+                    hasta = _fecha_de_valor(crudo_hasta)
+                except ValueError:
+                    errores.append(
+                        (
+                            numero,
+                            FilaError(
+                                dict(fila),
+                                (columna_hasta,),
+                                f"«{crudo_hasta}» en «{columna_hasta}» no es "
+                                "una fecha válida para contar días laborables.",
+                            ),
+                        )
+                    )
+                    continue
+                if hasta < dia:
+                    errores.append(
+                        (
+                            numero,
+                            FilaError(
+                                dict(fila),
+                                (columna_hasta,),
+                                "La fecha final va antes que la inicial: no "
+                                "se cuentan días laborables hacia atrás.",
+                            ),
+                        )
+                    )
+                    continue
+                if (hasta - dia).days > 3660:
+                    errores.append(
+                        (
+                            numero,
+                            FilaError(
+                                dict(fila),
+                                (columna_hasta,),
+                                "El rango pasa de diez años: divídelo para "
+                                "contar los días laborables.",
+                            ),
+                        )
+                    )
+                    continue
+                laborables = sin_comprobar = 0
+                cursor = dia
+                while cursor <= hasta:
+                    es = laborable_en(cursor)
+                    if es is True:
+                        laborables += 1
+                    elif es is None:
+                        sin_comprobar += 1
+                    cursor += timedelta(days=1)
+                nueva[nombre_conteo] = laborables
+                nueva[nombre_sin] = sin_comprobar
+        filas.append(nueva)
+
+    cobertura = (
+        f"del {min(fechas_cal).strftime('%d/%m/%Y')} al {max(fechas_cal).strftime('%d/%m/%Y')}"
+        if fechas_cal
+        else "sin fechas válidas"
+    )
+    fuentes = sorted(
+        {
+            entrada["fuente"]
+            for entradas_dia in indice.values()
+            for entrada in entradas_dia
+            if entrada["fuente"]
+        }
+    )
+    versiones = sorted(
+        {
+            entrada["version"]
+            for entradas_dia in indice.values()
+            for entrada in entradas_dia
+            if entrada["version"]
+        }
+    )
+    detalle = ", ".join(
+        f"{conteos[estado]} {etiqueta}"
+        for estado, etiqueta in (
+            ("sí", "laborables"),
+            ("no", "no laborables"),
+            ("sin comprobar", "sin comprobar"),
+            ("conflicto en el calendario", "en conflicto"),
+            ("sin fecha", "sin fecha"),
+        )
+        if conteos[estado]
+    )
+    avisos = [
+        f"Calendario aplicado (cobertura {cobertura}"
+        + (f", ámbito {ambito}" if ambito else "")
+        + (f", fuente: {', '.join(fuentes)}" if fuentes else "")
+        + (f", versión {', '.join(versiones)}" if versiones else "")
+        + f"): {detalle or 'sin filas'}, de {len(datos.filas)} filas."
+    ]
+    if conteos["sin comprobar"]:
+        avisos.append(
+            f"{conteos['sin comprobar']} fechas quedan sin comprobar: el "
+            "calendario no las cubre o no dice si son laborables, y no se "
+            "han supuesto laborables."
+        )
+    if conteos["conflicto en el calendario"]:
+        avisos.append(
+            f"{conteos['conflicto en el calendario']} fechas con conflicto "
+            "en el calendario: dos filas o capas se contradicen ese día y "
+            "no se ha elegido ninguna en silencio."
+        )
+    if excluidas:
+        avisos.append(
+            f"{excluidas} {'fila excluida' if excluidas == 1 else 'filas excluidas'} "
+            "por caer en día no laborable; lo sin comprobar se ha conservado."
+        )
+    if sin_ajuste:
+        avisos.append(
+            f"{sin_ajuste} fechas sin fecha ajustada: el calendario no "
+            "llega a un día laborable en esa dirección o el día no se "
+            "pudo comprobar."
+        )
+    if filas_cal_invalidas:
+        avisos.append(
+            f"{filas_cal_invalidas} filas del calendario con fecha u hora "
+            "no válida no se han aplicado."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+        descartadas=excluidas,
+    )
+
+
 def _repetir_por_cada(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     """La caja no es una acción suelta: la ejecuta el motor del flujo."""
     raise ValueError(
@@ -10601,6 +11548,8 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "convertir_unidades": _convertir_unidades,
     "vencimientos_caducidades": _vencimientos_caducidades,
     "consumo_entre_lecturas": _consumo_entre_lecturas,
+    "crear_calendario": _crear_calendario,
+    "aplicar_calendario": _aplicar_calendario,
 }
 
 

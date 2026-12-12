@@ -259,13 +259,13 @@ def test_catalogo_40_acciones_en_3_grupos():
         "Operaciones",
     ]
     acciones = [a for grupo in menu for a in grupo["acciones"]]
-    assert [len(grupo["acciones"]) for grupo in menu] == [13, 8, 27]
-    assert len(acciones) == 48
+    assert [len(grupo["acciones"]) for grupo in menu] == [13, 9, 28]
+    assert len(acciones) == 50
     for accion in acciones:
         assert accion["descripcion"]
         assert accion["ejemplo"]
     for accion in acciones:
-        assert accion["num_entradas"] in (1, 2)
+        assert accion["num_entradas"] in (0, 1, 2)
         for parametro in accion["parametros"]:
             assert parametro["tipo"] in (
                 "columna",
