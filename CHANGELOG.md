@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.6] - 2026-12-12
+
+### Añadido
+
+- **«Comprobar calidad» en «Limpiar»: varias reglas a la vez con
+  motivo.** Hueco de la segunda ronda de entornos: no había reglas de
+  calidad con motivo ni validación de formatos en conjunto. Cada
+  regla va en su columna —que no esté vacía, que esté en un rango de
+  número o fecha, que sea uno de los valores permitidos, que cumpla
+  un patrón o que sea un NIF, NIE, CIF, IBAN, correo, teléfono
+  (español o internacional con prefijo) o código postal válido, con
+  su letra o dígito de control real cuando lo tiene—. Las filas que
+  incumplen van a la salida de error con el motivo de cada regla que
+  fallan, o quedan marcadas con su motivo en una columna nueva; el
+  aviso resume cuántas incumplen cada regla. Una celda vacía solo
+  incumple la regla de obligatoria. La comprobación es de formato y
+  control, sin consultar ningún registro oficial. El menú pasa de
+  35 a 36 pasos.
+
 ## [0.10.5] - 2026-12-12
 
 ### Añadido

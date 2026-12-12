@@ -234,7 +234,7 @@ _OPCIONES_OPERADOR = _opciones(
 
 
 _CATALOGO: tuple[dict, ...] = (
-    # --- Limpiar (12) ---
+    # --- Limpiar (13) ---
     _accion(
         "filtrar",
         "Limpiar",
@@ -542,7 +542,55 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
-    # --- Unir tablas (4) ---
+    _accion(
+        "comprobar_calidad",
+        "Limpiar",
+        "Comprobar calidad",
+        "Comprueba varias reglas de calidad a la vez, cada una en su "
+        "columna: que no esté vacía, que esté en un rango, que sea uno "
+        "de los valores permitidos, que cumpla un patrón o que sea un "
+        "NIF, NIE, CIF, IBAN, correo o teléfono válido, con su letra o "
+        "dígito de control cuando lo tiene. Nunca borra en silencio: "
+        "las filas buenas siguen y las que incumplen van a la salida de "
+        "error con el motivo de cada regla, o quedan marcadas con su "
+        "motivo en una columna nueva. Una celda vacía solo incumple la "
+        "regla de obligatoria; las demás no la juzgan. La comprobación "
+        "es por el formato y el control, sin consultar ningún registro "
+        "oficial: un NIF válido puede no existir.",
+        "El NIF es obligatorio y válido, el importe está entre 0 y "
+        "10.000 y el estado es «pendiente» o «pagada»: lo que no, a la "
+        "salida de error con su motivo.",
+        "☑",
+        1,
+        [
+            _parametro(
+                "reglas_calidad",
+                "Reglas de calidad",
+                "reglas_calidad",
+                ayuda="Una regla por fila: columna, qué debe cumplir y, "
+                "cuando toca, el valor. En la lista de valores sepáralos "
+                "con «;».",
+            ),
+            _parametro(
+                "modo",
+                "Qué hacer con las filas que incumplen",
+                "seleccion",
+                opciones=_opciones(
+                    ("error", "mandarlas a la salida de error con su motivo"),
+                    ("marcar", "marcarlas con su motivo en una columna nueva"),
+                ),
+                por_defecto="error",
+            ),
+            _parametro(
+                "nueva_columna",
+                "Nombre de la columna de motivo",
+                "texto",
+                por_defecto="",
+                ayuda="Solo al marcar. Vacío: «motivo de calidad».",
+            ),
+        ],
+    ),
+    # --- Unir tablas (6) ---
     _accion(
         "unir_tablas",
         "Unir tablas",
@@ -1534,6 +1582,7 @@ _SUBGRUPOS: dict[str, str] = {
     "cambiar_tipo": "Valores",
     "rellenar_vacios": "Valores",
     "comprobar_datos": "Valores",
+    "comprobar_calidad": "Valores",
     "recortar_espacios": "Texto",
     "buscar_reemplazar": "Texto",
     "mayusculas": "Texto",
@@ -1622,6 +1671,19 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "codigo postal",
         "validar",
         "comprobar",
+    ),
+    "comprobar_calidad": (
+        "calidad",
+        "reglas de calidad",
+        "obligatorio",
+        "rango",
+        "valores permitidos",
+        "patron",
+        "formato",
+        "motivo",
+        "validar",
+        "nif",
+        "iban",
     ),
     "unir_tablas": (
         "cruzar",
@@ -5262,11 +5324,9 @@ def _columna_por_ejemplos(parametros: dict, entradas: list[Tabla]) -> ResultadoA
 _LETRAS_DNI = "TRWAGMYFPDXBNJZSQVHLCKE"
 
 
-def _es_nif(texto: str) -> bool:
-    """NIF válido: DNI (8 cifras y letra) o de empresa (letra, 7 cifras y control)."""
+def _es_cif(texto: str) -> bool:
+    """CIF válido: letra de entidad, 7 cifras y carácter de control."""
     limpio = re.sub(r"[\s-]", "", texto).upper()
-    if re.fullmatch(r"\d{8}[A-Z]", limpio):
-        return limpio[8] == _LETRAS_DNI[int(limpio[:8]) % 23]
     if re.fullmatch(r"[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-Z]", limpio):
         digitos = limpio[1:8]
         suma = sum(int(digitos[i]) for i in (1, 3, 5))
@@ -5282,6 +5342,14 @@ def _es_nif(texto: str) -> bool:
             return limpio[8] == str(control)
         return limpio[8] in (str(control), letra_control)
     return False
+
+
+def _es_nif(texto: str) -> bool:
+    """NIF válido: DNI (8 cifras y letra) o de empresa (el CIF)."""
+    limpio = re.sub(r"[\s-]", "", texto).upper()
+    if re.fullmatch(r"\d{8}[A-Z]", limpio):
+        return limpio[8] == _LETRAS_DNI[int(limpio[:8]) % 23]
+    return _es_cif(texto)
 
 
 def _es_nie(texto: str) -> bool:
@@ -5410,6 +5478,277 @@ def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
         errores_previos=tuple(errores),
         avisos=tuple(avisos),
         excluir_columnas=(columna.nombre,),
+    )
+
+
+def _es_telefono_amplio(texto: str) -> bool:
+    """Teléfono español o internacional con prefijo de país.
+
+    Sin prefijo manda la regla española de «Comprobar datos» (9 cifras
+    empezando por 6, 7, 8 o 9). Con «+» o «00» se acepta la forma
+    internacional habitual: prefijo de país y número, de 7 a 15 cifras
+    en total y sin empezar por cero. Es una comprobación de forma, no
+    de que el número exista.
+    """
+    limpio = re.sub(r"[\s.()-]", "", texto.strip())
+    if limpio.startswith("+"):
+        return re.fullmatch(r"\+[1-9]\d{6,14}", limpio) is not None
+    if limpio.startswith("00"):
+        return re.fullmatch(r"00[1-9]\d{6,14}", limpio) is not None
+    return _es_telefono(texto)
+
+
+# Formatos de «Comprobar calidad»: etiqueta llana y comprobación real.
+_FORMATOS_CALIDAD = {
+    "nif": ("un NIF válido", _es_nif),
+    "nie": ("un NIE válido", _es_nie),
+    "cif": ("un CIF válido", _es_cif),
+    "iban": ("un IBAN válido", _es_iban),
+    "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
+    "telefono": ("un teléfono válido", _es_telefono_amplio),
+    "codigo_postal": ("un código postal válido", _es_codigo_postal),
+}
+
+_REGLAS_CALIDAD = ("obligatorio", "rango", "lista", "patron", *_FORMATOS_CALIDAD)
+
+
+def _valor_rango(columna: Columna, crudo: object, papel: str) -> object:
+    """Límite de rango convertido al tipo de la columna, o error llano."""
+    if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
+        return None
+    try:
+        convertido = convertir(crudo, columna.tipo)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"El {papel} del rango de «{columna.nombre}» no es "
+            f"{nombre_visible_tipo(columna.tipo)}: escribe un valor de ese tipo."
+        ) from None
+    if isinstance(convertido, int | float) and not isinstance(convertido, bool):
+        return Decimal(str(convertido))
+    return convertido
+
+
+def _comparable_rango(columna: Columna, valor: object) -> object:
+    """Valor de la fila comparable con los límites, o ``None`` si no encaja."""
+    try:
+        convertido = convertir(valor, columna.tipo)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        return None
+    if isinstance(convertido, int | float) and not isinstance(convertido, bool):
+        return Decimal(str(convertido))
+    return convertido
+
+
+def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
+    """Valida una regla de calidad antes de tocar ninguna fila (lote atómico)."""
+    if not isinstance(cruda, dict):
+        raise ValueError(f"La regla de calidad {indice + 1} no está bien escrita.")
+    columna = _columna_existente(tabla, cruda.get("columna"), "columna de la regla")
+    regla = cruda.get("regla") or ""
+    if regla not in _REGLAS_CALIDAD:
+        raise ValueError(
+            f"En la regla de «{columna.nombre}» elige qué debe cumplir: "
+            "que no esté vacía, un rango, uno de los valores permitidos, "
+            "un patrón o un formato (NIF, NIE, CIF, IBAN, correo, "
+            "teléfono o código postal)."
+        )
+    preparada: dict = {
+        "columna": columna,
+        "regla": regla,
+        "motivo": str(cruda.get("motivo") or "").strip(),
+    }
+    if regla == "rango":
+        if columna.tipo not in ("entero", "numero", "porcentaje", "fecha", "fecha_hora", "hora"):
+            raise ValueError(
+                f"El rango de «{columna.nombre}» solo vale en columnas de "
+                "número o de fecha; para texto usa la lista de valores o "
+                "el patrón."
+            )
+        minimo = _valor_rango(columna, cruda.get("valor"), "mínimo")
+        maximo = _valor_rango(columna, cruda.get("valor2"), "máximo")
+        if minimo is None and maximo is None:
+            raise ValueError(
+                f"En el rango de «{columna.nombre}» escribe el mínimo, el máximo o los dos."
+            )
+        if minimo is not None and maximo is not None and minimo > maximo:  # type: ignore[operator]
+            raise ValueError(
+                f"En el rango de «{columna.nombre}» el mínimo es mayor que el máximo: revísalos."
+            )
+        preparada.update(minimo=minimo, maximo=maximo)
+    elif regla == "lista":
+        crudo = cruda.get("valor")
+        if isinstance(crudo, list | tuple):
+            valores = [str(v).strip() for v in crudo if str(v).strip()]
+        else:
+            valores = [
+                parte.strip() for parte in re.split(r"[;\n]", str(crudo or "")) if parte.strip()
+            ]
+        if not valores:
+            raise ValueError(
+                f"En la lista de «{columna.nombre}» escribe los valores "
+                "permitidos separados con «;»."
+            )
+        preparada["valores"] = valores
+    elif regla == "patron":
+        patron = str(cruda.get("valor") or "").strip()
+        if not patron:
+            raise ValueError(f"En el patrón de «{columna.nombre}» escribe el patrón.")
+        if len(patron) > 200:
+            raise ValueError(
+                f"El patrón de «{columna.nombre}» es demasiado largo: "
+                "déjalo en 200 caracteres o menos."
+            )
+        try:
+            preparada["patron"] = re.compile(patron)
+        except re.error:
+            raise ValueError(
+                f"El patrón de «{columna.nombre}» no se entiende: revísalo, "
+                "por ejemplo «\\d{5}» para cinco cifras."
+            ) from None
+        preparada["patron_texto"] = patron
+    return preparada
+
+
+def _incumple_calidad(regla: dict, valor: object) -> str | None:
+    """Motivo llano si el valor incumple la regla; ``None`` si cumple.
+
+    Una celda vacía solo incumple «obligatorio»: las demás reglas no la
+    juzgan, para que «si viene, que venga bien» se pueda decir sin
+    obligar a que venga.
+    """
+    columna: Columna = regla["columna"]
+    nombre = columna.nombre
+    if es_vacio(valor):
+        if regla["regla"] == "obligatorio":
+            return f"«{nombre}» está vacía y es obligatoria."
+        return None
+    if regla["regla"] == "obligatorio":
+        return None
+    if regla["regla"] in _FORMATOS_CALIDAD:
+        descripcion, es_valido = _FORMATOS_CALIDAD[regla["regla"]]
+        if es_valido(str(valor)):
+            return None
+        return f"«{nombre}» vale «{valor}» y no es {descripcion}."
+    if regla["regla"] == "lista":
+        texto = str(valor).strip().casefold()
+        if any(texto == permitido.casefold() for permitido in regla["valores"]):
+            return None
+        permitidos = ", ".join(f"«{v}»" for v in regla["valores"])
+        return f"«{nombre}» vale «{valor}» y debe ser uno de estos valores: {permitidos}."
+    if regla["regla"] == "patron":
+        if regla["patron"].fullmatch(str(valor).strip()):
+            return None
+        return f"«{nombre}» vale «{valor}» y no cumple el patrón «{regla['patron_texto']}»."
+    # Rango: un valor que ni siquiera es del tipo no puede estar dentro.
+    comparable = _comparable_rango(columna, valor)
+    minimo, maximo = regla["minimo"], regla["maximo"]
+    if comparable is None:
+        return (
+            f"«{nombre}» vale «{valor}» y no es "
+            f"{nombre_visible_tipo(columna.tipo)}, así que no puede estar "
+            "en el rango."
+        )
+    if minimo is not None and comparable < minimo:  # type: ignore[operator]
+        return f"«{nombre}» vale «{valor}» y debe ser como mínimo {minimo}."
+    if maximo is not None and comparable > maximo:  # type: ignore[operator]
+        return f"«{nombre}» vale «{valor}» y debe ser como máximo {maximo}."
+    return None
+
+
+def _etiqueta_regla_calidad(regla: dict) -> str:
+    """Nombre llano de una regla para el resumen de conteos."""
+    nombre = regla["columna"].nombre
+    if regla["regla"] == "obligatorio":
+        return f"«{nombre}» obligatoria"
+    if regla["regla"] == "rango":
+        return f"«{nombre}» en rango"
+    if regla["regla"] == "lista":
+        return f"«{nombre}» en la lista"
+    if regla["regla"] == "patron":
+        return f"«{nombre}» con patrón"
+    return f"«{nombre}» {_FORMATOS_CALIDAD[regla['regla']][0]}"
+
+
+def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Comprobar calidad»: varias reglas, motivo por fila y por regla.
+
+    Las filas que incumplen van a la salida de error con todos sus
+    motivos juntos (o quedan marcadas con ellos, según el modo); las
+    buenas siguen. Nada se borra en silencio y el aviso resume cuántas
+    filas incumplen cada regla.
+    """
+    tabla = entradas[0]
+    crudas = parametros.get("reglas_calidad")
+    if not isinstance(crudas, list | tuple) or not crudas:
+        raise ValueError("Añade al menos una regla de calidad.")
+    # Lote atómico: todas las reglas validadas antes de juzgar filas.
+    reglas = [_preparar_regla_calidad(tabla, cruda, i) for i, cruda in enumerate(crudas)]
+    modo = parametros.get("modo") or "error"
+    if modo not in ("error", "marcar"):
+        raise ValueError(
+            "Elige qué hacer con las filas que incumplen: mandarlas a la "
+            "salida de error con su motivo o marcarlas con su motivo."
+        )
+    nombre_motivo = None
+    columnas = tabla.columnas
+    if modo == "marcar":
+        crudo = parametros.get("nueva_columna")
+        nombre_motivo = _nombre_nueva_columna(
+            tabla,
+            crudo.strip() if isinstance(crudo, str) and crudo.strip() else "motivo de calidad",
+            "columna de motivo",
+        )
+        columnas = tabla.columnas + (Columna(nombre_motivo, "texto"),)
+    filas: list[dict] = []
+    errores: list[FilaError] = []
+    conteos = [0] * len(reglas)
+    con_problemas = 0
+    for fila in tabla.filas:
+        motivos: list[str] = []
+        malas: list[str] = []
+        for indice, regla in enumerate(reglas):
+            motivo = _incumple_calidad(regla, fila.get(regla["columna"].nombre))
+            if motivo is None:
+                continue
+            conteos[indice] += 1
+            if regla["motivo"]:
+                motivo = f"{regla['motivo']} ({motivo})"
+            motivos.append(motivo)
+            if regla["columna"].nombre not in malas:
+                malas.append(regla["columna"].nombre)
+        nueva = dict(fila)
+        if motivos:
+            con_problemas += 1
+            if nombre_motivo is not None:
+                nueva[nombre_motivo] = " ".join(motivos)
+                filas.append(nueva)
+            else:
+                errores.append(FilaError(nueva, tuple(malas), " ".join(motivos)))
+        else:
+            if nombre_motivo is not None:
+                nueva[nombre_motivo] = None
+            filas.append(nueva)
+    total = len(tabla.filas)
+    buenas = total - con_problemas
+    avisos = [
+        f"Calidad: {buenas} {'fila buena' if buenas == 1 else 'filas buenas'} "
+        f"y {con_problemas} con problemas de {total}."
+    ]
+    detalle = [
+        f"{_etiqueta_regla_calidad(regla)}: {conteos[indice]}"
+        for indice, regla in enumerate(reglas)
+        if conteos[indice]
+    ]
+    if detalle:
+        avisos.append("Por regla: " + "; ".join(detalle) + ".")
+    # Las columnas juzgadas no apartan por su tipo por la puerta de
+    # atrás: ya las ha juzgado este paso, con su motivo.
+    juzgadas = tuple({regla["columna"].nombre for regla in reglas})
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(errores),
+        avisos=tuple(avisos),
+        excluir_columnas=juzgadas,
     )
 
 
@@ -5972,6 +6311,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "unir_columnas": _unir_columnas,
     "columna_por_ejemplos": _columna_por_ejemplos,
     "comprobar_datos": _comprobar_datos,
+    "comprobar_calidad": _comprobar_calidad,
     "columna_segun_condicion": _columna_segun_condicion,
     "columna_valor_fijo": _columna_valor_fijo,
     "parte_texto": _parte_texto,

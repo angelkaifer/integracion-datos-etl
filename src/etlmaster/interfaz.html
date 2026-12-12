@@ -863,9 +863,9 @@ fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
 .fila-editor{display:grid;gap:.5rem;align-items:end;
   padding:.6rem 0;border-bottom:1px solid var(--linea)}
 .fila-editor:last-of-type{border-bottom:0}
-.fila-condicion{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fila-condicion,.fila-calidad{grid-template-columns:repeat(2,minmax(0,1fr))}
 .fila-editor .subcampo{min-width:0}
-.fila-condicion .boton-icono-editor{justify-self:start}
+.fila-condicion .boton-icono-editor,.fila-calidad .boton-icono-editor{justify-self:start}
 .fila-clave{grid-template-columns:1fr minmax(150px,auto) 1fr auto}
 .fila-orden-param{grid-template-columns:1fr minmax(170px,auto) auto auto auto}
 .fila-editor .subcampo label{display:block;font-weight:600;
@@ -4493,7 +4493,8 @@ function parametrosPorDefecto(accion) {
   for (const parametro of accion.parametros || []) {
     if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
     else if (["columnas", "asignaciones", "seleccion_columnas", "ejemplos",
-      "condiciones", "reglas", "claves", "orden", "origenes"].includes(parametro.tipo))
+      "condiciones", "reglas", "claves", "orden", "origenes",
+      "reglas_calidad"].includes(parametro.tipo))
       parametros[parametro.clave] = [];
     else if (parametro.tipo === "si_no") parametros[parametro.clave] = false;
     else if (parametro.tipo === "seleccion" && parametro.opciones &&
@@ -5863,7 +5864,8 @@ async function columnasDeEntrada(nodo) {
 const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
 /* ---------- Diálogo de paso (fase 6): previa, editores y errores ---------- */
-const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden"];
+const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden",
+  "reglas_calidad"];
 const COMPARAR_CON = [
   ["valor", "un valor que escribo"],
   ["columna", "otra columna"],
@@ -6013,6 +6015,59 @@ function filaOrdenHtml(parametro, indice, orden, total) {
     'data-quitar-fila="' + indice + '" aria-label="Quitar ' +
     escapar(orden.columna || "esta columna") + ' del orden">×</button></div>';
 }
+const REGLAS_CALIDAD = [
+  ["obligatorio", "no puede estar vacía"],
+  ["rango", "está en un rango"],
+  ["lista", "es uno de los valores permitidos"],
+  ["patron", "cumple un patrón"],
+  ["nif", "es un NIF válido"],
+  ["nie", "es un NIE válido"],
+  ["cif", "es un CIF válido"],
+  ["iban", "es un IBAN válido"],
+  ["correo", "es un correo válido"],
+  ["telefono", "es un teléfono válido"],
+  ["codigo_postal", "es un código postal válido"],
+];
+function filaCalidadHtml(parametro, indice, regla) {
+  const idBase = "param-" + parametro.clave + "-" + indice;
+  const tipo = regla.regla || "obligatorio";
+  const conValor = ["lista", "patron"].includes(tipo);
+  const esRango = tipo === "rango";
+  const etiquetaValor = tipo === "lista"
+    ? "Valores permitidos (separados con ;)" : "Patrón";
+  return '<div class="fila-editor fila-calidad" data-fila-editor="' +
+    indice + '">' +
+    '<div class="subcampo"><label for="' + idBase + '-columna">Columna</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, regla.columna) +
+    '</div><div class="subcampo"><label for="' + idBase +
+    '-regla">Debe cumplir</label><select id="' + idBase +
+    '-regla" data-calidad-regla>' +
+    REGLAS_CALIDAD.map(([valor, etiqueta]) =>
+      '<option value="' + valor + '"' +
+      (valor === tipo ? " selected" : "") + ">" + etiqueta +
+      "</option>").join("") + "</select></div>" +
+    '<div class="subcampo" data-calidad-valor-envoltura' +
+    (conValor ? "" : " hidden") + '><label for="' + idBase + '-valor">' +
+    etiquetaValor + '</label><input type="text" id="' + idBase +
+    '-valor" data-calidad-valor value="' +
+    escapar(regla.valor === undefined || regla.valor === null
+      ? "" : regla.valor) + '"></div>' +
+    '<div class="subcampo" data-calidad-min-envoltura' +
+    (esRango ? "" : " hidden") + '><label for="' + idBase +
+    '-min">Como mínimo</label><input type="text" id="' + idBase +
+    '-min" data-calidad-valor value="' +
+    escapar(regla.valor === undefined || regla.valor === null
+      ? "" : regla.valor) + '"></div>' +
+    '<div class="subcampo" data-calidad-max-envoltura' +
+    (esRango ? "" : " hidden") + '><label for="' + idBase +
+    '-max">Como máximo</label><input type="text" id="' + idBase +
+    '-max" data-calidad-valor2 value="' +
+    escapar(regla.valor2 === undefined || regla.valor2 === null
+      ? "" : regla.valor2) + '"></div>' +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar la regla ' +
+    (indice + 1) + '">×</button></div>';
+}
 const FILA_VACIA_EDITOR = {
   condiciones: () => ({ columna: "", operador: "igual", valor: "",
     comparar_con: "valor", columna_comparar: "" }),
@@ -6020,12 +6075,15 @@ const FILA_VACIA_EDITOR = {
     comparar_con: "valor", columna_comparar: "", resultado: "" }),
   claves: () => ({ principal: "", operador: "igual", secundaria: "" }),
   orden: () => ({ columna: "", direccion: "ascendente" }),
+  reglas_calidad: () => ({ columna: "", regla: "obligatorio", valor: "",
+    valor2: "", motivo: "" }),
 };
 const TEXTO_ANADIR_EDITOR = {
   condiciones: "＋ Añadir otra condición",
   reglas: "＋ Añadir otra regla",
   claves: "＋ Añadir otra condición",
   orden: "＋ Añadir otra columna al orden",
+  reglas_calidad: "＋ Añadir otra regla de calidad",
 };
 /* ¿El esquema trae fila de defecto para las reglas? Puede venir como
    campo del parámetro («defecto» / «resultado_defecto») o como regla
@@ -6060,6 +6118,8 @@ function filasEditorHtml(parametro, valor) {
       return tarjetaReglaHtml(parametro, indice, fila || {}, filas.length);
     if (parametro.tipo === "claves")
       return filaClaveHtml(parametro, indice, fila || {});
+    if (parametro.tipo === "reglas_calidad")
+      return filaCalidadHtml(parametro, indice, fila || {});
     return filaOrdenHtml(parametro, indice, fila || {}, filas.length);
   }).join("");
   if (parametro.tipo === "reglas" && defecto !== null) {
@@ -6110,6 +6170,17 @@ function leerEditorLista(clave, tipo) {
         secundaria: controles[1].value.trim() };
     }).filter((c) => c.principal || c.secundaria);
   }
+  if (tipo === "reglas_calidad") {
+    return filas.map((fila) => {
+      const regla = fila.querySelector("[data-calidad-regla]").value;
+      const valores = fila.querySelectorAll("[data-calidad-valor]");
+      return { columna: fila.querySelector("[data-columna-editor]").value.trim(),
+        regla,
+        valor: regla === "rango" ? valores[1].value : valores[0].value,
+        valor2: fila.querySelector("[data-calidad-valor2]").value,
+        motivo: "" };
+    }).filter((r) => r.columna);
+  }
   return filas.map((fila) => ({
     columna: fila.querySelector("[data-columna-editor]").value.trim(),
     direccion: fila.querySelector("[data-orden-direccion]").value,
@@ -6138,6 +6209,19 @@ function actualizarCamposCondicion(fila) {
     sinComparacion || comparar !== "valor";
   fila.querySelector("[data-cond-columna-comparar-envoltura]").hidden =
     sinComparacion || comparar !== "columna";
+}
+
+/* Al cambiar la regla de calidad, solo se enseña el valor que toca. */
+function actualizarCamposCalidad(fila) {
+  const tipo = fila.querySelector("[data-calidad-regla]").value;
+  fila.querySelector("[data-calidad-valor-envoltura]").hidden =
+    !["lista", "patron"].includes(tipo);
+  fila.querySelector("[data-calidad-min-envoltura]").hidden = tipo !== "rango";
+  fila.querySelector("[data-calidad-max-envoltura]").hidden = tipo !== "rango";
+  const etiqueta = fila.querySelector(
+    "[data-calidad-valor-envoltura] label");
+  if (etiqueta) etiqueta.textContent = tipo === "lista"
+    ? "Valores permitidos (separados con ;)" : "Patrón";
 }
 
 /* El esquema trae también los parámetros antiguos equivalentes
@@ -6217,6 +6301,7 @@ const VISIBILIDAD_PARAMETRO = {
   },
   rellenar_vacios: { valor: ["modo", ["valor_fijo"]] },
   comprobar_datos: { nueva_columna: ["modo", ["marcar"]] },
+  comprobar_calidad: { nueva_columna: ["modo", ["marcar"]] },
   apilar: {
     origenes: ["columna_origen", true],
     nombre_columna_origen: ["columna_origen", true],
@@ -6335,6 +6420,13 @@ function validarDialogo(nodo, accion, parametros) {
       } else if (parametro.tipo === "claves" &&
           filas.some((c) => !c.principal || !c.secundaria))
         falta = "Cada condición necesita la columna de las dos tablas.";
+      else if (parametro.tipo === "reglas_calidad" &&
+          filas.some((r) => !r.columna ||
+            (["lista", "patron"].includes(r.regla) &&
+              !String(r.valor).trim()) ||
+            (r.regla === "rango" &&
+              !String(r.valor).trim() && !String(r.valor2).trim())))
+        falta = "Completa cada regla: columna y, cuando toca, su valor.";
     } else if (parametro.clave === "columnas" &&
         parametro.tipo === "columnas" &&
         ACCIONES_COLUMNAS_OBLIGATORIAS.includes(accion.id) &&
@@ -6503,7 +6595,8 @@ function accionRetiradaDe(nodo) {
     else if (typeof valor === "number") tipo = "numero";
     else if (Array.isArray(valor) && valor.length &&
         typeof valor[0] === "object" && valor[0] !== null) {
-      if ("resultado" in valor[0]) tipo = "reglas";
+      if ("regla" in valor[0]) tipo = "reglas_calidad";
+      else if ("resultado" in valor[0]) tipo = "reglas";
       else if ("operador" in valor[0]) tipo = "condiciones";
       else if ("principal" in valor[0]) tipo = "claves";
       else if ("direccion" in valor[0]) tipo = "orden";
@@ -7154,6 +7247,8 @@ $("nodo-parametros").addEventListener("change", (evento) => {
   if (fila && (evento.target.matches("[data-cond-operador]") ||
       evento.target.matches("[data-cond-comparar]")))
     actualizarCamposCondicion(fila);
+  if (fila && evento.target.matches("[data-calidad-regla]"))
+    actualizarCamposCalidad(fila);
   actualizarVisibilidadParametros();
   programarPreviaImpacto();
 });
