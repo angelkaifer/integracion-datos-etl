@@ -37,6 +37,8 @@ MENU_ESPERADO = {
     "Unir tablas": [
         "Unir dos tablas",
         "Buscar en otra tabla",
+        "Filas sin pareja en la otra tabla",
+        "Generar combinaciones esperadas",
         "Apilar tablas",
         "Mapear a otra tabla",
     ],
@@ -76,14 +78,14 @@ RETIRADAS = [
 ]
 
 
-def test_menu_exacto_33_con_grupos_y_nombres():
-    """El menú es exactamente el aprobado: 12 + 4 + 17, en ese orden."""
+def test_menu_exacto_35_con_grupos_y_nombres():
+    """El menú es exactamente el aprobado: 12 + 6 + 17, en ese orden."""
     menu = catalogo_menu()
     assert [grupo["grupo"] for grupo in menu] == ["Limpiar", "Unir tablas", "Operaciones"]
     for grupo in menu:
         assert [accion["nombre"] for accion in grupo["acciones"]] == MENU_ESPERADO[grupo["grupo"]]
         assert all(accion["retirada"] is False for accion in grupo["acciones"])
-    assert sum(len(grupo["acciones"]) for grupo in menu) == 33
+    assert sum(len(grupo["acciones"]) for grupo in menu) == 35
 
 
 def test_subgrupos_coherentes():

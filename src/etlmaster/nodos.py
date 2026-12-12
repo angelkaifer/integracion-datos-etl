@@ -773,6 +773,87 @@ _CATALOGO: tuple[dict, ...] = (
         ],
     ),
     _accion(
+        "filas_sin_pareja",
+        "Unir tablas",
+        "Filas sin pareja en la otra tabla",
+        "Se queda solo con las filas que no tienen pareja en la otra "
+        "tabla según las condiciones que elijas (por ejemplo, los "
+        "clientes que no han pagado este mes o las facturas sin cobro "
+        "en el banco). Es el «lo esperado que falta»: conecta primero "
+        "la tabla de lo que esperas y después la de lo que ha llegado, "
+        "y salen solo los que faltan, con sus columnas tal cual. Una "
+        "clave vacía nunca tiene pareja, así que esas filas salen "
+        "también y el aviso lo dice. Los espacios al principio y al "
+        "final de la clave no cuentan; las mayúsculas sí.",
+        "Clientes sin pago este mes, o pedidos sin factura.",
+        "∅",
+        2,
+        [
+            _parametro(
+                "claves",
+                "Condiciones para tener pareja (deben cumplirse todas)",
+                "claves",
+                ayuda="Una fila tiene pareja si alguna fila de la otra "
+                "tabla cumple todas las condiciones con ella. Por "
+                "ejemplo, cliente es igual a cliente y mes es igual a "
+                "mes. Los valores vacíos nunca emparejan.",
+            ),
+            _parametro("clave_principal", "Clave en la tabla principal", "columna"),
+            _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
+            _parametro(
+                "lado",
+                "Qué filas quieres ver",
+                "seleccion",
+                opciones=_opciones(
+                    (
+                        "principal",
+                        "las de la principal sin pareja en la otra tabla",
+                    ),
+                    (
+                        "secundaria",
+                        "las de la otra tabla sin pareja en la principal",
+                    ),
+                ),
+                por_defecto="principal",
+                ayuda="La principal es la primera tabla conectada. "
+                "Para «lo esperado que falta», conecta primero lo "
+                "esperado (clientes, o las combinaciones esperadas) y "
+                "después lo que ha llegado (pagos).",
+            ),
+        ],
+    ),
+    _accion(
+        "generar_esperadas",
+        "Unir tablas",
+        "Generar combinaciones esperadas",
+        "Combina cada valor distinto de la primera tabla con cada "
+        "valor distinto de la segunda: por ejemplo, cada cliente con "
+        "cada mes, para saber qué pagos deberían llegar. Después "
+        "cruza el resultado con lo que ha llegado usando «Filas sin "
+        "pareja en la otra tabla» y salen los que faltan. Los valores "
+        "repetidos cuentan una sola vez y las filas con la columna "
+        "elegida vacía no generan combinación.",
+        "Cada cliente × cada mes del trimestre, para ver quién no ha pagado qué mes.",
+        "▦",
+        2,
+        [
+            _parametro(
+                "columnas_principal",
+                "Columnas de la primera tabla",
+                "columnas",
+                ayuda="Por ejemplo el cliente. Cada combinación "
+                "distinta de estas columnas entra una sola vez.",
+            ),
+            _parametro(
+                "columnas_secundaria",
+                "Columnas de la segunda tabla",
+                "columnas",
+                ayuda="Por ejemplo el mes. Se combina cada valor de "
+                "la primera tabla con cada valor de esta.",
+            ),
+        ],
+    ),
+    _accion(
         "apilar",
         "Unir tablas",
         "Apilar tablas",
@@ -1462,6 +1543,8 @@ _SUBGRUPOS: dict[str, str] = {
     # Unir tablas
     "unir_tablas": "Tablas",
     "buscar_en_otra": "Tablas",
+    "filas_sin_pareja": "Tablas",
+    "generar_esperadas": "Tablas",
     "apilar": "Tablas",
     "mapear": "Tablas",
     # Operaciones
@@ -1553,6 +1636,26 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "cartera demanda",
     ),
     "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
+    "filas_sin_pareja": (
+        "sin pareja",
+        "sin coincidencia",
+        "lo que falta",
+        "esperado que falta",
+        "quien no ha pagado",
+        "sin pago",
+        "anti join",
+        "antijoin",
+        "no estan en",
+        "faltantes",
+    ),
+    "generar_esperadas": (
+        "esperadas",
+        "combinaciones",
+        "cada cliente cada mes",
+        "cliente por mes",
+        "lo que deberia llegar",
+        "generar filas",
+    ),
     "apilar": (
         "juntar meses",
         "juntar",
@@ -2896,6 +2999,158 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             "de la otra tabla quedan sin pareja."
         )
     return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+
+
+def _filas_sin_pareja(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Filas sin pareja en la otra tabla»: el anti-join en llano.
+
+    Se queda con las filas de un lado que no cumplen las condiciones
+    con ninguna fila del otro, con solo las columnas de ese lado. Es
+    el «lo esperado que falta» sin montar Buscar + Filtrar vacío.
+    Una clave vacía nunca empareja: esas filas salen como sin pareja
+    y el aviso las cuenta aparte para que se revisen.
+    """
+    principal, secundaria = entradas[0], entradas[1]
+    lado = parametros.get("lado") or "principal"
+    if lado not in ("principal", "secundaria"):
+        raise ValueError(
+            "Elige qué filas quieres ver: las de la principal sin "
+            "pareja en la otra tabla, o las de la otra tabla sin "
+            "pareja en la principal."
+        )
+    condiciones = _condiciones_union(parametros, principal, secundaria)
+    modo = (
+        "solo_sin_coincidencia_principal"
+        if lado == "principal"
+        else "solo_sin_coincidencia_secundaria"
+    )
+    encontradas, secundaria_emparejada, _ = _parejas_union(condiciones, principal, secundaria, modo)
+    if lado == "principal":
+        tabla_lado, filas_lado = principal, principal.filas
+        sin_pareja = [
+            fila for fila, parejas in zip(filas_lado, encontradas, strict=True) if not parejas
+        ]
+        con_pareja = len(filas_lado) - len(sin_pareja)
+        nombre_lado, nombre_otro = "la principal", "la otra tabla"
+        columnas_clave = [c["principal"].nombre for c in condiciones]
+    else:
+        tabla_lado, filas_lado = secundaria, secundaria.filas
+        sin_pareja = [fila for j, fila in enumerate(filas_lado) if j not in secundaria_emparejada]
+        con_pareja = len(filas_lado) - len(sin_pareja)
+        nombre_lado, nombre_otro = "la otra tabla", "la principal"
+        columnas_clave = [c["secundaria"].nombre for c in condiciones]
+    avisos = [
+        f"{len(sin_pareja)} de {len(filas_lado)} "
+        f"{'fila' if len(filas_lado) == 1 else 'filas'} de {nombre_lado} "
+        f"no {'tiene' if len(sin_pareja) == 1 else 'tienen'} pareja en "
+        f"{nombre_otro}; {con_pareja} sí "
+        f"{'tiene' if con_pareja == 1 else 'tienen'}."
+    ]
+    con_clave_vacia = sum(
+        1 for fila in sin_pareja if any(es_vacio(fila.get(nombre)) for nombre in columnas_clave)
+    )
+    if con_clave_vacia:
+        avisos.append(
+            f"{con_clave_vacia} de las que salen "
+            f"{'tiene' if con_clave_vacia == 1 else 'tienen'} la clave "
+            "vacía: sin clave no pueden tener pareja, revísalas antes "
+            "de darlas por faltantes."
+        )
+    return particionar(
+        Tabla(tabla_lado.columnas, [dict(fila) for fila in sin_pareja]),
+        avisos=tuple(avisos),
+    )
+
+
+# Tope de combinaciones esperadas: cada combinación es una fila.
+_MAX_COMBINACIONES_ESPERADAS = 2_000_000
+
+
+def _combinaciones_distintas(tabla: Tabla, nombres: list[str]) -> tuple[list[dict], int]:
+    """Combinaciones distintas de unas columnas, en orden de llegada.
+
+    Las filas con alguna de esas columnas vacía no generan
+    combinación: se cuentan aparte para avisar en llano.
+    """
+    vistas: set[tuple] = set()
+    combinaciones: list[dict] = []
+    con_vacio = 0
+    for fila in tabla.filas:
+        if any(es_vacio(fila.get(nombre)) for nombre in nombres):
+            con_vacio += 1
+            continue
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in nombres)
+        if clave in vistas:
+            continue
+        vistas.add(clave)
+        combinaciones.append({nombre: fila.get(nombre) for nombre in nombres})
+    return combinaciones, con_vacio
+
+
+def _generar_esperadas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Generar combinaciones esperadas»: cada valor con cada valor.
+
+    Combina las combinaciones distintas de las columnas elegidas en
+    la primera tabla con las de la segunda (cliente × mes). Cruzado
+    después con «Filas sin pareja en la otra tabla» dice lo esperado
+    que falta. Sin columnas elegidas en un lado, error en llano.
+    """
+    principal, secundaria = entradas[0], entradas[1]
+    nombres_p = _lista_columnas(
+        principal, parametros.get("columnas_principal"), "columnas de la primera tabla"
+    )
+    nombres_s = _lista_columnas(
+        secundaria, parametros.get("columnas_secundaria"), "columnas de la segunda tabla"
+    )
+    if not nombres_p:
+        raise ValueError("Elige al menos una columna de la primera tabla, por ejemplo el cliente.")
+    if not nombres_s:
+        raise ValueError("Elige al menos una columna de la segunda tabla, por ejemplo el mes.")
+    combinaciones_p, vacias_p = _combinaciones_distintas(principal, nombres_p)
+    combinaciones_s, vacias_s = _combinaciones_distintas(secundaria, nombres_s)
+    total = len(combinaciones_p) * len(combinaciones_s)
+    if total > _MAX_COMBINACIONES_ESPERADAS:
+        raise ValueError(
+            f"Eso generaría {total:,}".replace(",", ".")
+            + " combinaciones esperadas y es demasiado. Elige columnas "
+            "con menos valores distintos o filtra antes una de las "
+            "tablas."
+        )
+    usados = set(nombres_p)
+    columnas = [principal.columna(nombre) for nombre in nombres_p]
+    nombres_salida_s: list[tuple[str, str]] = []
+    for nombre in nombres_s:
+        nombre_salida = _nombre_libre(nombre, usados)
+        usados.add(nombre_salida)
+        nombres_salida_s.append((nombre, nombre_salida))
+        columna = secundaria.columna(nombre)
+        assert columna is not None
+        columnas.append(Columna(nombre_salida, columna.tipo))
+    filas = [
+        {**combinacion_p, **{salida: combinacion_s[nombre] for nombre, salida in nombres_salida_s}}
+        for combinacion_p in combinaciones_p
+        for combinacion_s in combinaciones_s
+    ]
+    avisos = [
+        f"Se han generado {total} "
+        f"{'combinación esperada' if total == 1 else 'combinaciones esperadas'} "
+        f"({len(combinaciones_p)} × {len(combinaciones_s)}). Crúzalas "
+        "con lo que ha llegado usando «Filas sin pareja en la otra "
+        "tabla» para ver las que faltan."
+    ]
+    for vacias, nombre_tabla in ((vacias_p, "la primera"), (vacias_s, "la segunda")):
+        if vacias:
+            avisos.append(
+                f"{vacias} {'fila' if vacias == 1 else 'filas'} de "
+                f"{nombre_tabla} tabla "
+                f"{'tiene' if vacias == 1 else 'tienen'} la columna "
+                "elegida vacía y no "
+                f"{'genera' if vacias == 1 else 'generan'} combinación."
+            )
+    return particionar(
+        Tabla(tuple(c for c in columnas if c is not None), filas),
+        avisos=tuple(avisos),
+    )
 
 
 def _numero_o_none(valor: Valor, columna: str) -> Decimal | None:
@@ -5685,6 +5940,8 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "cambiar_tipo": _cambiar_tipo,
     "rellenar_vacios": _rellenar_vacios,
     "unir_tablas": _unir_tablas,
+    "filas_sin_pareja": _filas_sin_pareja,
+    "generar_esperadas": _generar_esperadas,
     "apilar": _apilar,
     "buscar_en_otra": _buscar_en_otra,
     "mapear": _mapear,

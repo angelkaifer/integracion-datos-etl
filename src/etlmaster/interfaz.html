@@ -6343,6 +6343,10 @@ function validarDialogo(nodo, accion, parametros) {
     else if (accion.id === "unir_columnas" && parametro.clave === "columnas" &&
         (!Array.isArray(valor) || valor.length < 2))
       falta = "Marca dos o más columnas para unirlas.";
+    else if (accion.id === "generar_esperadas" &&
+        parametro.tipo === "columnas" &&
+        (!Array.isArray(valor) || !valor.length))
+      falta = "Marca al menos una columna de esta tabla.";
     else if (parametro.tipo === "origenes" && Array.isArray(valor) &&
         valor.some((nombre) => !String(nombre || "").trim()))
       falta = "Pon un nombre de origen a cada tabla.";

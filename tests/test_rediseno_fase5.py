@@ -67,15 +67,15 @@ def _buscar(texto: str) -> list[str]:
     return [id_ for _, id_ in sorted(resultados, key=lambda par: par[0])]
 
 
-def test_catalogo_con_33_opciones_y_grupos_de_la_propuesta():
-    """Menú final de la fase 6: 12 + 4 + 17 = 33."""
+def test_catalogo_con_35_opciones_y_grupos_de_la_propuesta():
+    """Menú: 12 + 6 + 17 = 35 (sin pareja y esperadas, 0.10.5)."""
     grupos = catalogo_menu()
     assert [grupo["grupo"] for grupo in grupos] == [
         "Limpiar",
         "Unir tablas",
         "Operaciones",
     ]
-    assert [len(grupo["acciones"]) for grupo in grupos] == [12, 4, 17]
+    assert [len(grupo["acciones"]) for grupo in grupos] == [12, 6, 17]
 
 
 def test_cada_accion_tiene_subgrupo_y_sinonimos():
@@ -136,7 +136,7 @@ def test_api_menu_lleva_subgrupo_y_sinonimos(tmp_path):
     assert respuesta.status_code == 200
     grupos = respuesta.json()["grupos"]
     acciones = [accion for grupo in grupos for accion in grupo["acciones"]]
-    assert len(acciones) == 33
+    assert len(acciones) == 35
     assert all(accion["subgrupo"] and accion["sinonimos"] for accion in acciones)
 
 

@@ -24,7 +24,14 @@ _IDENTIFICADORES = {
     "referencia",
     "id_pedido",
 }
-_ACCIONES_UNION = {"unir_tablas", "apilar", "buscar_en_otra", "mapear"}
+_ACCIONES_UNION = {
+    "unir_tablas",
+    "apilar",
+    "buscar_en_otra",
+    "mapear",
+    "filas_sin_pareja",
+    "generar_esperadas",
+}
 _SEPARADORES = (" - ", ", ", " · ", "/", "_", "-", " ", "")
 
 

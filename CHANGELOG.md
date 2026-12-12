@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.5] - 2026-12-12
+
+### Añadido
+
+- **«Filas sin pareja en la otra tabla» y «Generar combinaciones
+  esperadas» en «Unir tablas».** Hueco de la segunda ronda de
+  entornos: «lo esperado que falta» solo se podía montar con Buscar
+  + Filtrar vacío y no se descubría en el menú. El primer paso se
+  queda solo con las filas de un lado que no cumplen las condiciones
+  con ninguna del otro (claves compuestas y condiciones de rango,
+  opción inversa incluida), con aviso de cuántas no tienen pareja y
+  de cuántas salen por tener la clave vacía. El segundo combina
+  cada valor distinto de una tabla con cada valor de la otra (cada
+  cliente × cada mes); cruzado con el primero dice qué pagos
+  faltan. El menú pasa de 33 a 35 pasos.
+
 ## [0.10.4] - 2026-12-12
 
 ### Corregido

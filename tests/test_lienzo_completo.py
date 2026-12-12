@@ -355,10 +355,10 @@ def test_flujo_api_nodos_nuevos_sugerencias_y_ejemplos(tmp_path):
     assert fuente["aviso"]["total"] > 0
 
 
-def test_flujo_api_ventas_grandes_y_menu_33(tmp_path):
+def test_flujo_api_ventas_grandes_y_menu_35(tmp_path):
     cliente = _cliente(tmp_path)
     menu = cliente.get("/api/menu").json()["grupos"]
-    assert [len(g["acciones"]) for g in menu] == [12, 4, 17]
+    assert [len(g["acciones"]) for g in menu] == [12, 6, 17]
     assert all(a["descripcion"] and a["ejemplo"] for g in menu for a in g["acciones"])
     proyecto = cliente.post("/api/proyectos", json={"nombre": "Grandes"}).json()
     pid = proyecto["id"]
