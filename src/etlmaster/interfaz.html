@@ -1749,7 +1749,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
       <div class="fila-botones">
         <button type="button" class="boton" id="instalar-r" hidden>
-          Instalar R en la carpeta de ETLMaster</button>
+          Instalar R con ayuda guiada</button>
         <button type="button" class="boton" id="instalar-paquetes-r" hidden>
           Instalar los paquetes que faltan</button>
         <button type="button" class="boton secundario" id="comprobar-r">
@@ -1760,8 +1760,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div class="mensaje" id="mensaje-r" role="status"></div>
       <p class="suave">La instalación guiada descarga el instalador oficial de
         CRAN y lo instala en la carpeta de datos de ETLMaster, sin permisos de
-        administrador y solo con tu permiso. Los paquetes que hagan falta van
-        a una biblioteca propia de la app, con versiones fijadas.</p>
+        administrador y solo con tu permiso; antes de ejecutarlo se comprueba
+        su huella fijada y su firma de la R Foundation. Los paquetes que hagan
+        falta van a una biblioteca propia de la app, con versiones fijadas
+        exactas. En Linux o macOS se dan los pasos para instalarlo con tu
+        sistema, sin pedirte la contraseña.</p>
     </div>
     <div class="tarjeta">
       <h2>Qué viene después</h2>

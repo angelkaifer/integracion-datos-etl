@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.34] - 2026-12-12
+
+### Corregido
+
+- **R en condiciones.** La detección prueba en orden la ruta
+  configurada, el R portable de ETLMaster, el del sistema y el del
+  registro de Windows, solo candidatos ejecutables y sin que uno roto
+  tape a otro que responde; Herramientas dice el origen. Un paquete
+  solo cuenta si está en la versión fijada exacta (antes bastaba que
+  existiera en cualquier versión) y tras instalar se comprueba que
+  quedó fijado. La instalación guiada de Windows ya no apunta a la
+  ruta caducada de R 4.5.1: descarga R 4.6.2 desde el archivo de CRAN,
+  verifica su huella MD5 fijada en código y exige firma Authenticode
+  válida de la R Foundation antes de ejecutar el instalador, sin
+  permisos de administrador y solo con consentimiento. El análisis
+  tiene límites de filas, tiempo y salida, mata el árbol de procesos
+  al agotar el tiempo y sigue fallando solo en su elemento: el
+  dashboard funciona perfecto sin R. En Linux/macOS se dan los pasos
+  del sistema sin pedir contraseña. Windows queda por probar en el
+  PC de Angel.
+
 ## [0.10.33] - 2026-12-12
 
 ### Corregido

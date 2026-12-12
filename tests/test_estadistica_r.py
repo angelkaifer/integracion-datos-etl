@@ -194,8 +194,8 @@ def test_urls_de_cran_con_version_fijada():
     assert url_paquete_cran("jsonlite", "1.8.8") == (
         "https://cran.r-project.org/src/contrib/Archive/jsonlite/jsonlite_1.8.8.tar.gz"
     )
-    assert url_instalador_r("4.5.1") == (
-        "https://cran.r-project.org/bin/windows/base/R-4.5.1-win.exe"
+    assert url_instalador_r("4.6.2") == (
+        "https://cran.r-project.org/bin/windows/base/old/4.6.2/R-4.6.2-win.exe"
     )
 
 
@@ -230,11 +230,11 @@ def test_motor_con_r_real_estado_y_analisis(tmp_path):
 @pytest.mark.skipif(not HAY_R, reason="R no está instalado en esta máquina")
 def test_motor_con_r_real_detecta_paquete_que_falta(tmp_path):
     """Un paquete necesario que no está se dice en llano, con arreglo."""
-    motor = MotorRscript(datos_dir=tmp_path, paquetes={"paquete_que_no_existe_xyz": "1.0.0"})
+    motor = MotorRscript(datos_dir=tmp_path, paquetes={"paquetequenoexistexyz": "1.0.0"})
     estado = motor.estado()
     assert estado["disponible"] is True
     assert estado["estado"] == "faltan_paquetes"
-    assert estado["paquetes_faltantes"] == ["paquete_que_no_existe_xyz"]
+    assert estado["paquetes_faltantes"] == ["paquetequenoexistexyz"]
     assert estado["arreglo"] == "instalar_paquetes"
     assert "Falta el paquete" in estado["mensaje"]
 
