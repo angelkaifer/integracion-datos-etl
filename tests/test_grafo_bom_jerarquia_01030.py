@@ -413,9 +413,9 @@ def test_profundidad_y_cadena_larga_sin_agotar_pila():
         ejecutar_accion("organigrama_categorias", PARAMS_ORG, [tabla])
 
 
-def test_menu_53_y_buscables_por_tarea():
+def test_menu_54_y_buscables_por_tarea():
     menu = catalogo_menu()
-    assert [len(grupo["acciones"]) for grupo in menu] == [13, 9, 31]
+    assert [len(grupo["acciones"]) for grupo in menu] == [14, 9, 31]
     operaciones = {a["id"]: a for a in menu[2]["acciones"]}
     for id_ in (
         "coste_receta_producto",

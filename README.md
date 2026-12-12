@@ -133,14 +133,16 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.37)
+## Estado (0.10.38)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
 Resumen honesto:
 
-- Lienzo con **53 pasos** de limpieza, uniones y operaciones; llegada en
-  bruto, ejecución explícita, salida con esquema, foto congelada
+- Lienzo con **54 pasos** de limpieza, uniones y operaciones, incluido
+  «Modificar un único valor» (0.10.38): cambia una sola celda de la
+  única fila identificada y, si encuentra 0 o más de 1, da error con
+  la cifra y no cambia nada; llegada en bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
   Salida ni Informes.

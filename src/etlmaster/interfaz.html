@@ -5401,6 +5401,14 @@ function fraseResumenParametros(parametros) {
       if (frases.length) return "por " + frases.join(", ");
     }
   }
+  if (p.columna && "valor_nuevo" in p && "valor_referencia" in p) {
+    const referencia = p.columna_referencia || p.columna;
+    const buscado = String(p.valor_referencia || "").trim();
+    const nuevo = String(p.valor_nuevo || "").trim();
+    return "«" + p.columna + "» de la fila donde «" + referencia + "» " +
+      (buscado ? "es «" + buscado + "»" : "está vacía") + " → " +
+      (nuevo ? "«" + nuevo + "»" : "vacío");
+  }
   if (p.columna && p.operador) {
     const frase = fraseCondicion({ columna: p.columna, operador: p.operador,
       valor: p.valor, comparar_con: "valor" });

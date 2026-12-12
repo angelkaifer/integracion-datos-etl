@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.38] - 2026-12-12
+
+### Añadido
+
+- **Nodo «Modificar un único valor»** (punto 5 del testeo de Angel),
+  en Limpiar, junto a «Buscar y reemplazar». Cambia una sola celda:
+  se elige la columna que se modifica, la columna que identifica la
+  fila (por ejemplo «codigo»; vacía, la fila se localiza por el valor
+  actual de la misma columna), el valor exacto que la identifica (por
+  ejemplo «A-123»; vacío localiza la celda vacía) y el valor nuevo,
+  que se convierte al tipo de la columna (número con coma o con
+  punto, fecha, sí/no; vacío deja la celda vacía). La garantía es
+  atómica: si se encuentran 0 filas o más de 1, el paso da un error
+  en llano diciendo cuántas ha encontrado y no cambia nada, ni una
+  celda; si se encuentra exactamente 1, cambia solo esa celda y el
+  resto de la fila y de la tabla queda igual. El menú pasa a 54
+  pasos (14 + 9 + 31).
+
 ## [0.10.37] - 2026-12-12
 
 ### Corregido

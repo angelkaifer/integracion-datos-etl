@@ -385,7 +385,7 @@ _OPCIONES_UNIDAD = _opciones(
 
 
 _CATALOGO: tuple[dict, ...] = (
-    # --- Limpiar (13) ---
+    # --- Limpiar (14) ---
     _accion(
         "filtrar",
         "Limpiar",
@@ -552,6 +552,67 @@ _CATALOGO: tuple[dict, ...] = (
             _parametro("columna", "Columna", "columna", tipos_columna=["texto", "email", "url"]),
             _parametro("buscar", "Buscar", "texto"),
             _parametro("reemplazo", "Reemplazar por", "texto", por_defecto=""),
+        ],
+    ),
+    _accion(
+        "modificar_unico_valor",
+        "Limpiar",
+        "Modificar un único valor",
+        "Cambia una sola celda de la tabla: la de la única fila que "
+        "identifiques, por ejemplo la fila donde «codigo» es «A-123». "
+        "También puedes localizarla por el valor actual de la misma "
+        "columna que quieres modificar. La garantía es estricta: si "
+        "no se encuentra ninguna fila, o se encuentra más de una, el "
+        "paso da un error diciendo cuántas ha encontrado y no cambia "
+        "nada, ni una celda; nunca elige una fila en silencio ni "
+        "cambia varias. Si se encuentra exactamente una, cambia solo "
+        "esa celda y el resto de la fila y de la tabla queda igual. "
+        "El valor nuevo se convierte al tipo de la columna (número "
+        "con coma o con punto, fecha, sí/no…); vacío deja la celda "
+        "vacía. Para cambiar el mismo texto en muchas filas sigue "
+        "estando «Buscar y reemplazar».",
+        "Donde «codigo» es «A-123», poner «precio» a 45,99: solo esa celda cambia.",
+        "🎯",
+        1,
+        [
+            _parametro(
+                "columna",
+                "Columna que quieres modificar",
+                "columna",
+                ayuda="La columna de la única celda que va a cambiar, por ejemplo «precio».",
+            ),
+            _parametro(
+                "columna_referencia",
+                "Columna que identifica la fila",
+                "columna",
+                opcional=True,
+                etiqueta_vacia="la misma columna que se modifica",
+                ayuda="La columna que dice qué fila es, por ejemplo "
+                "«codigo». Déjala en «la misma columna que se "
+                "modifica» para localizar la fila por el valor actual "
+                "de la propia columna que vas a cambiar.",
+            ),
+            _parametro(
+                "valor_referencia",
+                "Valor que identifica la fila",
+                "texto",
+                por_defecto="",
+                ayuda="El valor exacto que debe tener la columna que "
+                "identifica la fila, por ejemplo «A-123». En columnas "
+                "de número o fecha vale escribirlo como siempre "
+                "(45,99 o 45.99; 05/02/2026 o 2026-02-05). Déjalo "
+                "vacío para localizar la fila con esa celda vacía.",
+            ),
+            _parametro(
+                "valor_nuevo",
+                "Valor nuevo",
+                "texto",
+                por_defecto="",
+                ayuda="Lo que quedará en la celda, convertido al tipo "
+                "de la columna: 45,99 o 45.99 en un número, "
+                "05/02/2026 en una fecha, «sí» o «no» en un sí/no. "
+                "Vacío deja la celda vacía.",
+            ),
         ],
     ),
     _accion(
@@ -3159,6 +3220,7 @@ _SUBGRUPOS: dict[str, str] = {
     "comprobar_calidad": "Valores",
     "recortar_espacios": "Texto",
     "buscar_reemplazar": "Texto",
+    "modificar_unico_valor": "Valores",
     "mayusculas": "Texto",
     "quitar_acentos": "Texto",
     "quitar_espacios_dobles": "Texto",
@@ -3254,6 +3316,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "espacios dobles",
     ),
     "buscar_reemplazar": ("sustituir", "reemplazar", "cambiar texto"),
+    "modificar_unico_valor": (
+        "modificar un valor",
+        "cambiar un valor",
+        "un unico valor",
+        "una sola celda",
+        "corregir una celda",
+        "editar una celda",
+        "corregir un dato",
+        "cambiar una fila",
+        "modificar",
+    ),
     "rellenar_vacios": ("rellenar huecos", "vacios", "completar"),
     "mayusculas": (
         "capitalizar",
@@ -7228,6 +7301,106 @@ def _buscar_reemplazar(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
         entradas,
         lambda v: v.replace(buscar, reemplazo) if isinstance(v, str) else v,
     )
+
+
+def _coincide_referencia(
+    valor_celda: Valor, columna_referencia: Columna, valor_buscado: Valor
+) -> bool:
+    """Dice si una celda es exactamente el valor que identifica la fila.
+
+    Vacío buscado solo coincide con celda vacía. En texto la igualdad es
+    exacta (salvo espacios de los extremos): «A-123» y «a-123» son
+    códigos distintos y no deben fundirse. En los demás tipos se compara
+    ya convertido, para que «45,99» y «45.99» (o «05/02/2026» y
+    «2026-02-05») sean el mismo valor; una celda que no encaja con su
+    tipo no coincide con un valor válido.
+    """
+    if es_vacio(valor_buscado):
+        return es_vacio(valor_celda)
+    if es_vacio(valor_celda):
+        return False
+    tipo = columna_referencia.tipo
+    if tipo in ("texto", "email", "url"):
+        return str(valor_celda).strip() == str(valor_buscado).strip()
+    try:
+        if tipo == "duracion":
+            return convertir(valor_celda, tipo) == convertir(valor_buscado, tipo)
+        return _comparable(valor_celda, tipo) == _comparable(valor_buscado, tipo)
+    except ValueError:
+        return False
+
+
+def _modificar_unico_valor(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Modificar un único valor»: una sola celda, o error sin tocar nada.
+
+    La fila se localiza por una columna de referencia y su valor exacto
+    (sin columna de referencia, por el valor actual de la propia
+    columna que se modifica). Primero se recolectan todas las filas que
+    coinciden y solo se muta si hay exactamente una: con 0 o con más de
+    1 se levanta el error con la cifra real de encontradas y la tabla
+    queda tal cual, sin cambio parcial. El valor nuevo se convierte al
+    tipo de la columna; vacío deja la celda vacía.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna que quieres modificar")
+    referencia_cruda = parametros.get("columna_referencia")
+    if referencia_cruda is None or (
+        isinstance(referencia_cruda, str) and not referencia_cruda.strip()
+    ):
+        referencia = columna
+    else:
+        referencia = _columna_existente(tabla, referencia_cruda, "columna que identifica la fila")
+    valor_referencia = parametros.get("valor_referencia", "")
+    if valor_referencia is not None and not isinstance(valor_referencia, str | int | float | bool):
+        raise ValueError("El valor que identifica la fila debe ser un valor escrito.")
+    valor_nuevo_crudo = parametros.get("valor_nuevo", "")
+    if valor_nuevo_crudo is not None and not isinstance(
+        valor_nuevo_crudo, str | int | float | bool
+    ):
+        raise ValueError("El valor nuevo debe ser un valor escrito.")
+    # Validar los dos valores antes de buscar: un valor que no encaja es
+    # error de parámetro, nunca un «0 filas encontradas» disfrazado.
+    if es_vacio(valor_referencia):
+        buscado: Valor = None
+        donde = f"«{referencia.nombre}» está vacía"
+    else:
+        try:
+            buscado = convertir(valor_referencia, referencia.tipo)
+        except ValueError as exc:
+            raise ValueError(
+                f"El valor que identifica la fila, «{valor_referencia}», no encaja "
+                f"con el tipo «{nombre_visible_tipo(referencia.tipo)}» de la "
+                f"columna «{referencia.nombre}»: {exc}"
+            ) from exc
+        donde = f"«{referencia.nombre}» es «{valor_referencia}»"
+    if es_vacio(valor_nuevo_crudo):
+        valor_nuevo: Valor = None
+    else:
+        try:
+            valor_nuevo = convertir(valor_nuevo_crudo, columna.tipo)
+        except ValueError as exc:
+            raise ValueError(
+                f"El valor nuevo, «{valor_nuevo_crudo}», no encaja con el tipo "
+                f"«{nombre_visible_tipo(columna.tipo)}» de la columna "
+                f"«{columna.nombre}»: {exc}"
+            ) from exc
+    # Recolectar primero, mutar después: la garantía atómica del nodo.
+    encontradas = [
+        indice
+        for indice, fila in enumerate(tabla.filas)
+        if _coincide_referencia(fila.get(referencia.nombre), referencia, buscado)
+    ]
+    if len(encontradas) != 1:
+        raise ValueError(
+            f"No se ha cambiado nada: se han encontrado {len(encontradas)} "
+            f"filas donde {donde}. Este paso solo cambia una celda cuando "
+            "encuentra exactamente una fila; revisa el valor que "
+            "identifica la fila o elige otra columna que la identifique."
+        )
+    filas = list(tabla.filas)
+    filas[encontradas[0]][columna.nombre] = valor_nuevo
+    avisos = (f"Se ha modificado una sola celda: «{columna.nombre}» de la fila donde {donde}.",)
+    return particionar(tabla.con_filas(filas), avisos=avisos)
 
 
 def _eliminar_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -12754,6 +12927,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "quitar_espacios_dobles": _quitar_espacios_dobles,
     "quitar_acentos": _quitar_acentos,
     "buscar_reemplazar": _buscar_reemplazar,
+    "modificar_unico_valor": _modificar_unico_valor,
     "eliminar_filas": _eliminar_filas,
     "filtrar": _filtrar,
     "extraer_anno": lambda p, e: _extraer_parte_fecha(p, e, "anno"),
