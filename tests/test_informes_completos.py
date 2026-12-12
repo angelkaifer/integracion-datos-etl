@@ -303,8 +303,8 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
     assert detalle["total"] == 65
     assert sum(filas.values()) == detalle["total"]
     assert detalle["filas_entrada"] == 4
-    assert detalle["filas_error"] == 1
-    assert any("1 fila no ha pasado a la salida" in aviso for aviso in detalle["avisos"])
+    assert detalle["filas_error"] == 0
+    assert not any("no ha pasado" in aviso for aviso in detalle["avisos"])
     assert detalle["grafico"]["tipo"] == "barras"
     assert {dato["etiqueta"]: dato["valor"] for dato in detalle["grafico"]["datos"]} == filas
 

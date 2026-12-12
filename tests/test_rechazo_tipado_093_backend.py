@@ -131,16 +131,16 @@ def test_salida_solo_filas_buenas_sin_claves_de_decision(servicio, cliente):
         assert clave not in salida
     assert salida["num_filas"] == 4
     assert salida["filas_buenas"] == 4
-    assert salida["filas_apartadas"] == 2
-    assert salida["filas_apartadas_descargables"] == 2
-    assert salida["informe_no_encajan"]["origen"] == "ejecucion"
-    assert salida["informe_no_encajan"]["filas"] == 2
-    assert any(
-        "La salida lleva solo las 4 filas buenas" in aviso
-        and "2 filas no han pasado a la salida" in aviso
-        and "descargarlas aparte con su motivo" in aviso
-        and "cambiar la columna a Texto" in aviso
-        for aviso in salida["avisos"]
+    # Sin rastro (0.9.4): la tarjeta no menciona las que no pasaron.
+    for clave in (
+        "filas_apartadas",
+        "filas_apartadas_descargables",
+        "informe_no_encajan",
+        "total_filas_error",
+    ):
+        assert clave not in salida
+    assert not any(
+        "no han pasado" in aviso or "salida de error" in aviso for aviso in salida["avisos"]
     )
 
     respuesta = cliente.get(
@@ -164,17 +164,15 @@ def test_salida_solo_filas_buenas_sin_claves_de_decision(servicio, cliente):
     assert "NO ES NUMERO" not in texto
     assert "31/02/2026" not in texto
 
-    datos, nombre, _mime = servicio.descargar_apartadas_salida(proyecto_id, salida["id"], "csv")
-    texto = datos.decode("utf-8-sig")
-    assert "filas que no han pasado a la salida" in nombre
-    assert "NO ES NUMERO" in texto
-    assert "31/02/2026" in texto
-    assert "motivo" in texto.splitlines()[0]
-    assert "no_paso_en" in texto.splitlines()[0]
+    assert not hasattr(servicio, "descargar_apartadas_salida")
+    respuesta = cliente.get(
+        f"/api/proyectos/{proyecto_id}/salidas/{salida['id']}/descargar-apartadas"
+    )
+    assert respuesta.status_code in (404, 405)
 
 
 def test_informe_completo_correcto_con_salida_limpia(servicio):
-    """El informe suma solo las buenas y dice cuántas no han pasado."""
+    """El informe suma las buenas sin mencionar las que no pasaron."""
     proyecto_id, salida = _proyecto(servicio)
     servicio.crear_informe(
         proyecto_id, "Ventas por canal", salida["id"], ["canal"], "sumar", "importe"
@@ -183,13 +181,10 @@ def test_informe_completo_correcto_con_salida_limpia(servicio):
     informe = servicio.dashboard(proyecto_id)["informes"][0]
     assert informe["total"] == pytest.approx(461.25)
     assert informe["filas_entrada"] == 4
-    assert informe["filas_error"] == 2
+    assert informe["filas_error"] == 0
     for clave in ("decision_apartadas", "incluir_apartadas", "filas_incluidas_tal_cual"):
         assert clave not in informe
-    assert any(
-        "resume solo las 4 filas buenas" in aviso and "2 filas no han pasado a la salida" in aviso
-        for aviso in informe["avisos"]
-    )
+    assert not any("no han pasado" in aviso for aviso in informe["avisos"])
 
     datos, _nombre, _mime = servicio.exportar_copia_informe(proyecto_id, informe["id"], "pdf")
     assert b"no suman" not in datos
@@ -224,11 +219,9 @@ def test_migracion_bd_antigua_con_incluir(servicio, tmp_path):
     assert salida["num_filas"] == 4
     # El informe que cuelga de la salida sobrevive a la migración.
     assert otro.dashboard(proyecto_id)["informes"][0]["total"] == pytest.approx(461.25)
-    assert salida["filas_apartadas"] == 2
+    assert "filas_apartadas" not in salida
     datos, _nombre, _mime = otro.descargar_salida(proyecto_id, salida["id"], "csv")
     assert "NO ES NUMERO" not in datos.decode("utf-8-sig")
-    datos, _nombre, _mime = otro.descargar_apartadas_salida(proyecto_id, salida["id"], "csv")
-    assert "NO ES NUMERO" in datos.decode("utf-8-sig")
 
     # Arrancar otra vez es idempotente.
     tercero = Servicio(crear_repositorio(f"sqlite:///{ruta}"))
@@ -270,7 +263,7 @@ def test_importar_proyecto_antiguo_con_incluir(servicio):
     salida = servicio.listar_salidas(importado["id"])[0]
     assert "decision_apartadas" not in salida
     assert salida["num_filas"] == 4
-    assert salida["filas_apartadas"] == 2
+    assert "filas_apartadas" not in salida
     datos, _nombre, _mime = servicio.descargar_salida(importado["id"], salida["id"], "csv")
     assert "NO ES NUMERO" not in datos.decode("utf-8-sig")
 

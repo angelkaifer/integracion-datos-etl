@@ -166,12 +166,11 @@ def _proyecto_ejecutado(servicio):
 
 
 def test_tarjeta_aclara_apartadas_y_descarga_aparte_con_motivo(servicio, cliente):
-    """4 buenas, 2 que no han pasado fuera de la descarga y bajables con motivo."""
+    """4 buenas en la descarga; sin rastro de las que no pasaron (0.9.4)."""
     proyecto_id, salida = _proyecto_ejecutado(servicio)
 
     assert salida["num_filas"] == 4
-    assert salida["filas_apartadas"] == 2
-    assert salida["filas_apartadas_descargables"] == 2
+    assert "filas_apartadas" not in salida
     assert salida["esquema_cambiado"] is False
 
     datos, nombre, mime = servicio.descargar_salida(proyecto_id, salida["id"], "csv")
@@ -180,21 +179,11 @@ def test_tarjeta_aclara_apartadas_y_descarga_aparte_con_motivo(servicio, cliente
     assert "100,25" in texto  # CSV español: coma decimal
     assert texto.splitlines()[0] == "cliente;canal;importe;fecha"
 
-    datos, nombre, mime = servicio.descargar_apartadas_salida(proyecto_id, salida["id"], "csv")
-    texto = datos.decode("utf-8-sig")
-    assert "filas que no han pasado a la salida" in nombre
-    assert "NO ES NUMERO" in texto
-    assert "31/02/2026" in texto
-    assert "motivo" in texto.splitlines()[0]
-    assert "no_paso_en" in texto.splitlines()[0]
-    assert "ventas.csv" in texto  # en la fuente no pasaron las que no encajan
-
     respuesta = cliente.get(
         f"/api/proyectos/{proyecto_id}/salidas/{salida['id']}/descargar-apartadas",
         params={"formato": "csv"},
     )
-    assert respuesta.status_code == 200, respuesta.text
-    assert "NO ES NUMERO" in respuesta.text
+    assert respuesta.status_code in (404, 405)
 
 
 def test_csv_espanol_y_json_numerico():
@@ -270,7 +259,8 @@ def test_previa_bd_por_numeros_sin_escribir(servicio, tmp_path):
     assert previa["actualizarian"] == 0
     assert previa["rechazadas"] == 0
     assert previa["tabla_existe"] is False
-    assert previa["filas_apartadas"] == 2
+    assert "filas_apartadas" not in previa
+    assert "no han pasado" not in previa["mensaje"]
     assert "No se borra" in previa["mensaje"]
     assert "todo-o-nada" in previa["mensaje"]
     # La previa no ha creado la tabla.
@@ -280,7 +270,7 @@ def test_previa_bd_por_numeros_sin_escribir(servicio, tmp_path):
 
     resultado = servicio.exportar_salida_bd(proyecto_id, salida["id"], datos)
     assert resultado["insertadas"] == 4
-    assert resultado["filas_apartadas"] == 2
+    assert "filas_apartadas" not in resultado
 
     # Actualizar por cliente: las 4 ya están, ninguna se duplica.
     datos_actualizar = {**datos, "modo": "actualizar", "clave": ["cliente"]}
@@ -363,8 +353,8 @@ def test_interfaz_fase9_textos(servicio, cliente):
     """La interfaz trae tarjeta aclarada, apartadas, previa y PDF."""
     html = cliente.get("/").text
     assert "filas buenas" in html
-    assert "no han pasado por valores que no encajan" in html
-    assert "descargar-apartadas" in html
+    assert "no han pasado por valores que no encajan" not in html
+    assert "descargar-apartadas" not in html
     assert "Ver qué pasaría antes de escribir" in html
     assert "exportar-bd/previa" not in html  # va por rutaExportarBd() + "/previa"
     assert '"/previa"' in html

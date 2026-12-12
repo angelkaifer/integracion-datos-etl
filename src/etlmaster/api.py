@@ -997,23 +997,6 @@ def crear_app(servicio: Any = None) -> FastAPI:
         )
         return _respuesta_archivo(datos, nombre, mime)
 
-    @app.get("/api/proyectos/{proyecto_id}/salidas/{salida_id}/descargar-apartadas")
-    def descargar_apartadas_salida(
-        proyecto_id: str,
-        salida_id: str,
-        formato: Annotated[
-            str,
-            Query(
-                pattern="^(csv|xlsx|ods|json|xml|tsv|jsonl|yaml|html|sqlite|avro|parquet|feather|orc)$"
-            ),
-        ] = "csv",
-        confirmar_antiguo: bool = False,
-    ) -> Response:
-        datos, nombre, mime = servicio.descargar_apartadas_salida(
-            proyecto_id, salida_id, formato, confirmar_antiguo=confirmar_antiguo
-        )
-        return _respuesta_archivo(datos, nombre, mime)
-
     @app.post("/api/proyectos/{proyecto_id}/salidas/{salida_id}/exportar-bd/probar")
     def probar_exportacion_bd(proyecto_id: str, salida_id: str, entrada: BaseDatosEntrada) -> Any:
         return _a_jsonable(

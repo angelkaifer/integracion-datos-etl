@@ -5,6 +5,18 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.4] - 2026-12-12
+
+### Cambiado
+
+- **Sin rastro tras el aviso.** Corrección de Angel: «si no pasan no
+  pasaron ya esta olvidalas no las menciones mas». El aviso de 10
+  segundos con «Deshacer»/«Omitir» es la única mención de las filas
+  que no encajan; al omitir o expirar no queda registro en la tarjeta
+  de Salida ni en la actividad, no hay descarga de las que no han
+  pasado y los informes no declaran filas fuera. El panel de la
+  salida cuenta solo las filas que lleva la salida.
+
 ## [0.9.3] - 2026-12-12
 
 Rechazo sí o sí de las filas que no encajan en el tipado (decisión de

@@ -88,10 +88,10 @@ def _proyecto_con_salida(cliente):
 
 
 def test_salida_cuenta_filas_apartadas_aguas_arriba(cliente):
-    """El total de error de la salida incluye las apartadas en la fuente."""
+    """La salida no menciona las apartadas aguas arriba (0.9.4)."""
     proyecto, salida = _proyecto_con_salida(cliente)
     assert salida["num_filas"] == 2
-    assert salida["total_filas_error"] == 1
+    assert "total_filas_error" not in salida
 
 
 def test_grafico_etiqueta_sin_valor_y_copias_conservadas(cliente):

@@ -462,10 +462,10 @@ def test_nodo_con_errores_propios(cliente):
     panel = cliente.get(url, params={"buscar": "lucia", "solo_errores": "true"}).json()
     assert panel["total"] == 0 and panel["total_filas_error"] == 0
     assert panel["total_filas_error_general"] == 3
-    # La salida hereda esos errores propios del predecesor.
+    # La salida enseña solo las filas que lleva, sin rastro (0.9.4).
     panel_salida = cliente.get(f"/api/proyectos/{pid}/salidas/{salida['id']}").json()
-    assert panel_salida["total"] == 5
-    assert panel_salida["total_filas_error"] == 3
+    assert panel_salida["total"] == 2
+    assert panel_salida["total_filas_error"] == 0
     assert "viene de «Importe a número»" in panel_salida["origen"]
 
 
@@ -473,7 +473,7 @@ def test_nodo_con_errores_propios(cliente):
 
 
 def test_salida_directa_hereda_errores(cliente, escenario):
-    """La salida de la fuente enseña buenas y el error heredado."""
+    """La salida de la fuente enseña solo las filas que lleva (0.9.4)."""
     pid, _fuente = escenario
     _nodo, salida = _flujo_salida_directa(cliente, pid)
     url = f"/api/proyectos/{pid}/salidas/{salida['id']}"
@@ -484,20 +484,19 @@ def test_salida_directa_hereda_errores(cliente, escenario):
     assert panel["estado_datos"]["codigo"] == "actual"
     assert panel["estado_datos"]["ejecutado_en"] is not None
     assert panel["estado_datos"]["cambios_sin_ejecutar"] is False
-    assert panel["total"] == 5 and panel["total_filas_error"] == 1
-    assert panel["filas_panel"][-1]["valores"]["nombre"] == "Marcos"
-    assert panel["filas_panel"][-1]["es_error"] is True
-    # Buscar también encuentra la fila de error.
+    assert panel["total"] == 4 and panel["total_filas_error"] == 0
+    assert all(not fila["es_error"] for fila in panel["filas_panel"])
+    # Buscar no encuentra la fila que no pasó: no está en la salida.
     panel = cliente.get(url, params={"buscar": "marcos"}).json()
-    assert panel["total"] == 1 and panel["total_filas_error"] == 1
+    assert panel["total"] == 0 and panel["total_filas_error"] == 0
     panel = cliente.get(url, params={"solo_errores": "true", "ordenar": "nombre"}).json()
-    assert panel["total"] == 1
+    assert panel["total"] == 0
     panel = cliente.get(url, params={"limite": 2, "desde": 99}).json()
-    assert panel["desde"] == 4 and panel["mostrando"] == 1
+    assert panel["desde"] == 2 and panel["mostrando"] == 2
 
 
 def test_salida_avisa_errores_previos_no_visibles(cliente, escenario):
-    """Si el error quedó aguas arriba, la salida lo avisa en llano."""
+    """Si el error quedó aguas arriba, la salida no lo menciona (0.9.4)."""
     pid, _fuente = escenario
     _accion, salida = _flujo_con_accion(
         cliente, pid, "recortar_espacios", {"columna": "todas"}, "Recortar"
@@ -505,7 +504,7 @@ def test_salida_avisa_errores_previos_no_visibles(cliente, escenario):
     panel = cliente.get(f"/api/proyectos/{pid}/salidas/{salida['id']}").json()
     assert panel["total"] == 4
     assert panel["total_filas_error"] == 0
-    assert any("pasado hasta aquí" in aviso for aviso in panel["avisos"])
+    assert not any("pasado hasta aquí" in aviso for aviso in panel["avisos"])
 
 
 # -- Parámetros malos en lenguaje llano --------------------------------------

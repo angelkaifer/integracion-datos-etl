@@ -29,7 +29,9 @@ def test_interfaz_aviso_10_segundos_sin_dialogo_ni_incluir():
     assert "revisarNoEncajanAlConectar" in HTML
     assert "revisarNoEncajanTrasEjecutar" in HTML
     assert "no han pasado a la salida" in HTML
-    assert "Descargar las filas que no han pasado" in HTML
+    assert "Descargar las filas que no han pasado" not in HTML
+    assert "descargar-apartadas" not in HTML
+    assert "registradas en la tarjeta" not in HTML
     # Nada de la 0.9.1 queda en la interfaz.
     assert "dialogo-no-encajan" not in HTML
     assert "showModal" not in HTML.split("aviso-no-encajan")[1].split("</script>")[0]
