@@ -1636,6 +1636,111 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "detectar_solapes",
+        "Operaciones",
+        "Detectar solapes",
+        "Encuentra filas que se pisan en el tiempo dentro del mismo "
+        "grupo: turnos de una persona que se solapan, reservas de la "
+        "misma sala a la vez o contratos vigentes a la vez para el "
+        "mismo cliente. Marca cada fila con cuántas se solapa, con "
+        "cuáles y cuánto tiempo se pisan en total; o, si lo prefieres, "
+        "saca solo las parejas en conflicto, una fila por pareja, con "
+        "desde y hasta cuándo se pisan y el solape en minutos y en "
+        "días. Dos filas que se tocan en un extremo no se solapan: un "
+        "turno que termina a las 15:00 y otro que empieza a las 15:00 "
+        "están bien, y una reserva del 1 al 3 y otra del 3 al 5 "
+        "también, porque el fin es el momento en que termina. Si tu "
+        "fin es el último día incluido (del 1 al 3 ocupa también el "
+        "día 3), dilo en los parámetros. En vez de columna de fin "
+        "puedes dar una duración: fin = inicio más duración. Filas "
+        "con inicio o fin vacío o inválido, o que terminan antes de "
+        "empezar, van a la salida de error con su motivo en llano.",
+        "Turnos de Ana 7:00–15:00 y 14:00–22:00: se pisan 60 minutos.",
+        "⧉",
+        1,
+        [
+            _parametro(
+                "columnas_grupo",
+                "Grupo dentro del que comparar",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Solo se comparan filas del mismo "
+                "grupo: la persona en turnos, la sala en reservas, "
+                "el cliente en contratos. Vacío: todas las filas se "
+                "comparan entre sí.",
+            ),
+            _parametro(
+                "columna_inicio",
+                "Cuándo empieza cada fila",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "hora"],
+                ayuda="Fecha, fecha con hora u hora del día del "
+                "inicio: por ejemplo la entrada del turno o el "
+                "primer día de la reserva.",
+            ),
+            _parametro(
+                "columna_fin",
+                "Cuándo termina cada fila",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora", "hora"],
+                opcional=True,
+                etiqueta_vacia="Sin columna de fin: uso la duración",
+                ayuda="El momento en que termina. Terminar justo "
+                "cuando otra empieza no es solape. Con horas del "
+                "día, un fin anterior al inicio es del día "
+                "siguiente (turno de noche).",
+            ),
+            _parametro(
+                "columna_duracion",
+                "O cuánto dura cada fila",
+                "columna",
+                tipos_columna=["duracion", "numero", "entero"],
+                opcional=True,
+                etiqueta_vacia="Sin duración: uso la columna de fin",
+                ayuda="Alternativa al fin: duración en horas:minutos "
+                "(«7:30») o en minutos. El fin se calcula sumándola "
+                "al inicio. Elige fin o duración, no las dos.",
+            ),
+            _parametro(
+                "como_termina",
+                "Cómo leer la fecha de fin",
+                "seleccion",
+                opciones=_opciones(
+                    ("termina_en_fin", "termina en el fin (el 3 ya está libre)"),
+                    ("fin_incluido", "el fin es el último día incluido (el 3 también ocupa)"),
+                ),
+                por_defecto="termina_en_fin",
+                ayuda="Solo para fines que son fechas sin hora. Si "
+                "una reserva «del 1 al 3» ocupa también el día 3, "
+                "elige la segunda; si el 3 es el día de salida y "
+                "ya puede entrar otra, deja la primera.",
+            ),
+            _parametro(
+                "modo",
+                "Qué sacar",
+                "seleccion",
+                opciones=_opciones(
+                    ("todas", "todas las filas, marcadas con sus solapes"),
+                    ("solo_conflictos", "solo las parejas que se pisan"),
+                ),
+                por_defecto="todas",
+                ayuda="«Todas» conserva tus columnas y añade «nº de "
+                "solapes», «solapa con» y el solape total. «Solo "
+                "conflictos» saca una fila por pareja que se pisa, "
+                "con desde y hasta cuándo y cuánto se pisan.",
+            ),
+            _parametro(
+                "columnas_identificar",
+                "Columnas que identifican cada fila (solo en parejas)",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional, para el modo de parejas: por ejemplo "
+                "el código de reserva. Salen para las dos filas de "
+                "la pareja, además del grupo y los números de fila.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -1841,6 +1946,7 @@ _SUBGRUPOS: dict[str, str] = {
     "duplicar_tabla": "Dar forma",
     "agrupar_resumir": "Resumir",
     "historico_cambios": "Resumir",
+    "detectar_solapes": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2028,6 +2134,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "cambios en el tiempo",
         "fotos mensuales",
         "como era antes",
+    ),
+    "detectar_solapes": (
+        "solapes",
+        "solapados",
+        "se pisan",
+        "doble reserva",
+        "turnos solapados",
+        "reservas a la vez",
+        "conflictos de horario",
+        "intervalos",
+        "overlap",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -7459,6 +7576,377 @@ def _valor_vigente_fecha(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
     return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
 
 
+# Tope de parejas solapadas: más allá, la salida sería inmanejable y
+# casi seguro el grupo está mal elegido; se para en llano antes de
+# materializar millones de filas.
+_MAX_PAREJAS_SOLAPE = 2_000_000
+
+
+def _momento_solape(valor: Valor) -> tuple[datetime, str]:
+    """Momento comparable de inicio/fin y su clase: fecha, fecha_hora u hora.
+
+    Todo se lleva a ``datetime``: una fecha es su medianoche y una hora
+    del día, esa hora de un día de referencia. Así se comparan igual
+    reservas por días y turnos por horas.
+
+    Raises:
+        ValueError: si el valor no es fecha, fecha con hora ni hora.
+    """
+    texto = str(valor).strip()
+    if "T" in texto or (" " in texto and ":" in texto):
+        convertido = convertir(valor, "fecha_hora")
+        return datetime.fromisoformat(str(convertido)), "fecha_hora"
+    try:
+        return datetime.combine(_fecha_de_valor(valor), datetime.min.time()), "fecha"
+    except ValueError:
+        pass
+    convertido = convertir(valor, "hora")  # ValueError si tampoco es hora
+    partes = str(convertido).split(":")
+    hora = int(partes[0])
+    minuto = int(partes[1]) if len(partes) > 1 else 0
+    segundo = int(partes[2]) if len(partes) > 2 else 0
+    return datetime(2000, 1, 1, hora, minuto, segundo), "hora"
+
+
+def _texto_momento_solape(momento: datetime, clase: str) -> str:
+    """Momento en el formato de su clase: fecha, fecha con hora u hora."""
+    if clase == "fecha":
+        return momento.date().isoformat()
+    if clase == "hora":
+        return momento.time().isoformat(timespec="seconds" if momento.second else "minutes")
+    return momento.isoformat()
+
+
+def _detectar_solapes(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Detectar solapes»: filas que se pisan en el tiempo por grupo.
+
+    Intervalos semiabiertos [inicio, fin): tocarse en un extremo no es
+    solape. Con «fin incluido» una fecha de fin suma un día. El fin
+    puede venir de una columna o de inicio más duración; con horas del
+    día, un fin anterior al inicio es del día siguiente (turno de
+    noche). Filas inutilizables (inicio/fin vacío o inválido, fin
+    antes que inicio, grupo vacío) van a error con su motivo. Barrido
+    ordenado por inicio dentro de cada grupo, con tope de parejas.
+    """
+    tabla = entradas[0]
+    grupos = _lista_columnas(tabla, parametros.get("columnas_grupo"), "columnas de grupo")
+    inicio_nombre = _columna_existente(
+        tabla, parametros.get("columna_inicio"), "columna de inicio"
+    ).nombre
+    crudo_fin = parametros.get("columna_fin")
+    fin_nombre = (
+        _columna_existente(tabla, crudo_fin, "columna de fin").nombre
+        if isinstance(crudo_fin, str) and crudo_fin.strip()
+        else None
+    )
+    cruda_duracion = parametros.get("columna_duracion")
+    duracion_nombre = (
+        _columna_existente(tabla, cruda_duracion, "columna de duración").nombre
+        if isinstance(cruda_duracion, str) and cruda_duracion.strip()
+        else None
+    )
+    if fin_nombre is not None and duracion_nombre is not None:
+        raise ValueError(
+            "Elige cómo termina cada fila: la columna de fin o la duración, no las dos a la vez."
+        )
+    if fin_nombre is None and duracion_nombre is None:
+        raise ValueError(
+            "Elige la columna de fin o la de duración: sin saber "
+            "cuándo termina cada fila no se pueden buscar solapes."
+        )
+    for nombre in (fin_nombre, duracion_nombre):
+        if nombre is not None and nombre == inicio_nombre:
+            raise ValueError(
+                f"«{nombre}» no puede ser a la vez el inicio y el "
+                "fin o la duración: elige columnas distintas."
+            )
+    if inicio_nombre in grupos or fin_nombre in grupos or duracion_nombre in grupos:
+        raise ValueError(
+            "El inicio, el fin y la duración no pueden ser también "
+            "grupo: el grupo es quién o qué se compara (la persona, "
+            "la sala), no cuándo."
+        )
+    como_termina = parametros.get("como_termina") or "termina_en_fin"
+    if como_termina not in ("termina_en_fin", "fin_incluido"):
+        raise ValueError(
+            "Elige cómo leer la fecha de fin: termina en el fin o el fin es el último día incluido."
+        )
+    modo = parametros.get("modo") or "todas"
+    if modo not in ("todas", "solo_conflictos"):
+        raise ValueError(
+            "Elige qué sacar: todas las filas marcadas o solo las parejas que se pisan."
+        )
+    identificar = _lista_columnas(
+        tabla, parametros.get("columnas_identificar"), "columnas que identifican"
+    )
+
+    errores: list[FilaError] = []
+    # Intervalos utilizables: (nº de fila 1-based, fila, inicio, fin).
+    por_grupo: dict[tuple, list[tuple[int, dict, datetime, datetime]]] = {}
+    clase_salida = "fecha"
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if grupos and any(es_vacio(fila.get(nombre)) for nombre in grupos):
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    tuple(n for n in grupos if es_vacio(fila.get(n))),
+                    "El grupo está vacío: sin saber de quién o de qué "
+                    "es esta fila no se puede comparar con las demás.",
+                )
+            )
+            continue
+        crudo_inicio = fila.get(inicio_nombre)
+        if es_vacio(crudo_inicio):
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    (inicio_nombre,),
+                    "El inicio está vacío: sin saber cuándo empieza "
+                    "esta fila no se puede buscar si se pisa con otra.",
+                )
+            )
+            continue
+        try:
+            inicio, clase_inicio = _momento_solape(crudo_inicio)  # type: ignore[arg-type]
+        except ValueError:
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    (inicio_nombre,),
+                    f"«{crudo_inicio}» no es una fecha ni una hora "
+                    f"válida en «{inicio_nombre}»: esa fila no puede "
+                    "entrar en la comparación.",
+                )
+            )
+            continue
+        if duracion_nombre is not None:
+            cruda = fila.get(duracion_nombre)
+            if es_vacio(cruda):
+                errores.append(
+                    FilaError(
+                        dict(fila),
+                        (duracion_nombre,),
+                        "La duración está vacía: sin saber cuánto dura "
+                        "esta fila no se sabe cuándo termina.",
+                    )
+                )
+                continue
+            try:
+                minutos = convertir(cruda, "duracion")
+            except ValueError:
+                errores.append(
+                    FilaError(
+                        dict(fila),
+                        (duracion_nombre,),
+                        f"«{cruda}» no es una duración válida en "
+                        f"«{duracion_nombre}» (por ejemplo, 7:30 o 450 "
+                        "minutos): esa fila no puede entrar en la "
+                        "comparación.",
+                    )
+                )
+                continue
+            if not isinstance(minutos, int | float) or minutos < 0:
+                errores.append(
+                    FilaError(
+                        dict(fila),
+                        (duracion_nombre,),
+                        "La duración es negativa: una fila no puede terminar antes de empezar.",
+                    )
+                )
+                continue
+            fin = inicio + timedelta(minutes=float(minutos))
+            clase_fin = clase_inicio
+        else:
+            assert fin_nombre is not None
+            crudo_fin_valor = fila.get(fin_nombre)
+            if es_vacio(crudo_fin_valor):
+                errores.append(
+                    FilaError(
+                        dict(fila),
+                        (fin_nombre,),
+                        "El fin está vacío: sin saber cuándo termina "
+                        "esta fila no se puede buscar si se pisa con "
+                        "otra. Si sigue abierta, ponle una fecha de "
+                        "fin o usa una duración.",
+                    )
+                )
+                continue
+            try:
+                fin, clase_fin = _momento_solape(crudo_fin_valor)  # type: ignore[arg-type]
+            except ValueError:
+                errores.append(
+                    FilaError(
+                        dict(fila),
+                        (fin_nombre,),
+                        f"«{crudo_fin_valor}» no es una fecha ni una "
+                        f"hora válida en «{fin_nombre}»: esa fila no "
+                        "puede entrar en la comparación.",
+                    )
+                )
+                continue
+            if clase_inicio == "hora" and clase_fin == "hora" and fin < inicio:
+                fin += timedelta(days=1)  # Turno de noche.
+            if como_termina == "fin_incluido" and clase_fin == "fecha":
+                fin += timedelta(days=1)
+        if fin < inicio:
+            errores.append(
+                FilaError(
+                    dict(fila),
+                    (fin_nombre or duracion_nombre or inicio_nombre,),
+                    "Termina antes de empezar: revisa el inicio y el "
+                    "fin de esta fila, porque así no puede entrar en "
+                    "la comparación.",
+                )
+            )
+            continue
+        if "fecha_hora" in (clase_inicio, clase_fin):
+            clase_salida = "fecha_hora"
+        elif clase_salida == "fecha" and "hora" in (clase_inicio, clase_fin):
+            clase_salida = "hora"
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in grupos)
+        por_grupo.setdefault(clave, []).append((numero, dict(fila), inicio, fin))
+
+    # Barrido por grupo: ordenadas por inicio, solo pueden pisarse con
+    # las que aún no han terminado cuando empieza la siguiente.
+    parejas: list[tuple[tuple, tuple, datetime, datetime]] = []
+    solapes_por_fila: dict[int, list[tuple[int, float]]] = {}
+    for intervalos in por_grupo.values():
+        intervalos.sort(key=lambda item: (item[2], item[3], item[0]))
+        activos: list[tuple[int, dict, datetime, datetime]] = []
+        for actual in intervalos:
+            activos = [a for a in activos if a[3] > actual[2]]
+            for otro in activos:
+                desde = max(otro[2], actual[2])
+                hasta = min(otro[3], actual[3])
+                if hasta <= desde:
+                    continue  # Se tocan en un extremo: no se pisan.
+                if len(parejas) >= _MAX_PAREJAS_SOLAPE:
+                    raise ValueError(
+                        f"Hay demasiadas parejas solapadas (más de {_MAX_PAREJAS_SOLAPE:,}".replace(
+                            ",", "."
+                        )
+                        + "): casi seguro el grupo está mal elegido o "
+                        "falta agrupar por persona, sala o cliente. "
+                        "Agrupa más fino o filtra antes de repetir."
+                    )
+                minutos = (hasta - desde).total_seconds() / 60
+                parejas.append((otro, actual, desde, hasta))
+                solapes_por_fila.setdefault(otro[0], []).append((actual[0], minutos))
+                solapes_por_fila.setdefault(actual[0], []).append((otro[0], minutos))
+            activos.append(actual)
+    parejas.sort(key=lambda pareja: (pareja[2], pareja[0][0], pareja[1][0]))
+    filas_con_solape = len(solapes_por_fila)
+    utilizables = sum(len(intervalos) for intervalos in por_grupo.values())
+    sin_solape = utilizables - filas_con_solape
+
+    def _minutos_texto(minutos: float) -> int | float:
+        return int(minutos) if float(minutos).is_integer() else round(minutos, 2)
+
+    avisos = [
+        f"Solapes: {len(parejas)} "
+        f"{'pareja que se pisa' if len(parejas) == 1 else 'parejas que se pisan'} "
+        f"entre {filas_con_solape} de {utilizables} filas comparadas; "
+        f"{sin_solape} sin solape. Tocarse en un extremo no cuenta "
+        "como solape."
+    ]
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han entrado en "
+            "la comparación."
+        )
+
+    if modo == "todas":
+        usados = set(tabla.nombres())
+        nombre_n = _nombre_libre("nº de solapes", usados)
+        usados.add(nombre_n)
+        nombre_con = _nombre_libre("solapa con", usados)
+        usados.add(nombre_con)
+        nombre_total = _nombre_libre("solape total", usados)
+        usados.add(nombre_total)
+        nombre_dias = _nombre_libre("solape total (días)", usados)
+        columnas = tabla.columnas + (
+            Columna(nombre_n, "entero"),
+            Columna(nombre_con, "texto"),
+            Columna(nombre_total, "duracion"),
+            Columna(nombre_dias, "numero"),
+        )
+        utilizables_numeros = {item[0] for intervalos in por_grupo.values() for item in intervalos}
+        filas = []
+        for numero, fila in enumerate(tabla.filas, start=1):
+            # Las filas en error ya van apartadas; aquí solo las buenas.
+            if numero not in utilizables_numeros:
+                continue
+            nueva = dict(fila)
+            propios = sorted(solapes_por_fila.get(numero, []))
+            nueva[nombre_n] = len(propios)
+            nueva[nombre_con] = (
+                ", ".join(f"fila {otro}" for otro, _ in propios) if propios else None
+            )
+            total_minutos = sum(minutos for _, minutos in propios)
+            nueva[nombre_total] = _minutos_texto(total_minutos)
+            nueva[nombre_dias] = round(total_minutos / 1440, 4)
+            filas.append(nueva)
+        return particionar(
+            Tabla(columnas, filas),
+            errores_previos=tuple(errores),
+            avisos=tuple(avisos),
+        )
+
+    # Solo conflictos: una fila por pareja, con las dos identificadas.
+    tipo_momento = {"fecha": "fecha", "fecha_hora": "fecha_hora", "hora": "hora"}[clase_salida]
+    columnas_lista: list[Columna] = []
+    for nombre in grupos:
+        columna = tabla.columna(nombre)
+        assert columna is not None
+        columnas_lista.append(columna)
+    columnas_lista += [Columna("fila", "entero"), Columna("otra fila", "entero")]
+    for nombre in identificar:
+        if nombre in grupos:
+            continue
+        columna = tabla.columna(nombre)
+        assert columna is not None
+        columnas_lista.append(
+            Columna(_nombre_libre(nombre, {c.nombre for c in columnas_lista}), columna.tipo)
+        )
+        columnas_lista.append(
+            Columna(
+                _nombre_libre(f"otra fila: {nombre}", {c.nombre for c in columnas_lista}),
+                columna.tipo,
+            )
+        )
+    columnas_lista += [
+        Columna("solape desde", tipo_momento),
+        Columna("solape hasta", tipo_momento),
+        Columna("solape (minutos)", "numero"),
+        Columna("solape (días)", "numero"),
+        Columna("solape", "duracion"),
+    ]
+    filas_parejas = []
+    for otro, actual, desde, hasta in parejas:
+        minutos = (hasta - desde).total_seconds() / 60
+        nueva: dict = {nombre: otro[1].get(nombre) for nombre in grupos}
+        nueva["fila"] = otro[0]
+        nueva["otra fila"] = actual[0]
+        for nombre in identificar:
+            if nombre in grupos:
+                continue
+            nueva[nombre] = otro[1].get(nombre)
+            nueva[f"otra fila: {nombre}"] = actual[1].get(nombre)
+        nueva["solape desde"] = _texto_momento_solape(desde, clase_salida)
+        nueva["solape hasta"] = _texto_momento_solape(hasta, clase_salida)
+        nueva["solape (minutos)"] = _minutos_texto(minutos)
+        nueva["solape (días)"] = round(minutos / 1440, 4)
+        nueva["solape"] = _minutos_texto(minutos)
+        filas_parejas.append(nueva)
+    return particionar(
+        Tabla(tuple(columnas_lista), filas_parejas),
+        errores_previos=tuple(errores),
+        avisos=tuple(avisos),
+        descartadas=sin_solape,
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -7514,6 +8002,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "filas_a_columnas": _filas_a_columnas,
     "numerar_filas": _numerar_filas,
     "historico_cambios": _historico_cambios,
+    "detectar_solapes": _detectar_solapes,
 }
 
 

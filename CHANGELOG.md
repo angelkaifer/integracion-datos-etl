@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.12] - 2026-12-12
+
+### Añadido
+
+- **«Detectar solapes» en «Operaciones».** Encuentra filas que se
+  pisan en el tiempo dentro del mismo grupo (turnos de una persona,
+  reservas de la misma sala, contratos del mismo cliente): grupo,
+  inicio y fin como fecha, fecha con hora u hora del día, o inicio
+  más duración. Marca cada fila con «nº de solapes», «solapa con» y
+  el solape total, o saca solo las parejas en conflicto con desde y
+  hasta cuándo se pisan y el solape en minutos y en días. Tocarse en
+  un extremo no es solape (un turno que termina a las 15:00 y otro
+  que empieza a las 15:00 están bien); si el fin es el último día
+  incluido se puede decir. Con horas del día, un fin anterior al
+  inicio es del día siguiente (turno de noche). Inicio o fin vacío o
+  inválido, fin antes que inicio y grupo vacío van a la salida de
+  error con su motivo en llano. Barrido por grupo con tope de
+  parejas que para en llano antes de materializar millones de filas.
+  Menú de 39 a 40 pasos.
+
 ## [0.10.11] - 2026-12-12
 
 ### Añadido
