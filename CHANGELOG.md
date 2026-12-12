@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.31] - 2026-12-12
+
+### Corregido
+
+- **Docker no recibía las credenciales de Google.** `docker-compose.yml`
+  no pasaba `ETLMASTER_GOOGLE_CLIENT_ID` ni
+  `ETLMASTER_GOOGLE_CLIENT_SECRET` al contenedor, así que Google Sheets
+  aparecía sin configurar en Docker aunque el `.env` las tuviera. Ahora
+  se pasan por interpolación `${VAR:-}`, igual que el resto de
+  variables de `.env.example` que faltaban (clave de API web, tamaño
+  máximo de subida, hosts permitidos y retención de cargas, esta
+  última añadida también a `.env.example`). Host y puerto quedan fijos
+  dentro del contenedor. El token de Google y la carpeta de datos de
+  la app viven por defecto en el volumen `/datos`, para que la sesión
+  de Google sobreviva al recrear el contenedor. Ningún secreto va
+  escrito en el compose.
+
 ## [0.10.30] - 2026-12-12
 
 ### Añadido

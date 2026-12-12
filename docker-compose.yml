@@ -23,12 +23,36 @@ services:
     ports:
       - "127.0.0.1:8103:8103"
     environment:
+      # Fijos dentro del contenedor: el puerto publicado arriba es el
+      # 8103 y solo en 127.0.0.1, así que host y puerto no se heredan
+      # del .env del equipo.
       ETLMASTER_HOST: "0.0.0.0"
       ETLMASTER_PUERTO: "8103"
       # Por defecto SQLite en el volumen. Para PostgreSQL, define esta
       # variable en tu entorno antes de levantar (ver cabecera del archivo):
       #   ETLMASTER_DATABASE_URL=postgresql+psycopg://etlmaster:etlmaster@db:5432/etlmaster
       ETLMASTER_DATABASE_URL: "${ETLMASTER_DATABASE_URL:-sqlite:////datos/etlmaster.db}"
+      # El resto de variables de .env.example se pasan tal cual desde
+      # el .env junto a este archivo (Compose lo lee para interpolar).
+      # Sin .env quedan vacías o con el valor por defecto de la app;
+      # ningún secreto va escrito en este archivo.
+      ETLMASTER_FUENTE_API_CLAVE: "${ETLMASTER_FUENTE_API_CLAVE:-}"
+      # Google Sheets: sin estas dos, Sheets aparece sin configurar
+      # dentro de Docker aunque el .env las tenga.
+      ETLMASTER_GOOGLE_CLIENT_ID: "${ETLMASTER_GOOGLE_CLIENT_ID:-}"
+      ETLMASTER_GOOGLE_CLIENT_SECRET: "${ETLMASTER_GOOGLE_CLIENT_SECRET:-}"
+      # Token y datos de la app en el volumen, para que la sesión de
+      # Google y los paquetes de R sobrevivan al recrear el
+      # contenedor. Si defines estas rutas en el .env, tienen que ser
+      # rutas de dentro del contenedor (una ruta de Windows no vale).
+      ETLMASTER_GOOGLE_TOKEN_PATH: "${ETLMASTER_GOOGLE_TOKEN_PATH:-/datos/google_token.json}"
+      ETLMASTER_DATOS_DIR: "${ETLMASTER_DATOS_DIR:-/datos/datos-app}"
+      # Igual: solo vale una ruta de Rscript de dentro del contenedor;
+      # vacío = la app busca R sola.
+      ETLMASTER_RSCRIPT: "${ETLMASTER_RSCRIPT:-}"
+      ETLMASTER_MAX_SUBIDA_MB: "${ETLMASTER_MAX_SUBIDA_MB:-100}"
+      ETLMASTER_HOSTS_PERMITIDOS: "${ETLMASTER_HOSTS_PERMITIDOS:-}"
+      ETLMASTER_RETENCION_CARGAS: "${ETLMASTER_RETENCION_CARGAS:-0}"
     volumes:
       - datos:/datos
     restart: unless-stopped
