@@ -3,7 +3,8 @@
 Entrada: CSV, TSV, texto delimitado (.txt), ancho fijo (.dat y .txt sin
 separador, definiendo columnas), JSON (lista de objetos u objeto con una
 lista dentro), JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls antiguo),
-ODS, YAML, HTML con tablas, Avro, SQLite arrastrado, ZIP con archivos de
+ODS, YAML, HTML con tablas, Avro, BC3 de construcción (FIEBDC-3),
+EIAC de seguros (XML), SQLite arrastrado, ZIP con archivos de
 datos, Parquet/Feather/ORC con el extra opcional «parquet» y los formatos
 de texto comprimidos en .gz. Salida: CSV, XLSX, ODS, JSON, XML, TSV,
 JSONL, YAML, HTML, SQLite, Avro y Parquet/Feather/ORC con el extra.
@@ -85,6 +86,8 @@ EXTENSIONES_DATOS = frozenset(
         ".feather",
         ".arrow",
         ".orc",
+        ".bc3",
+        ".eiac",
         ".gz",
     }
 )
@@ -103,13 +106,16 @@ _EXTENSIONES_TEXTO_GZ = frozenset(
         ".yml",
         ".html",
         ".htm",
+        ".bc3",
+        ".eiac",
     }
 )
 
 _FORMATOS_ADMITIDOS = (
     "CSV, TSV, texto delimitado (.txt), ancho fijo (.dat), JSON, "
     "JSONL/NDJSON, XML, Excel (.xlsx, .xlsm y .xls), ODS, YAML, HTML con "
-    "tablas, Avro, SQLite (.sqlite, .db o .sqlite3), un ZIP con archivos "
+    "tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), "
+    "SQLite (.sqlite, .db o .sqlite3), un ZIP con archivos "
     "de datos, Parquet/Feather/ORC (con el extra «parquet») y los formatos "
     "de texto comprimidos en .gz"
 )
@@ -1922,6 +1928,356 @@ def _leer_sqlite(
     return columnas, filas, avisos
 
 
+def _decimal_bc3(texto: str) -> Decimal | None:
+    """Decimal de un campo BC3 (punto decimal) o None si no es número."""
+    texto = texto.strip()
+    if not texto:
+        return None
+    try:
+        valor = Decimal(texto)
+    except Exception:
+        return None
+    return valor if valor.is_finite() else None
+
+
+def _texto_decimal(valor: Decimal) -> str:
+    """Decimal sin ceros de relleno, con punto, tal como viaja en BC3."""
+    texto = format(valor.normalize(), "f")
+    return "0" if texto in ("-0", "") else texto
+
+
+def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un BC3 (FIEBDC-3) de presupuestos y bases de precios.
+
+    Una fila por aparición de cada concepto en una descomposición
+    (``~D``/``~Y``) y una por concepto que no cuelga de ninguno: obra
+    (código ``##``), capítulos (``#``), partidas y componentes, con
+    código, padre, nivel, tipo, unidad, resumen, descripción larga
+    (``~T``), cantidad (factor × rendimiento), precio (``~C``),
+    importe (cantidad × precio, exacto con Decimal), medición total
+    (``~M``/``~N``) y fecha del precio tal cual (DDMMAA).
+
+    Límites declarados en los avisos: los coeficientes ``~K`` (costes
+    indirectos, gastos generales, beneficio, IVA) no se aplican, así
+    que el importe es cantidad × precio sin recargos; de varios
+    precios alternativos se carga el primero; pliegos, gráficos,
+    paramétricos y demás registros no se cargan y se cuentan. No se
+    suman niveles: filtrar por «nivel» antes de totalizar.
+    """
+    # Codificación: UTF-8 si lo es; si no, la declarada en ~V (ANSI =
+    # Windows cp1252, 850/437 = MS-DOS), con cp1252 por defecto.
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        cabecera = contenido[:4000].decode("latin-1", "ignore").upper()
+        codificacion = (
+            "cp850" if "|850" in cabecera else "cp437" if "|437" in cabecera else "cp1252"
+        )
+        texto = contenido.decode(codificacion, "replace")
+    if "~C" not in texto:
+        raise _error_lectura(
+            nombre,
+            "no parece un BC3 de construcción válido: no trae conceptos "
+            "(registros ~C). Revisa el archivo o expórtalo otra vez desde "
+            "tu programa de presupuestos. No se ha cargado nada.",
+        )
+    conceptos: dict[str, dict] = {}
+    alias: dict[str, str] = {}
+    hijos: dict[str, list[tuple[str, str, str]]] = {}
+    mediciones: dict[tuple[str, str], str] = {}
+    ignorados: dict[str, int] = {}
+    avisos: list[str] = []
+    precios_alternativos = 0
+    hay_coeficientes = False
+
+    def clave(codigo: str) -> str:
+        return codigo.strip().rstrip("#")
+
+    for registro in texto.split("~")[1:]:
+        registro = registro.strip("\r\n\x1a")
+        if not registro:
+            continue
+        campos = registro.split("|")
+        tipo_registro = campos[0].strip()[:1].upper()
+        campos = [campo.strip() for campo in campos[1:]]
+        while campos and campos[-1] == "":
+            campos.pop()
+        if tipo_registro == "V":
+            version = campos[1].split("\\")[0] if len(campos) > 1 else ""
+            programa = campos[2] if len(campos) > 2 else ""
+            detalle = " · ".join(parte for parte in (version, programa) if parte)
+            if detalle:
+                avisos.append(f"Archivo BC3: {detalle}.")
+        elif tipo_registro == "K":
+            hay_coeficientes = True
+        elif tipo_registro == "C" and campos:
+            codigos = [c.strip() for c in campos[0].split("\\") if c.strip()]
+            if not codigos:
+                continue
+            codigo = codigos[0]
+            concepto = conceptos.setdefault(clave(codigo), {"codigo": codigo})
+            concepto["codigo"] = codigo
+            for sinonimo in codigos:
+                alias[clave(sinonimo)] = clave(codigo)
+            if len(campos) > 1 and campos[1]:
+                concepto["unidad"] = campos[1]
+            if len(campos) > 2 and campos[2]:
+                concepto["resumen"] = campos[2]
+            if len(campos) > 3 and campos[3]:
+                precios = [p.strip() for p in campos[3].split("\\") if p.strip()]
+                if precios:
+                    concepto["precio"] = precios[0]
+                    precios_alternativos += max(0, len(precios) - 1)
+            if len(campos) > 4 and campos[4]:
+                concepto["fecha_precio"] = campos[4].split("\\")[0].strip()
+            if len(campos) > 5 and campos[5]:
+                concepto["tipo_codigo"] = campos[5].split("\\")[0].strip()
+        elif tipo_registro == "T" and len(campos) > 1:
+            destino = conceptos.setdefault(clave(campos[0]), {"codigo": campos[0]})
+            destino["descripcion"] = "|".join(campos[1:]).strip()
+        elif tipo_registro in ("D", "Y") and len(campos) > 1:
+            padre = clave(campos[0])
+            partes = [parte.strip() for parte in campos[1].split("\\")]
+            lineas = [
+                (
+                    partes[i],
+                    partes[i + 1] if i + 1 < len(partes) else "",
+                    partes[i + 2] if i + 2 < len(partes) else "",
+                )
+                for i in range(0, len(partes) - 2, 3)
+                if partes[i]
+            ]
+            if tipo_registro == "D":
+                hijos[padre] = lineas
+            else:
+                hijos.setdefault(padre, []).extend(lineas)
+        elif tipo_registro in ("M", "N") and len(campos) > 2:
+            codigos = [c.strip() for c in campos[0].split("\\") if c.strip()]
+            if len(codigos) >= 2:
+                mediciones[(clave(codigos[0]), clave(codigos[1]))] = campos[2]
+            elif codigos:
+                mediciones[("", clave(codigos[0]))] = campos[2]
+        elif tipo_registro:
+            ignorados[tipo_registro] = ignorados.get(tipo_registro, 0) + 1
+    if not conceptos:
+        raise _error_lectura(
+            nombre, "el BC3 viene sin conceptos que cargar. No se ha cargado nada."
+        )
+    tipos = {"1": "mano de obra", "2": "maquinaria y medios auxiliares", "3": "material"}
+
+    def fila(clave_concepto: str, padre: str, factor: str, rendimiento: str) -> dict:
+        concepto = conceptos.get(clave_concepto, {"codigo": clave_concepto})
+        codigo = concepto.get("codigo", clave_concepto)
+        if codigo.endswith("##"):
+            nivel = "obra"
+        elif codigo.endswith("#"):
+            nivel = "capítulo"
+        elif concepto.get("tipo_codigo") in tipos:
+            nivel = "componente"
+        elif padre and conceptos.get(padre, {}).get("codigo", "").endswith("#"):
+            nivel = "partida"
+        elif padre:
+            nivel = "componente"
+        else:
+            nivel = "concepto"
+        cantidad = None
+        if rendimiento:
+            cantidad = (
+                (_decimal_bc3(factor) or Decimal(1)) * (_decimal_bc3(rendimiento) or Decimal(0))
+                if _decimal_bc3(rendimiento) is not None
+                else None
+            )
+        precio = _decimal_bc3(concepto.get("precio", ""))
+        importe = (
+            format((cantidad * precio).quantize(Decimal("0.01")), "f")
+            if cantidad is not None
+            and precio is not None
+            and "%" not in codigo
+            and "&" not in codigo
+            else ""
+        )
+        return {
+            "codigo": codigo,
+            "codigo_padre": conceptos.get(padre, {}).get("codigo", padre),
+            "padre": conceptos.get(padre, {}).get("resumen", ""),
+            "nivel": nivel,
+            "tipo": tipos.get(concepto.get("tipo_codigo", ""), "sin clasificar"),
+            "unidad": concepto.get("unidad", ""),
+            "resumen": concepto.get("resumen", ""),
+            "descripcion": concepto.get("descripcion", ""),
+            "cantidad": _texto_decimal(cantidad) if cantidad is not None else "",
+            "precio": concepto.get("precio", ""),
+            "importe": importe,
+            "medicion_total": mediciones.get((padre, clave_concepto), ""),
+            "fecha_precio": concepto.get("fecha_precio", ""),
+        }
+
+    filas: list[dict] = []
+    con_padre: set[str] = set()
+    for padre, lineas in hijos.items():
+        for codigo_hijo, factor, rendimiento in lineas:
+            clave_hijo = alias.get(clave(codigo_hijo), clave(codigo_hijo))
+            con_padre.add(clave_hijo)
+            filas.append(fila(clave_hijo, padre, factor, rendimiento))
+    for clave_concepto in conceptos:
+        if clave_concepto not in con_padre:
+            filas.append(fila(clave_concepto, "", "", ""))
+    if len(filas) > MAX_FILAS:
+        raise _error_lectura(
+            nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
+        )
+    avisos.append(
+        "BC3 cargado por niveles (obra, capítulo, partida, componente): "
+        "no sumes el importe de todos los niveles a la vez, porque los "
+        "capítulos ya incluyen sus partidas; filtra por «nivel»."
+    )
+    if hay_coeficientes:
+        avisos.append(
+            "El importe es cantidad × precio, sin aplicar los coeficientes "
+            "del archivo (costes indirectos, gastos generales, beneficio "
+            "ni IVA)."
+        )
+    if precios_alternativos:
+        avisos.append(
+            f"Hay {precios_alternativos} precios alternativos (otras épocas "
+            "o ámbitos) que no se han cargado: se ha cargado el primer "
+            "precio de cada concepto."
+        )
+    if ignorados:
+        detalle = ", ".join(f"~{letra} ({cuenta})" for letra, cuenta in sorted(ignorados.items()))
+        avisos.append(
+            f"Registros BC3 no cargados (pliegos, gráficos, paramétricos u otros): {detalle}."
+        )
+    columnas = list(filas[0])
+    return columnas, filas, avisos
+
+
+def _aplanar_xml(elemento: Any, prefijo: str, salida: dict, contador: dict) -> None:
+    """Aplana un elemento XML a columnas de ruta con puntos (EIAC)."""
+    for clave_cruda, valor in elemento.attrib.items():
+        salida[
+            f"{prefijo}@{_nombre_local(clave_cruda)}"
+            if prefijo
+            else f"@{_nombre_local(clave_cruda)}"
+        ] = valor
+    hijos = list(elemento)
+    if not hijos:
+        texto = _texto_xml(elemento).strip()
+        if prefijo:
+            if prefijo in salida:
+                anterior = salida[prefijo]
+                salida[prefijo] = (
+                    anterior + [texto] if isinstance(anterior, list) else [anterior, texto]
+                )
+                contador["anidado"] = contador.get("anidado", 0) + 1
+            else:
+                salida[prefijo] = texto
+        return
+    for hijo in hijos:
+        nombre_hijo = _nombre_local(hijo.tag)
+        _aplanar_xml(hijo, f"{prefijo}.{nombre_hijo}" if prefijo else nombre_hijo, salida, contador)
+
+
+def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un fichero EIAC de seguros (XML) aplanando sus registros.
+
+    EIAC es el estándar XML de intercambio entre aseguradoras y
+    mediadores (pólizas, recibos, siniestros, liquidaciones); no es un
+    formato de texto delimitado. Se cargan como filas los elementos
+    repetidos más numerosos (cada recibo, póliza…) con sus datos
+    aplanados a columnas de ruta («DatosRecibo.PrimaTotal»); los datos
+    de cabecera que rodean a los registros se repiten como columnas
+    «cabecera.…». Límite declarado: no se valida el esquema EIAC ni
+    se interpretan los códigos de proceso o de ramo; los valores
+    llegan tal cual y los grupos repetidos dentro de un registro como
+    texto JSON, avisado.
+    """
+    from defusedxml.common import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as _desde_texto
+
+    try:
+        raiz = _desde_texto(contenido)
+    except DefusedXmlException:
+        raise _error_lectura(
+            nombre,
+            "lleva definiciones de entidades que no se aceptan por "
+            "seguridad (podrían leer archivos del equipo o expandirse sin "
+            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+    except ET.ParseError:
+        raise _error_lectura(
+            nombre,
+            "no es un EIAC válido: los ficheros EIAC son XML y este no se "
+            "puede leer como XML. Revisa el archivo o pide a la compañía "
+            "que lo vuelva a generar. No se ha cargado nada.",
+        ) from None
+    # Grupo repetido más numeroso en cualquier nivel = registros.
+    padres: dict[int, Any] = {}
+    mejor: list[Any] = []
+    mejor_etiqueta = ""
+    for padre in raiz.iter():
+        grupos: dict[str, list[Any]] = {}
+        for hijo in padre:
+            padres[id(hijo)] = padre
+            grupos.setdefault(_nombre_local(hijo.tag), []).append(hijo)
+        for etiqueta, grupo in grupos.items():
+            if len(grupo) > len(mejor):
+                mejor, mejor_etiqueta = grupo, etiqueta
+    contador: dict = {}
+    crudas: list[dict] = []
+    if len(mejor) > 1:
+        for elemento in mejor:
+            registro: dict = {}
+            _aplanar_xml(elemento, "", registro, contador)
+            # Cabecera: hojas de los ancestros fuera del grupo repetido.
+            cadena = {id(elemento)}
+            ancestro = padres.get(id(elemento))
+            while ancestro is not None:
+                cadena.add(id(ancestro))
+                ancestro = padres.get(id(ancestro))
+            ancestro = padres.get(id(elemento))
+            while ancestro is not None:
+                for hermano in ancestro:
+                    if id(hermano) not in cadena and _nombre_local(hermano.tag) != mejor_etiqueta:
+                        contexto: dict = {}
+                        _aplanar_xml(
+                            hermano,
+                            f"cabecera.{_nombre_local(hermano.tag)}",
+                            contexto,
+                            contador,
+                        )
+                        for clave_ctx, valor_ctx in contexto.items():
+                            registro.setdefault(clave_ctx, valor_ctx)
+                ancestro = padres.get(id(ancestro))
+            crudas.append(
+                {clave: _valor_celda(valor, contador) for clave, valor in registro.items()}
+            )
+            if len(crudas) > MAX_FILAS:
+                raise _error_lectura(
+                    nombre,
+                    "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
+                )
+        avisos = [
+            f"EIAC cargado: {len(crudas)} elementos «{mejor_etiqueta}» como "
+            "filas, con sus datos aplanados por ruta y la cabecera repetida "
+            "en columnas «cabecera.…». No se ha validado el esquema EIAC "
+            "ni se han interpretado los códigos de proceso o de ramo."
+        ]
+    else:
+        registro = {}
+        _aplanar_xml(raiz, "", registro, contador)
+        if not registro:
+            raise _error_lectura(nombre, "el EIAC viene vacío: no trae ningún dato.")
+        crudas = [{clave: _valor_celda(valor, contador) for clave, valor in registro.items()}]
+        avisos = [
+            "EIAC cargado como una sola fila aplanada por ruta: el fichero "
+            "no trae registros repetidos. No se ha validado el esquema EIAC."
+        ]
+    columnas, filas = _filas_desde_objetos(crudas)
+    _avisos_contador(contador, avisos)
+    return columnas, filas, avisos
+
+
 def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
     """Lee un Avro en bruto con fastavro: esquema incrustado, filas tal cual.
 
@@ -2086,7 +2442,7 @@ def leer_archivo_con_avisos(
     Formatos de entrada: CSV, TSV, texto delimitado (.txt; sin separador
     claro pide definir ancho fijo), ancho fijo (.dat), JSON, JSONL/
     NDJSON, XML, Excel (.xlsx/.xlsm/.xls), ODS, YAML, HTML con tablas,
-    Avro, SQLite, ZIP con datos, Parquet/Feather/ORC con el extra
+    Avro, BC3, EIAC, SQLite, ZIP con datos, Parquet/Feather/ORC con el extra
     «parquet» y texto comprimido en .gz. Llegada siempre en bruto.
 
     Args:
@@ -2159,6 +2515,10 @@ def leer_archivo_con_avisos(
         columnas, filas, avisos = _leer_sqlite(nombre, contenido, opciones)
     elif extension == ".avro":
         columnas, filas, avisos = _leer_avro(nombre, contenido)
+    elif extension == ".bc3":
+        columnas, filas, avisos = _leer_bc3(nombre, contenido)
+    elif extension == ".eiac":
+        columnas, filas, avisos = _leer_eiac(nombre, contenido)
     elif extension == ".parquet":
         columnas, filas, avisos = _leer_pyarrow(nombre, contenido, "parquet")
     elif extension in (".feather", ".arrow"):

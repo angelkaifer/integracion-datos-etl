@@ -51,6 +51,8 @@ _FORMATOS_TEXTO_GZ = (
     "yml",
     "html",
     "htm",
+    "bc3",
+    "eiac",
 )
 TIPOS_ARCHIVO = (
     "csv",
@@ -70,6 +72,8 @@ TIPOS_ARCHIVO = (
     "html",
     "htm",
     "avro",
+    "bc3",
+    "eiac",
     "sqlite",
     "db",
     "sqlite3",

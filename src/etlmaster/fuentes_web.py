@@ -347,6 +347,8 @@ _FORMATOS_TEXTO_URL = {
     ".yml": "yml",
     ".html": "html",
     ".htm": "htm",
+    ".bc3": "bc3",
+    ".eiac": "eiac",
 }
 _TIPOS_CONTENIDO_URL = (
     ("ndjson", "jsonl"),

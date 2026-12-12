@@ -79,7 +79,8 @@ python -m etlmaster.cli
 (`.xlsx`, `.xls`, `.xlsm`), CSV (`.csv`), JSON (`.json`, `.jsonl`,
 `.ndjson`), LibreOffice (`.ods`), texto delimitado (`.txt`, `.tsv`),
 XML (`.xml`), YAML (`.yaml`, `.yml`), HTML con tablas (`.html`,
-`.htm`), Avro (`.avro`), SQLite (`.sqlite`, `.db`, `.sqlite3`),
+`.htm`), Avro (`.avro`), BC3 de construcción (`.bc3`),
+EIAC de seguros (`.eiac`), SQLite (`.sqlite`, `.db`, `.sqlite3`),
 texto de ancho fijo (`.dat` y `.txt` sin separador, definiendo las
 columnas en pantalla) y comprimidos ZIP y `.gz` con un archivo de
 datos dentro (si hay varios, eliges cuál). Todo llega en bruto, tal

@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.8] - 2026-12-12
+
+### Añadido
+
+- **BC3 de construcción (.bc3) y EIAC de seguros (.eiac) de entrada.**
+  El BC3 (FIEBDC-3) entra por niveles —obra, capítulo, partida y
+  componente— con código, padre, unidad, resumen, descripción,
+  cantidad, precio, importe exacto y medición total; el importe es
+  cantidad × precio sin aplicar coeficientes (costes indirectos,
+  gastos generales, beneficio ni IVA), y pliegos y demás registros no
+  cargados se cuentan en el aviso. El EIAC es XML: sus registros
+  repetidos (recibos, pólizas…) entran como filas aplanadas por ruta
+  con la cabecera repetida, sin validar el esquema EIAC ni interpretar
+  códigos de proceso o de ramo. Sin dependencias nuevas.
+
 ## [0.10.7] - 2026-12-12
 
 ### Añadido
