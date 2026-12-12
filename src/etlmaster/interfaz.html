@@ -130,10 +130,10 @@ try {
   --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
   --familia-salida-acento:#16a34a;
   }
-  header.barra,.franja,.aviso-tema,.panel-datos{display:none!important}
+  header.barra,.franja,.aviso-tema,.panel-datos,.flecha-etapa{display:none!important}
 }
 @media (forced-colors:active){
-  .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,
+  .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,.flecha-etapa,
   .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida,.aviso-no-encajan{border:1px solid ButtonText}
   :focus-visible{outline:3px solid Highlight}
 }
@@ -173,6 +173,22 @@ nav.etapas button{background:transparent;border:0;color:var(--consola-nav);paddi
 nav.etapas button:hover{background:var(--consola-hover)}
 nav.etapas button.activa{background:var(--boton-fondo);color:var(--boton-texto)}
 nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
+/* Flechas laterales entre etapas: flotantes y discretas, centradas en
+   vertical; en los extremos se ocultan (sin parada de tabulación). */
+.flecha-etapa{position:fixed;top:50%;transform:translateY(-50%);z-index:35;
+  width:42px;height:68px;min-height:68px;padding:0;border-radius:999px;
+  border:1px solid var(--borde-control);background:var(--superficie);
+  color:var(--titulo);font-size:1.7rem;line-height:1;opacity:.82;
+  box-shadow:0 6px 20px -8px var(--sombra)}
+.flecha-etapa:hover,.flecha-etapa:focus-visible{opacity:1;border-color:var(--flujo);
+  color:var(--flujo-oscuro)}
+.flecha-etapa-izquierda{left:.5rem}
+.flecha-etapa-derecha{right:.5rem}
+@media (max-width:680px){
+  .flecha-etapa{width:36px;height:56px;min-height:56px;font-size:1.4rem;opacity:.68}
+  .flecha-etapa-izquierda{left:.25rem}
+  .flecha-etapa-derecha{right:.25rem}
+}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:600}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
@@ -278,7 +294,15 @@ details.seccion-proyectos{margin:1rem 0}
   padding:.9rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
 .plantilla .que-no-hace{margin:.45rem 0}
-#dialogo-plantillas{max-width:860px;width:min(860px,calc(100vw - 2rem))}
+#dialogo-plantillas{max-width:860px;width:min(860px,calc(100vw - 2rem));padding-top:0}
+/* Cabecera fija del cuadro de plantillas: el Cerrar se ve sin bajar. */
+.dialogo-cabecera{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;
+  gap:.5rem 1rem;align-items:center;justify-content:space-between;
+  margin:0 -1.25rem .8rem;padding:1.1rem 1.25rem .8rem;
+  background:var(--superficie);border-bottom:1px solid var(--linea)}
+.dialogo-cabecera h2{margin:0}
+.casilla-aviso{display:flex;gap:.55rem;align-items:center;min-height:40px;
+  font-weight:600;cursor:pointer;margin:.6rem 0}
 .filtros-plantillas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:.8rem;margin:.8rem 0}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
@@ -998,6 +1022,12 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </span>
 </div>
 <div class="solo-lector" id="anuncio" aria-live="polite"></div>
+<button type="button" class="flecha-etapa flecha-etapa-izquierda"
+  id="flecha-etapa-anterior" aria-label="Ir a Proyectos" title="Ir a Proyectos"
+  hidden><span aria-hidden="true">‹</span></button>
+<button type="button" class="flecha-etapa flecha-etapa-derecha"
+  id="flecha-etapa-siguiente" aria-label="Ir a Llegada de datos"
+  title="Ir a Llegada de datos"><span aria-hidden="true">›</span></button>
 
 <main id="contenido" tabindex="-1">
   <!-- 1 · Proyectos -->
@@ -1956,7 +1986,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 </dialog>
 
 <dialog id="dialogo-plantillas" aria-labelledby="dialogo-plantillas-titulo">
-  <h2 id="dialogo-plantillas-titulo">¿Qué quieres resolver?</h2>
+  <div class="dialogo-cabecera">
+    <h2 id="dialogo-plantillas-titulo">¿Qué quieres resolver?</h2>
+    <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
+  </div>
   <p class="suave">Cuéntanos el problema o elige tu tipo de negocio y cada
     cuánto lo haces: te recomendamos plantillas con el motivo. Al usar una se
     crea un proyecto nuevo con el flujo montado y huecos para tus archivos,
@@ -1981,8 +2014,20 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <h3 id="titulo-todas-plantillas">Todas las plantillas</h3>
   <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
   <div class="mensaje" id="mensaje-plantillas" role="status"></div>
+</dialog>
+
+<dialog id="dialogo-confirmar-cierre-plantillas"
+  aria-labelledby="confirmar-cierre-plantillas-titulo">
+  <h2 id="confirmar-cierre-plantillas-titulo">¿Seguro que quieres cerrar?</h2>
+  <p class="suave">Se cerrará el cuadro de plantillas y seguirás en Proyectos,
+    sin crear ningún proyecto.</p>
+  <label class="casilla-aviso">
+    <input type="checkbox" id="plantillas-no-volver-avisar">
+    No volver a mostrar este aviso
+  </label>
   <div class="fila-botones">
-    <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
+    <button type="button" class="boton" id="plantillas-confirmar-cierre">Sí, cerrar</button>
+    <button type="button" class="boton secundario" id="plantillas-cancelar-cierre">Seguir aquí</button>
   </div>
 </dialog>
 
@@ -2105,6 +2150,9 @@ const estado = {
   conexionSeleccionada: null,
   conexionTeclado: null,
   focoAlCerrar: null,
+  /* Retorno de la info (ⓘ/Ayuda): dónde estaba la persona al abrirla,
+     para volver ahí al cerrarla sin cerrar lo de detrás. */
+  ayudaRetorno: null,
   nodoEditando: null,
   /* Borrador del diálogo (fase 6): Cancelar no toca el nodo; solo
      Guardar copia el borrador sobre el nodo del lienzo. */
@@ -2188,11 +2236,8 @@ $("aviso-tema-claro").addEventListener("click", () => cerrarAvisoTema("claro"));
 /* Ayuda ⓘ: el texto que antes era párrafo permanente, sin perderlo. */
 document.querySelectorAll("[data-ayuda-texto]").forEach((boton) => {
   boton.addEventListener("click", () => {
-    $("dialogo-ayuda-titulo").textContent = boton.dataset.ayudaTitulo || "Ayuda";
-    $("dialogo-ayuda-descripcion").textContent = boton.dataset.ayudaTexto || "";
-    $("dialogo-ayuda-ejemplo").textContent = "";
-    estado.focoAlCerrar = boton;
-    $("dialogo-ayuda").showModal();
+    abrirAyudaTexto(boton.dataset.ayudaTitulo || "Ayuda",
+      boton.dataset.ayudaTexto || "", "", boton, null);
   });
 });
 const escapar = (valor) => String(valor === null || valor === undefined ? "" : valor)
@@ -2374,6 +2419,47 @@ const NOMBRES_ETAPA = {
   trabajo: "3 · Trabajo con los datos", salida: "4 · Salida de datos",
   informes: "5 · Informes de datos", herramientas: "Herramientas",
 };
+/* Orden de las flechas laterales: el mismo de la navegación superior,
+   Herramientas incluida tras Informes. En los extremos la flecha que
+   no lleva a ningún sitio se oculta. */
+const ORDEN_ETAPAS = ["proyectos", "llegada", "trabajo", "salida",
+  "informes", "herramientas"];
+const nombreEtapaCorto = (etapa) =>
+  NOMBRES_ETAPA[etapa].replace(/^\d+ · /, "");
+function actualizarFlechasEtapa(etapa) {
+  const indice = ORDEN_ETAPAS.indexOf(etapa);
+  const anterior = $("flecha-etapa-anterior");
+  const siguiente = $("flecha-etapa-siguiente");
+  anterior.hidden = indice <= 0;
+  siguiente.hidden = indice < 0 || indice >= ORDEN_ETAPAS.length - 1;
+  if (!anterior.hidden) {
+    const destino = "Ir a " + nombreEtapaCorto(ORDEN_ETAPAS[indice - 1]);
+    anterior.setAttribute("aria-label", destino);
+    anterior.title = destino;
+  }
+  if (!siguiente.hidden) {
+    const destino = "Ir a " + nombreEtapaCorto(ORDEN_ETAPAS[indice + 1]);
+    siguiente.setAttribute("aria-label", destino);
+    siguiente.title = destino;
+  }
+}
+function irEtapaVecina(paso) {
+  const indice = ORDEN_ETAPAS.indexOf(estado.etapa);
+  const destino = ORDEN_ETAPAS[indice + paso];
+  if (!destino) return;
+  /* Navegación pedida por la persona: pasa por mostrarEtapa, que
+     aplica la guarda de proyecto activo como la navegación superior. */
+  mostrarEtapa(destino);
+  /* Si la flecha pulsada se oculta en el extremo (o la guarda deja a
+     la persona donde estaba), el foco no se pierde en el cuerpo. */
+  const flecha = paso < 0 ? $("flecha-etapa-anterior")
+    : $("flecha-etapa-siguiente");
+  if (flecha.hidden && document.activeElement === flecha) {
+    const boton = document.querySelector(
+      'nav.etapas button[data-etapa="' + estado.etapa + '"]');
+    if (boton) boton.focus();
+  }
+}
 function mostrarEtapa(etapa) {
   /* Ningún diálogo sobrevive a un cambio de etapa: si quedara abierto
      en la capa superior, taparía las pestañas siguientes. */
@@ -2386,6 +2472,7 @@ function mostrarEtapa(etapa) {
       "aviso-msg");
   }
   estado.etapa = etapa;
+  actualizarFlechasEtapa(etapa);
   localStorage.setItem("etlmaster-etapa", etapa);
   for (const seccion of document.querySelectorAll("section.etapa")) {
     seccion.classList.toggle("visible", seccion.id === "etapa-" + etapa);
@@ -2457,6 +2544,8 @@ function pintarFranja() {
 document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
   boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));
 });
+$("flecha-etapa-anterior").addEventListener("click", () => irEtapaVecina(-1));
+$("flecha-etapa-siguiente").addEventListener("click", () => irEtapaVecina(1));
 $("contador-avisos").addEventListener("click", () => {
   if (estado.proyectoId) mostrarEtapa("llegada");
 });
@@ -2666,6 +2755,8 @@ function conectarTarjetasProyecto() {
   });
 }
 document.addEventListener("click", (evento) => {
+  /* Un clic dentro de un cuadro no cierra lo que haya detrás. */
+  if (evento.target.closest("dialog")) return;
   if (!evento.target.closest(".menu-proyecto")) cerrarMenusProyecto();
 });
 async function accionProyecto(id, accion, botonMenu) {
@@ -2851,6 +2942,14 @@ $("puerta-ejemplo").addEventListener("click", async (evento) => {
    contrato cerrado con el backend. Escape cierra cada diálogo (nativo)
    y el foco vuelve al botón que lo abrió. */
 let focoRetornoDialogo = null;
+/* Clic fuera de un cuadro: el clic cae en el propio <dialog> (su velo)
+   y fuera de su caja; un clic en el relleno interior no cuenta. */
+function clicFueraDeDialogo(dialogo, evento) {
+  if (evento.target !== dialogo) return false;
+  const caja = dialogo.getBoundingClientRect();
+  return evento.clientX < caja.left || evento.clientX > caja.right ||
+    evento.clientY < caja.top || evento.clientY > caja.bottom;
+}
 function abrirDialogoProyecto(idDialogo, focoRetorno) {
   focoRetornoDialogo = focoRetorno || document.activeElement;
   const dialogo = $(idDialogo);
@@ -3037,8 +3136,72 @@ for (const id of ["buscar-plantilla", "sector-plantilla", "ritmo-plantilla"]) {
   $(id).addEventListener("input", pintarAsistentePlantillas);
   $(id).addEventListener("change", pintarAsistentePlantillas);
 }
+/* Cerrar plantillas: el botón Cerrar de la cabecera es una acción
+   explícita y cierra directo, sin aviso. El clic fuera y Escape
+   pueden ser un descuido: piden confirmación, con opción de no
+   volver a mostrar el aviso (preferencia guardada en este equipo).
+   Al cerrar, la persona se queda en Proyectos y el foco vuelve al
+   botón que abrió el cuadro. */
+let retornoCierrePlantillas = null;
+let cierrePlantillasConfirmado = false;
+function intentarCerrarPlantillas() {
+  let sinAviso = false;
+  try {
+    sinAviso = localStorage.getItem(
+      "etlmaster-aviso-cierre-plantillas") === "no-mostrar";
+  } catch (error) { /* Sin almacenamiento, se avisa siempre. */ }
+  if (sinAviso) { $("dialogo-plantillas").close(); return; }
+  retornoCierrePlantillas = {
+    elemento: document.activeElement,
+    desplazamiento: $("dialogo-plantillas").scrollTop,
+  };
+  cierrePlantillasConfirmado = false;
+  $("plantillas-no-volver-avisar").checked = false;
+  $("dialogo-confirmar-cierre-plantillas").showModal();
+  $("plantillas-cancelar-cierre").focus();
+}
 $("plantillas-cerrar").addEventListener("click", () =>
   $("dialogo-plantillas").close());
+$("dialogo-plantillas").addEventListener("click", (evento) => {
+  if (clicFueraDeDialogo($("dialogo-plantillas"), evento))
+    intentarCerrarPlantillas();
+});
+$("dialogo-plantillas").addEventListener("cancel", (evento) => {
+  /* Escape no cierra directo: pasa por el mismo aviso que el clic fuera. */
+  evento.preventDefault();
+  intentarCerrarPlantillas();
+});
+$("plantillas-confirmar-cierre").addEventListener("click", () => {
+  if ($("plantillas-no-volver-avisar").checked) {
+    try {
+      localStorage.setItem("etlmaster-aviso-cierre-plantillas", "no-mostrar");
+    } catch (error) { /* Sin guardar: el aviso volverá la próxima vez. */ }
+  }
+  cierrePlantillasConfirmado = true;
+  $("dialogo-confirmar-cierre-plantillas").close();
+  $("dialogo-plantillas").close();
+});
+$("plantillas-cancelar-cierre").addEventListener("click", () =>
+  $("dialogo-confirmar-cierre-plantillas").close());
+$("dialogo-confirmar-cierre-plantillas").addEventListener("click", (evento) => {
+  /* Clic fuera del aviso = seguir aquí: solo se cierra el aviso. */
+  if (clicFueraDeDialogo($("dialogo-confirmar-cierre-plantillas"), evento))
+    $("dialogo-confirmar-cierre-plantillas").close();
+});
+$("dialogo-confirmar-cierre-plantillas").addEventListener("close", () => {
+  const retorno = retornoCierrePlantillas;
+  retornoCierrePlantillas = null;
+  if (cierrePlantillasConfirmado || !$("dialogo-plantillas").open) return;
+  /* Cancelar el aviso (botón, clic fuera o Escape): se sigue en el
+     cuadro de plantillas donde estaba, desplazamiento incluido. */
+  $("dialogo-plantillas").scrollTop = retorno ? retorno.desplazamiento : 0;
+  const elemento = retorno && retorno.elemento;
+  if (elemento && elemento.isConnected &&
+      $("dialogo-plantillas").contains(elemento))
+    elemento.focus({ preventScroll: true });
+  else $("buscar-plantilla").focus({ preventScroll: true });
+  $("dialogo-plantillas").scrollTop = retorno ? retorno.desplazamiento : 0;
+});
 
 /* Importar: revisar primero (no crea nada), importar solo al confirmar. */
 let archivoImportando = null;
@@ -3434,6 +3597,7 @@ function conectarMenusFuente(zona) {
   });
 }
 document.addEventListener("click", (evento) => {
+  if (evento.target.closest("dialog")) return;
   if (!evento.target.closest(".menu-fuente")) cerrarMenusFuente();
 });
 function pintarFuentes() {
@@ -4694,6 +4858,9 @@ $("panel-pasos").addEventListener("keydown", (evento) => {
 document.addEventListener("click", (evento) => {
   const panel = $("panel-pasos");
   if (panel.hidden || estado.panelPasos.fijado) return;
+  /* La info de un paso se abre encima de la paleta: sus clics (también
+     Cerrar y el clic fuera) no cierran la paleta que queda detrás. */
+  if (evento.target.closest("dialog")) return;
   /* Al abrir un grupo la cinta se repinta y el chip pulsado queda
      desconectado: ese clic no es «fuera». */
   if (!evento.target.isConnected) return;
@@ -6490,29 +6657,69 @@ function abrirAyuda(nodo) {
 }
 function abrirAyudaAccion(accion, elementoFoco, nodo) {
   if (!accion) return;
-  if (!$("dialogo-nodo").open) estado.focoAlCerrar = nodo || null;
-  estado.elementoFocoAlCerrar = elementoFoco || null;
-  $("dialogo-ayuda-titulo").textContent = accion.nombre;
-  $("dialogo-ayuda-descripcion").textContent = accion.descripcion || "";
-  $("dialogo-ayuda-ejemplo").textContent = accion.ejemplo
-    ? "Ejemplo: " + accion.ejemplo : "";
-  $("dialogo-ayuda").showModal();
+  abrirAyudaTexto(accion.nombre, accion.descripcion || "",
+    accion.ejemplo ? "Ejemplo: " + accion.ejemplo : "", elementoFoco, nodo);
+}
+/* Info (ⓘ/Ayuda) como cuadro encima de lo que haya: al abrirla se
+   guarda dónde estaba la persona (elemento, nodo, etapa y
+   desplazamientos de la página, la paleta y el cuadro de edición) y
+   al cerrarla se vuelve ahí. Cerrar la info solo cierra la info:
+   ni el cuadro de edición ni la paleta de pasos se tocan. */
+function abrirAyudaTexto(titulo, descripcion, ejemplo, elementoFoco, nodo) {
+  estado.ayudaRetorno = {
+    elemento: elementoFoco || null,
+    nodo: nodo || null,
+    etapa: estado.etapa,
+    desplazamientoPagina: window.scrollY,
+    desplazamientoPaleta: $("panel-pasos").hidden
+      ? null : $("panel-pasos").scrollTop,
+    desplazamientoEdicion: $("dialogo-nodo").open
+      ? $("dialogo-nodo").scrollTop : null,
+  };
+  $("dialogo-ayuda-titulo").textContent = titulo;
+  $("dialogo-ayuda-descripcion").textContent = descripcion;
+  $("dialogo-ayuda-ejemplo").textContent = ejemplo;
+  if (!$("dialogo-ayuda").open) $("dialogo-ayuda").showModal();
 }
 $("ayuda-cerrar").addEventListener("click", () => $("dialogo-ayuda").close());
-for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
-  $(idDialogo).addEventListener("close", () => {
-    const nodo = estado.focoAlCerrar;
-    if (!(idDialogo === "dialogo-ayuda" && $("dialogo-nodo").open))
-      estado.focoAlCerrar = null;
-    const elementoFoco = estado.elementoFocoAlCerrar;
-    estado.elementoFocoAlCerrar = null;
-    if (elementoFoco && document.contains(elementoFoco)) elementoFoco.focus();
-    else if (nodo && estado.etapa === "trabajo") {
-      const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
-      if (elemento) elemento.focus();
-    }
-  });
-}
+$("dialogo-ayuda").addEventListener("click", (evento) => {
+  if (clicFueraDeDialogo($("dialogo-ayuda"), evento))
+    $("dialogo-ayuda").close();
+});
+$("dialogo-ayuda").addEventListener("cancel", (evento) => {
+  /* Escape cierra solo la info, igual que el clic fuera y Cerrar. */
+  evento.preventDefault();
+  $("dialogo-ayuda").close();
+});
+$("dialogo-ayuda").addEventListener("close", () => {
+  const retorno = estado.ayudaRetorno;
+  estado.ayudaRetorno = null;
+  if (!retorno || retorno.etapa !== estado.etapa) return;
+  if (retorno.elemento && retorno.elemento.isConnected)
+    retorno.elemento.focus({ preventScroll: true });
+  else if (retorno.nodo && estado.etapa === "trabajo") {
+    const elemento = document.querySelector(
+      '[data-nodo=\"' + CSS.escape(String(retorno.nodo.id)) + '\"]');
+    if (elemento) elemento.focus({ preventScroll: true });
+  }
+  if (retorno.desplazamientoEdicion !== null && $("dialogo-nodo").open)
+    $("dialogo-nodo").scrollTop = retorno.desplazamientoEdicion;
+  if (retorno.desplazamientoPaleta !== null && !$("panel-pasos").hidden)
+    $("panel-pasos").scrollTop = retorno.desplazamientoPaleta;
+  window.scrollTo(0, retorno.desplazamientoPagina);
+});
+/* El cuadro de edición tiene su propio retorno: al cerrarlo, el foco
+   vuelve a su nodo en el lienzo. No comparte manejador con la info,
+   para que cerrar una no arrastre al otro. */
+$("dialogo-nodo").addEventListener("close", () => {
+  const nodo = estado.focoAlCerrar;
+  estado.focoAlCerrar = null;
+  if (nodo && estado.etapa === "trabajo" && !$("dialogo-ayuda").open) {
+    const elemento = document.querySelector(
+      '[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
+    if (elemento) elemento.focus();
+  }
+});
 
 /* Editor de nodo generado desde la definición de parámetros */
 async function columnasDeEntrada(nodo) {

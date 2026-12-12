@@ -96,10 +96,13 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         for linea in HTML.splitlines()
         if "mostrarEtapa(" in linea and "function mostrarEtapa" not in linea
     ]
-    # Auditoría completa 1-5: botón «Ir a…», navegación de etapas,
-    # contador de avisos, «Enviar a exportar», «Corregir en Trabajo»
-    # y arranque (restaurar etapa guardada / sin proyecto / error).
+    # Auditoría completa 1-5: flechas laterales entre etapas (0.10.36,
+    # navegación pedida por la persona), botón «Ir a…», navegación de
+    # etapas, contador de avisos, «Enviar a exportar», «Corregir en
+    # Trabajo» y arranque (restaurar etapa guardada / sin proyecto /
+    # error).
     assert llamadas == [
+        "mostrarEtapa(destino);",
         "() => mostrarEtapa(etapaDestino));",
         'boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));',
         'if (estado.proyectoId) mostrarEtapa("llegada");',

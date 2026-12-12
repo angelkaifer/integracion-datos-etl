@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.36] - 2026-12-12
+
+### Corregido
+
+- **Flechas laterales entre pestañas y cuadros que vuelven a su sitio**
+  (puntos 1, 2 y 6 del testeo de Angel). Flechas discretas centradas
+  en vertical a izquierda y derecha para ir a la etapa anterior o
+  siguiente en el orden de la navegación superior, Herramientas
+  incluida; en los extremos se ocultan y en estrecho se encogen sin
+  tapar controles. El cuadro de plantillas lleva cabecera fija con
+  Cerrar visible sin bajar; el clic fuera y Escape piden
+  confirmación («¿Seguro que quieres cerrar?») con casilla «No volver
+  a mostrar este aviso» guardada en el equipo, y cancelar deja a la
+  persona en el cuadro donde estaba; el botón Cerrar, acción
+  explícita, cierra directo. La info de un nodo se cierra con clic
+  fuera, Escape o Cerrar y vuelve a donde estaba la persona (misma
+  pestaña, cuadro de edición o paleta de pasos detrás intactos,
+  desplazamiento y foco devueltos): cerrar la info solo cierra la
+  info.
+
 ## [0.10.35] - 2026-12-12
 
 ### Añadido
