@@ -276,7 +276,14 @@ def test_1e309_no_es_numero_y_no_rompe() -> None:
 
 
 def test_union_explosiva_para_en_llano() -> None:
-    """2000×2000 con la misma clave no genera 4 millones de filas."""
+    """2000×2000 con la misma clave no genera 4 millones de filas.
+
+    La protección es determinista: con condiciones de igualdad las
+    parejas se cuentan antes de crearlas (2000×2000 = 4.000.000 >
+    2.000.000) y se para en llano sin materializarlas. El tiempo solo
+    se acota holgado contra un cuelgue; el límite fino de 2 s fallaba
+    bajo carga aunque la unión paraba bien (QA 0.10.14).
+    """
     import time
 
     from etlmaster.nodos import ejecutar_accion
@@ -297,7 +304,7 @@ def test_union_explosiva_para_en_llano() -> None:
             {"clave_principal": "k", "clave_secundaria": "k", "modo": "izquierda"},
             [principal, secundaria],
         )
-    assert time.time() - inicio < 2
+    assert time.time() - inicio < 10
 
 
 def test_control_nul_descarga_en_todos_los_formatos() -> None:

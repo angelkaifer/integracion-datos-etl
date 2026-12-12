@@ -5,6 +5,37 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.15] - 2026-12-12
+
+### Añadido
+
+- **«Acumulado y media móvil» en «Operaciones».** Para series en el
+  tiempo: grupo opcional, fecha y valor; la salida sale ordenada por
+  grupo y fecha (misma fecha, orden de llegada) y cada fila lleva el
+  acumulado hasta ella, la suma y la media de la ventana reciente
+  —últimas filas, últimos días o últimos meses calendario, incluida
+  la fila actual—, cuántas filas lleva la ventana y la variación
+  desde la fila anterior del grupo, también en porcentaje. Ventas
+  100, 120, 90 y 150 por meses con ventana de 3 meses: acumulado
+  460 y media de febrero a abril 120. Los huecos se declaran y no
+  se inventan: si falta marzo no aparece a cero y la ventana cuenta
+  solo las filas presentes, con aviso de cuántos periodos faltan.
+  Fila sin grupo, sin fecha válida o sin valor válido va a la
+  salida de error con su motivo; la variación en porcentaje desde
+  un cero queda vacía, nunca un porcentaje inventado. Menú de 41 a
+  42 pasos.
+
+### Corregido
+
+- **Unión explosiva para contando, no creando.** Con condiciones de
+  igualdad (o una sola de rango), las parejas se cuentan exactas
+  antes de crearlas: una unión que pasaría de 2.000.000 de filas se
+  para en llano sin materializar millones de parejas. Era la baja de
+  QA en la 0.10.14: el test de tiempo de la unión explosiva fallaba
+  bajo carga (2,03 s frente a 2 s) aunque la unión paraba bien; la
+  protección queda determinista y el test solo acota el tiempo
+  holgado contra un cuelgue.
+
 ## [0.10.14] - 2026-12-12
 
 ### Añadido

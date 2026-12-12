@@ -1837,6 +1837,84 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "acumulado_media_movil",
+        "Operaciones",
+        "Acumulado y media móvil",
+        "Para series en el tiempo (ventas por mes, visitas por día): "
+        "ordena cada grupo por fecha y añade el acumulado hasta cada "
+        "fila, la suma y la media de la ventana reciente (las últimas "
+        "filas, los últimos días o los últimos meses calendario, "
+        "incluida la fila actual) y la variación desde la fila "
+        "anterior del grupo, también en porcentaje. Por ejemplo, con "
+        "ventas de enero a abril y ventana de 3 meses, abril lleva el "
+        "acumulado del año, la suma y la media de febrero a abril y "
+        "cuánto ha cambiado desde marzo. La salida sale ordenada por "
+        "grupo y fecha; si dos filas comparten fecha conservan el "
+        "orden en que llegaron. Los huecos se declaran y no se "
+        "inventan: si falta marzo, no aparece una fila de marzo a "
+        "cero y la ventana cuenta solo las filas presentes. Filas "
+        "sin grupo, sin fecha válida o sin valor válido van a la "
+        "salida de error con su motivo y no entran en los cálculos.",
+        "Ventas 100, 120, 90 y 150 por meses: acumulado 460 y media de los últimos 3 meses 120.",
+        "∿",
+        1,
+        [
+            _parametro(
+                "columnas_grupo",
+                "Calcular por separado para cada valor de…",
+                "columnas",
+                opcional=True,
+                ayuda="Opcional. Por ejemplo la tienda o el cliente: "
+                "cada grupo tiene su propio acumulado y su ventana, y "
+                "una fila de un grupo nunca cuenta en otro. Vacío: "
+                "toda la tabla es una sola serie.",
+            ),
+            _parametro(
+                "columna_fecha",
+                "Columna con la fecha de cada fila",
+                "columna",
+                tipos_columna=["fecha", "fecha_hora"],
+                ayuda="El orden de la serie: el mes de las ventas o "
+                "el día de las visitas. La salida sale ordenada por "
+                "esta fecha dentro de cada grupo.",
+            ),
+            _parametro(
+                "columna_valor",
+                "Columna con el valor",
+                "columna",
+                tipos_columna=["numero", "entero", "porcentaje", "duracion"],
+                ayuda="Lo que se acumula y se promedia: ventas, "
+                "visitas, horas… El acumulado, la suma y la media "
+                "conservan su tipo.",
+            ),
+            _parametro(
+                "ventana_tipo",
+                "Ventana reciente",
+                "seleccion",
+                opciones=_opciones(
+                    ("filas", "las últimas filas"),
+                    ("dias", "los últimos días"),
+                    ("meses", "los últimos meses"),
+                ),
+                por_defecto="filas",
+                ayuda="Filas: la fila actual y las anteriores hasta "
+                "completar el número, haya huecos o no. Días y meses: "
+                "ventana de calendario que incluye el día o el mes "
+                "actual; si falta un periodo no se inventa una fila "
+                "a cero, cuenta solo lo que hay.",
+            ),
+            _parametro(
+                "ventana_n",
+                "Cuántas filas, días o meses",
+                "numero",
+                por_defecto=3,
+                ayuda="Por ejemplo 3 para la media de los últimos 3 "
+                "meses o 7 para los últimos 7 días. Al principio de "
+                "la serie la ventana lleva las filas que haya.",
+            ),
+        ],
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2044,6 +2122,7 @@ _SUBGRUPOS: dict[str, str] = {
     "historico_cambios": "Resumir",
     "detectar_solapes": "Resumir",
     "repartir_total": "Resumir",
+    "acumulado_media_movil": "Resumir",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -2264,6 +2343,19 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "segun el peso",
         "proporcional",
         "asignar coste",
+    ),
+    "acumulado_media_movil": (
+        "acumulado",
+        "media movil",
+        "suma movil",
+        "ventana movil",
+        "ultimos meses",
+        "ultimos dias",
+        "tendencia",
+        "variacion",
+        "serie temporal",
+        "rolling",
+        "running total",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -3456,6 +3548,32 @@ def _parejas_union(
             "filtra antes una de las tablas.".replace(",", ".")
         )
     solo_existir = modo == "solo_sin_coincidencia_principal"
+    # Conteo exacto antes de crear parejas cuando los candidatos ya son
+    # las parejas (todas las condiciones de igualdad, o una sola de
+    # rango resuelta ordenando): una unión explosiva se para contando,
+    # sin materializar millones de parejas para descubrirlo (QA
+    # 0.10.14: el test de tiempo fallaba bajo carga).
+    conteo_exacto = candidatos is not None and (
+        len(iguales) == len(condiciones)
+        or (
+            len(condiciones) == 1
+            and condiciones[0]["operador"] in ("menor", "menor_igual", "mayor", "mayor_igual")
+        )
+    )
+    if (
+        conteo_exacto
+        and not solo_existir
+        and modo != "solo_sin_coincidencia_secundaria"
+        and candidatos is not None
+        and sum(len(candidatas) for candidatas in candidatos) > _MAX_PAREJAS_UNION
+    ):
+        raise ValueError(
+            "Esta unión generaría más de 2.000.000 de filas "
+            "porque muchas filas cumplen las condiciones a la "
+            "vez y cada pareja crea una fila. Añade una "
+            "condición más precisa (por ejemplo que la zona "
+            "sea igual) o filtra antes una de las tablas."
+        )
     encontradas: list[list[int]] = []
     emparejadas: set[int] = set()
     total_parejas = 0
@@ -8489,6 +8607,310 @@ def _repartir_total(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     )
 
 
+def _decimal_serie(valor: object, tipo: str) -> Decimal:
+    """Valor de la serie como Decimal exacto; duración en minutos."""
+    convertido = convertir(valor, "duracion" if tipo == "duracion" else "numero")  # type: ignore[arg-type]
+    assert isinstance(convertido, int | float)
+    return Decimal(str(convertido))
+
+
+def _salida_serie(cantidad: Decimal, *, redondear: bool = False) -> int | float:
+    """Decimal como número de celda, sin ruido binario de más."""
+    if redondear:
+        cantidad = cantidad.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    if cantidad == cantidad.to_integral_value():
+        return int(cantidad)
+    return float(cantidad.normalize())
+
+
+def _acumulado_media_movil(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Acumulado y media móvil»: serie ordenada por grupo y fecha.
+
+    Cada grupo se ordena por fecha con orden estable (misma fecha,
+    orden de llegada) y cada fila lleva el acumulado hasta ella, la
+    suma y la media de su ventana reciente y la variación desde la
+    fila anterior del grupo. La ventana puede ser de filas (la actual
+    y las N-1 anteriores presentes), de días calendario (hoy y los
+    N-1 días anteriores) o de meses calendario (este mes y los N-1
+    anteriores). Los huecos no se inventan: un periodo sin fila no
+    aparece a cero y la ventana cuenta solo filas presentes; el
+    aviso declara cuántos periodos faltan entre la primera y la
+    última fecha cuando la ventana es de días o de meses. Fila sin
+    grupo, sin fecha válida o sin valor válido va a error con su
+    motivo y no entra en ningún cálculo.
+    """
+    tabla = entradas[0]
+    grupos = _lista_columnas(tabla, parametros.get("columnas_grupo"), "columnas de grupo")
+    fecha_nombre = _columna_existente(
+        tabla, parametros.get("columna_fecha"), "columna con la fecha"
+    ).nombre
+    columna_valor = _columna_existente(tabla, parametros.get("columna_valor"), "columna del valor")
+    valor_nombre = columna_valor.nombre
+    if fecha_nombre == valor_nombre:
+        raise ValueError(
+            f"«{fecha_nombre}» no puede ser a la vez la fecha y el "
+            "valor: la fecha ordena la serie y el valor es lo que se acumula."
+        )
+    if fecha_nombre in grupos or valor_nombre in grupos:
+        raise ValueError(
+            "La fecha y el valor no pueden ser también grupo: el "
+            "grupo es de quién es la serie (la tienda, el cliente), "
+            "no cuándo ni cuánto."
+        )
+    ventana_tipo = parametros.get("ventana_tipo") or "filas"
+    if ventana_tipo not in ("filas", "dias", "meses"):
+        raise ValueError(
+            "Elige la ventana reciente: las últimas filas, los últimos días o los últimos meses."
+        )
+    crudo_n = parametros.get("ventana_n")
+    if crudo_n is None or (isinstance(crudo_n, str) and not crudo_n.strip()):
+        crudo_n = 3
+    try:
+        n_decimal = _decimal_serie(crudo_n, "numero")
+    except ValueError as exc:
+        raise ValueError(
+            "Escribe cuántas filas, días o meses lleva la ventana, por ejemplo 3."
+        ) from exc
+    if n_decimal != n_decimal.to_integral_value() or not 1 <= n_decimal <= 10_000:
+        raise ValueError(
+            "La ventana debe ser un número entero entre 1 y 10.000 "
+            "filas, días o meses; por ejemplo, 3 para los últimos 3 meses."
+        )
+    ventana_n = int(n_decimal)
+
+    errores: list[tuple[int, FilaError]] = []
+    # grupo -> [(nº llegada, fila, momento, valor)] en orden de llegada.
+    por_grupo: dict[tuple, list[tuple[int, dict, datetime, Decimal]]] = {}
+    for numero, fila in enumerate(tabla.filas, start=1):
+        if grupos and any(es_vacio(fila.get(nombre)) for nombre in grupos):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        tuple(n for n in grupos if es_vacio(fila.get(n))),
+                        "El grupo está vacío: sin saber de quién es "
+                        "esta fila no se sabe en qué serie va su acumulado.",
+                    ),
+                )
+            )
+            continue
+        cruda_fecha = fila.get(fecha_nombre)
+        if es_vacio(cruda_fecha):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (fecha_nombre,),
+                        f"La fecha está vacía en «{fecha_nombre}»: sin "
+                        "fecha no se sabe dónde va esta fila en la serie.",
+                    ),
+                )
+            )
+            continue
+        try:
+            momento, clase = _momento_solape(cruda_fecha)  # type: ignore[arg-type]
+            if clase == "hora":
+                raise ValueError("solo hora")
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (fecha_nombre,),
+                        f"«{cruda_fecha}» no es una fecha válida en "
+                        f"«{fecha_nombre}»: esa fila no puede entrar en la serie.",
+                    ),
+                )
+            )
+            continue
+        crudo_valor = fila.get(valor_nombre)
+        if es_vacio(crudo_valor):
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (valor_nombre,),
+                        f"El valor está vacío en «{valor_nombre}»: no "
+                        "se inventa un cero, así que esa fila no entra "
+                        "en el acumulado ni en la ventana.",
+                    ),
+                )
+            )
+            continue
+        try:
+            valor = _decimal_serie(crudo_valor, columna_valor.tipo)
+        except ValueError:
+            errores.append(
+                (
+                    numero,
+                    FilaError(
+                        dict(fila),
+                        (valor_nombre,),
+                        f"«{crudo_valor}» no es un valor válido en "
+                        f"«{valor_nombre}»: el valor debe ser un número "
+                        "para poder acumularlo.",
+                    ),
+                )
+            )
+            continue
+        clave = tuple(_clave_union(fila.get(nombre)) for nombre in grupos)
+        por_grupo.setdefault(clave, []).append((numero, dict(fila), momento, valor))
+
+    unidad = {"filas": "filas", "dias": "días", "meses": "meses"}[ventana_tipo]
+    etiqueta_ventana = (
+        "última fila"
+        if ventana_n == 1 and ventana_tipo == "filas"
+        else "último día"
+        if ventana_n == 1 and ventana_tipo == "dias"
+        else "último mes"
+        if ventana_n == 1
+        else f"últimas {ventana_n} filas"
+        if ventana_tipo == "filas"
+        else f"últimos {ventana_n} {unidad}"
+    )
+    usados = set(tabla.nombres())
+    nombre_acumulado = _nombre_libre(f"acumulado de {valor_nombre}", usados)
+    usados.add(nombre_acumulado)
+    nombre_suma = _nombre_libre(f"suma {etiqueta_ventana}", usados)
+    usados.add(nombre_suma)
+    nombre_media = _nombre_libre(f"media {etiqueta_ventana}", usados)
+    usados.add(nombre_media)
+    nombre_variacion = _nombre_libre("variación desde la fila anterior", usados)
+    usados.add(nombre_variacion)
+    nombre_variacion_pct = _nombre_libre("variación desde la fila anterior (%)", usados)
+    usados.add(nombre_variacion_pct)
+    nombre_en_ventana = _nombre_libre("filas en la ventana", usados)
+
+    tipo_valor = columna_valor.tipo
+    tipo_media = "numero" if tipo_valor == "entero" else tipo_valor
+    columnas = tabla.columnas + (
+        Columna(nombre_acumulado, tipo_valor),
+        Columna(nombre_suma, tipo_valor),
+        Columna(nombre_media, tipo_media),
+        Columna(nombre_variacion, tipo_media),
+        Columna(nombre_variacion_pct, "porcentaje"),
+        Columna(nombre_en_ventana, "entero"),
+    )
+
+    def inicio_ventana(momento: datetime) -> datetime:
+        """Primer instante incluido en la ventana de días o meses."""
+        if ventana_tipo == "dias":
+            return datetime.combine(
+                momento.date() - timedelta(days=ventana_n - 1), datetime.min.time()
+            )
+        anno = momento.year
+        mes = momento.month - (ventana_n - 1)
+        while mes < 1:
+            mes += 12
+            anno -= 1
+        return datetime(anno, mes, 1)
+
+    filas: list[dict] = []
+    huecos = 0
+    fechas_repetidas = 0
+    sin_porcentaje = 0
+    for miembros in por_grupo.values():
+        # Orden estable: fecha y, a igual fecha, orden de llegada.
+        ordenados = sorted(miembros, key=lambda item: (item[2], item[0]))
+        if ventana_tipo == "meses" and ordenados:
+            presentes = {(item[2].year, item[2].month) for item in ordenados}
+            primero = min(presentes)
+            ultimo = max(presentes)
+            total_meses = (ultimo[0] - primero[0]) * 12 + ultimo[1] - primero[1] + 1
+            huecos += total_meses - len(presentes)
+        elif ventana_tipo == "dias" and ordenados:
+            presentes_dias = {item[2].date() for item in ordenados}
+            huecos += (max(presentes_dias) - min(presentes_dias)).days + 1 - len(presentes_dias)
+        fechas_repetidas += len(ordenados) - len({item[2] for item in ordenados})
+        acumulado = Decimal(0)
+        anterior: Decimal | None = None
+        for posicion, (_numero, fila, momento, valor) in enumerate(ordenados):
+            acumulado += valor
+            if ventana_tipo == "filas":
+                ventana = ordenados[max(0, posicion - ventana_n + 1) : posicion + 1]
+            else:
+                desde = inicio_ventana(momento)
+                ventana = [item for item in ordenados[: posicion + 1] if item[2] >= desde]
+            suma_ventana = sum((item[3] for item in ventana), Decimal(0))
+            nueva = dict(fila)
+            nueva[nombre_acumulado] = _salida_serie(acumulado)
+            nueva[nombre_suma] = _salida_serie(suma_ventana)
+            nueva[nombre_media] = _salida_serie(suma_ventana / len(ventana), redondear=True)
+            if anterior is None:
+                nueva[nombre_variacion] = None
+                nueva[nombre_variacion_pct] = None
+            else:
+                variacion = valor - anterior
+                nueva[nombre_variacion] = _salida_serie(variacion)
+                if anterior == 0:
+                    nueva[nombre_variacion_pct] = None
+                    sin_porcentaje += 1
+                else:
+                    nueva[nombre_variacion_pct] = _salida_serie(
+                        variacion / abs(anterior) * 100, redondear=True
+                    )
+            nueva[nombre_en_ventana] = len(ventana)
+            filas.append(nueva)
+            anterior = valor
+
+    avisos = [
+        f"Serie ordenada por {'grupo y ' if grupos else ''}fecha: "
+        f"{len(filas)} filas en {len(por_grupo)} "
+        f"{'grupo' if len(por_grupo) == 1 else 'grupos'}, acumulado "
+        f"de «{valor_nombre}» y suma y media de {etiqueta_ventana} "
+        "incluida la fila actual."
+    ]
+    if huecos:
+        periodo = (
+            "mes"
+            if huecos == 1 and ventana_tipo == "meses"
+            else "día"
+            if huecos == 1
+            else "meses"
+            if ventana_tipo == "meses"
+            else "días"
+        )
+        avisos.append(
+            f"Hay huecos: {'falta' if huecos == 1 else 'faltan'} "
+            f"{huecos} {periodo} entre la primera "
+            "y la última fecha de su grupo. No se han inventado filas "
+            "a cero: la ventana y la variación cuentan solo las filas presentes."
+        )
+    elif ventana_tipo == "filas":
+        avisos.append(
+            "La ventana cuenta filas presentes: si falta un periodo "
+            "en tus datos no se inventa una fila a cero."
+        )
+    if fechas_repetidas:
+        avisos.append(
+            f"{fechas_repetidas} "
+            f"{'fila comparte' if fechas_repetidas == 1 else 'filas comparten'} "
+            "fecha con otra de su grupo: conservan el orden en que "
+            "llegaron y cada una acumula sobre la anterior."
+        )
+    if sin_porcentaje:
+        avisos.append(
+            f"En {sin_porcentaje} "
+            f"{'fila' if sin_porcentaje == 1 else 'filas'} la variación "
+            "en porcentaje queda vacía porque la fila anterior valía "
+            "cero: dividir entre cero no da un porcentaje honesto."
+        )
+    if errores:
+        avisos.append(
+            f"{len(errores)} {'fila' if len(errores) == 1 else 'filas'} "
+            "en la salida de error con su motivo: no han entrado en la serie."
+        )
+    return particionar(
+        Tabla(columnas, filas),
+        errores_previos=tuple(error for _numero, error in sorted(errores)),
+        avisos=tuple(avisos),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
@@ -8546,6 +8968,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "historico_cambios": _historico_cambios,
     "detectar_solapes": _detectar_solapes,
     "repartir_total": _repartir_total,
+    "acumulado_media_movil": _acumulado_media_movil,
 }
 
 

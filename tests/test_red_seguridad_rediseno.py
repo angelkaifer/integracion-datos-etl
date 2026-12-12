@@ -171,7 +171,7 @@ def test_cobertura_del_catalogo_tras_la_fase_6():
         n["accion"] for _, datos in FIXTURES for n in datos["nodos"] if n["tipo"] == "accion"
     }
     catalogo = {accion["id"] for grupo in catalogo_menu() for accion in grupo["acciones"]}
-    assert len(catalogo) == 41
+    assert len(catalogo) == 42
     assert len(cubiertas) == 35
     # Las retiradas ya no están en el menú, pero siguen en los flujos.
     assert ACCIONES_RETIRADAS.isdisjoint(catalogo)
