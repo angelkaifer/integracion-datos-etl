@@ -6643,6 +6643,49 @@ def _comparable_rango(columna: Columna, valor: object) -> object:
     return convertido
 
 
+def _patron_peligroso(patron: str) -> bool:
+    """Si un patrón puede tardar una eternidad con un valor hostil.
+
+    El motor ``re`` no tiene límite de tiempo: ``(a+)+`` con 34 letras
+    y una distinta cuelga la ejecución. Se rechazan cuantificadores
+    anidados, alternancias dentro de una repetición y
+    retro-referencias; los patrones de formato habituales
+    (``\\d{5}``, ``[A-Z]{3}-\\d+``) no se ven afectados.
+    """
+    try:
+        from re import _parser as analizador
+    except ImportError:  # pragma: no cover - Python sin re._parser
+        import sre_parse as analizador  # type: ignore[no-redef]
+
+    def _ops(nodo: object):
+        if isinstance(nodo, list | tuple) or type(nodo).__name__ == "SubPattern":
+            if len(nodo) == 2 and hasattr(nodo[0], "name") and isinstance(nodo[0].name, str):
+                yield nodo
+            for parte in nodo:
+                yield from _ops(parte)
+
+    def _es_repeticion(op: object, arg: object) -> bool:
+        return getattr(op, "name", "") in ("MAX_REPEAT", "MIN_REPEAT") and isinstance(arg, tuple)
+
+    try:
+        arbol = analizador.parse(patron)
+    except Exception:
+        return False  # re.compile dará el error llano de patrón
+    for op, arg in _ops(arbol):
+        if getattr(op, "name", "") in ("GROUPREF", "GROUPREF_EXISTS"):
+            return True
+        if _es_repeticion(op, arg):
+            minimo, maximo, hijo = arg  # type: ignore[misc]
+            if maximo == 1:
+                continue
+            for op_hijo, arg_hijo in _ops(hijo):
+                if getattr(op_hijo, "name", "") == "BRANCH":
+                    return True
+                if _es_repeticion(op_hijo, arg_hijo) and arg_hijo[1] != 1:  # type: ignore[index]
+                    return True
+    return False
+
+
 def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
     """Valida una regla de calidad antes de tocar ninguna fila (lote atómico)."""
     if not isinstance(cruda, dict):
@@ -6701,6 +6744,12 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
             raise ValueError(
                 f"El patrón de «{columna.nombre}» es demasiado largo: "
                 "déjalo en 200 caracteres o menos."
+            )
+        if _patron_peligroso(patron):
+            raise ValueError(
+                f"El patrón de «{columna.nombre}» puede tardar demasiado "
+                "con algunos valores (repeticiones dentro de repeticiones). "
+                "Simplifícalo, por ejemplo «\\d{5}» para cinco cifras."
             )
         try:
             preparada["patron"] = re.compile(patron)

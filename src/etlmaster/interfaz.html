@@ -922,6 +922,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   .fila-orden-param{grid-template-columns:1fr auto}
   .fila-defecto{grid-template-columns:1fr}
 }
+  @media (max-width:480px){
+    .fila-calidad,.fila-condicion{grid-template-columns:1fr}
+  }
+  dialog label, dialog legend{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -2009,7 +2013,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
 </dialog>
 
-<dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo">
+<dialog id="dialogo-ayuda" aria-labelledby="dialogo-ayuda-titulo" aria-describedby="dialogo-ayuda-descripcion dialogo-ayuda-ejemplo">
   <h2 id="dialogo-ayuda-titulo">Ayuda</h2>
   <p id="dialogo-ayuda-descripcion"></p>
   <p class="suave" id="dialogo-ayuda-ejemplo"></p>
@@ -2121,6 +2125,7 @@ document.querySelectorAll("[data-ayuda-texto]").forEach((boton) => {
 const escapar = (valor) => String(valor === null || valor === undefined ? "" : valor)
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const idSeguro = (valor) => String(valor).replace(/[^A-Za-z0-9_-]/g, "_");
 const sinAcentos = (texto) => String(texto).normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const nuevoId = () => (window.crypto && crypto.randomUUID)
@@ -3031,7 +3036,7 @@ function pintarHistorial(historial) {
       } else {
         titulo = d.texto || "Actividad";
       }
-      return '<li class="historial-' + entrada.tipo + '">' +
+      return '<li class="historial-' + escapar(entrada.tipo) + '">' +
         '<div class="historial-cabecera"><span class="distintivo">' +
         escapar(distintivo) + "</span><strong>" + escapar(titulo) + "</strong>" +
         (entrada.fecha
@@ -4529,7 +4534,7 @@ async function anadirNodoAccion(accionId, posicionDada) {
   estado.flujo.nodos.push(nodo);
   pintarLienzo();
   mostrarNodoNuevo(nodo);
-  const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+  const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
   if (elemento) { elemento.classList.add("seleccionado"); elemento.focus(); }
   await guardarFlujo("Paso «" + accion.nombre + "» añadido sin conectar. " +
     "Conéctalo arrastrando la flecha ↓ del paso anterior hasta él.");
@@ -4966,13 +4971,15 @@ function pintarLienzo() {
       (nodo.retirada ? " retirado" : "") +
       (seleccionado ? " seleccionado" : "");
     elemento.dataset.nodo = nodo.id;
-    elemento.style.left = nodo.x + "px";
-    elemento.style.top = nodo.y + "px";
+    elemento.style.left = (Number(nodo.x) || 0) + "px";
+    elemento.style.top = (Number(nodo.y) || 0) + "px";
     elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
     const tipoNodo = nodo.tipo === "fuente" ? "Fuente"
       : nodo.tipo === "salida" ? "Salida" : "Paso";
-    const detalleTexto = detalleNodo(nodo).replace(/<[^>]*>/g, "");
+    const detalleTexto = detalleNodo(nodo).replace(/<[^>]*>/g, "")
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     const entradasTexto = estado.flujo.conexiones
       .filter((c) => c.destino_id === nodo.id)
       .map((c) => { const o = nodoDe(c.origen_id);
@@ -5032,10 +5039,10 @@ function pintarLienzo() {
   pintarEstadosNodos();
 }
 function centroSalida(nodo) {
-  const elemento = $("lienzo").querySelector('[data-nodo="' + nodo.id + '"]');
+  const elemento = $("lienzo").querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
   const alto = elemento ? elemento.offsetHeight : 96;
   const ancho = elemento ? elemento.offsetWidth : 192;
-  return { x: nodo.x + ancho / 2, y: nodo.y + alto };
+  return { x: (Number(nodo.x) || 0) + ancho / 2, y: (Number(nodo.y) || 0) + alto };
 }
 function pintarConexiones() {
   const svg = $("svg-conexiones");
@@ -5047,8 +5054,9 @@ function pintarConexiones() {
     const desde = centroSalida(origen);
     const elementoDestino = $("lienzo").querySelector(
       '[data-nodo="' + destino.id + '"]');
-    const hasta = { x: destino.x +
-      (elementoDestino ? elementoDestino.offsetWidth : 192) / 2, y: destino.y };
+    const hasta = { x: (Number(destino.x) || 0) +
+      (elementoDestino ? elementoDestino.offsetWidth : 192) / 2,
+      y: Number(destino.y) || 0 };
     const clase = "linea-conexion" + (conexion.salida === "error" ? " error" : "") +
       (estado.conexionSeleccionada === conexion.id ? " seleccionada" : "");
     html += '<path class="zona-clic" data-conexion="' + escapar(conexion.id) +
@@ -5181,8 +5189,8 @@ function prepararNodo(elemento, nodo) {
       nodo.x = Math.min(2600 - 240, Math.max(0, nodo.x + flechas[evento.key][0] * paso));
       nodo.y = Math.min(1800 - 190, Math.max(0, nodo.y + flechas[evento.key][1] * paso));
       elemento.scrollIntoView({ block: "nearest", inline: "nearest" });
-      elemento.style.left = nodo.x + "px";
-      elemento.style.top = nodo.y + "px";
+      elemento.style.left = (Number(nodo.x) || 0) + "px";
+      elemento.style.top = (Number(nodo.y) || 0) + "px";
       pintarConexiones();
       anunciar("Paso «" + nodo.nombre + "» movido.");
       clearTimeout(elemento._guardarTeclado);
@@ -5243,8 +5251,8 @@ function prepararNodo(elemento, nodo) {
       movido = true;
       nodo.x = Math.max(0, origenX + dx);
       nodo.y = Math.max(0, origenY + dy);
-      elemento.style.left = nodo.x + "px";
-      elemento.style.top = nodo.y + "px";
+      elemento.style.left = (Number(nodo.x) || 0) + "px";
+      elemento.style.top = (Number(nodo.y) || 0) + "px";
       pintarConexiones();
     };
     const soltar = async () => {
@@ -5343,7 +5351,7 @@ function cancelarConexionTeclado() {
   estado.conexionTeclado = null;
   mensaje("mensaje-lienzo", "Conexión cancelada.", "aviso-msg");
   if (origen) {
-    const elemento = document.querySelector('[data-nodo="' + origen.id + '"]');
+    const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(origen.id)) + '\"]');
     if (elemento) elemento.focus();
   }
 }
@@ -5354,7 +5362,7 @@ function cerrarSelectorSalida(devolverFoco) {
     const origen = selector._origen;
     selector.remove();
     if (devolverFoco && origen) {
-      const elemento = document.querySelector('[data-nodo="' + origen.id + '"]');
+      const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(origen.id)) + '\"]');
       if (elemento) elemento.focus();
     }
   }
@@ -5594,7 +5602,7 @@ async function deshacerAvisoNoEncajan() {
      etapa, cargarTrabajo repinta los nodos, así que el foco va al
      lienzo, que no se recrea. */
   const nodoOrigen = estabaEnTrabajo && origenId
-    ? document.querySelector('[data-nodo="' + origenId + '"]') : null;
+    ? document.querySelector('[data-nodo=\"' + CSS.escape(String(origenId)) + '\"]') : null;
   if (nodoOrigen) nodoOrigen.focus();
   else $("lienzo-envoltura").focus();
 }
@@ -5702,7 +5710,7 @@ async function conectar(origen, destino, salida) {
   if (guardadoConexion) {
     invalidarPanelTrasFlujo();
     anunciar("Conectado «" + origen.nombre + "» con «" + destino.nombre + "».");
-    const destinoEl = document.querySelector('[data-nodo="' + destino.id + '"]');
+    const destinoEl = document.querySelector('[data-nodo=\"' + CSS.escape(String(destino.id)) + '\"]');
     if (destinoEl && document.activeElement === document.body) destinoEl.focus();
     if (destino.tipo === "salida" && salida === "correcta") {
       revisarNoEncajanAlConectar(destino, conexionNueva.id, origen.id);
@@ -5796,7 +5804,7 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       estado.conexionSeleccionada = boton.dataset.quitarConexion;
       cerrarMenuContextual();
       await quitarConexionSeleccionada();
-      const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+      const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
       if (elemento) elemento.focus();
     }));
   menu.addEventListener("keydown", (evento) => {
@@ -5823,7 +5831,7 @@ function cerrarMenuContextual(devolverFoco) {
   const nodo = menu._nodo;
   menu.remove();
   if (devolverFoco && nodo) {
-    const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+    const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
     if (elemento) elemento.focus();
   }
 }
@@ -5843,7 +5851,7 @@ function abrirAyuda(nodo) {
 }
 function abrirAyudaAccion(accion, elementoFoco, nodo) {
   if (!accion) return;
-  estado.focoAlCerrar = nodo || null;
+  if (!$("dialogo-nodo").open) estado.focoAlCerrar = nodo || null;
   estado.elementoFocoAlCerrar = elementoFoco || null;
   $("dialogo-ayuda-titulo").textContent = accion.nombre;
   $("dialogo-ayuda-descripcion").textContent = accion.descripcion || "";
@@ -5861,7 +5869,7 @@ for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
     estado.elementoFocoAlCerrar = null;
     if (elementoFoco && document.contains(elementoFoco)) elementoFoco.focus();
     else if (nodo && estado.etapa === "trabajo") {
-      const elemento = document.querySelector('[data-nodo="' + nodo.id + '"]');
+      const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
       if (elemento) elemento.focus();
     }
   });
@@ -5926,7 +5934,7 @@ const compararConDe = (condicion) => condicion.comparar_con ||
 /* Campos de una condición (columna → operador en palabras → comparar
    con), enseñando solo el campo que toca según la comparación. */
 function camposCondicionHtml(clave, indice, condicion, prefijo) {
-  const idBase = "param-" + clave + "-" + indice;
+  const idBase = "param-" + idSeguro(clave) + "-" + indice;
   const operador = condicion.operador || "igual";
   const comparar = compararConDe(condicion);
   const sinComparacion = operador === "vacio" || operador === "no_vacio";
@@ -5962,7 +5970,7 @@ function filaCondicionHtml(parametro, indice, condicion) {
     (indice + 1) + '">×</button></div>';
 }
 function tarjetaReglaHtml(parametro, indice, regla, total) {
-  const idBase = "param-" + parametro.clave + "-" + indice;
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   return '<div class="tarjeta-regla" data-fila-editor="' + indice + '">' +
     '<div class="tarjeta-regla-cabecera"><strong>Regla ' + (indice + 1) +
     '</strong>' +
@@ -5991,7 +5999,7 @@ function opcionesOperadorUnion(valorActual) {
     "</option>").join("");
 }
 function filaClaveHtml(parametro, indice, clavePar) {
-  const idBase = "param-" + parametro.clave + "-" + indice;
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   return '<div class="fila-editor fila-clave" data-fila-editor="' + indice +
     '"><div class="subcampo"><label for="' + idBase +
     '-principal">Columna de esta tabla</label>' +
@@ -6008,7 +6016,7 @@ function filaClaveHtml(parametro, indice, clavePar) {
     (indice + 1) + '">×</button></div>';
 }
 function filaOrdenHtml(parametro, indice, orden, total) {
-  const idBase = "param-" + parametro.clave + "-" + indice;
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const direccion = orden.direccion || "ascendente";
   return '<div class="fila-editor fila-orden-param" data-fila-editor="' +
     indice + '"><div class="subcampo"><label for="' + idBase +
@@ -6049,7 +6057,7 @@ const REGLAS_CALIDAD = [
   ["codigo_postal", "es un código postal válido"],
 ];
 function filaCalidadHtml(parametro, indice, regla) {
-  const idBase = "param-" + parametro.clave + "-" + indice;
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const tipo = regla.regla || "obligatorio";
   const conValor = ["lista", "patron"].includes(tipo);
   const esRango = tipo === "rango";
@@ -6395,9 +6403,12 @@ function validarDialogo(nodo, accion, parametros) {
       '[data-param-campo="' + CSS.escape(parametro.clave) + '"]');
     if (campoVisible && campoVisible.hidden) continue;
     const valor = parametros[parametro.clave];
-    const idError = "error-param-" + parametro.clave;
-    const control = document.querySelector(
-      '[data-param="' + CSS.escape(parametro.clave) + '"]') ||
+    const idError = "error-param-" + idSeguro(parametro.clave);
+    let control = document.querySelector(
+      '[data-param="' + CSS.escape(parametro.clave) + '"]');
+    if (control && control.tagName === "DIV")
+      control = control.querySelector('input[type="checkbox"]') || control;
+    control = control ||
       document.querySelector(
         '[data-editor-clave="' + CSS.escape(parametro.clave) +
         '"] [data-columna-editor]');
@@ -6709,20 +6720,23 @@ function pintarParametros(nodo, accion) {
   const parametros = nodo.parametros || {};
   zona.innerHTML = parametrosVisibles(accion).map((parametro) => {
     const valor = valorSemillaEditor(parametro, parametros);
-    const id = "param-" + parametro.clave;
+    const id = "param-" + idSeguro(parametro.clave);
     let control = "";
     if (TIPOS_LISTA_EDITOR.includes(parametro.tipo)) {
       return '<fieldset class="grupo-param" data-editor-clave="' +
         escapar(parametro.clave) + '" data-tipo-editor="' + parametro.tipo +
-        '"><legend>' + escapar(parametro.etiqueta) + "</legend>" +
+        '" aria-describedby="ayuda-param-' + idSeguro(parametro.clave) +
+        " error-param-" + idSeguro(parametro.clave) + '"><legend>' +
+        escapar(parametro.etiqueta) +
+        (parametro.opcional ? " (opcional)" : "") + "</legend>" +
         (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
-          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          idSeguro(parametro.clave) + '">' + escapar(parametro.ayuda) +
           "</div>" : "") +
         '<div data-filas-editor>' + filasEditorHtml(parametro, valor) +
         '</div><button type="button" class="boton secundario anadir-fila-editor" ' +
         'data-anadir-fila="' + escapar(parametro.clave) + '">' +
         TEXTO_ANADIR_EDITOR[parametro.tipo] + "</button>" +
-        '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+        '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
         '" hidden></p></fieldset>';
     } else if (parametro.tipo === "si_no") {
       return '<div class="campo casilla-si-no" data-param-campo="' +
@@ -6732,9 +6746,9 @@ function pintarParametros(nodo, accion) {
         (valor ? " checked" : "") + "> " + escapar(parametro.etiqueta) +
         "</label>" +
         (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
-          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          idSeguro(parametro.clave) + '">' + escapar(parametro.ayuda) +
           "</div>" : "") +
-        '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+        '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
         '" hidden></p></div>';
     } else if (parametro.tipo === "conservado") {
       return '<div class="campo"><span class="suave">«' +
@@ -6835,25 +6849,31 @@ function pintarParametros(nodo, accion) {
       parametro.clave === "medidas";
     if (esGrupo) {
       return '<fieldset class="campo grupo-param" data-param-campo="' +
-        escapar(parametro.clave) + '"><legend>' +
-        escapar(parametro.etiqueta) + "</legend>" + control +
+        escapar(parametro.clave) + '" aria-describedby="ayuda-param-' +
+        idSeguro(parametro.clave) + " error-param-" +
+        idSeguro(parametro.clave) + '"><legend>' +
+        escapar(parametro.etiqueta) +
+        (parametro.opcional ? " (opcional)" : "") + "</legend>" + control +
         (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
-          escapar(parametro.clave) + '">' + escapar(parametro.ayuda) +
+          idSeguro(parametro.clave) + '">' + escapar(parametro.ayuda) +
           "</div>" : "") +
         '<p class="error-campo" id="error-param-' +
-        escapar(parametro.clave) + '" hidden></p></fieldset>';
+        idSeguro(parametro.clave) + '" hidden></p></fieldset>';
     }
     return '<div class="campo" data-param-campo="' + escapar(parametro.clave) +
       '"><label for="' + id + '">' + escapar(parametro.etiqueta) +
-      "</label>" + control +
+      (parametro.opcional ? " (opcional)" : "") + "</label>" + control +
       (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
         escapar(parametro.clave) + '">' + escapar(parametro.ayuda) + "</div>" : "") +
-      '<p class="error-campo" id="error-param-' + escapar(parametro.clave) +
+      '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
       '" hidden></p></div>';
   }).join("");
   zona.querySelectorAll("[data-param]").forEach((control) => {
     const clave = control.dataset.param;
-    const referencias = ["ayuda-param-" + clave, "error-param-" + clave]
+    const definicion = parametrosVisibles(accion).find((x) => x.clave === clave);
+    if (definicion && !definicion.opcional && control.tagName !== "DIV")
+      control.setAttribute("aria-required", "true");
+    const referencias = ["ayuda-param-" + idSeguro(clave), "error-param-" + idSeguro(clave)]
       .filter((idRef) => document.getElementById(idRef));
     if (referencias.length)
       control.setAttribute("aria-describedby", referencias.join(" "));
@@ -7637,7 +7657,7 @@ function resolverFocoOrigenPanel() {
   const seleccion = estado.panelSeleccion;
   if (!seleccion) return null;
   if (seleccion.tipo === "nodo") {
-    return document.querySelector('[data-nodo="' + seleccion.id + '"]');
+    return document.querySelector('[data-nodo=\"' + CSS.escape(String(seleccion.id)) + '\"]');
   }
   if (seleccion.tipo === "fuente") {
     return document.querySelector('[data-ver-fuente="' + seleccion.id + '"]');
@@ -9667,7 +9687,8 @@ function pintarEstadoR(estadoR) {
   caja.textContent = estadoR.mensaje + version;
   $("instalar-r").hidden = estadoR.arreglo !== "instalar_r";
   $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
-  if (estadoR.enlace_oficial) $("enlace-r").href = estadoR.enlace_oficial;
+  if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
+      ? estadoR.enlace_oficial : "https://cran.r-project.org/";
   const pasos = estadoR.pasos || [];
   if (pasos.length) {
     caja.textContent += " " + pasos.join(" ");
@@ -9718,7 +9739,7 @@ $("instalar-paquetes-r").addEventListener("click", async () => {
   boton.disabled = true;
   mensaje("mensaje-r", "Instalando los paquetes de R que faltan…", "exito");
   try {
-    const estadoR = await apiJson("/api/r/paquetes", "POST", {});
+    const estadoR = await apiJson("/api/r/paquetes", "POST", { consentimiento: true });
     pintarEstadoR(estadoR);
     mensaje("mensaje-r", "Paquetes instalados correctamente.", "exito");
   } catch (error) { mensaje("mensaje-r", error.message, "fallo"); }

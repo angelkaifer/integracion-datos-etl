@@ -246,12 +246,25 @@ def _filas_desde_objetos(
     datos: list[dict], avisos_contador: dict | None = None
 ) -> tuple[list[str], list[dict]]:
     """Columnas (unión de claves en orden) y filas desde una lista de objetos."""
-    claves: list[str] = []
+    if len(datos) > MAX_FILAS:
+        raise ValueError(
+            "El archivo tiene más de 2.000.000 de filas, el máximo. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada."
+        )
+    claves = []
+    vistas: set[str] = set()
     for fila in datos:
         for clave in fila:
             texto_clave = clave if isinstance(clave, str) else str(clave)
-            if texto_clave not in claves:
+            if texto_clave not in vistas:
+                vistas.add(texto_clave)
                 claves.append(texto_clave)
+                if len(claves) > MAX_COLUMNAS:
+                    raise ValueError(
+                        "El archivo tiene más de 1000 columnas distintas, el "
+                        "máximo. Quita las que no necesites y vuelve a "
+                        "subirlo. No se ha cargado nada."
+                    )
     columnas = _nombres_unicos(list(claves))
     renombre = dict(zip(claves, columnas, strict=True))
     filas = []
@@ -1124,7 +1137,11 @@ def _texto_celda_ods(celda: ET.Element) -> str:
             for hijo in elemento:
                 etiqueta = _nombre_local(hijo.tag)
                 if etiqueta == "s":
-                    partes.append(" " * int(hijo.get(f"{{{_NS_ODS['text']}}}c", "1")))
+                    try:
+                        espacios = int(hijo.get(f"{{{_NS_ODS['text']}}}c", "1"))
+                    except ValueError:
+                        espacios = 1
+                    partes.append(" " * min(max(espacios, 0), 10_000))
                 elif etiqueta == "tab":
                     partes.append("\t")
                 elif etiqueta == "line-break":
@@ -1232,14 +1249,30 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     for fila_xml in tablas[0].iter(f"{tabla_ns}table-row"):
         # iter() también entra en tablas anidadas; las filas directas e
         # indirectas de la primera hoja se tratan igual, sin perder datos.
-        repeticiones = int(fila_xml.get(f"{tabla_ns}number-rows-repeated", "1"))
+        try:
+            repeticiones = max(1, int(fila_xml.get(f"{tabla_ns}number-rows-repeated", "1")))
+        except ValueError:
+            raise _error_lectura(
+                nombre,
+                "la primera hoja trae repeticiones de filas que no se "
+                "entienden. Ábrelo en tu hoja de cálculo, guárdalo de nuevo "
+                "y vuelve a subirlo. No se ha cargado nada.",
+            ) from None
         celdas: list[Valor] = []
         for celda in fila_xml:
             if _nombre_local(celda.tag) not in ("table-cell", "covered-table-cell"):
                 continue
             if celda.get(f"{tabla_ns}formula"):
                 formulas += 1
-            repite = int(celda.get(f"{tabla_ns}number-columns-repeated", "1"))
+            try:
+                repite = max(1, int(celda.get(f"{tabla_ns}number-columns-repeated", "1")))
+            except ValueError:
+                raise _error_lectura(
+                    nombre,
+                    "la primera hoja trae repeticiones de columnas que "
+                    "no se entienden. Ábrelo en tu hoja de cálculo, guárdalo "
+                    "de nuevo y vuelve a subirlo. No se ha cargado nada.",
+                ) from None
             if len(celdas) + repite > MAX_COLUMNAS + 1:
                 # Una celda perdida muy lejos no debe materializar la hoja.
                 if _valor_celda_ods(celda) is not None:
@@ -1864,6 +1897,11 @@ def _leer_sqlite(
     try:
         conexion.deserialize(contenido)
         conexion.execute("PRAGMA query_only = ON")
+        # Una columna generada con zeroblob() no debe expandir una
+        # celda sin tope: límite de longitud y de columnas de SQLite.
+        if hasattr(conexion, "setlimit"):
+            conexion.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 10_000_000)
+            conexion.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, MAX_COLUMNAS)
         conexion.text_factory = bytes
         tablas = [
             fila[0].decode("utf-8", errors="replace")
@@ -1952,11 +1990,15 @@ def _decimal_bc3(texto: str) -> Decimal | None:
     texto = texto.strip()
     if not texto:
         return None
+    if len(texto) > 40:
+        return None
     try:
         valor = Decimal(texto)
     except Exception:
         return None
-    return valor if valor.is_finite() else None
+    if not valor.is_finite() or abs(valor.adjusted()) > 18:
+        return None
+    return valor
 
 
 def _texto_decimal(valor: Decimal) -> str:
@@ -2396,15 +2438,55 @@ def _leer_pyarrow(
         if formato == "parquet":
             import pyarrow.parquet as pq
 
-            tabla = pq.read_table(io.BytesIO(contenido))
+            # Metadatos antes de materializar: un Parquet hostil no debe
+            # desplegarse entero para descubrir que supera los topes.
+            archivo_pq = pq.ParquetFile(io.BytesIO(contenido))
+            if (
+                archivo_pq.metadata.num_rows > MAX_FILAS
+                or len(archivo_pq.schema_arrow.names) > MAX_COLUMNAS
+            ):
+                raise _error_lectura(
+                    nombre,
+                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
+                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+                )
+            tabla = archivo_pq.read()
         elif formato == "feather":
             import pyarrow.feather as feather
+            import pyarrow.ipc as ipc
 
+            lector_ipc = ipc.open_file(io.BytesIO(contenido))
+            if (
+                len(lector_ipc.schema.names) > MAX_COLUMNAS
+                or sum(
+                    lector_ipc.get_batch(i).num_rows for i in range(lector_ipc.num_record_batches)
+                )
+                > MAX_FILAS
+            ):
+                raise _error_lectura(
+                    nombre,
+                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
+                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+                )
             tabla = feather.read_table(io.BytesIO(contenido))
         else:
             import pyarrow.orc as orc
 
-            tabla = orc.ORCFile(io.BytesIO(contenido)).read()
+            archivo_orc = orc.ORCFile(io.BytesIO(contenido))
+            if archivo_orc.nrows > MAX_FILAS or len(archivo_orc.schema.names) > MAX_COLUMNAS:
+                raise _error_lectura(
+                    nombre,
+                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
+                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+                )
+            tabla = archivo_orc.read()
+    except ValueError as fallo:
+        if str(fallo).startswith("No se ha podido leer"):
+            raise
+        raise _error_lectura(
+            nombre,
+            f"no es un {formato.capitalize()} válido o está dañado. No se ha cargado nada.",
+        ) from None
     except Exception:
         raise _error_lectura(
             nombre,
@@ -2453,7 +2535,7 @@ def leer_archivo(
     return columnas, filas
 
 
-def leer_archivo_con_avisos(
+def _leer_archivo_con_avisos_sin_red(
     nombre: str, contenido: bytes, opciones: dict | None = None
 ) -> tuple[list[str], list[dict], list[str]]:
     """Como ``leer_archivo`` y además avisos de lo que no se ha cargado.
@@ -2556,6 +2638,31 @@ def leer_archivo_con_avisos(
     return columnas, filas, avisos
 
 
+def leer_archivo_con_avisos(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict], list[str]]:
+    """Lee un archivo con red ante entradas hostiles que agotan la pila.
+
+    Un JSON/XML/YAML anidado miles de niveles (o una expansión que
+    agota la memoria) debe salir como error llano, nunca como 500.
+    """
+    try:
+        return _leer_archivo_con_avisos_sin_red(nombre, contenido, opciones)
+    except RecursionError:
+        raise _error_lectura(
+            nombre,
+            "trae datos anidados demasiados niveles y no se puede leer "
+            "con seguridad. Aplánalo o divídelo y vuelve a subirlo. "
+            "No se ha cargado nada.",
+        ) from None
+    except MemoryError:
+        raise _error_lectura(
+            nombre,
+            "es demasiado grande al desplegarlo y no cabe en memoria. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+
+
 def _nombres_tabla(tabla: "Tabla") -> list[str]:
     """Devuelve los nombres de columna de una tabla del dominio.
 
@@ -2631,7 +2738,7 @@ def _texto_seguro_hoja(texto: str) -> str:
     Returns:
         El texto tal cual, o con apóstrofo inicial si parecía fórmula.
     """
-    despojado = texto.lstrip(" \t\r\n")
+    despojado = texto.lstrip(" \t\r\n\v\f\u00a0\ufeff")
     # Un número negativo legítimo («-123,45») no es una fórmula: sale
     # sin apóstrofo, que era el artefacto visto en los entornos. El
     # texto que sí puede ejecutarse («-2+3», «=HYPERLINK…») se sigue

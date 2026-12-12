@@ -341,6 +341,13 @@ _TRAMOS_SENSIBLES = {
     "secreto",
     "credencial",
     "credenciales",
+    "key",
+    "sig",
+    "signature",
+    "firma",
+    "session",
+    "sesion",
+    "auth",
 }
 
 
@@ -7138,14 +7145,22 @@ class Servicio:
         """
         return self.motor_r.instalar_r(consentimiento)
 
-    def instalar_paquetes_r(self) -> dict:
+    def instalar_paquetes_r(self, consentimiento: bool = False) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.
+
+        Instalar un paquete ejecuta su código: exige el mismo
+        consentimiento expreso que instalar R.
 
         Returns:
             Estado de R tras instalar.
 
         Raises:
-            ValueError: si R no está disponible o un paquete no se puede
-                instalar, en lenguaje llano.
+            ValueError: sin consentimiento, si R no está disponible o
+                un paquete no se puede instalar, en lenguaje llano.
         """
+        if not consentimiento:
+            raise ValueError(
+                "Instalar paquetes de R descarga y ejecuta código de CRAN "
+                "en este equipo: confírmalo desde Herramientas para seguir."
+            )
         return self.motor_r.instalar_paquetes()

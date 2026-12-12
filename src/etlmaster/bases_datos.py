@@ -148,7 +148,7 @@ def construir_url_bd(
             if ruta == ":memory:":
                 return "sqlite://"
             # Ruta absoluta -> sqlite:////ruta; relativa -> sqlite:///ruta.
-            return f"sqlite:///{ruta}"
+            return "sqlite:///" + quote(ruta, safe="/:")
         cadena = f"DRIVER={{Microsoft Access Driver (*.mdb, *.accdb)}};DBQ={_valor_odbc(ruta)}"
         if usuario:
             cadena += f";UID={_valor_odbc(str(usuario))}"
@@ -224,6 +224,22 @@ def _limpiar_texto_error(texto: str) -> str:
     limpio = re.sub(r"^\([\w.]+\)\s*", "", limpio)
     limpio = re.split(r"\s*\[SQL:", limpio, maxsplit=1)[0].strip()
     limpio = re.split(r"\s*\[parameters:", limpio, maxsplit=1)[0].strip()
+    return limpio
+
+
+def _redactar_secretos(texto: str) -> str:
+    """Tapa contraseñas y claves en un texto destinado al registro.
+
+    Un error de controlador puede traer la cadena ODBC entera
+    («PWD=…») o la URL con credenciales; eso no debe quedar en el log.
+    """
+    limpio = re.sub(
+        r"(?i)\b(pwd|password|contrasena|contraseña|clave|api[_-]?key|authorization)"
+        r"\s*[:=]\s*[^;\s,]+",
+        r"\1=•••",
+        texto,
+    )
+    limpio = re.sub(r"(://[^:/@\s]+):[^@\s]+@", r"\1:•••@", limpio)
     return limpio
 
 
@@ -387,7 +403,9 @@ def explicar_error_bd(
 
     # Detalle técnico al registro del servidor; en pantalla, lenguaje llano.
     logging.getLogger(__name__).warning(
-        "Error de base de datos (%s): %s", tipo["nombre"], _limpiar_texto_error(texto)
+        "Error de base de datos (%s): %s",
+        tipo["nombre"],
+        _redactar_secretos(_limpiar_texto_error(texto)),
     )
     return (
         f"No se ha podido conectar con {tipo['nombre']}. Comprueba el "
@@ -596,16 +614,16 @@ def _conectar_sybase(url: str) -> Any:
     datos = _parametros_sybase(url)
     partes = [
         f"DRIVER={{{datos['controlador']}}}",
-        f"SERVER={datos['servidor']}",
+        f"SERVER={_valor_odbc(datos['servidor'])}",
         f"PORT={datos['puerto']}",
-        f"DATABASE={datos['base_datos']}",
+        f"DATABASE={_valor_odbc(datos['base_datos'])}",
     ]
     if datos["usuario"]:
-        partes.append(f"UID={datos['usuario']}")
+        partes.append(f"UID={_valor_odbc(datos['usuario'])}")
     if datos["contrasena"]:
-        partes.append(f"PWD={datos['contrasena']}")
+        partes.append(f"PWD={_valor_odbc(datos['contrasena'])}")
     if datos["tds_version"]:
-        partes.append(f"TDS_Version={datos['tds_version']}")
+        partes.append(f"TDS_Version={_valor_odbc(datos['tds_version'])}")
     return pyodbc.connect(";".join(partes), timeout=10)
 
 

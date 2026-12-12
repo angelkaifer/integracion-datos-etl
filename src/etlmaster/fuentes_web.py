@@ -9,8 +9,11 @@ La clave de una API solo vive en la cabecera de la petición del momento:
 nunca se guarda en el proyecto ni aparece en mensajes de error.
 """
 
+import ipaddress
 import json
 import os
+import socket
+import struct
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -63,6 +66,75 @@ def validar_direccion(direccion: str) -> str:
         anfitrion = f"[{anfitrion}]"  # dirección IPv6
     red = anfitrion if puerto is None else f"{anfitrion}:{puerto}"
     return urlunparse((partes.scheme.lower(), red, partes.path or "/", "", partes.query, ""))
+
+
+def _ip_de_anfitrion(anfitrion: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """IP literal de un anfitrión, incluidas formas enteras/hexadecimales.
+
+    ``0x7f000001`` y ``2130706433`` son 127.0.0.1 para los navegadores y
+    para inet_aton; sin esto, una redirección los colaba como «nombre».
+    """
+    nombre = anfitrion.rstrip(".").lower()
+    try:
+        return ipaddress.ip_address(nombre)
+    except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(struct.unpack("!I", socket.inet_aton(nombre))[0])
+    except (OSError, struct.error):
+        return None
+
+
+def _es_interna(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Si una IP es local, privada, de enlace o reservada (no pública)."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+        or not ip.is_global
+    )
+
+
+def _redireccion_interna(anfitrion: str, resolver: bool) -> bool:
+    """Si una redirección apunta a la red interna sin haberla escrito.
+
+    La dirección que escribe la persona puede ser de su red local (una
+    API de la oficina); lo que no puede es que una dirección pública
+    redirija allí. Se bloquean IP internas literales en cualquier
+    forma, nombres de metadatos y, en peticiones reales, nombres que
+    resuelven a IP interna.
+    """
+    nombre = anfitrion.rstrip(".").lower()
+    if nombre in ("localhost", "metadata", "metadata.google.internal"):
+        return True
+    ip = _ip_de_anfitrion(nombre)
+    if ip is not None:
+        return _es_interna(ip)
+    if resolver:
+        try:
+            infos = socket.getaddrinfo(nombre, None, proto=socket.IPPROTO_TCP)
+        except OSError:
+            return False  # que falle la conexión con su mensaje llano
+        for info in infos:
+            try:
+                resuelta = ipaddress.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if _es_interna(resuelta):
+                return True
+    return False
+
+
+def _origen(direccion: str) -> tuple[str, str, int]:
+    """Origen (esquema, anfitrión, puerto) de una dirección validada."""
+    partes = urlparse(direccion)
+    puerto = partes.port or (443 if partes.scheme == "https" else 80)
+    return (partes.scheme.lower(), (partes.hostname or "").lower().rstrip("."), puerto)
 
 
 def _proxy_para(direccion: str) -> str | None:
@@ -163,17 +235,17 @@ def _pedir(
                         break
                     siguiente = validar_direccion(urljoin(direccion_actual, destino))
                     anfitrion = (urlparse(siguiente).hostname or "").lower()
-                    if (
-                        anfitrion.startswith("169.254.")
-                        or anfitrion in ("metadata.google.internal", "metadata")
-                        or anfitrion.startswith("fe80:")
+                    if _redireccion_interna(anfitrion, resolver=transporte is None) and not (
+                        _redireccion_interna(
+                            (urlparse(direccion).hostname or "").lower(), resolver=False
+                        )
                     ):
                         raise ValueError(
                             "Esa dirección redirige a una dirección interna "
                             "del sistema y no se ha seguido. Comprueba el "
                             "enlace y pega la dirección final directamente."
                         )
-                    if anfitrion != (urlparse(direccion_actual).hostname or "").lower():
+                    if _origen(siguiente) != _origen(direccion_actual):
                         cabeceras_actuales = {
                             clave: valor
                             for clave, valor in cabeceras_actuales.items()
@@ -312,6 +384,15 @@ def leer_api(
     direccion_valida = validar_direccion(direccion)
     cabeceras = {"Accept": "application/json"}
     if clave and clave.strip():
+        esquema, anfitrion, _puerto = _origen(direccion_valida)
+        ip = _ip_de_anfitrion(anfitrion)
+        es_local = anfitrion.rstrip(".") in ("localhost",) or (ip is not None and ip.is_loopback)
+        if esquema != "https" and not es_local:
+            raise ValueError(
+                "La clave de la API solo se envía por una dirección segura "
+                "(https://), para que no viaje en claro. Pide la dirección "
+                "https de ese servicio y vuelve a intentarlo."
+            )
         cabeceras["Authorization"] = f"Bearer {clave.strip()}"
     respuesta = _pedir(direccion_valida, cabeceras, transporte, "la API")
     try:
@@ -322,11 +403,23 @@ def leer_api(
             "que es la dirección de los datos y no la de una página web."
         ) from None
     filas_crudas = _filas_desde_json(datos)
-    columnas: list[str] = []
+    if len(filas_crudas) > 2_000_000:
+        raise ValueError(
+            "Esa API devuelve demasiadas filas. Pide menos datos "
+            "(por ejemplo, un periodo más corto) y vuelve a intentarlo."
+        )
+    columnas = []
+    vistas: set[str] = set()
     for fila in filas_crudas:
         for clave_fila in fila:
-            if clave_fila not in columnas:
+            if clave_fila not in vistas:
+                vistas.add(clave_fila)
                 columnas.append(clave_fila)
+                if len(columnas) > 1000:
+                    raise ValueError(
+                        "Esa API devuelve demasiadas columnas distintas. "
+                        "Pide menos datos y vuelve a intentarlo."
+                    )
     filas = [
         {columna: _valor_en_bruto(fila.get(columna)) for columna in columnas}
         for fila in filas_crudas

@@ -398,12 +398,17 @@ class GoogleOAuth:
             datos: token de acceso, de refresco, caducidad y correo.
         """
         self._ruta_token.parent.mkdir(parents=True, exist_ok=True)
-        # Se crea ya con 0600 para que nunca exista legible por otros.
-        descriptor = os.open(self._ruta_token, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Temporal exclusivo 0600 y renombrado atómico: si la ruta del
+        # token fuera un enlace a otro archivo, se sustituye el enlace,
+        # nunca se escribe sobre su destino.
+        temporal = self._ruta_token.with_name(self._ruta_token.name + ".tmp")
+        temporal.unlink(missing_ok=True)
+        descriptor = os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             os.write(descriptor, json.dumps(datos).encode("utf-8"))
         finally:
             os.close(descriptor)
+        os.replace(temporal, self._ruta_token)
         os.chmod(self._ruta_token, 0o600)
 
     def _cargar_token(self) -> dict | None:
@@ -509,8 +514,19 @@ class GoogleOAuth:
         return {"conectado": True, "correo": token.get("correo") or None}
 
     def desconectar(self) -> None:
-        """Quita la sesión de Google: borra el token y el intento en curso."""
+        """Quita la sesión: revoca el token en Google y borra el archivo.
+
+        La revocación es de mejor esfuerzo: si no hay red, el archivo se
+        borra igual y la sesión deja de usarse en este equipo.
+        """
         self._pendiente = None
+        token = self._cargar_token()
+        if token and token.get("refresh_token"):
+            try:
+                with self._cliente("https://oauth2.googleapis.com") as cliente:
+                    cliente.post("/revoke", data={"token": str(token["refresh_token"])})
+            except Exception:
+                logger.warning("No se ha podido revocar la sesión de Google.")
         self._ruta_token.unlink(missing_ok=True)
 
     def token_valido(self) -> str:

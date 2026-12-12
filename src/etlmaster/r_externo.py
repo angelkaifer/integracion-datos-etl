@@ -251,6 +251,7 @@ class MotorRscript:
                     errors="replace",
                     timeout=tiempo_limite,
                     env=self._entorno(),
+                    stdin=subprocess.DEVNULL,
                     cwd=carpeta,
                     check=False,
                 )
@@ -513,13 +514,26 @@ class MotorRscript:
         try:
             import httpx
 
+            # Solo HTTPS de CRAN (con sus espejos https), con tope de
+            # tamaño y escritura exclusiva: un enlace previo en la ruta
+            # no debe desviar la descarga a otro archivo.
             with httpx.stream(
                 "GET", url_instalador_r(), follow_redirects=True, timeout=300
             ) as respuesta:
                 respuesta.raise_for_status()
-                with instalador.open("wb") as archivo:
+                if respuesta.url.scheme != "https":
+                    raise ValueError("descarga no segura")
+                instalador.unlink(missing_ok=True)
+                descriptor = os.open(instalador, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                total = 0
+                try:
                     for trozo in respuesta.iter_bytes():
-                        archivo.write(trozo)
+                        total += len(trozo)
+                        if total > 500 * 1024 * 1024:
+                            raise ValueError("descarga demasiado grande")
+                        os.write(descriptor, trozo)
+                finally:
+                    os.close(descriptor)
         except Exception as error:
             raise ValueError(
                 "No se ha podido descargar R desde CRAN. Comprueba tu "
@@ -539,6 +553,8 @@ class MotorRscript:
                 text=True,
                 timeout=TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
                 check=False,
+                env=self._entorno(),
+                stdin=subprocess.DEVNULL,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise ValueError(

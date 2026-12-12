@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.17] - 2026-12-12
+
+### Corregido
+
+- **Auditoría integral de seguridad y accesibilidad.** Una dirección
+  web pública ya no puede redirigir a la red interna (loopback, red
+  privada, metadatos, también en formas enteras/hexadecimales y
+  nombres que resuelven dentro); la clave de API solo viaja por
+  https y se retira si la redirección cambia de origen. Otra página
+  servida desde localhost en otro puerto ya no puede cambiar nada
+  (Origin exacto y Sec-Fetch), y los GET sensibles tampoco se
+  disparan desde otra web. Cabeceras completas (CSP, CORP,
+  Permissions-Policy, no-store también en /auth/) y tope de cuerpo
+  antes de parsear. El patrón de calidad rechaza repeticiones dentro
+  de repeticiones que colgaban la ejecución; JSON/XML/EIAC muy
+  anidados, ODS con espacios repetidos sin tope, BC3 con exponentes
+  absurdos y columnas distintas sin fin salen en llano sin agotar la
+  memoria; Parquet/Feather/ORC comprueban filas y columnas en los
+  metadatos antes de desplegarse. Secretos fuera del registro y de
+  la exportación (parámetros firmados incluidos), token de Google
+  con escritura atómica y revocación al desconectar, instalador de
+  R con entorno mínimo y tope de descarga, paquetes de R con
+  consentimiento expreso. En la interfaz: ids sin clave cruda de
+  pasos retirados, coordenadas numéricas, «(opcional)» visible,
+  ayuda/error asociados en grupos y editores, foco de error en la
+  primera casilla y diálogos a una columna en pantallas estrechas.
+
 ## [0.10.16] - 2026-12-12
 
 ### Corregido

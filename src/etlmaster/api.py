@@ -6,6 +6,7 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import html
 import json
 import logging
 import os
@@ -40,7 +41,7 @@ class ProyectoEntrada(BaseModel):
     """Cuerpo de creación o renombrado de proyecto."""
 
     nombre: str = Field(min_length=1)
-    descripcion: str = ""
+    descripcion: str = Field(default="", max_length=2000)
 
 
 class PlantillaEntrada(BaseModel):
@@ -64,8 +65,8 @@ class ArchivarProyectoEntrada(BaseModel):
 class FlujoEntrada(BaseModel):
     """Cuerpo de guardado del flujo del lienzo."""
 
-    nodos: list[dict[str, Any]]
-    conexiones: list[dict[str, Any]]
+    nodos: list[dict[str, Any]] = Field(max_length=2000)
+    conexiones: list[dict[str, Any]] = Field(max_length=4000)
 
 
 class InformeEntrada(BaseModel):
@@ -297,7 +298,7 @@ def _pagina_google(texto: str, bien: bool) -> str:
         '<body style="font-family:system-ui,sans-serif;margin:3rem auto;'
         'max-width:34rem;padding:0 1rem;color:#0f2233">'
         f'<h1 style="color:{color};font-size:1.3rem">Google Sheets</h1>'
-        f"<p>{texto}</p>"
+        f"<p>{html.escape(texto)}</p>"
         '<p><a href="/">Volver a ETLMaster</a></p></body></html>'
     )
 
@@ -408,39 +409,108 @@ def _instalar_guardia_local(app: FastAPI) -> None:
         app: aplicación FastAPI recién creada.
     """
 
+    csp = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self'; connect-src 'self'; object-src 'none'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+
+    def _con_cabeceras(respuesta: Any, ruta: str) -> Any:
+        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+        respuesta.headers.setdefault("X-Frame-Options", "DENY")
+        respuesta.headers.setdefault("Content-Security-Policy", csp)
+        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
+        respuesta.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        respuesta.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        if ruta.startswith(("/api/", "/auth/")):
+            respuesta.headers.setdefault("Cache-Control", "no-store")
+        return respuesta
+
     @app.middleware("http")
     async def _guardia(peticion: Request, siguiente: Any) -> Any:
-        host = (peticion.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
-        if host not in _hosts_permitidos():
-            return JSONResponse(
-                status_code=403,
-                content={
-                    "detail": "Esta aplicación solo responde en tu propio "
-                    "equipo. Ábrela desde http://127.0.0.1:8103/."
-                },
-            )
-        if peticion.method not in ("GET", "HEAD", "OPTIONS"):
-            origen = peticion.headers.get("origin")
-            if origen:
-                from urllib.parse import urlparse
+        from urllib.parse import urlparse
 
-                host_origen = (urlparse(origen).hostname or "").lower()
-                if host_origen not in _hosts_permitidos():
-                    return JSONResponse(
+        cabecera_host = (peticion.headers.get("host") or "").lower()
+        host = cabecera_host.rsplit(":", 1)[0].strip("[]")
+        if host not in _hosts_permitidos():
+            return _con_cabeceras(
+                JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": "Esta aplicación solo responde en tu propio "
+                        "equipo. Ábrela desde http://127.0.0.1:8103/."
+                    },
+                ),
+                peticion.url.path,
+            )
+        # Tope de cuerpo antes de parsear: JSON holgado para un lienzo
+        # grande; multipart según el tope de subida configurado.
+        longitud = peticion.headers.get("content-length")
+        if longitud and longitud.isdigit():
+            tipo = peticion.headers.get("content-type", "")
+            if tipo.startswith("multipart/"):
+                try:
+                    tope_mb = max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
+                except ValueError:
+                    tope_mb = 100
+                tope = (tope_mb + 1) * 1024 * 1024
+            else:
+                tope = 16 * 1024 * 1024
+            if int(longitud) > tope:
+                return _con_cabeceras(
+                    JSONResponse(
+                        status_code=413,
+                        content={
+                            "detail": "Lo enviado es demasiado grande y no se "
+                            "ha guardado nada. Reduce el archivo o el lienzo "
+                            "y vuelve a intentarlo."
+                        },
+                    ),
+                    peticion.url.path,
+                )
+        ruta_sensible = peticion.url.path.startswith(
+            ("/auth/google/login", "/api/r/", "/api/google/")
+        )
+        if peticion.method not in ("GET", "HEAD", "OPTIONS") or ruta_sensible:
+            # Otra página servida desde localhost en otro puerto no es
+            # esta aplicación: el Origin debe coincidir con el Host
+            # exacto (nombre y puerto) de la petición.
+            if peticion.headers.get("sec-fetch-site") == "cross-site":
+                return _con_cabeceras(
+                    JSONResponse(
                         status_code=403,
                         content={
                             "detail": "La petición viene de otra página y se "
                             "ha rechazado por seguridad."
                         },
+                    ),
+                    peticion.url.path,
+                )
+            origen = peticion.headers.get("origin")
+            if origen:
+                partes = urlparse(origen)
+                host_origen = (partes.hostname or "").lower()
+                puerto_origen = partes.port or (443 if partes.scheme == "https" else 80)
+                puerto_host = cabecera_host.rsplit(":", 1)[1] if ":" in cabecera_host else ""
+                mismo_origen = host_origen in _hosts_permitidos() and (
+                    not puerto_host.isdigit() or int(puerto_host) == puerto_origen
+                )
+                if not mismo_origen:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=403,
+                            content={
+                                "detail": "La petición viene de otra página y se "
+                                "ha rechazado por seguridad."
+                            },
+                        ),
+                        peticion.url.path,
                     )
         respuesta = await siguiente(peticion)
-        respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
-        respuesta.headers.setdefault("X-Frame-Options", "DENY")
-        respuesta.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
-        respuesta.headers.setdefault("Referrer-Policy", "no-referrer")
-        if peticion.url.path.startswith("/api/"):
-            respuesta.headers.setdefault("Cache-Control", "no-store")
-        return respuesta
+        return _con_cabeceras(respuesta, peticion.url.path)
 
 
 def crear_app(servicio: Any = None) -> FastAPI:
@@ -799,7 +869,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def filas_fuente(
         proyecto_id: str,
         fuente_id: str,
-        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
+        limite: Annotated[int, Query(ge=1, le=10_000)] = 100,
         desde: Annotated[int, Query(ge=0)] = 0,
         buscar: str = "",
         solo_errores: bool = False,
@@ -893,7 +963,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def vista_previa(
         proyecto_id: str,
         nodo_id: str,
-        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 15,
+        limite: Annotated[int, Query(ge=1, le=10_000)] = 15,
         desde: Annotated[int, Query(ge=0)] = 0,
         buscar: str = "",
         solo_errores: bool = False,
@@ -968,7 +1038,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def resultado_salida(
         proyecto_id: str,
         salida_id: str,
-        limite: Annotated[int, Query(ge=1, le=1_000_000)] = 100,
+        limite: Annotated[int, Query(ge=1, le=10_000)] = 100,
         desde: Annotated[int, Query(ge=0)] = 0,
         buscar: str = "",
         solo_errores: bool = False,
@@ -1102,7 +1172,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
         return _a_jsonable(servicio.instalar_r(entrada.consentimiento))
 
     @app.post("/api/r/paquetes")
-    def instalar_paquetes_r() -> Any:
-        return _a_jsonable(servicio.instalar_paquetes_r())
+    def instalar_paquetes_r(entrada: InstalarREntrada) -> Any:
+        return _a_jsonable(servicio.instalar_paquetes_r(entrada.consentimiento))
 
     return app
