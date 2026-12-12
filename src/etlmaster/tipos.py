@@ -13,10 +13,13 @@ from functools import lru_cache
 
 from .validaciones import validar_en_opciones, validar_texto
 
+# «porcentaje» guarda puntos porcentuales como número (28,5 significa
+# 28,5 %); el signo % lo pone la presentación según el tipo de columna.
 TIPOS: tuple[str, ...] = (
     "texto",
     "entero",
     "numero",
+    "porcentaje",
     "fecha",
     "fecha_hora",
     "hora",
@@ -33,6 +36,7 @@ NOMBRE_VISIBLE_TIPO: dict[str, str] = {
     "texto": "texto",
     "entero": "número sin decimales",
     "numero": "número",
+    "porcentaje": "porcentaje",
     "fecha": "fecha",
     "fecha_hora": "fecha y hora",
     "hora": "hora",
@@ -333,6 +337,17 @@ def _clasificar_valor_sin_cache(valor: Valor) -> str:
     minusculas = texto.casefold()
     if minusculas in _SI or minusculas in _NO:
         return "si_no"
+    if texto.endswith("%"):
+        interior = texto[:-1].strip()
+        if (
+            _ENTERO_RE.match(interior)
+            or _NUMERO_COMA_RE.match(interior)
+            or _NUMERO_PUNTO_RE.match(interior)
+        ):
+            try:
+                return "porcentaje" if math.isfinite(_numero_desde_texto(interior)) else "texto"
+            except (ValueError, OverflowError):
+                return "texto"
     if _ENTERO_RE.match(texto) or _MILES_RE.match(texto):
         return "entero"
     if (
@@ -412,14 +427,22 @@ def encaja(valor: Valor, tipo: str) -> bool:
     clasificado = clasificar_valor(valor)
     if clasificado == tipo:
         return True
-    return clasificado == "entero" and tipo == "numero"
+    if clasificado == "entero" and tipo == "numero":
+        return True
+    # Un número guardado en una columna porcentaje son sus puntos
+    # porcentuales (28,5 en la columna es 28,5 %): encaja.
+    return clasificado in ("entero", "numero") and tipo == "porcentaje"
 
 
 @lru_cache(maxsize=65536)
 def _encaja_texto(valor: str, tipo: str) -> bool:
     """``encaja`` para textos con caché: los valores se repiten mucho."""
     clasificado = _clasificar_texto(valor)
-    return clasificado == tipo or (clasificado == "entero" and tipo == "numero")
+    return (
+        clasificado == tipo
+        or (clasificado == "entero" and tipo == "numero")
+        or (clasificado in ("entero", "numero") and tipo == "porcentaje")
+    )
 
 
 def _parece_telefono(valores: list[Valor]) -> bool:
@@ -593,6 +616,11 @@ def convertir(valor: Valor, tipo: str) -> Valor:
         return None
     if tipo in ("entero", "numero"):
         return _convertir_numero(valor, tipo)
+    if tipo == "porcentaje":
+        # «28,5 %» y 28,5 son lo mismo: puntos porcentuales.
+        if isinstance(valor, str) and valor.strip().endswith("%"):
+            return _convertir_numero(valor.strip()[:-1].strip(), "numero")
+        return _convertir_numero(valor, "numero")
     if tipo == "si_no":
         return _convertir_si_no(valor)
     if tipo in ("fecha", "fecha_hora", "hora"):

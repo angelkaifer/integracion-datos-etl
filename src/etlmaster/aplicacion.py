@@ -5192,6 +5192,11 @@ class Servicio:
         no cuentan en su paso de origen: las que sigan sin encajar ya
         viven en la salida de error del propio «Cambiar el tipo», y
         contar las dos sería contar doble las rescatadas (QA 0.9.5).
+        Igual con «Apilar»: lleva las apartadas de cada entrada a su
+        propia salida de error, así que las entradas no cuentan en su
+        origen; si un «Cambiar el tipo» tras la junta las rescata, no
+        falta ninguna y no hay aviso (QA 0.10.1: el aviso decía «1 fila
+        no ha pasado» con la rescatada ya en la salida).
 
         Args:
             nodo_salida_id: nodo salida del que se parte.
@@ -5218,9 +5223,12 @@ class Servicio:
                 origen_id = conexion.origen_id
                 # «Cambiar el tipo» sobre la rama buena recibe las
                 # apartadas de su predecesor: ya no cuentan en origen.
+                # «Apilar» las lleva a su propia salida de error: tampoco
+                # cuentan en la entrada, cuentan en la junta (o se
+                # rescatan después y no falta ninguna).
                 rescata = (
                     destino is not None
-                    and destino.accion == "cambiar_tipo"
+                    and destino.accion in ("cambiar_tipo", "apilar")
                     and conexion.salida == "correcta"
                 )
                 if conexion.salida == "correcta" and not rescata and origen_id not in ids_recogidos:
@@ -5439,10 +5447,11 @@ class Servicio:
             for conexion in entradas.get(actual, []):
                 origen_id = conexion.origen_id
                 # Como en ejecución: las apartadas que un «Cambiar el
-                # tipo» recibe para rescatar no cuentan en su origen.
+                # tipo» recibe para rescatar, o que «Apilar» lleva a su
+                # salida de error, no cuentan en su origen.
                 rescata = (
                     destino is not None
-                    and destino.accion == "cambiar_tipo"
+                    and destino.accion in ("cambiar_tipo", "apilar")
                     and conexion.salida == "correcta"
                 )
                 if conexion.salida == "correcta" and not rescata and origen_id not in recogidos:
@@ -6068,9 +6077,12 @@ class Servicio:
         # ejecutar (con cambios sin ejecutar se sigue calculando sobre
         # el resultado anterior, que sí trae la columna).
         tipos_resultado = {columna.nombre: columna.tipo for columna in resultado.tabla.columnas}
+        campo_base = informe.parametros.get("campo_base") or None
         campos_necesarios = list(informe.agrupar)
         if informe.campo_medida:
             campos_necesarios.append(informe.campo_medida)
+        if informe.medida == "porcentaje" and campo_base:
+            campos_necesarios.append(campo_base)
         faltantes = [campo for campo in campos_necesarios if campo not in tipos_resultado]
         if faltantes:
             raise InformeRotoError(
@@ -6086,7 +6098,7 @@ class Servicio:
         if (
             medida_numerica
             and informe.campo_medida
-            and tipos_resultado.get(informe.campo_medida) not in ("entero", "numero")
+            and tipos_resultado.get(informe.campo_medida) not in ("entero", "numero", "porcentaje")
         ):
             raise InformeRotoError(
                 f"Este informe está roto: «{informe.campo_medida}» ahora es "
@@ -6094,6 +6106,20 @@ class Servicio:
                 f"en la salida «{salida.nombre}» y ya no se puede medir "
                 "como número. Edita el informe para elegir otra columna, "
                 "o cambia el tipo en «3 · Trabajo» y vuelve a ejecutar."
+            )
+        if (
+            informe.medida == "porcentaje"
+            and campo_base
+            and tipos_resultado.get(campo_base) not in ("entero", "numero", "porcentaje")
+        ):
+            raise InformeRotoError(
+                f"Este informe está roto: «{campo_base}», la columna "
+                f"respecto a la que se calcula el porcentaje, ahora es de "
+                f"tipo {nombre_visible_tipo(tipos_resultado[campo_base])} "
+                f"en la salida «{salida.nombre}» y ya no se puede usar "
+                "como denominador. Edita el informe para elegir otra "
+                "columna, o cambia el tipo en «3 · Trabajo» y vuelve a "
+                "ejecutar."
             )
         # La tabla que resume el informe es el resultado guardado de la
         # salida, solo filas buenas. Si aun así trae un valor que no
@@ -6119,6 +6145,7 @@ class Servicio:
                 informe.agrupar,
                 informe.medida,
                 informe.campo_medida,
+                campo_base,
             )
         avisos = list(avisos_calculo)
         if vigencia["codigo"] == "cambios_sin_ejecutar":
@@ -6257,6 +6284,7 @@ class Servicio:
                 informe.medida, NOMBRES_MEDIDA_EXTRA.get(informe.medida, informe.medida)
             ),
             "campo_medida": informe.campo_medida,
+            "campo_base": informe.parametros.get("campo_base") or None,
             "tabla": tabla_dict,
             "grafico": grafico,
             "total": total,
@@ -6298,7 +6326,7 @@ class Servicio:
         # En el análisis con R se grafica la mediana por grupo (segunda
         # columna), no los atípicos de la última.
         columna_medida = tabla.columnas[1] if informe.tipo == "r" else tabla.columnas[-1]
-        if columna_medida.tipo not in ("entero", "numero"):
+        if columna_medida.tipo not in ("entero", "numero", "porcentaje"):
             return None
         datos = []
         for fila in tabla.filas:
@@ -6314,7 +6342,12 @@ class Servicio:
                 for campo in informe.agrupar
             )
             datos.append({"etiqueta": etiqueta, "valor": valor})
-        return {"tipo": "barras", "columna": columna_medida.nombre, "datos": datos}
+        return {
+            "tipo": "barras",
+            "columna": columna_medida.nombre,
+            "tipo_columna": columna_medida.tipo,
+            "datos": datos,
+        }
 
     def _validar_definicion_informe(
         self,
@@ -6325,7 +6358,8 @@ class Servicio:
         medida: str,
         campo_medida: str | None = None,
         tipo: str = "informe",
-    ) -> tuple[Salida, str, tuple[str, ...], str | None, str]:
+        campo_base: str | None = None,
+    ) -> tuple[Salida, str, tuple[str, ...], str | None, str, str | None]:
         """Valida nombre, salida, agrupación y medida de un elemento.
 
         Args:
@@ -6334,14 +6368,15 @@ class Servicio:
             salida_id: salida de la que salen los datos.
             agrupar: campos de agrupación según el tipo (uno o más en
                 informe, el campo de grupo en R, ninguno en estadística).
-            medida: una de las nueve medidas en informe; en estadística y
+            medida: una de las medidas en informe; en estadística y
                 R la fija el tipo y se ignora la recibida.
             campo_medida: campo medido; vacío solo al contar filas.
             tipo: ``informe``, ``estadistica`` o ``r``.
+            campo_base: columna denominador, solo en «porcentaje».
 
         Returns:
             Tupla (salida, nombre limpio, campos de agrupación, campo de
-            medida ya normalizado, medida final).
+            medida ya normalizado, medida final, campo base).
 
         Raises:
             ValueError: si algo no encaja, con el motivo en lenguaje llano.
@@ -6364,9 +6399,12 @@ class Servicio:
                 for columna in (muestra.tabla.columnas if muestra else ())
             }
         if tipo in ("estadistica", "r"):
-            return self._validar_definicion_estadistica_r(
-                salida, nombre_limpio, agrupar, campo_medida, tipo, esquema
+            salida_v, nombre_v, campos_v, campo_v, medida_v = (
+                self._validar_definicion_estadistica_r(
+                    salida, nombre_limpio, agrupar, campo_medida, tipo, esquema
+                )
             )
+            return salida_v, nombre_v, campos_v, campo_v, medida_v, None
         campos = tuple(campo for campo in (agrupar or []) if campo)
         if not campos:
             raise ValueError(
@@ -6385,7 +6423,7 @@ class Servicio:
             lista = ", ".join(NOMBRES_MEDIDA[item].lower() for item in MEDIDAS_INFORME)
             raise ValueError(f"La medida del informe debe ser una de estas: {lista}.")
         if medida == "contar":
-            return salida, nombre_limpio, campos, None, medida
+            return salida, nombre_limpio, campos, None, medida, None
         if not campo_medida:
             raise ValueError("Elige el campo que quieres medir en el informe.")
         if campo_medida not in esquema:
@@ -6396,18 +6434,41 @@ class Servicio:
         if medida in MEDIDAS_NUMERICAS and esquema[campo_medida] not in (
             "entero",
             "numero",
+            "porcentaje",
         ):
             verbo = {
                 "sumar": "sumar",
                 "media": "sacar la media de",
                 "mediana": "sacar la mediana de",
+                "porcentaje": "calcular el porcentaje de",
+                "porcentaje_total": "calcular el porcentaje de",
             }[medida]
             raise ValueError(
                 f"«{campo_medida}» es de tipo {nombre_visible_tipo(esquema[campo_medida])} "
                 f"y no se puede {verbo}. Elige una columna de números "
                 "o cambia su tipo en el lienzo."
             )
-        return salida, nombre_limpio, campos, campo_medida, medida
+        base_final: str | None = None
+        if medida == "porcentaje":
+            if not campo_base:
+                raise ValueError(
+                    "Elige la columna respecto a la que quieres el "
+                    "porcentaje: por ejemplo, coste como % de ventas."
+                )
+            if campo_base not in esquema:
+                raise ValueError(
+                    f"El campo «{campo_base}» no está en la salida "
+                    f"«{salida.nombre}». Elige una columna de la salida."
+                )
+            if esquema[campo_base] not in ("entero", "numero", "porcentaje"):
+                raise ValueError(
+                    f"«{campo_base}» es de tipo "
+                    f"{nombre_visible_tipo(esquema[campo_base])} y no puede "
+                    "ser el denominador del porcentaje. Elige una columna "
+                    "de números o cambia su tipo en el lienzo."
+                )
+            base_final = campo_base
+        return salida, nombre_limpio, campos, campo_medida, medida, base_final
 
     @staticmethod
     def _validar_definicion_estadistica_r(
@@ -6456,7 +6517,7 @@ class Servicio:
                 f"El campo «{campo_medida}» no está en la salida «{salida.nombre}». "
                 "Elige una columna de la salida."
             )
-        if esquema[campo_medida] not in ("entero", "numero"):
+        if esquema[campo_medida] not in ("entero", "numero", "porcentaje"):
             accion = "resumir estadísticamente" if tipo == "estadistica" else "analizar con R"
             raise ValueError(
                 f"«{campo_medida}» es de tipo {nombre_visible_tipo(esquema[campo_medida])} "
@@ -6476,6 +6537,7 @@ class Servicio:
         medida: str,
         campo_medida: str | None = None,
         tipo: str = "informe",
+        campo_base: str | None = None,
     ) -> dict:
         """Añade un elemento al dashboard sobre una salida.
 
@@ -6484,7 +6546,7 @@ class Servicio:
             nombre: nombre visible del elemento.
             salida_id: salida de la que salen los datos.
             agrupar: campos de agrupación según el tipo.
-            medida: una de las nueve medidas en informe; en estadística y
+            medida: una de las medidas en informe; en estadística y
                 R la fija el tipo.
             campo_medida: campo medido; vacío solo al contar filas.
             tipo: ``informe``, ``estadistica`` (resumen en Python, sin R)
@@ -6499,8 +6561,15 @@ class Servicio:
                 campos no están en el esquema o la medida no vale.
         """
         self._proyecto_o_error(proyecto_id)
-        _salida, nombre_limpio, campos, campo, medida_final = self._validar_definicion_informe(
-            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo
+        (
+            _salida,
+            nombre_limpio,
+            campos,
+            campo,
+            medida_final,
+            base_final,
+        ) = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo, campo_base
         )
         informe = Informe(
             id=_nuevo_id(),
@@ -6512,6 +6581,7 @@ class Servicio:
             campo_medida=campo,
             creado_en=self._ahora(),
             tipo=tipo,
+            parametros={"campo_base": base_final} if base_final else {},
         )
         self.repo.guardar_informe(informe)
         self.repo.registrar_actividad(
@@ -6532,6 +6602,7 @@ class Servicio:
         medida: str,
         campo_medida: str | None = None,
         tipo: str = "informe",
+        campo_base: str | None = None,
     ) -> dict:
         """Edita un elemento del dashboard conservando id y copias.
 
@@ -6541,7 +6612,7 @@ class Servicio:
             nombre: nombre visible nuevo.
             salida_id: salida de la que saldrán los datos.
             agrupar: campos de agrupación según el tipo.
-            medida: una de las nueve medidas en informe; en estadística y
+            medida: una de las medidas en informe; en estadística y
                 R la fija el tipo.
             campo_medida: campo medido; vacío solo al contar filas.
             tipo: ``informe``, ``estadistica`` o ``r``.
@@ -6554,9 +6625,21 @@ class Servicio:
                 definición no encaja con el esquema.
         """
         anterior = self._informe_o_error(proyecto_id, informe_id)
-        _salida, nombre_limpio, campos, campo, medida_final = self._validar_definicion_informe(
-            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo
+        (
+            _salida,
+            nombre_limpio,
+            campos,
+            campo,
+            medida_final,
+            base_final,
+        ) = self._validar_definicion_informe(
+            proyecto_id, nombre, salida_id, agrupar, medida, campo_medida, tipo, campo_base
         )
+        parametros = dict(anterior.parametros)
+        if base_final:
+            parametros["campo_base"] = base_final
+        else:
+            parametros.pop("campo_base", None)
         informe = Informe(
             id=anterior.id,
             proyecto_id=proyecto_id,
@@ -6567,7 +6650,7 @@ class Servicio:
             campo_medida=campo,
             creado_en=anterior.creado_en,
             tipo=tipo,
-            parametros=anterior.parametros,
+            parametros=parametros,
         )
         self.repo.guardar_informe(informe)
         self.repo.registrar_actividad(

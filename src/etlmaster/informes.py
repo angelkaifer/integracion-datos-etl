@@ -1,7 +1,8 @@
 """Cálculo dinámico de informes sobre el resultado de una salida.
 
 Un informe agrupa por uno o más campos (sin máximo) y calcula una de las
-nueve medidas del dashboard. El cálculo es puro: recibe la tabla ya
+medidas del dashboard, incluido el porcentaje de una columna respecto a
+otra («coste como % de ventas») o respecto al total general. El cálculo es puro: recibe la tabla ya
 ejecutada y no toca el archivo original ni limpia valores por su cuenta.
 Los valores vacíos no cuentan en las medidas de campo. Si un valor no
 vacío no encaja en el tipo medido, el cálculo se bloquea con un error en
@@ -26,8 +27,12 @@ MEDIDAS_INFORME = (
     "primero",
     "ultimo",
     "mediana",
+    "porcentaje",
+    "porcentaje_total",
 )
-MEDIDAS_NUMERICAS = ("sumar", "media", "mediana")
+MEDIDAS_NUMERICAS = ("sumar", "media", "mediana", "porcentaje", "porcentaje_total")
+# Medidas cuyo resultado es un porcentaje (puntos porcentuales).
+MEDIDAS_PORCENTAJE = ("porcentaje", "porcentaje_total")
 NOMBRES_MEDIDA = {
     "contar": "Contar filas",
     "sumar": "Sumar",
@@ -38,6 +43,8 @@ NOMBRES_MEDIDA = {
     "primero": "Primer valor",
     "ultimo": "Último valor",
     "mediana": "Mediana",
+    "porcentaje": "Porcentaje de otra columna",
+    "porcentaje_total": "Porcentaje del total",
 }
 _NOMBRE_COLUMNA = {
     "contar": "filas",
@@ -49,27 +56,38 @@ _NOMBRE_COLUMNA = {
     "primero": "primer valor de {campo}",
     "ultimo": "último valor de {campo}",
     "mediana": "mediana de {campo}",
+    "porcentaje": "{campo} como % de {base}",
+    "porcentaje_total": "{campo} (% del total)",
 }
 
 
-def nombre_columna_medida(medida: str, campo_medida: str | None) -> str:
+def nombre_columna_medida(
+    medida: str, campo_medida: str | None, campo_base: str | None = None
+) -> str:
     """Nombre visible de la columna calculada por una medida.
 
     Args:
         medida: una de ``MEDIDAS_INFORME``.
         campo_medida: campo medido; ``None`` solo al contar filas.
+        campo_base: columna denominador, solo en «porcentaje» («coste
+            como % de ventas»: campo_medida es coste, campo_base ventas).
 
     Returns:
         Nombre de la columna resultante.
 
     Raises:
-        ValueError: si la medida no existe o falta el campo.
+        ValueError: si la medida no existe o falta un campo.
     """
     if medida not in MEDIDAS_INFORME:
         raise ValueError("La medida del informe no existe.")
     if medida != "contar" and not campo_medida:
         raise ValueError("Elige el campo que quieres medir en el informe.")
-    return _NOMBRE_COLUMNA[medida].format(campo=campo_medida)
+    if medida == "porcentaje" and not campo_base:
+        raise ValueError(
+            "Elige la columna respecto a la que quieres el porcentaje: "
+            "por ejemplo, coste como % de ventas."
+        )
+    return _NOMBRE_COLUMNA[medida].format(campo=campo_medida, base=campo_base)
 
 
 def _normalizar_numero(valor: int | float) -> int | float:
@@ -105,7 +123,9 @@ def _valores_campo(filas: list[dict], campo: str) -> list[Any]:
     return [fila.get(campo) for fila in filas if not es_vacio(fila.get(campo))]
 
 
-def _convertidos(filas: list[dict], campo: str, tipo: str) -> list[Valor]:
+def _convertidos(
+    filas: list[dict], campo: str, tipo: str, tipo_error: str | None = None
+) -> list[Valor]:
     """Valores no vacíos convertidos a ``tipo``, o error si alguno no encaja.
 
     Raises:
@@ -120,14 +140,18 @@ def _convertidos(filas: list[dict], campo: str, tipo: str) -> list[Valor]:
         except ValueError:
             malos.append(valor)
     if malos:
-        raise error_valores_que_no_encajan(campo, malos, tipo)
+        raise error_valores_que_no_encajan(campo, malos, tipo_error or tipo)
     return convertidos
 
 
 def _numeros(filas: list[dict], campo: str) -> list[int | float]:
-    """Números de un campo; un valor que no es número bloquea el cálculo."""
+    """Números de un campo; un valor que no es número bloquea el cálculo.
+
+    Un texto «28,5 %» vale sus puntos porcentuales (28,5), igual que en
+    una columna de tipo porcentaje.
+    """
     numeros: list[int | float] = []
-    for convertido in _convertidos(filas, campo, "numero"):
+    for convertido in _convertidos(filas, campo, "porcentaje", "numero"):
         assert isinstance(convertido, int | float)
         numeros.append(convertido)
     return numeros
@@ -143,9 +167,9 @@ def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) 
     valores = _valores_campo(filas, campo)
     if not valores:
         return None
-    if tipo_campo in ("entero", "numero", "fecha", "fecha_hora", "hora", "si_no"):
+    if tipo_campo in ("entero", "numero", "porcentaje", "fecha", "fecha_hora", "hora", "si_no"):
         convertidos = _convertidos(filas, campo, tipo_campo)
-        if tipo_campo in ("entero", "numero"):
+        if tipo_campo in ("entero", "numero", "porcentaje"):
             numeros = [valor for valor in convertidos if isinstance(valor, int | float)]
             elegido_numero = min(numeros) if medida == "minimo" else max(numeros)
             return _normalizar_numero(elegido_numero)
@@ -162,8 +186,26 @@ def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) 
     return valores[textos.index(elegido_texto)]
 
 
+def _porcentaje(numerador: float, denominador: float) -> int | float | None:
+    """Puntos porcentuales numerador/denominador; vacío si no se puede.
+
+    Denominador cero o sin valores: ``None``, nunca un 0 % ni un
+    infinito disfrazado de cifra. Los negativos se calculan tal cual
+    (un coste con ventas negativas da un porcentaje negativo, que es
+    lo que dicen los datos).
+    """
+    if not denominador:
+        return None
+    return _normalizar_numero(numerador / denominador * 100)
+
+
 def _calcular_grupo(
-    filas: list[dict], medida: str, campo_medida: str | None, tipo_campo: str
+    filas: list[dict],
+    medida: str,
+    campo_medida: str | None,
+    tipo_campo: str,
+    campo_base: str | None = None,
+    denominador_total: float | None = None,
 ) -> Any:
     """Calcula una medida en un grupo; lo que no encaja bloquea antes."""
     if medida == "contar":
@@ -185,6 +227,16 @@ def _calcular_grupo(
         return _minimo_maximo(filas, campo_medida, tipo_campo, medida)
 
     numeros = _numeros(filas, campo_medida)
+    if medida == "porcentaje":
+        assert campo_base is not None
+        base = _numeros(filas, campo_base)
+        if not numeros or not base:
+            return None
+        return _porcentaje(sum(numeros), sum(base))
+    if medida == "porcentaje_total":
+        if not numeros or denominador_total is None:
+            return None
+        return _porcentaje(sum(numeros), denominador_total)
     if medida == "sumar":
         return _normalizar_numero(sum(numeros))
     if not numeros:
@@ -200,6 +252,7 @@ def _validar_valores_medida(
     medida: str,
     campo_medida: str | None,
     tipo_campo: str,
+    campo_base: str | None = None,
 ) -> None:
     """Bloquea si algún valor medido no encaja, contando sobre todo.
 
@@ -231,20 +284,31 @@ def _validar_valores_medida(
     if medida in ("minimo", "maximo") and tipo_campo not in (
         "entero",
         "numero",
+        "porcentaje",
         "fecha",
         "fecha_hora",
         "hora",
         "si_no",
     ):
         return
-    tipo_medido = tipo_campo if medida in ("minimo", "maximo") else "numero"
-    _convertidos(list(tabla.filas), campo_medida, tipo_medido)
+    if medida in ("minimo", "maximo"):
+        _convertidos(list(tabla.filas), campo_medida, tipo_campo)
+    else:
+        # Numéricas y porcentaje: «28,5 %» vale sus puntos; el error
+        # habla de número, que es el tipo de la columna medida.
+        _numeros(list(tabla.filas), campo_medida)
+        if medida == "porcentaje" and campo_base is not None:
+            # La columna denominador también bloquea si trae un valor
+            # que no es número: sin obviarlo en el porcentaje.
+            _numeros(list(tabla.filas), campo_base)
 
 
 def _tipo_columna_medida(medida: str, tipo_campo: str) -> str:
     """Tipo de la columna calculada según la medida y el campo medido."""
     if medida in ("contar", "distintos"):
         return "entero"
+    if medida in MEDIDAS_PORCENTAJE:
+        return "porcentaje"
     if medida in MEDIDAS_NUMERICAS:
         return "numero"
     return tipo_campo
@@ -255,18 +319,27 @@ def calcular_informe(
     agrupar: tuple[str, ...],
     medida: str,
     campo_medida: str | None,
+    campo_base: str | None = None,
 ) -> tuple[Tabla, tuple[str, ...], int | float | None]:
     """Agrupa una tabla y calcula la medida elegida en cada grupo.
 
     Args:
         tabla: resultado actual de la salida, con sus tipos guardados.
         agrupar: uno o más campos de la tabla, sin máximo y sin repetir.
-        medida: una de las nueve medidas de ``MEDIDAS_INFORME``.
+        medida: una de las medidas de ``MEDIDAS_INFORME``.
         campo_medida: campo medido; ``None`` solo al contar filas.
+        campo_base: columna denominador, solo en «porcentaje» (suma de
+            ``campo_medida`` entre suma de ``campo_base`` en cada grupo,
+            por ejemplo coste como % de ventas). En
+            «porcentaje_total» el denominador es la suma de
+            ``campo_medida`` en toda la tabla.
 
     Returns:
-        Tupla ``(tabla_informe, avisos, total)``. ``total`` solo se calcula
-        al contar o sumar, sumando los grupos; en el resto es ``None``.
+        Tupla ``(tabla_informe, avisos, total)``. ``total`` se calcula al
+        contar o sumar (sumando los grupos) y en porcentaje (el
+        porcentaje general, no la suma de porcentajes); en el resto es
+        ``None``. Un grupo cuyo denominador suma cero o no tiene
+        valores queda vacío, con aviso, sin cifra engañosa.
 
     Raises:
         ValueError: si falta un campo, la medida no existe o algún valor
@@ -279,13 +352,17 @@ def calcular_informe(
     for campo in agrupar:
         if tabla.columna(campo) is None:
             raise ValueError(f"El campo «{campo}» no está en la salida.")
-    nombre_medida = nombre_columna_medida(medida, campo_medida)
+    nombre_medida = nombre_columna_medida(medida, campo_medida, campo_base)
     tipo_campo = "texto"
     if campo_medida is not None:
         columna_campo = tabla.columna(campo_medida)
         if columna_campo is None:
             raise ValueError(f"El campo «{campo_medida}» no está en la salida.")
         tipo_campo = columna_campo.tipo
+    if medida == "porcentaje":
+        assert campo_base is not None  # lo exige nombre_columna_medida
+        if tabla.columna(campo_base) is None:
+            raise ValueError(f"El campo «{campo_base}» no está en la salida.")
     if nombre_medida in agrupar:
         nombre_medida = f"{nombre_medida} (medida)"
 
@@ -294,12 +371,20 @@ def calcular_informe(
         clave = tuple(fila.get(campo) for campo in agrupar)
         grupos.setdefault(clave, []).append(fila)
 
-    _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo)
+    _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo, campo_base)
 
+    denominador_total: float | None = None
+    if medida == "porcentaje_total" and campo_medida is not None:
+        denominador_total = sum(_numeros(list(tabla.filas), campo_medida))
     filas: list[dict] = []
     desbordados = 0
+    sin_denominador = 0
     for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
-        valor = _calcular_grupo(grupos[clave], medida, campo_medida, tipo_campo)
+        valor = _calcular_grupo(
+            grupos[clave], medida, campo_medida, tipo_campo, campo_base, denominador_total
+        )
+        if medida in MEDIDAS_PORCENTAJE and valor is None:
+            sin_denominador += 1
         if isinstance(valor, float) and not math.isfinite(valor):
             # Desborda a infinito: vacío con aviso, no un hueco silencioso.
             valor = None
@@ -311,15 +396,31 @@ def calcular_informe(
     columnas = tuple(tabla.columna(campo) or Columna(campo, "texto") for campo in agrupar) + (
         Columna(nombre_medida, _tipo_columna_medida(medida, tipo_campo)),
     )
-    avisos: tuple[str, ...] = ()
+    lista_avisos: list[str] = []
     if desbordados:
-        avisos = (
+        lista_avisos.append(
             "Algún grupo suma cantidades tan grandes que el resultado no "
-            "cabe en un número usable; ese grupo queda vacío.",
+            "cabe en un número usable; ese grupo queda vacío."
         )
+    if sin_denominador:
+        base_nombre = campo_base if medida == "porcentaje" else campo_medida
+        lista_avisos.append(
+            f"En {sin_denominador} {'grupo' if sin_denominador == 1 else 'grupos'} "
+            f"«{base_nombre}» suma cero o no tiene valores, así que el "
+            "porcentaje no se puede calcular y queda vacío."
+        )
+    avisos = tuple(lista_avisos)
     total: int | float | None = None
     if medida in ("contar", "sumar"):
         total = _normalizar_numero(sum(fila[nombre_medida] or 0 for fila in filas))
-        if isinstance(total, float) and not math.isfinite(total):
-            total = None
+    elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
+        # El total es el porcentaje general, nunca la suma de los
+        # porcentajes de cada grupo.
+        numerador = sum(_numeros(list(tabla.filas), campo_medida))
+        denominador = sum(_numeros(list(tabla.filas), campo_base))
+        total = _porcentaje(numerador, denominador) if numerador or denominador else None
+    elif medida == "porcentaje_total":
+        total = _porcentaje(denominador_total or 0, denominador_total or 0)
+    if isinstance(total, float) and not math.isfinite(total):
+        total = None
     return Tabla(columnas, filas), avisos, total

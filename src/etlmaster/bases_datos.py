@@ -983,6 +983,10 @@ def _tipo_sql(tipo_id: str, tipo_columna: str) -> str:
         Tipo SQL razonable de ese motor; texto si el tipo no se conoce.
     """
     ajustes = _TIPOS_SQL_POR_BD.get(tipo_id, {})
+    # Porcentaje se guarda como número en puntos porcentuales (28,5),
+    # con el mismo tipo SQL que «numero» en cada motor.
+    if tipo_columna == "porcentaje":
+        tipo_columna = "numero"
     return ajustes.get(tipo_columna, _TIPOS_SQL_BASE.get(tipo_columna, "TEXT"))
 
 
@@ -1103,7 +1107,7 @@ def _valor_para_escribir(valor: Any, tipo_columna: str, tipo_id: str, columna: s
             if isinstance(valor, str):
                 return valor
             return convertir(valor, "texto")
-        if tipo_columna in ("entero", "numero"):
+        if tipo_columna in ("entero", "numero", "porcentaje"):
             numero = convertir(valor, tipo_columna)
             if isinstance(numero, int) and not -(2**63) <= numero < 2**63:
                 raise ValueError(

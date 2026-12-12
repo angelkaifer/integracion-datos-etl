@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.2] - 2026-12-12
+
+### Añadido
+
+- **Medida porcentaje en «Agrupar y resumir» y en informes.** Hueco de
+  los entornos restaurante (food cost) y ocupación: no había
+  porcentaje directo. Dos cálculos en llano: «Porcentaje de otra
+  columna» (por ejemplo, coste como % de ventas de cada grupo) y
+  «Porcentaje del total» (qué parte del total suma cada grupo, y los
+  grupos suman 100). El resultado es una columna de tipo porcentaje
+  que se lee «28,5 %» en pantalla, gráfico, PDF y descargas; en
+  Excel/Calc sale como porcentaje de verdad y en JSON/BD como número
+  en puntos porcentuales. Si el denominador suma cero o no tiene
+  valores, el porcentaje queda vacío con aviso en llano, nunca un
+  0 % engañoso; los negativos se calculan tal cual (coste con ventas
+  negativas da porcentaje negativo). El total del informe es el
+  porcentaje general, nunca la suma de porcentajes de grupo. Un valor
+  «28,5 %» que llega en un archivo se detecta como porcentaje.
+
+### Corregido
+
+- **El aviso de filas que no han pasado ya no se contradice tras
+  apilar y rescatar** (observación baja de QA 0.10.1). «Apilar» lleva
+  las apartadas de cada tabla a su propia salida de error, pero el
+  aviso seguía contando también la tabla de origen: tras rescatarlas
+  con «Cambiar el tipo» decía «1 fila no ha pasado» con la rescatada
+  ya en la salida. Ahora cuenta solo lo que de verdad no llega; si
+  no falta ninguna, no hay aviso.
+
 ## [0.10.1] - 2026-12-12
 
 ### Añadido

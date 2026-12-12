@@ -1083,10 +1083,12 @@ _CATALOGO: tuple[dict, ...] = (
                 "columnas",
                 "Columnas",
                 "columnas",
-                tipos_columna=["entero", "numero"],
+                tipos_columna=["entero", "numero", "porcentaje"],
                 ayuda="Puedes marcar varias.",
             ),
-            _parametro("columna", "Columna", "columna", tipos_columna=["entero", "numero"]),
+            _parametro(
+                "columna", "Columna", "columna", tipos_columna=["entero", "numero", "porcentaje"]
+            ),
             _parametro("decimales", "Decimales", "numero", por_defecto=2),
         ],
     ),
@@ -1258,8 +1260,10 @@ _CATALOGO: tuple[dict, ...] = (
         "Agrupar y resumir",
         "Agrupa las filas por una o varias columnas y resume cada grupo "
         "contando, sumando, con la media, el mínimo, el máximo, el "
-        "primero, el último, cuántos valores distintos hay o juntando los "
-        "textos. Las filas con la clave vacía no forman un grupo entre "
+        "primero, el último, cuántos valores distintos hay, juntando los "
+        "textos o con el porcentaje de una columna respecto a otra "
+        "(coste como % de ventas) o respecto al total. Las filas con la "
+        "clave vacía no forman un grupo entre "
         "sí: cada una va por su lado.",
         "Total de importe y pedidos distintos por canal de venta.",
         "Σ",
@@ -1378,7 +1382,11 @@ _CATALOGO: tuple[dict, ...] = (
         "«-5» pasa a 5.",
         "|x|",
         1,
-        [_parametro("columna", "Columna", "columna", tipos_columna=["entero", "numero"])],
+        [
+            _parametro(
+                "columna", "Columna", "columna", tipos_columna=["entero", "numero", "porcentaje"]
+            )
+        ],
         retirada=True,
     ),
     _accion(
@@ -2508,7 +2516,7 @@ _MAX_COMPARACIONES_UNION = 20_000_000
 
 def _familia_tipo(tipo: str) -> str:
     """Familia comparable de un tipo de columna."""
-    if tipo in ("entero", "numero"):
+    if tipo in ("entero", "numero", "porcentaje"):
         return "numero"
     if tipo in ("fecha", "fecha_hora"):
         return "momento"
@@ -3217,6 +3225,12 @@ def _tipo_apilado(tipo_a: str, tipo_b: str) -> str:
         return tipo_a
     if {tipo_a, tipo_b} == {"entero", "numero"}:
         return "numero"
+    if "porcentaje" in (tipo_a, tipo_b) and {tipo_a, tipo_b} <= {
+        "entero",
+        "numero",
+        "porcentaje",
+    }:
+        return "porcentaje"
     if tipo_a == "texto":
         return tipo_b
     if tipo_b == "texto":
@@ -3249,7 +3263,7 @@ def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     avisos: list[str] = []
     for columna in columnas:
         tipos = tipos_por_columna[columna.nombre]
-        if len(tipos) < 2 or set(tipos) <= {"entero", "numero"}:
+        if len(tipos) < 2 or set(tipos) <= {"entero", "numero", "porcentaje"}:
             continue
         nombres = " y ".join(nombre_visible_tipo(tipo) for tipo in tipos)
         if columna.tipo == "texto":
@@ -3425,7 +3439,8 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
                 # demás, vacío sigue siendo vacío.
                 nueva[nombre_salida] = (
                     0
-                    if si_no_encuentra == "cero" and columna.tipo in ("entero", "numero")
+                    if si_no_encuentra == "cero"
+                    and columna.tipo in ("entero", "numero", "porcentaje")
                     else None
                 )
             filas.append(nueva)
@@ -3748,6 +3763,8 @@ _MEDIDAS = (
     "juntar_textos",
     "primero",
     "ultimo",
+    "porcentaje",
+    "porcentaje_total",
 )
 _NOMBRE_MEDIDA = {
     "contar": "filas",
@@ -3759,6 +3776,8 @@ _NOMBRE_MEDIDA = {
     "juntar_textos": "textos de {campo}",
     "primero": "primero de {campo}",
     "ultimo": "último de {campo}",
+    "porcentaje": "{campo} como % de {base}",
+    "porcentaje_total": "{campo} (% del total)",
 }
 
 
@@ -3787,15 +3806,28 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             campo = None
         else:
             _columna_existente(tabla, campo, "campo de la medida")
+        campo_base = cruda.get("campo_base") or None
+        if medida == "porcentaje":
+            if not campo_base:
+                raise ValueError(
+                    "Para el porcentaje hay que elegir la columna "
+                    "respecto a la que se calcula: por ejemplo, coste "
+                    "como % de ventas."
+                )
+            _columna_existente(tabla, campo_base, "columna respecto a la que se calcula")
+        else:
+            campo_base = None
         nombre_crudo = cruda.get("nombre")
         if isinstance(nombre_crudo, str) and nombre_crudo.strip():
             nombre = nombre_crudo.strip()
         else:
-            nombre = _NOMBRE_MEDIDA[medida].format(campo=campo)
+            nombre = _NOMBRE_MEDIDA[medida].format(campo=campo, base=campo_base)
         if nombre in nombres_salida:
             raise ValueError(f"El nombre de columna «{nombre}» está repetido.")
         nombres_salida.append(nombre)
-        medidas.append({"campo": campo, "medida": medida, "nombre": nombre})
+        medidas.append(
+            {"campo": campo, "medida": medida, "nombre": nombre, "campo_base": campo_base}
+        )
     grupos: dict[tuple, list[dict]] = {}
     orden: list[tuple] = []
     sin_clave = 0
@@ -3838,6 +3870,16 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
         for medida in medidas
     )
     lista_avisos: list[str] = []
+    for medida in medidas:
+        if medida["medida"] in ("porcentaje", "porcentaje_total"):
+            vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
+            if vacios:
+                base = medida.get("campo_base") or medida["campo"]
+                lista_avisos.append(
+                    f"En {vacios} {'grupo' if vacios == 1 else 'grupos'} "
+                    f"«{base}» suma cero o no tiene valores, así que el "
+                    "porcentaje no se puede calcular y queda vacío."
+                )
     if sin_clave:
         lista_avisos.append(
             f"{sin_clave} fila sin valor en la clave de agrupación no se ha "
@@ -3861,7 +3903,7 @@ def _tipo_medido_resumir(medida: dict, tabla: Tabla) -> str | None:
     campo = medida["campo"]
     if tipo_medida in ("contar", "distintos", "juntar_textos") or not campo:
         return None
-    if tipo_medida in ("sumar", "media"):
+    if tipo_medida in ("sumar", "media", "porcentaje", "porcentaje_total"):
         return "numero"
     columna = tabla.columna(campo)
     tipo_campo = columna.tipo if columna is not None else "texto"
@@ -3895,11 +3937,22 @@ def _validar_medida_resumir(medida: dict, tabla: Tabla, grupos: list[list[dict]]
     malos: list[Valor] = []
     for valor in candidatos:
         try:
-            convertir(valor, tipo)
+            # «28,5 %» vale sus puntos porcentuales al medir números.
+            convertir(valor, "porcentaje" if tipo == "numero" else tipo)
         except ValueError:
             malos.append(valor)
     if malos:
         raise error_valores_que_no_encajan(campo, malos, tipo)
+    if medida["medida"] == "porcentaje" and medida.get("campo_base"):
+        base = medida["campo_base"]
+        malos_base: list[Valor] = []
+        for valor in [f.get(base) for f in tabla.filas if not es_vacio(f.get(base))]:
+            try:
+                convertir(valor, "porcentaje")
+            except ValueError:
+                malos_base.append(valor)
+        if malos_base:
+            raise error_valores_que_no_encajan(base, malos_base, "numero")
 
 
 def _tipo_medida(tabla: Tabla, medida: dict) -> str:
@@ -3908,6 +3961,8 @@ def _tipo_medida(tabla: Tabla, medida: dict) -> str:
         return "entero"
     if medida["medida"] == "juntar_textos":
         return "texto"
+    if medida["medida"] in ("porcentaje", "porcentaje_total"):
+        return "porcentaje"
     if medida["medida"] in ("minimo", "maximo", "primero", "ultimo") and medida["campo"]:
         columna = tabla.columna(medida["campo"])
         if columna is not None and columna.tipo not in ("entero", "numero"):
@@ -3939,7 +3994,7 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             return None
         columna = tabla.columna(campo) if campo else None
         tipo_campo = columna.tipo if columna is not None else "texto"
-        if tipo_campo in ("entero", "numero"):
+        if tipo_campo in ("entero", "numero", "porcentaje"):
             numeros: list[int | float] = []
             for valor in valores:
                 convertido = convertir(valor, tipo_campo)
@@ -3960,26 +4015,43 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         textos = [str(valor) for valor in valores]
         elegido_texto = min(textos) if tipo_medida == "minimo" else max(textos)
         return valores[textos.index(elegido_texto)]
-    # sumar y media
-    numeros_suma: list[int | float] = []
-    for valor in valores:
-        convertido = convertir(valor, "numero")
-        assert isinstance(convertido, int | float)
-        numeros_suma.append(convertido)
-    if not numeros_suma:
+
+    # sumar, media y porcentaje («28,5 %» vale sus puntos)
+    def _suma(filas_suma: list[dict], campo_suma: str) -> float | None:
+        numeros: list[int | float] = []
+        for fila_suma in filas_suma:
+            valor_suma = fila_suma.get(campo_suma)
+            if es_vacio(valor_suma):
+                continue
+            convertido_suma = convertir(valor_suma, "porcentaje")
+            assert isinstance(convertido_suma, int | float)
+            numeros.append(convertido_suma)
+        return sum(numeros) if numeros else None
+
+    total = _suma(filas, campo)
+    if total is None:
         return None
-    total = sum(numeros_suma)
+    if tipo_medida == "porcentaje":
+        denominador = _suma(filas, medida["campo_base"])
+        if not denominador:
+            return None
+        return _normalizar_numero(total / denominador * 100)
+    if tipo_medida == "porcentaje_total":
+        denominador_total = _suma(list(tabla.filas), campo)
+        if not denominador_total:
+            return None
+        return _normalizar_numero(total / denominador_total * 100)
     if tipo_medida == "sumar":
         return _normalizar_numero(total)
-    return _normalizar_numero(total / len(numeros_suma))
+    return _normalizar_numero(total / len(valores))
 
 
 def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
     """Clave de ordenación comparable según el tipo de la columna."""
     cero = Decimal(0)
-    if tipo in ("entero", "numero"):
+    if tipo in ("entero", "numero", "porcentaje"):
         try:
-            convertido = convertir(valor, "numero")
+            convertido = convertir(valor, "porcentaje")
         except ValueError:
             return (1, cero, str(valor).casefold())
         assert isinstance(convertido, int | float)
@@ -4240,8 +4312,8 @@ def _eliminar_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
 
 def _comparable(valor: Valor, tipo: str) -> object:
     """Valor comparable según el tipo de columna, o ValueError llano."""
-    if tipo in ("entero", "numero"):
-        return convertir(valor, "numero")
+    if tipo in ("entero", "numero", "porcentaje"):
+        return convertir(valor, "porcentaje")
     if tipo in ("fecha", "fecha_hora", "hora"):
         return convertir(valor, tipo)
     if tipo == "si_no":
@@ -5150,7 +5222,7 @@ def _columnas_a_filas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
     avisos: list[str] = []
     if len(tipos) == 1:
         tipo_valor = tipos.pop()
-    elif tipos == {"entero", "numero"}:
+    elif tipos <= {"entero", "numero", "porcentaje"}:
         tipo_valor = "numero"
     else:
         tipo_valor = "texto"

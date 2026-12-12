@@ -77,6 +77,7 @@ class InformeEntrada(BaseModel):
     medida: str = "contar"
     campo_medida: str | None = None
     tipo: str = "informe"
+    campo_base: str | None = None
 
 
 class InstalarREntrada(BaseModel):
@@ -1041,6 +1042,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 entrada.medida,
                 entrada.campo_medida,
                 entrada.tipo,
+                entrada.campo_base,
             )
         )
 
@@ -1056,6 +1058,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 entrada.medida,
                 entrada.campo_medida,
                 entrada.tipo,
+                entrada.campo_base,
             )
         )
 

@@ -1478,12 +1478,19 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <option value="primero">Primer valor</option>
             <option value="ultimo">Último valor</option>
             <option value="mediana">Mediana</option>
+            <option value="porcentaje">Porcentaje de otra columna</option>
+            <option value="porcentaje_total">Porcentaje del total</option>
           </select>
-          <p class="ayuda">Sumar, media y mediana solo admiten columnas numéricas; el resto puede usar cualquier columna.</p>
+          <p class="ayuda">Sumar, media, mediana y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El porcentaje es, por ejemplo, coste como % de ventas, o qué parte del total suma cada grupo.</p>
         </div>
         <div class="campo" id="informe-salida-campo-envoltura" hidden>
           <label for="informe-salida-campo">Campo a medir</label>
           <select id="informe-salida-campo"></select>
+        </div>
+        <div class="campo" id="informe-salida-base-envoltura" hidden>
+          <label for="informe-salida-base">Respecto a qué columna</label>
+          <select id="informe-salida-base"></select>
+          <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo.</p>
         </div>
         <button type="submit" class="boton">Añadir informe al dashboard</button>
         <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
@@ -1634,12 +1641,19 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <option value="primero">Primer valor</option>
             <option value="ultimo">Último valor</option>
             <option value="mediana">Mediana</option>
+            <option value="porcentaje">Porcentaje de otra columna</option>
+            <option value="porcentaje_total">Porcentaje del total</option>
           </select>
-          <p class="ayuda">Sumar, media y mediana solo admiten columnas numéricas; el resto puede usar cualquier columna.</p>
+          <p class="ayuda">Sumar, media, mediana y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El porcentaje es, por ejemplo, coste como % de ventas, o qué parte del total suma cada grupo.</p>
         </div>
         <div class="campo" id="campo-medida-envoltura" hidden>
           <label for="informe-campo-medida" id="informe-campo-etiqueta">Campo a medir</label>
           <select id="informe-campo-medida"></select>
+        </div>
+        <div class="campo" id="campo-base-envoltura" hidden>
+          <label for="informe-campo-base">Respecto a qué columna</label>
+          <select id="informe-campo-base"></select>
+          <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo. Si esa columna suma cero en un grupo, el porcentaje queda vacío.</p>
         </div>
         <div class="fila-botones">
           <button type="submit" class="boton" id="guardar-informe">Añadir informe</button>
@@ -2195,6 +2209,7 @@ const NOMBRE_TIPO = {
   texto: "texto", entero: "número sin decimales", numero: "número",
   fecha: "fecha", fecha_hora: "fecha y hora", hora: "hora", email: "correo",
   telefono: "teléfono", si_no: "sí o no", url: "dirección web", lista: "lista",
+  porcentaje: "porcentaje",
 };
 const nombreTipo = (tipo) => NOMBRE_TIPO[tipo] || tipo;
 const plural = (n, singular, plural_) => n + " " + (n === 1 ? singular : plural_);
@@ -6771,9 +6786,12 @@ function pintarEditorMedidas(nodo, zona) {
     ? nodo.parametros.medidas : [{ campo: "", medida: "contar", nombre: "" }];
   const tiposMedida = [["contar", "Contar filas"], ["sumar", "Sumar"],
     ["media", "Media"], ["minimo", "Mínimo"], ["maximo", "Máximo"],
-    ["distintos", "Valores distintos"]];
+    ["distintos", "Valores distintos"],
+    ["porcentaje", "Porcentaje de otra columna"],
+    ["porcentaje_total", "Porcentaje del total"]];
   zona.innerHTML = '<table class="asignaciones"><thead><tr><th>Campo</th>' +
-    "<th>Cálculo</th><th>Nombre del resultado</th><th></th></tr></thead><tbody>" +
+    "<th>Cálculo</th><th>Respecto a</th><th>Nombre del resultado</th>" +
+    "<th></th></tr></thead><tbody>" +
     medidas.map((medida, indice) => "<tr data-medida>" +
       '<td><select data-medida-campo aria-label="Campo del cálculo ' +
       (indice + 1) + '">' + opcionesColumna(columnas, medida.campo || "", false) +
@@ -6781,6 +6799,13 @@ function pintarEditorMedidas(nodo, zona) {
       (indice + 1) + '">' + tiposMedida.map(([v, etiqueta]) =>
         '<option value="' + v + '"' + (medida.medida === v ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></td>" +
+      '<td><select data-medida-base aria-label="Columna respecto a la que ' +
+      'se calcula el porcentaje ' + (indice + 1) + '"' +
+      (medida.medida === "porcentaje" ? "" : " hidden") + ">" +
+      opcionesColumna(columnas.filter(esColumnaNumerica),
+        medida.campo_base || "", false) + "</select>" +
+      (medida.medida === "porcentaje" ? "" :
+        '<span class="suave" data-medida-base-vacio>—</span>') + "</td>" +
       '<td><input type="text" data-medida-nombre aria-label="Nombre del resultado ' +
       (indice + 1) + '" value="' + escapar(medida.nombre || "") +
       '" placeholder="Por ejemplo: total"></td>' +
@@ -6788,7 +6813,15 @@ function pintarEditorMedidas(nodo, zona) {
       '" aria-label="Quitar este cálculo">×</button></td></tr>').join("") +
     '</tbody></table><div class="fila-botones">' +
     '<button type="button" class="boton secundario" id="anadir-medida">＋ Añadir cálculo</button></div>' +
-    '<div class="ayuda">Para contar filas no hace falta elegir campo.</div>';
+    '<div class="ayuda">Para contar filas no hace falta elegir campo. ' +
+    "«Porcentaje de otra columna» es, por ejemplo, coste como % de " +
+    "ventas; «Porcentaje del total», qué parte del total suma cada " +
+    "grupo. Si el denominador suma cero, el porcentaje queda vacío.</div>";
+  zona.querySelectorAll("[data-medida-tipo]").forEach((selector) =>
+    selector.addEventListener("change", () => {
+      nodo.parametros.medidas = leerMedidas();
+      pintarEditorMedidas(nodo, zona);
+    }));
   $("anadir-medida").addEventListener("click", () => {
     nodo.parametros.medidas = leerMedidas();
     nodo.parametros.medidas.push({ campo: "", medida: "contar", nombre: "" });
@@ -6805,6 +6838,8 @@ function leerMedidas() {
   return Array.from(document.querySelectorAll("[data-medida]")).map((fila) => ({
     campo: fila.querySelector("[data-medida-campo]").value || null,
     medida: fila.querySelector("[data-medida-tipo]").value,
+    campo_base: fila.querySelector("[data-medida-tipo]").value === "porcentaje"
+      ? (fila.querySelector("[data-medida-base]").value || null) : null,
     nombre: fila.querySelector("[data-medida-nombre]").value.trim(),
   }));
 }
@@ -7224,11 +7259,15 @@ const formateadorEntero = new Intl.NumberFormat("es-ES",
   { useGrouping: "always", maximumFractionDigits: 0 });
 const numeroAgrupado = (n) => formateadorEntero.format(Number(n) || 0);
 const esColumnaNumerica = (columna) =>
-  Boolean(columna) && (columna.tipo === "entero" || columna.tipo === "numero");
+  Boolean(columna) && (columna.tipo === "entero" || columna.tipo === "numero" ||
+    columna.tipo === "porcentaje");
 
 function consultaPanelPorDefecto(columnas) {
   const lista = columnas || [];
-  const primeraNumerica = lista.find(esColumnaNumerica);
+  /* El total por defecto prefiere una columna de importes: sumar
+     porcentajes no suele ser el total que se busca. */
+  const primeraNumerica = lista.find((c) => esColumnaNumerica(c) &&
+    c.tipo !== "porcentaje") || lista.find(esColumnaNumerica);
   return {
     buscar: "", soloErrores: false, ordenar: "", direccion: "asc",
     pagina: 1, tamano: 100,
@@ -7604,6 +7643,14 @@ async function cargarDatosPanel(opciones) {
 /* ---------- Formato español de valores ---------- */
 
 function formatearNumeroPanel(valor, columna) {
+  /* Porcentaje: puntos porcentuales con coma y signo, dos decimales
+     como mucho y sin ceros de relleno (28,5 %; 76,92 %; 30 %). */
+  if (columna && columna.tipo === "porcentaje" &&
+      Number.isFinite(Number(valor))) {
+    return new Intl.NumberFormat("es-ES", { useGrouping: "always",
+      minimumFractionDigits: 0, maximumFractionDigits: 2,
+    }).format(Number(valor)) + " %";
+  }
   /* Sin ruido binario: 89719.660000000000406 se enseña 89.719,66.
      Misma regla que la descarga: redondeo a 10 decimales. */
   const numero = Number(valor);
@@ -7634,6 +7681,11 @@ function formatearValorPanel(valor, columna, esMala) {
       (valor === 0 || valor === "no"))) return "no";
   if (typeof valor === "number" && Number.isFinite(valor)) {
     return formatearNumeroPanel(valor, columna);
+  }
+  if (tipo === "porcentaje" && typeof valor === "string" &&
+      /^-?\d+([.,]\d+)?\s*%$/.test(valor.trim())) {
+    return formatearNumeroPanel(
+      valor.trim().replace(/\s*%$/, "").replace(",", "."), columna);
   }
   if (esColumnaNumerica(columna) && typeof valor === "string" &&
       /^-?\d+(\.\d+)?$/.test(valor.trim())) {
@@ -8096,9 +8148,11 @@ function pintarPiePanel() {
     " · suma " + (totales.suma === null || totales.suma === undefined
       ? "—" : formatearNumeroPanel(totales.suma, columna)) +
     " · media " + (totales.media === null || totales.media === undefined
-      ? "—" : new Intl.NumberFormat("es-ES", { useGrouping: "always",
-          minimumFractionDigits: 2, maximumFractionDigits: 4,
-        }).format(Number(totales.media))) +
+      ? "—" : columna.tipo === "porcentaje"
+        ? formatearNumeroPanel(totales.media, columna)
+        : new Intl.NumberFormat("es-ES", { useGrouping: "always",
+            minimumFractionDigits: 2, maximumFractionDigits: 4,
+          }).format(Number(totales.media))) +
     ((datos.avisosTotales || []).length
       ? " ⚠ " + datos.avisosTotales.join(" ") : "");
 }
@@ -8522,11 +8576,11 @@ $("detalle-salida-ver").addEventListener("click", (evento) => {
   if (salida) verSalida(salida, "amplio", evento.currentTarget);
 });
 
-const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana"];
+const MEDIDAS_NUMERICAS = ["sumar", "media", "mediana", "porcentaje", "porcentaje_total"];
 function columnasParaMedida(esquema, medida) {
-  // Sumar/media/mediana solo numéricas; el resto admite cualquier columna.
+  // Sumar/media/mediana/porcentaje solo numéricas; el resto, cualquiera.
   if (!MEDIDAS_NUMERICAS.includes(medida)) return esquema;
-  return esquema.filter((c) => c.tipo === "entero" || c.tipo === "numero");
+  return esquema.filter(esColumnaNumerica);
 }
 function pintarOpcionesCampoMedida(selector, esquema, medida, elegido) {
   const columnas = columnasParaMedida(esquema, medida);
@@ -8548,6 +8602,9 @@ function pintarInformeDesdeSalida(salida) {
   pintarOpcionesCampoMedida($("informe-salida-campo"), esquema, medida,
     $("informe-salida-campo").value);
   $("informe-salida-campo-envoltura").hidden = medida === "contar";
+  pintarOpcionesCampoMedida($("informe-salida-base"), esquema, "porcentaje",
+    $("informe-salida-base").value);
+  $("informe-salida-base-envoltura").hidden = medida !== "porcentaje";
   mensaje("mensaje-informe-salida", "", "exito");
 }
 $("informe-salida-medida").addEventListener("change", () => {
@@ -8573,6 +8630,7 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
         agrupar,
         medida,
         campo_medida: medida === "contar" ? null : $("informe-salida-campo").value,
+        campo_base: medida === "porcentaje" ? $("informe-salida-base").value : null,
       });
     $("informe-salida-nombre").value = "";
     const caja = $("mensaje-informe-salida");
@@ -8917,14 +8975,18 @@ function graficoInformeHtml(informe) {
     const valor = typeof dato.valor === "number" ? dato.valor : 0;
     const extremo = ((valor - minimo) / rango) * 100;
     const izquierda = Math.min(cero, extremo);
-    const anchura = Math.max(0.7, Math.abs(extremo - cero));
+    /* Sin valor (p. ej. porcentaje con denominador cero) no hay barra:
+       una barrita mínima parecería un valor pequeño. */
+    const anchura = dato.valor === null || dato.valor === undefined
+      ? 0 : Math.max(0.7, Math.abs(extremo - cero));
     return '<div class="fila-barra"><span class="etiqueta-barra">' + escapar(dato.etiqueta) +
       '</span><span class="pista-barra"><span class="eje-barra" style="left:' + cero +
       '%"></span><span class="barra-informe' + (valor < 0 ? " negativa" : "") +
       '" style="left:' + izquierda + "%;width:" + anchura + '%"></span></span>' +
       '<span class="valor-barra">' +
       escapar(dato.valor === null || dato.valor === undefined ? "—"
-        : formatearNumeroPanel(dato.valor, { tipo: "numero" })) + "</span></div>";
+        : formatearNumeroPanel(dato.valor,
+            { tipo: grafico.tipo_columna || "numero" })) + "</span></div>";
   }).join("");
   return '<div class="grafico-barras"><h4>Gráfico de barras · ' +
     escapar(grafico.columna) + '</h4><div role="img" ' +
@@ -8986,9 +9048,13 @@ function pintarDashboard() {
       ? "resumen estadístico de «" + informe.campo_medida + "»"
       : informe.tipo === "r"
         ? "mediana de «" + informe.campo_medida + "» por grupo y valores atípicos, con R"
-        : informe.campo_medida
-          ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
-          : informe.medida_nombre;
+        : informe.medida === "porcentaje" && informe.campo_base
+          ? "«" + informe.campo_medida + "» como % de «" + informe.campo_base + "»"
+          : informe.medida === "porcentaje_total"
+            ? "«" + informe.campo_medida + "» como % del total"
+            : informe.campo_medida
+              ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
+              : informe.medida_nombre;
     const cuandoEjecucion = informe.ejecutado_en
       ? " · cifras de la ejecución del " + escapar(fechaLegible(informe.ejecutado_en))
       : "";
@@ -9132,7 +9198,7 @@ const AYUDAS_TIPO_INFORME = {
   r: "Mediana por grupo y valores atípicos calculados con R en tu equipo. " +
     "Si R falta, solo falla este elemento; el resto del dashboard sigue.",
 };
-function pintarCamposInforme(agruparElegidos, campoElegido) {
+function pintarCamposInforme(agruparElegidos, campoElegido, baseElegida) {
   const salidas = (estado.dashboard && estado.dashboard.salidas) || [];
   const salida = salidas.find((s) => s.id === $("informe-salida").value);
   const esquema = salida ? (salida.esquema || []) : [];
@@ -9159,6 +9225,10 @@ function pintarCamposInforme(agruparElegidos, campoElegido) {
     tipo === "informe" ? medida : "sumar",
     campoElegido || $("informe-campo-medida").value);
   $("campo-medida-envoltura").hidden = tipo === "informe" && medida === "contar";
+  pintarOpcionesCampoMedida($("informe-campo-base"), esquema, "porcentaje",
+    baseElegida || $("informe-campo-base").value);
+  $("campo-base-envoltura").hidden =
+    !(tipo === "informe" && medida === "porcentaje");
 }
 function reiniciarFormularioInforme() {
   estado.informeEditando = null;
@@ -9184,7 +9254,8 @@ function editarInforme(informeId) {
   if (informe.tipo === "informe" || !informe.tipo) {
     $("informe-medida").value = informe.medida;
   }
-  pintarCamposInforme(informe.agrupar || [], informe.campo_medida || "");
+  pintarCamposInforme(informe.agrupar || [], informe.campo_medida || "",
+    informe.campo_base || "");
   mensaje("mensaje-formulario-informe",
     "Estás editando «" + informe.nombre + "». Sus copias congeladas se conservan.",
     "exito");
@@ -9234,6 +9305,8 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
         medida,
         campo_medida: tipo === "informe" && medida === "contar"
           ? null : $("informe-campo-medida").value,
+        campo_base: tipo === "informe" && medida === "porcentaje"
+          ? $("informe-campo-base").value : null,
         tipo,
       });
     reiniciarFormularioInforme();

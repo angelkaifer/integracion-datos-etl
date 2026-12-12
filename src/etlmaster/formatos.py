@@ -431,6 +431,14 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
         return valor.date().isoformat() if sin_hora else valor.isoformat()
     if isinstance(valor, (date, time)):
         return valor.isoformat()
+    if isinstance(valor, int | float) and not isinstance(valor, bool) and "%" in (formato or ""):
+        # Celda porcentaje de Excel: guarda la fracción (0,285) y enseña
+        # 28,5 %. Llega como texto «28,5 %» para que se detecte como
+        # porcentaje y no como el número 0,285.
+        puntos = _numero_limpio(float(valor) * 100)
+        if isinstance(puntos, float) and puntos.is_integer():
+            puntos = int(puntos)
+        return repr(puntos).replace(".", ",") + " %"
     if valor is None or isinstance(valor, (str, int, float, bool)):
         return valor
     return str(valor)
@@ -1120,6 +1128,13 @@ def _valor_celda_ods(celda: ET.Element) -> Valor:
             numero = float(crudo)
         except ValueError:
             return _texto_celda_ods(celda)
+        if tipo == "percentage":
+            # Calc guarda la fracción (0,285) y enseña 28,5 %: llega
+            # como texto «28,5 %», igual que desde Excel.
+            puntos = _numero_limpio(numero * 100)
+            if isinstance(puntos, float) and puntos.is_integer():
+                puntos = int(puntos)
+            return repr(puntos).replace(".", ",") + " %"
         return (
             int(numero)
             if numero.is_integer() and "." not in crudo and "e" not in crudo.lower()
@@ -2242,11 +2257,25 @@ def _texto_seguro_hoja(texto: str) -> str:
     # sin apóstrofo, que era el artefacto visto en los entornos. El
     # texto que sí puede ejecutarse («-2+3», «=HYPERLINK…») se sigue
     # neutralizando igual.
-    if re.fullmatch(r"-?\d+([.,]\d+)?", despojado):
+    if re.fullmatch(r"-?\d+([.,]\d+)?(\s*%)?", despojado):
         return texto
     if despojado[:1] in ("=", "+", "-", "@", "|", "%"):
         return "'" + texto
     return texto
+
+
+def _valor_visible_tipo(valor: Valor, tipo: str = "") -> str:
+    """Texto visible según el tipo: porcentaje lleva su signo.
+
+    Una columna porcentaje guarda puntos porcentuales (28,5) y en
+    pantalla, CSV, HTML, XML y PDF se lee «28,5 %», con coma decimal
+    y el valor exacto guardado. El resto sale fiel como siempre.
+    """
+    if tipo == "porcentaje" and isinstance(valor, int | float) and not isinstance(valor, bool):
+        if isinstance(valor, float) and not math.isfinite(valor):
+            return _valor_texto(valor)
+        return repr(_numero_limpio(valor)).replace(".", ",") + " %"
+    return _valor_texto(valor)
 
 
 def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
@@ -2265,6 +2294,8 @@ def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
     Returns:
         Texto listo para el CSV con separador punto y coma.
     """
+    if tipo == "porcentaje":
+        return _valor_visible_tipo(valor, tipo)
     if isinstance(valor, float) and math.isfinite(valor):
         return repr(_numero_limpio(valor)).replace(".", ",")
     if (
@@ -2354,6 +2385,7 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
     from openpyxl.styles import Font
 
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     if len(tabla.filas) > 5000:
         # Modo solo-escritura: la mitad de tiempo y memoria con tablas
         # grandes, a cambio de perder negrita y anchos de columna.
@@ -2372,7 +2404,17 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                     valor = _texto_xml_valido(valor)
                 if isinstance(valor, bool):
                     valor = "sí" if valor else "no"
-                if isinstance(valor, str) and valor.startswith("="):
+                if (
+                    tipos.get(columna) == "porcentaje"
+                    and isinstance(valor, int | float)
+                    and not isinstance(valor, bool)
+                ):
+                    # Porcentaje de verdad en Excel: fracción guardada
+                    # (0,285) con formato %, se lee 28,50 %.
+                    celda = WriteOnlyCell(hoja_grande, value=float(valor) / 100)
+                    celda.number_format = "0.00%"
+                    celdas.append(celda)
+                elif isinstance(valor, str) and valor.startswith("="):
                     celda = WriteOnlyCell(hoja_grande, value=valor)
                     celda.data_type = "s"  # texto, no fórmula ejecutable
                     celdas.append(celda)
@@ -2396,12 +2438,21 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 if isinstance(valor, bool)
                 else _texto_xml_valido(valor)
                 if isinstance(valor, str)
+                else float(valor) / 100
+                if tipos.get(columna) == "porcentaje" and isinstance(valor, int | float)
                 else _numero_limpio(valor)
                 if isinstance(valor, float)
                 else valor
-                for valor in (fila.get(columna) for columna in columnas)
+                for columna, valor in ((c, fila.get(c)) for c in columnas)
             ]
         )
+    # Formato porcentaje en las celdas de columnas porcentaje.
+    for indice, columna in enumerate(columnas, start=1):
+        if tipos.get(columna) == "porcentaje":
+            for fila_hoja in hoja.iter_rows(min_row=2, min_col=indice, max_col=indice):
+                for celda in fila_hoja:
+                    if isinstance(celda.value, int | float):
+                        celda.number_format = "0.00%"
     # Un texto que empieza por «=» es dato, no fórmula: openpyxl lo marcaría
     # como fórmula ejecutable al abrirlo en Excel.
     for fila_hoja in hoja.iter_rows(min_row=1):
@@ -2436,6 +2487,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     from xml.sax.saxutils import escape
 
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     partes = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<office:document-content"
@@ -2468,12 +2520,23 @@ def escribir_ods(tabla: "Tabla") -> bytes:
             elif isinstance(valor, int) or (isinstance(valor, float) and math.isfinite(valor)):
                 # Número de verdad: Calc puede sumar y ordenar por él. Un
                 # float no finito (inf/nan) no es un número ODS válido y
-                # sale como texto fiel, sin inventar un valor.
+                # sale como texto fiel, sin inventar un valor. El
+                # porcentaje guarda la fracción (0,285) como porcentaje
+                # de Calc y se lee «28,5 %».
                 limpio = _numero_limpio(valor)
-                partes.append(
-                    f'<table:table-cell office:value-type="float" office:value="{limpio}">'
-                    f"<text:p>{limpio}</text:p></table:table-cell>"
-                )
+                if tipos.get(columna) == "porcentaje":
+                    fraccion = repr(float(limpio) / 100)
+                    visible = _valor_visible_tipo(valor, "porcentaje")
+                    partes.append(
+                        '<table:table-cell office:value-type="percentage" '
+                        f'office:value="{fraccion}">'
+                        f"<text:p>{visible}</text:p></table:table-cell>"
+                    )
+                else:
+                    partes.append(
+                        f'<table:table-cell office:value-type="float" office:value="{limpio}">'
+                        f"<text:p>{limpio}</text:p></table:table-cell>"
+                    )
             else:
                 partes.append(
                     '<table:table-cell office:value-type="string"><text:p>'
@@ -2524,13 +2587,17 @@ def escribir_xml(tabla: "Tabla") -> bytes:
         ``<tabla><fila><columna nombre="...">valor</columna>…</fila></tabla>``.
     """
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     raiz = ET.Element("tabla")
     for fila in tabla.filas:
         elemento_fila = ET.SubElement(raiz, "fila")
         for columna in columnas:
             celda = ET.SubElement(elemento_fila, "columna", {"nombre": _texto_xml_valido(columna)})
             # None (y el texto vacío) salen como celda vacía, sin texto.
-            celda.text = _texto_xml_valido(_valor_texto(fila.get(columna))) or None
+            celda.text = (
+                _texto_xml_valido(_valor_visible_tipo(fila.get(columna), tipos.get(columna, "")))
+                or None
+            )
     ET.indent(raiz, space="  ")
     return ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
 
@@ -2552,12 +2619,16 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
         registro.
     """
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
     escritor = csv.writer(salida, delimiter="\t", lineterminator="\r\n")
     escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
         escritor.writerow(
-            [_texto_seguro_hoja(_valor_texto(fila.get(columna))) for columna in columnas]
+            [
+                _texto_seguro_hoja(_valor_visible_tipo(fila.get(columna), tipos.get(columna, "")))
+                for columna in columnas
+            ]
         )
     return salida.getvalue().encode("utf-8")
 
@@ -2616,6 +2687,7 @@ def escribir_html(tabla: "Tabla") -> bytes:
     puede compartir y abrir en el navegador sin ejecutar nada del dato.
     """
     columnas = _nombres_tabla(tabla)
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     partes = [
         "<!DOCTYPE html>",
         '<html lang="es">',
@@ -2636,7 +2708,9 @@ def escribir_html(tabla: "Tabla") -> bytes:
         partes.append(
             "<tr>"
             + "".join(
-                f"<td>{html_modulo.escape(_valor_texto(fila.get(columna)))}</td>"
+                "<td>"
+                + html_modulo.escape(_valor_visible_tipo(fila.get(columna), tipos.get(columna, "")))
+                + "</td>"
                 for columna in columnas
             )
             + "</tr>"
@@ -2661,7 +2735,7 @@ def _columna_encaja(tipo: str, valores: list[Valor]) -> bool:
                 return False
             if not -(2**63) <= valor < 2**63:  # long de Avro / int64 de Arrow
                 return False
-        elif tipo == "numero":
+        elif tipo in ("numero", "porcentaje"):
             if isinstance(valor, bool) or not isinstance(valor, (int, float)):
                 return False
             if isinstance(valor, int) and abs(valor) > 2**63:
@@ -2708,7 +2782,12 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
         tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
         definiciones = []
         for nombre, tipo in tipos.items():
-            fisico = {"entero": "INTEGER", "numero": "REAL", "si_no": "INTEGER"}.get(tipo, "TEXT")
+            fisico = {
+                "entero": "INTEGER",
+                "numero": "REAL",
+                "porcentaje": "REAL",
+                "si_no": "INTEGER",
+            }.get(tipo, "TEXT")
             definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}" {fisico}')
         conexion.execute(f'CREATE TABLE "Datos" ({", ".join(definiciones)})')
         columnas = _nombres_tabla(tabla)
@@ -2768,7 +2847,9 @@ def escribir_avro(tabla: "Tabla") -> bytes:
     for nombre, tipo, encaja in _tipos_salida(tabla):
         campo = _nombre_campo_avro(nombre, usados)
         tipo_avro = (
-            {"entero": "long", "numero": "double", "si_no": "boolean"}.get(tipo, "string")
+            {"entero": "long", "numero": "double", "porcentaje": "double", "si_no": "boolean"}.get(
+                tipo, "string"
+            )
             if encaja
             else "string"
         )
@@ -2817,7 +2898,7 @@ def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
         if encaja and tipo == "entero":
             datos[nombre] = valores
             tipos_arrow[nombre] = pa.int64()
-        elif encaja and tipo == "numero":
+        elif encaja and tipo in ("numero", "porcentaje"):
             datos[nombre] = [
                 None if v is None else float(_numero_limpio(float(v))) for v in valores
             ]  # type: ignore[arg-type]
@@ -2890,6 +2971,15 @@ def _numero_visible(valor: Valor, tipo: str = "") -> str:
         return "sí" if valor else "no"
     if isinstance(valor, int | float) and math.isfinite(float(valor)):
         valor = _numero_limpio(valor)
+        if tipo == "porcentaje":
+            # En papel: dos decimales como mucho, sin ceros de relleno
+            # (28,5 %; 76,92 %; 30 %), igual que en pantalla.
+            texto = (
+                f"{float(valor):,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+            )
+            if "," in texto:
+                texto = texto.rstrip("0").rstrip(",")
+            return texto + " %"
         decimales = 2 if tipo == "numero" else 0
         if isinstance(valor, float) and not float(valor).is_integer():
             texto = repr(float(valor))

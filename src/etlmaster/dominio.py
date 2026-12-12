@@ -97,6 +97,8 @@ MEDIDAS_INFORME = (
     "primero",
     "ultimo",
     "mediana",
+    "porcentaje",
+    "porcentaje_total",
 )
 FORMATOS_COPIA = ("pdf", "csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
 TIPOS_INFORME = ("informe", "estadistica", "r")
@@ -811,8 +813,8 @@ class Informe:
     Tres tipos conviven en el dashboard y todos son dinámicos en la
     aplicación y se congelan al exportar una copia:
 
-    - ``informe``: agrupa por uno o más campos y calcula una de las nueve
-      medidas.
+    - ``informe``: agrupa por uno o más campos y calcula una medida (contar,
+      sumar, media, porcentaje de otra columna o del total…).
     - ``estadistica``: resumen estadístico en Python de una columna
       numérica (media, mediana, desviación, cuartiles, atípicos).
     - ``r``: análisis con R en tiempo de ejecución (mediana por grupo y
@@ -842,14 +844,15 @@ class Informe:
             nombre: nombre visible, no vacío.
             agrupar: campos de agrupación; uno o más en ``informe``, el
                 campo de grupo en ``r`` y ninguno en ``estadistica``.
-            medida: una de las nueve medidas en ``informe``; ``resumen``
+            medida: una de las medidas en ``informe``; ``resumen``
                 en ``estadistica`` y ``analisis_r`` en ``r``.
             campo_medida: campo medido; obligatorio salvo al contar filas,
                 donde debe venir vacío.
             creado_en: marca de tiempo UTC con zona horaria.
             tipo: ``informe``, ``estadistica`` o ``r``.
             parametros: parámetros extra del elemento (se guarda una
-                copia); hoy ninguno obligatorio.
+                copia); en «porcentaje» lleva ``campo_base``, la
+                columna denominador.
 
         Raises:
             TypeError: si algún valor no es del tipo esperado.
@@ -940,7 +943,7 @@ class Informe:
 
     @property
     def medida(self) -> str:
-        """Medida: una de las nueve, «resumen» o «analisis_r» según el tipo."""
+        """Medida del informe, o «resumen»/«analisis_r» según el tipo."""
         return self._medida
 
     @medida.setter
