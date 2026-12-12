@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.32] - 2026-12-12
+
+### Corregido
+
+- **Flechas del lienzo ancladas al centro de un lado.** Las conexiones
+  siempre salían del centro inferior y llegaban al centro superior en
+  línea recta, así que con el destino a un lado o encima acababan en
+  posiciones raras cruzando las tarjetas; además se medían antes de
+  rellenar el estado del nodo, con una altura vieja. Ahora cada flecha
+  sale del centro del lado que marca la dirección dominante entre
+  tarjetas y llega con su punta al centro del lado destino, con una
+  curva que abandona y entra perpendicular sin rozar esquinas. Vale
+  para la caja «Repetir por cada…» desplegada o recogida y para la
+  flecha temporal al arrastrar, que encaja en el centro del lado al
+  pasar sobre la tarjeta destino. Al cambiar el estado, el tamaño de
+  ventana o la fuente se vuelve a medir.
+
 ## [0.10.31] - 2026-12-12
 
 ### Corregido

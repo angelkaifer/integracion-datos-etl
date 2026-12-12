@@ -555,13 +555,20 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
   background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
   background-color:var(--lienzo);background-size:28px 28px}
 .lienzo svg.conexiones{position:absolute;inset:0;width:100%;height:100%}
-.lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer}
+.lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer;
+  stroke-linecap:round}
 .lienzo svg .linea-conexion.error{stroke:var(--error);stroke-dasharray:7 5}
 .lienzo svg .linea-conexion.seleccionada{stroke-width:5}
+.lienzo svg .punta-conexion{fill:var(--flujo);stroke:var(--flujo);
+  stroke-width:1;stroke-linejoin:round;cursor:pointer}
+.lienzo svg .punta-conexion.error{fill:var(--error);stroke:var(--error)}
+.lienzo svg .punta-conexion.seleccionada{stroke-width:2}
 .lienzo svg .zona-clic{stroke:transparent;stroke-width:16;fill:none;cursor:pointer}
 .lienzo svg .marca-error{fill:var(--error);font-weight:600;font-size:17px;cursor:pointer}
 .lienzo svg .linea-temporal{stroke:var(--flujo-oscuro);stroke-width:2.5;
-  stroke-dasharray:5 4;fill:none}
+  stroke-dasharray:5 4;fill:none;stroke-linecap:round;pointer-events:none}
+.lienzo svg .punta-temporal{fill:var(--flujo-oscuro);stroke:var(--flujo-oscuro);
+  stroke-width:1;stroke-linejoin:round;pointer-events:none}
 .nodo{position:absolute;width:192px;min-height:76px;background:var(--superficie);border:1.5px solid var(--flujo);
   border-radius:var(--radio);padding:.75rem .85rem 1.65rem;text-align:left;cursor:grab;display:grid;
   grid-template-columns:36px minmax(0,1fr);column-gap:.65rem;align-items:center;
@@ -4846,6 +4853,9 @@ function pintarEstadosNodos() {
       elemento.setAttribute("aria-label", elemento.dataset.etiquetaBase +
         " Estado: " + etiquetaEstadoNodo(vigencia) + ".");
   });
+  /* El texto de estado cambia la altura de la tarjeta: las flechas se
+     miden después, no con la altura de antes de rellenarlo. */
+  pintarConexiones();
 }
 function pintarEjecucion() {
   const datos = estado.ejecucion && estado.ejecucion.datos;
@@ -5228,7 +5238,8 @@ function pintarLienzo() {
     lienzo.appendChild(elemento);
     prepararNodo(elemento, nodo);
   }
-  pintarConexiones();
+  /* Las conexiones las pinta pintarEstadosNodos al final, con las
+     alturas ya definitivas de cada tarjeta. */
   $("lienzo-vacio").hidden = estado.flujo.nodos.length > 0;
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
@@ -5277,39 +5288,171 @@ function cerrarCaja() {
     if (elemento) elemento.focus();
   }
 }
-function centroSalida(nodo) {
-  const elemento = $("lienzo").querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
-  const alto = elemento ? elemento.offsetHeight : 96;
-  const ancho = elemento ? elemento.offsetWidth : 192;
-  return { x: (Number(nodo.x) || 0) + ancho / 2, y: (Number(nodo.y) || 0) + alto };
+/* Geometría de conexiones: una flecha siempre sale del centro de un
+   lado de su tarjeta y llega, con la punta, al centro de un lado de la
+   tarjeta destino. El eje se elige por la dirección dominante entre
+   centros; si solo un eje separa las tarjetas, manda ese eje para no
+   cruzarlas. Vale igual para nodos normales y para la caja grande de
+   «Repetir por cada…», recogida o desplegada, porque se mide el
+   rectángulo real ya pintado. */
+const NORMAL_LADO = {
+  izquierda: { x: -1, y: 0 },
+  derecha: { x: 1, y: 0 },
+  arriba: { x: 0, y: -1 },
+  abajo: { x: 0, y: 1 },
+};
+const LADO_OPUESTO = {
+  izquierda: "derecha", derecha: "izquierda",
+  arriba: "abajo", abajo: "arriba",
+};
+function rectanguloNodo(nodo) {
+  const elemento = $("lienzo").querySelector(
+    '[data-nodo="' + CSS.escape(String(nodo.id)) + '"]');
+  if (!elemento) return null;
+  return {
+    x: Number(nodo.x) || 0,
+    y: Number(nodo.y) || 0,
+    ancho: elemento.offsetWidth || 192,
+    alto: elemento.offsetHeight || 96,
+  };
+}
+function centroRectangulo(rect) {
+  return { x: rect.x + rect.ancho / 2, y: rect.y + rect.alto / 2 };
+}
+function centroLado(rect, lado) {
+  const centro = centroRectangulo(rect);
+  if (lado === "izquierda") return { x: rect.x, y: centro.y };
+  if (lado === "derecha") return { x: rect.x + rect.ancho, y: centro.y };
+  if (lado === "arriba") return { x: centro.x, y: rect.y };
+  return { x: centro.x, y: rect.y + rect.alto };
+}
+function ladosConexion(rectOrigen, rectDestino) {
+  const centroOrigen = centroRectangulo(rectOrigen);
+  const centroDestino = centroRectangulo(rectDestino);
+  const dx = centroDestino.x - centroOrigen.x;
+  const dy = centroDestino.y - centroOrigen.y;
+  const separaX = rectDestino.x >= rectOrigen.x + rectOrigen.ancho ||
+    rectDestino.x + rectDestino.ancho <= rectOrigen.x;
+  const separaY = rectDestino.y >= rectOrigen.y + rectOrigen.alto ||
+    rectDestino.y + rectDestino.alto <= rectOrigen.y;
+  /* En diagonal manda la componente mayor; en empate, el flujo
+     natural de arriba abajo. Si las tarjetas se solapan en un eje,
+     el otro eje es el único que puede salir sin atravesarlas. */
+  const horizontal = separaX && !separaY ? true
+    : separaY && !separaX ? false
+    : Math.abs(dx) > Math.abs(dy);
+  if (horizontal) {
+    return dx >= 0
+      ? { origen: "derecha", destino: "izquierda" }
+      : { origen: "izquierda", destino: "derecha" };
+  }
+  return dy >= 0
+    ? { origen: "abajo", destino: "arriba" }
+    : { origen: "arriba", destino: "abajo" };
+}
+function numeroSvg(valor) {
+  return String(Math.round(valor * 100) / 100);
+}
+function trazoConexion(desde, ladoOrigen, hasta, ladoDestino, rectOrigen, rectDestino) {
+  const normalOrigen = NORMAL_LADO[ladoOrigen];
+  const normalDestino = NORMAL_LADO[ladoDestino];
+  const distancia = Math.hypot(hasta.x - desde.x, hasta.y - desde.y);
+  /* Los controles salen perpendiculares al lado, para que la curva
+     abandone y entre recta por el centro sin rozar esquinas. */
+  const alcance = Math.max(42, Math.min(190, distancia * 0.42));
+  let controlOrigen = {
+    x: desde.x + normalOrigen.x * alcance,
+    y: desde.y + normalOrigen.y * alcance,
+  };
+  let controlDestino = {
+    x: hasta.x + normalDestino.x * alcance,
+    y: hasta.y + normalDestino.y * alcance,
+  };
+  const centroOrigen = rectOrigen ? centroRectangulo(rectOrigen) : null;
+  const centroDestino = rectDestino ? centroRectangulo(rectDestino) : null;
+  if (centroOrigen && centroDestino &&
+      Math.hypot(centroDestino.x - centroOrigen.x,
+        centroDestino.y - centroOrigen.y) < 24) {
+    /* Tarjetas casi encima: apartar la curva hacia un lado en vez de
+       dibujarla a través de las dos. */
+    const lateral = Math.max(rectOrigen.ancho, rectDestino.ancho) * 0.72;
+    const perpendicular = { x: Math.abs(normalOrigen.y), y: Math.abs(normalOrigen.x) };
+    controlOrigen = {
+      x: controlOrigen.x + perpendicular.x * lateral,
+      y: controlOrigen.y + perpendicular.y * lateral,
+    };
+    controlDestino = {
+      x: controlDestino.x + perpendicular.x * lateral,
+      y: controlDestino.y + perpendicular.y * lateral,
+    };
+  }
+  const medio = {
+    x: (desde.x + 3 * controlOrigen.x + 3 * controlDestino.x + hasta.x) / 8,
+    y: (desde.y + 3 * controlOrigen.y + 3 * controlDestino.y + hasta.y) / 8,
+  };
+  return {
+    d: "M" + numeroSvg(desde.x) + " " + numeroSvg(desde.y) +
+      " C" + numeroSvg(controlOrigen.x) + " " + numeroSvg(controlOrigen.y) +
+      " " + numeroSvg(controlDestino.x) + " " + numeroSvg(controlDestino.y) +
+      " " + numeroSvg(hasta.x) + " " + numeroSvg(hasta.y),
+    medio,
+  };
+}
+function puntosPunta(hasta, ladoDestino) {
+  const normal = NORMAL_LADO[ladoDestino];
+  const base = { x: hasta.x + normal.x * 13, y: hasta.y + normal.y * 13 };
+  const perpendicular = { x: Math.abs(normal.y) * 5.5, y: Math.abs(normal.x) * 5.5 };
+  return [
+    hasta,
+    { x: base.x + perpendicular.x, y: base.y + perpendicular.y },
+    { x: base.x - perpendicular.x, y: base.y - perpendicular.y },
+  ].map((punto) => numeroSvg(punto.x) + "," + numeroSvg(punto.y)).join(" ");
+}
+function geometriaConexion(rectOrigen, rectDestino) {
+  const lados = ladosConexion(rectOrigen, rectDestino);
+  const desde = centroLado(rectOrigen, lados.origen);
+  const hasta = centroLado(rectDestino, lados.destino);
+  const trazo = trazoConexion(
+    desde, lados.origen, hasta, lados.destino, rectOrigen, rectDestino);
+  return {
+    desde, hasta,
+    ladoOrigen: lados.origen,
+    ladoDestino: lados.destino,
+    d: trazo.d,
+    medio: trazo.medio,
+    punta: puntosPunta(hasta, lados.destino),
+  };
 }
 function pintarConexiones() {
   const svg = $("svg-conexiones");
+  if (!svg || !estado.flujo) return;
   let html = "";
   for (const conexion of estado.flujo.conexiones) {
     if (esPuertoCaja(conexion)) continue;
     const origen = nodoDe(conexion.origen_id);
     const destino = nodoDe(conexion.destino_id);
     if (!origen || !destino) continue;
-    if (!$("lienzo").querySelector('[data-nodo="' + CSS.escape(String(origen.id)) + '"]') ||
-        !$("lienzo").querySelector('[data-nodo="' + CSS.escape(String(destino.id)) + '"]'))
-      continue;
-    const desde = centroSalida(origen);
-    const elementoDestino = $("lienzo").querySelector(
-      '[data-nodo="' + destino.id + '"]');
-    const hasta = { x: (Number(destino.x) || 0) +
-      (elementoDestino ? elementoDestino.offsetWidth : 192) / 2,
-      y: Number(destino.y) || 0 };
+    const rectOrigen = rectanguloNodo(origen);
+    const rectDestino = rectanguloNodo(destino);
+    if (!rectOrigen || !rectDestino) continue;
+    const geometria = geometriaConexion(rectOrigen, rectDestino);
     const clase = "linea-conexion" + (conexion.salida === "error" ? " error" : "") +
       (estado.conexionSeleccionada === conexion.id ? " seleccionada" : "");
+    const clasePunta = "punta-conexion" +
+      (conexion.salida === "error" ? " error" : "") +
+      (estado.conexionSeleccionada === conexion.id ? " seleccionada" : "");
     html += '<path class="zona-clic" data-conexion="' + escapar(conexion.id) +
-      '" d="M' + desde.x + " " + desde.y + " L" + hasta.x + " " + hasta.y + '"/>' +
+      '" d="' + geometria.d + '"/>' +
       '<path class="' + clase + '" data-conexion="' + escapar(conexion.id) +
-      '" d="M' + desde.x + " " + desde.y + " L" + hasta.x + " " + hasta.y + '"/>';
+      '" data-lado-origen="' + geometria.ladoOrigen +
+      '" data-lado-destino="' + geometria.ladoDestino +
+      '" d="' + geometria.d + '"/>' +
+      '<polygon class="' + clasePunta + '" data-conexion="' +
+      escapar(conexion.id) + '" points="' + geometria.punta + '"/>';
     if (conexion.salida === "error") {
       html += '<text class="marca-error" data-conexion="' + escapar(conexion.id) +
-        '" x="' + ((desde.x + hasta.x) / 2 + 7) + '" y="' +
-        ((desde.y + hasta.y) / 2) + '">!</text>';
+        '" x="' + numeroSvg(geometria.medio.x + 8) + '" y="' +
+        numeroSvg(geometria.medio.y - 6) + '">!</text>';
     }
   }
   svg.innerHTML = html;
@@ -5566,21 +5709,52 @@ function empezarConexion(evento, origen) {
   const directa = evento.shiftKey
     ? (evento.button === 2 ? "error" : "correcta") : null;
   const lienzo = $("lienzo");
-  const rect = lienzo.getBoundingClientRect();
-  const desde = centroSalida(origen);
   const svg = $("svg-conexiones");
   const temporal = document.createElementNS("http://www.w3.org/2000/svg", "path");
   temporal.setAttribute("class", "linea-temporal");
+  const puntaTemporal = document.createElementNS(
+    "http://www.w3.org/2000/svg", "polygon");
+  puntaTemporal.setAttribute("class", "punta-temporal");
   svg.appendChild(temporal);
+  svg.appendChild(puntaTemporal);
   const mover = (e) => {
-    temporal.setAttribute("d", "M" + desde.x + " " + desde.y + " L" +
-      (e.clientX - rect.left) + " " + (e.clientY - rect.top));
+    /* Coordenadas del lienzo en cada movimiento: así el desplazamiento
+       (scroll/pan), el zoom del navegador y el tamaño móvil no
+       descolocan ni el origen ni la punta. */
+    const rect = lienzo.getBoundingClientRect();
+    const escalaX = rect.width / (lienzo.offsetWidth || rect.width || 1);
+    const escalaY = rect.height / (lienzo.offsetHeight || rect.height || 1);
+    const punto = {
+      x: (e.clientX - rect.left) / (escalaX || 1),
+      y: (e.clientY - rect.top) / (escalaY || 1),
+    };
+    const rectOrigen = rectanguloNodo(origen);
+    if (!rectOrigen) return;
+    const bajo = document.elementFromPoint(e.clientX, e.clientY);
+    const destinoEl = bajo && bajo.closest ? bajo.closest(".nodo") : null;
+    const destino = destinoEl ? nodoDe(destinoEl.dataset.nodo) : null;
+    let geometria;
+    if (destino && destino.id !== origen.id && rectanguloNodo(destino)) {
+      /* Sobre una tarjeta, la punta ya encaja en el centro del lado
+         que recibirá la conexión, igual que al soltar. */
+      geometria = geometriaConexion(rectOrigen, rectanguloNodo(destino));
+    } else {
+      const lados = ladosConexion(rectOrigen,
+        { x: punto.x, y: punto.y, ancho: 0, alto: 0 });
+      const desde = centroLado(rectOrigen, lados.origen);
+      const ladoDestino = LADO_OPUESTO[lados.origen];
+      const trazo = trazoConexion(desde, lados.origen, punto, ladoDestino);
+      geometria = { d: trazo.d, punta: puntosPunta(punto, ladoDestino) };
+    }
+    temporal.setAttribute("d", geometria.d);
+    puntaTemporal.setAttribute("points", geometria.punta);
   };
   mover(evento);
   const soltar = (e) => {
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
     temporal.remove();
+    puntaTemporal.remove();
     const bajo = document.elementFromPoint(e.clientX, e.clientY);
     const destinoEl = bajo && bajo.closest ? bajo.closest(".nodo") : null;
     if (!destinoEl) return;
@@ -9013,11 +9187,16 @@ $("panel-datos-asa").addEventListener("keydown", (evento) => {
   }
 });
 window.addEventListener("resize", () => {
+  /* Zoom, giro o ventana estrecha pueden cambiar la altura real de
+     una tarjeta; los anclajes se miden otra vez. */
+  pintarConexiones();
   if ($("panel-datos").hidden) return;
   aplicarAlturaPanel();
   actualizarPaddingCuerpo();
   actualizarAriaAlturaPanel();
 });
+if (document.fonts && document.fonts.ready)
+  document.fonts.ready.then(() => pintarConexiones()).catch(() => {});
 if (window.ResizeObserver) {
   new ResizeObserver(() => {
     if (!$("panel-datos").hidden && estado.panelEstado === "recogido") {
