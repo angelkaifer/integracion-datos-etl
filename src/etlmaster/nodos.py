@@ -191,6 +191,7 @@ def _accion(
     parametros: list[dict],
     *,
     retirada: bool = False,
+    max_entradas: int | None = None,
 ) -> dict:
     """Entrada del catálogo de acciones.
 
@@ -205,6 +206,7 @@ def _accion(
         "ejemplo": ejemplo,
         "icono": icono,
         "num_entradas": num_entradas,
+        "max_entradas": max_entradas or num_entradas,
         "parametros": parametros,
         "retirada": retirada,
     }
@@ -789,6 +791,7 @@ _CATALOGO: tuple[dict, ...] = (
                 por_defecto="origen",
             ),
         ],
+        max_entradas=12,
     ),
     _accion(
         "mapear",
@@ -1526,7 +1529,14 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "cartera demanda",
     ),
     "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
-    "apilar": ("juntar meses", "juntar", "una debajo de otra", "unir", "apilar dos tablas"),
+    "apilar": (
+        "juntar meses",
+        "juntar",
+        "una debajo de otra",
+        "unir",
+        "apilar tablas",
+        "apilar varias tablas",
+    ),
     "mapear": ("encajar", "adaptar esquema", "viajera", "receptora", "formato destino"),
     "calculadora": ("iva", "calcular", "formula", "porcentaje", "sumar columnas", "abs", "signo"),
     "columna_segun_condicion": (
@@ -3224,14 +3234,37 @@ def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     if len(entradas) < 2:
         raise ValueError("«Apilar tablas» necesita al menos dos tablas de entrada.")
     columnas: list[Columna] = []
+    tipos_por_columna: dict[str, list[str]] = {}
     for tabla in entradas:
         for columna in tabla.columnas:
+            tipos = tipos_por_columna.setdefault(columna.nombre, [])
+            if columna.tipo not in tipos:
+                tipos.append(columna.tipo)
             existente = next((c for c in columnas if c.nombre == columna.nombre), None)
             if existente is None:
                 columnas.append(columna)
             else:
                 fusionada = Columna(columna.nombre, _tipo_apilado(existente.tipo, columna.tipo))
                 columnas[columnas.index(existente)] = fusionada
+    avisos: list[str] = []
+    for columna in columnas:
+        tipos = tipos_por_columna[columna.nombre]
+        if len(tipos) < 2 or set(tipos) <= {"entero", "numero"}:
+            continue
+        nombres = " y ".join(nombre_visible_tipo(tipo) for tipo in tipos)
+        if columna.tipo == "texto":
+            avisos.append(
+                f"«{columna.nombre}» viene como {nombres} según la tabla: "
+                "al apilar queda como texto, sin perder ningún valor."
+            )
+        else:
+            avisos.append(
+                f"«{columna.nombre}» viene como {nombres} según la tabla: "
+                f"al apilar queda como {nombre_visible_tipo(columna.tipo)} y "
+                "los valores que no encajan van a la salida de error de "
+                "este paso. Pon «Cambiar el tipo» justo después y cámbiala "
+                "a Texto para recuperarlos todos."
+            )
     con_origen = _es_si(parametros.get("columna_origen"), "columna de origen")
     nombre_origen = None
     origenes: list[str] = []
@@ -3247,14 +3280,18 @@ def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             )
         crudos = parametros.get("origenes")
         if crudos is not None:
-            if not isinstance(crudos, list | tuple) or len(crudos) != len(entradas):
-                raise ValueError(
-                    f"Escribe un nombre de origen por tabla: son {len(entradas)} tablas."
-                )
+            if not isinstance(crudos, list | tuple):
+                raise ValueError("Escribe un nombre de origen por tabla.")
             for origen in crudos:
                 if not isinstance(origen, str) or not origen.strip():
                     raise ValueError("Cada nombre de origen debe ser un texto no vacío.")
                 origenes.append(origen.strip())
+            # Añadir o quitar una tabla no debe romper el paso: los
+            # nombres que faltan se completan y los que sobran se dejan
+            # fuera (el editor del lienzo mantiene la lista al día).
+            origenes = origenes[: len(entradas)] + [
+                f"tabla {i}" for i in range(len(origenes) + 1, len(entradas) + 1)
+            ]
         else:
             origenes = [f"tabla {i}" for i in range(1, len(entradas) + 1)]
         columnas.append(Columna(nombre_origen, "texto"))
@@ -3265,7 +3302,67 @@ def _apilar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             if nombre_origen is not None:
                 nueva[nombre_origen] = origenes[indice]
             filas.append(nueva)
-    return particionar(Tabla(tuple(columnas), filas))
+    return particionar(Tabla(tuple(columnas), filas), avisos=tuple(avisos))
+
+
+def apilar_con_apartadas(
+    parametros: dict,
+    entradas: list[Tabla],
+    apartadas_por_entrada: list[tuple[FilaError, ...]],
+) -> ResultadoAccion:
+    """Apila llevando también las apartadas de cada tabla de entrada.
+
+    Las filas que cada fuente o paso anterior apartó en su salida de
+    error atraviesan el apilado en la salida de error de este paso, ya
+    con las columnas de la tabla junta y su origen: así un «Cambiar el
+    tipo» justo después rescata las de todas las tablas de una vez, en
+    vez de perderlas al apilar primero y limpiar después.
+
+    Args:
+        parametros: parámetros de «Apilar tablas».
+        entradas: tablas buenas de entrada, en orden de puerto.
+        apartadas_por_entrada: filas de error de cada entrada, en el
+            mismo orden (vacío si esa entrada viene de la salida de
+            error, que ya viaja como tabla buena).
+
+    Returns:
+        Resultado del apilado con las apartadas en ``filas_error``.
+    """
+    resultado = _apilar(parametros, entradas)
+    apartadas: list[FilaError] = []
+    con_origen = _es_si(parametros.get("columna_origen"), "columna de origen")
+    nombre_origen = None
+    origenes: list[str] = []
+    if con_origen:
+        nombre_origen = str(parametros.get("nombre_columna_origen") or "origen").strip()
+        crudos = parametros.get("origenes")
+        if isinstance(crudos, list | tuple):
+            origenes = [str(origen).strip() for origen in crudos]
+        origenes = origenes[: len(entradas)] + [
+            f"tabla {i}" for i in range(len(origenes) + 1, len(entradas) + 1)
+        ]
+    for indice, errores in enumerate(apartadas_por_entrada):
+        for error in errores:
+            fila = dict(error.fila)
+            if nombre_origen is not None:
+                fila[nombre_origen] = origenes[indice]
+            apartadas.append(FilaError(fila, error.columnas_malas, error.motivo))
+    if not apartadas:
+        return resultado
+    avisos = list(resultado.avisos)
+    avisos.append(
+        f"{len(apartadas)} fila viene apartada de las tablas de entrada "
+        "y queda en la salida de error de este paso."
+        if len(apartadas) == 1
+        else f"{len(apartadas)} filas vienen apartadas de las tablas de "
+        "entrada y quedan en la salida de error de este paso."
+    )
+    return ResultadoAccion(
+        resultado.tabla,
+        tuple(resultado.filas_error) + tuple(apartadas),
+        tuple(avisos),
+        resultado.descartadas,
+    )
 
 
 def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:

@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.1] - 2026-12-12
+
+### Añadido
+
+- **Apilar N tablas de una vez.** Hueco de los entornos correduría e
+  inmobiliaria: las tres compañías o los portales se apilaban en
+  cadena, de dos en dos, porque el lienzo solo dejaba conectar dos
+  entradas a «Apilar tablas». Ahora se conectan hasta 12 tablas al
+  mismo paso, una detrás de otra, y el editor pone un nombre de
+  origen por tabla conectada para la columna de origen. Quitar una
+  tabla renumera el resto y los nombres siguen a su tabla, sin perder
+  nada. Las filas apartadas de cada tabla atraviesan el apilado en su
+  salida de error, así que apilar primero y limpiar una sola vez
+  sobre la junta rescata también las apartadas de cada fuente. Si una
+  columna viene con tipos distintos según la tabla, el paso lo avisa
+  en llano y dice cómo recuperar los valores que no encajan.
+
 ## [0.10.0] - 2026-12-12
 
 ### Añadido

@@ -1,6 +1,6 @@
 {
   "nombre": "Uniones de dos tablas y mapear",
-  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, sin aviso porque sí hay coincidencias. Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. Mapear vuelca pedidos en el esquema de la plantilla (su fila solo aporta el esquema): nombre sin asignar queda vacío, canal es fijo y se avisa de que id_pedido se pierde.",
+  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, sin aviso porque sí hay coincidencias. Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. Mapear vuelca pedidos en el esquema de la plantilla (su fila solo aporta el esquema): nombre sin asignar queda vacío, canal es fijo y se avisa de que id_pedido se pierde. Actualizado en 0.10.1: al apilar, las apartadas de cada entrada quedan en la salida de error del paso (antes contaban como errores previos) para poder rescatarlas limpiando sobre la junta.",
   "proyecto_id": "proyecto-red-seguridad",
   "fuentes": {
     "fuente-pedidos": {
@@ -524,10 +524,25 @@
           "canal": "web"
         }
       ],
-      "filas_error": [],
-      "avisos": [],
+      "filas_error": [
+        {
+          "fila": {
+            "id_pedido": "P-5",
+            "correo_cliente": "ana@example.com",
+            "importe": "cinco",
+            "canal": "tienda"
+          },
+          "columnas_malas": [
+            "importe"
+          ],
+          "motivo": "Hay valores que no encajan: «importe» debería ser número."
+        }
+      ],
+      "avisos": [
+        "1 fila viene apartada de las tablas de entrada y queda en la salida de error de este paso."
+      ],
       "descartadas": 0,
-      "errores_previos": 1
+      "errores_previos": 0
     },
     "s-apilar": {
       "igual_que": "n-apilar"

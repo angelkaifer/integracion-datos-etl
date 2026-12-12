@@ -16,6 +16,7 @@ from .nodos import (
     FilaError,
     ResultadoAccion,
     accion_por_id,
+    apilar_con_apartadas,
     cambiar_tipo_con_rescate,
     ejecutar_accion,
     existe_accion,
@@ -166,11 +167,10 @@ def _entradas_admitidas(nodo: Nodo) -> int:
         return 0
     if nodo.tipo == "salida":
         return 1
-    if nodo.accion == "apilar":
-        # Apilar varias tablas de una vez (12 meses no son 11 nodos):
-        # admite hasta 12 entradas, con 2 como mínimo para trabajar.
-        return 12
-    return int(accion_por_id(nodo.accion or "")["num_entradas"])
+    accion = accion_por_id(nodo.accion or "")
+    # Apilar varias tablas de una vez (12 meses no son 11 nodos):
+    # el catálogo dice el máximo, con 2 como mínimo para trabajar.
+    return int(accion.get("max_entradas") or accion["num_entradas"])
 
 
 def _entradas_minimas(nodo: Nodo) -> int:
@@ -632,21 +632,41 @@ def ejecutar_flujo(
             and conexion_unica is not None
             and conexion_unica.salida == "correcta"
         )
+        # Apilar lleva las apartadas de cada entrada a su propia salida
+        # de error: limpiar una sola vez sobre la junta las rescata.
+        apila = nodo.accion == "apilar"
         errores_previos = 0
         for puerto in puertos:
             conexion = conexiones_entrada[puerto]
             previo = resultados[conexion.origen_id]
             errores_previos += previo.errores_previos
-            if conexion.salida == "correcta" and not rescata:
+            if conexion.salida == "correcta" and not rescata and not apila:
                 errores_previos += len(previo.filas_error)
         if rescata and conexion_unica is not None:
             filas_entrada += len(resultados[conexion_unica.origen_id].filas_error)
+        if apila:
+            filas_entrada += sum(
+                len(resultados[conexiones_entrada[puerto].origen_id].filas_error)
+                for puerto in puertos
+                if conexiones_entrada[puerto].salida == "correcta"
+            )
         try:
             if rescata and conexion_unica is not None:
                 resultado_accion = cambiar_tipo_con_rescate(
                     nodo.parametros,
                     entradas[0],
                     resultados[conexion_unica.origen_id].filas_error,
+                )
+            elif apila:
+                resultado_accion = apilar_con_apartadas(
+                    nodo.parametros,
+                    entradas,
+                    [
+                        resultados[conexiones_entrada[puerto].origen_id].filas_error
+                        if conexiones_entrada[puerto].salida == "correcta"
+                        else ()
+                        for puerto in puertos
+                    ],
                 )
             else:
                 resultado_accion = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)

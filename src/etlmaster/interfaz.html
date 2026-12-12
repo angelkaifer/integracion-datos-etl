@@ -4125,7 +4125,8 @@ const accionDe = (id) => {
 };
 const nodoDe = (id) => estado.flujo.nodos.find((n) => n.id === id) || null;
 const entradasDe = (nodo) => nodo.tipo === "accion"
-  ? ((accionDe(nodo.accion) || {}).num_entradas || 1)
+  ? ((accionDe(nodo.accion) || {}).max_entradas ||
+     (accionDe(nodo.accion) || {}).num_entradas || 1)
   : (nodo.tipo === "salida" ? 1 : 0);
 
 async function cargarTrabajo() {
@@ -5055,8 +5056,24 @@ function pintarBarraConexion() {
 }
 async function quitarConexionSeleccionada() {
   if (!estado.conexionSeleccionada) return;
+  const quitada = estado.flujo.conexiones
+    .find((c) => c.id === estado.conexionSeleccionada);
   estado.flujo.conexiones = estado.flujo.conexiones
     .filter((c) => c.id !== estado.conexionSeleccionada);
+  /* Quitar una tabla de un Apilar no pierde el resto: las entradas
+     se renumeran en orden y los nombres de origen siguen a su tabla. */
+  const destino = quitada ? nodoDe(quitada.destino_id) : null;
+  if (destino && destino.accion === "apilar") {
+    const restantes = estado.flujo.conexiones
+      .filter((c) => c.destino_id === destino.id)
+      .sort((a, b) => a.puerto - b.puerto);
+    if (Array.isArray(destino.parametros?.origenes)) {
+      destino.parametros.origenes = restantes.map((c) =>
+        destino.parametros.origenes[c.puerto] ||
+        (nodoDe(c.origen_id) || {}).nombre || "tabla " + (c.puerto + 1));
+    }
+    restantes.forEach((c, i) => { c.puerto = i; });
+  }
   estado.conexionSeleccionada = null;
   pintarLienzo();
   if (await guardarFlujo("Conexión quitada correctamente."))
@@ -5625,14 +5642,23 @@ async function conectar(origen, destino, salida) {
     if (!ocupados.includes(candidato)) { puerto = candidato; break; }
   }
   if (puerto === -1) {
-    mensaje("mensaje-lienzo", "«" + destino.nombre + "» ya tiene todas sus entradas " +
-      "ocupadas. Quita una conexión antes de añadir otra.", "fallo");
+    mensaje("mensaje-lienzo", destino.accion === "apilar"
+      ? "«" + destino.nombre + "» ya apila " + maximo + " tablas, el máximo. " +
+        "Quita una conexión antes de añadir otra."
+      : "«" + destino.nombre + "» ya tiene todas sus entradas " +
+        "ocupadas. Quita una conexión antes de añadir otra.", "fallo");
     return;
   }
   const conexionNueva = {
     id: nuevoId(), origen_id: origen.id, destino_id: destino.id, salida, puerto,
   };
   estado.flujo.conexiones.push(conexionNueva);
+  /* Al apilar una tabla más, su nombre de origen entra en su sitio
+     para que la columna de origen no se desalinee. */
+  if (destino.accion === "apilar" && Array.isArray(destino.parametros?.origenes) &&
+      destino.parametros.origenes.length === ocupados.length) {
+    destino.parametros.origenes.splice(puerto, 0, origen.nombre);
+  }
   pintarLienzo();
   const guardadoConexion = await guardarFlujo("Conectado «" + origen.nombre +
     "» → «" + destino.nombre + "» (" +
@@ -6140,6 +6166,8 @@ function valorSemillaEditor(parametro, parametros) {
   if (parametro.tipo === "columnas" && parametros.columna &&
       parametros.columna !== "todas")
     return [parametros.columna];
+  if (valor === undefined && parametro.por_defecto !== undefined)
+    return parametro.por_defecto;
   return valor;
 }
 /* Campos que solo tocan según otro campo: se enseñan solo entonces. */
@@ -6299,6 +6327,9 @@ function validarDialogo(nodo, accion, parametros) {
     else if (accion.id === "unir_columnas" && parametro.clave === "columnas" &&
         (!Array.isArray(valor) || valor.length < 2))
       falta = "Marca dos o más columnas para unirlas.";
+    else if (parametro.tipo === "origenes" && Array.isArray(valor) &&
+        valor.some((nombre) => !String(nombre || "").trim()))
+      falta = "Pon un nombre de origen a cada tabla.";
     else if ((TEXTOS_OBLIGATORIOS[accion.id] || []).includes(parametro.clave) &&
         !String(valor || "").trim())
       falta = "Completa «" + parametro.etiqueta + "» antes de guardar.";
@@ -6637,10 +6668,24 @@ function pintarParametros(nodo, accion) {
             escapar(etiqueta) + "</option>";
         }).join("") + "</select>";
     } else if (parametro.tipo === "origenes") {
-      control = '<input type="text" id="' + id + '" data-param="' +
-        escapar(parametro.clave) + '" data-tipo="lista-texto" value="' +
-        escapar(Array.isArray(valor) ? valor.join(", ") : (valor || "")) +
-        '" placeholder="Por ejemplo: enero, febrero">';
+      const entradas = entradasConectadas(nodo);
+      const guardados = Array.isArray(valor) ? valor : [];
+      control = entradas.length
+        ? entradas.map((conexion, i) => {
+            const tabla = nodoDe(conexion.origen_id);
+            const nombreTabla = tabla ? tabla.nombre : "tabla " + (i + 1);
+            return '<div class="fila-ejemplo"><label for="' + id + "-" + i +
+              '">Tabla ' + (i + 1) + ": «" + escapar(nombreTabla) +
+              '»</label><input type="text" id="' + id + "-" + i +
+              '" data-origen-entrada="' + i + '" value="' +
+              escapar(guardados[i] || nombreTabla) +
+              '" aria-label="Nombre de origen de la tabla ' + (i + 1) +
+              " (" + escapar(nombreTabla) + ')"></div>';
+          }).join("") +
+          '<p class="ayuda">Puedes conectar hasta 12 tablas a este paso, ' +
+          "una detrás de otra, sin apilar de dos en dos.</p>"
+        : '<p class="ayuda">Conecta las tablas a este paso y aquí ' +
+          "pondrás el nombre de origen de cada una.</p>";
     } else if (parametro.tipo === "numero") {
       control = '<input type="number" id="' + id + '" data-param="' +
         escapar(parametro.clave) + '" data-tipo="numero" value="' +
@@ -6650,7 +6695,7 @@ function pintarParametros(nodo, accion) {
         escapar(parametro.clave) + '" data-tipo="texto" value="' +
         escapar(valor === undefined ? "" : valor) + '">';
     }
-    const esGrupo = ["columnas", "ejemplos"].includes(parametro.tipo) ||
+    const esGrupo = ["columnas", "ejemplos", "origenes"].includes(parametro.tipo) ||
       parametro.clave === "medidas";
     if (esGrupo) {
       return '<fieldset class="campo grupo-param" data-param-campo="' +
@@ -6920,6 +6965,13 @@ function leerParametros(nodo) {
       document.querySelector("[data-fila-columna]")) {
     parametros.columnas = leerSeleccionColumnas(true);
     return parametros;
+  }
+  const controlesOrigen = document.querySelectorAll("[data-origen-entrada]");
+  if (controlesOrigen.length) {
+    parametros.origenes = Array.from(controlesOrigen)
+      .sort((a, b) => Number(a.dataset.origenEntrada) -
+        Number(b.dataset.origenEntrada))
+      .map((control) => control.value.trim());
   }
   for (const control of document.querySelectorAll("#nodo-parametros [data-param]")) {
     const clave = control.dataset.param;
