@@ -7,6 +7,7 @@ Los descartes avisados van en ``descartadas`` con su aviso en lenguaje llano.
 """
 
 import ast
+import bisect
 import calendar
 import copy
 import math
@@ -544,9 +545,13 @@ _CATALOGO: tuple[dict, ...] = (
         "unir_tablas",
         "Unir tablas",
         "Unir dos tablas",
-        "Junta dos tablas por una o varias claves comunes: a cada fila de "
-        "la principal le añade los datos de la secundaria que coincidan. "
-        "Las claves vacías nunca coinciden entre sí. En modo conciliar "
+        "Junta dos tablas por una o varias condiciones entre columnas: "
+        "a cada fila de la principal le añade los datos de la secundaria "
+        "que cumplan todas las condiciones, por ejemplo que la zona sea "
+        "igual, el precio sea menor o igual que el presupuesto y las "
+        "habitaciones sean mayor o igual que las pedidas. Cada pareja "
+        "que cumple crea una fila. Los valores vacíos nunca emparejan. "
+        "En modo conciliar "
         "empareja uno a uno importes iguales, con el signo contrario o "
         "con el mismo signo según cómo vengan en cada tabla (o según un "
         "valor de la principal, por ejemplo «emitida» frente a "
@@ -564,9 +569,15 @@ _CATALOGO: tuple[dict, ...] = (
         [
             _parametro(
                 "claves",
-                "Claves que deben coincidir",
+                "Condiciones que deben cumplirse todas",
                 "claves",
-                ayuda="Parejas de columnas, una de cada tabla. Deben coincidir todas.",
+                ayuda="Cada condición compara una columna de esta tabla "
+                "con una de la otra: es igual a, es menor o igual que, "
+                "es mayor o igual que, contiene… Deben cumplirse todas. "
+                "Por ejemplo, para cruzar cartera y demanda: zona es "
+                "igual a zona, precio es menor o igual que presupuesto "
+                "y habitaciones es mayor o igual que habitaciones "
+                "pedidas. Los valores vacíos nunca emparejan.",
             ),
             _parametro("clave_principal", "Clave en la tabla principal", "columna"),
             _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
@@ -1502,7 +1513,18 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "validar",
         "comprobar",
     ),
-    "unir_tablas": ("cruzar", "join", "relacionar", "unir", "conciliar", "conciliacion", "banco"),
+    "unir_tablas": (
+        "cruzar",
+        "join",
+        "relacionar",
+        "unir",
+        "conciliar",
+        "conciliacion",
+        "banco",
+        "rangos",
+        "presupuesto",
+        "cartera demanda",
+    ),
     "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
     "apilar": ("juntar meses", "juntar", "una debajo de otra", "unir", "apilar dos tablas"),
     "mapear": ("encajar", "adaptar esquema", "viajera", "receptora", "formato destino"),
@@ -2448,87 +2470,310 @@ _MODOS_UNION = (
 )
 
 
-def _claves_union(parametros: dict, principal: Tabla, secundaria: Tabla) -> list[tuple[str, str]]:
-    """Parejas de claves de la unión, nuevas (``claves``) o antiguas.
+# Operadores de las condiciones de unión, en palabras en la interfaz.
+_OPERADORES_UNION = (
+    "igual",
+    "distinto",
+    "menor",
+    "menor_igual",
+    "mayor",
+    "mayor_igual",
+    "contiene",
+)
+_ETIQUETA_OPERADOR_UNION = {
+    "igual": "es igual a",
+    "distinto": "es distinto de",
+    "menor": "es menor que",
+    "menor_igual": "es menor o igual que",
+    "mayor": "es mayor que",
+    "mayor_igual": "es mayor o igual que",
+    "contiene": "contiene",
+}
+# Tope de parejas que una unión puede crear: cada pareja es una fila.
+_MAX_PAREJAS_UNION = 2_000_000
+# Sin una igualdad que reparta, comparar cada fila con cada fila se
+# para en llano antes de colgar la aplicación.
+_MAX_COMPARACIONES_UNION = 20_000_000
 
-    Args:
-        parametros: ``claves`` con ``{"principal", "secundaria"}`` por
-            pareja, o ``clave_principal``/``clave_secundaria`` de antes.
-        principal: tabla principal.
-        secundaria: la otra tabla.
 
-    Returns:
-        Lista de parejas (columna principal, columna secundaria)
-        validadas contra sus tablas.
+def _familia_tipo(tipo: str) -> str:
+    """Familia comparable de un tipo de columna."""
+    if tipo in ("entero", "numero"):
+        return "numero"
+    if tipo in ("fecha", "fecha_hora"):
+        return "momento"
+    if tipo in ("texto", "email", "url"):
+        return "texto"
+    return tipo
+
+
+def _condiciones_union(parametros: dict, principal: Tabla, secundaria: Tabla) -> list[dict]:
+    """Condiciones de la unión validadas contra las dos tablas.
+
+    Cada condición es ``{"principal", "operador", "secundaria"}`` con
+    las columnas ya resueltas. Sin ``operador`` es «es igual a», como
+    las claves de siempre, y también valen los parámetros antiguos
+    ``clave_principal``/``clave_secundaria``. Una columna puede salir
+    en varias condiciones (precio entre un mínimo y un máximo).
 
     Raises:
-        ValueError: si falta alguna clave, no existe o está repetida.
+        ValueError: si falta alguna columna, el operador no existe, la
+            condición se repite o los tipos no se pueden comparar con
+            ese operador, en lenguaje llano.
     """
     crudas = parametros.get("claves")
-    parejas: list[tuple[str, str]] = []
+    lista: list[dict] = []
     if isinstance(crudas, list | tuple) and crudas:
         for cruda in crudas:
             if not isinstance(cruda, dict):
                 raise ValueError(
-                    "Cada clave debe decir la columna de la tabla principal y la de la secundaria."
+                    "Cada condición debe decir la columna de la tabla "
+                    "principal, cómo se compara y la de la secundaria."
                 )
-            parejas.append(
-                (
-                    _columna_existente(
+            lista.append(
+                {
+                    "principal": _columna_existente(
                         principal,
                         cruda.get("principal", cruda.get("clave_principal")),
-                        "clave principal",
-                    ).nombre,
-                    _columna_existente(
+                        "columna principal de la condición",
+                    ),
+                    "operador": cruda.get("operador") or "igual",
+                    "secundaria": _columna_existente(
                         secundaria,
                         cruda.get("secundaria", cruda.get("clave_secundaria")),
-                        "clave de la otra tabla",
-                    ).nombre,
-                )
+                        "columna de la otra tabla de la condición",
+                    ),
+                }
             )
     elif crudas is not None and not isinstance(crudas, list | tuple):
-        raise ValueError("Las claves deben ser una lista de parejas de columnas.")
+        raise ValueError("Las condiciones deben ser una lista de comparaciones.")
     else:
-        parejas.append(
-            (
-                _columna_existente(
+        lista.append(
+            {
+                "principal": _columna_existente(
                     principal, parametros.get("clave_principal"), "clave principal"
-                ).nombre,
-                _columna_existente(
+                ),
+                "operador": "igual",
+                "secundaria": _columna_existente(
                     secundaria, parametros.get("clave_secundaria"), "clave de la otra tabla"
-                ).nombre,
-            )
+                ),
+            }
         )
-    if len({principal_ for principal_, _ in parejas}) != len(parejas) or len(
-        {secundaria_ for _, secundaria_ in parejas}
-    ) != len(parejas):
-        raise ValueError("Hay una columna de clave repetida: deja cada clave una sola vez.")
-    return parejas
+    vistas: set[tuple[str, str, str]] = set()
+    for condicion in lista:
+        operador = condicion["operador"]
+        columna_p: Columna = condicion["principal"]
+        columna_s: Columna = condicion["secundaria"]
+        if operador not in _OPERADORES_UNION:
+            raise ValueError(
+                f"Elige cómo comparar «{columna_p.nombre}» con "
+                f"«{columna_s.nombre}»: es igual a, es distinto de, es "
+                "menor que, es menor o igual que, es mayor que, es "
+                "mayor o igual que o contiene."
+            )
+        triple = (columna_p.nombre, operador, columna_s.nombre)
+        if triple in vistas:
+            raise ValueError(
+                f"La condición «{columna_p.nombre} "
+                f"{_ETIQUETA_OPERADOR_UNION[operador]} {columna_s.nombre}» "
+                "está repetida: déjala una sola vez."
+            )
+        vistas.add(triple)
+        if operador in ("igual", "distinto"):
+            continue
+        familia_p = _familia_tipo(columna_p.tipo)
+        familia_s = _familia_tipo(columna_s.tipo)
+        if operador == "contiene" and (familia_p != "texto" or familia_s != "texto"):
+            raise ValueError(
+                f"«{columna_p.nombre}» no puede contener a "
+                f"«{columna_s.nombre}»: «contiene» solo compara textos y "
+                f"«{columna_p.nombre}» es {nombre_visible_tipo(columna_p.tipo)} "
+                f"y «{columna_s.nombre}» es {nombre_visible_tipo(columna_s.tipo)}."
+            )
+        if familia_p != familia_s or familia_p == "si_no":
+            raise ValueError(
+                f"«{columna_p.nombre}» es {nombre_visible_tipo(columna_p.tipo)} "
+                f"y «{columna_s.nombre}» es {nombre_visible_tipo(columna_s.tipo)}: "
+                f"no se pueden comparar con «{_ETIQUETA_OPERADOR_UNION[operador]}». "
+                "Cambia el tipo de una de las dos columnas para que sean "
+                "del mismo tipo."
+            )
+    return lista
 
 
-def _clave_compuesta(fila: dict, nombres: list[str]) -> tuple | None:
-    """Clave de unión compuesta; ``None`` si alguna parte está vacía.
+def _valor_comparable_union(valor: Valor, condicion: dict) -> object:
+    """Valor listo para comparar en una condición; ``None`` no empareja.
 
-    Vacío nunca coincide con vacío, tampoco en una clave de varias
-    columnas: dos clientes sin NIF no se cruzan entre sí.
+    Vacío nunca empareja, tampoco contra vacío, y un valor que no
+    encaja con el tipo de su columna tampoco: esa fila no crea pareja
+    por esta condición (si se conserva, la partición la aparta).
     """
-    partes = []
-    for nombre in nombres:
-        parte = _clave_union(fila.get(nombre))
-        if parte is None:
-            return None
-        partes.append(parte)
-    return tuple(partes)
+    if es_vacio(valor):
+        return None
+    operador = condicion["operador"]
+    if operador in ("igual", "distinto"):
+        return _clave_union(valor)
+    familia = _familia_tipo(condicion["principal"].tipo)
+    try:
+        if familia == "numero":
+            return Decimal(str(convertir(valor, "numero")))
+        if familia == "momento":
+            texto = convertir(valor, "fecha_hora")
+            assert isinstance(texto, str)
+            momento = datetime.fromisoformat(texto)
+            if momento.tzinfo is not None:
+                momento = momento.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+            return momento
+        if familia == "hora":
+            texto = convertir(valor, "hora")
+            assert isinstance(texto, str)
+            partes = [int(parte) for parte in texto.split(":")]
+            return tuple(partes + [0] * (3 - len(partes)))
+        return str(valor).strip().casefold()
+    except (ValueError, AssertionError):
+        return None
+
+
+def _cumple_union(operador: str, valor_p: object, valor_s: object) -> bool:
+    """Dice si dos valores ya comparables cumplen el operador."""
+    if valor_p is None or valor_s is None:
+        return False
+    if operador == "igual":
+        return valor_p == valor_s
+    if operador == "distinto":
+        return valor_p != valor_s
+    if operador == "contiene":
+        return str(valor_s) in str(valor_p)
+    if operador == "menor":
+        return valor_p < valor_s  # type: ignore[operator]
+    if operador == "menor_igual":
+        return valor_p <= valor_s  # type: ignore[operator]
+    if operador == "mayor":
+        return valor_p > valor_s  # type: ignore[operator]
+    return valor_p >= valor_s  # type: ignore[operator]
+
+
+def _parejas_union(
+    condiciones: list[dict], principal: Tabla, secundaria: Tabla, modo: str
+) -> tuple[list[list[int]], set[int], int]:
+    """Parejas que cumplen todas las condiciones, sin explotar.
+
+    Las igualdades reparten la secundaria en grupos y solo se comparan
+    las filas del mismo grupo; una sola condición de rango se resuelve
+    ordenando la secundaria. Sin igualdad que reparta y con demasiadas
+    comparaciones, se para en llano antes de colgar. Si las parejas
+    pasarían del tope de filas, también se para antes de crearlas.
+
+    Returns:
+        Índices de secundaria emparejados por cada fila principal,
+        conjunto de índices de secundaria con pareja y total de
+        parejas (en «solo sin coincidencia principal» basta saber que
+        hay pareja y el total no se usa).
+    """
+    filas_p = principal.filas
+    filas_s = secundaria.filas
+    valores_p = [
+        [_valor_comparable_union(fila.get(c["principal"].nombre), c) for fila in filas_p]
+        for c in condiciones
+    ]
+    valores_s = [
+        [_valor_comparable_union(fila.get(c["secundaria"].nombre), c) for fila in filas_s]
+        for c in condiciones
+    ]
+    iguales = [i for i, c in enumerate(condiciones) if c["operador"] == "igual"]
+    candidatos: list[list[int]] | None = None
+    if iguales:
+        indice: dict[tuple, list[int]] = {}
+        for j in range(len(filas_s)):
+            clave = tuple(valores_s[i][j] for i in iguales)
+            if None not in clave:
+                indice.setdefault(clave, []).append(j)
+        candidatos = []
+        for fila in range(len(filas_p)):
+            clave = tuple(valores_p[i][fila] for i in iguales)
+            candidatos.append(indice.get(clave, []) if None not in clave else [])
+    elif len(condiciones) == 1 and condiciones[0]["operador"] in (
+        "menor",
+        "menor_igual",
+        "mayor",
+        "mayor_igual",
+    ):
+        operador = condiciones[0]["operador"]
+        ordenados = sorted(
+            (valores_s[0][j], j) for j in range(len(filas_s)) if valores_s[0][j] is not None
+        )
+        claves_s = [valor for valor, _ in ordenados]
+        candidatos = []
+        for valor in valores_p[0]:
+            if valor is None:
+                candidatos.append([])
+                continue
+            if operador == "menor":
+                trozo = ordenados[bisect.bisect_right(claves_s, valor) :]
+            elif operador == "menor_igual":
+                trozo = ordenados[bisect.bisect_left(claves_s, valor) :]
+            elif operador == "mayor":
+                trozo = ordenados[: bisect.bisect_left(claves_s, valor)]
+            else:
+                trozo = ordenados[: bisect.bisect_right(claves_s, valor)]
+            candidatos.append(sorted(j for _, j in trozo))
+    elif len(filas_p) * len(filas_s) > _MAX_COMPARACIONES_UNION:
+        raise ValueError(
+            "Esta unión compararía cada fila de una tabla con cada fila "
+            f"de la otra ({len(filas_p):,} × {len(filas_s):,} filas) y "
+            "tardaría demasiado. Añade una condición de igualdad que "
+            "reparta el trabajo (por ejemplo que la zona sea igual) o "
+            "filtra antes una de las tablas.".replace(",", ".")
+        )
+    solo_existir = modo == "solo_sin_coincidencia_principal"
+    encontradas: list[list[int]] = []
+    emparejadas: set[int] = set()
+    total_parejas = 0
+    for fila in range(len(filas_p)):
+        candidatas = candidatos[fila] if candidatos is not None else range(len(filas_s))
+        parejas: list[int] = []
+        for j in candidatas:
+            if all(
+                _cumple_union(c["operador"], valores_p[i][fila], valores_s[i][j])
+                for i, c in enumerate(condiciones)
+            ):
+                parejas.append(j)
+                emparejadas.add(j)
+                total_parejas += 1
+                if solo_existir:
+                    break
+                if (
+                    modo != "solo_sin_coincidencia_secundaria"
+                    and total_parejas > _MAX_PAREJAS_UNION
+                ):
+                    raise ValueError(
+                        "Esta unión generaría más de 2.000.000 de filas "
+                        "porque muchas filas cumplen las condiciones a la "
+                        "vez y cada pareja crea una fila. Añade una "
+                        "condición más precisa (por ejemplo que la zona "
+                        "sea igual) o filtra antes una de las tablas."
+                    )
+        encontradas.append(parejas)
+    return encontradas, emparejadas, total_parejas
 
 
 def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Unir dos tablas»: por igualdad de claves o por condiciones.
+
+    Cada condición compara una columna principal con una secundaria
+    (igual, distinto, menor/mayor o igual, contiene); deben cumplirse
+    todas y cada pareja que cumple crea una fila con las columnas de
+    las dos tablas. Las columnas secundarias unidas por igualdad no se
+    duplican; las de rango sí se traen (el presupuesto importa). Los
+    valores vacíos nunca emparejan.
+    """
     principal, secundaria = entradas[0], entradas[1]
     if (
         _es_si(parametros.get("conciliar"), "modo conciliar")
         or parametros.get("modo") == "conciliar"
     ):
         return _conciliar(parametros, principal, secundaria)
-    parejas = _claves_union(parametros, principal, secundaria)
+    condiciones = _condiciones_union(parametros, principal, secundaria)
     modo_crudo = parametros.get("modo") or "conservar_todas_principal"
     modo = _MODOS_UNION_ANTIGUOS.get(modo_crudo, modo_crudo)
     if modo not in _MODOS_UNION:
@@ -2537,12 +2782,11 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             "las de la secundaria, todas las de las dos, solo las que "
             "coinciden o solo las que no coinciden en un lado."
         )
-    claves_principal = [pareja[0] for pareja in parejas]
-    claves_secundaria = [pareja[1] for pareja in parejas]
+    claves_igualdad_s = {c["secundaria"].nombre for c in condiciones if c["operador"] == "igual"}
     usados = set(principal.nombres())
     traidas: list[tuple[Columna, str]] = []  # (columna secundaria, nombre salida)
     for columna in secundaria.columnas:
-        if columna.nombre in claves_secundaria:
+        if columna.nombre in claves_igualdad_s:
             continue
         nombre_salida = _nombre_libre(columna.nombre, usados)
         usados.add(nombre_salida)
@@ -2550,56 +2794,27 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     columnas = principal.columnas + tuple(
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
+    encontradas, secundaria_emparejada, total_parejas = _parejas_union(
+        condiciones, principal, secundaria, modo
+    )
     filas_secundaria = secundaria.filas
-    indice: dict[tuple, list[dict]] = {}
-    for fila in filas_secundaria:
-        clave = _clave_compuesta(fila, claves_secundaria)
-        if clave is not None:
-            indice.setdefault(clave, []).append(fila)
     conserva_principal = modo in (
         "conservar_todas_principal",
         "conservar_todas_ambas",
         "solo_sin_coincidencia_principal",
     )
-    # Claves repetidas en las dos tablas multiplican filas: se estima el
-    # resultado antes de generarlo y se para en llano si explota.
-    estimadas = 0
-    for fila in principal.filas:
-        clave = _clave_compuesta(fila, claves_principal)
-        encontradas = indice.get(clave, []) if clave else []
-        if modo in (
-            "solo_sin_coincidencia_principal",
-            "solo_sin_coincidencia_secundaria",
-        ):
-            estimadas += 0 if encontradas else 1
-        elif encontradas:
-            estimadas += len(encontradas)
-        elif conserva_principal:
-            estimadas += 1
-        if estimadas > 2_000_000:
-            raise ValueError(
-                "Esta unión generaría más de 2.000.000 de filas porque la "
-                f"clave «{claves_principal[0]}» se repite mucho en las dos "
-                "tablas y cada coincidencia crea una fila. Revisa que la "
-                "clave sea la correcta o quita antes las filas repetidas "
-                "con «Quitar repetidos»."
-            )
     filas: list[dict] = []
     coincidencias = 0
-    secundaria_emparejada: set[int] = set()
-    for fila in principal.filas:
-        clave = _clave_compuesta(fila, claves_principal)
-        encontradas = indice.get(clave, []) if clave else []
-        if encontradas:
+    for fila, parejas in zip(principal.filas, encontradas, strict=True):
+        if parejas:
             coincidencias += 1
-            for otra in encontradas:
-                secundaria_emparejada.add(id(otra))
             if modo in (
                 "solo_sin_coincidencia_principal",
                 "solo_sin_coincidencia_secundaria",
             ):
                 continue
-            for otra in encontradas:
+            for j in parejas:
+                otra = filas_secundaria[j]
                 nueva = dict(fila)
                 for columna, nombre_salida in traidas:
                     nueva[nombre_salida] = otra.get(columna.nombre)
@@ -2614,26 +2829,39 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         "conservar_todas_ambas",
         "solo_sin_coincidencia_secundaria",
     ):
-        for otra in filas_secundaria:
-            if id(otra) in secundaria_emparejada:
+        for j, otra in enumerate(filas_secundaria):
+            if j in secundaria_emparejada:
                 continue
-            # La fila que solo está en la secundaria enseña su clave en
-            # las columnas clave de la principal, para poder reconocerla.
+            # La fila que solo está en la secundaria enseña su clave de
+            # igualdad en la columna principal, para poder reconocerla.
             nueva = {nombre: None for nombre in principal.nombres()}
-            for clave_principal, clave_secundaria in parejas:
-                nueva[clave_principal] = otra.get(clave_secundaria)
+            for condicion in condiciones:
+                if condicion["operador"] == "igual":
+                    nueva[condicion["principal"].nombre] = otra.get(condicion["secundaria"].nombre)
             for columna, nombre_salida in traidas:
                 nueva[nombre_salida] = otra.get(columna.nombre)
             filas.append(nueva)
-    avisos: tuple[str, ...] = ()
+    avisos: list[str] = []
+    con_condiciones = any(c["operador"] != "igual" for c in condiciones)
     if coincidencias == 0 and principal.filas and modo != "solo_sin_coincidencia_principal":
-        avisos = (
-            f"No hemos encontrado coincidencias entre «{claves_principal[0]}» y "
-            f"«{claves_secundaria[0]}». Revisa que los valores sean los mismos en "
-            "las dos tablas (espacios al final o ceros delante hacen que no "
-            "coincidan).",
+        primera = condiciones[0]
+        avisos.append(
+            f"No hemos encontrado coincidencias entre «{primera['principal'].nombre}» y "
+            f"«{primera['secundaria'].nombre}» que cumplan las condiciones. "
+            "Revisa los valores de las dos tablas (espacios al final o "
+            "ceros delante hacen que no coincidan)."
         )
-    return particionar(Tabla(columnas, filas), avisos=avisos)
+    elif con_condiciones and modo != "solo_sin_coincidencia_principal":
+        sin_principal = len(principal.filas) - coincidencias
+        sin_secundaria = len(filas_secundaria) - len(secundaria_emparejada)
+        avisos.append(
+            f"{total_parejas} {'pareja cumple' if total_parejas == 1 else 'parejas cumplen'} "
+            f"las condiciones; {sin_principal} "
+            f"{'fila' if sin_principal == 1 else 'filas'} de la principal y "
+            f"{sin_secundaria} {'fila' if sin_secundaria == 1 else 'filas'} "
+            "de la otra tabla quedan sin pareja."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
 
 
 def _numero_o_none(valor: Valor, columna: str) -> Decimal | None:

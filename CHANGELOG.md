@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.0] - 2026-12-12
+
+### Añadido
+
+- **Unión por rangos/condiciones.** Hueco del entorno inmobiliaria:
+  el cruce cartera↔demanda no se podía elaborar porque «Unir dos
+  tablas» solo igualaba claves. Ahora cada condición compara una
+  columna de cada tabla con un operador en palabras (es igual a, es
+  distinto de, es menor que, es menor o igual que, es mayor que, es
+  mayor o igual que, contiene) y deben cumplirse todas: zona igual,
+  precio menor o igual que el presupuesto y habitaciones mayor o
+  igual que las pedidas, en un solo paso. Cada pareja que cumple crea
+  una fila y el paso avisa de cuántas parejas hay y cuántas filas
+  quedan sin pareja. Los valores vacíos nunca emparejan y comparar
+  tipos que no encajan (número contra texto) da error en llano. Si
+  las parejas pasarían de 2.000.000 de filas, o sin una igualdad que
+  reparta habría que comparar cada fila con cada fila, se para en
+  llano antes de colgar, diciendo qué condición añadir.
+
 ## [0.9.9] - 2026-12-12
 
 ### Corregido
