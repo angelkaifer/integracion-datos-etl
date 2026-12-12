@@ -442,11 +442,13 @@ def test_plantillas_crean_flujo_valido_sin_datos(cliente, servicio):
     respuesta = cliente.get("/api/plantillas")
     assert respuesta.status_code == 200, respuesta.text
     plantillas = respuesta.json()
-    assert [p["id"] for p in plantillas] == [
+    genericas = [p for p in plantillas if p["id"].startswith("preparar-")]
+    assert [p["id"] for p in genericas] == [
         "preparar-facturas-vencidas",
         "preparar-clientes-sin-repetidos",
         "preparar-inventario",
     ]
+    plantillas = genericas
     for plantilla in plantillas:
         assert plantilla["nombre"].startswith("Preparar")
         assert plantilla["que_no_hace"].startswith("No ")
@@ -479,7 +481,7 @@ def test_plantillas_crean_flujo_valido_sin_datos(cliente, servicio):
         )
         assert creada.status_code == 201, creada.text
         resumen = creada.json()
-        assert resumen["num_fuentes"] == 1
+        assert resumen["num_fuentes"] == len(plantilla["fuentes"])
         assert resumen["num_pasos"] == len(plantilla["pasos"])
         assert resumen["num_salidas"] == 1
         assert resumen["ultima_ejecucion"] is None

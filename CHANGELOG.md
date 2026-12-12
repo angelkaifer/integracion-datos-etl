@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.27] - 2026-12-12
+
+### Añadido
+
+- **Plantillas por tipo de negocio, opción C.** Proyectos queda con
+  tres tarjetas (crear nuevo proyecto, importar o empezar con un
+  ejemplo, y «Empieza con una plantilla» con botón Seleccionar) y la
+  plantilla abre la ventana flotante «¿Qué quieres resolver?»:
+  buscador, tipo de negocio, ritmo y recomendadas con el motivo.
+  Catálogo como datos extensible con 8 plantillas de sector
+  (conciliar banco con facturas, resumen trimestral del autónomo,
+  ventas y stock de tienda, pedidos de tienda online, informe
+  mensual de agencia, food cost de restaurante, control económico
+  de obra y cobros e impagos) más las 3 genéricas de preparación.
+  Al elegir se crea el proyecto con el flujo montado, huecos que
+  dicen qué archivo soltar, guía de tres pasos, salida e informe
+  preparados y sin datos precargados.
+
 ## [0.10.26] - 2026-12-12
 
 ### Añadido

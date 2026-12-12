@@ -117,6 +117,7 @@ from etlmaster.panel_datos import (
     preparar_resultado,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
+from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
 from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
@@ -466,187 +467,6 @@ def _valor_para_archivo(valor: Any) -> Any:
     if isinstance(valor, float) and not math.isfinite(valor):
         return {"__numero_no_finito__": str(valor)}
     return valor
-
-
-def _definiciones_plantilla() -> list[dict]:
-    """Plantillas de preparación: pasos hechos, sin datos y sin ejecutar.
-
-    Cada plantilla declara la fuente que espera (nombre y columnas) y
-    una cadena de pasos reales del catálogo hasta una salida. El nombre
-    lleva verbo de preparación y «que_no_hace» dice en llano lo que la
-    plantilla no promete: preparar no es reclamar, fusionar ni pedir.
-
-    Returns:
-        Lista de definiciones nuevas en cada llamada (mutarlas no afecta
-        a la siguiente), con id, nombre, descripcion, que_no_hace,
-        fuente {nombre, columnas}, pasos [(accion, nombre, parametros)]
-        y salida.
-    """
-    return [
-        {
-            "id": "preparar-facturas-vencidas",
-            "nombre": "Preparar facturas vencidas",
-            "descripcion": (
-                "Deja la lista de facturas vencidas y sin pagar lista para "
-                "revisar, ordenada por vencimiento. Espera columnas: "
-                "numero, cliente, fecha_vencimiento, importe, estado "
-                "(en estado, «pagada» para las cobradas)."
-            ),
-            "que_no_hace": (
-                "No reclama el pago ni envía nada a nadie: solo prepara "
-                "la lista para que la revises."
-            ),
-            "fuente": {
-                "nombre": "facturas.csv",
-                "columnas": [
-                    ("numero", "texto"),
-                    ("cliente", "texto"),
-                    ("fecha_vencimiento", "fecha"),
-                    ("importe", "numero"),
-                    ("estado", "texto"),
-                ],
-            },
-            "pasos": [
-                ("quitar_filas_vacias", "Quitar filas vacías", {}),
-                (
-                    "columna_segun_condicion",
-                    "Marcar la situación de cada factura",
-                    {
-                        "nueva_columna": "situacion",
-                        "reglas": [
-                            {
-                                "columna": "estado",
-                                "operador": "igual",
-                                "valor": "pagada",
-                                "resultado": "pagada",
-                            },
-                            {
-                                "columna": "fecha_vencimiento",
-                                "operador": "menor",
-                                "comparar_con": "hoy",
-                                "resultado": "vencida",
-                            },
-                        ],
-                        "valor_defecto": "en plazo",
-                    },
-                ),
-                (
-                    "filtrar",
-                    "Quedarse con las vencidas",
-                    {"columna": "situacion", "operador": "igual", "valor": "vencida"},
-                ),
-                (
-                    "ordenar",
-                    "Ordenar por vencimiento",
-                    {"columna": "fecha_vencimiento", "direccion": "ascendente"},
-                ),
-            ],
-            "salida": "Facturas vencidas",
-        },
-        {
-            "id": "preparar-clientes-sin-repetidos",
-            "nombre": "Preparar la lista de clientes sin repetidos",
-            "descripcion": (
-                "Limpia espacios, aparta las filas sin correo y deja un "
-                "cliente por correo, ordenado por nombre. Espera "
-                "columnas: nombre, correo, telefono."
-            ),
-            "que_no_hace": (
-                "No fusiona clientes parecidos ni borra nada de tu "
-                "programa de clientes: solo prepara una lista sin "
-                "repetidos exactos por correo."
-            ),
-            "fuente": {
-                "nombre": "clientes.csv",
-                "columnas": [
-                    ("nombre", "texto"),
-                    ("correo", "email"),
-                    ("telefono", "texto"),
-                ],
-            },
-            "pasos": [
-                (
-                    "recortar_espacios",
-                    "Limpiar espacios",
-                    {"columnas": ["nombre", "correo"], "modo": "ambos"},
-                ),
-                (
-                    "quitar_filas_con_celdas_vacias",
-                    "Quitar filas sin correo",
-                    {"columnas": ["correo"]},
-                ),
-                (
-                    "quitar_duplicados",
-                    "Quitar repetidos por correo",
-                    {"columnas": ["correo"]},
-                ),
-                (
-                    "ordenar",
-                    "Ordenar por nombre",
-                    {"columna": "nombre", "direccion": "ascendente"},
-                ),
-            ],
-            "salida": "Clientes sin repetidos",
-        },
-        {
-            "id": "preparar-inventario",
-            "nombre": "Preparar el inventario para revisar",
-            "descripcion": (
-                "Señala qué productos están sin stock o por debajo del "
-                "mínimo y calcula el valor de lo que hay en almacén. "
-                "Espera columnas: producto, stock, stock_minimo, precio."
-            ),
-            "que_no_hace": (
-                "No hace pedidos ni cambia tu almacén: solo señala qué conviene revisar."
-            ),
-            "fuente": {
-                "nombre": "inventario.csv",
-                "columnas": [
-                    ("producto", "texto"),
-                    ("stock", "entero"),
-                    ("stock_minimo", "entero"),
-                    ("precio", "numero"),
-                ],
-            },
-            "pasos": [
-                ("quitar_filas_vacias", "Quitar filas vacías", {}),
-                (
-                    "columna_segun_condicion",
-                    "Marcar la situación de cada producto",
-                    {
-                        "nueva_columna": "situacion",
-                        "reglas": [
-                            {
-                                "columna": "stock",
-                                "operador": "igual",
-                                "valor": "0",
-                                "resultado": "sin stock",
-                            },
-                            {
-                                "columna": "stock",
-                                "operador": "menor",
-                                "comparar_con": "columna",
-                                "columna_comparar": "stock_minimo",
-                                "resultado": "por debajo del mínimo",
-                            },
-                        ],
-                        "valor_defecto": "correcto",
-                    },
-                ),
-                (
-                    "calculadora",
-                    "Calcular el valor en almacén",
-                    {"nombre_nueva": "valor_en_almacen", "expresion": "[stock] * [precio]"},
-                ),
-                (
-                    "ordenar",
-                    "Ordenar por producto",
-                    {"columna": "producto", "direccion": "ascendente"},
-                ),
-            ],
-            "salida": "Inventario para revisar",
-        },
-    ]
 
 
 def _estado_datos(
@@ -3702,42 +3522,59 @@ class Servicio:
         return self._resumen_proyecto(proyecto)
 
     def listar_plantillas(self) -> list[dict]:
-        """Plantillas de preparación disponibles para empezar un proyecto.
+        """Catálogo de plantillas por tipo de negocio, como datos.
 
         Returns:
-            Lista de {id, nombre, descripcion, que_no_hace, pasos} con los
-            nombres visibles de los pasos que trae cada plantilla.
+            Lista con metadatos del asistente «¿Qué quieres resolver?»
+            (sector, tipos de negocio, ritmo, para quién, qué necesita,
+            qué obtiene, palabras clave), nombres visibles de pasos y
+            huecos de fuente que espera cada plantilla. El catálogo vive
+            en ``plantillas.py`` y crece añadiendo datos, sin tocar UI.
         """
         return [
             {
                 "id": plantilla["id"],
                 "nombre": plantilla["nombre"],
+                "sector": plantilla["sector"],
+                "tipos_negocio": plantilla["tipos_negocio"],
+                "ritmo": plantilla["ritmo"],
+                "para_quien": plantilla["para_quien"],
+                "necesitas": plantilla["necesitas"],
+                "obtienes": plantilla["obtienes"],
                 "descripcion": plantilla["descripcion"],
                 "que_no_hace": plantilla["que_no_hace"],
-                "pasos": [nombre for _accion, nombre, _parametros in plantilla["pasos"]],
+                "palabras_clave": plantilla["palabras_clave"],
+                "pasos": [paso["nombre"] for paso in plantilla["pasos"]],
+                "fuentes": [
+                    {"nombre": fuente["nombre"], "hueco": fuente["hueco"]}
+                    for fuente in plantilla["fuentes"]
+                ],
+                "salida": plantilla["salida"]["nombre"],
             }
-            for plantilla in _definiciones_plantilla()
+            for plantilla in catalogo_plantillas()
         ]
 
     @_con_cerrojo
     def crear_proyecto_desde_plantilla(self, plantilla_id: str) -> dict:
         """Crea un proyecto desde una plantilla, sin datos y sin ejecutar.
 
-        La fuente queda registrada con las columnas esperadas declaradas
-        y sin cargas; los pasos vienen hechos y conectados hasta la
-        salida. Nada precargado con filas: cargar el archivo y ejecutar
-        sigue siendo decisión de la persona.
+        Las fuentes quedan registradas como huecos con las columnas
+        esperadas declaradas y sin cargas; los pasos vienen hechos y
+        conectados según el grafo de la plantilla hasta la salida, con
+        su informe preparado. Nada precargado con filas: cargar los
+        archivos y ejecutar sigue siendo decisión de la persona.
 
         Args:
             plantilla_id: id de la plantilla elegida.
 
         Returns:
-            Resumen de tarjeta del proyecto creado.
+            Resumen de tarjeta del proyecto creado, con la guía de tres
+            pasos y los huecos que esperan archivo.
 
         Raises:
             ValueError: si la plantilla no existe.
         """
-        plantilla = next((p for p in _definiciones_plantilla() if p["id"] == plantilla_id), None)
+        plantilla = plantilla_por_id(plantilla_id)
         if plantilla is None:
             raise ValueError("Esa plantilla no existe. Elige una de la lista de plantillas.")
         ahora = self._ahora()
@@ -3747,95 +3584,130 @@ class Servicio:
             creado_en=ahora,
             descripcion=plantilla["descripcion"],
         )
-        columnas = tuple(Columna(nombre, tipo) for nombre, tipo in plantilla["fuente"]["columnas"])
-        huella = hashlib.sha256(
-            repr((plantilla["fuente"]["nombre"], [c.nombre for c in columnas])).encode("utf-8")
-        ).hexdigest()
-        fuente = Fuente(
-            id=_nuevo_id(),
-            proyecto_id=proyecto.id,
-            nombre=plantilla["fuente"]["nombre"],
-            tipo_archivo="csv",
-            huella_sha256=huella,
-            columnas=columnas,
-            creado_en=ahora,
-            origen="archivo",
-            detalle={"plantilla": plantilla["id"]},
-        )
-        nodos = [
-            Nodo(
+        fuentes = []
+        nodos = []
+        nodo_por_clave: dict[str, Nodo] = {}
+        for indice, definicion in enumerate(plantilla["fuentes"]):
+            columnas = tuple(Columna(nombre, tipo) for nombre, tipo in definicion["columnas"])
+            huella = hashlib.sha256(
+                repr((definicion["nombre"], [c.nombre for c in columnas])).encode("utf-8")
+            ).hexdigest()
+            fuente = Fuente(
+                id=_nuevo_id(),
+                proyecto_id=proyecto.id,
+                nombre=definicion["nombre"],
+                tipo_archivo="csv",
+                huella_sha256=huella,
+                columnas=columnas,
+                creado_en=ahora,
+                origen="archivo",
+                detalle={"plantilla": plantilla["id"], "hueco": definicion["hueco"]},
+            )
+            fuentes.append(fuente)
+            nodo = Nodo(
                 id=_nuevo_id(),
                 proyecto_id=proyecto.id,
                 tipo="fuente",
                 accion=None,
                 fuente_id=fuente.id,
-                nombre=fuente.nombre,
+                nombre=definicion["hueco"],
                 parametros={},
                 x=40.0,
-                y=40.0,
+                y=float(40 + indice * 220),
             )
-        ]
-        for indice, (accion, nombre_paso, parametros) in enumerate(plantilla["pasos"]):
-            nodos.append(
-                Nodo(
-                    id=_nuevo_id(),
-                    proyecto_id=proyecto.id,
-                    tipo="accion",
-                    accion=accion,
-                    fuente_id=None,
-                    nombre=nombre_paso,
-                    parametros=parametros,
-                    x=float(340 + indice * 300),
-                    y=40.0,
+            nodos.append(nodo)
+            nodo_por_clave[definicion["clave"]] = nodo
+        conexiones = []
+        for indice, paso in enumerate(plantilla["pasos"]):
+            nodo = Nodo(
+                id=_nuevo_id(),
+                proyecto_id=proyecto.id,
+                tipo="accion",
+                accion=paso["accion"],
+                fuente_id=None,
+                nombre=paso["nombre"],
+                parametros=paso["parametros"],
+                x=float(420 + indice * 300),
+                y=140.0,
+            )
+            nodos.append(nodo)
+            nodo_por_clave[paso["clave"]] = nodo
+            for puerto, entrada in enumerate(paso["entradas"]):
+                conexiones.append(
+                    Conexion(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        origen_id=nodo_por_clave[entrada].id,
+                        destino_id=nodo.id,
+                        salida="correcta",
+                        puerto=puerto,
+                    )
                 )
-            )
         nodo_salida = Nodo(
             id=_nuevo_id(),
             proyecto_id=proyecto.id,
             tipo="salida",
             accion=None,
             fuente_id=None,
-            nombre=plantilla["salida"],
+            nombre=plantilla["salida"]["nombre"],
             parametros={},
-            x=float(340 + len(plantilla["pasos"]) * 300),
-            y=40.0,
+            x=float(420 + len(plantilla["pasos"]) * 300),
+            y=140.0,
         )
         nodos.append(nodo_salida)
-        conexiones = [
+        conexiones.append(
             Conexion(
                 id=_nuevo_id(),
                 proyecto_id=proyecto.id,
-                origen_id=anterior.id,
-                destino_id=siguiente.id,
+                origen_id=nodo_por_clave[plantilla["salida"]["entrada"]].id,
+                destino_id=nodo_salida.id,
                 salida="correcta",
                 puerto=0,
             )
-            for anterior, siguiente in zip(nodos, nodos[1:], strict=False)
-        ]
+        )
         validar_flujo(nodos, conexiones)
+        salida = Salida(
+            id=_nuevo_id(),
+            proyecto_id=proyecto.id,
+            nodo_id=nodo_salida.id,
+            nombre=plantilla["salida"]["nombre"],
+            esquema=(),
+        )
         self.repo.guardar_proyecto(proyecto)
-        self.repo.guardar_fuente(fuente)
+        for fuente in fuentes:
+            self.repo.guardar_fuente(fuente)
         self.repo.guardar_flujo(proyecto.id, nodos, conexiones)
-        self.repo.guardar_salidas(
-            proyecto.id,
-            [
-                Salida(
+        self.repo.guardar_salidas(proyecto.id, [salida])
+        if plantilla.get("informe"):
+            definicion_informe = plantilla["informe"]
+            self.repo.guardar_informe(
+                Informe(
                     id=_nuevo_id(),
                     proyecto_id=proyecto.id,
-                    nodo_id=nodo_salida.id,
-                    nombre=plantilla["salida"],
-                    esquema=(),
+                    salida_id=salida.id,
+                    nombre=definicion_informe["nombre"],
+                    agrupar=tuple(definicion_informe["agrupar"]),
+                    medida=definicion_informe["medida"],
+                    campo_medida=definicion_informe["campo_medida"],
+                    creado_en=ahora,
                 )
-            ],
-        )
+            )
+        huecos = [fuente.detalle["hueco"] for fuente in fuentes]
         self.repo.registrar_actividad(
             proyecto.id,
             f"Proyecto creado desde la plantilla «{plantilla['nombre']}». "
-            f"La fuente «{fuente.nombre}» está registrada sin datos: "
-            "carga tu archivo para empezar.",
+            "Guía: 1) proyecto creado; 2) suelta tus archivos en los huecos "
+            f"({'; '.join(huecos)}); 3) ejecuta y mira tu informe. "
+            "Sin datos precargados.",
             ahora,
         )
-        return self._resumen_proyecto(proyecto)
+        resumen = self._resumen_proyecto(proyecto)
+        resumen["guia_plantilla"] = [
+            "Proyecto creado con el flujo ya montado.",
+            "Suelta tus archivos en los huecos de Llegada: " + "; ".join(huecos),
+            "Ejecuta la transformación y mira tu informe en Informes.",
+        ]
+        return resumen
 
     # -- Fuentes: llegada en bruto ----------------------------------------
 

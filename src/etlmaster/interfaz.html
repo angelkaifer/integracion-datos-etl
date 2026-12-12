@@ -277,7 +277,13 @@ details.seccion-proyectos{margin:1rem 0}
   padding:.9rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
 .plantilla .que-no-hace{margin:.45rem 0}
-#dialogo-plantillas{max-width:720px}
+#dialogo-plantillas{max-width:860px;width:min(860px,calc(100vw - 2rem))}
+.filtros-plantillas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:.8rem;margin:.8rem 0}
+.plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
+.plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
+.puerta form .campo{margin:.6rem 0}
+.puerta .campo input{width:100%;box-sizing:border-box}
+#guia-plantilla ol{margin:.4rem 0;padding-left:1.4rem}
 #dialogo-historial{max-width:780px}
 .resumen-revision{margin:.6rem 0;padding-left:1.15rem}
 .resumen-revision li{margin:.25rem 0}
@@ -970,55 +976,43 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 1 · Proyectos -->
   <section class="etapa" id="etapa-proyectos">
     <div class="titulo-con-ayuda"><h1>1 · Proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar, empieza desde una plantilla, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
-    <div class="tarjeta">
-      <h2>Crear un proyecto nuevo</h2>
-      <form id="formulario-proyecto" class="franja-crear">
-        <div class="campo">
-          <label for="nombre-proyecto">Nombre del proyecto</label>
-          <input type="text" id="nombre-proyecto" required
-            placeholder="Por ejemplo: Cierre mensual">
+    <div class="puertas" aria-label="Formas de empezar">
+        <div class="tarjeta puerta">
+          <h2>Crear nuevo proyecto</h2>
+          <p class="suave">Empieza de cero con tus propios datos: ponle un nombre y trae tu primer archivo en la etapa 2.</p>
+          <form id="formulario-proyecto">
+            <div class="campo">
+              <label for="nombre-proyecto">Nombre del proyecto</label>
+              <input type="text" id="nombre-proyecto" required
+                placeholder="Por ejemplo: Cierre mensual">
+            </div>
+            <div class="campo">
+              <label for="descripcion-proyecto">Descripción (opcional)</label>
+              <input type="text" id="descripcion-proyecto" maxlength="300"
+                placeholder="Por ejemplo: ventas y gastos de cada mes">
+            </div>
+            <div class="fila-botones"><button type="submit" class="boton">Crear proyecto</button></div>
+          </form>
         </div>
-        <div class="campo descripcion">
-          <label for="descripcion-proyecto">Descripción (opcional)</label>
-          <input type="text" id="descripcion-proyecto" maxlength="300"
-            placeholder="Por ejemplo: ventas y gastos de cada mes">
+        <div class="tarjeta puerta">
+          <h2>Importar o empezar con un ejemplo</h2>
+          <p class="suave">Un proyecto con datos ficticios de ventas y dos pasos hechos, para ver el funcionamiento de la aplicación sin tocar datos reales. Puedes borrarlo cuando quieras. O importa un archivo <span class="mono">.etlmaster</span> exportado de otro equipo: antes de crear nada verás qué lleva dentro.</p>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button>
+            <button type="button" class="boton secundario" id="boton-importar"
+              aria-describedby="ayuda-importar">Importar proyecto…</button>
+            <input type="file" id="archivo-importar" accept=".etlmaster" hidden
+              aria-label="Archivo de proyecto .etlmaster a importar">
+          </div>
+          <span class="ayuda" id="ayuda-importar">Importar no toca tus proyectos actuales.</span>
         </div>
-        <button type="submit" class="boton">Crear proyecto</button>
-      </form>
-      <div class="fila-botones acciones-proyectos">
-        <button type="button" class="boton secundario" id="boton-plantillas" hidden>Empezar desde una plantilla</button>
-        <button type="button" class="boton secundario" id="boton-importar"
-          aria-describedby="ayuda-importar">Importar proyecto…</button>
-        <input type="file" id="archivo-importar" accept=".etlmaster" hidden
-          aria-label="Archivo de proyecto .etlmaster a importar">
-        <span class="ayuda" id="ayuda-importar">¿Tienes un archivo
-          <span class="mono">.etlmaster</span> exportado de otro equipo?
-          Impórtalo: antes de crear nada verás qué lleva dentro.</span>
+        <div class="tarjeta puerta">
+          <h2>Empieza con una plantilla</h2>
+          <p class="suave">Elige por lo que quieres resolver y por tu tipo de negocio: se crea un proyecto con el flujo ya montado, huecos que dicen qué archivo soltar, salida e informe preparados y sin datos precargados. Podrás cambiarlo todo; cada plantilla dice también qué no hace.</p>
+          <div class="fila-botones"><button type="button" class="boton" id="boton-plantillas">Seleccionar</button></div>
+        </div>
       </div>
       <div class="mensaje" id="mensaje-proyecto" role="status"></div>
-    </div>
-    <div id="primera-vez" hidden>
-      <h2>Empieza como prefieras</h2>
-      <div class="puertas">
-        <div class="tarjeta puerta">
-          <h3>Crear un proyecto</h3>
-          <p class="suave">Empieza de cero con tus propios datos: ponle un nombre arriba y trae tu primer archivo en la etapa 2.</p>
-          <div class="fila-botones"><button type="button" class="boton" id="puerta-crear">Crear proyecto</button></div>
-        </div>
-        <div class="tarjeta puerta">
-          <h3>Probar con un ejemplo</h3>
-          <p class="suave">Un proyecto con datos ficticios de ventas y dos pasos hechos, para ver el recorrido entero sin tocar datos reales. Puedes borrarlo cuando quieras.</p>
-          <div class="fila-botones"><button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button></div>
-        </div>
-        <div class="tarjeta puerta">
-          <h3>Empezar desde una plantilla</h3>
-          <p class="suave">Un proyecto con los pasos de un trabajo típico ya puestos en el lienzo, listo para traer tus datos y ajustarlo. Cada plantilla dice también qué no hace.</p>
-          <div class="lista-plantillas" id="plantillas-puerta" aria-live="polite">
-            <p class="suave">Cargando las plantillas…</p>
-          </div>
-        </div>
-      </div>
-    </div>
     <div class="barra-lista" id="barra-lista-proyectos">
       <div class="campo buscador">
         <label for="buscar-proyecto">Buscar proyecto</label>
@@ -1059,7 +1053,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <p class="subtitulo-llegada">Trae tus datos tal cual vienen, desde donde estén.
       El trabajo se hace después, en el lienzo.</p>
-    <div class="mesa-llegada">
+    <div class="tarjeta" id="guia-plantilla" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-pasos"></ol></div>
+        <div class="mesa-llegada">
       <form id="formulario-subida" class="zona-carga" aria-label="Cargar un archivo">
         <span class="icono-subida" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
         <h2 id="titulo-zona-carga">Arrastra tu archivo aquí</h2>
@@ -1923,10 +1918,29 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 </dialog>
 
 <dialog id="dialogo-plantillas" aria-labelledby="dialogo-plantillas-titulo">
-  <h2 id="dialogo-plantillas-titulo">Empezar desde una plantilla</h2>
-  <p class="suave">Elige una plantilla: se crea un proyecto nuevo con sus pasos
-    ya puestos en el lienzo, listo para traer tus datos. Podrás cambiarlo todo;
-    cada plantilla dice también qué no hace.</p>
+  <h2 id="dialogo-plantillas-titulo">¿Qué quieres resolver?</h2>
+  <p class="suave">Cuéntanos el problema o elige tu tipo de negocio y cada
+    cuánto lo haces: te recomendamos plantillas con el motivo. Al usar una se
+    crea un proyecto nuevo con el flujo montado y huecos para tus archivos,
+    sin datos precargados. Podrás cambiarlo todo.</p>
+  <div class="filtros-plantillas">
+    <div class="campo">
+      <label for="buscar-plantilla">¿Qué quieres resolver?</label>
+      <input type="search" id="buscar-plantilla"
+        placeholder="Por ejemplo: conciliar el banco, impagos, stock">
+    </div>
+    <div class="campo">
+      <label for="sector-plantilla">Tipo de negocio</label>
+      <select id="sector-plantilla"><option value="">Todos</option></select>
+    </div>
+    <div class="campo">
+      <label for="ritmo-plantilla">Cada cuánto</label>
+      <select id="ritmo-plantilla"><option value="">Da igual</option></select>
+    </div>
+  </div>
+  <h3 id="titulo-recomendadas">Recomendadas para ti</h3>
+  <div class="lista-plantillas" id="plantillas-recomendadas" aria-live="polite"></div>
+  <h3 id="titulo-todas-plantillas">Todas las plantillas</h3>
   <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
   <div class="mensaje" id="mensaje-plantillas" role="status"></div>
   <div class="fila-botones">
@@ -2471,11 +2485,6 @@ function pintarProyectos() {
   const archivados = ordenar(vivos.filter((p) => p.archivado && coincideBusqueda(p, texto)));
   const papelera = ordenar(proyectosCache.filter((p) => p.eliminado_en));
   const claseRejilla = "rejilla-proyectos" + (vista === "lista" ? " en-lista" : "");
-  $("primera-vez").hidden = proyectosCache.length > 0;
-  /* La puerta de plantillas ya está en primera vez; fuera de ella, el
-     botón discreto junto a crear. */
-  $("boton-plantillas").hidden = proyectosCache.length === 0;
-  if (!proyectosCache.length) cargarPlantillasPuerta();
   $("barra-lista-proyectos").hidden = proyectosCache.length === 0;
   const lista = $("lista-proyectos");
   if (!proyectosCache.length) {
@@ -2695,7 +2704,6 @@ $("vista-proyectos").addEventListener("change", (evento) => {
   pintarProyectos();
 });
 $("vista-proyectos").value = localStorage.getItem("etlmaster-vista-proyectos") || "tarjetas";
-$("puerta-crear").addEventListener("click", () => $("nombre-proyecto").focus());
 $("puerta-ejemplo").addEventListener("click", async (evento) => {
   evento.target.disabled = true;
   try {
@@ -2751,35 +2759,80 @@ function duracionLegible(ms) {
   return minutos + " min" + (segundos ? " " + segundos + " s" : "");
 }
 
-/* Plantillas: misma lista en la puerta de primera vez y en el diálogo. */
-let plantillasPuertaEstado = "sin-cargar"; /* sin-cargar | cargando | lista | error */
-function pintarPlantillas(contenedor, nivelTitulo, mensajeErrorId) {
-  return (plantillas) => {
-    if (!plantillas || !plantillas.length) {
-      contenedor.innerHTML =
-        '<p class="suave">Todavía no hay plantillas disponibles.</p>';
-      return;
-    }
-    contenedor.innerHTML = plantillas.map((plantilla) => {
-      const pasos = (plantilla.pasos || []).map((paso) =>
-        '<span class="chip">' + escapar(paso) + "</span>").join("");
-      return '<div class="plantilla">' +
-        "<" + nivelTitulo + ">" + escapar(plantilla.nombre) + "</" + nivelTitulo + ">" +
-        (plantilla.descripcion
-          ? '<p class="suave">' + escapar(plantilla.descripcion) + "</p>" : "") +
-        (pasos ? '<p><strong>Pasos:</strong> ' + pasos + "</p>" : "") +
-        (plantilla.que_no_hace
-          ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
-            escapar(plantilla.que_no_hace) + "</p>" : "") +
-        '<div class="fila-botones"><button type="button" class="boton secundario" ' +
-        'data-plantilla="' + escapar(plantilla.id) +
-        '" aria-label="Usar la plantilla ' + escapar(plantilla.nombre) +
-        '">Usar esta plantilla</button></div></div>';
-    }).join("");
-    contenedor.querySelectorAll("[data-plantilla]").forEach((boton) =>
-      boton.addEventListener("click", () =>
-        crearDesdePlantilla(boton, mensajeErrorId)));
-  };
+/* Plantillas opción C: asistente «¿Qué quieres resolver?» en ventana
+   flotante. El catálogo llega como datos (sector, tipos de negocio,
+   ritmo, palabras clave); crecer por tipo de negocio no toca esta UI. */
+let catalogoPlantillas = [];
+function tarjetaPlantilla(plantilla, motivo) {
+  const pasos = (plantilla.pasos || []).map((paso) =>
+    '<span class="chip">' + escapar(paso) + "</span>").join("");
+  const huecos = (plantilla.fuentes || []).map((fuente) =>
+    "<li>" + escapar(fuente.hueco) + "</li>").join("");
+  return '<div class="plantilla">' +
+    '<p class="sector-plantilla">' + escapar(plantilla.sector || "General") +
+    " · " + escapar(plantilla.ritmo || "") + "</p>" +
+    "<h4>" + escapar(plantilla.nombre) + "</h4>" +
+    (motivo ? '<p class="motivo"><strong>Te la recomendamos porque</strong> ' +
+      escapar(motivo) + "</p>" : "") +
+    (plantilla.para_quien ? "<p>" + escapar(plantilla.para_quien) + "</p>" : "") +
+    (plantilla.necesitas ? "<p><strong>Necesitas:</strong> " +
+      escapar(plantilla.necesitas) + "</p>" : "") +
+    (plantilla.obtienes ? "<p><strong>Obtienes:</strong> " +
+      escapar(plantilla.obtienes) + "</p>" : "") +
+    (huecos ? "<p><strong>Huecos para tus archivos:</strong></p><ul>" + huecos + "</ul>" : "") +
+    (pasos ? '<p><strong>Flujo ya montado:</strong> ' + pasos + "</p>" : "") +
+    (plantilla.que_no_hace ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
+      escapar(plantilla.que_no_hace) + "</p>" : "") +
+    '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+    'data-plantilla="' + escapar(plantilla.id) +
+    '" aria-label="Usar la plantilla ' + escapar(plantilla.nombre) +
+    '">Usar esta plantilla</button></div></div>';
+}
+function puntuarPlantilla(plantilla, texto, sector, ritmo) {
+  let puntos = 0;
+  const motivos = [];
+  if (sector && plantilla.sector === sector) {
+    puntos += 4; motivos.push("es de tu tipo de negocio (" + sector + ")");
+  }
+  if (ritmo && plantilla.ritmo === ritmo) {
+    puntos += 2; motivos.push("está pensada para hacerlo " + ritmo);
+  }
+  const bolsa = sinAcentos([plantilla.nombre, plantilla.sector,
+    ...(plantilla.tipos_negocio || []), ...(plantilla.palabras_clave || []),
+    plantilla.para_quien || "", plantilla.necesitas || "",
+    plantilla.obtienes || "", plantilla.descripcion || ""].join(" "));
+  const palabras = sinAcentos(texto).split(/\s+/).filter((w) => w.length > 2);
+  const aciertos = palabras.filter((w) => bolsa.includes(w));
+  if (aciertos.length) {
+    puntos += aciertos.length * 3;
+    motivos.push("encaja con lo que buscas: " + aciertos.join(", "));
+  }
+  return { puntos, motivo: motivos.join(" y ") };
+}
+function pintarAsistentePlantillas() {
+  const texto = $("buscar-plantilla").value.trim();
+  const sector = $("sector-plantilla").value;
+  const ritmo = $("ritmo-plantilla").value;
+  const puntuadas = catalogoPlantillas.map((plantilla, orden) => ({
+    plantilla, orden, ...puntuarPlantilla(plantilla, texto, sector, ritmo),
+  })).sort((a, b) => b.puntos - a.puntos || a.orden - b.orden);
+  const hayCriterio = Boolean(texto || sector || ritmo);
+  const recomendadas = (hayCriterio
+    ? puntuadas.filter((x) => x.puntos > 0)
+    : puntuadas).slice(0, 3);
+  const idsRecomendadas = new Set(recomendadas.map((x) => x.plantilla.id));
+  const resto = puntuadas.filter((x) => !idsRecomendadas.has(x.plantilla.id));
+  $("plantillas-recomendadas").innerHTML = recomendadas.length
+    ? recomendadas.map((x) => tarjetaPlantilla(x.plantilla,
+        x.motivo || "es un buen punto de partida para un trabajo típico")).join("")
+    : '<p class="suave">Ninguna plantilla encaja con eso todavía. Prueba con ' +
+      "otra palabra o mira todas las plantillas de abajo.</p>";
+  $("titulo-todas-plantillas").hidden = !resto.length;
+  $("plantillas-dialogo").innerHTML = resto.map((x) =>
+    tarjetaPlantilla(x.plantilla, x.motivo)).join("");
+  document.querySelectorAll("#dialogo-plantillas [data-plantilla]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      crearDesdePlantilla(boton, "mensaje-plantillas")));
 }
 async function crearDesdePlantilla(boton, mensajeErrorId) {
   boton.disabled = true;
@@ -2794,51 +2847,49 @@ async function crearDesdePlantilla(boton, mensajeErrorId) {
     }
     await cargarProyectos();
     await abrirProyecto(proyecto.id);
+    const guia = proyecto.guia_plantilla || [];
+    if (guia.length) {
+      $("guia-plantilla-pasos").innerHTML = guia.map((paso) =>
+        "<li>" + escapar(paso) + "</li>").join("");
+      $("guia-plantilla").hidden = false;
+    }
   } catch (error) {
     mensaje(mensajeErrorId || "mensaje-proyecto", error.message, "fallo");
     boton.disabled = false;
-  }
-}
-async function cargarPlantillasPuerta() {
-  if (plantillasPuertaEstado === "cargando" || plantillasPuertaEstado === "lista")
-    return;
-  plantillasPuertaEstado = "cargando";
-  const contenedor = $("plantillas-puerta");
-  try {
-    const plantillas = await api("/api/plantillas");
-    plantillasPuertaEstado = "lista";
-    pintarPlantillas(contenedor, "h4", "mensaje-proyecto")(plantillas);
-  } catch (error) {
-    plantillasPuertaEstado = "error";
-    contenedor.innerHTML = '<p class="suave">No se han podido cargar las ' +
-      "plantillas: " + escapar(error.message) + '</p>' +
-      '<div class="fila-botones"><button type="button" class="boton secundario" ' +
-      'id="reintentar-plantillas">Reintentar</button></div>';
-    $("reintentar-plantillas").addEventListener("click", () => {
-      plantillasPuertaEstado = "sin-cargar";
-      contenedor.innerHTML = '<p class="suave">Cargando las plantillas…</p>';
-      cargarPlantillasPuerta();
-    });
   }
 }
 let plantillasDialogoToken = 0;
 $("boton-plantillas").addEventListener("click", async (evento) => {
   const token = ++plantillasDialogoToken;
   mensaje("mensaje-plantillas", "", "exito");
-  $("plantillas-dialogo").innerHTML =
+  $("plantillas-recomendadas").innerHTML =
     '<p class="suave">Cargando las plantillas…</p>';
+  $("plantillas-dialogo").innerHTML = "";
   abrirDialogoProyecto("dialogo-plantillas", evento.currentTarget);
+  $("buscar-plantilla").focus();
   try {
-    const plantillas = await api("/api/plantillas");
+    catalogoPlantillas = await api("/api/plantillas");
     if (token !== plantillasDialogoToken || !$("dialogo-plantillas").open) return;
-    pintarPlantillas($("plantillas-dialogo"), "h3", "mensaje-plantillas")(plantillas);
+    const sectores = [...new Set(catalogoPlantillas.map((p) => p.sector))];
+    const ritmos = [...new Set(catalogoPlantillas.map((p) => p.ritmo))];
+    $("sector-plantilla").innerHTML = '<option value="">Todos</option>' +
+      sectores.map((x) => '<option value="' + escapar(x) + '">' +
+        escapar(x) + "</option>").join("");
+    $("ritmo-plantilla").innerHTML = '<option value="">Da igual</option>' +
+      ritmos.map((x) => '<option value="' + escapar(x) + '">' +
+        escapar(x) + "</option>").join("");
+    pintarAsistentePlantillas();
   } catch (error) {
     if (token !== plantillasDialogoToken || !$("dialogo-plantillas").open) return;
-    $("plantillas-dialogo").innerHTML = "";
+    $("plantillas-recomendadas").innerHTML = "";
     mensaje("mensaje-plantillas",
       "No se han podido cargar las plantillas: " + error.message, "fallo");
   }
 });
+for (const id of ["buscar-plantilla", "sector-plantilla", "ritmo-plantilla"]) {
+  $(id).addEventListener("input", pintarAsistentePlantillas);
+  $(id).addEventListener("change", pintarAsistentePlantillas);
+}
 $("plantillas-cerrar").addEventListener("click", () =>
   $("dialogo-plantillas").close());
 
@@ -3130,6 +3181,7 @@ function textoDetalleFuente(fuente) {
   if (typeof detalle === "string") return detalle;
   if (typeof detalle === "object") {
     const partes = [];
+    if (detalle.hueco) return detalle.hueco;
     if (detalle.foto) {
       return "salida «" + (detalle.salida_nombre || "") + "» · fecha " +
         (detalle.fecha_foto || "") + " · no cambia al reejecutar";
