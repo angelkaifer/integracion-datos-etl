@@ -358,7 +358,7 @@ def test_flujo_api_nodos_nuevos_sugerencias_y_ejemplos(tmp_path):
 def test_flujo_api_ventas_grandes_y_menu_40(tmp_path):
     cliente = _cliente(tmp_path)
     menu = cliente.get("/api/menu").json()["grupos"]
-    assert [len(g["acciones"]) for g in menu] == [13, 8, 26]
+    assert [len(g["acciones"]) for g in menu] == [13, 8, 27]
     assert all(a["descripcion"] and a["ejemplo"] for g in menu for a in g["acciones"])
     proyecto = cliente.post("/api/proyectos", json={"nombre": "Grandes"}).json()
     pid = proyecto["id"]

@@ -590,6 +590,25 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
   padding:.3rem .9rem;min-width:44px;min-height:40px;cursor:crosshair;touch-action:none}
 .nodo .enviar{grid-column:1/-1;margin-top:.5rem;width:100%}
+/* Caja «Repetir por cada…» (0.10.28): borde punteado sobre el propio
+   lienzo, pasos de dentro visibles; recogida es tarjeta resumen. */
+.nodo.repetir{border:2px dashed var(--flujo-oscuro);background:var(--chip-fondo);
+  display:block;z-index:0;padding:.6rem .8rem 1.65rem}
+.nodo.repetir .cabecera-caja{display:flex;flex-wrap:wrap;gap:.4rem .6rem;
+  align-items:center}
+.nodo.repetir .cabecera-caja .nombre{flex:1 1 auto}
+.nodo.repetir .boton-caja{min-height:40px}
+.nodo.dentro-caja{z-index:2}
+.nodo.estado-parcial{border-color:var(--aviso-texto)}
+.barra-caja{display:none;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;
+  margin:.6rem 0;padding:.6rem .8rem;border:2px dashed var(--flujo-oscuro);
+  border-radius:var(--radio);background:var(--chip-fondo)}
+.barra-caja.visible{display:flex}
+.barra-caja .texto-barra-caja{flex:1 1 260px;min-width:0}
+[data-entrada-caja] .subcampo{margin-top:.55rem}
+[data-entrada-caja] .subcampo label{display:block;font-weight:600;
+  color:var(--titulo);margin-bottom:.25rem}
+[data-entrada-caja] select{width:100%;max-width:100%}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
 .panel-cabecera{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:baseline}
@@ -1327,6 +1346,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <span id="texto-conexion"></span>
           <button type="button" class="boton peligro" id="boton-quitar-conexion">
             Quitar esta conexión</button>
+        </div>
+        <div class="barra-caja" id="barra-caja" hidden>
+          <span class="texto-barra-caja" id="texto-barra-caja"></span>
+          <button type="button" class="boton secundario" id="boton-configurar-caja">
+            Configurar la caja</button>
+          <button type="button" class="boton" id="boton-volver-caja">
+            ← Volver al lienzo</button>
         </div>
         <div class="lienzo-envoltura" id="lienzo-envoltura" tabindex="0" role="region" aria-label="Lienzo del flujo: desplázate con las flechas o el ratón">
           <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
@@ -2108,6 +2134,8 @@ const estado = {
   panelExtrasAbierto: null,
   filasEntrada: { 0: null, 1: null },
   ejecucion: null,
+  /* Caja «Repetir por cada…» abierta dentro del lienzo, o null. */
+  cajaAbierta: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -4228,10 +4256,15 @@ const accionDe = (id) => {
   return null;
 };
 const nodoDe = (id) => estado.flujo.nodos.find((n) => n.id === id) || null;
-const entradasDe = (nodo) => nodo.tipo === "accion"
+const entradasDe = (nodo) => nodo.tipo === "accion" || nodo.tipo === "repetir"
   ? ((accionDe(nodo.accion) || {}).max_entradas ||
      (accionDe(nodo.accion) || {}).num_entradas || 1)
   : (nodo.tipo === "salida" ? 1 : 0);
+const hijosDe = (caja) => estado.flujo.nodos.filter((n) => n.padre_id === caja.id);
+const esPuertoCaja = (c) => String(c.salida || "").startsWith("entrada_") ||
+  c.salida === "salida_caja";
+const cajaAbiertaNodo = () => estado.cajaAbierta
+  ? nodoDe(estado.cajaAbierta) : null;
 
 async function cargarTrabajo() {
   try {
@@ -4597,19 +4630,55 @@ function parametrosPorDefecto(accion) {
 async function anadirNodoAccion(accionId, posicionDada) {
   const accion = accionDe(accionId);
   if (!accion) return;
-  const posicion = posicionDada || posicionLibre();
+  const caja = cajaAbiertaNodo();
+  if (accionId === "repetir_por_cada" && caja) {
+    mensaje("mensaje-lienzo",
+      "De momento no se puede repetir dentro de otra repetición: " +
+      "vuelve al lienzo principal para crear otra caja.", "fallo");
+    return;
+  }
+  if (accionId === "repetir_por_cada") {
+    const posicion = posicionDada || posicionLibre();
+    const nodoCaja = {
+      id: nuevoId(), tipo: "repetir", accion: accionId, fuente_id: null,
+      nombre: "Repetir por cada cliente",
+      parametros: { columna: "", entradas: [{ modo: "repartida", columna: "" }],
+        recogida: false, ancho: 640, alto: 380 },
+      x: posicion.x, y: posicion.y, padre_id: null,
+    };
+    estado.flujo.nodos.push(nodoCaja);
+    pintarLienzo();
+    mostrarNodoNuevo(nodoCaja);
+    const elementoCaja = document.querySelector(
+      '[data-nodo="' + CSS.escape(String(nodoCaja.id)) + '"]');
+    if (elementoCaja) elementoCaja.focus();
+    await guardarFlujo("Caja «Repetir por cada cliente» creada. Conéctale " +
+      "las tablas, ábrela con «Abrir caja», pon dentro los pasos que se " +
+      "repiten y configúrala con doble clic.");
+    return;
+  }
+  let posicion = posicionDada || posicionLibre();
+  if (caja && !posicionDada) {
+    const dentro = hijosDe(caja).length;
+    posicion = { x: (caja.x || 0) + 28 + (dentro % 2) * 240,
+      y: (caja.y || 0) + 96 + Math.floor(dentro / 2) * 150 };
+  }
   const nodo = {
     id: nuevoId(), tipo: "accion", accion: accionId, fuente_id: null,
     nombre: accion.nombre, parametros: parametrosPorDefecto(accion),
-    x: posicion.x, y: posicion.y,
+    x: posicion.x, y: posicion.y, padre_id: caja ? caja.id : null,
   };
   estado.flujo.nodos.push(nodo);
   pintarLienzo();
   mostrarNodoNuevo(nodo);
   const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
   if (elemento) { elemento.classList.add("seleccionado"); elemento.focus(); }
-  await guardarFlujo("Paso «" + accion.nombre + "» añadido sin conectar. " +
-    "Conéctalo arrastrando la flecha ↓ del paso anterior hasta él.");
+  await guardarFlujo(caja
+    ? "Paso «" + accion.nombre + "» añadido dentro de «" + caja.nombre +
+      "»: se hará igual para cada valor. Conéctalo con los demás pasos " +
+      "de dentro y di en «Configurar la caja» a qué paso llega cada tabla."
+    : "Paso «" + accion.nombre + "» añadido sin conectar. " +
+      "Conéctalo arrastrando la flecha ↓ del paso anterior hasta él.");
 }
 $("boton-anadir-salida").addEventListener("click", async () => {
   const posicion = posicionLibre();
@@ -4767,7 +4836,8 @@ function pintarEstadosNodos() {
   document.querySelectorAll("#lienzo .nodo").forEach((elemento) => {
     const vigencia = vigencias[elemento.dataset.nodo];
     elemento.classList.remove("estado-actual", "estado-cambios_sin_ejecutar",
-      "estado-sin_ejecutar", "estado-error", "estado-ejecutando");
+      "estado-sin_ejecutar", "estado-error", "estado-ejecutando",
+      "estado-parcial");
     const pie = elemento.querySelector(".estado-nodo");
     if (!vigencia) { if (pie) pie.textContent = ""; return; }
     elemento.classList.add("estado-" + vigencia.codigo);
@@ -5017,6 +5087,14 @@ function detalleNodo(nodo) {
         " · " + fuente.num_filas + " filas"
       : "Fuente";
   }
+  if (nodo.tipo === "repetir") {
+    const columna = (nodo.parametros && nodo.parametros.columna) || "";
+    const dentro = hijosDe(nodo).length;
+    return escapar(
+      (columna ? "por cada valor de «" + columna + "»" : "elige la columna") +
+      " · " + dentro + (dentro === 1 ? " paso dentro" : " pasos dentro") +
+      (nodo.parametros && nodo.parametros.recogida ? " · recogida" : ""));
+  }
   if (nodo.tipo === "salida") {
     const conectada = estado.flujo.conexiones.some((c) => c.destino_id === nodo.id);
     const salida = (estado.salidas || []).find((s) => s.nodo_id === nodo.id);
@@ -5031,7 +5109,17 @@ function detalleNodo(nodo) {
 function pintarLienzo() {
   const lienzo = $("lienzo");
   lienzo.querySelectorAll(".nodo").forEach((el) => el.remove());
+  const cajaAbierta = cajaAbiertaNodo();
+  if (estado.cajaAbierta && !cajaAbierta) estado.cajaAbierta = null;
   for (const nodo of estado.flujo.nodos) {
+    /* Dentro de una caja abierta solo se ven la caja y sus pasos;
+       recogida, la caja es tarjeta resumen y sus pasos se esconden. */
+    if (cajaAbierta && nodo.id !== cajaAbierta.id &&
+        nodo.padre_id !== cajaAbierta.id) continue;
+    if (!cajaAbierta && nodo.padre_id) {
+      const padre = nodoDe(nodo.padre_id);
+      if (padre && padre.parametros && padre.parametros.recogida) continue;
+    }
     const elemento = document.createElement("div");
     const accionNodo = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
     const familiaNodo = accionNodo && accionNodo.grupo
@@ -5040,26 +5128,37 @@ function pintarLienzo() {
       estado.panelSeleccion.tipo === "nodo" &&
       estado.panelSeleccion.id === nodo.id;
     elemento.className = "nodo " + nodo.tipo + familiaNodo +
+      (nodo.padre_id ? " dentro-caja" : "") +
       (nodo.retirada ? " retirado" : "") +
       (seleccionado ? " seleccionado" : "");
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = (Number(nodo.x) || 0) + "px";
     elemento.style.top = (Number(nodo.y) || 0) + "px";
+    if (nodo.tipo === "repetir") {
+      const recogida = Boolean(nodo.parametros && nodo.parametros.recogida) &&
+        !cajaAbierta;
+      elemento.style.width = (recogida ? 300
+        : Math.max(320, Number(nodo.parametros && nodo.parametros.ancho) || 640)) + "px";
+      elemento.style.minHeight = (recogida ? 96
+        : Math.max(220, Number(nodo.parametros && nodo.parametros.alto) || 380)) + "px";
+    }
     elemento.setAttribute("role", "group");
     elemento.setAttribute("tabindex", "0");
     const tipoNodo = nodo.tipo === "fuente" ? "Fuente"
-      : nodo.tipo === "salida" ? "Salida" : "Paso";
+      : nodo.tipo === "salida" ? "Salida"
+      : nodo.tipo === "repetir" ? "Caja de repetición"
+      : nodo.padre_id ? "Paso dentro de la caja" : "Paso";
     const detalleTexto = detalleNodo(nodo).replace(/<[^>]*>/g, "")
       .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
       .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     const entradasTexto = estado.flujo.conexiones
-      .filter((c) => c.destino_id === nodo.id)
+      .filter((c) => c.destino_id === nodo.id && !esPuertoCaja(c))
       .map((c) => { const o = nodoDe(c.origen_id);
         return "Recibe de «" + (o ? o.nombre : "?") + "» (" +
           (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
       .join(". ");
     const salidasTexto = estado.flujo.conexiones
-      .filter((c) => c.origen_id === nodo.id)
+      .filter((c) => c.origen_id === nodo.id && !esPuertoCaja(c))
       .map((c) => { const d = nodoDe(c.destino_id);
         return "Envía a «" + (d ? d.nombre : "?") + "» (" +
           (c.salida === "error" ? "salida de error" : "salida correcta") + ")"; })
@@ -5075,12 +5174,41 @@ function pintarLienzo() {
         ? fraseResumenParametros(nodo.parametros) + ". " : "") +
       "Enter o Espacio para ver sus datos en el panel inferior y llevar el " +
       "foco al panel. Doble clic para " +
-      (nodo.tipo === "fuente" ? "verlos en grande. " : "editarlo. ") +
+      (nodo.tipo === "fuente" ? "verlos en grande. "
+        : nodo.tipo === "repetir" ? "abrir la caja dentro del lienzo. "
+        : "editarlo. ") +
       "Flechas para moverlo" +
       (nodo.tipo === "fuente" ? "." : ", Suprimir para eliminarlo.");
     elemento.setAttribute("aria-label", elemento.dataset.etiquetaBase);
     const iconoNodo = nodo.tipo === "fuente" ? "▦"
-      : nodo.tipo === "salida" ? "→" : ((accionNodo && accionNodo.icono) || "·");
+      : nodo.tipo === "salida" ? "→"
+      : nodo.tipo === "repetir" ? "↻"
+      : ((accionNodo && accionNodo.icono) || "·");
+    if (nodo.tipo === "repetir") {
+      const recogida = Boolean(nodo.parametros && nodo.parametros.recogida) &&
+        !cajaAbierta;
+      elemento.innerHTML = '<div class="cabecera-caja">' +
+        '<span class="icono-nodo" aria-hidden="true">↻</span>' +
+        '<div class="texto-nodo"><div class="nombre">' + escapar(nodo.nombre) +
+        '</div><div class="detalle">' + detalleNodo(nodo) + "</div>" +
+        '<span class="estado-nodo"></span></div>' +
+        (cajaAbierta
+          ? '<button type="button" class="boton secundario boton-caja" ' +
+            'data-configurar-caja="' + escapar(nodo.id) +
+            '">Configurar</button>'
+          : '<button type="button" class="boton secundario boton-caja" ' +
+            'data-abrir-caja="' + escapar(nodo.id) + '">Abrir caja</button>' +
+            '<button type="button" class="boton secundario boton-caja" ' +
+            'data-recoger-caja="' + escapar(nodo.id) + '">' +
+            (recogida ? "Desplegar" : "Recoger") + "</button>") +
+        "</div>" +
+        '<button type="button" class="flecha" data-flecha="' + escapar(nodo.id) +
+        '" aria-label="Conectar desde ' + escapar(nodo.nombre) +
+        '" title="Arrastra hasta otro nodo para conectar, o pulsa Enter y elige el destino con Tab"><span aria-hidden="true">↓</span></button>';
+      lienzo.appendChild(elemento);
+      prepararNodo(elemento, nodo);
+      continue;
+    }
     elemento.innerHTML = '<span class="icono-nodo" aria-hidden="true">' +
       escapar(iconoNodo) + '</span><div class="texto-nodo">' +
       '<div class="nombre">' + escapar(nodo.nombre) + "</div>" +
@@ -5104,11 +5232,50 @@ function pintarLienzo() {
   $("lienzo-vacio").hidden = estado.flujo.nodos.length > 0;
   const fuentes = estado.flujo.nodos.filter((n) => n.tipo === "fuente").length;
   const salidas = estado.flujo.nodos.filter((n) => n.tipo === "salida").length;
+  const cajas = estado.flujo.nodos.filter((n) => n.tipo === "repetir").length;
   $("resumen-lienzo").textContent = plural(fuentes, "fuente", "fuentes") + " · " +
-    plural(estado.flujo.nodos.filter((n) => n.tipo === "accion").length, "paso", "pasos") + " · " +
-    plural(salidas, "salida", "salidas");
+    plural(estado.flujo.nodos.filter((n) => n.tipo === "accion").length, "paso", "pasos") +
+    (cajas ? " · " + plural(cajas, "caja de repetición", "cajas de repetición") : "") +
+    " · " + plural(salidas, "salida", "salidas");
   pintarBarraConexion();
+  pintarBarraCaja();
   pintarEstadosNodos();
+}
+function pintarBarraCaja() {
+  const caja = cajaAbiertaNodo();
+  const barra = $("barra-caja");
+  if (!barra) return;
+  barra.hidden = !caja;
+  barra.classList.toggle("visible", Boolean(caja));
+  if (caja) {
+    const columna = (caja.parametros && caja.parametros.columna) || "la columna";
+    $("texto-barra-caja").innerHTML = "Dentro de <strong>«" +
+      escapar(caja.nombre) + "»</strong>: estos pasos se hacen igual para " +
+      "cada valor de «" + escapar(columna) + "» y al final se juntan. " +
+      "Los cambios valen para todos los valores. Añade pasos desde la " +
+      "cinta de arriba; Escape o «Volver» sale de la caja.";
+  }
+}
+function abrirCaja(caja) {
+  estado.cajaAbierta = caja.id;
+  if (caja.parametros) caja.parametros.recogida = false;
+  pintarLienzo();
+  mostrarNodoNuevo(caja);
+  anunciar("Dentro de «" + caja.nombre + "». Los pasos de dentro se " +
+    "hacen igual para cada valor. Escape para volver al lienzo.");
+  const volver = $("boton-volver-caja");
+  if (volver) volver.focus();
+}
+function cerrarCaja() {
+  const caja = cajaAbiertaNodo();
+  estado.cajaAbierta = null;
+  pintarLienzo();
+  anunciar("De vuelta en el lienzo principal.");
+  if (caja) {
+    const elemento = document.querySelector(
+      '[data-nodo="' + CSS.escape(String(caja.id)) + '"]');
+    if (elemento) elemento.focus();
+  }
 }
 function centroSalida(nodo) {
   const elemento = $("lienzo").querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
@@ -5120,9 +5287,13 @@ function pintarConexiones() {
   const svg = $("svg-conexiones");
   let html = "";
   for (const conexion of estado.flujo.conexiones) {
+    if (esPuertoCaja(conexion)) continue;
     const origen = nodoDe(conexion.origen_id);
     const destino = nodoDe(conexion.destino_id);
     if (!origen || !destino) continue;
+    if (!$("lienzo").querySelector('[data-nodo="' + CSS.escape(String(origen.id)) + '"]') ||
+        !$("lienzo").querySelector('[data-nodo="' + CSS.escape(String(destino.id)) + '"]'))
+      continue;
     const desde = centroSalida(origen);
     const elementoDestino = $("lienzo").querySelector(
       '[data-nodo="' + destino.id + '"]');
@@ -5188,6 +5359,11 @@ async function quitarConexionSeleccionada() {
     invalidarPanelTrasFlujo();
 }
 $("boton-quitar-conexion").addEventListener("click", quitarConexionSeleccionada);
+$("boton-volver-caja").addEventListener("click", cerrarCaja);
+$("boton-configurar-caja").addEventListener("click", () => {
+  const caja = cajaAbiertaNodo();
+  if (caja) abrirEditor(caja);
+});
 document.addEventListener("keydown", (evento) => {
   const escribiendo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) ||
     document.activeElement.isContentEditable ||
@@ -5216,6 +5392,7 @@ document.addEventListener("keydown", (evento) => {
       /* lo cierra su propio menú */
     }
     else if (estado.conexionTeclado) cancelarConexionTeclado();
+    else if (estado.cajaAbierta && estado.panelEstado === "recogido") cerrarCaja();
     else if (estado.panelEstado !== "recogido" && !$("panel-datos").hidden) {
       evento.preventDefault();
       bajarNivelPanel(true);
@@ -5240,8 +5417,31 @@ $("lienzo").addEventListener("click", (evento) => {
 function prepararNodo(elemento, nodo) {
   elemento.addEventListener("dblclick", (evento) => {
     evento.preventDefault();
+    if (evento.target.closest("button")) return;
     if (nodo.tipo === "fuente") abrirPanel(nodo, "amplio", elemento, true);
+    else if (nodo.tipo === "repetir" && !estado.cajaAbierta) abrirCaja(nodo);
     else abrirEditor(nodo);
+  });
+  const botonAbrir = elemento.querySelector("[data-abrir-caja]");
+  if (botonAbrir) botonAbrir.addEventListener("click", (evento) => {
+    evento.stopPropagation(); abrirCaja(nodo);
+  });
+  const botonRecoger = elemento.querySelector("[data-recoger-caja]");
+  if (botonRecoger) botonRecoger.addEventListener("click", async (evento) => {
+    evento.stopPropagation();
+    nodo.parametros = nodo.parametros || {};
+    nodo.parametros.recogida = !nodo.parametros.recogida;
+    pintarLienzo();
+    await guardarFlujo(nodo.parametros.recogida
+      ? "Caja recogida: los pasos de dentro siguen ahí, en la tarjeta."
+      : "Caja desplegada: pasos de dentro visibles.");
+    const otra = document.querySelector(
+      '[data-nodo="' + CSS.escape(String(nodo.id)) + '"]');
+    if (otra) otra.focus();
+  });
+  const botonConfigurar = elemento.querySelector("[data-configurar-caja]");
+  if (botonConfigurar) botonConfigurar.addEventListener("click", (evento) => {
+    evento.stopPropagation(); abrirEditor(nodo);
   });
   elemento.addEventListener("keydown", async (evento) => {
     if (evento.target !== elemento) return; /* botones internos: lo suyo */
@@ -5258,8 +5458,12 @@ function prepararNodo(elemento, nodo) {
     } else if (flechas[evento.key]) {
       evento.preventDefault();
       const paso = evento.shiftKey ? 50 : 10;
-      nodo.x = Math.min(2600 - 240, Math.max(0, nodo.x + flechas[evento.key][0] * paso));
-      nodo.y = Math.min(1800 - 190, Math.max(0, nodo.y + flechas[evento.key][1] * paso));
+      const dxTeclado = flechas[evento.key][0] * paso;
+      const dyTeclado = flechas[evento.key][1] * paso;
+      nodo.x = Math.min(2600 - 240, Math.max(0, nodo.x + dxTeclado));
+      nodo.y = Math.min(1800 - 190, Math.max(0, nodo.y + dyTeclado));
+      if (nodo.tipo === "repetir")
+        hijosDe(nodo).forEach((hijo) => { hijo.x += dxTeclado; hijo.y += dyTeclado; });
       elemento.scrollIntoView({ block: "nearest", inline: "nearest" });
       elemento.style.left = (Number(nodo.x) || 0) + "px";
       elemento.style.top = (Number(nodo.y) || 0) + "px";
@@ -5270,8 +5474,12 @@ function prepararNodo(elemento, nodo) {
     } else if ((evento.key === "Delete" || evento.key === "Backspace") &&
         nodo.tipo !== "fuente") {
       evento.preventDefault();
-      if (confirm("¿Seguro que quieres eliminar el paso «" + nodo.nombre +
-          "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z.")) {
+      if (confirm(nodo.tipo === "repetir"
+          ? "¿Seguro que quieres eliminar la caja «" + nodo.nombre +
+            "» con sus " + hijosDe(nodo).length + " pasos de dentro? " +
+            "Puedes deshacerlo con Ctrl+Z."
+          : "¿Seguro que quieres eliminar el paso «" + nodo.nombre +
+            "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z.")) {
         await quitarNodo(nodo);
         const siguiente = document.querySelector(".nodo");
         if (siguiente) siguiente.focus();
@@ -5313,9 +5521,12 @@ function prepararNodo(elemento, nodo) {
 
   elemento.addEventListener("pointerdown", (evento) => {
     if (evento.button !== 0 || evento.target.closest(".flecha") ||
-      evento.target.closest("[data-enviar]")) return;
+      evento.target.closest("[data-enviar]") ||
+      evento.target.closest(".boton-caja")) return;
     const inicioX = evento.clientX, inicioY = evento.clientY;
     const origenX = nodo.x, origenY = nodo.y;
+    const hijosOrigen = nodo.tipo === "repetir"
+      ? hijosDe(nodo).map((hijo) => ({ hijo, x: hijo.x, y: hijo.y })) : [];
     let movido = false;
     const mover = (e) => {
       const dx = e.clientX - inicioX, dy = e.clientY - inicioY;
@@ -5325,6 +5536,16 @@ function prepararNodo(elemento, nodo) {
       nodo.y = Math.max(0, origenY + dy);
       elemento.style.left = (Number(nodo.x) || 0) + "px";
       elemento.style.top = (Number(nodo.y) || 0) + "px";
+      for (const { hijo, x, y } of hijosOrigen) {
+        hijo.x = x + (nodo.x - origenX);
+        hijo.y = y + (nodo.y - origenY);
+        const hijoEl = document.querySelector(
+          '[data-nodo="' + CSS.escape(String(hijo.id)) + '"]');
+        if (hijoEl) {
+          hijoEl.style.left = hijo.x + "px";
+          hijoEl.style.top = hijo.y + "px";
+        }
+      }
       pintarConexiones();
     };
     const soltar = async () => {
@@ -5745,6 +5966,14 @@ async function revisarNoEncajanTrasEjecutar() {
 }
 
 async function conectar(origen, destino, salida) {
+  if ((origen.padre_id || null) !== (destino.padre_id || null)) {
+    mensaje("mensaje-lienzo",
+      "Esa conexión cruzaría la pared de una caja: dentro y fuera solo " +
+      "se comunican por las entradas y la salida declaradas. Conecta la " +
+      "tabla a la caja y di en «Configurar la caja» a qué paso de " +
+      "dentro llega.", "fallo");
+    return;
+  }
   const maximo = entradasDe(destino);
   if (maximo === 0) {
     mensaje("mensaje-lienzo", "«" + destino.nombre + "» es una fuente: no recibe " +
@@ -5752,7 +5981,8 @@ async function conectar(origen, destino, salida) {
     return;
   }
   const ocupados = estado.flujo.conexiones
-    .filter((c) => c.destino_id === destino.id).map((c) => c.puerto);
+    .filter((c) => c.destino_id === destino.id && !esPuertoCaja(c))
+    .map((c) => c.puerto);
   let puerto = -1;
   for (let candidato = 0; candidato < maximo; candidato++) {
     if (!ocupados.includes(candidato)) { puerto = candidato; break; }
@@ -5809,9 +6039,12 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   const ejecutando = Boolean(datosEjecucion && datosEjecucion.ejecutando);
   let motivoDesde = "";
   if (ejecutando) motivoDesde = "Ya se está ejecutando.";
+  else if (nodo.padre_id) {
+    motivoDesde = "";
+  }
   else if (nodo.tipo !== "fuente") {
     const entradas = estado.flujo.conexiones
-      .filter((conexion) => conexion.destino_id === nodo.id);
+      .filter((conexion) => conexion.destino_id === nodo.id && !esPuertoCaja(conexion));
     if (!entradas.length) motivoDesde = "Conecta este paso primero.";
     else {
       const vigencias = (datosEjecucion && datosEjecucion.nodos) || {};
@@ -5830,7 +6063,8 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       escapar(motivo) + "</p>" : "");
   const conexionesNodo = estado.flujo.conexiones.filter(
     (c) => c.origen_id === nodo.id || c.destino_id === nodo.id);
-  const opcionesConexion = conexionesNodo.map((c) => {
+  const opcionesConexion = conexionesNodo
+    .filter((c) => !esPuertoCaja(c)).map((c) => {
     const o = nodoDe(c.origen_id); const d = nodoDe(c.destino_id);
     return '<button type="button" role="menuitem" data-quitar-conexion="' +
       escapar(c.id) + '">Quitar conexión «' + escapar(o ? o.nombre : "?") +
@@ -5838,9 +6072,13 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       (c.salida === "error" ? "error" : "correcta") + ")</button>";
   }).join("");
   menu.innerHTML =
-    '<button type="button" role="menuitem" data-op="editar">Editar</button>' +
+    (nodo.tipo === "repetir" && !estado.cajaAbierta
+      ? '<button type="button" role="menuitem" data-op="abrir-caja">Abrir caja</button>' : "") +
+    '<button type="button" role="menuitem" data-op="editar">' +
+    (nodo.tipo === "repetir" ? "Configurar la caja" : "Editar") + "</button>" +
     '<button type="button" role="menuitem" data-op="ver">Ver datos</button>' +
-    (nodo.tipo === "accion" ? '<button type="button" role="menuitem" data-op="ayuda">Ayuda</button>' : "") +
+    (nodo.tipo === "accion" || nodo.tipo === "repetir"
+      ? '<button type="button" role="menuitem" data-op="ayuda">Ayuda</button>' : "") +
     opcionesConexion +
     opcionEjecutar("ejecutar-hasta", "▶ Ejecutar hasta aquí", motivoHasta) +
     opcionEjecutar("ejecutar-desde", "▶ Ejecutar desde aquí", motivoDesde) +
@@ -5856,7 +6094,8 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
     boton.addEventListener("click", async () => {
       const op = boton.dataset.op;
       cerrarMenuContextual();
-      if (op === "editar") {
+      if (op === "abrir-caja") abrirCaja(nodo);
+      else if (op === "editar") {
         if (nodo.tipo === "fuente") abrirPanel(nodo, "amplio", null, true);
         else abrirEditor(nodo);
       } else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
@@ -5866,8 +6105,12 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       else if (op === "ejecutar-desde")
         ejecutarTransformacion({ tipo: "desde", nodo });
       else if (op === "eliminar") {
-        if (confirm("¿Seguro que quieres eliminar el paso «" + nodo.nombre +
-            "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z."))
+        if (confirm(nodo.tipo === "repetir"
+            ? "¿Seguro que quieres eliminar la caja «" + nodo.nombre +
+              "» con sus " + hijosDe(nodo).length + " pasos de dentro? " +
+              "Puedes deshacerlo con Ctrl+Z."
+            : "¿Seguro que quieres eliminar el paso «" + nodo.nombre +
+              "»? Sus conexiones también se quitan. Puedes deshacerlo con Ctrl+Z."))
           await quitarNodo(nodo);
       }
     }));
@@ -5909,9 +6152,12 @@ function cerrarMenuContextual(devolverFoco) {
 }
 async function quitarNodo(nodo) {
   limpiarSeleccionPanel("nodo", nodo.id);
-  estado.flujo.nodos = estado.flujo.nodos.filter((n) => n.id !== nodo.id);
+  const idsFuera = new Set([nodo.id,
+    ...hijosDe(nodo).map((hijo) => hijo.id)]);
+  if (estado.cajaAbierta === nodo.id) estado.cajaAbierta = null;
+  estado.flujo.nodos = estado.flujo.nodos.filter((n) => !idsFuera.has(n.id));
   estado.flujo.conexiones = estado.flujo.conexiones
-    .filter((c) => c.origen_id !== nodo.id && c.destino_id !== nodo.id);
+    .filter((c) => !idsFuera.has(c.origen_id) && !idsFuera.has(c.destino_id));
   pintarLienzo();
   if (await guardarFlujo("Paso «" + nodo.nombre + "» quitado correctamente."))
     invalidarPanelTrasFlujo();
@@ -5951,7 +6197,8 @@ for (const idDialogo of ["dialogo-nodo", "dialogo-ayuda"]) {
 async function columnasDeEntrada(nodo) {
   const columnas = { 0: null, 1: null };
   estado.filasEntrada = { 0: null, 1: null };
-  for (const conexion of estado.flujo.conexiones.filter((c) => c.destino_id === nodo.id)) {
+  for (const conexion of estado.flujo.conexiones.filter(
+      (c) => c.destino_id === nodo.id && c.salida !== "salida_caja")) {
     try {
       const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
         "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=3");
@@ -6444,7 +6691,7 @@ function marcarErrorCampo(idError, texto, control) {
   return control || error;
 }
 const entradasConectadas = (nodo) => estado.flujo.conexiones
-  .filter((c) => c.destino_id === nodo.id)
+  .filter((c) => c.destino_id === nodo.id && c.salida !== "salida_caja")
   .sort((a, b) => (a.puerto || 0) - (b.puerto || 0));
 function pasoConectado(nodo, accion) {
   const necesarias = accion && accion.num_entradas ? accion.num_entradas : 1;
@@ -6461,7 +6708,8 @@ function validarDialogo(nodo, accion, parametros) {
         ? "Ponle un nombre a la salida antes de guardar."
         : "Ponle un nombre al paso antes de guardar.", $("nodo-nombre")));
   }
-  if (!accion || nodo.tipo !== "accion") return errores;
+  if (!accion || (nodo.tipo !== "accion" && nodo.tipo !== "repetir"))
+    return errores;
   const conectado = pasoConectado(nodo, accion);
   const ACCIONES_COLUMNAS_OBLIGATORIAS = ["cambiar_tipo", "rellenar_vacios",
     "mayusculas", "quitar_acentos", "redondear", "columnas_a_filas"];
@@ -6554,6 +6802,20 @@ function validarDialogo(nodo, accion, parametros) {
     if (falta && (conectado || requerido))
       errores.push(marcarErrorCampo(idError, falta, control));
     else if (falta) marcarErrorCampo(idError, falta, null);
+  }
+  if (nodo.tipo === "repetir" && conectado && hijosDe(nodo).length) {
+    const sinDestino = document.querySelector(
+      "[data-entrada-caja] [data-caja-destino]");
+    const destinos = document.querySelectorAll("[data-caja-destino]");
+    if ([...destinos].some((d) => !d.value))
+      errores.push(marcarErrorCampo("error-param-entradas",
+        "Di a qué paso de dentro llega cada tabla que entra en la caja.",
+        sinDestino));
+    const salidaCaja = document.querySelector("[data-caja-salida]");
+    if (salidaCaja && !salidaCaja.value)
+      errores.push(marcarErrorCampo("error-param-salida_desde",
+        "Elige de qué paso de dentro sale el resultado de la caja.",
+        salidaCaja));
   }
   return errores;
 }
@@ -6720,7 +6982,8 @@ function accionRetiradaDe(nodo) {
     parametros,
   };
 }
-const accionDeNodo = (nodo) => nodo.tipo !== "accion" ? null
+const accionDeNodo = (nodo) =>
+  nodo.tipo !== "accion" && nodo.tipo !== "repetir" ? null
   : (accionDe(nodo.accion) || accionRetiradaDe(nodo));
 
 async function abrirEditor(nodo) {
@@ -6744,16 +7007,17 @@ async function abrirEditor(nodo) {
       "paso actual cuando quieras."
     : "";
   $("nodo-nombre-etiqueta").textContent = nodo.tipo === "salida"
-    ? "Nombre de la salida" : "Nombre del paso";
+    ? "Nombre de la salida"
+    : nodo.tipo === "repetir" ? "Nombre de la caja" : "Nombre del paso";
   $("nodo-nombre").value = nodo.nombre;
-  $("nodo-ayuda").hidden = nodo.tipo !== "accion";
+  $("nodo-ayuda").hidden = nodo.tipo !== "accion" && nodo.tipo !== "repetir";
   $("nodo-previa").hidden = nodo.tipo !== "accion";
   limpiarErroresDialogo();
   mensaje("mensaje-nodo", "", "exito");
   $("nodo-parametros").innerHTML =
     '<p class="suave">Mirando las columnas que llegan…</p>';
   if (!$("dialogo-nodo").open) $("dialogo-nodo").showModal();
-  estado.columnasEntrada = nodo.tipo === "accion"
+  estado.columnasEntrada = nodo.tipo === "accion" || nodo.tipo === "repetir"
     ? await columnasDeEntrada(nodo) : { 0: null, 1: null };
   if (estado.nodoEditando !== nodo || !$("dialogo-nodo").open) return;
   pintarParametros(estado.borradorNodo, accion);
@@ -6784,9 +7048,99 @@ function opcionesColumna(columnas, valorActual, incluirTodas, tipos,
   }
   return html;
 }
+/* Configurar la caja: columna, cada tabla repartida o compartida y a
+   qué paso de dentro llega, y de qué paso sale el resultado juntado. */
+function pintarEditorCaja(nodo) {
+  const zona = $("nodo-parametros");
+  const parametros = nodo.parametros || {};
+  const hijos = hijosDe(nodo);
+  const externas = estado.flujo.conexiones
+    .filter((c) => c.destino_id === nodo.id && !esPuertoCaja(c))
+    .sort((a, b) => a.puerto - b.puerto);
+  const declaradas = Array.isArray(parametros.entradas) ? parametros.entradas : [];
+  const puertoActual = (puertoExterno) => {
+    const conexion = estado.flujo.conexiones.find((c) =>
+      c.origen_id === nodo.id && c.salida === "entrada_" + puertoExterno);
+    return conexion || null;
+  };
+  const salidaActual = estado.flujo.conexiones.find((c) =>
+    c.destino_id === nodo.id && c.salida === "salida_caja");
+  let html = '<div class="campo" data-param-campo="columna">' +
+    '<label for="param-columna">Repetir por cada valor de…</label>' +
+    (estado.columnasEntrada[0]
+      ? '<select id="param-columna" data-param="columna" data-tipo="columna">' +
+        opcionesColumna(estado.columnasEntrada[0], parametros.columna || "", false) +
+        "</select>"
+      : '<input type="text" id="param-columna" data-param="columna" ' +
+        'data-tipo="columna" value="' + escapar(parametros.columna || "") +
+        '" placeholder="cliente, portal, obra… (conecta una tabla a la caja para elegirla de una lista)">') +
+    '<div class="ayuda">Los pasos de dentro se hacen una vez por cada ' +
+    "valor distinto y los resultados se juntan en una sola tabla.</div>" +
+    '<p class="error-campo" id="error-param-columna" hidden></p></div>';
+  html += '<fieldset class="grupo-param"><legend>Tablas que entran en la caja</legend>';
+  if (!externas.length)
+    html += '<p class="ayuda">Todavía no hay tablas conectadas a la caja: ' +
+      "arrastra la flecha ↓ de cada fuente o paso hasta la caja y vuelve aquí.</p>";
+  for (const conexion of externas) {
+    const origen = nodoDe(conexion.origen_id);
+    const decl = declaradas[conexion.puerto] || {};
+    const actual = puertoActual(conexion.puerto);
+    const columnas = estado.columnasEntrada[conexion.puerto];
+    html += '<div class="tarjeta-regla" data-entrada-caja="' + conexion.puerto + '">' +
+      "<strong>«" + escapar(origen ? origen.nombre : "?") + "»</strong>" +
+      '<div class="subcampo"><label for="caja-modo-' + conexion.puerto +
+      '">Cómo entra</label><select id="caja-modo-' + conexion.puerto +
+      '" data-caja-modo>' +
+      '<option value="repartida"' + (decl.modo !== "compartida" ? " selected" : "") +
+      ">repartida: cada valor recibe solo sus filas</option>" +
+      '<option value="compartida"' + (decl.modo === "compartida" ? " selected" : "") +
+      ">compartida entera: referencia igual para todos</option></select></div>" +
+      '<div class="subcampo"><label for="caja-columna-' + conexion.puerto +
+      '">Columna de reparto en esta tabla (vacío: la de arriba)</label>' +
+      (columnas
+        ? '<select id="caja-columna-' + conexion.puerto + '" data-caja-columna>' +
+          opcionesColumna(columnas, decl.columna || "", false, null,
+            "La misma de arriba") + "</select>"
+        : '<input type="text" id="caja-columna-' + conexion.puerto +
+          '" data-caja-columna value="' + escapar(decl.columna || "") + '">') +
+      "</div>" +
+      '<div class="subcampo"><label for="caja-destino-' + conexion.puerto +
+      '">Llega al paso de dentro</label><select id="caja-destino-' +
+      conexion.puerto + '" data-caja-destino>' +
+      '<option value="">Elige un paso de dentro…</option>' +
+      hijos.map((hijo) => '<option value="' + escapar(hijo.id) + '"' +
+        (actual && actual.destino_id === hijo.id ? " selected" : "") +
+        ">" + escapar(hijo.nombre) + "</option>").join("") +
+      "</select></div>" +
+      '<div class="subcampo"><label for="caja-puerto-' + conexion.puerto +
+      '">Por su entrada</label><select id="caja-puerto-' + conexion.puerto +
+      '" data-caja-puerto>' +
+      [0, 1, 2, 3].map((p) => '<option value="' + p + '"' +
+        (actual && actual.puerto === p ? " selected" : "") + ">" +
+        (p === 0 ? "principal (1ª)" : "entrada " + (p + 1)) + "</option>").join("") +
+      "</select></div></div>";
+  }
+  if (externas.length && !hijos.length)
+    html += '<p class="ayuda">La caja aún no tiene pasos dentro: ábrela ' +
+      "con «Abrir caja» y añade pasos desde la cinta de arriba.</p>";
+  html += '<p class="error-campo" id="error-param-entradas" hidden></p></fieldset>';
+  html += '<div class="campo" data-param-campo="salida_desde">' +
+    '<label for="param-salida-desde">El resultado de la caja sale de…</label>' +
+    '<select id="param-salida-desde" data-caja-salida>' +
+    '<option value="">Elige un paso de dentro…</option>' +
+    hijos.map((hijo) => '<option value="' + escapar(hijo.id) + '"' +
+      (salidaActual && salidaActual.origen_id === hijo.id ? " selected" : "") +
+      ">" + escapar(hijo.nombre) + "</option>").join("") +
+    "</select>" +
+    '<div class="ayuda">Su resultado, juntado valor a valor en orden ' +
+    "estable, es la salida de la caja.</div>" +
+    '<p class="error-campo" id="error-param-salida_desde" hidden></p></div>';
+  zona.innerHTML = html;
+}
 function pintarParametros(nodo, accion) {
   const zona = $("nodo-parametros");
   if (!accion) { zona.innerHTML = ""; return; }
+  if (accion.id === "repetir_por_cada") { pintarEditorCaja(nodo); return; }
   if (accion.id === "mapear") { pintarEditorMapear(nodo); return; }
   if (accion.id === "seleccionar_renombrar") { pintarEditorSeleccionar(nodo); return; }
   const parametros = nodo.parametros || {};
@@ -7219,6 +7573,31 @@ function leerParametros(nodo) {
   /* Se parte de lo guardado: ningún ajuste se pierde por no tener
      editor en este diálogo (pasos retirados incluidos). */
   const parametros = Object.assign({}, nodo.parametros || {});
+  if (accion.id === "repetir_por_cada") {
+    const controlColumna = document.querySelector('[data-param="columna"]');
+    if (controlColumna) parametros.columna = controlColumna.value.trim();
+    const entradas = [];
+    const puertos = [];
+    document.querySelectorAll("[data-entrada-caja]").forEach((bloque) => {
+      const puertoExterno = Number(bloque.dataset.entradaCaja);
+      entradas[puertoExterno] = {
+        modo: bloque.querySelector("[data-caja-modo]").value,
+        columna: bloque.querySelector("[data-caja-columna]").value.trim(),
+      };
+      const destinoId = bloque.querySelector("[data-caja-destino]").value;
+      if (destinoId) puertos.push({
+        puertoExterno, destinoId,
+        puerto: Number(bloque.querySelector("[data-caja-puerto]").value),
+      });
+    });
+    if (entradas.length) parametros.entradas = entradas;
+    const salida = document.querySelector("[data-caja-salida]");
+    estado.borradorPuertosCaja = {
+      entradas: puertos,
+      salidaDesde: salida ? salida.value : "",
+    };
+    return parametros;
+  }
   if (accion.id === "mapear" && document.querySelector("[data-asignacion]")) {
     parametros.asignaciones = leerAsignaciones();
     return parametros;
@@ -7300,7 +7679,7 @@ async function guardarDialogoNodo() {
   const nodo = estado.nodoEditando;
   if (!nodo) return;
   limpiarErroresDialogo();
-  const parametros = nodo.tipo === "accion"
+  const parametros = nodo.tipo === "accion" || nodo.tipo === "repetir"
     ? leerParametros(estado.borradorNodo || nodo) : {};
   const errores = validarDialogo(nodo, estado.accionEditando, parametros);
   if (errores.length) {
@@ -7311,14 +7690,37 @@ async function guardarDialogoNodo() {
     return;
   }
   const nombre = $("nodo-nombre").value.trim();
-  const anterior = { nombre: nodo.nombre, parametros: nodo.parametros };
-  nodo.nombre = nombre;
-  if (nodo.tipo === "accion") nodo.parametros = parametros;
+  const anterior = { nombre: nodo.nombre, parametros: nodo.parametros,
+    conexiones: JSON.parse(JSON.stringify(estado.flujo.conexiones)) };
+  nodo.nombre = nodo.tipo === "repetir" && parametros.columna &&
+      /^Repetir por cada /.test(nombre)
+    ? "Repetir por cada " + parametros.columna : nombre;
+  if (nodo.tipo === "accion" || nodo.tipo === "repetir")
+    nodo.parametros = parametros;
+  if (nodo.tipo === "repetir" && estado.borradorPuertosCaja) {
+    /* Puertos declarados: se reconstruyen desde el diálogo. */
+    estado.flujo.conexiones = estado.flujo.conexiones.filter((c) =>
+      !((c.origen_id === nodo.id || c.destino_id === nodo.id) && esPuertoCaja(c)));
+    for (const puerto of estado.borradorPuertosCaja.entradas) {
+      estado.flujo.conexiones.push({
+        id: nuevoId(), origen_id: nodo.id, destino_id: puerto.destinoId,
+        salida: "entrada_" + puerto.puertoExterno, puerto: puerto.puerto,
+      });
+    }
+    if (estado.borradorPuertosCaja.salidaDesde) {
+      estado.flujo.conexiones.push({
+        id: nuevoId(),
+        origen_id: estado.borradorPuertosCaja.salidaDesde,
+        destino_id: nodo.id, salida: "salida_caja", puerto: 0,
+      });
+    }
+  }
   pintarLienzo();
   const parcial = nodo.tipo === "accion" &&
     !pasoConectado(nodo, estado.accionEditando);
   const guardado = await guardarFlujo(
-    (nodo.tipo === "salida" ? "Salida" : "Paso") + " «" + nombre +
+    (nodo.tipo === "salida" ? "Salida"
+      : nodo.tipo === "repetir" ? "Caja" : "Paso") + " «" + nombre +
     "» guardado correctamente." +
     (parcial ? " Es una configuración parcial: conéctalo para ver la previa." : ""));
   if (guardado) {
@@ -7327,6 +7729,7 @@ async function guardarDialogoNodo() {
   } else {
     nodo.nombre = anterior.nombre;
     nodo.parametros = anterior.parametros;
+    estado.flujo.conexiones = anterior.conexiones;
     pintarLienzo();
     mensaje("mensaje-nodo",
       "No se ha podido guardar; mira el mensaje del lienzo.", "fallo");

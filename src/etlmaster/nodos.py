@@ -2411,6 +2411,50 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    _accion(
+        "repetir_por_cada",
+        "Operaciones",
+        "Repetir pasos por cada…",
+        "Monta una caja en el lienzo: los pasos que pongas dentro se "
+        "hacen igual para cada cliente, portal u obra, y al final los "
+        "resultados se juntan en una sola tabla. Cada tabla que entra "
+        "en la caja se declara repartida por la columna (cada valor "
+        "recibe solo sus filas) o compartida entera (una tabla de "
+        "referencia igual para todos). Si un valor no puede completarse, "
+        "los demás terminan y la caja avisa de que quedó parcial: nunca "
+        "un resultado a medias disfrazado de bueno.",
+        "Conciliar facturas y banco por cada cliente sin copiar los "
+        "pasos 24 veces; o limpiar los leads igual por cada portal.",
+        "↻",
+        1,
+        [
+            _parametro(
+                "columna",
+                "Repetir por cada valor de…",
+                "columna",
+                ayuda="La columna que separa: cliente, portal, obra… "
+                "Los pasos de dentro se hacen una vez por cada valor "
+                "distinto y los resultados se juntan.",
+            ),
+            _parametro(
+                "entradas",
+                "Tablas que entran en la caja",
+                "entradas_caja",
+                ayuda="Cada tabla conectada a la caja: repartida (cada "
+                "valor recibe solo sus filas) o compartida entera "
+                "(referencia igual para todos), y a qué paso de dentro "
+                "llega.",
+            ),
+            _parametro(
+                "salida_desde",
+                "El resultado de la caja sale de…",
+                "salida_caja",
+                ayuda="El paso de dentro cuyo resultado, juntado valor "
+                "a valor, es la salida de la caja.",
+            ),
+        ],
+        max_entradas=4,
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -2623,6 +2667,7 @@ _SUBGRUPOS: dict[str, str] = {
     "comparar_cantidades": "Resumir",
     "vencimientos_caducidades": "Resumir",
     "consumo_entre_lecturas": "Resumir",
+    "repetir_por_cada": "Resumir",
     "convertir_unidades": "Crear columnas",
 }
 
@@ -2630,6 +2675,15 @@ _SUBGRUPOS: dict[str, str] = {
 # (rediseño fase 5): lenguaje de tarea, de Excel y nombres antiguos. El
 # buscador del panel superior las usa y dice con cuál ha coincidido.
 _SINONIMOS: dict[str, tuple[str, ...]] = {
+    "repetir_por_cada": (
+        "repetir",
+        "por cada cliente",
+        "por cada portal",
+        "por cada obra",
+        "caja",
+        "repetir pasos",
+        "mismo paso para cada",
+    ),
     "filtrar": ("quedarme con", "condicion", "solo las que", "filtro", "vencidas"),
     "quitar_duplicados": ("duplicados", "repetidos", "unicos"),
     "quitar_filas_vacias": ("filas vacias", "en blanco"),
@@ -3243,6 +3297,24 @@ def _clave_union(valor: Valor) -> tuple[str, object] | None:
     except ValueError:
         return ("texto", texto)
     return ("numero", Decimal(str(numero)))
+
+
+def clave_grupo_repetir(valor: Valor) -> tuple[str, object]:
+    """Clave de reparto de la caja «Repetir por cada…».
+
+    La misma regla que conciliar por grupo (``_clave_union``): vacío no
+    empareja con nada —aquí forma su propio grupo visible «(sin valor)»,
+    nunca desaparece en silencio—, 123 y «123» son el mismo valor y el
+    texto va sin espacios extremos pero sensible a mayúsculas.
+
+    Args:
+        valor: valor de la columna de repetición en una fila.
+
+    Returns:
+        Clave comparable; ``("sin_valor", None)`` para el vacío.
+    """
+    clave = _clave_union(valor)
+    return clave if clave is not None else ("sin_valor", None)
 
 
 def _nombre_libre(nombre: str, usados: set[str]) -> str:
@@ -10457,7 +10529,16 @@ def _consumo_entre_lecturas(parametros: dict, entradas: list[Tabla]) -> Resultad
     )
 
 
+def _repetir_por_cada(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """La caja no es una acción suelta: la ejecuta el motor del flujo."""
+    raise ValueError(
+        "«Repetir pasos por cada…» se ejecuta como caja en el lienzo, "
+        "con sus pasos dentro; no como un paso suelto."
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
+    "repetir_por_cada": _repetir_por_cada,
     "recortar_espacios": _recortar_espacios,
     "mayusculas": _poner_caso,
     "minusculas": lambda p, e: _cambiar_caso(p, e, mayusculas=False),

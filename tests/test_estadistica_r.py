@@ -483,7 +483,7 @@ def test_migracion_desde_esquema_06_conserva_datos(tmp_path):
     assert informes[0].tipo == "informe"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0008"
+    assert version == "0009"
     repo.cerrar()
 
 
@@ -519,7 +519,7 @@ def test_base_nueva_nace_migrada(tmp_path):
         tablas = {
             fila[0] for fila in bd.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-    assert version == "0008"
+    assert version == "0009"
     assert {"proyectos", "informes", "nodos", "conexiones"} <= tablas
 
 

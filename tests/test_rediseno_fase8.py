@@ -370,7 +370,7 @@ def test_importar_invalido_400_sin_crear(cliente, servicio):
     casos = [
         b"esto no es json",
         json.dumps({"formato": "otra-cosa", "version": 1}).encode(),
-        variante(lambda d: d.update(version=2)),
+        variante(lambda d: d.update(version=3)),
         variante(
             lambda d: d["nodos"].__setitem__(1, {**d["nodos"][1], "accion": "paso_inventado"})
         ),

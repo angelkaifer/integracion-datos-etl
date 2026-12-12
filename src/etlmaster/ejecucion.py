@@ -169,6 +169,8 @@ def componentes_y_huellas(
     por_id = {nodo.id: nodo for nodo in nodos}
     entradas: dict[str, list[Conexion]] = {}
     for conexion in conexiones:
+        if conexion.salida.startswith("entrada_") or conexion.salida == "salida_caja":
+            continue
         entradas.setdefault(conexion.destino_id, []).append(conexion)
     calculado: dict[str, tuple[dict, str]] = {}
 
@@ -208,14 +210,45 @@ def componentes_y_huellas(
                         "huella": huella_origen,
                     }
                 )
+            parametros = dict(nodo.parametros)
+            if nodo.tipo == "repetir":
+                # Recoger o redimensionar la caja es presentación: no
+                # invalida el resultado. Su definición de dentro sí.
+                parametros = {clave: parametros.get(clave) for clave in ("columna", "entradas")}
             componentes = {
                 "tipo": nodo.tipo,
                 "accion": nodo.accion,
                 "version_acciones": VERSION_ACCIONES,
-                "parametros": dict(nodo.parametros),
+                "parametros": parametros,
                 "entradas": lista_entradas,
             }
-            if _depende_de_hoy(nodo):
+            if nodo.tipo == "repetir":
+                hijos = [hijo for hijo in nodos if hijo.padre_id == nodo.id]
+                nombre_hijo = {hijo.id: hijo.nombre for hijo in hijos}
+                componentes["dentro"] = {
+                    "pasos": [
+                        {
+                            "nombre": hijo.nombre,
+                            "accion": hijo.accion,
+                            "parametros": dict(hijo.parametros),
+                        }
+                        for hijo in hijos
+                    ],
+                    "conexiones": [
+                        {
+                            "origen": nombre_hijo.get(conexion.origen_id, "caja"),
+                            "destino": nombre_hijo.get(conexion.destino_id, "caja"),
+                            "salida": conexion.salida,
+                            "puerto": conexion.puerto,
+                        }
+                        for conexion in conexiones
+                        if conexion.origen_id in nombre_hijo or conexion.destino_id in nombre_hijo
+                    ],
+                }
+            if _depende_de_hoy(nodo) or (
+                nodo.tipo == "repetir"
+                and any(_depende_de_hoy(hijo) for hijo in nodos if hijo.padre_id == nodo.id)
+            ):
                 componentes["fecha_negocio"] = fecha_negocio.isoformat()
         huella = _huella_de(componentes)
         calculado[nodo_id] = (componentes, huella)

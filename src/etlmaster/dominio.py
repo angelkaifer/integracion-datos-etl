@@ -91,8 +91,18 @@ TIPOS_FUENTE = ("archivo", "base_datos", "api", "url", "sheets", "foto")
 # Las filas cuyos valores no encajan en el tipo de su columna no pasan
 # a la salida, sin excepción: la salida lleva solo filas buenas y las
 # demás se descargan aparte con su motivo o se corrigen en Trabajo.
-TIPOS_NODO = ("fuente", "accion", "salida")
-SALIDAS_CONEXION = ("correcta", "error")
+TIPOS_NODO = ("fuente", "accion", "salida", "repetir")
+# «entrada_N» y «salida_caja» son los puertos declarados de una caja
+# «Repetir por cada…»: ninguna otra conexión cruza su pared.
+SALIDAS_CONEXION = (
+    "correcta",
+    "error",
+    "entrada_0",
+    "entrada_1",
+    "entrada_2",
+    "entrada_3",
+    "salida_caja",
+)
 MEDIDAS_INFORME = (
     "contar",
     "sumar",
@@ -509,13 +519,16 @@ class Nodo:
         parametros: dict,
         x: float,
         y: float,
+        padre_id: str | None = None,
     ) -> None:
         """Crea el nodo.
 
         Args:
             id: identificador único.
             proyecto_id: proyecto al que pertenece.
-            tipo: ``fuente``, ``accion`` o ``salida``.
+            tipo: ``fuente``, ``accion``, ``salida`` o ``repetir``.
+            padre_id: caja «Repetir por cada…» que lo contiene, si vive
+                dentro de una; None en el lienzo principal.
             accion: id de la acción del catálogo si es de acción; si no, None.
             fuente_id: fuente que representa si es de fuente; si no, None.
             nombre: nombre visible, no vacío.
@@ -536,6 +549,7 @@ class Nodo:
         self.parametros = parametros
         self.x = x
         self.y = y
+        self.padre_id = padre_id
 
     @property
     def id(self) -> str:
@@ -617,6 +631,15 @@ class Nodo:
     @y.setter
     def y(self, valor: float) -> None:
         self._y = validar_decimal(valor, "y")
+
+    @property
+    def padre_id(self) -> str | None:
+        """Caja que lo contiene, si vive dentro de una repetición."""
+        return self._padre_id
+
+    @padre_id.setter
+    def padre_id(self, valor: str | None) -> None:
+        self._padre_id = validar_texto_opcional(valor, "padre_id")
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, Nodo) and self._id == otro._id

@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.28] - 2026-12-12
+
+### Añadido
+
+- **«Repetir pasos por cada…», caja en el lienzo (opción A).** Paso
+  nuevo en Operaciones (menú 48): monta una caja de borde punteado
+  sobre el propio lienzo con los pasos de dentro visibles; doble clic
+  o «Abrir caja» la abre dentro del lienzo (Volver o Escape sale),
+  se puede recoger a tarjeta resumen y arrastrarla mueve sus pasos.
+  Cada tabla que entra se declara repartida por la columna (cada
+  cliente, portal u obra recibe solo sus filas) o compartida entera
+  (referencia igual para todos), y se dice a qué paso de dentro llega
+  y de qué paso sale el resultado. La salida es una tabla juntada en
+  orden estable, con la columna de repetición repuesta si la rama la
+  quitó; las filas sin valor forman su grupo visible, nunca
+  desaparecen. Las apartadas de dentro llevan su procedencia (valor y
+  paso) en Trabajo y, tras omitir el aviso, sin rastro en Salida ni
+  Informes. Si un valor no puede completarse, los demás terminan y la
+  caja queda en estado parcial («Completado para X de Y valores»),
+  heredado aguas abajo: nunca un parcial disfrazado de bueno. De
+  momento no se puede repetir dentro de otra repetición. Migración
+  0009 (`nodos.padre_id`, sin tocar datos existentes) y archivo
+  .etlmaster versión 2 solo si el proyecto tiene cajas; sin cajas
+  sigue la versión 1.
+
 ## [0.10.27] - 2026-12-12
 
 ### Añadido

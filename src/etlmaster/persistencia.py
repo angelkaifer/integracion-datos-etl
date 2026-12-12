@@ -223,6 +223,13 @@ tabla_nodos = TablaSql(
     Column("x", Float, nullable=False),
     Column("y", Float, nullable=False),
     Column("orden", Integer, nullable=False),
+    Column(
+        "padre_id",
+        String,
+        ForeignKey("nodos.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    ),
 )
 
 tabla_conexiones = TablaSql(
@@ -554,6 +561,7 @@ def _nodo_de_fila(fila: Any) -> Nodo:
         parametros=json.loads(fila.parametros_json),
         x=fila.x,
         y=fila.y,
+        padre_id=getattr(fila, "padre_id", None),
     )
 
 
@@ -1131,17 +1139,16 @@ class RepositorioSql:
                 delete(tabla_conexiones).where(tabla_conexiones.c.proyecto_id == proyecto_id)
             )
             ids_nuevos = [nodo.id for nodo in nodos]
-            borrado = delete(tabla_nodos).where(tabla_nodos.c.proyecto_id == proyecto_id)
-            if ids_nuevos:
-                borrado = borrado.where(tabla_nodos.c.id.not_in(ids_nuevos))
-            conexion.execute(borrado)
             existentes = {
                 fila.id
                 for fila in conexion.execute(
                     select(tabla_nodos.c.id).where(tabla_nodos.c.proyecto_id == proyecto_id)
                 ).all()
             }
-            for orden, nodo in enumerate(nodos):
+            # Padres antes que hijos al guardar (FK padre_id) y sobrantes
+            # hijos antes que sus cajas al borrar.
+            ordenados = sorted(enumerate(nodos), key=lambda par: par[1].padre_id is not None)
+            for orden, nodo in ordenados:
                 valores = {
                     "id": nodo.id,
                     "proyecto_id": proyecto_id,
@@ -1153,6 +1160,7 @@ class RepositorioSql:
                     "x": float(nodo.x),
                     "y": float(nodo.y),
                     "orden": orden,
+                    "padre_id": nodo.padre_id,
                 }
                 if nodo.id in existentes:
                     conexion.execute(
@@ -1160,6 +1168,16 @@ class RepositorioSql:
                     )
                 else:
                     conexion.execute(insert(tabla_nodos).values(**valores))
+            for solo_hijos in (True, False):
+                borrado = delete(tabla_nodos).where(tabla_nodos.c.proyecto_id == proyecto_id)
+                if ids_nuevos:
+                    borrado = borrado.where(tabla_nodos.c.id.not_in(ids_nuevos))
+                borrado = borrado.where(
+                    tabla_nodos.c.padre_id.is_not(None)
+                    if solo_hijos
+                    else tabla_nodos.c.padre_id.is_(None)
+                )
+                conexion.execute(borrado)
             if conexiones:
                 conexion.execute(
                     insert(tabla_conexiones),
@@ -1538,7 +1556,10 @@ class RepositorioSql:
             ).scalar()
             orden = (maximo or 0) + 1
             for resultado in resultados:
-                if resultado.reutilizado and resultado.estado == "completado":
+                if resultado.reutilizado and resultado.estado in (
+                    "completado",
+                    "parcial",
+                ):
                     # Ya estaba guardado y al día: no se duplica su
                     # almacén; el registro de la ejecución lo cuenta.
                     continue
@@ -1622,7 +1643,7 @@ class RepositorioSql:
         intento_visto: set[str] = set()
         sobran: list[str] = []
         for fila in filas:
-            if fila.estado == "completado":
+            if fila.estado in ("completado", "parcial"):
                 vistas = huellas_vistas.setdefault(fila.nodo_id, [])
                 if fila.huella in vistas or len(vistas) >= 2:
                     sobran.append(fila.id)
@@ -1719,7 +1740,7 @@ class RepositorioSql:
     def resultado_por_huella(
         self, proyecto_id: str, nodo_id: str, huella: str, *, incluir_filas: bool = True
     ) -> ResultadoPaso | None:
-        """Resultado completado guardado de un paso con esa huella exacta.
+        """Resultado guardado (completado o parcial) con esa huella exacta.
 
         Args:
             proyecto_id: id del proyecto.
@@ -1740,7 +1761,7 @@ class RepositorioSql:
                     tabla_resultados_paso.c.proyecto_id == proyecto_id,
                     tabla_resultados_paso.c.nodo_id == nodo_id,
                     tabla_resultados_paso.c.huella == huella,
-                    tabla_resultados_paso.c.estado == "completado",
+                    tabla_resultados_paso.c.estado.in_(("completado", "parcial")),
                 )
                 .order_by(tabla_resultados_paso.c.orden.desc())
                 .limit(1)

@@ -18,6 +18,7 @@ from .nodos import (
     accion_por_id,
     apilar_con_apartadas,
     cambiar_tipo_con_rescate,
+    clave_grupo_repetir,
     ejecutar_accion,
     existe_accion,
     particionar,
@@ -175,25 +176,39 @@ def _entradas_admitidas(nodo: Nodo) -> int:
 
 def _entradas_minimas(nodo: Nodo) -> int:
     """Entradas imprescindibles para que el nodo pueda trabajar."""
+    if nodo.tipo == "repetir":
+        return 1
     if nodo.tipo in ("fuente", "salida"):
         return _entradas_admitidas(nodo)
     return int(accion_por_id(nodo.accion or "")["num_entradas"])
 
 
+def _es_puerto_caja(conexion: Conexion) -> bool:
+    """Conexión de puerto declarado de una caja (entrada_N/salida_caja)."""
+    return conexion.salida.startswith("entrada_") or conexion.salida == "salida_caja"
+
+
 def validar_flujo(nodos: list[Nodo], conexiones: list[Conexion]) -> None:
-    """Comprueba que el flujo del lienzo es coherente.
+    """Comprueba que el flujo del lienzo es coherente, nivel a nivel.
+
+    El lienzo principal y el interior de cada caja «Repetir por cada…»
+    se validan por separado: ninguna conexión cruza la pared de una
+    caja salvo sus puertos declarados (``entrada_N`` hacia un paso de
+    dentro y una única ``salida_caja`` desde un paso de dentro). En
+    esta versión no se puede repetir dentro de otra repetición.
 
     Args:
-        nodos: nodos del lienzo.
+        nodos: nodos del lienzo (principales y de dentro de cajas).
         conexiones: conexiones entre nodos.
 
     Raises:
         ValueError: en lenguaje llano si hay ids repetidos, una acción
             desconocida, una conexión a un nodo que no existe, una
-            autoconexión, un ciclo, más entradas de las que admite la acción,
-            dos conexiones al mismo puerto, una salida con más de una entrada
-            o con el nombre vacío o repetido entre salidas, o un nodo fuente
-            sin fuente.
+            autoconexión, un ciclo, más entradas de las que admite la
+            acción, dos conexiones al mismo puerto, una salida con más
+            de una entrada o con el nombre vacío o repetido entre
+            salidas, un nodo fuente sin fuente, una caja dentro de otra
+            o una conexión que cruza la pared de una caja.
     """
     por_id: dict[str, Nodo] = {}
     for nodo in nodos:
@@ -208,12 +223,34 @@ def validar_flujo(nodos: list[Nodo], conexiones: list[Conexion]) -> None:
 
     nombres_salida: dict[str, str] = {}
     for nodo in nodos:
-        if nodo.tipo == "accion":
+        if nodo.padre_id is not None:
+            padre = por_id.get(nodo.padre_id)
+            if padre is None or padre.tipo != "repetir":
+                raise ValueError(
+                    f"El paso «{nodo.nombre}» dice estar dentro de una caja "
+                    "que ya no existe. Sácalo de la caja o vuelve a crearla."
+                )
+            if nodo.tipo == "repetir":
+                raise ValueError(
+                    "De momento no se puede repetir dentro de otra "
+                    "repetición: saca la caja interior al lienzo principal."
+                )
+            if nodo.tipo != "accion":
+                raise ValueError(
+                    f"Dentro de «{padre.nombre}» solo puede haber pasos: "
+                    f"«{nodo.nombre}» es una fuente o una salida y va fuera, "
+                    "en el lienzo principal."
+                )
+        if nodo.tipo in ("accion", "repetir"):
             if not nodo.accion or not existe_accion(nodo.accion):
                 raise ValueError(
                     f"El nodo «{nodo.nombre}» tiene una acción que no existe "
                     f"en el menú: «{nodo.accion}»."
                 )
+            if nodo.tipo == "repetir" and nodo.accion != "repetir_por_cada":
+                raise ValueError(f"La caja «{nodo.nombre}» no es una repetición válida.")
+            if nodo.tipo == "accion" and nodo.accion == "repetir_por_cada":
+                raise ValueError(f"«{nodo.nombre}» es una caja de repetición, no un paso suelto.")
             if nodo.fuente_id is not None:
                 raise ValueError(
                     f"El nodo de acción «{nodo.nombre}» no puede ser también una fuente."
@@ -236,8 +273,9 @@ def validar_flujo(nodos: list[Nodo], conexiones: list[Conexion]) -> None:
                 )
             nombres_salida[clave] = nodo.id
 
-    puertos_ocupados: set[tuple[str, int]] = set()
+    puertos_ocupados: set[tuple[str, int, bool]] = set()
     entradas_por_nodo: dict[str, int] = {}
+    salidas_caja: dict[str, int] = {}
     for conexion in conexiones:
         if conexion.origen_id not in por_id:
             raise ValueError("Una conexión sale de un nodo que ya no existe.")
@@ -246,9 +284,37 @@ def validar_flujo(nodos: list[Nodo], conexiones: list[Conexion]) -> None:
         if conexion.origen_id == conexion.destino_id:
             destino = por_id[conexion.destino_id]
             raise ValueError(f"El nodo «{destino.nombre}» no se puede conectar consigo mismo.")
-        puerto = (conexion.destino_id, conexion.puerto)
+        origen = por_id[conexion.origen_id]
+        destino = por_id[conexion.destino_id]
+        if conexion.salida.startswith("entrada_"):
+            if origen.tipo != "repetir" or destino.padre_id != origen.id:
+                raise ValueError(
+                    "Esa conexión de entrada de caja no llega a un paso "
+                    f"de dentro de «{origen.nombre}»."
+                )
+        elif conexion.salida == "salida_caja":
+            if destino.tipo != "repetir" or origen.padre_id != destino.id:
+                raise ValueError(
+                    "La salida de una caja tiene que salir de un paso de "
+                    f"dentro de «{destino.nombre}»."
+                )
+            if conexion.puerto != 0:
+                raise ValueError("La salida de la caja usa siempre su puerto único.")
+            salidas_caja[destino.id] = salidas_caja.get(destino.id, 0) + 1
+            if salidas_caja[destino.id] > 1:
+                raise ValueError(
+                    f"«{destino.nombre}» ya tiene un paso de dentro como "
+                    "salida de la caja: elige uno solo."
+                )
+            continue
+        elif origen.padre_id != destino.padre_id:
+            raise ValueError(
+                f"La conexión de «{origen.nombre}» a «{destino.nombre}» "
+                "cruza la pared de una caja: dentro y fuera solo se "
+                "comunican por las entradas y la salida declaradas de la caja."
+            )
+        puerto = (conexion.destino_id, conexion.puerto, False)
         if puerto in puertos_ocupados:
-            destino = por_id[conexion.destino_id]
             raise ValueError(
                 f"El nodo «{destino.nombre}» ya tiene una conexión en esa "
                 "entrada. Quita la anterior antes de conectar otra."
@@ -267,14 +333,19 @@ def validar_flujo(nodos: list[Nodo], conexiones: list[Conexion]) -> None:
                 f"tiene {recibidas} conexiones de entrada."
             )
         for conexion in conexiones:
-            if conexion.destino_id == nodo.id and conexion.puerto >= max(admitidas, 1):
+            if (
+                conexion.destino_id == nodo.id
+                and conexion.salida != "salida_caja"
+                and conexion.puerto >= max(admitidas, 1)
+            ):
                 if admitidas == 0:
                     raise ValueError(f"El nodo fuente «{nodo.nombre}» no recibe entradas.")
                 raise ValueError(
                     f"El nodo «{nodo.nombre}» no tiene esa entrada: solo admite {admitidas}."
                 )
 
-    _comprobar_sin_ciclos(nodos, conexiones, por_id)
+    # Ciclos por nivel: los puertos de caja no son aristas del grafo.
+    _comprobar_sin_ciclos(nodos, [c for c in conexiones if not _es_puerto_caja(c)], por_id)
 
 
 def _comprobar_sin_ciclos(
@@ -341,6 +412,8 @@ def ancestros(nodo_id: str, conexiones: list[Conexion]) -> set[str]:
     while pendientes:
         actual = pendientes.pop()
         for conexion in conexiones:
+            if _es_puerto_caja(conexion):
+                continue
             if conexion.destino_id == actual and conexion.origen_id not in necesarios:
                 necesarios.add(conexion.origen_id)
                 pendientes.append(conexion.origen_id)
@@ -364,6 +437,8 @@ def descendientes(nodo_id: str, conexiones: list[Conexion]) -> set[str]:
     while pendientes:
         actual = pendientes.pop()
         for conexion in conexiones:
+            if _es_puerto_caja(conexion):
+                continue
             if conexion.origen_id == actual and conexion.destino_id not in necesarios:
                 necesarios.add(conexion.destino_id)
                 pendientes.append(conexion.destino_id)
@@ -380,6 +455,364 @@ def _tabla_de_salida(resultado: ResultadoNodo, salida: str) -> Tabla:
     )
 
 
+def _clonar_nodo(nodo: Nodo, padre_id: str | None) -> Nodo:
+    """Copia de un nodo para ejecutar el interior de una caja."""
+    return Nodo(
+        nodo.id,
+        nodo.proyecto_id,
+        nodo.tipo,
+        nodo.accion,
+        nodo.fuente_id,
+        nodo.nombre,
+        dict(nodo.parametros),
+        nodo.x,
+        nodo.y,
+        padre_id=padre_id,
+    )
+
+
+def _ejecutar_caja(
+    caja: Nodo,
+    entradas: list[Tabla],
+    puertos_entrada: list[int],
+    nodos: list[Nodo],
+    conexiones: list[Conexion],
+    *,
+    errores_previos: int,
+    debe_detener: Callable[[], bool] | None,
+) -> ResultadoNodo:
+    """Ejecuta los pasos de dentro una vez por cada valor y junta.
+
+    Args:
+        caja: nodo ``repetir`` con ``columna`` y declaración de entradas
+            en sus parámetros.
+        entradas: tablas que llegan a la caja, en orden de puerto.
+        puertos_entrada: puerto externo de cada tabla de ``entradas``.
+        nodos: todos los nodos del flujo (para localizar los de dentro).
+        conexiones: todas las conexiones (puertos e internas).
+        errores_previos: apartadas anteriores a la caja.
+        debe_detener: se consulta entre valores, nunca a mitad de uno.
+
+    Returns:
+        Tabla juntada en orden estable (valores por primera aparición,
+        filas en su orden dentro de cada valor), apartadas de dentro
+        con su procedencia (valor y paso) y estado ``completado``,
+        ``parcial`` si algún valor no pudo completarse y los demás sí,
+        o ``error`` si no se completó ninguno o la caja no está
+        configurada. Nunca un parcial disfrazado de bueno.
+    """
+    parametros = caja.parametros
+    columna = str(parametros.get("columna") or "").strip()
+    filas_entrada = sum(len(entrada.filas) for entrada in entradas)
+
+    def fallo(motivo: str) -> ResultadoNodo:
+        return ResultadoNodo(
+            Tabla(),
+            (),
+            (motivo,),
+            0,
+            caja.id,
+            errores_previos,
+            estado="error",
+            motivo=motivo,
+            filas_entrada=filas_entrada,
+        )
+
+    if not columna:
+        return fallo(
+            f"«{caja.nombre}» todavía no puede trabajar: elige la columna "
+            "por la que repetir (cliente, portal, obra…)."
+        )
+    hijos = [nodo for nodo in nodos if nodo.padre_id == caja.id]
+    if not hijos:
+        return fallo(
+            f"«{caja.nombre}» todavía no puede trabajar: abre la caja y "
+            "pon dentro los pasos que se repiten."
+        )
+    salida_desde = next(
+        (
+            conexion.origen_id
+            for conexion in conexiones
+            if conexion.destino_id == caja.id and conexion.salida == "salida_caja"
+        ),
+        None,
+    )
+    if salida_desde is None:
+        return fallo(
+            f"«{caja.nombre}» todavía no puede trabajar: elige de qué paso "
+            "de dentro sale el resultado de la caja."
+        )
+    puertos_internos: dict[int, list[Conexion]] = {}
+    for conexion in conexiones:
+        if conexion.origen_id == caja.id and conexion.salida.startswith("entrada_"):
+            puertos_internos.setdefault(int(conexion.salida.split("_")[1]), []).append(conexion)
+    declaradas = parametros.get("entradas")
+    if not isinstance(declaradas, list):
+        declaradas = []
+
+    def declaracion(puerto: int) -> dict:
+        if puerto < len(declaradas) and isinstance(declaradas[puerto], dict):
+            return declaradas[puerto]
+        return {}
+
+    # Reparto: una sola regla de clave, la de conciliar por grupo. Las
+    # filas sin valor forman su grupo visible, nunca desaparecen.
+    orden_valores: list[tuple[str, object]] = []
+    etiquetas: dict[tuple[str, object], str] = {}
+    crudos: dict[tuple[str, object], object] = {}
+    repartos: dict[int, dict[tuple[str, object], list[dict]]] = {}
+    hay_repartida = False
+    for tabla, puerto in zip(entradas, puertos_entrada, strict=True):
+        decl = declaracion(puerto)
+        if decl.get("modo") == "compartida":
+            continue
+        hay_repartida = True
+        columna_tabla = str(decl.get("columna") or columna)
+        if columna_tabla not in {c.nombre for c in tabla.columnas}:
+            return fallo(
+                f"«{caja.nombre}» todavía no puede trabajar: la tabla que "
+                f"entra por la entrada {puerto + 1} no tiene la columna "
+                f"«{columna_tabla}» por la que repartir."
+            )
+        reparto: dict[tuple[str, object], list[dict]] = {}
+        for fila in tabla.filas:
+            clave = clave_grupo_repetir(fila.get(columna_tabla))
+            if clave not in etiquetas:
+                orden_valores.append(clave)
+                crudo = fila.get(columna_tabla)
+                crudos[clave] = crudo
+                etiquetas[clave] = f"(sin {columna})" if clave[0] == "sin_valor" else str(crudo)
+            reparto.setdefault(clave, []).append(fila)
+        repartos[puerto] = reparto
+    if not hay_repartida:
+        return fallo(
+            f"«{caja.nombre}» todavía no puede trabajar: al menos una "
+            "tabla tiene que entrar repartida por la columna; si todas "
+            "son compartidas no hay valores por los que repetir."
+        )
+    for puerto in puertos_entrada:
+        if puerto not in puertos_internos:
+            return fallo(
+                f"«{caja.nombre}» todavía no puede trabajar: la tabla de "
+                f"la entrada {puerto + 1} no llega a ningún paso de dentro. "
+                "Abre la caja y di a qué paso llega."
+            )
+    for puerto in puertos_internos:
+        if puerto not in puertos_entrada:
+            return fallo(
+                f"«{caja.nombre}» todavía no puede trabajar: dentro se "
+                f"espera una tabla por la entrada {puerto + 1} y fuera no "
+                "hay ninguna conectada a la caja por ahí."
+            )
+
+    internas = [
+        conexion
+        for conexion in conexiones
+        if conexion.origen_id in {hijo.id for hijo in hijos}
+        and conexion.destino_id in {hijo.id for hijo in hijos}
+    ]
+    # Apartadas terminales: las que otro paso de dentro no consume ya
+    # (rescate de «Cambiar el tipo», apilar o rama de error), para no
+    # contar dos veces ni contar las rescatadas.
+    por_id_hijo = {hijo.id: hijo for hijo in hijos}
+    consumen_error: set[str] = set()
+    for conexion in internas:
+        destino = por_id_hijo[conexion.destino_id]
+        if conexion.salida == "error" or destino.accion in ("cambiar_tipo", "apilar"):
+            consumen_error.add(conexion.origen_id)
+
+    tipo_columna = next(
+        (
+            c.tipo
+            for tabla, puerto in zip(entradas, puertos_entrada, strict=True)
+            if declaracion(puerto).get("modo") != "compartida"
+            for c in tabla.columnas
+            if c.nombre == str(declaracion(puerto).get("columna") or columna)
+        ),
+        "texto",
+    )
+
+    valores = orden_valores or [("sin_valores", None)]
+    juntadas: list[dict] = []
+    columnas_junta: tuple[Columna, ...] | None = None
+    apartadas: list[FilaError] = []
+    apartadas_por_valor: dict[str, int] = {}
+    avisos: list[str] = []
+    fallidos: list[tuple[str, str]] = []
+    completados = 0
+    descartadas = 0
+    detenido = False
+    for clave in valores:
+        etiqueta = etiquetas.get(clave, "(sin valores)")
+        if debe_detener is not None and debe_detener():
+            detenido = True
+            fallidos.append((etiqueta, "ejecución detenida"))
+            continue
+        nodos_dentro: list[Nodo] = [_clonar_nodo(hijo, None) for hijo in hijos]
+        conexiones_dentro: list[Conexion] = list(internas)
+        directas: dict[str, Tabla] = {}
+        for tabla, puerto in zip(entradas, puertos_entrada, strict=True):
+            decl = declaracion(puerto)
+            if decl.get("modo") == "compartida":
+                subtabla = tabla
+            else:
+                subtabla = Tabla(tabla.columnas, repartos.get(puerto, {}).get(clave, []))
+            for conexion in puertos_internos.get(puerto, []):
+                id_entrada = f"__entrada_{caja.id}_{puerto}_{conexion.destino_id}_{conexion.puerto}"
+                nodos_dentro.append(
+                    Nodo(
+                        id_entrada,
+                        caja.proyecto_id,
+                        "fuente",
+                        None,
+                        id_entrada,
+                        f"Entrada {puerto + 1} de la caja",
+                        {},
+                        0,
+                        0,
+                    )
+                )
+                conexiones_dentro.append(
+                    Conexion(
+                        f"__conexion_{id_entrada}",
+                        caja.proyecto_id,
+                        id_entrada,
+                        conexion.destino_id,
+                        "correcta",
+                        conexion.puerto,
+                    )
+                )
+                directas[id_entrada] = subtabla
+        resultados = ejecutar_flujo(
+            nodos_dentro,
+            conexiones_dentro,
+            {},
+            _directas=directas,
+        )
+        # Apartadas de dentro con procedencia, también si el valor falla.
+        for hijo in hijos:
+            resultado_hijo = resultados.get(hijo.id)
+            if (
+                resultado_hijo is None
+                or hijo.id in consumen_error
+                or not resultado_hijo.filas_error
+            ):
+                continue
+            for error in resultado_hijo.filas_error:
+                fila = dict(error.fila)
+                if columna not in fila:
+                    fila[columna] = crudos.get(clave)
+                apartadas.append(
+                    FilaError(
+                        fila,
+                        error.columnas_malas,
+                        f"{etiqueta} · paso «{hijo.nombre}»: {error.motivo}",
+                    )
+                )
+                apartadas_por_valor[etiqueta] = apartadas_por_valor.get(etiqueta, 0) + 1
+        resultado_salida = resultados.get(salida_desde)
+        if resultado_salida is None or resultado_salida.estado not in (
+            "completado",
+            "parcial",
+        ):
+            motivo = (
+                resultado_salida.motivo
+                if resultado_salida is not None and resultado_salida.motivo
+                else "no se completó"
+            )
+            fallidos.append((etiqueta, motivo))
+            continue
+        tabla_valor = resultado_salida.tabla
+        columnas_valor = list(tabla_valor.columnas)
+        filas_valor = [dict(fila) for fila in tabla_valor.filas]
+        if columna not in {c.nombre for c in columnas_valor}:
+            # La rama quitó la columna de repetición: se repone, es la
+            # identidad de cada fila juntada.
+            columnas_valor.insert(0, Columna(columna, tipo_columna))
+            for fila in filas_valor:
+                fila[columna] = crudos.get(clave)
+        elif crudos.get(clave) is not None:
+            # La rama la dejó vacía en alguna fila (p. ej. solo-banco al
+            # conciliar): la identidad del valor manda.
+            for fila in filas_valor:
+                if fila.get(columna) is None or fila.get(columna) == "":
+                    fila[columna] = crudos.get(clave)
+        if columnas_junta is None:
+            columnas_junta = tuple(columnas_valor)
+        elif [(c.nombre, c.tipo) for c in columnas_valor] != [
+            (c.nombre, c.tipo) for c in columnas_junta
+        ]:
+            return fallo(
+                f"«{caja.nombre}» no puede juntar los resultados: para "
+                f"«{etiqueta}» salen las columnas "
+                f"{', '.join(c.nombre for c in columnas_valor)} y para los "
+                f"anteriores {', '.join(c.nombre for c in columnas_junta)}. "
+                "Todos los valores tienen que producir las mismas columnas "
+                "y tipos; no se junta a medias."
+            )
+        juntadas.extend(filas_valor)
+        descartadas += resultado_salida.descartadas
+        completados += 1
+
+    total_valores = len(orden_valores)
+    if len(orden_valores) > 500:
+        avisos.append(
+            f"«{columna}» tiene {len(orden_valores)} valores distintos: "
+            "los pasos de dentro se han hecho una vez por cada uno. Si "
+            "querías repetir por algo con menos valores (cliente, "
+            "portal, obra), revisa la columna elegida."
+        )
+    if apartadas:
+        detalle = ", ".join(
+            f"{etiqueta} ({numero})" for etiqueta, numero in list(apartadas_por_valor.items())[:6]
+        )
+        if len(apartadas_por_valor) > 6:
+            detalle += f" y {len(apartadas_por_valor) - 6} valores más"
+        avisos.append(f"{len(apartadas)} fila(s) apartadas dentro de la caja: {detalle}.")
+    if not orden_valores:
+        avisos.append(
+            f"Sin filas que repartir por «{columna}»: la caja sale vacía "
+            "con las columnas que producirían sus pasos."
+        )
+    if completados == 0:
+        motivos = "; ".join(f"«{etiqueta}»: {motivo}" for etiqueta, motivo in fallidos[:4])
+        return fallo(
+            f"«{caja.nombre}» no se ha completado para ningún valor de «{columna}». {motivos}"
+        )
+    if fallidos:
+        detalle_fallos = "; ".join(f"«{etiqueta}»: {motivo}" for etiqueta, motivo in fallidos[:4])
+        if len(fallidos) > 4:
+            detalle_fallos += f"; y {len(fallidos) - 4} valores más"
+        motivo_parcial = (
+            f"Completado para {completados} de {total_valores} valores de "
+            f"«{columna}»: la tabla juntada lleva solo los completados. "
+            f"No se completó para {detalle_fallos}."
+        )
+        avisos.append(motivo_parcial)
+        estado = "parcial"
+    else:
+        motivo_parcial = ""
+        estado = "completado"
+        if total_valores:
+            avisos.append(
+                f"Repetido por cada valor de «{columna}»: {total_valores} "
+                f"valores, {len(juntadas)} filas juntadas."
+            )
+    if detenido:
+        avisos.append("Ejecución detenida entre valores de la caja.")
+    return ResultadoNodo(
+        Tabla(columnas_junta or (), juntadas),
+        tuple(apartadas),
+        tuple(avisos),
+        descartadas,
+        caja.id,
+        errores_previos,
+        estado=estado,
+        motivo=motivo_parcial,
+        filas_entrada=filas_entrada,
+    )
+
+
 def ejecutar_flujo(
     nodos: list[Nodo],
     conexiones: list[Conexion],
@@ -391,6 +824,7 @@ def ejecutar_flujo(
     al_empezar_paso: Callable[[Nodo, int, int], None] | None = None,
     al_terminar_paso: Callable[[Nodo, ResultadoNodo, int, int], None] | None = None,
     debe_detener: Callable[[], bool] | None = None,
+    _directas: dict[str, Tabla] | None = None,
 ) -> dict[str, ResultadoNodo]:
     """Ejecuta el flujo en orden topológico, con memo por nodo.
 
@@ -433,6 +867,24 @@ def ejecutar_flujo(
     """
     validar_flujo(nodos, conexiones)
     por_id = {nodo.id: nodo for nodo in nodos}
+    # La caja se ejecuta entera: pedir un paso de dentro equivale a
+    # pedir su caja (ejecución parcial dentro de la caja, fuera de v1).
+    if hasta_nodo_id is not None and hasta_nodo_id in por_id:
+        hasta_nodo_id = por_id[hasta_nodo_id].padre_id or hasta_nodo_id
+    if solo_nodos is not None:
+        solo_nodos = {
+            (por_id[nodo_id].padre_id or nodo_id) if nodo_id in por_id else nodo_id
+            for nodo_id in solo_nodos
+        }
+    principales = [nodo for nodo in nodos if nodo.padre_id is None]
+    ids_principales = {nodo.id for nodo in principales}
+    conexiones_principales = [
+        conexion
+        for conexion in conexiones
+        if conexion.origen_id in ids_principales
+        and conexion.destino_id in ids_principales
+        and not _es_puerto_caja(conexion)
+    ]
     if hasta_nodo_id is not None and solo_nodos is not None:
         raise ValueError(
             "Elige un solo alcance: ejecutar hasta un paso o un conjunto "
@@ -441,18 +893,22 @@ def ejecutar_flujo(
     if hasta_nodo_id is not None:
         if hasta_nodo_id not in por_id:
             raise ValueError("Ese nodo ya no existe en el lienzo.")
-        necesarios = ancestros(hasta_nodo_id, conexiones)
+        necesarios = ancestros(hasta_nodo_id, conexiones_principales)
     elif solo_nodos is not None:
-        if not solo_nodos <= set(por_id):
+        if not solo_nodos <= {nodo.id for nodo in principales}:
             raise ValueError("Ese nodo ya no existe en el lienzo.")
         necesarios = set(solo_nodos)
     else:
-        necesarios = set(por_id)
+        necesarios = {nodo.id for nodo in principales}
     entradas_de: dict[str, dict[int, Conexion]] = {}
-    for conexion in conexiones:
+    for conexion in conexiones_principales:
         entradas_de.setdefault(conexion.destino_id, {})[conexion.puerto] = conexion
     reutilizables = reutilizables or {}
-    orden = [nodo for nodo in _orden_topologico(nodos, conexiones) if nodo.id in necesarios]
+    orden = [
+        nodo
+        for nodo in _orden_topologico(principales, conexiones_principales)
+        if nodo.id in necesarios
+    ]
     total = len(orden)
     # Las entradas desde fuera del alcance (ejecución «desde») se toman
     # del resultado guardado vigente que trae reutilizables; esos nodos
@@ -492,7 +948,10 @@ def ejecutar_flujo(
                 guardado.descartadas,
                 nodo.id,
                 guardado.errores_previos,
-                estado="completado",
+                estado=guardado.estado
+                if guardado.estado in ("completado", "parcial")
+                else "completado",
+                motivo=guardado.motivo,
                 filas_entrada=guardado.filas_entrada,
                 duracion_ms=0,
                 reutilizado=True,
@@ -504,6 +963,23 @@ def ejecutar_flujo(
                 al_terminar_paso(nodo, resultado, indice, total)
             continue
         if nodo.tipo == "fuente":
+            if _directas is not None and nodo.id in _directas:
+                # Entrada interna de caja: la tabla ya viene juzgada por
+                # el nivel principal; dentro se trabaja tal cual llega.
+                tabla_directa = _directas[nodo.id]
+                resultado = ResultadoNodo(
+                    tabla_directa,
+                    (),
+                    (),
+                    0,
+                    nodo.id,
+                    filas_entrada=len(tabla_directa.filas),
+                    duracion_ms=int((time.perf_counter() - inicio) * 1000),
+                )
+                resultados[nodo.id] = resultado
+                if al_terminar_paso is not None:
+                    al_terminar_paso(nodo, resultado, indice, total)
+                continue
             tabla = tablas_fuente.get(nodo.fuente_id or "")
             if tabla is None:
                 resultado = ResultadoNodo(
@@ -562,7 +1038,8 @@ def ejecutar_flujo(
             por_id[conexiones_entrada[puerto].origen_id]
             for puerto in puertos
             if conexiones_entrada[puerto].origen_id in resultados
-            and resultados[conexiones_entrada[puerto].origen_id].estado != "completado"
+            and resultados[conexiones_entrada[puerto].origen_id].estado
+            not in ("completado", "parcial")
         ]
         if sin_resultado or fallidos:
             if sin_resultado:
@@ -600,6 +1077,10 @@ def ejecutar_flujo(
                     previo.descartadas,
                     nodo.id,
                     previo.errores_previos,
+                    estado=previo.estado
+                    if previo.estado in ("completado", "parcial")
+                    else "completado",
+                    motivo=previo.motivo,
                     filas_entrada=filas_entrada,
                     duracion_ms=int((time.perf_counter() - inicio) * 1000),
                 )
@@ -614,6 +1095,29 @@ def ejecutar_flujo(
                     filas_entrada=filas_entrada,
                     duracion_ms=int((time.perf_counter() - inicio) * 1000),
                 )
+            resultados[nodo.id] = resultado
+            if al_terminar_paso is not None:
+                al_terminar_paso(nodo, resultado, indice, total)
+            continue
+
+        if nodo.tipo == "repetir":
+            errores_previos_caja = 0
+            for puerto in puertos:
+                conexion = conexiones_entrada[puerto]
+                previo = resultados[conexion.origen_id]
+                errores_previos_caja += previo.errores_previos
+                if conexion.salida == "correcta":
+                    errores_previos_caja += len(previo.filas_error)
+            resultado = _ejecutar_caja(
+                nodo,
+                entradas,
+                puertos,
+                nodos,
+                conexiones,
+                errores_previos=errores_previos_caja,
+                debe_detener=debe_detener,
+            )
+            resultado._duracion_ms = int((time.perf_counter() - inicio) * 1000)
             resultados[nodo.id] = resultado
             if al_terminar_paso is not None:
                 al_terminar_paso(nodo, resultado, indice, total)
@@ -720,6 +1224,20 @@ def ejecutar_flujo(
             filas_entrada=filas_entrada,
             duracion_ms=int((time.perf_counter() - inicio) * 1000),
         )
+        parciales_previos = [
+            resultados[conexiones_entrada[puerto].origen_id]
+            for puerto in puertos
+            if resultados[conexiones_entrada[puerto].origen_id].estado == "parcial"
+        ]
+        if parciales_previos:
+            # Aguas abajo de una caja parcial el resultado también es
+            # parcial: nunca se disfraza de completo.
+            resultado._estado = "parcial"
+            resultado._motivo = parciales_previos[0].motivo
+            resultado._avisos = tuple(resultado.avisos) + (
+                "Resultado parcial: viene de una repetición que no se "
+                "completó para todos los valores.",
+            )
         resultados[nodo.id] = resultado
         if al_terminar_paso is not None:
             al_terminar_paso(nodo, resultado, indice, total)

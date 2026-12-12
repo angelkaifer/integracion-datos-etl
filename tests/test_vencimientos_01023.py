@@ -142,6 +142,6 @@ def test_catalogo_menu_y_buscador():
     assert accion["grupo"] == "Operaciones"
     assert "caducidad" in accion["sinonimos"]
     menu = catalogo_menu()
-    assert sum(len(g["acciones"]) for g in menu) == 47
+    assert sum(len(g["acciones"]) for g in menu) == 48
     operaciones = next(g for g in menu if g["grupo"] == "Operaciones")
-    assert len(operaciones["acciones"]) == 26
+    assert len(operaciones["acciones"]) == 27

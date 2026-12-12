@@ -198,6 +198,7 @@ def _firma_flujo(nodos: list, conexiones: list) -> str:
             nodo.tipo,
             nodo.accion or "",
             nodo.fuente_id or "",
+            nodo.padre_id or "",
             json.dumps(dict(nodo.parametros), sort_keys=True, ensure_ascii=False, default=str),
         )
         for nodo in nodos
@@ -496,6 +497,7 @@ def _estado_datos(
         "sin_ejecutar": "○ Sin ejecutar todavía",
         "error": "✕ Error en la última ejecución",
         "ejecutando": "◐ Ejecutando…",
+        "parcial": "◐ Parcial: no se completó para todos los valores",
         "informe_roto": "✕ Informe roto",
         "error_calculo": "✕ No se ha calculado",
     }
@@ -1055,7 +1057,7 @@ class Servicio:
         completados: dict[str, ResultadoPaso] = {}
         intentos: dict[str, ResultadoPaso] = {}
         for resultado in resultados:
-            if resultado.estado == "completado":
+            if resultado.estado in ("completado", "parcial"):
                 completados.setdefault(resultado.nodo_id, resultado)
             else:
                 intentos.setdefault(resultado.nodo_id, resultado)
@@ -1093,7 +1095,7 @@ class Servicio:
             huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
         por_huella: dict[tuple[str, str], ResultadoPaso] = {}
         for resultado in resultados:
-            if resultado.estado == "completado":
+            if resultado.estado in ("completado", "parcial"):
                 por_huella.setdefault((resultado.nodo_id, resultado.huella), resultado)
         for nodo in nodos:
             vigente = por_huella.get((nodo.id, huellas[nodo.id][1]))
@@ -1152,7 +1154,18 @@ class Servicio:
             if nodo.id in nodos_en_curso:
                 estado = _estado_datos("ejecutando")
             elif guardado is not None and guardado.huella == huella:
-                estado = _estado_datos("actual", ejecutado_en=guardado.creado_en)
+                if guardado.estado == "parcial":
+                    motivo_parcial = next(
+                        (aviso for aviso in guardado.avisos if aviso.startswith("Completado para")),
+                        "La repetición no se completó para todos los valores.",
+                    )
+                    estado = _estado_datos(
+                        "parcial",
+                        ejecutado_en=guardado.creado_en,
+                        motivo=motivo_parcial,
+                    )
+                else:
+                    estado = _estado_datos("actual", ejecutado_en=guardado.creado_en)
             elif (
                 intento is not None
                 and intento.huella == huella
@@ -1195,6 +1208,18 @@ class Servicio:
             else:
                 estado = _estado_datos("sin_ejecutar")
             vigencia[nodo.id] = {**estado, **base}
+        # Los pasos de dentro no guardan resultado propio: su vigencia
+        # es la de su caja, sin fingir filas propias.
+        for nodo in nodos:
+            if nodo.padre_id is not None and nodo.padre_id in vigencia:
+                de_caja = vigencia[nodo.padre_id]
+                vigencia[nodo.id] = {
+                    **de_caja,
+                    "filas_entrada": None,
+                    "filas_salida": None,
+                    "filas_error": None,
+                    "completo": None,
+                }
         return vigencia
 
     def _ultima_ejecucion_dict(self, proyecto_id: str) -> dict | None:
@@ -1345,6 +1370,10 @@ class Servicio:
         objetivo = next((nodo for nodo in nodos if nodo.id == objetivo_id), None)
         if objetivo is None:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
+        if objetivo.padre_id is not None:
+            # Dentro de una caja no hay ejecución parcial en esta
+            # versión: el alcance es la caja entera.
+            objetivo = next(nodo for nodo in nodos if nodo.id == objetivo.padre_id)
         tipo = "hasta" if hasta_nodo_id is not None else "desde"
         alcance = {
             "tipo": tipo,
@@ -1395,12 +1424,15 @@ class Servicio:
                 está ejecutada y al día con resultado completo.
         """
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        por_id = {nodo.id: nodo for nodo in nodos}
         alcance, solo_nodos = self._alcance_ejecucion(
             nodos, conexiones, hasta_nodo_id, desde_nodo_id
         )
         huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
-        en_alcance = solo_nodos if solo_nodos is not None else set(por_id)
+        en_alcance = (
+            solo_nodos
+            if solo_nodos is not None
+            else {nodo.id for nodo in nodos if nodo.padre_id is None}
+        )
         # Reutilizar pasos vigentes con resultado completo guardado.
         # Primero solo metadatos (0.9.8): las filas de un reutilizable
         # solo se leen si un paso que sí se va a ejecutar las necesita
@@ -1418,6 +1450,8 @@ class Servicio:
         ejecutaran = en_alcance - set(guardados)
         necesitan_filas: set[str] = set()
         for conexion in conexiones:
+            if conexion.salida.startswith("entrada_") or conexion.salida == "salida_caja":
+                continue
             if conexion.destino_id in ejecutaran and conexion.origen_id in guardados:
                 necesitan_filas.add(conexion.origen_id)
         reutilizables: dict[str, ResultadoNodo] = {}
@@ -1433,6 +1467,8 @@ class Servicio:
             # Entradas directas desde fuera del alcance: sin su resultado
             # guardado vigente y entero no hay datos honestos que usar.
             for conexion in conexiones:
+                if conexion.salida.startswith("entrada_") or conexion.salida == "salida_caja":
+                    continue
                 if conexion.destino_id not in en_alcance or conexion.origen_id in en_alcance:
                     continue
                 if conexion.origen_id in reutilizables:
@@ -1460,7 +1496,7 @@ class Servicio:
             estimado = sum(
                 resultado.bytes_guardados
                 for resultado in self.repo.listar_resultados_paso(proyecto_id)
-                if resultado.estado == "completado"
+                if resultado.estado in ("completado", "parcial")
             )
             if libre < max(16 * 1024 * 1024, estimado):
                 aviso_espacio = (
@@ -1680,8 +1716,12 @@ class Servicio:
         alcance = plan["alcance"]
         solo_nodos = plan["solo_nodos"]
         reutilizables = plan["reutilizables"]
-        nodos_alcance = [nodo for nodo in nodos if solo_nodos is None or nodo.id in solo_nodos]
-        hay_fuera = len(nodos_alcance) < len(nodos)
+        nodos_alcance = [
+            nodo
+            for nodo in nodos
+            if nodo.padre_id is None and (solo_nodos is None or nodo.id in solo_nodos)
+        ]
+        hay_fuera = len(nodos_alcance) < len([nodo for nodo in nodos if nodo.padre_id is None])
         salidas = self.repo.listar_salidas(proyecto_id)
         salida_por_nodo = {salida.nodo_id: salida for salida in salidas}
         # Vigencia y conteos guardados de antes, para contar con honestidad
@@ -1752,6 +1792,7 @@ class Servicio:
             for resultado in resultados.values()
         )
         fallos = [n for n in nodos_alcance if resultados[n.id].estado == "error"]
+        parciales = [n for n in nodos_alcance if resultados[n.id].estado == "parcial"]
         omitidos = [n for n in nodos_alcance if resultados[n.id].estado == "omitido"]
         sin_conectar = [n for n in nodos_alcance if resultados[n.id].estado == "sin_conectar"]
         # Salidas completadas en esta pasada y salidas realmente al día
@@ -1762,19 +1803,19 @@ class Servicio:
             salida
             for salida in salidas
             if resultados.get(salida.nodo_id) is not None
-            and resultados[salida.nodo_id].estado == "completado"
+            and resultados[salida.nodo_id].estado in ("completado", "parcial")
         ]
         salidas_ok = [
             salida
             for salida in salidas
             if salida in salidas_completadas
-            or vigencia_previa.get(salida.nodo_id, {}).get("codigo") == "actual"
+            or vigencia_previa.get(salida.nodo_id, {}).get("codigo") in ("actual", "parcial")
         ]
 
         def filas_de(salida: Salida) -> tuple[int, int]:
             """Filas buenas y en error de una salida al día, tras ejecutar."""
             resultado = resultados.get(salida.nodo_id)
-            if resultado is not None and resultado.estado == "completado":
+            if resultado is not None and resultado.estado in ("completado", "parcial"):
                 return resultado.num_filas_salida, resultado.num_filas_error
             guardado = completados_previos.get(salida.nodo_id)
             if guardado is not None:
@@ -1798,7 +1839,7 @@ class Servicio:
                     "Ejecución detenida: los pasos terminados quedaron guardados "
                     "y el resto conserva su resultado anterior."
                 )
-        elif fallos or omitidos or sin_conectar:
+        elif fallos or omitidos or sin_conectar or parciales:
             estado_ejecucion = "completada_con_errores"
             partes = []
             if fallos:
@@ -1813,6 +1854,11 @@ class Servicio:
                 partes.append(
                     f"{len(sin_conectar)} "
                     f"{_plural(len(sin_conectar), 'paso sin conectar', 'pasos sin conectar')}"
+                )
+            if parciales:
+                partes.append(
+                    f"{len(parciales)} "
+                    f"{_plural(len(parciales), 'repetición parcial', 'repeticiones parciales')}"
                 )
             cabecera = (
                 f"Ejecución parcial {alcance['tipo']} «{alcance['nodo_nombre']}» "
@@ -1868,6 +1914,7 @@ class Servicio:
                 "pasos_error": len(fallos),
                 "pasos_omitidos": len(omitidos),
                 "pasos_sin_conectar": len(sin_conectar),
+                "pasos_parciales": len(parciales),
                 "alcance": alcance,
             },
             registro=tuple(registro),
@@ -1932,6 +1979,11 @@ class Servicio:
             return f"○ «{nodo.nombre}» sin conectar: no se ejecutó."
         if resultado.estado == "omitido":
             return f"○ {resultado.motivo or f'«{nodo.nombre}» no se ejecutó.'}"
+        if resultado.estado == "parcial":
+            return (
+                f"◐ «{nodo.nombre}» parcial — salieron "
+                f"{resultado.num_filas_salida}. {resultado.motivo}"
+            )
         salieron = resultado.num_filas_salida
         errores = resultado.num_filas_error
         texto = f"✓ «{nodo.nombre}» — entraron {resultado.filas_entrada}, salieron {salieron}"
@@ -1975,7 +2027,7 @@ class Servicio:
         preparados: dict[str, dict] = {}
         for nodo in nodos:
             resultado = resultados[nodo.id]
-            if resultado.reutilizado and resultado.estado == "completado":
+            if resultado.reutilizado and resultado.estado in ("completado", "parcial"):
                 # Ya está guardado y al día: ni copiar ni serializar sus
                 # filas otra vez (0.9.8); guardar_ejecucion lo salta.
                 preparados[nodo.id] = {
@@ -2007,7 +2059,10 @@ class Servicio:
         # Presupuesto por paso (las salidas van enteras siempre).
         for nodo in nodos:
             datos = preparados[nodo.id]
-            if nodo.tipo == "salida" or datos["resultado"].estado != "completado":
+            if nodo.tipo == "salida" or datos["resultado"].estado not in (
+                "completado",
+                "parcial",
+            ):
                 continue
             total_filas = len(datos["filas"]) + len(datos["filas_error"])
             if total_filas > MAX_FILAS_PASO_COMPLETO or datos["bytes"] > MAX_BYTES_PASO_COMPLETO:
@@ -2019,7 +2074,7 @@ class Servicio:
         gastado = 0
         for nodo in orden_presupuesto:
             datos = preparados[nodo.id]
-            if datos["resultado"].estado != "completado":
+            if datos["resultado"].estado not in ("completado", "parcial"):
                 continue
             if nodo.tipo != "salida" and gastado + datos["bytes"] > MAX_BYTES_PROYECTO:
                 datos["completo"] = False
@@ -2029,13 +2084,16 @@ class Servicio:
         for nodo in nodos:
             datos = preparados[nodo.id]
             resultado = datos["resultado"]
-            completo = datos["completo"] and resultado.estado == "completado"
+            completo = datos["completo"] and resultado.estado in (
+                "completado",
+                "parcial",
+            )
             filas_guardadas = datos["filas"] if completo else datos["filas"][:FILAS_MUESTRA_ALMACEN]
             errores_guardados = (
                 datos["filas_error"] if completo else datos["filas_error"][:FILAS_MUESTRA_ALMACEN]
             )
             avisos = list(resultado.avisos)
-            if resultado.estado == "completado" and not completo:
+            if resultado.estado in ("completado", "parcial") and not completo:
                 avisos.append(
                     "Este paso es muy grande: se guardan los conteos exactos "
                     f"y una muestra de {FILAS_MUESTRA_ALMACEN} filas. La "
@@ -2115,7 +2173,13 @@ class Servicio:
             guardado.descartadas,
             guardado.nodo_id,
             guardado.errores_previos,
-            estado="completado",
+            estado=guardado.estado
+            if guardado.estado in ("completado", "parcial")
+            else "completado",
+            motivo=next(
+                (aviso for aviso in guardado.avisos if aviso.startswith("Completado para")),
+                "",
+            ),
             filas_entrada=guardado.filas_entrada,
             duracion_ms=guardado.duracion_ms,
             reutilizado=True,
@@ -2167,6 +2231,13 @@ class Servicio:
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if vigencia["codigo"] == "actual" and guardado is not None:
             return guardado
+        if vigencia["codigo"] == "parcial":
+            raise ValueError(
+                f"La salida «{salida.nombre}» está parcial "
+                f"({vigencia.get('motivo') or 'no se completó para todos los valores'}): "
+                "no se guarda en la base de datos un resultado a medias. "
+                "Corrige el valor que falla en «3 · Trabajo» y vuelve a ejecutar."
+            )
         if vigencia["codigo"] == "sin_ejecutar":
             raise ValueError(
                 f"La salida «{salida.nombre}» todavía no tiene resultado: "
@@ -2512,14 +2583,12 @@ class Servicio:
                         self.repo.filas_de_carga(carga.id),
                     )
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        mapa_nodos: dict[str, str] = {}
+        mapa_nodos = {nodo.id: _nuevo_id() for nodo in nodos}
         nodos_copia = []
         for nodo in nodos:
-            nuevo_id = _nuevo_id()
-            mapa_nodos[nodo.id] = nuevo_id
             nodos_copia.append(
                 Nodo(
-                    id=nuevo_id,
+                    id=mapa_nodos[nodo.id],
                     proyecto_id=copia.id,
                     tipo=nodo.tipo,
                     accion=nodo.accion,
@@ -2528,6 +2597,7 @@ class Servicio:
                     parametros=dict(nodo.parametros),
                     x=nodo.x,
                     y=nodo.y,
+                    padre_id=mapa_nodos.get(nodo.padre_id) if nodo.padre_id else None,
                 )
             )
         conexiones_copia = [
@@ -2825,6 +2895,7 @@ class Servicio:
                 "parametros": _sin_secretos(dict(nodo.parametros)),
                 "x": nodo.x,
                 "y": nodo.y,
+                "padre_clave": clave_nodo.get(nodo.padre_id) if nodo.padre_id else None,
             }
             for nodo in nodos
         ]
@@ -2868,7 +2939,10 @@ class Servicio:
         ]
         datos = {
             "formato": "etlmaster-proyecto",
-            "version": 1,
+            # Versión 2 solo si hay cajas: sin cajas sigue la 1, que las
+            # versiones anteriores leen tal cual. Con caja, una versión
+            # antigua falla en llano en vez de corromper el proyecto.
+            "version": 2 if any(nodo.tipo == "repetir" for nodo in nodos) else 1,
             "exportado_en": ahora.isoformat(),
             "con_datos": bool(con_datos),
             "proyecto": {"nombre": proyecto.nombre, "descripcion": proyecto.descripcion},
@@ -3069,7 +3143,7 @@ class Servicio:
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
             )
         version = datos.get("version")
-        if version != 1:
+        if version not in (1, 2):
             raise ValueError(
                 "Ese archivo es de otra versión del formato de proyecto y "
                 "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
@@ -3221,7 +3295,7 @@ class Servicio:
                 )
             tipo = crudo.get("tipo")
             accion = crudo.get("accion")
-            if tipo == "accion":
+            if tipo in ("accion", "repetir"):
                 if not existe_accion(accion):
                     raise ValueError(
                         f"Ese archivo trae un paso que esta versión no conoce: "
@@ -3268,6 +3342,21 @@ class Servicio:
                 ) from None
             por_clave_nodo[clave] = nodo
             nodos.append(nodo)
+        # Padre de cada paso de dentro, resuelto con todas las claves.
+        for crudo, nodo in zip(
+            self._lista_de_archivo(datos, "nodos", "los pasos del lienzo"),
+            nodos,
+            strict=False,
+        ):
+            padre_clave = crudo.get("padre_clave") if isinstance(crudo, dict) else None
+            if padre_clave is not None:
+                padre = por_clave_nodo.get(str(padre_clave))
+                if padre is None:
+                    raise ValueError(
+                        "Ese archivo trae un paso dentro de una caja que no "
+                        "viene en el archivo. No se ha importado nada."
+                    )
+                nodo.padre_id = padre.id
         nodos, avisos_migracion = self._migrar_nodos(nodos)
 
         conexiones: list[Conexion] = []
@@ -4525,6 +4614,7 @@ class Servicio:
                 "parametros": dict(dato.parametros),
                 "x": dato.x,
                 "y": dato.y,
+                "padre_id": dato.padre_id,
             }
         if not isinstance(dato, dict):
             raise ValueError("Cada nodo del lienzo debe venir como un objeto con su tipo.")
@@ -4541,6 +4631,7 @@ class Servicio:
             parametros=dict(parametros),
             x=_coordenada(dato.get("x")),
             y=_coordenada(dato.get("y")),
+            padre_id=dato.get("padre_id"),
         )
 
     @staticmethod
@@ -4621,6 +4712,7 @@ class Servicio:
                     parametros=parametros,
                     x=nodo.x,
                     y=nodo.y,
+                    padre_id=nodo.padre_id,
                 )
             convertidos.append(nodo)
         return convertidos, avisos
@@ -4667,6 +4759,7 @@ class Servicio:
                     "parametros": dict(nodo.parametros),
                     "x": nodo.x,
                     "y": nodo.y,
+                    "padre_id": nodo.padre_id,
                     "retirada": self._es_retirada(nodo.accion),
                 }
                 for nodo in nodos
@@ -4748,7 +4841,7 @@ class Servicio:
                 continue
             anterior = salidas_anteriores.get(nodo.id)
             resultado = resultados.get(nodo.id)
-            if resultado is not None and resultado.estado == "completado":
+            if resultado is not None and resultado.estado in ("completado", "parcial"):
                 esquema = tuple(resultado.tabla.columnas)
             elif anterior is not None:
                 esquema = tuple(anterior.esquema)
@@ -4784,7 +4877,10 @@ class Servicio:
         predecesores = [
             por_id[conexion.origen_id].nombre
             for conexion in sorted(conexiones, key=lambda c: c.puerto)
-            if conexion.destino_id == nodo.id and conexion.origen_id in por_id
+            if conexion.destino_id == nodo.id
+            and conexion.origen_id in por_id
+            and not conexion.salida.startswith("entrada_")
+            and conexion.salida != "salida_caja"
         ]
         if len(predecesores) > 1:
             lista = ", ".join(f"«{nombre}»" for nombre in predecesores[:-1])
@@ -4797,6 +4893,14 @@ class Servicio:
             return nodo.nombre, f"Datos en bruto de la fuente «{nodo.nombre}»"
         if nodo.tipo == "salida":
             origen = "Resultado de la salida"
+            if lista:
+                origen += f" · viene de {lista}"
+            return nodo.nombre, origen
+        if nodo.tipo == "repetir":
+            columna = str(nodo.parametros.get("columna") or "").strip()
+            origen = "Pasos repetidos por cada valor"
+            if columna:
+                origen += f" de «{columna}»"
             if lista:
                 origen += f" · viene de {lista}"
             return nodo.nombre, origen
@@ -4875,13 +4979,22 @@ class Servicio:
         nodo = next((n for n in nodos if n.id == nodo_id), None)
         if nodo is None:
             raise ValueError("Ese nodo no existe en el lienzo de este proyecto.")
-        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, nodo_id)
+        # Un paso de dentro de una caja no guarda resultado propio: el
+        # panel enseña el resultado juntado de su caja, dicho en llano.
+        id_efectivo = nodo.padre_id or nodo_id
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, id_efectivo)
         es_muestra = modo == "muestra" or guardado is None
         avisos_extra: list[str] = []
+        if nodo.padre_id is not None:
+            caja = next((n for n in nodos if n.id == nodo.padre_id), None)
+            avisos_extra.append(
+                f"«{nodo.nombre}» vive dentro de «{caja.nombre if caja else 'la caja'}»: "
+                "se enseña el resultado juntado de la caja, valor a valor."
+            )
         if es_muestra:
             resultado = self._ejecutar_muestra(
-                proyecto_id, hasta_nodo_id=nodo_id, tamano_muestra=tamano
-            )[nodo_id]
+                proyecto_id, hasta_nodo_id=id_efectivo, tamano_muestra=tamano
+            )[id_efectivo]
             etiqueta = etiqueta_muestra_preparar(tamano)
             estado = {**_estado_datos("muestra", etiqueta=etiqueta), "tamano_muestra": tamano}
             avisos_extra.append(
@@ -4954,7 +5067,12 @@ class Servicio:
                     resultado.filas_error,
                     accion=nodo.accion,
                     tipo_nodo=nodo.tipo,
-                    es_hoja=not any(c.origen_id == nodo_id for c in conexiones),
+                    es_hoja=not any(
+                        c.origen_id == id_efectivo
+                        and not c.salida.startswith("entrada_")
+                        and c.salida != "salida_caja"
+                        for c in conexiones
+                    ),
                 )
             ),
             "correcciones": (
@@ -5007,17 +5125,21 @@ class Servicio:
             raise ValueError("Los parámetros del paso deben venir como un objeto.")
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         nodos, _avisos = self._migrar_nodos(nodos)
-        por_id = {nodo.id: nodo for nodo in nodos}
         resultados = ejecutar_flujo(
             nodos,
             conexiones,
             self._tablas_fuente(proyecto_id, limite_muestra=tamano),
         )
+        por_id = {nodo.id: nodo for nodo in nodos}
         tablas: list = []
         for entrada_id in entradas or []:
             nodo = por_id.get(str(entrada_id))
             resultado = resultados.get(str(entrada_id))
-            if nodo is None or resultado is None or resultado.estado != "completado":
+            if (
+                nodo is None
+                or resultado is None
+                or resultado.estado not in ("completado", "parcial")
+            ):
                 raise ValueError(
                     "Conecta este paso a una tabla que ya funcione para ver la previa."
                 )
@@ -5351,7 +5473,7 @@ class Servicio:
         salida = self._salida_o_error(proyecto_id, salida_id)
         nodos, conexiones, completados = self._contexto_salida(proyecto_id)
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
-        if guardado is not None and vigencia["codigo"] == "actual":
+        if guardado is not None and vigencia["codigo"] in ("actual", "parcial"):
             exactas, _guardadas = self._conteo_apartadas(
                 salida.nodo_id, nodos, conexiones, completados
             )
