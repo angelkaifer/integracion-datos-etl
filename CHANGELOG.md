@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.33] - 2026-12-12
+
+### Corregido
+
+- **Sin redirecciones entre pestañas.** Crear un proyecto, crear el
+  ejemplo, usar una plantilla, abrir un proyecto o cambiarlo en el
+  selector superior ya no mueve de etapa: la persona se queda donde
+  está, ve la tarjeta activa en Proyectos cuando toca y recibe un
+  botón opcional «Ir a…» solo si quiere moverse. Conectar a una
+  salida se queda en Trabajo con botón opcional a Salida; corregir
+  desde una fuente añade el paso sin salir de Llegada; y «Deshacer»
+  en el aviso de filas que no encajan quita la conexión sin arrastrar
+  a Trabajo. Al elegir una plantilla el modal se cierra en el acto,
+  antes de crear el proyecto, y ningún diálogo sobrevive a un cambio
+  de etapa. Solo navegan los botones que lo dicen («Ir a…», la
+  navegación de etapas, «Enviar a exportar», «Corregir en Trabajo» y
+  el contador de avisos), el arranque que restaura la etapa guardada
+  y la guarda que devuelve a Proyectos si no hay proyecto activo.
+
 ## [0.10.32] - 2026-12-12
 
 ### Corregido

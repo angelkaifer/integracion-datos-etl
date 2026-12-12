@@ -205,6 +205,7 @@ section.etapa.visible{display:block}
 .mensaje.exito{display:block;background:var(--ok-fondo);color:var(--ok)}
 .mensaje.fallo{display:block;background:var(--error-fondo);color:var(--error)}
 .mensaje.aviso-msg{display:block;background:var(--aviso-fondo);color:var(--aviso)}
+.mensaje .boton{margin-left:.65rem;vertical-align:middle}
 .campo{margin:.55rem 0}
 .campo label{display:block;font-weight:600;margin-bottom:.25rem}
 .campo .ayuda{color:var(--tinta-suave);font-size:.88rem;margin-top:.2rem}
@@ -283,7 +284,7 @@ details.seccion-proyectos{margin:1rem 0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
 .puerta form .campo{margin:.6rem 0}
 .puerta .campo input{width:100%;box-sizing:border-box}
-#guia-plantilla ol{margin:.4rem 0;padding-left:1.4rem}
+#guia-plantilla ol,#guia-plantilla-proyectos ol{margin:.4rem 0;padding-left:1.4rem}
 #dialogo-historial{max-width:780px}
 .resumen-revision{margin:.6rem 0;padding-left:1.15rem}
 .resumen-revision li{margin:.25rem 0}
@@ -1038,7 +1039,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <div class="fila-botones"><button type="button" class="boton" id="boton-plantillas">Seleccionar</button></div>
         </div>
       </div>
-      <div class="mensaje" id="mensaje-proyecto" role="status"></div>
+      <div class="mensaje" id="mensaje-proyecto" role="status" tabindex="-1"></div>
+      <div class="tarjeta" id="guia-plantilla-proyectos" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-proyectos-pasos"></ol></div>
     <div class="barra-lista" id="barra-lista-proyectos">
       <div class="campo buscador">
         <label for="buscar-proyecto">Buscar proyecto</label>
@@ -1125,7 +1127,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <div class="barra-progreso" role="progressbar"
             aria-label="Cargando el archivo"><span></span></div>
         </div>
-        <div class="mensaje" id="mensaje-subida" role="status"></div>
+        <div class="mensaje" id="mensaje-subida" role="status" tabindex="-1"></div>
       </form>
       <aside class="otras-formas" aria-label="Otras formas de traer datos">
         <h2>Otras formas de traer datos</h2>
@@ -1288,7 +1290,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <section class="etapa" id="etapa-trabajo">
     <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras. El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un nodo lo selecciona y abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo; doble clic lo edita (en una fuente, abre sus datos en grande). Para editar un paso también tienes el botón «Editar paso» de la cabecera del panel. Arrastra un nodo para moverlo. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 (o el botón derecho) abre su menú con Editar, Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
-    <div class="mensaje" id="mensaje-lienzo" role="status"></div>
+    <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
       <div class="textos-migracion" id="banda-migracion-textos"></div>
       <button type="button" class="boton secundario"
@@ -1378,7 +1380,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
     <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Descárgalas cuando estén a tu gusto. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
-    <div class="mensaje" id="mensaje-salida" role="status"></div>
+    <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
     <div id="lista-salidas"></div>
     <div class="tarjeta" id="detalle-salida" hidden>
       <div class="panel-cabecera">
@@ -1566,7 +1568,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       </div>
       <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
-    <div class="mensaje" id="mensaje-informes" role="status"></div>
+    <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
     <!-- 0.9.9: primero el informe del usuario; las tarjetas por
          defecto son el resumen general y van después, sin borrarse. -->
     <h2>Tus informes</h2>
@@ -2143,6 +2145,9 @@ const estado = {
   ejecucion: null,
   /* Caja «Repetir por cada…» abierta dentro del lienzo, o null. */
   cajaAbierta: null,
+  /* Guía de la plantilla recién creada: se ve en Proyectos y, si la
+     persona decide ir, también en Llegada. Nunca mueve de etapa. */
+  guiaPlantilla: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -2237,6 +2242,25 @@ function mensajeFuente(fuenteId, texto, tipo) {
     '[data-mensaje-fuente="' + CSS.escape(String(fuenteId)) + '"]'), texto, tipo);
 }
 function mensaje(id, texto, tipo) { pintarMensaje($(id), texto, tipo); }
+/* Mensaje que ofrece una acción sin ejecutarla: la persona se queda
+   donde está y solo se mueve si pulsa el botón. No caduca como el
+   éxito ordinario, porque el botón debe seguir disponible. */
+function mensajeConAccion(id, texto, tipo, etiquetaBoton, accion) {
+  const caja = $(id);
+  if (!caja) return;
+  clearTimeout(temporizadoresMensaje.get(caja.id));
+  caja.className = "mensaje " + (tipo || "exito");
+  caja.setAttribute("role", tipo === "fallo" ? "alert" : "status");
+  caja.textContent = "";
+  const frase = document.createElement("span");
+  frase.textContent = texto;
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "boton secundario";
+  boton.textContent = etiquetaBoton;
+  boton.addEventListener("click", accion);
+  caja.append(frase, boton);
+}
 function limpiarMensajes() {
   document.querySelectorAll(".mensaje").forEach((caja) => {
     if (caja.textContent) pintarMensaje(caja, "", "exito");
@@ -2348,6 +2372,9 @@ const NOMBRES_ETAPA = {
   informes: "5 · Informes de datos", herramientas: "Herramientas",
 };
 function mostrarEtapa(etapa) {
+  /* Ningún diálogo sobrevive a un cambio de etapa: si quedara abierto
+     en la capa superior, taparía las pestañas siguientes. */
+  document.querySelectorAll("dialog[open]").forEach((dialogo) => dialogo.close());
   limpiarMensajes();
   if (!estado.proyectoId && etapa !== "proyectos" && etapa !== "herramientas") {
     etapa = "proyectos";
@@ -2375,6 +2402,28 @@ function mostrarEtapa(etapa) {
   if (etapa === "salida") cargarSalida();
   if (etapa === "informes") cargarInformes();
   if (etapa === "herramientas") cargarEstadoR();
+}
+/* Ofrece ir a otra etapa sin imponerla (regla de Angel: sin
+   redirecciones entre pestañas salvo caso muy específico). */
+const MENSAJE_DE_ETAPA = {
+  proyectos: "mensaje-proyecto", llegada: "mensaje-subida",
+  trabajo: "mensaje-lienzo", salida: "mensaje-salida",
+  informes: "mensaje-informes", herramientas: "mensaje-r",
+};
+function mensajeConIrA(id, texto, etapaDestino) {
+  mensajeConAccion(id, texto, "exito",
+    "Ir a " + NOMBRES_ETAPA[etapaDestino],
+    () => mostrarEtapa(etapaDestino));
+}
+/* Refresca el contenido de la etapa en la que ya está la persona,
+   por ejemplo al activar otro proyecto desde el selector superior. */
+async function refrescarEtapaActual() {
+  if (estado.etapa === "proyectos") await cargarProyectos();
+  else if (estado.etapa === "llegada") await cargarLlegada();
+  else if (estado.etapa === "trabajo") await cargarTrabajo();
+  else if (estado.etapa === "salida") await cargarSalida();
+  else if (estado.etapa === "informes") await cargarInformes();
+  pintarGuiaPlantilla();
 }
 function pintarFranja() {
   const partes = [];
@@ -2444,6 +2493,7 @@ function tarjetaProyecto(p) {
   const masFuentes = (p.fuentes || []).length > 3
     ? '<span class="chip">+' + ((p.fuentes || []).length - 3) + " más</span>" : "";
   let html = '<article class="tarjeta tarjeta-proyecto' + (esActivo ? " activa" : "") +
+    '" data-proyecto="' + escapar(p.id) +
     '" aria-label="Proyecto ' + escapar(p.nombre) + '">';
   html += "<h2>" + escapar(p.nombre) + "</h2>";
   if (distintivos.length) html += "<p>" + distintivos.join(" ") + "</p>";
@@ -2554,7 +2604,14 @@ function cerrarMenusProyecto() {
 }
 function conectarTarjetasProyecto() {
   document.querySelectorAll("[data-abrir]").forEach((boton) =>
-    boton.addEventListener("click", () => abrirProyecto(boton.dataset.abrir)));
+    boton.addEventListener("click", async () => {
+      await abrirProyecto(boton.dataset.abrir);
+      ensenarProyectoEnLista(boton.dataset.abrir);
+      mensajeConIrA("mensaje-proyecto",
+        "Proyecto «" + (estado.proyecto ? estado.proyecto.nombre : "") +
+        "» activo. Te quedas en Proyectos.", "llegada");
+      $("mensaje-proyecto").focus();
+    }));
   document.querySelectorAll("[data-restaurar]").forEach((boton) =>
     boton.addEventListener("click", async () => {
       try {
@@ -2613,7 +2670,15 @@ async function accionProyecto(id, accion, botonMenu) {
   if (!p) return;
   proyectoEnMenu = p;
   try {
-    if (accion === "abrir") { await abrirProyecto(id); return; }
+    if (accion === "abrir") {
+      await abrirProyecto(id);
+      ensenarProyectoEnLista(id);
+      mensajeConIrA("mensaje-proyecto",
+        "Proyecto «" + p.nombre + "» activo. Te quedas en Proyectos.",
+        "llegada");
+      $("mensaje-proyecto").focus();
+      return;
+    }
     if (accion === "renombrar") {
       $("renombrar-nombre").value = p.nombre;
       $("renombrar-descripcion").value = p.descripcion || "";
@@ -2717,11 +2782,38 @@ $("eliminar-confirmar").addEventListener("click", async () => {
     mensaje("mensaje-proyecto",
       "", "exito");
     await cargarProyectos(); pintarFranja();
-    mostrarEtapa("proyectos");
     mensaje("mensaje-lista-proyectos",
       "Proyecto movido a la papelera. Puedes restaurarlo durante 30 días.", "exito");
   } catch (error) { mensaje("mensaje-eliminar", error.message, "fallo"); }
 });
+function pintarGuiaPlantilla() {
+  const guia = estado.guiaPlantilla;
+  const vigente = Boolean(guia && guia.proyectoId === estado.proyectoId &&
+    Array.isArray(guia.pasos) && guia.pasos.length);
+  for (const [cajaId, pasosId] of [
+      ["guia-plantilla-proyectos", "guia-plantilla-proyectos-pasos"],
+      ["guia-plantilla", "guia-plantilla-pasos"]]) {
+    const caja = $(cajaId);
+    if (!caja) continue;
+    caja.hidden = !vigente;
+    if (vigente) {
+      $(pasosId).innerHTML = guia.pasos.map((paso) =>
+        "<li>" + escapar(paso) + "</li>").join("");
+    }
+  }
+}
+function ensenarProyectoEnLista(id) {
+  /* Que la tarjeta recién creada o abierta se vea en Proyectos:
+     sin filtro que la esconda y desplazada a la vista. */
+  if ($("buscar-proyecto").value) {
+    $("buscar-proyecto").value = "";
+    pintarProyectos();
+  }
+  const tarjeta = document.querySelector(
+    '[data-proyecto="' + CSS.escape(String(id)) + '"]');
+  if (tarjeta) tarjeta.scrollIntoView({ block: "nearest" });
+  return tarjeta;
+}
 async function cargarProyectos() {
   proyectosCache = await api("/api/proyectos");
   const selector = $("selector-proyecto");
@@ -2743,9 +2835,11 @@ $("puerta-ejemplo").addEventListener("click", async (evento) => {
   evento.target.disabled = true;
   try {
     const ejemplo = await apiJson("/api/proyectos/ejemplo", "POST", {});
-    mensaje("mensaje-proyecto", "Ejemplo creado correctamente.", "exito");
-    await cargarProyectos();
     await abrirProyecto(ejemplo.id);
+    ensenarProyectoEnLista(ejemplo.id);
+    mensajeConIrA("mensaje-proyecto",
+      "Ejemplo creado y activo. Te quedas en Proyectos; su tarjeta está en la lista.",
+      "trabajo");
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { evento.target.disabled = false; }
 });
@@ -2764,7 +2858,8 @@ for (const idDialogo of ["dialogo-plantillas", "dialogo-importar",
   $(idDialogo).addEventListener("close", () => {
     const destino = focoRetornoDialogo;
     focoRetornoDialogo = null;
-    if (destino && destino.isConnected && !destino.hidden) destino.focus();
+    if (destino && destino.isConnected && !destino.hidden &&
+        destino.offsetParent !== null) destino.focus();
   });
 }
 const numeroLegible = (n) => Number(n || 0).toLocaleString("es-ES",
@@ -2867,29 +2962,43 @@ function pintarAsistentePlantillas() {
     tarjetaPlantilla(x.plantilla, x.motivo)).join("");
   document.querySelectorAll("#dialogo-plantillas [data-plantilla]").forEach((boton) =>
     boton.addEventListener("click", () =>
-      crearDesdePlantilla(boton, "mensaje-plantillas")));
+      crearDesdePlantilla(boton)));
 }
-async function crearDesdePlantilla(boton, mensajeErrorId) {
+let creandoDesdePlantilla = false;
+async function crearDesdePlantilla(boton) {
+  if (creandoDesdePlantilla) return;
+  creandoDesdePlantilla = true;
+  const plantillaId = boton.dataset.plantilla;
   boton.disabled = true;
+  /* El modal se cierra al elegir, antes de crear: nunca queda
+     superpuesto mientras se crea ni al cambiar de pestaña. La
+     persona se queda en Proyectos y el foco va al aviso. */
+  focoRetornoDialogo = null;
+  if ($("dialogo-plantillas").open) $("dialogo-plantillas").close();
+  mensaje("mensaje-proyecto", "Creando el proyecto desde la plantilla…", "exito");
+  $("mensaje-proyecto").focus();
   try {
     const proyecto = await apiJson("/api/proyectos/desde-plantilla", "POST",
-      { plantilla_id: boton.dataset.plantilla });
-    mensaje("mensaje-proyecto", "Proyecto creado desde la plantilla correctamente.",
-      "exito");
-    if ($("dialogo-plantillas").open) {
-      focoRetornoDialogo = null; /* Se abre el proyecto: el foco no vuelve atrás. */
-      $("dialogo-plantillas").close();
-    }
-    await cargarProyectos();
+      { plantilla_id: plantillaId });
+    estado.guiaPlantilla = {
+      proyectoId: proyecto.id, pasos: proyecto.guia_plantilla || [],
+    };
     await abrirProyecto(proyecto.id);
-    const guia = proyecto.guia_plantilla || [];
-    if (guia.length) {
-      $("guia-plantilla-pasos").innerHTML = guia.map((paso) =>
-        "<li>" + escapar(paso) + "</li>").join("");
-      $("guia-plantilla").hidden = false;
-    }
+    pintarGuiaPlantilla();
+    ensenarProyectoEnLista(proyecto.id);
+    mensajeConIrA("mensaje-proyecto",
+      "Proyecto «" + proyecto.nombre + "» creado desde la plantilla y activo. " +
+      "Te quedas en Proyectos; su tarjeta y la guía de tres pasos están aquí.",
+      "llegada");
+    $("mensaje-proyecto").focus();
+    $("mensaje-proyecto").scrollIntoView({ block: "nearest" });
   } catch (error) {
-    mensaje(mensajeErrorId || "mensaje-proyecto", error.message, "fallo");
+    mensaje("mensaje-proyecto",
+      "No se ha podido crear el proyecto desde la plantilla: " + error.message +
+      " Puedes volver a abrir «Seleccionar» e intentarlo otra vez.", "fallo");
+    $("mensaje-proyecto").focus();
+  } finally {
+    creandoDesdePlantilla = false;
     boton.disabled = false;
   }
 }
@@ -3001,8 +3110,18 @@ $("importar-confirmar").addEventListener("click", async (evento) => {
     $("dialogo-importar").close();
     $("buscar-proyecto").value = ""; /* Que la tarjeta nueva se vea. */
     await cargarProyectos();
-    mensaje("mensaje-lista-proyectos",
-      "Proyecto importado correctamente: «" + proyecto.nombre + "».", "exito");
+    ensenarProyectoEnLista(proyecto.id);
+    mensajeConAccion("mensaje-lista-proyectos",
+      "Proyecto importado correctamente: «" + proyecto.nombre +
+      "». Te quedas en Proyectos; su tarjeta está en la lista.",
+      "exito", "Abrir aquí", async () => {
+        await abrirProyecto(proyecto.id);
+        ensenarProyectoEnLista(proyecto.id);
+        mensajeConIrA("mensaje-lista-proyectos",
+          "Proyecto «" + proyecto.nombre + "» activo. Sigues en Proyectos.",
+          "llegada");
+        $("mensaje-lista-proyectos").focus();
+      });
     desplazarA($("mensaje-lista-proyectos"));
     $("mensaje-lista-proyectos").focus();
   } catch (error) {
@@ -3149,8 +3268,11 @@ function pintarHistorial(historial) {
         "</li>";
     }).join("") + "</ol>";
 }
-$("selector-proyecto").addEventListener("change", (evento) => {
-  if (evento.target.value) abrirProyecto(evento.target.value);
+$("selector-proyecto").addEventListener("change", async (evento) => {
+  if (!evento.target.value) return;
+  await abrirProyecto(evento.target.value);
+  anunciar("Proyecto «" + (estado.proyecto ? estado.proyecto.nombre : "") +
+    "» activo. Sigues en " + NOMBRES_ETAPA[estado.etapa] + ".");
 });
 $("formulario-proyecto").addEventListener("submit", async (evento) => {
   evento.preventDefault();
@@ -3164,9 +3286,11 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
     });
     $("nombre-proyecto").value = "";
     $("descripcion-proyecto").value = "";
-    mensaje("mensaje-proyecto", "Proyecto creado correctamente.", "exito");
-    await cargarProyectos();
     await abrirProyecto(proyecto.id);
+    ensenarProyectoEnLista(proyecto.id);
+    mensajeConIrA("mensaje-proyecto",
+      "Proyecto «" + proyecto.nombre + "» creado y activo. " +
+      "Te quedas en Proyectos; su tarjeta está en la lista.", "llegada");
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { desbloquear(); }
 });
@@ -3179,12 +3303,16 @@ async function abrirProyecto(id) {
   }
   cerrarAvisoNoEncajan();
   estado.proyectoId = id; estado.guardadoEn = null;
+  if (estado.guiaPlantilla && estado.guiaPlantilla.proyectoId !== id)
+    estado.guiaPlantilla = null;
   reiniciarEjecucion(); pintarEjecucion();
   reiniciarPanelDatos();
   localStorage.setItem("etlmaster-proyecto", id);
   $("selector-proyecto").value = id;
   await refrescarProyecto();
-  mostrarEtapa("llegada");
+  /* Activar un proyecto no cambia de pestaña: se refresca la etapa
+     en la que ya está la persona. Ir a otra es siempre su elección. */
+  await refrescarEtapaActual();
 }
 async function refrescarProyecto() {
   if (!estado.proyectoId) { estado.proyecto = null; pintarFranja(); return; }
@@ -3245,16 +3373,22 @@ async function corregirDesdeFuente(boton) {
     const origen = estado.flujo.nodos.find(
       (n) => n.tipo === "fuente" && n.fuente_id === boton.dataset.corregirFuente);
     if (!origen) throw new Error("Esa fuente ya no está en el lienzo.");
-    mostrarEtapa("trabajo");
-    pintarLienzo();
     const parametros = boton.dataset.accion === "cambiar_tipo"
       ? { columna: boton.dataset.columna, tipo_nuevo: "texto" } : {};
     /* «Cambiar el tipo» va tras la rama buena: rescata las apartadas
        por esa columna y las deja con las buenas (0.9.5). Quitar las
-       filas con errores sí trabaja la salida de error aparte. */
-    await anadirNodoTras(origen, { accion: boton.dataset.accion,
+       filas con errores sí trabaja la salida de error aparte. El paso
+       se añade sin salir de Llegada; ir al lienzo es opcional. */
+    const resultado = await anadirNodoTras(origen, { accion: boton.dataset.accion,
       parametros,
-      salida: boton.dataset.accion === "cambiar_tipo" ? "correcta" : "error" });
+      salida: boton.dataset.accion === "cambiar_tipo" ? "correcta" : "error" },
+      { sinAbrirPanel: true, mensajeId: "mensaje-subida" });
+    if (resultado && resultado.guardado) {
+      mensajeConIrA("mensaje-subida",
+        "Paso «" + resultado.nodo.nombre + "» añadido y conectado en el lienzo. " +
+        "Te quedas en Llegada.", "trabajo");
+      $("mensaje-subida").focus();
+    }
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 }
 function cerrarMenusFuente() {
@@ -4729,7 +4863,8 @@ function empujarHistorial() {
   estado.indiceHistorial = estado.historialFlujo.length - 1;
   actualizarBotonesHistorial();
 }
-async function guardarFlujo(textoExito, registrar) {
+async function guardarFlujo(textoExito, registrar, mensajeId) {
+  const destinoMensaje = mensajeId || "mensaje-lienzo";
   try {
     const respuesta = await apiJson("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/flujo",
@@ -4740,10 +4875,10 @@ async function guardarFlujo(textoExito, registrar) {
     estado.guardadoEn = new Date();
     if (registrar !== false) empujarHistorial();
     pintarFranja();
-    if (textoExito) mensaje("mensaje-lienzo", textoExito, "exito");
+    if (textoExito) mensaje(destinoMensaje, textoExito, "exito");
     return true;
   } catch (error) {
-    mensaje("mensaje-lienzo", error.message + " Se ha recargado el flujo guardado.", "fallo");
+    mensaje(destinoMensaje, error.message + " Se ha recargado el flujo guardado.", "fallo");
     try {
       estado.flujo = await api("/api/proyectos/" +
         encodeURIComponent(estado.proyectoId) + "/flujo");
@@ -5854,7 +5989,7 @@ function invalidarPanelTrasFlujo() {
    atrapa a quien se salta eliminar los registros inválidos llevándolos
    directo a Salida, sin frenar a quien ya sabe lo que hace. «Omitir»
    confirma y cierra ya; «Deshacer» quita la conexión correcta hacia
-   esa salida y vuelve a Trabajo; si expira, se cierra solo y el
+   esa salida sin cambiar de pestaña; si expira, se cierra solo y el
    sin dejar rastro: tras el aviso no se mencionan más (0.9.4). */
 const AVISO_NO_ENCAJAN_MS = 10000;
 let avisoNoEncajan = null; /* {salida, informe, conexionId, origenId,
@@ -5930,7 +6065,7 @@ function textoAvisoNoEncajan(salida, informe, hayMasSalidas) {
     html += "<p>En la muestra de preparación; al ejecutar se confirman " +
       "los números.</p>";
   }
-  html += "<p>«Deshacer» vuelve a Trabajo para corregirlas.</p>";
+  html += "<p>«Deshacer» quita esa conexión y te quedas aquí.</p>";
   if (hayMasSalidas) {
     html += "<p>Hay más salidas en la misma situación.</p>";
   }
@@ -5985,7 +6120,7 @@ function mostrarAvisoNoEncajan(salida, informe, opciones) {
     textoAvisoNoEncajan(salida, informe, Boolean(opciones && opciones.hayMasSalidas));
   $("aviso-no-encajan-deshacer").setAttribute("aria-label",
     "Deshacer: quitar la conexión a la salida «" + salida.nombre +
-    "» y volver a Trabajo a corregir las filas");
+    "» sin cambiar de pestaña");
   $("aviso-no-encajan-omitir").setAttribute("aria-label",
     "Omitir: la salida «" + salida.nombre +
     "» lleva solo las filas buenas");
@@ -6038,40 +6173,44 @@ async function deshacerAvisoNoEncajan() {
   const origenId = aviso.origenId || (conexion && conexion.origen_id);
   const origen = origenId ? nodoDe(origenId) : null;
   let texto;
+  let correcto = false;
   if (!conexion) {
     texto = "Esa conexión ya no está: no hay nada que deshacer. " +
-      "Estás en «3 · Trabajo» para corregir las filas.";
+      "Te quedas en " + NOMBRES_ETAPA[estado.etapa] + ".";
+    correcto = true;
   } else {
     estado.flujo.conexiones = estado.flujo.conexiones
       .filter((c) => c.id !== conexion.id);
     if (estado.conexionSeleccionada === conexion.id)
       estado.conexionSeleccionada = null;
-    const guardado = await guardarFlujo("");
+    const guardado = await guardarFlujo("", true,
+      MENSAJE_DE_ETAPA[estado.etapa]);
     if (guardado) {
       invalidarPanelTrasFlujo();
+      correcto = true;
       texto = "Deshecho: se ha quitado la conexión" +
         (origen ? " de «" + origen.nombre + "»" : "") +
         " a la salida «" + aviso.salida.nombre +
-        "». Corrige las filas en Trabajo y vuelve a conectar cuando encajen.";
+        "». Te quedas en " + NOMBRES_ETAPA[estado.etapa] +
+        "; corrige las filas en Trabajo cuando quieras y vuelve a conectar cuando encajen.";
     } else {
       texto = "No se ha podido quitar la conexión a la salida «" +
         aviso.salida.nombre + "»; se ha recargado el flujo guardado.";
     }
   }
-  const estabaEnTrabajo = estado.etapa === "trabajo";
-  if (!estabaEnTrabajo) mostrarEtapa("trabajo");
-  else pintarLienzo();
-  mensaje("mensaje-lienzo", texto,
-    texto.startsWith("Deshecho") || texto.startsWith("Esa conexión")
-      ? "exito" : "fallo");
+  /* Sin redirección: se refresca la etapa actual y, si no es Trabajo,
+     se ofrece ir con un botón. En Trabajo el foco vuelve al origen. */
+  if (estado.etapa === "trabajo") pintarLienzo();
+  else await refrescarEtapaActual();
+  const mensajeId = MENSAJE_DE_ETAPA[estado.etapa];
+  if (correcto && estado.etapa !== "trabajo")
+    mensajeConIrA(mensajeId, texto, "trabajo");
+  else mensaje(mensajeId, texto, correcto ? "exito" : "fallo");
   anunciar(texto);
-  /* Foco al nodo origen si ya estábamos en Trabajo; si cambiamos de
-     etapa, cargarTrabajo repinta los nodos, así que el foco va al
-     lienzo, que no se recrea. */
-  const nodoOrigen = estabaEnTrabajo && origenId
+  const nodoOrigen = estado.etapa === "trabajo" && origenId
     ? document.querySelector('[data-nodo=\"' + CSS.escape(String(origenId)) + '\"]') : null;
   if (nodoOrigen) nodoOrigen.focus();
-  else $("lienzo-envoltura").focus();
+  else if ($(mensajeId)) $(mensajeId).focus();
 }
 function omitirAvisoNoEncajan() {
   const aviso = avisoNoEncajan;
@@ -6188,6 +6327,11 @@ async function conectar(origen, destino, salida) {
     anunciar("Conectado «" + origen.nombre + "» con «" + destino.nombre + "».");
     const destinoEl = document.querySelector('[data-nodo=\"' + CSS.escape(String(destino.id)) + '\"]');
     if (destinoEl && document.activeElement === document.body) destinoEl.focus();
+    if (destino.tipo === "salida") {
+      mensajeConIrA("mensaje-lienzo",
+        "Conectado «" + origen.nombre + "» → «" + destino.nombre +
+        "». Te quedas en Trabajo.", "salida");
+    }
     if (destino.tipo === "salida" && salida === "correcta") {
       revisarNoEncajanAlConectar(destino, conexionNueva.id, origen.id);
     }
@@ -8019,7 +8163,8 @@ function nombreSalidaLibre() {
   while (usados.has("Salida " + numero)) numero += 1;
   return "Salida " + numero;
 }
-async function anadirNodoTras(origen, sugerencia) {
+async function anadirNodoTras(origen, sugerencia, opciones) {
+  const opts = opciones || {};
   const accion = accionDe(sugerencia.accion);
   const posicion = posicionJuntoA(origen);
   let nodo;
@@ -8036,14 +8181,20 @@ async function anadirNodoTras(origen, sugerencia) {
   estado.flujo.nodos.push(nodo);
   estado.flujo.conexiones.push({ id: nuevoId(), origen_id: origen.id,
     destino_id: nodo.id, salida: sugerencia.salida || "correcta", puerto: 0 });
-  pintarLienzo();
-  mostrarNodoNuevo(nodo);
-  const guardado = await guardarFlujo("Paso «" + nodo.nombre + "» añadido y conectado.");
-  if (!guardado) return;
-  const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
-    (sugerencia.accion === "rellenar_vacios" && !nodo.parametros.valor);
-  if (faltaAlgo) abrirEditor(nodo);
-  else abrirPanel(nodo, "vistazo");
+  if (estado.etapa === "trabajo") {
+    pintarLienzo();
+    mostrarNodoNuevo(nodo);
+  }
+  const guardado = await guardarFlujo(
+    "Paso «" + nodo.nombre + "» añadido y conectado.", true, opts.mensajeId);
+  if (!guardado) return { nodo, guardado: false };
+  if (!opts.sinAbrirPanel) {
+    const faltaAlgo = ["agrupar_resumir", "salida"].includes(sugerencia.accion) ||
+      (sugerencia.accion === "rellenar_vacios" && !nodo.parametros.valor);
+    if (faltaAlgo) abrirEditor(nodo);
+    else abrirPanel(nodo, "vistazo");
+  }
+  return { nodo, guardado: true };
 }
 function htmlBotonesAccion(lista, clase, titulo) {
   if (!lista || !lista.length) return "";
@@ -9485,14 +9636,9 @@ $("formulario-informe-salida").addEventListener("submit", async (evento) => {
           ? $("informe-salida-base").value : null,
       });
     $("informe-salida-nombre").value = "";
-    const caja = $("mensaje-informe-salida");
-    caja.className = "mensaje exito";
-    caja.innerHTML = 'Informe añadido al dashboard correctamente. ' +
-      '<a href="#" id="ir-a-informes">Verlo en Informes</a>';
-    $("ir-a-informes").addEventListener("click", (e) => {
-      e.preventDefault();
-      mostrarEtapa("informes");
-    });
+    mensajeConIrA("mensaje-informe-salida",
+      "Informe añadido al dashboard correctamente. Te quedas en Salida.",
+      "informes");
   } catch (error) { mensaje("mensaje-informe-salida", error.message, "fallo"); }
 });
 
