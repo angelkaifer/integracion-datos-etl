@@ -547,8 +547,11 @@ _CATALOGO: tuple[dict, ...] = (
         "Junta dos tablas por una o varias claves comunes: a cada fila de "
         "la principal le añade los datos de la secundaria que coincidan. "
         "Las claves vacías nunca coinciden entre sí. En modo conciliar "
-        "empareja uno a uno importes iguales con el signo contrario, con "
-        "tolerancia de días y de céntimos, y añade la columna «está en». "
+        "empareja uno a uno importes iguales, con el signo contrario o "
+        "con el mismo signo según cómo vengan en cada tabla (o según un "
+        "valor de la principal, por ejemplo «emitida» frente a "
+        "«recibida»), con tolerancia de días y de céntimos, y añade la "
+        "columna «está en». "
         "Si eliges una columna de grupo (por ejemplo el cliente), cada "
         "valor se concilia por separado y un importe nunca se cruza con "
         "otro grupo; "
@@ -584,7 +587,7 @@ _CATALOGO: tuple[dict, ...] = (
                         "solo_sin_coincidencia_secundaria",
                         "solo las de la secundaria sin coincidencia",
                     ),
-                    ("conciliar", "conciliar (importe con signo contrario, uno a uno)"),
+                    ("conciliar", "conciliar (uno a uno por importe)"),
                 ),
                 por_defecto="conservar_todas_principal",
             ),
@@ -593,8 +596,54 @@ _CATALOGO: tuple[dict, ...] = (
                 "Modo conciliar",
                 "si_no",
                 por_defecto=False,
-                ayuda="Empareja uno a uno por importe con el signo contrario. "
-                "Un cobro que paga varias facturas queda fuera.",
+                ayuda="Empareja uno a uno por importe. Un cobro que paga "
+                "varias facturas queda fuera.",
+            ),
+            _parametro(
+                "signo_importes",
+                "Cómo vienen los importes (conciliar)",
+                "seleccion",
+                opciones=_opciones(
+                    (
+                        "contrario",
+                        "con el signo contrario en la otra tabla (factura 500,00 y banco -500,00)",
+                    ),
+                    (
+                        "mismo",
+                        "con el mismo signo en las dos tablas (factura 500,00 y banco 500,00)",
+                    ),
+                    (
+                        "segun_valor",
+                        "según un valor de la principal (emitidas y recibidas en la misma tabla)",
+                    ),
+                ),
+                por_defecto="contrario",
+                ayuda="Cómo se comparan los importes. Banco contra "
+                "contabilidad suele venir con el signo contrario; si en "
+                "las dos tablas un cobro es positivo, elige el mismo "
+                "signo. Si la principal mezcla facturas emitidas y "
+                "recibidas con el total siempre positivo, elige según "
+                "un valor y di qué valor va con el signo cambiado: no "
+                "hacen falta columnas de signo ni calculadora.",
+            ),
+            _parametro(
+                "columna_signo_principal",
+                "Columna que dice el tipo (conciliar)",
+                "columna",
+                opcional=True,
+                ayuda="Solo con «según un valor»: la columna de la "
+                "principal que distingue, por ejemplo «tipo».",
+            ),
+            _parametro(
+                "valor_signo_cambiado",
+                "Valor que va con el signo cambiado (conciliar)",
+                "texto",
+                por_defecto="",
+                ayuda="Solo con «según un valor»: el valor de esa "
+                "columna cuyos importes se comparan con el signo "
+                "cambiado, por ejemplo «emitida» (su total positivo "
+                "cuadra con el cobro positivo del banco). Varios "
+                "valores, separados por comas.",
             ),
             _parametro(
                 "columna_importe_principal",
@@ -2591,17 +2640,23 @@ def _numero_o_none(valor: Valor, columna: str) -> Decimal | None:
 
 
 def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> ResultadoAccion:
-    """Modo conciliar de «Unir dos tablas»: uno a uno, signo contrario.
+    """Modo conciliar de «Unir dos tablas»: uno a uno por importe.
 
     Empareja cada fila principal con como mucho una secundaria cuyo
-    importe sea el mismo con el signo cambiado (dentro de la tolerancia
-    de céntimos) y cuya fecha diste como mucho la tolerancia de días, si
-    se dan las columnas de fecha. Añade la columna «está en» con la
-    etiqueta de cada lado o la de las dos. Un cobro que paga varias
-    facturas no se empareja: queda sin pareja en su lado. Con columna
-    de grupo, cada valor se concilia por separado (un importe de un
-    cliente nunca se cruza con otro) y el grupo vacío no empareja con
-    nada, como las claves vacías de la unión.
+    importe sea el mismo (dentro de la tolerancia de céntimos) y cuya
+    fecha diste como mucho la tolerancia de días, si se dan las
+    columnas de fecha. El signo se compara según ``signo_importes``:
+    ``contrario`` (defecto, banco contra contabilidad), ``mismo`` (un
+    cobro positivo en las dos tablas) o ``segun_valor`` (las filas de
+    la principal cuyo valor en ``columna_signo_principal`` está en
+    ``valor_signo_cambiado`` se comparan con el signo cambiado; así
+    emitidas y recibidas con el total siempre positivo cuadran contra
+    el banco sin columnas técnicas de signo). Añade la columna «está
+    en» con la etiqueta de cada lado o la de las dos. Un cobro que
+    paga varias facturas no se empareja: queda sin pareja en su lado.
+    Con columna de grupo, cada valor se concilia por separado (un
+    importe de un cliente nunca se cruza con otro) y el grupo vacío no
+    empareja con nada, como las claves vacías de la unión.
     """
     importe_principal = _columna_existente(
         principal, parametros.get("columna_importe_principal"), "columna de importe principal"
@@ -2644,6 +2699,35 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         if fecha_secundaria_cruda
         else None
     )
+    signo_importes = parametros.get("signo_importes") or "contrario"
+    if signo_importes not in ("contrario", "mismo", "segun_valor"):
+        raise ValueError(
+            "Elige cómo vienen los importes: con el signo contrario, "
+            "con el mismo signo o según un valor de la principal."
+        )
+    columna_signo = None
+    valores_signo_cambiado: set[str] = set()
+    if signo_importes == "segun_valor":
+        if not parametros.get("columna_signo_principal"):
+            raise ValueError(
+                "Para conciliar según un valor elige la columna que "
+                "dice el tipo en la principal (por ejemplo «tipo»)."
+            )
+        columna_signo = _columna_existente(
+            principal, parametros.get("columna_signo_principal"), "columna del tipo"
+        ).nombre
+        crudo_valores = parametros.get("valor_signo_cambiado")
+        if isinstance(crudo_valores, str):
+            valores_signo_cambiado = {
+                parte.strip().casefold()
+                for parte in crudo_valores.replace(";", ",").split(",")
+                if parte.strip()
+            }
+        if not valores_signo_cambiado:
+            raise ValueError(
+                "Di qué valor va con el signo cambiado (por ejemplo "
+                "«emitida»), o elige otra forma de comparar el signo."
+            )
     tolerancia_dias = _numero_parametro(parametros, "tolerancia_dias", 0)
     tolerancia_centimos = _numero_parametro(parametros, "tolerancia_centimos", 0)
     if tolerancia_dias < 0 or tolerancia_centimos < 0:
@@ -2724,8 +2808,27 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         if clave is not None:
             libres_por_grupo.setdefault(clave, set()).add(indice)
     libres = set(range(len(secundarias)))
+
+    def importe_comparable(fila: dict, cantidad: Decimal | None) -> Decimal | None:
+        """Importe principal listo para sumar contra la secundaria.
+
+        Con signo contrario se suma tal cual (500 + -500 = 0); con el
+        mismo signo se cambia antes (-500 + 500 = 0); según valor, solo
+        se cambia en las filas del valor indicado («emitida»).
+        """
+        if cantidad is None:
+            return None
+        if signo_importes == "mismo":
+            return -cantidad
+        if signo_importes == "segun_valor" and columna_signo is not None:
+            valor = fila.get(columna_signo)
+            if isinstance(valor, str) and valor.strip().casefold() in valores_signo_cambiado:
+                return -cantidad
+        return cantidad
+
     filas: list[dict] = []
     emparejadas = 0
+    sin_pareja: list[tuple[dict, Decimal | None, date | None]] = []
     # Resumen por grupo para el aviso: valor visible → [parejas, solo
     # principal, solo secundaria], en orden de primera aparición.
     resumen_grupos: dict[tuple, list] = {}
@@ -2740,12 +2843,13 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
         clave_fila = clave_grupo(fila, grupo_principal)
         mejor: int | None = None
         mejor_clave: tuple[Decimal, int, int] | None = None
-        if cantidad is not None and clave_fila is not None:
+        comparable = importe_comparable(fila, cantidad)
+        if comparable is not None and clave_fila is not None:
             for indice in sorted(libres_por_grupo.get(clave_fila, ())):
                 _, otra_cantidad, otro_dia = secundarias[indice]
                 if otra_cantidad is None:
                     continue
-                diferencia_centimos = abs(cantidad + otra_cantidad) * 100
+                diferencia_centimos = abs(comparable + otra_cantidad) * 100
                 if diferencia_centimos > tolerancia_centimos:
                     continue
                 diferencia_dias = 0
@@ -2770,6 +2874,7 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
             nueva[nombre_esta_en] = etiquetas["etiqueta_ambas"]
             anotar_grupo(clave_fila, fila.get(grupo_principal or ""), 1)
         else:
+            sin_pareja.append((fila, cantidad, dia))
             for _, nombre_salida in traidas:
                 nueva[nombre_salida] = None
             nueva[nombre_esta_en] = etiquetas["etiqueta_principal"]
@@ -2809,6 +2914,52 @@ def _conciliar(parametros: dict, principal: Tabla, secundaria: Tabla) -> Resulta
             f"({len(resumen_grupos)} grupos; ningún importe se ha cruzado "
             f"entre grupos). " + aviso + " Por grupo: " + "; ".join(partes) + "."
         )
+    if signo_importes == "mismo":
+        aviso += " Importes comparados con el mismo signo en las dos tablas."
+    elif signo_importes == "segun_valor":
+        aviso += (
+            f" Importes comparados según «{columna_signo}»: "
+            f"«{'», «'.join(sorted(valores_signo_cambiado))}» con el signo cambiado."
+        )
+    if signo_importes in ("contrario", "mismo"):
+        # Sugerencia sin ruido: si con el otro signo cuadrarían más
+        # parejas de las que han cuadrado, se dice; no se cambia nada.
+        libres_alternativos = set(libres)
+        potenciales = 0
+        for fila, cantidad, dia in sin_pareja:
+            if cantidad is None:
+                continue
+            clave_fila = clave_grupo(fila, grupo_principal)
+            if clave_fila is None:
+                continue
+            for indice in sorted(libres_alternativos):
+                fila_secundaria, otra_cantidad, otro_dia = secundarias[indice]
+                if (
+                    otra_cantidad is None
+                    or clave_grupo(fila_secundaria, grupo_secundaria) != clave_fila
+                ):
+                    continue
+                alternativo = cantidad if signo_importes == "mismo" else -cantidad
+                if abs(alternativo + otra_cantidad) * 100 > tolerancia_centimos:
+                    continue
+                if fecha_principal is not None and (
+                    dia is None or otro_dia is None or abs((dia - otro_dia).days) > tolerancia_dias
+                ):
+                    continue
+                potenciales += 1
+                libres_alternativos.discard(indice)
+                break
+        if potenciales >= 2 and potenciales > emparejadas:
+            otro = (
+                "el mismo signo en las dos tablas"
+                if signo_importes == "contrario"
+                else ("el signo contrario en la otra tabla")
+            )
+            aviso += (
+                f" Parece que los importes vienen con {otro}: "
+                f"{potenciales} parejas más cuadrarían cambiando "
+                "«Cómo vienen los importes» en este paso."
+            )
     avisos = (aviso,)
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 

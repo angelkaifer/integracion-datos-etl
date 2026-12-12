@@ -6108,6 +6108,11 @@ const VISIBILIDAD_PARAMETRO = {
   unir_tablas: {
     columna_importe_principal: ["conciliar", true],
     columna_importe_secundaria: ["conciliar", true],
+    signo_importes: ["conciliar", true],
+    columna_signo_principal: [["conciliar", true],
+      ["signo_importes", ["segun_valor"]]],
+    valor_signo_cambiado: [["conciliar", true],
+      ["signo_importes", ["segun_valor"]]],
     columna_fecha_principal: ["conciliar", true],
     columna_fecha_secundaria: ["conciliar", true],
     columna_grupo_principal: ["conciliar", true],
@@ -6138,16 +6143,21 @@ function actualizarVisibilidadParametros() {
   const accion = estado.accionEditando;
   if (!accion) return;
   const reglas = VISIBILIDAD_PARAMETRO[accion.id] || {};
-  for (const [clave, [claveControl, valores]] of Object.entries(reglas)) {
+  for (const [clave, regla] of Object.entries(reglas)) {
     const campo = document.querySelector(
       '[data-param-campo="' + CSS.escape(clave) + '"]');
-    const control = document.querySelector(
-      '[data-param="' + CSS.escape(claveControl) + '"]');
-    if (!campo || !control) continue;
-    const actual = control.type === "checkbox" ? control.checked
-      : control.value;
-    campo.hidden = Array.isArray(valores)
-      ? !valores.includes(actual) : actual !== valores;
+    if (!campo) continue;
+    /* Una regla es [control, valores] o varias a la vez (todas). */
+    const condiciones = Array.isArray(regla[0]) ? regla : [regla];
+    campo.hidden = !condiciones.every(([claveControl, valores]) => {
+      const control = document.querySelector(
+        '[data-param="' + CSS.escape(claveControl) + '"]');
+      if (!control) return false;
+      const actual = control.type === "checkbox" ? control.checked
+        : control.value;
+      return Array.isArray(valores)
+        ? valores.includes(actual) : actual === valores;
+    });
   }
 }
 /* Errores en el campo, en llano, con foco al primer error al guardar. */
@@ -6213,6 +6223,15 @@ function validarDialogo(nodo, accion, parametros) {
         (parametros.columna_grupo_principal ||
          parametros.columna_grupo_secundaria))
       falta = "Elige la columna de grupo en las dos tablas, o en ninguna.";
+    else if (accion.id === "unir_tablas" &&
+        parametro.clave === "columna_signo_principal" && !valor &&
+        parametros.signo_importes === "segun_valor")
+      falta = "Elige la columna que dice el tipo, por ejemplo «tipo».";
+    else if (accion.id === "unir_tablas" &&
+        parametro.clave === "valor_signo_cambiado" &&
+        !String(valor || "").trim() &&
+        parametros.signo_importes === "segun_valor")
+      falta = "Di qué valor va con el signo cambiado, por ejemplo «emitida».";
     else if (parametro.tipo === "numero" &&
         (valor === "" || valor === undefined || Number.isNaN(Number(valor))))
       falta = "Escribe un número en «" + parametro.etiqueta + "».";

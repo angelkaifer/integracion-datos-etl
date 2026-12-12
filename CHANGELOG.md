@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.7] - 2026-12-12
+
+### Añadido
+
+- **Signo en conciliar.** Hueco del entorno Javier autónomo: facturas
+  emitidas y recibidas con el total siempre positivo contra un banco
+  con cobros positivos y pagos negativos costaba 3 nodos (condición +
+  tipo + calculadora) y dejaba columnas técnicas `signo` e
+  `importe_contable` en la salida. El modo conciliar de «Unir dos
+  tablas» pregunta ahora «Cómo vienen los importes»: con el signo
+  contrario en la otra tabla (defecto, como siempre), con el mismo
+  signo en las dos, o según un valor de la principal (columna «tipo»,
+  valor «emitida» con el signo cambiado). Compone con conciliar por
+  grupo y con las tolerancias, sin crear columnas de signo. Si con el
+  otro signo cuadrarían más parejas, el aviso del paso lo sugiere en
+  llano sin cambiar nada solo.
+
 ## [0.9.6] - 2026-12-12
 
 ### Añadido
