@@ -154,9 +154,9 @@ def sugerir_siguiente(
                 "cambiar_tipo",
                 f"Cambiar el tipo de «{columna}»",
                 f"Si la detección se equivocó con «{columna}» (ahora «{tipo}»), "
-                "trabaja las filas con errores aparte y cámbiales el tipo.",
+                "cámbiale el tipo a Texto: las filas apartadas por esa "
+                "columna vuelven con las buenas.",
                 {"columna": columna, "tipo_nuevo": "texto"},
-                "error",
             )
     # La columna con más casos, no la primera: 99 vacíos ganan a 1.
     for columna, cantidad in sorted(analisis["vacios"].items(), key=lambda par: -par[1]):
@@ -245,9 +245,9 @@ def correcciones_error(tabla: Tabla, filas_error: tuple = ()) -> list[dict]:
 
     Returns:
         Lista vacía sin errores; si los hay, «Quitar las filas con
-        errores» y un «Cambiar el tipo de «columna»» por columna mala,
-        con cuántas filas afecta cada una. Todas se conectan desde la
-        salida de error.
+        errores» desde la salida de error y un «Cambiar el tipo de
+        «columna»» por columna mala desde la correcta, que rescata las
+        apartadas por esa columna y las deja con las buenas.
     """
     if not filas_error:
         return []
@@ -271,10 +271,11 @@ def correcciones_error(tabla: Tabla, filas_error: tuple = ()) -> list[dict]:
             {
                 "accion": "cambiar_tipo",
                 "nombre": f"Cambiar el tipo de «{columna}»",
-                "motivo": f"Afecta a {_plural(cantidad, 'fila', 'filas')} con "
-                f"valores que no encajan en «{columna}».",
+                "motivo": f"Recupera {_plural(cantidad, 'fila', 'filas')} con "
+                f"valores que no encajan en «{columna}» y las deja con "
+                "las buenas.",
                 "parametros": {"columna": columna, "tipo_nuevo": "texto"},
-                "salida": "error",
+                "salida": "correcta",
                 "filas_afectadas": cantidad,
             }
         )

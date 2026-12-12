@@ -328,7 +328,9 @@ _CATALOGO: tuple[dict, ...] = (
         "Limpiar",
         "Cambiar el tipo",
         "Convierte los valores de una o varias columnas a otro tipo. Las "
-        "filas que no se puedan convertir van a la salida de error.",
+        "filas que no se puedan convertir van a la salida de error, y las "
+        "que el paso anterior apartó por esas columnas vuelven con las "
+        "buenas si con el tipo nuevo ya encajan.",
         "«05/02/2026» pasa a la fecha «2026-02-05».",
         "⇄",
         1,
@@ -2144,19 +2146,23 @@ def _quitar_filas_con_errores(parametros: dict, entradas: list[Tabla]) -> Result
     return ResultadoAccion(tabla.con_filas(filas), (), avisos, descartadas)
 
 
-def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    tabla = entradas[0]
-    nombres = _columnas_objetivo(tabla, parametros)
-    tipo_nuevo = parametros.get("tipo_nuevo")
-    if tipo_nuevo not in TIPOS:
-        lista = ", ".join(TIPOS)
-        raise ValueError(f"Elige el tipo nuevo entre: {lista}.")
-    columnas = tuple(
-        Columna(c.nombre, tipo_nuevo if c.nombre in nombres else c.tipo) for c in tabla.columnas
-    )
-    filas: list[dict] = []
+def _convertir_filas_tipo(
+    filas: list[dict], nombres: list[str], tipo_nuevo: str
+) -> tuple[list[dict], list[FilaError]]:
+    """Convierte las columnas objetivo de cada fila al tipo nuevo.
+
+    Args:
+        filas: filas tal cual, en orden.
+        nombres: columnas a convertir.
+        tipo_nuevo: tipo destino, ya validado.
+
+    Returns:
+        Par (filas convertidas, filas que no se pudieron convertir con
+        sus columnas malas y el motivo), cada lista en orden estable.
+    """
+    convertidas: list[dict] = []
     errores: list[FilaError] = []
-    for fila in tabla.filas:
+    for fila in filas:
         convertida = dict(fila)
         malas: list[str] = []
         motivos: list[str] = []
@@ -2169,8 +2175,117 @@ def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         if malas:
             errores.append(FilaError(fila, tuple(malas), " ".join(motivos)))
         else:
-            filas.append(convertida)
-    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores))
+            convertidas.append(convertida)
+    return convertidas, errores
+
+
+def _columnas_con_tipo(tabla: Tabla, nombres: list[str], tipo_nuevo: str) -> tuple[Columna, ...]:
+    """Columnas de la tabla con el tipo nuevo en las objetivo."""
+    return tuple(
+        Columna(c.nombre, tipo_nuevo if c.nombre in nombres else c.tipo) for c in tabla.columnas
+    )
+
+
+def _cambiar_tipo(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    tabla = entradas[0]
+    nombres = _columnas_objetivo(tabla, parametros)
+    tipo_nuevo = parametros.get("tipo_nuevo")
+    if tipo_nuevo not in TIPOS:
+        lista = ", ".join(TIPOS)
+        raise ValueError(f"Elige el tipo nuevo entre: {lista}.")
+    filas, errores = _convertir_filas_tipo(list(tabla.filas), nombres, tipo_nuevo)
+    return particionar(
+        Tabla(_columnas_con_tipo(tabla, nombres, tipo_nuevo), filas),
+        errores_previos=tuple(errores),
+    )
+
+
+def cambiar_tipo_con_rescate(
+    parametros: dict, tabla: Tabla, apartadas: tuple[FilaError, ...]
+) -> ResultadoAccion:
+    """«Cambiar el tipo» sobre la rama buena rescatando las apartadas.
+
+    Las filas que el paso anterior apartó solo porque un valor no
+    encajaba en una de las columnas que aquí cambian de tipo vuelven a
+    la rama buena si con el tipo nuevo ya encajan: seguir el consejo
+    «cambia la columna a Texto» nunca pierde filas. Las apartadas por
+    otro motivo, o por una columna que aquí no cambia, no se resucitan:
+    siguen en la salida de error de este paso con su motivo. Las
+    recuperadas van tras las buenas, en el orden en que se apartaron.
+
+    Args:
+        parametros: parámetros de «Cambiar el tipo» (columnas y
+            ``tipo_nuevo``).
+        tabla: tabla buena que entra por la salida correcta anterior.
+        apartadas: filas de la salida de error del paso anterior.
+
+    Returns:
+        Resultado con buenas y recuperadas en la tabla, las que siguen
+        sin encajar en ``filas_error`` y un aviso llano con cuántas se
+        han recuperado.
+
+    Raises:
+        ValueError: si los parámetros no encajan, en lenguaje llano.
+    """
+    resultado = _cambiar_tipo(parametros, [tabla])
+    if not apartadas:
+        return resultado
+    nombres = _columnas_objetivo(tabla, parametros)
+    tipo_nuevo = parametros["tipo_nuevo"]
+    candidatas: list[dict] = []
+    quedan: list[FilaError] = []
+    for apartada in apartadas:
+        malas = _columnas_malas(tabla, apartada.fila)
+        # Solo apartadas puras por tipo en las columnas que cambian: una
+        # fila apartada por la acción anterior (conciliar, comprobar…)
+        # no vuelve por la puerta de atrás aunque sus tipos encajen.
+        if malas and set(malas) <= set(apartada.columnas_malas) and set(malas) <= set(nombres):
+            candidatas.append(apartada.fila)
+        else:
+            # Sigue apartada, pero atraviesa el paso: se le convierte la
+            # columna objetivo si se puede, para que un «Cambiar el
+            # tipo» posterior sobre su otra columna mala la rescate
+            # entera y no a medias.
+            convertidas, errores_conversion = _convertir_filas_tipo(
+                [apartada.fila], nombres, tipo_nuevo
+            )
+            if convertidas:
+                quedan.append(FilaError(convertidas[0], apartada.columnas_malas, apartada.motivo))
+            else:
+                fallo = errores_conversion[0]
+                quedan.append(
+                    FilaError(
+                        apartada.fila,
+                        tuple(dict.fromkeys(apartada.columnas_malas + fallo.columnas_malas)),
+                        f"{apartada.motivo} {fallo.motivo}",
+                    )
+                )
+    convertidas, errores = _convertir_filas_tipo(candidatas, nombres, tipo_nuevo)
+    columnas = _columnas_con_tipo(tabla, nombres, tipo_nuevo)
+    tabla_nueva = Tabla(columnas, convertidas)
+    recuperadas: list[dict] = []
+    for fila in tabla_nueva.filas:
+        malas = _columnas_malas(tabla_nueva, fila)
+        if malas:
+            errores.append(FilaError(fila, malas, _motivo_tipo(tabla_nueva, malas)))
+        else:
+            recuperadas.append(fila)
+    avisos = list(resultado.avisos)
+    if recuperadas:
+        lista = ", ".join(f"«{nombre}»" for nombre in nombres)
+        avisos.append(
+            f"Ha recuperado {len(recuperadas)} fila que no encajaba en {lista} "
+            "y ahora va con las buenas."
+            if len(recuperadas) == 1
+            else f"Ha recuperado {len(recuperadas)} filas que no encajaban en "
+            f"{lista} y ahora van con las buenas."
+        )
+    return ResultadoAccion(
+        Tabla(columnas, list(resultado.tabla.filas) + recuperadas),
+        tuple(resultado.filas_error) + tuple(errores) + tuple(quedan),
+        tuple(avisos),
+        resultado.descartadas,
+    )
 
 
 def _rellenar_vacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:

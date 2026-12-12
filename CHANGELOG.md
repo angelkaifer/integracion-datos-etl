@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.5] - 2026-12-12
+
+### Corregido
+
+- **«Cambiar el tipo» rescata las filas apartadas.** Hueco del entorno
+  inmobiliaria: presupuesto detectado como número con texto («hasta
+  200 mil») apartaba 100 de 368 leads en la fuente y cambiar el tipo
+  a Texto sobre la rama buena no los rescataba, pese al aviso. Ahora
+  el paso recibe también las apartadas del paso anterior y las que
+  con el tipo nuevo ya encajan vuelven con las buenas, con aviso de
+  cuántas ha recuperado. Las apartadas por otro motivo o por una
+  columna que no cambia siguen en la salida de error. Las sugerencias
+  y el botón de Llegada conectan «Cambiar el tipo» tras la rama buena.
+
 ## [0.9.4] - 2026-12-12
 
 ### Cambiado

@@ -733,8 +733,9 @@ def _aviso_errores_previos(errores_previos: int) -> str | None:
         f"{_plural(errores_previos, 'ha', 'han')} pasado hasta aquí por "
         "valores que no encajan en el tipo de su columna en pasos "
         "anteriores; este resultado lleva solo las filas buenas. "
-        "Corrígelas en «3 · Trabajo» o cambia la columna a Texto si "
-        "esos valores son intencionados."
+        "Corrígelas en «3 · Trabajo»: si esos valores son intencionados, "
+        "pon «Cambiar el tipo» a Texto justo después del paso donde se "
+        "apartaron y volverán con las buenas."
     )
 
 
@@ -5343,10 +5344,11 @@ class Servicio:
             # Sin rastro en la tarjeta (0.9.4): los avisos del paso que
             # apartó filas («han ido a la salida de error») no se
             # enseñan en Salida; el aviso de 10 s es la única mención.
+            # El de recuperadas (0.9.5) vive en el paso de Trabajo.
             avisos = [
                 aviso
                 for aviso in (guardado.avisos if guardado else [])
-                if "salida de error" not in aviso
+                if "salida de error" not in aviso and "Ha recuperado" not in aviso
             ]
             if estado["codigo"] == "sin_ejecutar":
                 avisos.append(
@@ -5548,7 +5550,11 @@ class Servicio:
                 )
             },
             **panel,
-            "avisos": [aviso for aviso in resultado.avisos if "salida de error" not in aviso],
+            "avisos": [
+                aviso
+                for aviso in resultado.avisos
+                if "salida de error" not in aviso and "Ha recuperado" not in aviso
+            ],
         }
 
     def descargar_salida(

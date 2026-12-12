@@ -16,6 +16,7 @@ from .nodos import (
     FilaError,
     ResultadoAccion,
     accion_por_id,
+    cambiar_tipo_con_rescate,
     ejecutar_accion,
     existe_accion,
     particionar,
@@ -594,15 +595,35 @@ def ejecutar_flujo(
 
         # Las filas apartadas en error en nodos anteriores no llegan aquí:
         # se cuentan para avisar en el panel, no se pierden en silencio.
+        # Excepción: «Cambiar el tipo» sobre la rama buena recibe también
+        # las apartadas del paso anterior y rescata las que con el tipo
+        # nuevo ya encajan (seguir el consejo de la app no pierde filas);
+        # las que no, quedan en su propia salida de error, así que ya no
+        # cuentan como previas.
+        conexion_unica = conexiones_entrada.get(0)
+        rescata = (
+            nodo.accion == "cambiar_tipo"
+            and conexion_unica is not None
+            and conexion_unica.salida == "correcta"
+        )
         errores_previos = 0
         for puerto in puertos:
             conexion = conexiones_entrada[puerto]
             previo = resultados[conexion.origen_id]
             errores_previos += previo.errores_previos
-            if conexion.salida == "correcta":
+            if conexion.salida == "correcta" and not rescata:
                 errores_previos += len(previo.filas_error)
+        if rescata and conexion_unica is not None:
+            filas_entrada += len(resultados[conexion_unica.origen_id].filas_error)
         try:
-            resultado_accion = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
+            if rescata and conexion_unica is not None:
+                resultado_accion = cambiar_tipo_con_rescate(
+                    nodo.parametros,
+                    entradas[0],
+                    resultados[conexion_unica.origen_id].filas_error,
+                )
+            else:
+                resultado_accion = ejecutar_accion(nodo.accion or "", nodo.parametros, entradas)
         except ValueError as error:
             # Un nodo sin configurar o con parámetros que no encajan queda
             # en error con el motivo en llano; no contamina las demás

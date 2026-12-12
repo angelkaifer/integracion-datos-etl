@@ -3103,8 +3103,12 @@ async function corregirDesdeFuente(boton) {
     pintarLienzo();
     const parametros = boton.dataset.accion === "cambiar_tipo"
       ? { columna: boton.dataset.columna, tipo_nuevo: "texto" } : {};
+    /* «Cambiar el tipo» va tras la rama buena: rescata las apartadas
+       por esa columna y las deja con las buenas (0.9.5). Quitar las
+       filas con errores sí trabaja la salida de error aparte. */
     await anadirNodoTras(origen, { accion: boton.dataset.accion,
-      parametros, salida: "error" });
+      parametros,
+      salida: boton.dataset.accion === "cambiar_tipo" ? "correcta" : "error" });
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
 }
 function cerrarMenusFuente() {
