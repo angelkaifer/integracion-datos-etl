@@ -8,9 +8,10 @@ los datos en tu propio equipo.
 La aplicación arranca vacía, sin proyectos ni datos precargados. Todo lo que
 ves lo has subido tú.
 
-## El flujo, en 4 etapas
+## El flujo, en 5 pestañas
 
-1. **Llegada de datos.** Traes tus datos tal cual vienen: archivos
+1. **Proyectos.** Tus proyectos locales; la app arranca sin ninguno.
+2. **Llegada de datos.** Traes tus datos tal cual vienen: archivos
    (Excel, CSV, JSON, LibreOffice, texto, XML y muchos más; ver
    «Formatos de archivo»), una tabla de una de las 10 bases de datos
    (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM Db2,
@@ -22,14 +23,14 @@ ves lo has subido tú.
    mismo archivo, o uno con el mismo nombre, la app lo rechaza y te lo dice.
    Cada fuente guarda su historial de cargas: puedes volver a cargar una
    versión nueva sin perder la anterior.
-2. **Trabajo con los datos.** Un lienzo donde conectas nodos: la fuente, las
+3. **Trabajo con los datos.** Un lienzo donde conectas nodos: la fuente, las
    acciones (limpieza, uniones y operaciones) y la salida. Cada nodo separa
    las filas buenas de las filas con errores, para que veas exactamente qué
    falla y por qué, sin perder ninguna fila por el camino.
-3. **Salida de datos.** Cada nodo de salida es una tabla resultado con su
+4. **Salida de datos.** Cada nodo de salida es una tabla resultado con su
    esquema (columnas y tipos). Puedes verla, buscar en ella y descargarla
    en los formatos de «Formatos de archivo».
-4. **Informes.** Un dashboard con los totales del proyecto y los informes
+5. **Informes.** Un dashboard con los totales del proyecto y los informes
    que añadas: agrupar por uno o más campos de una salida, sin máximo, con
    9 medidas (contar, sumar, media, mínimo, máximo, distintos, primero,
    último y mediana), gráfico de barras junto a la tabla y total que cuadra
@@ -86,8 +87,7 @@ columnas en pantalla) y comprimidos ZIP y `.gz` con un archivo de
 datos dentro (si hay varios, eliges cuál). Todo llega en bruto, tal
 cual viene; la detección de tipos solo avisa.
 
-**Salida** (descarga de la tabla resultado, de las filas que no han pasado a la salida y
-de la copia de un informe): CSV, Excel (`.xlsx`), LibreOffice
+**Salida** (descarga de la tabla resultado y de la copia de un informe): CSV, Excel (`.xlsx`), LibreOffice
 (`.ods`), JSON, JSON por líneas (`.jsonl`), XML, TSV, YAML, HTML,
 SQLite (`.sqlite`) y Avro (`.avro`), además del PDF de informes.
 
@@ -133,71 +133,30 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado de la versión 0.7
+## Estado (0.10.19)
 
-Esto es una primera versión usable, no el producto terminado. Siendo honestos:
+El detalle completo, con lo probado, lo pendiente y las decisiones que
+esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
+Resumen honesto:
 
-**Incluye**
-
-- Proyectos locales, con fuentes desde archivos (ver «Formatos de
-  archivo»), bases
-  de datos (las 10), API web, dirección web de un archivo y Google Sheets.
-  Kit de servidores de prueba en `docker-compose.bd.yml` y `bd-pruebas/`.
-- Carga en bruto con detección de tipos, aviso de valores que no encajan,
-  rechazo de duplicados e historial de cargas por fuente.
-- Lienzo de nodos con acciones de limpieza, uniones y operaciones, salida
-  correcta y salida de error por nodo, y vista previa de cada paso.
-- Salidas con esquema guardado, buscador, descarga en 14 formatos y
-  exportación a base de datos.
-- Dashboard con elementos por defecto e informes agrupados por uno o más
-  campos con 9 medidas, gráfico de barras, edición y copias congeladas a
-  archivo o base de datos con fecha y destino.
-- Resumen estadístico de una columna numérica en Python (pandas/numpy):
-  media, mediana, desviación típica, cuartiles y valores atípicos.
-- Análisis con R en tiempo de ejecución por `Rscript` (mediana por grupo
-  y valores atípicos): detección al primer uso, instalación guiada con
-  consentimiento, biblioteca de paquetes propia con versiones fijadas y
-  estado en lenguaje llano en Herramientas. El dashboard funciona
-  perfecto sin R; si R falta o falla, solo falla ese elemento. Probado
-  contra R real en Linux; en Windows queda por probar.
-- Accesibilidad WCAG 2.2 AA verificada con axe-core, modo oscuro
-  automático y lienzo por teclado.
-- Migraciones versionadas con Alembic, aplicadas al arrancar conservando
-  los datos (también a mano con `etlmaster migrar`).
-- Arranque con Docker o con script, y configuración por entorno.
-
-**Todavía no incluye**
-
-- Programación automática de cargas o ejecuciones.
-
-**Bases de datos probadas contra servidor real** (2026-12-11, lectura en
-bruto con aviso resumen y escritura creando tabla, insertando y
-actualizando por clave; tests en `tests/test_bd_reales.py`):
-
-| Base de datos | Lectura | Escritura |
-| --- | --- | --- |
-| PostgreSQL 16 | Probada | Probada |
-| MySQL (servidor MariaDB 10.11) | Probada | Probada |
-| MariaDB 10.11 | Probada | Probada |
-| Firebird 3.0 | Probada | Probada |
-| SQLite | Probada | Probada |
-| SQL Server 2025 | Probada | Probada |
-| Oracle Database Free 23ai | Probada | Probada |
-| IBM Db2 | Sin servidor real | Sin servidor real |
-| SAP ASE | Sin servidor real | Sin servidor real |
-| Access | Solo Windows | Solo Windows |
-
-Db2 y SAP ASE siguen el mismo camino genérico con cita y tipos por
-dialecto, pero no se han probado contra un servidor real: el instalador
-de Db2 Community exige cuenta IBMid y la edición Developer de SAP ASE
-se retiró en 2017 (la prueba actual exige registro en SAP), así que no
-hay descarga sin cuenta (comprobado el 2026-12-11; el kit
-`docker-compose.bd.yml` y `bd-pruebas/` sirve para probarlos con
-Docker). Access necesita el controlador del fabricante, que solo existe
-para Windows. En Firebird, el usuario que exporta creando tabla nueva
-necesita permiso de crear tablas en esa base (`GRANT CREATE TABLE`).
-En Oracle, el nombre de base de datos es el nombre de servicio
-(FREEPDB1, XEPDB1…).
+- Lienzo con **42 pasos** de limpieza, uniones y operaciones; llegada en
+  bruto, ejecución explícita, salida con esquema e informes con copia
+  congelada. Filas que no pasan: aviso de 10 segundos con Deshacer/Omitir
+  y después sin rastro en Salida ni Informes.
+- **Bases de datos: 7 de 10 probadas contra servidor real** (lectura y
+  escritura, reverificadas el 2026-12-12): PostgreSQL 16, MySQL y MariaDB
+  (servidor MariaDB 11.8), Firebird 3.0, SQLite, SQL Server 2022 y Oracle
+  XE 21c. Db2 queda para probarlo con Docker y el kit `bd-pruebas/`;
+  Access solo en Windows con el controlador del fabricante; SAP ASE no
+  tiene servidor gratuito ni descarga sin registro.
+- Parquet/Feather/ORC probados con el extra instalado (0.10.16). BC3/EIAC
+  probados solo con archivos sintéticos; falta la primera carga real.
+- Auditoría de seguridad y accesibilidad en 0.10.17. La app escucha solo
+  en tu equipo (`127.0.0.1`); exponerla fuera exigiría autenticación,
+  decisión aún sin tomar.
+- Todavía no incluye programación automática de cargas o ejecuciones:
+  su diseño va después de aprobar el flujo. Plantillas por sector,
+  calendarios de dominio y sublienzo repetir-rama esperan decisión.
 
 ## Configuración
 
@@ -226,6 +185,8 @@ tu equipo, cámbiala y pásala por entorno.
 
 ## Documentación
 
+- [Estado y hoja de ruta](docs/estado-y-hoja-de-ruta.md): qué hay, qué
+  está probado, qué falta y qué decisiones esperan.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
 - [CHANGELOG.md](CHANGELOG.md): qué trae cada versión.

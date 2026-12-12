@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.19] - 2026-12-12
+
+### Cambiado
+
+- **Documentación de estado al día.** El README seguía describiendo la
+  0.7 (cuatro etapas, 9 medidas, tabla de bases de 2026-12-11): ahora
+  cuenta las cinco pestañas, las medidas actuales y las 7 de 10 bases
+  reverificadas. Nuevo `docs/estado-y-hoja-de-ruta.md` con lo que hay
+  de verdad a 0.10.19 (menú de 42 pasos, formatos con Parquet probado
+  y BC3/EIAC solo sintéticos, seguridad de la 0.10.17), lo pendiente
+  de probar en Windows y las decisiones que esperan en la puerta G2
+  (plantillas, calendarios de dominio, sublienzo repetir-rama,
+  programación automática y 1.0), sin implementar ninguna.
+
 ## [0.10.18] - 2026-12-12
 
 ### Corregido
