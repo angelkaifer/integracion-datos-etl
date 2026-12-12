@@ -49,16 +49,20 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.pool import StaticPool
 
 from etlmaster.dominio import (
+    CableBanco,
     Carga,
     Columna,
+    ComponenteBanco,
     Conexion,
     CopiaInforme,
     Ejecucion,
     Fuente,
     Informe,
     Nodo,
+    PiezaBanco,
     Proyecto,
     ResultadoPaso,
+    ResultadoPiezaBanco,
     Salida,
 )
 
@@ -428,6 +432,101 @@ tabla_filas_resultado = TablaSql(
     Column("datos_json", Text, nullable=False),
 )
 
+# Banco de construcción de resultados (0.10.42): grafo de análisis
+# propio, con tablas nuevas. No reutiliza nodos/conexiones ETL: una
+# pieza puede producir tabla, cifra, gráfico o texto por puertos
+# tipados. JSON solo guarda lo compuesto por naturaleza: parámetros de
+# una pieza, su último resultado y la definición declarativa de un
+# componente guardado.
+tabla_analisis_piezas = TablaSql(
+    "analisis_piezas",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("tipo", String, nullable=False),
+    Column("nombre", String, nullable=False),
+    Column("parametros_json", Text, nullable=False, server_default="{}"),
+    Column("x", Float, nullable=False, server_default="40"),
+    Column("y", Float, nullable=False, server_default="40"),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_analisis_conexiones = TablaSql(
+    "analisis_conexiones",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "origen_id",
+        String,
+        ForeignKey("analisis_piezas.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "destino_id",
+        String,
+        ForeignKey("analisis_piezas.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("puerto_origen", String, nullable=False, server_default="tabla"),
+    Column("puerto_destino", String, nullable=False, server_default="tabla"),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_analisis_resultados = TablaSql(
+    "analisis_resultados",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "pieza_id",
+        String,
+        ForeignKey("analisis_piezas.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("huella", String, nullable=False, index=True),
+    Column("estado", String, nullable=False),
+    Column("datos_json", Text, nullable=False),
+    Column("creado_en", String, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_analisis_componentes = TablaSql(
+    "analisis_componentes",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("definicion_json", Text, nullable=False),
+    Column("creado_en", String, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
 
 def _fecha_a_texto(fecha: datetime) -> str:
     """Serializa una fecha como texto ISO en UTC.
@@ -755,6 +854,54 @@ def _resultado_paso_de_fila(fila: Any, filas: tuple, filas_error: tuple) -> Resu
         bytes_guardados=fila.bytes_guardados or 0,
         duracion_ms=fila.duracion_ms or 0,
         reutilizado=bool(fila.reutilizado),
+    )
+
+def _pieza_banco_de_fila(fila: Any) -> PiezaBanco:
+    """Traduce una fila SQL a PiezaBanco."""
+    return PiezaBanco(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        tipo=fila.tipo,
+        nombre=fila.nombre,
+        parametros=json.loads(fila.parametros_json or "{}"),
+        x=fila.x,
+        y=fila.y,
+    )
+
+
+def _cable_banco_de_fila(fila: Any) -> CableBanco:
+    """Traduce una fila SQL a CableBanco."""
+    return CableBanco(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        origen_id=fila.origen_id,
+        destino_id=fila.destino_id,
+        puerto_origen=fila.puerto_origen,
+        puerto_destino=fila.puerto_destino,
+    )
+
+
+def _resultado_pieza_de_fila(fila: Any) -> ResultadoPiezaBanco:
+    """Traduce una fila SQL a ResultadoPiezaBanco."""
+    return ResultadoPiezaBanco(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        pieza_id=fila.pieza_id,
+        huella=fila.huella,
+        estado=fila.estado,
+        datos=json.loads(fila.datos_json or "{}"),
+        creado_en=_fecha_de_texto(fila.creado_en),
+    )
+
+
+def _componente_banco_de_fila(fila: Any) -> ComponenteBanco:
+    """Traduce una fila SQL a ComponenteBanco."""
+    return ComponenteBanco(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        nombre=fila.nombre,
+        definicion=json.loads(fila.definicion_json or "{}"),
+        creado_en=_fecha_de_texto(fila.creado_en),
     )
 
 
@@ -1823,6 +1970,241 @@ class RepositorioSql:
             )
         self._devolver_paginas()
         return int(total or 0)
+
+    # -- Banco de construcción de resultados (0.10.42) -------------------
+
+    def guardar_banco(
+        self, proyecto_id: str, piezas: list[PiezaBanco], cables: list[CableBanco]
+    ) -> None:
+        """Sustituye atómicamente el grafo del banco de un proyecto.
+
+        Las piezas que continúan se actualizan en sitio para conservar
+        su último resultado guardado (la huella decide si sigue al día
+        o queda desactualizado); las que ya no están se borran con sus
+        cables y resultados en cascada.
+
+        Args:
+            proyecto_id: id del proyecto.
+            piezas: piezas completas del banco.
+            cables: cables completos entre piezas.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            ids_nuevos = [pieza.id for pieza in piezas]
+            borrado = delete(tabla_analisis_piezas).where(
+                tabla_analisis_piezas.c.proyecto_id == proyecto_id
+            )
+            if ids_nuevos:
+                borrado = borrado.where(tabla_analisis_piezas.c.id.not_in(ids_nuevos))
+            conexion.execute(borrado)
+            existentes = {
+                fila.id
+                for fila in conexion.execute(
+                    select(tabla_analisis_piezas.c.id).where(
+                        tabla_analisis_piezas.c.proyecto_id == proyecto_id
+                    )
+                ).all()
+            }
+            for orden, pieza in enumerate(piezas):
+                valores = {
+                    "id": pieza.id,
+                    "proyecto_id": proyecto_id,
+                    "tipo": pieza.tipo,
+                    "nombre": pieza.nombre,
+                    "parametros_json": json.dumps(
+                        pieza.parametros, ensure_ascii=False, default=str
+                    ),
+                    "x": pieza.x,
+                    "y": pieza.y,
+                    "orden": orden,
+                }
+                if pieza.id in existentes:
+                    conexion.execute(
+                        update(tabla_analisis_piezas)
+                        .where(tabla_analisis_piezas.c.id == pieza.id)
+                        .values(**valores)
+                    )
+                else:
+                    conexion.execute(insert(tabla_analisis_piezas).values(**valores))
+            conexion.execute(
+                delete(tabla_analisis_conexiones).where(
+                    tabla_analisis_conexiones.c.proyecto_id == proyecto_id
+                )
+            )
+            for orden, cable in enumerate(cables):
+                conexion.execute(
+                    insert(tabla_analisis_conexiones).values(
+                        id=cable.id,
+                        proyecto_id=proyecto_id,
+                        origen_id=cable.origen_id,
+                        destino_id=cable.destino_id,
+                        puerto_origen=cable.puerto_origen,
+                        puerto_destino=cable.puerto_destino,
+                        orden=orden,
+                    )
+                )
+
+    def cargar_banco(
+        self, proyecto_id: str
+    ) -> tuple[list[PiezaBanco], list[CableBanco]]:
+        """Piezas y cables del banco de un proyecto, en su orden.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Tupla (piezas, cables); listas vacías si el banco está vacío.
+        """
+        with self.motor.connect() as conexion:
+            piezas = conexion.execute(
+                select(tabla_analisis_piezas)
+                .where(tabla_analisis_piezas.c.proyecto_id == proyecto_id)
+                .order_by(tabla_analisis_piezas.c.orden)
+            ).all()
+            cables = conexion.execute(
+                select(tabla_analisis_conexiones)
+                .where(tabla_analisis_conexiones.c.proyecto_id == proyecto_id)
+                .order_by(tabla_analisis_conexiones.c.orden)
+            ).all()
+        return (
+            [_pieza_banco_de_fila(fila) for fila in piezas],
+            [_cable_banco_de_fila(fila) for fila in cables],
+        )
+
+    def guardar_resultados_banco(self, resultados: list[ResultadoPiezaBanco]) -> None:
+        """Guarda el último resultado de cada pieza ejecutada.
+
+        Un resultado nuevo sustituye al anterior de su pieza: lo que
+        manda para la vigencia es la huella, no el historial.
+
+        Args:
+            resultados: resultados recién calculados.
+        """
+        if not resultados:
+            return
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            for orden, resultado in enumerate(resultados):
+                conexion.execute(
+                    delete(tabla_analisis_resultados).where(
+                        tabla_analisis_resultados.c.pieza_id == resultado.pieza_id
+                    )
+                )
+                conexion.execute(
+                    insert(tabla_analisis_resultados).values(
+                        id=resultado.id,
+                        proyecto_id=resultado.proyecto_id,
+                        pieza_id=resultado.pieza_id,
+                        huella=resultado.huella,
+                        estado=resultado.estado,
+                        datos_json=json.dumps(
+                            _codificar_valor(resultado.datos),
+                            ensure_ascii=False,
+                            default=str,
+                        ),
+                        creado_en=_fecha_a_texto(resultado.creado_en),
+                        orden=orden,
+                    )
+                )
+
+    def listar_resultados_banco(self, proyecto_id: str) -> list[ResultadoPiezaBanco]:
+        """Último resultado guardado de cada pieza del banco.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Resultados guardados, uno por pieza como máximo.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_analisis_resultados)
+                .where(tabla_analisis_resultados.c.proyecto_id == proyecto_id)
+                .order_by(tabla_analisis_resultados.c.orden)
+            ).all()
+        resultados = []
+        for fila in filas:
+            resultado = _resultado_pieza_de_fila(fila)
+            resultado = ResultadoPiezaBanco(
+                id=resultado.id,
+                proyecto_id=resultado.proyecto_id,
+                pieza_id=resultado.pieza_id,
+                huella=resultado.huella,
+                estado=resultado.estado,
+                datos=_decodificar_valor(resultado.datos),
+                creado_en=resultado.creado_en,
+            )
+            resultados.append(resultado)
+        return resultados
+
+    def guardar_componente_banco(self, componente: ComponenteBanco) -> None:
+        """Guarda un componente propio del banco, creándolo o en sitio.
+
+        Args:
+            componente: componente con su definición declarativa.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_analisis_componentes.c.orden).where(
+                    tabla_analisis_componentes.c.id == componente.id
+                )
+            ).first()
+            if existe:
+                orden = existe.orden
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_analisis_componentes.c.orden)).where(
+                        tabla_analisis_componentes.c.proyecto_id == componente.proyecto_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+            valores = {
+                "id": componente.id,
+                "proyecto_id": componente.proyecto_id,
+                "nombre": componente.nombre,
+                "definicion_json": json.dumps(
+                    componente.definicion, ensure_ascii=False, default=str
+                ),
+                "creado_en": _fecha_a_texto(componente.creado_en),
+                "orden": orden,
+            }
+            if existe:
+                conexion.execute(
+                    update(tabla_analisis_componentes)
+                    .where(tabla_analisis_componentes.c.id == componente.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_analisis_componentes).values(**valores))
+
+    def listar_componentes_banco(self, proyecto_id: str) -> list[ComponenteBanco]:
+        """Componentes propios guardados en el proyecto, en orden.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Componentes reutilizables de la paleta del banco.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_analisis_componentes)
+                .where(tabla_analisis_componentes.c.proyecto_id == proyecto_id)
+                .order_by(tabla_analisis_componentes.c.orden)
+            ).all()
+        return [_componente_banco_de_fila(fila) for fila in filas]
+
+    def borrar_componente_banco(self, componente_id: str) -> None:
+        """Borra un componente propio guardado.
+
+        Args:
+            componente_id: id del componente a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_analisis_componentes).where(
+                    tabla_analisis_componentes.c.id == componente_id
+                )
+            )
+
 
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del archivo SQLite, o ``None``.

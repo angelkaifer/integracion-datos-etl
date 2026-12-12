@@ -239,6 +239,73 @@ section.etapa.visible{display:block}
   width:38px;height:38px;flex:0 0 auto;border-radius:10px;
   background:var(--chip-fondo);color:var(--chip-texto);font-size:1rem;
   font-weight:700}
+/* Banco de construcción de resultados (0.10.42, propuesta A): paleta de
+   piezas, lienzo con cables centro-lado y panel «Datos que pasan aquí»,
+   justo debajo de las salidas. El estado nunca va solo en color: cada
+   pieza lleva su etiqueta de texto (sin configurar, al día,
+   desactualizada, error). */
+.banco-zona{display:grid;grid-template-columns:190px minmax(0,1fr) 340px;gap:1rem;align-items:start}
+.banco-paleta,.banco-panel{border:1px solid var(--linea);border-radius:var(--radio);
+  padding:.9rem;background:var(--superficie);min-width:0}
+.banco-paleta h3,.banco-panel h3{margin-top:0}
+.banco-pieza-paleta{display:block;width:100%;text-align:left;background:var(--superficie);
+  border:1px solid var(--borde-control);border-radius:var(--radio-control);
+  padding:.6rem .7rem;margin:.45rem 0;color:var(--tinta);cursor:grab}
+.banco-pieza-paleta:hover{border-color:var(--flujo)}
+.banco-pieza-paleta strong{display:block;color:var(--titulo)}
+.banco-pieza-paleta span{color:var(--tinta-suave);font-size:.88rem}
+.banco-componente{display:flex;gap:.4rem;align-items:center;margin:.45rem 0}
+.banco-componente .banco-pieza-paleta{margin:0;flex:1 1 auto}
+.banco-barra{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
+.banco-barra .campo{margin:0}
+.banco-envoltura{background:var(--lienzo);border:1px solid var(--linea);
+  border-radius:var(--radio);overflow:auto;height:min(560px,68vh);position:relative;min-width:0}
+.banco-lienzo{position:relative;width:1600px;height:1000px;cursor:grab;transform-origin:0 0;
+  background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
+  background-color:var(--lienzo);background-size:28px 28px}
+.banco-lienzo svg.conexiones{position:absolute;inset:0;width:100%;height:100%}
+.banco-lienzo svg .linea-conexion{stroke:var(--flujo);stroke-width:2.5;fill:none;cursor:pointer;stroke-linecap:round}
+.banco-lienzo svg .linea-conexion.seleccionada{stroke-width:5}
+.banco-lienzo svg .punta-conexion{fill:var(--flujo);stroke:var(--flujo);stroke-width:1;stroke-linejoin:round;cursor:pointer}
+.banco-lienzo svg .zona-clic{stroke:transparent;stroke-width:16;fill:none;cursor:pointer}
+.banco-pieza{position:absolute;width:205px;min-height:86px;background:var(--superficie);
+  border:1.5px solid var(--flujo);border-radius:var(--radio);padding:.65rem .8rem;
+  text-align:left;cursor:grab;box-shadow:0 2px 8px var(--sombra);user-select:none;touch-action:none;color:var(--tinta)}
+.banco-pieza:active{cursor:grabbing}
+.banco-pieza.seleccionada{box-shadow:0 0 0 3px var(--flujo),0 2px 8px var(--sombra)}
+.banco-pieza.estado-sin_configurar{border-color:var(--borde-control);border-style:dashed}
+.banco-pieza.estado-desactualizada{border-color:var(--aviso-borde)}
+.banco-pieza.estado-error{border-color:var(--error-borde)}
+.banco-pieza .nombre{display:block;font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
+.banco-pieza .detalle{display:block;color:var(--tinta-suave);font-size:.85rem;overflow-wrap:anywhere;margin:.15rem 0}
+.banco-estado{display:inline-block;border-radius:999px;padding:.08rem .55rem;font-size:.8rem;font-weight:700}
+.banco-estado.estado-al_dia{background:var(--ok-fondo);color:var(--ok)}
+.banco-estado.estado-sin_configurar{background:var(--desactivado-fondo);color:var(--desactivado-texto)}
+.banco-estado.estado-desactualizada{background:var(--aviso-fondo);color:var(--aviso-texto)}
+.banco-estado.estado-error{background:var(--error-fondo);color:var(--error)}
+.banco-puerto{position:absolute;right:-14px;top:50%;transform:translateY(-50%);
+  width:28px;height:28px;min-height:28px;border-radius:50%;border:1.5px solid var(--flujo-oscuro);
+  background:var(--chip-fondo);color:var(--chip-texto);font-weight:700;line-height:1;padding:0;cursor:crosshair;z-index:3}
+.banco-puerto.conectando{background:var(--boton-fondo);color:var(--boton-texto)}
+.banco-vacio{position:absolute;left:1rem;top:1rem;max-width:520px;background:var(--superficie);
+  border:1px dashed var(--borde-control);border-radius:var(--radio);padding:1rem}
+.banco-panel .campo select,.banco-panel .campo input,.banco-panel .campo textarea{width:100%}
+.banco-conteos{font-weight:600;color:var(--titulo)}
+.banco-cifras{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;margin:.6rem 0}
+.banco-cifras dt{font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
+.banco-cifras dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.banco-texto-resultado{border-left:4px solid var(--flujo);padding:.6rem .9rem;margin:.6rem 0;
+  background:var(--chip-fondo);color:var(--titulo);font-size:1.05rem}
+.banco-codigo{background:var(--consola);color:var(--consola-texto);border-radius:var(--radio-control);
+  padding:.8rem;overflow:auto;max-height:340px;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.banco-grafico{margin:.6rem 0;padding:.7rem;background:var(--grafico-fondo);
+  border:1px solid var(--linea);border-radius:var(--radio)}
+.banco-grafico svg{width:100%;height:auto;display:block}
+@media (max-width:1180px){.banco-zona{grid-template-columns:170px minmax(0,1fr)}
+  .banco-panel{grid-column:1/-1}}
+@media (max-width:680px){.banco-zona{grid-template-columns:minmax(0,1fr)}
+  .banco-envoltura{height:min(480px,62vh)}}
+
 .lista-informes-salida{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.5rem}
 .lista-informes-salida li{border:1px solid var(--linea);border-radius:var(--radio);
   padding:.65rem .8rem;display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:baseline}
@@ -1450,14 +1517,81 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver esta salida», reúne archivo, foto de los datos y base de datos. Debajo quedan tus informes resumidos. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver esta salida», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas, y después quedan tus informes resumidos. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
     <div id="lista-salidas"></div>
-    <!-- El banco de construcción de resultados (siguiente entrega) se
-         añade justo debajo de las salidas, aquí: construirá piezas paso
-         a paso y enviará al dashboard solo lo que la persona elija. La
-         sección «Informes» de abajo presenta y enlaza lo ya creado, sin
-         duplicarse con el banco. -->
+    <!-- banco de construcción de resultados (0.10.42, propuesta A
+         aprobada por Angel): lienzo de piezas justo debajo de las
+         salidas. El banco construye paso a paso; la sección Informes
+         de abajo presenta lo ya creado, sin duplicarse. -->
+    <div class="tarjeta" id="seccion-banco">
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como componente propio («mi análisis mensual») para reutilizarlo. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <p class="suave">Nada mágico: añades piezas, las conectas y miras los
+        datos que pasan entre paso y paso. Tú mandas.</p>
+      <div class="mensaje" id="mensaje-banco" role="status"></div>
+      <div id="banco-sin-salidas" hidden>
+        <p><strong>Primero hacen falta salidas.</strong> Termina un flujo en
+          un nodo <strong>Salida</strong> en «3 · Trabajo», ejecútalo y aquí
+          construirás tu resultado paso a paso desde esas tablas limpias.</p>
+      </div>
+      <div class="banco-zona" id="banco-zona">
+        <div class="banco-paleta" aria-label="Paleta de piezas">
+          <h3>Piezas</h3>
+          <div id="banco-paleta-piezas"></div>
+          <h3>Tus componentes</h3>
+          <div id="banco-paleta-componentes">
+            <p class="suave">Todavía ninguno. Guarda un trozo con nombre y
+              aparecerá aquí para reutilizarlo.</p>
+          </div>
+        </div>
+        <div>
+          <div class="banco-barra">
+            <button type="button" class="boton" id="banco-ejecutar-todo">Ejecutar todo</button>
+            <span class="campo">
+              <label class="solo-lector" for="banco-nombre-componente">Nombre del componente</label>
+              <input type="text" id="banco-nombre-componente" value="mi análisis mensual" maxlength="200">
+            </span>
+            <button type="button" class="boton secundario" id="banco-guardar-componente">Guardar como componente</button>
+            <button type="button" class="boton secundario" id="banco-zoom-menos" aria-label="Alejar el lienzo del banco">−</button>
+            <button type="button" class="boton secundario" id="banco-zoom-mas" aria-label="Acercar el lienzo del banco">+</button>
+            <button type="button" class="boton secundario" id="banco-volver-centro">Volver al centro</button>
+          </div>
+          <div class="banco-envoltura" id="banco-envoltura" tabindex="0" role="region"
+            aria-label="Lienzo del banco de construcción: arrastra el vacío para moverte">
+            <div class="banco-lienzo" id="banco-lienzo">
+              <svg class="conexiones" id="banco-svg-cables" aria-hidden="true"></svg>
+              <div id="banco-piezas"></div>
+            </div>
+          </div>
+          <p class="suave">Pulsa una pieza de la paleta o arrástrala al lienzo.
+            Para conectar, arrastra el círculo → de una pieza hasta otra, o
+            púlsalo y luego pulsa la pieza destino. Clic en una pieza o un
+            cable: sus datos se ven a la derecha.</p>
+        </div>
+        <div class="banco-panel" aria-label="Datos que pasan aquí">
+          <h3>Datos que pasan aquí</h3>
+          <div id="banco-inspeccion">
+            <p class="suave">Clic en cualquier pieza o cable y ves sus datos
+              intermedios. Si algo no cuadra, aviso en llano aquí, no al final.</p>
+          </div>
+          <div id="banco-config"></div>
+          <div class="fila-botones">
+            <button type="button" class="boton" id="banco-ejecutar-hasta" hidden>Ejecutar hasta aquí</button>
+            <button type="button" class="boton secundario" id="banco-ver-codigo-r" hidden>Ver código R de esta pieza</button>
+            <button type="button" class="boton peligro" id="banco-quitar-pieza" hidden>Quitar pieza</button>
+            <button type="button" class="boton peligro" id="banco-quitar-cable" hidden>Quitar cable</button>
+          </div>
+          <div id="banco-codigo-zona" hidden>
+            <h4>Código R de esta pieza</h4>
+            <pre class="banco-codigo" id="banco-codigo-r" tabindex="0"></pre>
+            <div class="fila-botones">
+              <button type="button" class="boton secundario" id="banco-copiar-codigo-r">Copiar código R</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="tarjeta" id="detalle-salida" hidden>
       <div class="panel-cabecera">
         <h2 id="detalle-salida-titulo">Salida</h2>
@@ -9959,6 +10093,7 @@ async function cargarSalida() {
     estado.salidas = await api("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/salidas");
     pintarSalidas();
+    cargarBanco();
     cargarResumenInformesSalida();
     const elegida = estado.salidas.find((s) => s.nodo_id === estado.salidaElegida) ||
       estado.salidas.find((s) => s.id === estado.salidaElegida) || estado.salidas[0];
@@ -10129,6 +10264,782 @@ for (const idDialogo of Object.values(DIALOGOS_EXPORTAR)) {
     if (destino && destino.isConnected) destino.focus();
   });
 }
+/* ---------- Banco de construcción de resultados (0.10.42) ----------
+   Propuesta A: paleta de piezas, lienzo con cables centro-lado (misma
+   geometría que el lienzo ETL) y panel «Datos que pasan aquí». El
+   cálculo vive en el servidor: aquí solo se pinta y se guardan piezas
+   y cables; las piezas baratas vuelven recalculadas en vivo y la cara
+   (comparar grupos) espera a ejecutar. */
+estado.banco = null;
+estado.bancoSeleccionada = null;
+estado.bancoCableSeleccionado = null;
+estado.bancoConectandoDesde = null;
+estado.bancoZoom = 1;
+estado.bancoInspeccion = null;
+let bancoGuardadoTemporizador = null;
+
+const bancoPieza = (id) => ((estado.banco && estado.banco.piezas) || [])
+  .find((pieza) => pieza.id === id) || null;
+const bancoCatalogo = (tipo) => ((estado.banco && estado.banco.catalogo) || [])
+  .find((pieza) => pieza.id === tipo) || { entradas: [], salidas: [] };
+const bancoUrl = () => "/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/banco";
+
+async function cargarBanco() {
+  if (!estado.proyectoId) return;
+  try {
+    estado.banco = await api(bancoUrl());
+    pintarBanco();
+    if (estado.bancoSeleccionada && bancoPieza(estado.bancoSeleccionada)) {
+      await inspeccionarBanco({ pieza_id: estado.bancoSeleccionada });
+    }
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+}
+function pintarBanco() {
+  const banco = estado.banco || { piezas: [], cables: [], salidas: [], catalogo: [] };
+  $("banco-sin-salidas").hidden = !banco.sin_salidas;
+  $("banco-zona").hidden = Boolean(banco.sin_salidas);
+  if (banco.sin_salidas) return;
+  $("banco-paleta-piezas").innerHTML = (banco.catalogo || []).map((pieza) =>
+    '<button type="button" class="banco-pieza-paleta" draggable="true" ' +
+    'data-banco-anadir="' + escapar(pieza.id) + '" title="Pulsa para añadirla al lienzo, o arrástrala hasta donde quieras">' +
+    "<strong>" + escapar(pieza.titulo) + "</strong><span>" +
+    escapar(pieza.descripcion) + "</span></button>").join("");
+  $("banco-paleta-piezas").querySelectorAll("[data-banco-anadir]").forEach((boton) => {
+    boton.addEventListener("click", () => anadirPiezaBanco(boton.dataset.bancoAnadir));
+    boton.addEventListener("dragstart", (evento) => {
+      evento.dataTransfer.setData("text/plain", "banco:" + boton.dataset.bancoAnadir);
+      evento.dataTransfer.effectAllowed = "copy";
+    });
+  });
+  const componentes = banco.componentes || [];
+  $("banco-paleta-componentes").innerHTML = componentes.length
+    ? componentes.map((componente) =>
+      '<div class="banco-componente"><button type="button" class="banco-pieza-paleta" ' +
+      'data-banco-componente="' + escapar(componente.id) + '" title="Insertar una copia en el lienzo">' +
+      "<strong>" + escapar(componente.nombre) + "</strong><span>" +
+      plural(componente.num_piezas || 0, "pieza", "piezas") + "</span></button>" +
+      '<button type="button" class="boton secundario" data-banco-borrar-componente="' +
+      escapar(componente.id) + '" aria-label="Quitar el componente ' +
+      escapar(componente.nombre) + ' de la paleta">Quitar</button></div>').join("")
+    : '<p class="suave">Todavía ninguno. Guarda un trozo con nombre y ' +
+      "aparecerá aquí para reutilizarlo.</p>";
+  $("banco-paleta-componentes").querySelectorAll("[data-banco-componente]")
+    .forEach((boton) => boton.addEventListener("click", async () => {
+      try {
+        estado.banco = await apiJson(bancoUrl() + "/componentes/" +
+          encodeURIComponent(boton.dataset.bancoComponente) + "/insertar", "POST", {});
+        pintarBanco();
+        mensaje("mensaje-banco", "Componente insertado en el lienzo.", "exito");
+      } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+    }));
+  $("banco-paleta-componentes").querySelectorAll("[data-banco-borrar-componente]")
+    .forEach((boton) => boton.addEventListener("click", async () => {
+      try {
+        estado.banco = await api(bancoUrl() + "/componentes/" +
+          encodeURIComponent(boton.dataset.bancoBorrarComponente), { method: "DELETE" });
+        pintarBanco();
+      } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+    }));
+  pintarPiezasBanco();
+  pintarConfigBanco();
+}
+function rectanguloPiezaBanco(pieza) {
+  const elemento = $("banco-piezas").querySelector(
+    '[data-banco-pieza="' + CSS.escape(String(pieza.id)) + '"]');
+  return {
+    x: Number(pieza.x) || 0,
+    y: Number(pieza.y) || 0,
+    ancho: elemento ? elemento.offsetWidth : 205,
+    alto: elemento ? elemento.offsetHeight : 86,
+  };
+}
+function pintarCablesBanco() {
+  const svg = $("banco-svg-cables");
+  if (!svg || !estado.banco) return;
+  let html = "";
+  for (const cable of estado.banco.cables || []) {
+    const origen = bancoPieza(cable.origen_id);
+    const destino = bancoPieza(cable.destino_id);
+    if (!origen || !destino) continue;
+    const geometria = geometriaConexion(
+      rectanguloPiezaBanco(origen), rectanguloPiezaBanco(destino));
+    const clase = "linea-conexion" +
+      (estado.bancoCableSeleccionado === cable.id ? " seleccionada" : "");
+    html += '<path class="zona-clic" data-banco-cable="' + escapar(cable.id) +
+      '" d="' + geometria.d + '"/>' +
+      '<path class="' + clase + '" data-banco-cable="' + escapar(cable.id) +
+      '" data-lado-origen="' + geometria.ladoOrigen +
+      '" data-lado-destino="' + geometria.ladoDestino +
+      '" d="' + geometria.d + '"/>' +
+      '<polygon class="punta-conexion" data-banco-cable="' + escapar(cable.id) +
+      '" points="' + geometria.punta + '"/>';
+  }
+  svg.innerHTML = html;
+  svg.querySelectorAll("[data-banco-cable]").forEach((elemento) =>
+    elemento.addEventListener("click", (evento) => {
+      evento.stopPropagation();
+      estado.bancoCableSeleccionado = elemento.dataset.bancoCable;
+      const cable = (estado.banco.cables || [])
+        .find((item) => item.id === estado.bancoCableSeleccionado);
+      if (cable) estado.bancoSeleccionada = cable.origen_id;
+      pintarPiezasBanco(); pintarConfigBanco();
+      inspeccionarBanco({ cable_id: estado.bancoCableSeleccionado });
+    }));
+}
+function pintarPiezasBanco() {
+  const zona = $("banco-piezas");
+  const piezas = (estado.banco && estado.banco.piezas) || [];
+  zona.innerHTML = (piezas.length ? "" :
+    '<div class="banco-vacio"><p><strong>El banco está vacío.</strong> ' +
+    "Añade «Elegir tabla» desde la paleta y construye tu resultado " +
+    "pieza a pieza: filtrar, agrupar, gráfico, texto…</p></div>") +
+    piezas.map((pieza) =>
+      '<div class="banco-pieza estado-' + escapar(pieza.estado.codigo) +
+      (estado.bancoSeleccionada === pieza.id ? " seleccionada" : "") +
+      '" data-banco-pieza="' + escapar(pieza.id) + '" tabindex="0" role="button" ' +
+      'aria-label="Pieza ' + escapar(pieza.nombre) + ", " +
+      escapar(pieza.estado.etiqueta) + '" style="left:' + (Number(pieza.x) || 0) +
+      "px;top:" + (Number(pieza.y) || 0) + 'px">' +
+      '<span class="nombre">' + escapar(pieza.nombre) + "</span>" +
+      '<span class="detalle">' + escapar(pieza.resumen || "") + "</span>" +
+      '<span class="banco-estado estado-' + escapar(pieza.estado.codigo) + '">' +
+      escapar(pieza.estado.etiqueta) + "</span>" +
+      ((bancoCatalogo(pieza.tipo).salidas || []).length
+        ? '<button type="button" class="banco-puerto' +
+          (estado.bancoConectandoDesde === pieza.id ? " conectando" : "") +
+          '" data-banco-puerto="' + escapar(pieza.id) +
+          '" aria-label="Conectar desde «' + escapar(pieza.nombre) +
+          '» hasta otra pieza" title="Arrastra hasta otra pieza, o pulsa y luego pulsa el destino">→</button>'
+        : "") +
+      "</div>").join("");
+  zona.querySelectorAll("[data-banco-pieza]").forEach((elemento) => {
+    const piezaId = elemento.dataset.bancoPieza;
+    elemento.addEventListener("click", (evento) => {
+      if (evento.target.closest("[data-banco-puerto]")) return;
+      if (estado.bancoConectandoDesde && estado.bancoConectandoDesde !== piezaId) {
+        conectarBanco(estado.bancoConectandoDesde, piezaId);
+        return;
+      }
+      seleccionarPiezaBanco(piezaId);
+    });
+    elemento.addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter" || evento.key === " ") {
+        evento.preventDefault();
+        if (estado.bancoConectandoDesde && estado.bancoConectandoDesde !== piezaId) {
+          conectarBanco(estado.bancoConectandoDesde, piezaId);
+        } else seleccionarPiezaBanco(piezaId);
+      }
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(evento.key)) {
+        evento.preventDefault();
+        const pieza = bancoPieza(piezaId);
+        if (!pieza) return;
+        const paso = evento.shiftKey ? 40 : 10;
+        if (evento.key === "ArrowLeft") pieza.x = Math.max(0, pieza.x - paso);
+        if (evento.key === "ArrowRight") pieza.x += paso;
+        if (evento.key === "ArrowUp") pieza.y = Math.max(0, pieza.y - paso);
+        if (evento.key === "ArrowDown") pieza.y += paso;
+        pintarPiezasBanco();
+        const foco = zona.querySelector('[data-banco-pieza="' + CSS.escape(piezaId) + '"]');
+        if (foco) foco.focus();
+        programarGuardadoBanco();
+      }
+    });
+    elemento.addEventListener("pointerdown", (evento) =>
+      empezarArrastrePiezaBanco(evento, elemento, piezaId));
+  });
+  zona.querySelectorAll("[data-banco-puerto]").forEach((boton) => {
+    boton.addEventListener("click", (evento) => {
+      evento.stopPropagation();
+      const origenId = boton.dataset.bancoPuerto;
+      estado.bancoConectandoDesde =
+        estado.bancoConectandoDesde === origenId ? null : origenId;
+      pintarPiezasBanco();
+      if (estado.bancoConectandoDesde) {
+        anunciar("Conectando desde «" + (bancoPieza(origenId) || {}).nombre +
+          "»: pulsa la pieza destino o arrastra hasta ella. Escape cancela.");
+      }
+    });
+    boton.addEventListener("pointerdown", (evento) =>
+      empezarConexionBanco(evento, boton.dataset.bancoPuerto));
+  });
+  pintarCablesBanco();
+  const haySeleccion = Boolean(estado.bancoSeleccionada && bancoPieza(estado.bancoSeleccionada));
+  $("banco-ejecutar-hasta").hidden = !haySeleccion;
+  $("banco-ver-codigo-r").hidden = !haySeleccion;
+  $("banco-quitar-pieza").hidden = !haySeleccion;
+  $("banco-quitar-cable").hidden = !estado.bancoCableSeleccionado;
+}
+function seleccionarPiezaBanco(piezaId) {
+  estado.bancoSeleccionada = piezaId;
+  estado.bancoCableSeleccionado = null;
+  $("banco-codigo-zona").hidden = true;
+  pintarPiezasBanco();
+  pintarConfigBanco();
+  inspeccionarBanco({ pieza_id: piezaId });
+}
+function posicionLibreBanco() {
+  const piezas = (estado.banco && estado.banco.piezas) || [];
+  return { x: 24 + (piezas.length % 3) * 245, y: 24 + Math.floor(piezas.length / 3) * 150 };
+}
+async function anadirPiezaBanco(tipo, posicion) {
+  if (!estado.banco) return;
+  const catalogo = bancoCatalogo(tipo);
+  const parametros = {};
+  let nombre = catalogo.titulo || tipo;
+  if (tipo === "elegir_tabla" && (estado.banco.salidas || []).length) {
+    parametros.salida_id = estado.banco.salidas[0].id;
+    nombre = estado.banco.salidas[0].nombre;
+  }
+  if (tipo === "filtrar") parametros.operador = "igual";
+  if (tipo === "agrupar_resumir") parametros.medida = "media";
+  if (tipo === "grafico") parametros.tipo_grafico = "barras";
+  if (tipo === "texto_huecos") parametros.plantilla = "subió un {x} %";
+  const pieza = {
+    id: nuevoId(), tipo, nombre, parametros,
+    x: posicion ? posicion.x : posicionLibreBanco().x,
+    y: posicion ? posicion.y : posicionLibreBanco().y,
+  };
+  estado.banco.piezas = [...(estado.banco.piezas || []), pieza];
+  estado.bancoSeleccionada = pieza.id;
+  await guardarBanco("Pieza añadida: configúrala a la derecha y conéctala con un cable.");
+  seleccionarPiezaBanco(pieza.id);
+}
+function puertoCompatibleBanco(origen, destino) {
+  const salidas = bancoCatalogo(origen.tipo).salidas || [];
+  const entradas = bancoCatalogo(destino.tipo).entradas || [];
+  for (const salida of salidas) {
+    const entrada = entradas.find((item) => item.tipo === salida.tipo);
+    if (entrada) return { puerto_origen: salida.puerto, puerto_destino: entrada.puerto };
+  }
+  return null;
+}
+async function conectarBanco(origenId, destinoId) {
+  const origen = bancoPieza(origenId);
+  const destino = bancoPieza(destinoId);
+  estado.bancoConectandoDesde = null;
+  if (!origen || !destino) { pintarPiezasBanco(); return; }
+  const puertos = puertoCompatibleBanco(origen, destino);
+  if (!puertos) {
+    mensaje("mensaje-banco",
+      "«" + origen.nombre + "» no produce nada que «" + destino.nombre +
+      "» reciba: ese cable no encaja.", "fallo");
+    pintarPiezasBanco();
+    return;
+  }
+  estado.banco.cables = [...(estado.banco.cables || []), {
+    id: nuevoId(), origen_id: origenId, destino_id: destinoId, ...puertos,
+  }];
+  estado.bancoSeleccionada = destinoId;
+  await guardarBanco("Cable conectado: los datos que pasan se ven a la derecha.");
+  seleccionarPiezaBanco(destinoId);
+}
+async function guardarBanco(mensajeExito) {
+  if (!estado.banco || !estado.proyectoId) return false;
+  try {
+    estado.banco = await apiJson(bancoUrl(), "PUT", {
+      piezas: (estado.banco.piezas || []).map((pieza) => ({
+        id: pieza.id, tipo: pieza.tipo, nombre: pieza.nombre,
+        parametros: pieza.parametros || {}, x: pieza.x, y: pieza.y,
+      })),
+      cables: estado.banco.cables || [],
+    });
+    pintarBanco();
+    if (mensajeExito) mensaje("mensaje-banco", mensajeExito, "exito");
+    return true;
+  } catch (error) {
+    mensaje("mensaje-banco", error.message, "fallo");
+    await cargarBanco();
+    return false;
+  }
+}
+function programarGuardadoBanco() {
+  clearTimeout(bancoGuardadoTemporizador);
+  bancoGuardadoTemporizador = setTimeout(async () => {
+    const seleccionada = estado.bancoSeleccionada;
+    if (await guardarBanco()) {
+      if (seleccionada && bancoPieza(seleccionada)) {
+        estado.bancoSeleccionada = seleccionada;
+        pintarPiezasBanco(); pintarConfigBanco();
+        inspeccionarBanco({ pieza_id: seleccionada });
+      }
+    }
+  }, 450);
+}
+function empezarArrastrePiezaBanco(evento, elemento, piezaId) {
+  if (evento.button !== 0 || evento.target.closest("[data-banco-puerto]")) return;
+  const pieza = bancoPieza(piezaId);
+  if (!pieza) return;
+  const inicioX = evento.clientX, inicioY = evento.clientY;
+  const origenX = Number(pieza.x) || 0, origenY = Number(pieza.y) || 0;
+  let movido = false;
+  const mover = (ev) => {
+    const dx = (ev.clientX - inicioX) / estado.bancoZoom;
+    const dy = (ev.clientY - inicioY) / estado.bancoZoom;
+    if (Math.abs(dx) + Math.abs(dy) > 4) movido = true;
+    if (!movido) return;
+    pieza.x = Math.max(0, origenX + dx);
+    pieza.y = Math.max(0, origenY + dy);
+    elemento.style.left = pieza.x + "px";
+    elemento.style.top = pieza.y + "px";
+    pintarCablesBanco();
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar);
+    if (movido) programarGuardadoBanco();
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar);
+}
+function empezarConexionBanco(evento, origenId) {
+  if (evento.button !== 0) return;
+  evento.stopPropagation();
+  const inicioX = evento.clientX, inicioY = evento.clientY;
+  let arrastrando = false;
+  const mover = (ev) => {
+    if (Math.hypot(ev.clientX - inicioX, ev.clientY - inicioY) > 8) arrastrando = true;
+  };
+  const soltar = (ev) => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar);
+    if (!arrastrando) return;
+    const destino = document.elementFromPoint(ev.clientX, ev.clientY);
+    const tarjeta = destino && destino.closest
+      ? destino.closest("[data-banco-pieza]") : null;
+    if (tarjeta && tarjeta.dataset.bancoPieza !== origenId) {
+      conectarBanco(origenId, tarjeta.dataset.bancoPieza);
+    }
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar);
+}
+async function inspeccionarBanco(consulta, desde) {
+  if (!estado.proyectoId) return;
+  const parametros = new URLSearchParams();
+  if (consulta.pieza_id) parametros.set("pieza_id", consulta.pieza_id);
+  if (consulta.cable_id) parametros.set("cable_id", consulta.cable_id);
+  parametros.set("limite", "50");
+  parametros.set("desde", String(desde || 0));
+  try {
+    estado.bancoInspeccion = await api(bancoUrl() + "/inspeccion?" + parametros);
+    pintarInspeccionBanco(consulta);
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+}
+function etiquetaCifraBanco(campo) {
+  const etiquetas = {
+    suma_resultados: "Suma de los resultados", grupos: "Grupos",
+    filas_usadas: "Filas usadas", diferencia: "Diferencia de medias",
+    diferencia_porcentual: "Diferencia (%)", intervalo_min: "Intervalo, mínimo",
+    intervalo_max: "Intervalo, máximo", p_valor: "Valor p (Welch)",
+    p_valor_mann_whitney: "Valor p (Mann-Whitney)",
+    shapiro_a: "Shapiro, primer grupo", shapiro_b: "Shapiro, segundo grupo",
+  };
+  if (etiquetas[campo]) return etiquetas[campo];
+  if (campo.startsWith("media_")) return "Media de " + campo.slice(6);
+  if (campo.startsWith("filas_")) return "Filas de " + campo.slice(6);
+  return campo.replaceAll("_", " ");
+}
+function numeroBanco(valor) {
+  if (valor === null || valor === undefined) return "—";
+  if (typeof valor === "number") {
+    return valor.toLocaleString("es-ES", { maximumFractionDigits: 4 });
+  }
+  return String(valor);
+}
+function graficoBancoHtml(grafico) {
+  if (!grafico || !(grafico.puntos || []).length) return "";
+  const puntos = grafico.puntos;
+  const valoresY = puntos.map((punto) => Number(punto.y) || 0);
+  const minY = Math.min(0, ...valoresY), maxY = Math.max(0, ...valoresY);
+  const rangoY = (maxY - minY) || 1;
+  const ancho = 320, alto = 190, margen = 34;
+  const yDe = (valor) => alto - margen - ((valor - minY) / rangoY) * (alto - 2 * margen);
+  let interior = '<line x1="' + margen + '" y1="' + yDe(0) + '" x2="' + (ancho - 8) +
+    '" y2="' + yDe(0) + '" stroke="var(--eje)" stroke-width="1"/>';
+  if (grafico.tipo === "barras") {
+    const paso = (ancho - margen - 12) / puntos.length;
+    interior += puntos.map((punto, indice) => {
+      const x = margen + 4 + indice * paso;
+      const y = yDe(Math.max(0, Number(punto.y) || 0));
+      const altoBarra = Math.max(1, Math.abs(yDe(Number(punto.y) || 0) - yDe(0)));
+      return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, paso - 8) +
+        '" height="' + altoBarra + '" fill="var(--flujo-oscuro)" rx="3"/>' +
+        '<text x="' + (x + paso / 2 - 4) + '" y="' + (alto - 12) +
+        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+        escapar(recortar(String(punto.x), 14)) + "</text>" +
+        '<text x="' + (x + paso / 2 - 4) + '" y="' + (y - 4) +
+        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+        escapar(numeroBanco(punto.y)) + "</text>";
+    }).join("");
+  } else if (grafico.tipo === "linea") {
+    const paso = puntos.length > 1 ? (ancho - margen - 16) / (puntos.length - 1) : 0;
+    const coordenadas = puntos.map((punto, indice) =>
+      (margen + 6 + indice * paso) + "," + yDe(Number(punto.y) || 0)).join(" ");
+    interior += '<polyline points="' + coordenadas +
+      '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>' +
+      puntos.map((punto, indice) =>
+        '<circle cx="' + (margen + 6 + indice * paso) + '" cy="' +
+        yDe(Number(punto.y) || 0) + '" r="3.5" fill="var(--flujo-oscuro)"/>').join("");
+  } else {
+    const valoresX = puntos.map((punto) => Number(punto.x) || 0);
+    const minX = Math.min(...valoresX), maxX = Math.max(...valoresX);
+    const rangoX = (maxX - minX) || 1;
+    interior += puntos.map((punto) =>
+      '<circle cx="' + (margen + 6 + ((Number(punto.x) - minX) / rangoX) *
+        (ancho - margen - 18)) + '" cy="' + yDe(Number(punto.y) || 0) +
+      '" r="4" fill="var(--flujo-oscuro)" fill-opacity="0.75"/>').join("");
+  }
+  const nombres = { barras: "barras", linea: "línea", dispersion: "dispersión" };
+  return '<div class="banco-grafico"><h4>Gráfico de ' +
+    escapar(nombres[grafico.tipo] || grafico.tipo) + " · " +
+    escapar(grafico.columna_y) + " por " + escapar(grafico.columna_x) +
+    '</h4><svg viewBox="0 0 ' + ancho + " " + alto + '" role="img" aria-label="Gráfico de ' +
+    escapar(nombres[grafico.tipo] || grafico.tipo) + " con " + puntos.length +
+    ' puntos. Los valores exactos están en la tabla de al lado.">' +
+    interior + "</svg></div>";
+}
+function pintarInspeccionBanco(consulta) {
+  const datos = estado.bancoInspeccion;
+  const zona = $("banco-inspeccion");
+  if (!datos) return;
+  let html = "<p><strong>" + escapar(datos.titulo) + '</strong> ' +
+    '<span class="banco-estado estado-' + escapar(datos.estado.codigo) + '">' +
+    escapar(datos.estado.etiqueta) + "</span></p>";
+  if (datos.resumen) html += "<p>" + escapar(datos.resumen) + "</p>";
+  if (datos.filas_entrada !== null && datos.filas_entrada !== undefined) {
+    html += '<p class="banco-conteos">Entraron ' + numeroBanco(datos.filas_entrada) +
+      " filas · usadas " + numeroBanco(datos.filas_usadas) +
+      " · ausentes " + numeroBanco(datos.ausentes) +
+      " · salieron " + numeroBanco(datos.filas_salida) + "</p>";
+  }
+  html += (datos.avisos || []).map((aviso) =>
+    '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
+  if ((datos.supuestos || []).length) {
+    html += "<h4>Supuestos comprobados y frenos</h4><ul>" +
+      datos.supuestos.map((supuesto) => "<li>" + escapar(supuesto) + "</li>").join("") +
+      "</ul>";
+  }
+  if (datos.texto) {
+    html += '<div class="banco-texto-resultado">' + escapar(datos.texto) + "</div>";
+  }
+  if (datos.grafico) html += graficoBancoHtml(datos.grafico);
+  if (datos.cifra && Object.keys(datos.cifra).length) {
+    html += '<dl class="banco-cifras">' + Object.entries(datos.cifra)
+      .filter(([, valor]) => valor !== null && valor !== undefined)
+      .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) + "</dt><dd>" +
+        escapar(numeroBanco(valor)) + "</dd>").join("") + "</dl>";
+  }
+  if (datos.tabla && (datos.tabla.columnas || []).length) {
+    html += "<h4>" + (datos.grafico ? "Tabla exacta del gráfico" : "Tabla que pasa aquí") +
+      " (" + plural(datos.total_filas_tabla || 0, "fila", "filas") + ")</h4>" +
+      '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Datos que pasan aquí">' +
+      tablaHtml(datos.tabla.columnas, datos.tabla.filas) + "</div>";
+    const desde = datos.desde || 0, limite = datos.limite || 50;
+    if (datos.total_filas_tabla > limite) {
+      html += '<div class="fila-botones">' +
+        '<button type="button" class="boton secundario" data-banco-pagina="anterior"' +
+        (desde <= 0 ? " disabled" : "") + ">Anterior</button>" +
+        '<span class="suave">Filas ' + (desde + 1) + "–" +
+        Math.min(desde + limite, datos.total_filas_tabla) + " de " +
+        datos.total_filas_tabla + "</span>" +
+        '<button type="button" class="boton secundario" data-banco-pagina="siguiente"' +
+        (desde + limite >= datos.total_filas_tabla ? " disabled" : "") +
+        ">Siguiente</button></div>";
+    }
+  }
+  zona.innerHTML = html;
+  zona.querySelectorAll("[data-banco-pagina]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const paso = boton.dataset.bancoPagina === "siguiente" ? 50 : -50;
+      inspeccionarBanco(consulta, Math.max(0, (datos.desde || 0) + paso));
+    }));
+}
+function opcionesColumnasBanco(pieza, clave) {
+  const columnas = pieza.columnas_entrada || [];
+  const actual = String((pieza.parametros || {})[clave] || "");
+  return '<option value="">Elige una columna…</option>' + columnas.map((columna) =>
+    '<option value="' + escapar(columna.nombre) + '"' +
+    (columna.nombre === actual ? " selected" : "") + ">" +
+    escapar(columna.nombre) + " (" + escapar(nombreTipo(columna.tipo)) + ")</option>"
+  ).join("");
+}
+function campoBanco(etiqueta, interior, ayuda) {
+  return '<div class="campo"><label>' + escapar(etiqueta) + interior + "</label>" +
+    (ayuda ? '<p class="ayuda">' + escapar(ayuda) + "</p>" : "") + "</div>";
+}
+function pintarConfigBanco() {
+  const zona = $("banco-config");
+  const pieza = estado.bancoSeleccionada ? bancoPieza(estado.bancoSeleccionada) : null;
+  if (!pieza) { zona.innerHTML = ""; return; }
+  const parametros = pieza.parametros || {};
+  let html = "<h4>Configurar «" + escapar(pieza.nombre) + "»</h4>" +
+    campoBanco("Nombre de la pieza",
+      '<input type="text" data-banco-param="__nombre" value="' +
+      escapar(pieza.nombre) + '" maxlength="200">');
+  if (pieza.tipo === "elegir_tabla") {
+    html += campoBanco("Salida de la que partir",
+      '<select data-banco-param="salida_id">' +
+      ((estado.banco.salidas || []).map((salida) =>
+        '<option value="' + escapar(salida.id) + '"' +
+        (salida.id === parametros.salida_id ? " selected" : "") + ">" +
+        escapar(salida.nombre) + " · " + plural(salida.num_filas || 0, "fila", "filas") +
+        "</option>").join("")) + "</select>",
+      "La tabla limpia ya ejecutada de esa salida; nunca una muestra.");
+  } else if (pieza.tipo === "filtrar") {
+    const operadores = [
+      ["igual", "es igual a"], ["distinto", "es distinto de"],
+      ["mayor", "es mayor que"], ["mayor_igual", "es mayor o igual que"],
+      ["menor", "es menor que"], ["menor_igual", "es menor o igual que"],
+      ["contiene", "contiene"], ["vacio", "está vacío"], ["no_vacio", "no está vacío"],
+    ];
+    html += campoBanco("Columna",
+        '<select data-banco-param="columna">' + opcionesColumnasBanco(pieza, "columna") + "</select>") +
+      campoBanco("Comparación",
+        '<select data-banco-param="operador">' + operadores.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.operador || "igual") === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>") +
+      campoBanco("Valor",
+        '<input type="text" data-banco-param="valor" value="' +
+        escapar(parametros.valor || "") + '" placeholder="Por ejemplo: 2026">');
+  } else if (pieza.tipo === "agrupar_resumir") {
+    const medidas = [["media", "Media"], ["total", "Total"],
+      ["mediana", "Mediana"], ["cuenta", "Cuenta de filas"]];
+    html += campoBanco("Agrupar por",
+        '<select data-banco-param="agrupar">' + opcionesColumnasBanco(pieza, "agrupar") + "</select>") +
+      campoBanco("Qué resumir",
+        '<select data-banco-param="medida">' + medidas.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.medida || "media") === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>") +
+      campoBanco("Columna numérica",
+        '<select data-banco-param="campo_medida">' +
+        opcionesColumnasBanco(pieza, "campo_medida") + "</select>",
+        "Para contar filas no hace falta columna numérica.");
+  } else if (pieza.tipo === "comparar_grupos") {
+    html += campoBanco("Columna que separa los grupos",
+        '<select data-banco-param="columna_grupo">' +
+        opcionesColumnasBanco(pieza, "columna_grupo") + "</select>") +
+      campoBanco("Columna numérica a comparar",
+        '<select data-banco-param="columna_valor">' +
+        opcionesColumnasBanco(pieza, "columna_valor") + "</select>") +
+      campoBanco("Primer grupo (referencia)",
+        '<input type="text" data-banco-param="grupo_a" list="banco-valores-grupo" value="' +
+        escapar(parametros.grupo_a || "") + '" placeholder="Por ejemplo: Tienda">') +
+      campoBanco("Segundo grupo",
+        '<input type="text" data-banco-param="grupo_b" list="banco-valores-grupo" value="' +
+        escapar(parametros.grupo_b || "") + '" placeholder="Por ejemplo: Online">') +
+      '<datalist id="banco-valores-grupo">' +
+      (pieza.valores_grupo || []).map((valor) =>
+        '<option value="' + escapar(valor) + '">').join("") + "</datalist>" +
+      '<p class="suave">La diferencia es el segundo grupo menos el primero. ' +
+      "Se ejecuta con R al pulsar «Ejecutar hasta aquí»; los supuestos se " +
+      "comprueban antes y el valor p nunca es un veredicto.</p>";
+  } else if (pieza.tipo === "grafico") {
+    const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
+    html += campoBanco("Tipo de gráfico",
+        '<select data-banco-param="tipo_grafico">' + tipos.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.tipo_grafico || "barras") === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>") +
+      campoBanco("Eje horizontal",
+        '<select data-banco-param="columna_x">' + opcionesColumnasBanco(pieza, "columna_x") + "</select>") +
+      campoBanco("Eje vertical (número)",
+        '<select data-banco-param="columna_y">' + opcionesColumnasBanco(pieza, "columna_y") + "</select>",
+        "La tabla exacta va siempre junto al gráfico.");
+  } else if (pieza.tipo === "texto_huecos") {
+    html += campoBanco("Texto con huecos",
+      '<textarea data-banco-param="plantilla" rows="3">' +
+      escapar(parametros.plantilla || "") + "</textarea>",
+      "Escribe huecos entre llaves, por ejemplo «subió un {x} %», y di abajo qué cifra va en cada uno.");
+    const huecos = [...String(parametros.plantilla || "")
+      .matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]);
+    const asignados = {};
+    for (const hueco of parametros.huecos || []) asignados[hueco.nombre] = hueco;
+    for (const nombre of [...new Set(huecos)]) {
+      const asignado = asignados[nombre] || {};
+      const opciones = (pieza.campos_cifra || []).flatMap((origen) =>
+        (origen.campos || []).map((campo) => ({
+          valor: origen.origen_id + "|" + campo,
+          texto: origen.nombre + " · " + campo,
+        })));
+      html += campoBanco("Cifra para {" + nombre + "}",
+        '<select data-banco-hueco="' + escapar(nombre) + '">' +
+        '<option value="">Elige una cifra conectada…</option>' +
+        opciones.map((opcion) =>
+          '<option value="' + escapar(opcion.valor) + '"' +
+          (opcion.valor === (asignado.origen_id + "|" + asignado.campo)
+            ? " selected" : "") + ">" + escapar(opcion.texto) + "</option>").join("") +
+        "</select>");
+    }
+  }
+  /* Conectar sin arrastrar: equivalente por teclado y lector. */
+  const entradas = bancoCatalogo(pieza.tipo).entradas || [];
+  if (entradas.length) {
+    const compatibles = ((estado.banco && estado.banco.piezas) || [])
+      .filter((otra) => otra.id !== pieza.id && puertoCompatibleBanco(otra, pieza));
+    html += campoBanco("Conectar la entrada desde",
+      '<select id="banco-conectar-desde"><option value="">Elige una pieza…</option>' +
+      compatibles.map((otra) => '<option value="' + escapar(otra.id) + '">' +
+        escapar(otra.nombre) + "</option>").join("") + "</select>") +
+      '<div class="fila-botones"><button type="button" class="boton secundario" ' +
+      'id="banco-conectar-boton">Conectar cable</button></div>';
+  }
+  zona.innerHTML = html;
+  zona.querySelectorAll("[data-banco-param]").forEach((control) =>
+    control.addEventListener("change", () => {
+      const clave = control.dataset.bancoParam;
+      if (clave === "__nombre") pieza.nombre = control.value.trim() || pieza.nombre;
+      else pieza.parametros = { ...(pieza.parametros || {}), [clave]: control.value };
+      if (pieza.tipo === "elegir_tabla" && clave === "salida_id") {
+        const salida = (estado.banco.salidas || [])
+          .find((item) => item.id === control.value);
+        if (salida) pieza.nombre = salida.nombre;
+      }
+      programarGuardadoBanco();
+    }));
+  zona.querySelectorAll("[data-banco-hueco]").forEach((control) =>
+    control.addEventListener("change", () => {
+      const [origenId, campo] = String(control.value).split("|");
+      const huecos = (pieza.parametros.huecos || [])
+        .filter((hueco) => hueco.nombre !== control.dataset.bancoHueco);
+      if (origenId && campo) {
+        huecos.push({ nombre: control.dataset.bancoHueco, campo, origen_id: origenId });
+      }
+      pieza.parametros = { ...(pieza.parametros || {}), huecos };
+      programarGuardadoBanco();
+    }));
+  const botonConectar = $("banco-conectar-boton");
+  if (botonConectar) botonConectar.addEventListener("click", () => {
+    const origenId = $("banco-conectar-desde").value;
+    if (origenId) conectarBanco(origenId, pieza.id);
+    else mensaje("mensaje-banco", "Elige primero la pieza de la que sale el cable.", "aviso-msg");
+  });
+}
+async function ejecutarBanco(hastaPiezaId) {
+  try {
+    estado.banco = await apiJson(bancoUrl() + "/ejecutar", "POST",
+      { hasta_pieza_id: hastaPiezaId || null });
+    pintarBanco();
+    const ejecucion = estado.banco.ejecucion || {};
+    mensaje("mensaje-banco", ejecucion.mensaje || "Banco ejecutado.",
+      (ejecucion.errores || []).length ? "aviso-msg" : "exito");
+    if (hastaPiezaId) seleccionarPiezaBanco(hastaPiezaId);
+    else if (estado.bancoSeleccionada) {
+      inspeccionarBanco({ pieza_id: estado.bancoSeleccionada });
+    }
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+}
+$("banco-ejecutar-todo").addEventListener("click", () => ejecutarBanco(null));
+$("banco-ejecutar-hasta").addEventListener("click", () =>
+  ejecutarBanco(estado.bancoSeleccionada));
+$("banco-guardar-componente").addEventListener("click", async () => {
+  const nombre = $("banco-nombre-componente").value.trim();
+  if (!nombre) {
+    mensaje("mensaje-banco", "Ponle un nombre al componente, por ejemplo «mi análisis mensual».", "aviso-msg");
+    return;
+  }
+  try {
+    estado.banco = await apiJson(bancoUrl() + "/componentes", "POST",
+      { nombre, hasta_pieza_id: estado.bancoSeleccionada || null });
+    pintarBanco();
+    mensaje("mensaje-banco",
+      "Guardado como «" + nombre + "» en tu paleta de componentes.", "exito");
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+});
+$("banco-quitar-pieza").addEventListener("click", async () => {
+  if (!estado.bancoSeleccionada) return;
+  const piezaId = estado.bancoSeleccionada;
+  estado.banco.piezas = (estado.banco.piezas || []).filter((pieza) => pieza.id !== piezaId);
+  estado.banco.cables = (estado.banco.cables || [])
+    .filter((cable) => cable.origen_id !== piezaId && cable.destino_id !== piezaId);
+  estado.bancoSeleccionada = null;
+  estado.bancoCableSeleccionado = null;
+  $("banco-inspeccion").innerHTML =
+    '<p class="suave">Clic en cualquier pieza o cable y ves sus datos intermedios.</p>';
+  await guardarBanco("Pieza quitada del banco.");
+});
+$("banco-quitar-cable").addEventListener("click", async () => {
+  if (!estado.bancoCableSeleccionado) return;
+  estado.banco.cables = (estado.banco.cables || [])
+    .filter((cable) => cable.id !== estado.bancoCableSeleccionado);
+  estado.bancoCableSeleccionado = null;
+  await guardarBanco("Cable quitado.");
+  if (estado.bancoSeleccionada) seleccionarPiezaBanco(estado.bancoSeleccionada);
+});
+$("banco-ver-codigo-r").addEventListener("click", async () => {
+  if (!estado.bancoSeleccionada) return;
+  try {
+    const datos = await api(bancoUrl() + "/piezas/" +
+      encodeURIComponent(estado.bancoSeleccionada) + "/codigo-r");
+    $("banco-codigo-r").textContent = datos.codigo;
+    $("banco-codigo-zona").hidden = false;
+    $("banco-codigo-r").focus();
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+});
+$("banco-copiar-codigo-r").addEventListener("click", async () => {
+  const codigo = $("banco-codigo-r").textContent;
+  try {
+    await navigator.clipboard.writeText(codigo);
+    mensaje("mensaje-banco", "Código R copiado.", "exito");
+  } catch (error) {
+    const seleccion = window.getSelection();
+    const rango = document.createRange();
+    rango.selectNodeContents($("banco-codigo-r"));
+    seleccion.removeAllRanges();
+    seleccion.addRange(rango);
+    mensaje("mensaje-banco", "Código R seleccionado: cópialo con Ctrl+C.", "aviso-msg");
+  }
+});
+function aplicarZoomBanco() {
+  $("banco-lienzo").style.transform = "scale(" + estado.bancoZoom + ")";
+}
+$("banco-zoom-mas").addEventListener("click", () => {
+  estado.bancoZoom = Math.min(1.6, estado.bancoZoom + 0.15); aplicarZoomBanco();
+});
+$("banco-zoom-menos").addEventListener("click", () => {
+  estado.bancoZoom = Math.max(0.45, estado.bancoZoom - 0.15); aplicarZoomBanco();
+});
+$("banco-volver-centro").addEventListener("click", () => {
+  estado.bancoZoom = 1; aplicarZoomBanco();
+  const envoltura = $("banco-envoltura");
+  envoltura.scrollLeft = 0; envoltura.scrollTop = 0;
+});
+/* Pan: arrastrar el vacío del lienzo mueve la vista, como en Trabajo. */
+$("banco-envoltura").addEventListener("pointerdown", (evento) => {
+  if (evento.button !== 0 || evento.target.closest("[data-banco-pieza]") ||
+      evento.target.closest("[data-banco-cable]")) return;
+  const envoltura = $("banco-envoltura");
+  const inicioX = evento.clientX, inicioY = evento.clientY;
+  const scrollX = envoltura.scrollLeft, scrollY = envoltura.scrollTop;
+  const mover = (ev) => {
+    envoltura.scrollLeft = scrollX - (ev.clientX - inicioX);
+    envoltura.scrollTop = scrollY - (ev.clientY - inicioY);
+  };
+  const soltar = () => {
+    document.removeEventListener("pointermove", mover);
+    document.removeEventListener("pointerup", soltar);
+  };
+  document.addEventListener("pointermove", mover);
+  document.addEventListener("pointerup", soltar);
+});
+$("banco-envoltura").addEventListener("dragover", (evento) => evento.preventDefault());
+$("banco-envoltura").addEventListener("drop", (evento) => {
+  evento.preventDefault();
+  const dato = evento.dataTransfer.getData("text/plain") || "";
+  if (!dato.startsWith("banco:")) return;
+  const rect = $("banco-lienzo").getBoundingClientRect();
+  anadirPiezaBanco(dato.slice(6), {
+    x: Math.max(0, (evento.clientX - rect.left) / estado.bancoZoom - 100),
+    y: Math.max(0, (evento.clientY - rect.top) / estado.bancoZoom - 40),
+  });
+});
+document.addEventListener("keydown", (evento) => {
+  if (evento.key === "Escape" && estado.bancoConectandoDesde) {
+    estado.bancoConectandoDesde = null;
+    pintarPiezasBanco();
+  }
+});
 /* Informes en Salida (0.10.40): resumen ligero, sin calcular el
    dashboard; el botón lleva a Informes solo si la persona lo pulsa. */
 async function cargarResumenInformesSalida() {

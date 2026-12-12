@@ -167,6 +167,26 @@ class FotoEntrada(BaseModel):
     confirmar_antiguo: bool = False
 
 
+class BancoEntrada(BaseModel):
+    """Cuerpo de guardado del banco de construcción de resultados."""
+
+    piezas: list[dict[str, Any]] = Field(max_length=500)
+    cables: list[dict[str, Any]] = Field(max_length=1000)
+
+
+class EjecutarBancoEntrada(BaseModel):
+    """Cuerpo opcional de ejecutar el banco: todo o hasta una pieza."""
+
+    hasta_pieza_id: str | None = None
+
+
+class ComponenteBancoEntrada(BaseModel):
+    """Cuerpo de guardar un componente propio del banco."""
+
+    nombre: str = Field(min_length=1, max_length=200)
+    hasta_pieza_id: str | None = None
+
+
 class CopiaEntrada(BaseModel):
     """Cuerpo de exportación de copia congelada de informe."""
 
@@ -1120,6 +1140,79 @@ def crear_app(servicio: Any = None) -> FastAPI:
         return _a_jsonable(
             servicio.exportar_salida_bd(proyecto_id, salida_id, entrada.model_dump())
         )
+
+    # Banco de construcción de resultados (0.10.42): justo debajo de las
+    # salidas en la etapa Salida. Sin botón de enviar a dashboard en
+    # esta entrega: el banco construye y la sección Informes presenta.
+    @app.get("/api/proyectos/{proyecto_id}/banco")
+    def obtener_banco(proyecto_id: str) -> Any:
+        """Banco con piezas, cables, estados y salidas disponibles."""
+        return _a_jsonable(servicio.obtener_banco(proyecto_id))
+
+    @app.put("/api/proyectos/{proyecto_id}/banco")
+    def guardar_banco(proyecto_id: str, entrada: BancoEntrada) -> Any:
+        """Guarda el grafo del banco entero, validado en llano."""
+        return _a_jsonable(
+            servicio.guardar_banco(proyecto_id, entrada.piezas, entrada.cables)
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/banco/ejecutar")
+    def ejecutar_banco(
+        proyecto_id: str, entrada: EjecutarBancoEntrada | None = None
+    ) -> Any:
+        """Ejecuta todo el banco o hasta una pieza y sus ancestros."""
+        hasta = entrada.hasta_pieza_id if entrada else None
+        return _a_jsonable(servicio.ejecutar_banco(proyecto_id, hasta))
+
+    @app.get("/api/proyectos/{proyecto_id}/banco/inspeccion")
+    def inspeccionar_banco(
+        proyecto_id: str,
+        pieza_id: str | None = None,
+        cable_id: str | None = None,
+        limite: int = 50,
+        desde: int = 0,
+    ) -> Any:
+        """«Datos que pasan aquí» de una pieza o un cable, paginado."""
+        return _a_jsonable(
+            servicio.inspeccionar_banco(
+                proyecto_id,
+                pieza_id=pieza_id,
+                cable_id=cable_id,
+                limite=limite,
+                desde=desde,
+            )
+        )
+
+    @app.get("/api/proyectos/{proyecto_id}/banco/piezas/{pieza_id}/codigo-r")
+    def codigo_r_banco(proyecto_id: str, pieza_id: str) -> Any:
+        """Código R visible y copiable de una pieza."""
+        return _a_jsonable(servicio.codigo_r_banco(proyecto_id, pieza_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/banco/componentes", status_code=201)
+    def guardar_componente_banco(
+        proyecto_id: str, entrada: ComponenteBancoEntrada
+    ) -> Any:
+        """Guarda el trozo como componente propio reutilizable."""
+        return _a_jsonable(
+            servicio.guardar_componente_banco(
+                proyecto_id, entrada.nombre, entrada.hasta_pieza_id
+            )
+        )
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/banco/componentes/{componente_id}/insertar"
+    )
+    def insertar_componente_banco(proyecto_id: str, componente_id: str) -> Any:
+        """Inserta una copia del componente en el lienzo del banco."""
+        return _a_jsonable(
+            servicio.insertar_componente_banco(proyecto_id, componente_id)
+        )
+
+    @app.delete("/api/proyectos/{proyecto_id}/banco/componentes/{componente_id}")
+    def borrar_componente_banco(proyecto_id: str, componente_id: str) -> Any:
+        """Quita un componente de la paleta del proyecto."""
+        return _a_jsonable(servicio.borrar_componente_banco(proyecto_id, componente_id))
+
 
     @app.get("/api/proyectos/{proyecto_id}/informes/resumen")
     def resumen_informes(proyecto_id: str) -> Any:

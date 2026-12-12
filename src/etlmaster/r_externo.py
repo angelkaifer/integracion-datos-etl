@@ -89,6 +89,39 @@ for (grupo in grupos) {
 write.csv(resultado, salida, row.names = FALSE, fileEncoding = "UTF-8")
 """
 
+# Plantilla cerrada de «Comparar grupos» del banco (0.10.42). Lee
+# grupo/valor de un CSV temporal y escribe clave=valor con el contraste
+# de Welch, Mann-Whitney y Shapiro por grupo. R base, sin red ni paquetes.
+_PLANTILLA_COMPARAR_GRUPOS = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]
+salida <- args[2]
+grupo_a <- args[3]
+grupo_b <- args[4]
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+datos$valor <- suppressWarnings(as.numeric(datos$valor))
+datos <- datos[!is.na(datos$valor) & !is.na(datos$grupo), , drop = FALSE]
+a <- datos$valor[datos$grupo == grupo_a]
+b <- datos$valor[datos$grupo == grupo_b]
+contraste <- t.test(b, a, var.equal = FALSE)
+mann <- suppressWarnings(wilcox.test(b, a))
+shapiro <- function(x) {
+  if (length(x) < 3 || length(x) > 5000 || length(unique(x)) < 2) return(NA)
+  tryCatch(shapiro.test(x)$p.value, error = function(error) NA)
+}
+valores <- c(
+  intervalo_min = unname(contraste$conf.int[1]),
+  intervalo_max = unname(contraste$conf.int[2]),
+  p_valor = contraste$p.value,
+  p_valor_mann_whitney = mann$p.value,
+  shapiro_a = shapiro(a),
+  shapiro_b = shapiro(b)
+)
+lineas <- paste0(names(valores), "=", format(valores, digits = 15, scientific = TRUE))
+writeLines(lineas, salida, useBytes = TRUE)
+"""
+
 _PLANTILLA_ESTADO = """
 cat(R.version.string, "\\n", sep = "")
 paquetes <- strsplit(commandArgs(trailingOnly = TRUE)[1], ",", fixed = TRUE)[[1]]
@@ -901,6 +934,126 @@ class MotorRscript:
             )
         )
         return Tabla(columnas, filas), tuple(avisos)
+
+    def comparar_grupos(
+        self,
+        tabla: Tabla,
+        columna_grupo: str,
+        columna_valor: str,
+        grupo_a: str,
+        grupo_b: str,
+    ) -> dict:
+        """Contrasta dos grupos con R base vía Rscript y plantilla cerrada.
+
+        Welch (no exige varianzas iguales), Mann-Whitney como alternativa
+        sin suponer campana y Shapiro-Wilk por grupo para el supuesto de
+        forma. Los datos viajan por CSV temporal con columnas renombradas
+        (``grupo``/``valor``); el proceso corre sin shell, con tiempo
+        límite y entorno mínimo, igual que el análisis del dashboard.
+
+        Args:
+            tabla: tabla que llega a la pieza.
+            columna_grupo: columna que separa los grupos.
+            columna_valor: columna numérica comparada.
+            grupo_a: primer grupo (referencia).
+            grupo_b: segundo grupo; la diferencia es B menos A.
+
+        Returns:
+            Dict con ``intervalo_min``, ``intervalo_max``, ``p_valor``,
+            ``p_valor_mann_whitney``, ``shapiro_a`` y ``shapiro_b``
+            (estos dos últimos pueden faltar si el grupo es muy pequeño
+            o muy grande para Shapiro).
+
+        Raises:
+            ValueError: si R no está disponible o el contraste falla,
+                con el motivo en lenguaje llano. El fallo queda aislado
+                a esta pieza: el resto del banco sigue igual.
+        """
+        if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"Comparar grupos admite hasta {MAX_FILAS_ANALISIS_R:,} filas "
+                "y la tabla que llega tiene más. Filtra o agrupa antes de comparar."
+            )
+        for campo in (columna_grupo, columna_valor):
+            if tabla.columna(campo) is None:
+                raise ValueError(f"El campo «{campo}» no está en la tabla que llega.")
+        filas_csv: list[dict[str, str]] = []
+        malos: list[Valor] = []
+        for fila in tabla.filas:
+            grupo = fila.get(columna_grupo)
+            valor = fila.get(columna_valor)
+            if es_vacio(grupo) or es_vacio(valor):
+                continue
+            try:
+                convertido = convertir(valor, "numero")
+            except ValueError:
+                malos.append(valor)
+                continue
+            etiqueta = (
+                "sí" if grupo is True else "no" if grupo is False else str(grupo)
+            )
+            if etiqueta not in (grupo_a, grupo_b):
+                continue
+            filas_csv.append(
+                {"grupo": etiqueta, "valor": repr(float(convertido))}  # type: ignore[arg-type]
+            )
+        if malos:
+            raise error_valores_que_no_encajan(columna_valor, malos, "numero")
+        candidatos = self.candidatos_rscript()
+        if not candidatos:
+            raise ValueError(
+                "R no encontrado en este equipo, así que esta pieza no se "
+                "puede contrastar. El resto del banco y el dashboard "
+                "funcionan perfectos sin R. Puedes instalar R desde "
+                "Herramientas, con tu permiso."
+            )
+        with tempfile.TemporaryDirectory(prefix="etlmaster-r-comparar-") as carpeta:
+            entrada = Path(carpeta) / "datos.csv"
+            salida = Path(carpeta) / "resultado.txt"
+            with entrada.open("w", newline="", encoding="utf-8") as archivo:
+                escritor = csv.DictWriter(archivo, fieldnames=["grupo", "valor"])
+                escritor.writeheader()
+                escritor.writerows(filas_csv)
+            proceso = None
+            for _origen, rscript in candidatos:
+                salida.unlink(missing_ok=True)
+                try:
+                    proceso = self._ejecutar(
+                        rscript,
+                        _PLANTILLA_COMPARAR_GRUPOS,
+                        [str(entrada), str(salida), grupo_a, grupo_b],
+                        self.tiempo_limite,
+                    )
+                except ValueError:
+                    if _origen == candidatos[-1][0]:
+                        raise
+                    continue
+                if proceso.returncode == 0 and salida.is_file():
+                    break
+            if proceso is None or proceso.returncode != 0 or not salida.is_file():
+                raise ValueError(
+                    "El contraste con R ha fallado y esta pieza no se ha "
+                    "calculado. Revisa el estado de R en Herramientas."
+                )
+            texto = salida.read_text(encoding="utf-8", errors="replace")
+        contraste: dict[str, float] = {}
+        for linea in texto.splitlines():
+            clave, separador, valor = linea.partition("=")
+            if not separador:
+                continue
+            try:
+                numero = float(valor.strip())
+            except ValueError:
+                continue
+            if numero == numero:  # NA de R llega como NaN: no se enseña
+                contraste[clave.strip()] = numero
+        if "p_valor" not in contraste:
+            raise ValueError(
+                "El contraste con R no ha devuelto un resultado que se "
+                "entienda y esta pieza no se ha calculado."
+            )
+        return contraste
+
 
     # -- Instalación guiada -------------------------------------------------
 

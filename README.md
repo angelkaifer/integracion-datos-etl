@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.41)
+## Estado (0.10.42)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -150,7 +150,12 @@ Resumen honesto:
   resume en un desplegable junto a «Ver esta salida» (Archivo con icono
   y nombre de cada formato, Foto de los datos y Base de datos) y la
   sección «Informes» vive en la etapa Salida como resumen y acceso
-  (0.10.40); llegada en bruto, ejecución explícita, salida con esquema, foto congelada
+  (0.10.40) y justo debajo de las salidas vive el banco de construcción
+  de resultados paso a paso (0.10.42): piezas en llano con cables
+  centro-lado, «Datos que pasan aquí» con cifras reconciliadas,
+  resultado vivo en lo barato, Comparar grupos con R y supuestos,
+  código R visible por pieza y componentes propios reutilizables;
+  llegada en bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en
   Salida ni Informes.

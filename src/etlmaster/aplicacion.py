@@ -48,20 +48,25 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from etlmaster import banco as banco_mod
 from etlmaster import bases_datos, fuentes_web
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
 from etlmaster.dominio import (
     TIPOS_ARCHIVO,
     TIPOS_INFORME,
+    CableBanco,
     Carga,
+    ComponenteBanco,
     Conexion,
     CopiaInforme,
     Ejecucion,
     Fuente,
     Informe,
     Nodo,
+    PiezaBanco,
     Proyecto,
     ResultadoPaso,
+    ResultadoPiezaBanco,
     Salida,
     Tabla,
 )
@@ -2799,6 +2804,70 @@ class Servicio:
                     parametros=dict(informe.parametros),
                 )
             )
+        # Banco de construcción: piezas, cables y componentes propios se
+        # duplican con ids nuevos y las salidas remapeadas.
+        piezas_banco, cables_banco = self.repo.cargar_banco(proyecto_id)
+        mapa_piezas = {pieza.id: _nuevo_id() for pieza in piezas_banco}
+        piezas_copia = []
+        for pieza in piezas_banco:
+            parametros = dict(pieza.parametros)
+            if pieza.tipo == "elegir_tabla":
+                parametros["salida_id"] = mapa_salidas.get(
+                    str(parametros.get("salida_id") or ""), ""
+                )
+            huecos = parametros.get("huecos")
+            if isinstance(huecos, list):
+                parametros["huecos"] = [
+                    {
+                        **hueco,
+                        "origen_id": mapa_piezas.get(str(hueco.get("origen_id") or ""), ""),
+                    }
+                    if isinstance(hueco, dict)
+                    else hueco
+                    for hueco in huecos
+                ]
+            piezas_copia.append(
+                PiezaBanco(
+                    id=mapa_piezas[pieza.id],
+                    proyecto_id=copia.id,
+                    tipo=pieza.tipo,
+                    nombre=pieza.nombre,
+                    parametros=parametros,
+                    x=pieza.x,
+                    y=pieza.y,
+                )
+            )
+        cables_copia = [
+            CableBanco(
+                id=_nuevo_id(),
+                proyecto_id=copia.id,
+                origen_id=mapa_piezas[cable.origen_id],
+                destino_id=mapa_piezas[cable.destino_id],
+                puerto_origen=cable.puerto_origen,
+                puerto_destino=cable.puerto_destino,
+            )
+            for cable in cables_banco
+            if cable.origen_id in mapa_piezas and cable.destino_id in mapa_piezas
+        ]
+        if piezas_copia or cables_copia:
+            self.repo.guardar_banco(copia.id, piezas_copia, cables_copia)
+        for componente in self.repo.listar_componentes_banco(proyecto_id):
+            definicion = json.loads(json.dumps(componente.definicion))
+            for dato in definicion.get("piezas") or []:
+                if isinstance(dato, dict) and dato.get("tipo") == "elegir_tabla":
+                    parametros = dato.setdefault("parametros", {})
+                    parametros["salida_id"] = mapa_salidas.get(
+                        str(parametros.get("salida_id") or ""), ""
+                    )
+            self.repo.guardar_componente_banco(
+                ComponenteBanco(
+                    id=_nuevo_id(),
+                    proyecto_id=copia.id,
+                    nombre=componente.nombre,
+                    definicion=definicion,
+                    creado_en=componente.creado_en,
+                )
+            )
         self.repo.registrar_actividad(
             copia.id,
             f"Proyecto duplicado desde «{original.nombre}»"
@@ -3094,12 +3163,106 @@ class Servicio:
             for informe in self.repo.listar_informes(proyecto_id)
             if informe.salida_id in clave_salida
         ]
+        # Banco de construcción (0.10.42): viaja declarativo, sin código
+        # libre y sin resultados. Las salidas referenciadas viajan por
+        # clave, como los informes.
+        piezas_banco, cables_banco = self.repo.cargar_banco(proyecto_id)
+        componentes_banco = self.repo.listar_componentes_banco(proyecto_id)
+        clave_pieza = {
+            pieza.id: f"p{indice + 1}" for indice, pieza in enumerate(piezas_banco)
+        }
+
+        def parametros_a_archivo(tipo: str, parametros: dict, mapa_claves: dict) -> dict:
+            salida = _sin_secretos(dict(parametros))
+            if tipo == "elegir_tabla":
+                salida_id = str(salida.pop("salida_id", "") or "")
+                salida["salida_clave"] = clave_salida.get(salida_id)
+            huecos = salida.get("huecos")
+            if isinstance(huecos, list):
+                salida["huecos"] = [
+                    {
+                        **hueco,
+                        "origen_clave": mapa_claves.get(
+                            str(hueco.get("origen_id") or "")
+                        ),
+                    }
+                    if isinstance(hueco, dict)
+                    else hueco
+                    for hueco in huecos
+                ]
+                for hueco in salida["huecos"]:
+                    if isinstance(hueco, dict):
+                        hueco.pop("origen_id", None)
+            return salida
+
+        banco_archivo = {
+            "piezas": [
+                {
+                    "clave": clave_pieza[pieza.id],
+                    "tipo": pieza.tipo,
+                    "nombre": pieza.nombre,
+                    "parametros": parametros_a_archivo(
+                        pieza.tipo, pieza.parametros, clave_pieza
+                    ),
+                    "x": pieza.x,
+                    "y": pieza.y,
+                }
+                for pieza in piezas_banco
+            ],
+            "cables": [
+                {
+                    "origen_clave": clave_pieza[cable.origen_id],
+                    "destino_clave": clave_pieza[cable.destino_id],
+                    "puerto_origen": cable.puerto_origen,
+                    "puerto_destino": cable.puerto_destino,
+                }
+                for cable in cables_banco
+                if cable.origen_id in clave_pieza and cable.destino_id in clave_pieza
+            ],
+            "componentes": [
+                {
+                    "nombre": componente.nombre,
+                    "piezas": [
+                        {
+                            "clave": dato.get("clave"),
+                            "tipo": dato.get("tipo"),
+                            "nombre": dato.get("nombre"),
+                            "parametros": parametros_a_archivo(
+                                str(dato.get("tipo") or ""),
+                                dict(dato.get("parametros") or {}),
+                                {
+                                    str(item.get("clave") or ""): item.get("clave")
+                                    for item in componente.definicion.get("piezas") or []
+                                    if isinstance(item, dict)
+                                },
+                            ),
+                            "x": dato.get("x"),
+                            "y": dato.get("y"),
+                        }
+                        for dato in componente.definicion.get("piezas") or []
+                        if isinstance(dato, dict)
+                    ],
+                    "cables": [
+                        dict(dato)
+                        for dato in componente.definicion.get("cables") or []
+                        if isinstance(dato, dict)
+                    ],
+                }
+                for componente in componentes_banco
+            ],
+        }
+        hay_banco = bool(piezas_banco or componentes_banco)
         datos = {
             "formato": "etlmaster-proyecto",
-            # Versión 2 solo si hay cajas: sin cajas sigue la 1, que las
-            # versiones anteriores leen tal cual. Con caja, una versión
-            # antigua falla en llano en vez de corromper el proyecto.
-            "version": 2 if any(nodo.tipo == "repetir" for nodo in nodos) else 1,
+            # Versión 3 solo si hay banco de construcción; versión 2 solo
+            # si hay cajas; si no, sigue la 1, que las versiones anteriores
+            # leen tal cual. Con banco o caja, una versión antigua falla
+            # en llano en vez de importar a medias en silencio.
+            "version": 3
+            if hay_banco
+            else 2
+            if any(nodo.tipo == "repetir" for nodo in nodos)
+            else 1,
             "exportado_en": ahora.isoformat(),
             "con_datos": bool(con_datos),
             "proyecto": {"nombre": proyecto.nombre, "descripcion": proyecto.descripcion},
@@ -3109,6 +3272,8 @@ class Servicio:
             "salidas": salidas_archivo,
             "informes": informes_archivo,
         }
+        if hay_banco:
+            datos["banco"] = banco_archivo
         contenido = json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
         fecha = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d")
         nombre = _nombre_descarga(f"{proyecto.nombre} {fecha}", "etlmaster")
@@ -3300,7 +3465,7 @@ class Servicio:
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
             )
         version = datos.get("version")
-        if version not in (1, 2):
+        if version not in (1, 2, 3):
             raise ValueError(
                 "Ese archivo es de otra versión del formato de proyecto y "
                 "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
@@ -3656,6 +3821,213 @@ class Servicio:
                     f"Ese archivo trae un informe que no encaja: {error} No se ha importado nada."
                 ) from None
 
+        # Banco de construcción (versión 3): declarativo, sin código
+        # libre. Todo o nada igual que el resto: si una pieza, un cable
+        # o una referencia no encaja, no se importa nada.
+        banco_piezas: list[PiezaBanco] = []
+        banco_cables: list[CableBanco] = []
+        banco_componentes: list[ComponenteBanco] = []
+        banco_crudo = datos.get("banco")
+        if banco_crudo is not None and version < 3:
+            raise ValueError(
+                "Ese archivo trae un banco de construcción pero dice ser de "
+                "una versión anterior del formato: no encaja y no se ha "
+                "importado nada."
+            )
+        if banco_crudo is not None:
+            if not isinstance(banco_crudo, dict):
+                raise ValueError(
+                    "Ese archivo trae el banco de construcción con una forma "
+                    "que no encaja. No se ha importado nada."
+                )
+
+            def parametros_de_archivo(
+                tipo: str, crudos: Any, mapa_claves: dict, papel: str
+            ) -> dict:
+                if crudos is None:
+                    crudos = {}
+                if not isinstance(crudos, dict):
+                    raise ValueError(
+                        f"Ese archivo trae {papel} con parámetros que no "
+                        "encajan. No se ha importado nada."
+                    )
+                parametros = _sin_secretos(dict(crudos))
+                if tipo == "elegir_tabla":
+                    salida_clave = parametros.pop("salida_clave", None)
+                    if salida_clave is None:
+                        parametros["salida_id"] = ""
+                    else:
+                        salida_destino = por_clave_salida.get(str(salida_clave))
+                        if salida_destino is None:
+                            raise ValueError(
+                                f"Ese archivo trae {papel} que elige una salida "
+                                "que no viene en el archivo. No se ha importado nada."
+                            )
+                        parametros["salida_id"] = salida_destino.id
+                huecos = parametros.get("huecos")
+                if isinstance(huecos, list):
+                    nuevos_huecos = []
+                    for hueco in huecos:
+                        if not isinstance(hueco, dict):
+                            nuevos_huecos.append(hueco)
+                            continue
+                        hueco = dict(hueco)
+                        origen_clave = hueco.pop("origen_clave", None)
+                        hueco["origen_id"] = (
+                            mapa_claves.get(str(origen_clave), "")
+                            if origen_clave is not None
+                            else str(hueco.get("origen_id") or "")
+                        )
+                        nuevos_huecos.append(hueco)
+                    parametros["huecos"] = nuevos_huecos
+                return parametros
+
+            piezas_crudas = self._lista_de_archivo(
+                banco_crudo, "piezas", "las piezas del banco"
+            )
+            por_clave_pieza: dict[str, PiezaBanco] = {}
+            for cruda in piezas_crudas:
+                if not isinstance(cruda, dict):
+                    raise ValueError(
+                        "Ese archivo trae una pieza del banco que no se "
+                        "entiende. No se ha importado nada."
+                    )
+                clave = cruda.get("clave")
+                if not isinstance(clave, str) or not clave or clave in por_clave_pieza:
+                    raise ValueError(
+                        "Ese archivo trae piezas del banco con claves repetidas "
+                        "o vacías. No se ha importado nada."
+                    )
+                por_clave_pieza[clave] = PiezaBanco(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto.id,
+                    tipo=str(cruda.get("tipo") or ""),
+                    nombre=str(cruda.get("nombre") or ""),
+                    parametros={},
+                    x=_coordenada(cruda.get("x")),
+                    y=_coordenada(cruda.get("y")),
+                )
+            mapa_claves_pieza = {
+                clave: pieza.id for clave, pieza in por_clave_pieza.items()
+            }
+            for cruda in piezas_crudas:
+                pieza = por_clave_pieza[str(cruda.get("clave"))]
+                try:
+                    pieza.parametros = parametros_de_archivo(
+                        pieza.tipo,
+                        cruda.get("parametros"),
+                        mapa_claves_pieza,
+                        f"la pieza «{pieza.nombre}»",
+                    )
+                except (TypeError, ValueError) as error:
+                    if "No se ha importado" in str(error):
+                        raise
+                    raise ValueError(
+                        f"Ese archivo trae una pieza del banco que no encaja: "
+                        f"{error} No se ha importado nada."
+                    ) from None
+                banco_piezas.append(pieza)
+            for cruda in self._lista_de_archivo(
+                banco_crudo, "cables", "los cables del banco"
+            ):
+                if not isinstance(cruda, dict):
+                    raise ValueError(
+                        "Ese archivo trae un cable del banco que no se "
+                        "entiende. No se ha importado nada."
+                    )
+                origen = por_clave_pieza.get(str(cruda.get("origen_clave")))
+                destino = por_clave_pieza.get(str(cruda.get("destino_clave")))
+                if origen is None or destino is None:
+                    raise ValueError(
+                        "Ese archivo trae un cable del banco que apunta a una "
+                        "pieza que no viene en el archivo. No se ha importado nada."
+                    )
+                try:
+                    banco_cables.append(
+                        CableBanco(
+                            id=_nuevo_id(),
+                            proyecto_id=proyecto.id,
+                            origen_id=origen.id,
+                            destino_id=destino.id,
+                            puerto_origen=str(cruda.get("puerto_origen") or "tabla"),
+                            puerto_destino=str(cruda.get("puerto_destino") or "tabla"),
+                        )
+                    )
+                except (TypeError, ValueError) as error:
+                    raise ValueError(
+                        f"Ese archivo trae un cable del banco que no encaja: "
+                        f"{error} No se ha importado nada."
+                    ) from None
+            try:
+                banco_mod.validar_grafo(banco_piezas, banco_cables)
+            except ValueError as error:
+                raise ValueError(
+                    f"Ese archivo trae un banco de construcción que no encaja: "
+                    f"{error} No se ha importado nada."
+                ) from None
+            for crudo in self._lista_de_archivo(
+                banco_crudo, "componentes", "los componentes del banco"
+            ):
+                if not isinstance(crudo, dict):
+                    raise ValueError(
+                        "Ese archivo trae un componente del banco que no se "
+                        "entiende. No se ha importado nada."
+                    )
+                piezas_componente = []
+                claves_componente = {
+                    str(dato.get("clave") or ""): str(dato.get("clave") or "")
+                    for dato in crudo.get("piezas") or []
+                    if isinstance(dato, dict)
+                }
+                for dato in crudo.get("piezas") or []:
+                    if not isinstance(dato, dict):
+                        raise ValueError(
+                            "Ese archivo trae un componente del banco con una "
+                            "pieza que no se entiende. No se ha importado nada."
+                        )
+                    piezas_componente.append(
+                        {
+                            "clave": dato.get("clave"),
+                            "tipo": dato.get("tipo"),
+                            "nombre": dato.get("nombre"),
+                            "parametros": parametros_de_archivo(
+                                str(dato.get("tipo") or ""),
+                                dato.get("parametros"),
+                                claves_componente,
+                                "un componente del banco",
+                            ),
+                            "x": dato.get("x"),
+                            "y": dato.get("y"),
+                        }
+                    )
+                # Validar tipos de pieza del componente sin guardarlo.
+                for dato in piezas_componente:
+                    PiezaBanco(
+                        id="componente",
+                        proyecto_id=proyecto.id,
+                        tipo=str(dato.get("tipo") or ""),
+                        nombre=str(dato.get("nombre") or ""),
+                        parametros=dict(dato.get("parametros") or {}),
+                        x=_coordenada(dato.get("x")),
+                        y=_coordenada(dato.get("y")),
+                    )
+                banco_componentes.append(
+                    ComponenteBanco(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        nombre=str(crudo.get("nombre") or ""),
+                        definicion={
+                            "piezas": piezas_componente,
+                            "cables": [
+                                dict(dato)
+                                for dato in crudo.get("cables") or []
+                                if isinstance(dato, dict)
+                            ],
+                        },
+                        creado_en=ahora,
+                    )
+                )
+
         fuentes_sin_datos = [fuente.nombre for fuente, cargas in fuentes if not cargas]
         avisos: list[str] = []
         if con_datos and total_filas:
@@ -3698,6 +4070,9 @@ class Servicio:
             "conexiones": conexiones,
             "salidas": salidas,
             "informes": informes,
+            "banco_piezas": banco_piezas,
+            "banco_cables": banco_cables,
+            "banco_componentes": banco_componentes,
             "total_filas": total_filas,
             "avisos": avisos,
         }
@@ -3725,6 +4100,7 @@ class Servicio:
             "num_pasos": sum(1 for nodo in analisis["nodos"] if nodo.tipo == "accion"),
             "num_salidas": len(analisis["salidas"]),
             "num_informes": len(analisis["informes"]),
+            "num_piezas_banco": len(analisis.get("banco_piezas") or []),
             "total_filas": analisis["total_filas"],
             "fuentes": [fuente.nombre for fuente, _cargas in analisis["fuentes"]],
             "avisos": analisis["avisos"],
@@ -3762,6 +4138,14 @@ class Servicio:
             self.repo.guardar_salidas(proyecto.id, analisis["salidas"])
             for informe in analisis["informes"]:
                 self.repo.guardar_informe(informe)
+            if analisis.get("banco_piezas") or analisis.get("banco_cables"):
+                self.repo.guardar_banco(
+                    proyecto.id,
+                    analisis["banco_piezas"],
+                    analisis["banco_cables"],
+                )
+            for componente in analisis.get("banco_componentes") or []:
+                self.repo.guardar_componente_banco(componente)
         except Exception:
             # Todo o nada también si falla al guardar: fuera lo a medias.
             with contextlib.suppress(Exception):
@@ -7584,6 +7968,798 @@ class Servicio:
         }
 
     # -- Dashboard ----------------------------------------------------------
+
+    # -- Banco de construcción de resultados (0.10.42) -------------------
+    # Lienzo de piezas justo debajo de las salidas en la etapa Salida
+    # (propuesta A aprobada por Angel): el banco construye paso a paso y
+    # la sección Informes presenta; enviar al dashboard es la siguiente
+    # entrega. Grafo propio con puertos tipados, cálculo en servidor,
+    # resultado vivo en las piezas baratas y ejecución por pasos en la
+    # cara (comparar grupos con R). Sin salidas, estado vacío en llano:
+    # la app arranca vacía y aquí no se precarga nada.
+
+    _ETIQUETAS_ESTADO_BANCO = {
+        "sin_configurar": "Sin configurar",
+        "al_dia": "Al día",
+        "desactualizada": "Desactualizada",
+        "error": "Error",
+    }
+
+    def _contexto_elegir_banco(
+        self, proyecto_id: str, pieza: PiezaBanco, salidas: list[Salida]
+    ) -> tuple[dict, str]:
+        """Contexto y huella de origen de una pieza «Elegir tabla».
+
+        La huella de origen es la del resultado guardado de la salida:
+        si la salida se vuelve a ejecutar con datos nuevos, la huella
+        cambia y lo que cuelga de la pieza queda desactualizado (la
+        pieza cara) o se recalcula en vivo (las baratas).
+        """
+        salida_id = str(pieza.parametros.get("salida_id") or "")
+        salida = next((item for item in salidas if item.id == salida_id), None)
+        if salida is None:
+            return {"salida_inexistente": True}, f"sin-salida:{salida_id}"
+        nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
+        guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
+        tabla = None
+        huella_origen = f"sin-ejecutar:{salida.id}"
+        if guardado is not None:
+            guardado_entero = (
+                self.repo.resultado_por_huella(proyecto_id, salida.nodo_id, guardado.huella)
+                or guardado
+            )
+            tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
+            huella_origen = guardado.huella
+        contexto = {
+            "tabla_salida": tabla,
+            "nombre_salida": nombre_visible,
+            "salida_desactualizada": vigencia["codigo"] in ("cambios_sin_ejecutar", "error"),
+        }
+        return contexto, huella_origen
+
+    def _evaluar_banco(
+        self, proyecto_id: str, ejecutar_ids: set[str] | None = None
+    ) -> dict:
+        """Evalúa el banco entero: estados, huellas y resultados vigentes.
+
+        Las piezas baratas se calculan en vivo en orden topológico; la
+        cara (comparar grupos) solo se calcula si está en
+        ``ejecutar_ids`` y, si no, manda su resultado guardado cuando la
+        huella coincide o queda desactualizada. Un error queda aislado
+        a su pieza: las demás ramas siguen al día.
+        """
+        piezas, cables = self.repo.cargar_banco(proyecto_id)
+        orden = banco_mod.validar_grafo(piezas, cables)
+        por_id = {pieza.id: pieza for pieza in piezas}
+        salidas = self.repo.listar_salidas(proyecto_id)
+        guardados = {
+            resultado.pieza_id: resultado
+            for resultado in self.repo.listar_resultados_banco(proyecto_id)
+        }
+        estados: dict[str, dict] = {}
+        a_guardar: list[ResultadoPiezaBanco] = []
+        for pieza_id in orden:
+            pieza = por_id[pieza_id]
+            entradas_cables = [cable for cable in cables if cable.destino_id == pieza_id]
+            huellas_entrada = [estados[cable.origen_id]["huella"] for cable in entradas_cables]
+            contexto: dict[str, Any] = {"motor_r": self.motor_r}
+            huella_origen = ""
+            if pieza.tipo == "elegir_tabla":
+                contexto, huella_origen = self._contexto_elegir_banco(
+                    proyecto_id, pieza, salidas
+                )
+            huella = banco_mod.huella_pieza(pieza, huellas_entrada, huella_origen)
+            guardado = guardados.get(pieza_id)
+            faltante = banco_mod.configuracion_faltante(pieza, cables)
+            if pieza.tipo == "elegir_tabla" and contexto.get("salida_inexistente"):
+                faltante = (
+                    "La salida que elegiste ya no está en el proyecto. "
+                    "Elige otra de tus salidas."
+                )
+            estado: dict[str, Any] = {
+                "pieza": pieza,
+                "huella": huella,
+                "guardado": guardado,
+                "resultado": None,
+                "codigo": "sin_configurar",
+                "motivo": faltante or "",
+            }
+            if faltante:
+                estados[pieza_id] = estado
+                continue
+            bloqueante = next(
+                (
+                    cable
+                    for cable in entradas_cables
+                    if estados[cable.origen_id]["codigo"] != "al_dia"
+                ),
+                None,
+            )
+            if bloqueante is not None:
+                origen = por_id[bloqueante.origen_id]
+                codigo_origen = estados[bloqueante.origen_id]["codigo"]
+                estado["codigo"] = (
+                    "sin_configurar" if codigo_origen == "sin_configurar" else "desactualizada"
+                )
+                estado["motivo"] = (
+                    f"Espera a «{origen.nombre}», que está "
+                    f"{self._ETIQUETAS_ESTADO_BANCO[codigo_origen].lower()}: "
+                    + (estados[bloqueante.origen_id]["motivo"] or "revisa esa pieza.")
+                )
+                estados[pieza_id] = estado
+                continue
+            entradas = [
+                {
+                    "cable": cable,
+                    "origen_id": cable.origen_id,
+                    "resultado": estados[cable.origen_id]["resultado"],
+                }
+                for cable in entradas_cables
+            ]
+            if pieza.tipo == "elegir_tabla" and contexto.get("tabla_salida") is None:
+                estado["codigo"] = "desactualizada"
+                estado["motivo"] = (
+                    f"La salida «{contexto.get('nombre_salida') or pieza.nombre}» "
+                    "todavía no tiene resultado guardado: pulsa «▶ Ejecutar "
+                    "transformación» en «3 · Trabajo» y vuelve aquí. El banco "
+                    "trabaja sobre salidas ya ejecutadas, nunca sobre una muestra."
+                )
+                estados[pieza_id] = estado
+                continue
+            vivo = bool(banco_mod.pieza_catalogo(pieza.tipo)["vivo"])
+            if vivo or (ejecutar_ids is not None and pieza_id in ejecutar_ids):
+                try:
+                    resultado = banco_mod.ejecutar_pieza(pieza, entradas, contexto)
+                except banco_mod.ErrorPiezaBanco as error:
+                    estado["codigo"] = "error"
+                    estado["motivo"] = str(error)
+                    if error.datos is not None:
+                        datos = dict(error.datos)
+                        datos["error"] = str(error)
+                        estado["resultado"] = datos
+                    if not vivo:
+                        a_guardar.append(
+                            ResultadoPiezaBanco(
+                                id=_nuevo_id(),
+                                proyecto_id=proyecto_id,
+                                pieza_id=pieza_id,
+                                huella=huella,
+                                estado="error",
+                                datos=estado["resultado"]
+                                or {"error": str(error), "avisos": [], "supuestos": []},
+                                creado_en=self._ahora(),
+                            )
+                        )
+                except ValueError as error:
+                    estado["codigo"] = "error"
+                    estado["motivo"] = str(error)
+                else:
+                    estado["codigo"] = "al_dia"
+                    estado["motivo"] = ""
+                    estado["resultado"] = resultado
+                    if not vivo:
+                        a_guardar.append(
+                            ResultadoPiezaBanco(
+                                id=_nuevo_id(),
+                                proyecto_id=proyecto_id,
+                                pieza_id=pieza_id,
+                                huella=huella,
+                                estado="al_dia",
+                                datos=resultado,
+                                creado_en=self._ahora(),
+                            )
+                        )
+            elif guardado is not None and guardado.huella == huella:
+                estado["codigo"] = guardado.estado
+                estado["resultado"] = guardado.datos
+                estado["motivo"] = str(guardado.datos.get("error") or "")
+            else:
+                estado["codigo"] = "desactualizada"
+                estado["motivo"] = (
+                    "Cambió su entrada o su configuración desde la última "
+                    "ejecución. Pulsa «Ejecutar hasta aquí» para recalcularla; "
+                    "lo guardado anterior no se presenta como actual."
+                    if guardado is not None
+                    else "Todavía no se ha ejecutado. Pulsa «Ejecutar hasta "
+                    "aquí» en esta pieza o «Ejecutar todo» en el banco."
+                )
+            estados[pieza_id] = estado
+        if a_guardar:
+            self.repo.guardar_resultados_banco(a_guardar)
+            for resultado in a_guardar:
+                estados[resultado.pieza_id]["guardado"] = resultado
+        return {
+            "piezas": piezas,
+            "cables": cables,
+            "orden": orden,
+            "estados": estados,
+            "salidas": salidas,
+        }
+
+    def _pieza_banco_a_dict(self, evaluacion: dict, pieza: PiezaBanco) -> dict:
+        """Pieza del banco tal cual la pinta la interfaz, con su estado."""
+        estado = evaluacion["estados"][pieza.id]
+        resultado = estado["resultado"] or {}
+        cables = evaluacion["cables"]
+        columnas_entrada: list[dict] = []
+        valores_grupo: list[str] = []
+        campos_cifra: list[dict] = []
+        for cable in cables:
+            if cable.destino_id != pieza.id:
+                continue
+            origen_estado = evaluacion["estados"][cable.origen_id]
+            origen_resultado = origen_estado["resultado"] or {}
+            tabla = banco_mod.tabla_de_resultado(origen_resultado)
+            if cable.puerto_destino == "tabla" and tabla is not None:
+                columnas_entrada = _columnas_a_dicts(tabla.columnas)
+                columna_grupo = str(pieza.parametros.get("columna_grupo") or "")
+                if pieza.tipo == "comparar_grupos" and columna_grupo:
+                    vistos: list[str] = []
+                    for fila in tabla.filas:
+                        etiqueta = banco_mod.etiqueta_grupo(fila.get(columna_grupo))
+                        if etiqueta not in vistos and etiqueta != "sin valor":
+                            vistos.append(etiqueta)
+                        if len(vistos) >= 100:
+                            break
+                    valores_grupo = vistos
+            if cable.puerto_destino == "cifra" and isinstance(
+                origen_resultado.get("cifra"), dict
+            ):
+                origen = next(
+                    item for item in evaluacion["piezas"] if item.id == cable.origen_id
+                )
+                campos_cifra.append(
+                    {
+                        "origen_id": cable.origen_id,
+                        "nombre": origen.nombre,
+                        "campos": [
+                            campo
+                            for campo, valor in origen_resultado["cifra"].items()
+                            if valor is not None
+                        ],
+                    }
+                )
+        catalogo = banco_mod.pieza_catalogo(pieza.tipo) or {}
+        return {
+            "id": pieza.id,
+            "tipo": pieza.tipo,
+            "titulo": catalogo.get("titulo", pieza.tipo),
+            "nombre": pieza.nombre,
+            "parametros": pieza.parametros,
+            "x": pieza.x,
+            "y": pieza.y,
+            "vivo": bool(catalogo.get("vivo")),
+            "estado": {
+                "codigo": estado["codigo"],
+                "etiqueta": self._ETIQUETAS_ESTADO_BANCO[estado["codigo"]],
+                "motivo": estado["motivo"],
+            },
+            "resumen": resultado.get("resumen") or estado["motivo"],
+            "filas_entrada": resultado.get("filas_entrada"),
+            "filas_salida": resultado.get("filas_salida"),
+            "filas_usadas": resultado.get("filas_usadas"),
+            "ausentes": resultado.get("ausentes"),
+            "avisos": resultado.get("avisos") or [],
+            "columnas_entrada": columnas_entrada,
+            "valores_grupo": valores_grupo,
+            "campos_cifra": campos_cifra,
+        }
+
+    def obtener_banco(self, proyecto_id: str) -> dict:
+        """Banco de construcción del proyecto, con estados al momento.
+
+        Entrada: las salidas del proyecto ya ejecutadas. Sin salidas,
+        el banco dice en llano que primero hacen falta salidas; no se
+        precarga ninguna pieza ni ningún dato.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict {catalogo, salidas, piezas, cables, componentes,
+            sin_salidas, mensaje_vacio}.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        self._proyecto_o_error(proyecto_id)
+        evaluacion = self._evaluar_banco(proyecto_id)
+        salidas = self.listar_salidas(proyecto_id)
+        componentes = self.repo.listar_componentes_banco(proyecto_id)
+        return {
+            "catalogo": [dict(pieza) for pieza in banco_mod.CATALOGO_PIEZAS],
+            "salidas": [
+                {
+                    "id": salida["id"],
+                    "nombre": salida["nombre"],
+                    "esquema": salida["esquema"],
+                    "num_filas": salida["num_filas"],
+                    "estado_datos": salida["estado_datos"],
+                }
+                for salida in salidas
+            ],
+            "piezas": [
+                self._pieza_banco_a_dict(evaluacion, pieza)
+                for pieza in evaluacion["piezas"]
+            ],
+            "cables": [
+                {
+                    "id": cable.id,
+                    "origen_id": cable.origen_id,
+                    "destino_id": cable.destino_id,
+                    "puerto_origen": cable.puerto_origen,
+                    "puerto_destino": cable.puerto_destino,
+                }
+                for cable in evaluacion["cables"]
+            ],
+            "componentes": [
+                {
+                    "id": componente.id,
+                    "nombre": componente.nombre,
+                    "num_piezas": len(componente.definicion.get("piezas") or []),
+                    "creado_en": componente.creado_en.isoformat(),
+                }
+                for componente in componentes
+            ],
+            "sin_salidas": not salidas,
+            "mensaje_vacio": (
+                "Primero hacen falta salidas: termina un flujo en un nodo "
+                "Salida en «3 · Trabajo», ejecútalo y aquí construirás tu "
+                "resultado paso a paso desde esas tablas limpias."
+                if not salidas
+                else ""
+            ),
+        }
+
+    @_con_cerrojo
+    def guardar_banco(self, proyecto_id: str, piezas: list, cables: list) -> dict:
+        """Guarda el grafo del banco entero, validado en llano.
+
+        Args:
+            proyecto_id: id del proyecto.
+            piezas: piezas tal cual llegan del transporte.
+            cables: cables tal cual llegan del transporte.
+
+        Returns:
+            El banco ya evaluado, como ``obtener_banco``.
+
+        Raises:
+            ValueError: si el proyecto no existe o el grafo no encaja
+                (puertos, ciclos, ids); no se guarda nada.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if not isinstance(piezas, list) or not isinstance(cables, list):
+            raise ValueError("El banco ha llegado con una forma que no encaja.")
+        piezas_dominio: list[PiezaBanco] = []
+        for dato in piezas:
+            if not isinstance(dato, dict):
+                raise ValueError("Una pieza del banco no se entiende. No se ha guardado nada.")
+            parametros = dato.get("parametros") or {}
+            if not isinstance(parametros, dict):
+                raise ValueError(
+                    "Una pieza trae parámetros que no encajan. No se ha guardado nada."
+                )
+            try:
+                piezas_dominio.append(
+                    PiezaBanco(
+                        id=str(dato.get("id") or ""),
+                        proyecto_id=proyecto_id,
+                        tipo=str(dato.get("tipo") or ""),
+                        nombre=str(dato.get("nombre") or ""),
+                        parametros=_sin_secretos(parametros),
+                        x=_coordenada(dato.get("x")),
+                        y=_coordenada(dato.get("y")),
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Una pieza del banco no encaja: {error} No se ha guardado nada."
+                ) from None
+        cables_dominio: list[CableBanco] = []
+        for dato in cables:
+            if not isinstance(dato, dict):
+                raise ValueError("Un cable del banco no se entiende. No se ha guardado nada.")
+            try:
+                cables_dominio.append(
+                    CableBanco(
+                        id=str(dato.get("id") or ""),
+                        proyecto_id=proyecto_id,
+                        origen_id=str(dato.get("origen_id") or ""),
+                        destino_id=str(dato.get("destino_id") or ""),
+                        puerto_origen=str(dato.get("puerto_origen") or "tabla"),
+                        puerto_destino=str(dato.get("puerto_destino") or "tabla"),
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Un cable del banco no encaja: {error} No se ha guardado nada."
+                ) from None
+        banco_mod.validar_grafo(piezas_dominio, cables_dominio)
+        self.repo.guardar_banco(proyecto_id, piezas_dominio, cables_dominio)
+        return self.obtener_banco(proyecto_id)
+
+    @_con_cerrojo
+    def ejecutar_banco(
+        self, proyecto_id: str, hasta_pieza_id: str | None = None
+    ) -> dict:
+        """Ejecuta el banco entero o hasta una pieza, con sus ancestros.
+
+        Las piezas baratas ya van en vivo; ejecutar es lo que calcula la
+        pieza cara (comparar grupos con R) y guarda su resultado con su
+        huella. Un fallo queda aislado a su pieza.
+
+        Args:
+            proyecto_id: id del proyecto.
+            hasta_pieza_id: pieza destino de «Ejecutar hasta aquí», o
+                ``None`` para ejecutar todo el banco.
+
+        Returns:
+            El banco evaluado más ``ejecucion`` con piezas ejecutadas,
+            errores en llano y mensaje.
+
+        Raises:
+            ValueError: si el proyecto o la pieza no existen.
+        """
+        self._proyecto_o_error(proyecto_id)
+        piezas, cables = self.repo.cargar_banco(proyecto_id)
+        if hasta_pieza_id:
+            if hasta_pieza_id not in {pieza.id for pieza in piezas}:
+                raise ValueError("Esa pieza no existe en el banco de este proyecto.")
+            alcance = banco_mod.ancestros(hasta_pieza_id, cables)
+        else:
+            alcance = {pieza.id for pieza in piezas}
+        evaluacion = self._evaluar_banco(proyecto_id, ejecutar_ids=alcance)
+        errores = [
+            {
+                "pieza_id": pieza.id,
+                "nombre": pieza.nombre,
+                "mensaje": evaluacion["estados"][pieza.id]["motivo"],
+            }
+            for pieza in piezas
+            if pieza.id in alcance
+            and evaluacion["estados"][pieza.id]["codigo"] == "error"
+        ]
+        banco = self.obtener_banco(proyecto_id)
+        banco["ejecucion"] = {
+            "hasta_pieza_id": hasta_pieza_id,
+            "ejecutadas": [
+                pieza_id
+                for pieza_id in evaluacion["orden"]
+                if pieza_id in alcance
+                and evaluacion["estados"][pieza_id]["codigo"] == "al_dia"
+            ],
+            "errores": errores,
+            "mensaje": (
+                "Banco ejecutado hasta aquí."
+                if hasta_pieza_id and not errores
+                else "Banco ejecutado."
+                if not errores
+                else "Se ha ejecutado lo que se ha podido; revisa la pieza "
+                "con error, el resto sigue igual."
+            ),
+        }
+        return banco
+
+    def inspeccionar_banco(
+        self,
+        proyecto_id: str,
+        pieza_id: str | None = None,
+        cable_id: str | None = None,
+        limite: int = 50,
+        desde: int = 0,
+    ) -> dict:
+        """«Datos que pasan aquí»: lo intermedio de una pieza o un cable.
+
+        La cifra de filas es la de la salida real de esa pieza: titular,
+        avisos y tabla paginada salen del mismo resultado. Si la pieza
+        está desactualizada se enseña lo guardado anterior etiquetado
+        como antiguo, nunca como actual.
+
+        Args:
+            proyecto_id: id del proyecto.
+            pieza_id: pieza a inspeccionar.
+            cable_id: cable a inspeccionar (manda sobre la pieza).
+            limite: filas de la página.
+            desde: primera fila de la página, desde 0.
+
+        Returns:
+            Dict con pieza, estado, tabla paginada o cifra/gráfico/texto
+            según el puerto, avisos, supuestos y conteos reconciliados.
+
+        Raises:
+            ValueError: si el proyecto, la pieza o el cable no existen,
+                o la paginación no vale.
+        """
+        self._proyecto_o_error(proyecto_id)
+        self._validar_paginacion(limite, desde)
+        evaluacion = self._evaluar_banco(proyecto_id)
+        piezas = {pieza.id: pieza for pieza in evaluacion["piezas"]}
+        puerto = None
+        titulo = ""
+        if cable_id:
+            cable = next(
+                (item for item in evaluacion["cables"] if item.id == cable_id), None
+            )
+            if cable is None:
+                raise ValueError("Ese cable no existe en el banco de este proyecto.")
+            pieza_id = cable.origen_id
+            puerto = cable.puerto_origen
+            titulo = (
+                f"Datos que pasan de «{piezas[cable.origen_id].nombre}» a "
+                f"«{piezas[cable.destino_id].nombre}» ({puerto})"
+            )
+        if not pieza_id or pieza_id not in piezas:
+            raise ValueError("Esa pieza no existe en el banco de este proyecto.")
+        pieza = piezas[pieza_id]
+        estado = evaluacion["estados"][pieza_id]
+        resultado = estado["resultado"]
+        antiguo = False
+        if resultado is None and estado["guardado"] is not None:
+            resultado = estado["guardado"].datos
+            antiguo = True
+        resultado = resultado or {}
+        tabla = resultado.get("tabla") if isinstance(resultado.get("tabla"), dict) else None
+        filas = list(tabla.get("filas") or []) if tabla else []
+        pagina = filas[desde : desde + limite]
+        avisos = list(resultado.get("avisos") or [])
+        if antiguo:
+            avisos.insert(
+                0,
+                "Esto es el resultado anterior guardado: la pieza está "
+                "desactualizada y estas cifras ya no son las actuales.",
+            )
+        if estado["codigo"] != "al_dia" and estado["motivo"]:
+            avisos.insert(0, estado["motivo"])
+        return {
+            "titulo": titulo or f"Datos que pasan aquí · {pieza.nombre}",
+            "pieza_id": pieza.id,
+            "nombre": pieza.nombre,
+            "tipo": pieza.tipo,
+            "puerto": puerto,
+            "estado": {
+                "codigo": estado["codigo"],
+                "etiqueta": self._ETIQUETAS_ESTADO_BANCO[estado["codigo"]],
+                "motivo": estado["motivo"],
+            },
+            "antiguo": antiguo,
+            "resumen": resultado.get("resumen") or estado["motivo"],
+            "tabla": (
+                {"columnas": tabla.get("columnas") or [], "filas": pagina}
+                if tabla and puerto in (None, "tabla", "grafico")
+                else None
+            ),
+            "total_filas_tabla": len(filas) if puerto in (None, "tabla", "grafico") else 0,
+            "limite": limite,
+            "desde": desde,
+            "cifra": resultado.get("cifra") if puerto in (None, "cifra") else None,
+            "grafico": resultado.get("grafico") if puerto in (None, "grafico") else None,
+            "texto": resultado.get("texto") if puerto in (None, "texto") else None,
+            "avisos": avisos,
+            "supuestos": resultado.get("supuestos") or [],
+            "filas_entrada": resultado.get("filas_entrada"),
+            "filas_salida": resultado.get("filas_salida"),
+            "filas_usadas": resultado.get("filas_usadas"),
+            "ausentes": resultado.get("ausentes"),
+        }
+
+    def codigo_r_banco(self, proyecto_id: str, pieza_id: str) -> dict:
+        """Código R visible de una pieza, copiable, de plantilla cerrada.
+
+        Args:
+            proyecto_id: id del proyecto.
+            pieza_id: pieza cuyo código se enseña.
+
+        Returns:
+            Dict {pieza_id, nombre, codigo, plantilla_version}.
+
+        Raises:
+            ValueError: si el proyecto o la pieza no existen.
+        """
+        self._proyecto_o_error(proyecto_id)
+        piezas, _cables = self.repo.cargar_banco(proyecto_id)
+        pieza = next((item for item in piezas if item.id == pieza_id), None)
+        if pieza is None:
+            raise ValueError("Esa pieza no existe en el banco de este proyecto.")
+        nombre_salida = ""
+        if pieza.tipo == "elegir_tabla":
+            salida_id = str(pieza.parametros.get("salida_id") or "")
+            salida = self.repo.obtener_salida(salida_id)
+            if salida is not None and salida.proyecto_id == proyecto_id:
+                nombre_salida = self._nombre_visible_salida(proyecto_id, salida)
+        return {
+            "pieza_id": pieza.id,
+            "nombre": pieza.nombre,
+            "codigo": banco_mod.codigo_r_pieza(pieza, nombre_salida),
+            "plantilla_version": banco_mod.VERSION_PLANTILLAS_R,
+        }
+
+    @_con_cerrojo
+    def guardar_componente_banco(
+        self, proyecto_id: str, nombre: str, hasta_pieza_id: str | None = None
+    ) -> dict:
+        """Guarda el trozo como componente propio con nombre.
+
+        Sin pieza destino se guarda el banco entero; con ella, la pieza
+        y todo lo que la alimenta. Queda en la paleta del proyecto para
+        reutilizarlo («mi análisis mensual»).
+
+        Args:
+            proyecto_id: id del proyecto.
+            nombre: nombre visible del componente.
+            hasta_pieza_id: pieza final del trozo, o ``None``.
+
+        Returns:
+            El banco evaluado, con el componente ya en la paleta.
+
+        Raises:
+            ValueError: si el nombre está vacío, el banco está vacío o
+                la pieza no existe.
+        """
+        self._proyecto_o_error(proyecto_id)
+        nombre_limpio = " ".join(str(nombre or "").split())
+        if not nombre_limpio:
+            raise ValueError("Ponle un nombre al componente, por ejemplo «mi análisis mensual».")
+        piezas, cables = self.repo.cargar_banco(proyecto_id)
+        if not piezas:
+            raise ValueError(
+                "El banco está vacío: construye primero unas piezas y luego "
+                "guarda el trozo como componente."
+            )
+        if hasta_pieza_id:
+            if hasta_pieza_id not in {pieza.id for pieza in piezas}:
+                raise ValueError("Esa pieza no existe en el banco de este proyecto.")
+            alcance = banco_mod.ancestros(hasta_pieza_id, cables)
+        else:
+            alcance = {pieza.id for pieza in piezas}
+        definicion = {
+            "piezas": [
+                {
+                    "clave": pieza.id,
+                    "tipo": pieza.tipo,
+                    "nombre": pieza.nombre,
+                    "parametros": _sin_secretos(pieza.parametros),
+                    "x": pieza.x,
+                    "y": pieza.y,
+                }
+                for pieza in piezas
+                if pieza.id in alcance
+            ],
+            "cables": [
+                {
+                    "origen_clave": cable.origen_id,
+                    "destino_clave": cable.destino_id,
+                    "puerto_origen": cable.puerto_origen,
+                    "puerto_destino": cable.puerto_destino,
+                }
+                for cable in cables
+                if cable.origen_id in alcance and cable.destino_id in alcance
+            ],
+        }
+        self.repo.guardar_componente_banco(
+            ComponenteBanco(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                nombre=nombre_limpio[:200],
+                definicion=definicion,
+                creado_en=self._ahora(),
+            )
+        )
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Componente del banco guardado: «{nombre_limpio[:200]}».",
+            self._ahora(),
+        )
+        return self.obtener_banco(proyecto_id)
+
+    @_con_cerrojo
+    def insertar_componente_banco(self, proyecto_id: str, componente_id: str) -> dict:
+        """Inserta una copia de un componente guardado en el lienzo.
+
+        Las piezas entran con ids nuevos, desplazadas para no tapar lo
+        que ya hay; una salida referenciada se conserva si sigue en el
+        proyecto y, si no, la pieza queda sin configurar en llano.
+
+        Args:
+            proyecto_id: id del proyecto.
+            componente_id: componente de la paleta a insertar.
+
+        Returns:
+            El banco evaluado con el trozo ya insertado.
+
+        Raises:
+            ValueError: si el proyecto o el componente no existen.
+        """
+        self._proyecto_o_error(proyecto_id)
+        componente = next(
+            (
+                item
+                for item in self.repo.listar_componentes_banco(proyecto_id)
+                if item.id == componente_id
+            ),
+            None,
+        )
+        if componente is None:
+            raise ValueError("Ese componente no existe en la paleta de este proyecto.")
+        piezas, cables = self.repo.cargar_banco(proyecto_id)
+        desplazamiento_x = max((pieza.x for pieza in piezas), default=0.0) + 260.0
+        salidas_ids = {salida.id for salida in self.repo.listar_salidas(proyecto_id)}
+        datos_piezas = [
+            dato
+            for dato in componente.definicion.get("piezas") or []
+            if isinstance(dato, dict)
+        ]
+        mapa = {str(dato.get("clave") or ""): _nuevo_id() for dato in datos_piezas}
+        nuevas: list[PiezaBanco] = []
+        for dato in datos_piezas:
+            nuevo_id = mapa[str(dato.get("clave") or "")]
+            parametros = dict(dato.get("parametros") or {})
+            salida_valida = parametros.get("salida_id") in salidas_ids
+            if dato.get("tipo") == "elegir_tabla" and not salida_valida:
+                parametros["salida_id"] = ""
+            huecos = parametros.get("huecos")
+            if isinstance(huecos, list):
+                parametros["huecos"] = [
+                    {
+                        **hueco,
+                        "origen_id": mapa.get(str(hueco.get("origen_id") or ""), ""),
+                    }
+                    if isinstance(hueco, dict)
+                    else hueco
+                    for hueco in huecos
+                ]
+            nuevas.append(
+                PiezaBanco(
+                    id=nuevo_id,
+                    proyecto_id=proyecto_id,
+                    tipo=str(dato.get("tipo") or ""),
+                    nombre=str(dato.get("nombre") or ""),
+                    parametros=_sin_secretos(parametros),
+                    x=_coordenada(dato.get("x")) + desplazamiento_x,
+                    y=_coordenada(dato.get("y")),
+                )
+            )
+        nuevos_cables = [
+            CableBanco(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                origen_id=mapa[str(dato.get("origen_clave") or "")],
+                destino_id=mapa[str(dato.get("destino_clave") or "")],
+                puerto_origen=str(dato.get("puerto_origen") or "tabla"),
+                puerto_destino=str(dato.get("puerto_destino") or "tabla"),
+            )
+            for dato in componente.definicion.get("cables") or []
+            if isinstance(dato, dict)
+            and str(dato.get("origen_clave") or "") in mapa
+            and str(dato.get("destino_clave") or "") in mapa
+        ]
+        todas_piezas = piezas + nuevas
+        todos_cables = cables + nuevos_cables
+        banco_mod.validar_grafo(todas_piezas, todos_cables)
+        self.repo.guardar_banco(proyecto_id, todas_piezas, todos_cables)
+        return self.obtener_banco(proyecto_id)
+
+    @_con_cerrojo
+    def borrar_componente_banco(self, proyecto_id: str, componente_id: str) -> dict:
+        """Quita un componente de la paleta del proyecto.
+
+        Args:
+            proyecto_id: id del proyecto.
+            componente_id: componente a borrar.
+
+        Returns:
+            El banco evaluado sin ese componente.
+
+        Raises:
+            ValueError: si el proyecto o el componente no existen.
+        """
+        self._proyecto_o_error(proyecto_id)
+        if componente_id not in {
+            item.id for item in self.repo.listar_componentes_banco(proyecto_id)
+        }:
+            raise ValueError("Ese componente no existe en la paleta de este proyecto.")
+        self.repo.borrar_componente_banco(componente_id)
+        return self.obtener_banco(proyecto_id)
+
 
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: elementos por defecto e informes dinámicos.

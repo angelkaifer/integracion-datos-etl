@@ -8,15 +8,19 @@ from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from .dominio import (
+    CableBanco,
     Carga,
+    ComponenteBanco,
     Conexion,
     CopiaInforme,
     Ejecucion,
     Fuente,
     Informe,
     Nodo,
+    PiezaBanco,
     Proyecto,
     ResultadoPaso,
+    ResultadoPiezaBanco,
     Salida,
     Tabla,
 )
@@ -329,6 +333,40 @@ class Repositorio(Protocol):
         """
         ...
 
+    # --- Banco de construcción de resultados ---
+
+    def guardar_banco(
+        self, proyecto_id: str, piezas: list[PiezaBanco], cables: list[CableBanco]
+    ) -> None:
+        """Sustituye atómicamente el grafo del banco, en sitio si continúa."""
+        ...
+
+    def cargar_banco(
+        self, proyecto_id: str
+    ) -> tuple[list[PiezaBanco], list[CableBanco]]:
+        """Piezas y cables del banco de un proyecto."""
+        ...
+
+    def guardar_resultados_banco(self, resultados: list[ResultadoPiezaBanco]) -> None:
+        """Guarda el último resultado de cada pieza ejecutada."""
+        ...
+
+    def listar_resultados_banco(self, proyecto_id: str) -> list[ResultadoPiezaBanco]:
+        """Último resultado guardado de cada pieza del banco."""
+        ...
+
+    def guardar_componente_banco(self, componente: ComponenteBanco) -> None:
+        """Guarda un componente propio reutilizable del banco."""
+        ...
+
+    def listar_componentes_banco(self, proyecto_id: str) -> list[ComponenteBanco]:
+        """Componentes propios guardados en el proyecto."""
+        ...
+
+    def borrar_componente_banco(self, componente_id: str) -> None:
+        """Borra un componente propio guardado."""
+        ...
+
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del almacén local, o ``None``."""
         ...
@@ -379,6 +417,33 @@ class MotorR(Protocol):
         Raises:
             ValueError: si R no está disponible o el análisis falla, con
                 el motivo en lenguaje llano.
+        """
+        ...
+
+    def comparar_grupos(
+        self,
+        tabla: Tabla,
+        columna_grupo: str,
+        columna_valor: str,
+        grupo_a: str,
+        grupo_b: str,
+    ) -> dict:
+        """Contraste de dos grupos con R base (Welch, Mann-Whitney, Shapiro).
+
+        Args:
+            tabla: tabla que llega a la pieza «Comparar grupos».
+            columna_grupo: columna que separa los grupos.
+            columna_valor: columna numérica comparada.
+            grupo_a: primer grupo (referencia).
+            grupo_b: segundo grupo; la diferencia es B menos A.
+
+        Returns:
+            Dict con intervalo de confianza, valores p y Shapiro por
+            grupo. Sin veredicto: el p no dice «real» ni «azar».
+
+        Raises:
+            ValueError: si R no está disponible o el contraste falla,
+                con el motivo en lenguaje llano.
         """
         ...
 

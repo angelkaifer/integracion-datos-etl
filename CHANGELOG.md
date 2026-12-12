@@ -5,6 +5,41 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.42] - 2026-12-13
+
+### Añadido
+
+- **Banco de construcción de resultados paso a paso** (punto 12 del
+  testeo de Angel, propuesta A aprobada): justo debajo de las salidas
+  en la etapa Salida, «Construye tu resultado paso a paso» con paleta
+  de piezas en llano (Elegir tabla, Filtrar, Agrupar y resumir con
+  media/total/mediana/cuenta, Comparar grupos, Gráfico de
+  barras/línea/dispersión con su tabla exacta al lado y Texto con
+  huecos ligados a cifras), lienzo con cables y flechas centro-lado
+  como el lienzo ETL, pan y zoom, y semáforo de estado por pieza con
+  texto (sin configurar, al día, desactualizada, error). Clic en una
+  pieza o un cable y el panel «Datos que pasan aquí» enseña sus datos
+  intermedios paginados, con avisos en llano en ese punto y cifras
+  reconciliadas (entraron, usadas, ausentes, salieron). Resultado vivo
+  en las piezas baratas al cambiar parámetros y «Ejecutar hasta aquí»
+  o ejecutar todo en la cara: Comparar grupos va por Rscript externo
+  con plantilla cerrada de R base, supuestos comprobados y frenos en
+  llano (filas usadas, ausentes, grupos desiguales, qué no se puede
+  concluir; el valor p nunca es un veredicto) y, sin R, avisa en llano
+  con las medias descriptivas mientras el resto del banco y el
+  dashboard funcionan perfectos. Cada pieza enseña su código R
+  copiable, generado desde plantilla cerrada versionada. El trozo se
+  guarda como componente propio con nombre («mi análisis mensual») y
+  se reutiliza desde la paleta del proyecto. Grafo de análisis propio
+  con tablas nuevas y puertos tipados (tabla/cifra/gráfico/texto),
+  migración 0011 compatible e idempotente; informes actuales intactos
+  y el elemento R anterior convive. Exportar/importar incluye el banco
+  solo si existe (formato versión 3; sin banco, el formato de siempre,
+  y una versión antigua ante la 3 falla en llano en vez de importar a
+  medias). Sin salidas, estado vacío en llano: primero hacen falta
+  salidas. En esta entrega el banco construye y la sección Informes
+  presenta; enviar resultados al dashboard llega en la siguiente.
+
 ## [0.10.41] - 2026-12-13
 
 ### Corregido
