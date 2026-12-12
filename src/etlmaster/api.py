@@ -30,6 +30,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
 from etlmaster.formatos import EleccionNecesariaError
+from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
 _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
@@ -472,6 +473,12 @@ def crear_app(servicio: Any = None) -> FastAPI:
             content={"detail": str(error), "eleccion": error.eleccion},
         )
 
+    @app.exception_handler(ErrorEspacioDisco)
+    async def _error_espacio(_peticion: Request, _error: ErrorEspacioDisco) -> JSONResponse:
+        # Disco lleno al cargar, ejecutar o descargar: 507 en llano,
+        # nunca un 500 con traza (0.9.8).
+        return JSONResponse(status_code=507, content={"detail": MENSAJE_SIN_ESPACIO})
+
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
         texto = str(error) or "No se ha podido completar la operación."
@@ -546,6 +553,8 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def _error_inesperado(_peticion: Request, error: Exception) -> JSONResponse:
+        if es_error_espacio(error):
+            return JSONResponse(status_code=507, content={"detail": MENSAJE_SIN_ESPACIO})
         # El detalle técnico va al registro del servidor, nunca a la pantalla.
         logging.getLogger(__name__).exception("Error inesperado: %s", error)
         return JSONResponse(

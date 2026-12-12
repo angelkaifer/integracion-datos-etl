@@ -5339,7 +5339,13 @@ function textoColumnasNoEncajan(informe, maximo) {
             "«" + escapar(recortar(ejemplo, 40)) + "»").join(", ")
         : "") +
       " (" + numeroAgrupado(columna.filas) +
-      (columna.filas === 1 ? " fila" : " filas") + ").</li>";
+      (columna.filas === 1 ? " fila" : " filas") +
+      (columna.solapadas
+        ? "; " + numeroAgrupado(columna.solapadas) + " de " +
+          (columna.filas === 1 ? "ella" : "ellas") +
+          " también trae otro valor que no encaja"
+        : "") +
+      ").</li>";
   }
   html += "</ul>";
   if (columnas.length > maximo) {

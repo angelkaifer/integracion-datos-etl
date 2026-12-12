@@ -262,9 +262,13 @@ def tamano_serializado(filas: list[dict], filas_error: list[dict]) -> int:
     Returns:
         Tamaño en bytes del JSON compacto de ambas listas.
     """
+    # Una sola pasada del codificador C sobre cada lista: fila a fila
+    # en Python costaba segundos con 100.000 filas (0.9.8). El tamaño
+    # es el mismo salvo los corchetes y comas de la lista.
     total = 0
-    for fila in filas:
-        total += len(json.dumps(fila, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    for fila in filas_error:
-        total += len(json.dumps(fila, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    for lista in (filas, filas_error):
+        if lista:
+            total += len(
+                json.dumps(lista, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            )
     return total

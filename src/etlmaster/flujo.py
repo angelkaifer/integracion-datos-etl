@@ -40,6 +40,8 @@ class ResultadoNodo(ResultadoAccion):
         filas_entrada: int = 0,
         duracion_ms: int = 0,
         reutilizado: bool = False,
+        filas_salida_guardadas: int | None = None,
+        filas_error_guardadas: int | None = None,
     ) -> None:
         """Crea el resultado del nodo.
 
@@ -56,8 +58,16 @@ class ResultadoNodo(ResultadoAccion):
             filas_entrada: filas que entraron en el nodo.
             duracion_ms: tiempo del nodo en milisegundos.
             reutilizado: si viene de un resultado vigente ya guardado.
+            filas_salida_guardadas: conteo exacto de filas buenas cuando
+                el resultado reutilizado se cargó sin sus filas (0.9.8:
+                nadie aguas abajo las necesita y leer 100.000 por paso
+                era el cuello al re-ejecutar sin cambios).
+            filas_error_guardadas: conteo exacto de filas de error en
+                ese mismo caso.
         """
         super().__init__(tabla, filas_error, avisos, descartadas)
+        self._filas_salida_guardadas = filas_salida_guardadas
+        self._filas_error_guardadas = filas_error_guardadas
         self._nodo_id = nodo_id
         self._errores_previos = errores_previos
         self._estado = estado
@@ -100,6 +110,20 @@ class ResultadoNodo(ResultadoAccion):
     def reutilizado(self) -> bool:
         """Si el resultado viene de uno vigente ya guardado."""
         return self._reutilizado
+
+    @property
+    def num_filas_salida(self) -> int:
+        """Filas buenas exactas, cargadas o solo contadas."""
+        if self._filas_salida_guardadas is not None:
+            return self._filas_salida_guardadas
+        return len(self._tabla.filas)
+
+    @property
+    def num_filas_error(self) -> int:
+        """Filas de error exactas, cargadas o solo contadas."""
+        if self._filas_error_guardadas is not None:
+            return self._filas_error_guardadas
+        return len(self._filas_error)
 
     @property
     def columnas(self) -> tuple[Columna, ...]:
@@ -472,6 +496,8 @@ def ejecutar_flujo(
                 filas_entrada=guardado.filas_entrada,
                 duracion_ms=0,
                 reutilizado=True,
+                filas_salida_guardadas=guardado._filas_salida_guardadas,
+                filas_error_guardadas=guardado._filas_error_guardadas,
             )
             resultados[nodo.id] = resultado
             if al_terminar_paso is not None:

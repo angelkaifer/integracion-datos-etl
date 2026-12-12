@@ -401,14 +401,25 @@ def encaja(valor: Valor, tipo: str) -> bool:
     Raises:
         ValueError: si el tipo no existe.
     """
+    if tipo == "texto":
+        return True
     if tipo not in TIPOS:
         validar_en_opciones(tipo, "tipo de columna", TIPOS)
-    if es_vacio(valor) or tipo == "texto":
+    if valor is None or (type(valor) is str and (not valor or valor.isspace())):
         return True
+    if type(valor) is str:
+        return _encaja_texto(valor, tipo)
     clasificado = clasificar_valor(valor)
     if clasificado == tipo:
         return True
     return clasificado == "entero" and tipo == "numero"
+
+
+@lru_cache(maxsize=65536)
+def _encaja_texto(valor: str, tipo: str) -> bool:
+    """``encaja`` para textos con caché: los valores se repiten mucho."""
+    clasificado = _clasificar_texto(valor)
+    return clasificado == tipo or (clasificado == "entero" and tipo == "numero")
 
 
 def _parece_telefono(valores: list[Valor]) -> bool:

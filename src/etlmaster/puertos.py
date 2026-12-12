@@ -321,9 +321,16 @@ class Repositorio(Protocol):
         ...
 
     def resultado_por_huella(
-        self, proyecto_id: str, nodo_id: str, huella: str
+        self, proyecto_id: str, nodo_id: str, huella: str, *, incluir_filas: bool = True
     ) -> ResultadoPaso | None:
-        """Resultado completado de un paso con esa huella exacta, o ``None``."""
+        """Resultado completado de un paso con esa huella exacta, o ``None``.
+
+        Sin ``incluir_filas`` solo trae metadatos y conteos exactos.
+        """
+        ...
+
+    def espacio_libre_bytes(self) -> int | None:
+        """Bytes libres en el disco del almacén local, o ``None``."""
         ...
 
     def cerrar_ejecuciones_interrumpidas(self, fecha: datetime) -> None:

@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.8] - 2026-12-12
+
+### Corregido
+
+- **Rendimiento y almacenamiento a 100.000 filas.** Hueco del entorno
+  Sofía analista: ejecutar tardaba 33–48 s en la VM, la base crecía
+  ~221 MB por tanda y con el disco lleno la ejecución moría por
+  «database or disk is full» con la descarga en 500. Medido en esta VM
+  con el flujo de Sofía (100.500 pedidos, 7 pasos, 2 salidas): subir
+  8,7 → 6,5 s, ejecutar 46,0 → 23,6 s, re-ejecutar sin cambios
+  37,3 → 0,1 s y base de datos 431 MB (con el WAL sin truncar) →
+  155 MB. Re-ejecutar sin cambios ya no lee las filas de cada paso
+  reutilizado ni las vuelve a serializar; las filas se guardan sin
+  repetir los nombres de columna (lo guardado antes se sigue leyendo);
+  el WAL se trunca tras guardar y las bases nuevas devuelven las
+  páginas podadas al disco.
+- **Disco lleno en llano, siempre.** Al cargar, ejecutar o descargar
+  sin espacio: «No hay espacio suficiente en el disco para guardar
+  esto. Libera espacio en el disco y vuelve a intentarlo; lo que ya
+  tenías guardado no se ha tocado» (507 en la API, resumen en la
+  interfaz), sin 500 con traza, sin fuente huérfana a medias y con el
+  resultado anterior intacto y descargable. Si el disco va justo
+  antes de ejecutar, el registro avisa sin bloquear.
+- **Detalle del aviso sin doble conteo** (observación baja QA 0.9.6):
+  una fila mala en dos columnas cuenta una vez en el detalle, que
+  suma el titular, y el solape se explica en llano («2 de ellas
+  también trae otro valor que no encaja»).
+
 ## [0.9.7] - 2026-12-12
 
 ### Añadido

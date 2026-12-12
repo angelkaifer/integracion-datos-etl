@@ -1814,9 +1814,18 @@ def particionar(
     """
     buenas: list[dict] = []
     errores: list[FilaError] = list(errores_previos)
+    # Solo las columnas con tipo distinto de texto pueden apartar una
+    # fila; precalcularlas evita juzgar cada celda de texto (0.9.8).
+    juzgadas = [
+        columna
+        for columna in tabla.columnas
+        if columna.tipo != "texto" and columna.nombre not in excluir_columnas
+    ]
     for fila in tabla.filas:
         malas = tuple(
-            nombre for nombre in _columnas_malas(tabla, fila) if nombre not in excluir_columnas
+            columna.nombre
+            for columna in juzgadas
+            if not encaja(fila.get(columna.nombre), columna.tipo)
         )
         if malas:
             errores.append(FilaError(fila, malas, _motivo_tipo(tabla, malas)))

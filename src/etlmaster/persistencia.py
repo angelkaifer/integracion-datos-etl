@@ -18,8 +18,12 @@ guardar el flujo no rompe las salidas ni guardar las salidas borra los
 informes que cuelgan de una salida que continúa.
 """
 
+import contextlib
+import errno
 import json
 import math
+import shutil
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -57,6 +61,74 @@ from etlmaster.dominio import (
     ResultadoPaso,
     Salida,
 )
+
+MENSAJE_SIN_ESPACIO = (
+    "No hay espacio suficiente en el disco para guardar esto. "
+    "Libera espacio en el disco y vuelve a intentarlo; "
+    "lo que ya tenías guardado no se ha tocado."
+)
+
+
+class ErrorEspacioDisco(ValueError):
+    """El disco o la base de datos se quedó sin espacio al guardar.
+
+    Es un ``ValueError`` para que cualquier capa que ya traduce errores
+    de negocio a texto llano lo enseñe tal cual, sin traza técnica.
+    """
+
+
+def es_error_espacio(error: BaseException) -> bool:
+    """Dice si un fallo es por falta de espacio en disco o en la BD.
+
+    Cubre SQLite («database or disk is full»), Postgres («No space
+    left on device», SQLSTATE 53100) y el ``OSError`` ENOSPC del
+    sistema, también envueltos por SQLAlchemy en ``orig``/``__cause__``.
+
+    Args:
+        error: excepción tal cual llegó.
+
+    Returns:
+        ``True`` si la causa es falta de espacio.
+    """
+    vistos: set[int] = set()
+    actual: BaseException | None = error
+    while actual is not None and id(actual) not in vistos:
+        vistos.add(id(actual))
+        if isinstance(actual, OSError) and actual.errno == errno.ENOSPC:
+            return True
+        if getattr(actual, "sqlstate", None) == "53100" or (
+            getattr(actual, "pgcode", None) == "53100"
+        ):
+            return True
+        texto = str(actual).lower()
+        if (
+            "database or disk is full" in texto
+            or "no space left on device" in texto
+            or "disk full" in texto
+            or "could not extend file" in texto
+        ):
+            return True
+        siguiente = getattr(actual, "orig", None) or actual.__cause__ or actual.__context__
+        actual = siguiente if isinstance(siguiente, BaseException) else None
+    return False
+
+
+@contextlib.contextmanager
+def _sin_espacio_en_llano() -> Iterator[None]:
+    """Traduce un fallo por disco lleno a ``ErrorEspacioDisco`` llano.
+
+    La transacción que envuelve ya hizo rollback al salir la excepción:
+    lo guardado antes queda intacto y el proyecto se puede abrir.
+    """
+    try:
+        yield
+    except ErrorEspacioDisco:
+        raise
+    except Exception as error:
+        if es_error_espacio(error):
+            raise ErrorEspacioDisco(MENSAJE_SIN_ESPACIO) from None
+        raise
+
 
 metadatos = MetaData()
 
@@ -582,13 +654,48 @@ def _codificar_valor(valor: Any) -> Any:
 
 def _decodificar_valor(valor: Any) -> Any:
     """Recupera un valor guardado con ``_codificar_valor``."""
-    if isinstance(valor, dict):
+    if type(valor) is dict:
         if set(valor) == {"__numero_no_finito__"}:
             return float(valor["__numero_no_finito__"])
         return {clave: _decodificar_valor(dato) for clave, dato in valor.items()}
-    if isinstance(valor, list):
+    if type(valor) is list:
         return [_decodificar_valor(dato) for dato in valor]
     return valor
+
+
+def _fila_a_json(fila: dict, columnas: list[str] | None = None) -> str:
+    """Serializa una fila sin repetir los nombres de columna (0.9.8).
+
+    Si las claves de la fila son exactamente ``columnas`` (el caso de
+    casi todas las filas cargadas y de resultado), se guarda solo la
+    lista de valores en ese orden: los nombres ya viven una vez en el
+    esquema de la fuente o del paso. Con 100.000 filas por paso eso
+    recorta el almacén y el tiempo de guardar/cargar de forma notable.
+    Cualquier otra forma (claves extra o ausentes) se guarda como dict
+    compacto, y al leer se distingue por el tipo JSON (lista o dict),
+    así que lo guardado por versiones anteriores se sigue leyendo.
+    """
+    if columnas is not None and list(fila) == columnas:
+        valores = [fila[nombre] for nombre in columnas]
+        # Camino rápido: casi ninguna celda necesita marca especial.
+        if any(
+            type(valor) in (dict, list) or (type(valor) is float and not math.isfinite(valor))
+            for valor in valores
+        ):
+            valores = [_codificar_valor(valor) for valor in valores]
+        return json.dumps(valores, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(_codificar_valor(fila), ensure_ascii=False, separators=(",", ":"))
+
+
+def _fila_de_json(texto: str, columnas: list[str] | None = None) -> dict:
+    """Recupera una fila guardada con ``_fila_a_json`` o como dict."""
+    datos = json.loads(texto)
+    if type(datos) is list and columnas is not None:
+        return {
+            nombre: _decodificar_valor(valor)
+            for nombre, valor in zip(columnas, datos, strict=False)
+        }
+    return _decodificar_valor(datos)
 
 
 def _ejecucion_de_fila(fila: Any) -> Ejecucion:
@@ -847,7 +954,15 @@ class RepositorioSql:
                 se sustituyen.
             filas: filas tal cual llegaron, en orden.
         """
-        with self.motor.begin() as conexion:
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            columnas_json = conexion.execute(
+                select(tabla_fuentes.c.columnas_json).where(tabla_fuentes.c.id == carga.fuente_id)
+            ).scalar()
+            columnas = (
+                [columna.nombre for columna in _columnas_de_json(columnas_json)]
+                if columnas_json
+                else None
+            )
             existe = conexion.execute(
                 select(tabla_cargas.c.orden).where(tabla_cargas.c.id == carga.id)
             ).first()
@@ -883,16 +998,17 @@ class RepositorioSql:
                         orden=orden,
                     )
                 )
-            if filas:
+            # En trozos y sin repetir nombres de columna por fila.
+            for inicio in range(0, len(filas), 5000):
                 conexion.execute(
                     insert(tabla_filas_cargadas),
                     [
                         {
                             "carga_id": carga.id,
-                            "orden": indice,
-                            "datos_json": json.dumps(fila, ensure_ascii=False),
+                            "orden": inicio + indice,
+                            "datos_json": _fila_a_json(fila, columnas),
                         }
-                        for indice, fila in enumerate(filas)
+                        for indice, fila in enumerate(filas[inicio : inicio + 5000])
                     ],
                 )
 
@@ -923,12 +1039,25 @@ class RepositorioSql:
             Filas como dicts columna → valor tal cual llegó.
         """
         with self.motor.connect() as conexion:
+            columnas = self._columnas_de_carga(conexion, carga_id)
             filas = conexion.execute(
                 select(tabla_filas_cargadas.c.datos_json)
                 .where(tabla_filas_cargadas.c.carga_id == carga_id)
                 .order_by(tabla_filas_cargadas.c.orden)
             ).all()
-        return [json.loads(fila.datos_json) for fila in filas]
+        return [_fila_de_json(fila.datos_json, columnas) for fila in filas]
+
+    @staticmethod
+    def _columnas_de_carga(conexion: Any, carga_id: str) -> list[str] | None:
+        """Nombres de columna de la fuente de una carga, si existe."""
+        columnas_json = conexion.execute(
+            select(tabla_fuentes.c.columnas_json)
+            .join(tabla_cargas, tabla_cargas.c.fuente_id == tabla_fuentes.c.id)
+            .where(tabla_cargas.c.id == carga_id)
+        ).scalar()
+        if not columnas_json:
+            return None
+        return [columna.nombre for columna in _columnas_de_json(columnas_json)]
 
     def filas_de_carga_pagina(self, carga_id: str, limite: int, desde: int) -> list[dict]:
         """Devuelve solo una página de filas de una carga, en su orden.
@@ -942,6 +1071,7 @@ class RepositorioSql:
             Filas de la página como dicts columna → valor tal cual llegó.
         """
         with self.motor.connect() as conexion:
+            columnas = self._columnas_de_carga(conexion, carga_id)
             filas = conexion.execute(
                 select(tabla_filas_cargadas.c.datos_json)
                 .where(tabla_filas_cargadas.c.carga_id == carga_id)
@@ -949,7 +1079,7 @@ class RepositorioSql:
                 .limit(limite)
                 .offset(desde)
             ).all()
-        return [json.loads(fila.datos_json) for fila in filas]
+        return [_fila_de_json(fila.datos_json, columnas) for fila in filas]
 
     def ultima_carga(self, fuente_id: str) -> Carga | None:
         """Devuelve la carga más reciente de una fuente.
@@ -1360,7 +1490,7 @@ class RepositorioSql:
             ejecucion: ejecución terminada (o detenida) con su registro.
             resultados: resultado por paso de esta ejecución.
         """
-        with self.motor.begin() as conexion:
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
             existe = conexion.execute(
                 select(tabla_ejecuciones.c.orden).where(tabla_ejecuciones.c.id == ejecucion.id)
             ).first()
@@ -1440,12 +1570,13 @@ class RepositorioSql:
                     )
                 )
                 orden += 1
+                nombres = [columna.nombre for columna in resultado.columnas]
                 filas_guardadas = [
                     {
                         "resultado_id": resultado.id,
                         "clase": "correcta",
                         "orden": indice,
-                        "datos_json": json.dumps(_codificar_valor(fila), ensure_ascii=False),
+                        "datos_json": _fila_a_json(fila, nombres),
                     }
                     for indice, fila in enumerate(resultado.filas)
                 ] + [
@@ -1453,7 +1584,7 @@ class RepositorioSql:
                         "resultado_id": resultado.id,
                         "clase": "error",
                         "orden": indice,
-                        "datos_json": json.dumps(_codificar_valor(fila), ensure_ascii=False),
+                        "datos_json": _fila_a_json(fila),
                     }
                     for indice, fila in enumerate(resultado.filas_error)
                 ]
@@ -1465,6 +1596,9 @@ class RepositorioSql:
                         filas_guardadas[inicio : inicio + 5000],
                     )
             self._podar_resultados(conexion, ejecucion.proyecto_id)
+        # Fuera de la transacción: las páginas podadas vuelven al disco
+        # en bases nuevas, para que el archivo no crezca sin límite.
+        self._devolver_paginas()
 
     @staticmethod
     def _podar_resultados(conexion: Any, proyecto_id: str) -> None:
@@ -1556,28 +1690,34 @@ class RepositorioSql:
             ).all()
             if not incluir_filas:
                 return [_resultado_paso_de_fila(fila, (), ()) for fila in filas]
-            resultado: list[ResultadoPaso] = []
-            for fila in filas:
-                guardadas = conexion.execute(
-                    select(tabla_filas_resultado)
-                    .where(tabla_filas_resultado.c.resultado_id == fila.id)
-                    .order_by(tabla_filas_resultado.c.clase, tabla_filas_resultado.c.orden)
-                ).all()
-                buenas = tuple(
-                    _decodificar_valor(json.loads(guardada.datos_json))
-                    for guardada in guardadas
-                    if guardada.clase == "correcta"
-                )
-                errores = tuple(
-                    _decodificar_valor(json.loads(guardada.datos_json))
-                    for guardada in guardadas
-                    if guardada.clase == "error"
-                )
-                resultado.append(_resultado_paso_de_fila(fila, buenas, errores))
-            return resultado
+            return [
+                _resultado_paso_de_fila(fila, *self._filas_de_resultado(conexion, fila))
+                for fila in filas
+            ]
+
+    @staticmethod
+    def _filas_de_resultado(conexion: Any, fila: Any) -> tuple[tuple, tuple]:
+        """Filas buenas y de error guardadas de un resultado."""
+        nombres = [columna.nombre for columna in _columnas_de_json(fila.columnas_json)]
+        guardadas = conexion.execute(
+            select(tabla_filas_resultado.c.clase, tabla_filas_resultado.c.datos_json)
+            .where(tabla_filas_resultado.c.resultado_id == fila.id)
+            .order_by(tabla_filas_resultado.c.clase, tabla_filas_resultado.c.orden)
+        ).all()
+        buenas = tuple(
+            _fila_de_json(guardada.datos_json, nombres)
+            for guardada in guardadas
+            if guardada.clase == "correcta"
+        )
+        errores = tuple(
+            _fila_de_json(guardada.datos_json)
+            for guardada in guardadas
+            if guardada.clase == "error"
+        )
+        return buenas, errores
 
     def resultado_por_huella(
-        self, proyecto_id: str, nodo_id: str, huella: str
+        self, proyecto_id: str, nodo_id: str, huella: str, *, incluir_filas: bool = True
     ) -> ResultadoPaso | None:
         """Resultado completado guardado de un paso con esa huella exacta.
 
@@ -1585,9 +1725,13 @@ class RepositorioSql:
             proyecto_id: id del proyecto.
             nodo_id: id del nodo.
             huella: huella de vigencia buscada.
+            incluir_filas: si es ``False``, solo metadatos y conteos
+                exactos, sin cargar las filas (0.9.8: planificar una
+                ejecución no debe leer 100.000 filas por paso si nadie
+                las va a usar).
 
         Returns:
-            El resultado con sus filas guardadas, o ``None``.
+            El resultado guardado, o ``None``.
         """
         with self.motor.connect() as conexion:
             fila = conexion.execute(
@@ -1603,22 +1747,9 @@ class RepositorioSql:
             ).first()
             if fila is None:
                 return None
-            guardadas = conexion.execute(
-                select(tabla_filas_resultado)
-                .where(tabla_filas_resultado.c.resultado_id == fila.id)
-                .order_by(tabla_filas_resultado.c.clase, tabla_filas_resultado.c.orden)
-            ).all()
-        buenas = tuple(
-            _decodificar_valor(json.loads(guardada.datos_json))
-            for guardada in guardadas
-            if guardada.clase == "correcta"
-        )
-        errores = tuple(
-            _decodificar_valor(json.loads(guardada.datos_json))
-            for guardada in guardadas
-            if guardada.clase == "error"
-        )
-        return _resultado_paso_de_fila(fila, buenas, errores)
+            if not incluir_filas:
+                return _resultado_paso_de_fila(fila, (), ())
+            return _resultado_paso_de_fila(fila, *self._filas_de_resultado(conexion, fila))
 
     def cerrar_ejecuciones_interrumpidas(self, fecha: datetime) -> None:
         """Marca como detenidas las ejecuciones que quedaron «ejecutando».
@@ -1646,7 +1777,7 @@ class RepositorioSql:
         Returns:
             Bytes que ocupaban las filas guardadas liberadas.
         """
-        with self.motor.begin() as conexion:
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
             total = conexion.execute(
                 select(func.sum(tabla_resultados_paso.c.bytes_guardados)).where(
                     tabla_resultados_paso.c.proyecto_id == proyecto_id
@@ -1657,7 +1788,43 @@ class RepositorioSql:
                     tabla_resultados_paso.c.proyecto_id == proyecto_id
                 )
             )
+        self._devolver_paginas()
         return int(total or 0)
+
+    def espacio_libre_bytes(self) -> int | None:
+        """Bytes libres en el disco del archivo SQLite, o ``None``.
+
+        En Postgres o memoria no se conoce desde aquí: ``None`` y quien
+        pregunta no avisa en falso.
+        """
+        url = str(self.motor.url)
+        if not url.startswith("sqlite") or ":memory:" in url:
+            return None
+        ruta = Path(url.split("///", 1)[-1].split("?", 1)[0]).expanduser()
+        carpeta = ruta.parent if str(ruta.parent) not in ("", ".") else Path.cwd()
+        try:
+            return shutil.disk_usage(carpeta).free
+        except OSError:
+            return None
+
+    def _devolver_paginas(self) -> None:
+        """Devuelve al disco las páginas libres de SQLite, si se puede.
+
+        Solo actúa en bases con ``auto_vacuum=INCREMENTAL`` (las nuevas
+        desde 0.9.8); en las anteriores es un no-op seguro y nunca
+        bloquea ni borra nada por su cuenta.
+        """
+        if not str(self.motor.url).startswith("sqlite"):
+            return
+        try:
+            with self.motor.connect() as conexion:
+                conexion.exec_driver_sql("PRAGMA incremental_vacuum(2000)")
+                # El WAL puede retener cientos de MB ya volcados a la
+                # base: truncarlo devuelve ese disco de verdad.
+                conexion.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+                conexion.commit()
+        except Exception:
+            pass
 
 
 def crear_repositorio(url: str) -> RepositorioSql:
@@ -1710,6 +1877,10 @@ def _crear_repositorio(url: str) -> RepositorioSql:
         def _activar_claves_foraneas(conexion_dbapi: Any, _registro: Any) -> None:
             cursor = conexion_dbapi.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            # Bases nuevas: las páginas podadas pueden volver al disco
+            # con incremental_vacuum. En una base ya creada este pragma
+            # no cambia nada hasta un VACUUM completo, que no forzamos.
+            cursor.execute("PRAGMA auto_vacuum=INCREMENTAL")
             # WAL + synchronous NORMAL: escribir cargas grandes deja de
             # esperar al disco en cada transacción sin perder seguridad
             # razonable para una aplicación local de un solo usuario.

@@ -116,6 +116,7 @@ from etlmaster.panel_datos import (
     preparar_fuente,
     preparar_resultado,
 )
+from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
 from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
@@ -906,6 +907,10 @@ class Servicio:
         # La operación de ejecutar no depende de la interfaz (costura de
         # la programación automática futura); esto solo la observa.
         self._ejecuciones_en_curso: dict[str, dict] = {}
+        # Último fallo en llano de una ejecución en segundo plano (p. ej.
+        # disco lleno al guardar): sin esto el hilo moría y la interfaz
+        # enseñaba el resumen anterior como si nada (0.9.8).
+        self._errores_ejecucion: dict[str, str] = {}
         self._cerrojo_ejecucion = threading.Lock()
         # Si la aplicación se cerró ejecutando, no finge seguir: las
         # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
@@ -1057,7 +1062,11 @@ class Servicio:
         }
 
     def _tablas_fuente(
-        self, proyecto_id: str, *, limite_muestra: int | None = None
+        self,
+        proyecto_id: str,
+        *,
+        limite_muestra: int | None = None,
+        solo_fuentes: set[str] | None = None,
     ) -> dict[str, Tabla]:
         """Carga la tabla en bruto de la última carga de cada fuente.
 
@@ -1065,6 +1074,9 @@ class Servicio:
             proyecto_id: id del proyecto.
             limite_muestra: si se da, solo las primeras filas de cada
                 fuente (muestra para preparar el flujo).
+            solo_fuentes: si se da, solo esas fuentes (0.9.8: ejecutar
+                no lee 100.000 filas de una fuente cuyo paso ya está
+                reutilizado y nadie va a recalcular).
 
         Returns:
             Dict fuente_id → Tabla con las columnas detectadas y las filas
@@ -1072,6 +1084,8 @@ class Servicio:
         """
         tablas: dict[str, Tabla] = {}
         for fuente in self.repo.listar_fuentes(proyecto_id):
+            if solo_fuentes is not None and fuente.id not in solo_fuentes:
+                continue
             ultima = self.repo.ultima_carga(fuente.id)
             if ultima is None:
                 tablas[fuente.id] = Tabla(columnas=tuple(fuente.columnas), filas=())
@@ -1424,12 +1438,14 @@ class Servicio:
                 "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
             }
         ejecucion = self.repo.ultima_ejecucion(proyecto_id)
+        fallo = self._errores_ejecucion.get(proyecto_id)
         return {
             "ejecutando": False,
             "paso_actual": 0,
             "pasos_total": 0,
             "paso_nombre": "",
-            "resumen": ejecucion.resumen.get("texto", "") if ejecucion else "",
+            "resumen": fallo or (ejecucion.resumen.get("texto", "") if ejecucion else ""),
+            "error": fallo,
             "registro": list(ejecucion.registro) if ejecucion else [],
             "nodos": self._vigencia_nodos(proyecto_id, nodos, conexiones),
             "alcance": (
@@ -1437,6 +1453,19 @@ class Servicio:
             ),
             "ultima_ejecucion": self._ultima_ejecucion_dict(proyecto_id),
         }
+
+    def _actividad_segura(self, proyecto_id: str, texto: str, fecha: datetime) -> None:
+        """Registra actividad sin tumbar lo ya hecho si el disco se llenó.
+
+        La actividad es un registro, no el dato: si guardar la línea
+        falla por espacio, la descarga o ejecución ya completada vale
+        igual y no se finge que falló.
+        """
+        try:
+            self.repo.registrar_actividad(proyecto_id, texto, fecha)
+        except Exception as error:
+            if not es_error_espacio(error):
+                raise
 
     def _comprobar_no_ejecutando(self, proyecto_id: str) -> None:
         """Bloquea cambios ejecutables mientras se ejecuta.
@@ -1544,13 +1573,33 @@ class Servicio:
         huellas = self._huellas_actuales(proyecto_id, nodos, conexiones)
         en_alcance = solo_nodos if solo_nodos is not None else set(por_id)
         # Reutilizar pasos vigentes con resultado completo guardado.
-        reutilizables: dict[str, ResultadoNodo] = {}
+        # Primero solo metadatos (0.9.8): las filas de un reutilizable
+        # solo se leen si un paso que sí se va a ejecutar las necesita
+        # como entrada; re-ejecutar sin cambios no lee 100.000 filas
+        # por paso para tirarlas.
+        guardados: dict[str, Any] = {}
         for nodo in nodos:
             if nodo.id not in en_alcance:
                 continue
-            guardado = self.repo.resultado_por_huella(proyecto_id, nodo.id, huellas[nodo.id][1])
+            guardado = self.repo.resultado_por_huella(
+                proyecto_id, nodo.id, huellas[nodo.id][1], incluir_filas=False
+            )
             if guardado is not None and guardado.completo:
-                reutilizables[nodo.id] = self._resultado_nodo_desde_guardado(guardado)
+                guardados[nodo.id] = guardado
+        ejecutaran = en_alcance - set(guardados)
+        necesitan_filas: set[str] = set()
+        for conexion in conexiones:
+            if conexion.destino_id in ejecutaran and conexion.origen_id in guardados:
+                necesitan_filas.add(conexion.origen_id)
+        reutilizables: dict[str, ResultadoNodo] = {}
+        for nodo_id, guardado in guardados.items():
+            if nodo_id in necesitan_filas:
+                entero = self.repo.resultado_por_huella(proyecto_id, nodo_id, guardado.huella)
+                reutilizables[nodo_id] = self._resultado_nodo_desde_guardado(entero or guardado)
+            else:
+                reutilizables[nodo_id] = self._resultado_nodo_desde_guardado(
+                    guardado, con_filas=False
+                )
         if alcance["tipo"] == "desde":
             # Entradas directas desde fuera del alcance: sin su resultado
             # guardado vigente y entero no hay datos honestos que usar.
@@ -1570,6 +1619,27 @@ class Servicio:
                         "transformación completa."
                     )
                 reutilizables[conexion.origen_id] = self._resultado_nodo_desde_guardado(guardado)
+        # Aviso de espacio (0.9.8): si el disco local va justo para
+        # guardar resultados como los de la vez anterior, se avisa en
+        # llano sin bloquear: la estimación puede fallar y ejecutar
+        # sigue siendo decisión de la persona.
+        aviso_espacio = None
+        libre = (
+            self.repo.espacio_libre_bytes() if hasattr(self.repo, "espacio_libre_bytes") else None
+        )
+        if libre is not None:
+            estimado = sum(
+                resultado.bytes_guardados
+                for resultado in self.repo.listar_resultados_paso(proyecto_id)
+                if resultado.estado == "completado"
+            )
+            if libre < max(16 * 1024 * 1024, estimado):
+                aviso_espacio = (
+                    "Queda poco espacio libre en el disco "
+                    f"({max(0, libre) // (1024 * 1024)} MB): si la ejecución "
+                    "no cabe al guardar, se dirá en llano y el resultado "
+                    "anterior quedará intacto. Liberar espacio antes ayuda."
+                )
         return {
             "nodos": nodos,
             "conexiones": conexiones,
@@ -1577,6 +1647,7 @@ class Servicio:
             "alcance": alcance,
             "solo_nodos": solo_nodos,
             "reutilizables": reutilizables,
+            "aviso_espacio": aviso_espacio,
         }
 
     def ejecutar_transformacion(
@@ -1678,6 +1749,8 @@ class Servicio:
             self._plan_ejecucion(proyecto_id, hasta_nodo_id, desde_nodo_id)
         error: dict[str, str] = {}
 
+        self._errores_ejecucion.pop(proyecto_id, None)
+
         def trabajar() -> None:
             try:
                 self.ejecutar_transformacion(
@@ -1687,6 +1760,16 @@ class Servicio:
                 )
             except ValueError as fallo:
                 error["mensaje"] = str(fallo)
+                self._errores_ejecucion[proyecto_id] = str(fallo)
+            except Exception as fallo:  # disco lleno y demás: en llano, nunca en silencio
+                mensaje = (
+                    MENSAJE_SIN_ESPACIO
+                    if es_error_espacio(fallo)
+                    else "Algo ha fallado al ejecutar y no se ha guardado "
+                    "el resultado nuevo; el anterior sigue ahí. Inténtalo de nuevo."
+                )
+                error["mensaje"] = mensaje
+                self._errores_ejecucion[proyecto_id] = mensaje
 
         hilo = threading.Thread(target=trabajar, name=f"ejecucion-{proyecto_id}", daemon=True)
         hilo.start()
@@ -1756,6 +1839,15 @@ class Servicio:
         vigencia_previa = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados_previos)
         completados_previos, _intentos = self._ultimo_por_nodo(resultados_previos)
         registro: list[dict] = en_curso["registro"]
+        if plan.get("aviso_espacio"):
+            registro.append(
+                {
+                    "nodo_id": "",
+                    "nombre": "Espacio en disco",
+                    "estado": "aviso",
+                    "texto": f"⚠ {plan['aviso_espacio']}",
+                }
+            )
 
         def al_empezar(nodo: Nodo, paso: int, total: int) -> None:
             en_curso["paso_actual"] = paso
@@ -1778,17 +1870,24 @@ class Servicio:
                     entrada["estado"] = resultado.estado
                     entrada["texto"] = texto
                     entrada["filas_entrada"] = resultado.filas_entrada
-                    entrada["filas_salida"] = len(resultado.tabla.filas)
-                    entrada["filas_error"] = len(resultado.filas_error)
+                    entrada["filas_salida"] = resultado.num_filas_salida
+                    entrada["filas_error"] = resultado.num_filas_error
                     entrada["duracion_ms"] = resultado.duracion_ms
                     break
 
         iniciada = self._ahora()
         inicio_mono = time.perf_counter()
+        # Solo se leen las fuentes cuyo nodo se va a ejecutar de verdad:
+        # una fuente reutilizada ya trae su resultado guardado.
+        fuentes_necesarias = {
+            nodo.fuente_id
+            for nodo in nodos_alcance
+            if nodo.tipo == "fuente" and nodo.id not in reutilizables and nodo.fuente_id
+        }
         resultados = ejecutar_flujo(
             nodos,
             conexiones,
-            self._tablas_fuente(proyecto_id),
+            self._tablas_fuente(proyecto_id, solo_fuentes=fuentes_necesarias),
             solo_nodos=solo_nodos,
             reutilizables=reutilizables,
             al_empezar_paso=al_empezar,
@@ -1825,7 +1924,7 @@ class Servicio:
             """Filas buenas y en error de una salida al día, tras ejecutar."""
             resultado = resultados.get(salida.nodo_id)
             if resultado is not None and resultado.estado == "completado":
-                return len(resultado.tabla.filas), len(resultado.filas_error)
+                return resultado.num_filas_salida, resultado.num_filas_error
             guardado = completados_previos.get(salida.nodo_id)
             if guardado is not None:
                 return guardado.filas_salida, guardado.total_filas_error
@@ -1943,7 +2042,7 @@ class Servicio:
                     for salida in salidas
                 ],
             )
-        self.repo.registrar_actividad(proyecto_id, texto_resumen, terminada)
+        self._actividad_segura(proyecto_id, texto_resumen, terminada)
         return {
             "ejecucion": {
                 "fecha": terminada.isoformat(),
@@ -1982,8 +2081,8 @@ class Servicio:
             return f"○ «{nodo.nombre}» sin conectar: no se ejecutó."
         if resultado.estado == "omitido":
             return f"○ {resultado.motivo or f'«{nodo.nombre}» no se ejecutó.'}"
-        salieron = len(resultado.tabla.filas)
-        errores = len(resultado.filas_error)
+        salieron = resultado.num_filas_salida
+        errores = resultado.num_filas_error
         texto = f"✓ «{nodo.nombre}» — entraron {resultado.filas_entrada}, salieron {salieron}"
         if errores:
             texto += f", {errores} en error"
@@ -2025,6 +2124,18 @@ class Servicio:
         preparados: dict[str, dict] = {}
         for nodo in nodos:
             resultado = resultados[nodo.id]
+            if resultado.reutilizado and resultado.estado == "completado":
+                # Ya está guardado y al día: ni copiar ni serializar sus
+                # filas otra vez (0.9.8); guardar_ejecucion lo salta.
+                preparados[nodo.id] = {
+                    "nodo": nodo,
+                    "resultado": resultado,
+                    "filas": [],
+                    "filas_error": [],
+                    "bytes": 0,
+                    "completo": True,
+                }
+                continue
             filas = [dict(fila) for fila in resultado.tabla.filas]
             filas_error = [
                 {
@@ -2096,13 +2207,19 @@ class Servicio:
                     filas=tuple(filas_guardadas),
                     filas_error=tuple(errores_guardados),
                     filas_entrada=resultado.filas_entrada,
-                    filas_salida=len(datos["filas"]),
-                    total_filas_error=len(datos["filas_error"]),
+                    filas_salida=resultado.num_filas_salida,
+                    total_filas_error=resultado.num_filas_error,
                     errores_previos=resultado.errores_previos,
                     descartadas=resultado.descartadas,
                     avisos=tuple(avisos),
                     completo=completo,
-                    bytes_guardados=tamano_serializado(filas_guardadas, errores_guardados),
+                    # Completo: el tamaño ya se calculó para el
+                    # presupuesto; no serializar 100.000 filas otra vez.
+                    bytes_guardados=(
+                        datos["bytes"]
+                        if completo
+                        else tamano_serializado(filas_guardadas, errores_guardados)
+                    ),
                     duracion_ms=resultado.duracion_ms,
                     reutilizado=resultado.reutilizado,
                 )
@@ -2110,26 +2227,35 @@ class Servicio:
         return guardados
 
     @staticmethod
-    def _resultado_nodo_desde_guardado(guardado: ResultadoPaso) -> ResultadoNodo:
+    def _resultado_nodo_desde_guardado(
+        guardado: ResultadoPaso, *, con_filas: bool = True
+    ) -> ResultadoNodo:
         """Reconstruye el resultado de un nodo desde el almacén.
 
         Args:
-            guardado: resultado guardado con sus filas.
+            guardado: resultado guardado, con filas o solo metadatos.
+            con_filas: si es ``False``, el resultado lleva los conteos
+                exactos guardados sin cargar las filas (nadie aguas
+                abajo las necesita en esta pasada).
 
         Returns:
             ResultadoNodo equivalente al de ejecutar, sin recalcular.
         """
         tabla = Tabla(
             columnas=tuple(guardado.columnas),
-            filas=tuple(dict(fila) for fila in guardado.filas),
+            filas=tuple(dict(fila) for fila in guardado.filas) if con_filas else (),
         )
-        filas_error = tuple(
-            FilaError(
-                fila=dict(error["fila"]),
-                columnas_malas=tuple(error.get("columnas_malas") or ()),
-                motivo=str(error.get("motivo") or ""),
+        filas_error = (
+            tuple(
+                FilaError(
+                    fila=dict(error["fila"]),
+                    columnas_malas=tuple(error.get("columnas_malas") or ()),
+                    motivo=str(error.get("motivo") or ""),
+                )
+                for error in guardado.filas_error
             )
-            for error in guardado.filas_error
+            if con_filas
+            else ()
         )
         return ResultadoNodo(
             tabla,
@@ -2142,6 +2268,8 @@ class Servicio:
             filas_entrada=guardado.filas_entrada,
             duracion_ms=guardado.duracion_ms,
             reutilizado=True,
+            filas_salida_guardadas=None if con_filas else guardado.filas_salida,
+            filas_error_guardadas=None if con_filas else guardado.total_filas_error,
         )
 
     def _guardado_y_vigencia(
@@ -3681,6 +3809,42 @@ class Servicio:
     # -- Fuentes: llegada en bruto ----------------------------------------
 
     @_con_cerrojo
+    def _guardar_fuente_nueva(
+        self, fuente: Fuente, carga: Carga, filas: list, texto_actividad: str
+    ) -> None:
+        """Guarda fuente, carga y nodo sin dejar nada a medias.
+
+        Si guardar falla a mitad (disco lleno, 0.9.8), la fuente recién
+        creada se retira: no queda una tarjeta huérfana sin datos ni un
+        nodo apuntando a nada. Lo que ya había no se toca.
+        """
+        proyecto_id = fuente.proyecto_id
+        try:
+            self.repo.guardar_fuente(fuente)
+            self.repo.guardar_carga(carga, filas)
+            self._purgar_cargas_antiguas(fuente.id)
+            nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+            num_fuentes = sum(1 for nodo in nodos if nodo.tipo == "fuente")
+            nodo = Nodo(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                tipo="fuente",
+                accion=None,
+                fuente_id=fuente.id,
+                nombre=fuente.nombre,
+                parametros={},
+                x=float(40 + (num_fuentes % 4) * 260),
+                y=float(40 + (num_fuentes // 4) * 170),
+            )
+            self.repo.guardar_flujo(proyecto_id, [*nodos, nodo], conexiones)
+        except Exception as error:
+            with contextlib.suppress(Exception):
+                self.repo.borrar_fuente(fuente.id)
+            if es_error_espacio(error):
+                raise ErrorEspacioDisco(MENSAJE_SIN_ESPACIO) from None
+            raise
+        self._actividad_segura(proyecto_id, texto_actividad, fuente.creado_en)
+
     def subir_fuente(
         self,
         proyecto_id: str,
@@ -3755,28 +3919,12 @@ class Servicio:
             num_filas=len(filas),
             aviso_total=int(aviso["total"]),
         )
-        self.repo.guardar_fuente(fuente)
-        self.repo.guardar_carga(carga, filas)
-        self._purgar_cargas_antiguas(fuente.id)
-        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        num_fuentes = sum(1 for nodo in nodos if nodo.tipo == "fuente")
-        nodo = Nodo(
-            id=_nuevo_id(),
-            proyecto_id=proyecto_id,
-            tipo="fuente",
-            accion=None,
-            fuente_id=fuente.id,
-            nombre=nombre,
-            parametros={},
-            x=float(40 + (num_fuentes % 4) * 260),
-            y=float(40 + (num_fuentes // 4) * 170),
-        )
-        self.repo.guardar_flujo(proyecto_id, [*nodos, nodo], conexiones)
-        self.repo.registrar_actividad(
-            proyecto_id,
+        self._guardar_fuente_nueva(
+            fuente,
+            carga,
+            filas,
             f"Fuente «{nombre}» subida con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
-            ahora,
         )
         detalle = self._detalle_fuente(fuente)
         if avisos_archivo:
@@ -3845,28 +3993,12 @@ class Servicio:
             num_filas=len(filas),
             aviso_total=int(aviso["total"]),
         )
-        self.repo.guardar_fuente(fuente)
-        self.repo.guardar_carga(carga, filas)
-        self._purgar_cargas_antiguas(fuente.id)
-        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
-        num_fuentes = sum(1 for nodo in nodos if nodo.tipo == "fuente")
-        nodo = Nodo(
-            id=_nuevo_id(),
-            proyecto_id=proyecto_id,
-            tipo="fuente",
-            accion=None,
-            fuente_id=fuente.id,
-            nombre=nombre,
-            parametros={},
-            x=float(40 + (num_fuentes % 4) * 260),
-            y=float(40 + (num_fuentes // 4) * 170),
-        )
-        self.repo.guardar_flujo(proyecto_id, [*nodos, nodo], conexiones)
-        self.repo.registrar_actividad(
-            proyecto_id,
+        self._guardar_fuente_nueva(
+            fuente,
+            carga,
+            filas,
             f"Fuente «{nombre}» cargada con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')} tal cual.",
-            ahora,
         )
         return self._detalle_fuente(fuente)
 
@@ -5189,21 +5321,31 @@ class Servicio:
             return None
         por_columna: dict[str, dict] = {}
         for apartada in apartadas:
-            for columna in apartada["columnas_malas"]:
-                entrada = por_columna.setdefault(
-                    columna,
-                    {
-                        "columna": columna,
-                        "tipo": apartada.get("tipos", {}).get(columna, "texto"),
-                        "filas": 0,
-                        "ejemplos": [],
-                    },
-                )
-                entrada["filas"] += 1
-                ejemplo = apartada["fila"].get(columna)
-                texto = "" if ejemplo is None else str(ejemplo)[:60]
-                if texto and texto not in entrada["ejemplos"] and len(entrada["ejemplos"]) < 3:
-                    entrada["ejemplos"].append(texto)
+            malas = list(apartada["columnas_malas"])
+            if not malas:
+                continue
+            # Cada fila cuenta una vez, en su primera columna mala: el
+            # detalle suma el titular. Si además trae otra columna mala
+            # (solapada), se dice en llano sin contar doble (QA 0.9.6:
+            # «presupuesto: 2 filas» sumaba 11 sobre un titular de 9).
+            columna = malas[0]
+            entrada = por_columna.setdefault(
+                columna,
+                {
+                    "columna": columna,
+                    "tipo": apartada.get("tipos", {}).get(columna, "texto"),
+                    "filas": 0,
+                    "solapadas": 0,
+                    "ejemplos": [],
+                },
+            )
+            entrada["filas"] += 1
+            if len(malas) > 1:
+                entrada["solapadas"] += 1
+            ejemplo = apartada["fila"].get(columna)
+            texto = "" if ejemplo is None else str(ejemplo)[:60]
+            if texto and texto not in entrada["ejemplos"] and len(entrada["ejemplos"]) < 3:
+                entrada["ejemplos"].append(texto)
         return {
             "filas": exactas,
             "filas_guardadas": len(apartadas),
@@ -5647,7 +5789,7 @@ class Servicio:
         tabla = self._resultado_nodo_desde_guardado(guardado_entero).tabla
         contenido = _ESCRITORES[formato](tabla)
         num_filas = len(tabla.filas)
-        self.repo.registrar_actividad(
+        self._actividad_segura(
             proyecto_id,
             f"Salida «{salida.nombre}» descargada en {formato.upper()} con "
             f"{num_filas} {_plural(num_filas, 'fila', 'filas')}." + constancia_antiguo,
