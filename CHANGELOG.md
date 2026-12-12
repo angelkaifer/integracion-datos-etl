@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.37] - 2026-12-12
+
+### Corregido
+
+- **Lienzo que se arrastra, clic que edita y Salida arrastrable**
+  (puntos 3, 4 y 7 del testeo de Angel). Arrastrar en el lienzo vacío
+  mueve la vista (cursor de agarre; con tacto, el desplazamiento
+  nativo, que conserva el zoom de pinza) y al llevar un nodo o una
+  flecha de conexión al borde visible la vista se desplaza sola para
+  poder seguir llevándolo; el botón «Volver al centro», flotante
+  sobre el lienzo, encuadra todos los nodos. En los nodos de trabajo
+  el clic sin arrastrar abre la tarjeta de edición, con «Ver datos»
+  en el clic derecho y dentro de la propia tarjeta; fuente, salida y
+  caja conservan el vistazo al clic y el doble clic no cambia.
+  «＋ Salida» se arrastra al lienzo como los demás nodos y se suelta
+  donde se quiera, además de añadirse con clic: las dos vías crean la
+  misma salida normal, conectable y visible en la etapa Salida.
+
 ## [0.10.36] - 2026-12-12
 
 ### Corregido

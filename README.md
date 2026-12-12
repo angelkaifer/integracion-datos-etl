@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.36)
+## Estado (0.10.37)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -167,7 +167,10 @@ Resumen honesto:
   negocio simulados) con cabecera fija y Cerrar visible, aviso al
   cerrarlas con clic fuera o Escape y flechas laterales entre etapas;
   la info de un nodo vuelve a donde estaba la persona sin cerrar lo de
-  detrás. Caja «Repetir pasos por cada…», calendarios de dominio
+  detrás. El lienzo se arrastra desde el vacío, se desplaza solo al
+  llevar un nodo al borde y se encuadra con «Volver al centro»; el
+  clic en un paso abre su edición («Ver datos» en el clic derecho y
+  en la tarjeta) y Salida se arrastra al lienzo como los demás nodos. Caja «Repetir pasos por cada…», calendarios de dominio
   en híbrido por fases (mecanismo genérico editable, sin contenido
   oficial precargado) y recetas/necesidades/organigrama sobre un
   motor común ya están implementados.
