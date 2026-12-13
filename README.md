@@ -134,7 +134,11 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.69)
+## Estado (0.10.70)
+
+Testeo 6, punto 19 (0.10.70): a zoom 200% o más la cabecera ya
+no tapa el contenido; con poco ancho o altura deja de ser fija y
+todo se alcanza con scroll. Capturas 375-376.
 
 Testeo 6, punto 18 (0.10.69): acceso desde la red local para
 probar en el móvil, opt-in con ETLMASTER_RED_LOCAL=1, apagado por

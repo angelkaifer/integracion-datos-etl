@@ -5,6 +5,17 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.70] - 2026-12-13
+
+### Corregido
+
+- **Cabecera que tapaba a zoom 200% o más (testeo 6, punto 19)**:
+  reproducido —a 200% la barra y la franja fijas ocupaban más de
+  media pantalla y a 300% toda—. Con poco ancho o poca altura
+  (zoom alto o ventana estrecha) la barra y la franja dejan de ser
+  fijas y se desplazan con la página: todo alcanzable con scroll,
+  sin scroll horizontal. Capturas a 200% y 300%.
+
 ## [0.10.69] - 2026-12-13
 
 ### Añadido
