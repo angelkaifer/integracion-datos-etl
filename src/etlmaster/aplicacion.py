@@ -6474,7 +6474,7 @@ class Servicio:
                 de muestra no es válido o los parámetros no encajan, en
                 lenguaje llano.
         """
-        from etlmaster.nodos import ejecutar_accion
+        from etlmaster.nodos import ejecutar_accion, tabla_errores_con_motivo
 
         self._proyecto_o_error(proyecto_id)
         tamano = validar_tamano_muestra_preparar(tamano_muestra)
@@ -6502,7 +6502,14 @@ class Servicio:
                 raise ValueError(
                     "Conecta este paso a una tabla que ya funcione para ver la previa."
                 )
-            tablas.append(resultado.tabla)
+            # «Ver filas con errores» recibe la salida de error con
+            # su motivo, no las filas buenas: la previa enseña eso.
+            if accion == "ver_filas_con_errores":
+                tablas.append(
+                    tabla_errores_con_motivo(resultado.tabla.columnas, resultado.filas_error)
+                )
+            else:
+                tablas.append(resultado.tabla)
         accion_info = accion_por_id(accion)
         if len(tablas) < int(accion_info["num_entradas"]):
             raise ValueError("Conecta este paso para ver la previa del impacto.")

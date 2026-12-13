@@ -568,29 +568,41 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "modificar_unico_valor",
         "Limpiar",
-        "Modificar un único valor",
-        "Cambia una sola celda de la tabla: la de la única fila que "
-        "identifiques, por ejemplo la fila donde «codigo» es «A-123». "
-        "También puedes localizarla por el valor actual de la misma "
-        "columna que quieres modificar. La garantía es estricta: si "
-        "no se encuentra ninguna fila, o se encuentra más de una, el "
-        "paso da un error diciendo cuántas ha encontrado y no cambia "
-        "nada, ni una celda; nunca elige una fila en silencio ni "
-        "cambia varias. Si se encuentra exactamente una, cambia solo "
-        "esa celda y el resto de la fila y de la tabla queda igual. "
-        "El valor nuevo se convierte al tipo de la columna (número "
-        "con coma o con punto, fecha, sí/no…); vacío deja la celda "
-        "vacía. Para cambiar el mismo texto en muchas filas sigue "
-        "estando «Buscar y reemplazar».",
-        "Donde «codigo» es «A-123», poner «precio» a 45,99: solo esa celda cambia.",
-        "🎯",
+        "Cambiar valores",
+        "Cambia celdas concretas viendo la tabla: pulsa la celda que "
+        "quieres corregir (o elige su columna de la lista y su fila) y "
+        "escribe el valor nuevo. Puedes juntar varios cambios en el "
+        "mismo paso. Cada cambio se guarda con la fila elegida y el "
+        "valor que tenía al elegirla: si al ejecutar esa fila ya no "
+        "existe o ya no tiene ese valor, o el valor nuevo no encaja "
+        "con el tipo de la columna, el paso da un error en llano con "
+        "las cifras y no cambia ni una celda, ni siquiera las de los "
+        "cambios que sí encajaban. Los pasos guardados del antiguo "
+        "«Modificar un único valor» siguen ejecutando igual: localizan "
+        "su fila por la columna y el valor de referencia, y al "
+        "editarlos ese cambio se ve ya en la lista nueva. Para cambiar "
+        "el mismo texto en muchas filas sigue estando «Buscar y "
+        "reemplazar».",
+        "En la tabla que llega, pulsa el precio de la fila de «A-123» "
+        "y pon 45,99; añade otro cambio para el nombre de otra fila.",
+        "✎",
         1,
         [
+            _parametro(
+                "cambios",
+                "Cambios",
+                "cambios",
+                ayuda="Pulsa una celda de la tabla de abajo para rellenar "
+                "el cambio que estás editando, o elige columna y fila "
+                "en las listas. La columna siempre se elige de la "
+                "lista, nunca se escribe a mano.",
+            ),
             _parametro(
                 "columna",
                 "Columna que quieres modificar",
                 "columna",
-                ayuda="La columna de la única celda que va a cambiar, por ejemplo «precio».",
+                ayuda="Parámetro del antiguo «Modificar un único valor»; "
+                "los cambios nuevos van en la lista de arriba.",
             ),
             _parametro(
                 "columna_referencia",
@@ -598,32 +610,9 @@ _CATALOGO: tuple[dict, ...] = (
                 "columna",
                 opcional=True,
                 etiqueta_vacia="la misma columna que se modifica",
-                ayuda="La columna que dice qué fila es, por ejemplo "
-                "«codigo». Déjala en «la misma columna que se "
-                "modifica» para localizar la fila por el valor actual "
-                "de la propia columna que vas a cambiar.",
             ),
-            _parametro(
-                "valor_referencia",
-                "Valor que identifica la fila",
-                "texto",
-                por_defecto="",
-                ayuda="El valor exacto que debe tener la columna que "
-                "identifica la fila, por ejemplo «A-123». En columnas "
-                "de número o fecha vale escribirlo como siempre "
-                "(45,99 o 45.99; 05/02/2026 o 2026-02-05). Déjalo "
-                "vacío para localizar la fila con esa celda vacía.",
-            ),
-            _parametro(
-                "valor_nuevo",
-                "Valor nuevo",
-                "texto",
-                por_defecto="",
-                ayuda="Lo que quedará en la celda, convertido al tipo "
-                "de la columna: 45,99 o 45.99 en un número, "
-                "05/02/2026 en una fecha, «sí» o «no» en un sí/no. "
-                "Vacío deja la celda vacía.",
-            ),
+            _parametro("valor_referencia", "Valor que identifica la fila", "texto", por_defecto=""),
+            _parametro("valor_nuevo", "Valor nuevo", "texto", por_defecto=""),
         ],
     ),
     _accion(
@@ -721,6 +710,31 @@ _CATALOGO: tuple[dict, ...] = (
         "⚠",
         1,
         [],
+    ),
+    _accion(
+        "ver_filas_con_errores",
+        "Limpiar",
+        "Ver filas con errores",
+        "Recoge las filas con errores que tú dirijas aquí y las enseña "
+        "tal cual, con una columna final «motivo del error» que dice "
+        "por qué apartó cada fila el paso de origen. No transforma "
+        "nada: es el paso para mirar las filas apartadas y, si "
+        "quieres, conectarlas a una Salida y exportarlas como "
+        "cualquier tabla, con su motivo visible. Para dirigirle los "
+        "errores de un paso, clic derecho sobre ese paso y «Dirigir "
+        "errores a…», o arrastra su flecha hasta aquí y elige "
+        "«Error». Puedes dirigir aquí los errores de varios pasos: "
+        "se juntan uno debajo de otro uniendo sus columnas. Esto es "
+        "una elección tuya en el lienzo: si nadie recoge los errores, "
+        "todo sigue como hasta ahora, y las filas que no encajan en "
+        "una salida tipada se siguen rechazando sin dejar rastro tras "
+        "el aviso.",
+        "El importe «NO ES UN NÚMERO» sale aquí con su motivo, listo "
+        "para exportarlo y corregirlo en origen.",
+        "✕",
+        1,
+        [],
+        max_entradas=12,
     ),
     _accion(
         "comprobar_datos",
@@ -3328,6 +3342,7 @@ _SUBGRUPOS: dict[str, str] = {
     "recortar_espacios": "Texto",
     "buscar_reemplazar": "Texto",
     "modificar_unico_valor": "Valores",
+    "ver_filas_con_errores": "Filas",
     "mayusculas": "Texto",
     "quitar_acentos": "Texto",
     "quitar_espacios_dobles": "Texto",
@@ -3425,7 +3440,20 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "espacios dobles",
     ),
     "buscar_reemplazar": ("sustituir", "reemplazar", "cambiar texto"),
+    "ver_filas_con_errores": (
+        "errores",
+        "filas con errores",
+        "ver errores",
+        "write to log",
+        "no hace nada",
+        "error handling",
+        "dirigir errores",
+        "exportar errores",
+        "motivo del error",
+    ),
     "modificar_unico_valor": (
+        "cambiar valores",
+        "modificar un unico valor",
         "modificar un valor",
         "cambiar un valor",
         "un unico valor",
@@ -7666,8 +7694,270 @@ def _coincide_referencia(
         return False
 
 
+def tabla_errores_con_motivo(
+    columnas: tuple[Columna, ...], filas_error: tuple[FilaError, ...]
+) -> Tabla:
+    """Tabla de las filas apartadas con su motivo en una columna final.
+
+    Es lo que recibe «Ver filas con errores» por una conexión de
+    error: las filas tal cual, sin juzgarlas otra vez, y el motivo
+    visible y exportable. Si la tabla ya trae una columna llamada
+    «motivo del error», la nueva se numera para no pisarla.
+    """
+    usados = {columna.nombre for columna in columnas}
+    nombre_motivo = _nombre_libre("motivo del error", usados)
+    filas = []
+    for error in filas_error:
+        fila = {columna.nombre: error.fila.get(columna.nombre) for columna in columnas}
+        # Columnas que la fila trae y la tabla no declara (p. ej. la de
+        # repetición repuesta en una caja) no se pierden en silencio.
+        for nombre, valor in error.fila.items():
+            fila.setdefault(nombre, valor)
+        fila[nombre_motivo] = error.motivo
+        filas.append(fila)
+    extras = [
+        Columna(nombre, "texto")
+        for fila in filas
+        for nombre in fila
+        if nombre not in usados and nombre != nombre_motivo
+    ]
+    columnas_finales = list(columnas)
+    for extra in extras:
+        if extra.nombre not in {c.nombre for c in columnas_finales}:
+            columnas_finales.append(extra)
+    columnas_finales.append(Columna(nombre_motivo, "texto"))
+    return Tabla(tuple(columnas_finales), filas)
+
+
+def _ver_filas_con_errores(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Ver filas con errores»: pasa las apartadas tal cual, sin juzgar.
+
+    Como el Write-To-Log / «No hace nada» de Spoon: no transforma ni
+    particiona otra vez (las filas ya vienen apartadas con su motivo
+    en la última columna, puesta al dirigir la conexión de error
+    aquí). Con varios pasos dirigidos aquí se juntan uno debajo de
+    otro uniendo columnas; una columna que llega con tipos distintos
+    pasa a texto y se dice en el aviso. Cuentas: entraron = salen.
+    """
+    columnas: list[Columna] = []
+    tipos_en_conflicto: list[str] = []
+    for entrada in entradas:
+        for columna in entrada.columnas:
+            previa = next((c for c in columnas if c.nombre == columna.nombre), None)
+            if previa is None:
+                columnas.append(columna)
+            elif previa.tipo != columna.tipo and columna.nombre not in tipos_en_conflicto:
+                tipos_en_conflicto.append(columna.nombre)
+                columnas[columnas.index(previa)] = Columna(columna.nombre, "texto")
+    filas: list[dict] = []
+    for entrada in entradas:
+        for fila in entrada.filas:
+            filas.append({columna.nombre: fila.get(columna.nombre) for columna in columnas})
+    total = len(filas)
+    pasos = len(entradas)
+    if total == 0:
+        aviso = (
+            "No ha llegado ninguna fila con errores: salen 0 filas. "
+            "Si esperabas alguna, revisa que la conexión que llega "
+            "aquí sea la de error del paso de origen."
+        )
+    else:
+        aviso = (
+            f"Filas con errores recogidas: entraron {total} "
+            f"{'fila' if total == 1 else 'filas'} de {pasos} "
+            f"{'paso' if pasos == 1 else 'pasos'} y salen {total} tal "
+            "cual, con su motivo en la última columna; no se ha "
+            "descartado ninguna."
+        )
+    avisos = [aviso]
+    if tipos_en_conflicto:
+        lista = ", ".join(f"«{nombre}»" for nombre in tipos_en_conflicto)
+        avisos.append(
+            f"La columna {lista} llega con tipos distintos según el "
+            "paso de origen: sale como texto para no perder ningún valor."
+        )
+    return ResultadoAccion(Tabla(tuple(columnas), filas), (), tuple(avisos), 0)
+
+
+def _celda_es_lo_visto(celda: Valor, columna: Columna, visto: object) -> bool:
+    """Dice si la celda sigue siendo el valor que se vio al elegirla.
+
+    El valor visto puede no encajar con el tipo (una fila apartada
+    corregida desde la rama de error): entonces se compara tal cual,
+    como texto exacto, nunca se inventa una conversión.
+    """
+    if es_vacio(visto):
+        return es_vacio(celda)
+    if es_vacio(celda):
+        return False
+    try:
+        buscado = convertir(visto, columna.tipo)  # type: ignore[arg-type]
+    except ValueError:
+        return str(celda).strip() == str(visto).strip()
+    return _coincide_referencia(celda, columna, buscado)
+
+
+def _cambiar_valores(cambios: list, tabla: Tabla) -> ResultadoAccion:
+    """«Cambiar valores»: varios cambios de celda, o ninguno.
+
+    Cada cambio elige columna (de la lista real) y fila concreta
+    viendo los datos, con el valor que la celda tenía al elegirla
+    como guarda; los cambios guardados del antiguo paso localizan su
+    fila por columna y valor de referencia y deben encontrar
+    exactamente una. Primero se recolecta y se valida todo —fila que
+    ya no existe, celda que ya no tiene el valor visto, valor nuevo
+    que no encaja, misma celda dos veces— y solo entonces se muta:
+    si algo no encaja, error en llano con las cifras y ni una celda
+    cambiada.
+    """
+    total_cambios = len(cambios)
+    recolectados: list[tuple[int, str, Valor]] = []
+    celdas_vistas: set[tuple[int, str]] = set()
+    for numero, cambio in enumerate(cambios, start=1):
+        if not isinstance(cambio, dict):
+            raise ValueError(
+                f"No se ha cambiado nada: el cambio {numero} de "
+                f"{total_cambios} no está completo. Elige su columna y "
+                "su fila viendo la tabla."
+            )
+        columna = _columna_existente(tabla, cambio.get("columna"), f"columna del cambio {numero}")
+        valor_nuevo_crudo = cambio.get("valor_nuevo", "")
+        if valor_nuevo_crudo is not None and not isinstance(
+            valor_nuevo_crudo, str | int | float | bool
+        ):
+            raise ValueError(
+                f"No se ha cambiado nada: el valor nuevo del cambio "
+                f"{numero} debe ser un valor escrito."
+            )
+        if es_vacio(valor_nuevo_crudo):
+            valor_nuevo: Valor = None
+        else:
+            try:
+                valor_nuevo = convertir(valor_nuevo_crudo, columna.tipo)
+            except ValueError as exc:
+                raise ValueError(
+                    f"No se ha cambiado nada (de {total_cambios} "
+                    f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                    f"el valor nuevo del cambio {numero}, "
+                    f"«{valor_nuevo_crudo}», no encaja con el tipo "
+                    f"«{nombre_visible_tipo(columna.tipo)}» de la "
+                    f"columna «{columna.nombre}»: {exc}"
+                ) from exc
+        fila_cruda = cambio.get("fila")
+        if fila_cruda is not None and fila_cruda != "":
+            if isinstance(fila_cruda, bool) or not isinstance(fila_cruda, int | float | str):
+                raise ValueError(
+                    f"No se ha cambiado nada: la fila del cambio {numero} no es un número de fila."
+                )
+            try:
+                fila_numero = int(fila_cruda)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"No se ha cambiado nada: la fila del cambio {numero} "
+                    f"«{fila_cruda}» no es un número de fila."
+                ) from None
+            if isinstance(fila_cruda, float) and not fila_cruda.is_integer():
+                raise ValueError(
+                    f"No se ha cambiado nada: la fila del cambio {numero} "
+                    "no es un número entero de fila."
+                )
+            if fila_numero < 1 or fila_numero > len(tabla.filas):
+                raise ValueError(
+                    f"No se ha cambiado nada (de {total_cambios} "
+                    f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                    f"el cambio {numero} apunta a la fila {fila_numero} y la tabla que llega tiene "
+                    f"{len(tabla.filas)} filas. Esa fila ya no existe: "
+                    "vuelve a elegir la celda viendo los datos."
+                )
+            indice = fila_numero - 1
+            if "valor_actual" in cambio and not _celda_es_lo_visto(
+                tabla.filas[indice].get(columna.nombre), columna, cambio.get("valor_actual")
+            ):
+                ahora = tabla.filas[indice].get(columna.nombre)
+                raise ValueError(
+                    f"No se ha cambiado nada (de {total_cambios} "
+                    f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                    f"en la fila {fila_numero}, «{columna.nombre}» ya no vale "
+                    f"«{cambio.get('valor_actual')}» como cuando "
+                    f"se eligió la celda; ahora vale «{ahora}». Vuelve a "
+                    "elegir la celda viendo los datos."
+                )
+        elif cambio.get("columna_referencia") or "valor_referencia" in cambio:
+            referencia_cruda = cambio.get("columna_referencia")
+            referencia = (
+                columna
+                if not (isinstance(referencia_cruda, str) and referencia_cruda.strip())
+                else _columna_existente(
+                    tabla, referencia_cruda, f"columna que identifica la fila del cambio {numero}"
+                )
+            )
+            valor_referencia = cambio.get("valor_referencia", "")
+            if es_vacio(valor_referencia):
+                buscado: Valor = None
+                donde = f"«{referencia.nombre}» está vacía"
+            else:
+                try:
+                    buscado = convertir(valor_referencia, referencia.tipo)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"No se ha cambiado nada (de {total_cambios} "
+                        f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                        f"el valor que identifica la fila del "
+                        f"cambio {numero}, «{valor_referencia}», no encaja "
+                        f"con el tipo «{nombre_visible_tipo(referencia.tipo)}» "
+                        f"de la columna «{referencia.nombre}»: {exc}"
+                    ) from exc
+                donde = f"«{referencia.nombre}» es «{valor_referencia}»"
+            encontradas = [
+                i
+                for i, fila in enumerate(tabla.filas)
+                if _coincide_referencia(fila.get(referencia.nombre), referencia, buscado)
+            ]
+            if len(encontradas) != 1:
+                raise ValueError(
+                    f"No se ha cambiado nada (de {total_cambios} "
+                    f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                    f"el cambio {numero} ha encontrado {len(encontradas)} filas "
+                    f"donde {donde} y solo puede "
+                    "cambiar una celda cuando encuentra exactamente una."
+                )
+            indice = encontradas[0]
+        else:
+            raise ValueError(
+                f"No se ha cambiado nada: el cambio {numero} de "
+                f"{total_cambios} no dice qué fila cambiar. Pulsa la "
+                "celda en la tabla o elige su fila en la lista."
+            )
+        celda = (indice, columna.nombre)
+        if celda in celdas_vistas:
+            raise ValueError(
+                f"No se ha cambiado nada (de {total_cambios} "
+                f"{'cambio' if total_cambios == 1 else 'cambios'} en la lista): "
+                f"la celda «{columna.nombre}» de la fila {indice + 1} "
+                "aparece dos veces en la lista. Deja un solo cambio "
+                "para esa celda."
+            )
+        celdas_vistas.add(celda)
+        recolectados.append((indice, columna.nombre, valor_nuevo))
+    filas = list(tabla.filas)
+    for indice, nombre, valor_nuevo in recolectados:
+        filas[indice][nombre] = valor_nuevo
+    resultado = particionar(tabla.con_filas(filas))
+    buenas = len(resultado.tabla.filas)
+    apartadas = len(resultado.filas_error)
+    filas_tocadas = len({indice for indice, _nombre, _valor in recolectados})
+    aviso = (
+        f"Se han cambiado {total_cambios} "
+        f"{'celda' if total_cambios == 1 else 'celdas'} en {filas_tocadas} "
+        f"{'fila' if filas_tocadas == 1 else 'filas'}: entraron "
+        f"{len(tabla.filas)} filas y salen {buenas + apartadas} "
+        f"({buenas} en la salida correcta y {apartadas} en la de error)."
+    )
+    return _con_aviso_cuentas(resultado, aviso)
+
+
 def _modificar_unico_valor(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """«Modificar un único valor»: una sola celda, o error sin tocar nada.
+    """«Cambiar valores» (antes «Modificar un único valor»): celdas concretas, o nada.
 
     La fila se localiza por una columna de referencia y su valor exacto
     (sin columna de referencia, por el valor actual de la propia
@@ -7678,6 +7968,11 @@ def _modificar_unico_valor(parametros: dict, entradas: list[Tabla]) -> Resultado
     tipo de la columna; vacío deja la celda vacía.
     """
     tabla = entradas[0]
+    cambios = parametros.get("cambios")
+    if isinstance(cambios, list) and cambios:
+        return _cambiar_valores(cambios, tabla)
+    if cambios is not None and not isinstance(cambios, list):
+        raise ValueError("Los cambios deben ser una lista de celdas elegidas en la tabla.")
     columna = _columna_existente(tabla, parametros.get("columna"), "columna que quieres modificar")
     referencia_cruda = parametros.get("columna_referencia")
     if referencia_cruda is None or (
@@ -13337,6 +13632,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "quitar_acentos": _quitar_acentos,
     "buscar_reemplazar": _buscar_reemplazar,
     "modificar_unico_valor": _modificar_unico_valor,
+    "ver_filas_con_errores": _ver_filas_con_errores,
     "eliminar_filas": _eliminar_filas,
     "filtrar": _filtrar,
     "extraer_anno": lambda p, e: _extraer_parte_fecha(p, e, "anno"),

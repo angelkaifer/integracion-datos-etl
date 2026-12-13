@@ -155,6 +155,19 @@ def sugerir_siguiente(
             {},
             "error",
         )
+        if accion != "ver_filas_con_errores":
+            anadir(
+                "ver_filas_con_errores",
+                "Ver filas con errores",
+                "Recoge las "
+                f"{_plural(analisis['total_error'], 'fila apartada', 'filas apartadas')} "
+                "tal cual, con su motivo en una columna final, para "
+                "mirarlas o conectarlas a una Salida y exportarlas. "
+                "Es tu elección explícita: si nadie las recoge, todo "
+                "sigue como hasta ahora.",
+                {},
+                "error",
+            )
         if columna:
             tipo = tabla.columna(columna).tipo if tabla.columna(columna) else "texto"
             anadir(

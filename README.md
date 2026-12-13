@@ -134,7 +134,24 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.59)
+## Estado (0.10.60)
+
+Errores y cambiar valores del testeo 4 (0.10.60): nuevo paso
+«Ver filas con errores» en Limpiar (tipo Write-To-Log / «No hace
+nada» de Spoon): clic derecho en un paso y «Dirigir errores a…»
+crea o elige ese paso y le dirige su salida de error de forma
+visible; las filas apartadas se ven tal cual con su motivo en una
+columna final y pueden conectarse a una Salida para exportarlas,
+también juntando los errores de varios pasos. Si nadie los recoge,
+todo sigue como hasta ahora y el rechazo en salida tipada sigue sin
+dejar rastro tras el aviso. «Modificar un único valor» pasa a
+«Cambiar valores»: editor visual sobre la tabla que llega (pulsa la
+celda, o elige columna y fila de las listas; la columna nunca se
+escribe a mano), varios cambios en un paso y garantía atómica —si
+una fila ya no existe, la celda ya no vale lo que valía al elegirla
+o el valor nuevo no encaja, error en llano con cifras y ni una
+celda cambiada—; los pasos guardados del antiguo siguen ejecutando
+igual.
 
 Trabajo del testeo 4 (0.10.59, puntos 8 a 11 y extra de columnas):
 fuera el aviso «te quedas en…» (sin redirecciones automáticas, con

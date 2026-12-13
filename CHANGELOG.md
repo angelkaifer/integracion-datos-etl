@@ -5,6 +5,50 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.60] - 2026-12-13
+
+### Añadido
+
+- **«Ver filas con errores» (testeo 4)**: paso nuevo en Limpiar,
+  tipo Write-To-Log / «No hace nada» de Spoon. Recibe las filas
+  apartadas que la persona dirija explícitamente en el lienzo, las
+  enseña tal cual con su motivo en una columna final «motivo del
+  error» y puede conectarse a una Salida para exportarlas como
+  cualquier tabla. Admite dirigirle los errores de varios pasos: se
+  juntan uno debajo de otro uniendo columnas (una columna con tipos
+  distintos según el origen sale como texto, dicho en el aviso).
+  Cuentas reconciliadas en el aviso: entraron = salen, ninguna
+  descartada. El panel de datos sugiere el paso cuando hay filas
+  apartadas.
+- **Error Handling descubrible**: clic derecho (o Mayús+F10) en un
+  paso o fuente y «Dirigir errores a…» crea un «Ver filas con
+  errores» nuevo o elige uno existente y le dirige la salida de
+  error, visible en el lienzo; el selector al arrastrar la flecha
+  dice que a ese paso las filas llegan con su motivo. Sin atajos
+  ocultos como única vía (Mayús+botón derecho sigue valiendo). Si
+  nadie recoge los errores, el comportamiento es el de siempre y el
+  rechazo de filas que no encajan en una salida tipada sigue sin
+  dejar rastro tras Omitir o expirar el aviso: recogerlas es una
+  elección explícita en el lienzo, declarada en la ayuda.
+
+### Cambiado
+
+- **«Cambiar valores» sustituye a «Modificar un único valor»**
+  (mismo id interno): editor visual sobre la tabla que llega —se
+  pulsa la celda concreta en la tabla (primeras 15 filas visibles,
+  lista de filas hasta la 100) o se eligen columna y fila en las
+  listas, con la columna siempre elegida de la lista real, nunca
+  escrita a mano— y admite varios cambios en un paso. Cada cambio
+  guarda la fila elegida y el valor que la celda tenía al elegirla
+  como guarda. Atómico: si una fila ya no existe, la celda ya no
+  vale lo que valía, el valor nuevo no encaja con el tipo o la
+  misma celda aparece dos veces, error en llano con las cifras y ni
+  una celda cambiada. Cuentas reconciliadas en el aviso (celdas y
+  filas cambiadas; entraron = correctas + error). Los pasos
+  guardados del antiguo siguen ejecutando igual por su columna y
+  valor de referencia, y al editarlos ese cambio se ve ya en la
+  lista nueva.
+
 ## [0.10.59] - 2026-12-13
 
 ### Cambiado

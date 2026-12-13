@@ -22,6 +22,7 @@ from .nodos import (
     ejecutar_accion,
     existe_accion,
     particionar,
+    tabla_errores_con_motivo,
 )
 from .tipos import Columna, Tabla
 
@@ -445,10 +446,19 @@ def descendientes(nodo_id: str, conexiones: list[Conexion]) -> set[str]:
     return necesarios
 
 
-def _tabla_de_salida(resultado: ResultadoNodo, salida: str) -> Tabla:
-    """Tabla que sale de un nodo por su salida correcta o de error."""
+def _tabla_de_salida(resultado: ResultadoNodo, salida: str, *, con_motivo: bool = False) -> Tabla:
+    """Tabla que sale de un nodo por su salida correcta o de error.
+
+    Con ``con_motivo`` (la conexión de error llega a «Ver filas con
+    errores», elección explícita en el lienzo) las filas apartadas
+    llevan su motivo en una columna final visible y exportable; sin
+    él, la salida de error sigue siendo la tabla tal cual, como
+    siempre.
+    """
     if salida == "correcta":
         return resultado.tabla
+    if con_motivo:
+        return tabla_errores_con_motivo(resultado.tabla.columnas, resultado.filas_error)
     return Tabla(
         resultado.tabla.columnas,
         [error.fila for error in resultado.filas_error],
@@ -1062,7 +1072,15 @@ def ejecutar_flujo(
         entradas: list[Tabla] = []
         for puerto in puertos:
             conexion = conexiones_entrada[puerto]
-            entradas.append(_tabla_de_salida(resultados[conexion.origen_id], conexion.salida))
+            entradas.append(
+                _tabla_de_salida(
+                    resultados[conexion.origen_id],
+                    conexion.salida,
+                    con_motivo=(
+                        nodo.accion == "ver_filas_con_errores" and conexion.salida == "error"
+                    ),
+                )
+            )
         filas_entrada = sum(len(entrada.filas) for entrada in entradas)
 
         if nodo.tipo == "salida":

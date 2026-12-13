@@ -1333,6 +1333,24 @@ fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
 .fila-defecto label{font-weight:600}
 .fila-defecto input{width:100%}
 .anadir-fila-editor{margin-top:.55rem}
+.fila-cambio{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fila-cambio .boton-icono-editor{justify-self:start}
+.tabla-cambios-envoltura{overflow:auto;max-height:320px;margin:.5rem 0;
+  border:1px solid var(--linea);border-radius:var(--radio-control);
+  background:var(--superficie)}
+table.tabla-cambios{border-collapse:collapse;width:100%;font-size:.9rem}
+table.tabla-cambios th{text-align:left;padding:.45rem .6rem;
+  background:var(--chip-fondo);color:var(--chip-texto);white-space:nowrap}
+table.tabla-cambios td{border-top:1px solid var(--linea);padding:0}
+table.tabla-cambios td.numero-fila{padding:.45rem .6rem;color:var(--tinta-suave);
+  font-weight:600;white-space:nowrap}
+button.celda-cambio{display:block;width:100%;min-height:44px;text-align:left;
+  background:transparent;border:0;color:inherit;font:inherit;
+  padding:.45rem .6rem;cursor:pointer;overflow-wrap:anywhere}
+button.celda-cambio:hover,button.celda-cambio:focus-visible{
+  background:var(--chip-fondo);outline:2px solid var(--flujo);outline-offset:-2px}
+button.celda-cambio.elegida{background:var(--chip-fondo);
+  box-shadow:inset 0 0 0 2px var(--flujo);font-weight:600}
 .previa-impacto{background:var(--fila-alt);border:1px solid var(--linea);
   border-radius:var(--radio-control);padding:.75rem .95rem;margin:.8rem 0}
 .previa-impacto h3{margin:0 0 .35rem;font-size:1rem}
@@ -1849,7 +1867,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Si sabes Python, el paso avanzado «Mi código Python» (Operaciones → Avanzado) te deja escribir tu transformación con pandas: entra una tabla en «datos» y sale una tabla en «resultado», sin archivos, red ni sistema, en un proceso aislado con límites de tiempo y memoria; su previa solo corre al pulsar «Probar mi código con la muestra». Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Para ver o exportar las filas apartadas de un paso, clic derecho sobre él y «Dirigir errores a…»: crea o elige un paso «Ver filas con errores» (también está en el grupo Limpiar) y las filas llegan ahí tal cual, con su motivo en una columna final, listas para conectarlas a una Salida. Es tu elección explícita en el lienzo: si nadie recoge los errores, todo sigue como hasta ahora y las filas que no encajan en una salida tipada se siguen rechazando sin dejar rastro tras el aviso. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, «Dirigir errores a…», Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Si sabes Python, el paso avanzado «Mi código Python» (Operaciones → Avanzado) te deja escribir tu transformación con pandas: entra una tabla en «datos» y sale una tabla en «resultado», sin archivos, red ni sistema, en un proceso aislado con límites de tiempo y memoria; su previa solo corre al pulsar «Probar mi código con la muestra». Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -6530,7 +6548,7 @@ function parametrosPorDefecto(accion) {
     if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
     else if (["columnas", "asignaciones", "seleccion_columnas", "ejemplos",
       "condiciones", "reglas", "claves", "orden", "origenes",
-      "reglas_calidad"].includes(parametro.tipo))
+      "reglas_calidad", "cambios"].includes(parametro.tipo))
       parametros[parametro.clave] = [];
     else if (parametro.tipo === "si_no") parametros[parametro.clave] = false;
     else if (parametro.tipo === "seleccion" && parametro.opciones &&
@@ -7239,6 +7257,20 @@ function fraseCondicion(condicion) {
 }
 function fraseResumenParametros(parametros) {
   const p = parametros || {};
+  if (Array.isArray(p.cambios) && p.cambios.length &&
+      p.cambios[0] && p.cambios[0].columna) {
+    const primero = p.cambios[0];
+    const donde = primero.fila ? "fila " + primero.fila
+      : "la fila donde «" + (primero.columna_referencia || primero.columna) +
+        "» es «" + (primero.valor_referencia || "") + "»";
+    let frase = "«" + primero.columna + "» de la " + donde + " → " +
+      (String(primero.valor_nuevo || "").trim()
+        ? "«" + primero.valor_nuevo + "»" : "vacío");
+    if (p.cambios.length > 1)
+      frase += " (+" + (p.cambios.length - 1) +
+        (p.cambios.length === 2 ? " cambio más)" : " cambios más)");
+    return frase;
+  }
   for (const clave of Object.keys(p)) {
     const valor = p[clave];
     if (!Array.isArray(valor) || !valor.length) continue;
@@ -7327,6 +7359,8 @@ function detalleNodo(nodo) {
     return conectada ? "Salida · lista para exportar" : "Salida · sin conectar todavía";
   }
   const accion = accionDe(nodo.accion);
+  if (nodo.accion === "ver_filas_con_errores")
+    return escapar("recoge las filas apartadas con su motivo");
   const frase = fraseResumenParametros(nodo.parametros);
   if (frase) return escapar(frase);
   return accion ? escapar(accion.nombre)
@@ -8455,7 +8489,9 @@ function mostrarSelectorSalida(origen, destino, x, y, conTeclado) {
     '<button type="button" data-salida="correcta"><strong>Correcta</strong><br>' +
     '<span class="suave">las filas buenas</span></button>' +
     '<button type="button" class="error-op" data-salida="error"><strong>Error</strong><br>' +
-    '<span class="suave">las filas con errores</span></button>' +
+    '<span class="suave">' + (destino.accion === "ver_filas_con_errores"
+      ? "las filas con errores, con su motivo en una columna final"
+      : "las filas con errores") + "</span></button>" +
     '<button type="button" data-salida="">Cancelar</button>';
   document.body.appendChild(selector);
   // Encajar con el tamaño real: en ventana pequeña no debe salirse.
@@ -8941,6 +8977,9 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
         (nodo.tipo === "repetir" ? "Configurar la caja" : "Editar") +
         "</button>" : "") +
     '<button type="button" role="menuitem" data-op="ver">Ver datos</button>' +
+    (nodo.tipo !== "salida"
+      ? '<button type="button" role="menuitem" data-op="dirigir-errores">' +
+        "Dirigir errores a…</button>" : "") +
     (nodo.tipo === "accion" || nodo.tipo === "repetir"
       ? '<button type="button" role="menuitem" data-op="ayuda">Ayuda</button>' : "") +
     opcionesConexion +
@@ -8955,11 +8994,17 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   menu.style.top = Math.max(8,
     Math.min(y, window.innerHeight - rectMenu.height - 8)) + "px";
   menu.querySelectorAll("[data-op]").forEach((boton) =>
-    boton.addEventListener("click", async () => {
+    boton.addEventListener("click", async (evento) => {
+      /* Sin esto, el clic que abre el submenú «Dirigir errores a…»
+         llega al documento y el cierre al pulsar fuera lo cierra. */
+      evento.stopPropagation();
       const op = boton.dataset.op;
+      const rectMenuPrevio = menu.getBoundingClientRect();
       cerrarMenuContextual();
       if (op === "abrir-caja") abrirCaja(nodo);
       else if (op === "editar") abrirEditor(nodo); else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
+      else if (op === "dirigir-errores")
+        abrirMenuDirigirErrores(nodo, rectMenuPrevio.left, rectMenuPrevio.top);
       else if (op === "ayuda") abrirAyuda(nodo);
       else if (op === "ejecutar-hasta")
         ejecutarTransformacion({ tipo: "hasta", nodo });
@@ -9010,6 +9055,93 @@ function cerrarMenuContextual(devolverFoco) {
     const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
     if (elemento) elemento.focus();
   }
+}
+/* Error Handling en llano: desde cualquier paso (o fuente) se dirigen
+   sus filas apartadas a un «Ver filas con errores» ya creado o a uno
+   nuevo, sin atajos ocultos. La conexión que se crea es la de error,
+   visible en el lienzo como cualquier otra. */
+function abrirMenuDirigirErrores(nodo, x, y) {
+  cerrarMenuContextual();
+  const menu = document.createElement("div");
+  menu.className = "menu-contextual";
+  menu.id = "menu-contextual";
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label",
+    "Dirigir los errores de " + nodo.nombre + " a un paso de errores");
+  menu._nodo = nodo;
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 280)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 240)) + "px";
+  const destinos = estado.flujo.nodos.filter((n) =>
+    n.accion === "ver_filas_con_errores" &&
+    (n.padre_id || null) === (nodo.padre_id || null) && n.id !== nodo.id);
+  const yaDirigidos = new Set(estado.flujo.conexiones
+    .filter((c) => c.origen_id === nodo.id && c.salida === "error")
+    .map((c) => c.destino_id));
+  menu.innerHTML =
+    '<p class="motivo-menu">Las filas con errores de «' + escapar(nodo.nombre) +
+    "» llegarán tal cual, con su motivo, al paso que elijas:</p>" +
+    destinos.map((destino) =>
+      '<button type="button" role="menuitem" data-dirigir-a="' +
+      escapar(destino.id) + '"' +
+      (yaDirigidos.has(destino.id) ? " disabled" : "") + ">" +
+      (yaDirigidos.has(destino.id)
+        ? "Ya dirigido a «" + escapar(destino.nombre) + "»"
+        : "Dirigir a «" + escapar(destino.nombre) + "»") + "</button>").join("") +
+    '<button type="button" role="menuitem" data-dirigir-nuevo>' +
+    "Crear «Ver filas con errores» y dirigirlos ahí</button>" +
+    '<button type="button" role="menuitem" data-dirigir-cancelar>Cancelar</button>';
+  document.body.appendChild(menu);
+  const rectMenu = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8,
+    Math.min(x, window.innerWidth - rectMenu.width - 8)) + "px";
+  menu.style.top = Math.max(8,
+    Math.min(y, window.innerHeight - rectMenu.height - 8)) + "px";
+  menu.querySelectorAll("[data-dirigir-a]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      const destino = nodoDe(boton.dataset.dirigirA);
+      cerrarMenuContextual();
+      if (destino) await conectar(nodo, destino, "error");
+    }));
+  menu.querySelector("[data-dirigir-nuevo]").addEventListener("click", async () => {
+    cerrarMenuContextual();
+    const usados = new Set(estado.flujo.nodos.map((n) => n.nombre));
+    let nombre = "Ver filas con errores";
+    let numero = 2;
+    while (usados.has(nombre)) { nombre = "Ver filas con errores " + numero; numero += 1; }
+    const posicion = posicionJuntoA(nodo);
+    const nuevo = { id: nuevoId(), tipo: "accion",
+      accion: "ver_filas_con_errores", nombre, parametros: {},
+      fuente_id: null, x: posicion.x, y: posicion.y,
+      padre_id: nodo.padre_id || null };
+    estado.flujo.nodos.push(nuevo);
+    estado.flujo.conexiones.push({ id: nuevoId(), origen_id: nodo.id,
+      destino_id: nuevo.id, salida: "error", puerto: 0 });
+    pintarLienzo();
+    if (await guardarFlujo("Errores de «" + nodo.nombre +
+        "» dirigidos a «" + nombre + "»: ahí se ven con su motivo y " +
+        "puedes conectarlas a una Salida para exportarlas.")) {
+      invalidarPanelTrasFlujo();
+      anunciar("Errores dirigidos a " + nombre + ".");
+      abrirPanel(nuevo, "vistazo");
+    }
+  });
+  menu.querySelector("[data-dirigir-cancelar]").addEventListener("click",
+    () => cerrarMenuContextual(true));
+  menu.addEventListener("keydown", (evento) => {
+    const items = [...menu.querySelectorAll("button:not(:disabled)")];
+    const indice = items.indexOf(document.activeElement);
+    if (evento.key === "Escape") { evento.preventDefault(); cerrarMenuContextual(true); }
+    else if (evento.key === "Tab") cerrarMenuContextual();
+    else if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
+      evento.preventDefault();
+      const paso = evento.key === "ArrowDown" ? 1 : -1;
+      items[(indice + paso + items.length) % items.length].focus();
+    }
+  });
+  setTimeout(() => document.addEventListener("click",
+    () => cerrarMenuContextual(), { once: true }), 0);
+  const primero = menu.querySelector("button:not(:disabled)");
+  if (primero) primero.focus();
 }
 async function quitarNodo(nodo) {
   estado.nodosSeleccionados = estado.nodosSeleccionados
@@ -9111,15 +9243,29 @@ async function columnasDeEntrada(nodo) {
   const columnas = { 0: null, 1: null };
   estado.filasEntrada = { 0: null, 1: null };
   estado.totalesEntrada = { 0: null, 1: null };
+  /* «Cambiar valores» elige la celda viendo los datos: necesita más
+     filas que la muestra de 3 de los demás editores (hasta 100). */
+  const limite = nodo.accion === "modificar_unico_valor" ? 100 : 3;
   for (const conexion of estado.flujo.conexiones.filter(
       (c) => c.destino_id === nodo.id && c.salida !== "salida_caja")) {
     try {
       const vista = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-        "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=3");
+        "/nodos/" + encodeURIComponent(conexion.origen_id) +
+        "/vista-previa?limite=" + limite +
+        (conexion.salida === "error" ? "&solo_errores=true" : ""));
       columnas[conexion.puerto] = vista.columnas || [];
-      estado.filasEntrada[conexion.puerto] = vista.filas || [];
-      estado.totalesEntrada[conexion.puerto] =
-        typeof vista.total === "number" ? vista.total : null;
+      /* Lo que de verdad llega por esta conexión: las buenas si es la
+         salida correcta, las apartadas si es la de error. */
+      const panel = Array.isArray(vista.filas_panel) ? vista.filas_panel : null;
+      estado.filasEntrada[conexion.puerto] = panel
+        ? panel.filter((f) => conexion.salida === "error" ? f.es_error : !f.es_error)
+            .map((f) => f.valores)
+        : (vista.filas || []);
+      estado.totalesEntrada[conexion.puerto] = conexion.salida === "error"
+        ? (typeof vista.total === "number" ? vista.total : null)
+        : (typeof vista.total_general === "number"
+            ? vista.total_general - (vista.total_filas_error_general || 0)
+            : (typeof vista.total === "number" ? vista.total : null));
     } catch (error) { columnas[conexion.puerto] = null; }
   }
   return columnas;
@@ -9128,7 +9274,7 @@ const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
 /* ---------- Diálogo de paso (fase 6): previa, editores y errores ---------- */
 const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden",
-  "reglas_calidad"];
+  "reglas_calidad", "cambios"];
 const COMPARAR_CON = [
   ["valor", "un valor que escribo"],
   ["columna", "otra columna"],
@@ -9335,6 +9481,105 @@ function filaCalidadHtml(parametro, indice, regla) {
     'data-quitar-fila="' + indice + '" aria-label="Quitar la regla ' +
     (indice + 1) + '">×</button></div>';
 }
+
+/* «Cambiar valores»: la tabla que llega, con cada celda pulsable.
+   Pulsar una celda rellena el cambio que se está editando (columna,
+   fila y valor que tenía); el valor nuevo se escribe en su tarjeta.
+   Se enseñan las primeras 15 filas y la lista de filas llega a 100. */
+function tablaCambiosHtml(cambios) {
+  const columnas = estado.columnasEntrada[0] || [];
+  const filas = estado.filasEntrada[0] || [];
+  const total = estado.totalesEntrada[0];
+  if (!columnas.length || !filas.length)
+    return '<p class="ayuda">Conecta este paso a una tabla para ver ' +
+      "sus filas aquí y pulsar la celda que quieres cambiar.</p>";
+  const elegidas = new Set((cambios || []).filter((c) => c && c.fila && c.columna)
+    .map((c) => c.fila + ":" + c.columna));
+  const visibles = filas.slice(0, 15);
+  let html = '<p class="ayuda">Pulsa la celda que quieres cambiar. ' +
+    "Se enseñan las primeras " + visibles.length + " filas" +
+    (typeof total === "number" && total > visibles.length
+      ? " de " + numeroAgrupado(total) + " que llegan; en la lista de " +
+        "filas de cada cambio puedes elegir hasta la 100"
+      : " que llegan") + ".</p>";
+  html += '<div class="tabla-cambios-envoltura"><table class="tabla-cambios">' +
+    '<caption class="solo-lectores">Filas que llegan a este paso; ' +
+    "pulsa una celda para cambiarla</caption><thead><tr>" +
+    '<th scope="col">Fila</th>' +
+    columnas.map((c) => '<th scope="col">' + escapar(c.nombre) + "</th>").join("") +
+    "</tr></thead><tbody>";
+  visibles.forEach((fila, indice) => {
+    html += '<tr><td class="numero-fila">' + (indice + 1) + "</td>" +
+      columnas.map((c) => {
+        const elegida = elegidas.has((indice + 1) + ":" + c.nombre);
+        return '<td><button type="button" class="celda-cambio' +
+          (elegida ? " elegida" : "") + '" data-celda-cambio data-fila="' +
+          (indice + 1) + '" data-columna="' + escapar(c.nombre) +
+          '" aria-label="Cambiar «' + escapar(c.nombre) + "» de la fila " +
+          (indice + 1) + ", ahora vale " + escapar(valorCelda(fila[c.nombre])) +
+          '">' + escapar(valorCelda(fila[c.nombre])) + "</button></td>";
+      }).join("") + "</tr>";
+  });
+  return html + "</tbody></table></div>";
+}
+function resumenFilaCambio(fila) {
+  const columnas = (estado.columnasEntrada[0] || []).slice(0, 3);
+  return columnas.map((c) => c.nombre + ": " + valorCelda(fila[c.nombre]))
+    .join(" · ");
+}
+function filaCambioHtml(parametro, indice, cambio) {
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
+  const filas = estado.filasEntrada[0] || [];
+  const esReferencia = !cambio.fila &&
+    ("valor_referencia" in cambio || cambio.columna_referencia);
+  let opcionesFila = '<option value="">Elige la fila…</option>' +
+    filas.map((fila, i) => '<option value="' + (i + 1) + '"' +
+      (Number(cambio.fila) === i + 1 ? " selected" : "") + ">Fila " +
+      (i + 1) + ": " + escapar(resumenFilaCambio(fila)) + "</option>").join("");
+  if (cambio.fila && Number(cambio.fila) > filas.length)
+    opcionesFila += '<option value="' + escapar(cambio.fila) + '" selected>Fila ' +
+      escapar(cambio.fila) + " (guardada)</option>";
+  const actual = cambio.fila && filas[Number(cambio.fila) - 1] && cambio.columna
+    ? filas[Number(cambio.fila) - 1][cambio.columna]
+    : cambio.valor_actual;
+  return '<div class="tarjeta-regla" data-fila-editor="' + indice + '">' +
+    '<div class="tarjeta-regla-cabecera"><strong>Cambio ' + (indice + 1) +
+    '</strong><button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar el cambio ' +
+    (indice + 1) + '">×</button></div>' +
+    (esReferencia
+      ? '<p class="ayuda">Guardado del antiguo «Modificar un único ' +
+        "valor»: la fila donde «" +
+        escapar(cambio.columna_referencia || cambio.columna || "") + "» es «" +
+        escapar(cambio.valor_referencia || "") +
+        "». Sigue funcionando igual; elige una fila de la lista solo " +
+        "si quieres pasarlo a celda concreta.</p>"
+      : "") +
+    '<div class="fila-editor fila-cambio">' +
+    '<div class="subcampo"><label for="' + idBase + '-columna">Columna</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, cambio.columna) +
+    '</div><div class="subcampo"><label for="' + idBase + '-fila">Fila</label>' +
+    '<select id="' + idBase + '-fila" data-cambio-fila>' + opcionesFila +
+    '</select></div>' +
+    '<div class="subcampo"><label>Valor actual</label>' +
+    '<span data-cambio-actual>' +
+    escapar(cambio.fila || esReferencia ? valorCelda(actual) : "elige la celda") +
+    '</span><input type="hidden" data-cambio-valor-actual value="' +
+    escapar(JSON.stringify(actual === undefined ? null : actual)) + '">' +
+    (esReferencia
+      ? '<input type="hidden" data-cambio-ref-columna value="' +
+        escapar(cambio.columna_referencia || "") + '">' +
+        '<input type="hidden" data-cambio-ref-valor value="' +
+        escapar(cambio.valor_referencia || "") + '">'
+      : "") +
+    '</div><div class="subcampo"><label for="' + idBase +
+    '-valor-nuevo">Valor nuevo</label>' +
+    '<input type="text" id="' + idBase + '-valor-nuevo" data-cambio-valor-nuevo value="' +
+    escapar(cambio.valor_nuevo === undefined || cambio.valor_nuevo === null
+      ? "" : cambio.valor_nuevo) +
+    '" placeholder="Vacío deja la celda vacía"></div></div></div>';
+}
+
 const FILA_VACIA_EDITOR = {
   condiciones: () => ({ columna: "", operador: "igual", valor: "",
     comparar_con: "valor", columna_comparar: "" }),
@@ -9344,6 +9589,7 @@ const FILA_VACIA_EDITOR = {
   orden: () => ({ columna: "", direccion: "ascendente" }),
   reglas_calidad: () => ({ columna: "", regla: "obligatorio", valor: "",
     valor2: "", motivo: "" }),
+  cambios: () => ({ columna: "", fila: "", valor_actual: null, valor_nuevo: "" }),
 };
 const TEXTO_ANADIR_EDITOR = {
   condiciones: "＋ Añadir otra condición",
@@ -9351,6 +9597,7 @@ const TEXTO_ANADIR_EDITOR = {
   claves: "＋ Añadir otra condición",
   orden: "＋ Añadir otra columna al orden",
   reglas_calidad: "＋ Añadir otra regla de calidad",
+  cambios: "＋ Añadir otro cambio",
 };
 /* ¿El esquema trae fila de defecto para las reglas? Puede venir como
    campo del parámetro («defecto» / «resultado_defecto») o como regla
@@ -9378,7 +9625,8 @@ function filasEditorHtml(parametro, valor) {
     filas = filas.filter((r) => !(r && r.defecto));
   }
   if (!filas.length) filas = [FILA_VACIA_EDITOR[parametro.tipo]()];
-  let html = filas.map((fila, indice) => {
+  let html = parametro.tipo === "cambios" ? tablaCambiosHtml(filas) : "";
+  html += filas.map((fila, indice) => {
     if (parametro.tipo === "condiciones")
       return filaCondicionHtml(parametro, indice, fila || {});
     if (parametro.tipo === "reglas")
@@ -9387,6 +9635,8 @@ function filasEditorHtml(parametro, valor) {
       return filaClaveHtml(parametro, indice, fila || {});
     if (parametro.tipo === "reglas_calidad")
       return filaCalidadHtml(parametro, indice, fila || {});
+    if (parametro.tipo === "cambios")
+      return filaCambioHtml(parametro, indice, fila || {});
     return filaOrdenHtml(parametro, indice, fila || {}, filas.length);
   }).join("");
   if (parametro.tipo === "reglas" && defecto !== null) {
@@ -9447,6 +9697,34 @@ function leerEditorLista(clave, tipo) {
         valor2: fila.querySelector("[data-calidad-valor2]").value,
         motivo: "" };
     }).filter((r) => r.columna);
+  }
+  if (tipo === "cambios") {
+    return filas.map((fila) => {
+      const columna = fila.querySelector("[data-columna-editor]").value.trim();
+      const filaElegida = fila.querySelector("[data-cambio-fila]").value;
+      const valorNuevo = fila.querySelector("[data-cambio-valor-nuevo]").value;
+      if (filaElegida) {
+        let valorActual = null;
+        try {
+          valorActual = JSON.parse(
+            fila.querySelector("[data-cambio-valor-actual]").value);
+        } catch (error) { valorActual = null; }
+        const filasDatos = estado.filasEntrada[0] || [];
+        const filaDatos = filasDatos[Number(filaElegida) - 1];
+        if (filaDatos && columna in filaDatos) valorActual = filaDatos[columna];
+        return { columna, fila: Number(filaElegida),
+          valor_actual: valorActual === undefined ? null : valorActual,
+          valor_nuevo: valorNuevo };
+      }
+      const refColumna = fila.querySelector("[data-cambio-ref-columna]");
+      if (refColumna) {
+        return { columna,
+          columna_referencia: refColumna.value,
+          valor_referencia: fila.querySelector("[data-cambio-ref-valor]").value,
+          valor_nuevo: valorNuevo };
+      }
+      return { columna, fila: "", valor_actual: null, valor_nuevo: valorNuevo };
+    }).filter((c) => c.columna || c.fila || String(c.valor_nuevo).trim());
   }
   return filas.map((fila) => ({
     columna: fila.querySelector("[data-columna-editor]").value.trim(),
@@ -9511,6 +9789,9 @@ function parametrosVisibles(accion) {
     if (parametro.clave === "columna" &&
         parametros.some((p) => p.clave === "columnas" &&
           p.tipo === "columnas")) return false;
+    if (tipos.has("cambios") &&
+        ["columna", "columna_referencia", "valor_referencia", "valor_nuevo"]
+          .includes(parametro.clave)) return false;
     return true;
   });
 }
@@ -9529,6 +9810,11 @@ function valorSemillaEditor(parametro, parametros) {
   if (parametro.tipo === "orden" && parametros.columna)
     return [{ columna: parametros.columna,
       direccion: parametros.direccion || "ascendente" }];
+  if (parametro.tipo === "cambios" && parametros.columna)
+    return [{ columna: parametros.columna,
+      columna_referencia: parametros.columna_referencia || "",
+      valor_referencia: parametros.valor_referencia || "",
+      valor_nuevo: parametros.valor_nuevo || "" }];
   if (parametro.tipo === "columnas" && parametros.columna &&
       parametros.columna !== "todas")
     return [parametros.columna];
@@ -9692,7 +9978,12 @@ function validarDialogo(nodo, accion, parametros) {
         else if (parametro.tipo === "reglas" &&
             filas.some((r) => !String(r.resultado).trim()))
           falta = "Escribe el resultado de cada regla.";
-      } else if (parametro.tipo === "claves" &&
+      } else if (parametro.tipo === "cambios" &&
+          filas.some((c) => !c.columna ||
+            (!c.fila && !("valor_referencia" in c))))
+        falta = "Cada cambio necesita su columna y su fila: pulsa la " +
+          "celda en la tabla o elige columna y fila en las listas.";
+      else if (parametro.tipo === "claves" &&
           filas.some((c) => !c.principal || !c.secundaria))
         falta = "Cada condición necesita la columna de las dos tablas.";
       else if (parametro.tipo === "reglas_calidad" &&
@@ -10735,6 +11026,21 @@ function leerParametros(nodo) {
     parametros.columna = parametros.columnas[0] ||
       (accion.id === "recortar_espacios" ? "todas" : "");
   }
+  if (accion.id === "modificar_unico_valor" &&
+      Array.isArray(parametros.cambios) && parametros.cambios.length) {
+    const primero = parametros.cambios[0];
+    if ("valor_referencia" in primero) {
+      parametros.columna = primero.columna || "";
+      parametros.columna_referencia = primero.columna_referencia || "";
+      parametros.valor_referencia = primero.valor_referencia || "";
+      parametros.valor_nuevo = primero.valor_nuevo || "";
+    } else {
+      parametros.columna = "";
+      parametros.columna_referencia = "";
+      parametros.valor_referencia = "";
+      parametros.valor_nuevo = "";
+    }
+  }
   if (document.querySelector("[data-medidas]")) parametros.medidas = leerMedidas();
   if (document.querySelector("[data-ejemplos]"))
     parametros.ejemplos = leerEjemplosDialogo();
@@ -10892,6 +11198,25 @@ $("nodo-parametros").addEventListener("input", (evento) => {
 });
 $("nodo-parametros").addEventListener("change", (evento) => {
   const fila = evento.target.closest("[data-fila-editor]");
+  if (fila && (evento.target.matches("[data-cambio-fila]") ||
+      (evento.target.matches("[data-columna-editor]") &&
+       fila.querySelector("[data-cambio-fila]")))) {
+    const columna = fila.querySelector("[data-columna-editor]").value;
+    const numeroFila = Number(fila.querySelector("[data-cambio-fila]").value);
+    const filaDatos = (estado.filasEntrada[0] || [])[numeroFila - 1];
+    const actual = filaDatos && columna ? filaDatos[columna] : null;
+    const span = fila.querySelector("[data-cambio-actual]");
+    if (span) span.textContent = numeroFila && columna
+      ? valorCelda(actual) : "elige la celda";
+    const oculto = fila.querySelector("[data-cambio-valor-actual]");
+    if (oculto) oculto.value = JSON.stringify(actual === undefined ? null : actual);
+    const cambios = leerEditorLista("cambios", "cambios") || [];
+    const elegidas = new Set(cambios.filter((c) => c.fila && c.columna)
+      .map((c) => c.fila + ":" + c.columna));
+    document.querySelectorAll("[data-celda-cambio]").forEach((celda) =>
+      celda.classList.toggle("elegida",
+        elegidas.has(celda.dataset.fila + ":" + celda.dataset.columna)));
+  }
   if (fila && (evento.target.matches("[data-cond-operador]") ||
       evento.target.matches("[data-cond-comparar]")))
     actualizarCamposCondicion(fila);
@@ -10910,6 +11235,29 @@ $("nodo-parametros").addEventListener("click", (evento) => {
   }
   const zonaEditor = boton.closest("[data-editor-clave]");
   if (!zonaEditor) return;
+  if (boton.hasAttribute("data-celda-cambio")) {
+    const claveCelda = zonaEditor.dataset.editorClave;
+    const filasCelda = leerEditorLista(claveCelda, "cambios") || [];
+    const filaElegida = Number(boton.dataset.fila);
+    const columnaElegida = boton.dataset.columna;
+    let indice = filasCelda.length - 1;
+    const ultimo = filasCelda[indice];
+    if (!ultimo || (String(ultimo.valor_nuevo || "").trim() &&
+        !(Number(ultimo.fila) === filaElegida &&
+          ultimo.columna === columnaElegida))) {
+      filasCelda.push({ columna: "", fila: "", valor_actual: null, valor_nuevo: "" });
+      indice = filasCelda.length - 1;
+    }
+    const filaDatos = (estado.filasEntrada[0] || [])[filaElegida - 1] || {};
+    filasCelda[indice] = { columna: columnaElegida, fila: filaElegida,
+      valor_actual: filaDatos[columnaElegida] === undefined
+        ? null : filaDatos[columnaElegida],
+      valor_nuevo: filasCelda[indice].valor_nuevo || "" };
+    repintarEditorLista(claveCelda, "cambios", filasCelda,
+      '[data-fila-editor="' + indice + '"] [data-cambio-valor-nuevo]');
+    programarPreviaImpacto();
+    return;
+  }
   const clave = zonaEditor.dataset.editorClave;
   const tipo = zonaEditor.dataset.tipoEditor;
   const filas = leerEditorLista(clave, tipo) || [];

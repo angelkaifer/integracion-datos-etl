@@ -75,7 +75,7 @@ def test_catalogo_con_35_opciones_y_grupos_de_la_propuesta():
         "Unir tablas",
         "Operaciones",
     ]
-    assert [len(grupo["acciones"]) for grupo in grupos] == [14, 9, 33]
+    assert [len(grupo["acciones"]) for grupo in grupos] == [15, 9, 33]
 
 
 def test_cada_accion_tiene_subgrupo_y_sinonimos():
@@ -142,7 +142,7 @@ def test_api_menu_lleva_subgrupo_y_sinonimos(tmp_path):
     assert respuesta.status_code == 200
     grupos = respuesta.json()["grupos"]
     acciones = [accion for grupo in grupos for accion in grupo["acciones"]]
-    assert len(acciones) == 56
+    assert len(acciones) == 57
     assert all(accion["subgrupo"] and accion["sinonimos"] for accion in acciones)
 
 

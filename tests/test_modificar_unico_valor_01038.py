@@ -230,14 +230,14 @@ def test_entero_no_admite_decimales_y_porcentaje_se_convierte():
 
 def test_catalogo_menu_junto_a_buscar_y_reemplazar_y_buscador():
     accion = accion_por_id("modificar_unico_valor")
-    assert accion["nombre"] == "Modificar un único valor"
+    assert accion["nombre"] == "Cambiar valores"  # renombrado en 0.10.60
     assert accion["grupo"] == "Limpiar"
     assert accion["subgrupo"] == "Valores"
     assert "modificar" in accion["sinonimos"]
-    assert "una sola celda" in accion["descripcion"]
+    assert "varios cambios" in accion["descripcion"]
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [14, 9, 33]
+    assert [len(g["acciones"]) for g in menu] == [15, 9, 33]
     limpiar = [a["id"] for a in menu[0]["acciones"]]
     assert limpiar.index("modificar_unico_valor") == limpiar.index("buscar_reemplazar") + 1
     claves = [p["clave"] for p in accion["parametros"]]
-    assert claves == ["columna", "columna_referencia", "valor_referencia", "valor_nuevo"]
+    assert claves == ["cambios", "columna", "columna_referencia", "valor_referencia", "valor_nuevo"]

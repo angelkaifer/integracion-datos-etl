@@ -134,7 +134,7 @@ def test_catalogo_ambos_bancos_avanzado() -> None:
     assert accion["parametros"][0]["tipo"] == "codigo"
     assert accion["parametros"][0]["por_defecto"] == PLANTILLA_CODIGO_PYTHON
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [14, 9, 33]
+    assert [len(g["acciones"]) for g in menu] == [15, 9, 33]
 
     pieza = pieza_catalogo("mi_codigo_r")
     assert pieza is not None
@@ -634,9 +634,9 @@ def test_interfaz_piezas_avanzadas() -> None:
 
 
 def test_version_01058_en_todo() -> None:
-    assert 'version = "0.10.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.59"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.60"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.60"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.59)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.60)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.59]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
