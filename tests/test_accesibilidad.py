@@ -149,10 +149,14 @@ def test_sistema_visual_b_y_tema_elegible(cliente):
     # 0.10.50: densidad cómoda por defecto junto al tema.
     assert '<html lang="es" data-tema="claro" data-densidad="comoda">' in html
     assert 'id="selector-tema"' in html
-    for opcion in ('value="claro"', 'value="oscuro"', 'value="automatico"'):
+    # 0.10.65: cuatro opciones; automático por horas e igual que el
+    # sistema (el antiguo automático) son opciones distintas.
+    for opcion in ('value="claro"', 'value="oscuro"', 'value="automatico"',
+                   'value="sistema"'):
         assert opcion in html
     assert ':root[data-tema="oscuro"]' in html
     assert ':root[data-tema="automatico"]' in html
+    assert ':root[data-tema="sistema"]' in html
     assert "--fondo:#171a1f" in html  # oscuro B
     assert "--lienzo:#1d2127" in html
     assert "--boton-fondo:#22d3ee" in html  # botón oscuro invertido

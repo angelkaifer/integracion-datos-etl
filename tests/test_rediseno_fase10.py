@@ -213,7 +213,7 @@ def test_contraste_aa_claro_y_oscuro(cliente):
     """Todo texto principal pasa AA 4,5:1 en claro y en oscuro."""
     html = cliente.get("/").text
     claro = _variables(html, ":root{")
-    oscuro = _variables(html, ':root[data-tema="oscuro"]{')
+    oscuro = _variables(html, ':root[data-tema="oscuro"],')
     assert set(claro) == set(oscuro)  # sin deriva entre temas
     for nombre, variables in (("claro", claro), ("oscuro", oscuro)):
         for texto, fondo in PARES_TEXTO:

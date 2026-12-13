@@ -5,6 +5,40 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.65] - 2026-12-13
+
+### Cambiado
+
+- **Programar: título «Hora» a secas (testeo 5, punto 15)**: el
+  campo de «6 · Programar» se titula «Hora» y el subtexto de debajo
+  explica que es la hora del sistema de este equipo con su zona
+  detectada (por ejemplo Europe/Madrid); la ayuda dice que la zona
+  se enseña debajo de la hora. La semántica de hora del sistema
+  (0.10.62) no cambia.
+- **Tema con cuatro opciones (testeo 5, punto 19)**: Claro, Oscuro,
+  Automático e Igual que el sistema, en cabecera y Ajustes,
+  sincronizados y persistentes en este navegador. Automático es
+  ahora de día claro y de noche oscuro: claro de 07:00 a 21:00 y
+  oscuro de 21:00 a 07:00, hora local del navegador, declarado en
+  Ajustes; se reevalúa al cargar (sin parpadeo, desde el script de
+  cabecera) y cambia solo al cruzar la franja sin recargar, con
+  temporizador hasta el siguiente cambio y revisión al volver a la
+  pestaña. Igual que el sistema es el antiguo Automático: sigue el
+  tema claro u oscuro del equipo (prefers-color-scheme) y reacciona
+  si el equipo cambia. Migración declarada: quien tuviera guardado
+  el antiguo «automático» pasa una sola vez a «Igual que el
+  sistema», sin que le cambie el aspecto de golpe. El aviso de
+  equipo en oscuro para quien nunca eligió sigue como estaba e
+  imprimir sigue en claro también de noche.
+- **Capturas 363-366 en el repo**: las capturas de la entrega
+  anterior (banco grande, 0.10.64), que quedaron fuera del repo,
+  entran ahora en docs/capturas/ con el mismo nombre
+  (363-banco-lienzo-completo-pieza-nueva-visible,
+  364-banco-laterales-recogidas-independientes, 365-banco-movil-390
+  y 366-banco-oscuro). Tal como quedaron en origen, 363 y 364 son
+  el mismo archivo byte a byte; se copian tal cual, sin inventar
+  una captura distinta.
+
 ## [0.10.64] - 2026-12-13
 
 ### Cambiado

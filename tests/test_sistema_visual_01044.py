@@ -49,7 +49,7 @@ def test_tokens_sistema_unico() -> None:
 
 def test_contraste_texto_secundario_y_chips_claro_y_oscuro() -> None:
     claro = _bloque_variables(":root{")
-    oscuro = _bloque_variables(':root[data-tema="oscuro"]{')
+    oscuro = _bloque_variables(':root[data-tema="oscuro"],')
     pares = [
         ("--tinta-suave", "--fondo"),
         ("--tinta-suave", "--superficie"),
@@ -146,7 +146,7 @@ def test_jerga_transversal_traducida() -> None:
 
 def test_version_01044() -> None:
     # La versión vigente la fija la última entrega (0.10.52).
-    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.64"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.65"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )

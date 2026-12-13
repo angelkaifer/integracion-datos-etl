@@ -134,7 +134,24 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.64)
+## Estado (0.10.65)
+
+Cierre del testeo 5 (0.10.65, puntos 15 y 19): en «6 · Programar»
+el título del campo es «Hora» a secas y el subtexto de debajo
+explica que es la hora del sistema de este equipo con su zona
+detectada (por ejemplo Europe/Madrid); la semántica de hora del
+sistema no cambia. El Tema pasa a cuatro opciones en cabecera y
+Ajustes, sincronizadas: Claro, Oscuro, Automático (de día claro
+y de noche oscuro: claro de 07:00 a 21:00 y oscuro de 21:00 a
+07:00, hora local del navegador, declarado en Ajustes y con
+cambio solo al cruzar la franja sin recargar) e Igual que el
+sistema (sigue el tema claro u oscuro del equipo, que es lo que
+antes hacía «Automático»). Quien tuviera guardado el antiguo
+«automático» pasa una sola vez a «Igual que el sistema», sin que
+le cambie el aspecto de golpe. Las capturas 363-366 de la
+entrega anterior (banco grande, 0.10.64), que quedaron fuera del
+repo, entran ahora en docs/capturas/ con el mismo nombre.
+
 
 Banco grande y fino del testeo 5 (0.10.64, puntos 10 y 12 y Extra):
 todo el bloque del banco de construcción de Salida es el lienzo

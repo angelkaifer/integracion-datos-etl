@@ -427,15 +427,15 @@ def test_programar_objetivos_44_y_estados_con_palabras():
         "Cada mes, un día concreto",
         "Día de la semana",
         "Día del mes",
-        "Hora (hora del sistema)",
+        'id="etiqueta-hora-programacion">Hora</label>',
     ):
         assert texto in INTERFAZ
 
 
 def test_version_01055_en_todo():
-    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.64"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.65"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.64)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.65)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.55]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

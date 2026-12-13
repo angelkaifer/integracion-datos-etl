@@ -251,7 +251,10 @@ def test_api_declara_la_zona_del_sistema(tmp_path):
 
 def test_interfaz_dice_hora_del_sistema_y_recibe_la_zona():
     assert "hora de Madrid" not in INTERFAZ
-    assert 'id="etiqueta-hora-programacion">Hora (hora del sistema)</label>' in INTERFAZ
+    # 0.10.65 (testeo 5, punto 15): título «Hora» a secas; la zona
+    # detectada se enseña en el subtexto de debajo, sin duplicar.
+    assert 'id="etiqueta-hora-programacion">Hora</label>' in INTERFAZ
+    assert "Hora (hora del sistema)" not in INTERFAZ
     assert 'id="ayuda-hora-programacion"' in INTERFAZ
     # La zona llega del servidor y se enseña tal cual; sin suponerla.
     assert "datos.etiqueta_hora" in INTERFAZ
@@ -270,9 +273,9 @@ def test_las_demas_fechas_de_negocio_siguen_en_madrid():
 
 
 def test_version_01062_en_todo():
-    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.64"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.65"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.64)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.65)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.62]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

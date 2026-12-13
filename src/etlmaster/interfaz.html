@@ -6,11 +6,57 @@
 <meta name="color-scheme" content="light dark">
 <title>ETLMaster</title>
 <script>
-/* Tema guardado antes del primer pintado: claro si nunca se eligió. */
+/* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
+   oscuro, automatico (de día claro y de noche oscuro por horas) y
+   sistema (igual que el sistema, prefers-color-scheme)—. El
+   «automatico» guardado antes de 0.10.65 significaba «igual que el
+   sistema»: se migra una sola vez a «sistema» (marca
+   etlmaster-tema-migrado) para no cambiar el aspecto de golpe; a
+   partir de ahí «automatico» es el de día/noche. La preferencia va
+   en data-tema y el aspecto resultante en data-tema-efectivo, y
+   ambos se fijan antes del primer pintado, sin parpadeo. */
+const TEMA_CLARO_DESDE = 7;
+const TEMA_OSCURO_DESDE = 21;
+function temaAutomaticoPorHora(hora) {
+  return hora >= TEMA_CLARO_DESDE && hora < TEMA_OSCURO_DESDE
+    ? "claro" : "oscuro";
+}
+function migrarTemaGuardado(guardado, yaMigrado) {
+  return guardado === "automatico" && !yaMigrado ? "sistema" : guardado;
+}
+function milisegundosHastaCambioTemaAutomatico(ahora) {
+  const siguiente = new Date(ahora);
+  siguiente.setMinutes(0, 0, 0);
+  if (ahora.getHours() < TEMA_CLARO_DESDE) {
+    siguiente.setHours(TEMA_CLARO_DESDE);
+  } else if (ahora.getHours() < TEMA_OSCURO_DESDE) {
+    siguiente.setHours(TEMA_OSCURO_DESDE);
+  } else {
+    siguiente.setDate(siguiente.getDate() + 1);
+    siguiente.setHours(TEMA_CLARO_DESDE);
+  }
+  return siguiente - ahora;
+}
 try {
   const temaGuardado = localStorage.getItem("etlmaster-tema");
-  if (["claro", "oscuro", "automatico"].includes(temaGuardado)) {
-    document.documentElement.dataset.tema = temaGuardado;
+  const temaYaMigrado =
+    localStorage.getItem("etlmaster-tema-migrado") === "0.10.65";
+  const temaPreferencia = migrarTemaGuardado(temaGuardado, temaYaMigrado);
+  if (!temaYaMigrado) {
+    if (temaPreferencia !== temaGuardado) {
+      localStorage.setItem("etlmaster-tema", temaPreferencia);
+    }
+    localStorage.setItem("etlmaster-tema-migrado", "0.10.65");
+  }
+  if (["claro", "oscuro", "automatico", "sistema"].includes(temaPreferencia)) {
+    document.documentElement.dataset.tema = temaPreferencia;
+    document.documentElement.dataset.temaEfectivo =
+      temaPreferencia === "automatico"
+        ? temaAutomaticoPorHora(new Date().getHours())
+        : temaPreferencia === "sistema"
+          ? (window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "oscuro" : "claro")
+          : temaPreferencia;
   }
   const densidadGuardada = localStorage.getItem("etlmaster-densidad");
   if (["comoda", "compacta"].includes(densidadGuardada)) {
@@ -64,7 +110,8 @@ try {
   --serie-0:#155e75; --serie-1:#c2410c; --serie-2:#166534;
   --serie-3:#6d28d9; --serie-4:#9d174d; --serie-5:#92400e;
 }
-:root[data-tema="oscuro"]{
+:root[data-tema="oscuro"],
+:root[data-tema="automatico"][data-tema-efectivo="oscuro"]{
   --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
   --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:dark;
@@ -96,7 +143,7 @@ try {
   --serie-3:#c4b5fd; --serie-4:#f9a8d4; --serie-5:#fcd34d;
 }
 @media (prefers-color-scheme:dark){
-  :root[data-tema="automatico"]{
+  :root[data-tema="sistema"]{
   --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
   --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:dark;
@@ -129,7 +176,9 @@ try {
   }
 }
 @media print{
-  :root,:root[data-tema="oscuro"],:root[data-tema="automatico"]{
+  :root,:root[data-tema="oscuro"],:root[data-tema="automatico"],
+  :root[data-tema="automatico"][data-tema-efectivo="oscuro"],
+  :root[data-tema="sistema"]{
   --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
   --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:light;
@@ -1519,6 +1568,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <option value="claro">Claro</option>
       <option value="oscuro">Oscuro</option>
       <option value="automatico">Automático</option>
+      <option value="sistema">Igual que el sistema</option>
     </select>
   </div>
   <nav class="etapas" aria-label="Etapas">
@@ -2571,7 +2621,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
        marcha, sin servicio en segundo plano fuera de ella. -->
   <section class="etapa" id="etapa-programar">
     <p class="pastilla-etapa">6 · Programar</p>
-    <div class="titulo-con-ayuda"><h1>Que se ejecute solo, a su hora</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Una programación ejecuta el proyecto entero a la hora que elijas, en hora del sistema de este equipo (la zona se enseña junto a la hora, por ejemplo Europe/Madrid si tu equipo está en esa zona), igual que pulsar «Ejecutar transformación» en Trabajo: recalcula las salidas guardadas con los datos ya cargados. No envía nada fuera, no exporta a ningún sitio y no recarga fuentes. Solo se ejecuta con ETLMaster en marcha en este equipo: si cierras la aplicación, a su hora no se ejecutará y quedará apuntado en el historial como no ejecutado. Pausada no se ejecuta ni consta como omitida; al activarla, la próxima vez se calcula desde ese momento. «Ejecutar ahora» prueba la programación sin mover su próxima vez por horario." aria-label="Ayuda: Programar">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Que se ejecute solo, a su hora</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Una programación ejecuta el proyecto entero a la hora que elijas, en hora del sistema de este equipo (la zona se enseña debajo de la hora, por ejemplo Europe/Madrid si tu equipo está en esa zona), igual que pulsar «Ejecutar transformación» en Trabajo: recalcula las salidas guardadas con los datos ya cargados. No envía nada fuera, no exporta a ningún sitio y no recarga fuentes. Solo se ejecuta con ETLMaster en marcha en este equipo: si cierras la aplicación, a su hora no se ejecutará y quedará apuntado en el historial como no ejecutado. Pausada no se ejecuta ni consta como omitida; al activarla, la próxima vez se calcula desde ese momento. «Ejecutar ahora» prueba la programación sin mover su próxima vez por horario." aria-label="Ayuda: Programar">ⓘ</button></div>
     <p class="suave" id="programar-que-hace">Cada vez ejecuta el proyecto
       entero, como al pulsar «Ejecutar transformación» en Trabajo:
       recalcula las salidas guardadas con los datos ya cargados. No envía
@@ -2620,11 +2670,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             se ejecuta el último día del mes, a la misma hora.</p>
         </div>
         <div class="campo">
-          <label for="programacion-hora" id="etiqueta-hora-programacion">Hora (hora del sistema)</label>
+          <label for="programacion-hora" id="etiqueta-hora-programacion">Hora</label>
           <input id="programacion-hora" type="time" value="07:30" required>
-          <p class="ayuda" id="ayuda-hora-programacion">Hora de pared
-            del sistema de este equipo, también con su cambio de hora
-            de primavera y otoño si lo tiene.</p>
+          <p class="ayuda" id="ayuda-hora-programacion">Hora del
+            sistema de este equipo: la hora de pared, también con su
+            cambio de hora de primavera y otoño si lo tiene.</p>
         </div>
         <p class="resumen-programacion" id="resumen-programacion"
           role="status"></p>
@@ -2645,7 +2695,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
        ayuda bajo demanda, qué es ETLMaster y qué viene después. -->
   <section class="etapa" id="etapa-herramientas">
     <p class="pastilla-etapa">Ajustes y ayuda</p>
-    <div class="titulo-con-ayuda"><h1>A tu manera</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Ajustes y ayuda" data-ayuda-texto="Apariencia, letra y densidad se recuerdan en este navegador y valen para toda la aplicación; también puedes cambiar el tema arriba y la letra en Trabajo y en el banco de Salida, es el mismo ajuste. R para análisis es opcional: el resto funciona perfecto sin él. La ayuda de cada cosa sigue junto a ella con su ⓘ; aquí está reunida bajo demanda, sin párrafos permanentes." aria-label="Ayuda: Ajustes y ayuda">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>A tu manera</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Ajustes y ayuda" data-ayuda-texto="Apariencia, letra y densidad se recuerdan en este navegador y valen para toda la aplicación; también puedes cambiar el tema arriba y la letra en Trabajo y en el banco de Salida, es el mismo ajuste. Tema: Claro, Oscuro, Automático (claro de 07:00 a 21:00 y oscuro de 21:00 a 07:00, hora local de este navegador, y cambia solo al cruzar la franja) o Igual que el sistema (sigue el tema claro u oscuro de tu equipo). R para análisis es opcional: el resto funciona perfecto sin él. La ayuda de cada cosa sigue junto a ella con su ⓘ; aquí está reunida bajo demanda, sin párrafos permanentes." aria-label="Ayuda: Ajustes y ayuda">ⓘ</button></div>
     <p class="suave">Todo queda en tu equipo. Ayuda ⓘ junto a cada cosa,
       sin párrafos permanentes.</p>
     <div class="rejilla-ajustes">
@@ -2656,7 +2706,12 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <button type="button" data-tema-opcion="claro" aria-pressed="true">Claro</button>
           <button type="button" data-tema-opcion="oscuro" aria-pressed="false">Oscuro</button>
           <button type="button" data-tema-opcion="automatico" aria-pressed="false">Automático</button>
+          <button type="button" data-tema-opcion="sistema" aria-pressed="false">Igual que el sistema</button>
         </div>
+        <p class="suave" id="ayuda-tema-ajustes">Automático: claro de
+          07:00 a 21:00 y oscuro de 21:00 a 07:00, hora local de este
+          navegador. Igual que el sistema: sigue el tema claro u
+          oscuro de tu equipo.</p>
         <p class="etiqueta-ajuste" id="etiqueta-letra-ajustes">Letra</p>
         <div class="grupo-opciones grupo-letra" role="group" aria-labelledby="etiqueta-letra-ajustes">
           <button type="button" data-letra-menos aria-label="Letra más pequeña">A−</button>
@@ -3328,10 +3383,29 @@ const estado = {
 
 const $ = (id) => document.getElementById(id);
 
-/* Tema: claro al principio; oscuro o automático solo si se eligen. */
+/* Tema (0.10.65): claro al principio; oscuro, automático por horas
+   (claro 07:00-21:00, oscuro el resto, hora local del navegador) o
+   igual que el sistema solo si se eligen. La preferencia va en
+   data-tema y el aspecto en data-tema-efectivo; el automático se
+   reevalúa al cargar y al cruzar la franja sin recargar, con un
+   temporizador hasta el siguiente cambio (07:00 o 21:00) y también
+   al volver a la pestaña, por si el equipo durmió entre medias. */
+let temporizadorTemaAutomatico = null;
+function temaEfectivo(preferencia) {
+  if (preferencia === "automatico") {
+    return temaAutomaticoPorHora(new Date().getHours());
+  }
+  if (preferencia === "sistema") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "oscuro" : "claro";
+  }
+  return preferencia;
+}
 function aplicarTema(tema, guardar) {
-  const valido = ["claro", "oscuro", "automatico"].includes(tema) ? tema : "claro";
+  const valido = ["claro", "oscuro", "automatico", "sistema"].includes(tema)
+    ? tema : "claro";
   document.documentElement.dataset.tema = valido;
+  document.documentElement.dataset.temaEfectivo = temaEfectivo(valido);
   const selector = $("selector-tema");
   if (selector) selector.value = valido;
   document.querySelectorAll("[data-tema-opcion]").forEach((boton) => {
@@ -3341,8 +3415,29 @@ function aplicarTema(tema, guardar) {
   if (guardar) {
     try { localStorage.setItem("etlmaster-tema", valido); } catch (error) { /* Sin guardar. */ }
   }
+  if (temporizadorTemaAutomatico !== null) {
+    clearTimeout(temporizadorTemaAutomatico);
+    temporizadorTemaAutomatico = null;
+  }
+  if (valido === "automatico") {
+    temporizadorTemaAutomatico = setTimeout(() => {
+      aplicarTema("automatico", false);
+    }, milisegundosHastaCambioTemaAutomatico(new Date()) + 1000);
+  }
 }
 aplicarTema(document.documentElement.dataset.tema || "claro", false);
+window.matchMedia("(prefers-color-scheme: dark)")
+  .addEventListener("change", () => {
+    if (document.documentElement.dataset.tema === "sistema") {
+      aplicarTema("sistema", false);
+    }
+  });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden &&
+      document.documentElement.dataset.tema === "automatico") {
+    aplicarTema("automatico", false);
+  }
+});
 $("selector-tema").addEventListener("change", (evento) => {
   aplicarTema(evento.target.value, true);
   $("aviso-tema").hidden = true;
@@ -3639,7 +3734,8 @@ function pintarProgramaciones(datos) {
     etiquetaHoraSistema = datos.etiqueta_hora;
     const etiqueta = etiquetaHoraSistema.charAt(0).toUpperCase() +
       etiquetaHoraSistema.slice(1);
-    $("etiqueta-hora-programacion").textContent = etiqueta;
+    /* El título es «Hora» a secas (0.10.65); la zona detectada se
+       enseña en el subtexto de debajo, sin duplicar el título. */
     $("ayuda-hora-programacion").textContent =
       etiqueta + ": la hora de pared de este equipo, también con " +
       "su cambio de hora de primavera y otoño si lo tiene. Si " +

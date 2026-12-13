@@ -49,6 +49,7 @@ def test_apariencia_tema_y_letra_persistentes_y_sincronizados():
         'data-tema-opcion="claro"',
         'data-tema-opcion="oscuro"',
         'data-tema-opcion="automatico"',
+        'data-tema-opcion="sistema"',
     ):
         assert opcion in INTERFAZ
     assert 'aria-pressed="true">Claro</button>' in INTERFAZ
@@ -137,7 +138,7 @@ def test_ayuda_bajo_demanda_ejemplo_avisos_y_atajos_reales():
 def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
     """Cierre transversal fijado en CSS: oscuro, móvil, foco, zoom."""
     # Oscuro y automático con las mismas variables; impresión en claro.
-    assert ':root[data-tema="oscuro"]{' in INTERFAZ
+    assert ':root[data-tema="oscuro"],' in INTERFAZ
     assert "@media (prefers-color-scheme:dark)" in INTERFAZ
     assert "@media print{" in INTERFAZ
     # Sin desplazamiento horizontal de página; tablas y lienzos, dentro.
@@ -164,9 +165,9 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.64"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.65"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.64)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.65)" in (RAIZ / "README.md").read_text(encoding="utf-8")
