@@ -133,7 +133,20 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.50)
+## Estado (0.10.51)
+
+Proyectos arriba del todo (0.10.51, punto 1 del testeo 3): con al
+menos un proyecto, la pestaña 1 · Proyectos abre con «Tu trabajo de
+este mes» —visualización y elección de proyectos lo primero que se
+ve— y los caminos por tarea, las 20 plantillas, soltar un archivo y
+crear en blanco, ejemplo o importar quedan debajo, separados por una
+línea, para empezar algo nuevo. Sin proyectos, la entrada «¿Qué
+quieres resolver hoy?» queda tal cual, y la app sigue arrancando
+vacía. El orden es del DOM (tabulación y lector de pantalla coinciden
+con lo visual), los encabezados acompañan (h1/h2/h3 según el orden),
+solo se reordena cuando el estado cambia para no perder el foco al
+buscar, y no hay redirección automática. Solo papelera no cuenta:
+sin proyecto que elegir, crear sigue primero.
 
 Ajustes y ayuda «A tu manera» y cierre transversal (0.10.50): la
 antigua pantalla Herramientas pasa a «Ajustes y ayuda» sin duplicar

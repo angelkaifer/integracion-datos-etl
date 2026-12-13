@@ -541,6 +541,15 @@ ul.limpia li:last-child{border-bottom:0}
   background:var(--chip-fondo)}
 .zona-soltar-entrada h2{margin-top:0}
 .titulo-trabajo-mes{margin:1.6rem 0 .2rem}
+/* 0.10.51: con al menos un proyecto, tus proyectos van arriba del
+   todo y empezar algo nuevo (caminos, plantillas, crear) debajo,
+   separado por una línea. Sin proyectos, la entrada queda tal cual. */
+#etapa-proyectos.con-proyectos .titulo-trabajo-mes{margin-top:.2rem}
+#etapa-proyectos.con-proyectos #bloque-empezar-nuevo{margin-top:2rem;
+  padding-top:1.2rem;border-top:2px solid var(--linea)}
+.camino h3{margin:0}
+.zona-soltar-entrada h3{margin-top:0}
+.puerta h3{margin-top:.2rem}
 .subtitulo-trabajo-mes{max-width:46rem;margin:.1rem 0 .4rem}
 .distintivo.ejemplo{background:var(--aviso-fondo);color:var(--aviso-texto)}
 .falta-archivo{font-weight:600}
@@ -1413,7 +1422,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 1 · Proyectos -->
   <section class="etapa" id="etapa-proyectos">
     <p class="pastilla-etapa">1 · Proyectos</p>
-    <div class="titulo-con-ayuda"><h1>¿Qué quieres resolver hoy?</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Elige uno de los tres caminos, empieza en blanco, prueba el ejemplo con datos ficticios, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
+    <div class="mensaje" id="mensaje-proyecto" role="status" tabindex="-1"></div>
+    <div id="bloque-empezar-nuevo">
+    <div class="titulo-con-ayuda"><h1 id="titulo-entrada">¿Qué quieres resolver hoy?</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Elige uno de los tres caminos, empieza en blanco, prueba el ejemplo con datos ficticios, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas (si ya tienes proyectos, los ves primero arriba del todo y los caminos y plantillas quedan debajo para empezar algo nuevo); el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
     <p class="promesa-entrada">Prepara los archivos de cada mes viendo cada paso,
       sin programar y sin que tus datos salgan de tu equipo — y el mes que
       viene repites sin rehacerlo.</p>
@@ -1424,7 +1435,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       para tus archivos; puedes cambiarlo todo después.</p>
     <div class="caminos" aria-label="Tres caminos por tarea">
       <article class="tarjeta camino">
-        <h2>Limpiar el Excel de cada mes</h2>
+        <h2 class="encabezado-empezar">Limpiar el Excel de cada mes</h2>
         <p>Repetidos, fechas que cambian de formato e importes con coma
           o punto, arreglados paso a paso. Lo que se aparta queda visible,
           nunca desaparece en silencio.</p>
@@ -1437,7 +1448,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           data-camino="preparar-clientes-sin-repetidos">Limpiar mi archivo</button></div>
       </article>
       <article class="tarjeta camino">
-        <h2>Juntar dos archivos</h2>
+        <h2 class="encabezado-empezar">Juntar dos archivos</h2>
         <p>Banco y contabilidad, ventas e inventario: júntalos por lo que
           tienen en común y mira qué no cuadra, fila a fila, antes de
           fiarte del resultado.</p>
@@ -1450,7 +1461,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           data-camino="conciliar-banco-facturas">Juntar mis archivos</button></div>
       </article>
       <article class="tarjeta camino">
-        <h2>Un gráfico para enseñar</h2>
+        <h2 class="encabezado-empezar">Un gráfico para enseñar</h2>
         <p>De tu archivo a un gráfico con sus cifras y su tabla exacta,
           con título y fecha, listo para enseñar o guardar en PDF
           sin retocar nada.</p>
@@ -1466,7 +1477,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <p class="ver-plantillas"><button type="button" class="enlace-boton"
       id="boton-plantillas">Ver las 20 plantillas por sector</button></p>
     <div class="tarjeta zona-soltar-entrada" id="zona-soltar-entrada">
-      <h2>O suelta aquí tu archivo y empezamos por ver qué trae</h2>
+      <h2 class="encabezado-empezar">O suelta aquí tu archivo y empezamos por ver qué trae</h2>
       <p class="suave">Se crea un proyecto nuevo con el nombre de tu archivo
         y se carga tal cual viene, sin limpiar nada todavía: en Llegada verás
         sus filas y avisos antes de tocarlo.</p>
@@ -1479,7 +1490,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </div>
     <div class="puertas" aria-label="Otras formas de empezar">
         <div class="tarjeta puerta">
-          <h2>Crear proyecto en blanco</h2>
+          <h2 class="encabezado-empezar">Crear proyecto en blanco</h2>
           <p class="suave">Empieza de cero con tus propios datos: ponle un nombre y trae tu primer archivo en la etapa 2.</p>
           <form id="formulario-proyecto">
             <div class="campo">
@@ -1496,7 +1507,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </form>
         </div>
         <div class="tarjeta puerta">
-          <h2>Ejemplo con datos ficticios</h2>
+          <h2 class="encabezado-empezar">Ejemplo con datos ficticios</h2>
           <p class="suave">Un proyecto de <strong>ejemplo</strong>, con datos
             ficticios de ventas y dos pasos hechos, para ver el funcionamiento
             sin tocar datos reales. Queda etiquetado como ejemplo y puedes
@@ -1506,7 +1517,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </div>
         </div>
         <div class="tarjeta puerta">
-          <h2>Importar un proyecto</h2>
+          <h2 class="encabezado-empezar">Importar un proyecto</h2>
           <p class="suave">Trae un archivo <span class="mono">.etlmaster</span>
             exportado de otro equipo: antes de crear nada verás qué lleva
             dentro.</p>
@@ -1519,9 +1530,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <span class="ayuda" id="ayuda-importar">Importar no toca tus proyectos actuales.</span>
         </div>
       </div>
-      <div class="mensaje" id="mensaje-proyecto" role="status" tabindex="-1"></div>
-      <div class="tarjeta" id="guia-plantilla-proyectos" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-proyectos-pasos"></ol></div>
-    <h2 class="titulo-trabajo-mes">Tu trabajo de este mes</h2>
+    </div>
+    <div class="tarjeta" id="guia-plantilla-proyectos" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-proyectos-pasos"></ol></div>
+    <div id="bloque-tus-proyectos">
+    <h2 class="titulo-trabajo-mes" id="titulo-trabajo-mes">Tu trabajo de este mes</h2>
     <p class="suave subtitulo-trabajo-mes">Tus proyectos con su última
       ejecución y lo que falta para repetir. «Repetir con archivo nuevo»
       abre el proyecto en Llegada para recargar tus archivos sin rehacer
@@ -1559,6 +1571,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <p class="suave">Lo que está en la papelera se puede restaurar durante 30 días; pasado ese tiempo se borra del todo. Tus archivos originales nunca se tocan.</p>
       <div id="lista-papelera"></div>
     </details>
+    </div>
   </section>
 
   <!-- 2 · Llegada -->
@@ -3533,6 +3546,39 @@ function coincideBusqueda(p, texto) {
     ...(p.salidas_nombres || [])].join(" "));
   return sinAcentos(texto).split(/\s+/).every((palabra) => bolsa.includes(palabra));
 }
+/* 0.10.51 (punto 1 del testeo 3): con al menos un proyecto vivo, la
+   visualización y elección de proyectos va arriba del todo, lo
+   primero que se ve; caminos, plantillas y crear quedan debajo.
+   Sin proyectos, la entrada «¿Qué quieres resolver hoy?» tal cual.
+   Se reordena el DOM (no solo lo visual) para que tabulación y
+   lector de pantalla sigan el mismo orden, y solo cuando el estado
+   cambia, para no perder el foco al buscar u ordenar. Los niveles
+   de encabezado acompañan: «Tu trabajo de este mes» pasa a h1 y
+   «¿Qué quieres resolver hoy?» a h2 con sus apartados en h3. */
+function cambiarNivelEncabezado(elemento, nivel) {
+  if (!elemento || elemento.tagName === nivel) return;
+  const nuevo = document.createElement(nivel);
+  for (const atributo of elemento.attributes)
+    nuevo.setAttribute(atributo.name, atributo.value);
+  nuevo.innerHTML = elemento.innerHTML;
+  elemento.replaceWith(nuevo);
+}
+function ordenarEntradaProyectos(hayProyectos) {
+  const seccion = $("etapa-proyectos");
+  const orden = hayProyectos ? "con-proyectos" : "sin-proyectos";
+  if (seccion.dataset.ordenEntrada === orden) return;
+  seccion.dataset.ordenEntrada = orden;
+  seccion.classList.toggle("con-proyectos", hayProyectos);
+  const bloques = hayProyectos
+    ? ["bloque-tus-proyectos", "guia-plantilla-proyectos", "bloque-empezar-nuevo"]
+    : ["bloque-empezar-nuevo", "guia-plantilla-proyectos", "bloque-tus-proyectos"];
+  for (const id of bloques) seccion.appendChild($(id));
+  cambiarNivelEncabezado($("titulo-trabajo-mes"), hayProyectos ? "H1" : "H2");
+  cambiarNivelEncabezado($("titulo-entrada"), hayProyectos ? "H2" : "H1");
+  document.querySelectorAll("#bloque-empezar-nuevo .encabezado-empezar")
+    .forEach((encabezado) =>
+      cambiarNivelEncabezado(encabezado, hayProyectos ? "H3" : "H2"));
+}
 function pintarProyectos() {
   const texto = $("buscar-proyecto").value.trim();
   const orden = $("orden-proyectos").value;
@@ -3543,15 +3589,21 @@ function pintarProyectos() {
     return String(b.ultima_actividad).localeCompare(String(a.ultima_actividad));
   });
   const vivos = proyectosCache.filter((p) => !p.eliminado_en);
+  /* Solo papelera no cuenta: no hay proyecto que elegir, así que la
+     entrada de crear sigue primero y la papelera queda debajo. */
+  ordenarEntradaProyectos(vivos.length > 0);
   const principales = ordenar(vivos.filter((p) => !p.archivado && coincideBusqueda(p, texto)));
   const archivados = ordenar(vivos.filter((p) => p.archivado && coincideBusqueda(p, texto)));
   const papelera = ordenar(proyectosCache.filter((p) => p.eliminado_en));
   const claseRejilla = "rejilla-proyectos" + (vista === "lista" ? " en-lista" : "");
-  $("barra-lista-proyectos").hidden = proyectosCache.length === 0;
+  $("barra-lista-proyectos").hidden = vivos.length === 0;
   const lista = $("lista-proyectos");
-  if (!proyectosCache.length) {
-    lista.innerHTML = '<div class="tarjeta"><p>Todavía no tienes proyectos: ' +
-      "la app arranca vacía, sin datos precargados.</p>" +
+  if (!vivos.length) {
+    lista.innerHTML = '<div class="tarjeta"><p>' + (papelera.length
+      ? "No tienes proyectos activos: lo que está en la papelera sigue " +
+        "debajo, por si quieres restaurarlo."
+      : "Todavía no tienes proyectos: " +
+        "la app arranca vacía, sin datos precargados.") + "</p>" +
       '<div class="fila-botones"><button type="button" class="boton" ' +
       'data-camino-vacio="preparar-clientes-sin-repetidos">' +
       "Empezar limpiando mi archivo</button></div></div>";

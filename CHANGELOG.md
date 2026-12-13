@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.51] - 2026-12-13
+
+### Cambiado
+
+- **Proyectos arriba del todo (punto 1 del testeo 3)**: con al menos
+  un proyecto, la pestaña 1 · Proyectos abre con «Tu trabajo de este
+  mes» —la visualización y elección de proyectos es lo primero que
+  se ve, con buscar, ordenar y vista— y debajo, separados por una
+  línea, quedan los caminos por tarea, las 20 plantillas, soltar un
+  archivo y crear en blanco, ejemplo o importar para empezar algo
+  nuevo. Sin proyectos, la entrada «¿Qué quieres resolver hoy?»
+  queda tal cual y la app sigue arrancando vacía, sin datos
+  precargados y sin redirección automática.
+- **Orden real y accesible**: se reordena el DOM, no solo lo visual,
+  para que tabulación y lector de pantalla sigan el mismo orden;
+  «Tu trabajo de este mes» pasa a encabezado principal y «¿Qué
+  quieres resolver hoy?» a segundo nivel con sus apartados en
+  tercero. Solo se reordena cuando el estado cambia (de cero a un
+  proyecto o al revés), así buscar u ordenar no pierde el foco. El
+  aviso de estado va arriba del todo en ambos órdenes. Solo
+  papelera no cuenta como proyecto que elegir: crear sigue primero
+  y la papelera queda debajo para restaurar.
+
 ## [0.10.50] - 2026-12-13
 
 ### Cambiado
