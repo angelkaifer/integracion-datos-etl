@@ -5,6 +5,53 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.46] - 2026-12-13
+
+### Cambiado
+
+- **Pantalla 2 · Llegada (Mesa de carga)**: pastilla «2 · Llegada de
+  datos — Mesa de carga», «Suelta tus archivos tal cual» y «El
+  original no se toca. Si algo no encaja, te avisamos en llano y lo
+  corriges en Trabajo». Arrastrar y soltar protagonista con botón
+  «Seleccionar archivo» como alternativa de teclado. Formatos con
+  nombre amable y ⓘ por formato bajo demanda (Excel, CSV, JSON,
+  LibreOffice, Texto y XML en tarjeta; YAML, HTML con tablas,
+  comprimidos ZIP y .gz, Avro, BC3, EIAC, SEPA, SQLite, texto de
+  ancho fijo y Parquet/Feather/ORC con extra opcional en chips de
+  al menos 44 px), sin párrafos permanentes de formatos.
+- **«Ya cargados»** (antes «Fuentes de este proyecto»): nombre,
+  filas reales cargadas tal cual y estado en llano con palabras y
+  símbolo reconciliado con el aviso real («✓ Sin avisos», «⚠ N
+  valores no encajan con el tipo de su columna, míralos en Trabajo»
+  o «⚠ Todavía sin archivo» en los huecos de plantilla), original
+  intacto declarado e historial de cargas como estaba. Al cargar,
+  el aviso dice las filas reales y el estado, y ofrece el botón
+  opcional «Ir a 3 · Trabajo» sin redirección automática.
+- **Progreso hacia el resultado con datos reales**: «Te falta 1
+  archivo: X» / «Te faltan N archivos: …» según los huecos sin
+  cargar que ahora expone el detalle de fuente (`sin_cargar`), o
+  «✓ Todo cargado» con botón opcional «Ir a 3 · Trabajo» solo
+  cuando no falta ninguno y hay algo cargado; nunca se promete
+  «listo para ejecutar», que depende del lienzo.
+- **Otras fuentes claras y separadas** (base de datos, Google
+  Sheets, API/web y dirección web): «solo salen datos de este
+  equipo si tú lo pides aquí» y permiso explícito antes de
+  cualquier envío fuera (conectar Google, pedir pestañas de una
+  hoja, vista previa o carga de API, descargar de una dirección
+  web y conectar con un servidor de base de datos que no sea este
+  equipo); sin permiso no se envía nada y el aviso lo dice. Bases
+  de datos declaradas con honestidad: 7 de 10 probadas contra
+  servidor real (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server,
+  Oracle y Firebird); IBM Db2, Microsoft Access y SAP ASE en la
+  lista pero aún sin probar contra servidor real, y Access solo en
+  Windows.
+- **Errores junto al campo y en llano** en base de datos, API,
+  dirección web y Sheets: mensaje con qué hacer ahora, campo
+  marcado (`aria-invalid`) y foco en el campo, nunca solo color.
+  La llegada en bruto no cambia: todas las filas tal cual, la
+  detección de tipos solo avisa en resumen y se corrige en Trabajo;
+  nada se rechaza ni se limpia al cargar salvo archivo ilegible.
+
 ## [0.10.45] - 2026-12-13
 
 ### Cambiado

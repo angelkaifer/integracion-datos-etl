@@ -63,8 +63,10 @@ def test_mesa_de_carga_protagonista(html):
     for nombre in ("Excel", "CSV", "JSON", "LibreOffice", "Texto", "XML"):
         assert f'class="nombre-formato">{nombre}</span>' in html
     assert "Excel .xlsx" not in html
-    assert "También admitimos YAML, HTML con tablas," in html.replace("\n          ", " ")
-    assert "Parquet, Feather y ORC necesitan un extra opcional" in html
+    # 0.10.46: resto de formatos como chips con ⓘ, sin párrafo permanente.
+    assert "También admitimos" not in html
+    assert 'class="chip-ayuda-formato"' in html
+    assert "Parquet, Feather y ORC (extra opcional)" in html
     assert "Se carga tal cual viene, con" in html
     assert "Aquí no se limpia nada" in html
     # El selector nativo queda oculto tras el botón, no a la vista.
@@ -97,7 +99,7 @@ def test_estado_de_carga_y_error_en_llano(html):
 
 def test_otras_formas_con_chevron_dentro(html):
     """BD, API, URL y Sheets a la derecha, sin triángulo desbordado."""
-    assert "Otras formas de traer datos" in html
+    assert "Otras fuentes" in html
     assert "list-style-position" not in html
     assert "summary::-webkit-details-marker{display:none}" in html
     assert html.count('class="chevron-fuente"') == 4
@@ -116,7 +118,7 @@ def test_otras_formas_con_chevron_dentro(html):
 
 def test_fuentes_cargadas_con_menu_y_distintivo(html):
     """Fila de fuente con avisos, Ver datos y menú ⋯ por teclado."""
-    assert "Fuentes de este proyecto" in html
+    assert "Ya cargados" in html
     assert 'class="distintivo avisos"' in html
     assert 'data-menu-fuente="' in html
     assert 'aria-haspopup="menu"' in html

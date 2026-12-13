@@ -530,8 +530,21 @@ details.seccion-proyectos>summary{font-size:1.1rem;color:var(--titulo)}
   font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.72rem;
   line-height:1.4;margin-top:.1rem}
 .tarjeta-formato .extensiones-formato span{display:block}
-.zona-carga .formatos-resto{color:var(--tinta-suave);font-size:.9rem;
-  max-width:580px;margin:.35rem auto 0}
+.formatos-resto{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;
+  margin:.7rem 0 0}
+.chip-ayuda-formato{display:inline-flex;align-items:center;gap:.35rem;min-height:44px;
+  padding:.3rem .85rem;border:1px solid var(--linea);border-radius:999px;
+  background:var(--superficie);color:var(--tinta);font-weight:600;cursor:pointer}
+.chip-ayuda-formato:hover{border-color:var(--flujo)}
+.tarjeta-formato .ayuda-info{margin-top:.45rem}
+.nota-confianza{color:var(--tinta-suave);margin:.1rem 0 .8rem}
+.nota-permiso{color:var(--tinta-suave);font-size:.92rem;margin:.6rem 0 0}
+.progreso-llegada{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;
+  margin:.4rem 0 1rem}
+.progreso-llegada .texto-progreso{font-weight:600;color:var(--titulo)}
+.estado-fuente-linea{margin:.25rem 0 0;font-weight:600}
+input[aria-invalid="true"],select[aria-invalid="true"]{border-color:var(--aviso-borde);
+  outline:2px solid var(--aviso-borde);outline-offset:1px}
 .chip-formato{background:var(--superficie);color:var(--chip-texto);
   border:1px solid var(--linea);border-radius:999px;padding:.15rem .7rem;
   font-size:.86rem;font-weight:600}
@@ -1364,9 +1377,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
-    <div class="titulo-con-ayuda"><h1>2 · Llegada de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
-    <p class="subtitulo-llegada">Trae tus datos tal cual vienen, desde donde estén.
-      El trabajo se hace después, en el lienzo.</p>
+    <p class="pastilla-etapa">2 · Llegada de datos — Mesa de carga</p>
+    <div class="titulo-con-ayuda"><h1>Suelta tus archivos tal cual</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <p class="subtitulo-llegada">El original no se toca. Si algo no encaja,
+      te avisamos en llano y lo corriges en Trabajo.</p>
     <div class="tarjeta" id="guia-plantilla" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-pasos"></ol></div>
         <div class="mesa-llegada">
       <form id="formulario-subida" class="zona-carga" aria-label="Cargar un archivo">
@@ -1378,30 +1392,28 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <input type="file" id="archivo-subida" class="input-oculto"
           accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,.xml,.xlsx,.xls,.xlsm,.ods,.yaml,.yml,.html,.htm,.gz,.zip,.avro,.dat,.sqlite,.db,.sqlite3,.parquet,.feather,.arrow,.orc,.bc3,.eiac,.sepa" tabindex="-1"
           aria-label="Seleccionar archivo para cargar">
-        <!-- Orientación visual (Variante A): no interactiva y oculta al
-             lector de pantalla, que recibe la lista completa debajo. -->
-        <div class="formatos-carga" aria-hidden="true">
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#1d7a4f"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M16 20l8 11M24 20l-8 11" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/></svg></span><span class="nombre-formato">Excel</span><span class="extensiones-formato"><span>.xlsx</span><span>.xls · .xlsm</span></span></div>
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#0e7490"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 21h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 26h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 31h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">CSV</span><span class="extensiones-formato"><span>.csv</span></span></div>
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#b45309"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700">{ }</text></svg></span><span class="nombre-formato">JSON</span><span class="extensiones-formato"><span>.json</span><span>.jsonl</span></span></div>
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#2563eb"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><rect x="14" y="19" width="12" height="13" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M14 23.5h12M14 28h12M18 19v13M22 19v13" stroke="#ffffff" stroke-width="1.6"/></svg></span><span class="nombre-formato">LibreOffice</span><span class="extensiones-formato"><span>.ods</span></span></div>
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#5d6b76"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 20h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 24.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 29h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 33.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">Texto</span><span class="extensiones-formato"><span>.txt · .tsv</span></span></div>
-          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#7c3aed"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">&lt;/&gt;</text></svg></span><span class="nombre-formato">XML</span><span class="extensiones-formato"><span>.xml</span></span></div>
+        <!-- Nombre amable manda; el ⓘ de cada formato explica bajo
+             demanda, sin párrafos permanentes. -->
+        <div class="formatos-carga">
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#1d7a4f"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M16 20l8 11M24 20l-8 11" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/></svg></span><span class="nombre-formato">Excel</span><span class="extensiones-formato"><span>.xlsx</span><span>.xls · .xlsm</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="Excel (.xlsx, .xls y .xlsm)" data-ayuda-texto="La hoja de cálculo de Microsoft Excel. Se carga la primera hoja tal cual, con todas sus filas; si trae varias hojas, te pedirá elegir cuál." aria-label="Ayuda: formato Excel">ⓘ</button></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#0e7490"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 21h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 26h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 31h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">CSV</span><span class="extensiones-formato"><span>.csv</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="CSV (.csv)" data-ayuda-texto="Texto con columnas separadas por comas o punto y coma, el que exportan bancos y programas de gestión. Se carga tal cual, con todas sus filas." aria-label="Ayuda: formato CSV">ⓘ</button></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#b45309"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700">{ }</text></svg></span><span class="nombre-formato">JSON</span><span class="extensiones-formato"><span>.json</span><span>.jsonl</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="JSON (.json, .jsonl y .ndjson)" data-ayuda-texto="Datos en formato JSON, habitual al descargar de servicios web. Si trae varias listas dentro, te pedirá elegir cuál cargar." aria-label="Ayuda: formato JSON">ⓘ</button></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#2563eb"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><rect x="14" y="19" width="12" height="13" fill="none" stroke="#ffffff" stroke-width="2"/><path d="M14 23.5h12M14 28h12M18 19v13M22 19v13" stroke="#ffffff" stroke-width="1.6"/></svg></span><span class="nombre-formato">LibreOffice</span><span class="extensiones-formato"><span>.ods</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="LibreOffice (.ods)" data-ayuda-texto="La hoja de cálculo de LibreOffice Calc. Se carga tal cual, con todas sus filas." aria-label="Ayuda: formato LibreOffice">ⓘ</button></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#5d6b76"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><path d="M15 20h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 24.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 29h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/><path d="M15 33.5h10" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/></svg></span><span class="nombre-formato">Texto</span><span class="extensiones-formato"><span>.txt · .tsv</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="Texto (.txt y .tsv)" data-ayuda-texto="Texto plano con columnas separadas por tabuladores o espacios. Se carga tal cual, con todas sus filas." aria-label="Ayuda: formato Texto">ⓘ</button></div>
+          <div class="tarjeta-formato"><span class="icono-formato" aria-hidden="true"><svg viewBox="0 0 40 48" aria-hidden="true" focusable="false"><path d="M9 3h14l8 8v34H9z" fill="#7c3aed"/><path d="M23 3v8h8z" fill="#ffffff" opacity=".35"/><text x="20" y="32" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700">&lt;/&gt;</text></svg></span><span class="nombre-formato">XML</span><span class="extensiones-formato"><span>.xml</span></span><button type="button" class="ayuda-info" data-ayuda-titulo="XML (.xml)" data-ayuda-texto="Datos en formato XML. También entran los XML bancarios SEPA. Se carga tal cual, con todas sus filas." aria-label="Ayuda: formato XML">ⓘ</button></div>
         </div>
-        <p class="solo-lector">Formatos que se pueden cargar: Excel
-          (.xlsx, .xls y .xlsm), CSV (.csv), JSON (.json, .jsonl y
-          .ndjson), LibreOffice (.ods), texto (.txt y .tsv), XML (.xml),
-          YAML (.yaml y .yml), HTML con tablas (.html y .htm), Avro
-          (.avro), BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml y .sepa),
-          SQLite (.sqlite, .db y .sqlite3), archivos comprimidos
-          ZIP (.zip) y .gz, texto de ancho fijo (.dat) y, con un extra
-          opcional instalado, Parquet (.parquet), Feather (.feather y
-          .arrow) y ORC (.orc).</p>
-        <p class="formatos-resto">También admitimos YAML, HTML con tablas,
-          Avro, BC3 de construcción, EIAC de seguros, SEPA bancario, SQLite, archivos
-          comprimidos ZIP y .gz y texto de ancho
-          fijo (.dat). Parquet, Feather y ORC necesitan un extra opcional
-          instalado.</p>
+        <div class="formatos-resto" aria-label="Más formatos que se pueden cargar">
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="YAML (.yaml y .yml)" data-ayuda-texto="Datos en formato YAML, habitual en configuraciones y descargas de servicios. Se carga tal cual." aria-label="Ayuda: formato YAML">YAML <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="HTML con tablas (.html y .htm)" data-ayuda-texto="Una página web guardada que trae tablas dentro; se carga la tabla tal cual." aria-label="Ayuda: formato HTML con tablas">HTML con tablas <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Archivos comprimidos (.zip y .gz)" data-ayuda-texto="Un ZIP o un .gz con archivos dentro: te pedirá elegir cuál cargar, y entra tal cual." aria-label="Ayuda: formato Comprimidos">Comprimidos <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Avro (.avro)" data-ayuda-texto="Formato de datos Avro, habitual en sistemas grandes. Se carga tal cual." aria-label="Ayuda: formato Avro">Avro <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="BC3 de construcción (.bc3)" data-ayuda-texto="Presupuestos de construcción en formato BC3. Se carga tal cual." aria-label="Ayuda: formato BC3">BC3 <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="EIAC de seguros (.eiac)" data-ayuda-texto="Ficheros EIAC del sector seguros. Se carga tal cual." aria-label="Ayuda: formato EIAC">EIAC <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="SEPA bancario (.xml y .sepa)" data-ayuda-texto="Ficheros bancarios SEPA de adeudos y transferencias. Se carga tal cual." aria-label="Ayuda: formato SEPA">SEPA <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="SQLite (.sqlite, .db y .sqlite3)" data-ayuda-texto="Una base de datos SQLite en un archivo: si trae varias tablas, te pedirá elegir cuál cargar." aria-label="Ayuda: formato SQLite">SQLite <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Texto de ancho fijo (.dat)" data-ayuda-texto="Texto donde cada columna ocupa siempre las mismas posiciones: definirás tú las columnas antes de cargar." aria-label="Ayuda: formato Ancho fijo">Ancho fijo <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Parquet, Feather y ORC (extra opcional)" data-ayuda-texto="Formatos de datos grandes (.parquet, .feather, .arrow y .orc). Necesitan un extra opcional instalado; si falta, el aviso te lo dirá en llano y no se cargará nada." aria-label="Ayuda: formato Parquet · Feather · ORC">Parquet · Feather · ORC <span aria-hidden="true">ⓘ</span></button>
+        </div>
         <p class="frase-carga" id="frase-zona-carga">Se carga tal cual viene, con
           todas sus filas. Aquí no se limpia nada.</p>
         <div class="estado-carga" id="estado-carga" hidden>
@@ -1416,11 +1428,20 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <div class="mensaje" id="mensaje-subida" role="status" tabindex="-1"></div>
       </form>
       <aside class="otras-formas" aria-label="Otras formas de traer datos">
-        <h2>Otras formas de traer datos</h2>
+        <h2>Otras fuentes</h2>
+        <p class="nota-confianza">Base de datos, Google Sheets o API/web:
+          solo salen datos de este equipo si tú lo pides aquí, y te
+          pediremos permiso antes de cualquier envío fuera.</p>
       <details class="tarjeta fuente-tarjeta" id="tarjeta-base-datos">
         <summary><span class="icono-fuente" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-13"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/></svg></span><span class="textos-fuente"><h3>Base de datos</h3><span class="descripcion-fuente">Una tabla de una base de datos, en tu equipo o en un servidor.</span></span><span class="chevron-fuente" aria-hidden="true">›</span></summary>
         <button type="button" class="ayuda-info" data-ayuda-titulo="Base de datos" data-ayuda-texto="Conecta con la base de datos, prueba la conexión y elige la tabla que quieres traer. Se carga tal cual, con todas sus filas." aria-label="Ayuda: Base de datos">ⓘ</button>
         <form id="formulario-base-datos">
+          <p class="nota-permiso">Probadas contra servidor real (7 de 10):
+            PostgreSQL, MySQL, MariaDB, SQLite, Microsoft SQL Server,
+            Oracle y Firebird. IBM Db2, Microsoft Access y SAP ASE están
+            en la lista pero aún sin probar contra servidor real; Access
+            solo funciona en Windows. Si el servidor no está en este
+            equipo, te pediremos permiso antes de conectar.</p>
           <div class="campo">
             <label for="bd-tipo">Tipo de base de datos</label>
             <select id="bd-tipo">
@@ -1501,6 +1522,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
               Vista previa</button>
             <button type="submit" class="boton">Cargar</button>
           </div>
+          <p class="nota-permiso">Al pedir la vista previa o cargar, la
+            petición sale de este equipo hacia esa dirección: te
+            pediremos permiso antes, y tus datos no viajan con ella.</p>
           <div class="mensaje" id="mensaje-api" role="status"></div>
           <div class="aviso-caja" id="api-nota-clave" hidden></div>
           <div id="api-previa"></div>
@@ -1516,6 +1540,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
               placeholder="https://ejemplo.com/datos/ventas.csv">
           </div>
           <button type="submit" class="boton">Cargar</button>
+          <p class="nota-permiso">Descargar el archivo es pedirlo fuera de
+            este equipo: te pediremos permiso antes de hacerlo.</p>
           <div class="mensaje" id="mensaje-url" role="status"></div>
         </form>
       </details>
@@ -1531,7 +1557,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             aplicación puede prepararlo siguiendo la guía de instalación.</div>
         </div>
         <div id="sheets-sin-conectar" hidden>
-          <p>Todavía no has conectado tu cuenta de Google.</p>
+          <p>Todavía no has conectado tu cuenta de Google. Conectarla
+            sale de este equipo hacia Google: te pediremos permiso antes,
+            y podrás desconectarla cuando quieras.</p>
           <div class="fila-botones">
             <a class="boton" href="/auth/google/login">Conectar cuenta de Google</a>
           </div>
@@ -1568,7 +1596,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       </details>
       </aside>
     </div>
-    <h2 style="margin-top:1.6rem">Fuentes de este proyecto</h2>
+    <h2 style="margin-top:1.6rem">Ya cargados</h2>
+    <p class="nota-confianza">El original queda intacto: aquí solo se
+      guarda una copia tal cual llegó, con todas sus filas. Nada se
+      limpia ni se aparta al cargar; la detección de tipos solo avisa.</p>
+    <div class="progreso-llegada" id="progreso-llegada" role="status"></div>
     <div id="lista-fuentes"></div>
   </section>
 
@@ -4031,6 +4063,41 @@ async function refrescarProyecto() {
 }
 
 /* ---------- 2 · Llegada ---------- */
+/* Confianza en el momento de la duda: antes de que cualquier petición
+   salga de este equipo (Sheets, API/web, servidor de BD que no es este
+   equipo) se pide permiso explícito diciendo hacia dónde va. Sin
+   permiso no se envía nada. El permiso vale para ese destino en esta
+   sesión; cambiar de destino vuelve a preguntar. */
+const permisosSalida = {};
+function pedirPermisoSalida(clave, destino, mensajeId) {
+  if (permisosSalida[clave] === destino) return true;
+  const ok = confirm("Esto va a salir de este equipo hacia " + destino +
+    ".\n\nTus datos cargados no viajan con la petición; solo se pide " +
+    "lo que has escrito aquí. ¿Seguimos?");
+  if (!ok) {
+    mensaje(mensajeId, "Sin permiso no se ha enviado nada. " +
+      "Cuando quieras, vuelve a pulsar el botón.", "aviso-msg");
+    return false;
+  }
+  permisosSalida[clave] = destino;
+  return true;
+}
+function esEsteEquipo(servidor) {
+  return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(
+    String(servidor || "").trim().toLowerCase());
+}
+/* Error junto al campo y en llano, nunca solo color: mensaje en la caja
+   del formulario, campo marcado y foco en él para corregirlo. */
+function errorEnCampo(mensajeId, campoId, texto) {
+  mensaje(mensajeId, texto, "fallo");
+  const campo = $(campoId);
+  if (campo) {
+    campo.setAttribute("aria-invalid", "true");
+    campo.focus();
+    campo.addEventListener("input",
+      () => campo.removeAttribute("aria-invalid"), { once: true });
+  }
+}
 async function cargarLlegada() {
   try {
     await refrescarProyecto();
@@ -4144,13 +4211,46 @@ document.addEventListener("click", (evento) => {
   if (evento.target.closest("dialog")) return;
   if (!evento.target.closest(".menu-fuente")) cerrarMenusFuente();
 });
+function pintarProgresoLlegada(fuentes) {
+  /* Progreso hacia el resultado solo con datos reales: huecos de
+     plantilla sin cargar (sin_cargar del servidor) y fuentes ya
+     cargadas. «Listo» solo si no falta ninguno y hay algo cargado;
+     nunca se promete ejecutar: eso depende del lienzo. Sin
+     redirección: el botón de ir es opcional y lo pulsa la persona. */
+  const zona = $("progreso-llegada");
+  if (!zona) return;
+  const faltan = fuentes.filter((f) => f.sin_cargar);
+  const cargadas = fuentes.filter((f) => !f.sin_cargar);
+  if (faltan.length) {
+    zona.innerHTML = '<span class="texto-progreso">⚠ ' +
+      (faltan.length === 1
+        ? "Te falta 1 archivo: " + escapar(faltan[0].nombre)
+        : "Te faltan " + faltan.length + " archivos: " +
+          faltan.map((f) => escapar(f.nombre)).join(", ")) +
+      ". Suéltalo en la mesa de carga o recárgalo desde su tarjeta.</span>";
+    return;
+  }
+  if (cargadas.length) {
+    zona.innerHTML = '<span class="texto-progreso">✓ Todo cargado: ' +
+      cargadas.length + (cargadas.length === 1 ? " fuente" : " fuentes") +
+      " tal cual. El siguiente paso es trabajarlas en el lienzo.</span>" +
+      '<button type="button" class="boton" id="progreso-ir-trabajo">' +
+      "Ir a 3 · Trabajo</button>";
+    $("progreso-ir-trabajo").addEventListener("click",
+      () => mostrarEtapa("trabajo"));
+    return;
+  }
+  zona.innerHTML = '<span class="texto-progreso">Todavía no hay nada ' +
+    "cargado: suelta tu primer archivo en la mesa de carga.</span>";
+}
 function pintarFuentes() {
   const fuentes = (estado.proyecto && estado.proyecto.fuentes) || [];
   const zona = $("lista-fuentes");
+  pintarProgresoLlegada(fuentes);
   if (!fuentes.length) {
-    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no hay fuentes ' +
-      "en este proyecto. Añade la primera arriba, arrastrando un archivo a la zona " +
-      "de carga o desde otra forma de traer datos.</p></div>";
+    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no hay nada ' +
+      "cargado en este proyecto. Añade lo primero arriba, arrastrando un archivo " +
+      "a la mesa de carga o desde otra fuente.</p></div>";
     return;
   }
   zona.innerHTML = fuentes.map((fuente) => {
@@ -4218,6 +4318,18 @@ function pintarFuentes() {
     const distintivoAvisos = fuente.aviso && fuente.aviso.total > 0
       ? '<span class="distintivo avisos">⚠ ' +
         plural(fuente.aviso.total, "aviso", "avisos") + "</span>" : "";
+    /* Estado con palabras y símbolo, reconciliado con el aviso real
+       del servidor: sin avisos, valores que no encajan (el aviso que
+       de verdad hay) o hueco aún sin archivo. */
+    const estadoLinea = fuente.sin_cargar
+      ? '<p class="estado-fuente-linea">⚠ Todavía sin archivo: suelta ' +
+        "aquí «" + escapar(fuente.nombre) + "» para llenar este hueco.</p>"
+      : (fuente.aviso && fuente.aviso.total > 0
+        ? '<p class="estado-fuente-linea">⚠ ' + fuente.aviso.total +
+          (fuente.aviso.total === 1 ? " valor no encaja" : " valores no encajan") +
+          " con el tipo de su columna, míralos en Trabajo. " +
+          "Todas las filas están cargadas tal cual.</p>"
+        : '<p class="estado-fuente-linea">✓ Sin avisos</p>');
     const iconoArchivo = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
       'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
       '<path d="M6 3.5h8L19 8.5v12H6z"/><path d="M13.5 3.5v5.5H19"/></svg>';
@@ -4230,7 +4342,7 @@ function pintarFuentes() {
       '<p class="resumen-fuente"><strong>' + fuente.num_filas +
       " filas cargadas tal cual</strong>" +
       (ultimaCarga ? " · " + escapar(fechaLegible(ultimaCarga.fecha)) : "") +
-      "</p></div>" + distintivoAvisos +
+      "</p>" + estadoLinea + "</div>" + distintivoAvisos +
       '<div class="acciones-fuente">' +
       '<button type="button" class="boton secundario" data-ver-fuente="' +
       escapar(fuente.id) + '" data-nombre="' + escapar(fuente.nombre) +
@@ -4712,8 +4824,15 @@ async function subirArchivo(archivo) {
     }
     await cargarLlegada();
     const avisos = (subida.avisos_archivo || []).join(" ");
-    mensaje("mensaje-subida", "Archivo subido correctamente, tal cual venía." +
-      (avisos ? " " + avisos : ""), avisos ? "aviso-msg" : "exito");
+    const totalAviso = subida.aviso && subida.aviso.total ? subida.aviso.total : 0;
+    const estadoTexto = totalAviso
+      ? "⚠ " + totalAviso + (totalAviso === 1 ? " valor no encaja" :
+          " valores no encajan") + " con el tipo de su columna, míralos en Trabajo."
+      : "✓ Sin avisos.";
+    mensajeConIrA("mensaje-subida",
+      "Archivo cargado tal cual: " + subida.num_filas + " filas. " +
+      estadoTexto + " El original queda intacto." +
+      (avisos ? " " + avisos : "") + " Te quedas en Llegada.", "trabajo");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
   finally {
     subiendoArchivo = false;
@@ -4826,15 +4945,15 @@ for (const id of ["bd-archivo", "bd-servidor", "bd-puerto", "bd-nombre",
 function datosConexionBaseDatos() {
   const tipo = tipoBaseDatosElegido();
   if (!tipo) {
-    mensaje("mensaje-base-datos", "Elige primero el tipo de base de datos.", "fallo");
-    $("bd-tipo").focus();
+    errorEnCampo("mensaje-base-datos", "bd-tipo",
+      "Elige primero el tipo de base de datos: es el desplegable de arriba.");
     return null;
   }
   if (tipo.archivo) {
     const ruta = $("bd-archivo").value.trim();
     if (!ruta) {
-      mensaje("mensaje-base-datos", "Escribe la ruta del archivo de la base de datos.", "fallo");
-      $("bd-archivo").focus();
+      errorEnCampo("mensaje-base-datos", "bd-archivo",
+        "Escribe la ruta del archivo de la base de datos, por ejemplo C:\\datos\\ventas.db.");
       return null;
     }
     return { tipo: tipo.id, servidor: "", puerto: tipo.puerto || null,
@@ -4843,15 +4962,16 @@ function datosConexionBaseDatos() {
   const servidor = $("bd-servidor").value.trim();
   const nombre = $("bd-nombre").value.trim();
   if (!servidor || !nombre) {
-    mensaje("mensaje-base-datos",
-      "Escribe el servidor y el nombre de la base de datos.", "fallo");
-    $(servidor ? "bd-nombre" : "bd-servidor").focus();
+    errorEnCampo("mensaje-base-datos", servidor ? "bd-nombre" : "bd-servidor",
+      servidor
+        ? "Falta el nombre de la base de datos: escríbelo en su campo."
+        : "Falta el servidor: escribe dónde está la base de datos, por ejemplo localhost.");
     return null;
   }
   const puerto = parseInt($("bd-puerto").value, 10) || tipo.puerto || null;
   if (puerto !== null && (puerto < 1 || puerto > 65535)) {
-    mensaje("mensaje-base-datos", "El puerto debe ser un número entre 1 y 65535.", "fallo");
-    $("bd-puerto").focus();
+    errorEnCampo("mensaje-base-datos", "bd-puerto",
+      "El puerto debe ser un número entre 1 y 65535: revisa ese campo.");
     return null;
   }
   return { tipo: tipo.id, servidor, puerto, base_datos: nombre,
@@ -4860,6 +4980,9 @@ function datosConexionBaseDatos() {
 $("bd-probar").addEventListener("click", async () => {
   const datos = datosConexionBaseDatos();
   if (!datos) return;
+  if (datos.servidor && !esEsteEquipo(datos.servidor) &&
+      !pedirPermisoSalida("bd", "el servidor «" + datos.servidor + "»",
+        "mensaje-base-datos")) return;
   const boton = $("bd-probar");
   boton.disabled = true;
   try {
@@ -4908,6 +5031,9 @@ $("formulario-base-datos").addEventListener("submit", async (evento) => {
   }
   const datos = datosConexionBaseDatos();
   if (!datos) return;
+  if (datos.servidor && !esEsteEquipo(datos.servidor) &&
+      !pedirPermisoSalida("bd", "el servidor «" + datos.servidor + "»",
+        "mensaje-base-datos")) return;
   const boton = $("bd-cargar");
   boton.disabled = true;
   try {
@@ -4927,7 +5053,8 @@ $("api-pide-clave").addEventListener("change", (evento) => {
 function datosApi() {
   const entrada = $("api-direccion");
   if (!entrada.value.trim() || !entrada.checkValidity()) {
-    entrada.reportValidity();
+    errorEnCampo("mensaje-api", "api-direccion",
+      "Escribe la dirección completa del servicio, empezando por https://.");
     return null;
   }
   return { direccion: entrada.value.trim(), pide_clave: $("api-pide-clave").checked };
@@ -4935,6 +5062,8 @@ function datosApi() {
 $("api-vista-previa").addEventListener("click", async () => {
   const datos = datosApi();
   if (!datos) return;
+  if (!pedirPermisoSalida("api", "«" + datos.direccion + "»",
+      "mensaje-api")) return;
   const boton = $("api-vista-previa");
   boton.disabled = true;
   try {
@@ -4959,6 +5088,8 @@ $("formulario-api").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const datos = datosApi();
   if (!datos) return;
+  if (!pedirPermisoSalida("api", "«" + datos.direccion + "»",
+      "mensaje-api")) return;
   try {
     await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/fuentes/api", "POST", datos);
@@ -4971,7 +5102,13 @@ $("formulario-api").addEventListener("submit", async (evento) => {
 $("formulario-url").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const direccion = $("url-direccion").value.trim();
-  if (!direccion) return;
+  if (!direccion || !$("url-direccion").checkValidity()) {
+    errorEnCampo("mensaje-url", "url-direccion",
+      "Pega la dirección completa del archivo, empezando por https://.");
+    return;
+  }
+  if (!pedirPermisoSalida("url", "«" + direccion + "»",
+      "mensaje-url")) return;
   try {
     await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
       "/fuentes/url", "POST", { direccion });
@@ -5049,6 +5186,12 @@ async function cargarEstadoGoogle(forzar) {
 $("tarjeta-sheets").addEventListener("toggle", (evento) => {
   if (evento.target.open) cargarEstadoGoogle(false);
 });
+document.querySelectorAll('a[href="/auth/google/login"]').forEach((enlace) =>
+  enlace.addEventListener("click", (evento) => {
+    if (!pedirPermisoSalida("sheets-conectar",
+        "Google, para conectar tu cuenta y poder leer tus hojas",
+        "mensaje-sheets")) evento.preventDefault();
+  }));
 $("sheets-desconectar").addEventListener("click", async () => {
   try {
     await api("/auth/google/desconectar", { method: "POST" });
@@ -5062,8 +5205,14 @@ $("sheets-desconectar").addEventListener("click", async () => {
 });
 $("sheets-hoja").addEventListener("change", (evento) => {
   $("sheets-direccion").value = "";
-  if (evento.target.value) cargarPestanasSheets(evento.target.value);
-  else reiniciarPestanasSheets();
+  if (!evento.target.value) { reiniciarPestanasSheets(); return; }
+  if (!pedirPermisoSalida("sheets", "Google Sheets, para traer las " +
+      "pestañas de la hoja elegida", "mensaje-sheets")) {
+    evento.target.value = "";
+    reiniciarPestanasSheets();
+    return;
+  }
+  cargarPestanasSheets(evento.target.value);
 });
 $("sheets-direccion").addEventListener("change", (evento) => {
   const direccion = evento.target.value.trim();
@@ -5072,8 +5221,14 @@ $("sheets-direccion").addEventListener("change", (evento) => {
   const coincidencia = direccion.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   if (!coincidencia) {
     reiniciarPestanasSheets();
-    mensaje("mensaje-sheets", "Esa dirección no parece de una hoja de Google Sheets. " +
-      "Copia la dirección completa de la hoja desde el navegador.", "fallo");
+    errorEnCampo("mensaje-sheets", "sheets-direccion",
+      "Esa dirección no parece de una hoja de Google Sheets. " +
+      "Copia la dirección completa de la hoja desde el navegador.");
+    return;
+  }
+  if (!pedirPermisoSalida("sheets", "Google Sheets, para traer las " +
+      "pestañas de la hoja elegida", "mensaje-sheets")) {
+    reiniciarPestanasSheets();
     return;
   }
   cargarPestanasSheets(coincidencia[1]);

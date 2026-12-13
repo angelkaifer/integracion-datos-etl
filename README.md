@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.45)
+## Estado (0.10.46)
 
 Pantalla 1 · Proyectos como entrada (0.10.45): «¿Qué quieres resolver
 hoy?» con la promesa de una frase y la confianza visible («Tus datos no
@@ -149,6 +149,26 @@ mes» con última ejecución real, lo que falta para repetir («Te falta 1
 archivo») y botón «Repetir con archivo nuevo». La app sigue arrancando
 vacía, sin datos precargados.
 
+Pantalla 2 · Llegada, Mesa de carga (0.10.46): «Suelta tus archivos
+tal cual» con arrastrar y soltar protagonista y botón «Seleccionar
+archivo» como alternativa de teclado; formatos con nombre amable y
+ⓘ por formato bajo demanda (Excel, CSV, JSON, LibreOffice, Texto,
+XML y también YAML, HTML con tablas, comprimidos, Avro, BC3, EIAC,
+SEPA, SQLite, ancho fijo y Parquet/Feather/ORC con extra opcional),
+sin párrafos permanentes. «Ya cargados» con filas reales y estado en
+llano con palabras y símbolo («✓ Sin avisos» o «⚠ N valores no
+encajan, míralos en Trabajo», solo el aviso real), original intacto
+declarado e historial de cargas como estaba. Otras fuentes (base de
+datos, Google Sheets, API/web) separadas con «solo salen datos de
+este equipo si tú lo pides aquí» y permiso explícito antes de
+cualquier envío fuera; bases de datos declaradas con honestidad
+(7 de 10 probadas contra servidor real, sin afirmar Db2, Access ni
+SAP ASE). Progreso con datos reales («Te falta 1 archivo: X» o
+«✓ Todo cargado») y botón opcional «Ir a 3 · Trabajo», sin
+redirección automática. La llegada en bruto no cambia: todas las
+filas tal cual, la detección de tipos solo avisa y se corrige en
+Trabajo.
+
 Sistema visual único (0.10.44), dirección B «Mesa de trabajo clara»:
 azul noche `#0f2233` en cabecera y franja, cian como acción principal,
 fondo claro cálido, tarjetas de radio amplio y tema oscuro con la
@@ -161,7 +181,7 @@ foco de teclado siempre visible, estados con palabras, R en espera en
 ámbar con salida, respeto a reducir movimiento, sin desplazamiento
 horizontal de página al ampliar y jerga traducida («tu conjunto de
 pasos», «copia fija de hoy»). Las pantallas se rehacen por entregas:
-Proyectos en la 0.10.45.
+Proyectos en la 0.10.45 y Llegada en la 0.10.46.
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).

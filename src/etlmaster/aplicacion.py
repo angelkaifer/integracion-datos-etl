@@ -1040,6 +1040,9 @@ class Servicio:
             "huella_sha256": fuente.huella_sha256,
             "columnas": _columnas_a_dicts(fuente.columnas),
             "num_filas": ultima.num_filas if ultima else 0,
+            # Hueco de plantilla aún sin archivo: Llegada lo dice en
+            # llano («Te falta 1 archivo: X») con este dato real.
+            "sin_cargar": ultima is None,
             "aviso": aviso,
             "cargas": [
                 {

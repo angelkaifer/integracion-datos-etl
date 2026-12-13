@@ -112,6 +112,9 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Repetir con archivo nuevo» (0.10.45): botón que dice la
         # acción; al pulsarlo abre el proyecto en Llegada a recargar.
         'mostrarEtapa("llegada");',
+        # «Ir a 3 · Trabajo» del progreso de Llegada (0.10.46): botón
+        # opcional; cargar no redirige.
+        '() => mostrarEtapa("trabajo"));',
         'mostrarEtapa("salida");',
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.
