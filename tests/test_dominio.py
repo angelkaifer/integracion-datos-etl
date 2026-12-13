@@ -259,8 +259,8 @@ def test_catalogo_40_acciones_en_3_grupos():
         "Operaciones",
     ]
     acciones = [a for grupo in menu for a in grupo["acciones"]]
-    assert [len(grupo["acciones"]) for grupo in menu] == [14, 9, 31]
-    assert len(acciones) == 54
+    assert [len(grupo["acciones"]) for grupo in menu] == [14, 9, 32]
+    assert len(acciones) == 55
     for accion in acciones:
         assert accion["descripcion"]
         assert accion["ejemplo"]
@@ -561,7 +561,7 @@ def test_mapear_viajera_a_receptora_con_aviso_de_perdidos():
 
 
 def test_mapear_campo_viajero_inexistente():
-    with pytest.raises(ValueError, match="tabla que viaja"):
+    with pytest.raises(ValueError, match="tabla de origen"):
         ejecutar_accion(
             "mapear",
             {"asignaciones": [{"campo_receptor": "email", "origen": "campo", "valor": "no_esta"}]},

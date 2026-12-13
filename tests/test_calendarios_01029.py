@@ -313,7 +313,7 @@ def test_errores_en_llano():
 
 def test_catalogo_menu_y_estructuras_como_datos():
     menu = catalogo_menu()
-    assert [len(grupo["acciones"]) for grupo in menu] == [14, 9, 31]
+    assert [len(grupo["acciones"]) for grupo in menu] == [14, 9, 32]
     crear = accion_por_id("crear_calendario")
     assert crear["num_entradas"] == 0
     assert "festivos" in crear["sinonimos"]

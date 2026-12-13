@@ -5,6 +5,50 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.53] - 2026-12-13
+
+### Añadido
+
+- **«Eliminar una columna» (punto 3 del testeo 3)**: nuevo paso en
+  Operaciones › Dar forma, junto a «Seleccionar y renombrar
+  columnas» y encontrable con el buscador («eliminar columna»,
+  «borrar una columna», «quitar columna»…). Elimina solo la columna
+  elegida, con aviso en llano y cuentas reconciliadas (columnas de
+  N a N−1 y las mismas filas, buenas más apartadas). Si la columna
+  ya no existe, error en llano con las disponibles y sin cambiar
+  nada; la única columna de una tabla no se puede eliminar.
+
+### Cambiado
+
+- **«Unir dos tablas» elige columnas (punto 5)**: ya no se añaden
+  todas las columnas de la otra tabla sin elección; se marcan las
+  que se añaden a la principal y las no marcadas no salen, con
+  cuentas reconciliadas de columnas (añadidas, no elegidas y
+  comparadas por igualdad) y de filas (principal, otra tabla,
+  parejas y salida correcta más apartadas). Columnas coincidentes:
+  una marcada con el mismo nombre que una de la principal se añade
+  con sufijo («nombre (2)»), anunciado en la propia casilla antes de
+  guardar; la columna de la otra tabla comparada por igualdad no se
+  duplica aunque se marque, porque ya está representada por la
+  columna principal de la condición. Compatibilidad: una unión
+  guardada antes de poder elegir (sin el parámetro nuevo) sigue
+  añadiendo todas como hasta ahora y al editarla vienen marcadas
+  todas para desmarcar; no hace falta migración y ningún proyecto
+  existente cambia de resultado. En modo conciliar no aplica.
+- **«Mapear tabla» vuelca, no reformatea (punto 8)**: antes «Mapear
+  a otra tabla». No cambia el formato de ninguna tabla: vuelca las
+  filas de la tabla de origen (primera entrada) en la de destino
+  (segunda entrada), cuyo formato manda con sus columnas y tipos.
+  Se elige dónde va cada columna de origen y la no especificada se
+  descarta; nada se asigna solo por llamarse igual (fuera la
+  autoasignación por mismo nombre y el lenguaje viajera/receptora).
+  Cuentas reconciliadas en el editor y en el aviso (origen usadas/
+  descartadas, destino desde origen/fijo/vacías, filas correctas más
+  apartadas). Lo que no encaja en el tipo de destino va apartado y
+  no pasa: al conectar a Salida o al ejecutar, el aviso pequeño
+  ofrece Deshacer u Omitir y tras Omitir o cerrarse no queda rastro
+  en la salida, como el resto de rechazos por tipo.
+
 ## [0.10.52] - 2026-12-13
 
 ### Corregido

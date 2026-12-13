@@ -1,6 +1,6 @@
 {
   "nombre": "Uniones de dos tablas y mapear",
-  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, sin aviso porque sí hay coincidencias. Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. Mapear vuelca pedidos en el esquema de la plantilla (su fila solo aporta el esquema): nombre sin asignar queda vacío, canal es fijo y se avisa de que id_pedido se pierde. Actualizado en 0.10.1: al apilar, las apartadas de cada entrada quedan en la salida de error del paso (antes contaban como errores previos) para poder rescatarlas limpiando sobre la junta.",
+  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, con el aviso de cuentas reconciliadas de 0.10.53 y el de unión guardada antes de poder elegir columnas (filas y columnas, las de siempre). Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. Mapear vuelca pedidos en el esquema de la plantilla (su fila solo aporta el esquema): nombre sin asignar queda vacío, canal es fijo y el aviso de cuentas de 0.10.53 dice que id_pedido se descarta por no especificada. Actualizado en 0.10.1: al apilar, las apartadas de cada entrada quedan en la salida de error del paso (antes contaban como errores previos) para poder rescatarlas limpiando sobre la junta.",
   "proyecto_id": "proyecto-red-seguridad",
   "fuentes": {
     "fuente-pedidos": {
@@ -423,7 +423,9 @@
         }
       ],
       "filas_error": [],
-      "avisos": [],
+      "avisos": [
+        "Columnas: 3 de la principal + 2 añadidas de la otra tabla = 5. De las 3 columnas de la otra tabla: 2 añadidas, 0 no elegidas y 1 comparada por igualdad, que no se duplica porque ya está representada por la columna de la principal con la que se comparan. Filas: 3 en la principal y 3 en la otra tabla; 3 parejas; salen 4 filas en total (4 en la salida correcta y 0 apartadas en la de error). Esta unión se guardó antes de poder elegir columnas, así que se añaden todas como hasta ahora; edita el paso y desmarca las que no quieras."
+      ],
       "descartadas": 0,
       "errores_previos": 0
     },
@@ -588,7 +590,7 @@
       ],
       "filas_error": [],
       "avisos": [
-        "Estas columnas de la tabla que viaja no se usan y se perderán: «id_pedido». Si las necesitas, conéctalas antes de seguir."
+        "Vuelco: entran 3 filas de origen y salen con el formato de destino (4 columnas, con los tipos de destino): 3 en la salida correcta y 0 apartadas por no encajar en el tipo de destino, que no pasan a la salida. Columnas de origen: 2 usadas y 1 descartada por no especificadas, de 3. Columnas de destino: 2 desde origen, 1 con valor fijo y 1 vacía, de 4. Se descartan: «id_pedido»."
       ],
       "descartadas": 0,
       "errores_previos": 0

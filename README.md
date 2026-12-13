@@ -133,7 +133,29 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.52)
+## Estado (0.10.53)
+
+Nodos: columna, unión y mapear (0.10.53, puntos 3, 5 y 8 del testeo
+3): nuevo paso «Eliminar una columna» en Operaciones › Dar forma,
+junto a «Seleccionar y renombrar columnas» y encontrable con el
+buscador («eliminar columna», «borrar columna»…), con aviso en llano
+y cuentas reconciliadas (columnas antes/después, filas intactas); si
+la columna no existe, error en llano sin cambiar nada. «Unir dos
+tablas» ya no añade todas las columnas sin elección: marcas qué
+columnas de la otra tabla se añaden a la principal; una marcada con
+el mismo nombre que una de la principal sale con sufijo («nombre
+(2)») anunciado en la propia casilla, y la columna comparada por
+igualdad no se duplica porque ya está representada por la de la
+principal. Las uniones guardadas antes de poder elegir siguen
+añadiendo todas como hasta ahora (vienen marcadas al editarlas), sin
+romper proyectos existentes. «Mapear tabla» (antes «Mapear a otra
+tabla») no cambia el formato de ninguna tabla: vuelca las filas de
+origen en el formato de destino, que manda con sus columnas y tipos,
+descartando las columnas de origen no especificadas y sin asignar
+nada solo por llamarse igual; lo que no encaja en el tipo de destino
+va apartado y no pasa, con el aviso pequeño Deshacer/Omitir al
+conectar a Salida o ejecutar y sin rastro tras Omitir o cerrarse.
+
 
 Lienzo: selección y franja sin hueco (0.10.52, puntos 2, 4, 6, 7 y 9
 del testeo 3): la franja Proyecto/Etapa ya no se despega de la barra

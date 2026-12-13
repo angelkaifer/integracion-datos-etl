@@ -1152,11 +1152,16 @@ dialog .campo input[type=text],dialog .campo input[type=number],dialog .campo se
 dialog .campo textarea{width:100%}
 .lista-casillas{max-height:190px;overflow:auto;border:1px solid var(--linea);
   border-radius:var(--radio-control);padding:.5rem .7rem}
-.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.3rem 0;min-height:44px;font-weight:400}
+.lista-casillas label{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;padding:.3rem 0;min-height:44px;font-weight:400}
 table.asignaciones{width:100%;border-collapse:collapse;font-size:.92rem}
 table.asignaciones th{text-align:left;padding:.35rem .4rem;color:var(--tinta-suave)}
 table.asignaciones td{padding:.3rem .4rem;border-top:1px solid var(--linea)}
 table.asignaciones select,table.asignaciones input{width:100%}
+@media (max-width:560px){
+table.asignaciones thead{display:none}
+table.asignaciones tr{display:block;padding:.55rem 0;border-top:1px solid var(--linea)}
+table.asignaciones td{display:block;border-top:0;padding:.25rem 0}
+}
 .fila-orden{display:flex;gap:.45rem;align-items:center;padding:.3rem 0;
   border-bottom:1px solid var(--linea)}
 .fila-orden input[type=text]{flex:1}
@@ -9164,6 +9169,7 @@ function valorSemillaEditor(parametro, parametros) {
 /* Campos que solo tocan según otro campo: se enseñan solo entonces. */
 const VISIBILIDAD_PARAMETRO = {
   unir_tablas: {
+    columnas_secundaria_a_anadir: ["conciliar", false],
     columna_importe_principal: ["conciliar", true],
     columna_importe_secundaria: ["conciliar", true],
     reparto: ["conciliar", true],
@@ -9332,6 +9338,23 @@ function validarDialogo(nodo, accion, parametros) {
     else if (accion.id === "unir_columnas" && parametro.clave === "columnas" &&
         (!Array.isArray(valor) || valor.length < 2))
       falta = "Marca dos o más columnas para unirlas.";
+    else if (accion.id === "unir_tablas" &&
+        parametro.clave === "columnas_secundaria_a_anadir" &&
+        !parametros.conciliar &&
+        (!Array.isArray(valor) || !valor.length))
+      falta = "Marca qué columnas de la otra tabla se añaden a la " +
+        "principal; no se añaden todas sin elección.";
+    else if (accion.id === "mapear" && parametro.clave === "asignaciones") {
+      const asignaciones = Array.isArray(valor) ? valor : [];
+      const especificadas = asignaciones.filter((a) =>
+        a.origen === "campo" && a.valor ||
+        a.origen === "fijo" && String(a.valor || "").trim());
+      if (!especificadas.length) {
+        falta = "Elige dónde va al menos una columna de origen, o un " +
+          "valor fijo: lo que no especifiques se descarta.";
+        control = document.querySelector("[data-asignacion] select") || control;
+      }
+    }
     else if (accion.id === "generar_esperadas" &&
         parametro.tipo === "columnas" &&
         (!Array.isArray(valor) || !valor.length))
@@ -9777,7 +9800,36 @@ function pintarParametros(nodo, accion) {
     } else if (parametro.tipo === "columnas") {
       const columnas = estado.columnasEntrada[
         puertoDeParametroEditor(parametro)];
-      const elegidas = Array.isArray(valor) ? valor : [];
+      /* Unión guardada antes de poder elegir columnas: vienen marcadas
+         todas, como se añadían, y la persona desmarca lo que no quiera.
+         Un paso nuevo trae la lista vacía y elige desde cero. */
+      const unionGuardadaAntigua = accion.id === "unir_tablas" &&
+        parametro.clave === "columnas_secundaria_a_anadir" &&
+        valor === undefined && columnas;
+      const elegidas = unionGuardadaAntigua
+        ? columnas.map((c) => c.nombre)
+        : Array.isArray(valor) ? valor : [];
+      const principal = estado.columnasEntrada[0] || [];
+      const usadosUnion = new Set(principal.map((c) => c.nombre));
+      const clavesIgualdadUnion = new Set(
+        (Array.isArray(parametros.claves) && parametros.claves.length
+          ? parametros.claves.filter((c) => !c.operador || c.operador === "igual")
+              .map((c) => c.secundaria)
+          : [parametros.clave_secundaria]).filter(Boolean));
+      const notaUnion = (c) => {
+        if (accion.id !== "unir_tablas" ||
+            parametro.clave !== "columnas_secundaria_a_anadir") return "";
+        if (clavesIgualdadUnion.has(c.nombre))
+          return ' <span class="suave">(clave de igualdad: no se ' +
+            "duplica, ya está representada por la de la principal)</span>";
+        if (!usadosUnion.has(c.nombre)) return "";
+        let contador = 2;
+        while (usadosUnion.has(c.nombre + " (" + contador + ")")) contador++;
+        const salida = c.nombre + " (" + contador + ")";
+        usadosUnion.add(salida);
+        return ' <span class="suave">(ya existe en la principal: se ' +
+          "añadirá como «" + escapar(salida) + "»)</span>";
+      };
       control = columnas
         ? '<div class="lista-casillas" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columnas">' + columnas.filter((c) =>
@@ -9785,7 +9837,12 @@ function pintarParametros(nodo, accion) {
             elegidas.includes(c.nombre)).map((c) =>
             '<label><input type="checkbox" value="' + escapar(c.nombre) + '"' +
             (elegidas.includes(c.nombre) ? " checked" : "") + "> " + escapar(c.nombre) +
-            ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) + ")</span></label>").join("") + "</div>"
+            ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) + ")</span>" +
+            notaUnion(c) + "</label>").join("") + "</div>" +
+          (unionGuardadaAntigua
+            ? '<p class="ayuda">Esta unión se guardó antes de poder ' +
+              "elegir columnas: vienen marcadas todas, como se añadían " +
+              "hasta ahora. Desmarca las que no quieras añadir.</p>" : "")
         : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
           '" data-tipo="columnas-texto" value="' + escapar(elegidas.join(", ")) +
           '" placeholder="Columnas separadas por comas">';
@@ -9982,58 +10039,84 @@ function leerMedidas() {
   }));
 }
 
-/* Editor especial: mapear (viajera puerto 0 → receptora puerto 1) */
+/* Editor especial: mapear tabla (origen puerto 0 → destino puerto 1).
+   No cambia el formato de ninguna tabla: vuelca las filas de origen en
+   el formato de destino, que manda con sus columnas y tipos. Nada se
+   asigna solo por llamarse igual: la persona elige dónde va cada
+   columna y la no especificada se descarta. */
 function pintarEditorMapear(nodo) {
   const zona = $("nodo-parametros");
-  const viajeras = estado.columnasEntrada[0];
-  const receptoras = estado.columnasEntrada[1];
-  if (!viajeras || !receptoras) {
-    zona.innerHTML = '<div class="aviso-caja">Conecta primero las dos entradas: ' +
-      "la tabla viajera (tus filas) y la tabla receptora (la forma que quieres). " +
-      "Después podrás asignar cada campo.</div>";
+  const origen = estado.columnasEntrada[0];
+  const destino = estado.columnasEntrada[1];
+  if (!origen || !destino) {
+    zona.innerHTML = '<div class="aviso-caja">Conecta primero las dos ' +
+      "entradas: la tabla de origen (sus filas son las que se vuelcan) " +
+      "y la tabla de destino (su formato manda y no cambia). Después " +
+      "podrás elegir dónde va cada columna.</div>";
     return;
   }
   const guardadas = Array.isArray(nodo.parametros.asignaciones)
     ? nodo.parametros.asignaciones : [];
-  zona.innerHTML = "<p>La salida tendrá la forma de la tabla receptora y las filas " +
-    "de la viajera. Di de dónde sale cada campo:</p>" +
-    '<table class="asignaciones"><thead><tr><th>Campo receptor</th><th>Sale de</th>' +
-    "<th>Valor</th></tr></thead><tbody>" +
-    receptoras.map((receptora) => {
-      const asignacion = guardadas.find((a) => a.campo_receptor === receptora.nombre) ||
-        (viajeras.some((v) => v.nombre === receptora.nombre)
-          ? { origen: "campo", valor: receptora.nombre } : { origen: "vacio", valor: "" });
-      return '<tr data-asignacion="' + escapar(receptora.nombre) + '"><td><strong>' +
-        escapar(receptora.nombre) + '</strong> <span class="suave">(' +
-        escapar(nombreTipo(receptora.tipo)) + ')</span></td>' +
+  zona.innerHTML = "<p><strong>No cambia el formato de ninguna tabla.</strong> " +
+    "Vuelca las filas de la tabla de origen en la de destino, cuyo " +
+    "formato manda con sus columnas y sus tipos. Elige dónde va cada " +
+    "columna de origen; la que no especifiques se descarta y no sale. " +
+    "Nada se asigna solo por llamarse igual. Las filas que no encajen " +
+    "en el tipo de destino no pasan: al conectar a Salida o al ejecutar " +
+    "verás el aviso pequeño con Deshacer u Omitir, y tras Omitir o " +
+    "cerrarse no queda rastro de ellas en la salida.</p>" +
+    '<table class="asignaciones"><thead><tr><th>Columna de destino ' +
+    "(formato que manda)</th><th>Sale de</th><th>Valor</th></tr></thead><tbody>" +
+    destino.map((columnaDestino) => {
+      const asignacion = guardadas.find(
+        (a) => a.campo_receptor === columnaDestino.nombre) ||
+        { origen: "vacio", valor: "" };
+      return '<tr data-asignacion="' + escapar(columnaDestino.nombre) +
+        '"><td><strong>' + escapar(columnaDestino.nombre) +
+        '</strong> <span class="suave">(' +
+        escapar(nombreTipo(columnaDestino.tipo)) + ')</span></td>' +
         '<td><select data-asig-origen aria-label="De dónde sale ' +
-        escapar(receptora.nombre) + '">' +
-        [["campo", "Un campo viajero"], ["fijo", "Un valor fijo"], ["vacio", "Vacío"]]
+        escapar(columnaDestino.nombre) + '">' +
+        [["vacio", "Vacío (no se rellena)"],
+         ["campo", "Una columna de origen"],
+         ["fijo", "Un valor fijo"]]
           .map(([v, etiqueta]) => '<option value="' + v + '"' +
             (asignacion.origen === v ? " selected" : "") + ">" + etiqueta + "</option>")
           .join("") + "</select></td>" +
-        '<td><select data-asig-campo aria-label="Campo viajero para ' +
-        escapar(receptora.nombre) + '">' +
-        opcionesColumna(viajeras, asignacion.origen === "campo" ? asignacion.valor : "", false) +
+        '<td><select data-asig-campo aria-label="Columna de origen para ' +
+        escapar(columnaDestino.nombre) + '">' +
+        opcionesColumna(origen, asignacion.origen === "campo" ? asignacion.valor : "", false) +
         '</select><input type="text" data-asig-fijo aria-label="Valor fijo para ' +
-        escapar(receptora.nombre) + '" value="' +
+        escapar(columnaDestino.nombre) + '" value="' +
         escapar(asignacion.origen === "fijo" ? asignacion.valor : "") +
         '" placeholder="Valor fijo para todas las filas"></td></tr>';
-    }).join("") + '</tbody></table><div id="aviso-mapear"></div>';
+    }).join("") + '</tbody></table><div id="aviso-mapear" role="status"></div>';
   const actualizar = () => {
     zona.querySelectorAll("[data-asignacion]").forEach((fila) => {
-      const origen = fila.querySelector("[data-asig-origen]").value;
+      const deDonde = fila.querySelector("[data-asig-origen]").value;
       fila.querySelector("[data-asig-campo]").style.display =
-        origen === "campo" ? "" : "none";
+        deDonde === "campo" ? "" : "none";
       fila.querySelector("[data-asig-fijo]").style.display =
-        origen === "fijo" ? "" : "none";
+        deDonde === "fijo" ? "" : "none";
     });
-    const usados = leerAsignaciones().filter((a) => a.origen === "campo")
-      .map((a) => a.valor);
-    const perdidos = viajeras.map((v) => v.nombre).filter((n) => !usados.includes(n));
-    $("aviso-mapear").innerHTML = perdidos.length
-      ? '<div class="aviso-caja">Estos campos viajeros no se usan y se perderán: ' +
-        perdidos.map((n) => "«" + escapar(n) + "»").join(", ") + ".</div>" : "";
+    const asignaciones = leerAsignaciones();
+    const usadas = [...new Set(asignaciones
+      .filter((a) => a.origen === "campo" && a.valor).map((a) => a.valor))];
+    const descartadas = origen.map((c) => c.nombre)
+      .filter((n) => !usadas.includes(n));
+    const desdeOrigen = asignaciones.filter((a) => a.origen === "campo").length;
+    const conFijo = asignaciones.filter((a) => a.origen === "fijo").length;
+    const vacias = destino.length - desdeOrigen - conFijo;
+    $("aviso-mapear").innerHTML = '<div class="aviso-caja">Cuentas: ' +
+      "columnas de origen " + usadas.length + " usadas y " +
+      descartadas.length + " descartadas por no especificadas, de " +
+      origen.length + "; columnas de destino " + desdeOrigen +
+      " desde origen, " + conFijo + " con valor fijo y " + vacias +
+      " vacías, de " + destino.length + "." +
+      (descartadas.length
+        ? " Se descartan: " +
+          descartadas.map((n) => "«" + escapar(n) + "»").join(", ") + "."
+        : "") + "</div>";
   };
   zona.querySelectorAll("select,input").forEach((control) =>
     control.addEventListener("change", actualizar));

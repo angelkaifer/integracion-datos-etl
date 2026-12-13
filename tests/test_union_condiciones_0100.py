@@ -82,9 +82,11 @@ def test_inmobiliaria_cartera_demanda_exacta_con_bordes():
     # La zona unida por igualdad no se duplica; el presupuesto sí se trae.
     assert resultado.tabla.nombres().count("zona") == 1
     assert "presupuesto_max" in resultado.tabla.nombres()
-    assert resultado.avisos == (
+    assert resultado.avisos[0].startswith("Columnas: ")
+    assert "se guardó antes de poder elegir columnas" in resultado.avisos[0]
+    assert resultado.avisos[1] == (
         "2 parejas cumplen las condiciones; 3 filas de la principal y "
-        "2 filas de la otra tabla quedan sin pareja.",
+        "2 filas de la otra tabla quedan sin pareja."
     )
 
 

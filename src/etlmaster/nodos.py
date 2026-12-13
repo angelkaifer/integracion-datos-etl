@@ -821,7 +821,8 @@ _CATALOGO: tuple[dict, ...] = (
         "Unir tablas",
         "Unir dos tablas",
         "Junta dos tablas por una o varias condiciones entre columnas: "
-        "a cada fila de la principal le añade los datos de la secundaria "
+        "a cada fila de la principal le añade solo las columnas de la "
+        "otra tabla que marques (no todas sin elección) de las filas "
         "que cumplan todas las condiciones, por ejemplo que la zona sea "
         "igual, el precio sea menor o igual que el presupuesto y las "
         "habitaciones sean mayor o igual que las pedidas. Cada pareja "
@@ -857,6 +858,20 @@ _CATALOGO: tuple[dict, ...] = (
             ),
             _parametro("clave_principal", "Clave en la tabla principal", "columna"),
             _parametro("clave_secundaria", "Clave en la otra tabla", "columna"),
+            _parametro(
+                "columnas_secundaria_a_anadir",
+                "Columnas de la otra tabla que se añaden a la principal",
+                "columnas",
+                opcional=True,
+                ayuda="Marca solo las que quieres añadir; las que no "
+                "marques no salen. Si una marcada se llama igual que una "
+                "de la principal, se añade con sufijo, por ejemplo "
+                "«nombre (2)», para no pisarla. La columna de la otra "
+                "tabla que compares por igualdad no se duplica aunque "
+                "la marques: ya está representada por la columna de la "
+                "principal con la que se compara. En modo conciliar no "
+                "aplica: conciliar trae sus columnas como siempre.",
+            ),
             _parametro(
                 "modo",
                 "Qué filas se quedan",
@@ -1306,20 +1321,29 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "mapear",
         "Unir tablas",
-        "Mapear a otra tabla",
-        "Vuelca las filas de tus datos en el formato de otra tabla, "
-        "columna a columna: por cada columna del formato destino, de qué "
-        "columna de tus datos sale, un valor fijo o vacío.",
-        "Pedidos nuevos con las columnas de la tabla de pedidos de siempre.",
+        "Mapear tabla",
+        "No cambia el formato de ninguna tabla: vuelca las filas de la "
+        "tabla de origen (primera entrada) en la tabla de destino "
+        "(segunda entrada), cuyo formato manda con sus columnas y sus "
+        "tipos. Eliges dónde va cada columna de origen; la que no "
+        "especifiques se descarta y no sale. Una columna de destino "
+        "puede salir de una de origen, de un valor fijo o quedar vacía. "
+        "Las filas cuyo valor no encaje en el tipo de destino no pasan: "
+        "van apartadas y, al conectar a Salida o al ejecutar, el aviso "
+        "pequeño ofrece Deshacer u Omitir; tras Omitir o cerrarse el "
+        "aviso no queda rastro de ellas en la salida.",
+        "Pedidos nuevos volcados en la tabla de pedidos de siempre, "
+        "descartando las columnas que no se especifican.",
         "→",
         2,
         [
             _parametro(
                 "asignaciones",
-                "Asignaciones columna a columna",
+                "Dónde va cada columna",
                 "asignaciones",
-                ayuda="Por cada columna del formato destino: una columna de "
-                "tus datos, un valor fijo o vacío.",
+                ayuda="Por cada columna de destino: de qué columna de "
+                "origen sale, un valor fijo o vacío. Las columnas de "
+                "origen que no especifiques se descartan.",
             )
         ],
     ),
@@ -1728,7 +1752,7 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
-    # --- Operaciones: Dar forma (6) ---
+    # --- Operaciones: Dar forma (7) ---
     _accion(
         "seleccionar_renombrar",
         "Operaciones",
@@ -1738,6 +1762,28 @@ _CATALOGO: tuple[dict, ...] = (
         "☑",
         1,
         [_parametro("columnas", "Columnas que se quedan", "seleccion_columnas")],
+    ),
+    _accion(
+        "eliminar_columna",
+        "Operaciones",
+        "Eliminar una columna",
+        "Elimina una sola columna de la tabla, la que elijas. Las demás "
+        "columnas y todas las filas se quedan igual: no se quita "
+        "ninguna fila por eliminar la columna. Si la columna elegida "
+        "ya no existe, el paso da un error en llano y no cambia nada. "
+        "Para quitar varias de una vez o renombrar, «Seleccionar y "
+        "renombrar columnas».",
+        "Eliminar la columna «telefono» y quedarse con el resto tal cual.",
+        "⌫",
+        1,
+        [
+            _parametro(
+                "columna",
+                "Columna que se elimina",
+                "columna",
+                ayuda="Solo esa columna desaparece; las filas no se tocan.",
+            )
+        ],
     ),
     _accion(
         "ordenar",
@@ -3262,6 +3308,7 @@ _SUBGRUPOS: dict[str, str] = {
     "invertir": "Crear columnas",
     "columna_por_ejemplos": "Crear columnas",
     "seleccionar_renombrar": "Dar forma",
+    "eliminar_columna": "Dar forma",
     "ordenar": "Dar forma",
     "columnas_a_filas": "Dar forma",
     "filas_a_columnas": "Dar forma",
@@ -3385,6 +3432,8 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "rangos",
         "presupuesto",
         "cartera demanda",
+        "elegir columnas de la otra tabla",
+        "columnas que se añaden",
     ),
     "buscar_en_otra": ("buscarv", "vlookup", "buscarx", "traer", "buscar", "unir"),
     "buscar_parecidos": (
@@ -3437,7 +3486,17 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "apilar tablas",
         "apilar varias tablas",
     ),
-    "mapear": ("encajar", "adaptar esquema", "viajera", "receptora", "formato destino"),
+    "mapear": (
+        "mapear tabla",
+        "volcar filas",
+        "volcar en otra tabla",
+        "encajar",
+        "adaptar esquema",
+        "viajera",
+        "receptora",
+        "formato destino",
+        "descartar columnas no especificadas",
+    ),
     "calculadora": ("iva", "calcular", "formula", "porcentaje", "sumar columnas", "abs", "signo"),
     "columna_segun_condicion": (
         "si",
@@ -3474,7 +3533,22 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     ),
     "redondear": ("decimales", "redondeo"),
     "numerar_filas": ("numerar", "numero de fila", "identificador", "clave", "id", "añadir id"),
-    "seleccionar_renombrar": ("renombrar", "elegir columnas", "quitar columnas", "reordenar"),
+    "seleccionar_renombrar": (
+        "renombrar",
+        "elegir columnas",
+        "quedarse con columnas",
+        "reordenar",
+    ),
+    "eliminar_columna": (
+        "eliminar una columna",
+        "eliminar columna",
+        "borrar una columna",
+        "borrar columna",
+        "quitar una columna",
+        "quitar columna",
+        "suprimir columna",
+        "drop column",
+    ),
     "ordenar": ("clasificar", "de mayor a menor", "de menor a mayor", "orden"),
     "columnas_a_filas": ("despivotar", "unpivot", "meses a filas", "columnas a filas"),
     "filas_a_columnas": ("pivotar", "tabla dinamica", "pivot", "filas a columnas"),
@@ -3950,6 +4024,23 @@ def particionar(
         )
     return ResultadoAccion(
         tabla.con_filas(buenas), tuple(errores), tuple(avisos_finales), descartadas
+    )
+
+
+def _con_aviso_cuentas(resultado: ResultadoAccion, aviso: str) -> ResultadoAccion:
+    """Antepone el aviso de cuentas y retira el genérico de partición.
+
+    El aviso de cuentas ya dice cuántas filas van apartadas y por qué;
+    el genérico de ``particionar`` repetiría la misma cifra.
+    """
+    avisos = list(resultado.avisos)
+    if resultado.filas_error and avisos and "salida de error porque" in avisos[-1]:
+        avisos.pop()
+    return ResultadoAccion(
+        resultado.tabla,
+        resultado.filas_error,
+        (aviso, *avisos),
+        resultado.descartadas,
     )
 
 
@@ -4927,10 +5018,15 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
 
     Cada condición compara una columna principal con una secundaria
     (igual, distinto, menor/mayor o igual, contiene); deben cumplirse
-    todas y cada pareja que cumple crea una fila con las columnas de
-    las dos tablas. Las columnas secundarias unidas por igualdad no se
-    duplican; las de rango sí se traen (el presupuesto importa). Los
-    valores vacíos nunca emparejan.
+    todas y cada pareja que cumple crea una fila. De la otra tabla
+    solo se añaden las columnas marcadas en
+    ``columnas_secundaria_a_anadir``; sin ese parámetro (unión guardada
+    antes de poder elegir) se añaden todas como hasta ahora, para no
+    romper proyectos existentes. Las columnas de la otra tabla
+    comparadas por igualdad no se duplican aunque se marquen: ya están
+    representadas por la columna principal de la condición. Una
+    marcada con el mismo nombre que una de la principal se añade con
+    sufijo («nombre (2)»). Los valores vacíos nunca emparejan.
     """
     principal, secundaria = entradas[0], entradas[1]
     if (
@@ -4948,14 +5044,27 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             "coinciden o solo las que no coinciden en un lado."
         )
     claves_igualdad_s = {c["secundaria"].nombre for c in condiciones if c["operador"] == "igual"}
+    elegidas_crudas = parametros.get("columnas_secundaria_a_anadir")
+    union_guardada_antigua = elegidas_crudas is None
+    if union_guardada_antigua:
+        # Compatibilidad: la unión se guardó cuando se añadían todas.
+        elegidas = [columna.nombre for columna in secundaria.columnas]
+    else:
+        elegidas = _lista_columnas(
+            secundaria, elegidas_crudas, "columnas de la otra tabla que se añaden"
+        )
+    elegidas_set = set(elegidas)
     usados = set(principal.nombres())
     traidas: list[tuple[Columna, str]] = []  # (columna secundaria, nombre salida)
+    renombradas: list[tuple[str, str]] = []
     for columna in secundaria.columnas:
-        if columna.nombre in claves_igualdad_s:
+        if columna.nombre in claves_igualdad_s or columna.nombre not in elegidas_set:
             continue
         nombre_salida = _nombre_libre(columna.nombre, usados)
         usados.add(nombre_salida)
         traidas.append((columna, nombre_salida))
+        if nombre_salida != columna.nombre:
+            renombradas.append((columna.nombre, nombre_salida))
     columnas = principal.columnas + tuple(
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
@@ -5026,7 +5135,54 @@ def _unir_tablas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             f"{sin_secundaria} {'fila' if sin_secundaria == 1 else 'filas'} "
             "de la otra tabla quedan sin pareja."
         )
-    return particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+    resultado = particionar(Tabla(columnas, filas), avisos=tuple(avisos))
+    no_elegidas = [
+        columna.nombre
+        for columna in secundaria.columnas
+        if columna.nombre not in elegidas_set and columna.nombre not in claves_igualdad_s
+    ]
+    palabra_anadidas = "añadida" if len(traidas) == 1 else "añadidas"
+    palabra_elegidas = "elegida" if len(no_elegidas) == 1 else "elegidas"
+    palabra_comparadas = "comparada" if len(claves_igualdad_s) == 1 else "comparadas"
+    frase_no_duplica = (
+        "que no se duplica porque ya está representada"
+        if len(claves_igualdad_s) == 1
+        else "que no se duplican porque ya están representadas"
+    )
+    cuentas = (
+        f"Columnas: {len(principal.columnas)} de la principal + "
+        f"{len(traidas)} {palabra_anadidas} de la otra tabla = {len(columnas)}. "
+        f"De las {len(secundaria.columnas)} columnas de la otra tabla: "
+        f"{len(traidas)} {palabra_anadidas}, {len(no_elegidas)} no "
+        f"{palabra_elegidas} y {len(claves_igualdad_s)} "
+        f"{palabra_comparadas} por igualdad, {frase_no_duplica} "
+        "por la columna de la "
+        "principal con la que se comparan. "
+        f"Filas: {len(principal.filas)} en la principal y "
+        f"{len(filas_secundaria)} en la otra tabla; "
+        + (
+            f"{coincidencias} de la principal "
+            f"{'tiene' if coincidencias == 1 else 'tienen'} pareja; salen "
+            if modo == "solo_sin_coincidencia_principal"
+            else f"{total_parejas} {'pareja' if total_parejas == 1 else 'parejas'}; salen "
+        )
+        + f"{len(filas)} {'fila' if len(filas) == 1 else 'filas'} en total "
+        f"({len(resultado.tabla.filas)} en la salida correcta y "
+        f"{len(resultado.filas_error)} apartadas en la de error)."
+    )
+    if no_elegidas:
+        lista = ", ".join(f"«{nombre}»" for nombre in no_elegidas)
+        cuentas += f" No se añaden por no estar elegidas: {lista}."
+    if renombradas:
+        lista = ", ".join(f"«{antes}» sale como «{despues}»" for antes, despues in renombradas)
+        cuentas += f" Mismo nombre que en la principal, con sufijo para no pisarla: {lista}."
+    if union_guardada_antigua:
+        cuentas += (
+            " Esta unión se guardó antes de poder elegir columnas, así "
+            "que se añaden todas como hasta ahora; edita el paso y "
+            "desmarca las que no quieras."
+        )
+    return _con_aviso_cuentas(resultado, cuentas)
 
 
 def _filas_sin_pareja(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -6381,40 +6537,57 @@ def _buscar_parecidos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
 
 
 def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    viajera, receptora = entradas
+    """«Mapear tabla»: vuelca las filas de origen en el formato destino.
+
+    No cambia el formato de ninguna tabla: la salida tiene las
+    columnas y los tipos de la tabla de destino (segunda entrada) y
+    las filas de la de origen (primera entrada). Cada columna de
+    destino sale de una de origen, de un valor fijo o queda vacía;
+    las columnas de origen no especificadas se descartan y no salen.
+    El tipo de destino manda: una fila cuyo valor no encaje en el tipo
+    de su columna de destino va apartada a la salida de error, como
+    en el resto de pasos, y no pasa a la salida.
+    """
+    origen, destino = entradas
     asignaciones = parametros.get("asignaciones") or []
     if not isinstance(asignaciones, list | tuple):
-        raise ValueError("Revisa la correspondencia de columnas y vuelve a guardarla.")
-    por_receptor: dict[str, dict] = {}
-    usados_viajeros: set[str] = set()
+        raise ValueError("Revisa dónde va cada columna y vuelve a guardarlo.")
+    por_destino: dict[str, dict] = {}
+    usados_origen: set[str] = set()
     for asignacion in asignaciones:
         if not isinstance(asignacion, dict):
-            raise ValueError("Revisa la correspondencia de columnas y vuelve a guardarla.")
-        receptor = asignacion.get("campo_receptor")
-        if not isinstance(receptor, str) or receptora.columna(receptor) is None:
+            raise ValueError("Revisa dónde va cada columna y vuelve a guardarlo.")
+        campo_destino = asignacion.get("campo_receptor")
+        if not isinstance(campo_destino, str) or destino.columna(campo_destino) is None:
             raise ValueError(
-                f"La columna «{receptor}» ya no está en la tabla que recibe. Elige otra."
+                f"La columna «{campo_destino}» ya no está en la tabla de destino. "
+                "Elige otra; no se ha volcado nada."
             )
-        if receptor in por_receptor:
-            raise ValueError(f"La columna «{receptor}» está rellena dos veces. Deja una sola.")
-        origen = asignacion.get("origen", "vacio")
-        if origen not in ("campo", "fijo", "vacio"):
+        if campo_destino in por_destino:
             raise ValueError(
-                f"Elige de dónde sale «{receptor}»: de una columna, un valor fijo o vacío."
+                f"La columna de destino «{campo_destino}» está rellena dos veces. "
+                "Deja una sola; no se ha volcado nada."
             )
-        if origen == "campo":
-            campo_viajero = asignacion.get("valor")
-            if not isinstance(campo_viajero, str) or viajera.columna(campo_viajero) is None:
+        de_donde = asignacion.get("origen", "vacio")
+        if de_donde not in ("campo", "fijo", "vacio"):
+            raise ValueError(
+                f"Elige de dónde sale «{campo_destino}»: de una columna de "
+                "origen, un valor fijo o vacío."
+            )
+        if de_donde == "campo":
+            campo_origen = asignacion.get("valor")
+            if not isinstance(campo_origen, str) or origen.columna(campo_origen) is None:
                 raise ValueError(
-                    f"La columna «{campo_viajero}» ya no está en la tabla que viaja. Elige otra."
+                    f"La columna «{campo_origen}» ya no está en la tabla de origen. "
+                    "Elige otra; no se ha volcado nada."
                 )
-            usados_viajeros.add(campo_viajero)
-        por_receptor[receptor] = asignacion
+            usados_origen.add(campo_origen)
+        por_destino[campo_destino] = asignacion
     filas: list[dict] = []
-    for fila in viajera.filas:
+    for fila in origen.filas:
         nueva: dict = {}
-        for columna in receptora.columnas:
-            asignacion = por_receptor.get(columna.nombre)
+        for columna in destino.columnas:
+            asignacion = por_destino.get(columna.nombre)
             if asignacion is None or asignacion.get("origen", "vacio") == "vacio":
                 nueva[columna.nombre] = None
             elif asignacion["origen"] == "campo":
@@ -6422,15 +6595,63 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             else:
                 nueva[columna.nombre] = asignacion.get("valor")
         filas.append(nueva)
-    perdidos = [n for n in viajera.nombres() if n not in usados_viajeros]
-    avisos: tuple[str, ...] = ()
-    if perdidos:
-        lista = ", ".join(f"«{nombre}»" for nombre in perdidos)
-        avisos = (
-            f"Estas columnas de la tabla que viaja no se usan y se perderán: {lista}. "
-            "Si las necesitas, conéctalas antes de seguir.",
+    resultado = particionar(Tabla(destino.columnas, filas))
+    descartadas = [n for n in origen.nombres() if n not in usados_origen]
+    desde_origen = sum(1 for a in por_destino.values() if a.get("origen", "vacio") == "campo")
+    con_fijo = sum(1 for a in por_destino.values() if a.get("origen") == "fijo")
+    vacias = len(destino.columnas) - desde_origen - con_fijo
+    palabra_apartadas = "apartada" if len(resultado.filas_error) == 1 else "apartadas"
+    palabra_usadas = "usada" if len(usados_origen) == 1 else "usadas"
+    palabra_descartadas = "descartada" if len(descartadas) == 1 else "descartadas"
+    palabra_vacias = "vacía" if vacias == 1 else "vacías"
+    cuentas = (
+        f"Vuelco: entran {len(origen.filas)} "
+        f"{'fila' if len(origen.filas) == 1 else 'filas'} de origen y salen "
+        f"con el formato de destino ({len(destino.columnas)} columnas, con "
+        f"los tipos de destino): {len(resultado.tabla.filas)} en la salida "
+        f"correcta y {len(resultado.filas_error)} {palabra_apartadas} por no encajar "
+        "en el tipo de destino, que no pasan a la salida. "
+        f"Columnas de origen: {len(usados_origen)} {palabra_usadas} y "
+        f"{len(descartadas)} {palabra_descartadas} por no especificadas, de "
+        f"{len(origen.columnas)}. Columnas de destino: {desde_origen} desde "
+        f"origen, {con_fijo} con valor fijo y {vacias} {palabra_vacias}, de "
+        f"{len(destino.columnas)}."
+    )
+    if descartadas:
+        lista = ", ".join(f"«{nombre}»" for nombre in descartadas)
+        cuentas += f" Se descartan: {lista}."
+    return _con_aviso_cuentas(resultado, cuentas)
+
+
+def _eliminar_columna(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Eliminar una columna»: quita solo esa columna, filas intactas.
+
+    Si la columna no existe, error en llano antes de tocar nada. La
+    única columna de una tabla no se puede eliminar: la tabla se
+    quedaría sin columnas.
+    """
+    tabla = entradas[0]
+    columna = _columna_existente(tabla, parametros.get("columna"), "columna que se elimina")
+    if len(tabla.columnas) == 1:
+        raise ValueError(
+            f"«{columna.nombre}» es la única columna de la tabla: si la "
+            "eliminas, la tabla se queda sin columnas. No se ha cambiado nada."
         )
-    return particionar(Tabla(receptora.columnas, filas), avisos=avisos)
+    columnas = tuple(c for c in tabla.columnas if c.nombre != columna.nombre)
+    filas = [
+        {nombre: fila.get(nombre) for nombre in (c.nombre for c in columnas)}
+        for fila in tabla.filas
+    ]
+    resultado = particionar(Tabla(columnas, filas))
+    cuentas = (
+        f"Se ha eliminado la columna «{columna.nombre}». Columnas: de "
+        f"{len(tabla.columnas)} a {len(columnas)}. Filas: {len(tabla.filas)} "
+        f"entraron y {len(tabla.filas)} salen en total "
+        f"({len(resultado.tabla.filas)} en la salida correcta y "
+        f"{len(resultado.filas_error)} apartadas en la de error); eliminar "
+        "la columna no quita ninguna fila."
+    )
+    return _con_aviso_cuentas(resultado, cuentas)
 
 
 def _seleccionar_renombrar(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
@@ -12921,6 +13142,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "valor_vigente_fecha": _valor_vigente_fecha,
     "mapear": _mapear,
     "seleccionar_renombrar": _seleccionar_renombrar,
+    "eliminar_columna": _eliminar_columna,
     "calculadora": _calculadora,
     "agrupar_resumir": _agrupar_resumir,
     "ordenar": _ordenar,
