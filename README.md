@@ -134,9 +134,13 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.65)
+## Estado (0.10.66)
 
-Cierre del testeo 5 (0.10.65, puntos 15 y 19): en «6 · Programar»
+Semilla Firebird corregida (0.10.66): el comando de siembra usa
+la ruta completa `/usr/local/firebird/bin/isql`, porque en la
+imagen `jacobalberty/firebird:3.0` no existe `isql-fb` y ese
+directorio no está en el PATH del contenedor. Cierre del testeo 5
+(0.10.65, puntos 15 y 19): en «6 · Programar»
 el título del campo es «Hora» a secas y el subtexto de debajo
 explica que es la hora del sistema de este equipo con su zona
 detectada (por ejemplo Europe/Madrid); la semántica de hora del

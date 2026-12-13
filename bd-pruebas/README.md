@@ -65,8 +65,10 @@ docker compose -f docker-compose.yml -f docker-compose.bd.yml exec sqlserver /op
 # Oracle (espera 2-3 minutos a que arranque; la semilla va como SYSDBA)
 docker compose -f docker-compose.yml -f docker-compose.bd.yml exec oracle sqlplus -S sys/demo1234@//localhost:1521/XE as sysdba @/semilla/semilla-oracle.sql
 
-# Firebird
-docker compose -f docker-compose.yml -f docker-compose.bd.yml exec firebird isql-fb -user sysdba -password masterkey localhost:/firebird/data/demo.fdb -i /semilla/semilla-firebird.sql
+# Firebird (ruta completa: en la imagen jacobalberty/firebird:3.0
+# el cliente se llama isql, vive en /usr/local/firebird/bin y ese
+# directorio no está en el PATH del contenedor; no existe isql-fb)
+docker compose -f docker-compose.yml -f docker-compose.bd.yml exec firebird /usr/local/firebird/bin/isql -user sysdba -password masterkey localhost:/firebird/data/demo.fdb -i /semilla/semilla-firebird.sql
 
 # Db2 (espera varios minutos a que arranque)
 docker compose -f docker-compose.yml -f docker-compose.bd.yml exec db2 su - db2inst1 -c "db2 -tvf /semilla/semilla-db2.sql"

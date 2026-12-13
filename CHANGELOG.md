@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.66] - 2026-12-13
+
+### Corregido
+
+- **Semilla Firebird con la ruta real de isql**: el comando
+  documentado usaba `isql-fb`, que no existe en la imagen
+  `jacobalberty/firebird:3.0` y fallaba en el PC de Angel. El
+  cliente se llama `isql` y vive en `/usr/local/firebird/bin`,
+  fuera del PATH del contenedor; el comando de
+  `bd-pruebas/README.md` y de la propia semilla lleva ahora la
+  ruta completa `/usr/local/firebird/bin/isql`. Verificado
+  sembrando contra el servidor de la imagen: `clientes` con
+  3 filas y `clientes_destino` vacía.
+
 ## [0.10.65] - 2026-12-13
 
 ### Cambiado

@@ -1,7 +1,7 @@
 -- Semilla de pruebas para Firebird (isql).
 -- Se aplica como SYSDBA (el dueño de la base): solo el dueño puede
 -- crear tablas. Después se le da permiso al usuario demo.
--- docker compose -f docker-compose.yml -f docker-compose.bd.yml exec firebird isql-fb -user sysdba -password masterkey localhost:/firebird/data/demo.fdb -i /semilla/semilla-firebird.sql
+-- docker compose -f docker-compose.yml -f docker-compose.bd.yml exec firebird /usr/local/firebird/bin/isql -user sysdba -password masterkey localhost:/firebird/data/demo.fdb -i /semilla/semilla-firebird.sql
 CREATE TABLE clientes (
   id INTEGER NOT NULL PRIMARY KEY,
   nombre VARCHAR(100) NOT NULL,
