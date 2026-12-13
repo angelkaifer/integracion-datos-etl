@@ -89,7 +89,8 @@ class InformeEntrada(BaseModel):
 class ProgramacionEntrada(BaseModel):
     """Cuerpo de creación o edición de una programación (0.10.55).
 
-    La hora viaja como «HH:MM» de pared en Europe/Madrid, tal cual la
+    La hora viaja como «HH:MM» de pared en hora del sistema del
+    equipo donde corre ETLMaster (0.10.62), tal cual la
     eligió la persona; el servicio la valida en llano.
     """
 

@@ -1,7 +1,9 @@
 """Programar en pestaña aparte tras Informes (0.10.55, punto 13).
 
 «Programar irá en una pestaña aparte después de informes de datos»:
-«6 · Programar» con horario en lenguaje llano en hora de Madrid,
+«6 · Programar» con horario en lenguaje llano en hora del
+sistema (0.10.62; aquí el equipo se simula en Europe/Madrid, como
+el de Angel, y la zona distinta se prueba en el test de 0.10.62),
 activar/pausar, próxima vez visible, historial con resultado y
 errores en llano y «Ejecutar ahora» para probar. Solo con la
 aplicación en marcha, declarado en la propia pestaña: lo que tocaba
@@ -13,6 +15,7 @@ enviar nada fuera. Proyectos existentes intactos (migración 0013).
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,6 +29,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 INTERFAZ = (RAIZ / "src" / "etlmaster" / "interfaz.html").read_text(encoding="utf-8")
 
 AHORA = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)  # domingo, 11:00 en Madrid
+MADRID = ZoneInfo("Europe/Madrid")
+
+
+@pytest.fixture(autouse=True)
+def equipo_en_madrid(monkeypatch):
+    """El equipo donde corre ETLMaster está en Europe/Madrid."""
+    monkeypatch.setattr("etlmaster.programacion.zona_sistema", lambda: MADRID)
+    monkeypatch.setattr("etlmaster.aplicacion.zona_sistema", lambda: MADRID)
 
 
 @pytest.fixture()
@@ -57,17 +68,20 @@ def _esperar_historial(servicio, programacion_id, estado):
     raise AssertionError(f"La vez no llegó a «{estado}»: {programacion['historial']}")
 
 
-# --- Horario en llano y próxima vez (hora de Madrid) --------------------
+# --- Horario en llano y próxima vez (sistema en Madrid) -----------------
 
 
 def test_horario_descripcion_en_llano_con_zona_declarada():
-    assert Horario("diaria", 7, 30).descripcion() == "Cada día a las 07:30 (hora de Madrid)"
+    assert (
+        Horario("diaria", 7, 30).descripcion()
+        == "Cada día a las 07:30, hora del sistema (Europe/Madrid)"
+    )
     assert Horario("semanal", 9, 0, dia_semana=0).descripcion() == (
-        "Cada lunes a las 09:00 (hora de Madrid)"
+        "Cada lunes a las 09:00, hora del sistema (Europe/Madrid)"
     )
     assert Horario("mensual", 8, 0, dia_mes=31).descripcion() == (
         "El día 31 de cada mes (en los meses más cortos, el último día) "
-        "a las 08:00 (hora de Madrid)"
+        "a las 08:00, hora del sistema (Europe/Madrid)"
     )
 
 
@@ -130,8 +144,10 @@ def test_proxima_con_cambio_de_hora_primavera_y_otono():
 def test_crear_programacion_con_proxima_visible(servicio):
     creada = _crear(servicio)
     assert creada["estado_texto"] == "Activa"
-    assert creada["descripcion"] == "Cada día a las 07:30 (hora de Madrid)"
-    assert creada["proxima_texto"] == "lunes 14/12/2026 a las 07:30 (hora de Madrid)"
+    assert creada["descripcion"] == "Cada día a las 07:30, hora del sistema (Europe/Madrid)"
+    assert (
+        creada["proxima_texto"] == "lunes 14/12/2026 a las 07:30, hora del sistema (Europe/Madrid)"
+    )
     assert creada["historial"] == []
     datos = servicio.listar_programaciones(servicio._proyecto_prueba)
     assert "Solo se ejecuta con ETLMaster en marcha" in datos["limite"]
@@ -155,7 +171,10 @@ def test_pausar_y_activar_recalcula_sin_omitidas(servicio):
     assert servicio.revisar_programaciones(AHORA + timedelta(days=3)) == []
     activada = servicio.activar_programacion(servicio._proyecto_prueba, creada["id"], True)
     assert activada["estado_texto"] == "Activa"
-    assert activada["proxima_texto"] == "lunes 14/12/2026 a las 07:30 (hora de Madrid)"
+    assert (
+        activada["proxima_texto"]
+        == "lunes 14/12/2026 a las 07:30, hora del sistema (Europe/Madrid)"
+    )
     assert activada["historial"] == []
 
 
@@ -171,8 +190,10 @@ def test_editar_y_borrar_programacion(servicio):
             "dia_semana": 0,
         },
     )
-    assert editada["descripcion"] == "Cada lunes a las 09:00 (hora de Madrid)"
-    assert editada["proxima_texto"] == "lunes 14/12/2026 a las 09:00 (hora de Madrid)"
+    assert editada["descripcion"] == "Cada lunes a las 09:00, hora del sistema (Europe/Madrid)"
+    assert (
+        editada["proxima_texto"] == "lunes 14/12/2026 a las 09:00, hora del sistema (Europe/Madrid)"
+    )
     respuesta = servicio.borrar_programacion(servicio._proyecto_prueba, creada["id"])
     assert "eliminada" in respuesta["mensaje"]
     assert servicio.listar_programaciones(servicio._proyecto_prueba)["programaciones"] == []
@@ -203,8 +224,14 @@ def test_revisar_ejecuta_lo_que_toca_y_avanza_el_horario(servicio):
     assert cerradas[0]["origen_texto"] == "Por horario"
     datos = servicio.listar_programaciones(servicio._proyecto_prueba)
     programacion = datos["programaciones"][0]
-    assert programacion["proxima_texto"] == "martes 15/12/2026 a las 07:30 (hora de Madrid)"
-    assert programacion["ultima_texto"] == "lunes 14/12/2026 a las 07:30 (hora de Madrid)"
+    assert (
+        programacion["proxima_texto"]
+        == "martes 15/12/2026 a las 07:30, hora del sistema (Europe/Madrid)"
+    )
+    assert (
+        programacion["ultima_texto"]
+        == "lunes 14/12/2026 a las 07:30, hora del sistema (Europe/Madrid)"
+    )
     # Revisar otra vez sin que toque no repite nada.
     assert servicio.revisar_programaciones(datetime(2026, 12, 14, 7, 0, tzinfo=UTC)) == []
 
@@ -221,7 +248,7 @@ def test_al_arrancar_lo_vencido_con_la_app_cerrada_queda_omitido(servicio):
     assert "no estaba en marcha" in cerradas[0]["error"]
     datos = servicio.listar_programaciones(servicio._proyecto_prueba)
     assert datos["programaciones"][0]["proxima_texto"] == (
-        "viernes 18/12/2026 a las 07:30 (hora de Madrid)"
+        "viernes 18/12/2026 a las 07:30, hora del sistema (Europe/Madrid)"
     )
 
 
@@ -375,7 +402,7 @@ def test_programar_declara_el_limite_y_no_redirige():
     seccion = INTERFAZ.split('id="etapa-programar"')[1].split('id="etapa-herramientas"')[0]
     assert "Solo se ejecuta con ETLMaster en marcha" in seccion
     assert "No hay" in seccion and "segundo plano" in seccion
-    assert "hora de Madrid" in seccion
+    assert "hora del sistema" in seccion
     assert "Ejecutar ahora" in INTERFAZ
     assert "Historial" in INTERFAZ
     # Crear/probar no mueve de pestaña: el JS de Programar no navega.
@@ -400,15 +427,15 @@ def test_programar_objetivos_44_y_estados_con_palabras():
         "Cada mes, un día concreto",
         "Día de la semana",
         "Día del mes",
-        "Hora (hora de Madrid)",
+        "Hora (hora del sistema)",
     ):
         assert texto in INTERFAZ
 
 
 def test_version_01055_en_todo():
-    assert 'version = "0.10.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.61"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.62"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.61)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.62)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.55]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

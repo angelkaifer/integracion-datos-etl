@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.62] - 2026-12-13
+
+### Cambiado
+
+- **Programar en hora del sistema (testeo 4, punto 21)**: «que no
+  sea Hora Madrid que sea hora sistema». La pestaña «6 · Programar»
+  usa la zona horaria del sistema operativo del equipo donde corre
+  ETLMaster, detectada en el servidor sin dependencias nuevas
+  (variable TZ si nombra una zona IANA, registro de Windows con su
+  equivalencia IANA —«Romance Standard Time» es Europe/Madrid— o
+  /etc/localtime en Linux/macOS, con la zona de
+  `astimezone().tzinfo` como último recurso) y etiquetada con su
+  nombre en interfaz, ayudas, resumen, descripción, próxima vez e
+  historial: «Hora del sistema (Europe/Madrid)» o la que sea,
+  nunca «hora de Madrid» como norma. Cálculo de próxima vez en hora
+  de pared del sistema con su cambio de hora de primavera y otoño
+  respetado igual que antes (hora inexistente justo después del
+  salto, repetida a la primera; mensual 29/30/31 el último día en
+  meses cortos); instantes guardados en UTC consciente, sin
+  mezclar naive/aware. Compatibilidad: las programaciones
+  guardadas solo tenían hora de pared, sin zona; ahora se
+  interpretan en hora del sistema —en un equipo cuya zona sea
+  Europe/Madrid no cambia nada; en otro, el instante guardado se
+  enseña en la nueva hora y la próxima se recalcula al crear,
+  editar, activar o tras tocar—. Las demás fechas de negocio de
+  la app (tipos, informes) siguen en Europe/Madrid: solo cambia
+  Programar.
+
 ## [0.10.61] - 2026-12-13
 
 ### Cambiado

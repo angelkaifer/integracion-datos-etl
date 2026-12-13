@@ -2262,7 +2262,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div class="fila-botones">
         <button type="button" class="boton secundario"
           id="ir-a-programar-desde-salida">Ir a Programar</button>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="En «6 · Programar» eliges cada día, cada semana o cada mes a la hora que quieras (hora de Madrid), activas o pausas, ves la próxima vez y el historial, y puedes probar con «Ejecutar ahora». Solo se ejecuta con ETLMaster en marcha en este equipo; sin enviar nada fuera." aria-label="Ayuda: Programar">ⓘ</button>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="En «6 · Programar» eliges cada día, cada semana o cada mes a la hora que quieras, en hora del sistema de este equipo (la pestaña dice qué zona es, por ejemplo Europe/Madrid si tu equipo está en esa zona), activas o pausas, ves la próxima vez y el historial, y puedes probar con «Ejecutar ahora». Solo se ejecuta con ETLMaster en marcha en este equipo; sin enviar nada fuera." aria-label="Ayuda: Programar">ⓘ</button>
       </div>
     <!-- Informes en Salida (0.10.40): resumen y acceso en el espacio que
          liberó el desplegable Exportar; el dashboard entero sigue en
@@ -2600,14 +2600,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </section>
 
   <!-- 6 · Programar (0.10.55, punto 13): pestaña aparte después de
-       Informes. Horario en lenguaje llano en hora de Madrid, activar
+       Informes. Horario en lenguaje llano en hora del sistema del
+       equipo (0.10.62, punto 21: la zona la detecta el servidor y
+       la etiqueta la enseña tal cual), activar
        o pausar, próxima vez visible, historial con resultado y
        errores en llano y «Ejecutar ahora» para probar. Límite
        declarado en la propia pestaña: solo con la aplicación en
        marcha, sin servicio en segundo plano fuera de ella. -->
   <section class="etapa" id="etapa-programar">
     <p class="pastilla-etapa">6 · Programar</p>
-    <div class="titulo-con-ayuda"><h1>Que se ejecute solo, a su hora</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Una programación ejecuta el proyecto entero a la hora que elijas, en hora de Madrid, igual que pulsar «Ejecutar transformación» en Trabajo: recalcula las salidas guardadas con los datos ya cargados. No envía nada fuera, no exporta a ningún sitio y no recarga fuentes. Solo se ejecuta con ETLMaster en marcha en este equipo: si cierras la aplicación, a su hora no se ejecutará y quedará apuntado en el historial como no ejecutado. Pausada no se ejecuta ni consta como omitida; al activarla, la próxima vez se calcula desde ese momento. «Ejecutar ahora» prueba la programación sin mover su próxima vez por horario." aria-label="Ayuda: Programar">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Que se ejecute solo, a su hora</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Una programación ejecuta el proyecto entero a la hora que elijas, en hora del sistema de este equipo (la zona se enseña junto a la hora, por ejemplo Europe/Madrid si tu equipo está en esa zona), igual que pulsar «Ejecutar transformación» en Trabajo: recalcula las salidas guardadas con los datos ya cargados. No envía nada fuera, no exporta a ningún sitio y no recarga fuentes. Solo se ejecuta con ETLMaster en marcha en este equipo: si cierras la aplicación, a su hora no se ejecutará y quedará apuntado en el historial como no ejecutado. Pausada no se ejecuta ni consta como omitida; al activarla, la próxima vez se calcula desde ese momento. «Ejecutar ahora» prueba la programación sin mover su próxima vez por horario." aria-label="Ayuda: Programar">ⓘ</button></div>
     <p class="suave" id="programar-que-hace">Cada vez ejecuta el proyecto
       entero, como al pulsar «Ejecutar transformación» en Trabajo:
       recalcula las salidas guardadas con los datos ya cargados. No envía
@@ -2656,10 +2658,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             se ejecuta el último día del mes, a la misma hora.</p>
         </div>
         <div class="campo">
-          <label for="programacion-hora">Hora (hora de Madrid)</label>
+          <label for="programacion-hora" id="etiqueta-hora-programacion">Hora (hora del sistema)</label>
           <input id="programacion-hora" type="time" value="07:30" required>
-          <p class="ayuda">Hora de pared en Europe/Madrid, también con el
-            cambio de hora de primavera y otoño.</p>
+          <p class="ayuda" id="ayuda-hora-programacion">Hora de pared
+            del sistema de este equipo, también con su cambio de hora
+            de primavera y otoño si lo tiene.</p>
         </div>
         <p class="resumen-programacion" id="resumen-programacion"
           role="status"></p>
@@ -2869,7 +2872,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <div class="tarjeta">
       <h2>Qué viene después</h2>
       <ul>
-        <li>Programación automática: ya está en «6 · Programar», después de Informes. Ejecuta el proyecto entero a su hora (hora de Madrid) solo con ETLMaster en marcha; no recarga fuentes ni envía nada fuera.</li>
+        <li>Programación automática: ya está en «6 · Programar», después de Informes. Ejecuta el proyecto entero a su hora, en hora del sistema de este equipo, solo con ETLMaster en marcha; no recarga fuentes ni envía nada fuera.</li>
       </ul>
     </div>
   </section>
@@ -3550,12 +3553,17 @@ function chipsEsquema(esquema) {
 }
 
 /* ---------- 6 · Programar (0.10.55) ---------- */
-/* Pestaña aparte después de Informes: horario en llano en hora de
-   Madrid, activar/pausar, próxima vez, historial y «Ejecutar ahora».
+/* Pestaña aparte después de Informes: horario en llano en hora del
+   sistema (la zona la detecta el servidor y llega en la respuesta;
+   aquí solo se enseña, nunca se supone Madrid), activar/pausar,
+   próxima vez, historial y «Ejecutar ahora».
    Sin redirecciones automáticas: se llega por la navegación o por
    las flechas laterales, y crear o probar no mueve de pestaña. */
 let programacionEditandoId = null;
 let temporizadorProgramar = null;
+/* Zona del sistema detectada en el servidor (0.10.62); hasta que
+   llega la primera respuesta se dice solo «hora del sistema». */
+let etiquetaHoraSistema = "hora del sistema";
 const DIAS_SEMANA_PROGRAMAR = ["lunes", "martes", "miércoles",
   "jueves", "viernes", "sábado", "domingo"];
 function resumenFormularioProgramacion() {
@@ -3570,7 +3578,8 @@ function resumenFormularioProgramacion() {
       (dia > 28 ? " (en los meses más cortos, el último día)" : "");
   }
   $("resumen-programacion").textContent =
-    cuando + " a las " + hora + " (hora de Madrid), con ETLMaster en marcha.";
+    cuando + " a las " + hora + ", " + etiquetaHoraSistema +
+    ", con ETLMaster en marcha.";
 }
 function actualizarCamposProgramacion() {
   const frecuencia = $("programacion-frecuencia").value;
@@ -3591,6 +3600,18 @@ function datosFormularioProgramacion() {
   };
 }
 function pintarProgramaciones(datos) {
+  if (datos.etiqueta_hora) {
+    etiquetaHoraSistema = datos.etiqueta_hora;
+    const etiqueta = etiquetaHoraSistema.charAt(0).toUpperCase() +
+      etiquetaHoraSistema.slice(1);
+    $("etiqueta-hora-programacion").textContent = etiqueta;
+    $("ayuda-hora-programacion").textContent =
+      etiqueta + ": la hora de pared de este equipo, también con " +
+      "su cambio de hora de primavera y otoño si lo tiene. Si " +
+      "cambias la zona horaria del equipo, las programaciones se " +
+      "interpretan en la nueva hora del sistema.";
+    resumenFormularioProgramacion();
+  }
   if (datos.limite) $("programar-limite").textContent = datos.limite;
   if (datos.que_hace) $("programar-que-hace").textContent = datos.que_hace;
   const lista = $("lista-programaciones");

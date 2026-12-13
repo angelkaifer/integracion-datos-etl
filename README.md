@@ -134,7 +134,20 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.61)
+## Estado (0.10.62)
+
+Programar en hora del sistema (0.10.62, punto 21 del testeo 4):
+«6 · Programar» ya no usa Hora Madrid, usa la zona horaria del
+sistema operativo del equipo donde corre ETLMaster, detectada en
+el servidor sin dependencias nuevas (variable TZ, registro de
+Windows o /etc/localtime) y etiquetada con su nombre, por ejemplo
+«Hora del sistema (Europe/Madrid)». Próxima vez, historial y
+descripciones van en hora del sistema, con su cambio de hora
+respetado; los instantes se guardan en UTC consciente. Lo guardado
+antes era solo hora de pared: ahora se interpreta en hora del
+sistema, así que en un equipo en Europe/Madrid no cambia nada.
+Las demás fechas de negocio (tipos, informes) siguen en
+Europe/Madrid: solo cambia Programar.
 
 Salida y banco del testeo 4 (0.10.61, puntos 14, 15 y 17 y extra):
 la tarjeta de salida ya no enseña el conteo de filas ni todas las
@@ -237,7 +250,9 @@ Programar (0.10.55, punto 13 del testeo 3): pestaña aparte
 «6 · Programar» después de Informes, incluida en las flechas
 laterales y sin redirecciones automáticas. Horario en lenguaje llano
 (cada día, cada semana un día concreto o cada mes un día concreto) a
-la hora elegida en hora de Madrid, con el cambio de hora respetado y
+la hora elegida en hora del sistema del equipo (0.10.62, punto 21;
+antes Europe/Madrid), etiquetada con el nombre de la zona y con su
+cambio de hora respetado y
 el día 29, 30 o 31 cayendo el último día en los meses más cortos.
 Activar o pausar, próxima vez visible, historial con resultado y
 errores en llano y «Ejecutar ahora para probar». Cada vez ejecuta el

@@ -126,7 +126,14 @@ from etlmaster.panel_datos import (
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
 from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
-from etlmaster.programacion import Horario, proxima_ejecucion, texto_instante_madrid
+from etlmaster.programacion import (
+    Horario,
+    etiqueta_hora_sistema,
+    nombre_zona,
+    proxima_ejecucion,
+    texto_instante,
+    zona_sistema,
+)
 from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
@@ -784,6 +791,7 @@ class Servicio:
         retencion_cargas: int | None = None,
         motor_r: Any = None,
         extra_parquet: Any = None,
+        zona_programar: Any = None,
     ) -> None:
         """Guarda las dependencias inyectadas.
 
@@ -801,12 +809,18 @@ class Servicio:
             extra_parquet: extra opcional Parquet (detección e
                 instalación guiada como R); si no se pasa, el real
                 con la carpeta de datos de la configuración.
+            zona_programar: zona horaria de «6 · Programar»; si no se
+                pasa, la del sistema operativo del equipo donde
+                corre ETLMaster, detectada en cada uso (0.10.62).
+                Solo Programar: las fechas de negocio siguen en
+                Europe/Madrid.
 
         Raises:
             ValueError: si la retención es negativa.
         """
         self.repo = repo
         self.reloj = reloj or (lambda: datetime.now(UTC))
+        self._zona_programar_inyectada = zona_programar
         if motor_r is None:
             from etlmaster.config import obtener_config
             from etlmaster.r_externo import MotorRscript
@@ -1963,7 +1977,9 @@ class Servicio:
 
     # -- Programación automática (0.10.55) ------------------------------
     # Pestaña «6 · Programar», después de Informes. Una programación
-    # repite la ejecución completa del proyecto a su hora de Madrid,
+    # repite la ejecución completa del proyecto a su hora del
+    # sistema (0.10.62: la zona del equipo donde corre ETLMaster,
+    # detectada en el servidor y declarada en la pestaña),
     # igual que pulsar «Ejecutar transformación»: recalcula las
     # salidas guardadas y no envía nada fuera ni exporta a ningún
     # sitio, así que respeta los permisos ya dados y no pide ninguno
@@ -1971,6 +1987,10 @@ class Servicio:
     # programador vive en este proceso y la pestaña lo declara. Lo
     # que tocaba con la aplicación cerrada queda en el historial como
     # omitido con su motivo, nunca se finge que se ejecutó.
+
+    def _zona_programar(self):
+        """Zona de Programar: la inyectada o la del sistema, al momento."""
+        return self._zona_programar_inyectada or zona_sistema()
 
     def _programacion_o_error(self, proyecto_id: str, programacion_id: str) -> Programacion:
         """Obtiene una programación del proyecto o falla en llano.
@@ -2001,7 +2021,7 @@ class Servicio:
             "omitida": "○ No se ejecutó",
         }.get(estado, estado)
 
-    def _ejecucion_programada_dict(self, ejecucion: EjecucionProgramada) -> dict:
+    def _ejecucion_programada_dict(self, ejecucion: EjecucionProgramada, zona=None) -> dict:
         """Una vez del historial lista para la interfaz, en llano."""
         return {
             "id": ejecucion.id,
@@ -2010,7 +2030,9 @@ class Servicio:
                 "Prueba con «Ejecutar ahora»" if ejecucion.origen == "ahora" else "Por horario"
             ),
             "prevista_para": ejecucion.prevista_para.isoformat(),
-            "prevista_texto": texto_instante_madrid(ejecucion.prevista_para),
+            "prevista_texto": texto_instante(
+                ejecucion.prevista_para, zona or self._zona_programar()
+            ),
             "estado": ejecucion.estado,
             "etiqueta": self._etiqueta_ejecucion_programada(ejecucion.estado),
             "iniciada_en": ejecucion.iniciada_en.isoformat() if ejecucion.iniciada_en else None,
@@ -2023,6 +2045,7 @@ class Servicio:
 
     def _programacion_dict(self, programacion: Programacion) -> dict:
         """Una programación lista para la interfaz, con su historial."""
+        zona = self._zona_programar()
         horario = programacion.horario
         historial = self.repo.listar_ejecuciones_programadas(programacion.id, limite=20)
         return {
@@ -2033,19 +2056,19 @@ class Servicio:
             "hora": horario.hora_texto,
             "dia_semana": horario.dia_semana,
             "dia_mes": horario.dia_mes,
-            "descripcion": horario.descripcion(),
+            "descripcion": horario.descripcion(zona),
             "activa": programacion.activa,
             "estado_texto": "Activa" if programacion.activa else "Pausada",
             "proxima_en": programacion.proxima_en.isoformat() if programacion.proxima_en else None,
             "proxima_texto": (
-                texto_instante_madrid(programacion.proxima_en)
+                texto_instante(programacion.proxima_en, zona)
                 if programacion.activa and programacion.proxima_en
                 else "Pausada: no se ejecutará hasta que la actives"
             ),
             "ultima_texto": (
-                texto_instante_madrid(programacion.ultima_en) if programacion.ultima_en else None
+                texto_instante(programacion.ultima_en, zona) if programacion.ultima_en else None
             ),
-            "historial": [self._ejecucion_programada_dict(e) for e in historial],
+            "historial": [self._ejecucion_programada_dict(e, zona) for e in historial],
         }
 
     def listar_programaciones(self, proyecto_id: str) -> dict:
@@ -2055,12 +2078,16 @@ class Servicio:
             proyecto_id: id del proyecto activo.
 
         Returns:
-            Dict con las programaciones y los textos de límite que la
-            pestaña enseña tal cual (solo con la app en marcha, hora
-            de Madrid, sin enviar datos fuera).
+            Dict con las programaciones, la zona del sistema
+            detectada y los textos de límite que la pestaña enseña
+            tal cual (solo con la app en marcha, hora del sistema,
+            sin enviar datos fuera).
         """
         self._proyecto_o_error(proyecto_id)
+        zona = self._zona_programar()
         return {
+            "zona_horaria": nombre_zona(zona),
+            "etiqueta_hora": etiqueta_hora_sistema(zona),
             "programaciones": [
                 self._programacion_dict(p) for p in self.repo.listar_programaciones(proyecto_id)
             ],
@@ -2103,7 +2130,7 @@ class Servicio:
                 raise ValueError
         except (ValueError, IndexError):
             raise ValueError(
-                "Elige la hora como HH:MM, por ejemplo 07:30 (hora de Madrid)."
+                "Elige la hora como HH:MM, por ejemplo 07:30, en hora del sistema de este equipo."
             ) from None
         return Horario(
             frecuencia=str(datos.get("frecuencia") or ""),
@@ -2133,12 +2160,13 @@ class Servicio:
             horario=horario,
             activa=True,
             creada_en=ahora,
-            proxima_en=proxima_ejecucion(horario, ahora),
+            proxima_en=proxima_ejecucion(horario, ahora, self._zona_programar()),
         )
         self.repo.guardar_programacion(programacion)
         self._actividad_segura(
             proyecto_id,
-            f"Programación creada: «{programacion.nombre}», {horario.descripcion()}.",
+            f"Programación creada: «{programacion.nombre}», "
+            f"{horario.descripcion(self._zona_programar())}.",
             ahora,
         )
         return self._programacion_dict(programacion)
@@ -2165,7 +2193,9 @@ class Servicio:
             horario=horario,
             activa=actual.activa,
             creada_en=actual.creada_en,
-            proxima_en=proxima_ejecucion(horario, ahora) if actual.activa else None,
+            proxima_en=(
+                proxima_ejecucion(horario, ahora, self._zona_programar()) if actual.activa else None
+            ),
             ultima_en=actual.ultima_en,
         )
         self.repo.guardar_programacion(editada)
@@ -2196,7 +2226,9 @@ class Servicio:
             horario=actual.horario,
             activa=bool(activa),
             creada_en=actual.creada_en,
-            proxima_en=proxima_ejecucion(actual.horario, ahora) if activa else None,
+            proxima_en=(
+                proxima_ejecucion(actual.horario, ahora, self._zona_programar()) if activa else None
+            ),
             ultima_en=actual.ultima_en,
         )
         self.repo.guardar_programacion(actualizada)
@@ -2228,9 +2260,9 @@ class Servicio:
         salta a la primera futura y las veces intermedias no se
         ejecutan de golpe: la omitida ya consta en el historial.
         """
-        proxima = proxima_ejecucion(programacion.horario, prevista)
+        proxima = proxima_ejecucion(programacion.horario, prevista, self._zona_programar())
         if proxima <= ahora:
-            proxima = proxima_ejecucion(programacion.horario, ahora)
+            proxima = proxima_ejecucion(programacion.horario, ahora, self._zona_programar())
         self.repo.guardar_programacion(
             Programacion(
                 id=programacion.id,
@@ -2426,7 +2458,9 @@ class Servicio:
                         horario=programacion.horario,
                         activa=True,
                         creada_en=programacion.creada_en,
-                        proxima_en=proxima_ejecucion(programacion.horario, ahora),
+                        proxima_en=proxima_ejecucion(
+                            programacion.horario, ahora, self._zona_programar()
+                        ),
                         ultima_en=programacion.ultima_en,
                     )
                 )
@@ -2443,7 +2477,7 @@ class Servicio:
                     estado="omitida",
                     error=(
                         "No se ejecutó: tocaba el "
-                        f"{texto_instante_madrid(prevista)} y ETLMaster "
+                        f"{texto_instante(prevista, self._zona_programar())} y ETLMaster "
                         "no estaba en marcha. Solo se ejecuta con la "
                         "aplicación abierta en este equipo."
                     ),

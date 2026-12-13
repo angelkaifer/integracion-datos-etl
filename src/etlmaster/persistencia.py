@@ -537,7 +537,8 @@ tabla_analisis_componentes = TablaSql(
 )
 
 
-# Programación automática (0.10.55): horario en hora de Madrid guardado
+# Programación automática (0.10.55): horario en hora del sistema
+# (0.10.62; antes se interpretaba en Europe/Madrid) guardado
 # por piezas (frecuencia, hora, minuto, día) para poder enseñarlo en
 # llano sin interpretar un cron; la próxima vez y el historial van en
 # UTC como el resto de fechas. Borrar el proyecto borra lo suyo.

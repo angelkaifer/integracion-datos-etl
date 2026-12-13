@@ -157,7 +157,8 @@ ESTADOS_EJECUCION = (
 )
 ESTADOS_RESULTADO_PASO = ("completado", "error", "omitido", "sin_conectar")
 # Programación automática (0.10.55): una programación repite la
-# ejecución completa del proyecto a su hora de Madrid; cada vez que
+# ejecución completa del proyecto a su hora del sistema (0.10.62);
+# cada vez que
 # toca (o se prueba con «Ejecutar ahora») queda una ejecución
 # programada con su resultado en llano. «omitida» es honesta: tocaba
 # y no se ejecutó (aplicación cerrada, proyecto archivado o ya se
@@ -1787,7 +1788,7 @@ class Programacion:
         proyecto_id: proyecto que se ejecuta entero, como al pulsar
             «Ejecutar transformación» en Trabajo.
         nombre: nombre en llano que pone la persona.
-        horario: frecuencia y hora de Madrid (ver ``programacion``).
+        horario: frecuencia y hora del sistema (ver ``programacion``).
         activa: si está activa; pausada no se ejecuta ni se omite,
             simplemente espera a que la persona la active.
         creada_en: cuándo se creó (UTC consciente de zona).
