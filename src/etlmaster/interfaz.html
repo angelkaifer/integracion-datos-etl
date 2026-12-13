@@ -178,7 +178,8 @@ try {
 }
 @media (forced-colors:active){
   .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,.flecha-etapa,
-  .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida,.aviso-no-encajan{border:1px solid ButtonText}
+  .menu-proyecto,.menu-fuente,.panel-pasos,.selector-salida,.aviso-no-encajan,.barra-seleccion{border:1px solid ButtonText}
+  .marco-seleccion{border:2px dashed ButtonText;background:transparent}
   :focus-visible{outline:3px solid Highlight}
 }
 *{box-sizing:border-box}
@@ -237,7 +238,10 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:600}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
-.franja{position:sticky;top:var(--alto-barra,0px);z-index:39;overflow-wrap:anywhere;background:var(--azul-noche);border-bottom:1px solid var(--consola-hover);
+/* -1px: la franja se solapa un píxel bajo la barra (z mayor) para
+   que el redondeo subpíxel al alejar el zoom no deje franja blanca
+   entre «Sin avisos» y Proyecto/Etapa (0.10.52). */
+.franja{position:sticky;top:calc(var(--alto-barra,0px) - 1px);z-index:39;overflow-wrap:anywhere;background:var(--azul-noche);border-bottom:1px solid var(--consola-hover);
   padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--consola-suave);
   align-items:center;min-height:44px}
 .franja strong{color:var(--consola-texto)}
@@ -936,6 +940,23 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 [data-entrada-caja] select{width:100%;max-width:100%}
 .barra-conexion{display:none;gap:.6rem;align-items:center;margin:.6rem 0}
 .barra-conexion.visible{display:flex}
+/* Selección de nodos (0.10.52): barra con cuentas en llano y marco
+   Ctrl+arrastrar; colores del sistema, claro y oscuro. */
+.barra-seleccion{display:none;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;
+  margin:.6rem 0;padding:.6rem .8rem;border:2px solid var(--flujo);
+  border-radius:var(--radio);background:var(--chip-fondo);color:var(--tinta)}
+.barra-seleccion.visible{display:flex}
+.barra-seleccion .texto-seleccion{flex:1 1 260px;min-width:0;font-weight:600}
+.barra-seleccion .boton{min-height:44px}
+.marco-seleccion{position:absolute;z-index:6;pointer-events:none;
+  border:2px dashed var(--flujo-oscuro);
+  background:color-mix(in srgb,var(--flujo) 14%,transparent)}
+.lienzo.seleccionando-marco{cursor:crosshair}
+/* En la selección de nodos: contorno discontinuo, distinto del
+   anillo del panel de datos, para que las cuentas de la barra
+   cuadren con lo marcado. */
+.nodo.en-seleccion{outline:3px dashed var(--flujo-oscuro);outline-offset:3px}
+.lienzo-envoltura.seleccionando-marco{cursor:crosshair;user-select:none}
 .panel-cabecera{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:baseline}
 .panel-cabecera .cerrar{margin-left:auto}
 .nodo.seleccionado{box-shadow:0 0 0 3px var(--flujo),0 2px 8px var(--sombra),
@@ -1805,7 +1826,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un paso abre su tarjeta de edición, donde también está «Ver datos»; «Ver datos» queda además en el clic derecho del paso. En una fuente, una salida o la caja, el clic abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo, y el doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre). Arrastra un nodo para moverlo: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista, y el botón «Volver al centro» encuadra todos los nodos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 (o el botón derecho) abre su menú con Editar, Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -1884,6 +1905,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <button type="button" class="boton peligro" id="boton-quitar-conexion">
             Quitar esta conexión</button>
         </div>
+        <div class="barra-seleccion" id="barra-seleccion" hidden>
+          <span class="texto-seleccion" id="texto-seleccion" role="status"></span>
+          <button type="button" class="boton peligro" id="boton-eliminar-seleccion">
+            Eliminar seleccionados</button>
+          <button type="button" class="boton secundario" id="boton-quitar-seleccion">
+            Quitar la selección</button>
+        </div>
         <div class="barra-caja" id="barra-caja" hidden>
           <span class="texto-barra-caja" id="texto-barra-caja"></span>
           <button type="button" class="boton secundario" id="boton-configurar-caja">
@@ -1892,7 +1920,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             ← Volver al lienzo</button>
         </div>
         <div class="lienzo-marco">
-          <div class="lienzo-envoltura" id="lienzo-envoltura" tabindex="0" role="region" aria-label="Lienzo del flujo: arrastra el vacío para moverte, o desplázate con las flechas">
+          <div class="lienzo-envoltura" id="lienzo-envoltura" tabindex="0" role="region" aria-label="Lienzo del flujo: arrastra el vacío para moverte, Ctrl más arrastrar en el vacío selecciona varios nodos con un marco, o desplázate con las flechas">
             <div class="tarjeta" id="lienzo-vacio" hidden style="margin:1rem;max-width:640px">
               <p><strong>El lienzo está vacío.</strong> Sube tu primera fuente en la
                 etapa 2 y su icono aparecerá aquí; después abre un grupo de pasos arriba
@@ -2574,9 +2602,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <li>En Trabajo, <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace y
               <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>Z</kbd> o
               <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace.</li>
-            <li>En un paso del lienzo, <kbd>Enter</kbd> o <kbd>Espacio</kbd>
-              abre el vistazo de sus datos, las flechas lo mueven,
-              <kbd>Suprimir</kbd> lo elimina tras confirmar y
+            <li>En un nodo del lienzo, el primer clic solo lo selecciona
+              y, ya seleccionado, un clic abre su edición o el vistazo de
+              sus datos. <kbd>Enter</kbd> o <kbd>Espacio</kbd> abre el
+              vistazo, <kbd>Ctrl</kbd>+<kbd>Espacio</kbd> lo añade o lo
+              quita de la selección múltiple (igual que
+              <kbd>Ctrl</kbd>+arrastrar un marco en el vacío), las
+              flechas lo mueven, <kbd>Suprimir</kbd> elimina lo
+              seleccionado tras confirmar y
               <kbd>Mayús</kbd>+<kbd>F10</kbd> abre su menú.</li>
             <li>Para conectar sin ratón: <kbd>Enter</kbd> en la flecha ↓ de
               un paso, <kbd>Tab</kbd> hasta el destino y <kbd>Enter</kbd>
@@ -2964,6 +2997,11 @@ const estado = {
   salidaElegida: null,
   dashboard: null,
   conexionSeleccionada: null,
+  /* Nodos seleccionados en el lienzo (0.10.52): el primer clic solo
+     selecciona; el marco Ctrl+arrastrar y Ctrl+clic/Ctrl+Espacio
+     hacen la selección múltiple. Distinta de panelSeleccion, que es
+     lo que enseña el panel de datos. */
+  nodosSeleccionados: [],
   conexionTeclado: null,
   focoAlCerrar: null,
   /* Retorno de la info (ⓘ/Ayuda): dónde estaba la persona al abrirla,
@@ -2974,6 +3012,9 @@ const estado = {
      Guardar copia el borrador sobre el nodo del lienzo. */
   borradorNodo: null,
   accionEditando: null,
+  /* Foto del formulario al abrir «Editar paso»: cerrar fuera, con
+     Escape o Cancelar avisa si hay cambios sin guardar (0.10.52). */
+  fotoFormularioNodo: null,
   previaToken: 0,
   previaTemporizador: null,
   avisosMigracionCerrados: {},
@@ -3417,10 +3458,25 @@ function ajustarAltoCabecera() {
   const barra = document.querySelector("header.barra");
   const franja = $("franja-estado");
   if (!barra || !franja) return;
+  /* Altura real con decimales, no offsetHeight entero: al poner la
+     letra más pequeña y alejarse (zoom), el entero dejaba la franja
+     Proyecto/Etapa despegada de la barra y se veía una franja blanca
+     entre «Sin avisos» y la franja (0.10.52). */
+  const altoBarra = barra.getBoundingClientRect().height;
+  const altoFranja = franja.getBoundingClientRect().height;
   document.documentElement.style.setProperty(
-    "--alto-barra", barra.offsetHeight + "px");
+    "--alto-barra", altoBarra + "px");
   document.documentElement.style.setProperty(
-    "--alto-cabecera", (barra.offsetHeight + franja.offsetHeight) + "px");
+    "--alto-cabecera", (altoBarra + altoFranja) + "px");
+}
+/* Cualquier cambio de alto de la barra o la franja recoloca lo
+   pegajoso al momento: letra A−/A+, zoom del navegador, giro,
+   ventana estrecha o fuente que termina de cargar. */
+if (window.ResizeObserver) {
+  const observadorCabecera = new ResizeObserver(() => ajustarAltoCabecera());
+  const barraCabecera = document.querySelector("header.barra");
+  if (barraCabecera) observadorCabecera.observe(barraCabecera);
+  if ($("franja-estado")) observadorCabecera.observe($("franja-estado"));
 }
 document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
   boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));
@@ -6209,6 +6265,7 @@ function actualizarBotonesHistorial() {
   if (enfocado === rehacer && rehacer.disabled && !deshacer.disabled) deshacer.focus();
 }
 function reiniciarHistorial() {
+  estado.nodosSeleccionados = [];
   estado.historialFlujo = [clonFlujo()];
   estado.indiceHistorial = 0;
   actualizarBotonesHistorial();
@@ -6265,6 +6322,7 @@ async function viajarHistorial(delta) {
   estado.indiceHistorial = destino;
   estado.flujo = JSON.parse(JSON.stringify(estado.historialFlujo[destino]));
   estado.conexionSeleccionada = null;
+  estado.nodosSeleccionados = [];
   actualizarBotonesHistorial();
   pintarLienzo();
   if (await guardarFlujo(delta < 0 ? "Deshecho." : "Rehecho.", false))
@@ -6526,6 +6584,8 @@ function cambiarLetra(paso) {
   try { localStorage.setItem("etlmaster-letra", String(escala)); }
   catch (error) { /* Sin guardar: vale para esta sesión. */ }
   pintarBotonesLetra();
+  ajustarAltoCabecera();
+  requestAnimationFrame(ajustarAltoCabecera);
   pintarConexiones();
   if (typeof pintarCablesBanco === "function" && estado.banco) pintarCablesBanco();
   anunciar(escala === 1 ? "Letra en su tamaño normal."
@@ -6923,13 +6983,15 @@ function pintarLienzo() {
     const accionNodo = nodo.tipo === "accion" ? accionDe(nodo.accion) : null;
     const familiaNodo = accionNodo && accionNodo.grupo
       ? " " + familiaGrupo(accionNodo.grupo) : "";
-    const seleccionado = estado.panelSeleccion &&
+    const seleccionado = (estado.panelSeleccion &&
       estado.panelSeleccion.tipo === "nodo" &&
-      estado.panelSeleccion.id === nodo.id;
+      estado.panelSeleccion.id === nodo.id) ||
+      estado.nodosSeleccionados.includes(nodo.id);
     elemento.className = "nodo " + nodo.tipo + familiaNodo +
       (nodo.padre_id ? " dentro-caja" : "") +
       (nodo.retirada ? " retirado" : "") +
-      (seleccionado ? " seleccionado" : "");
+      (seleccionado ? " seleccionado" : "") +
+      (estado.nodosSeleccionados.includes(nodo.id) ? " en-seleccion" : "");
     elemento.dataset.nodo = nodo.id;
     elemento.style.left = (Number(nodo.x) || 0) + "px";
     elemento.style.top = (Number(nodo.y) || 0) + "px";
@@ -6971,10 +7033,13 @@ function pintarLienzo() {
         : "") +
       (nodo.tipo === "accion" && fraseResumenParametros(nodo.parametros)
         ? fraseResumenParametros(nodo.parametros) + ". " : "") +
+      "Primer clic para seleccionarlo; una vez seleccionado, un clic " +
       (nodo.tipo === "accion"
-        ? "Clic para editarlo; Ver datos en el clic derecho y en su " +
+        ? "para editarlo. Ver datos en el clic derecho y en su " +
           "tarjeta de edición. "
-        : "Clic para ver sus datos en vistazo. ") +
+        : "para ver sus datos en vistazo. ") +
+      "Ctrl+clic o Ctrl+Espacio para añadirlo o quitarlo de la " +
+      "selección múltiple. " +
       "Enter o Espacio para ver sus datos en el panel inferior y llevar el " +
       "foco al panel. Doble clic para " +
       (nodo.tipo === "fuente" ? "verlos en grande. "
@@ -7042,6 +7107,7 @@ function pintarLienzo() {
     (cajas ? " · " + plural(cajas, "caja de repetición", "cajas de repetición") : "") +
     " · " + plural(salidas, "salida", "salidas");
   pintarBarraConexion();
+  pintarSeleccionNodos();
   pintarBarraCaja();
   pintarEstadosNodos();
   pintarCuentasLienzo();
@@ -7334,6 +7400,8 @@ document.addEventListener("keydown", (evento) => {
     else if (estado.panelEstado !== "recogido" && !$("panel-datos").hidden) {
       evento.preventDefault();
       bajarNivelPanel(true);
+    } else if (estado.nodosSeleccionados.length) {
+      limpiarSeleccionNodos(true);
     } else if (estado.conexionSeleccionada) {
       estado.conexionSeleccionada = null;
       pintarConexiones(); pintarBarraConexion();
@@ -7352,7 +7420,175 @@ $("lienzo").addEventListener("click", (evento) => {
   if (evento.target === $("lienzo") || evento.target === $("svg-conexiones")) {
     estado.conexionSeleccionada = null;
     pintarConexiones(); pintarBarraConexion();
+    limpiarSeleccionNodos(true);
   }
+});
+
+
+/* ---------- Selección de nodos (0.10.52, puntos 6 y 9) ----------
+   Primer clic: solo selecciona. Clic sobre el ya seleccionado (único):
+   abre edición (paso) o vistazo (fuente, salida, caja). Marco con
+   Ctrl+arrastrar en el vacío, Ctrl+clic y Ctrl+Espacio hacen la
+   selección múltiple para eliminar varios a la vez, con cuentas en
+   llano, confirmación y deshacer (Ctrl+Z, por el historial de
+   guardarFlujo). Las fuentes de entrada se pueden seleccionar, pero
+   no se quitan desde el lienzo, igual que en su menú: se quitan en
+   Llegada, y la barra lo dice con palabras. */
+function nodosSeleccionadosValidos() {
+  estado.nodosSeleccionados = estado.nodosSeleccionados
+    .filter((id) => nodoDe(id));
+  return estado.nodosSeleccionados.map((id) => nodoDe(id));
+}
+function cuentasSeleccion(nodos) {
+  const eliminables = nodos.filter((n) => n.tipo !== "fuente");
+  const idsFuera = new Set();
+  let hijos = 0;
+  for (const nodo of eliminables) {
+    idsFuera.add(nodo.id);
+    for (const hijo of hijosDe(nodo)) {
+      if (!idsFuera.has(hijo.id)) hijos += 1;
+      idsFuera.add(hijo.id);
+    }
+  }
+  return {
+    pasos: eliminables.filter((n) => n.tipo === "accion").length,
+    salidas: eliminables.filter((n) => n.tipo === "salida").length,
+    cajas: eliminables.filter((n) => n.tipo === "repetir").length,
+    fuentes: nodos.filter((n) => n.tipo === "fuente").length,
+    hijos,
+    eliminables,
+    idsFuera,
+    conexiones: estado.flujo.conexiones.filter((c) =>
+      idsFuera.has(c.origen_id) || idsFuera.has(c.destino_id)).length,
+  };
+}
+function textoCuentasSeleccion(cuentas, total) {
+  const partes = [];
+  if (cuentas.pasos) partes.push(plural(cuentas.pasos, "paso", "pasos"));
+  if (cuentas.salidas)
+    partes.push(plural(cuentas.salidas, "salida", "salidas"));
+  if (cuentas.cajas) partes.push(plural(cuentas.cajas, "caja", "cajas") +
+    (cuentas.hijos ? " con sus " +
+      plural(cuentas.hijos, "paso de dentro", "pasos de dentro") : ""));
+  if (cuentas.fuentes)
+    partes.push(plural(cuentas.fuentes, "fuente de entrada",
+      "fuentes de entrada"));
+  let texto = plural(total, "nodo seleccionado", "nodos seleccionados") +
+    (partes.length ? ": " + partes.join(", ") + "." : ".");
+  if (cuentas.eliminables.length && cuentas.conexiones)
+    texto += " Al eliminar se quitan también " +
+      plural(cuentas.conexiones, "conexión", "conexiones") + ".";
+  if (cuentas.fuentes)
+    texto += " " + (cuentas.fuentes === 1
+      ? "La fuente de entrada no se quita desde el lienzo: se queda " +
+        "(se quita en «2 · Llegada de datos»)."
+      : "Las fuentes de entrada no se quitan desde el lienzo: se " +
+        "quedan (se quitan en «2 · Llegada de datos»).");
+  if (cuentas.eliminables.length)
+    texto += " Puedes deshacerlo con Ctrl+Z.";
+  return texto;
+}
+function pintarSeleccionNodos() {
+  const nodos = nodosSeleccionadosValidos();
+  document.querySelectorAll("#lienzo .nodo").forEach((elemento) => {
+    const elegido = estado.nodosSeleccionados.includes(elemento.dataset.nodo) ||
+      (estado.panelSeleccion && estado.panelSeleccion.tipo === "nodo" &&
+        estado.panelSeleccion.id === elemento.dataset.nodo);
+    elemento.classList.toggle("seleccionado", elegido);
+    elemento.classList.toggle("en-seleccion",
+      estado.nodosSeleccionados.includes(elemento.dataset.nodo));
+    if (elemento.dataset.etiquetaBase)
+      elemento.setAttribute("aria-label", elemento.dataset.etiquetaBase +
+        (estado.nodosSeleccionados.includes(elemento.dataset.nodo)
+          ? " Seleccionado." : ""));
+  });
+  const barra = $("barra-seleccion");
+  if (!barra) return;
+  /* La barra con cuentas sale con selección múltiple; con uno solo,
+     el anillo y el anuncio ya lo dicen y no se mueve el lienzo. */
+  const visible = nodos.length >= 2;
+  barra.hidden = !visible;
+  barra.classList.toggle("visible", visible);
+  if (visible) {
+    const cuentas = cuentasSeleccion(nodos);
+    $("texto-seleccion").textContent =
+      textoCuentasSeleccion(cuentas, nodos.length);
+    const eliminar = $("boton-eliminar-seleccion");
+    eliminar.disabled = !cuentas.eliminables.length;
+    eliminar.textContent = cuentas.eliminables.length
+      ? "Eliminar seleccionados (" + cuentas.eliminables.length + ")"
+      : "Eliminar seleccionados";
+  }
+}
+function fijarSeleccionNodos(ids, anuncio) {
+  estado.nodosSeleccionados = [...new Set(ids)].filter((id) => nodoDe(id));
+  pintarSeleccionNodos();
+  if (anuncio) anunciar(anuncio);
+}
+function alternarSeleccionNodo(nodo) {
+  const ya = estado.nodosSeleccionados.includes(nodo.id);
+  fijarSeleccionNodos(ya
+    ? estado.nodosSeleccionados.filter((id) => id !== nodo.id)
+    : [...estado.nodosSeleccionados, nodo.id]);
+  const total = estado.nodosSeleccionados.length;
+  anunciar(ya
+    ? "«" + nombreNodoVisible(nodo) + "» fuera de la selección. " +
+      (total ? plural(total, "nodo seleccionado", "nodos seleccionados") + "."
+        : "Sin selección.")
+    : "«" + nombreNodoVisible(nodo) + "» añadido a la selección. " +
+      plural(total, "nodo seleccionado", "nodos seleccionados") + ".");
+}
+function limpiarSeleccionNodos(avisar) {
+  if (!estado.nodosSeleccionados.length) return;
+  estado.nodosSeleccionados = [];
+  pintarSeleccionNodos();
+  if (avisar) anunciar("Selección quitada.");
+}
+function abrirNodoSeleccionado(nodo, elemento) {
+  /* Una vez seleccionado, un clic abre según el nodo, como antes:
+     paso = edición; fuente, salida y caja = vistazo de sus datos. */
+  if (nodo.tipo === "accion") abrirEditor(nodo);
+  else abrirPanel(nodo, "vistazo", elemento);
+}
+async function eliminarSeleccionados() {
+  const nodos = nodosSeleccionadosValidos();
+  const cuentas = cuentasSeleccion(nodos);
+  if (!cuentas.eliminables.length) {
+    anunciar("No hay nada que eliminar desde el lienzo: las fuentes " +
+      "de entrada se quitan en «2 · Llegada de datos».");
+    return;
+  }
+  const pregunta = "¿Seguro que quieres eliminar " +
+    textoCuentasSeleccion(cuentas, nodos.length);
+  if (!confirm(pregunta)) return;
+  for (const id of cuentas.idsFuera) limpiarSeleccionPanel("nodo", id);
+  if (estado.cajaAbierta && cuentas.idsFuera.has(estado.cajaAbierta))
+    estado.cajaAbierta = null;
+  estado.flujo.nodos = estado.flujo.nodos
+    .filter((n) => !cuentas.idsFuera.has(n.id));
+  estado.flujo.conexiones = estado.flujo.conexiones
+    .filter((c) => !cuentas.idsFuera.has(c.origen_id) &&
+      !cuentas.idsFuera.has(c.destino_id));
+  /* Las fuentes seleccionadas se quedan y siguen seleccionadas. */
+  estado.nodosSeleccionados = estado.nodosSeleccionados
+    .filter((id) => !cuentas.idsFuera.has(id));
+  pintarLienzo();
+  const cuantos = cuentas.eliminables.length;
+  if (await guardarFlujo("Eliminados " +
+      plural(cuantos, "nodo", "nodos") +
+      " correctamente. Puedes deshacerlo con Ctrl+Z."))
+    invalidarPanelTrasFlujo();
+  anunciar("Eliminados " + plural(cuantos, "nodo", "nodos") +
+    ". Puedes deshacerlo con Ctrl+Z.");
+  const siguiente = document.querySelector("#lienzo .nodo") ||
+    $("boton-anadir-salida");
+  if (siguiente) siguiente.focus();
+}
+$("boton-eliminar-seleccion").addEventListener("click", eliminarSeleccionados);
+$("boton-quitar-seleccion").addEventListener("click", () => {
+  limpiarSeleccionNodos(true);
+  const lienzo = $("lienzo-envoltura");
+  if (lienzo) lienzo.focus();
 });
 
 /* Pan del lienzo (0.10.37): arrastrar en el vacío mueve la vista con
@@ -7455,20 +7691,77 @@ $("lienzo-envoltura").addEventListener("pointerdown", (evento) => {
   const inicioScrollX = envoltura.scrollLeft;
   const inicioScrollY = envoltura.scrollTop;
   let movido = false;
+  /* Ctrl+clic izquierdo arrastrado en el vacío (0.10.52, punto 9):
+     marco de selección múltiple típico, sin mover la vista. Sin
+     Ctrl, el pan de siempre, intacto. En Mac vale también Cmd. */
+  const conMarco = evento.ctrlKey || evento.metaKey;
+  const lienzo = $("lienzo");
+  const puntoLienzo = (e) => {
+    const rect = lienzo.getBoundingClientRect();
+    const escalaX = rect.width / (lienzo.offsetWidth || rect.width || 1);
+    const escalaY = rect.height / (lienzo.offsetHeight || rect.height || 1);
+    return { x: (e.clientX - rect.left) / (escalaX || 1),
+      y: (e.clientY - rect.top) / (escalaY || 1) };
+  };
+  const origenMarco = conMarco ? puntoLienzo(evento) : null;
+  const seleccionPrevia = [...estado.nodosSeleccionados];
+  let marco = null;
+  let ultimoMarco = null;
+  const pintarMarco = (e) => {
+    ultimoMarco = puntoLienzo(e);
+    const x = Math.min(origenMarco.x, ultimoMarco.x);
+    const y = Math.min(origenMarco.y, ultimoMarco.y);
+    const ancho = Math.abs(ultimoMarco.x - origenMarco.x);
+    const alto = Math.abs(ultimoMarco.y - origenMarco.y);
+    if (!marco) {
+      marco = document.createElement("div");
+      marco.className = "marco-seleccion";
+      marco.setAttribute("aria-hidden", "true");
+      lienzo.appendChild(marco);
+      lienzo.classList.add("seleccionando-marco");
+      envoltura.classList.add("seleccionando-marco");
+    }
+    marco.style.left = x + "px"; marco.style.top = y + "px";
+    marco.style.width = ancho + "px"; marco.style.height = alto + "px";
+    /* Dentro del marco = se cruza con la tarjeta pintada; se suma a
+       lo ya seleccionado, como en el explorador de archivos. */
+    const dentro = [...lienzo.querySelectorAll(".nodo")].filter((el) => {
+      const nx = el.offsetLeft, ny = el.offsetTop;
+      return nx < x + ancho && nx + el.offsetWidth > x &&
+        ny < y + alto && ny + el.offsetHeight > y;
+    }).map((el) => el.dataset.nodo);
+    fijarSeleccionNodos([...seleccionPrevia, ...dentro]);
+  };
   const mover = (e) => {
     const dx = e.clientX - inicioX, dy = e.clientY - inicioY;
     if (!movido && Math.hypot(dx, dy) < 4) return;
     movido = true;
+    if (conMarco) { pintarMarco(e); return; }
     envoltura.classList.add("arrastrando-vista");
     envoltura.scrollLeft = inicioScrollX - dx;
     envoltura.scrollTop = inicioScrollY - dy;
   };
-  const soltar = () => {
+  const soltar = (e) => {
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
     document.removeEventListener("pointercancel", soltar);
     envoltura.classList.remove("arrastrando-vista");
+    if (marco) {
+      marco.remove();
+      lienzo.classList.remove("seleccionando-marco");
+      envoltura.classList.remove("seleccionando-marco");
+    }
     if (movido) suprimirClicLienzo = true;
+    if (conMarco && movido) {
+      const total = estado.nodosSeleccionados.length;
+      anunciar(total
+        ? textoCuentasSeleccion(
+            cuentasSeleccion(nodosSeleccionadosValidos()), total)
+        : "El marco no ha cogido ningún nodo. Sin selección.");
+    } else if (conMarco && !movido && e && e.type === "pointerup") {
+      /* Ctrl+clic en el vacío sin arrastrar: no deselecciona. */
+      suprimirClicLienzo = true;
+    }
   };
   document.addEventListener("pointermove", mover);
   document.addEventListener("pointerup", soltar);
@@ -7508,7 +7801,12 @@ function prepararNodo(elemento, nodo) {
     if (evento.target !== elemento) return; /* botones internos: lo suyo */
     const flechas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0],
       ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (evento.key === "Enter" || evento.key === " ") {
+    if ((evento.ctrlKey || evento.metaKey) &&
+        (evento.key === " " || evento.key === "Enter")) {
+      /* Equivalente de teclado del marco/Ctrl+clic (0.10.52). */
+      evento.preventDefault();
+      alternarSeleccionNodo(nodo);
+    } else if (evento.key === "Enter" || evento.key === " ") {
       evento.preventDefault();
       if (estado.conexionTeclado && estado.conexionTeclado.id !== nodo.id) {
         const origen = estado.conexionTeclado;
@@ -7532,6 +7830,11 @@ function prepararNodo(elemento, nodo) {
       anunciar("Paso «" + nodo.nombre + "» movido.");
       clearTimeout(elemento._guardarTeclado);
       elemento._guardarTeclado = setTimeout(() => guardarFlujo(""), 400);
+    } else if ((evento.key === "Delete" || evento.key === "Backspace") &&
+        estado.nodosSeleccionados.length >= 2 &&
+        estado.nodosSeleccionados.includes(nodo.id)) {
+      evento.preventDefault();
+      await eliminarSeleccionados();
     } else if ((evento.key === "Delete" || evento.key === "Backspace") &&
         nodo.tipo !== "fuente") {
       evento.preventDefault();
@@ -7585,35 +7888,55 @@ function prepararNodo(elemento, nodo) {
       evento.target.closest("[data-enviar]") ||
       evento.target.closest(".boton-caja")) return;
     const inicioX = evento.clientX, inicioY = evento.clientY;
-    const origenX = nodo.x, origenY = nodo.y;
     const envoltura = $("lienzo-envoltura");
     const scrollInicioX = envoltura.scrollLeft;
     const scrollInicioY = envoltura.scrollTop;
-    const hijosOrigen = nodo.tipo === "repetir"
-      ? hijosDe(nodo).map((hijo) => ({ hijo, x: hijo.x, y: hijo.y })) : [];
+    /* Primer clic solo selecciona (0.10.52, punto 6): se marca al
+       pulsar para ver el anillo ya si se arrastra, y al soltar sin
+       arrastrar se anuncia sin abrir nada. Ctrl+clic alterna en la
+       selección múltiple. Con varios seleccionados, arrastrar uno
+       mueve todos; un clic sin arrastrar deja solo ese. */
+    const conCtrl = evento.ctrlKey || evento.metaKey;
+    const yaSeleccionado = estado.nodosSeleccionados.includes(nodo.id);
+    const enSeleccionMultiple = yaSeleccionado &&
+      estado.nodosSeleccionados.length > 1;
+    if (!conCtrl && !yaSeleccionado) fijarSeleccionNodos([nodo.id]);
+    const baseArrastre = enSeleccionMultiple && !conCtrl
+      ? nodosSeleccionadosValidos() : [nodo];
+    const idsArrastre = new Set(baseArrastre.map((n) => n.id));
+    const conjuntoArrastre = [...baseArrastre];
+    for (const base of baseArrastre)
+      for (const hijo of hijosDe(base))
+        if (!idsArrastre.has(hijo.id)) {
+          idsArrastre.add(hijo.id);
+          conjuntoArrastre.push(hijo);
+        }
+    const origenes = conjuntoArrastre.map((n) => ({
+      nodo: n, x: Number(n.x) || 0, y: Number(n.y) || 0,
+      elemento: document.querySelector(
+        '[data-nodo="' + CSS.escape(String(n.id)) + '"]'),
+    }));
+    const minOrigenX = Math.min(...origenes.map((o) => o.x));
+    const minOrigenY = Math.min(...origenes.map((o) => o.y));
     let movido = false;
     let ultimo = { clientX: inicioX, clientY: inicioY };
     const aplicar = () => {
       /* Lo desplazado por el auto-pan suma al arrastre: el nodo se
          queda bajo el puntero aunque la vista se mueva sola. */
-      const dx = ultimo.clientX - inicioX +
+      const dxBruto = ultimo.clientX - inicioX +
         (envoltura.scrollLeft - scrollInicioX);
-      const dy = ultimo.clientY - inicioY +
+      const dyBruto = ultimo.clientY - inicioY +
         (envoltura.scrollTop - scrollInicioY);
-      if (!movido && Math.hypot(dx, dy) < 4) return;
+      if (!movido && Math.hypot(dxBruto, dyBruto) < 4) return;
       movido = true;
-      nodo.x = Math.max(0, origenX + dx);
-      nodo.y = Math.max(0, origenY + dy);
-      elemento.style.left = (Number(nodo.x) || 0) + "px";
-      elemento.style.top = (Number(nodo.y) || 0) + "px";
-      for (const { hijo, x, y } of hijosOrigen) {
-        hijo.x = x + (nodo.x - origenX);
-        hijo.y = y + (nodo.y - origenY);
-        const hijoEl = document.querySelector(
-          '[data-nodo="' + CSS.escape(String(hijo.id)) + '"]');
-        if (hijoEl) {
-          hijoEl.style.left = hijo.x + "px";
-          hijoEl.style.top = hijo.y + "px";
+      const dx = Math.max(dxBruto, -minOrigenX);
+      const dy = Math.max(dyBruto, -minOrigenY);
+      for (const origen of origenes) {
+        origen.nodo.x = origen.x + dx;
+        origen.nodo.y = origen.y + dy;
+        if (origen.elemento) {
+          origen.elemento.style.left = origen.nodo.x + "px";
+          origen.elemento.style.top = origen.nodo.y + "px";
         }
       }
       pintarConexiones();
@@ -7624,17 +7947,34 @@ function prepararNodo(elemento, nodo) {
       aplicar();
       if (movido) autoPan.actualizar(e.clientX, e.clientY);
     };
-    const soltar = async () => {
+    const soltar = async (e) => {
       autoPan.parar();
       document.removeEventListener("pointermove", mover);
       document.removeEventListener("pointerup", soltar);
       document.removeEventListener("pointercancel", soltar);
-      if (movido) await guardarFlujo("");
-      /* Clic sin arrastrar (0.10.37): en un paso de trabajo abre su
-         edición, con «Ver datos» en la tarjeta y en el clic derecho;
-         fuente, salida y caja conservan el vistazo de sus datos. */
-      else if (nodo.tipo === "accion") abrirEditor(nodo);
-      else abrirPanel(nodo, "vistazo", elemento);
+      /* Arrastrar mueve y guarda, nunca abre. */
+      if (movido) { await guardarFlujo(""); return; }
+      if (!e || e.type === "pointercancel") return;
+      if (conCtrl) { alternarSeleccionNodo(nodo); return; }
+      if (!yaSeleccionado) {
+        anunciar("«" + nombreNodoVisible(nodo) + "» seleccionado. " +
+          (nodo.tipo === "accion"
+            ? "Pulsa otra vez para editarlo."
+            : "Pulsa otra vez para ver sus datos."));
+        return;
+      }
+      if (enSeleccionMultiple) {
+        fijarSeleccionNodos([nodo.id],
+          "«" + nombreNodoVisible(nodo) + "» seleccionado. " +
+          (nodo.tipo === "accion"
+            ? "Pulsa otra vez para editarlo."
+            : "Pulsa otra vez para ver sus datos."));
+        return;
+      }
+      /* Segundo clic de un doble clic: manda el dblclick de siempre
+         (fuente en grande, caja abierta, paso en edición). */
+      if (e.detail >= 2) return;
+      abrirNodoSeleccionado(nodo, elemento);
     };
     document.addEventListener("pointermove", mover);
     document.addEventListener("pointerup", soltar);
@@ -8226,8 +8566,12 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
   menu.innerHTML =
     (nodo.tipo === "repetir" && !estado.cajaAbierta
       ? '<button type="button" role="menuitem" data-op="abrir-caja">Abrir caja</button>' : "") +
-    '<button type="button" role="menuitem" data-op="editar">' +
-    (nodo.tipo === "repetir" ? "Configurar la caja" : "Editar") + "</button>" +
+    /* Una fuente de entrada no se edita: sin «Editar» en su menú,
+       solo «Ver datos» (0.10.52, punto 7). Los pasos lo conservan. */
+    (nodo.tipo !== "fuente"
+      ? '<button type="button" role="menuitem" data-op="editar">' +
+        (nodo.tipo === "repetir" ? "Configurar la caja" : "Editar") +
+        "</button>" : "") +
     '<button type="button" role="menuitem" data-op="ver">Ver datos</button>' +
     (nodo.tipo === "accion" || nodo.tipo === "repetir"
       ? '<button type="button" role="menuitem" data-op="ayuda">Ayuda</button>' : "") +
@@ -8247,10 +8591,7 @@ function abrirMenuContextual(nodo, x, y, conTeclado) {
       const op = boton.dataset.op;
       cerrarMenuContextual();
       if (op === "abrir-caja") abrirCaja(nodo);
-      else if (op === "editar") {
-        if (nodo.tipo === "fuente") abrirPanel(nodo, "amplio", null, true);
-        else abrirEditor(nodo);
-      } else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
+      else if (op === "editar") abrirEditor(nodo); else if (op === "ver") abrirPanel(nodo, "amplio", null, true);
       else if (op === "ayuda") abrirAyuda(nodo);
       else if (op === "ejecutar-hasta")
         ejecutarTransformacion({ tipo: "hasta", nodo });
@@ -8303,6 +8644,9 @@ function cerrarMenuContextual(devolverFoco) {
   }
 }
 async function quitarNodo(nodo) {
+  estado.nodosSeleccionados = estado.nodosSeleccionados
+    .filter((id) => id !== nodo.id &&
+      !hijosDe(nodo).some((hijo) => hijo.id === id));
   limpiarSeleccionPanel("nodo", nodo.id);
   const idsFuera = new Set([nodo.id,
     ...hijosDe(nodo).map((hijo) => hijo.id)]);
@@ -9234,6 +9578,7 @@ async function abrirEditor(nodo) {
   if (estado.nodoEditando !== nodo || !$("dialogo-nodo").open) return;
   pintarParametros(estado.borradorNodo, accion);
   actualizarFraseDialogo();
+  estado.fotoFormularioNodo = fotoFormularioNodo();
   /* Foco inicial en el primer campo del diálogo. */
   $("nodo-nombre").focus();
   if (nodo.tipo === "accion") pedirPreviaImpacto();
@@ -9980,13 +10325,49 @@ $("nodo-quitar").addEventListener("click", async () => {
   $("dialogo-nodo").close();
   if (nodo) await quitarNodo(nodo);
 });
-/* Cancelar (y Escape, nativo) no toca el nodo: el borrador se tira. */
-$("nodo-cerrar").addEventListener("click", () => $("dialogo-nodo").close());
+/* Cerrar «Editar paso» (0.10.52, punto 4): clic fuera del cuadro
+   cierra igual que los diálogos ya corregidos (clicFueraDeDialogo),
+   y Cancelar y Escape hacen lo mismo. Sin cambios, cierra directo;
+   con cambios sin guardar pregunta antes de tirar el borrador, que
+   no toca el nodo hasta Guardar. */
+function fotoFormularioNodo() {
+  return [...$("dialogo-nodo")
+    .querySelectorAll("input,select,textarea")].map((campo) =>
+      campo.type === "checkbox" || campo.type === "radio"
+        ? (campo.checked ? "1" : "0")
+        : campo.value).join("\u0001");
+}
+function hayCambiosSinGuardarNodo() {
+  return estado.fotoFormularioNodo !== null &&
+    fotoFormularioNodo() !== estado.fotoFormularioNodo;
+}
+function intentarCerrarEditorNodo() {
+  if (hayCambiosSinGuardarNodo()) {
+    const nodo = estado.nodoEditando;
+    if (!confirm("Tienes cambios sin guardar en «" +
+        (nodo ? nombreNodoVisible(nodo) : "este paso") +
+        "». Si cierras ahora, se tiran y queda como estaba. " +
+        "¿Cerrar sin guardar?")) return false;
+  }
+  $("dialogo-nodo").close();
+  return true;
+}
+$("nodo-cerrar").addEventListener("click", intentarCerrarEditorNodo);
+$("dialogo-nodo").addEventListener("click", (evento) => {
+  if (clicFueraDeDialogo($("dialogo-nodo"), evento))
+    intentarCerrarEditorNodo();
+});
+$("dialogo-nodo").addEventListener("cancel", (evento) => {
+  /* Escape pasa por el mismo aviso que el clic fuera y Cancelar. */
+  evento.preventDefault();
+  intentarCerrarEditorNodo();
+});
 $("dialogo-nodo").addEventListener("close", () => {
   clearTimeout(estado.previaTemporizador);
   estado.previaToken += 1;
   estado.borradorNodo = null;
   estado.accionEditando = null;
+  estado.fotoFormularioNodo = null;
 });
 /* Cambiar parámetros: previa con pequeña espera, sin inundar; y los
    editores de lista (añadir/quitar/subir/bajar) por delegación. */
@@ -10376,8 +10757,10 @@ function resolverFocoOrigenPanel() {
 function marcarSeleccionadosPanel() {
   const seleccion = estado.panelSeleccion;
   document.querySelectorAll(".nodo").forEach((elemento) => {
-    elemento.classList.toggle("seleccionado", Boolean(seleccion) &&
-      seleccion.tipo === "nodo" && seleccion.id === elemento.dataset.nodo);
+    elemento.classList.toggle("seleccionado",
+      (Boolean(seleccion) && seleccion.tipo === "nodo" &&
+        seleccion.id === elemento.dataset.nodo) ||
+      estado.nodosSeleccionados.includes(elemento.dataset.nodo));
   });
   document.querySelectorAll("[data-fuente]").forEach((tarjeta) => {
     tarjeta.classList.toggle("seleccionada-panel", Boolean(seleccion) &&

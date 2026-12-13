@@ -63,7 +63,9 @@ def test_lienzo_como_el_actual_sin_redisenar(html):
     assert "function centroLado(rect, lado)" in html
     assert "function crearAutoPan" in html
     assert 'id="boton-volver-centro"' in html
-    assert 'else if (nodo.tipo === "accion") abrirEditor(nodo);' in html
+    # Desde 0.10.52: primer clic selecciona, el siguiente edita.
+    assert "abrirNodoSeleccionado(nodo, elemento);" in html
+    assert 'if (nodo.tipo === "accion") abrirEditor(nodo);' in html
 
 
 def test_letra_menos_mas_persistente_y_objetivos_44(html):
@@ -225,9 +227,9 @@ def test_cuentas_reconciliadas_con_flujo_real(cliente):
 
 def test_version_01047():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.51"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.51"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.52"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.52"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Estado (0.10.51)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "Estado (0.10.52)" in (RAIZ / "README.md").read_text(encoding="utf-8")

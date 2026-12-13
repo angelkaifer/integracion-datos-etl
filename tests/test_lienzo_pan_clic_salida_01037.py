@@ -124,17 +124,22 @@ def test_boton_volver_al_centro_encuadra_los_nodos():
 
 
 def test_clic_en_paso_abre_edicion_y_en_el_resto_vistazo():
+    # Desde 0.10.52 (punto 6): primer clic selecciona; ya seleccionado,
+    # un clic abre edición en el paso y vistazo en el resto.
     nodo = _trozo(
         'elemento.addEventListener("pointerdown", (evento) => {\n    if (evento.button !== 0',
         "/* Conexión arrastrando la flecha",
     )
     # Clic sin arrastrar (umbral de 4 px): paso = edición.
-    assert "Math.hypot(dx, dy) < 4" in nodo
-    assert 'else if (nodo.tipo === "accion") abrirEditor(nodo);' in nodo
-    # Fuente, salida y caja conservan el vistazo al clic.
-    assert 'else abrirPanel(nodo, "vistazo", elemento);' in nodo
+    assert "Math.hypot(dxBruto, dyBruto) < 4" in nodo
+    assert "if (!conCtrl && !yaSeleccionado) fijarSeleccionNodos([nodo.id]);" in nodo
+    assert "abrirNodoSeleccionado(nodo, elemento);" in nodo
+    abrir = _trozo("function abrirNodoSeleccionado", "async function eliminarSeleccionados")
+    assert 'if (nodo.tipo === "accion") abrirEditor(nodo);' in abrir
+    # Fuente, salida y caja conservan el vistazo al clic ya seleccionado.
+    assert 'else abrirPanel(nodo, "vistazo", elemento);' in abrir
     # Arrastrar sigue moviendo y guardando, sin abrir nada.
-    assert "if (movido) await guardarFlujo" in nodo
+    assert 'if (movido) { await guardarFlujo(""); return; }' in nodo
 
 
 def test_ver_datos_en_clic_derecho_y_en_la_tarjeta_de_edicion():
@@ -156,8 +161,9 @@ def test_doble_clic_y_teclado_sin_cambio():
     assert "else abrirEditor(nodo);" in doble
     # Enter/Espacio sigue abriendo el vistazo y llevando el foco.
     assert 'abrirPanel(nodo, "vistazo", elemento, true);' in nodo
-    # La etiqueta del paso anuncia el clic que edita.
-    assert "Clic para editarlo" in HTML
+    # La etiqueta del paso anuncia seleccionar y luego editar.
+    assert "Primer clic para seleccionarlo" in HTML
+    assert "para editarlo" in HTML
 
 
 # --- Punto 7: Salida arrastrable como los demás nodos -----------------------

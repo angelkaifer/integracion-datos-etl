@@ -133,7 +133,21 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.51)
+## Estado (0.10.52)
+
+Lienzo: selección y franja sin hueco (0.10.52, puntos 2, 4, 6, 7 y 9
+del testeo 3): la franja Proyecto/Etapa ya no se despega de la barra
+«Sin avisos» al poner la letra mínima y alejarse (altura real medida
+y recolocada al momento, en claro, oscuro y móvil). «Editar paso» se
+cierra clicando fuera del cuadro, avisando si hay cambios sin
+guardar. El primer clic en un nodo solo lo selecciona y, ya
+seleccionado, un clic abre su edición o el vistazo de sus datos;
+doble clic y teclado como estaban y arrastrar no abre. Las fuentes
+de entrada no tienen «Editar» en el botón derecho, solo «Ver
+datos». Ctrl+arrastrar en el lienzo en blanco selecciona varios
+nodos con un marco para eliminarlos a la vez, con cuentas en llano,
+confirmación y Ctrl+Z para deshacer, sin romper el arrastre de la
+vista; Ctrl+clic, Ctrl+Espacio y Suprimir hacen lo mismo sin marco.
 
 Proyectos arriba del todo (0.10.51, punto 1 del testeo 3): con al
 menos un proyecto, la pestaña 1 · Proyectos abre con «Tu trabajo de

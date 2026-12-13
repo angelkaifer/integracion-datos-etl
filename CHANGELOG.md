@@ -5,6 +5,52 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.52] - 2026-12-13
+
+### Corregido
+
+- **Franja blanca bajo «Sin avisos» (punto 2 del testeo 3)**: al
+  poner la letra lo más pequeña posible y alejarse, entre la barra
+  superior y la franja Proyecto/Etapa aparecía una franja blanca. La
+  altura guardada de la barra quedaba desfasada (entero) al cambiar
+  la letra; ahora se mide la altura real con decimales, cualquier
+  cambio de alto de la cabecera (letra A−/A+, zoom, giro, ventana
+  estrecha) recoloca lo pegajoso al momento y la franja se solapa un
+  píxel bajo la barra para que el redondeo subpíxel no deje hueco.
+  Vale en claro, oscuro y móvil, con los mismos tokens.
+
+### Cambiado
+
+- **«Editar paso» se cierra clicando fuera (punto 4)**: clic fuera
+  del cuadro lo cierra igual que los diálogos ya corregidos. Sin
+  cambios cierra directo; con cambios sin guardar, Cancelar, Escape
+  y el clic fuera preguntan antes de tirar el borrador, que no toca
+  el paso hasta Guardar.
+- **Primer clic selecciona (punto 6)**: el primer clic en un nodo
+  solo lo selecciona y lo anuncia («Pulsa otra vez para editarlo /
+  para ver sus datos»); una vez seleccionado, un clic abre su
+  edición si es un paso o el vistazo de sus datos si es fuente,
+  salida o caja. El doble clic sigue como estaba (fuente en grande,
+  caja abierta, paso en edición), Enter/Espacio sigue abriendo el
+  vistazo y arrastrar mueve sin abrir nada. Con varios
+  seleccionados, arrastrar uno mueve todos y un clic deja solo ese.
+- **Fuentes de entrada sin «Editar» (punto 7)**: en el menú de botón
+  derecho de un nodo de entrada de ficheros/datos ya no hay
+  «Editar» —no se edita, llevaba a ver los datos—; queda «Ver
+  datos». Los pasos normales conservan «Editar» y «Ver datos».
+- **Selección múltiple con marco (punto 9)**: Ctrl+clic izquierdo
+  arrastrado en el lienzo en blanco dibuja el marco típico y
+  selecciona varios nodos a la vez (suma a lo ya seleccionado) sin
+  mover la vista; sin Ctrl, arrastrar en el vacío sigue moviendo la
+  vista y el clic en el vacío quita la selección. La barra de
+  selección dice las cuentas en llano (pasos, salidas, cajas con sus
+  pasos de dentro, conexiones que se quitan y fuentes de entrada
+  que se quedan, porque no se quitan desde el lienzo) y «Eliminar
+  seleccionados» confirma con esas cuentas y se puede deshacer con
+  Ctrl+Z. Ctrl+clic en un nodo y Ctrl+Espacio con el teclado lo
+  añaden o lo quitan de la selección, y Suprimir elimina lo
+  seleccionado tras confirmar.
+
 ## [0.10.51] - 2026-12-13
 
 ### Cambiado
