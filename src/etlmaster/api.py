@@ -511,7 +511,7 @@ def _instalar_guardia_local(app: FastAPI) -> None:
                     peticion.url.path,
                 )
         ruta_sensible = peticion.url.path.startswith(
-            ("/auth/google/login", "/api/r/", "/api/google/")
+            ("/auth/google/login", "/api/r/", "/api/parquet/", "/api/google/")
         )
         if peticion.method not in ("GET", "HEAD", "OPTIONS") or ruta_sensible:
             # Otra página servida desde localhost en otro puerto no es
@@ -1327,5 +1327,19 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.post("/api/r/paquetes")
     def instalar_paquetes_r(entrada: InstalarREntrada) -> Any:
         return _a_jsonable(servicio.instalar_paquetes_r(entrada.consentimiento))
+
+    @app.get("/api/parquet/estado")
+    def estado_parquet() -> Any:
+        return _a_jsonable(servicio.estado_parquet())
+
+    @app.post("/api/parquet/instalar")
+    def instalar_parquet(entrada: InstalarREntrada) -> Any:
+        # Como R: arranca en segundo plano y responde al instante con
+        # el progreso; la descarga tarda y la interfaz la va contando.
+        return _a_jsonable(servicio.iniciar_instalacion_parquet(entrada.consentimiento))
+
+    @app.get("/api/parquet/instalacion")
+    def progreso_instalacion_parquet() -> Any:
+        return _a_jsonable(servicio.progreso_instalacion_parquet())
 
     return app

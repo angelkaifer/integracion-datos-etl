@@ -110,10 +110,12 @@ def test_columna_del_usuario_signo_no_se_borra():
     assert "signo;importe_contable" in texto
 
 
-def test_tus_informes_antes_que_resumen_general():
+def test_resumen_general_antes_que_tus_informes_y_cierre():
+    # Orden pedido por Angel (0.10.54, punto 14), al contrario que
+    # el orden original de esta entrega.
     html = (Path(__file__).parent.parent / "src" / "etlmaster" / "interfaz.html").read_text(
         encoding="utf-8"
     )
     seccion = html.split('id="etapa-informes"', 1)[1]
-    assert seccion.index("Tus informes") < seccion.index("Resumen general")
-    assert seccion.index('id="lista-informes"') < seccion.index('id="elementos-dashboard"')
+    assert seccion.index('id="elementos-dashboard"') < seccion.index('id="lista-informes"')
+    assert seccion.index('id="lista-informes"') < seccion.index('id="cierre-informes"')

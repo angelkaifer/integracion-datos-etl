@@ -79,11 +79,12 @@ def test_escaparate_listo_para_ensenar_y_edicion_tras_editar():
     assert "Guardar título" in INTERFAZ.split("const tituloPieza", 1)[1]
     assert "Quitar del dashboard" in zona
     assert "Exportar copia fija de hoy (copia congelada):" in zona
-    # Tus informes primero y Resumen general debajo, como estaba.
+    # Orden pedido (0.10.54, punto 14): Resumen general, Tus
+    # informes y el cierre por último.
     seccion = INTERFAZ.split('id="etapa-informes"', 1)[1]
-    assert seccion.index("Tus informes") < seccion.index("Resumen general")
-    assert seccion.index('id="lista-informes"') < seccion.index('id="elementos-dashboard"')
-    # El formulario de añadir también espera a su gesto.
+    assert seccion.index('id="elementos-dashboard"') < seccion.index('id="lista-informes"')
+    assert seccion.index('id="lista-informes"') < seccion.index('id="cierre-informes"')
+    # El formulario de editar guardados también espera a su gesto.
     assert 'id="tarjeta-formulario-informe" hidden' in INTERFAZ
 
 
@@ -243,9 +244,9 @@ def test_grafico_paleta_trama_valores_y_tabla_exacta():
 def test_version_01049():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.10.53"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.53"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.54"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.54"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.53)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.54)" in (raiz / "README.md").read_text(encoding="utf-8")

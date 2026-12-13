@@ -342,9 +342,11 @@ def test_interfaz_seccion_informes_en_salida() -> None:
     assert "Ir a Informes" in INTERFAZ
     assert "Todavía no hay informes" in INTERFAZ
     assert "/informes/resumen" in INTERFAZ
-    # Crear informe desde Salida se conserva, sin redirección automática.
-    assert 'id="formulario-informe-salida"' in INTERFAZ
-    assert "Te quedas en Salida" in INTERFAZ
+    # Crear informe desde un formulario debajo del banco ya no
+    # existe (0.10.54, punto 12): se construye en el banco de arriba.
+    assert 'id="formulario-informe-salida"' not in INTERFAZ
+    assert "Calcular sobre esta salida: en el banco de arriba" in INTERFAZ
+    assert "Ir al banco de construcción" in INTERFAZ
     # Hueco preparado para el banco debajo de las salidas, sin duplicar
     # la sección de informes.
     assert "banco de construcción de resultados" in INTERFAZ

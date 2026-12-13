@@ -36,6 +36,7 @@ import statistics
 from typing import Any
 
 from .dominio import CableBanco, PiezaBanco
+from .informes import MEDIDAS_INFORME, NOMBRES_MEDIDA, calcular_informe
 from .tipos import Columna, Tabla, convertir, error_valores_que_no_encajan, es_vacio
 
 VERSION_PLANTILLAS_R = 1
@@ -65,7 +66,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
     {
         "id": "agrupar_resumir",
         "titulo": "Agrupar y resumir",
-        "descripcion": "media, total, mediana, cuenta…",
+        "descripcion": "contar filas, máximo, mediana, media…",
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [
             {"puerto": "tabla", "tipo": "tabla"},
@@ -119,7 +120,14 @@ OPERADORES_FILTRO = (
     "vacio",
     "no_vacio",
 )
-MEDIDAS_AGRUPAR = ("media", "total", "mediana", "cuenta")
+# Todas las medidas que antes calculaba el formulario de informes
+# debajo del banco (0.10.54, punto 12): ahora son esta pieza, con el
+# mismo cálculo (``informes.calcular_informe``) para que la cifra de
+# la pieza y la de un informe guardado de antes coincidan. Las
+# medidas viejas de la pieza («total», «cuenta») siguen valiendo en
+# piezas ya guardadas y se traducen a «sumar» y «contar».
+MEDIDAS_AGRUPAR = MEDIDAS_INFORME
+MEDIDAS_AGRUPAR_VIEJAS = {"total": "sumar", "cuenta": "contar"}
 TIPOS_GRAFICO = ("barras", "linea", "dispersion")
 
 
@@ -287,6 +295,28 @@ def ancestros(pieza_id: str, cables: list[CableBanco]) -> set[str]:
     return vistos
 
 
+def campos_agrupar(pieza: PiezaBanco) -> list[str]:
+    """Columnas de agrupación de una pieza «Agrupar y resumir».
+
+    Acepta la forma nueva (``agrupar_campos``, uno o más campos como
+    en el antiguo formulario de informes) y la vieja de piezas ya
+    guardadas (``agrupar``, una sola columna).
+    """
+    campos = pieza.parametros.get("agrupar_campos")
+    if isinstance(campos, list):
+        limpios = [str(campo).strip() for campo in campos if str(campo).strip()]
+        if limpios:
+            return limpios
+    unico = pieza.parametros.get("agrupar")
+    return [unico.strip()] if isinstance(unico, str) and unico.strip() else []
+
+
+def medida_agrupar(pieza: PiezaBanco) -> str:
+    """Medida de «Agrupar y resumir», traduciendo las viejas."""
+    medida = str(pieza.parametros.get("medida") or "media").strip()
+    return MEDIDAS_AGRUPAR_VIEJAS.get(medida, medida)
+
+
 def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str | None:
     """Qué le falta a una pieza para poder calcularse, en llano.
 
@@ -328,13 +358,15 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
         if operador not in ("vacio", "no_vacio") and not texto("valor"):
             return "Escribe el valor con el que comparar."
     elif pieza.tipo == "agrupar_resumir":
-        if not texto("agrupar"):
-            return "Elige la columna por la que agrupar."
-        medida = texto("medida") or "media"
+        if not campos_agrupar(pieza):
+            return "Elige al menos una columna por la que agrupar."
+        medida = medida_agrupar(pieza)
         if medida not in MEDIDAS_AGRUPAR:
-            return "Elige qué resumir: media, total, mediana o cuenta."
-        if medida != "cuenta" and not texto("campo_medida"):
-            return "Elige la columna numérica que quieres resumir."
+            return "Elige qué calcular: contar filas, sumar, media, mínimo, máximo, mediana…"
+        if medida != "contar" and not texto("campo_medida"):
+            return "Elige la columna que quieres medir."
+        if medida in ("porcentaje", "media_ponderada") and not texto("campo_base"):
+            return "Elige la otra columna: la de referencia del porcentaje o la que hace de peso."
     elif pieza.tipo == "comparar_grupos":
         if not texto("columna_grupo"):
             return "Elige la columna que separa los grupos."
@@ -728,84 +760,111 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
 
 
 def _ejecutar_agrupar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
+    """Agrupa y calcula una medida, como el antiguo informe de debajo.
+
+    Mismo cálculo que un informe guardado (``calcular_informe``):
+    contar filas, sumar, media, mínimo, máximo, distintos, primero,
+    último, mediana, percentiles, media ponderada y porcentajes,
+    agrupando por uno o más campos. La tabla que pasa aquí lleva
+    además la columna «filas» con las filas usadas en cada grupo, y
+    los conteos reconcilian: entraron = usadas + ausentes.
+    """
     tabla = _entrada_tabla(entradas, pieza)
     parametros = pieza.parametros
-    columna_grupo = _columna_o_error(tabla, str(parametros.get("agrupar") or ""), pieza)
-    medida = str(parametros.get("medida") or "media")
-    if medida == "cuenta":
-        nombre_resultado = "cuenta de filas"
-        grupos: dict[str, int] = {}
-        for fila in tabla.filas:
-            etiqueta = etiqueta_grupo(fila.get(columna_grupo.nombre))
-            grupos[etiqueta] = grupos.get(etiqueta, 0) + 1
-        filas_salida = [
-            {
-                columna_grupo.nombre: etiqueta,
-                nombre_resultado: grupos[etiqueta],
-                "filas": grupos[etiqueta],
-            }
-            for etiqueta in sorted(grupos, key=_clave_orden_grupo)
-        ]
-        usadas = len(tabla.filas)
-        ausentes = 0
-        avisos: list[str] = []
-        if "sin valor" in grupos:
-            avisos.append(
-                f"{grupos['sin valor']} filas no tienen valor en "
-                f"«{columna_grupo.nombre}» y forman el grupo «sin valor»."
-            )
-    else:
-        columna_medida = _columna_o_error(tabla, str(parametros.get("campo_medida") or ""), pieza)
-        nombre_resultado = f"{medida} de {columna_medida.nombre}"
-        pares, ausentes = _numeros_de(tabla, columna_medida)
-        por_grupo: dict[str, list[float]] = {}
-        for fila, numero in pares:
-            etiqueta = etiqueta_grupo(fila.get(columna_grupo.nombre))
-            por_grupo.setdefault(etiqueta, []).append(numero)
-        filas_salida = []
-        for etiqueta in sorted(por_grupo, key=_clave_orden_grupo):
-            valores = por_grupo[etiqueta]
-            if medida == "media":
-                calculado = statistics.fmean(valores)
-            elif medida == "total":
-                calculado = math.fsum(valores)
-            else:  # mediana
-                calculado = statistics.median(valores)
-            filas_salida.append(
-                {
-                    columna_grupo.nombre: etiqueta,
-                    nombre_resultado: _normalizar(calculado),
-                    "filas": len(valores),
-                }
-            )
-        usadas = len(pares)
-        avisos = []
-        if ausentes:
-            avisos.append(
-                f"Se han usado {usadas} de {len(tabla.filas)} filas: "
-                f"{ausentes} {'tiene' if ausentes == 1 else 'tienen'} "
-                f"«{columna_medida.nombre}» vacío y no "
-                "entran en el resumen. La columna «filas» cuenta solo las usadas."
-            )
-        if "sin valor" in por_grupo:
-            avisos.append(
-                f"El grupo «sin valor» reúne las filas sin valor en "
-                f"«{columna_grupo.nombre}» ({len(por_grupo['sin valor'])} usadas)."
-            )
-    columnas = (
-        Columna(columna_grupo.nombre, "texto"),
-        Columna(nombre_resultado, "numero"),
-        Columna("filas", "entero"),
+    campos = campos_agrupar(pieza)
+    for campo in campos:
+        _columna_o_error(tabla, campo, pieza)
+    medida = medida_agrupar(pieza)
+    campo_medida = str(parametros.get("campo_medida") or "").strip() or None
+    campo_base = str(parametros.get("campo_base") or "").strip() or None
+    if medida != "contar":
+        _columna_o_error(tabla, campo_medida or "", pieza)
+    if medida in ("porcentaje", "media_ponderada"):
+        _columna_o_error(tabla, campo_base or "", pieza)
+    try:
+        tabla_resultado, avisos_calculo, total = calcular_informe(
+            tabla,
+            tuple(campos),
+            medida,
+            None if medida == "contar" else campo_medida,
+            campo_base if medida in ("porcentaje", "media_ponderada") else None,
+        )
+    except ValueError as error:
+        raise ErrorPiezaBanco(str(error)) from None
+
+    def usada(fila: dict) -> bool:
+        if medida == "contar":
+            return True
+        if campo_medida is None or es_vacio(fila.get(campo_medida)):
+            return False
+        if medida in ("porcentaje", "media_ponderada"):
+            return campo_base is not None and not es_vacio(fila.get(campo_base))
+        return True
+
+    usadas_por_grupo: dict[tuple, int] = {}
+    usadas = 0
+    for fila in tabla.filas:
+        if not usada(fila):
+            continue
+        usadas += 1
+        clave = tuple(fila.get(campo) for campo in campos)
+        usadas_por_grupo[clave] = usadas_por_grupo.get(clave, 0) + 1
+    ausentes = len(tabla.filas) - usadas
+    nombres = [columna.nombre for columna in tabla_resultado.columnas]
+    nombre_filas = "filas" if "filas" not in nombres else "filas del grupo"
+    filas_salida = []
+    for fila in tabla_resultado.filas:
+        clave = tuple(fila.get(campo) for campo in campos)
+        filas_salida.append({**fila, nombre_filas: usadas_por_grupo.get(clave, 0)})
+    columnas = tabla_resultado.columnas + (Columna(nombre_filas, "entero"),)
+    nombre_medida = nombres[-1] if nombres else medida
+    resumen = (
+        f"{NOMBRES_MEDIDA.get(medida, medida).lower()} por " + ", ".join(campos)
+        if medida == "contar"
+        else f"{nombre_medida} por " + ", ".join(campos)
     )
-    resultado = _resultado_base("tabla", f"{nombre_resultado} por {columna_grupo.nombre}")
+    resultado = _resultado_base("tabla", resumen)
     resultado["tabla"] = _tabla_a_dict(Tabla(columnas, filas_salida))
-    resultados = [float(fila[nombre_resultado]) for fila in filas_salida]
+    valores = [
+        fila.get(nombre_medida)
+        for fila in filas_salida
+        if isinstance(fila.get(nombre_medida), int | float)
+        and not isinstance(fila.get(nombre_medida), bool)
+    ]
     resultado["cifra"] = {
-        "resultado": _normalizar(resultados[0]) if len(resultados) == 1 else None,
-        "suma_resultados": _normalizar(math.fsum(resultados)) if resultados else None,
+        "resultado": _normalizar(valores[0]) if len(valores) == 1 else None,
+        "total_general": total,
+        "suma_resultados": (
+            _normalizar(math.fsum(float(valor) for valor in valores))
+            if valores and medida in ("contar", "sumar")
+            else None
+        ),
         "grupos": len(filas_salida),
         "filas_usadas": usadas,
     }
+    avisos = list(avisos_calculo)
+    if ausentes:
+        que_falta = (
+            f"«{campo_medida}» o «{campo_base}» vacío"
+            if medida in ("porcentaje", "media_ponderada")
+            else f"«{campo_medida}» vacío"
+        )
+        avisos.append(
+            f"Se han usado {usadas} de {len(tabla.filas)} filas: "
+            f"{ausentes} {'tiene' if ausentes == 1 else 'tienen'} "
+            f"{que_falta} y no {'entra' if ausentes == 1 else 'entran'} "
+            "en el cálculo. La columna "
+            f"«{nombre_filas}» cuenta solo las usadas en cada grupo."
+        )
+    sin_valor = [
+        campo for campo in campos if any(es_vacio(fila.get(campo)) for fila in tabla.filas)
+    ]
+    if sin_valor:
+        avisos.append(
+            "Hay filas sin valor en "
+            + ", ".join(f"«{campo}»" for campo in sin_valor)
+            + ": forman su propio grupo con ese hueco vacío, no se han tirado."
+        )
     resultado["avisos"] = avisos
     resultado["filas_entrada"] = len(tabla.filas)
     resultado["filas_salida"] = len(filas_salida)
@@ -1227,21 +1286,58 @@ def codigo_r_pieza(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "resultado <- datos[quedan, , drop = FALSE]\n"
         )
     elif pieza.tipo == "agrupar_resumir":
-        agrupar = str(parametros.get("agrupar") or "grupo")
-        medida = str(parametros.get("medida") or "media")
+        campos = campos_agrupar(pieza) or ["grupo"]
+        medida = medida_agrupar(pieza)
         campo = str(parametros.get("campo_medida") or "valor")
-        if medida == "cuenta":
+        base = str(parametros.get("campo_base") or "base")
+        grupo_r = (
+            "list(" + ", ".join(f"datos[[{_r_texto(campo_grupo)}]]" for campo_grupo in campos) + ")"
+        )
+        if medida == "contar":
+            cuerpo = f"# Contar filas por grupo.\nresultado <- as.data.frame(table({grupo_r}))\n"
+        elif medida in ("porcentaje", "porcentaje_total", "media_ponderada"):
+            if medida == "porcentaje":
+                calculo = (
+                    f"100 * sum(datos[[{_r_texto(campo)}]], na.rm = TRUE) / "
+                    f"sum(datos[[{_r_texto(base)}]], na.rm = TRUE)"
+                )
+            elif medida == "porcentaje_total":
+                calculo = (
+                    f"100 * sum(datos[[{_r_texto(campo)}]], na.rm = TRUE) / "
+                    f"sum(datos[[{_r_texto(campo)}]], na.rm = TRUE)  "
+                    "# denominador: total de toda la tabla"
+                )
+            else:
+                calculo = (
+                    f"weighted.mean(datos[[{_r_texto(campo)}]], "
+                    f"datos[[{_r_texto(base)}]], na.rm = TRUE)"
+                )
             cuerpo = (
-                f"resultado <- as.data.frame(table(datos[[{_r_texto(agrupar)}]]))\n"
-                f'names(resultado) <- c({_r_texto(agrupar)}, "cuenta de filas")\n'
+                f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
+                "vacíos quedan fuera y se cuentan en la pieza.\n"
+                "# En R se hace grupo a grupo; el cálculo general es:\n"
+                f"{calculo}\n"
             )
         else:
-            funcion = {"media": "mean", "total": "sum", "mediana": "median"}[medida]
+            funcion = {
+                "sumar": "sum",
+                "media": "mean",
+                "mediana": "median",
+                "minimo": "min",
+                "maximo": "max",
+                "distintos": "function(x) length(unique(x[!is.na(x)]))",
+                "primero": "function(x) x[!is.na(x)][1]",
+                "ultimo": "function(x) tail(x[!is.na(x)], 1)",
+                "percentil_25": "function(x) quantile(x, 0.25, na.rm = TRUE)",
+                "percentil_75": "function(x) quantile(x, 0.75, na.rm = TRUE)",
+                "percentil_90": "function(x) quantile(x, 0.90, na.rm = TRUE)",
+            }.get(medida, "mean")
             cuerpo = (
+                f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
+                "vacíos quedan fuera y se cuentan en la pieza.\n"
                 f"resultado <- aggregate(datos[[{_r_texto(campo)}]],\n"
-                f"  by = list(datos[[{_r_texto(agrupar)}]]),\n"
-                f"  FUN = function(x) {funcion}(x, na.rm = TRUE))\n"
-                f"names(resultado) <- c({_r_texto(agrupar)}, {_r_texto(medida + ' de ' + campo)})\n"
+                f"  by = {grupo_r},\n"
+                f"  FUN = function(x) ({funcion})(x, na.rm = TRUE))\n"
             )
     elif pieza.tipo == "comparar_grupos":
         grupo = str(parametros.get("columna_grupo") or "grupo")

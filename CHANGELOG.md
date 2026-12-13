@@ -5,6 +5,58 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.54] - 2026-12-13
+
+### Añadido
+
+- **Extra opcional Parquet en Ajustes y ayuda (punto 10 del testeo
+  3)**: tarjeta «Parquet, Feather y ORC» como la de R, con detección
+  en llano («Parquet listo» con versión y origen, o «En espera: falta
+  el extra Parquet» en ámbar con palabras), instalación solo con
+  consentimiento expreso, progreso visible con segundos y error con
+  el motivo en llano (sin red, huella que no coincide, sin rueda
+  para este Python, sin pip o sin permiso de escritura), con
+  «Reintentar» que limpia los parciales. Gratis desde PyPI y sin
+  permisos de administrador: pyarrow en su versión fijada exacta se
+  instala en la carpeta de datos de la app, nunca en el Python del
+  sistema, comprobando la huella SHA-256 fijada de lo descargado
+  (todas las ruedas oficiales de esa versión) y que escribe y lee un
+  Parquet de verdad antes de darlo por instalado. En Docker no se
+  ofrece el botón: la tarjeta dice el camino correcto (reconstruir
+  la imagen con el extra «parquet» o usar la copia local), sin
+  prometer lo imposible. El error al leer o escribir Parquet sin el
+  extra ahora apunta a Ajustes y ayuda.
+
+### Cambiado
+
+- **Pieza nueva del banco sin error de entrada (punto 11)**: una
+  pieza recién añadida nace «Sin configurar», neutra y con palabras,
+  sin errores rojos de campo ni caja ámbar de aviso; los errores
+  junto al campo aparecen solo en campos que ya has tocado. Su
+  ventana de edición se comporta como la de los nodos: «Editar
+  pieza» con borrador hasta Guardar, clic fuera cierra, Escape y
+  Cancelar igual, y con cambios sin guardar pregunta antes de
+  tirarlos. Primer clic en una pieza la selecciona y segundo clic
+  sobre la ya seleccionada abre su edición (teclado igual; arrastrar
+  no abre). Guardar admite configuración parcial: queda «Sin
+  configurar» hasta terminarla.
+- **Las medidas de informes son piezas del banco (punto 12)**: fuera
+  el formulario de informe debajo del banco que calculaba contar
+  filas, máximo, mediana y demás, y fuera crear informes desde
+  Informes. Todo eso es ahora la pieza «Agrupar y resumir» del banco
+  de arriba, con las quince medidas (contar filas, sumar, media,
+  mínimo, máximo, distintos, primero, último, mediana, percentiles,
+  media ponderada y porcentajes), agrupando por uno o más campos,
+  inspeccionable en «Datos que pasan aquí» con conteos reconciliados
+  (entraron = usadas + ausentes) y «Enviar a dashboard» en las
+  aptas. Mismo cálculo que el informe de antes, para que la cifra
+  coincida. Compatibilidad declarada: los informes guardados de
+  antes siguen legibles y editables en Informes, y las piezas
+  guardadas con las medidas viejas («total», «cuenta», una sola
+  columna) siguen calculando igual; no hace falta migración.
+- **Orden en Informes (punto 14)**: primero el Resumen general,
+  después Tus informes y por último el cierre.
+
 ## [0.10.53] - 2026-12-13
 
 ### Añadido

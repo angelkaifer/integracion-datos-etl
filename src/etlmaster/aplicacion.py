@@ -780,6 +780,7 @@ class Servicio:
         reloj: Callable[[], datetime] | None = None,
         retencion_cargas: int | None = None,
         motor_r: Any = None,
+        extra_parquet: Any = None,
     ) -> None:
         """Guarda las dependencias inyectadas.
 
@@ -794,6 +795,9 @@ class Servicio:
                 pasa, el real por ``Rscript`` con la configuración del
                 entorno. El dashboard funciona perfecto sin R: solo los
                 elementos «Análisis con R» lo necesitan.
+            extra_parquet: extra opcional Parquet (detección e
+                instalación guiada como R); si no se pasa, el real
+                con la carpeta de datos de la configuración.
 
         Raises:
             ValueError: si la retención es negativa.
@@ -810,6 +814,12 @@ class Servicio:
                 datos_dir=config_r.datos_dir or None,
             )
         self.motor_r = motor_r
+        if extra_parquet is None:
+            from etlmaster.config import obtener_config
+            from etlmaster.extra_parquet import ExtraParquet
+
+            extra_parquet = ExtraParquet(datos_dir=obtener_config().datos_dir or None)
+        self.extra_parquet = extra_parquet
         if retencion_cargas is None:
             from etlmaster.config import obtener_config
 
@@ -9345,7 +9355,10 @@ class Servicio:
                 "desactualizada y estas cifras ya no son las actuales.",
             )
         estado_dict = self._estado_banco_dict(pieza, estado)
-        if estado["codigo"] != "al_dia" and estado_dict["motivo"]:
+        # «Sin configurar» es un estado neutro, no un aviso (0.10.54,
+        # punto 11): su motivo ya va en el resumen y en la etiqueta,
+        # sin caja ámbar de aviso al nacer la pieza.
+        if estado["codigo"] not in ("al_dia", "sin_configurar") and estado_dict["motivo"]:
             avisos.insert(0, estado_dict["motivo"])
         return {
             "titulo": titulo or f"Datos que pasan aquí · {pieza.nombre}",
@@ -10084,3 +10097,33 @@ class Servicio:
                 "en este equipo: confírmalo desde Ajustes y ayuda para seguir."
             )
         return self.motor_r.instalar_paquetes()
+
+    # -- Extra opcional Parquet (0.10.54) --------------------------------
+
+    def estado_parquet(self) -> dict:
+        """Salud del extra Parquet en llano, para Ajustes y ayuda.
+
+        Returns:
+            Dict de ``ExtraParquet.estado`` (listo / no instalado,
+            con el arreglo o el camino correcto en Docker).
+        """
+        return self.extra_parquet.estado()
+
+    def iniciar_instalacion_parquet(self, consentimiento: bool) -> dict:
+        """Arranca la instalación del extra Parquet y da el progreso.
+
+        Args:
+            consentimiento: True solo si la persona lo ha pedido.
+
+        Returns:
+            Progreso (fase, mensaje, porcentaje y, al terminar,
+            resultado o error en llano).
+
+        Raises:
+            ValueError: sin consentimiento o en Docker.
+        """
+        return self.extra_parquet.iniciar_instalacion(consentimiento)
+
+    def progreso_instalacion_parquet(self) -> dict:
+        """Progreso vivo de la instalación de Parquet, al instante."""
+        return self.extra_parquet.progreso_instalacion()

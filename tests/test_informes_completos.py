@@ -412,7 +412,7 @@ def test_interfaz_informes_completa(cliente):
     raiz = cliente.get("/")
     assert raiz.status_code == 200
     for texto in (
-        "＋ Añadir informe",
+        "Construir en el banco",
         "Añadido por ti",
         "Gráfico de barras",
         "Exportar copia fija de hoy (copia congelada)",

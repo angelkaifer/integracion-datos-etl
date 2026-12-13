@@ -569,12 +569,12 @@ def test_salidas_jsonl_yaml_html_sqlite_ida_y_vuelta() -> None:
 )
 def test_parquet_feather_orc_sin_extra_mensaje_de_activacion() -> None:
     for nombre in ("datos.parquet", "datos.feather", "datos.orc"):
-        with pytest.raises(ValueError, match=r"uv sync --extra parquet"):
+        with pytest.raises(ValueError, match=r"Ajustes y ayuda"):
             leer_archivo(nombre, b"lo que sea")
     from etlmaster.formatos import escribir_feather, escribir_orc, escribir_parquet
 
     for escritor in (escribir_parquet, escribir_feather, escribir_orc):
-        with pytest.raises(ValueError, match=r"etlmaster\[parquet\]"):
+        with pytest.raises(ValueError, match=r"Ajustes y ayuda"):
             escritor(_tabla())
 
 

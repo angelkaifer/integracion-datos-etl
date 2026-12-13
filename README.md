@@ -129,11 +129,33 @@ Orden sugerido para una primera prueba:
    (recortar espacios, cambiar tipo…) y termina en un nodo de salida. Mira
    la vista previa y las filas con errores de cada nodo.
 5. En la etapa de salida, revisa la tabla resultado y descárgala en CSV.
-6. En informes, añade un informe sobre esa salida (por ejemplo, ventas por
-   canal sumando el importe), mira el gráfico junto a la tabla y exporta una
-   copia congelada a CSV o a una base de datos.
+6. En el banco de construcción de Salida, construye tu resultado pieza a
+   pieza (por ejemplo, «Agrupar y resumir» ventas por canal sumando el
+   importe), envíalo al dashboard y en Informes exporta una copia
+   congelada a CSV o a una base de datos.
 
-## Estado (0.10.53)
+## Estado (0.10.54)
+
+Salida, banco e informes (0.10.54, puntos 10, 11, 12 y 14 del testeo
+3): el extra opcional Parquet se instala desde Ajustes y ayuda como
+R, con detección en llano, consentimiento expreso, progreso, error
+con motivo y reintento que limpia parciales; gratis desde PyPI, sin
+administrador, en la carpeta de datos de la app, con versión fijada,
+huella SHA-256 comprobada y verificación de ida y vuelta antes de
+darlo por instalado. En Docker no hay botón: se dice el camino
+correcto (reconstruir la imagen con el extra o copia local). Una
+pieza nueva del banco nace «Sin configurar», neutra y sin avisos de
+error, y su ventana «Editar pieza» se comporta como la de los nodos
+(borrador hasta Guardar, clic fuera cierra, aviso con cambios sin
+guardar, primer clic selecciona y segundo abre). Las medidas que
+calculaba el formulario de informes debajo del banco (contar filas,
+máximo, mediana y las quince en total) son ahora la pieza «Agrupar y
+resumir» del banco, inspeccionable con conteos reconciliados y
+«Enviar a dashboard» en las aptas; los informes guardados de antes
+siguen legibles y editables, y las piezas viejas calculan igual. En
+Informes: Resumen general primero, después Tus informes y por último
+el cierre.
+
 
 Nodos: columna, unión y mapear (0.10.53, puntos 3, 5 y 8 del testeo
 3): nuevo paso «Eliminar una columna» en Operaciones › Dar forma,

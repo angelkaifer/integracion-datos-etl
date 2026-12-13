@@ -1237,7 +1237,7 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
    de gestión; queda la barra para salir e imprimir o guardar foto. */
 #etapa-informes.presentacion .acciones-tarjeta-informe,
 #etapa-informes.presentacion .zona-edicion-informe,
-#etapa-informes.presentacion #ir-anadir-informe,
+#etapa-informes.presentacion #ir-construir-banco,
 #etapa-informes.presentacion #cierre-informes,
 #etapa-informes.presentacion #titulo-resumen-general,
 #etapa-informes.presentacion #elementos-dashboard,
@@ -1603,7 +1603,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 2 · Llegada -->
   <section class="etapa" id="etapa-llegada">
     <p class="pastilla-etapa">2 · Llegada de datos — Mesa de carga</p>
-    <div class="titulo-con-ayuda"><h1>Suelta tus archivos tal cual</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra opcional instalado. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Suelta tus archivos tal cual</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Llegada de datos" data-ayuda-texto="Trae tus datos tal cual vienen, desde donde estén; aquí no se limpia nada. El trabajo se hace después, en el lienzo. Arrastra un archivo a la zona de carga o selecciónalo con el botón; las demás formas de traer datos están a la derecha. Admite Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, HTML con tablas, Avro, BC3 de construcción (.bc3), EIAC de seguros (.eiac), SEPA bancario (.xml o .sepa), SQLite, archivos comprimidos ZIP y .gz y texto de ancho fijo (.dat); Parquet, Feather y ORC necesitan el extra opcional «parquet», que se instala desde Ajustes y ayuda. Si el archivo trae varias cosas dentro (un ZIP con varios archivos, una base SQLite con varias tablas o un JSON con varias listas), te pedirá elegir cuál cargar; en un archivo de ancho fijo definirás tú las columnas antes de cargar. El botón «Ver datos» de cada fuente abre sus filas tal cual en el panel de datos fijo de abajo, en grande; Escape lo va recogiendo por niveles." aria-label="Ayuda: Llegada de datos">ⓘ</button></div>
     <p class="subtitulo-llegada">El original no se toca. Si algo no encaja,
       te avisamos en llano y lo corriges en Trabajo.</p>
     <div class="tarjeta" id="guia-plantilla" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-pasos"></ol></div>
@@ -1637,7 +1637,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="SEPA bancario (.xml y .sepa)" data-ayuda-texto="Ficheros bancarios SEPA de adeudos y transferencias. Se carga tal cual." aria-label="Ayuda: formato SEPA">SEPA <span aria-hidden="true">ⓘ</span></button>
           <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="SQLite (.sqlite, .db y .sqlite3)" data-ayuda-texto="Una base de datos SQLite en un archivo: si trae varias tablas, te pedirá elegir cuál cargar." aria-label="Ayuda: formato SQLite">SQLite <span aria-hidden="true">ⓘ</span></button>
           <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Texto de ancho fijo (.dat)" data-ayuda-texto="Texto donde cada columna ocupa siempre las mismas posiciones: definirás tú las columnas antes de cargar." aria-label="Ayuda: formato Ancho fijo">Ancho fijo <span aria-hidden="true">ⓘ</span></button>
-          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Parquet, Feather y ORC (extra opcional)" data-ayuda-texto="Formatos de datos grandes (.parquet, .feather, .arrow y .orc). Necesitan un extra opcional instalado; si falta, el aviso te lo dirá en llano y no se cargará nada." aria-label="Ayuda: formato Parquet · Feather · ORC">Parquet · Feather · ORC <span aria-hidden="true">ⓘ</span></button>
+          <button type="button" class="chip-ayuda-formato" data-ayuda-titulo="Parquet, Feather y ORC (extra opcional)" data-ayuda-texto="Formatos de datos grandes (.parquet, .feather, .arrow y .orc). Necesitan el extra opcional «parquet», instalable desde Ajustes y ayuda como R; si falta, el aviso te lo dirá en llano y no se cargará nada." aria-label="Ayuda: formato Parquet · Feather · ORC">Parquet · Feather · ORC <span aria-hidden="true">ⓘ</span></button>
         </div>
         <p class="frase-carga" id="frase-zona-carga">Se carga tal cual viene, con
           todas sus filas. Aquí no se limpia nada.</p>
@@ -2053,8 +2053,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             nada se rompe y tus piezas quedan guardadas.</p>
           <p class="suave">Pulsa una pieza de la paleta o arrástrala al lienzo.
             Para conectar, arrastra el círculo → de una pieza hasta otra, o
-            púlsalo y luego pulsa la pieza destino. Clic en una pieza o un
-            cable: sus datos se ven a la derecha.</p>
+            púlsalo y luego pulsa la pieza destino. Primer clic en una pieza: la selecciona y sus datos se ven a la
+            derecha; segundo clic sobre la ya seleccionada: abre su
+            edición, como en los nodos de Trabajo.</p>
         </div>
         <div class="banco-panel" aria-label="Datos que pasan aquí">
           <h3>Datos que pasan aquí</h3>
@@ -2079,8 +2080,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             </div>
             <p class="suave" id="banco-enviar-motivo"></p>
           </div>
-          <div id="banco-config"></div>
           <div class="fila-botones">
+            <button type="button" class="boton secundario" id="banco-editar-pieza" hidden>Editar pieza</button>
             <button type="button" class="boton" id="banco-ejecutar-hasta" hidden>Ejecutar hasta aquí</button>
             <button type="button" class="boton secundario" id="banco-ver-codigo-r" hidden>Ver código R de esta pieza</button>
             <button type="button" class="boton peligro" id="banco-quitar-pieza" hidden>Quitar pieza</button>
@@ -2098,6 +2099,25 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       </div>
     </div>
 
+    <!-- Editar pieza del banco (0.10.54, punto 11): ventana como la
+         de «Editar paso» de los nodos. Borrador hasta Guardar; clic
+         fuera, Escape o Cancelar cierran y avisan si hay cambios sin
+         guardar. Una pieza nueva nace «Sin configurar», neutra, sin
+         errores de campo hasta que tocas un campo. -->
+    <dialog id="dialogo-pieza-banco" aria-labelledby="dialogo-pieza-banco-titulo">
+      <h2 id="dialogo-pieza-banco-titulo">Editar pieza</h2>
+      <p class="suave" id="dialogo-pieza-banco-estado" role="status"></p>
+      <form id="formulario-pieza-banco">
+        <div id="banco-config"></div>
+        <div class="mensaje" id="mensaje-pieza-banco" role="status"></div>
+        <div class="fila-botones">
+          <button type="submit" class="boton" id="guardar-pieza-banco">Guardar</button>
+          <button type="button" class="boton secundario"
+            id="cancelar-pieza-banco">Cancelar</button>
+        </div>
+      </form>
+    </dialog>
+
     <div class="tarjeta" id="detalle-salida" hidden>
       <div class="panel-cabecera">
         <h2 id="detalle-salida-titulo">Salida</h2>
@@ -2107,50 +2127,17 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <p class="suave">Para llevarte esta salida, usa el botón
         <strong>Exportar</strong> de su tarjeta, junto a «Ver esta salida»:
         archivo en el formato que elijas, foto de los datos o base de datos.</p>
-      <h3>Añadir informe al dashboard desde esta salida</h3>
-      <form id="formulario-informe-salida">
-        <div class="campo">
-          <label for="informe-salida-nombre">Nombre del informe</label>
-          <input type="text" id="informe-salida-nombre" required
-            placeholder="Por ejemplo: Ventas por canal">
-        </div>
-        <div class="campo">
-          <span style="font-weight:600">Agrupar por (uno o más campos, sin máximo)</span>
-          <div class="lista-casillas" id="informe-salida-agrupar"></div>
-        </div>
-        <div class="campo">
-          <label for="informe-salida-medida">Qué quieres calcular</label>
-          <select id="informe-salida-medida">
-            <option value="contar">Contar filas</option>
-            <option value="sumar">Sumar</option>
-            <option value="media">Media</option>
-            <option value="minimo">Mínimo</option>
-            <option value="maximo">Máximo</option>
-            <option value="distintos">Valores distintos</option>
-            <option value="primero">Primer valor</option>
-            <option value="ultimo">Último valor</option>
-            <option value="mediana">Mediana</option>
-            <option value="percentil_25">Percentil 25 (valor bajo típico)</option>
-            <option value="percentil_75">Percentil 75 (valor alto típico)</option>
-            <option value="percentil_90">Percentil 90 (casi el máximo)</option>
-            <option value="media_ponderada">Media ponderada (según otra columna)</option>
-            <option value="porcentaje">Porcentaje de otra columna</option>
-            <option value="porcentaje_total">Porcentaje del total</option>
-          </select>
-          <p class="ayuda">Sumar, media, mediana, percentiles, media ponderada y porcentaje solo admiten columnas numéricas; el resto puede usar cualquier columna. El percentil 25 es el valor bajo el que queda uno de cada cuatro datos y el 90, el que solo supera uno de cada diez. La media ponderada pesa cada valor según otra columna, por ejemplo precio medio según unidades vendidas.</p>
-        </div>
-        <div class="campo" id="informe-salida-campo-envoltura" hidden>
-          <label for="informe-salida-campo">Campo a medir</label>
-          <select id="informe-salida-campo"></select>
-        </div>
-        <div class="campo" id="informe-salida-base-envoltura" hidden>
-          <label for="informe-salida-base">Respecto a qué columna</label>
-          <select id="informe-salida-base"></select>
-          <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo.</p>
-        </div>
-        <button type="submit" class="boton">Añadir informe al dashboard</button>
-        <div class="mensaje" id="mensaje-informe-salida" role="status"></div>
-      </form>
+      <h3>Calcular sobre esta salida: en el banco de arriba</h3>
+      <p class="suave">Contar filas, máximo, mediana, media y demás
+        medidas ya no se calculan en un formulario suelto debajo del
+        banco (0.10.54): son la pieza «Agrupar y resumir» del banco
+        de construcción de arriba, donde ves los datos que pasan y
+        envías el resultado al dashboard cuando esté listo. Los
+        informes guardados de antes siguen en «5 · Informes».</p>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario"
+          id="ir-banco-desde-detalle">Ir al banco de construcción</button>
+      </div>
       <h3>Programar</h3>
       <div class="fila-botones">
         <button type="button" class="boton secundario" disabled
@@ -2163,9 +2150,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <div class="tarjeta" id="seccion-informes-salida">
       <div class="titulo-con-ayuda"><h2>Informes</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Informes" data-ayuda-texto="Los informes de este proyecto, con la salida de la que viene cada uno. Se calculan al momento en el dashboard de «5 · Informes»; desde aquí los ves resumidos y puedes ir allí cuando quieras, sin que la aplicación te lleve sola." aria-label="Ayuda: Informes">ⓘ</button></div>
       <div id="resumen-informes-salida">
-        <p class="suave">Todavía no hay informes. Cuando añadas uno desde una
-          salida o desde «5 · Informes», aparecerá aquí con la salida de la
-          que viene.</p>
+        <p class="suave">Todavía no hay informes. Cuando envíes una pieza del banco
+          al dashboard, aparecerá aquí con la salida de la que viene.</p>
       </div>
       <div class="fila-botones">
         <button type="button" class="boton secundario"
@@ -2327,17 +2313,17 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         aria-pressed="false">Modo presentación</button>
       <button type="button" class="boton secundario"
         id="imprimir-informes">Imprimir o guardar foto</button>
-      <button type="button" class="boton secundario" id="ir-anadir-informe">＋ Añadir informe</button>
+      <button type="button" class="boton secundario" id="ir-construir-banco">Construir en el banco</button>
     </div>
     <div id="cabecera-impresion-informes" aria-hidden="true"></div>
     <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
-    <!-- 0.9.9: primero el informe del usuario; las tarjetas por
-         defecto son el resumen general y van después, sin borrarse. -->
-    <h2>Tus informes</h2>
+    <!-- Orden pedido (0.10.54, punto 14): primero el Resumen
+         general, después Tus informes y por último el cierre. -->
+    <h2 id="titulo-resumen-general">Resumen general</h2>
+    <div class="elementos-defecto" id="elementos-dashboard"></div>
+    <h2 style="margin-top:1.6rem">Tus informes</h2>
     <div id="lista-informes"></div>
     <div class="tarjeta cierre-informes" id="cierre-informes" hidden></div>
-    <h2 id="titulo-resumen-general" style="margin-top:1.6rem">Resumen general</h2>
-    <div class="elementos-defecto" id="elementos-dashboard"></div>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
       <div class="titulo-con-ayuda"><h2>Copia fija de hoy a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia fija de hoy a base de datos" data-ayuda-texto="La copia queda fija tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia fija de hoy a base de datos">ⓘ</button></div>
       <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
@@ -2422,10 +2408,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </form>
     </div>
-    <!-- El formulario aparece solo tras «＋ Añadir informe» o
-         «Editar informe» (dentro de «Editar» de la tarjeta). -->
+    <!-- Compatibilidad (0.10.54, punto 12): los informes guardados
+         de antes siguen legibles y editables aquí; los nuevos se
+         construyen como piezas del banco en Salida y llegan con
+         «Enviar a dashboard». Este formulario solo se abre al
+         editar un informe ya guardado. -->
     <div class="tarjeta" id="tarjeta-formulario-informe" hidden>
-      <h2 id="titulo-formulario-informe">＋ Añadir informe</h2>
+      <h2 id="titulo-formulario-informe">Editar informe</h2>
       <form id="formulario-informe">
         <div class="campo">
           <label for="informe-nombre">Nombre del informe</label>
@@ -2481,7 +2470,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <p class="ayuda">Por ejemplo, coste respecto a ventas: el food cost de cada grupo. Si esa columna suma cero en un grupo, el porcentaje queda vacío.</p>
         </div>
         <div class="fila-botones">
-          <button type="submit" class="boton" id="guardar-informe">Añadir informe</button>
+          <button type="submit" class="boton" id="guardar-informe">Guardar cambios</button>
           <button type="button" class="boton secundario" id="cancelar-edicion-informe">
             Cancelar edición</button>
         </div>
@@ -2553,6 +2542,40 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             desde el contenedor no se puede instalar R en tu Windows: la
             tarjeta lo dice y da el camino correcto en vez de un botón que no
             puede cumplir.</p>
+        </details>
+      </div>
+      <div class="tarjeta">
+        <h2>Parquet, Feather y ORC</h2>
+        <p>Esos formatos de datos grandes necesitan el extra opcional
+          «parquet» (pyarrow, gratuito). Es un añadido opcional: el
+          resto funciona perfecto sin él.</p>
+        <p id="estado-parquet" role="status">Comprobando si el extra
+          Parquet está en este equipo…</p>
+        <p id="progreso-parquet" role="status" hidden></p>
+        <progress id="barra-parquet" max="100" value="0" hidden
+          aria-label="Progreso de la instalación del extra Parquet"></progress>
+        <div class="fila-botones">
+          <button type="button" class="boton" id="instalar-parquet" hidden>
+            Instalar el extra Parquet</button>
+          <button type="button" class="boton secundario" id="comprobar-parquet">
+            Comprobar de nuevo</button>
+          <a id="enlace-parquet" href="https://pypi.org/project/pyarrow/"
+            target="_blank" rel="noopener">pyarrow en PyPI (sitio oficial)</a>
+        </div>
+        <div class="mensaje" id="mensaje-parquet" role="status"></div>
+        <details class="ayuda-ajustes">
+          <summary>ⓘ Cómo se instala, con tu permiso</summary>
+          <p class="suave">Como con R: solo con tu permiso se descarga
+            pyarrow desde PyPI, en su versión fijada exacta, y antes de
+            darlo por instalado se comprueba la huella fijada de lo
+            descargado y que escribe y lee un Parquet de verdad. Se
+            instala en la carpeta de datos de ETLMaster, sin permisos
+            de administrador y sin tocar el Python del sistema. Si
+            falla, el aviso dice el motivo en llano, no queda nada a
+            medias y «Reintentar» limpia los parciales. Si ETLMaster
+            corre en Docker, desde el contenedor no se ofrece el
+            botón: la tarjeta dice el camino correcto (reconstruir la
+            imagen con el extra o usar la copia local).</p>
         </details>
       </div>
       <div class="tarjeta ayuda-ajustes">
@@ -3402,7 +3425,7 @@ function mostrarEtapa(etapa) {
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
   if (etapa === "informes") cargarInformes();
-  if (etapa === "herramientas") cargarEstadoR();
+  if (etapa === "herramientas") { cargarEstadoR(); cargarEstadoParquet(); }
 }
 /* Ofrece ir a otra etapa sin imponerla (regla de Angel: sin
    redirecciones entre pestañas salvo caso muy específico). */
@@ -5026,8 +5049,8 @@ const TEXTO_FORMATOS_ADMITIDOS =
   "Admitimos Excel, CSV, JSON, LibreOffice, texto y XML, y también YAML, " +
   "HTML con tablas, Avro, BC3 de construcción, EIAC de seguros, SEPA bancario, SQLite, " +
   "archivos comprimidos ZIP y .gz y texto " +
-  "de ancho fijo (.dat); Parquet, Feather y ORC necesitan un extra " +
-  "opcional instalado.";
+  "de ancho fijo (.dat); Parquet, Feather y ORC necesitan el extra " +
+  "opcional «parquet», instalable desde Ajustes y ayuda.";
 function extensionAdmitida(nombre) {
   const coincidencia = /\.([^.]+)$/.exec(String(nombre || "").trim());
   return Boolean(coincidencia) &&
@@ -12022,6 +12045,11 @@ estado.bancoEnfoque = true;
 estado.bancoListaVisible = false;
 estado.bancoConectandoLista = null;
 estado.bancoEsperaOculta = new Set();
+/* Borrador de «Editar pieza» (0.10.54): Cancelar no toca la pieza;
+   solo Guardar copia el borrador, como en «Editar paso». */
+estado.bancoBorrador = null;
+estado.bancoFotoFormulario = null;
+estado.bancoArrastreMovidoEn = 0;
 let bancoGuardadoTemporizador = null;
 
 const bancoPieza = (id) => ((estado.banco && estado.banco.piezas) || [])
@@ -12264,13 +12292,19 @@ function pintarPiezasBanco() {
         conectarBanco(estado.bancoConectandoDesde, piezaId);
         return;
       }
-      seleccionarPiezaBanco(piezaId);
+      /* Como los nodos: primer clic solo selecciona; con la pieza ya
+         seleccionada, un clic abre su edición. Arrastrar no abre. */
+      if (Date.now() - estado.bancoArrastreMovidoEn < 350) return;
+      if (estado.bancoSeleccionada === piezaId) abrirEditorPiezaBanco(piezaId);
+      else seleccionarPiezaBanco(piezaId);
     });
     elemento.addEventListener("keydown", (evento) => {
       if (evento.key === "Enter" || evento.key === " ") {
         evento.preventDefault();
         if (estado.bancoConectandoDesde && estado.bancoConectandoDesde !== piezaId) {
           conectarBanco(estado.bancoConectandoDesde, piezaId);
+        } else if (estado.bancoSeleccionada === piezaId) {
+          abrirEditorPiezaBanco(piezaId);
         } else seleccionarPiezaBanco(piezaId);
       }
       if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(evento.key)) {
@@ -12322,6 +12356,7 @@ function pintarPiezasBanco() {
   pintarCablesBanco();
   const haySeleccion = Boolean(estado.bancoSeleccionada && bancoPieza(estado.bancoSeleccionada));
   pintarEnviarBanco();
+  $("banco-editar-pieza").hidden = !haySeleccion;
   $("banco-ejecutar-hasta").hidden = !haySeleccion;
   $("banco-ver-codigo-r").hidden = !haySeleccion;
   $("banco-quitar-pieza").hidden = !haySeleccion;
@@ -12410,9 +12445,7 @@ function pintarListaBanco() {
     }));
   zona.querySelectorAll("[data-lista-banco-editar]").forEach((boton) =>
     boton.addEventListener("click", () => {
-      seleccionarPiezaBanco(boton.dataset.listaBancoEditar);
-      const campo = $("banco-config").querySelector("input,select,textarea");
-      if (campo) campo.focus();
+      abrirEditorPiezaBanco(boton.dataset.listaBancoEditar);
     }));
   zona.querySelectorAll("[data-lista-banco-ejecutar]").forEach((boton) =>
     boton.addEventListener("click", async () => {
@@ -12488,7 +12521,7 @@ async function anadirPiezaBanco(tipo, posicion) {
     nombre = estado.banco.salidas[0].nombre;
   }
   if (tipo === "filtrar") parametros.operador = "igual";
-  if (tipo === "agrupar_resumir") parametros.medida = "media";
+  if (tipo === "agrupar_resumir") parametros.medida = "contar";
   if (tipo === "grafico") parametros.tipo_grafico = "barras";
   if (tipo === "texto_huecos") parametros.plantilla = "subió un {x} %";
   const pieza = {
@@ -12498,8 +12531,9 @@ async function anadirPiezaBanco(tipo, posicion) {
   };
   estado.banco.piezas = [...(estado.banco.piezas || []), pieza];
   estado.bancoSeleccionada = pieza.id;
-  await guardarBanco("Pieza añadida: configúrala a la derecha y conéctala con un cable.");
+  await guardarBanco("Pieza añadida, sin configurar todavía: elige sus opciones y conéctala con un cable.");
   seleccionarPiezaBanco(pieza.id);
+  abrirEditorPiezaBanco(pieza.id);
 }
 function puertoCompatibleBanco(origen, destino) {
   const salidas = bancoCatalogo(origen.tipo).salidas || [];
@@ -12589,7 +12623,10 @@ function empezarArrastrePiezaBanco(evento, elemento, piezaId) {
   const soltar = () => {
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
-    if (movido) programarGuardadoBanco();
+    if (movido) {
+      estado.bancoArrastreMovidoEn = Date.now();
+      programarGuardadoBanco();
+    }
   };
   document.addEventListener("pointermove", mover);
   document.addEventListener("pointerup", soltar);
@@ -12784,15 +12821,18 @@ function campoBanco(etiqueta, interior, ayuda) {
     (ayuda ? '<p class="ayuda">' + escapar(ayuda) + "</p>" : "") + "</div>";
 }
 function validarCamposBanco(zona, pieza) {
-  /* Error junto al campo, en llano y con qué hacer (0.10.48). */
+  /* Error junto al campo, en llano y con qué hacer (0.10.48), pero
+     solo en campos que la persona ya ha tocado (0.10.54, punto 11):
+     una pieza nueva nace «Sin configurar», neutra, sin una ristra de
+     errores rojos antes de empezar. */
   zona.querySelectorAll(".error-campo").forEach((nodo) => nodo.remove());
   const reglas = {
     __nombre: "Ponle un nombre a la pieza para reconocerla.",
     salida_id: "Elige la salida de la que partir.",
     columna: "Elige la columna que quieres filtrar.",
     valor: "Escribe el valor con el que comparar, o elige «está vacío».",
-    agrupar: "Elige por qué columna agrupar.",
-    campo_medida: "Elige la columna numérica a resumir (para contar filas no hace falta).",
+    campo_medida: "Elige la columna que quieres medir (para contar filas no hace falta).",
+    campo_base: "Elige la otra columna: la de referencia o la que hace de peso.",
     columna_grupo: "Elige la columna que separa los grupos.",
     columna_valor: "Elige la columna numérica a comparar.",
     grupo_a: "Escribe el primer grupo, por ejemplo «Tienda».",
@@ -12803,11 +12843,15 @@ function validarCamposBanco(zona, pieza) {
   };
   zona.querySelectorAll("[data-banco-param]").forEach((control) => {
     const clave = control.dataset.bancoParam;
-    let falta = !String(control.value || "").trim();
+    let falta = control.dataset.tocado === "1" &&
+      !String(control.value || "").trim();
     if (clave === "valor" && ["vacio", "no_vacio"].includes(
         (pieza.parametros || {}).operador)) falta = false;
     if (clave === "campo_medida" &&
-        (pieza.parametros || {}).medida === "cuenta") falta = false;
+        ["contar", "cuenta"].includes((pieza.parametros || {}).medida)) falta = false;
+    if (clave === "campo_base" &&
+        !["porcentaje", "media_ponderada"].includes(
+          (pieza.parametros || {}).medida)) falta = false;
     if (clave === "grupo_b" && !falta &&
         control.value.trim() === String((pieza.parametros || {}).grupo_a || "").trim()) {
       falta = true;
@@ -12824,10 +12868,10 @@ function validarCamposBanco(zona, pieza) {
 }
 function pintarConfigBanco() {
   const zona = $("banco-config");
-  const pieza = estado.bancoSeleccionada ? bancoPieza(estado.bancoSeleccionada) : null;
+  const pieza = estado.bancoBorrador;
   if (!pieza) { zona.innerHTML = ""; return; }
   const parametros = pieza.parametros || {};
-  let html = "<h4>Configurar «" + escapar(pieza.nombre) + "»</h4>" +
+  let html = "" +
     campoBanco("Nombre de la pieza",
       '<input type="text" data-banco-param="__nombre" value="' +
       escapar(pieza.nombre) + '" maxlength="200">');
@@ -12858,19 +12902,59 @@ function pintarConfigBanco() {
         '<input type="text" data-banco-param="valor" value="' +
         escapar(parametros.valor || "") + '" placeholder="Por ejemplo: 2026">');
   } else if (pieza.tipo === "agrupar_resumir") {
-    const medidas = [["media", "Media"], ["total", "Total"],
-      ["mediana", "Mediana"], ["cuenta", "Cuenta de filas"]];
-    html += campoBanco("Agrupar por",
-        '<select data-banco-param="agrupar">' + opcionesColumnasBanco(pieza, "agrupar") + "</select>") +
-      campoBanco("Qué resumir",
+    /* Las medidas del antiguo formulario de informes, ahora pieza
+       del banco (0.10.54, punto 12): contar filas, máximo, mediana
+       y demás, agrupando por uno o más campos. */
+    const medidas = [
+      ["contar", "Contar filas"], ["sumar", "Sumar"], ["media", "Media"],
+      ["minimo", "Mínimo"], ["maximo", "Máximo"],
+      ["distintos", "Contar valores distintos"],
+      ["primero", "Primer valor"], ["ultimo", "Último valor"],
+      ["mediana", "Mediana"],
+      ["percentil_25", "Percentil 25 (valor bajo típico)"],
+      ["percentil_75", "Percentil 75 (valor alto típico)"],
+      ["percentil_90", "Percentil 90 (casi el máximo)"],
+      ["media_ponderada", "Media ponderada (según otra columna)"],
+      ["porcentaje", "Porcentaje de otra columna"],
+      ["porcentaje_total", "Porcentaje del total"],
+    ];
+    const medidaActual = { total: "sumar", cuenta: "contar" }[parametros.medida] ||
+      parametros.medida || "contar";
+    const camposActuales = Array.isArray(parametros.agrupar_campos) &&
+        parametros.agrupar_campos.length
+      ? parametros.agrupar_campos
+      : (parametros.agrupar ? [parametros.agrupar] : []);
+    const columnas = pieza.columnas_entrada || [];
+    html += '<div class="campo"><span style="font-weight:600">' +
+        "Agrupar por (uno o más campos, sin máximo)</span>" +
+        '<div class="lista-casillas" id="banco-agrupar-campos">' +
+        (columnas.length ? columnas.map((columna) =>
+          '<label><input type="checkbox" data-banco-agrupar-campo value="' +
+          escapar(columna.nombre) + '"' +
+          (camposActuales.includes(columna.nombre) ? " checked" : "") + "> " +
+          escapar(columna.nombre) + ' <span class="suave">(' +
+          escapar(nombreTipo(columna.tipo)) + ")</span></label>").join("")
+          : '<span class="suave">Conecta primero una tabla de entrada ' +
+            "y aquí elegirás por qué columnas agrupar.</span>") +
+        "</div></div>" +
+      campoBanco("Qué quieres calcular",
         '<select data-banco-param="medida">' + medidas.map(([valor, texto]) =>
           '<option value="' + valor + '"' +
-          ((parametros.medida || "media") === valor ? " selected" : "") + ">" +
-          texto + "</option>").join("") + "</select>") +
-      campoBanco("Columna numérica",
+          (medidaActual === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>",
+        "Sumar, media, mediana, percentiles, media ponderada y " +
+        "porcentaje solo admiten columnas numéricas; el resto puede " +
+        "usar cualquier columna.") +
+      campoBanco("Columna que quieres medir",
         '<select data-banco-param="campo_medida">' +
         opcionesColumnasBanco(pieza, "campo_medida") + "</select>",
-        "Para contar filas no hace falta columna numérica.");
+        "Para contar filas no hace falta columna.") +
+      campoBanco(medidaActual === "media_ponderada"
+          ? "Columna que hace de peso" : "Respecto a qué columna",
+        '<select data-banco-param="campo_base">' +
+        opcionesColumnasBanco(pieza, "campo_base") + "</select>",
+        "Solo para porcentaje de otra columna (coste respecto a " +
+        "ventas) y media ponderada (precio medio según unidades).");
   } else if (pieza.tipo === "comparar_grupos") {
     html += campoBanco("Columna que separa los grupos",
         '<select data-banco-param="columna_grupo">' +
@@ -12944,16 +13028,32 @@ function pintarConfigBanco() {
   validarCamposBanco(zona, pieza);
   zona.querySelectorAll("[data-banco-param]").forEach((control) =>
     control.addEventListener("change", () => {
+      control.dataset.tocado = "1";
       const clave = control.dataset.bancoParam;
-      if (clave === "__nombre") pieza.nombre = control.value.trim() || pieza.nombre;
+      if (clave === "__nombre") pieza.nombre = control.value;
       else pieza.parametros = { ...(pieza.parametros || {}), [clave]: control.value };
       if (pieza.tipo === "elegir_tabla" && clave === "salida_id") {
         const salida = (estado.banco.salidas || [])
           .find((item) => item.id === control.value);
         if (salida) pieza.nombre = salida.nombre;
       }
+      if (clave === "medida") {
+        /* Repinta para la etiqueta de la columna base, conservando
+           lo tocado y el foco en el selector de medida. */
+        pintarConfigBanco();
+        const selector = zona.querySelector('[data-banco-param="medida"]');
+        if (selector) { selector.dataset.tocado = "1"; selector.focus(); }
+        return;
+      }
       validarCamposBanco(zona, pieza);
-      programarGuardadoBanco();
+    }));
+  zona.querySelectorAll("[data-banco-agrupar-campo]").forEach((control) =>
+    control.addEventListener("change", () => {
+      const campos = Array.from(
+        zona.querySelectorAll("[data-banco-agrupar-campo]:checked"))
+        .map((casilla) => casilla.value);
+      pieza.parametros = { ...(pieza.parametros || {}),
+        agrupar_campos: campos, agrupar: campos[0] || "" };
     }));
   zona.querySelectorAll("[data-banco-hueco]").forEach((control) =>
     control.addEventListener("change", () => {
@@ -12964,15 +13064,136 @@ function pintarConfigBanco() {
         huecos.push({ nombre: control.dataset.bancoHueco, campo, origen_id: origenId });
       }
       pieza.parametros = { ...(pieza.parametros || {}), huecos };
-      programarGuardadoBanco();
     }));
   const botonConectar = $("banco-conectar-boton");
-  if (botonConectar) botonConectar.addEventListener("click", () => {
+  if (botonConectar) botonConectar.addEventListener("click", async () => {
     const origenId = $("banco-conectar-desde").value;
-    if (origenId) conectarBanco(origenId, pieza.id);
-    else mensaje("mensaje-banco", "Elige primero la pieza de la que sale el cable.", "aviso-msg");
+    if (!origenId) {
+      mensaje("mensaje-pieza-banco",
+        "Elige primero la pieza de la que sale el cable.", "fallo");
+      return;
+    }
+    aplicarBorradorPiezaBanco();
+    cerrarEditorPiezaBancoSinAviso();
+    await conectarBanco(origenId, pieza.id);
+    abrirEditorPiezaBanco(pieza.id);
   });
 }
+/* Ventana «Editar pieza» como «Editar paso» (0.10.54, punto 11):
+   borrador hasta Guardar, clic fuera cierra, Escape y Cancelar
+   igual, y con cambios sin guardar se pregunta antes de tirarlos.
+   Guardar admite configuración parcial: la pieza queda «Sin
+   configurar», neutra y con palabras, hasta terminarla. */
+function fotoFormularioPiezaBanco() {
+  return [...$("dialogo-pieza-banco")
+    .querySelectorAll("input,select,textarea")].map((campo) =>
+      campo.type === "checkbox" || campo.type === "radio"
+        ? (campo.checked ? "1" : "0")
+        : campo.value).join("\u0001");
+}
+function hayCambiosSinGuardarPiezaBanco() {
+  return estado.bancoFotoFormulario !== null &&
+    fotoFormularioPiezaBanco() !== estado.bancoFotoFormulario;
+}
+function abrirEditorPiezaBanco(piezaId) {
+  const pieza = bancoPieza(piezaId);
+  if (!pieza) return;
+  seleccionarPiezaBanco(piezaId);
+  estado.bancoBorrador = JSON.parse(JSON.stringify(pieza));
+  pintarConfigBanco();
+  $("dialogo-pieza-banco-titulo").textContent =
+    "Editar pieza · " + (pieza.titulo || pieza.nombre);
+  const estadoPieza = pieza.estado || {};
+  $("dialogo-pieza-banco-estado").textContent =
+    estadoPieza.codigo === "sin_configurar"
+      ? "Sin configurar todavía: " + (estadoPieza.motivo || "") +
+        " No es un error; termina cuando quieras y guarda."
+      : explicacionEstadoBanco(pieza);
+  mensaje("mensaje-pieza-banco", "", "exito");
+  estado.bancoFotoFormulario = fotoFormularioPiezaBanco();
+  const dialogo = $("dialogo-pieza-banco");
+  if (!dialogo.open) dialogo.showModal();
+  const campo = $("banco-config").querySelector("input,select,textarea");
+  if (campo) campo.focus();
+}
+function cerrarEditorPiezaBancoSinAviso() {
+  estado.bancoFotoFormulario = null;
+  estado.bancoBorrador = null;
+  if ($("dialogo-pieza-banco").open) $("dialogo-pieza-banco").close();
+}
+function intentarCerrarEditorPiezaBanco() {
+  if (hayCambiosSinGuardarPiezaBanco()) {
+    const pieza = estado.bancoBorrador;
+    if (!confirm("Tienes cambios sin guardar en «" +
+        (pieza ? pieza.nombre : "esta pieza") +
+        "». Si cierras ahora, se tiran y queda como estaba. " +
+        "¿Cerrar sin guardar?")) return false;
+  }
+  cerrarEditorPiezaBancoSinAviso();
+  return true;
+}
+function aplicarBorradorPiezaBanco() {
+  const borrador = estado.bancoBorrador;
+  if (!borrador) return null;
+  const pieza = bancoPieza(borrador.id);
+  if (!pieza) return null;
+  pieza.nombre = String(borrador.nombre || "").trim() || pieza.nombre;
+  pieza.parametros = borrador.parametros || {};
+  return pieza;
+}
+async function guardarEditorPiezaBanco() {
+  const borrador = estado.bancoBorrador;
+  if (!borrador) return;
+  if (!String(borrador.nombre || "").trim()) {
+    const campo = $("banco-config")
+      .querySelector('[data-banco-param="__nombre"]');
+    if (campo) { campo.dataset.tocado = "1"; }
+    validarCamposBanco($("banco-config"), borrador);
+    mensaje("mensaje-pieza-banco",
+      "Ponle un nombre a la pieza para reconocerla.", "fallo");
+    if (campo) campo.focus();
+    return;
+  }
+  const pieza = aplicarBorradorPiezaBanco();
+  if (!pieza) { cerrarEditorPiezaBancoSinAviso(); return; }
+  const guardado = await guardarBanco();
+  if (!guardado) {
+    mensaje("mensaje-pieza-banco",
+      "No se ha podido guardar; mira el mensaje del banco.", "fallo");
+    return;
+  }
+  cerrarEditorPiezaBancoSinAviso();
+  seleccionarPiezaBanco(pieza.id);
+  const guardada = bancoPieza(pieza.id);
+  mensaje("mensaje-banco",
+    guardada && guardada.estado.codigo === "sin_configurar"
+      ? "Pieza guardada, sin configurar todavía: " +
+        (guardada.estado.motivo || "termina de elegir sus opciones.")
+      : "Pieza «" + pieza.nombre + "» guardada correctamente.",
+    "exito");
+}
+$("formulario-pieza-banco").addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  guardarEditorPiezaBanco();
+});
+$("cancelar-pieza-banco").addEventListener("click",
+  intentarCerrarEditorPiezaBanco);
+$("dialogo-pieza-banco").addEventListener("click", (evento) => {
+  if (clicFueraDeDialogo($("dialogo-pieza-banco"), evento))
+    intentarCerrarEditorPiezaBanco();
+});
+$("dialogo-pieza-banco").addEventListener("cancel", (evento) => {
+  evento.preventDefault();
+  intentarCerrarEditorPiezaBanco();
+});
+$("dialogo-pieza-banco").addEventListener("close", () => {
+  estado.bancoBorrador = null;
+  estado.bancoFotoFormulario = null;
+});
+$("banco-editar-pieza").addEventListener("click", () => {
+  if (estado.bancoSeleccionada) abrirEditorPiezaBanco(estado.bancoSeleccionada);
+});
+
 /* Enviar a dashboard (0.10.43): solo llega a Informes lo que la
    persona envía, una tarjeta por pieza; reenviar actualiza su
    tarjeta. Sin redirección automática: aviso en llano con botón
@@ -13168,8 +13389,8 @@ function pintarResumenInformesSalida(informes) {
   const zona = $("resumen-informes-salida");
   if (!informes.length) {
     zona.innerHTML = '<p class="suave">Todavía no hay informes. Cuando ' +
-      "añadas uno desde una salida o desde «5 · Informes», aparecerá aquí " +
-      "con la salida de la que viene.</p>";
+      "envíes una pieza del banco al dashboard, aparecerá aquí con la " +
+      "salida de la que viene.</p>";
     return;
   }
   zona.innerHTML = '<ul class="lista-informes-salida">' + informes.map((informe) =>
@@ -13195,7 +13416,6 @@ function verSalida(salida, modo, focoOrigen) {
   $("exportar-archivo-nombre").textContent = salida.nombre;
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
-  pintarInformeDesdeSalida(salida);
   pintarExportarDesdeSalida(salida);
   cargarTiposBaseDatos("mensaje-exportar-bd");
   const estadoSalida = salida.estado_datos || { codigo: "sin_ejecutar" };
@@ -13303,58 +13523,8 @@ function pintarOpcionesCampoMedida(selector, esquema, medida, elegido) {
   if (elegido && columnas.some((c) => c.nombre === elegido)) selector.value = elegido;
   return columnas.length > 0;
 }
-function pintarInformeDesdeSalida(salida) {
-  const esquema = salida.esquema || [];
-  $("informe-salida-agrupar").innerHTML = esquema.length
-    ? esquema.map((c) => '<label><input type="checkbox" value="' + escapar(c.nombre) +
-      '"> ' + escapar(c.nombre) + ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) +
-      ")</span></label>").join("")
-    : '<span class="suave">Esta salida todavía no tiene columnas que mostrar.</span>';
-  const medida = $("informe-salida-medida").value;
-  pintarOpcionesCampoMedida($("informe-salida-campo"), esquema, medida,
-    $("informe-salida-campo").value);
-  $("informe-salida-campo-envoltura").hidden = medida === "contar";
-  pintarOpcionesCampoMedida($("informe-salida-base"), esquema, "porcentaje",
-    $("informe-salida-base").value);
-  $("informe-salida-base-envoltura").hidden =
-    !(medida === "porcentaje" || medida === "media_ponderada");
-  document.querySelector('label[for="informe-salida-base"]').textContent =
-    medida === "media_ponderada" ? "Columna que hace de peso"
-      : "Respecto a qué columna";
-  mensaje("mensaje-informe-salida", "", "exito");
-}
-$("informe-salida-medida").addEventListener("change", () => {
-  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
-  if (salida) pintarInformeDesdeSalida(salida);
-});
-$("formulario-informe-salida").addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  const agrupar = Array.from(
-    $("informe-salida-agrupar").querySelectorAll("input:checked")).map((c) => c.value);
-  if (!agrupar.length) {
-    mensaje("mensaje-informe-salida",
-      "Elige al menos un campo para agrupar el informe; puedes elegir dos o más, sin máximo.",
-      "fallo");
-    return;
-  }
-  const medida = $("informe-salida-medida").value;
-  try {
-    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes",
-      "POST", {
-        nombre: $("informe-salida-nombre").value.trim(),
-        salida_id: estado.salidaElegida,
-        agrupar,
-        medida,
-        campo_medida: medida === "contar" ? null : $("informe-salida-campo").value,
-        campo_base: (medida === "porcentaje" || medida === "media_ponderada")
-          ? $("informe-salida-base").value : null,
-      });
-    $("informe-salida-nombre").value = "";
-    cargarResumenInformesSalida();
-    mensajeConIrA("mensaje-informe-salida",
-      "Informe añadido al dashboard correctamente. Te quedas en Salida.",
-      "informes");
-  } catch (error) { mensaje("mensaje-informe-salida", error.message, "fallo"); }
+$("ir-banco-desde-detalle").addEventListener("click", () => {
+  $("seccion-banco").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 /* ---------- 4 · Salida: exportar a base de datos ---------- */
@@ -13827,8 +13997,8 @@ function pintarDashboard() {
   pintarCierreInformes(dashboard);
   if (!(dashboard.informes || []).length) {
     zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
-      "informes propios. Pulsa «＋ Añadir informe» para crear el primero, o " +
-      "envía un resultado desde el banco en Salida con «Enviar a dashboard».</p></div>" +
+      "informes propios. Construye tu resultado pieza a pieza en el " +
+      "banco de «4 · Salida» y envíalo aquí con «Enviar a dashboard».</p></div>" +
       htmlConservadas;
     return;
   }
@@ -14156,10 +14326,10 @@ function pintarCamposInforme(agruparElegidos, campoElegido, baseElegida) {
 }
 function reiniciarFormularioInforme() {
   estado.informeEditando = null;
-  $("titulo-formulario-informe").textContent = "＋ Añadir informe";
-  $("guardar-informe").textContent = "Añadir informe";
+  $("titulo-formulario-informe").textContent = "Editar informe";
+  $("guardar-informe").textContent = "Guardar cambios";
   $("cancelar-edicion-informe").hidden = false;
-  $("cancelar-edicion-informe").textContent = "Cerrar sin añadir";
+  $("cancelar-edicion-informe").textContent = "Cancelar edición";
   $("informe-nombre").value = "";
   $("informe-tipo").value = "informe";
   $("informe-medida").value = "contar";
@@ -14204,18 +14374,17 @@ $("modo-presentacion-informes").addEventListener("click", () => {
     : "Presentación cerrada: vuelven los controles.");
 });
 $("imprimir-informes").addEventListener("click", () => window.print());
-$("ir-anadir-informe").addEventListener("click", () => {
-  if (estado.informeEditando) reiniciarFormularioInforme();
-  $("tarjeta-formulario-informe").hidden = false;
-  desplazarA($("tarjeta-formulario-informe"));
-  $("informe-nombre").focus();
+$("ir-construir-banco").addEventListener("click", () => {
+  /* Solo al pulsar: nada de redirecciones automáticas. Los informes
+     nuevos nacen como piezas del banco y se envían al dashboard. */
+  mostrarEtapa("salida");
+  $("seccion-banco").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 $("cancelar-edicion-informe").addEventListener("click", () => {
   const editando = estado.informeEditando;
   reiniciarFormularioInforme();
   $("tarjeta-formulario-informe").hidden = true;
-  mensaje("mensaje-informes",
-    editando ? "Edición cancelada." : "Formulario cerrado sin añadir nada.", "exito");
+  mensaje("mensaje-informes", "Edición cancelada.", "exito");
 });
 $("informe-salida").addEventListener("change", () => pintarCamposInforme([], ""));
 $("informe-medida").addEventListener("change", () => pintarCamposInforme());
@@ -14239,12 +14408,18 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
   }
   const medida = $("informe-medida").value;
   const editando = estado.informeEditando;
+  if (!editando) {
+    mensaje("mensaje-formulario-informe",
+      "Los informes nuevos se construyen como piezas del banco en " +
+      "«4 · Salida» y llegan aquí con «Enviar a dashboard». Este " +
+      "formulario solo edita informes guardados de antes.", "fallo");
+    return;
+  }
   const desbloquear = bloquearDobleEnvio(evento.target);
   if (!desbloquear) return;
   try {
-    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes" +
-      (editando ? "/" + encodeURIComponent(editando) : ""),
-      editando ? "PUT" : "POST", {
+    await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/informes/" +
+      encodeURIComponent(editando), "PUT", {
         nombre: $("informe-nombre").value.trim(),
         salida_id: $("informe-salida").value,
         agrupar: tipo === "estadistica" ? [] : agrupar,
@@ -14259,9 +14434,7 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
     reiniciarFormularioInforme();
     $("tarjeta-formulario-informe").hidden = true;
     await cargarInformes();
-    mensaje("mensaje-informes",
-      editando ? "Informe editado correctamente." : "Informe añadido correctamente.",
-      "exito");
+    mensaje("mensaje-informes", "Informe editado correctamente.", "exito");
   } catch (error) { mensaje("mensaje-formulario-informe", error.message, "fallo"); }
   finally { desbloquear(); }
 });
@@ -14608,6 +14781,134 @@ $("instalar-paquetes-r").addEventListener("click", async () => {
     mensaje("mensaje-r", "Paquetes instalados correctamente.", "exito");
   } catch (error) { mensaje("mensaje-r", error.message, "fallo"); }
   finally { boton.disabled = false; }
+});
+
+/* ---------- Ajustes y ayuda: extra opcional Parquet (0.10.54) ----------
+   Como R: detección en llano, consentimiento expreso, progreso,
+   error con motivo y reintento que limpia parciales. En Docker no
+   hay botón: el estado dice el camino correcto. */
+let ultimoEstadoParquet = null;
+let siguiendoInstalacionParquet = false;
+function pintarEstadoParquet(estadoParquet) {
+  ultimoEstadoParquet = estadoParquet;
+  const caja = $("estado-parquet");
+  const version = estadoParquet.version ? " (pyarrow " + estadoParquet.version + ")" : "";
+  if (estadoParquet.disponible) {
+    caja.className = "estado-espera";
+    caja.style.background = "var(--ok-fondo)";
+    caja.style.color = "var(--ok)";
+    caja.style.borderColor = "var(--ok)";
+    caja.textContent = "✓ Parquet listo" + version + ". " + estadoParquet.mensaje;
+  } else {
+    /* En espera en ámbar, con palabras: no es un error. */
+    caja.className = "estado-espera";
+    caja.style.background = ""; caja.style.color = ""; caja.style.borderColor = "";
+    caja.textContent = "⏳ En espera: falta el extra Parquet. " +
+      estadoParquet.mensaje;
+  }
+  $("instalar-parquet").hidden = estadoParquet.arreglo !== "instalar_parquet";
+  if (estadoParquet.enlace_oficial) {
+    $("enlace-parquet").href = String(estadoParquet.enlace_oficial).startsWith("https://")
+      ? estadoParquet.enlace_oficial : "https://pypi.org/project/pyarrow/";
+  }
+  const instalacion = estadoParquet.instalacion;
+  if (instalacion && instalacion.en_curso) seguirInstalacionParquet();
+  else if (instalacion && instalacion.error && !estadoParquet.disponible) {
+    mensaje("mensaje-parquet", instalacion.error, "fallo");
+    $("instalar-parquet").textContent = "Reintentar: instalar el extra Parquet";
+  }
+}
+function pintarProgresoParquet(progreso) {
+  const caja = $("progreso-parquet");
+  const barra = $("barra-parquet");
+  caja.hidden = false;
+  const segundos = progreso.segundos != null && progreso.segundos > 2
+    ? " (" + progreso.segundos + " s)" : "";
+  caja.textContent = progreso.mensaje + segundos;
+  barra.hidden = false;
+  if (progreso.porcentaje != null) barra.value = progreso.porcentaje;
+  else barra.removeAttribute("value");
+}
+async function seguirInstalacionParquet() {
+  if (siguiendoInstalacionParquet) return;
+  siguiendoInstalacionParquet = true;
+  const boton = $("instalar-parquet");
+  boton.disabled = true;
+  try {
+    for (;;) {
+      const progreso = await api("/api/parquet/instalacion", { timeout_ms: 15000 });
+      pintarProgresoParquet(progreso);
+      if (progreso.en_curso) {
+        await new Promise((resolver) => setTimeout(resolver, 1000));
+        continue;
+      }
+      $("progreso-parquet").hidden = true;
+      $("barra-parquet").hidden = true;
+      if (progreso.error) {
+        await cargarEstadoParquet();
+        mensaje("mensaje-parquet", progreso.error, "fallo");
+        boton.textContent = "Reintentar: instalar el extra Parquet";
+      } else if (progreso.resultado) {
+        pintarEstadoParquet(progreso.resultado);
+        mensaje("mensaje-parquet",
+          "Extra Parquet instalado correctamente. Ya puedes leer y " +
+          "escribir Parquet, Feather y ORC.", "exito");
+      }
+      break;
+    }
+  } catch (error) {
+    mensaje("mensaje-parquet",
+      "No se ha podido seguir la instalación del extra Parquet: " +
+      error.message + " Pulsa «Comprobar de nuevo» para ver cómo va.", "fallo");
+  } finally {
+    siguiendoInstalacionParquet = false;
+    boton.disabled = false;
+  }
+}
+async function cargarEstadoParquet() {
+  const boton = $("comprobar-parquet");
+  $("estado-parquet").textContent =
+    "Comprobando si el extra Parquet está en este equipo…";
+  mensaje("mensaje-parquet", "", "exito");
+  const teniaFoco = boton && document.activeElement === boton;
+  if (boton) boton.disabled = true;
+  try {
+    pintarEstadoParquet(await api("/api/parquet/estado", { timeout_ms: 25000 }));
+  } catch (error) {
+    $("estado-parquet").className = "estado-espera";
+    $("estado-parquet").textContent =
+      "⏳ En espera: falta el extra Parquet. El resto funciona " +
+      "perfecto sin él. No se ha podido comprobar si está en este " +
+      "equipo: " + error.message;
+  } finally {
+    if (boton) {
+      boton.disabled = false;
+      if (teniaFoco) boton.focus({ preventScroll: true });
+    }
+  }
+}
+$("comprobar-parquet").addEventListener("click", cargarEstadoParquet);
+$("instalar-parquet").addEventListener("click", async () => {
+  const consentimiento =
+    "Se descargará pyarrow desde PyPI (sitio oficial, gratuito, " +
+    "unos 40-60 MB) y se instalará en la carpeta de datos de " +
+    "ETLMaster, sin permisos de administrador. Antes de darlo por " +
+    "instalado se comprobarán su huella fijada y que escribe y lee " +
+    "un Parquet de verdad. ¿Quieres hacerlo ahora?";
+  if (!confirm(consentimiento)) return;
+  const boton = $("instalar-parquet");
+  boton.disabled = true;
+  mensaje("mensaje-parquet", "", "exito");
+  try {
+    const progreso = await apiJson("/api/parquet/instalar", "POST",
+      { consentimiento: true });
+    pintarProgresoParquet(progreso);
+    boton.disabled = false;
+    await seguirInstalacionParquet();
+  } catch (error) {
+    mensaje("mensaje-parquet", error.message, "fallo");
+    boton.disabled = false;
+  }
 });
 
 /* ---------- Arranque ---------- */

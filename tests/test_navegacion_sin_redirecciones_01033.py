@@ -135,6 +135,9 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # pedida por la persona, con la pieza seleccionada.
         'mostrarEtapa("salida");',
         'boton.addEventListener("click", () => mostrarEtapa("trabajo")));',
+        # «Construir en el banco» de Informes (0.10.54): botón
+        # explícito a Salida; nada navega solo.
+        'mostrarEtapa("salida");',
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',

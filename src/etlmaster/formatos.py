@@ -2998,18 +2998,27 @@ def _error_sin_pyarrow(nombre: str) -> ValueError:
     return _error_lectura(
         nombre,
         "Parquet, Feather y ORC necesitan el extra opcional «parquet», que "
-        "no está instalado. Actívalo con «uv sync --extra parquet» (o "
-        '«pip install "etlmaster[parquet]"») y vuelve a intentarlo. '
-        "No se ha cargado nada.",
+        "no está instalado. Instálalo desde Ajustes y ayuda con "
+        "«Instalar el extra Parquet» (gratis, sin permisos de "
+        "administrador) y vuelve a intentarlo. No se ha cargado nada.",
     )
 
 
 def _pyarrow(nombre: str) -> Any:
-    """Importa pyarrow (extra opcional) o error llano de activación."""
+    """Importa pyarrow (extra opcional) o error llano de activación.
+
+    Un pyarrow parcial o roto (sin versión o sin sus submódulos)
+    cuenta como no instalado: error en llano, nunca una traza.
+    """
     try:
         import pyarrow
+        import pyarrow.feather  # noqa: F401
+        import pyarrow.orc  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
     except ImportError:
         raise _error_sin_pyarrow(nombre) from None
+    if not getattr(pyarrow, "__version__", None):
+        raise _error_sin_pyarrow(nombre)
     return pyarrow
 
 
