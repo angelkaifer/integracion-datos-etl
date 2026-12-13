@@ -188,5 +188,5 @@ def test_interfaz_guion_074(cliente):
     assert 'id="cinta-pasos"' in pagina
     assert "function mostrarNodoNuevo" in pagina
     # Copias conservadas visibles tras eliminar el informe.
-    assert "Copias congeladas conservadas" in pagina
-    assert "El registro de sus copias congeladas se conserva" in pagina
+    assert "Copias fijas de hoy conservadas" in pagina
+    assert "El registro de sus copias fijas de hoy se conserva" in pagina

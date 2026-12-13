@@ -18,12 +18,20 @@ try {
 @font-face{font-family:"Inter";src:url("/activos/inter-variable.woff2?v=0.8.1") format("woff2");
   font-weight:400 600;font-style:normal;font-display:swap}
 :root{
+  /* Sistema visual único (0.10.44), dirección B «Mesa de trabajo
+     clara»: azul noche #0f2233 en cabecera y franja, cian como acción
+     principal, fondo claro cálido, tarjetas de radio amplio y
+     tipografía legible. El tema oscuro redefine las mismas variables
+     con la misma legibilidad (contraste verificado en texto
+     secundario y chips, claro y oscuro). */
+  --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
+  --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:light;
   --consola:#0f2233; --fondo:#f7f5f0; --superficie:#ffffff; --lienzo:#fdfcf9;
   --tinta:#1f2a33; --tinta-suave:#5d6b76; --titulo:#0f2233; --linea:#e2ddd0;
   --borde-control:#6f6a5f; --flujo:#0891b2; --flujo-oscuro:#155e75;
   --ok:#166534; --ok-fondo:#dcfce7; --aviso:#92400e; --aviso-fondo:#fef3c7;
-  --error:#991b1b; --error-fondo:#fee2e2; --radio:14px; --radio-control:10px;
+  --error:#991b1b; --error-fondo:#fee2e2; --radio:16px; --radio-control:10px;
   /* Botón principal: blanco sobre #0e7490 da 5,36:1; sobre el cian de
      marca #0891b2 daría 3,68:1 y no llegaría a AA en texto de botón. */
   --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --boton-texto:#ffffff;
@@ -46,12 +54,14 @@ try {
   --familia-salida-acento:#16a34a;
 }
 :root[data-tema="oscuro"]{
+  --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
+  --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:dark;
   --consola:#0b1b29; --fondo:#171a1f; --superficie:#242a32; --lienzo:#1d2127;
   --tinta:#f2f0ea; --tinta-suave:#c3cbd3; --titulo:#f2f0ea; --linea:#3a424d;
   --borde-control:#a8b3bd; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
   --ok:#86efac; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#713f12;
-  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:14px; --radio-control:10px;
+  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:16px; --radio-control:10px;
   /* En oscuro el botón se invierte: azul noche sobre cian claro, 8,96:1. */
   --boton-fondo:#22d3ee; --boton-fondo-hover:#67e8f9; --boton-texto:#0f2233;
   --foco:#22d3ee; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
@@ -74,12 +84,14 @@ try {
 }
 @media (prefers-color-scheme:dark){
   :root[data-tema="automatico"]{
+  --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
+  --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:dark;
   --consola:#0b1b29; --fondo:#171a1f; --superficie:#242a32; --lienzo:#1d2127;
   --tinta:#f2f0ea; --tinta-suave:#c3cbd3; --titulo:#f2f0ea; --linea:#3a424d;
   --borde-control:#a8b3bd; --flujo:#22d3ee; --flujo-oscuro:#67e8f9;
   --ok:#86efac; --ok-fondo:#14532d; --aviso:#fcd34d; --aviso-fondo:#713f12;
-  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:14px; --radio-control:10px;
+  --error:#fca5a5; --error-fondo:#7f1d1d; --radio:16px; --radio-control:10px;
   /* En oscuro el botón se invierte: azul noche sobre cian claro, 8,96:1. */
   --boton-fondo:#22d3ee; --boton-fondo-hover:#67e8f9; --boton-texto:#0f2233;
   --foco:#22d3ee; --consola-texto:#f7f5f0; --consola-suave:#d8e2ea;
@@ -103,12 +115,14 @@ try {
 }
 @media print{
   :root,:root[data-tema="oscuro"],:root[data-tema="automatico"]{
+  --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
+  --objetivo:44px; --radio-tarjeta:16px;
   color-scheme:light;
   --consola:#0f2233; --fondo:#f7f5f0; --superficie:#ffffff; --lienzo:#fdfcf9;
   --tinta:#1f2a33; --tinta-suave:#5d6b76; --titulo:#0f2233; --linea:#e2ddd0;
   --borde-control:#6f6a5f; --flujo:#0891b2; --flujo-oscuro:#155e75;
   --ok:#166534; --ok-fondo:#dcfce7; --aviso:#92400e; --aviso-fondo:#fef3c7;
-  --error:#991b1b; --error-fondo:#fee2e2; --radio:14px; --radio-control:10px;
+  --error:#991b1b; --error-fondo:#fee2e2; --radio:16px; --radio-control:10px;
   /* Botón principal: blanco sobre #0e7490 da 5,36:1; sobre el cian de
      marca #0891b2 daría 3,68:1 y no llegaría a AA en texto de botón. */
   --boton-fondo:#0e7490; --boton-fondo-hover:#155e75; --boton-texto:#ffffff;
@@ -139,16 +153,19 @@ try {
   :focus-visible{outline:3px solid Highlight}
 }
 *{box-sizing:border-box}
+html,body{overflow-x:clip}
+img,video{max-width:100%}
 [hidden]{display:none!important}
 body{margin:0;font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
-button{font:inherit;cursor:pointer;min-height:40px}
-input,select,textarea{max-width:100%;font:inherit;min-height:40px;padding:.5rem .75rem;
+button{font:inherit;cursor:pointer;min-height:44px}
+input,select,textarea{max-width:100%;font:inherit;min-height:44px;padding:.5rem .75rem;
   border:1px solid var(--borde-control);border-radius:var(--radio-control);
   background:var(--superficie);color:var(--tinta)}
 input::placeholder,textarea::placeholder{color:var(--tinta-suave);opacity:1}
 input[type=checkbox],input[type=radio]{min-height:auto;width:20px;height:20px;accent-color:var(--boton-fondo)}
 :focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.barra :focus-visible,.franja :focus-visible{outline-color:var(--logo-acento)}
 label.boton{cursor:pointer}label.boton:focus-within{outline:3px solid var(--foco);outline-offset:2px}
 .solo-lector{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .saltar{position:absolute;left:-9999px;top:0;z-index:90;background:var(--superficie);color:var(--tinta);padding:.6rem 1rem;border-radius:0 0 10px 0;font-weight:600}
@@ -177,7 +194,7 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 /* Flechas laterales entre etapas: flotantes y discretas, centradas en
    vertical; en los extremos se ocultan (sin parada de tabulación). */
 .flecha-etapa{position:fixed;top:50%;transform:translateY(-50%);z-index:35;
-  width:42px;height:68px;min-height:68px;padding:0;border-radius:999px;
+  width:44px;height:68px;min-height:68px;padding:0;border-radius:999px;
   border:1px solid var(--borde-control);background:var(--superficie);
   color:var(--titulo);font-size:1.7rem;line-height:1;opacity:.82;
   box-shadow:0 6px 20px -8px var(--sombra)}
@@ -186,18 +203,25 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .flecha-etapa-izquierda{left:.5rem}
 .flecha-etapa-derecha{right:.5rem}
 @media (max-width:680px){
-  .flecha-etapa{width:36px;height:56px;min-height:56px;font-size:1.4rem;opacity:.68}
+  .flecha-etapa{width:44px;height:56px;min-height:56px;font-size:1.4rem;opacity:.68}
   .flecha-etapa-izquierda{left:.25rem}
   .flecha-etapa-derecha{right:.25rem}
 }
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:600}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
-.franja{overflow-wrap:anywhere;background:var(--superficie);border-bottom:1px solid var(--linea);
-  padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--tinta-suave)}
-.franja strong{color:var(--tinta)}
-.franja .con-errores{color:var(--error);font-weight:700}
-.franja .guardado{color:var(--ok);font-weight:600}
+.franja{position:sticky;top:var(--alto-barra,0px);z-index:39;overflow-wrap:anywhere;background:var(--azul-noche);border-bottom:1px solid var(--consola-hover);
+  padding:.45rem 1rem;display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;color:var(--consola-suave);
+  align-items:center;min-height:44px}
+.franja strong{color:var(--consola-texto)}
+.franja .con-errores{color:#fcd34d;font-weight:700}
+.franja .guardado{color:#86efac;font-weight:600}
+.confianza{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:.35rem .8rem;
+  border:1px solid var(--consola-borde);border-radius:999px;color:var(--consola-texto);
+  font-weight:600}
+.estado-espera{background:var(--aviso-fondo);color:var(--aviso-texto);
+  border:1px solid var(--aviso-borde);border-radius:var(--radio-control);
+  padding:.6rem .8rem;font-weight:600}
 
 html{scroll-padding-top:9rem;scroll-padding-bottom:6rem}
 main{max-width:1440px;margin:0 auto;padding:1.5rem 1rem 3rem;scroll-margin-top:9rem}
@@ -210,7 +234,7 @@ section.etapa.visible{display:block}
 .boton{background:var(--boton-fondo);color:var(--boton-texto);border:0;border-radius:999px;
   min-height:44px;padding:.55rem 1.15rem;font-weight:600;display:inline-flex;align-items:center;
   justify-content:center;gap:.45rem;text-decoration:none}
-.boton.secundario,.boton.peligro{min-height:40px;border-radius:var(--radio-control)}
+.boton.secundario,.boton.peligro{min-height:44px;border-radius:var(--radio-control)}
 .boton:hover{background:var(--boton-fondo-hover)}
 .boton.secundario{background:var(--superficie);color:var(--tinta);border:1px solid var(--borde-control)}
 .boton.secundario:hover{border-color:var(--flujo);color:var(--flujo-oscuro)}
@@ -287,6 +311,10 @@ section.etapa.visible{display:block}
   width:28px;height:28px;min-height:28px;border-radius:50%;border:1.5px solid var(--flujo-oscuro);
   background:var(--chip-fondo);color:var(--chip-texto);font-weight:700;line-height:1;padding:0;cursor:crosshair;z-index:3}
 .banco-puerto.conectando{background:var(--boton-fondo);color:var(--boton-texto)}
+/* Área táctil de 44px del conector sin agrandar el círculo ni mover
+   su centro del centro del lado de la pieza. */
+.banco-puerto::after{content:"";position:absolute;inset:-8px;border-radius:50%}
+#banco-zoom-menos,#banco-zoom-mas{min-width:44px;font-size:1.15rem}
 .banco-vacio{position:absolute;left:1rem;top:1rem;max-width:520px;background:var(--superficie);
   border:1px dashed var(--borde-control);border-radius:var(--radio);padding:1rem}
 .banco-panel .campo select,.banco-panel .campo input,.banco-panel .campo textarea{width:100%}
@@ -354,12 +382,12 @@ table.datos tr:nth-child(even) td{background:var(--fila-alt)}
 table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:600}
 .tabla-envoltura{overflow:auto;border:1px solid var(--linea);border-radius:var(--radio);max-height:480px;background:var(--superficie)}
 details{margin:.6rem 0}
-summary{cursor:pointer;font-weight:600;min-height:40px}
+summary{cursor:pointer;font-weight:600;min-height:44px}
 details.errores summary{color:var(--error)}
 .cerrada{opacity:.75}
 .cerrada .pronto{color:var(--tinta-suave);font-style:italic}
 ul.limpia{list-style:none;padding:0;margin:.4rem 0}
-ul.limpia li{padding:.5rem 0;min-height:40px;border-bottom:1px solid var(--linea)}
+ul.limpia li{padding:.5rem 0;min-height:44px;border-bottom:1px solid var(--linea)}
 ul.limpia li:last-child{border-bottom:0}
 
 
@@ -384,7 +412,7 @@ ul.limpia li:last-child{border-bottom:0}
 .distintivo.avisos{background:var(--aviso-fondo);color:var(--aviso-texto)}
 .distintivo.archivado{background:var(--desactivado-fondo);color:var(--desactivado-texto)}
 .menu-proyecto{position:absolute;top:.7rem;right:.7rem}
-.boton-menu{min-width:40px;min-height:40px;border-radius:999px;border:1px solid var(--borde-control);
+.boton-menu{min-width:44px;min-height:44px;border-radius:999px;border:1px solid var(--borde-control);
   background:var(--superficie);color:var(--tinta);font-size:1.15rem;line-height:1}
 .menu-desplegable{position:absolute;right:0;top:calc(100% + .3rem);z-index:30;min-width:230px;
   background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio-control);
@@ -411,7 +439,7 @@ details.seccion-proyectos{margin:1rem 0}
   margin:0 -1.25rem .8rem;padding:1.1rem 1.25rem .8rem;
   background:var(--superficie);border-bottom:1px solid var(--linea)}
 .dialogo-cabecera h2{margin:0}
-.casilla-aviso{display:flex;gap:.55rem;align-items:center;min-height:40px;
+.casilla-aviso{display:flex;gap:.55rem;align-items:center;min-height:44px;
   font-weight:600;cursor:pointer;margin:.6rem 0}
 .filtros-plantillas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:.8rem;margin:.8rem 0}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
@@ -547,7 +575,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .menu-fuente{position:relative}
 .menu-fuente .menu-desplegable{min-width:250px}
 .menu-fuente .menu-desplegable label.opcion-menu{display:block;width:100%;text-align:left;
-  padding:.55rem .7rem;border-radius:8px;color:var(--tinta);cursor:pointer;min-height:40px}
+  padding:.55rem .7rem;border-radius:8px;color:var(--tinta);cursor:pointer;min-height:44px}
 .menu-fuente .menu-desplegable label.opcion-menu:hover,
 .menu-fuente .menu-desplegable label.opcion-menu:focus-within{background:var(--chip-fondo)}
 .historial-fuente{margin-top:.8rem;border-top:1px solid var(--linea);padding-top:.4rem}
@@ -595,6 +623,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
   border-color:var(--flujo-oscuro)}
 .chip-grupo:focus-visible,.accion-paso:focus-visible,
 .ayuda-paso:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.barra :focus-visible,.franja :focus-visible{outline-color:var(--logo-acento)}
 .cinta-pasos .boton-salida{margin-left:auto;flex:0 0 auto;cursor:grab}
 .cinta-pasos .boton-salida:active{cursor:grabbing}
 .cinta-pasos .boton.ejecutar,.cinta-pasos .boton.peligro{flex:0 0 auto}
@@ -606,6 +635,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .selector-muestra select{height:44px;min-height:44px;max-width:12rem;min-width:0;
   border-radius:999px;padding:0 .8rem;font-size:.92rem}
 .selector-muestra select:focus-visible{outline:3px solid var(--foco);outline-offset:2px}
+.barra :focus-visible,.franja :focus-visible{outline-color:var(--logo-acento)}
 .panel-pasos-envoltura{position:relative}
 .panel-pasos{position:absolute;top:.3rem;left:0;z-index:55;
   width:min(880px,100%);max-height:60dvh;overflow:auto;
@@ -647,7 +677,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .familia-operaciones .accion-paso .icono{background:var(--familia-operaciones-fondo);
   color:var(--familia-operaciones)}
 .ayuda-paso{flex:0 0 auto;background:none;border:0;color:var(--tinta-suave);
-  width:40px;min-height:44px;border-radius:var(--radio-control);
+  width:44px;min-height:44px;border-radius:var(--radio-control);
   cursor:pointer;font-size:1rem}
 .ayuda-paso:hover{color:var(--flujo-oscuro);background:var(--chip-fondo)}
 .resultados-pasos .grupo-resultado{display:inline-block;font-size:.78rem;
@@ -657,7 +687,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .sin-resultados-pasos{margin:.4rem 0}
 .sin-resultados-pasos .palabra-sugerida{background:none;border:0;
   color:var(--flujo-oscuro);font:inherit;font-weight:600;cursor:pointer;
-  text-decoration:underline;padding:.2rem .15rem;min-height:40px}
+  text-decoration:underline;padding:.2rem .15rem;min-height:44px}
 @media (max-width:1180px){
   .chip-grupo .contador-grupo{display:none}
   /* Chips y buscador ceden un poco para que el selector de muestra
@@ -737,7 +767,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .nodo.familia-operaciones .icono-nodo{background:var(--familia-operaciones-fondo);color:var(--familia-operaciones)}
 .nodo .flecha{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;
   background:none;border:0;color:var(--flujo-oscuro);font-size:1.05rem;line-height:1;
-  padding:.3rem .9rem;min-width:44px;min-height:40px;cursor:crosshair;touch-action:none}
+  padding:.3rem .9rem;min-width:44px;min-height:44px;cursor:crosshair;touch-action:none}
 .nodo .enviar{grid-column:1/-1;margin-top:.5rem;width:100%}
 /* Caja «Repetir por cada…» (0.10.28): borde punteado sobre el propio
    lienzo, pasos de dentro visibles; recogida es tarjeta resumen. */
@@ -746,7 +776,7 @@ details.tarjeta.fuente-tarjeta[open]>summary .chevron-fuente{transform:rotate(90
 .nodo.repetir .cabecera-caja{display:flex;flex-wrap:wrap;gap:.4rem .6rem;
   align-items:center}
 .nodo.repetir .cabecera-caja .nombre{flex:1 1 auto}
-.nodo.repetir .boton-caja{min-height:40px}
+.nodo.repetir .boton-caja{min-height:44px}
 .nodo.dentro-caja{z-index:2}
 .nodo.estado-parcial{border-color:var(--aviso-texto)}
 .barra-caja{display:none;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;
@@ -820,7 +850,7 @@ body.con-panel-datos{padding-bottom:96px}
 .conmutador-errores{display:inline-flex;border:1px solid var(--borde-control);
   border-radius:999px;overflow:hidden}
 .conmutador-errores button{border:0;background:var(--superficie);color:var(--tinta);
-  min-height:40px;padding:.45rem .85rem;font-weight:600}
+  min-height:44px;padding:.45rem .85rem;font-weight:600}
 .conmutador-errores button + button{border-left:1px solid var(--borde-control)}
 .conmutador-errores button[aria-pressed="true"]{background:var(--boton-fondo);
   color:var(--boton-texto)}
@@ -846,7 +876,7 @@ table.datos.tabla-panel .numero{position:sticky;left:0;z-index:2;
 table.datos.tabla-panel thead th.numero{z-index:4}
 table.datos.tabla-panel td.numerica,table.datos.tabla-panel th.numerica{
   text-align:right;font-variant-numeric:tabular-nums}
-button.ordenar{width:100%;background:none;border:0;padding:0;min-height:40px;
+button.ordenar{width:100%;background:none;border:0;padding:0;min-height:44px;
   display:flex;gap:.35rem;align-items:baseline;justify-content:flex-start;
   flex-wrap:nowrap;white-space:nowrap;
   text-align:left;font:inherit;font-weight:600;color:inherit}
@@ -862,7 +892,7 @@ table.datos.tabla-panel td.mala{color:var(--error);font-weight:600;
 .panel-datos-ver-todas{flex:0 0 auto;width:100%}
 .panel-datos-extras{flex:0 1 auto;max-height:38%;overflow:auto;margin:0;
   border-top:1px solid var(--linea);padding-top:.35rem}
-.panel-datos-extras>summary{min-height:40px;display:flex;align-items:center}
+.panel-datos-extras>summary{min-height:44px;display:flex;align-items:center}
 .panel-datos-estado{padding:1rem;border:1px dashed var(--linea);
   border-radius:var(--radio);color:var(--tinta-suave)}
 .panel-datos-pie{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:.55rem 1.4rem;
@@ -932,7 +962,7 @@ table.datos.tabla-panel td.mala{color:var(--error);font-weight:600;
 .aviso-no-encajan p{margin:.2rem 0}
 .aviso-no-encajan ul{margin:.2rem 0;padding-left:1.05rem}
 .aviso-no-encajan .fila-botones{margin-top:.45rem;gap:.45rem}
-.aviso-no-encajan .boton{min-height:40px;padding:.35rem .8rem}
+.aviso-no-encajan .boton{min-height:44px;padding:.35rem .8rem}
 .aviso-no-encajan-cuenta{color:var(--tinta-suave);font-size:.8rem;
   margin-top:.45rem}
 .aviso-no-encajan-barra{display:block;height:5px;border-radius:999px;background:var(--pista);
@@ -953,7 +983,7 @@ dialog .campo input[type=text],dialog .campo input[type=number],dialog .campo se
 dialog .campo textarea{width:100%}
 .lista-casillas{max-height:190px;overflow:auto;border:1px solid var(--linea);
   border-radius:var(--radio-control);padding:.5rem .7rem}
-.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.3rem 0;min-height:40px;font-weight:400}
+.lista-casillas label{display:flex;gap:.5rem;align-items:center;padding:.3rem 0;min-height:44px;font-weight:400}
 table.asignaciones{width:100%;border-collapse:collapse;font-size:.92rem}
 table.asignaciones th{text-align:left;padding:.35rem .4rem;color:var(--tinta-suave)}
 table.asignaciones td{padding:.3rem .4rem;border-top:1px solid var(--linea)}
@@ -962,12 +992,14 @@ table.asignaciones select,table.asignaciones input{width:100%}
   border-bottom:1px solid var(--linea)}
 .fila-orden input[type=text]{flex:1}
 .fila-orden .nombre-origen{min-width:130px;font-weight:600;overflow-wrap:anywhere}
-.fila-orden button{padding:.3rem .6rem;min-width:40px;min-height:40px}
+.fila-orden button{padding:.3rem .6rem;min-width:44px;min-height:44px}
 .elemento-valor{font-size:2rem;font-weight:600;color:var(--flujo-oscuro);line-height:1.1}
 .sugerencias-panel,.correcciones-panel{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
 .sugerencia-fila{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.45rem 0}
 .sugerencia-fila .motivo{color:var(--tinta-suave)}
-.barra-historial{display:flex;gap:.5rem;align-items:center;margin:.6rem 0}
+.barra-ejecucion{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;
+  position:sticky;top:var(--alto-cabecera,7rem);z-index:30;background:var(--fondo);padding:.35rem 0}
+.barra-historial{display:flex;gap:.5rem;align-items:center;margin:.6rem 0;margin-left:auto}
 .fila-ejemplo{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;align-items:center;margin:.5rem 0}
 .fila-ejemplo .resumen{color:var(--tinta-suave);overflow-wrap:anywhere}
 .encabezado-dashboard{display:flex;justify-content:space-between;align-items:center;
@@ -1004,8 +1036,8 @@ table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;bor
   font-weight:600;padding:.25rem 0}
 .titulo-con-ayuda{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 .titulo-con-ayuda h1,.titulo-con-ayuda h2,.titulo-con-ayuda h3{margin-bottom:.4rem}
-.ayuda-info{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;
-  flex:0 0 40px;border:1px solid var(--linea);border-radius:50%;background:var(--chip-fondo);
+.ayuda-info{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;
+  flex:0 0 44px;border:1px solid var(--linea);border-radius:50%;background:var(--chip-fondo);
   color:var(--chip-texto);font-weight:600;line-height:1}
 .ayuda-info:hover{border-color:var(--flujo)}
 .fuente-tarjeta .ayuda-info{float:right;margin:.7rem 0 .3rem .6rem}
@@ -1033,7 +1065,7 @@ fieldset.grupo-param{border:1px solid var(--linea);
   border-radius:var(--radio-control);padding:.7rem .85rem;margin:.55rem 0}
 fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
 .casilla-si-no label{display:flex;gap:.55rem;align-items:center;
-  min-height:40px;font-weight:600;cursor:pointer}
+  min-height:44px;font-weight:600;cursor:pointer}
 .fila-editor{display:grid;gap:.5rem;align-items:end;
   padding:.6rem 0;border-bottom:1px solid var(--linea)}
 .fila-editor:last-of-type{border-bottom:0}
@@ -1047,7 +1079,7 @@ fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
 .fila-editor select,.fila-editor input[type=text]{width:100%}
 .fila-editor .union-claves{align-self:center;color:var(--tinta-suave);
   font-weight:600;padding-bottom:.55rem}
-.boton-icono-editor{min-width:40px;min-height:40px;padding:.3rem .55rem}
+.boton-icono-editor{min-width:44px;min-height:44px;padding:.3rem .55rem}
 .tarjeta-regla{border:1px solid var(--linea);
   border-radius:var(--radio-control);padding:.65rem .85rem;margin:.6rem 0;
   background:var(--fila-alt)}
@@ -1540,7 +1572,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como componente propio («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas.</p>
       <div class="mensaje" id="mensaje-banco" role="status"></div>
@@ -1553,7 +1585,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <div class="banco-paleta" aria-label="Paleta de piezas">
           <h3>Piezas</h3>
           <div id="banco-paleta-piezas"></div>
-          <h3>Tus componentes</h3>
+          <h3>Tus conjuntos de pasos (componentes)</h3>
           <div id="banco-paleta-componentes">
             <p class="suave">Todavía ninguno. Guarda un trozo con nombre y
               aparecerá aquí para reutilizarlo.</p>
@@ -1563,10 +1595,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <div class="banco-barra">
             <button type="button" class="boton" id="banco-ejecutar-todo">Ejecutar todo</button>
             <span class="campo">
-              <label class="solo-lector" for="banco-nombre-componente">Nombre del componente</label>
+              <label class="solo-lector" for="banco-nombre-componente">Nombre de tu conjunto de pasos</label>
               <input type="text" id="banco-nombre-componente" value="mi análisis mensual" maxlength="200">
             </span>
-            <button type="button" class="boton secundario" id="banco-guardar-componente">Guardar como componente</button>
+            <button type="button" class="boton secundario" id="banco-guardar-componente">Guardar como tu conjunto de pasos</button>
             <button type="button" class="boton secundario" id="banco-zoom-menos" aria-label="Alejar el lienzo del banco">−</button>
             <button type="button" class="boton secundario" id="banco-zoom-mas" aria-label="Acercar el lienzo del banco">+</button>
             <button type="button" class="boton secundario" id="banco-volver-centro">Volver al centro</button>
@@ -1722,7 +1754,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <p class="ayuda">Si la dejas vacía se usa hoy. Cada fila llevará esta fecha en la columna «fecha de la foto».</p>
         </div>
         <div class="fila-botones">
-          <button type="submit" class="boton" id="boton-guardar-foto">Guardar foto congelada</button>
+          <button type="submit" class="boton" id="boton-guardar-foto">Guardar copia fija de hoy</button>
         </div>
         <div class="mensaje" id="mensaje-foto-salida" role="status"></div>
       </form>
@@ -1840,7 +1872,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <section class="etapa" id="etapa-informes">
     <div class="encabezado-dashboard">
       <div>
-        <div class="titulo-con-ayuda"><h1>5 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia congelada cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
+        <div class="titulo-con-ayuda"><h1>5 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia fija de hoy (copia congelada) cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
       </div>
       <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
@@ -1852,7 +1884,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <h2 style="margin-top:1.6rem">Resumen general</h2>
     <div class="elementos-defecto" id="elementos-dashboard"></div>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
-      <div class="titulo-con-ayuda"><h2>Copia congelada a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia congelada a base de datos" data-ayuda-texto="La copia se congela tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia congelada a base de datos">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Copia fija de hoy a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia fija de hoy a base de datos" data-ayuda-texto="La copia queda fija tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia fija de hoy a base de datos">ⓘ</button></div>
       <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
       <form id="formulario-copia-bd">
         <div class="campo">
@@ -2774,12 +2806,18 @@ function pintarFranja() {
     partes.push("Proyecto: <strong>" + escapar(estado.proyecto.nombre) + "</strong>");
   }
   partes.push("Etapa: <strong>" + escapar(NOMBRES_ETAPA[estado.etapa]) + "</strong>");
-  if (estado.guardadoEn) {
-    partes.push('<span class="guardado">Guardado a las ' +
-      escapar(estado.guardadoEn.toLocaleTimeString("es-ES",
+  /* Confianza visible (0.10.44): hora real solo si la app la conoce
+     (guardado del flujo o del banco en esta sesión); si no, se dice
+     que está guardado en el equipo sin inventar una hora. */
+  const textoGuardado = estado.guardadoEn
+    ? "Guardado a las " + estado.guardadoEn.toLocaleTimeString("es-ES",
         { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit",
-          second: "2-digit" })) + "</span>");
-  }
+          }) +
+      " · puedes cerrar y seguir mañana ✓"
+    : estado.proyecto ? "Guardado en tu equipo ✓"
+    : "Tus datos no salen de este equipo";
+  partes.push('<span class="confianza guardado" id="confianza-guardado" ' +
+    'role="status">' + escapar(textoGuardado) + "</span>");
   const avisos = estado.proyecto ? (estado.proyecto.avisos_total || 0) : 0;
   if (avisos > 0) {
     partes.push('<span class="con-errores">⚠ ' + avisos +
@@ -2793,6 +2831,16 @@ function pintarFranja() {
   contador.classList.toggle("sin-avisos", avisos === 0);
   contador.setAttribute("aria-label", contador.textContent +
     ". Ver los avisos en la llegada de datos");
+  ajustarAltoCabecera();
+}
+function ajustarAltoCabecera() {
+  const barra = document.querySelector("header.barra");
+  const franja = $("franja-estado");
+  if (!barra || !franja) return;
+  document.documentElement.style.setProperty(
+    "--alto-barra", barra.offsetHeight + "px");
+  document.documentElement.style.setProperty(
+    "--alto-cabecera", (barra.offsetHeight + franja.offsetHeight) + "px");
 }
 document.querySelectorAll("nav.etapas button[data-etapa]").forEach((boton) => {
   boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));
@@ -3750,7 +3798,7 @@ async function cargarLlegada() {
 }
 const ORIGENES_FUENTE = {
   archivo: "Archivo", base_datos: "Base de datos", api: "API web",
-  url: "Dirección web", sheets: "Google Sheets", foto: "Foto congelada",
+  url: "Dirección web", sheets: "Google Sheets", foto: "Copia fija de hoy",
 };
 function etiquetaOrigen(fuente) {
   if (fuente.origen && ORIGENES_FUENTE[fuente.origen]) return ORIGENES_FUENTE[fuente.origen];
@@ -10025,7 +10073,9 @@ $("panel-datos-asa").addEventListener("keydown", (evento) => {
 });
 window.addEventListener("resize", () => {
   /* Zoom, giro o ventana estrecha pueden cambiar la altura real de
-     una tarjeta; los anclajes se miden otra vez. */
+     una tarjeta; los anclajes se miden otra vez. La cabecera también
+     puede cambiar de alto: lo pegajoso se recoloca. */
+  ajustarAltoCabecera();
   pintarConexiones();
   if ($("panel-datos").hidden) return;
   aplicarAlturaPanel();
@@ -10358,11 +10408,11 @@ function pintarBanco() {
   $("banco-paleta-componentes").innerHTML = componentes.length
     ? componentes.map((componente) =>
       '<div class="banco-componente"><button type="button" class="banco-pieza-paleta" ' +
-      'data-banco-componente="' + escapar(componente.id) + '" title="Insertar una copia en el lienzo">' +
+      'data-banco-componente="' + escapar(componente.id) + '" title="Insertar una copia de tu conjunto de pasos en el lienzo">' +
       "<strong>" + escapar(componente.nombre) + "</strong><span>" +
       plural(componente.num_piezas || 0, "pieza", "piezas") + "</span></button>" +
       '<button type="button" class="boton secundario" data-banco-borrar-componente="' +
-      escapar(componente.id) + '" aria-label="Quitar el componente ' +
+      escapar(componente.id) + '" aria-label="Quitar tu conjunto de pasos ' +
       escapar(componente.nombre) + ' de la paleta">Quitar</button></div>').join("")
     : '<p class="suave">Todavía ninguno. Guarda un trozo con nombre y ' +
       "aparecerá aquí para reutilizarlo.</p>";
@@ -10372,7 +10422,7 @@ function pintarBanco() {
         estado.banco = await apiJson(bancoUrl() + "/componentes/" +
           encodeURIComponent(boton.dataset.bancoComponente) + "/insertar", "POST", {});
         pintarBanco();
-        mensaje("mensaje-banco", "Componente insertado en el lienzo.", "exito");
+        mensaje("mensaje-banco", "Tu conjunto de pasos se ha insertado en el lienzo.", "exito");
       } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
     }));
   $("banco-paleta-componentes").querySelectorAll("[data-banco-borrar-componente]")
@@ -10606,6 +10656,8 @@ async function guardarBanco(mensajeExito) {
       })),
       cables: estado.banco.cables || [],
     });
+    estado.guardadoEn = new Date();
+    pintarFranja();
     pintarBanco();
     const avisos = estado.banco.avisos || [];
     if (avisos.length) {
@@ -11053,7 +11105,7 @@ $("banco-ejecutar-hasta").addEventListener("click", () =>
 $("banco-guardar-componente").addEventListener("click", async () => {
   const nombre = $("banco-nombre-componente").value.trim();
   if (!nombre) {
-    mensaje("mensaje-banco", "Ponle un nombre al componente, por ejemplo «mi análisis mensual».", "aviso-msg");
+    mensaje("mensaje-banco", "Ponle un nombre a tu conjunto de pasos, por ejemplo «mi análisis mensual».", "aviso-msg");
     return;
   }
   try {
@@ -11061,7 +11113,7 @@ $("banco-guardar-componente").addEventListener("click", async () => {
       { nombre, hasta_pieza_id: estado.bancoSeleccionada || null });
     pintarBanco();
     mensaje("mensaje-banco",
-      "Guardado como «" + nombre + "» en tu paleta de componentes.", "exito");
+      "Guardado como «" + nombre + "» en tu paleta de conjuntos de pasos.", "exito");
   } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
 });
 $("banco-quitar-pieza").addEventListener("click", async () => {
@@ -11279,7 +11331,7 @@ $("formulario-foto-salida").addEventListener("submit", async (evento) => {
       });
     await refrescarProyecto();
     mensaje("mensaje-foto-salida", foto.mensaje ||
-      "Foto congelada guardada.", "exito");
+      "Copia fija de hoy guardada.", "exito");
   } catch (error) {
     mensaje("mensaje-foto-salida", error.message, "fallo");
   } finally { boton.disabled = false; }
@@ -11732,7 +11784,7 @@ function pintarDashboard() {
       : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
     ")</li>").join("");
   const htmlConservadas = conservadas
-    ? '<div class="tarjeta"><h3>Copias congeladas conservadas</h3>' +
+    ? '<div class="tarjeta"><h3>Copias fijas de hoy conservadas</h3>' +
       '<p class="suave">Registro de copias de informes ya eliminados: ' +
       "la fecha y el destino se conservan.</p>" +
       '<ul class="limpia">' + conservadas + "</ul></div>"
@@ -11785,7 +11837,7 @@ function pintarDashboard() {
     const formatos = [FORMATO_PDF].concat(FORMATOS_DESCARGA).map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
       escapar(informe.id) + '" data-formato="' + formato.id +
-      '" aria-label="Exportar copia congelada en ' +
+      '" aria-label="Exportar copia fija de hoy en ' +
       escapar(nombreFormatoConExtension(formato)) + '"' +
       (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") + '>' +
       etiquetaFormato(formato) + "</button>").join("");
@@ -11851,13 +11903,13 @@ function pintarDashboard() {
         'aria-label="Tabla del informe «' + escapar(informe.nombre) + '»">' +
         tablaInformeHtml(informe, columnas, tabla.filas) +
         "</div>") +
-      '<div class="fila-botones"><span><strong>Exportar copia congelada:</strong></span>' +
+      '<div class="fila-botones"><span><strong>Exportar copia fija de hoy (copia congelada):</strong></span>' +
       formatos +
       '<button type="button" class="boton secundario" data-copia-bd="' +
       escapar(informe.id) + '"' +
       (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
       '>Base de datos</button></div>' +
-      (copias ? "<h3>Copias congeladas</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
+      (copias ? "<h3>Copias fijas de hoy</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
       "</div>";
   }).join("") + htmlConservadas;
   zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
@@ -11898,9 +11950,9 @@ function pintarDashboard() {
       if (!confirm(boton.dataset.esPieza
         ? "¿Quitar la tarjeta «" + boton.dataset.nombre + "» del dashboard? " +
           "La pieza sigue en el banco de construcción y podrás volver a " +
-          "enviarla. El registro de sus copias congeladas se conserva."
+          "enviarla. El registro de sus copias fijas de hoy se conserva."
         : "¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
-          "»? El registro de sus copias congeladas se conserva en el dashboard.")) return;
+          "»? El registro de sus copias fijas de hoy se conserva en el dashboard.")) return;
       try {
         await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),
@@ -11946,7 +11998,7 @@ async function exportarCopia(informeId, formato, confirmarAntiguo) {
     enlace.remove();
     URL.revokeObjectURL(enlace.href);
     await cargarInformes();
-    mensaje("mensaje-informes", "Copia congelada exportada correctamente: " +
+    mensaje("mensaje-informes", "Copia fija de hoy exportada correctamente: " +
       "queda guardada con su fecha y destino en el informe.", "exito");
   } catch (error) {
     /* Con cambios sin ejecutar se ofrece congelar el resultado anterior
@@ -12042,7 +12094,7 @@ function editarInforme(informeId) {
   pintarCamposInforme(informe.agrupar || [], informe.campo_medida || "",
     informe.campo_base || "");
   mensaje("mensaje-formulario-informe",
-    "Estás editando «" + informe.nombre + "». Sus copias congeladas se conservan.",
+    "Estás editando «" + informe.nombre + "». Sus copias fijas de hoy se conservan.",
     "exito");
   desplazarA($("tarjeta-formulario-informe"));
   $("informe-nombre").focus();
@@ -12104,7 +12156,7 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
   finally { desbloquear(); }
 });
 
-/* Copia congelada de un informe a base de datos */
+/* Copia fija de hoy de un informe a base de datos */
 function tipoCopiaBdElegido() {
   const valor = $("copia-bd-tipo").value;
   return estado.tiposBaseDatos.find((t) => String(t.id) === valor) || null;
@@ -12273,7 +12325,7 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
   try {
     const resultado = await apiJson(rutaCopiaBd(), "POST",
       Object.assign({}, datos, { tabla_destino: tablaDestino, modo, clave }));
-    const texto = (resultado.mensaje || "Copia congelada correctamente.") +
+    const texto = (resultado.mensaje || "Copia fija de hoy guardada correctamente.") +
       " Queda registrada con fecha y destino; el dashboard sigue dinámico.";
     await cargarInformes();
     mensaje("resultado-copia-bd", texto, "exito");
@@ -12293,7 +12345,11 @@ function pintarEstadoR(estadoR) {
   ultimoEstadoR = estadoR;
   const caja = $("estado-r");
   const version = estadoR.version ? " (" + estadoR.version + ")" : "";
-  caja.textContent = estadoR.mensaje + version;
+  caja.className = estadoR.disponible ? "" : "estado-espera";
+  caja.textContent = (estadoR.disponible ? "" :
+    "En espera: falta R. El resto de ETLMaster funciona sin R; " +
+    "puedes seguir sin esta parte o instalar R desde aquí. ") +
+    estadoR.mensaje + version;
   if (estadoR.disponible && estadoR.ruta) {
     caja.textContent += " Está en «" + estadoR.ruta + "».";
   }
@@ -12385,8 +12441,9 @@ async function cargarEstadoR() {
   try {
     pintarEstadoR(await api("/api/r/estado", { timeout_ms: 25000 }));
   } catch (error) {
+    $("estado-r").className = "estado-espera";
     $("estado-r").textContent =
-      "No se ha podido comprobar si R está en este equipo: " + error.message +
+      "En espera: no se ha podido comprobar si R está en este equipo: " + error.message +
       " El dashboard funciona perfecto sin R; puedes volver a comprobarlo " +
       "o instalar R desde aquí.";
     $("instalar-r").hidden = false;

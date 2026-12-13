@@ -171,5 +171,5 @@ def test_api_foto_y_pagina(tmp_path: Path) -> None:
     assert respuesta.json()["origen"] == "foto"
     pagina = cliente.get("/").text
     assert "Guardar foto de estos datos" in pagina
-    assert "Guardar foto congelada" in pagina
+    assert "Guardar copia fija de hoy" in pagina
     repo.cerrar()

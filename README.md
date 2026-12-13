@@ -133,7 +133,21 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.43)
+## Estado (0.10.44)
+
+Sistema visual único (0.10.44), dirección B «Mesa de trabajo clara»:
+azul noche `#0f2233` en cabecera y franja, cian como acción principal,
+fondo claro cálido, tarjetas de radio amplio y tema oscuro con la
+misma legibilidad (contraste AA verificado en texto secundario y
+chips). Confianza visible en cabecera («Guardado a las HH:MM · puedes
+cerrar y seguir mañana» con hora real si la app la conoce; si no,
+«Guardado en tu equipo»), deshacer visible donde ya existía (barra
+pegajosa en Trabajo y aviso de filas), objetivos de al menos 44 px,
+foco de teclado siempre visible, estados con palabras, R en espera en
+ámbar con salida, respeto a reducir movimiento, sin desplazamiento
+horizontal de página al ampliar y jerga traducida («tu conjunto de
+pasos», «copia fija de hoy»). Sin rehacer pantallas: eso va por
+entregas posteriores.
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).

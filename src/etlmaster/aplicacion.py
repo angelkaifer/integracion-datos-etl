@@ -5074,7 +5074,7 @@ class Servicio:
         fuente = self._fuente_o_error(proyecto_id, fuente_id)
         if fuente.origen == "foto":
             raise ValueError(
-                "Una foto congelada no se puede volver a cargar ni cambiar: "
+                "Una copia fija de hoy no se puede volver a cargar ni cambiar: "
                 "es el cierre tal como quedó. Guarda otra foto desde la "
                 "salida si quieres una nueva; no se ha cambiado nada."
             )
@@ -6727,13 +6727,13 @@ class Servicio:
             fuente,
             carga,
             filas,
-            f"Foto congelada «{nombre_limpio}» guardada desde la salida "
+            f"Copia fija de hoy «{nombre_limpio}» guardada desde la salida "
             f"«{nombre_visible}» con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')}.",
         )
         detalle = self._detalle_fuente(fuente)
         detalle["mensaje"] = (
-            f"Foto congelada «{nombre_limpio}» guardada con {len(filas)} "
+            f"Copia fija de hoy «{nombre_limpio}» guardada con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')}. Queda como fuente "
             "en «2 · Llegada» y como nodo en el lienzo; no cambiará "
             "aunque vuelvas a ejecutar el origen."
@@ -7405,7 +7405,7 @@ class Servicio:
                 f"La pieza «{nombre_guardado}» ya no está en el banco de "
                 "construcción, así que esta tarjeta queda sin origen y "
                 "sin cifras. Quítala del dashboard si ya no la quieres; "
-                "sus copias congeladas se conservan con su fecha."
+                "sus copias fijas de hoy se conservan con su fecha."
             )
             return {
                 **base,
@@ -7515,7 +7515,7 @@ class Servicio:
         if total_filas > len(filas_visibles):
             avisos.append(
                 f"Se enseñan las primeras {len(filas_visibles)} de "
-                f"{total_filas} filas; la copia congelada lleva la "
+                f"{total_filas} filas; la copia fija de hoy lleva la "
                 "tabla entera."
             )
         estado_datos = calculo["estado_datos"]
@@ -8176,7 +8176,7 @@ class Servicio:
                     f"Origen de estas cifras: pieza «{procedencia['pieza_nombre']}» "
                     f"({procedencia['pieza_titulo']}) del banco de "
                     f"construcción en Salida, datos del {fecha_datos}.",
-                    "Fecha de esta copia congelada: "
+                    "Fecha de esta copia fija de hoy: "
                     + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
                     + ". La tarjeta en la aplicación sigue siendo dinámica.",
                 ]
@@ -8297,7 +8297,7 @@ class Servicio:
                 origen = [
                     f"Origen de estas cifras: salida «{nombre_visible}», "
                     f"ejecución del {fecha_datos}.",
-                    "Fecha de esta copia congelada: "
+                    "Fecha de esta copia fija de hoy: "
                     + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
                     + ". El informe en la aplicación sigue siendo dinámico.",
                     f"Resume {calculo['filas_entrada']} "
@@ -8463,7 +8463,8 @@ class Servicio:
         self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
         self.repo.registrar_actividad(
             proyecto_id,
-            f"Copia del informe «{informe.nombre}» congelada en {copia.destino}: {mensaje}",
+            f"Copia fija de hoy del informe «{informe.nombre}» "
+            f"guardada en {copia.destino}: {mensaje}",
             ahora,
         )
         return {
@@ -8952,7 +8953,7 @@ class Servicio:
             f"Has quitado la pieza «{pieza.nombre}»: su tarjeta "
             f"«{tarjetas[pieza.id].nombre}» queda en el dashboard "
             "marcada sin origen, sin cifras. Quítala desde Informes si "
-            "ya no la quieres; sus copias congeladas se conservan."
+            "ya no la quieres; sus copias fijas de hoy se conservan."
             for pieza in piezas_antes
             if pieza.id not in ids_nuevos and pieza.id in tarjetas
         ]
@@ -9180,12 +9181,15 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         nombre_limpio = " ".join(str(nombre or "").split())
         if not nombre_limpio:
-            raise ValueError("Ponle un nombre al componente, por ejemplo «mi análisis mensual».")
+            raise ValueError(
+                "Ponle un nombre a tu conjunto de pasos, "
+                "por ejemplo «mi análisis mensual»."
+            )
         piezas, cables = self.repo.cargar_banco(proyecto_id)
         if not piezas:
             raise ValueError(
                 "El banco está vacío: construye primero unas piezas y luego "
-                "guarda el trozo como componente."
+                "guarda el trozo como tu conjunto de pasos."
             )
         if hasta_pieza_id:
             if hasta_pieza_id not in {pieza.id for pieza in piezas}:
@@ -9261,7 +9265,7 @@ class Servicio:
             None,
         )
         if componente is None:
-            raise ValueError("Ese componente no existe en la paleta de este proyecto.")
+            raise ValueError("Ese conjunto de pasos no existe en la paleta de este proyecto.")
         piezas, cables = self.repo.cargar_banco(proyecto_id)
         desplazamiento_x = max((pieza.x for pieza in piezas), default=0.0) + 260.0
         salidas_ids = {salida.id for salida in self.repo.listar_salidas(proyecto_id)}
@@ -9336,7 +9340,7 @@ class Servicio:
         if componente_id not in {
             item.id for item in self.repo.listar_componentes_banco(proyecto_id)
         }:
-            raise ValueError("Ese componente no existe en la paleta de este proyecto.")
+            raise ValueError("Ese conjunto de pasos no existe en la paleta de este proyecto.")
         self.repo.borrar_componente_banco(componente_id)
         return self.obtener_banco(proyecto_id)
 

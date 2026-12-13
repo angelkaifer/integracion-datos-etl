@@ -5,6 +5,40 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.44] - 2026-12-13
+
+### Cambiado
+
+- **Sistema visual único y cabecera** (dirección B «Mesa de trabajo
+  clara», sin rehacer pantallas): tokens transversales con azul noche
+  `#0f2233` en cabecera y franja de estado, cian como acción principal,
+  fondo claro cálido, tarjetas de radio amplio y tipografía legible; el
+  tema oscuro redefine las mismas variables con contraste verificado
+  (AA) en texto secundario, chips, avisos, errores y botón principal en
+  ambos temas. Confianza visible en cabecera y franja: «Guardado a las
+  HH:MM · puedes cerrar y seguir mañana ✓» con la hora real cuando la
+  app la conoce (guardado del flujo o del banco en la sesión) y, si no,
+  «Guardado en tu equipo ✓» sin inventar hora; sin proyecto, «Tus datos
+  no salen de este equipo». Deshacer siempre visible donde ya existía:
+  la barra de ejecución de Trabajo (Deshacer/Rehacer) queda pegajosa
+  bajo la cabecera, y el Deshacer del aviso de filas sigue en su aviso;
+  no se inventa deshacer donde no lo hay. Objetivos de al menos 44 px
+  en botones, campos, flechas laterales ‹ › (también en móvil), zoom
+  −/+ del banco, chips de grupo y conectores (área táctil de 44 px sin
+  mover el centro del lado de la pieza); foco de teclado siempre
+  visible, también sobre el azul noche; estados con palabras, no solo
+  color; R ausente pasa a ámbar «En espera: falta R» con salida («seguir
+  sin esta parte o instalar R desde aquí») en Herramientas, y el rojo
+  queda para lo que impide seguir; respeto a «reducir movimiento» y
+  página sin desplazamiento horizontal al ampliar (las tablas de datos
+  y los lienzos conservan el suyo interno). Jerga transversal traducida
+  de cara a la usuaria: «tu conjunto de pasos» por componente y «copia
+  fija de hoy» por congelada, con el término técnico entre paréntesis la
+  primera vez donde cabe; API y dominio interno sin renombrar. Flujo
+  1-5, nada mágico, sin redirecciones automáticas, flechas centro-lado,
+  rechazo de filas sin rastro tras Omitir o expirar, llegada en bruto
+  intacta, arranque vacío y dashboard solo con lo enviado, intactos.
+
 ## [0.10.43] - 2026-12-13
 
 ### Añadido

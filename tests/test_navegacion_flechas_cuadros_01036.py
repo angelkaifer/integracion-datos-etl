@@ -37,7 +37,7 @@ def test_flechas_laterales_presentes_y_discretas():
     assert ".flecha-etapa-derecha{right:.5rem}" in HTML
     # En estrecho se encogen y se semiocultan, pero siguen usables.
     estrecho = _trozo("@media (max-width:680px){\n  .flecha-etapa{", "}\n}")
-    assert "width:36px" in estrecho
+    assert "width:44px" in estrecho  # objetivo táctil también en móvil (0.10.44)
     assert "opacity:.68" in estrecho
     # No imprimen y el foco visible es el general de la app.
     assert ".flecha-etapa{display:none!important}" in HTML

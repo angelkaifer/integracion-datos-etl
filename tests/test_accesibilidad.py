@@ -50,7 +50,7 @@ def test_lienzo_navegable_por_teclado(cliente):
     for tecla in ("ArrowRight", "ArrowDown", "Delete", "Backspace", "ContextMenu", "Escape"):
         assert tecla in html
     assert "conexionTeclado" in html
-    assert "min-height:40px" in html  # densidad cómoda: controles de 40 px
+    assert "min-height:44px" in html  # objetivos de al menos 44 px (0.10.44)
     assert 'id="lienzo-vacio"' in html  # estado vacío con siguiente paso
 
 
@@ -133,7 +133,7 @@ def test_sistema_visual_b_y_tema_elegible(cliente):
     # Densidad cómoda y radios B.
     assert "min-height:44px" in html  # botón principal
     assert "height:40px" in html  # filas de tabla
-    assert "--radio:14px" in html
+    assert "--radio:16px" in html
     assert "--radio-control:10px" in html
     # Inter servida por la propia aplicación; nada de CDN.
     assert 'font-family:"Inter"' in html
