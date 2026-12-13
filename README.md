@@ -134,7 +134,13 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.66)
+## Estado (0.10.67)
+
+Testeo 6, puntos 9 y 10 (0.10.67): el aviso de que falta R se
+explica en llano junto al aviso, en Ajustes y en la pieza del
+banco que espera, y el botón «Instalación automática de R» se ve
+desde el principio; en Docker no se ofrece y se dice el camino
+(iniciar.bat). Capturas 371-372.
 
 Semilla Firebird corregida (0.10.66): el comando de siembra usa
 la ruta completa `/usr/local/firebird/bin/isql`, porque en la

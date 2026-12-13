@@ -3,7 +3,7 @@
 La antigua pantalla Herramientas pasa a «Ajustes y ayuda» sin duplicar
 pantallas: apariencia claro/oscuro y letra A−/A+ (los mismos ajustes
 de cabecera y Trabajo/Salida) y densidad cómoda o compacta,
-persistentes; R en espera en ámbar con «Instalar R con ayuda» o listo
+persistentes; R en espera en ámbar con «Instalación automática de R» o listo
 con versión y origen reales; ayuda ⓘ bajo demanda (ejemplo etiquetado,
 qué significa cada aviso, atajos reales), sin párrafos permanentes.
 Cierre transversal: oscuro legible, móvil una columna, objetivos de al
@@ -83,8 +83,8 @@ def test_r_en_espera_ambar_o_listo_con_version_y_origen_reales():
     assert "⏳ En espera: falta R. El resto funciona perfecto sin él. " in INTERFAZ
     assert 'caja.className = "estado-espera"' in INTERFAZ
     assert ".estado-espera{background:var(--aviso-fondo)" in INTERFAZ
-    assert '"Instalar R con ayuda"' in INTERFAZ
-    assert "Instalar R con ayuda</button>" in INTERFAZ
+    assert '"Instalación automática de R"' in INTERFAZ
+    assert "Instalación automática de R</button>" in INTERFAZ
     # Consentimiento explícito en Windows y en Linux/macOS, huella y
     # firma intactas (0.10.41) y progreso/errores en llano.
     assert "huella fijada y su firma" in INTERFAZ
@@ -165,9 +165,9 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.66"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.67"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.67"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.66)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.67)" in (RAIZ / "README.md").read_text(encoding="utf-8")

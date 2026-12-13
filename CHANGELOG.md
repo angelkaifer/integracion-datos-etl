@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.67] - 2026-12-13
+
+### Corregido
+
+- **Aviso de R explicado y botón de instalación automática visible
+  (testeo 6, puntos 9 y 10)**: junto al aviso «En espera: falta R» de
+  Ajustes y ayuda va ahora la explicación en llano —qué falta, para
+  qué sirve R, qué sigue funcionando sin él y cómo instalarlo— y la
+  pieza del banco que espera a R explica lo mismo donde salta el
+  aviso. El botón pasa a llamarse «Instalación automática de R» y se
+  ve desde el principio, no solo tras comprobar; solo se oculta con
+  R listo o en Docker, donde no puede cumplir y la explicación dice
+  el camino correcto (arrancar la copia de iniciar.bat y pulsar ahí
+  el botón). Consentimiento, progreso y error con motivo intactos.
+
 ## [0.10.66] - 2026-12-13
 
 ### Corregido
