@@ -12,6 +12,11 @@ try {
   if (["claro", "oscuro", "automatico"].includes(temaGuardado)) {
     document.documentElement.dataset.tema = temaGuardado;
   }
+  const letraGuardada = Number(localStorage.getItem("etlmaster-letra"));
+  if ([0.9, 1, 1.125, 1.25].includes(letraGuardada)) {
+    document.documentElement.style.fontSize = (16 * letraGuardada) + "px";
+    document.documentElement.dataset.letra = String(letraGuardada);
+  }
 } catch (error) { /* Sin almacenamiento, se queda en claro. */ }
 </script>
 <style>
@@ -157,7 +162,7 @@ html,body{overflow-x:clip}
 img,video{max-width:100%}
 [hidden]{display:none!important}
 body{margin:0;font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  background:var(--fondo);color:var(--tinta);font-size:16px;line-height:1.45}
+  background:var(--fondo);color:var(--tinta);font-size:1rem;line-height:1.45}
 button{font:inherit;cursor:pointer;min-height:44px}
 input,select,textarea{max-width:100%;font:inherit;min-height:44px;padding:.5rem .75rem;
   border:1px solid var(--borde-control);border-radius:var(--radio-control);
@@ -1167,6 +1172,47 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .nodo .nota-retirado{display:block;color:var(--tinta-suave);
   font-size:.78rem;line-height:1.3}
 .botones-dialogo-nodo .boton-quitar-paso{margin-right:auto}
+/* Retoques Trabajo (0.10.47), sin rediseñar el lienzo: letra A-/A+,
+   lista de pasos alternativa, cuentas bajo el lienzo y edición con
+   campos primero y destructivo separado. */
+.grupo-letra{display:inline-flex;gap:.35rem;align-items:center}
+.grupo-letra .etiqueta-letra{font-weight:600;color:var(--tinta-suave)}
+.grupo-letra button{min-width:44px;min-height:44px;padding:.45rem .7rem;
+  border-radius:999px;border:1px solid var(--borde-control);
+  background:var(--superficie);color:var(--tinta);font-weight:700}
+.grupo-letra button:disabled{opacity:.45;cursor:not-allowed}
+.cuentas-lienzo{margin:.6rem 0 0;padding:.65rem .9rem;border:1px solid var(--linea);
+  border-radius:var(--radio-control);background:var(--superficie)}
+.cuentas-lienzo p{margin:.15rem 0}
+.cuentas-lienzo .cifras{font-weight:600;color:var(--titulo)}
+.cuentas-pasos{margin:.3rem 0;padding-left:1.2rem}
+.lista-pasos-trabajo{margin:.6rem 0;padding:1rem;border:1px solid var(--linea);
+  border-radius:var(--radio);background:var(--superficie)}
+.lista-pasos-trabajo h2{margin-top:0}
+.lista-pasos-trabajo ol{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+.fila-lista-paso{border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.7rem .85rem}
+.fila-lista-paso[aria-current="true"]{border-color:var(--flujo);
+  box-shadow:0 0 0 2px var(--flujo)}
+.fila-lista-paso .cabecera-lista{display:flex;flex-wrap:wrap;gap:.4rem .7rem;
+  align-items:baseline}
+.fila-lista-paso .orden-lista{font-weight:700;color:var(--flujo-oscuro)}
+.fila-lista-paso .nombre-lista{font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
+.fila-lista-paso p{margin:.25rem 0}
+.fila-lista-paso .acciones-lista{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.55rem}
+.fila-lista-paso .acciones-lista .boton{min-height:44px}
+.zona-quitar-paso{margin-top:1rem;border-top:1px solid var(--error-borde);
+  padding-top:.8rem;display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}
+.zona-quitar-paso p{flex:1 1 260px;margin:0;color:var(--tinta-suave)}
+#nodo-guardar{font-weight:700;padding:.65rem 1.6rem}
+.titulo-dialogo-nodo{display:flex;align-items:center;gap:.6rem}
+.titulo-dialogo-nodo h2{margin:.2rem 0}
+/* Micro-respuesta al ejecutar: las flechas «pasan» solo mientras la
+   ejecución real está en curso; sin progreso inventado y la regla
+   global de movimiento reducido apaga la animación. */
+.lienzo.ejecutando .linea-conexion{stroke-dasharray:7 6;
+  animation:flujo-pasa 1s linear infinite}
+@keyframes flujo-pasa{to{stroke-dashoffset:-13}}
 @media (max-width:680px){
   .fila-clave{grid-template-columns:1fr}
   .fila-clave .boton-icono-editor{justify-self:start}
@@ -1606,7 +1652,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un paso abre su tarjeta de edición, donde también está «Ver datos»; «Ver datos» queda además en el clic derecho del paso. En una fuente, una salida o la caja, el clic abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo, y el doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre). Arrastra un nodo para moverlo: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista, y el botón «Volver al centro» encuadra todos los nodos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 (o el botón derecho) abre su menú con Editar, Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. Un clic en un paso abre su tarjeta de edición, donde también está «Ver datos»; «Ver datos» queda además en el clic derecho del paso. En una fuente, una salida o la caja, el clic abre sus datos en vistazo en el panel fijo de abajo, sin tapar el flujo, y el doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre). Arrastra un nodo para moverlo: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista, y el botón «Volver al centro» encuadra todos los nodos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), las flechas lo mueven, Suprimir lo elimina tras confirmar y Mayús+F10 (o el botón derecho) abre su menú con Editar, Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -1657,6 +1703,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <span id="texto-progreso-ejecucion"></span>
       </span>
       <span class="resumen-ejecucion" id="resumen-ejecucion" role="status"></span>
+      <span class="grupo-letra" role="group" aria-label="Tamaño de letra de la interfaz">
+        <span class="etiqueta-letra" aria-hidden="true">Letra</span>
+        <button type="button" id="boton-letra-menos"
+          aria-label="Letra más pequeña">A−</button>
+        <button type="button" id="boton-letra-mas"
+          aria-label="Letra más grande">A+</button>
+      </span>
+      <button type="button" class="boton secundario" id="boton-ver-lista"
+        aria-pressed="false" aria-controls="lista-pasos-trabajo lienzo-zona-trabajo">
+        Ver pasos como lista</button>
       <span class="barra-historial" role="group" aria-label="Deshacer y rehacer">
         <button type="button" class="boton secundario" id="boton-deshacer" disabled
           title="Ctrl+Z">↩ Deshacer</button>
@@ -1668,7 +1724,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <summary>Registro de la última ejecución, paso a paso</summary>
       <ol id="lista-registro-ejecucion"></ol>
     </details>
-    <div class="lienzo-zona">
+    <div class="lienzo-zona" id="lienzo-zona-trabajo">
       <div>
         <div class="barra-conexion" id="barra-conexion">
           <span id="texto-conexion"></span>
@@ -1699,6 +1755,20 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </div>
     </div>
+    <div class="cuentas-lienzo" id="cuentas-lienzo" role="status" hidden></div>
+    <section class="lista-pasos-trabajo" id="lista-pasos-trabajo" hidden
+      aria-labelledby="titulo-lista-pasos">
+      <h2 id="titulo-lista-pasos">Tus pasos, en orden</h2>
+      <p class="suave">La misma construcción que en el lienzo, en lista:
+        selecciona un paso, edítalo, mira sus datos, ejecuta hasta él o
+        conéctalo sin ratón. Para conectar, pulsa «Conectar desde aquí» en
+        un paso y luego «Conectar aquí» en el destino. Escape cancela.</p>
+      <p class="solo-lector" id="anuncio-lista-pasos" role="status"></p>
+      <ol id="filas-lista-pasos"></ol>
+      <p class="suave" id="lista-pasos-vacia" hidden>Todavía no hay pasos.
+        Trae un archivo en «2 · Llegada de datos» y añade pasos desde los
+        grupos de arriba.</p>
+    </section>
   </section>
 
   <!-- 4 · Salida -->
@@ -1732,7 +1802,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div>
           <div class="banco-barra">
-            <button type="button" class="boton" id="banco-ejecutar-todo">Ejecutar todo</button>
+            <button type="button" class="boton" id="banco-ejecutar-todo" aria-describedby="banco-ejecutar-ayuda">Ejecutar todo</button>
             <span class="campo">
               <label class="solo-lector" for="banco-nombre-componente">Nombre de tu conjunto de pasos</label>
               <input type="text" id="banco-nombre-componente" value="mi análisis mensual" maxlength="200">
@@ -1749,6 +1819,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
               <div id="banco-piezas"></div>
             </div>
           </div>
+          <p class="suave" id="banco-ejecutar-ayuda">«Ejecutar todo»
+            recalcula todas las piezas del banco con los datos de ahora.
+            Si no lo pulsas, lo que ves puede ser del cálculo anterior;
+            nada se rompe y tus piezas quedan guardadas.</p>
           <p class="suave">Pulsa una pieza de la paleta o arrástrala al lienzo.
             Para conectar, arrastra el círculo → de una pieza hasta otra, o
             púlsalo y luego pulsa la pieza destino. Clic en una pieza o un
@@ -2325,17 +2399,21 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
 </section>
 
-<dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo"
-  aria-describedby="dialogo-nodo-descripcion">
-  <h2 id="dialogo-nodo-titulo">Editar paso</h2>
-  <p class="suave" id="dialogo-nodo-descripcion"></p>
+<dialog id="dialogo-nodo" aria-labelledby="dialogo-nodo-titulo">
+  <div class="titulo-dialogo-nodo">
+    <h2 id="dialogo-nodo-titulo">Editar paso</h2>
+    <button type="button" class="ayuda-info" id="nodo-descripcion-boton"
+      aria-expanded="false" aria-controls="dialogo-nodo-descripcion"
+      aria-label="Qué hace este paso">ⓘ</button>
+  </div>
+  <p class="suave" id="dialogo-nodo-descripcion" hidden></p>
   <div class="aviso-caja" id="dialogo-nodo-retirado" hidden></div>
   <form id="formulario-nodo" novalidate>
     <div class="campo">
       <label for="nodo-nombre" id="nodo-nombre-etiqueta">Nombre del paso</label>
       <input type="text" id="nodo-nombre" aria-describedby="error-nodo-nombre nodo-nombre-ayuda">
       <p class="ayuda" id="nodo-nombre-ayuda" hidden></p>
-      <p class="error-campo" id="error-nodo-nombre" hidden></p>
+      <p class="error-campo" id="error-nodo-nombre" role="alert" hidden></p>
     </div>
     <div id="nodo-parametros"></div>
     <p class="frase-paso" id="nodo-frase" hidden></p>
@@ -2347,12 +2425,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </section>
     <div class="mensaje" id="mensaje-nodo" role="status"></div>
     <div class="fila-botones botones-dialogo-nodo">
-      <button type="button" class="boton peligro boton-quitar-paso"
-        id="nodo-quitar">Quitar paso</button>
       <button type="button" class="boton secundario" id="nodo-ayuda">Ayuda</button>
       <button type="button" class="boton secundario" id="nodo-ver-datos">Ver datos</button>
       <button type="button" class="boton secundario" id="nodo-cerrar">Cancelar</button>
       <button type="submit" class="boton" id="nodo-guardar">Guardar</button>
+    </div>
+    <div class="zona-quitar-paso">
+      <p>Quitar este paso lo saca del lienzo con sus conexiones.
+        Puedes deshacerlo con Ctrl+Z.</p>
+      <button type="button" class="boton peligro boton-quitar-paso"
+        id="nodo-quitar">Quitar paso</button>
     </div>
   </form>
 </dialog>
@@ -5910,6 +5992,10 @@ function pintarEjecucion() {
   $("lista-registro-ejecucion").innerHTML = registro.map((paso) =>
     "<li>" + escapar(paso.texto || paso.nombre || "") + "</li>").join("");
   pintarEstadosNodos();
+  const lienzo = $("lienzo");
+  if (lienzo) lienzo.classList.toggle("ejecutando", ejecutando);
+  pintarCuentasLienzo();
+  if (listaPasosVisible) pintarListaPasos();
 }
 function aplicarEjecucion(datos, anunciarFin) {
   if (!datos) return;
@@ -6011,6 +6097,261 @@ $("boton-detener").addEventListener("click", detenerEjecucion);
 
 $("boton-deshacer").addEventListener("click", () => viajarHistorial(-1));
 $("boton-rehacer").addEventListener("click", () => viajarHistorial(1));
+
+/* Letra A-/A+ (0.10.47): escala la raíz rem del sistema visual, vale
+   para toda la interfaz y se recuerda en este navegador. El lienzo no
+   se rediseña: las tarjetas crecen con el texto y las flechas se
+   vuelven a medir centro-lado como siempre. */
+const ESCALAS_LETRA = [0.9, 1, 1.125, 1.25];
+function escalaLetraActual() {
+  const guardada = Number(document.documentElement.dataset.letra);
+  return ESCALAS_LETRA.includes(guardada) ? guardada : 1;
+}
+function pintarBotonesLetra() {
+  const escala = escalaLetraActual();
+  $("boton-letra-menos").disabled = escala <= ESCALAS_LETRA[0];
+  $("boton-letra-mas").disabled =
+    escala >= ESCALAS_LETRA[ESCALAS_LETRA.length - 1];
+}
+function cambiarLetra(paso) {
+  const indice = ESCALAS_LETRA.indexOf(escalaLetraActual()) + paso;
+  if (indice < 0 || indice >= ESCALAS_LETRA.length) return;
+  const escala = ESCALAS_LETRA[indice];
+  document.documentElement.dataset.letra = String(escala);
+  document.documentElement.style.fontSize = (16 * escala) + "px";
+  try { localStorage.setItem("etlmaster-letra", String(escala)); }
+  catch (error) { /* Sin guardar: vale para esta sesión. */ }
+  pintarBotonesLetra();
+  pintarConexiones();
+  anunciar(escala === 1 ? "Letra en su tamaño normal."
+    : escala < 1 ? "Letra más pequeña." : "Letra más grande.");
+}
+$("boton-letra-menos").addEventListener("click", () => cambiarLetra(-1));
+$("boton-letra-mas").addEventListener("click", () => cambiarLetra(1));
+pintarBotonesLetra();
+
+/* Estados en llano (0.10.47): qué significa cada estado y qué pasa si
+   no ejecutas. Sin renombrar el dominio interno. */
+const EXPLICACION_ESTADO = {
+  actual: "Al día: el resultado guardado corresponde a tus pasos actuales.",
+  cambios_sin_ejecutar: "Cambios sin ejecutar: lo que ves en Salida es " +
+    "de la ejecución anterior. Pulsa «Ejecutar» para actualizarlo; si " +
+    "no ejecutas, nada se rompe y tus pasos quedan guardados.",
+  sin_ejecutar: "Sin ejecutar todavía: aún no hay resultado completo " +
+    "(la muestra solo sirve para preparar). Pulsa «Ejecutar» cuando " +
+    "quieras; si no, no pasa nada.",
+  error: "Error en la última ejecución: mira el aviso del paso, " +
+    "corrígelo y vuelve a ejecutar. Lo guardado de antes no se pierde.",
+  ejecutando: "Ejecutando ahora mismo: espera a que termine o pulsa Detener.",
+  parcial: "Parcial: no se completó para todos los valores; mira el aviso.",
+  muestra: "Muestra para preparar: solo unas filas para construir, " +
+    "nunca el resultado completo.",
+};
+function explicacionEstado(codigo) {
+  return EXPLICACION_ESTADO[codigo] || "";
+}
+/* Cuentas reconciliadas de un paso ejecutado: entraron = usadas +
+   apartadas por construcción (usadas = las que siguieron sin
+   apartarse); salieron es la cifra real tras filtrar o agrupar. */
+function cuentasDeVigencia(vigencia) {
+  if (!vigencia || vigencia.filas_entrada === null ||
+      vigencia.filas_entrada === undefined ||
+      vigencia.filas_salida === null ||
+      vigencia.filas_salida === undefined ||
+      vigencia.codigo === "sin_ejecutar") return null;
+  const apartadas = vigencia.filas_error || 0;
+  return { entraron: vigencia.filas_entrada,
+    usadas: Math.max(0, vigencia.filas_entrada - apartadas),
+    apartadas, salieron: vigencia.filas_salida };
+}
+function textoCuentas(cuentas) {
+  return "Entraron " + numeroAgrupado(cuentas.entraron) +
+    " · usadas " + numeroAgrupado(cuentas.usadas) +
+    " · apartadas " + numeroAgrupado(cuentas.apartadas) +
+    " · salieron " + numeroAgrupado(cuentas.salieron);
+}
+/* Cuentas bajo el lienzo: solo con ejecución real que las sostenga,
+   paso a paso y en orden. Un total global duplicaría apartadas (la
+   misma fila puede apartarse en la fuente y en el paso que la
+   rescata), así que cada paso enseña su cuenta reconciliada y
+   ninguna cifra se inventa. */
+function pintarCuentasLienzo() {
+  const zona = $("cuentas-lienzo");
+  if (!zona) return;
+  const datos = estado.ejecucion && estado.ejecucion.datos;
+  const vigencias = (datos && datos.nodos) || {};
+  const nodos = (estado.flujo && estado.flujo.nodos) || [];
+  const conexiones = (estado.flujo && estado.flujo.conexiones) || [];
+  const conCuentas = ordenListaPasos(nodos, conexiones)
+    .map((nodo) => ({ nodo, cuentas: cuentasDeVigencia(vigencias[nodo.id]) }))
+    .filter((fila) => fila.cuentas);
+  if (!conCuentas.length) {
+    zona.hidden = true; zona.innerHTML = ""; return;
+  }
+  const codigos = nodos.map((n) => vigencias[n.id] && vigencias[n.id].codigo)
+    .filter(Boolean);
+  const estadoGeneral = codigos.includes("error") ? "error"
+    : codigos.includes("cambios_sin_ejecutar") ? "cambios_sin_ejecutar"
+    : codigos.includes("sin_ejecutar") ? "sin_ejecutar" : "actual";
+  zona.innerHTML = '<p class="cifras">Cuentas de la última ejecución, ' +
+    'paso a paso:</p><ul class="cuentas-pasos">' +
+    conCuentas.map((fila) => "<li>«" +
+      escapar(nombreNodoVisible(fila.nodo)) + "»: " +
+      escapar(textoCuentas(fila.cuentas)) + "</li>").join("") +
+    '</ul><p class="suave">Las apartadas siguen visibles en la salida ' +
+    "de error de su paso; si un paso filtra o agrupa, salen menos sin " +
+    "que se pierda nada. " + escapar(explicacionEstado(estadoGeneral)) +
+    "</p>";
+  zona.hidden = false;
+}
+
+/* Lista de pasos alternativa al lienzo (0.10.47, P0 accesibilidad):
+   mismo flujo, en orden de conexiones, todo con botones de teclado.
+   Conectar reutiliza «pulsa y luego pulsa destino» y el selector de
+   salida de siempre; ejecutar hasta aquí, el mismo alcance parcial. */
+let listaPasosVisible = false;
+function ordenListaPasos(nodos, conexiones) {
+  const porId = new Map(nodos.map((n) => [n.id, n]));
+  const grado = new Map(nodos.map((n) => [n.id, 0]));
+  const siguientes = new Map(nodos.map((n) => [n.id, []]));
+  for (const conexion of conexiones) {
+    if (!porId.has(conexion.origen_id) ||
+        !porId.has(conexion.destino_id)) continue;
+    siguientes.get(conexion.origen_id).push(conexion.destino_id);
+    grado.set(conexion.destino_id, grado.get(conexion.destino_id) + 1);
+  }
+  const ordenVisual = (a, b) =>
+    (Number(a.y) || 0) - (Number(b.y) || 0) ||
+    (Number(a.x) || 0) - (Number(b.x) || 0) ||
+    String(a.nombre).localeCompare(String(b.nombre), "es");
+  const listos = nodos.filter((n) => grado.get(n.id) === 0).sort(ordenVisual);
+  const orden = [];
+  while (listos.length) {
+    const nodo = listos.shift();
+    orden.push(nodo);
+    for (const destinoId of siguientes.get(nodo.id)) {
+      grado.set(destinoId, grado.get(destinoId) - 1);
+      if (grado.get(destinoId) === 0) {
+        listos.push(porId.get(destinoId)); listos.sort(ordenVisual);
+      }
+    }
+  }
+  /* Ciclos o sueltos: al final, en orden visual, sin esconder ninguno. */
+  for (const nodo of nodos.filter((n) => !orden.includes(n)).sort(ordenVisual))
+    orden.push(nodo);
+  return orden;
+}
+function pintarListaPasos() {
+  const seccion = $("lista-pasos-trabajo");
+  if (!seccion) return;
+  const nodos = (estado.flujo && estado.flujo.nodos) || [];
+  const conexiones = (estado.flujo && estado.flujo.conexiones) || [];
+  const vigencias = (estado.ejecucion && estado.ejecucion.datos &&
+    estado.ejecucion.datos.nodos) || {};
+  const orden = ordenListaPasos(nodos, conexiones);
+  const conectando = estado.conexionTeclado;
+  $("lista-pasos-vacia").hidden = orden.length > 0;
+  $("filas-lista-pasos").innerHTML = orden.map((nodo, indice) => {
+    const tipo = nodo.tipo === "fuente" ? "Fuente de datos"
+      : nodo.tipo === "salida" ? "Salida"
+      : nodo.tipo === "repetir" ? "Caja: repetir por cada valor"
+      : nodo.padre_id ? "Paso dentro de la caja" : "Paso";
+    const recibe = conexiones
+      .filter((c) => c.destino_id === nodo.id && !esPuertoCaja(c))
+      .map((c) => { const o = nodoDe(c.origen_id);
+        return "«" + (o ? nombreNodoVisible(o) : "?") + "»" +
+          (c.salida === "error" ? " (sus filas apartadas)" : ""); });
+    const envia = conexiones
+      .filter((c) => c.origen_id === nodo.id && !esPuertoCaja(c))
+      .map((c) => { const d = nodoDe(c.destino_id);
+        return "«" + (d ? nombreNodoVisible(d) : "?") + "»" +
+          (c.salida === "error" ? " (sus filas apartadas)" : ""); });
+    const vigencia = vigencias[nodo.id];
+    const cuentas = cuentasDeVigencia(vigencia);
+    const seleccionado = estado.panelSeleccion &&
+      estado.panelSeleccion.tipo === "nodo" &&
+      estado.panelSeleccion.id === nodo.id;
+    const esDestino = conectando && conectando.id !== nodo.id;
+    return '<li class="fila-lista-paso" data-lista-nodo="' +
+      escapar(nodo.id) + '"' +
+      (seleccionado ? ' aria-current="true"' : "") + ">" +
+      '<div class="cabecera-lista"><span class="orden-lista">' +
+      (indice + 1) + '.</span><span class="nombre-lista">' +
+      escapar(nombreNodoVisible(nodo)) + '</span><span class="suave">' +
+      escapar(tipo) + "</span></div>" +
+      (recibe.length ? "<p>Recibe de " + escapar(recibe.join(", ")) + ".</p>" : "") +
+      (envia.length ? "<p>Envía a " + escapar(envia.join(", ")) + ".</p>"
+        : "<p>Todavía no envía a ningún paso.</p>") +
+      (vigencia ? "<p>" + escapar(etiquetaEstadoNodo(vigencia)) + ". " +
+        escapar(explicacionEstado(vigencia.codigo)) + "</p>" : "") +
+      (cuentas ? "<p><strong>" + escapar(textoCuentas(cuentas)) +
+        "</strong></p>" : "") +
+      '<div class="acciones-lista">' +
+      '<button type="button" class="boton secundario" data-lista-accion="seleccionar" data-lista-id="' +
+      escapar(nodo.id) + '">Seleccionar y ver datos</button>' +
+      (nodo.tipo !== "fuente"
+        ? '<button type="button" class="boton secundario" data-lista-accion="editar" data-lista-id="' +
+          escapar(nodo.id) + '">Editar paso</button>' : "") +
+      '<button type="button" class="boton secundario" data-lista-accion="ejecutar-hasta" data-lista-id="' +
+      escapar(nodo.id) + '">▶ Ejecutar hasta aquí</button>' +
+      (esDestino
+        ? '<button type="button" class="boton" data-lista-accion="conectar-aqui" data-lista-id="' +
+          escapar(nodo.id) + '">Conectar aquí</button>'
+        : '<button type="button" class="boton secundario" data-lista-accion="conectar-desde" data-lista-id="' +
+          escapar(nodo.id) + '"' +
+          (conectando ? " disabled" : "") + ">Conectar desde aquí</button>") +
+      "</div></li>";
+  }).join("");
+  $("filas-lista-pasos").querySelectorAll("[data-lista-accion]")
+    .forEach((boton) => boton.addEventListener("click", () => {
+      const nodo = nodoDe(boton.dataset.listaId);
+      if (!nodo) return;
+      const accion = boton.dataset.listaAccion;
+      if (accion === "seleccionar") {
+        abrirPanel(nodo, "vistazo", boton, true);
+        pintarListaPasos();
+      } else if (accion === "editar") abrirEditor(nodo);
+      else if (accion === "ejecutar-hasta")
+        ejecutarTransformacion({ tipo: "hasta", nodo });
+      else if (accion === "conectar-desde") {
+        estado.conexionTeclado = nodo;
+        pintarListaPasos();
+        const texto = "Conectando desde «" + nombreNodoVisible(nodo) +
+          "»: pulsa «Conectar aquí» en el paso destino. Escape cancela.";
+        $("anuncio-lista-pasos").textContent = texto;
+        anunciar(texto);
+        const destino = document.querySelector(
+          '[data-lista-accion="conectar-aqui"]');
+        if (destino) destino.focus();
+      } else if (accion === "conectar-aqui" && estado.conexionTeclado) {
+        const origen = estado.conexionTeclado;
+        estado.conexionTeclado = null;
+        pintarListaPasos();
+        const rect = boton.getBoundingClientRect();
+        mostrarSelectorSalida(origen, nodo, rect.left, rect.bottom, true);
+      }
+    }));
+}
+$("boton-ver-lista").addEventListener("click", () => {
+  listaPasosVisible = !listaPasosVisible;
+  $("lista-pasos-trabajo").hidden = !listaPasosVisible;
+  $("lienzo-zona-trabajo").hidden = listaPasosVisible;
+  const boton = $("boton-ver-lista");
+  boton.setAttribute("aria-pressed", String(listaPasosVisible));
+  boton.textContent = listaPasosVisible
+    ? "Ver lienzo" : "Ver pasos como lista";
+  if (listaPasosVisible) {
+    pintarListaPasos();
+    anunciar("Lista de pasos en orden. El lienzo sigue ahí: " +
+      "«Ver lienzo» vuelve a él sin cambiar nada.");
+    const primera = document.querySelector(
+      "#filas-lista-pasos [data-lista-accion]");
+    if (primera) primera.focus();
+  } else {
+    pintarConexiones();
+    anunciar("Lienzo a la vista, como estaba.");
+  }
+});
 
 /* Frase-resumen del paso (fase 6): segunda línea del nodo y pie del
    diálogo, solo cuando se deriva de parámetros simples. Si no se puede
@@ -6296,6 +6637,8 @@ function pintarLienzo() {
   pintarBarraConexion();
   pintarBarraCaja();
   pintarEstadosNodos();
+  pintarCuentasLienzo();
+  if (listaPasosVisible) pintarListaPasos();
 }
 function pintarBarraCaja() {
   const caja = cajaAbiertaNodo();
@@ -7028,6 +7371,14 @@ function cancelarConexionTeclado() {
   const origen = estado.conexionTeclado;
   estado.conexionTeclado = null;
   mensaje("mensaje-lienzo", "Conexión cancelada.", "aviso-msg");
+  anunciar("Conexión cancelada.");
+  if (listaPasosVisible) {
+    pintarListaPasos();
+    const boton = origen && document.querySelector(
+      '[data-lista-accion="conectar-desde"][data-lista-id="' +
+      CSS.escape(String(origen.id)) + '"]');
+    if (boton) { boton.focus(); return; }
+  }
   if (origen) {
     const elemento = document.querySelector('[data-nodo=\"' + CSS.escape(String(origen.id)) + '\"]');
     if (elemento) elemento.focus();
@@ -7621,6 +7972,15 @@ $("dialogo-nodo").addEventListener("close", () => {
   const nodo = estado.focoAlCerrar;
   estado.focoAlCerrar = null;
   if (nodo && estado.etapa === "trabajo" && !$("dialogo-ayuda").open) {
+    if (listaPasosVisible) {
+      pintarListaPasos();
+      const boton = document.querySelector(
+        '[data-lista-accion="editar"][data-lista-id="' +
+        CSS.escape(String(nodo.id)) + '"]') || document.querySelector(
+        '[data-lista-accion="seleccionar"][data-lista-id="' +
+        CSS.escape(String(nodo.id)) + '"]');
+      if (boton) { boton.focus(); return; }
+    }
     const elemento = document.querySelector(
       '[data-nodo=\"' + CSS.escape(String(nodo.id)) + '\"]');
     if (elemento) elemento.focus();
@@ -8430,6 +8790,8 @@ async function abrirEditor(nodo) {
   estado.accionEditando = accion;
   $("dialogo-nodo-titulo").textContent = nodo.tipo === "salida"
     ? "Salida" : accion.nombre;
+  $("dialogo-nodo-descripcion").hidden = true;
+  $("nodo-descripcion-boton").setAttribute("aria-expanded", "false");
   $("dialogo-nodo-descripcion").textContent = accion
     ? (accion.descripcion || "") +
       (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
@@ -8519,7 +8881,7 @@ function pintarEditorCaja(nodo) {
         '" placeholder="cliente, portal, obra… (conecta una tabla a la caja para elegirla de una lista)">') +
     '<div class="ayuda">Los pasos de dentro se hacen una vez por cada ' +
     "valor distinto y los resultados se juntan en una sola tabla.</div>" +
-    '<p class="error-campo" id="error-param-columna" hidden></p></div>';
+    '<p class="error-campo" role="alert" id="error-param-columna" hidden></p></div>';
   html += '<fieldset class="grupo-param"><legend>Tablas que entran en la caja</legend>';
   if (!externas.length)
     html += '<p class="ayuda">Todavía no hay tablas conectadas a la caja: ' +
@@ -8566,7 +8928,7 @@ function pintarEditorCaja(nodo) {
   if (externas.length && !hijos.length)
     html += '<p class="ayuda">La caja aún no tiene pasos dentro: ábrela ' +
       "con «Abrir caja» y añade pasos desde la cinta de arriba.</p>";
-  html += '<p class="error-campo" id="error-param-entradas" hidden></p></fieldset>';
+  html += '<p class="error-campo" role="alert" id="error-param-entradas" hidden></p></fieldset>';
   html += '<div class="campo" data-param-campo="salida_desde">' +
     '<label for="param-salida-desde">El resultado de la caja sale de…</label>' +
     '<select id="param-salida-desde" data-caja-salida>' +
@@ -8577,7 +8939,7 @@ function pintarEditorCaja(nodo) {
     "</select>" +
     '<div class="ayuda">Su resultado, juntado valor a valor en orden ' +
     "estable, es la salida de la caja.</div>" +
-    '<p class="error-campo" id="error-param-salida_desde" hidden></p></div>';
+    '<p class="error-campo" role="alert" id="error-param-salida_desde" hidden></p></div>';
   zona.innerHTML = html;
 }
 function pintarParametros(nodo, accion) {
@@ -8605,7 +8967,7 @@ function pintarParametros(nodo, accion) {
         '</div><button type="button" class="boton secundario anadir-fila-editor" ' +
         'data-anadir-fila="' + escapar(parametro.clave) + '">' +
         TEXTO_ANADIR_EDITOR[parametro.tipo] + "</button>" +
-        '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
+        '<p class="error-campo" role="alert" id="error-param-' + idSeguro(parametro.clave) +
         '" hidden></p></fieldset>';
     } else if (parametro.tipo === "si_no") {
       return '<div class="campo casilla-si-no" data-param-campo="' +
@@ -8617,7 +8979,7 @@ function pintarParametros(nodo, accion) {
         (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
           idSeguro(parametro.clave) + '">' + escapar(parametro.ayuda) +
           "</div>" : "") +
-        '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
+        '<p class="error-campo" role="alert" id="error-param-' + idSeguro(parametro.clave) +
         '" hidden></p></div>';
     } else if (parametro.tipo === "conservado") {
       return '<div class="campo"><span class="suave">«' +
@@ -8726,7 +9088,7 @@ function pintarParametros(nodo, accion) {
         (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
           idSeguro(parametro.clave) + '">' + escapar(parametro.ayuda) +
           "</div>" : "") +
-        '<p class="error-campo" id="error-param-' +
+        '<p class="error-campo" role="alert" id="error-param-' +
         idSeguro(parametro.clave) + '" hidden></p></fieldset>';
     }
     return '<div class="campo" data-param-campo="' + escapar(parametro.clave) +
@@ -8734,7 +9096,7 @@ function pintarParametros(nodo, accion) {
       (parametro.opcional ? " (opcional)" : "") + "</label>" + control +
       (parametro.ayuda ? '<div class="ayuda" id="ayuda-param-' +
         escapar(parametro.clave) + '">' + escapar(parametro.ayuda) + "</div>" : "") +
-      '<p class="error-campo" id="error-param-' + idSeguro(parametro.clave) +
+      '<p class="error-campo" role="alert" id="error-param-' + idSeguro(parametro.clave) +
       '" hidden></p></div>';
   }).join("");
   zona.querySelectorAll("[data-param]").forEach((control) => {
@@ -9194,6 +9556,12 @@ $("nodo-ver-datos").addEventListener("click", () => {
   estado.focoAlCerrar = null;
   $("dialogo-nodo").close();
   if (nodo) abrirPanel(nodo, "amplio", null, true);
+});
+$("nodo-descripcion-boton").addEventListener("click", () => {
+  const descripcion = $("dialogo-nodo-descripcion");
+  descripcion.hidden = !descripcion.hidden;
+  $("nodo-descripcion-boton").setAttribute(
+    "aria-expanded", String(!descripcion.hidden));
 });
 $("nodo-ayuda").addEventListener("click", () => {
   /* Ayuda encima del diálogo: al cerrarla, el foco vuelve aquí. */

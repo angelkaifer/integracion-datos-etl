@@ -5,6 +5,37 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.47] - 2026-12-13
+
+### Cambiado
+
+- **Pantalla 3 · Trabajo, con retoques y sin rediseñar el lienzo**:
+  panel de pasos por grupos arriba, ejecutar, «Ver datos» inferior
+  único, deshacer siempre a la vista, flechas centro-lado y
+  pan/auto-pan/centro y clic-edita como estaban. Letra A−/A+ de la
+  interfaz en Trabajo, recordada en el navegador; objetivos de al
+  menos 44 px verificados en lienzo (chips, conectores, letra y
+  botones de lista).
+- **Lista de pasos alternativa al lienzo**: los mismos pasos en orden
+  de conexiones para seleccionar y ver datos, editar, ejecutar hasta
+  un paso y conectar sin ratón («Conectar desde aquí» y luego
+  «Conectar aquí», con el selector de salida de siempre), con foco
+  visible, orden lógico y avisos en regiones vivas. El lienzo sigue
+  ahí y «Ver lienzo» vuelve a él sin cambiar nada.
+- **Cuentas reconciliadas bajo el lienzo** solo cuando hay ejecución
+  real: entraron, usadas, apartadas y salieron con cifras reales; sin
+  ejecución no se inventa ninguna. Las apartadas siguen visibles en
+  la salida de error de su paso.
+- **Edición de paso**: campos antes que la explicación larga (ayuda ⓘ
+  bajo demanda junto al título), Guardar como acción principal,
+  «Quitar paso» separado visualmente con su aviso y deshacer, y
+  errores junto al campo en llano con qué hacer, anunciados.
+- **Jerga en llano**: estados explicados donde aparecen (al día,
+  cambios sin ejecutar, sin ejecutar todavía, error y «Ejecutar todo»
+  del banco), incluido qué pasa si no ejecutas; micro-respuesta en
+  las flechas solo mientras la ejecución real está en curso,
+  respetando movimiento reducido y sin progreso inventado.
+
 ## [0.10.46] - 2026-12-13
 
 ### Cambiado

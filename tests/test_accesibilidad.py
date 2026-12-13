@@ -38,7 +38,9 @@ def test_interfaz_accesible_y_modo_oscuro(cliente):
     # Botón principal con contraste AA: blanco sobre #0e7490 (5,36:1),
     # no sobre el cian de marca #0891b2 (3,68:1).
     assert "--boton-fondo:#0e7490" in html
-    assert "font-size:16px" in html
+    # Letra base 1rem = 16 px a escala 1, ajustable con A−/A+ (0.10.47).
+    assert "font-size:1rem" in html
+    assert 'id="boton-letra-mas"' in html
 
 
 def test_lienzo_navegable_por_teclado(cliente):
