@@ -134,7 +134,23 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.54)
+## Estado (0.10.55)
+
+Programar (0.10.55, punto 13 del testeo 3): pestaña aparte
+«6 · Programar» después de Informes, incluida en las flechas
+laterales y sin redirecciones automáticas. Horario en lenguaje llano
+(cada día, cada semana un día concreto o cada mes un día concreto) a
+la hora elegida en hora de Madrid, con el cambio de hora respetado y
+el día 29, 30 o 31 cayendo el último día en los meses más cortos.
+Activar o pausar, próxima vez visible, historial con resultado y
+errores en llano y «Ejecutar ahora para probar». Cada vez ejecuta el
+proyecto entero como «Ejecutar transformación», recalculando las
+salidas guardadas sin enviar nada fuera, sin exportar y sin recargar
+fuentes. Solo con ETLMaster en marcha, declarado en la propia
+pestaña: lo que tocaba con la aplicación cerrada queda como no
+ejecutado en el historial, sin fingir. Migración Alembic 0013;
+proyectos existentes intactos.
+
 
 Salida, banco e informes (0.10.54, puntos 10, 11, 12 y 14 del testeo
 3): el extra opcional Parquet se instala desde Ajustes y ayuda como

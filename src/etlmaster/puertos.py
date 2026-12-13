@@ -14,10 +14,12 @@ from .dominio import (
     Conexion,
     CopiaInforme,
     Ejecucion,
+    EjecucionProgramada,
     Fuente,
     Informe,
     Nodo,
     PiezaBanco,
+    Programacion,
     Proyecto,
     ResultadoPaso,
     ResultadoPiezaBanco,
@@ -386,6 +388,38 @@ class Repositorio(Protocol):
 
     def liberar_resultados(self, proyecto_id: str) -> int:
         """Borra los resultados guardados y devuelve los bytes liberados."""
+        ...
+
+    # --- Programación automática (0.10.55) ---
+
+    def guardar_programacion(self, programacion: Programacion) -> None:
+        """Guarda una programación, creándola o actualizándola en sitio."""
+        ...
+
+    def listar_programaciones(self, proyecto_id: str) -> list[Programacion]:
+        """Programaciones de un proyecto, en orden de creación."""
+        ...
+
+    def listar_programaciones_activas(self) -> list[Programacion]:
+        """Todas las programaciones activas, para revisar si toca alguna."""
+        ...
+
+    def borrar_programacion(self, programacion_id: str) -> None:
+        """Borra una programación y su historial en cascada."""
+        ...
+
+    def guardar_ejecucion_programada(self, ejecucion: EjecucionProgramada) -> None:
+        """Guarda una vez del historial, creándola o cerrándola en sitio."""
+        ...
+
+    def listar_ejecuciones_programadas(
+        self, programacion_id: str, limite: int = 20
+    ) -> list[EjecucionProgramada]:
+        """Historial de una programación, de lo más reciente a lo antiguo."""
+        ...
+
+    def cerrar_ejecuciones_programadas_interrumpidas(self, fecha: datetime) -> None:
+        """Cierra en llano las veces que quedaron «en curso» al cerrar."""
         ...
 
 

@@ -127,6 +127,9 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Ir a Informes» en la sección Informes de Salida (0.10.40):
         # botón opcional, solo navega si la persona lo pulsa.
         'mostrarEtapa("informes"));',
+        # «Ir a Programar» de Salida (0.10.55): botón explícito a la
+        # pestaña aparte; crear o probar no navega solo.
+        'mostrarEtapa("programar"));',
         # «Repetir con el archivo de {mes siguiente}» del cierre de
         # Informes (0.10.49): botón explícito que va a Llegada a
         # recargar; «Guardar y cerrar» no mueve de pestaña.
@@ -138,7 +141,7 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
-        'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]',
+        'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',
     ]

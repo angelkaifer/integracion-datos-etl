@@ -303,6 +303,19 @@ section.etapa.visible{display:block}
 .boton:disabled{background:var(--desactivado-fondo);color:var(--desactivado-texto);border-color:var(--linea);cursor:not-allowed}
 .fila-botones{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.7rem}
 
+/* Programar (0.10.55): límite declarado y historial en llano.
+   Objetivos de al menos 44 px como el resto (boton/campo ya lo dan);
+   estados siempre con palabras, claro y oscuro por variables. */
+.limite-programar{border-left:6px solid var(--aviso)}
+.programacion h3{margin:.2rem 0 .4rem}
+.programacion h4{margin:1rem 0 .3rem}
+.historial-programacion{margin:.3rem 0;padding-left:1.2rem}
+.historial-programacion li{margin:.45rem 0;overflow-wrap:anywhere}
+.resumen-programacion{font-weight:600}
+#formulario-programacion .campo{margin:.7rem 0}
+#formulario-programacion input,#formulario-programacion select{
+  min-height:44px;width:min(100%,26rem)}
+
 /* Exportar resumido e Informes en Salida (0.10.40) */
 .menu-exportar{position:relative;display:inline-block}
 .menu-exportar-lista{position:absolute;left:0;top:calc(100% + .35rem);z-index:40;
@@ -1422,6 +1435,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" data-etapa="trabajo">3 · Trabajo con los datos</button>
     <button type="button" data-etapa="salida">4 · Salida de datos</button>
     <button type="button" data-etapa="informes">5 · Informes de datos</button>
+    <button type="button" data-etapa="programar">6 · Programar</button>
     <button type="button" data-etapa="herramientas">Ajustes y ayuda</button>
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
       aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
@@ -2139,10 +2153,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           id="ir-banco-desde-detalle">Ir al banco de construcción</button>
       </div>
       <h3>Programar</h3>
+      <p class="suave">Que este proyecto se ejecute solo a su hora se
+        programa en su pestaña aparte, «6 · Programar», después de
+        Informes. Solo con ETLMaster en marcha.</p>
       <div class="fila-botones">
-        <button type="button" class="boton secundario" disabled
-          title="Todavía no se puede usar">Programar</button>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Programar que este flujo se ejecute solo llegará cuando el flujo esté resuelto a tu gusto; todavía no se puede usar." aria-label="Ayuda: Programar">ⓘ</button>
+        <button type="button" class="boton secundario"
+          id="ir-a-programar-desde-salida">Ir a Programar</button>
+        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="En «6 · Programar» eliges cada día, cada semana o cada mes a la hora que quieras (hora de Madrid), activas o pausas, ves la próxima vez y el historial, y puedes probar con «Ejecutar ahora». Solo se ejecuta con ETLMaster en marcha en este equipo; sin enviar nada fuera." aria-label="Ayuda: Programar">ⓘ</button>
       </div>
     <!-- Informes en Salida (0.10.40): resumen y acceso en el espacio que
          liberó el desplegable Exportar; el dashboard entero sigue en
@@ -2479,6 +2496,82 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </div>
   </section>
 
+  <!-- 6 · Programar (0.10.55, punto 13): pestaña aparte después de
+       Informes. Horario en lenguaje llano en hora de Madrid, activar
+       o pausar, próxima vez visible, historial con resultado y
+       errores en llano y «Ejecutar ahora» para probar. Límite
+       declarado en la propia pestaña: solo con la aplicación en
+       marcha, sin servicio en segundo plano fuera de ella. -->
+  <section class="etapa" id="etapa-programar">
+    <p class="pastilla-etapa">6 · Programar</p>
+    <div class="titulo-con-ayuda"><h1>Que se ejecute solo, a su hora</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="Una programación ejecuta el proyecto entero a la hora que elijas, en hora de Madrid, igual que pulsar «Ejecutar transformación» en Trabajo: recalcula las salidas guardadas con los datos ya cargados. No envía nada fuera, no exporta a ningún sitio y no recarga fuentes. Solo se ejecuta con ETLMaster en marcha en este equipo: si cierras la aplicación, a su hora no se ejecutará y quedará apuntado en el historial como no ejecutado. Pausada no se ejecuta ni consta como omitida; al activarla, la próxima vez se calcula desde ese momento. «Ejecutar ahora» prueba la programación sin mover su próxima vez por horario." aria-label="Ayuda: Programar">ⓘ</button></div>
+    <p class="suave" id="programar-que-hace">Cada vez ejecuta el proyecto
+      entero, como al pulsar «Ejecutar transformación» en Trabajo:
+      recalcula las salidas guardadas con los datos ya cargados. No envía
+      nada fuera, no exporta a ningún sitio y no recarga fuentes.</p>
+    <div class="tarjeta limite-programar" role="note">
+      <h2>Con la aplicación en marcha</h2>
+      <p id="programar-limite">Solo se ejecuta con ETLMaster en marcha en
+        este equipo: si cierras la aplicación, a su hora no se ejecutará
+        y quedará apuntado en el historial como no ejecutado. No hay
+        ningún servicio en segundo plano fuera de la aplicación.</p>
+    </div>
+    <div class="mensaje" id="mensaje-programar" role="status" tabindex="-1"></div>
+    <div class="tarjeta">
+      <h2 id="titulo-formulario-programacion">Nueva programación</h2>
+      <form id="formulario-programacion">
+        <div class="campo">
+          <label for="programacion-nombre">Nombre</label>
+          <input id="programacion-nombre" type="text" maxlength="200"
+            placeholder="Por ejemplo: Ventas de cada mañana" required>
+        </div>
+        <div class="campo">
+          <label for="programacion-frecuencia">Cada cuánto</label>
+          <select id="programacion-frecuencia">
+            <option value="diaria">Cada día</option>
+            <option value="semanal">Cada semana, un día concreto</option>
+            <option value="mensual">Cada mes, un día concreto</option>
+          </select>
+        </div>
+        <div class="campo" id="campo-dia-semana" hidden>
+          <label for="programacion-dia-semana">Día de la semana</label>
+          <select id="programacion-dia-semana">
+            <option value="0">Lunes</option>
+            <option value="1">Martes</option>
+            <option value="2">Miércoles</option>
+            <option value="3">Jueves</option>
+            <option value="4">Viernes</option>
+            <option value="5">Sábado</option>
+            <option value="6">Domingo</option>
+          </select>
+        </div>
+        <div class="campo" id="campo-dia-mes" hidden>
+          <label for="programacion-dia-mes">Día del mes</label>
+          <input id="programacion-dia-mes" type="number" min="1" max="31"
+            step="1" value="1">
+          <p class="ayuda">Si eliges 29, 30 o 31, en los meses más cortos
+            se ejecuta el último día del mes, a la misma hora.</p>
+        </div>
+        <div class="campo">
+          <label for="programacion-hora">Hora (hora de Madrid)</label>
+          <input id="programacion-hora" type="time" value="07:30" required>
+          <p class="ayuda">Hora de pared en Europe/Madrid, también con el
+            cambio de hora de primavera y otoño.</p>
+        </div>
+        <p class="resumen-programacion" id="resumen-programacion"
+          role="status"></p>
+        <div class="fila-botones">
+          <button type="submit" class="boton" id="guardar-programacion">
+            Crear programación</button>
+          <button type="button" class="boton secundario"
+            id="cancelar-edicion-programacion" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </div>
+    <h2>Tus programaciones</h2>
+    <div id="lista-programaciones"></div>
+  </section>
+
   <!-- Ajustes y ayuda (0.10.50): la antigua pantalla Herramientas,
        sin duplicar pantallas. Aquí quedan apariencia, R para análisis,
        ayuda bajo demanda, qué es ETLMaster y qué viene después. -->
@@ -2667,7 +2760,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <div class="tarjeta">
       <h2>Qué viene después</h2>
       <ul>
-        <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos. Todavía no se puede usar.</li>
+        <li>Programación automática: ya está en «6 · Programar», después de Informes. Ejecuta el proyecto entero a su hora (hora de Madrid) solo con ETLMaster en marcha; no recarga fuentes ni envía nada fuera.</li>
       </ul>
     </div>
   </section>
@@ -3347,17 +3440,242 @@ function chipsEsquema(esquema) {
     ' <span class="tipo">' + escapar(nombreTipo(c.tipo)) + "</span></span>").join("");
 }
 
+/* ---------- 6 · Programar (0.10.55) ---------- */
+/* Pestaña aparte después de Informes: horario en llano en hora de
+   Madrid, activar/pausar, próxima vez, historial y «Ejecutar ahora».
+   Sin redirecciones automáticas: se llega por la navegación o por
+   las flechas laterales, y crear o probar no mueve de pestaña. */
+let programacionEditandoId = null;
+let temporizadorProgramar = null;
+const DIAS_SEMANA_PROGRAMAR = ["lunes", "martes", "miércoles",
+  "jueves", "viernes", "sábado", "domingo"];
+function resumenFormularioProgramacion() {
+  const frecuencia = $("programacion-frecuencia").value;
+  const hora = $("programacion-hora").value || "07:30";
+  let cuando = "Cada día";
+  if (frecuencia === "semanal") {
+    cuando = "Cada " + DIAS_SEMANA_PROGRAMAR[Number($("programacion-dia-semana").value)];
+  } else if (frecuencia === "mensual") {
+    const dia = Number($("programacion-dia-mes").value) || 1;
+    cuando = "El día " + dia + " de cada mes" +
+      (dia > 28 ? " (en los meses más cortos, el último día)" : "");
+  }
+  $("resumen-programacion").textContent =
+    cuando + " a las " + hora + " (hora de Madrid), con ETLMaster en marcha.";
+}
+function actualizarCamposProgramacion() {
+  const frecuencia = $("programacion-frecuencia").value;
+  $("campo-dia-semana").hidden = frecuencia !== "semanal";
+  $("campo-dia-mes").hidden = frecuencia !== "mensual";
+  resumenFormularioProgramacion();
+}
+function datosFormularioProgramacion() {
+  const frecuencia = $("programacion-frecuencia").value;
+  return {
+    nombre: $("programacion-nombre").value.trim(),
+    frecuencia,
+    hora: $("programacion-hora").value,
+    dia_semana: frecuencia === "semanal"
+      ? Number($("programacion-dia-semana").value) : null,
+    dia_mes: frecuencia === "mensual"
+      ? Number($("programacion-dia-mes").value) : null,
+  };
+}
+function pintarProgramaciones(datos) {
+  if (datos.limite) $("programar-limite").textContent = datos.limite;
+  if (datos.que_hace) $("programar-que-hace").textContent = datos.que_hace;
+  const lista = $("lista-programaciones");
+  const programaciones = datos.programaciones || [];
+  if (!programaciones.length) {
+    lista.innerHTML = '<div class="tarjeta"><p>Todavía no hay ninguna ' +
+      'programación en este proyecto. Crea la primera arriba: por ' +
+      'ejemplo, cada día a las 07:30, y pruébala con «Ejecutar ahora» ' +
+      'antes de fiarte del horario.</p></div>';
+    return;
+  }
+  lista.innerHTML = programaciones.map((p) => {
+    const historial = (p.historial || []).map((vez) =>
+      '<li><strong>' + escapar(vez.etiqueta) + '</strong> · ' +
+      escapar(vez.origen_texto) + ' · tocaba el ' +
+      escapar(vez.prevista_texto) +
+      (vez.resumen ? '<br>' + escapar(vez.resumen) : "") +
+      (vez.error ? '<br>' + escapar(vez.error) : "") + '</li>').join("");
+    return '<article class="tarjeta programacion" data-programacion="' +
+      escapar(p.id) + '">' +
+      '<h3>' + escapar(p.nombre) + '</h3>' +
+      '<p><strong>Estado: ' + escapar(p.estado_texto) + '</strong> · ' +
+      escapar(p.descripcion) + '</p>' +
+      '<p>Próxima vez: <strong>' + escapar(p.proxima_texto) +
+      '</strong></p>' +
+      (p.ultima_texto
+        ? '<p class="suave">Última vez que tocó: ' +
+          escapar(p.ultima_texto) + '</p>' : "") +
+      '<div class="fila-botones">' +
+      '<button type="button" class="boton secundario" ' +
+      'data-accion-programacion="alternar" data-id="' + escapar(p.id) +
+      '" data-activa="' + (p.activa ? "1" : "0") + '">' +
+      (p.activa ? "Pausar" : "Activar") + '</button>' +
+      '<button type="button" class="boton" ' +
+      'data-accion-programacion="ahora" data-id="' + escapar(p.id) +
+      '">Ejecutar ahora para probar</button>' +
+      '<button type="button" class="boton secundario" ' +
+      'data-accion-programacion="editar" data-id="' + escapar(p.id) +
+      '">Editar</button>' +
+      '<button type="button" class="boton peligro" ' +
+      'data-accion-programacion="eliminar" data-id="' + escapar(p.id) +
+      '">Eliminar</button>' +
+      '</div>' +
+      '<h4>Historial</h4>' +
+      (historial
+        ? '<ul class="historial-programacion">' + historial + '</ul>'
+        : '<p class="suave">Todavía no ha tocado ninguna vez. ' +
+          'Pruébala con «Ejecutar ahora para probar».</p>') +
+      '</article>';
+  }).join("");
+  /* Si alguna prueba o ejecución está en curso, se refresca sola
+     cada pocos segundos mientras la persona sigue en esta pestaña;
+     no mueve de pestaña ni roba el foco. */
+  const enCurso = programaciones.some((p) =>
+    (p.historial || []).some((vez) => vez.estado === "en_curso"));
+  if (temporizadorProgramar) clearTimeout(temporizadorProgramar);
+  if (enCurso && estado.etapa === "programar") {
+    temporizadorProgramar = setTimeout(() => {
+      if (estado.etapa === "programar") cargarProgramar().catch(() => {});
+    }, 2500);
+  }
+}
+async function cargarProgramar() {
+  if (!estado.proyectoId) return;
+  const datos = await api("/api/proyectos/" + estado.proyectoId +
+    "/programaciones");
+  pintarProgramaciones(datos);
+}
+function salirEdicionProgramacion() {
+  programacionEditandoId = null;
+  $("titulo-formulario-programacion").textContent = "Nueva programación";
+  $("guardar-programacion").textContent = "Crear programación";
+  $("cancelar-edicion-programacion").hidden = true;
+  $("formulario-programacion").reset();
+  $("programacion-hora").value = "07:30";
+  actualizarCamposProgramacion();
+}
+$("programacion-frecuencia").addEventListener("change",
+  actualizarCamposProgramacion);
+for (const id of ["programacion-dia-semana", "programacion-dia-mes",
+    "programacion-hora"]) {
+  $(id).addEventListener("input", resumenFormularioProgramacion);
+  $(id).addEventListener("change", resumenFormularioProgramacion);
+}
+$("cancelar-edicion-programacion").addEventListener("click",
+  salirEdicionProgramacion);
+$("formulario-programacion").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (!estado.proyectoId) return;
+  const datos = datosFormularioProgramacion();
+  try {
+    const guardada = programacionEditandoId
+      ? await api("/api/proyectos/" + estado.proyectoId +
+          "/programaciones/" + programacionEditandoId, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datos),
+          })
+      : await api("/api/proyectos/" + estado.proyectoId +
+          "/programaciones", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(datos),
+          });
+    salirEdicionProgramacion();
+    await cargarProgramar();
+    mensaje("mensaje-programar",
+      "Programación «" + guardada.nombre + "» guardada: " +
+      guardada.descripcion + ". Próxima vez: " + guardada.proxima_texto +
+      ".", "exito");
+  } catch (error) {
+    mensaje("mensaje-programar", error.message, "fallo");
+  }
+});
+$("lista-programaciones").addEventListener("click", async (evento) => {
+  const boton = evento.target.closest("[data-accion-programacion]");
+  if (!boton || !estado.proyectoId) return;
+  const id = boton.dataset.id;
+  const accion = boton.dataset.accionProgramacion;
+  const base = "/api/proyectos/" + estado.proyectoId + "/programaciones/" + id;
+  try {
+    if (accion === "alternar") {
+      const activar = boton.dataset.activa !== "1";
+      const cambiada = await api(base + "/activar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activa: activar }),
+      });
+      await cargarProgramar();
+      mensaje("mensaje-programar",
+        "Programación «" + cambiada.nombre + "» " +
+        (activar ? "activada. Próxima vez: " + cambiada.proxima_texto + "."
+          : "pausada: no se ejecutará hasta que la actives."),
+        "exito");
+    } else if (accion === "ahora") {
+      await api(base + "/ejecutar-ahora", { method: "POST" });
+      await cargarProgramar();
+      mensaje("mensaje-programar",
+        "Prueba en marcha: el resultado quedará en el historial de " +
+        "esta programación. La próxima vez por horario no se mueve.",
+        "exito");
+    } else if (accion === "editar") {
+      const datos = await api("/api/proyectos/" + estado.proyectoId +
+        "/programaciones");
+      const p = (datos.programaciones || []).find((x) => x.id === id);
+      if (!p) return;
+      programacionEditandoId = id;
+      $("titulo-formulario-programacion").textContent =
+        "Editar programación";
+      $("guardar-programacion").textContent = "Guardar cambios";
+      $("cancelar-edicion-programacion").hidden = false;
+      $("programacion-nombre").value = p.nombre;
+      $("programacion-frecuencia").value = p.frecuencia;
+      $("programacion-hora").value = p.hora;
+      if (p.dia_semana !== null && p.dia_semana !== undefined) {
+        $("programacion-dia-semana").value = String(p.dia_semana);
+      }
+      if (p.dia_mes) $("programacion-dia-mes").value = String(p.dia_mes);
+      actualizarCamposProgramacion();
+      $("programacion-nombre").focus();
+    } else if (accion === "eliminar") {
+      /* Confirmación en el propio botón, sin diálogos del navegador:
+         primer pulso avisa, segundo elimina. */
+      if (boton.dataset.confirmando !== "1") {
+        boton.dataset.confirmando = "1";
+        boton.textContent = "Pulsa otra vez para eliminar";
+        mensaje("mensaje-programar",
+          "Se eliminará la programación y su historial. El proyecto " +
+          "y sus salidas no se tocan.", "aviso-msg");
+        return;
+      }
+      const respuesta = await api(base, { method: "DELETE" });
+      if (programacionEditandoId === id) salirEdicionProgramacion();
+      await cargarProgramar();
+      mensaje("mensaje-programar", respuesta.mensaje, "exito");
+    }
+  } catch (error) {
+    mensaje("mensaje-programar", error.message, "fallo");
+  }
+});
+actualizarCamposProgramacion();
+
 /* ---------- Navegación y armazón ---------- */
 const NOMBRES_ETAPA = {
   proyectos: "1 · Proyectos", llegada: "2 · Llegada de datos",
   trabajo: "3 · Trabajo con los datos", salida: "4 · Salida de datos",
-  informes: "5 · Informes de datos", herramientas: "Ajustes y ayuda",
+  informes: "5 · Informes de datos", programar: "6 · Programar",
+  herramientas: "Ajustes y ayuda",
 };
 /* Orden de las flechas laterales: el mismo de la navegación superior,
-   Ajustes y ayuda incluido tras Informes. En los extremos la flecha que
+   Programar tras Informes y Ajustes y ayuda al final. En los extremos la flecha que
    no lleva a ningún sitio se oculta. */
 const ORDEN_ETAPAS = ["proyectos", "llegada", "trabajo", "salida",
-  "informes", "herramientas"];
+  "informes", "programar", "herramientas"];
 const nombreEtapaCorto = (etapa) =>
   NOMBRES_ETAPA[etapa].replace(/^\d+ · /, "");
 function actualizarFlechasEtapa(etapa) {
@@ -3402,7 +3720,7 @@ function mostrarEtapa(etapa) {
   if (!estado.proyectoId && etapa !== "proyectos" && etapa !== "herramientas") {
     etapa = "proyectos";
     mensaje("mensaje-proyecto",
-      "Primero crea o abre un proyecto: las etapas 2 a 5 trabajan sobre el proyecto activo.",
+      "Primero crea o abre un proyecto: las etapas 2 a 6 trabajan sobre el proyecto activo.",
       "aviso-msg");
   }
   estado.etapa = etapa;
@@ -3425,6 +3743,7 @@ function mostrarEtapa(etapa) {
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
   if (etapa === "informes") cargarInformes();
+  if (etapa === "programar") cargarProgramar().catch(() => {});
   if (etapa === "herramientas") { cargarEstadoR(); cargarEstadoParquet(); }
 }
 /* Ofrece ir a otra etapa sin imponerla (regla de Angel: sin
@@ -3432,7 +3751,8 @@ function mostrarEtapa(etapa) {
 const MENSAJE_DE_ETAPA = {
   proyectos: "mensaje-proyecto", llegada: "mensaje-subida",
   trabajo: "mensaje-lienzo", salida: "mensaje-salida",
-  informes: "mensaje-informes", herramientas: "mensaje-r",
+  informes: "mensaje-informes", programar: "mensaje-programar",
+  herramientas: "mensaje-r",
 };
 function mensajeConIrA(id, texto, etapaDestino) {
   mensajeConAccion(id, texto, "exito",
@@ -3447,6 +3767,7 @@ async function refrescarEtapaActual() {
   else if (estado.etapa === "trabajo") await cargarTrabajo();
   else if (estado.etapa === "salida") await cargarSalida();
   else if (estado.etapa === "informes") await cargarInformes();
+  else if (estado.etapa === "programar") await cargarProgramar();
   pintarGuiaPlantilla();
 }
 function pintarFranja() {
@@ -13409,6 +13730,10 @@ function pintarResumenInformesSalida(informes) {
 }
 $("ir-a-informes-desde-salida").addEventListener("click", () =>
   mostrarEtapa("informes"));
+/* «Ir a Programar» de Salida (0.10.55): botón explícito a la pestaña
+   aparte; nada navega solo. */
+$("ir-a-programar-desde-salida").addEventListener("click", () =>
+  mostrarEtapa("programar"));
 function verSalida(salida, modo, focoOrigen) {
   estado.salidaElegida = salida.id;
   $("detalle-salida").hidden = false;
@@ -14930,7 +15255,8 @@ $("instalar-parquet").addEventListener("click", async () => {
     if (activoValido) {
       await refrescarProyecto();
       const etapaGuardada = localStorage.getItem("etlmaster-etapa");
-      mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]
+      mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",
+        "herramientas"]
         .includes(etapaGuardada) ? etapaGuardada : "llegada");
     } else {
       estado.proyectoId = null;

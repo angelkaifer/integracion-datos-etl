@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from .programacion import Horario
 from .tipos import TIPOS, Columna, Tabla
 from .validaciones import (
     validar_booleano,
@@ -45,6 +46,8 @@ __all__ = [
     "Ejecucion",
     "Fuente",
     "Informe",
+    "Programacion",
+    "EjecucionProgramada",
     "CableBanco",
     "ComponenteBanco",
     "Nodo",
@@ -153,6 +156,20 @@ ESTADOS_EJECUCION = (
     "error",
 )
 ESTADOS_RESULTADO_PASO = ("completado", "error", "omitido", "sin_conectar")
+# Programación automática (0.10.55): una programación repite la
+# ejecución completa del proyecto a su hora de Madrid; cada vez que
+# toca (o se prueba con «Ejecutar ahora») queda una ejecución
+# programada con su resultado en llano. «omitida» es honesta: tocaba
+# y no se ejecutó (aplicación cerrada, proyecto archivado o ya se
+# estaba ejecutando), nunca se finge que sí.
+ESTADOS_EJECUCION_PROGRAMADA = (
+    "en_curso",
+    "terminada",
+    "terminada_con_errores",
+    "con_error",
+    "omitida",
+)
+ORIGENES_EJECUCION_PROGRAMADA = ("programada", "ahora")
 # Banco de construcción de resultados (0.10.42): grafo propio, distinto
 # del grafo ETL. Las piezas producen tabla, cifra, gráfico o texto por
 # puertos tipados; el catálogo completo vive como datos en banco.py.
@@ -1749,3 +1766,118 @@ class ComponenteBanco:
             self, "definicion", validar_diccionario(self.definicion, "definición del componente")
         )
         object.__setattr__(self, "creado_en", validar_fecha_hora(self.creado_en, "creado_en"))
+
+
+@dataclass(frozen=True)
+class Programacion:
+    """Una ejecución automática repetida de un proyecto (0.10.55).
+
+    Args:
+        id: identificador único.
+        proyecto_id: proyecto que se ejecuta entero, como al pulsar
+            «Ejecutar transformación» en Trabajo.
+        nombre: nombre en llano que pone la persona.
+        horario: frecuencia y hora de Madrid (ver ``programacion``).
+        activa: si está activa; pausada no se ejecuta ni se omite,
+            simplemente espera a que la persona la active.
+        creada_en: cuándo se creó (UTC consciente de zona).
+        proxima_en: próximo instante en que toca, en UTC; ``None``
+            solo mientras está pausada.
+        ultima_en: última vez que tocó o se probó, en UTC.
+    """
+
+    id: str
+    proyecto_id: str
+    nombre: str
+    horario: Horario
+    creada_en: datetime
+    activa: bool = True
+    proxima_en: datetime | None = None
+    ultima_en: datetime | None = None
+
+    def __post_init__(self) -> None:
+        """Valida la programación.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si falta un texto o una fecha no vale.
+        """
+        for campo in ("id", "proyecto_id"):
+            object.__setattr__(self, campo, validar_texto(getattr(self, campo), campo))
+        object.__setattr__(
+            self, "nombre", validar_texto(self.nombre, "nombre de la programación", maximo=200)
+        )
+        if not isinstance(self.horario, Horario):
+            raise TypeError(
+                f"«horario» debe ser un Horario; se ha recibido {type(self.horario).__name__}."
+            )
+        object.__setattr__(self, "activa", validar_booleano(self.activa, "activa"))
+        object.__setattr__(self, "creada_en", validar_fecha_hora(self.creada_en, "creada_en"))
+        for campo in ("proxima_en", "ultima_en"):
+            valor = getattr(self, campo)
+            if valor is not None:
+                object.__setattr__(self, campo, validar_fecha_hora(valor, campo))
+
+
+@dataclass(frozen=True)
+class EjecucionProgramada:
+    """Lo que pasó una vez que tocaba ejecutar (o se probó a mano).
+
+    Args:
+        id: identificador único.
+        programacion_id: programación a la que pertenece.
+        proyecto_id: proyecto ejecutado.
+        origen: programada (tocaba por horario) o ahora («Ejecutar
+            ahora» para probar, sin mover la próxima por horario).
+        prevista_para: instante en que tocaba, en UTC.
+        estado: en_curso, terminada, terminada_con_errores, con_error
+            u omitida.
+        iniciada_en: cuándo empezó de verdad; ``None`` si se omitió.
+        terminada_en: cuándo terminó; ``None`` en curso u omitida.
+        resumen: resultado en llano, como el de la ejecución manual.
+        error: motivo en llano si falló o se omitió; vacío si fue bien.
+    """
+
+    id: str
+    programacion_id: str
+    proyecto_id: str
+    origen: str
+    prevista_para: datetime
+    estado: str
+    iniciada_en: datetime | None = None
+    terminada_en: datetime | None = None
+    resumen: str = ""
+    error: str = ""
+
+    def __post_init__(self) -> None:
+        """Valida la ejecución programada.
+
+        Raises:
+            TypeError: si algún valor no es del tipo esperado.
+            ValueError: si el estado u origen no existe.
+        """
+        for campo in ("id", "programacion_id", "proyecto_id"):
+            object.__setattr__(self, campo, validar_texto(getattr(self, campo), campo))
+        object.__setattr__(
+            self,
+            "origen",
+            validar_en_opciones(self.origen, "origen", ORIGENES_EJECUCION_PROGRAMADA),
+        )
+        object.__setattr__(
+            self,
+            "estado",
+            validar_en_opciones(
+                self.estado, "estado de la ejecución programada", ESTADOS_EJECUCION_PROGRAMADA
+            ),
+        )
+        object.__setattr__(
+            self, "prevista_para", validar_fecha_hora(self.prevista_para, "prevista_para")
+        )
+        for campo in ("iniciada_en", "terminada_en"):
+            valor = getattr(self, campo)
+            if valor is not None:
+                object.__setattr__(self, campo, validar_fecha_hora(valor, campo))
+        object.__setattr__(
+            self, "resumen", validar_texto(self.resumen, "resumen", permitir_vacio=True)
+        )
+        object.__setattr__(self, "error", validar_texto(self.error, "error", permitir_vacio=True))

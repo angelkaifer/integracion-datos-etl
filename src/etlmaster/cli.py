@@ -24,6 +24,10 @@ def main() -> None:
         print("Esquema migrado a la última versión. Tus datos se conservan.")
         return
     servicio = Servicio(crear_repositorio(config.database_url))
+    # Programación automática (0.10.55): el hilo revisa si toca alguna
+    # mientras este proceso vive; al cerrarlo deja de ejecutarse, que
+    # es el límite declarado en la pestaña «6 · Programar».
+    servicio.iniciar_programador()
     print(f"ETLMaster en http://{config.host}:{config.puerto}/")
     uvicorn.run(crear_app(servicio), host=config.host, port=config.puerto, access_log=False)
 

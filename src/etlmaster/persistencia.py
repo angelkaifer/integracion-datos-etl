@@ -56,15 +56,18 @@ from etlmaster.dominio import (
     Conexion,
     CopiaInforme,
     Ejecucion,
+    EjecucionProgramada,
     Fuente,
     Informe,
     Nodo,
     PiezaBanco,
+    Programacion,
     Proyecto,
     ResultadoPaso,
     ResultadoPiezaBanco,
     Salida,
 )
+from etlmaster.programacion import Horario
 
 MENSAJE_SIN_ESPACIO = (
     "No hay espacio suficiente en el disco para guardar esto. "
@@ -534,6 +537,63 @@ tabla_analisis_componentes = TablaSql(
 )
 
 
+# Programación automática (0.10.55): horario en hora de Madrid guardado
+# por piezas (frecuencia, hora, minuto, día) para poder enseñarlo en
+# llano sin interpretar un cron; la próxima vez y el historial van en
+# UTC como el resto de fechas. Borrar el proyecto borra lo suyo.
+tabla_programaciones = TablaSql(
+    "programaciones",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    Column("frecuencia", String, nullable=False),
+    Column("hora", Integer, nullable=False),
+    Column("minuto", Integer, nullable=False),
+    Column("dia_semana", Integer, nullable=True),
+    Column("dia_mes", Integer, nullable=True),
+    Column("activa", Integer, nullable=False, server_default="1"),
+    Column("creada_en", String, nullable=False),
+    Column("proxima_en", String, nullable=True),
+    Column("ultima_en", String, nullable=True),
+    Column("orden", Integer, nullable=False),
+)
+
+tabla_ejecuciones_programadas = TablaSql(
+    "ejecuciones_programadas",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "programacion_id",
+        String,
+        ForeignKey("programaciones.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("origen", String, nullable=False),
+    Column("prevista_para", String, nullable=False),
+    Column("estado", String, nullable=False),
+    Column("iniciada_en", String, nullable=True),
+    Column("terminada_en", String, nullable=True),
+    Column("resumen", Text, nullable=False, server_default=""),
+    Column("error", Text, nullable=False, server_default=""),
+    Column("orden", Integer, nullable=False),
+)
+
+
 def _fecha_a_texto(fecha: datetime) -> str:
     """Serializa una fecha como texto ISO en UTC.
 
@@ -910,6 +970,42 @@ def _componente_banco_de_fila(fila: Any) -> ComponenteBanco:
         nombre=fila.nombre,
         definicion=json.loads(fila.definicion_json or "{}"),
         creado_en=_fecha_de_texto(fila.creado_en),
+    )
+
+
+def _programacion_de_fila(fila: Any) -> Programacion:
+    """Traduce una fila SQL a Programacion."""
+    return Programacion(
+        id=fila.id,
+        proyecto_id=fila.proyecto_id,
+        nombre=fila.nombre,
+        horario=Horario(
+            frecuencia=fila.frecuencia,
+            hora=fila.hora,
+            minuto=fila.minuto,
+            dia_semana=fila.dia_semana,
+            dia_mes=fila.dia_mes,
+        ),
+        activa=bool(fila.activa),
+        creada_en=_fecha_de_texto(fila.creada_en),
+        proxima_en=_fecha_de_texto(fila.proxima_en) if fila.proxima_en else None,
+        ultima_en=_fecha_de_texto(fila.ultima_en) if fila.ultima_en else None,
+    )
+
+
+def _ejecucion_programada_de_fila(fila: Any) -> EjecucionProgramada:
+    """Traduce una fila SQL a EjecucionProgramada."""
+    return EjecucionProgramada(
+        id=fila.id,
+        programacion_id=fila.programacion_id,
+        proyecto_id=fila.proyecto_id,
+        origen=fila.origen,
+        prevista_para=_fecha_de_texto(fila.prevista_para),
+        estado=fila.estado,
+        iniciada_en=_fecha_de_texto(fila.iniciada_en) if fila.iniciada_en else None,
+        terminada_en=_fecha_de_texto(fila.terminada_en) if fila.terminada_en else None,
+        resumen=fila.resumen or "",
+        error=fila.error or "",
     )
 
 
@@ -2248,6 +2344,190 @@ class RepositorioSql:
             conexion.execute(
                 delete(tabla_analisis_componentes).where(
                     tabla_analisis_componentes.c.id == componente_id
+                )
+            )
+
+    # -- Programación automática (0.10.55) -------------------------------
+
+    def guardar_programacion(self, programacion: Programacion) -> None:
+        """Guarda una programación, creándola o actualizándola en sitio.
+
+        Args:
+            programacion: programación con su horario y su próxima vez.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_programaciones.c.orden).where(
+                    tabla_programaciones.c.id == programacion.id
+                )
+            ).first()
+            if existe:
+                orden = existe.orden
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_programaciones.c.orden)).where(
+                        tabla_programaciones.c.proyecto_id == programacion.proyecto_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+            horario = programacion.horario
+            valores = {
+                "id": programacion.id,
+                "proyecto_id": programacion.proyecto_id,
+                "nombre": programacion.nombre,
+                "frecuencia": horario.frecuencia,
+                "hora": horario.hora,
+                "minuto": horario.minuto,
+                "dia_semana": horario.dia_semana,
+                "dia_mes": horario.dia_mes,
+                "activa": 1 if programacion.activa else 0,
+                "creada_en": _fecha_a_texto(programacion.creada_en),
+                "proxima_en": (
+                    _fecha_a_texto(programacion.proxima_en) if programacion.proxima_en else None
+                ),
+                "ultima_en": (
+                    _fecha_a_texto(programacion.ultima_en) if programacion.ultima_en else None
+                ),
+                "orden": orden,
+            }
+            if existe:
+                conexion.execute(
+                    update(tabla_programaciones)
+                    .where(tabla_programaciones.c.id == programacion.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_programaciones).values(**valores))
+
+    def listar_programaciones(self, proyecto_id: str) -> list[Programacion]:
+        """Programaciones de un proyecto, en orden de creación.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Programaciones guardadas, activas y pausadas.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_programaciones)
+                .where(tabla_programaciones.c.proyecto_id == proyecto_id)
+                .order_by(tabla_programaciones.c.orden)
+            ).all()
+        return [_programacion_de_fila(fila) for fila in filas]
+
+    def listar_programaciones_activas(self) -> list[Programacion]:
+        """Todas las programaciones activas, para revisar si toca alguna.
+
+        Returns:
+            Programaciones activas de todos los proyectos.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_programaciones)
+                .where(tabla_programaciones.c.activa == 1)
+                .order_by(tabla_programaciones.c.proxima_en)
+            ).all()
+        return [_programacion_de_fila(fila) for fila in filas]
+
+    def borrar_programacion(self, programacion_id: str) -> None:
+        """Borra una programación y su historial en cascada.
+
+        Args:
+            programacion_id: id de la programación a borrar.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_programaciones).where(tabla_programaciones.c.id == programacion_id)
+            )
+
+    def guardar_ejecucion_programada(self, ejecucion: EjecucionProgramada) -> None:
+        """Guarda una vez del historial, creándola o cerrándola en sitio.
+
+        Args:
+            ejecucion: la vez que tocaba o se probó, con su resultado.
+        """
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_ejecuciones_programadas.c.orden).where(
+                    tabla_ejecuciones_programadas.c.id == ejecucion.id
+                )
+            ).first()
+            if existe:
+                orden = existe.orden
+            else:
+                maximo = conexion.execute(
+                    select(func.max(tabla_ejecuciones_programadas.c.orden)).where(
+                        tabla_ejecuciones_programadas.c.programacion_id == ejecucion.programacion_id
+                    )
+                ).scalar()
+                orden = (maximo or 0) + 1
+            valores = {
+                "id": ejecucion.id,
+                "programacion_id": ejecucion.programacion_id,
+                "proyecto_id": ejecucion.proyecto_id,
+                "origen": ejecucion.origen,
+                "prevista_para": _fecha_a_texto(ejecucion.prevista_para),
+                "estado": ejecucion.estado,
+                "iniciada_en": (
+                    _fecha_a_texto(ejecucion.iniciada_en) if ejecucion.iniciada_en else None
+                ),
+                "terminada_en": (
+                    _fecha_a_texto(ejecucion.terminada_en) if ejecucion.terminada_en else None
+                ),
+                "resumen": ejecucion.resumen,
+                "error": ejecucion.error,
+                "orden": orden,
+            }
+            if existe:
+                conexion.execute(
+                    update(tabla_ejecuciones_programadas)
+                    .where(tabla_ejecuciones_programadas.c.id == ejecucion.id)
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_ejecuciones_programadas).values(**valores))
+
+    def listar_ejecuciones_programadas(
+        self, programacion_id: str, limite: int = 20
+    ) -> list[EjecucionProgramada]:
+        """Historial de una programación, de lo más reciente a lo antiguo.
+
+        Args:
+            programacion_id: id de la programación.
+            limite: cuántas veces como máximo se devuelven.
+
+        Returns:
+            Las últimas veces que tocó o se probó, con su resultado.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_ejecuciones_programadas)
+                .where(tabla_ejecuciones_programadas.c.programacion_id == programacion_id)
+                .order_by(tabla_ejecuciones_programadas.c.orden.desc())
+                .limit(limite)
+            ).all()
+        return [_ejecucion_programada_de_fila(fila) for fila in filas]
+
+    def cerrar_ejecuciones_programadas_interrumpidas(self, fecha: datetime) -> None:
+        """Cierra en llano las veces que quedaron «en curso» al cerrar la app.
+
+        Args:
+            fecha: instante del arranque que detecta la interrupción.
+        """
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                update(tabla_ejecuciones_programadas)
+                .where(tabla_ejecuciones_programadas.c.estado == "en_curso")
+                .values(
+                    estado="con_error",
+                    terminada_en=_fecha_a_texto(fecha),
+                    error=(
+                        "La aplicación se cerró mientras esta ejecución "
+                        "programada estaba en marcha; no se sabe si llegó "
+                        "a terminar. Las salidas conservan el último "
+                        "resultado completo."
+                    ),
                 )
             )
 

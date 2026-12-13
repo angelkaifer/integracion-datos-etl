@@ -86,6 +86,26 @@ class InformeEntrada(BaseModel):
     campo_base: str | None = None
 
 
+class ProgramacionEntrada(BaseModel):
+    """Cuerpo de creación o edición de una programación (0.10.55).
+
+    La hora viaja como «HH:MM» de pared en Europe/Madrid, tal cual la
+    eligió la persona; el servicio la valida en llano.
+    """
+
+    nombre: str = Field(min_length=1, max_length=200)
+    frecuencia: str
+    hora: str
+    dia_semana: int | None = None
+    dia_mes: int | None = None
+
+
+class ActivarProgramacionEntrada(BaseModel):
+    """Cuerpo de activar o pausar una programación."""
+
+    activa: bool
+
+
 class InstalarREntrada(BaseModel):
     """Cuerpo de instalación guiada de R: exige consentimiento expreso."""
 
@@ -992,6 +1012,59 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def detener_ejecucion(proyecto_id: str) -> Any:
         """Pide detener la ejecución entre pasos."""
         return _a_jsonable(servicio.detener_ejecucion(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/programaciones")
+    def listar_programaciones(proyecto_id: str) -> Any:
+        """Programaciones del proyecto, su historial y el límite llano."""
+        return _a_jsonable(servicio.listar_programaciones(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/programaciones", status_code=201)
+    def crear_programacion(proyecto_id: str, entrada: ProgramacionEntrada) -> Any:
+        """Crea una programación activa con su próxima vez calculada."""
+        try:
+            return _a_jsonable(servicio.crear_programacion(proyecto_id, entrada.model_dump()))
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido crear la programación.")
+
+    @app.put("/api/proyectos/{proyecto_id}/programaciones/{programacion_id}")
+    def editar_programacion(
+        proyecto_id: str, programacion_id: str, entrada: ProgramacionEntrada
+    ) -> Any:
+        """Edita nombre u horario y recalcula la próxima vez."""
+        try:
+            return _a_jsonable(
+                servicio.editar_programacion(proyecto_id, programacion_id, entrada.model_dump())
+            )
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido editar la programación.")
+
+    @app.post("/api/proyectos/{proyecto_id}/programaciones/{programacion_id}/activar")
+    def activar_programacion(
+        proyecto_id: str, programacion_id: str, entrada: ActivarProgramacionEntrada
+    ) -> Any:
+        """Activa o pausa una programación."""
+        try:
+            return _a_jsonable(
+                servicio.activar_programacion(proyecto_id, programacion_id, entrada.activa)
+            )
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido cambiar la programación.")
+
+    @app.post("/api/proyectos/{proyecto_id}/programaciones/{programacion_id}/ejecutar-ahora")
+    def ejecutar_programacion_ahora(proyecto_id: str, programacion_id: str) -> Any:
+        """Prueba la programación ya, sin mover su próxima por horario."""
+        try:
+            return _a_jsonable(servicio.ejecutar_programacion_ahora(proyecto_id, programacion_id))
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido probar la programación.")
+
+    @app.delete("/api/proyectos/{proyecto_id}/programaciones/{programacion_id}")
+    def borrar_programacion(proyecto_id: str, programacion_id: str) -> Any:
+        """Borra una programación y su historial; el proyecto no se toca."""
+        try:
+            return _a_jsonable(servicio.borrar_programacion(proyecto_id, programacion_id))
+        except ValueError as error:
+            return _error_llano(error, "No se ha podido eliminar la programación.")
 
     @app.post("/api/proyectos/{proyecto_id}/resultados/liberar")
     def liberar_resultados(proyecto_id: str) -> Any:

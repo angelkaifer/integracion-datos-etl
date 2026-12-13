@@ -35,7 +35,9 @@ def test_pantalla_unica_ajustes_y_ayuda_sin_duplicar():
     ):
         assert tarjeta in INTERFAZ
     assert "Programación automática" in INTERFAZ
-    assert "Todavía no se puede usar" in INTERFAZ
+    # Desde 0.10.55 ya se puede usar: vive en «6 · Programar».
+    assert "ya está en «6 · Programar»" in INTERFAZ
+    assert "Todavía no se puede usar" not in INTERFAZ
     # Los mensajes del servidor ya no apuntan a la pantalla antigua.
     assert "Herramientas" not in R_EXTERNO
     assert "desde Ajustes y ayuda" in R_EXTERNO
@@ -162,9 +164,9 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.54"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.54"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.55"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.55"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.54)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.55)" in (RAIZ / "README.md").read_text(encoding="utf-8")

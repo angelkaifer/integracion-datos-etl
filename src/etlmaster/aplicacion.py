@@ -60,10 +60,12 @@ from etlmaster.dominio import (
     Conexion,
     CopiaInforme,
     Ejecucion,
+    EjecucionProgramada,
     Fuente,
     Informe,
     Nodo,
     PiezaBanco,
+    Programacion,
     Proyecto,
     ResultadoPaso,
     ResultadoPiezaBanco,
@@ -124,6 +126,7 @@ from etlmaster.panel_datos import (
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
 from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
+from etlmaster.programacion import Horario, proxima_ejecucion, texto_instante_madrid
 from etlmaster.tipos import (
     Columna,
     ValorQueNoEncajaError,
@@ -853,6 +856,16 @@ class Servicio:
         # ejecuciones «ejecutando» quedan detenidas y etiquetadas.
         if hasattr(self.repo, "cerrar_ejecuciones_interrumpidas"):
             self.repo.cerrar_ejecuciones_interrumpidas(self._ahora())
+        # Igual con la programación automática (0.10.55): una vez que
+        # quedó «en curso» al cerrar se cierra en llano, sin fingir.
+        if hasattr(self.repo, "cerrar_ejecuciones_programadas_interrumpidas"):
+            self.repo.cerrar_ejecuciones_programadas_interrumpidas(self._ahora())
+        # Programador: hilo que revisa si toca alguna programación.
+        # Solo corre con la aplicación en marcha (lo arranca el CLI);
+        # no hay servicio en segundo plano fuera de este proceso.
+        self._hilo_programador: threading.Thread | None = None
+        self._detener_programador = threading.Event()
+        self._cerrojo_programador = threading.Lock()
 
     def _purgar_cargas_antiguas(self, fuente_id: str) -> None:
         """Purga las cargas que excedan la retención configurada.
@@ -1947,6 +1960,540 @@ class Servicio:
             en_curso["detener"].set()
             en_curso["resumen"] = "Deteniendo tras el paso en curso…"
         return self.estado_ejecucion(proyecto_id)
+
+    # -- Programación automática (0.10.55) ------------------------------
+    # Pestaña «6 · Programar», después de Informes. Una programación
+    # repite la ejecución completa del proyecto a su hora de Madrid,
+    # igual que pulsar «Ejecutar transformación»: recalcula las
+    # salidas guardadas y no envía nada fuera ni exporta a ningún
+    # sitio, así que respeta los permisos ya dados y no pide ninguno
+    # nuevo. Solo funciona con la aplicación en marcha: el hilo
+    # programador vive en este proceso y la pestaña lo declara. Lo
+    # que tocaba con la aplicación cerrada queda en el historial como
+    # omitido con su motivo, nunca se finge que se ejecutó.
+
+    def _programacion_o_error(self, proyecto_id: str, programacion_id: str) -> Programacion:
+        """Obtiene una programación del proyecto o falla en llano.
+
+        Args:
+            proyecto_id: id del proyecto dueño.
+            programacion_id: id de la programación.
+
+        Returns:
+            La programación.
+
+        Raises:
+            ValueError: si no existe en ese proyecto.
+        """
+        for programacion in self.repo.listar_programaciones(proyecto_id):
+            if programacion.id == programacion_id:
+                return programacion
+        raise ValueError("Esa programación no existe en este proyecto.")
+
+    @staticmethod
+    def _etiqueta_ejecucion_programada(estado: str) -> str:
+        """Estado del historial en palabras, nunca solo color o icono."""
+        return {
+            "en_curso": "En curso",
+            "terminada": "✓ Terminada",
+            "terminada_con_errores": "⚠ Terminada con errores",
+            "con_error": "✕ No se pudo ejecutar",
+            "omitida": "○ No se ejecutó",
+        }.get(estado, estado)
+
+    def _ejecucion_programada_dict(self, ejecucion: EjecucionProgramada) -> dict:
+        """Una vez del historial lista para la interfaz, en llano."""
+        return {
+            "id": ejecucion.id,
+            "origen": ejecucion.origen,
+            "origen_texto": (
+                "Prueba con «Ejecutar ahora»" if ejecucion.origen == "ahora" else "Por horario"
+            ),
+            "prevista_para": ejecucion.prevista_para.isoformat(),
+            "prevista_texto": texto_instante_madrid(ejecucion.prevista_para),
+            "estado": ejecucion.estado,
+            "etiqueta": self._etiqueta_ejecucion_programada(ejecucion.estado),
+            "iniciada_en": ejecucion.iniciada_en.isoformat() if ejecucion.iniciada_en else None,
+            "terminada_en": (
+                ejecucion.terminada_en.isoformat() if ejecucion.terminada_en else None
+            ),
+            "resumen": ejecucion.resumen,
+            "error": ejecucion.error,
+        }
+
+    def _programacion_dict(self, programacion: Programacion) -> dict:
+        """Una programación lista para la interfaz, con su historial."""
+        horario = programacion.horario
+        historial = self.repo.listar_ejecuciones_programadas(programacion.id, limite=20)
+        return {
+            "id": programacion.id,
+            "proyecto_id": programacion.proyecto_id,
+            "nombre": programacion.nombre,
+            "frecuencia": horario.frecuencia,
+            "hora": horario.hora_texto,
+            "dia_semana": horario.dia_semana,
+            "dia_mes": horario.dia_mes,
+            "descripcion": horario.descripcion(),
+            "activa": programacion.activa,
+            "estado_texto": "Activa" if programacion.activa else "Pausada",
+            "proxima_en": programacion.proxima_en.isoformat() if programacion.proxima_en else None,
+            "proxima_texto": (
+                texto_instante_madrid(programacion.proxima_en)
+                if programacion.activa and programacion.proxima_en
+                else "Pausada: no se ejecutará hasta que la actives"
+            ),
+            "ultima_texto": (
+                texto_instante_madrid(programacion.ultima_en) if programacion.ultima_en else None
+            ),
+            "historial": [self._ejecucion_programada_dict(e) for e in historial],
+        }
+
+    def listar_programaciones(self, proyecto_id: str) -> dict:
+        """Programaciones del proyecto con historial y límite declarado.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+
+        Returns:
+            Dict con las programaciones y los textos de límite que la
+            pestaña enseña tal cual (solo con la app en marcha, hora
+            de Madrid, sin enviar datos fuera).
+        """
+        self._proyecto_o_error(proyecto_id)
+        return {
+            "programaciones": [
+                self._programacion_dict(p) for p in self.repo.listar_programaciones(proyecto_id)
+            ],
+            "limite": (
+                "Solo se ejecuta con ETLMaster en marcha en este equipo: "
+                "si cierras la aplicación, a su hora no se ejecutará y "
+                "quedará apuntado en el historial como no ejecutado. "
+                "No hay ningún servicio en segundo plano fuera de la "
+                "aplicación."
+            ),
+            "que_hace": (
+                "Cada vez ejecuta el proyecto entero, como al pulsar "
+                "«Ejecutar transformación» en Trabajo: recalcula las "
+                "salidas guardadas con los datos ya cargados. No envía "
+                "nada fuera, no exporta a ningún sitio y no recarga "
+                "fuentes: para datos nuevos, cárgalos en «2 · Llegada "
+                "de datos»."
+            ),
+        }
+
+    @staticmethod
+    def _horario_desde_datos(datos: dict) -> Horario:
+        """Horario desde lo que manda la interfaz, con errores en llano.
+
+        Args:
+            datos: frecuencia, hora «HH:MM», dia_semana y dia_mes.
+
+        Returns:
+            El horario validado.
+
+        Raises:
+            ValueError: si la hora no es «HH:MM» o falta el día que
+                pide la frecuencia.
+        """
+        hora_texto = str(datos.get("hora") or "").strip()
+        partes = hora_texto.split(":")
+        try:
+            hora, minuto = int(partes[0]), int(partes[1])
+            if len(partes) != 2:
+                raise ValueError
+        except (ValueError, IndexError):
+            raise ValueError(
+                "Elige la hora como HH:MM, por ejemplo 07:30 (hora de Madrid)."
+            ) from None
+        return Horario(
+            frecuencia=str(datos.get("frecuencia") or ""),
+            hora=hora,
+            minuto=minuto,
+            dia_semana=datos.get("dia_semana"),
+            dia_mes=datos.get("dia_mes"),
+        )
+
+    def crear_programacion(self, proyecto_id: str, datos: dict) -> dict:
+        """Crea una programación activa con su próxima vez calculada.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            datos: nombre, frecuencia, hora, dia_semana y dia_mes.
+
+        Returns:
+            La programación creada, lista para la interfaz.
+        """
+        self._proyecto_o_error(proyecto_id)
+        ahora = self._ahora()
+        horario = self._horario_desde_datos(datos)
+        programacion = Programacion(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            nombre=str(datos.get("nombre") or ""),
+            horario=horario,
+            activa=True,
+            creada_en=ahora,
+            proxima_en=proxima_ejecucion(horario, ahora),
+        )
+        self.repo.guardar_programacion(programacion)
+        self._actividad_segura(
+            proyecto_id,
+            f"Programación creada: «{programacion.nombre}», {horario.descripcion()}.",
+            ahora,
+        )
+        return self._programacion_dict(programacion)
+
+    def editar_programacion(self, proyecto_id: str, programacion_id: str, datos: dict) -> dict:
+        """Edita nombre u horario; la próxima vez se recalcula desde ahora.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            programacion_id: id de la programación.
+            datos: nombre, frecuencia, hora, dia_semana y dia_mes.
+
+        Returns:
+            La programación editada, lista para la interfaz.
+        """
+        self._proyecto_o_error(proyecto_id)
+        actual = self._programacion_o_error(proyecto_id, programacion_id)
+        ahora = self._ahora()
+        horario = self._horario_desde_datos(datos)
+        editada = Programacion(
+            id=actual.id,
+            proyecto_id=proyecto_id,
+            nombre=str(datos.get("nombre") or actual.nombre),
+            horario=horario,
+            activa=actual.activa,
+            creada_en=actual.creada_en,
+            proxima_en=proxima_ejecucion(horario, ahora) if actual.activa else None,
+            ultima_en=actual.ultima_en,
+        )
+        self.repo.guardar_programacion(editada)
+        return self._programacion_dict(editada)
+
+    def activar_programacion(self, proyecto_id: str, programacion_id: str, activa: bool) -> dict:
+        """Activa o pausa una programación.
+
+        Al activar, la próxima vez se calcula desde ahora: lo que
+        tocaba mientras estaba pausada no se ejecuta de golpe ni
+        queda como omitido, porque pausar fue decisión de la persona.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            programacion_id: id de la programación.
+            activa: True para activar, False para pausar.
+
+        Returns:
+            La programación actualizada, lista para la interfaz.
+        """
+        self._proyecto_o_error(proyecto_id)
+        actual = self._programacion_o_error(proyecto_id, programacion_id)
+        ahora = self._ahora()
+        actualizada = Programacion(
+            id=actual.id,
+            proyecto_id=proyecto_id,
+            nombre=actual.nombre,
+            horario=actual.horario,
+            activa=bool(activa),
+            creada_en=actual.creada_en,
+            proxima_en=proxima_ejecucion(actual.horario, ahora) if activa else None,
+            ultima_en=actual.ultima_en,
+        )
+        self.repo.guardar_programacion(actualizada)
+        return self._programacion_dict(actualizada)
+
+    def borrar_programacion(self, proyecto_id: str, programacion_id: str) -> dict:
+        """Borra una programación y su historial; el proyecto no se toca.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            programacion_id: id de la programación.
+
+        Returns:
+            Confirmación en llano.
+        """
+        self._proyecto_o_error(proyecto_id)
+        actual = self._programacion_o_error(proyecto_id, programacion_id)
+        self.repo.borrar_programacion(programacion_id)
+        return {"ok": True, "mensaje": f"Programación «{actual.nombre}» eliminada."}
+
+    def _guardar_programacion_tras_tocar(
+        self, programacion: Programacion, prevista: datetime, ahora: datetime
+    ) -> None:
+        """Avanza la próxima vez tras tocar, sin perder el ritmo.
+
+        La próxima se calcula desde la hora prevista (no desde que
+        terminó), así una ejecución larga no desplaza el horario; si
+        aun así quedara en el pasado (app cerrada varios días), se
+        salta a la primera futura y las veces intermedias no se
+        ejecutan de golpe: la omitida ya consta en el historial.
+        """
+        proxima = proxima_ejecucion(programacion.horario, prevista)
+        if proxima <= ahora:
+            proxima = proxima_ejecucion(programacion.horario, ahora)
+        self.repo.guardar_programacion(
+            Programacion(
+                id=programacion.id,
+                proyecto_id=programacion.proyecto_id,
+                nombre=programacion.nombre,
+                horario=programacion.horario,
+                activa=programacion.activa,
+                creada_en=programacion.creada_en,
+                proxima_en=proxima if programacion.activa else None,
+                ultima_en=prevista,
+            )
+        )
+
+    def _ejecutar_programacion(
+        self, programacion: Programacion, prevista: datetime, origen: str
+    ) -> EjecucionProgramada:
+        """Ejecuta una vez y deja el resultado en el historial.
+
+        Reutiliza ``ejecutar_transformacion`` tal cual: misma
+        ejecución completa que la manual, con sus salidas guardadas y
+        sin enviar nada fuera. Si el proyecto ya se está ejecutando o
+        está archivado, la vez queda omitida con su motivo en llano.
+
+        Args:
+            programacion: programación que toca o se prueba.
+            prevista: instante en que tocaba (o ahora, en la prueba).
+            origen: programada o ahora.
+
+        Returns:
+            La vez del historial ya cerrada con su resultado.
+        """
+        proyecto = self.repo.obtener_proyecto(programacion.proyecto_id)
+        motivo_omitida = None
+        if proyecto is None or proyecto.eliminado_en is not None:
+            motivo_omitida = (
+                "No se ejecutó: el proyecto está en la papelera. "
+                "Restáuralo desde «1 · Proyectos» si quieres que vuelva "
+                "a ejecutarse."
+            )
+        elif proyecto.archivado:
+            motivo_omitida = (
+                "No se ejecutó: el proyecto está archivado. "
+                "Desarchívalo desde «1 · Proyectos» si quieres que "
+                "vuelva a ejecutarse."
+            )
+        elif programacion.proyecto_id in self._ejecuciones_en_curso:
+            motivo_omitida = (
+                "No se ejecutó: el proyecto ya se estaba ejecutando en "
+                "ese momento. La próxima vez por horario sigue en pie."
+            )
+        if motivo_omitida is not None:
+            vez = EjecucionProgramada(
+                id=_nuevo_id(),
+                programacion_id=programacion.id,
+                proyecto_id=programacion.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado="omitida",
+                error=motivo_omitida,
+            )
+            self.repo.guardar_ejecucion_programada(vez)
+            return vez
+        vez = EjecucionProgramada(
+            id=_nuevo_id(),
+            programacion_id=programacion.id,
+            proyecto_id=programacion.proyecto_id,
+            origen=origen,
+            prevista_para=prevista,
+            estado="en_curso",
+            iniciada_en=self._ahora(),
+        )
+        self.repo.guardar_ejecucion_programada(vez)
+        try:
+            resultado = self.ejecutar_transformacion(programacion.proyecto_id)
+        except ValueError as fallo:
+            cerrada = EjecucionProgramada(
+                id=vez.id,
+                programacion_id=vez.programacion_id,
+                proyecto_id=vez.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado="con_error",
+                iniciada_en=vez.iniciada_en,
+                terminada_en=self._ahora(),
+                error=str(fallo) or "No se ha podido ejecutar el proyecto.",
+            )
+        except Exception as fallo:  # disco lleno y demás: en llano, nunca en silencio
+            cerrada = EjecucionProgramada(
+                id=vez.id,
+                programacion_id=vez.programacion_id,
+                proyecto_id=vez.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado="con_error",
+                iniciada_en=vez.iniciada_en,
+                terminada_en=self._ahora(),
+                error=(
+                    MENSAJE_SIN_ESPACIO
+                    if es_error_espacio(fallo)
+                    else "Algo ha fallado al ejecutar y no se ha guardado "
+                    "el resultado nuevo; el anterior sigue ahí."
+                ),
+            )
+        else:
+            estado_ejecucion = resultado.get("ejecucion", {}).get("estado", "")
+            cerrada = EjecucionProgramada(
+                id=vez.id,
+                programacion_id=vez.programacion_id,
+                proyecto_id=vez.proyecto_id,
+                origen=origen,
+                prevista_para=prevista,
+                estado=(
+                    "terminada" if estado_ejecucion == "completada" else "terminada_con_errores"
+                ),
+                iniciada_en=vez.iniciada_en,
+                terminada_en=self._ahora(),
+                resumen=resultado.get("resumen", ""),
+            )
+        self.repo.guardar_ejecucion_programada(cerrada)
+        return cerrada
+
+    def ejecutar_programacion_ahora(self, proyecto_id: str, programacion_id: str) -> dict:
+        """Prueba una programación ya, sin mover su próxima por horario.
+
+        Corre en segundo plano como la ejecución manual y queda en el
+        historial como prueba, para que la persona compruebe que
+        funciona antes de fiarse del horario.
+
+        Args:
+            proyecto_id: id del proyecto activo.
+            programacion_id: id de la programación.
+
+        Returns:
+            La programación con la prueba en curso en su historial.
+
+        Raises:
+            ValueError: si el proyecto ya se está ejecutando.
+        """
+        self._proyecto_o_error(proyecto_id)
+        programacion = self._programacion_o_error(proyecto_id, programacion_id)
+        if proyecto_id in self._ejecuciones_en_curso:
+            raise ValueError(
+                "Ya se está ejecutando la transformación de este "
+                "proyecto: espera a que termine para probar la "
+                "programación."
+            )
+        ahora = self._ahora()
+
+        def trabajar() -> None:
+            self._ejecutar_programacion(programacion, ahora, "ahora")
+
+        hilo = threading.Thread(
+            target=trabajar, name=f"programacion-{programacion_id}", daemon=True
+        )
+        hilo.start()
+        return self._programacion_dict(programacion)
+
+    def revisar_programaciones(
+        self, ahora: datetime | None = None, *, al_arrancar: bool = False
+    ) -> list[dict]:
+        """Ejecuta lo que toca ahora; al arrancar, apunta lo omitido.
+
+        Con la aplicación en marcha el programador llama aquí cada
+        pocos segundos y lo vencido se ejecuta. En la primera
+        revisión tras arrancar, lo que venció hace más de dos minutos
+        (la aplicación estaba cerrada) no se ejecuta de golpe: queda
+        omitido en el historial con su motivo y la próxima vez se
+        recalcula. Dos minutos de margen cubren un reinicio rápido.
+
+        Args:
+            ahora: instante de la revisión; por defecto, el reloj.
+            al_arrancar: True solo en la primera revisión del proceso.
+
+        Returns:
+            Las veces cerradas en esta revisión, en llano.
+        """
+        ahora = ahora or self._ahora()
+        if ahora.tzinfo is None:
+            ahora = ahora.replace(tzinfo=UTC)
+        cerradas: list[dict] = []
+        if not hasattr(self.repo, "listar_programaciones_activas"):
+            return cerradas
+        for programacion in self.repo.listar_programaciones_activas():
+            prevista = programacion.proxima_en
+            if prevista is None:
+                # Activa sin próxima (dato antiguo o editado a mano):
+                # se le calcula la primera futura, sin ejecutar nada.
+                self.repo.guardar_programacion(
+                    Programacion(
+                        id=programacion.id,
+                        proyecto_id=programacion.proyecto_id,
+                        nombre=programacion.nombre,
+                        horario=programacion.horario,
+                        activa=True,
+                        creada_en=programacion.creada_en,
+                        proxima_en=proxima_ejecucion(programacion.horario, ahora),
+                        ultima_en=programacion.ultima_en,
+                    )
+                )
+                continue
+            if prevista > ahora:
+                continue
+            if al_arrancar and prevista < ahora - timedelta(minutes=2):
+                vez = EjecucionProgramada(
+                    id=_nuevo_id(),
+                    programacion_id=programacion.id,
+                    proyecto_id=programacion.proyecto_id,
+                    origen="programada",
+                    prevista_para=prevista,
+                    estado="omitida",
+                    error=(
+                        "No se ejecutó: tocaba el "
+                        f"{texto_instante_madrid(prevista)} y ETLMaster "
+                        "no estaba en marcha. Solo se ejecuta con la "
+                        "aplicación abierta en este equipo."
+                    ),
+                )
+                self.repo.guardar_ejecucion_programada(vez)
+                cerradas.append(self._ejecucion_programada_dict(vez))
+            else:
+                vez = self._ejecutar_programacion(programacion, prevista, "programada")
+                cerradas.append(self._ejecucion_programada_dict(vez))
+            self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
+        return cerradas
+
+    def iniciar_programador(self, intervalo_segundos: float = 20.0) -> None:
+        """Arranca el hilo que revisa si toca alguna programación.
+
+        Lo llama el arranque de la aplicación (CLI), no los tests:
+        mientras el proceso vive, cada pocos segundos se ejecuta lo
+        que toque. Al parar el proceso, deja de ejecutarse, y eso es
+        exactamente el límite que declara la pestaña.
+
+        Args:
+            intervalo_segundos: cada cuánto se revisa.
+        """
+        with self._cerrojo_programador:
+            if self._hilo_programador is not None and self._hilo_programador.is_alive():
+                return
+            self._detener_programador.clear()
+
+            def bucle() -> None:
+                primera = True
+                while not self._detener_programador.is_set():
+                    # Una revisión que falla no tumba la aplicación:
+                    # la siguiente lo reintenta y cada vez que toca
+                    # queda en su historial.
+                    with contextlib.suppress(Exception):
+                        self.revisar_programaciones(al_arrancar=primera)
+                    primera = False
+                    self._detener_programador.wait(intervalo_segundos)
+
+            self._hilo_programador = threading.Thread(
+                target=bucle, name="programador-etlmaster", daemon=True
+            )
+            self._hilo_programador.start()
+
+    def detener_programador(self) -> None:
+        """Para el hilo programador (cierre ordenado y tests)."""
+        self._detener_programador.set()
+        hilo = self._hilo_programador
+        if hilo is not None and hilo.is_alive() and hilo is not threading.current_thread():
+            hilo.join(timeout=5)
 
     def _ejecutar_transformacion_interna(
         self, proyecto_id: str, en_curso: dict, plan: dict

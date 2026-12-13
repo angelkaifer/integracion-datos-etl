@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.55] - 2026-12-13
+
+### Añadido
+
+- **Pestaña «6 · Programar» después de Informes (punto 13 del testeo
+  3)**: programación automática en pestaña aparte, con las flechas
+  laterales incluyéndola en su orden y sin redirecciones automáticas.
+  Horario en lenguaje llano —cada día, cada semana un día concreto o
+  cada mes un día concreto, a la hora elegida en hora de Madrid
+  (Europe/Madrid, también con el cambio de hora; el día 29, 30 o 31
+  cae el último día en los meses más cortos)—, activar o pausar,
+  próxima vez visible con su fecha, historial de cada vez con
+  resultado y errores en llano, y «Ejecutar ahora para probar» sin
+  mover la próxima por horario. Cada vez ejecuta el proyecto entero
+  igual que «Ejecutar transformación»: recalcula las salidas
+  guardadas con los datos ya cargados, sin enviar nada fuera, sin
+  exportar a ningún sitio y sin recargar fuentes, así que respeta
+  los permisos ya dados. Límite declarado en la propia pestaña: solo
+  se ejecuta con ETLMaster en marcha en este equipo; si la
+  aplicación estaba cerrada a su hora, la vez queda en el historial
+  como no ejecutada con su motivo, sin fingir y sin ejecutarse de
+  golpe al volver. Proyecto archivado, en la papelera o ya
+  ejecutándose: también omitido en llano. Migración Alembic 0013 con
+  dos tablas nuevas; los proyectos existentes quedan intactos.
+
 ## [0.10.54] - 2026-12-13
 
 ### Añadido

@@ -53,6 +53,7 @@ def test_flechas_siguen_el_orden_superior_con_herramientas():
             "trabajo",
             "salida",
             "informes",
+            "programar",
             "herramientas",
         )
     ]
