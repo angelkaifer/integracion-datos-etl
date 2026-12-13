@@ -329,25 +329,20 @@ def test_interfaz_desplegable_exportar_y_cuadros() -> None:
     assert 'id="expbd-probar"' in INTERFAZ
     assert 'id="expbd-previa"' in INTERFAZ
     assert 'id="expbd-exportar"' in INTERFAZ
-    # La exportación ya no ocupa la tarjeta de detalle.
-    detalle = INTERFAZ.split('id="detalle-salida"')[1].split('id="seccion-informes-salida"')[0]
-    assert 'id="descargas-salida"' not in detalle
-    assert 'id="formulario-exportar-bd"' not in detalle
+    # 0.10.64: la tarjeta de detalle bajo el banco ya no existe; la
+    # exportación vive en los cuadros del desplegable Exportar.
+    assert 'id="detalle-salida"' not in INTERFAZ
 
 
-def test_interfaz_seccion_informes_en_salida() -> None:
-    assert 'id="seccion-informes-salida"' in INTERFAZ
-    assert 'id="resumen-informes-salida"' in INTERFAZ
-    assert 'id="ir-a-informes-desde-salida"' in INTERFAZ
-    assert "Ir a Informes" in INTERFAZ
-    assert "Todavía no hay informes" in INTERFAZ
-    assert "/informes/resumen" in INTERFAZ
+def test_interfaz_seccion_informes_en_salida(servicio: Servicio) -> None:
+    # 0.10.64 (testeo 5 Extra): debajo del banco no queda nada en
+    # Salida; Informes vive en su pestaña 5, sin resumen duplicado.
+    assert 'id="seccion-informes-salida"' not in INTERFAZ
+    assert 'id="resumen-informes-salida"' not in INTERFAZ
+    assert 'id="ir-a-informes-desde-salida"' not in INTERFAZ
+    assert 'id="ir-a-programar-desde-salida"' not in INTERFAZ
+    assert "Calcular sobre esta salida" not in INTERFAZ
     # Crear informe desde un formulario debajo del banco ya no
-    # existe (0.10.54, punto 12): se construye en el banco de arriba.
+    # existe (0.10.54, punto 12): se construye en el banco.
     assert 'id="formulario-informe-salida"' not in INTERFAZ
-    assert "Calcular sobre esta salida: en el banco de arriba" in INTERFAZ
-    assert "Ir al banco de construcción" in INTERFAZ
-    # Hueco preparado para el banco debajo de las salidas, sin duplicar
-    # la sección de informes.
     assert "banco de construcción de resultados" in INTERFAZ
-    assert INTERFAZ.count('id="seccion-informes-salida"') == 1

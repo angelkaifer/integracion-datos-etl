@@ -117,24 +117,27 @@ def test_avisos_salida_en_llano(servicio: Servicio):
 
 
 def test_laterales_banco_anchos_titulos_y_plegado_digno():
-    assert "grid-template-columns:248px minmax(0,1fr) 368px" in INTERFAZ
-    assert "grid-template-columns:190px" not in INTERFAZ
+    # 0.10.64 (testeo 5 Extra): fuera la rejilla 248/lienzo/368; todo
+    # el bloque es el lienzo, opciones arriba y panel debajo recogido.
+    assert "grid-template-columns:248px minmax(0,1fr) 368px" not in INTERFAZ
+    assert ".banco-zona{display:block}" in INTERFAZ
+    assert "height:min(720px,78vh)" in INTERFAZ
     assert 'class="banco-lateral-cabecera"' in INTERFAZ
     assert "<h3>Piezas</h3>" in INTERFAZ
     assert 'id="banco-panel-titulo" tabindex="-1">Datos que pasan aquí</h3>' in INTERFAZ
     assert "banco-lateral-ayuda" in INTERFAZ
-    # Plegado: riel con nombre en vertical, objetivo amplio.
-    assert "writing-mode:vertical-rl" in INTERFAZ
-    assert "min-height:120px" in INTERFAZ
+    # Ambas zonas «Recoger», objetivo amplio, sin riel vertical.
+    assert ">Recoger</button>" in INTERFAZ
+    assert ">Plegar</button>" not in INTERFAZ
     assert ".banco-plegar{min-width:44px;min-height:44px" in INTERFAZ
     assert ".menu-contextual button{" in INTERFAZ
     assert "min-height:44px" in _segmento(
         ".menu-contextual button{", ".menu-contextual button:hover"
     )
-    # Móvil sin scroll horizontal: una columna y laterales enteros.
-    movil = _segmento("@media (max-width:680px){.banco-zona", ".lista-informes-salida")
-    assert "grid-template-columns:minmax(0,1fr)" in movil
-    assert "writing-mode:horizontal-tb" in movil
+    # Móvil sin scroll horizontal: lienzo a todo el ancho.
+    movil = _segmento("@media (max-width:680px){", ".mensaje{display:none")
+    assert ".banco-envoltura{height:min(560px,70vh)}" in movil
+    assert ".banco-paleta,.banco-panel{width:100%" in movil
 
 
 # --- 17 · Etiqueta avanzado y Mi código R en su editor -------------------
@@ -291,9 +294,9 @@ def test_union_es_el_join_de_sql():
 
 
 def test_version_01061_en_todo():
-    assert 'version = "0.10.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.63"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.64"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.63)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.64)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.61]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

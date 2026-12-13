@@ -489,12 +489,13 @@ def test_api_banco_e_interfaz(servicio: Servicio) -> None:
     assert respuesta.status_code == 200
     respuesta = cliente.get(f"/api/proyectos/{proyecto_id}/banco/piezas/a1/codigo-r")
     assert "aggregate" in respuesta.json()["codigo"]
-    # Interfaz: banco justo debajo de las salidas, antes que Informes.
+    # Interfaz: banco justo debajo de las salidas. Debajo del banco
+    # no queda nada (0.10.64): Informes vive en su pestaña 5.
     # El botón de enviar a dashboard llegó en 0.10.43.
     posicion_salidas = INTERFAZ.index('id="lista-salidas"')
     posicion_banco = INTERFAZ.index('id="seccion-banco"')
-    posicion_informes = INTERFAZ.index('id="seccion-informes-salida"')
-    assert posicion_salidas < posicion_banco < posicion_informes
+    assert posicion_salidas < posicion_banco
+    assert 'id="seccion-informes-salida"' not in INTERFAZ
     assert "Construye tu resultado paso a paso" in INTERFAZ
     assert "Datos que pasan aquí" in INTERFAZ
     assert "Ver código R de esta pieza" in INTERFAZ

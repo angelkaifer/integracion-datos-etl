@@ -78,7 +78,9 @@ def test_banco_modo_enfoque_panel_paleta_letra_y_lista():
     assert 'class="banco-zona enfoque" id="banco-zona"' in INTERFAZ
     assert 'id="banco-modo-enfoque"' in INTERFAZ
     assert 'id="banco-plegar-panel"' in INTERFAZ
-    assert "Plegar" in INTERFAZ
+    # 0.10.64: ambas zonas dicen «Recoger», fuera «Plegar».
+    assert ">Recoger</button>" in INTERFAZ
+    assert ">Plegar</button>" not in INTERFAZ
     assert 'id="banco-plegar-paleta"' in INTERFAZ
     # La paleta se recoge tras elegir pieza en modo enfoque.
     assert "if (estado.bancoEnfoque) recogerPaletaBanco(true);" in INTERFAZ
@@ -188,9 +190,9 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.10.63"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.63"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.64"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.64"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.63)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.64)" in (raiz / "README.md").read_text(encoding="utf-8")

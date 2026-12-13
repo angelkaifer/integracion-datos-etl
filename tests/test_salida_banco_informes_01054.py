@@ -463,7 +463,8 @@ def test_sin_formulario_de_informe_debajo_del_banco_ni_creacion_fuera():
     assert 'id="formulario-informe-salida"' not in INTERFAZ
     assert 'id="ir-anadir-informe"' not in INTERFAZ
     assert "＋ Añadir informe" not in INTERFAZ
-    assert "Calcular sobre esta salida: en el banco de arriba" in INTERFAZ
+    # 0.10.64: debajo del banco no queda nada, tampoco esa tarjeta.
+    assert "Calcular sobre esta salida" not in INTERFAZ
     assert 'id="ir-construir-banco"' in INTERFAZ
     # El formulario de Informes solo edita guardados (compatibilidad).
     assert "solo edita informes guardados de antes" in INTERFAZ

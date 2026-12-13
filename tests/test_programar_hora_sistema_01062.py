@@ -270,9 +270,9 @@ def test_las_demas_fechas_de_negocio_siguen_en_madrid():
 
 
 def test_version_01062_en_todo():
-    assert 'version = "0.10.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.63"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.64"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.63)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.64)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.62]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

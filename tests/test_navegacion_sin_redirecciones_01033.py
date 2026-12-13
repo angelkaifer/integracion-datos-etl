@@ -124,12 +124,8 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.
         '"Ir a Informes", () => mostrarEtapa("informes"));',
-        # «Ir a Informes» en la sección Informes de Salida (0.10.40):
-        # botón opcional, solo navega si la persona lo pulsa.
-        'mostrarEtapa("informes"));',
-        # «Ir a Programar» de Salida (0.10.55): botón explícito a la
-        # pestaña aparte; crear o probar no navega solo.
-        'mostrarEtapa("programar"));',
+        # 0.10.64: fuera los botones «Ir a Informes»/«Ir a Programar»
+        # bajo el banco en Salida; cada cosa en su pestaña.
         # «Repetir con el archivo de {mes siguiente}» del cierre de
         # Informes (0.10.49): botón explícito que va a Llegada a
         # recargar; «Guardar y cerrar» no mueve de pestaña.

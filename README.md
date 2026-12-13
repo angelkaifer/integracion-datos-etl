@@ -115,7 +115,7 @@ la etapa de llegada (la app no los carga sola):
 | `clientes.csv` | 5 clientes limpios: nombre, email, DNI, teléfono y fecha de alta. |
 | `ventas_sucias.csv` | Ventas con los fallos típicos: espacios de más, fechas en dos formatos, importes con coma decimal y valores claramente malos. |
 | `pedidos.json` | Pedidos en JSON, para probar ese formato y las uniones. |
-| `pedidos_nuevos.csv` | Pedidos nuevos con otras columnas, para mapear o apilar. |
+| `pedidos_nuevos.csv` | Pedidos nuevos con otras columnas, para «Volcar en otra tabla» o apilar. |
 | `ventas_grandes.csv` | 300 ventas, para ver cómo se comporta con algo más de volumen. |
 
 Orden sugerido para una primera prueba:
@@ -134,7 +134,33 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.63)
+## Estado (0.10.64)
+
+Banco grande y fino del testeo 5 (0.10.64, puntos 10 y 12 y Extra):
+todo el bloque del banco de construcción de Salida es el lienzo
+(min(720px, 78vh) a todo el ancho), como en Trabajo, y las opciones
+van arriba: buscador de piezas, grupos por familia que despliegan la
+paleta superpuesta sin mover el lienzo, Ejecutar todo, guardar tu
+conjunto de pasos, zoom, Volver al centro (encuadra todas las
+piezas), modo enfoque, lista de pasos alternativa y letra A−/A+. El
+panel «Datos que pasan aquí» vive debajo del lienzo, recogido al
+entrar y desplegado al elegir una pieza o un cable, sin robar
+lienzo; paleta y panel se recogen con su botón «Recoger»,
+independientes de verdad y con el contenido recogido, no solo la
+cabecera. La pieza nueva nace a la vista (debajo de la elegida si
+ese hueco está libre) y la vista se encuadra en ella; arrastrar una
+pieza al borde desplaza la vista sola, como en Trabajo, y arrastrar
+en el vacío mueve la vista. Debajo del banco no queda nada: fuera
+las tarjetas de calcular, programar e informes resumidos y los
+textos largos bajo el lienzo (la explicación vive en el ⓘ del
+banco); «Enviar a dashboard» sigue en la pieza y en el panel,
+Informes en su pestaña 5 y Programar en su pestaña 6, sin
+redirecciones automáticas. Sin pieza de errores en el banco R
+(punto 12: no tiene sentido ahí). El paso de volcar una tabla en
+otra se llama «Volcar en otra tabla» en todas partes (paso,
+buscador, ayuda, plantillas y mensajes; id interno «mapear» por
+compatibilidad de proyectos guardados y el buscador sigue
+encontrándolo por «mapear»).
 
 Trabajo del testeo 5 (0.10.63, puntos 5 y 7): «Unir dos tablas» se
 explica en su propio editor, visible al abrirlo y sin pasar por el
@@ -189,12 +215,12 @@ menú como en Trabajo con los datos: editar, ver datos, ayuda,
 ejecutar hasta aquí, conectar desde aquí, ver código R, enviar a
 dashboard si es apta y eliminar; en un cable, ver datos y quitarlo.
 Decisión de Angel: «Unir dos tablas» es el JOIN de SQL (añade
-valores de otra tabla que comparte clave) y el paso de mapear se
-llama «Volcar en otra tabla» (id interno «mapear» por
-compatibilidad; el buscador sigue encontrándolo por «mapear» y
-«añadir filas»): el destino conserva sus filas y recibe debajo las
-volcadas según el mapeo de columnas de dentro del paso,
-descartando lo no especificado, sin nodo «mapear» suelto.
+valores de otra tabla que comparte clave) y el paso de volcar una
+tabla en otra se llama «Volcar en otra tabla» en todas partes (id
+interno «mapear» por compatibilidad; el buscador sigue
+encontrándolo por «mapear»): el destino conserva sus filas y recibe
+debajo las volcadas según el mapeo de columnas de dentro del paso,
+descartando lo no especificado, sin nodo suelto de mapeo.
 
 Errores y cambiar valores del testeo 4 (0.10.60): nuevo paso
 «Ver filas con errores» en Limpiar (tipo Write-To-Log / «No hace
@@ -219,7 +245,7 @@ botón opcional «Ir a…»); «Eliminar columnas» marca una o varias;
 la unión de tablas permite no elegir ninguna columna de la segunda
 y su ayuda explica que añade valores de otra tabla que comparte
 clave, frente a «Apilar tablas» para poner filas una debajo de
-otra; «Mapear tabla» pasa a «Volcar en otra tabla» (0.10.61), donde el
+otra; el paso de volcado es «Volcar en otra tabla» (0.10.61), donde el
 destino conserva sus filas y recibe debajo las importadas de la
 original según la asignación. Una columna existente siempre se
 elige de la lista de columnas reales, nunca se escribe a mano.
@@ -304,7 +330,7 @@ Informes: Resumen general primero, después Tus informes y por último
 el cierre.
 
 
-Nodos: columna, unión y mapear (0.10.53, puntos 3, 5 y 8 del testeo
+Nodos: columna, unión y volcado (0.10.53, puntos 3, 5 y 8 del testeo
 3): nuevo paso «Eliminar una columna» en Operaciones › Dar forma,
 junto a «Seleccionar y renombrar columnas» y encontrable con el
 buscador («eliminar columna», «borrar columna»…), con aviso en llano
@@ -317,8 +343,8 @@ el mismo nombre que una de la principal sale con sufijo («nombre
 igualdad no se duplica porque ya está representada por la de la
 principal. Las uniones guardadas antes de poder elegir siguen
 añadiendo todas como hasta ahora (vienen marcadas al editarlas), sin
-romper proyectos existentes. «Mapear tabla» (antes «Mapear a otra
-tabla») no cambia el formato de ninguna tabla: vuelca las filas de
+romper proyectos existentes. «Volcar en otra tabla» no cambia el
+formato de ninguna tabla: vuelca las filas de
 origen en el formato de destino, que manda con sus columnas y tipos,
 descartando las columnas de origen no especificadas y sin asignar
 nada solo por llamarse igual; lo que no encaja en el tipo de destino

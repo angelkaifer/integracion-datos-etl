@@ -336,14 +336,30 @@ section.etapa.visible{display:block}
   width:38px;height:38px;flex:0 0 auto;border-radius:10px;
   background:var(--chip-fondo);color:var(--chip-texto);font-size:1rem;
   font-weight:700}
-/* Banco de construcción de resultados (0.10.42, propuesta A): paleta de
-   piezas, lienzo con cables centro-lado y panel «Datos que pasan aquí»,
-   justo debajo de las salidas. El estado nunca va solo en color: cada
-   pieza lleva su etiqueta de texto (sin configurar, al día,
-   desactualizada, error). */
-.banco-zona{display:grid;grid-template-columns:248px minmax(0,1fr) 368px;gap:1rem;align-items:start}
-.banco-paleta,.banco-panel{border:1px solid var(--linea);border-radius:var(--radio);
-  padding:1rem;background:var(--superficie);min-width:0;
+/* Banco de construcción de resultados (0.10.64, testeo 5 punto 10
+   y Extra): todo el bloque es el lienzo, como en Trabajo. Las
+   opciones van arriba (buscador y grupos de piezas desplegables,
+   Ejecutar todo, guardar conjunto, zoom, volver al centro, modo
+   enfoque, lista y letra); la paleta se despliega superpuesta sin
+   mover el lienzo y el panel «Datos que pasan aquí» vive debajo,
+   recogido al entrar, sin robar lienzo. Ambas zonas se recogen con
+   su botón «Recoger», independientes de verdad. El estado nunca va
+   solo en color: cada pieza lleva su etiqueta de texto. */
+.banco-zona{display:block}
+.banco-barra{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
+.banco-barra .campo{margin:0;min-width:0}
+.banco-barra .campo input{max-width:100%;box-sizing:border-box}
+.banco-grupos-piezas{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 .6rem}
+.banco-grupos-piezas .chip-grupo{height:44px;padding:0 .7rem;font-size:.9rem}
+.banco-paleta-envoltura{position:relative}
+.banco-paleta{position:absolute;top:.3rem;left:0;z-index:55;
+  width:min(880px,100%);max-height:62dvh;overflow:auto;
+  border:1px solid var(--linea);border-radius:var(--radio);
+  padding:1rem;background:var(--superficie);min-width:0;box-sizing:border-box;
+  box-shadow:0 18px 44px -16px var(--sombra),0 4px 14px -6px var(--sombra)}
+.banco-paleta[hidden]{display:none}
+.banco-panel{border:1px solid var(--linea);border-radius:var(--radio);
+  padding:1rem;background:var(--superficie);min-width:0;margin-top:1rem;
   box-shadow:0 1px 4px var(--sombra)}
 .banco-lateral-cabecera{display:flex;flex-wrap:wrap;gap:.4rem .6rem;
   align-items:center;justify-content:space-between;margin-bottom:.55rem}
@@ -352,6 +368,11 @@ section.etapa.visible{display:block}
   font-size:.88rem;line-height:1.35}
 .banco-paleta h3,.banco-panel h3{margin-top:0}
 .banco-paleta .paleta-cuerpo,.banco-panel .panel-cuerpo{min-width:0}
+.banco-paleta .paleta-cuerpo[hidden],.banco-panel .panel-cuerpo[hidden]{display:none}
+.banco-plegar{min-width:44px;min-height:44px;white-space:nowrap}
+#banco-paleta-piezas{display:grid;gap:.2rem 1rem;
+  grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+#banco-paleta-piezas .banco-familia{grid-column:1/-1}
 .banco-pieza-paleta strong,.banco-pieza-paleta span{overflow-wrap:anywhere}
 .banco-pieza-paleta span{display:block;line-height:1.35;margin-top:.15rem}
 .banco-familia{border-top:1px solid var(--linea);padding-top:.55rem}
@@ -363,10 +384,10 @@ section.etapa.visible{display:block}
 .banco-pieza-paleta span{color:var(--tinta-suave);font-size:.88rem}
 .banco-componente{display:flex;gap:.4rem;align-items:center;margin:.45rem 0}
 .banco-componente .banco-pieza-paleta{margin:0;flex:1 1 auto}
-.banco-barra{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}
-.banco-barra .campo{margin:0}
 .banco-envoltura{background:var(--lienzo);border:1px solid var(--linea);
-  border-radius:var(--radio);overflow:auto;height:min(560px,68vh);position:relative;min-width:0}
+  border-radius:var(--radio);overflow:auto;height:min(720px,78vh);
+  position:relative;min-width:0;width:100%;box-sizing:border-box}
+.banco-envoltura.arrastrando-vista{cursor:grabbing;user-select:none}
 .banco-lienzo{position:relative;width:1600px;height:1000px;cursor:grab;transform-origin:0 0;
   background-image:radial-gradient(circle,var(--punto-lienzo) 1.2px,transparent 1.2px);
   background-color:var(--lienzo);background-size:28px 28px}
@@ -431,35 +452,14 @@ textarea.banco-codigo,textarea.codigo-paso{width:100%;box-sizing:border-box;font
 .tarjeta-titulo-pieza{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.4rem 0}
 .tarjeta-titulo-pieza .campo{margin:0;flex:0 1 420px}
 .tarjeta-titulo-pieza input{width:100%}
-/* Salida + banco en modo enfoque (0.10.48): densidad cómoda, paleta
-   que se recoge tras elegir pieza, panel de datos plegable, lista de
-   pasos alternativa y R en espera en ámbar (rojo solo si impide seguir). */
+/* Modo enfoque del banco (0.10.48, fino en 0.10.64): densidad cómoda
+   y la paleta se recoge tras elegir pieza; R en espera en ámbar
+   (rojo solo si impide seguir). */
 .pastilla-etapa{display:inline-block;background:var(--azul-noche,#0f2233);
   color:#fff;border-radius:999px;padding:.35rem .9rem;font-weight:700;margin:.2rem 0}
-.banco-zona.enfoque{gap:1.25rem}
 .banco-zona.enfoque .banco-pieza-paleta{min-height:44px;padding:.75rem .85rem}
 .banco-zona.enfoque .banco-pieza{width:225px;min-height:104px;padding:.85rem 1rem}
 .banco-zona.enfoque .banco-panel,.banco-zona.enfoque .banco-paleta{padding:1.05rem}
-.banco-zona.paleta-recogida{grid-template-columns:60px minmax(0,1fr) 368px}
-.banco-zona.panel-plegado{grid-template-columns:248px minmax(0,1fr) 60px}
-.banco-zona.paleta-recogida.panel-plegado{grid-template-columns:60px minmax(0,1fr) 60px}
-.banco-paleta .paleta-cuerpo[hidden],.banco-panel .panel-cuerpo[hidden]{display:none}
-.banco-plegar{min-width:44px;min-height:44px;white-space:nowrap}
-/* Lateral plegado: riel estrecho pero digno, con su nombre en
-   vertical y objetivo táctil amplio; nada de texto aplastado. */
-.banco-zona.paleta-recogida .banco-paleta,
-.banco-zona.panel-plegado .banco-panel{padding:.55rem .35rem}
-.banco-zona.paleta-recogida .banco-lateral-cabecera,
-.banco-zona.panel-plegado .banco-lateral-cabecera{flex-direction:column;
-  align-items:center;gap:.5rem;margin:0}
-.banco-zona.paleta-recogida .banco-lateral-cabecera h3,
-.banco-zona.panel-plegado .banco-lateral-cabecera h3{writing-mode:vertical-rl;
-  font-size:.92rem;letter-spacing:.02em}
-.banco-zona.paleta-recogida .banco-lateral-ayuda,
-.banco-zona.panel-plegado .banco-lateral-ayuda{display:none}
-.banco-zona.paleta-recogida #banco-plegar-paleta,
-.banco-zona.panel-plegado #banco-plegar-panel{writing-mode:vertical-rl;
-  min-width:44px;min-height:120px;padding:.7rem .35rem}
 .banco-pieza.estado-en_espera_r{border-color:var(--aviso-borde)}
 .banco-estado.estado-en_espera_r{background:var(--aviso-fondo);color:var(--aviso-texto);
   border:1px solid var(--aviso-borde)}
@@ -479,40 +479,11 @@ textarea.banco-codigo,textarea.codigo-paso{width:100%;box-sizing:border-box;font
 .lista-pasos-banco{margin:.6rem 0;padding:1rem;border:1px solid var(--linea);
   border-radius:var(--radio);background:var(--superficie)}
 .lista-pasos-banco ol{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
-@media (max-width:1280px){.banco-zona{grid-template-columns:228px minmax(0,1fr) 340px}
-  .banco-zona.paleta-recogida{grid-template-columns:60px minmax(0,1fr) 340px}
-  .banco-zona.panel-plegado{grid-template-columns:228px minmax(0,1fr) 60px}
-  .banco-zona.paleta-recogida.panel-plegado{grid-template-columns:60px minmax(0,1fr) 60px}}
-@media (max-width:1080px){.banco-zona,.banco-zona.panel-plegado{
-  grid-template-columns:224px minmax(0,1fr)}
-  .banco-zona.paleta-recogida,.banco-zona.paleta-recogida.panel-plegado{
-  grid-template-columns:60px minmax(0,1fr)}
-  .banco-panel{grid-column:1/-1}
-  /* El panel baja entero: plegado vuelve a ser una franja normal. */
-  .banco-zona.panel-plegado .banco-panel{padding:1rem}
-  .banco-zona.panel-plegado .banco-lateral-cabecera{flex-direction:row;
-    align-items:center;justify-content:space-between;margin-bottom:.55rem}
-  .banco-zona.panel-plegado .banco-lateral-cabecera h3{writing-mode:horizontal-tb}
-  .banco-zona.panel-plegado #banco-plegar-panel{writing-mode:horizontal-tb;
-    min-height:44px;padding:.35rem .8rem}}
-@media (max-width:680px){.banco-zona,.banco-zona.paleta-recogida,
-  .banco-zona.panel-plegado,.banco-zona.paleta-recogida.panel-plegado{
-  grid-template-columns:minmax(0,1fr)}
-  .banco-envoltura{height:min(480px,62vh)}
+@media (max-width:680px){
+  .banco-envoltura{height:min(560px,70vh)}
   .banco-paleta,.banco-panel{width:100%;box-sizing:border-box}
-  /* En móvil plegar es recoger el cuerpo, sin riel vertical. */
-  .banco-zona.paleta-recogida .banco-paleta{padding:1rem}
-  .banco-zona.paleta-recogida .banco-lateral-cabecera{flex-direction:row;
-    align-items:center;justify-content:space-between;margin-bottom:.55rem}
-  .banco-zona.paleta-recogida .banco-lateral-cabecera h3{writing-mode:horizontal-tb}
-  .banco-zona.paleta-recogida #banco-plegar-paleta{writing-mode:horizontal-tb;
-    min-height:44px;padding:.35rem .8rem}
-  .banco-barra .campo,.banco-barra input{max-width:100%;box-sizing:border-box}}
-
-.lista-informes-salida{list-style:none;margin:.6rem 0;padding:0;display:grid;gap:.5rem}
-.lista-informes-salida li{border:1px solid var(--linea);border-radius:var(--radio);
-  padding:.65rem .8rem;display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:baseline}
-.lista-informes-salida .nombre-informe{font-weight:600;color:var(--titulo)}
+  .banco-barra .campo,.banco-barra input{max-width:100%;box-sizing:border-box}
+  .banco-barra .buscador-pasos{flex:1 1 100%;min-width:0}}
 .mensaje{display:none;border-radius:var(--radio-control);padding:.55rem .8rem;margin:.6rem 0;font-weight:600}
 #barra-r{display:block;width:min(100%,34rem);height:1rem;margin:.35rem 0 .6rem}
 #barra-r[hidden]{display:none}
@@ -2095,7 +2066,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
     <p class="pastilla-etapa">4 · Salida de datos + banco de construcción</p>
-    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas, en modo enfoque con lista de pasos alternativa y letra A−/A+, y después quedan tus informes resumidos. Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas: todo el bloque es el lienzo, con las opciones arriba como en Trabajo (buscador y grupos de piezas, Ejecutar todo, zoom, volver al centro, modo enfoque, lista de pasos alternativa y letra A−/A+) y el panel «Datos que pasan aquí» debajo, recogido hasta que eliges una pieza. Debajo del banco no hay nada más: tus informes viven en «5 · Informes» y programar, en «6 · Programar». Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
     <p class="suave">Guárdalos donde quieras o construye informes,
       gráficos y resultados justo debajo.</p>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
@@ -2111,16 +2082,33 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <p class="suave" id="exito-exportar-nota"></p>
     </div>
     <div id="lista-salidas"></div>
-    <!-- banco de construcción de resultados (0.10.42, propuesta A
-         aprobada por Angel): lienzo de piezas justo debajo de las
-         salidas. El banco construye paso a paso; la sección Informes
-         de abajo presenta lo ya creado, sin duplicarse. -->
+    <!-- banco de construcción de resultados (0.10.64, testeo 5 punto
+         10 y Extra): todo el bloque es el lienzo y las opciones van
+         arriba como en Trabajo; la paleta se despliega superpuesta
+         y el panel «Datos que pasan aquí» vive debajo, recogido.
+         Debajo del banco no queda nada: Informes en su pestaña 5 y
+         Programar en su pestaña 6, sin duplicar. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Y si sabes R, la pieza avanzada «Mi código R» es un paso tuyo desde cero: el código se escribe en su ventana de edición al crearla o editarla, como «Mi código Python», sin tener que conectarla primero; entra una tabla en «datos» y sale «resultado», sin archivos, red ni sistema, con semilla visible, deshacer y vuelta a la plantilla; solo se ejecuta al pulsar ejecutar y sin R queda en espera en ámbar («En espera: falta R»). Clic derecho (o Mayús+F10) en una pieza abre su menú, como en Trabajo: editar, ver datos, ayuda, ejecutar hasta aquí, enviar a dashboard si es apta y eliminar. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí», debajo del lienzo y recogido hasta que eliges una pieza o un cable. Tú mandas. Todo el bloque es el lienzo, como en Trabajo: arriba están el buscador de piezas y los grupos por familia (se despliegan por encima sin mover el lienzo y se recogen con «Recoger», independientes del panel de abajo), «Ejecutar todo» (recalcula todas las piezas del banco con los datos de ahora; si no lo pulsas, lo que ves puede ser del cálculo anterior y nada se rompe), guardar tu conjunto de pasos, el zoom, «Volver al centro» (encuadra todas las piezas), el modo enfoque, la lista de pasos alternativa y la letra A−/A+. Pulsa una pieza de un grupo o búscala y pulsa para añadirla, o arrástrala al lienzo: la pieza nueva nace a la vista, debajo de la elegida si la hay, y la vista se encuadra en ella. Para conectar, arrastra el círculo → de una pieza hasta otra, o púlsalo y luego pulsa la pieza destino. Arrastrando en el vacío mueves la vista y, si llevas una pieza al borde, la vista se desplaza sola para seguir llevándola. Primer clic en una pieza: la selecciona y sus datos se ven en el panel de abajo; segundo clic sobre la ya seleccionada: abre su edición, como en los nodos de Trabajo. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Y si sabes R, la pieza avanzada «Mi código R» es un paso tuyo desde cero: el código se escribe en su ventana de edición al crearla o editarla, como «Mi código Python», sin tener que conectarla primero; entra una tabla en «datos» y sale «resultado», sin archivos, red ni sistema, con semilla visible, deshacer y vuelta a la plantilla; solo se ejecuta al pulsar ejecutar y sin R queda en espera en ámbar («En espera: falta R»). Clic derecho (o Mayús+F10) en una pieza abre su menú, como en Trabajo: editar, ver datos, ayuda, ejecutar hasta aquí, enviar a dashboard si es apta y eliminar. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
-        datos que pasan entre paso y paso. Tú mandas. Modo enfoque:
-        paleta que se recoge tras elegir, panel plegable y lista de pasos.</p>
-      <div class="banco-barra" role="group" aria-label="Modo enfoque del banco">
+        datos que pasan entre paso y paso. Tú mandas.</p>
+      <div class="banco-barra" role="group" aria-label="Opciones del banco">
+        <div class="buscador-pasos">
+          <label class="solo-lectores" for="banco-buscador-piezas">Buscar una pieza</label>
+          <input type="search" id="banco-buscador-piezas" autocomplete="off"
+            placeholder="Buscar una pieza…" role="combobox"
+            aria-expanded="false" aria-controls="banco-paleta">
+        </div>
+        <button type="button" class="boton" id="banco-ejecutar-todo"
+          title="Recalcula todas las piezas del banco con los datos de ahora">Ejecutar todo</button>
+        <span class="campo">
+          <label class="solo-lector" for="banco-nombre-componente">Nombre de tu conjunto de pasos</label>
+          <input type="text" id="banco-nombre-componente" value="mi análisis mensual" maxlength="200">
+        </span>
+        <button type="button" class="boton secundario" id="banco-guardar-componente">Guardar como tu conjunto de pasos</button>
+        <button type="button" class="boton secundario" id="banco-zoom-menos" aria-label="Alejar el lienzo del banco">−</button>
+        <button type="button" class="boton secundario" id="banco-zoom-mas" aria-label="Acercar el lienzo del banco">+</button>
+        <button type="button" class="boton secundario" id="banco-volver-centro">Volver al centro</button>
         <button type="button" class="boton secundario" id="banco-modo-enfoque"
           aria-pressed="true">Modo enfoque</button>
         <button type="button" class="boton secundario" id="banco-ver-lista"
@@ -2131,6 +2119,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <button type="button" data-letra-mas aria-label="Letra más grande">A+</button>
         </span>
       </div>
+      <div class="banco-grupos-piezas" id="banco-grupos-piezas" role="group"
+        aria-label="Grupos de piezas"></div>
       <section class="lista-pasos-banco" id="lista-pasos-banco" hidden
         aria-labelledby="titulo-lista-banco">
         <h3 id="titulo-lista-banco">Tus piezas, en orden</h3>
@@ -2140,7 +2130,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <p class="solo-lector" id="anuncio-lista-banco" role="status"></p>
         <ol id="filas-lista-banco"></ol>
         <p class="suave" id="lista-banco-vacia" hidden>Todavía no hay piezas:
-          añade «Elegir tabla» desde la paleta.</p>
+          añade «Elegir tabla» desde los grupos de arriba.</p>
       </section>
       <div class="mensaje" id="mensaje-banco" role="status"></div>
       <div id="banco-sin-salidas" hidden>
@@ -2149,66 +2139,45 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           construirás tu resultado paso a paso desde esas tablas limpias.</p>
       </div>
       <div class="banco-zona enfoque" id="banco-zona">
-        <div class="banco-paleta" aria-label="Paleta de piezas">
-          <div class="banco-lateral-cabecera">
-            <h3>Piezas</h3>
-            <button type="button" class="boton secundario banco-plegar"
-              id="banco-plegar-paleta" aria-expanded="true"
-              aria-controls="banco-paleta-cuerpo">Recoger</button>
-          </div>
-          <p class="banco-lateral-ayuda">Pulsa una pieza para añadirla
-            al lienzo, o arrástrala hasta donde quieras.</p>
-          <div class="paleta-cuerpo" id="banco-paleta-cuerpo">
-          <div id="banco-paleta-piezas"></div>
-          <h3>Tus conjuntos de pasos (componentes)</h3>
-          <div id="banco-paleta-componentes">
-            <p class="suave">Todavía ninguno. Guarda un trozo con nombre y
-              aparecerá aquí para reutilizarlo.</p>
-          </div>
-          </div>
-        </div>
-        <div>
-          <div class="banco-barra">
-            <button type="button" class="boton" id="banco-ejecutar-todo" aria-describedby="banco-ejecutar-ayuda">Ejecutar todo</button>
-            <span class="campo">
-              <label class="solo-lector" for="banco-nombre-componente">Nombre de tu conjunto de pasos</label>
-              <input type="text" id="banco-nombre-componente" value="mi análisis mensual" maxlength="200">
-            </span>
-            <button type="button" class="boton secundario" id="banco-guardar-componente">Guardar como tu conjunto de pasos</button>
-            <button type="button" class="boton secundario" id="banco-zoom-menos" aria-label="Alejar el lienzo del banco">−</button>
-            <button type="button" class="boton secundario" id="banco-zoom-mas" aria-label="Acercar el lienzo del banco">+</button>
-            <button type="button" class="boton secundario" id="banco-volver-centro">Volver al centro</button>
-          </div>
-          <div class="banco-envoltura" id="banco-envoltura" tabindex="0" role="region"
-            aria-label="Lienzo del banco de construcción: arrastra el vacío para moverte">
-            <div class="banco-lienzo" id="banco-lienzo">
-              <svg class="conexiones" id="banco-svg-cables" aria-hidden="true"></svg>
-              <div id="banco-piezas"></div>
+        <div class="banco-paleta-envoltura">
+          <div class="banco-paleta" id="banco-paleta" aria-label="Paleta de piezas" hidden>
+            <div class="banco-lateral-cabecera">
+              <h3>Piezas</h3>
+              <button type="button" class="boton secundario banco-plegar"
+                id="banco-plegar-paleta" aria-expanded="false"
+                aria-controls="banco-paleta-cuerpo">Recoger</button>
+            </div>
+            <p class="banco-lateral-ayuda">Pulsa una pieza para añadirla
+              al lienzo, o arrástrala hasta donde quieras.</p>
+            <div class="paleta-cuerpo" id="banco-paleta-cuerpo" hidden>
+              <div id="banco-paleta-piezas"></div>
+              <div id="banco-componentes-zona">
+                <h3>Tus conjuntos de pasos (componentes)</h3>
+                <div id="banco-paleta-componentes">
+                  <p class="suave">Todavía ninguno. Guarda un trozo con nombre y
+                    aparecerá aquí para reutilizarlo.</p>
+                </div>
+              </div>
             </div>
           </div>
-          <p class="suave" id="banco-ejecutar-ayuda">«Ejecutar todo»
-            recalcula todas las piezas del banco con los datos de ahora.
-            Si no lo pulsas, lo que ves puede ser del cálculo anterior;
-            nada se rompe y tus piezas quedan guardadas.</p>
-          <p class="suave">Pulsa una pieza de la paleta o arrástrala al lienzo.
-            Para conectar, arrastra el círculo → de una pieza hasta otra, o
-            púlsalo y luego pulsa la pieza destino. Primer clic en una pieza: la selecciona y sus datos se ven a la
-            derecha; segundo clic sobre la ya seleccionada: abre su
-            edición, como en los nodos de Trabajo. Clic derecho (o
-            Mayús+F10) en una pieza abre su menú: editar, ver datos,
-            ayuda, ejecutar hasta aquí, enviar a dashboard si es apta
-            y eliminar.</p>
+        </div>
+        <div class="banco-envoltura" id="banco-envoltura" tabindex="0" role="region"
+          aria-label="Lienzo del banco de construcción: arrastra el vacío para moverte">
+          <div class="banco-lienzo" id="banco-lienzo">
+            <svg class="conexiones" id="banco-svg-cables" aria-hidden="true"></svg>
+            <div id="banco-piezas"></div>
+          </div>
         </div>
         <div class="banco-panel" aria-label="Datos que pasan aquí">
           <div class="banco-lateral-cabecera">
             <h3 id="banco-panel-titulo" tabindex="-1">Datos que pasan aquí</h3>
             <button type="button" class="boton secundario banco-plegar"
-              id="banco-plegar-panel" aria-expanded="true"
-              aria-controls="banco-panel-cuerpo">Plegar</button>
+              id="banco-plegar-panel" aria-expanded="false"
+              aria-controls="banco-panel-cuerpo">Desplegar</button>
           </div>
           <p class="banco-lateral-ayuda">Lo que entra y sale de la
             pieza o el cable elegido, con sus cuentas.</p>
-          <div class="panel-cuerpo" id="banco-panel-cuerpo">
+          <div class="panel-cuerpo" id="banco-panel-cuerpo" hidden>
           <div id="banco-inspeccion">
             <p class="suave">Clic en cualquier pieza o cable y ves sus datos
               intermedios. Si algo no cuadra, aviso en llano aquí, no al final.</p>
@@ -2271,49 +2240,6 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       </form>
     </dialog>
 
-    <div class="tarjeta" id="detalle-salida" hidden>
-      <div class="panel-cabecera">
-        <h2 id="detalle-salida-titulo">Salida</h2>
-        <span class="suave">Sus filas se ven en el panel de datos de abajo.</span>
-        <button type="button" class="boton secundario cerrar" id="detalle-salida-ver">Ver datos</button>
-      </div>
-      <p class="suave">Para llevarte esta salida, usa el botón
-        <strong>Exportar</strong> de su tarjeta, junto a «Ver datos»:
-        archivo en el formato que elijas, foto de los datos o base de datos.</p>
-      <h3>Calcular sobre esta salida: en el banco de arriba</h3>
-      <p class="suave">Contar filas, máximo, mediana, media y demás
-        medidas ya no se calculan en un formulario suelto debajo del
-        banco (0.10.54): son la pieza «Agrupar y resumir» del banco
-        de construcción de arriba, donde ves los datos que pasan y
-        envías el resultado al dashboard cuando esté listo. Los
-        informes guardados de antes siguen en «5 · Informes».</p>
-      <div class="fila-botones">
-        <button type="button" class="boton secundario"
-          id="ir-banco-desde-detalle">Ir al banco de construcción</button>
-      </div>
-      <h3>Programar</h3>
-      <p class="suave">Que este proyecto se ejecute solo a su hora se
-        programa en su pestaña aparte, «6 · Programar», después de
-        Informes. Solo con ETLMaster en marcha.</p>
-      <div class="fila-botones">
-        <button type="button" class="boton secundario"
-          id="ir-a-programar-desde-salida">Ir a Programar</button>
-        <button type="button" class="ayuda-info" data-ayuda-titulo="Programar" data-ayuda-texto="En «6 · Programar» eliges cada día, cada semana o cada mes a la hora que quieras, en hora del sistema de este equipo (la pestaña dice qué zona es, por ejemplo Europe/Madrid si tu equipo está en esa zona), activas o pausas, ves la próxima vez y el historial, y puedes probar con «Ejecutar ahora». Solo se ejecuta con ETLMaster en marcha en este equipo; sin enviar nada fuera." aria-label="Ayuda: Programar">ⓘ</button>
-      </div>
-    <!-- Informes en Salida (0.10.40): resumen y acceso en el espacio que
-         liberó el desplegable Exportar; el dashboard entero sigue en
-         «5 · Informes». Sin redirección automática: se va con el botón. -->
-    <div class="tarjeta" id="seccion-informes-salida">
-      <div class="titulo-con-ayuda"><h2>Informes</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Informes" data-ayuda-texto="Los informes de este proyecto, con la salida de la que viene cada uno. Se calculan al momento en el dashboard de «5 · Informes»; desde aquí los ves resumidos y puedes ir allí cuando quieras, sin que la aplicación te lleve sola." aria-label="Ayuda: Informes">ⓘ</button></div>
-      <div id="resumen-informes-salida">
-        <p class="suave">Todavía no hay informes. Cuando envíes una pieza del banco
-          al dashboard, aparecerá aquí con la salida de la que viene.</p>
-      </div>
-      <div class="fila-botones">
-        <button type="button" class="boton secundario"
-          id="ir-a-informes-desde-salida">Ir a Informes</button>
-      </div>
-    </div>
     <!-- Cuadros de exportación (0.10.40): las mismas acciones de siempre,
          alcanzables desde el desplegable Exportar de cada salida. -->
     <dialog id="dialogo-exportar-archivo" aria-labelledby="dialogo-exportar-archivo-titulo">
@@ -8207,8 +8133,8 @@ $("boton-quitar-seleccion").addEventListener("click", () => {
    encuadra todos los nodos. */
 const MARGEN_AUTO_PAN = 56;
 const VELOCIDAD_AUTO_PAN = 18;
-function desplazarVistaSiBorde(clientX, clientY) {
-  const envoltura = $("lienzo-envoltura");
+function desplazarVistaSiBorde(clientX, clientY, idEnvoltura) {
+  const envoltura = $(idEnvoltura || "lienzo-envoltura");
   const rect = envoltura.getBoundingClientRect();
   /* Lejos del lienzo no hay auto-desplazamiento: solo junto al borde. */
   if (clientX < rect.left - 64 || clientX > rect.right + 64 ||
@@ -8235,12 +8161,13 @@ function desplazarVistaSiBorde(clientX, clientY) {
 }
 /* Bucle mientras dura el arrastre: desplaza también con el puntero
    quieto pegado al borde, y avisa para recolocar lo arrastrado. */
-function crearAutoPan(alDesplazar) {
+function crearAutoPan(alDesplazar, idEnvoltura) {
   let punto = null, cuadro = null;
   const paso = () => {
     cuadro = null;
     if (!punto) return;
-    const desplazamiento = desplazarVistaSiBorde(punto.clientX, punto.clientY);
+    const desplazamiento = desplazarVistaSiBorde(
+      punto.clientX, punto.clientY, idEnvoltura);
     if (desplazamiento.x || desplazamiento.y) alDesplazar(punto);
     cuadro = requestAnimationFrame(paso);
   };
@@ -12872,12 +12799,10 @@ async function cargarSalida() {
       encodeURIComponent(estado.proyectoId) + "/salidas");
     pintarSalidas();
     cargarBanco();
-    cargarResumenInformesSalida();
     const elegida = estado.salidas.find((s) => s.nodo_id === estado.salidaElegida) ||
       estado.salidas.find((s) => s.id === estado.salidaElegida) || estado.salidas[0];
     if (elegida) verSalida(elegida, "recogido");
     else {
-      $("detalle-salida").hidden = true;
       if (estado.panelSeleccion && estado.panelSeleccion.tipo === "salida") {
         limpiarSeleccionPanel("salida", estado.panelSeleccion.id);
       }
@@ -13062,6 +12987,8 @@ estado.bancoPiezaPendiente = null;  // vuelta desde una tarjeta de Informes
 estado.bancoEnviarPiezaId = null;
 estado.bancoEnfoque = true;
 estado.bancoListaVisible = false;
+estado.bancoFamiliaPaleta = "";  // grupo abierto arriba (0.10.64)
+estado.bancoPaletaAbierta = false;
 estado.bancoConectandoLista = null;
 estado.bancoEsperaOculta = new Set();
 /* Borrador de «Editar pieza» (0.10.54): Cancelar no toca la pieza;
@@ -13106,8 +13033,25 @@ function pintarBanco() {
   $("banco-sin-salidas").hidden = !banco.sin_salidas;
   $("banco-zona").hidden = Boolean(banco.sin_salidas);
   if (banco.sin_salidas) return;
+  pintarGruposBanco(banco);
+  const buscadoBanco = sinAcentos(
+    ($("banco-buscador-piezas").value || "")).trim();
+  const catalogoBanco = (banco.catalogo || []).filter((pieza) => {
+    if (buscadoBanco) {
+      const texto = sinAcentos(pieza.titulo + " " + pieza.descripcion +
+        " " + (pieza.familia || ""));
+      return buscadoBanco.split(/\s+/).every((palabra) =>
+        texto.includes(palabra));
+    }
+    return !estado.bancoFamiliaPaleta ||
+      pieza.familia === estado.bancoFamiliaPaleta;
+  });
   let familiaActual = "";
-  $("banco-paleta-piezas").innerHTML = (banco.catalogo || []).map((pieza) => {
+  $("banco-paleta-piezas").innerHTML = (catalogoBanco.length ? "" :
+    '<p class="suave">Ninguna pieza coincide con «' +
+    escapar($("banco-buscador-piezas").value.trim()) +
+    '». Prueba con otra palabra, por ejemplo «media» o «gráfico».</p>') +
+    catalogoBanco.map((pieza) => {
     const encabezado = pieza.familia && pieza.familia !== familiaActual
       ? '<h4 class="banco-familia">' + escapar(pieza.familia) + "</h4>" : "";
     familiaActual = pieza.familia || familiaActual;
@@ -13130,6 +13074,8 @@ function pintarBanco() {
       evento.dataTransfer.effectAllowed = "copy";
     });
   });
+  $("banco-componentes-zona").hidden = Boolean(
+    buscadoBanco || estado.bancoFamiliaPaleta);
   const componentes = banco.componentes || [];
   $("banco-paleta-componentes").innerHTML = componentes.length
     ? componentes.map((componente) =>
@@ -13145,9 +13091,14 @@ function pintarBanco() {
   $("banco-paleta-componentes").querySelectorAll("[data-banco-componente]")
     .forEach((boton) => boton.addEventListener("click", async () => {
       try {
+        const idsAntes = new Set(
+          (estado.banco.piezas || []).map((pieza) => pieza.id));
         estado.banco = await apiJson(bancoUrl() + "/componentes/" +
           encodeURIComponent(boton.dataset.bancoComponente) + "/insertar", "POST", {});
         pintarBanco();
+        const nueva = (estado.banco.piezas || [])
+          .find((pieza) => !idsAntes.has(pieza.id));
+        if (nueva) encuadrarPiezaBanco(nueva);
         if (estado.bancoEnfoque) recogerPaletaBanco(true);
         mensaje("mensaje-banco", "Tu conjunto de pasos se ha insertado en el lienzo.", "exito");
       } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
@@ -13163,6 +13114,57 @@ function pintarBanco() {
   pintarPiezasBanco();
   pintarConfigBanco();
   pintarListaBanco();
+}
+/* Grupos de piezas arriba (0.10.64): chips por familia como en
+   Trabajo; pulsar uno despliega la paleta superpuesta con ese
+   grupo y pulsar el mismo la recoge. El buscador filtra igual. */
+function pintarGruposBanco(banco) {
+  const familias = [];
+  for (const pieza of banco.catalogo || [])
+    if (pieza.familia && !familias.includes(pieza.familia))
+      familias.push(pieza.familia);
+  const buscado = ($("banco-buscador-piezas").value || "").trim();
+  $("banco-grupos-piezas").innerHTML =
+    [{ familia: "", etiqueta: "Todas las piezas" }]
+      .concat(familias.map((familia) => ({ familia, etiqueta: familia })))
+      .map((grupo) => {
+        const abierto = estado.bancoPaletaAbierta && !buscado &&
+          estado.bancoFamiliaPaleta === grupo.familia;
+        const cuantas = grupo.familia
+          ? (banco.catalogo || []).filter(
+              (pieza) => pieza.familia === grupo.familia).length
+          : (banco.catalogo || []).length;
+        return '<button type="button" class="chip-grupo" ' +
+          'data-banco-grupo="' + escapar(grupo.familia) + '" ' +
+          'aria-expanded="' + String(abierto) + '" ' +
+          'aria-controls="banco-paleta">' + escapar(grupo.etiqueta) +
+          '<span class="contador-grupo"> (' + cuantas + ")</span>" +
+          '<span aria-hidden="true">' + (abierto ? "▴" : "▾") +
+          "</span></button>";
+      }).join("");
+  $("banco-grupos-piezas").querySelectorAll("[data-banco-grupo]")
+    .forEach((chip) => chip.addEventListener("click", (evento) => {
+      /* Sin esto, al repintar los chips el clic llega al cierre por
+         clic fuera con el chip ya fuera del documento y la paleta
+         se cierra en el mismo clic que la abre. */
+      evento.stopPropagation();
+      const familia = chip.dataset.bancoGrupo;
+      const buscador = $("banco-buscador-piezas");
+      if (estado.bancoPaletaAbierta && !buscador.value.trim() &&
+          estado.bancoFamiliaPaleta === familia) {
+        recogerPaletaBanco(true);
+      } else {
+        buscador.value = "";
+        estado.bancoFamiliaPaleta = familia;
+        recogerPaletaBanco(false);
+        pintarBanco();
+      }
+      const otra = $("banco-grupos-piezas").querySelector(
+        '[data-banco-grupo="' + CSS.escape(familia) + '"]');
+      if (otra) otra.focus();
+    }));
+  $("banco-buscador-piezas").setAttribute(
+    "aria-expanded", String(estado.bancoPaletaAbierta));
 }
 function rectanguloPiezaBanco(pieza) {
   const elemento = $("banco-piezas").querySelector(
@@ -13211,6 +13213,7 @@ function pintarCablesBanco() {
       const cable = (estado.banco.cables || [])
         .find((item) => item.id === estado.bancoCableSeleccionado);
       if (cable) estado.bancoSeleccionada = cable.origen_id;
+      fijarPanelBanco(false);
       pintarPiezasBanco(); pintarConfigBanco();
       inspeccionarBanco({ cable_id: estado.bancoCableSeleccionado });
     });
@@ -13282,22 +13285,25 @@ function conectarEsperaRBanco(zona) {
     });
   });
 }
+/* Recoger la paleta (0.10.64): se cierra entera, contenido
+   incluido, y no toca el panel de abajo. Se reabre desde los
+   grupos o el buscador de arriba. */
 function recogerPaletaBanco(recoger) {
-  $("banco-zona").classList.toggle("paleta-recogida", recoger);
+  estado.bancoPaletaAbierta = !recoger;
+  $("banco-paleta").hidden = recoger;
   $("banco-paleta-cuerpo").hidden = recoger;
   $("banco-plegar-paleta").setAttribute("aria-expanded", String(!recoger));
-  $("banco-plegar-paleta").textContent = recoger
-    ? "＋ Añadir pieza" : "Recoger";
-  $("banco-plegar-paleta").setAttribute("aria-label", recoger
-    ? "Desplegar la paleta de piezas para añadir una pieza"
-    : "Recoger la paleta de piezas");
+  $("banco-plegar-paleta").textContent = "Recoger";
+  $("banco-plegar-paleta").setAttribute(
+    "aria-label", "Recoger la paleta de piezas");
+  if (estado.banco) pintarGruposBanco(estado.banco);
 }
 function pintarPiezasBanco() {
   const zona = $("banco-piezas");
   const piezas = (estado.banco && estado.banco.piezas) || [];
   zona.innerHTML = (piezas.length ? "" :
     '<div class="banco-vacio"><p><strong>El banco está vacío.</strong> ' +
-    "Añade «Elegir tabla» desde la paleta y construye tu resultado " +
+    "Añade «Elegir tabla» desde los grupos de arriba y construye tu resultado " +
     "pieza a pieza: filtrar, agrupar, gráfico, texto…</p></div>") +
     piezas.map((pieza) =>
       '<div class="banco-pieza estado-' + escapar(claseEstadoBanco(pieza)) +
@@ -13435,6 +13441,7 @@ function pintarPiezasBanco() {
   $("banco-quitar-cable").hidden = !estado.bancoCableSeleccionado;
 }
 function seleccionarPiezaBanco(piezaId) {
+  fijarPanelBanco(false);
   estado.bancoSeleccionada = piezaId;
   estado.bancoCableSeleccionado = null;
   $("banco-codigo-zona").hidden = true;
@@ -13522,7 +13529,7 @@ function pintarListaBanco() {
   zona.querySelectorAll("[data-lista-banco-ver]").forEach((boton) =>
     boton.addEventListener("click", () => {
       seleccionarPiezaBanco(boton.dataset.listaBancoVer);
-      $("banco-plegar-panel").focus();
+      $("banco-panel-titulo").focus();
     }));
   zona.querySelectorAll("[data-lista-banco-editar]").forEach((boton) =>
     boton.addEventListener("click", () => {
@@ -13559,7 +13566,6 @@ $("banco-modo-enfoque").addEventListener("click", () => {
   estado.bancoEnfoque = !estado.bancoEnfoque;
   $("banco-zona").classList.toggle("enfoque", estado.bancoEnfoque);
   $("banco-modo-enfoque").setAttribute("aria-pressed", String(estado.bancoEnfoque));
-  if (!estado.bancoEnfoque) recogerPaletaBanco(false);
   pintarCablesBanco();
 });
 $("banco-ver-lista").addEventListener("click", () => {
@@ -13572,21 +13578,42 @@ $("banco-ver-lista").addEventListener("click", () => {
 $("banco-plegar-paleta").addEventListener("click", () => {
   recogerPaletaBanco($("banco-plegar-paleta").getAttribute("aria-expanded") === "true");
 });
-function fijarPanelBanco(plegado) {
-  $("banco-panel-cuerpo").hidden = plegado;
-  $("banco-zona").classList.toggle("panel-plegado", plegado);
-  $("banco-plegar-panel").setAttribute("aria-expanded", String(!plegado));
-  $("banco-plegar-panel").textContent = plegado ? "Desplegar" : "Plegar";
-  $("banco-plegar-panel").setAttribute("aria-label", plegado
+/* Panel inferior «Datos que pasan aquí» (0.10.64): recogido al
+   entrar y al recogerlo su cuerpo desaparece de verdad; no toca
+   la paleta de arriba. Ambas zonas dicen «Recoger». */
+function fijarPanelBanco(recogido) {
+  $("banco-panel-cuerpo").hidden = recogido;
+  $("banco-plegar-panel").setAttribute("aria-expanded", String(!recogido));
+  $("banco-plegar-panel").textContent = recogido ? "Desplegar" : "Recoger";
+  $("banco-plegar-panel").setAttribute("aria-label", recogido
     ? "Desplegar el panel «Datos que pasan aquí»"
-    : "Plegar el panel «Datos que pasan aquí»");
-  pintarCablesBanco();
+    : "Recoger el panel «Datos que pasan aquí»");
 }
 $("banco-plegar-panel").addEventListener("click", () => {
   fijarPanelBanco(
     $("banco-plegar-panel").getAttribute("aria-expanded") === "true");
 });
-document.addEventListener("keydown", (evento) => {
+/* Buscador de piezas de arriba: filtra y despliega la paleta;
+   Escape limpia y la recoge, sin tocar el panel de abajo. */
+$("banco-buscador-piezas").addEventListener("input", () => {
+  if ($("banco-buscador-piezas").value.trim()) recogerPaletaBanco(false);
+  pintarBanco();
+});
+$("banco-buscador-piezas").addEventListener("keydown", (evento) => {
+  if (evento.key !== "Escape") return;
+  evento.stopPropagation();
+  $("banco-buscador-piezas").value = "";
+  recogerPaletaBanco(true);
+  pintarBanco();
+});
+/* Clic fuera de la paleta desplegada la recoge (como el panel de
+   pasos de Trabajo); el panel inferior no se toca. */
+document.addEventListener("click", (evento) => {
+  if (!estado.bancoPaletaAbierta || !evento.target.isConnected) return;
+  if (evento.target.closest(
+      "#banco-paleta, #banco-grupos-piezas, #banco-buscador-piezas")) return;
+  recogerPaletaBanco(true);
+});document.addEventListener("keydown", (evento) => {
   if (evento.key === "Escape" && estado.bancoConectandoLista) {
     estado.bancoConectandoLista = null;
     pintarListaBanco();
@@ -13596,7 +13623,55 @@ document.addEventListener("keydown", (evento) => {
 });
 function posicionLibreBanco() {
   const piezas = (estado.banco && estado.banco.piezas) || [];
-  return { x: 24 + (piezas.length % 3) * 245, y: 24 + Math.floor(piezas.length / 3) * 150 };
+  const baseX = piezas.length
+    ? Math.min(...piezas.map((pieza) => Number(pieza.x) || 24)) : 24;
+  const baseY = piezas.length
+    ? Math.min(...piezas.map((pieza) => Number(pieza.y) || 24)) : 24;
+  const choca = (x, y) => piezas.some((pieza) =>
+    Math.abs((Number(pieza.x) || 0) - x) < 245 &&
+    Math.abs((Number(pieza.y) || 0) - y) < 150);
+  for (let fila = 0; fila < 7; fila++)
+    for (let columna = 0; columna < 6; columna++) {
+      const x = Math.min(baseX + columna * 245, 1600 - 240);
+      const y = Math.min(baseY + fila * 150, 1000 - 140);
+      if (!choca(x, y)) return { x, y };
+    }
+  const paso = piezas.length % 8;
+  return { x: 24 + paso * 40, y: 24 + paso * 40 };
+}
+/* La pieza nueva nace debajo de la elegida si ese hueco está libre
+   (añadir debajo de «Comparar grupos» y verla, testeo 5 Extra). */
+function posicionNuevaPiezaBanco() {
+  const elegida = estado.bancoSeleccionada
+    ? bancoPieza(estado.bancoSeleccionada) : null;
+  if (elegida) {
+    const rect = rectanguloPiezaBanco(elegida);
+    const x = Math.min(Math.max(0, rect.x), 1600 - 240);
+    const y = rect.y + rect.alto + 36;
+    const piezas = (estado.banco && estado.banco.piezas) || [];
+    if (y <= 1000 - 140 && !piezas.some((pieza) =>
+        Math.abs((Number(pieza.x) || 0) - x) < 245 &&
+        Math.abs((Number(pieza.y) || 0) - y) < 150))
+      return { x, y };
+  }
+  return posicionLibreBanco();
+}
+/* Encuadre de la pieza nueva (0.10.64): si queda fuera de la zona
+   visible del lienzo, la vista se desplaza hasta enseñarla entera
+   con margen, contando el zoom. Si ya se ve, no se mueve nada. */
+function encuadrarPiezaBanco(pieza) {
+  const envoltura = $("banco-envoltura");
+  const rect = rectanguloPiezaBanco(pieza);
+  const zoom = estado.bancoZoom || 1;
+  const izquierda = rect.x * zoom, arriba = rect.y * zoom;
+  const derecha = (rect.x + rect.ancho) * zoom;
+  const abajo = (rect.y + rect.alto) * zoom;
+  if (izquierda < envoltura.scrollLeft + 16 ||
+      derecha > envoltura.scrollLeft + envoltura.clientWidth - 16)
+    envoltura.scrollLeft = Math.max(0, izquierda - 24);
+  if (arriba < envoltura.scrollTop + 16 ||
+      abajo > envoltura.scrollTop + envoltura.clientHeight - 16)
+    envoltura.scrollTop = Math.max(0, arriba - 24);
 }
 async function anadirPiezaBanco(tipo, posicion) {
   if (!estado.banco) return;
@@ -13625,13 +13700,15 @@ async function anadirPiezaBanco(tipo, posicion) {
   }
   const pieza = {
     id: nuevoId(), tipo, nombre, parametros,
-    x: posicion ? posicion.x : posicionLibreBanco().x,
-    y: posicion ? posicion.y : posicionLibreBanco().y,
+    x: posicion ? posicion.x : posicionNuevaPiezaBanco().x,
+    y: posicion ? posicion.y : posicionNuevaPiezaBanco().y,
   };
   estado.banco.piezas = [...(estado.banco.piezas || []), pieza];
   estado.bancoSeleccionada = pieza.id;
   await guardarBanco("Pieza añadida, sin configurar todavía: elige sus opciones y conéctala con un cable.");
   seleccionarPiezaBanco(pieza.id);
+  const guardada = bancoPieza(pieza.id);
+  if (guardada) encuadrarPiezaBanco(guardada);
   abrirEditorPiezaBanco(pieza.id);
 }
 function puertoCompatibleBanco(origen, destino) {
@@ -13660,7 +13737,7 @@ async function conectarBanco(origenId, destinoId) {
     id: nuevoId(), origen_id: origenId, destino_id: destinoId, ...puertos,
   }];
   estado.bancoSeleccionada = destinoId;
-  await guardarBanco("Cable conectado: los datos que pasan se ven a la derecha.");
+  await guardarBanco("Cable conectado: los datos que pasan se ven en el panel de abajo.");
   seleccionarPiezaBanco(destinoId);
 }
 async function guardarBanco(mensajeExito) {
@@ -13679,8 +13756,7 @@ async function guardarBanco(mensajeExito) {
     const avisos = estado.banco.avisos || [];
     if (avisos.length) {
       mensaje("mensaje-banco", avisos.join(" "), "aviso-msg");
-      cargarResumenInformesSalida();
-    } else if (mensajeExito) mensaje("mensaje-banco", mensajeExito, "exito");
+      } else if (mensajeExito) mensaje("mensaje-banco", mensajeExito, "exito");
     return true;
   } catch (error) {
     mensaje("mensaje-banco", error.message, "fallo");
@@ -13705,23 +13781,41 @@ function empezarArrastrePiezaBanco(evento, elemento, piezaId) {
   if (evento.button !== 0 || evento.target.closest("[data-banco-puerto]")) return;
   const pieza = bancoPieza(piezaId);
   if (!pieza) return;
+  const envoltura = $("banco-envoltura");
   const inicioX = evento.clientX, inicioY = evento.clientY;
+  const scrollInicioX = envoltura.scrollLeft;
+  const scrollInicioY = envoltura.scrollTop;
   const origenX = Number(pieza.x) || 0, origenY = Number(pieza.y) || 0;
   let movido = false;
-  const mover = (ev) => {
-    const dx = (ev.clientX - inicioX) / estado.bancoZoom;
-    const dy = (ev.clientY - inicioY) / estado.bancoZoom;
+  let ultimo = { clientX: inicioX, clientY: inicioY };
+  const aplicar = () => {
+    /* Lo desplazado por el auto-pan suma al arrastre: la pieza se
+       queda bajo el puntero aunque la vista se mueva sola, y la
+       vista sube arrastrando al borde (testeo 5 Extra). */
+    const dx = (ultimo.clientX - inicioX +
+      (envoltura.scrollLeft - scrollInicioX)) / estado.bancoZoom;
+    const dy = (ultimo.clientY - inicioY +
+      (envoltura.scrollTop - scrollInicioY)) / estado.bancoZoom;
     if (Math.abs(dx) + Math.abs(dy) > 4) movido = true;
     if (!movido) return;
-    pieza.x = Math.max(0, origenX + dx);
-    pieza.y = Math.max(0, origenY + dy);
+    pieza.x = Math.min(1600 - 240, Math.max(0, origenX + dx));
+    pieza.y = Math.min(1000 - 140, Math.max(0, origenY + dy));
     elemento.style.left = pieza.x + "px";
     elemento.style.top = pieza.y + "px";
     pintarCablesBanco();
   };
+  const autoPan = crearAutoPan(
+    (punto) => { ultimo = punto; aplicar(); }, "banco-envoltura");
+  const mover = (ev) => {
+    ultimo = { clientX: ev.clientX, clientY: ev.clientY };
+    aplicar();
+    if (movido) autoPan.actualizar(ev.clientX, ev.clientY);
+  };
   const soltar = () => {
+    autoPan.parar();
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
+    document.removeEventListener("pointercancel", soltar);
     if (movido) {
       estado.bancoArrastreMovidoEn = Date.now();
       programarGuardadoBanco();
@@ -13729,16 +13823,22 @@ function empezarArrastrePiezaBanco(evento, elemento, piezaId) {
   };
   document.addEventListener("pointermove", mover);
   document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
 }
 function empezarConexionBanco(evento, origenId) {
   if (evento.button !== 0) return;
   evento.stopPropagation();
   const inicioX = evento.clientX, inicioY = evento.clientY;
   let arrastrando = false;
+  const autoPan = crearAutoPan(() => {}, "banco-envoltura");
   const mover = (ev) => {
-    if (Math.hypot(ev.clientX - inicioX, ev.clientY - inicioY) > 8) arrastrando = true;
+    if (Math.hypot(ev.clientX - inicioX, ev.clientY - inicioY) > 8) {
+      arrastrando = true;
+      autoPan.actualizar(ev.clientX, ev.clientY);
+    }
   };
   const soltar = (ev) => {
+    autoPan.parar();
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
     if (!arrastrando) return;
@@ -14809,7 +14909,6 @@ async function enviarPiezaBanco(piezaId, titulo) {
       "POST", { nombre: titulo || null });
     estado.bancoEnviarPiezaId = null;  // el título guardado manda al repintar
     await cargarBanco();
-    cargarResumenInformesSalida();
     mensajeConAccion("mensaje-banco", respuesta.mensaje, "exito",
       "Ir a Informes", () => mostrarEtapa("informes"));
     anunciar(respuesta.mensaje);
@@ -15155,28 +15254,56 @@ $("banco-zoom-mas").addEventListener("click", () => {
 $("banco-zoom-menos").addEventListener("click", () => {
   estado.bancoZoom = Math.max(0.45, estado.bancoZoom - 0.15); aplicarZoomBanco();
 });
-$("banco-volver-centro").addEventListener("click", () => {
+/* «Volver al centro» del banco: encuadra todas las piezas, como
+   en Trabajo; sin piezas, al principio del lienzo. */
+function volverAlCentroBanco() {
   estado.bancoZoom = 1; aplicarZoomBanco();
   const envoltura = $("banco-envoltura");
-  envoltura.scrollLeft = 0; envoltura.scrollTop = 0;
-});
-/* Pan: arrastrar el vacío del lienzo mueve la vista, como en Trabajo. */
+  const elementos = [...$("banco-piezas").querySelectorAll("[data-banco-pieza]")];
+  if (!elementos.length) {
+    envoltura.scrollLeft = 0;
+    envoltura.scrollTop = 0;
+    anunciar("Vista al principio del lienzo: todavía no hay piezas.");
+    return;
+  }
+  const minX = Math.min(...elementos.map((el) => el.offsetLeft));
+  const minY = Math.min(...elementos.map((el) => el.offsetTop));
+  const maxX = Math.max(...elementos.map(
+    (el) => el.offsetLeft + el.offsetWidth));
+  const maxY = Math.max(...elementos.map(
+    (el) => el.offsetTop + el.offsetHeight));
+  envoltura.scrollLeft = maxX - minX <= envoltura.clientWidth
+    ? (minX + maxX) / 2 - envoltura.clientWidth / 2
+    : Math.max(0, minX - 24);
+  envoltura.scrollTop = maxY - minY <= envoltura.clientHeight
+    ? (minY + maxY) / 2 - envoltura.clientHeight / 2
+    : Math.max(0, minY - 24);
+  anunciar("Vista centrada en tus piezas.");
+}
+$("banco-volver-centro").addEventListener("click", volverAlCentroBanco);
+/* Pan: arrastrar el vacío del lienzo mueve la vista, como en Trabajo.
+   Con tacto manda el desplazamiento nativo del contenedor. */
 $("banco-envoltura").addEventListener("pointerdown", (evento) => {
-  if (evento.button !== 0 || evento.target.closest("[data-banco-pieza]") ||
+  if (evento.button !== 0 || evento.pointerType === "touch" ||
+      evento.target.closest("[data-banco-pieza]") ||
       evento.target.closest("[data-banco-cable]")) return;
   const envoltura = $("banco-envoltura");
   const inicioX = evento.clientX, inicioY = evento.clientY;
   const scrollX = envoltura.scrollLeft, scrollY = envoltura.scrollTop;
   const mover = (ev) => {
+    envoltura.classList.add("arrastrando-vista");
     envoltura.scrollLeft = scrollX - (ev.clientX - inicioX);
     envoltura.scrollTop = scrollY - (ev.clientY - inicioY);
   };
   const soltar = () => {
+    envoltura.classList.remove("arrastrando-vista");
     document.removeEventListener("pointermove", mover);
     document.removeEventListener("pointerup", soltar);
+    document.removeEventListener("pointercancel", soltar);
   };
   document.addEventListener("pointermove", mover);
   document.addEventListener("pointerup", soltar);
+  document.addEventListener("pointercancel", soltar);
 });
 $("banco-envoltura").addEventListener("dragover", (evento) => evento.preventDefault());
 $("banco-envoltura").addEventListener("drop", (evento) => {
@@ -15195,48 +15322,10 @@ document.addEventListener("keydown", (evento) => {
     pintarPiezasBanco();
   }
 });
-/* Informes en Salida (0.10.40): resumen ligero, sin calcular el
-   dashboard; el botón lleva a Informes solo si la persona lo pulsa. */
-async function cargarResumenInformesSalida() {
-  if (!estado.proyectoId) return;
-  try {
-    const informes = await api("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/informes/resumen");
-    pintarResumenInformesSalida(informes);
-  } catch (error) { /* el resumen no bloquea la etapa Salida */ }
-}
-function pintarResumenInformesSalida(informes) {
-  const zona = $("resumen-informes-salida");
-  if (!informes.length) {
-    zona.innerHTML = '<p class="suave">Todavía no hay informes. Cuando ' +
-      "envíes una pieza del banco al dashboard, aparecerá aquí con la " +
-      "salida de la que viene.</p>";
-    return;
-  }
-  zona.innerHTML = '<ul class="lista-informes-salida">' + informes.map((informe) =>
-    '<li><span class="nombre-informe">' + escapar(informe.nombre) + "</span>" +
-    (informe.tipo && informe.tipo !== "informe"
-      ? '<span class="suave">' + escapar(informe.tipo_nombre || "") + "</span>" : "") +
-    (informe.tipo === "pieza"
-      ? '<span class="suave">de la pieza «' +
-        escapar(nombreComprensible(informe.pieza_nombre || "")) +
-        "» del banco de construcción</span>"
-      : '<span class="suave">de «' + escapar(nombreComprensible(informe.salida_nombre || "")) + "»</span>" +
-        '<span class="suave">' + (informe.actualizado_en
-          ? "datos actualizados el " + escapar(fechaLegible(informe.actualizado_en))
-          : "sin ejecutar todavía") + "</span>") +
-    "</li>").join("") + "</ul>";
-}
-$("ir-a-informes-desde-salida").addEventListener("click", () =>
-  mostrarEtapa("informes"));
-/* «Ir a Programar» de Salida (0.10.55): botón explícito a la pestaña
-   aparte; nada navega solo. */
-$("ir-a-programar-desde-salida").addEventListener("click", () =>
-  mostrarEtapa("programar"));
+/* Debajo del banco no queda nada (0.10.64): Informes vive en su
+   pestaña 5 y Programar en su pestaña 6, sin duplicar en Salida. */
 function verSalida(salida, modo, focoOrigen) {
   estado.salidaElegida = salida.id;
-  $("detalle-salida").hidden = false;
-  $("detalle-salida-titulo").textContent = salida.nombre;
   $("exportar-archivo-nombre").textContent = salida.nombre;
   const base = "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
     "/salidas/" + encodeURIComponent(salida.id);
@@ -15298,10 +15387,6 @@ function verSalida(salida, modo, focoOrigen) {
   seleccionarSalidaPanel(salida, modo || "recogido", focoOrigen);
   marcarSeleccionadosPanel();
 }
-$("detalle-salida-ver").addEventListener("click", (evento) => {
-  const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
-  if (salida) verSalida(salida, "amplio", evento.currentTarget);
-});
 $("formulario-foto-salida").addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const salida = estado.salidas.find((s) => s.id === estado.salidaElegida);
@@ -15346,9 +15431,6 @@ function pintarOpcionesCampoMedida(selector, esquema, medida, elegido) {
   if (elegido && columnas.some((c) => c.nombre === elegido)) selector.value = elegido;
   return columnas.length > 0;
 }
-$("ir-banco-desde-detalle").addEventListener("click", () => {
-  $("seccion-banco").scrollIntoView({ behavior: "smooth", block: "start" });
-});
 
 /* ---------- 4 · Salida: exportar a base de datos ---------- */
 function tipoExportarElegido() {

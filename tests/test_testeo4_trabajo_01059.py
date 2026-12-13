@@ -11,7 +11,8 @@
     columnas añadidas. La ayuda responde la duda: la unión añade
     valores de otra tabla que comparte clave; apilar filas de tablas
     distintas es «Apilar tablas».
-11. «Añadir filas a otra tabla» (id interno «mapear»): el destino
+11. «Volcar en otra tabla» (antes «Añadir filas a otra tabla»;
+id interno «mapear»): el destino
     conserva sus filas y se le añaden las importadas de la original
     según la asignación; cuentas destino + importadas = resultado.
 Extra: una columna existente siempre se elige de la lista de
@@ -179,7 +180,7 @@ def test_union_ayuda_responde_la_duda_y_nombra_apilar():
     assert "no se añaden todas sin elección" not in INTERFAZ
 
 
-# --- Punto 11: añadir filas a otra tabla ------------------------------------
+# --- Punto 11: volcar en otra tabla ------------------------------------------
 
 
 def _origen():

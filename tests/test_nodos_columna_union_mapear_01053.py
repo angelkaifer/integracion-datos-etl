@@ -12,7 +12,8 @@ en el documento de entrega.
    coincidentes de mismo nombre con sufijo, clave de igualdad sin
    duplicar, cuentas reconciliadas y uniones guardadas antiguas
    compatibles (sin el parámetro nuevo se añaden todas como antes).
-8. «Mapear tabla» no cambia el formato de ninguna tabla: vuelca las
+8. «Volcar en otra tabla» (antes «Mapear tabla») no cambia el
+formato de ninguna tabla: vuelca las
    filas de origen en el formato de destino, descartando lo no
    especificado; el tipo de destino manda y lo que no encaja va
    apartado (aviso pequeño Deshacer/Omitir al conectar a Salida o
@@ -223,7 +224,7 @@ def test_unir_editor_eleccion_legado_y_validacion():
     assert "nombre (2)" in parametro["ayuda"]
 
 
-# --- Punto 8: mapear tabla -----------------------------------------------------
+# --- Punto 8: volcar en otra tabla --------------------------------------------
 
 
 def _origen():

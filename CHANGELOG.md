@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.64] - 2026-12-13
+
+### Cambiado
+
+- **El banco es el lienzo y las opciones van arriba (testeo 5,
+  punto 10 y Extra)**: el banco de construcción de Salida deja de
+  ser una rejilla paleta/lienzo/panel con el lienzo pequeño en el
+  centro. Todo el bloque es el lienzo, a todo el ancho y
+  min(720px, 78vh) de alto, como en Trabajo, y arriba van el
+  buscador de piezas, los grupos por familia (chips que despliegan
+  la paleta superpuesta sin mover el lienzo), Ejecutar todo,
+  guardar tu conjunto de pasos, el zoom, Volver al centro
+  (encuadra todas las piezas), el modo enfoque, la lista de pasos
+  alternativa y la letra A−/A+. El panel «Datos que pasan aquí»
+  vive debajo del lienzo, recogido al entrar y desplegado al
+  elegir una pieza o un cable, sin robar lienzo. Paleta y panel se
+  recogen con su botón «Recoger» (fuera «Plegar» como etiqueta),
+  independientes de verdad: recoger una no cambia la otra y el
+  contenido se recoge, no solo la cabecera. La pieza nueva nace a
+  la vista, debajo de la elegida si ese hueco está libre, y la
+  vista se encuadra en ella; arrastrar una pieza al borde desplaza
+  la vista sola, como en Trabajo, y arrastrar en el vacío mueve la
+  vista. Cables centro-lado, clic derecho/Mayús+F10, primer clic
+  selecciona y segundo abre, y la lista alternativa quedan como
+  estaban.
+- **Debajo del banco no queda nada (testeo 5, Extra)**: fuera las
+  tarjetas y secciones bajo el banco en Salida (calcular sobre
+  esta salida, programar e informes resumidos, y los textos largos
+  bajo el lienzo; la explicación vive en el ⓘ del banco).
+  «Enviar a dashboard» sigue en la pieza y en el panel, Informes
+  en su pestaña 5 y Programar en su pestaña 6, sin duplicar y sin
+  redirecciones automáticas. Sin pieza de errores en el banco R
+  (punto 12: no tiene sentido ahí).
+- **«Volcar en otra tabla» en todas partes**: el paso se llama así
+  en el paso, el buscador, la ayuda, las plantillas y los
+  mensajes, sin ningún otro nombre visible. El id interno sigue
+  siendo «mapear» por compatibilidad de proyectos guardados y el
+  buscador sigue encontrándolo por «mapear» (alias oculto).
+
 ## [0.10.63] - 2026-12-13
 
 ### Cambiado
