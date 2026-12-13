@@ -423,6 +423,38 @@ ul.limpia li:last-child{border-bottom:0}
 .menu-desplegable button.peligro-texto{color:var(--error)}
 .puertas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:1rem;margin:.8rem 0}
 .puerta{margin:0}
+/* Entrada 0.10.45: promesa, 3 caminos directos y tu trabajo del mes.
+   Todo con los tokens del sistema visual 0.10.44 (claro y oscuro). */
+.pastilla-etapa{display:inline-block;margin:0 0 .4rem;padding:.25rem .8rem;
+  border-radius:999px;background:var(--azul-noche);color:#fff;
+  font-weight:700;font-size:.9rem}
+.promesa-entrada{font-size:1.12rem;line-height:1.45;color:var(--titulo);
+  max-width:46rem;margin:.2rem 0 .3rem}
+.confianza-entrada{font-weight:600;color:var(--tinta-suave);margin:.1rem 0 .6rem}
+.subtitulo-caminos{color:var(--tinta-suave);max-width:46rem;margin:.2rem 0 .8rem}
+.caminos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));
+  gap:1rem;margin:.6rem 0}
+.camino{margin:0;display:flex;flex-direction:column;gap:.45rem}
+.camino h2{margin:0}
+.camino p{margin:0}
+.camino .obtienes{color:var(--tinta-suave)}
+.camino .plantilla-camino{font-size:.9rem;color:var(--tinta-suave)}
+.camino .fila-botones{margin-top:auto;padding-top:.5rem}
+.ver-plantillas{margin:.2rem 0 1rem}
+.enlace-boton{background:none;border:0;padding:.6rem .2rem;min-height:44px;
+  color:var(--flujo-oscuro);font:inherit;font-weight:600;
+  text-decoration:underline;cursor:pointer}
+.zona-soltar-entrada{border:2px dashed var(--flujo);margin:.6rem 0}
+.zona-soltar-entrada.activa{border-style:solid;border-color:var(--flujo-oscuro);
+  background:var(--chip-fondo)}
+.zona-soltar-entrada h2{margin-top:0}
+.titulo-trabajo-mes{margin:1.6rem 0 .2rem}
+.subtitulo-trabajo-mes{max-width:46rem;margin:.1rem 0 .4rem}
+.distintivo.ejemplo{background:var(--aviso-fondo);color:var(--aviso-texto)}
+.falta-archivo{font-weight:600}
+.plantilla details{margin:.4rem 0}
+.plantilla summary{font-weight:600;color:var(--flujo-oscuro)}
+
 details.seccion-proyectos{margin:1rem 0}
 /* Proyectos completo (fase 8): plantillas, importar/exportar e historial */
 .acciones-proyectos{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
@@ -1181,10 +1213,74 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 <main id="contenido" tabindex="-1">
   <!-- 1 · Proyectos -->
   <section class="etapa" id="etapa-proyectos">
-    <div class="titulo-con-ayuda"><h1>1 · Proyectos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Crea uno para empezar, empieza desde una plantilla, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
-    <div class="puertas" aria-label="Formas de empezar">
+    <p class="pastilla-etapa">1 · Proyectos</p>
+    <div class="titulo-con-ayuda"><h1>¿Qué quieres resolver hoy?</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Proyectos" data-ayuda-texto="Cada proyecto guarda sus fuentes, su lienzo de trabajo, sus salidas y sus informes. Elige uno de los tres caminos, empieza en blanco, prueba el ejemplo con datos ficticios, importa un archivo .etlmaster exportado de otro equipo o abre uno que ya tengas; el desplegable de arriba sirve para cambiar rápido sin salir de la etapa en la que estés. En el menú ⋯ de cada tarjeta tienes su historial (ejecuciones, cargas y actividad) y la opción de exportarlo a un archivo .etlmaster, solo con los pasos o también con los datos cargados." aria-label="Ayuda: Proyectos">ⓘ</button></div>
+    <p class="promesa-entrada">Prepara los archivos de cada mes viendo cada paso,
+      sin programar y sin que tus datos salgan de tu equipo — y el mes que
+      viene repites sin rehacerlo.</p>
+    <p class="confianza-entrada">Tus datos no salen de este equipo. Sin cuentas
+      y sin registro.</p>
+    <p class="subtitulo-caminos">Elige por el trabajo que te quita tiempo.
+      Al pulsar un camino se crea tu proyecto con los pasos montados y huecos
+      para tus archivos; puedes cambiarlo todo después.</p>
+    <div class="caminos" aria-label="Tres caminos por tarea">
+      <article class="tarjeta camino">
+        <h2>Limpiar el Excel de cada mes</h2>
+        <p>Repetidos, fechas que cambian de formato e importes con coma
+          o punto, arreglados paso a paso. Lo que se aparta queda visible,
+          nunca desaparece en silencio.</p>
+        <p class="obtienes"><strong>Obtienes:</strong> el archivo limpio listo
+          para exportar y el camino guardado para el mes siguiente.</p>
+        <p class="plantilla-camino">Empieza con la plantilla «Preparar la lista
+          de clientes sin repetidos», la más cercana a limpiar un archivo:
+          ajusta las columnas a las tuyas en Trabajo.</p>
+        <div class="fila-botones"><button type="button" class="boton"
+          data-camino="preparar-clientes-sin-repetidos">Limpiar mi archivo</button></div>
+      </article>
+      <article class="tarjeta camino">
+        <h2>Juntar dos archivos</h2>
+        <p>Banco y contabilidad, ventas e inventario: júntalos por lo que
+          tienen en común y mira qué no cuadra, fila a fila, antes de
+          fiarte del resultado.</p>
+        <p class="obtienes"><strong>Obtienes:</strong> un solo archivo y la
+          lista de diferencias a la vista.</p>
+        <p class="plantilla-camino">Empieza con la plantilla «Conciliar banco
+          con facturas»: dos huecos, uno para cada archivo, y el cruce ya
+          montado para que lo veas paso a paso.</p>
+        <div class="fila-botones"><button type="button" class="boton"
+          data-camino="conciliar-banco-facturas">Juntar mis archivos</button></div>
+      </article>
+      <article class="tarjeta camino">
+        <h2>Un gráfico para enseñar</h2>
+        <p>De tu archivo a un gráfico con sus cifras y su tabla exacta,
+          con título y fecha, listo para enseñar o guardar en PDF
+          sin retocar nada.</p>
+        <p class="obtienes"><strong>Obtienes:</strong> el informe enseñable y
+          la opción de repetirlo con el archivo del mes que viene.</p>
+        <p class="plantilla-camino">Empieza con la plantilla «Pedidos de
+          tienda online», la más cercana a un gráfico mensual: resumen por
+          mes e informe ya preparados; cambia las columnas por las tuyas.</p>
+        <div class="fila-botones"><button type="button" class="boton"
+          data-camino="pedidos-tienda-online">Crear mi gráfico</button></div>
+      </article>
+    </div>
+    <p class="ver-plantillas"><button type="button" class="enlace-boton"
+      id="boton-plantillas">Ver las 20 plantillas por sector</button></p>
+    <div class="tarjeta zona-soltar-entrada" id="zona-soltar-entrada">
+      <h2>O suelta aquí tu archivo y empezamos por ver qué trae</h2>
+      <p class="suave">Se crea un proyecto nuevo con el nombre de tu archivo
+        y se carga tal cual viene, sin limpiar nada todavía: en Llegada verás
+        sus filas y avisos antes de tocarlo.</p>
+      <div class="fila-botones">
+        <button type="button" class="boton secundario"
+          id="boton-soltar-entrada">Seleccionar mi archivo</button>
+        <input type="file" id="archivo-entrada" hidden
+          aria-label="Archivo para empezar un proyecto nuevo">
+      </div>
+    </div>
+    <div class="puertas" aria-label="Otras formas de empezar">
         <div class="tarjeta puerta">
-          <h2>Crear nuevo proyecto</h2>
+          <h2>Crear proyecto en blanco</h2>
           <p class="suave">Empieza de cero con tus propios datos: ponle un nombre y trae tu primer archivo en la etapa 2.</p>
           <form id="formulario-proyecto">
             <div class="campo">
@@ -1197,14 +1293,25 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
               <input type="text" id="descripcion-proyecto" maxlength="300"
                 placeholder="Por ejemplo: ventas y gastos de cada mes">
             </div>
-            <div class="fila-botones"><button type="submit" class="boton">Crear proyecto</button></div>
+            <div class="fila-botones"><button type="submit" class="boton secundario">Crear proyecto</button></div>
           </form>
         </div>
         <div class="tarjeta puerta">
-          <h2>Importar o empezar con un ejemplo</h2>
-          <p class="suave">Un proyecto con datos ficticios de ventas y dos pasos hechos, para ver el funcionamiento de la aplicación sin tocar datos reales. Puedes borrarlo cuando quieras. O importa un archivo <span class="mono">.etlmaster</span> exportado de otro equipo: antes de crear nada verás qué lleva dentro.</p>
+          <h2>Ejemplo con datos ficticios</h2>
+          <p class="suave">Un proyecto de <strong>ejemplo</strong>, con datos
+            ficticios de ventas y dos pasos hechos, para ver el funcionamiento
+            sin tocar datos reales. Queda etiquetado como ejemplo y puedes
+            borrarlo cuando quieras.</p>
           <div class="fila-botones">
             <button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button>
+          </div>
+        </div>
+        <div class="tarjeta puerta">
+          <h2>Importar un proyecto</h2>
+          <p class="suave">Trae un archivo <span class="mono">.etlmaster</span>
+            exportado de otro equipo: antes de crear nada verás qué lleva
+            dentro.</p>
+          <div class="fila-botones">
             <button type="button" class="boton secundario" id="boton-importar"
               aria-describedby="ayuda-importar">Importar proyecto…</button>
             <input type="file" id="archivo-importar" accept=".etlmaster" hidden
@@ -1212,14 +1319,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </div>
           <span class="ayuda" id="ayuda-importar">Importar no toca tus proyectos actuales.</span>
         </div>
-        <div class="tarjeta puerta">
-          <h2>Empieza con una plantilla</h2>
-          <p class="suave">Elige por lo que quieres resolver y por tu tipo de negocio: se crea un proyecto con el flujo ya montado, huecos que dicen qué archivo soltar, salida e informe preparados y sin datos precargados. Podrás cambiarlo todo; cada plantilla dice también qué no hace.</p>
-          <div class="fila-botones"><button type="button" class="boton" id="boton-plantillas">Seleccionar</button></div>
-        </div>
       </div>
       <div class="mensaje" id="mensaje-proyecto" role="status" tabindex="-1"></div>
       <div class="tarjeta" id="guia-plantilla-proyectos" hidden><h2>Tu plantilla, en tres pasos</h2><ol id="guia-plantilla-proyectos-pasos"></ol></div>
+    <h2 class="titulo-trabajo-mes">Tu trabajo de este mes</h2>
+    <p class="suave subtitulo-trabajo-mes">Tus proyectos con su última
+      ejecución y lo que falta para repetir. «Repetir con archivo nuevo»
+      abre el proyecto en Llegada para recargar tus archivos sin rehacer
+      los pasos.</p>
     <div class="barra-lista" id="barra-lista-proyectos">
       <div class="campo buscador">
         <label for="buscar-proyecto">Buscar proyecto</label>
@@ -2880,6 +2987,8 @@ function tarjetaProyecto(p) {
     distintivos.push('<span class="distintivo avisos">Con avisos · ' + p.avisos_total + "</span>");
   if (p.archivado && !p.eliminado_en)
     distintivos.push('<span class="distintivo archivado">Archivado</span>');
+  if (p.es_ejemplo && !p.eliminado_en)
+    distintivos.push('<span class="distintivo ejemplo">Ejemplo · datos ficticios</span>');
   const fuentes = (p.fuentes || []).slice(0, 3).map((f) =>
     '<span class="chip"><span aria-hidden="true">' +
     escapar(ICONOS_ORIGEN[f.origen] || "▦") + "</span> " + escapar(f.nombre) + "</span>").join("");
@@ -2937,8 +3046,23 @@ function tarjetaProyecto(p) {
       (p.archivado ? "Desarchivar" : "Archivar") + "</button>" +
       '<button type="button" role="menuitem" class="peligro-texto" data-accion="eliminar">Eliminar…</button>' +
       "</div></div>";
+    /* Progreso real hacia repetir: huecos que aún esperan archivo.
+       Solo lo que la app sabe; sin inventar fechas ni archivos. */
+    const faltan = p.archivos_que_faltan || [];
+    if (faltan.length)
+      html += '<p class="falta-archivo">Te falta' +
+        (faltan.length === 1 ? " 1 archivo" : "n " + faltan.length + " archivos") +
+        ": " + faltan.map(escapar).join(", ") + "</p>";
+    else if ((p.num_fuentes || 0) > 0 && ultima)
+      html += '<p class="suave">Listo para repetir con el archivo nuevo, ' +
+        "sin rehacer los pasos.</p>";
     html += '<div class="fila-botones"><button type="button" class="boton" data-abrir="' +
-      escapar(p.id) + '">Abrir proyecto</button></div>';
+      escapar(p.id) + '">Abrir proyecto</button>' +
+      ((p.num_fuentes || 0) > 0 && !p.archivado
+        ? '<button type="button" class="boton secundario" data-repetir="' +
+          escapar(p.id) + '" aria-label="Repetir el proyecto ' + escapar(p.nombre) +
+          ' con archivo nuevo">Repetir con archivo nuevo</button>' : "") +
+      "</div>";
   }
   return html + "</article>";
 }
@@ -2966,7 +3090,14 @@ function pintarProyectos() {
   $("barra-lista-proyectos").hidden = proyectosCache.length === 0;
   const lista = $("lista-proyectos");
   if (!proyectosCache.length) {
-    lista.innerHTML = "";
+    lista.innerHTML = '<div class="tarjeta"><p>Todavía no tienes proyectos: ' +
+      "la app arranca vacía, sin datos precargados.</p>" +
+      '<div class="fila-botones"><button type="button" class="boton" ' +
+      'data-camino-vacio="preparar-clientes-sin-repetidos">' +
+      "Empezar limpiando mi archivo</button></div></div>";
+    const sugerida = lista.querySelector("[data-camino-vacio]");
+    if (sugerida) sugerida.addEventListener("click", () =>
+      crearProyectoDesdePlantilla(sugerida.dataset.caminoVacio, sugerida));
   } else if (!principales.length && !archivados.length) {
     lista.innerHTML = '<div class="tarjeta"><p>Ningún proyecto coincide con «' +
       escapar(texto) + '».</p><div class="fila-botones">' +
@@ -3004,6 +3135,17 @@ function conectarTarjetasProyecto() {
         "Proyecto «" + (estado.proyecto ? estado.proyecto.nombre : "") +
         "» activo. Te quedas en Proyectos.", "llegada");
       $("mensaje-proyecto").focus();
+    }));
+  document.querySelectorAll("[data-repetir]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      /* Repetir es la acción pedida al pulsar: se abre ese proyecto y
+         se va a Llegada, donde cada fuente se recarga con el archivo
+         nuevo sin rehacer los pasos. Ninguna otra acción redirige. */
+      await abrirProyecto(boton.dataset.repetir);
+      mostrarEtapa("llegada");
+      mensaje("mensaje-subida",
+        "Proyecto abierto para repetir: recarga cada archivo con el nuevo " +
+        "y los pasos se quedan como estaban.", "exito");
     }));
   document.querySelectorAll("[data-restaurar]").forEach((boton) =>
     boton.addEventListener("click", async () => {
@@ -3238,6 +3380,102 @@ $("puerta-ejemplo").addEventListener("click", async (evento) => {
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { evento.target.disabled = false; }
 });
+/* Caminos directos de la entrada (0.10.45): un clic crea el proyecto
+   desde la plantilla más cercana, con pasos visibles y huecos; la
+   persona se queda en Proyectos y el aviso ofrece ir a Llegada. */
+document.querySelectorAll("[data-camino]").forEach((boton) =>
+  boton.addEventListener("click", () =>
+    crearProyectoDesdePlantilla(boton.dataset.camino, boton)));
+/* Soltar un archivo en la entrada: crea un proyecto nuevo con el
+   nombre del archivo y lo carga tal cual en su Llegada (misma subida
+   que la mesa de carga, con elección si el archivo trae varias
+   cosas). Se queda en Proyectos; el aviso ofrece ir a ver qué trae.
+   Si la carga se cancela o falla, el proyecto queda creado y vacío,
+   y el aviso lo dice: se puede borrar o cargar el archivo en Llegada. */
+let cargandoDesdeEntrada = false;
+async function cargarArchivoDesdeEntrada(archivo) {
+  if (!archivo || cargandoDesdeEntrada) return;
+  if (!extensionAdmitida(archivo.name)) {
+    mensaje("mensaje-proyecto",
+      "Ese archivo no se puede cargar: su formato no está entre los " +
+      "admitidos. " + TEXTO_FORMATOS_ADMITIDOS +
+      " No se ha creado ningún proyecto.", "fallo");
+    $("mensaje-proyecto").focus();
+    return;
+  }
+  cargandoDesdeEntrada = true;
+  const boton = $("boton-soltar-entrada");
+  boton.disabled = true;
+  try {
+    const nombre = archivo.name.replace(/\.[^.]+$/, "").trim() || "Mi archivo";
+    const proyecto = await apiJson("/api/proyectos", "POST",
+      { nombre: nombre.slice(0, 200), descripcion: "" });
+    await abrirProyecto(proyecto.id);
+    const subida = await enviarArchivoConEleccion(
+      "/api/proyectos/" + encodeURIComponent(proyecto.id) + "/fuentes", archivo);
+    await cargarProyectos();
+    ensenarProyectoEnLista(proyecto.id);
+    if (!subida) {
+      mensajeConIrA("mensaje-proyecto",
+        "Carga cancelada: el proyecto «" + proyecto.nombre + "» quedó creado " +
+        "y vacío. Puedes cargar el archivo en Llegada o borrar el proyecto.",
+        "llegada");
+    } else {
+      const avisos = (subida.avisos_archivo || []).join(" ");
+      mensajeConIrA("mensaje-proyecto",
+        "Proyecto «" + proyecto.nombre + "» creado y archivo cargado tal " +
+        "cual venía. Te quedas en Proyectos; en Llegada ves qué trae." +
+        (avisos ? " " + avisos : ""), "llegada");
+    }
+    $("mensaje-proyecto").focus();
+  } catch (error) {
+    mensaje("mensaje-proyecto",
+      "No se ha podido cargar el archivo desde la entrada: " + error.message,
+      "fallo");
+    $("mensaje-proyecto").focus();
+  } finally {
+    cargandoDesdeEntrada = false;
+    boton.disabled = false;
+    $("archivo-entrada").value = "";
+  }
+}
+$("boton-soltar-entrada").addEventListener("click", () =>
+  $("archivo-entrada").click());
+$("archivo-entrada").addEventListener("change", (evento) => {
+  if (evento.target.files.length)
+    cargarArchivoDesdeEntrada(evento.target.files[0]);
+});
+const zonaSoltarEntrada = $("zona-soltar-entrada");
+let arrastreEntrada = 0;
+zonaSoltarEntrada.addEventListener("dragenter", (evento) => {
+  evento.preventDefault();
+  arrastreEntrada += 1;
+  zonaSoltarEntrada.classList.add("activa");
+});
+zonaSoltarEntrada.addEventListener("dragover", (evento) => {
+  evento.preventDefault();
+  if (evento.dataTransfer) evento.dataTransfer.dropEffect = "copy";
+  zonaSoltarEntrada.classList.add("activa");
+});
+zonaSoltarEntrada.addEventListener("dragleave", () => {
+  arrastreEntrada = Math.max(0, arrastreEntrada - 1);
+  if (!arrastreEntrada) zonaSoltarEntrada.classList.remove("activa");
+});
+zonaSoltarEntrada.addEventListener("drop", (evento) => {
+  evento.preventDefault();
+  arrastreEntrada = 0;
+  zonaSoltarEntrada.classList.remove("activa");
+  const archivos = evento.dataTransfer ? evento.dataTransfer.files : null;
+  if (!archivos || !archivos.length) return;
+  if (archivos.length > 1) {
+    mensaje("mensaje-proyecto",
+      "Suelta un archivo cada vez: así cada proyecto empieza con su nombre " +
+      "y su historial. No se ha creado nada.", "fallo");
+    $("mensaje-proyecto").focus();
+    return;
+  }
+  cargarArchivoDesdeEntrada(archivos[0]);
+});
 /* ---------- 1 · Proyectos completo (fase 8) ----------
    Plantillas, importar/exportar .etlmaster e historial, contra el
    contrato cerrado con el backend. Escape cierra cada diálogo (nativo)
@@ -3301,6 +3539,11 @@ function tarjetaPlantilla(plantilla, motivo) {
     '<span class="chip">' + escapar(paso) + "</span>").join("");
   const huecos = (plantilla.fuentes || []).map((fuente) =>
     "<li>" + escapar(fuente.hueco) + "</li>").join("");
+  const detalle = (plantilla.que_no_hace
+      ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
+        escapar(plantilla.que_no_hace) + "</p>" : "") +
+    (huecos ? "<p><strong>Huecos para tus archivos:</strong></p><ul>" + huecos + "</ul>" : "") +
+    (pasos ? '<p><strong>Flujo ya montado:</strong> ' + pasos + "</p>" : "");
   return '<div class="plantilla">' +
     '<p class="sector-plantilla">' + escapar(plantilla.sector || "General") +
     " · " + escapar(plantilla.ritmo || "") + "</p>" +
@@ -3308,14 +3551,12 @@ function tarjetaPlantilla(plantilla, motivo) {
     (motivo ? '<p class="motivo"><strong>Te la recomendamos porque</strong> ' +
       escapar(motivo) + "</p>" : "") +
     (plantilla.para_quien ? "<p>" + escapar(plantilla.para_quien) + "</p>" : "") +
-    (plantilla.necesitas ? "<p><strong>Necesitas:</strong> " +
-      escapar(plantilla.necesitas) + "</p>" : "") +
     (plantilla.obtienes ? "<p><strong>Obtienes:</strong> " +
       escapar(plantilla.obtienes) + "</p>" : "") +
-    (huecos ? "<p><strong>Huecos para tus archivos:</strong></p><ul>" + huecos + "</ul>" : "") +
-    (pasos ? '<p><strong>Flujo ya montado:</strong> ' + pasos + "</p>" : "") +
-    (plantilla.que_no_hace ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
-      escapar(plantilla.que_no_hace) + "</p>" : "") +
+    (plantilla.necesitas ? "<p><strong>Necesitas:</strong> " +
+      escapar(plantilla.necesitas) + "</p>" : "") +
+    (detalle ? "<details><summary>Ver detalle: qué no hace, huecos y pasos</summary>" +
+      detalle + "</details>" : "") +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
     'data-plantilla="' + escapar(plantilla.id) +
     '" aria-label="Usar la plantilla ' + escapar(plantilla.nombre) +
@@ -3368,11 +3609,10 @@ function pintarAsistentePlantillas() {
       crearDesdePlantilla(boton)));
 }
 let creandoDesdePlantilla = false;
-async function crearDesdePlantilla(boton) {
+async function crearProyectoDesdePlantilla(plantillaId, boton) {
   if (creandoDesdePlantilla) return;
   creandoDesdePlantilla = true;
-  const plantillaId = boton.dataset.plantilla;
-  boton.disabled = true;
+  if (boton) boton.disabled = true;
   /* El modal se cierra al elegir, antes de crear: nunca queda
      superpuesto mientras se crea ni al cambiar de pestaña. La
      persona se queda en Proyectos y el foco va al aviso. */
@@ -3398,12 +3638,15 @@ async function crearDesdePlantilla(boton) {
   } catch (error) {
     mensaje("mensaje-proyecto",
       "No se ha podido crear el proyecto desde la plantilla: " + error.message +
-      " Puedes volver a abrir «Seleccionar» e intentarlo otra vez.", "fallo");
+      " Puedes intentarlo otra vez desde los caminos o las plantillas.", "fallo");
     $("mensaje-proyecto").focus();
   } finally {
     creandoDesdePlantilla = false;
-    boton.disabled = false;
+    if (boton) boton.disabled = false;
   }
+}
+function crearDesdePlantilla(boton) {
+  return crearProyectoDesdePlantilla(boton.dataset.plantilla, boton);
 }
 let plantillasDialogoToken = 0;
 $("boton-plantillas").addEventListener("click", async (evento) => {

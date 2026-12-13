@@ -133,7 +133,21 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.44)
+## Estado (0.10.45)
+
+Pantalla 1 · Proyectos como entrada (0.10.45): «¿Qué quieres resolver
+hoy?» con la promesa de una frase y la confianza visible («Tus datos no
+salen de este equipo. Sin cuentas y sin registro.»), tres caminos por
+tarea accionables directos (Limpiar el Excel de cada mes, Juntar dos
+archivos y Un gráfico para enseñar) que crean el proyecto desde la
+plantilla más cercana con pasos visibles y huecos, sin redirección; las
+20 plantillas por sector detrás, con tarjetas escaneables (problema,
+Obtienes, Necesitas y detalle desplegable); zona para soltar un archivo
+y empezar por ver qué trae; crear en blanco, ejemplo etiquetado con
+datos ficticios e importar como puertas claras; y «Tu trabajo de este
+mes» con última ejecución real, lo que falta para repetir («Te falta 1
+archivo») y botón «Repetir con archivo nuevo». La app sigue arrancando
+vacía, sin datos precargados.
 
 Sistema visual único (0.10.44), dirección B «Mesa de trabajo clara»:
 azul noche `#0f2233` en cabecera y franja, cian como acción principal,
@@ -146,8 +160,8 @@ pegajosa en Trabajo y aviso de filas), objetivos de al menos 44 px,
 foco de teclado siempre visible, estados con palabras, R en espera en
 ámbar con salida, respeto a reducir movimiento, sin desplazamiento
 horizontal de página al ampliar y jerga traducida («tu conjunto de
-pasos», «copia fija de hoy»). Sin rehacer pantallas: eso va por
-entregas posteriores.
+pasos», «copia fija de hoy»). Las pantallas se rehacen por entregas:
+Proyectos en la 0.10.45.
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).

@@ -2495,10 +2495,17 @@ class Servicio:
         visibles = self._nombres_visibles_salidas(proyecto.id, salidas, nodos, conexiones)
         informes = self.repo.listar_informes(proyecto.id)
         avisos = 0
+        sin_cargar: list[str] = []
+        ids_sin_cargar: set[str] = set()
         for fuente in fuentes:
             ultima = self.repo.ultima_carga(fuente.id)
             if ultima is not None:
                 avisos += ultima.aviso_total
+            else:
+                # Hueco de plantilla o fuente registrada sin archivo:
+                # es lo que falta para repetir, con su nombre real.
+                sin_cargar.append(fuente.nombre)
+                ids_sin_cargar.add(fuente.id)
         actividad = self.repo.listar_actividad(proyecto.id, limite=1)
         ultima_actividad = actividad[0]["fecha"] if actividad else proyecto.creado_en
         return {
@@ -2514,9 +2521,22 @@ class Servicio:
             "num_salidas": len(salidas),
             "num_informes": len(informes),
             "fuentes": [
-                {"nombre": f.nombre, "origen": f.origen, "tipo_archivo": f.tipo_archivo}
+                {
+                    "nombre": f.nombre,
+                    "origen": f.origen,
+                    "tipo_archivo": f.tipo_archivo,
+                    "sin_cargar": f.id in ids_sin_cargar,
+                }
                 for f in fuentes
             ],
+            # Progreso real hacia repetir: archivos que aún no han
+            # llegado a sus huecos. Vacío = nada pendiente de cargar.
+            "archivos_que_faltan": sin_cargar,
+            # El ejemplo se etiqueta como ejemplo (datos ficticios):
+            # nace con ese nombre y descripción; si la persona lo
+            # renombra y cambia la descripción, deja de etiquetarse.
+            "es_ejemplo": proyecto.nombre.startswith("Ejemplo:")
+            or proyecto.descripcion.startswith("Datos ficticios"),
             "salidas_nombres": [visibles[salida.id] for salida in salidas],
             "salida_principal": visibles[salidas[0].id] if len(salidas) == 1 else None,
             "avisos_total": avisos,

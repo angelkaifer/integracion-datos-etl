@@ -5,6 +5,47 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.45] - 2026-12-13
+
+### Cambiado
+
+- **Pantalla 1 · Proyectos (entrada)**: «¿Qué quieres resolver hoy?»
+  con la promesa de una frase («Prepara los archivos de cada mes
+  viendo cada paso, sin programar y sin que tus datos salgan de tu
+  equipo — y el mes que viene repites sin rehacerlo») y debajo «Tus
+  datos no salen de este equipo. Sin cuentas y sin registro.». Tres
+  caminos por tarea accionables directos, sin clic extra: «Limpiar el
+  Excel de cada mes» («Limpiar mi archivo», plantilla más cercana
+  «Preparar la lista de clientes sin repetidos»), «Juntar dos
+  archivos» («Juntar mis archivos», «Conciliar banco con facturas») y
+  «Un gráfico para enseñar» («Crear mi gráfico», plantilla más cercana
+  «Pedidos de tienda online»); cada tarjeta dice con qué plantilla
+  empieza, monta pasos visibles y huecos de archivo, y la persona se
+  queda en Proyectos con aviso y botón opcional «Ir a 2 · Llegada de
+  datos». Detrás, «Ver las 20 plantillas por sector» abre el cuadro
+  «¿Qué quieres resolver?» con tarjetas escaneables cortas (problema,
+  Obtienes y Necesitas a la vista; «Qué no hace», huecos y pasos en
+  detalle desplegable); cerrar con el botón no pide confirmación y el
+  clic fuera o Escape mantiene el aviso «¿Seguro que quieres cerrar?»
+  con «No volver a mostrar este aviso». Zona «O suelta aquí tu archivo
+  y empezamos por ver qué trae» que de verdad carga: crea un proyecto
+  con el nombre del archivo y lo sube tal cual con la misma subida de
+  Llegada (elección incluida si trae varias cosas), sin redirección;
+  si se cancela, el proyecto queda vacío y el aviso lo dice. Crear
+  proyecto en blanco, ejemplo etiquetado como ejemplo con datos
+  ficticios e importar quedan como tarjetas claras. «Tu trabajo de
+  este mes» lista los proyectos con última ejecución y actividad
+  reales, progreso hacia repetir solo con datos reales («Te falta 1
+  archivo: …» según los huecos sin cargar; «Listo para repetir…» si
+  ya ejecutó y no falta ninguno) y botón «Repetir con archivo nuevo»,
+  que al pulsarlo abre ese proyecto en Llegada para recargar sin
+  rehacer (es la acción pedida; ninguna otra redirige). Sin proyectos,
+  estado vacío con una sola acción sugerida y arranque vacío sin
+  datos precargados, como siempre. Sin promesas de minutos ni de
+  ahorro; flujo 1-5, nada mágico, flechas centro-lado, rechazo de
+  filas sin rastro, llegada en bruto y dashboard solo con lo enviado,
+  intactos.
+
 ## [0.10.44] - 2026-12-13
 
 ### Cambiado

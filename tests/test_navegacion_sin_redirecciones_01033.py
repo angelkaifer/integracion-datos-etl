@@ -47,7 +47,10 @@ def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
 
 
 def test_plantilla_cierra_el_modal_al_elegir_y_se_queda_en_proyectos():
-    crear = _trozo("async function crearDesdePlantilla(boton)", "let plantillasDialogoToken")
+    crear = _trozo(
+        "async function crearProyectoDesdePlantilla(plantillaId, boton)",
+        "let plantillasDialogoToken",
+    )
     # El modal se cierra antes de pedir la creación: no puede quedar
     # superpuesto mientras se crea ni al cambiar de pestaña después.
     assert crear.index('$("dialogo-plantillas").close();') < crear.index(
@@ -106,6 +109,9 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         "() => mostrarEtapa(etapaDestino));",
         'boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));',
         'if (estado.proyectoId) mostrarEtapa("llegada");',
+        # «Repetir con archivo nuevo» (0.10.45): botón que dice la
+        # acción; al pulsarlo abre el proyecto en Llegada a recargar.
+        'mostrarEtapa("llegada");',
         'mostrarEtapa("salida");',
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.

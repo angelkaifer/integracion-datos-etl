@@ -169,15 +169,15 @@ def test_plantilla_sector_crea_flujo_y_ejecuta(cliente, servicio, plantilla_id):
 
 
 def test_interfaz_tres_tarjetas_y_asistente_c():
-    """Proyectos no lo domina la plantilla: tarjeta + ventana flotante C."""
+    """Proyectos: caminos directos + 20 plantillas en ventana flotante C."""
     html = (Path(__file__).resolve().parents[1] / "src" / "etlmaster" / "interfaz.html").read_text(
         encoding="utf-8"
     )
     for texto in (
-        "Crear nuevo proyecto",
-        "Importar o empezar con un ejemplo",
-        "Empieza con una plantilla",
-        'id="boton-plantillas">Seleccionar</button>',
+        "Crear proyecto en blanco",
+        "Ejemplo con datos ficticios",
+        "Importar un proyecto",
+        'id="boton-plantillas">Ver las 20 plantillas por sector</button>',
         "¿Qué quieres resolver?",
         'id="buscar-plantilla"',
         'id="sector-plantilla"',
