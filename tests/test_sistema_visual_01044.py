@@ -79,9 +79,10 @@ def test_cabecera_confianza_y_guardado() -> None:
     assert "puedes cerrar y seguir mañana ✓" in INTERFAZ
     assert "Tus datos no salen de este equipo" in INTERFAZ
     # Hora real solo si la app la conoce: el texto con hora cuelga de
-    # estado.guardadoEn, que se fija al guardar flujo o banco.
+    # estado.guardadoEn, que se fija al guardar flujo, banco o el
+    # cierre de Informes (0.10.49, «Guardar y cerrar»).
     assert "const textoGuardado = estado.guardadoEn" in INTERFAZ
-    assert INTERFAZ.count("estado.guardadoEn = new Date()") == 2
+    assert INTERFAZ.count("estado.guardadoEn = new Date()") == 3
     # Sin segundos inventados ni hora cuando no se conoce.
     assert 'second: "2-digit"' not in INTERFAZ
 
@@ -142,8 +143,8 @@ def test_jerga_transversal_traducida() -> None:
 
 
 def test_version_01044() -> None:
-    # La versión vigente la fija la última entrega (0.10.48).
-    assert 'version = "0.10.48"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.48"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    # La versión vigente la fija la última entrega (0.10.49).
+    assert 'version = "0.10.49"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.49"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )

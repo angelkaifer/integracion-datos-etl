@@ -5,6 +5,43 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.49] - 2026-12-13
+
+### Cambiado
+
+- **Pantalla 5 · Informes/dashboard, escaparate y cierre**: pastilla
+  «5 · Informes y dashboard» y «Listo para enseñar» con las cifras
+  reales de hoy; tarjetas limpias con chip «Añadido por ti», fecha y
+  procedencia en llano (nombre comprensible, pieza o salida y
+  proyecto, nunca «desde ventas_limpias») y lo desactualizado
+  etiquetado con su fecha, nunca como actual. Los controles de
+  edición (título editable, editar informe, ver la pieza, demás
+  formatos, copias y quitar) aparecen solo tras pulsar «Editar» en
+  cada tarjeta; el formulario de añadir también espera a su gesto.
+  «Tus informes» primero y «Resumen general» debajo, como estaba; el
+  dashboard solo recibe lo enviado.
+- **Resumen textual y comparación honesta**: cada gráfico lleva su
+  resumen en palabras junto a la tabla exacta («Online 38 · Tienda
+  31», las mismas cifras), valores en el gráfico y paleta
+  distinguible por trama y etiqueta, sin depender solo del color.
+  Comparar con el mes anterior, en la misma tarjeta, solo contra la
+  copia fija real de ese mes y concretando de qué cifra es la
+  variación; sin copia comparable no hay porcentaje inventado.
+- **Presentación e impresión**: modo presentación sin controles de
+  edición ni de gestión, «Imprimir o guardar foto» con solo las
+  tarjetas, su título, fecha y procedencia, y «Descargar para
+  enseñar (PDF)» con título, fecha y procedencia en llano. La copia
+  fija de hoy (congelada) queda como estaba y el PDF sigue siendo
+  copia congelada intacta.
+- **Cierre con logro y un solo siguiente paso**: «Ya está. Hoy:
+  {filas} filas preparadas y {informes} informe listo para enseñar.
+  Nada se ha perdido por el camino: lo apartado sigue visible cuando
+  quieras mirarlo», con cifras reales del proyecto, «Repetir con el
+  archivo de {mes siguiente}» y «Guardar y cerrar» con guardado
+  registrado y su hora. Variante «Casi está» si una pieza espera a
+  R. Sin confeti, rachas ni presión; no hay mecanismo de aviso
+  mensual y el cierre lo declara en vez de prometerlo.
+
 ## [0.10.48] - 2026-12-13
 
 ### Cambiado

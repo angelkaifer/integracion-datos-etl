@@ -1242,6 +1242,11 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def dashboard(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.dashboard(proyecto_id))
 
+    @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")
+    def guardar_cierre(proyecto_id: str) -> Any:
+        """«Guardar y cerrar» de Informes: cierre registrado con hora."""
+        return _a_jsonable(servicio.guardar_cierre(proyecto_id))
+
     @app.post("/api/proyectos/{proyecto_id}/informes", status_code=201)
     def crear_informe(proyecto_id: str, entrada: InformeEntrada) -> Any:
         return _a_jsonable(

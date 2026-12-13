@@ -360,7 +360,8 @@ def test_interfaz_fase9_textos(servicio, cliente):
     assert '"/previa"' in html
     assert "FORMATO_PDF" in html and "FORMATOS_DESCARGA" in html
     assert "Corregir en Trabajo" in html
-    assert "cifras de la ejecución del" in html
+    # Fecha de las cifras en la tarjeta (0.10.49: «cifras del …»).
+    assert "cifras del " in html
 
 
 def test_volver_a_flujo_ya_ejecutado_recupera_su_resultado(servicio):

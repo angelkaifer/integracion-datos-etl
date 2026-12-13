@@ -413,7 +413,7 @@ def test_interfaz_informes_completa(cliente):
     assert raiz.status_code == 200
     for texto in (
         "＋ Añadir informe",
-        "añadido por ti",
+        "Añadido por ti",
         "Gráfico de barras",
         "Exportar copia fija de hoy (copia congelada)",
         "Copia fija de hoy a base de datos",

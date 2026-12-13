@@ -57,6 +57,8 @@ try {
   --familia-fuente-fondo:#dbeafe; --familia-fuente-acento:#2563eb;
   --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
   --familia-salida-acento:#16a34a;
+  --serie-0:#155e75; --serie-1:#c2410c; --serie-2:#166534;
+  --serie-3:#6d28d9; --serie-4:#9d174d; --serie-5:#92400e;
 }
 :root[data-tema="oscuro"]{
   --azul-noche:#0f2233; --cian:#0891b2; --cian-accion:#0e7490;
@@ -86,6 +88,8 @@ try {
   --familia-fuente-fondo:#1e3a8a; --familia-fuente-acento:#60a5fa;
   --familia-salida:#86efac; --familia-salida-fondo:#14532d;
   --familia-salida-acento:#4ade80;
+  --serie-0:#67e8f9; --serie-1:#fdba74; --serie-2:#86efac;
+  --serie-3:#c4b5fd; --serie-4:#f9a8d4; --serie-5:#fcd34d;
 }
 @media (prefers-color-scheme:dark){
   :root[data-tema="automatico"]{
@@ -116,6 +120,8 @@ try {
   --familia-fuente-fondo:#1e3a8a; --familia-fuente-acento:#60a5fa;
   --familia-salida:#86efac; --familia-salida-fondo:#14532d;
   --familia-salida-acento:#4ade80;
+  --serie-0:#67e8f9; --serie-1:#fdba74; --serie-2:#86efac;
+  --serie-3:#c4b5fd; --serie-4:#f9a8d4; --serie-5:#fcd34d;
   }
 }
 @media print{
@@ -148,9 +154,23 @@ try {
   --familia-fuente-fondo:#dbeafe; --familia-fuente-acento:#2563eb;
   --familia-salida:#166534; --familia-salida-fondo:#dcfce7;
   --familia-salida-acento:#16a34a;
+  --serie-0:#155e75; --serie-1:#c2410c; --serie-2:#166534;
+  --serie-3:#6d28d9; --serie-4:#9d174d; --serie-5:#92400e;
   }
   header.barra,.franja,.aviso-tema,.panel-datos,.flecha-etapa{display:none!important}
   .boton-volver-centro{display:none!important}
+  /* Imprimir o guardar foto (0.10.49): solo las tarjetas de
+     Informes, con título, fecha y procedencia; sin controles de
+     edición, sin resumen general, sin cierre y sin formularios. */
+  #etapa-informes .barra-escaparate,#etapa-informes .mensaje,
+  #etapa-informes .acciones-tarjeta-informe,
+  #etapa-informes .zona-edicion-informe,#etapa-informes #cierre-informes,
+  #etapa-informes #titulo-resumen-general,#etapa-informes #elementos-dashboard,
+  #etapa-informes #tarjeta-copia-bd,#etapa-informes #tarjeta-formulario-informe,
+  #etapa-informes .copias-conservadas,#etapa-informes .ayuda-info,
+  #etapa-informes .pastilla-etapa{display:none!important}
+  #cabecera-impresion-informes{display:block!important;margin-bottom:1rem}
+  #etapa-informes .tarjeta{break-inside:avoid;box-shadow:none}
 }
 @media (forced-colors:active){
   .tarjeta,.nodo,.boton,input,select,textarea,dialog,.chip-grupo,.menu-contextual,.flecha-etapa,
@@ -1111,6 +1131,57 @@ table.asignaciones select,table.asignaciones input{width:100%}
 .barra-informe.negativa{background:var(--aviso)}
 .eje-barra{position:absolute;top:0;bottom:0;width:1px;background:var(--eje)}
 table.datos tfoot td{font-weight:600;background:var(--tfoot-fondo)!important;border-top:2px solid var(--flujo)}
+/* Informes escaparate y cierre (0.10.49): «Listo para enseñar»,
+   tarjetas limpias con la edición tras «Editar», resumen textual,
+   paleta distinguible también por trama y etiqueta (no solo color),
+   modo presentación sin controles de edición y cierre con logro. */
+.barra-escaparate{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.8rem 0}
+.barra-escaparate .boton{min-height:44px}
+#cabecera-impresion-informes{display:none}
+.tarjeta-informe .etiqueta{text-transform:none}
+.chip-anadido{display:inline-block;border-radius:999px;padding:.12rem .65rem;
+  font-size:.82rem;font-weight:700;background:var(--chip-fondo);color:var(--chip-texto)}
+.resumen-textual{font-size:1.02rem;font-weight:600;color:var(--titulo);margin:.6rem 0 .2rem}
+.comparacion-mes{color:var(--tinta-suave);margin:.2rem 0 .6rem}
+.acciones-tarjeta-informe{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.9rem}
+.acciones-tarjeta-informe .boton{min-height:44px}
+.zona-edicion-informe{margin-top:1rem;border-top:1px solid var(--linea);padding-top:.9rem}
+.zona-edicion-informe[hidden]{display:none}
+.zona-quitar-informe{margin-top:1rem;border-top:1px solid var(--error-borde);
+  padding-top:.8rem;display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}
+.zona-quitar-informe p{flex:1 1 260px;margin:0;color:var(--tinta-suave)}
+.barra-informe.serie-0{background:var(--serie-0)}
+.barra-informe.serie-1{background:repeating-linear-gradient(45deg,
+  var(--serie-1) 0 6px,var(--grafico-fondo) 6px 8px)}
+.barra-informe.serie-2{background:repeating-linear-gradient(-45deg,
+  var(--serie-2) 0 6px,var(--grafico-fondo) 6px 8px)}
+.barra-informe.serie-3{background:repeating-linear-gradient(90deg,
+  var(--serie-3) 0 5px,var(--grafico-fondo) 5px 7px)}
+.barra-informe.serie-4{background:repeating-linear-gradient(0deg,
+  var(--serie-4) 0 5px,var(--grafico-fondo) 5px 7px)}
+.barra-informe.serie-5{background:radial-gradient(circle at 4px 4px,
+  var(--grafico-fondo) 2px,var(--serie-5) 2.5px);background-size:9px 9px}
+.barra-informe.negativa{outline:2px solid var(--aviso-borde);outline-offset:-2px}
+.cierre-informes{border-top:4px solid var(--flujo)}
+.cierre-informes h2{margin-top:0}
+.cierre-logro{font-size:1.08rem;color:var(--titulo)}
+/* Modo presentación: tarjetas limpias, sin controles de edición ni
+   de gestión; queda la barra para salir e imprimir o guardar foto. */
+#etapa-informes.presentacion .acciones-tarjeta-informe,
+#etapa-informes.presentacion .zona-edicion-informe,
+#etapa-informes.presentacion #ir-anadir-informe,
+#etapa-informes.presentacion #cierre-informes,
+#etapa-informes.presentacion #titulo-resumen-general,
+#etapa-informes.presentacion #elementos-dashboard,
+#etapa-informes.presentacion #tarjeta-copia-bd,
+#etapa-informes.presentacion #tarjeta-formulario-informe,
+#etapa-informes.presentacion .copias-conservadas,
+#etapa-informes.presentacion .ayuda-info{display:none!important}
+#etapa-informes.presentacion .tarjeta-informe{padding:1.4rem}
+@media (max-width:680px){
+  .fila-barra{grid-template-columns:minmax(64px,110px) 1fr 64px}
+  .acciones-tarjeta-informe .boton{flex:1 1 100%}
+}
 .copia-bd{border-color:var(--flujo)}
 #formulario-copia-bd{max-width:620px}
 #formulario-copia-bd input[type=text],#formulario-copia-bd input[type=number],
@@ -2164,20 +2235,29 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </dialog>
   </section>
 
-  <!-- 5 · Informes -->
+  <!-- 5 · Informes: escaparate y cierre (0.10.49). Tarjetas limpias
+       listas para enseñar; la edición aparece solo tras «Editar» en
+       cada tarjeta y el modo presentación quita todo control de
+       edición. El dashboard solo recibe lo que la persona envía. -->
   <section class="etapa" id="etapa-informes">
-    <div class="encabezado-dashboard">
-      <div>
-        <div class="titulo-con-ayuda"><h1>5 · Informes de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas: mientras está en la aplicación es dinámico. Exporta una copia fija de hoy (copia congelada) cuando quieras guardar una foto con fecha y destino." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
-      </div>
-      <button type="button" class="boton" id="ir-anadir-informe">＋ Añadir informe</button>
+    <p class="pastilla-etapa">5 · Informes y dashboard</p>
+    <div class="titulo-con-ayuda"><h1>Listo para enseñar</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas y desde las piezas que envías del banco: mientras está en la aplicación es dinámico y solo recibe lo que tú envías. Cada tarjeta dice de dónde viene y de cuándo son sus cifras; si está desactualizada lo dice con su fecha, nunca como actual. «Descargar para enseñar (PDF)» y la copia fija de hoy (copia congelada) guardan una foto con título, fecha y procedencia. Los controles de edición aparecen solo al pulsar «Editar» en cada tarjeta." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
+    <p class="suave" id="informes-resumen-hoy">El dashboard solo recibe lo que tú envías.</p>
+    <div class="barra-escaparate">
+      <button type="button" class="boton" id="modo-presentacion-informes"
+        aria-pressed="false">Modo presentación</button>
+      <button type="button" class="boton secundario"
+        id="imprimir-informes">Imprimir o guardar foto</button>
+      <button type="button" class="boton secundario" id="ir-anadir-informe">＋ Añadir informe</button>
     </div>
+    <div id="cabecera-impresion-informes" aria-hidden="true"></div>
     <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
     <!-- 0.9.9: primero el informe del usuario; las tarjetas por
          defecto son el resumen general y van después, sin borrarse. -->
     <h2>Tus informes</h2>
     <div id="lista-informes"></div>
-    <h2 style="margin-top:1.6rem">Resumen general</h2>
+    <div class="tarjeta cierre-informes" id="cierre-informes" hidden></div>
+    <h2 id="titulo-resumen-general" style="margin-top:1.6rem">Resumen general</h2>
     <div class="elementos-defecto" id="elementos-dashboard"></div>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
       <div class="titulo-con-ayuda"><h2>Copia fija de hoy a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia fija de hoy a base de datos" data-ayuda-texto="La copia queda fija tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia fija de hoy a base de datos">ⓘ</button></div>
@@ -2263,7 +2343,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </form>
     </div>
-    <div class="tarjeta" id="tarjeta-formulario-informe">
+    <!-- El formulario aparece solo tras «＋ Añadir informe» o
+         «Editar informe» (dentro de «Editar» de la tarjeta). -->
+    <div class="tarjeta" id="tarjeta-formulario-informe" hidden>
       <h2 id="titulo-formulario-informe">＋ Añadir informe</h2>
       <form id="formulario-informe">
         <div class="campo">
@@ -2321,7 +2403,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div class="fila-botones">
           <button type="submit" class="boton" id="guardar-informe">Añadir informe</button>
-          <button type="button" class="boton secundario" id="cancelar-edicion-informe" hidden>
+          <button type="button" class="boton secundario" id="cancelar-edicion-informe">
             Cancelar edición</button>
         </div>
         <div class="mensaje" id="mensaje-formulario-informe" role="status"></div>
@@ -2839,6 +2921,9 @@ const nuevoId = () => (window.crypto && crypto.randomUUID)
   ? crypto.randomUUID().replace(/-/g, "")
   : "id" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 
+/* Nombre en llano para enseñar: «ventas_limpias» → «ventas limpias». */
+const nombreComprensible = (nombre) =>
+  String(nombre || "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
 function fechaLegible(iso) {
   if (!iso) return "";
   const fecha = new Date(iso);
@@ -11882,7 +11967,8 @@ function graficoBancoHtml(grafico) {
       const y = yDe(Math.max(0, Number(punto.y) || 0));
       const altoBarra = Math.max(1, Math.abs(yDe(Number(punto.y) || 0) - yDe(0)));
       return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, paso - 8) +
-        '" height="' + altoBarra + '" fill="var(--flujo-oscuro)" rx="3"/>' +
+        '" height="' + altoBarra + '" fill="var(--serie-' + (indice % 6) +
+        ')" rx="3"/>' +
         '<text x="' + (x + paso / 2 - 4) + '" y="' + (alto - 12) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
         escapar(recortar(String(punto.x), 14)) + "</text>" +
@@ -11898,7 +11984,15 @@ function graficoBancoHtml(grafico) {
       '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>' +
       puntos.map((punto, indice) =>
         '<circle cx="' + (margen + 6 + indice * paso) + '" cy="' +
-        yDe(Number(punto.y) || 0) + '" r="3.5" fill="var(--flujo-oscuro)"/>').join("");
+        yDe(Number(punto.y) || 0) + '" r="3.5" fill="var(--serie-0)"/>' +
+        /* Valores en el gráfico también en línea (0.10.49). */
+        '<text x="' + (margen + 6 + indice * paso) + '" y="' +
+        (yDe(Number(punto.y) || 0) - 7) +
+        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+        escapar(numeroBanco(punto.y)) + "</text>" +
+        '<text x="' + (margen + 6 + indice * paso) + '" y="' + (alto - 12) +
+        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+        escapar(recortar(String(punto.x), 14)) + "</text>").join("");
   } else {
     const valoresX = puntos.map((punto) => Number(punto.x) || 0);
     const minX = Math.min(...valoresX), maxX = Math.max(...valoresX);
@@ -12385,9 +12479,9 @@ function pintarResumenInformesSalida(informes) {
       ? '<span class="suave">' + escapar(informe.tipo_nombre || "") + "</span>" : "") +
     (informe.tipo === "pieza"
       ? '<span class="suave">de la pieza «' +
-        escapar(informe.pieza_nombre || "") +
+        escapar(nombreComprensible(informe.pieza_nombre || "")) +
         "» del banco de construcción</span>"
-      : '<span class="suave">de «' + escapar(informe.salida_nombre || "") + "»</span>" +
+      : '<span class="suave">de «' + escapar(nombreComprensible(informe.salida_nombre || "")) + "»</span>" +
         '<span class="suave">' + (informe.actualizado_en
           ? "datos actualizados el " + escapar(fechaLegible(informe.actualizado_en))
           : "sin ejecutar todavía") + "</span>") +
@@ -12901,7 +12995,10 @@ function graficoInformeHtml(informe) {
   const maximo = Math.max(0, ...valores);
   const rango = maximo - minimo || 1;
   const cero = ((0 - minimo) / rango) * 100;
-  const filas = grafico.datos.map((dato) => {
+  /* Paleta distinguible sin depender solo del color (0.10.49):
+     cada barra lleva su serie con trama propia, su etiqueta y su
+     valor; el resumen textual dice las mismas cifras en palabras. */
+  const filas = grafico.datos.map((dato, indice) => {
     const valor = typeof dato.valor === "number" ? dato.valor : 0;
     const extremo = ((valor - minimo) / rango) * 100;
     const izquierda = Math.min(cero, extremo);
@@ -12911,7 +13008,8 @@ function graficoInformeHtml(informe) {
       ? 0 : Math.max(0.7, Math.abs(extremo - cero));
     return '<div class="fila-barra"><span class="etiqueta-barra">' + escapar(dato.etiqueta) +
       '</span><span class="pista-barra"><span class="eje-barra" style="left:' + cero +
-      '%"></span><span class="barra-informe' + (valor < 0 ? " negativa" : "") +
+      '%"></span><span class="barra-informe serie-' + (indice % 6) +
+      (valor < 0 ? " negativa" : "") +
       '" style="left:' + izquierda + "%;width:" + anchura + '%"></span></span>' +
       '<span class="valor-barra">' +
       escapar(dato.valor === null || dato.valor === undefined ? "—"
@@ -12920,11 +13018,83 @@ function graficoInformeHtml(informe) {
   }).join("");
   return '<div class="grafico-barras"><h4>Gráfico de barras · ' +
     escapar(grafico.columna) + '</h4><div role="img" ' +
-    'aria-label="Gráfico de barras de ' + escapar(grafico.columna) +
+    'aria-label="Gráfico de barras de ' + escapar(grafico.columna) + ". " +
+    escapar(informe.resumen_texto || "") +
     '. Los valores exactos están en la tabla.">' + filas + "</div></div>";
+}
+function pintarCierreInformes(dashboard) {
+  /* Cierre con logro y un solo siguiente paso (0.10.49), con los
+     textos de Marketing y cifras reales del proyecto. Sin confeti,
+     sin rachas ni presión. No hay mecanismo de aviso mensual: se
+     declara en vez de prometerse. */
+  const zona = $("cierre-informes");
+  const cierre = dashboard.cierre || {};
+  const listos = cierre.informes_listos || 0;
+  if (!listos && !cierre.pieza_r_en_espera) { zona.hidden = true; zona.innerHTML = ""; return; }
+  zona.hidden = false;
+  const filas = cierre.filas_preparadas || 0;
+  const textoInformes = listos === 1
+    ? "1 informe listo para enseñar"
+    : listos + " informes listos para enseñar";
+  const logro = cierre.pieza_r_en_espera
+    ? "<strong>Casi está.</strong> Tu resultado está listo; solo queda " +
+      "en espera la pieza que necesita R, y el resto funciona igual. " +
+      "Puedes seguir sin ella o instalar R con ayuda cuando quieras."
+    : "<strong>Ya está.</strong> Hoy: " +
+      (filas ? numeroAgrupado(filas) + " filas preparadas y " : "") +
+      textoInformes + ". Nada se ha perdido por el camino: lo apartado " +
+      "sigue visible cuando quieras mirarlo.";
+  zona.innerHTML = "<h2>Cierre</h2>" +
+    '<p class="cierre-logro">' + logro + "</p>" +
+    "<p>La próxima vez no empiezas de cero: suelta el archivo nuevo y " +
+    "repites este mismo camino.</p>" +
+    '<div class="fila-botones">' +
+    '<button type="button" class="boton" id="cierre-repetir">Repetir con el archivo de ' +
+    escapar(cierre.mes_siguiente || "el mes que viene") + "</button>" +
+    '<button type="button" class="boton secundario" id="cierre-guardar">Guardar y cerrar</button>' +
+    "</div>" +
+    '<p class="suave" id="cierre-guardado"></p>' +
+    '<p class="suave">De momento no hay avisos automáticos cada mes: ' +
+    "cuando llegue el archivo nuevo, repites desde aquí o desde " +
+    "«Tu trabajo de este mes» en Proyectos.</p>";
+  $("cierre-repetir").addEventListener("click", () => {
+    /* Repetir es la acción que dice el botón: se va a Llegada a
+       recargar el archivo nuevo sin rehacer los pasos. */
+    mostrarEtapa("llegada");
+    mensaje("mensaje-subida",
+      "Proyecto abierto para repetir: recarga cada archivo con el nuevo " +
+      "y los pasos se quedan como estaban.", "exito");
+  });
+  $("cierre-guardar").addEventListener("click", async () => {
+    try {
+      const resultado = await apiJson("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/guardar-cierre", "POST", {});
+      estado.guardadoEn = new Date();
+      pintarFranja();
+      $("cierre-guardado").textContent = resultado.mensaje;
+      mensaje("mensaje-informes", resultado.mensaje, "exito");
+    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  });
 }
 function pintarDashboard() {
   const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
+  /* Resumen de hoy en la cabecera del escaparate, con cifras reales. */
+  const cierre = dashboard.cierre || {};
+  const listos = cierre.informes_listos || 0;
+  $("informes-resumen-hoy").textContent = (dashboard.informes || []).length
+    ? "Hoy: " + numeroAgrupado(cierre.filas_preparadas || 0) +
+      " filas preparadas y " +
+      (listos === 1 ? "1 informe listo" : listos + " informes listos") +
+      " para enseñar. El dashboard solo recibe lo que tú envías."
+    : "Todavía no hay informes para enseñar. El dashboard solo recibe " +
+      "lo que tú envías: añade uno o envía un resultado desde el banco en Salida.";
+  const proyectoNombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
+  $("cabecera-impresion-informes").innerHTML =
+    "<h1>Informes de «" + escapar(proyectoNombre) + "»</h1>" +
+    "<p>" + escapar(new Date().toLocaleDateString("es-ES",
+      { timeZone: "Europe/Madrid", day: "numeric", month: "long", year: "numeric" })) +
+    " · Cifras tal como están hoy en tu equipo; cada tarjeta dice de " +
+    "dónde viene y de cuándo son sus cifras.</p>";
   $("elementos-dashboard").innerHTML = (dashboard.elementos || []).map((elemento) => {
     const detalle = elemento.id === "actividad" && elemento.detalle
       ? "<ul>" + String(elemento.detalle).split("\n").map((linea) =>
@@ -12950,14 +13120,16 @@ function pintarDashboard() {
       : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
     ")</li>").join("");
   const htmlConservadas = conservadas
-    ? '<div class="tarjeta"><h3>Copias fijas de hoy conservadas</h3>' +
+    ? '<div class="tarjeta copias-conservadas"><h3>Copias fijas de hoy conservadas</h3>' +
       '<p class="suave">Registro de copias de informes ya eliminados: ' +
       "la fecha y el destino se conservan.</p>" +
       '<ul class="limpia">' + conservadas + "</ul></div>"
     : "";
+  pintarCierreInformes(dashboard);
   if (!(dashboard.informes || []).length) {
     zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
-      "informes propios. Pulsa «＋ Añadir informe» para crear el primero.</p></div>" +
+      "informes propios. Pulsa «＋ Añadir informe» para crear el primero, o " +
+      "envía un resultado desde el banco en Salida con «Enviar a dashboard».</p></div>" +
       htmlConservadas;
     return;
   }
@@ -12988,19 +13160,32 @@ function pintarDashboard() {
             : informe.campo_medida
               ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
               : informe.medida_nombre;
-    const cuandoEjecucion = informe.ejecutado_en
-      ? " · cifras de la ejecución del " + escapar(fechaLegible(informe.ejecutado_en))
-      : "";
     const esPieza = informe.tipo === "pieza";
-    const resumen = esPieza
-      ? escapar(informe.procedencia_texto || "") + " · dinámico" + cuandoEjecucion
-      : ((informe.tipo === "estadistica"
-      ? "De la salida «" + escapar(informe.salida_nombre || "") + "», " +
-        escapar(medida) + " · dinámico"
-      : "De la salida «" + escapar(informe.salida_nombre || "") +
-        "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
-          .join(", ") + " · " + escapar(medida) + " · dinámico") + cuandoEjecucion);
-    const formatos = [FORMATO_PDF].concat(FORMATOS_DESCARGA).map((formato) =>
+    /* Procedencia en llano y fecha (0.10.49): nombre comprensible,
+       pieza o salida y proyecto; la fecha va en el distintivo de
+       estado, y lo desactualizado se etiqueta con su fecha, nunca
+       como actual. */
+    const resumen = escapar(informe.procedencia_texto || "") +
+      (esPieza ? "" :
+        " " + escapar(informe.tipo === "estadistica"
+          ? medida.charAt(0).toUpperCase() + medida.slice(1) + "."
+          : "Agrupado por " + (informe.agrupar || [])
+              .map((c) => "«" + c + "»").join(", ") + " · " + medida + "."));
+    const estadoDatos = informe.estado_datos || {};
+    const fechaDatos = estadoDatos.ejecutado_en
+      ? fechaLegible(estadoDatos.ejecutado_en) : "";
+    const textoEstado = estadoDatos.codigo === "actual"
+      ? "✓ Al día" + (fechaDatos ? " · cifras del " + fechaDatos : "")
+      : estadoDatos.codigo === "desactualizada" ||
+          estadoDatos.codigo === "cambios_sin_ejecutar"
+        ? "⚠ Desactualizada" + (fechaDatos
+            ? " · cifras del " + fechaDatos + " · no es la cifra actual" : "")
+        : informe.sin_contraste_r
+          ? "⚠ En espera: falta R · sin contraste" +
+            (fechaDatos ? " · cifras del " + fechaDatos : "")
+          : (estadoDatos.etiqueta || "") +
+            (fechaDatos ? " · " + fechaDatos : "");
+    const formatos = FORMATOS_DESCARGA.map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
       escapar(informe.id) + '" data-formato="' + formato.id +
       '" aria-label="Exportar copia fija de hoy en ' +
@@ -13032,20 +13217,50 @@ function pintarDashboard() {
         '<button type="button" class="boton secundario" data-titulo-tarjeta="' +
         escapar(informe.id) + '">Guardar título</button></div>'
       : "";
-    return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
-      escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span>' +
+    const idZonaEdicion = "zona-edicion-" + idSeguro(informe.id);
+    /* Tarjeta limpia (0.10.49): título, chip «Añadido por ti»,
+       procedencia y fecha, resumen textual, gráfico con valores y
+       tabla exacta. Editar, quitar y los demás formatos aparecen
+       solo tras pulsar «Editar». */
+    return '<div class="tarjeta tarjeta-informe"><div class="informe-cabecera"><div><h3>' +
+      escapar(informe.nombre) + ' <span class="chip-anadido">Añadido por ti</span>' +
       (informe.tipo && informe.tipo !== "informe"
         ? ' <span class="etiqueta">' + escapar(informe.tipo_nombre || "") + "</span>"
         : "") + "</h3>" +
       '<p class="informe-resumen">' + resumen + "</p>" +
-      (informe.estado_datos
+      (textoEstado
         ? '<p><span class="distintivo estado-' +
-          escapar(informe.estado_datos.codigo) + '">' +
-          escapar(informe.estado_datos.etiqueta) +
-          (informe.estado_datos.ejecutado_en
-            ? " · " + escapar(fechaLegible(informe.estado_datos.ejecutado_en))
-            : "") + "</span></p>" : "") + "</div>" +
-      '<div class="fila-botones" style="margin-top:0">' +
+          escapar(estadoDatos.codigo || "") + '">' +
+          escapar(textoEstado) + "</span></p>" : "") + "</div></div>" +
+      avisos +
+      (informe.resumen_texto
+        ? '<p class="resumen-textual">' + escapar(informe.resumen_texto) + "</p>" : "") +
+      (informe.comparacion_mes_anterior && informe.comparacion_mes_anterior.texto
+        ? '<p class="comparacion-mes">' +
+          escapar(informe.comparacion_mes_anterior.texto) + "</p>" : "") +
+      contenidoPieza +
+      (esPieza ? "" : graficoInformeHtml(informe)) +
+      (esPieza && informe.clase_dashboard === "texto" ? "" :
+        '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+        'aria-label="Tabla exacta del informe «' + escapar(informe.nombre) + '»">' +
+        tablaInformeHtml(informe, columnas, tabla.filas) +
+        "</div>") +
+      '<div class="acciones-tarjeta-informe">' +
+      '<button type="button" class="boton" data-descargar-pdf="' +
+      escapar(informe.id) + '"' +
+      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
+      ">Descargar para enseñar (PDF)</button>" +
+      '<button type="button" class="boton secundario" data-editar-tarjeta="' +
+      escapar(informe.id) + '" aria-expanded="false" aria-controls="' +
+      idZonaEdicion + '" aria-label="Editar la tarjeta «' +
+      escapar(informe.nombre) + '»">Editar</button>' +
+      (informe.roto && !esPieza
+        ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
+          escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
+      "</div>" +
+      '<div class="zona-edicion-informe" id="' + idZonaEdicion + '" hidden>' +
+      tituloPieza +
+      '<div class="fila-botones">' +
       (esPieza
         ? (informe.procedencia && informe.procedencia.sin_origen ? "" :
             '<button type="button" class="boton secundario" data-ver-pieza-banco="' +
@@ -13053,31 +13268,38 @@ function pintarDashboard() {
         : '<button type="button" class="boton secundario" data-editar-informe="' +
           escapar(informe.id) + '" aria-label="Editar el informe «' +
           escapar(informe.nombre) + '»">Editar informe</button>') +
-      (informe.roto && !esPieza
-        ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
-          escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
-      '<button type="button" class="boton peligro" data-eliminar-informe="' +
-      escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
-      '" data-es-pieza="' + (esPieza ? "1" : "") +
-      '" aria-label="' + (esPieza ? "Quitar del dashboard la tarjeta «" :
-        "Eliminar el informe «") + escapar(informe.nombre) +
-      '»">' + (esPieza ? "Quitar del dashboard" : "Eliminar informe") +
-      "</button></div></div>" + tituloPieza + avisos + contenidoPieza +
-      (esPieza ? "" : graficoInformeHtml(informe)) +
-      (esPieza && informe.clase_dashboard === "texto" ? "" :
-        '<div class="tabla-envoltura" tabindex="0" role="region" ' +
-        'aria-label="Tabla del informe «' + escapar(informe.nombre) + '»">' +
-        tablaInformeHtml(informe, columnas, tabla.filas) +
-        "</div>") +
+      "</div>" +
       '<div class="fila-botones"><span><strong>Exportar copia fija de hoy (copia congelada):</strong></span>' +
       formatos +
       '<button type="button" class="boton secundario" data-copia-bd="' +
       escapar(informe.id) + '"' +
       (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
-      '>Base de datos</button></div>' +
+      ">Base de datos</button></div>" +
       (copias ? "<h3>Copias fijas de hoy</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
-      "</div>";
+      '<div class="zona-quitar-informe"><p>' +
+      (esPieza
+        ? "Quitar la tarjeta no borra la pieza: sigue en el banco y podrás volver a enviarla."
+        : "Eliminar el informe conserva el registro de sus copias fijas de hoy.") +
+      '</p><button type="button" class="boton peligro" data-eliminar-informe="' +
+      escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
+      '" data-es-pieza="' + (esPieza ? "1" : "") +
+      '" aria-label="' + (esPieza ? "Quitar del dashboard la tarjeta «" :
+        "Eliminar el informe «") + escapar(informe.nombre) +
+      '»">' + (esPieza ? "Quitar del dashboard" : "Eliminar informe") +
+      "</button></div></div></div>";
   }).join("") + htmlConservadas;
+  zona.querySelectorAll("[data-descargar-pdf]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      exportarCopia(boton.dataset.descargarPdf, "pdf")));
+  zona.querySelectorAll("[data-editar-tarjeta]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const zonaEdicion = document.getElementById(
+        boton.getAttribute("aria-controls"));
+      const abrir = zonaEdicion.hidden;
+      zonaEdicion.hidden = !abrir;
+      boton.setAttribute("aria-expanded", String(abrir));
+      boton.textContent = abrir ? "Cerrar edición" : "Editar";
+    }));
   zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
     boton.addEventListener("click", () =>
       exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
@@ -13237,7 +13459,8 @@ function reiniciarFormularioInforme() {
   estado.informeEditando = null;
   $("titulo-formulario-informe").textContent = "＋ Añadir informe";
   $("guardar-informe").textContent = "Añadir informe";
-  $("cancelar-edicion-informe").hidden = true;
+  $("cancelar-edicion-informe").hidden = false;
+  $("cancelar-edicion-informe").textContent = "Cerrar sin añadir";
   $("informe-nombre").value = "";
   $("informe-tipo").value = "informe";
   $("informe-medida").value = "contar";
@@ -13251,6 +13474,8 @@ function editarInforme(informeId) {
   $("titulo-formulario-informe").textContent = "Editar informe";
   $("guardar-informe").textContent = "Guardar cambios";
   $("cancelar-edicion-informe").hidden = false;
+  $("cancelar-edicion-informe").textContent = "Cancelar edición";
+  $("tarjeta-formulario-informe").hidden = false;
   $("informe-nombre").value = informe.nombre;
   $("informe-tipo").value = informe.tipo || "informe";
   $("informe-salida").value = informe.salida_id;
@@ -13265,14 +13490,33 @@ function editarInforme(informeId) {
   desplazarA($("tarjeta-formulario-informe"));
   $("informe-nombre").focus();
 }
+/* Modo presentación e imprimir (0.10.49): presentación quita los
+   controles de edición y de gestión; imprimir o guardar foto usa
+   la hoja de impresión, solo con las tarjetas y su procedencia. */
+$("modo-presentacion-informes").addEventListener("click", () => {
+  const seccion = $("etapa-informes");
+  const activar = !seccion.classList.contains("presentacion");
+  seccion.classList.toggle("presentacion", activar);
+  const boton = $("modo-presentacion-informes");
+  boton.setAttribute("aria-pressed", String(activar));
+  boton.textContent = activar ? "Salir de presentación" : "Modo presentación";
+  anunciar(activar
+    ? "Modo presentación: tarjetas limpias, sin controles de edición."
+    : "Presentación cerrada: vuelven los controles.");
+});
+$("imprimir-informes").addEventListener("click", () => window.print());
 $("ir-anadir-informe").addEventListener("click", () => {
   if (estado.informeEditando) reiniciarFormularioInforme();
+  $("tarjeta-formulario-informe").hidden = false;
   desplazarA($("tarjeta-formulario-informe"));
   $("informe-nombre").focus();
 });
 $("cancelar-edicion-informe").addEventListener("click", () => {
+  const editando = estado.informeEditando;
   reiniciarFormularioInforme();
-  mensaje("mensaje-formulario-informe", "Edición cancelada.", "exito");
+  $("tarjeta-formulario-informe").hidden = true;
+  mensaje("mensaje-informes",
+    editando ? "Edición cancelada." : "Formulario cerrado sin añadir nada.", "exito");
 });
 $("informe-salida").addEventListener("change", () => pintarCamposInforme([], ""));
 $("informe-medida").addEventListener("change", () => pintarCamposInforme());
@@ -13314,8 +13558,9 @@ $("formulario-informe").addEventListener("submit", async (evento) => {
         tipo,
       });
     reiniciarFormularioInforme();
+    $("tarjeta-formulario-informe").hidden = true;
     await cargarInformes();
-    mensaje("mensaje-formulario-informe",
+    mensaje("mensaje-informes",
       editando ? "Informe editado correctamente." : "Informe añadido correctamente.",
       "exito");
   } catch (error) { mensaje("mensaje-formulario-informe", error.message, "fallo"); }

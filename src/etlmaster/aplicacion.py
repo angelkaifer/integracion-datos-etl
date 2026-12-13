@@ -521,6 +521,91 @@ def _estado_datos(
     }
 
 
+_MESES_ES = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def _nombre_comprensible(nombre: str) -> str:
+    """Nombre de salida o pieza en llano para enseñar (0.10.49).
+
+    «ventas_limpias» se enseña «ventas limpias»: la procedencia de una
+    tarjeta o de un PDF no lleva nombres técnicos con guiones bajos.
+    Solo es presentación; el nombre guardado no cambia.
+
+    Args:
+        nombre: nombre guardado de la salida o de la pieza.
+
+    Returns:
+        El mismo nombre con guiones bajos como espacios.
+    """
+    limpio = " ".join(str(nombre or "").replace("_", " ").split())
+    return limpio or str(nombre or "")
+
+
+def _resumen_textual_pares(pares: list[tuple[str, Any]]) -> str:
+    """Resumen en palabras de un gráfico, con sus cifras exactas.
+
+    «Online 38 · Tienda 31»: las mismas cifras de la tabla exacta, en
+    una frase que se puede leer, copiar o escuchar. Si hay muchos
+    grupos se enseñan los doce primeros y cuántos quedan en la tabla,
+    para que el resumen nunca parezca el total.
+
+    Args:
+        pares: lista de (etiqueta, valor) en el orden del gráfico.
+
+    Returns:
+        Frase con etiqueta y valor por grupo, o cadena vacía.
+    """
+    if not pares:
+        return ""
+    visibles = pares[:12]
+    partes = [
+        f"{etiqueta} "
+        + (
+            "— (sin valor)"
+            if valor is None
+            else banco_mod.formatear_numero_es(valor)
+            if isinstance(valor, int | float) and not isinstance(valor, bool)
+            else str(valor)
+        )
+        for etiqueta, valor in visibles
+    ]
+    if len(pares) > len(visibles):
+        partes.append(f"y {len(pares) - len(visibles)} grupos más en la tabla exacta")
+    return " · ".join(partes)
+
+
+def _variacion_texto(actual: float, anterior: float) -> str:
+    """Variación frente a la cifra anterior, concretando el porcentaje.
+
+    Args:
+        actual: cifra de ahora.
+        anterior: cifra comparable del mes anterior.
+
+    Returns:
+        «+6 %» / «−3,5 %», o la explicación llana si partía de cero
+        (sin porcentaje inventado).
+    """
+    if anterior == 0:
+        return "sin porcentaje, porque partía de cero"
+    porcentaje = (actual - anterior) / abs(anterior) * 100
+    signo = "+" if porcentaje > 0 else "−" if porcentaje < 0 else ""
+    texto = banco_mod.formatear_numero_es(round(abs(porcentaje), 1))
+    return f"{signo}{texto} %"
+
+
 def _alcance_completa() -> dict:
     """Alcance de una ejecución completa, en la forma del contrato.
 
@@ -7542,8 +7627,30 @@ class Servicio:
                 "tabla entera."
             )
         estado_datos = calculo["estado_datos"]
+        # Escaparate (0.10.49): procedencia en llano con proyecto,
+        # resumen textual del gráfico con las cifras de la tabla
+        # exacta y comparación con el mes anterior solo si hay copia
+        # fija real de ese mes.
+        proyecto = self.repo.obtener_proyecto(proyecto_id)
+        nombre_proyecto = proyecto.nombre if proyecto else ""
+        grafico_banco = calculo["grafico_banco"] or {}
+        pares = [
+            (str(punto.get("x")), punto.get("y")) for punto in grafico_banco.get("puntos") or []
+        ]
+        resumen_texto = _resumen_textual_pares(pares) if pares else ""
+        comparacion = None
+        if pares and grafico_banco.get("tipo") in ("barras", "linea"):
+            comparacion = self._comparacion_mes_anterior(
+                informe.id,
+                pares_actuales=pares,
+                columnas_etiqueta=[str(grafico_banco.get("columna_x") or "")],
+                columna_valor=str(grafico_banco.get("columna_y") or "") or None,
+                cifra=f"«{_nombre_comprensible(str(grafico_banco.get('columna_y') or ''))}»",
+            )
         return {
             "estado_datos": estado_datos,
+            "resumen_texto": resumen_texto,
+            "comparacion_mes_anterior": comparacion,
             "roto": estado_datos["codigo"] in ("sin_origen", "sin_configurar")
             or (estado_datos["codigo"] == "error" and not calculo["sin_contraste_r"]),
             "ejecutado_en": estado_datos.get("ejecutado_en"),
@@ -7559,9 +7666,9 @@ class Servicio:
             "pieza_titulo": procedencia["pieza_titulo"],
             "procedencia": procedencia,
             "procedencia_texto": (
-                f"Viene de la pieza «{procedencia['pieza_nombre']}» "
+                f"Viene de la pieza «{_nombre_comprensible(procedencia['pieza_nombre'])}» "
                 f"({procedencia['pieza_titulo']}) del banco de "
-                "construcción en Salida."
+                f"construcción en Salida, en tu proyecto «{nombre_proyecto}»."
             ),
             "clase_dashboard": calculo["clase"],
             "antiguo": calculo["antiguo"],
@@ -7672,8 +7779,81 @@ class Servicio:
             filas_error = 0
             grafico = None
             estado_datos = _estado_datos("error")
+        # Escaparate (0.10.49): resumen textual con las cifras exactas
+        # del gráfico (o de la tabla si no hay gráfico), procedencia
+        # en llano con proyecto y comparación con el mes anterior
+        # solo contra la copia fija real de ese mes.
+        proyecto = self.repo.obtener_proyecto(proyecto_id)
+        nombre_proyecto = proyecto.nombre if proyecto else ""
+        nombre_salida = self._nombre_visible_salida(proyecto_id, salida) if salida else ""
+        pares: list[tuple[str, Any]] = []
+        if grafico:
+            pares = [
+                (str(dato.get("etiqueta")), dato.get("valor"))
+                for dato in grafico.get("datos") or []
+            ]
+        elif tabla_dict["columnas"] and len(tabla_dict["columnas"]) >= 2:
+            columna_etiqueta = tabla_dict["columnas"][0]["nombre"]
+            columna_valor_tabla = tabla_dict["columnas"][1]["nombre"]
+            pares = [
+                (str(fila.get(columna_etiqueta)), fila.get(columna_valor_tabla))
+                for fila in tabla_dict["filas"]
+                if isinstance(fila.get(columna_valor_tabla), int | float)
+                and not isinstance(fila.get(columna_valor_tabla), bool)
+            ]
+        resumen_texto = _resumen_textual_pares(pares)
+        medida_nombre = NOMBRES_MEDIDA.get(
+            informe.medida, NOMBRES_MEDIDA_EXTRA.get(informe.medida, informe.medida)
+        )
+        if informe.tipo == "estadistica":
+            cifra = f"el resumen de «{informe.campo_medida}»"
+        elif informe.tipo == "r":
+            cifra = f"la mediana de «{informe.campo_medida}»"
+        elif total is not None and informe.medida in ("contar", "sumar"):
+            cifra = (
+                "las filas contadas"
+                if informe.medida == "contar"
+                else f"el total de «{informe.campo_medida}»"
+            )
+        else:
+            cifra = f"{medida_nombre.lower()} de «{informe.campo_medida}»"
+        comparacion = None
+        if pares or total is not None:
+            columna_valor = (
+                grafico.get("columna")
+                if grafico
+                else (tabla_dict["columnas"][-1]["nombre"] if tabla_dict["columnas"] else None)
+            )
+            # El total solo es la suma de los grupos al contar o sumar;
+            # en media, mediana o porcentaje el total general se
+            # recalcula sobre todas las filas y sumando los grupos de
+            # la copia daría otra cifra: ahí se compara grupo a grupo.
+            comparacion = self._comparacion_mes_anterior(
+                informe.id,
+                pares_actuales=pares,
+                columnas_etiqueta=(
+                    [tabla_dict["columnas"][0]["nombre"]]
+                    if informe.tipo == "estadistica" and tabla_dict["columnas"]
+                    else list(informe.agrupar)
+                ),
+                columna_valor=columna_valor,
+                cifra=cifra,
+                total_actual=(
+                    float(total)
+                    if total is not None and informe.medida in ("contar", "sumar")
+                    else None
+                ),
+            )
         return {
             "estado_datos": estado_datos,
+            "resumen_texto": resumen_texto,
+            "comparacion_mes_anterior": comparacion,
+            "procedencia_texto": (
+                f"Viene de tu salida «{_nombre_comprensible(nombre_salida)}» "
+                f"del proyecto «{nombre_proyecto}»."
+                if nombre_salida
+                else f"Del proyecto «{nombre_proyecto}»."
+            ),
             "roto": estado_datos["codigo"] == "informe_roto",
             "ejecutado_en": estado_datos.get("ejecutado_en"),
             "id": informe.id,
@@ -8195,10 +8375,14 @@ class Servicio:
                     if ejecutado_en
                     else "sin fecha de ejecución"
                 )
+                proyecto_pdf = self.repo.obtener_proyecto(proyecto_id)
                 origen = [
-                    f"Origen de estas cifras: pieza «{procedencia['pieza_nombre']}» "
+                    "Origen de estas cifras: pieza "
+                    f"«{_nombre_comprensible(procedencia['pieza_nombre'])}» "
                     f"({procedencia['pieza_titulo']}) del banco de "
-                    f"construcción en Salida, datos del {fecha_datos}.",
+                    "construcción en Salida, en tu proyecto "
+                    f"«{proyecto_pdf.nombre if proyecto_pdf else ''}», "
+                    f"datos del {fecha_datos}.",
                     "Fecha de esta copia fija de hoy: "
                     + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
                     + ". La tarjeta en la aplicación sigue siendo dinámica.",
@@ -8317,8 +8501,11 @@ class Servicio:
                     if ejecutado_en
                     else "sin fecha de ejecución"
                 )
+                proyecto_pdf = self.repo.obtener_proyecto(proyecto_id)
                 origen = [
-                    f"Origen de estas cifras: salida «{nombre_visible}», "
+                    "Origen de estas cifras: tu salida "
+                    f"«{_nombre_comprensible(nombre_visible)}» del proyecto "
+                    f"«{proyecto_pdf.nombre if proyecto_pdf else ''}», "
                     f"ejecución del {fecha_datos}.",
                     "Fecha de esta copia fija de hoy: "
                     + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
@@ -9500,6 +9687,176 @@ class Servicio:
             "tarjeta": self._detalle_tarjeta_pieza(proyecto_id, tarjeta, evaluacion),
         }
 
+    def _comparacion_mes_anterior(
+        self,
+        informe_id: str,
+        *,
+        pares_actuales: list[tuple[str, Any]],
+        columnas_etiqueta: list[str],
+        columna_valor: str | None,
+        cifra: str,
+        total_actual: float | None = None,
+    ) -> dict | None:
+        """Comparación con el mes anterior solo con dato real comparable.
+
+        La única fuente es la copia fija de hoy que la persona ya
+        guardó de este mismo informe en el mes natural anterior
+        (Europe/Madrid). Sin esa copia no hay comparación ni
+        porcentaje: no se inventa un «+6 %». Si la copia existe pero
+        sus columnas ya no coinciden, se dice que no es comparable en
+        vez de comparar otra cosa. La frase concreta de qué cifra es
+        la variación.
+
+        Args:
+            informe_id: id del informe o tarjeta.
+            pares_actuales: (etiqueta, valor) de ahora, como el gráfico.
+            columnas_etiqueta: columnas de la copia que forman la
+                etiqueta de cada grupo.
+            columna_valor: columna de la cifra en la copia.
+            cifra: qué cifra se compara, en llano («la media de
+                «importe»», «el total de «importe»»).
+            total_actual: total de ahora si la medida lo tiene; se
+                compara el total, no grupo a grupo.
+
+        Returns:
+            Dict {comparable, texto, fecha_copia, mes_texto} o ``None``
+            si no hay copia fija del mes anterior.
+        """
+        ahora = self._ahora().astimezone(ZoneInfo("Europe/Madrid"))
+        anio_ant = ahora.year - 1 if ahora.month == 1 else ahora.year
+        mes_ant = 12 if ahora.month == 1 else ahora.month - 1
+        candidatas = [
+            (copia, datos)
+            for copia, datos in self.repo.listar_copias_con_datos(informe_id)
+            if copia.fecha.astimezone(ZoneInfo("Europe/Madrid")).year == anio_ant
+            and copia.fecha.astimezone(ZoneInfo("Europe/Madrid")).month == mes_ant
+        ]
+        if not candidatas:
+            return None
+        copia, datos = candidatas[-1]
+        fecha_copia = copia.fecha.astimezone(ZoneInfo("Europe/Madrid"))
+        mes_texto = f"{_MESES_ES[mes_ant - 1]} de {anio_ant}"
+        base = {
+            "fecha_copia": copia.fecha.isoformat(),
+            "mes_texto": mes_texto,
+        }
+        no_comparable = {
+            **base,
+            "comparable": False,
+            "texto": (
+                f"Hay una copia fija de {mes_texto} "
+                f"({fecha_copia.strftime('%d/%m/%Y')}), pero no se puede "
+                "comparar con lo de ahora porque cambiaron las columnas "
+                "del informe. No se inventa ninguna variación."
+            ),
+        }
+        if not datos or not columna_valor:
+            return no_comparable
+        if total_actual is not None:
+            valores = [fila.get(columna_valor) for fila in datos]
+            if not valores or any(
+                isinstance(v, bool) or not isinstance(v, int | float) for v in valores
+            ):
+                return no_comparable
+            anterior = float(sum(valores))
+            actual = float(total_actual)
+            return {
+                **base,
+                "comparable": True,
+                "actual": actual,
+                "anterior": anterior,
+                "variacion": _variacion_texto(actual, anterior),
+                "texto": (
+                    f"Frente a {mes_texto} (copia fija del "
+                    f"{fecha_copia.strftime('%d/%m/%Y')}): {cifra} pasa de "
+                    f"{banco_mod.formatear_numero_es(anterior)} a "
+                    f"{banco_mod.formatear_numero_es(actual)} "
+                    f"({_variacion_texto(actual, anterior)})."
+                ),
+            }
+        anteriores: dict[str, float] = {}
+        for fila in datos:
+            if any(columna not in fila for columna in columnas_etiqueta):
+                return no_comparable
+            valor = fila.get(columna_valor)
+            if isinstance(valor, bool) or not isinstance(valor, int | float):
+                continue
+            etiqueta = " · ".join(
+                "sin valor"
+                if fila.get(columna) is None or str(fila.get(columna)).strip() == ""
+                else str(fila.get(columna))
+                for columna in columnas_etiqueta
+            )
+            anteriores[etiqueta] = float(valor)
+        frases = []
+        for etiqueta, valor in pares_actuales:
+            if (
+                etiqueta in anteriores
+                and isinstance(valor, int | float)
+                and not isinstance(valor, bool)
+            ):
+                anterior = anteriores[etiqueta]
+                frases.append(
+                    f"{cifra} de {etiqueta} pasa de "
+                    f"{banco_mod.formatear_numero_es(anterior)} a "
+                    f"{banco_mod.formatear_numero_es(float(valor))} "
+                    f"({_variacion_texto(float(valor), anterior)})"
+                )
+        if not frases:
+            return no_comparable
+        return {
+            **base,
+            "comparable": True,
+            "texto": (
+                f"Frente a {mes_texto} (copia fija del "
+                f"{fecha_copia.strftime('%d/%m/%Y')}): " + "; ".join(frases) + "."
+            ),
+        }
+
+    def _mes_siguiente_texto(self) -> str:
+        """Nombre del mes siguiente en Europe/Madrid, para el cierre.
+
+        Returns:
+            Mes en llano («enero») del mes que viene.
+        """
+        ahora = self._ahora().astimezone(ZoneInfo("Europe/Madrid"))
+        return _MESES_ES[ahora.month % 12]
+
+    def guardar_cierre(self, proyecto_id: str) -> dict:
+        """Guarda el cierre de Informes con registro real (0.10.49).
+
+        «Guardar y cerrar» no promete un aviso mensual (no hay
+        mecanismo de aviso): deja el cierre registrado en la actividad
+        del proyecto con su hora, y el proyecto ya está guardado en
+        este equipo como siempre. Cerrar la aplicación después es
+        cosa de la persona; nada se mueve de pestaña.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict {guardado_en, hora_texto, mes_siguiente, mensaje}.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        self._proyecto_o_error(proyecto_id)
+        ahora = self._ahora()
+        mes_siguiente = self._mes_siguiente_texto()
+        self.repo.registrar_actividad(
+            proyecto_id,
+            "Cierre guardado desde Informes: el trabajo queda listo "
+            f"para repetir con el archivo de {mes_siguiente}.",
+            ahora,
+        )
+        hora = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%H:%M")
+        return {
+            "guardado_en": ahora.isoformat(),
+            "hora_texto": hora,
+            "mes_siguiente": mes_siguiente,
+            "mensaje": (f"Guardado en tu equipo a las {hora} · puedes cerrar y seguir mañana."),
+        }
+
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: elementos por defecto e informes dinámicos.
 
@@ -9597,16 +9954,54 @@ class Servicio:
             if any(informe.tipo == "pieza" for informe in informes)
             else None
         )
+        detalles = [
+            self._detalle_informe(
+                proyecto_id,
+                informe,
+                {"evaluacion_banco": evaluacion_banco},
+            )
+            for informe in informes
+        ]
+        # Cierre con logro (0.10.49), cifras reales del proyecto: filas
+        # de las salidas al día (las de un resultado anterior con
+        # cambios sin ejecutar no cuentan como de hoy), informes
+        # listos para enseñar (al día, o comparar sin R con sus
+        # descriptivas) y si una pieza o informe espera a R. Sin
+        # confeti ni aviso mensual prometido: no hay mecanismo de
+        # aviso y el cierre lo declara en la interfaz.
+        filas_preparadas = sum(
+            salida["num_filas"]
+            for salida in salidas
+            if salida["estado_datos"]["codigo"] == "actual"
+        )
+        informes_listos = sum(
+            1
+            for detalle_informe in detalles
+            if detalle_informe["estado_datos"]["codigo"] == "actual"
+            or detalle_informe.get("sin_contraste_r")
+        )
+        pieza_r_en_espera = any(
+            detalle_informe.get("sin_contraste_r")
+            or (
+                detalle_informe["tipo"] == "r"
+                and detalle_informe["estado_datos"]["codigo"]
+                in ("sin_ejecutar", "error", "error_calculo")
+                and any("R" in aviso for aviso in detalle_informe.get("avisos") or [])
+            )
+            for detalle_informe in detalles
+        )
         return {
+            "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
+            "cierre": {
+                "filas_preparadas": filas_preparadas,
+                "informes_listos": informes_listos,
+                "informes_total": len(detalles),
+                "pieza_r_en_espera": pieza_r_en_espera,
+                "mes_siguiente": self._mes_siguiente_texto(),
+                "aviso_mensual_disponible": False,
+            },
             "elementos": elementos,
-            "informes": [
-                self._detalle_informe(
-                    proyecto_id,
-                    informe,
-                    {"evaluacion_banco": evaluacion_banco},
-                )
-                for informe in informes
-            ],
+            "informes": detalles,
             "ejecucion": self.estado_ejecucion(proyecto_id),
             "salidas": [
                 {"id": salida["id"], "nombre": salida["nombre"], "esquema": salida["esquema"]}

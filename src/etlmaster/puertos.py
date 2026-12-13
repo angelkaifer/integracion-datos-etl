@@ -269,6 +269,17 @@ class Repositorio(Protocol):
         """
         ...
 
+    def listar_copias_con_datos(self, informe_id: str) -> list[tuple[CopiaInforme, list[dict]]]:
+        """Lista las copias de un informe con sus filas congeladas.
+
+        Args:
+            informe_id: identificador del informe.
+
+        Returns:
+            Lista de (copia, filas congeladas) en orden de exportación.
+        """
+        ...
+
     def listar_copias_conservadas(self, proyecto_id: str) -> list[CopiaInforme]:
         """Lista copias conservadas tras eliminar su informe.
 
@@ -341,9 +352,7 @@ class Repositorio(Protocol):
         """Sustituye atómicamente el grafo del banco, en sitio si continúa."""
         ...
 
-    def cargar_banco(
-        self, proyecto_id: str
-    ) -> tuple[list[PiezaBanco], list[CableBanco]]:
+    def cargar_banco(self, proyecto_id: str) -> tuple[list[PiezaBanco], list[CableBanco]]:
         """Piezas y cables del banco de un proyecto."""
         ...
 

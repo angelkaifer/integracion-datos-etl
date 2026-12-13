@@ -127,6 +127,10 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Ir a Informes» en la sección Informes de Salida (0.10.40):
         # botón opcional, solo navega si la persona lo pulsa.
         'mostrarEtapa("informes"));',
+        # «Repetir con el archivo de {mes siguiente}» del cierre de
+        # Informes (0.10.49): botón explícito que va a Llegada a
+        # recargar; «Guardar y cerrar» no mueve de pestaña.
+        'mostrarEtapa("llegada");',
         # «Ver la pieza en el banco» en la tarjeta (0.10.43): vuelta
         # pedida por la persona, con la pieza seleccionada.
         'mostrarEtapa("salida");',

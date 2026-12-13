@@ -133,7 +133,24 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.48)
+## Estado (0.10.49)
+
+Pantalla 5 · Informes/dashboard como escaparate y cierre (0.10.49):
+«Listo para enseñar» con tarjetas limpias, chip «Añadido por ti»,
+fecha y procedencia en llano y lo desactualizado etiquetado con su
+fecha, nunca como actual; la edición (título, editar, quitar y demás
+formatos) aparece solo tras «Editar» en cada tarjeta. Cada gráfico
+lleva su resumen textual junto a la tabla exacta, con valores y
+paleta distinguible por trama y etiqueta; comparar con el mes
+anterior solo contra la copia fija real de ese mes, concretando la
+cifra, sin porcentajes inventados. Modo presentación sin controles
+de edición, «Imprimir o guardar foto» y «Descargar para enseñar
+(PDF)» con título, fecha y procedencia; la copia fija de hoy queda
+como estaba. Cierre con logro y un solo siguiente paso («Ya está.
+Hoy: … filas preparadas y … informe listo para enseñar», «Repetir
+con el archivo de {mes siguiente}» y «Guardar y cerrar» con guardado
+registrado; «Casi está» si una pieza espera a R), sin confeti ni
+aviso mensual prometido: no hay mecanismo de aviso y se declara.
 
 Pantalla 1 · Proyectos como entrada (0.10.45): «¿Qué quieres resolver
 hoy?» con la promesa de una frase y la confianza visible («Tus datos no

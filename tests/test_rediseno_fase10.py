@@ -276,7 +276,8 @@ def test_accesibilidad_fase10(cliente):
     assert "Ver datos de la fuente «" in html
     assert "Editar el informe «" in html
     # Tabla de informe enfocable y gráfico con título fuera del role=img.
-    assert 'aria-label="Tabla del informe «' in html
+    # 0.10.49: la tabla se nombra exacta junto al resumen textual.
+    assert 'aria-label="Tabla exacta del informe «' in html
     assert '<th scope="col">' in html
     # Cinta de pasos repartida en estrecho, sin scroll horizontal.
     assert "@media (max-width:860px)" in html

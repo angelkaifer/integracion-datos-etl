@@ -1597,6 +1597,45 @@ class RepositorioSql:
             ).all()
         return [_copia_de_fila(fila) for fila in filas]
 
+    def listar_copias_con_datos(self, informe_id: str) -> list[tuple[CopiaInforme, list[dict]]]:
+        """Lista las copias de un informe con sus filas congeladas.
+
+        Es la fuente real para comparar con el mes anterior en la
+        tarjeta (0.10.49): solo se compara contra una copia fija ya
+        guardada, nunca contra una cifra inventada.
+
+        Args:
+            informe_id: id del informe.
+
+        Returns:
+            Lista de (copia, filas congeladas) en orden de exportación.
+        """
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(
+                    tabla_copias_informe.c.id,
+                    tabla_copias_informe.c.informe_id,
+                    tabla_copias_informe.c.proyecto_id,
+                    tabla_copias_informe.c.informe_nombre,
+                    tabla_copias_informe.c.fecha,
+                    tabla_copias_informe.c.destino,
+                    tabla_copias_informe.c.formato,
+                    tabla_copias_informe.c.datos_json,
+                )
+                .where(tabla_copias_informe.c.informe_id == informe_id)
+                .order_by(tabla_copias_informe.c.orden)
+            ).all()
+        resultado: list[tuple[CopiaInforme, list[dict]]] = []
+        for fila in filas:
+            try:
+                datos = json.loads(fila.datos_json or "[]")
+            except (TypeError, ValueError):
+                datos = []
+            if not isinstance(datos, list):
+                datos = []
+            resultado.append((_copia_de_fila(fila), [d for d in datos if isinstance(d, dict)]))
+        return resultado
+
     def listar_copias_conservadas(self, proyecto_id: str) -> list[CopiaInforme]:
         """Lista copias cuyo informe ya se eliminó, en orden de exportación.
 
