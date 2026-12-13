@@ -349,7 +349,43 @@ section.etapa.visible{display:block}
 .tarjeta-titulo-pieza{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.4rem 0}
 .tarjeta-titulo-pieza .campo{margin:0;flex:0 1 420px}
 .tarjeta-titulo-pieza input{width:100%}
-@media (max-width:1180px){.banco-zona{grid-template-columns:170px minmax(0,1fr)}
+/* Salida + banco en modo enfoque (0.10.48): densidad cómoda, paleta
+   que se recoge tras elegir pieza, panel de datos plegable, lista de
+   pasos alternativa y R en espera en ámbar (rojo solo si impide seguir). */
+.pastilla-etapa{display:inline-block;background:var(--azul-noche,#0f2233);
+  color:#fff;border-radius:999px;padding:.35rem .9rem;font-weight:700;margin:.2rem 0}
+.banco-zona.enfoque{gap:1.25rem}
+.banco-zona.enfoque .banco-pieza-paleta{min-height:44px;padding:.75rem .85rem}
+.banco-zona.enfoque .banco-pieza{width:225px;min-height:104px;padding:.85rem 1rem}
+.banco-zona.enfoque .banco-panel,.banco-zona.enfoque .banco-paleta{padding:1.1rem}
+.banco-zona.paleta-recogida{grid-template-columns:64px minmax(0,1fr) 340px}
+.banco-zona.panel-plegado{grid-template-columns:190px minmax(0,1fr) 64px}
+.banco-zona.paleta-recogida.panel-plegado{grid-template-columns:64px minmax(0,1fr) 64px}
+.banco-paleta .paleta-cuerpo[hidden],.banco-panel .panel-cuerpo[hidden]{display:none}
+.banco-plegar{min-width:44px;min-height:44px}
+.banco-pieza.estado-en_espera_r{border-color:var(--aviso-borde)}
+.banco-estado.estado-en_espera_r{background:var(--aviso-fondo);color:var(--aviso-texto);
+  border:1px solid var(--aviso-borde)}
+.banco-espera-r{display:block;margin-top:.5rem;background:var(--aviso-fondo);
+  color:var(--aviso-texto);border:1px solid var(--aviso-borde);
+  border-radius:var(--radio-control);padding:.55rem .7rem}
+.banco-espera-r p{margin:.1rem 0 .45rem}
+.banco-espera-r .fila-botones{margin-top:.35rem}
+.banco-cuentas-pieza{display:block;font-size:.85rem;font-weight:600;
+  color:var(--titulo);margin-top:.3rem}
+.banco-estado-explicado{font-size:.92rem;color:var(--tinta-suave)}
+.error-campo{display:block;color:var(--error);font-weight:600;margin-top:.3rem}
+.campo [aria-invalid="true"]{border-color:var(--error);outline:2px solid var(--error-fondo)}
+.exito-exportar{border:1px solid var(--ok);background:var(--ok-fondo);
+  color:var(--ok);border-radius:var(--radio);padding:.9rem 1rem;margin:.8rem 0}
+.exito-exportar p{margin:.15rem 0}
+.lista-pasos-banco{margin:.6rem 0;padding:1rem;border:1px solid var(--linea);
+  border-radius:var(--radio);background:var(--superficie)}
+.lista-pasos-banco ol{list-style:none;margin:0;padding:0;display:grid;gap:.6rem}
+@media (max-width:1180px){.banco-zona,.banco-zona.paleta-recogida,
+  .banco-zona.panel-plegado,.banco-zona.paleta-recogida.panel-plegado{
+  grid-template-columns:170px minmax(0,1fr)}
+  .banco-zona.paleta-recogida{grid-template-columns:64px minmax(0,1fr)}
   .banco-panel{grid-column:1/-1}}
 @media (max-width:680px){.banco-zona{grid-template-columns:minmax(0,1fr)}
   .banco-envoltura{height:min(480px,62vh)}}
@@ -1773,31 +1809,73 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <div class="titulo-con-ayuda"><h1>4 · Salida de datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver esta salida», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas, y después quedan tus informes resumidos. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <p class="pastilla-etapa">4 · Salida de datos + banco de construcción</p>
+    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo, con las columnas y tipos que quedaron guardados. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver esta salida», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas, en modo enfoque con lista de pasos alternativa y letra A−/A+, y después quedan tus informes resumidos. Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver esta salida» lo abre en grande." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <p class="suave">Guárdalos donde quieras o construye informes,
+      gráficos y resultados justo debajo.</p>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
+    <div class="exito-exportar" id="exito-exportar" hidden role="status">
+      <p><strong id="exito-exportar-que"></strong></p>
+      <p id="exito-exportar-donde"></p>
+      <p class="suave">Siguiente paso, si quieres:</p>
+      <div class="fila-botones">
+        <button type="button" class="boton" id="exito-dejar-listo">Dejarlo listo para el mes que viene</button>
+        <button type="button" class="boton secundario" id="exito-repetir">Repetir con archivo nuevo</button>
+        <button type="button" class="boton secundario" id="exito-cerrar">Cerrar</button>
+      </div>
+      <p class="suave" id="exito-exportar-nota"></p>
+    </div>
     <div id="lista-salidas"></div>
     <!-- banco de construcción de resultados (0.10.42, propuesta A
          aprobada por Angel): lienzo de piezas justo debajo de las
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p inventado, y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
-        datos que pasan entre paso y paso. Tú mandas.</p>
+        datos que pasan entre paso y paso. Tú mandas. Modo enfoque:
+        paleta que se recoge tras elegir, panel plegable y lista de pasos.</p>
+      <div class="banco-barra" role="group" aria-label="Modo enfoque del banco">
+        <button type="button" class="boton secundario" id="banco-modo-enfoque"
+          aria-pressed="true">Modo enfoque</button>
+        <button type="button" class="boton secundario" id="banco-ver-lista"
+          aria-pressed="false" aria-controls="lista-pasos-banco banco-zona">Ver piezas como lista</button>
+        <span class="grupo-letra" role="group" aria-label="Tamaño de letra de la interfaz">
+          <span class="etiqueta-letra" aria-hidden="true">Letra</span>
+          <button type="button" data-letra-menos aria-label="Letra más pequeña">A−</button>
+          <button type="button" data-letra-mas aria-label="Letra más grande">A+</button>
+        </span>
+      </div>
+      <section class="lista-pasos-banco" id="lista-pasos-banco" hidden
+        aria-labelledby="titulo-lista-banco">
+        <h3 id="titulo-lista-banco">Tus piezas, en orden</h3>
+        <p class="suave">La misma construcción sin lienzo: selecciona,
+          edita, ejecuta hasta una pieza y conecta con teclado
+          («Conectar desde aquí» y luego «Conectar aquí»; Escape cancela).</p>
+        <p class="solo-lector" id="anuncio-lista-banco" role="status"></p>
+        <ol id="filas-lista-banco"></ol>
+        <p class="suave" id="lista-banco-vacia" hidden>Todavía no hay piezas:
+          añade «Elegir tabla» desde la paleta.</p>
+      </section>
       <div class="mensaje" id="mensaje-banco" role="status"></div>
       <div id="banco-sin-salidas" hidden>
         <p><strong>Primero hacen falta salidas.</strong> Termina un flujo en
           un nodo <strong>Salida</strong> en «3 · Trabajo», ejecútalo y aquí
           construirás tu resultado paso a paso desde esas tablas limpias.</p>
       </div>
-      <div class="banco-zona" id="banco-zona">
+      <div class="banco-zona enfoque" id="banco-zona">
         <div class="banco-paleta" aria-label="Paleta de piezas">
+          <button type="button" class="boton secundario banco-plegar"
+            id="banco-plegar-paleta" aria-expanded="true"
+            aria-controls="banco-paleta-cuerpo">Recoger paleta</button>
+          <div class="paleta-cuerpo" id="banco-paleta-cuerpo">
           <h3>Piezas</h3>
           <div id="banco-paleta-piezas"></div>
           <h3>Tus conjuntos de pasos (componentes)</h3>
           <div id="banco-paleta-componentes">
             <p class="suave">Todavía ninguno. Guarda un trozo con nombre y
               aparecerá aquí para reutilizarlo.</p>
+          </div>
           </div>
         </div>
         <div>
@@ -1830,6 +1908,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div class="banco-panel" aria-label="Datos que pasan aquí">
           <h3>Datos que pasan aquí</h3>
+          <button type="button" class="boton secundario banco-plegar"
+            id="banco-plegar-panel" aria-expanded="true"
+            aria-controls="banco-panel-cuerpo">Plegar datos</button>
+          <div class="panel-cuerpo" id="banco-panel-cuerpo">
           <div id="banco-inspeccion">
             <p class="suave">Clic en cualquier pieza o cable y ves sus datos
               intermedios. Si algo no cuadra, aviso en llano aquí, no al final.</p>
@@ -1860,6 +1942,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <div class="fila-botones">
               <button type="button" class="boton secundario" id="banco-copiar-codigo-r">Copiar código R</button>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -6109,9 +6192,12 @@ function escalaLetraActual() {
 }
 function pintarBotonesLetra() {
   const escala = escalaLetraActual();
-  $("boton-letra-menos").disabled = escala <= ESCALAS_LETRA[0];
-  $("boton-letra-mas").disabled =
-    escala >= ESCALAS_LETRA[ESCALAS_LETRA.length - 1];
+  document.querySelectorAll("#boton-letra-menos,[data-letra-menos]")
+    .forEach((boton) => { boton.disabled = escala <= ESCALAS_LETRA[0]; });
+  document.querySelectorAll("#boton-letra-mas,[data-letra-mas]")
+    .forEach((boton) => {
+      boton.disabled = escala >= ESCALAS_LETRA[ESCALAS_LETRA.length - 1];
+    });
 }
 function cambiarLetra(paso) {
   const indice = ESCALAS_LETRA.indexOf(escalaLetraActual()) + paso;
@@ -6123,11 +6209,14 @@ function cambiarLetra(paso) {
   catch (error) { /* Sin guardar: vale para esta sesión. */ }
   pintarBotonesLetra();
   pintarConexiones();
+  if (typeof pintarCablesBanco === "function" && estado.banco) pintarCablesBanco();
   anunciar(escala === 1 ? "Letra en su tamaño normal."
     : escala < 1 ? "Letra más pequeña." : "Letra más grande.");
 }
-$("boton-letra-menos").addEventListener("click", () => cambiarLetra(-1));
-$("boton-letra-mas").addEventListener("click", () => cambiarLetra(1));
+document.querySelectorAll("#boton-letra-menos,[data-letra-menos]")
+  .forEach((boton) => boton.addEventListener("click", () => cambiarLetra(-1)));
+document.querySelectorAll("#boton-letra-mas,[data-letra-mas]")
+  .forEach((boton) => boton.addEventListener("click", () => cambiarLetra(1)));
 pintarBotonesLetra();
 
 /* Estados en llano (0.10.47): qué significa cada estado y qué pasa si
@@ -10921,14 +11010,37 @@ async function descargarArchivo(url, boton, mensajeId) {
     enlace.click();
     enlace.remove();
     setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
-  } catch (error) { mensaje(mensajeId, error.message, "fallo"); }
+    return nombre;
+  } catch (error) { mensaje(mensajeId, error.message, "fallo"); return null; }
   finally { if (boton) boton.disabled = false; }
 }
-function conectarDescargas(zona, mensajeId) {
+function conectarDescargas(zona, mensajeId, alDescargar) {
   zona.querySelectorAll("[data-descargar-archivo]").forEach((boton) =>
-    boton.addEventListener("click", () =>
-      descargarArchivo(boton.dataset.descargarArchivo, boton, mensajeId)));
+    boton.addEventListener("click", async () => {
+      const nombre = await descargarArchivo(
+        boton.dataset.descargarArchivo, boton, mensajeId);
+      if (nombre && alDescargar) alDescargar(nombre, boton);
+    }));
 }
+/* Momento de éxito sobrio al exportar (0.10.48): qué se generó, dónde
+   está y un siguiente paso sugerido. Sin confeti ni redirección. */
+function mostrarExitoExportar(que, donde) {
+  $("exito-exportar-que").textContent = que;
+  $("exito-exportar-donde").textContent = donde;
+  $("exito-exportar-nota").textContent = "";
+  $("exito-exportar").hidden = false;
+  anunciar(que + " " + donde);
+}
+$("exito-cerrar").addEventListener("click", () => {
+  $("exito-exportar").hidden = true;
+});
+$("exito-dejar-listo").addEventListener("click", () => {
+  $("exito-exportar-nota").textContent =
+    "Queda listo: tu proyecto y tus pasos están guardados en este " +
+    "equipo. El mes que viene, en «1 · Proyectos» → «Tu trabajo de " +
+    "este mes», repites con el archivo nuevo sin rehacerlo.";
+});
+$("exito-repetir").addEventListener("click", () => mostrarEtapa("llegada"));
 
 /* ---------- 4 · Salida ---------- */
 async function cargarSalida() {
@@ -11122,6 +11234,10 @@ estado.bancoZoom = 1;
 estado.bancoInspeccion = null;
 estado.bancoPiezaPendiente = null;  // vuelta desde una tarjeta de Informes
 estado.bancoEnviarPiezaId = null;
+estado.bancoEnfoque = true;
+estado.bancoListaVisible = false;
+estado.bancoConectandoLista = null;
+estado.bancoEsperaOculta = new Set();
 let bancoGuardadoTemporizador = null;
 
 const bancoPieza = (id) => ((estado.banco && estado.banco.piezas) || [])
@@ -11164,7 +11280,10 @@ function pintarBanco() {
     "<strong>" + escapar(pieza.titulo) + "</strong><span>" +
     escapar(pieza.descripcion) + "</span></button>").join("");
   $("banco-paleta-piezas").querySelectorAll("[data-banco-anadir]").forEach((boton) => {
-    boton.addEventListener("click", () => anadirPiezaBanco(boton.dataset.bancoAnadir));
+    boton.addEventListener("click", () => {
+      anadirPiezaBanco(boton.dataset.bancoAnadir);
+      if (estado.bancoEnfoque) recogerPaletaBanco(true);
+    });
     boton.addEventListener("dragstart", (evento) => {
       evento.dataTransfer.setData("text/plain", "banco:" + boton.dataset.bancoAnadir);
       evento.dataTransfer.effectAllowed = "copy";
@@ -11188,6 +11307,7 @@ function pintarBanco() {
         estado.banco = await apiJson(bancoUrl() + "/componentes/" +
           encodeURIComponent(boton.dataset.bancoComponente) + "/insertar", "POST", {});
         pintarBanco();
+        if (estado.bancoEnfoque) recogerPaletaBanco(true);
         mensaje("mensaje-banco", "Tu conjunto de pasos se ha insertado en el lienzo.", "exito");
       } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
     }));
@@ -11201,6 +11321,7 @@ function pintarBanco() {
     }));
   pintarPiezasBanco();
   pintarConfigBanco();
+  pintarListaBanco();
 }
 function rectanguloPiezaBanco(pieza) {
   const elemento = $("banco-piezas").querySelector(
@@ -11245,6 +11366,75 @@ function pintarCablesBanco() {
       inspeccionarBanco({ cable_id: estado.bancoCableSeleccionado });
     }));
 }
+/* Modo enfoque y estados en palabras (0.10.48). */
+const EXPLICACION_ESTADO_BANCO = {
+  al_dia: "Al día: calculado con los datos de ahora.",
+  desactualizada: "Desactualizada: cambió algo desde el cálculo. " +
+    "Ejecútala para ver cifras nuevas; si no, nada se rompe.",
+  sin_configurar: "Sin configurar: termina de elegir sus opciones.",
+  error: "Error: impide seguir en esta pieza; revisa el aviso.",
+  en_espera_r: "En espera: falta R. Sin contraste: falta R; las " +
+    "medias ya están y el resto funciona perfecto sin R.",
+};
+function claseEstadoBanco(pieza) {
+  return pieza.estado && pieza.estado.espera_r
+    ? "en_espera_r" : (pieza.estado || {}).codigo;
+}
+function explicacionEstadoBanco(pieza) {
+  return EXPLICACION_ESTADO_BANCO[claseEstadoBanco(pieza)] ||
+    (pieza.estado || {}).etiqueta || "";
+}
+function cuentasBancoTexto(datos) {
+  if (!datos || datos.filas_entrada === null ||
+      datos.filas_entrada === undefined) return "";
+  let texto = "Entraron " + numeroBanco(datos.filas_entrada) + " filas";
+  if (datos.filas_usadas !== null && datos.filas_usadas !== undefined)
+    texto += " · usadas " + numeroBanco(datos.filas_usadas);
+  if (datos.ausentes !== null && datos.ausentes !== undefined)
+    texto += " · ausentes " + numeroBanco(datos.ausentes);
+  if (datos.filas_salida !== null && datos.filas_salida !== undefined)
+    texto += " · salieron " + numeroBanco(datos.filas_salida);
+  return texto;
+}
+function bloqueEsperaRBanco(pieza) {
+  if (!pieza.estado || !pieza.estado.espera_r ||
+      estado.bancoEsperaOculta.has(pieza.id)) return "";
+  return '<span class="banco-espera-r"><p>Sin contraste: falta R. ' +
+    'Puedes enviarla así, sin valor p inventado.</p>' +
+    '<span class="fila-botones">' +
+    '<button type="button" class="boton secundario" data-banco-instalar-r="' +
+    escapar(pieza.id) + '">Instalar R con ayuda</button>' +
+    '<button type="button" class="boton secundario" data-banco-seguir-sin-r="' +
+    escapar(pieza.id) + '">Seguir sin esta pieza</button></span></span>';
+}
+function conectarEsperaRBanco(zona) {
+  zona.querySelectorAll("[data-banco-instalar-r]").forEach((boton) => {
+    boton.addEventListener("pointerdown", (e) => e.stopPropagation());
+    boton.addEventListener("click", (e) => {
+      e.stopPropagation(); mostrarEtapa("herramientas");
+    });
+  });
+  zona.querySelectorAll("[data-banco-seguir-sin-r]").forEach((boton) => {
+    boton.addEventListener("pointerdown", (e) => e.stopPropagation());
+    boton.addEventListener("click", (e) => {
+      e.stopPropagation();
+      estado.bancoEsperaOculta.add(boton.dataset.bancoSeguirSinR);
+      pintarPiezasBanco(); pintarListaBanco();
+      if (estado.bancoInspeccion) pintarInspeccionBanco(
+        { pieza_id: estado.bancoSeleccionada });
+      mensaje("mensaje-banco",
+        "Sigues sin esta pieza: el resto del banco y el dashboard " +
+        "funcionan perfectos sin R.", "exito");
+    });
+  });
+}
+function recogerPaletaBanco(recoger) {
+  $("banco-zona").classList.toggle("paleta-recogida", recoger);
+  $("banco-paleta-cuerpo").hidden = recoger;
+  $("banco-plegar-paleta").setAttribute("aria-expanded", String(!recoger));
+  $("banco-plegar-paleta").textContent = recoger
+    ? "＋ Añadir pieza" : "Recoger paleta";
+}
 function pintarPiezasBanco() {
   const zona = $("banco-piezas");
   const piezas = (estado.banco && estado.banco.piezas) || [];
@@ -11253,7 +11443,7 @@ function pintarPiezasBanco() {
     "Añade «Elegir tabla» desde la paleta y construye tu resultado " +
     "pieza a pieza: filtrar, agrupar, gráfico, texto…</p></div>") +
     piezas.map((pieza) =>
-      '<div class="banco-pieza estado-' + escapar(pieza.estado.codigo) +
+      '<div class="banco-pieza estado-' + escapar(claseEstadoBanco(pieza)) +
       (estado.bancoSeleccionada === pieza.id ? " seleccionada" : "") +
       '" data-banco-pieza="' + escapar(pieza.id) + '" tabindex="0" role="button" ' +
       'aria-label="Pieza ' + escapar(pieza.nombre) + ", " +
@@ -11261,8 +11451,12 @@ function pintarPiezasBanco() {
       "px;top:" + (Number(pieza.y) || 0) + 'px">' +
       '<span class="nombre">' + escapar(pieza.nombre) + "</span>" +
       '<span class="detalle">' + escapar(pieza.resumen || "") + "</span>" +
-      '<span class="banco-estado estado-' + escapar(pieza.estado.codigo) + '">' +
+      '<span class="banco-estado estado-' + escapar(claseEstadoBanco(pieza)) + '">' +
       escapar(pieza.estado.etiqueta) + "</span>" +
+      (cuentasBancoTexto(pieza)
+        ? '<span class="banco-cuentas-pieza">' +
+          escapar(cuentasBancoTexto(pieza)) + "</span>" : "") +
+      bloqueEsperaRBanco(pieza) +
       (pieza.dashboard && pieza.dashboard.en_dashboard
         ? '<span class="banco-en-dashboard">En el dashboard</span>' : "") +
       (pieza.dashboard && pieza.dashboard.apto
@@ -11281,7 +11475,7 @@ function pintarPiezasBanco() {
   zona.querySelectorAll("[data-banco-pieza]").forEach((elemento) => {
     const piezaId = elemento.dataset.bancoPieza;
     elemento.addEventListener("click", (evento) => {
-      if (evento.target.closest("[data-banco-puerto]")) return;
+      if (evento.target.closest("[data-banco-puerto],[data-banco-instalar-r],[data-banco-seguir-sin-r]")) return;
       if (estado.bancoConectandoDesde && estado.bancoConectandoDesde !== piezaId) {
         conectarBanco(estado.bancoConectandoDesde, piezaId);
         return;
@@ -11311,7 +11505,7 @@ function pintarPiezasBanco() {
       }
     });
     elemento.addEventListener("pointerdown", (evento) => {
-      if (evento.target.closest("[data-banco-enviar]")) return;
+      if (evento.target.closest("[data-banco-enviar],[data-banco-instalar-r],[data-banco-seguir-sin-r]")) return;
       empezarArrastrePiezaBanco(evento, elemento, piezaId);
     });
   });
@@ -11325,6 +11519,7 @@ function pintarPiezasBanco() {
     });
     boton.addEventListener("pointerdown", (evento) => evento.stopPropagation());
   });
+  conectarEsperaRBanco(zona);
   zona.querySelectorAll("[data-banco-puerto]").forEach((boton) => {
     boton.addEventListener("click", (evento) => {
       evento.stopPropagation();
@@ -11354,8 +11549,147 @@ function seleccionarPiezaBanco(piezaId) {
   $("banco-codigo-zona").hidden = true;
   pintarPiezasBanco();
   pintarConfigBanco();
+  pintarListaBanco();
   inspeccionarBanco({ pieza_id: piezaId });
 }
+/* Lista de pasos del banco (0.10.48): alternativa al lienzo con
+   teclado — seleccionar, editar, ejecutar hasta aquí y conectar. */
+function ordenPiezasBanco() {
+  const piezas = (estado.banco && estado.banco.piezas) || [];
+  const cables = (estado.banco && estado.banco.cables) || [];
+  const grado = new Map(piezas.map((pieza) => [pieza.id, 0]));
+  for (const cable of cables)
+    if (grado.has(cable.destino_id)) grado.set(cable.destino_id, grado.get(cable.destino_id) + 1);
+  const cola = piezas.filter((pieza) => grado.get(pieza.id) === 0);
+  const orden = [];
+  while (cola.length) {
+    const pieza = cola.shift(); orden.push(pieza);
+    for (const cable of cables.filter((c) => c.origen_id === pieza.id)) {
+      grado.set(cable.destino_id, grado.get(cable.destino_id) - 1);
+      if (grado.get(cable.destino_id) === 0) {
+        const destino = bancoPieza(cable.destino_id);
+        if (destino) cola.push(destino);
+      }
+    }
+  }
+  for (const pieza of piezas) if (!orden.includes(pieza)) orden.push(pieza);
+  return orden;
+}
+function pintarListaBanco() {
+  const lista = $("lista-pasos-banco");
+  if (!lista) return;
+  lista.hidden = !estado.bancoListaVisible;
+  const piezas = ordenPiezasBanco();
+  $("lista-banco-vacia").hidden = piezas.length > 0;
+  const cables = (estado.banco && estado.banco.cables) || [];
+  const nombreDe = (id) => (bancoPieza(id) || {}).nombre || id;
+  $("filas-lista-banco").innerHTML = piezas.map((pieza, indice) => {
+    const recibe = cables.filter((c) => c.destino_id === pieza.id)
+      .map((c) => nombreDe(c.origen_id));
+    const envia = cables.filter((c) => c.origen_id === pieza.id)
+      .map((c) => nombreDe(c.destino_id));
+    const conectando = estado.bancoConectandoLista;
+    return '<li class="fila-lista-paso" data-lista-banco="' + escapar(pieza.id) + '"' +
+      (estado.bancoSeleccionada === pieza.id ? ' aria-current="true"' : "") + ">" +
+      '<div class="cabecera-lista"><span class="orden-lista">' + (indice + 1) +
+      '.</span><span class="nombre-lista">' + escapar(pieza.nombre) + "</span>" +
+      '<span class="suave">' + escapar(pieza.titulo || pieza.tipo) + "</span>" +
+      '<span class="banco-estado estado-' + escapar(claseEstadoBanco(pieza)) + '">' +
+      escapar(pieza.estado.etiqueta) + "</span></div>" +
+      '<p class="banco-estado-explicado">' + escapar(explicacionEstadoBanco(pieza)) + "</p>" +
+      "<p>Recibe de: " + escapar(recibe.join(", ") || "nada todavía") +
+      " · Envía a: " + escapar(envia.join(", ") || "nada todavía") + "</p>" +
+      (cuentasBancoTexto(pieza)
+        ? '<p class="banco-conteos">' + escapar(cuentasBancoTexto(pieza)) + "</p>" : "") +
+      bloqueEsperaRBanco(pieza) +
+      '<div class="acciones-lista">' +
+      '<button type="button" class="boton secundario" data-lista-banco-ver="' +
+      escapar(pieza.id) + '">Seleccionar y ver datos</button>' +
+      '<button type="button" class="boton secundario" data-lista-banco-editar="' +
+      escapar(pieza.id) + '">Editar pieza</button>' +
+      '<button type="button" class="boton secundario" data-lista-banco-ejecutar="' +
+      escapar(pieza.id) + '">▶ Ejecutar hasta aquí</button>' +
+      (conectando && conectando !== pieza.id
+        ? '<button type="button" class="boton" data-lista-banco-conectar-aqui="' +
+          escapar(pieza.id) + '">Conectar aquí</button>'
+        : '<button type="button" class="boton secundario" data-lista-banco-conectar-desde="' +
+          escapar(pieza.id) + '" aria-pressed="' +
+          String(conectando === pieza.id) + '">Conectar desde aquí</button>') +
+      "</div></li>";
+  }).join("");
+  const zona = $("filas-lista-banco");
+  conectarEsperaRBanco(zona);
+  zona.querySelectorAll("[data-lista-banco-ver]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      seleccionarPiezaBanco(boton.dataset.listaBancoVer);
+      $("banco-plegar-panel").focus();
+    }));
+  zona.querySelectorAll("[data-lista-banco-editar]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      seleccionarPiezaBanco(boton.dataset.listaBancoEditar);
+      const campo = $("banco-config").querySelector("input,select,textarea");
+      if (campo) campo.focus();
+    }));
+  zona.querySelectorAll("[data-lista-banco-ejecutar]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      estado.bancoSeleccionada = boton.dataset.listaBancoEjecutar;
+      await ejecutarBanco(boton.dataset.listaBancoEjecutar);
+      pintarListaBanco();
+    }));
+  zona.querySelectorAll("[data-lista-banco-conectar-desde]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      const id = boton.dataset.listaBancoConectarDesde;
+      estado.bancoConectandoLista =
+        estado.bancoConectandoLista === id ? null : id;
+      pintarListaBanco();
+      $("anuncio-lista-banco").textContent = estado.bancoConectandoLista
+        ? "Conectando desde «" + nombreDe(id) +
+          "»: pulsa «Conectar aquí» en la pieza destino. Escape cancela."
+        : "Conexión cancelada.";
+      const foco = zona.querySelector('[data-lista-banco="' + CSS.escape(id) + '"] button');
+      if (foco) foco.focus();
+    }));
+  zona.querySelectorAll("[data-lista-banco-conectar-aqui]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      const origen = estado.bancoConectandoLista;
+      estado.bancoConectandoLista = null;
+      if (origen) await conectarBanco(origen, boton.dataset.listaBancoConectarAqui);
+      pintarListaBanco();
+    }));
+}
+$("banco-modo-enfoque").addEventListener("click", () => {
+  estado.bancoEnfoque = !estado.bancoEnfoque;
+  $("banco-zona").classList.toggle("enfoque", estado.bancoEnfoque);
+  $("banco-modo-enfoque").setAttribute("aria-pressed", String(estado.bancoEnfoque));
+  if (!estado.bancoEnfoque) recogerPaletaBanco(false);
+  pintarCablesBanco();
+});
+$("banco-ver-lista").addEventListener("click", () => {
+  estado.bancoListaVisible = !estado.bancoListaVisible;
+  $("banco-ver-lista").setAttribute("aria-pressed", String(estado.bancoListaVisible));
+  $("banco-ver-lista").textContent = estado.bancoListaVisible
+    ? "Ver lienzo" : "Ver piezas como lista";
+  pintarListaBanco();
+});
+$("banco-plegar-paleta").addEventListener("click", () => {
+  recogerPaletaBanco($("banco-plegar-paleta").getAttribute("aria-expanded") === "true");
+});
+$("banco-plegar-panel").addEventListener("click", () => {
+  const plegado = $("banco-plegar-panel").getAttribute("aria-expanded") === "true";
+  $("banco-panel-cuerpo").hidden = plegado;
+  $("banco-zona").classList.toggle("panel-plegado", plegado);
+  $("banco-plegar-panel").setAttribute("aria-expanded", String(!plegado));
+  $("banco-plegar-panel").textContent = plegado ? "Desplegar datos" : "Plegar datos";
+  pintarCablesBanco();
+});
+document.addEventListener("keydown", (evento) => {
+  if (evento.key === "Escape" && estado.bancoConectandoLista) {
+    estado.bancoConectandoLista = null;
+    pintarListaBanco();
+    $("anuncio-lista-banco").textContent = "Conexión cancelada.";
+    $("banco-ver-lista").focus();
+  }
+});
 function posicionLibreBanco() {
   const piezas = (estado.banco && estado.banco.piezas) || [];
   return { x: 24 + (piezas.length % 3) * 245, y: 24 + Math.floor(piezas.length / 3) * 150 };
@@ -11588,15 +11922,18 @@ function pintarInspeccionBanco(consulta) {
   const zona = $("banco-inspeccion");
   if (!datos) return;
   let html = "<p><strong>" + escapar(datos.titulo) + '</strong> ' +
-    '<span class="banco-estado estado-' + escapar(datos.estado.codigo) + '">' +
-    escapar(datos.estado.etiqueta) + "</span></p>";
+    '<span class="banco-estado estado-' +
+    escapar(datos.estado.espera_r ? "en_espera_r" : datos.estado.codigo) + '">' +
+    escapar(datos.estado.etiqueta) + "</span></p>" +
+    '<p class="banco-estado-explicado">' +
+    escapar(EXPLICACION_ESTADO_BANCO[datos.estado.espera_r
+      ? "en_espera_r" : datos.estado.codigo] || "") + "</p>";
   if (datos.resumen) html += "<p>" + escapar(datos.resumen) + "</p>";
-  if (datos.filas_entrada !== null && datos.filas_entrada !== undefined) {
-    html += '<p class="banco-conteos">Entraron ' + numeroBanco(datos.filas_entrada) +
-      " filas · usadas " + numeroBanco(datos.filas_usadas) +
-      " · ausentes " + numeroBanco(datos.ausentes) +
-      " · salieron " + numeroBanco(datos.filas_salida) + "</p>";
+  if (cuentasBancoTexto(datos)) {
+    html += '<p class="banco-conteos">' + escapar(cuentasBancoTexto(datos)) + "</p>";
   }
+  const piezaInspeccionada = bancoPieza(datos.pieza_id);
+  if (piezaInspeccionada) html += bloqueEsperaRBanco(piezaInspeccionada);
   html += (datos.avisos || []).map((aviso) =>
     '<div class="aviso-caja">⚠ ' + escapar(aviso) + "</div>").join("");
   if ((datos.supuestos || []).length) {
@@ -11633,6 +11970,7 @@ function pintarInspeccionBanco(consulta) {
     }
   }
   zona.innerHTML = html;
+  conectarEsperaRBanco(zona);
   zona.querySelectorAll("[data-banco-pagina]").forEach((boton) =>
     boton.addEventListener("click", () => {
       const paso = boton.dataset.bancoPagina === "siguiente" ? 50 : -50;
@@ -11651,6 +11989,45 @@ function opcionesColumnasBanco(pieza, clave) {
 function campoBanco(etiqueta, interior, ayuda) {
   return '<div class="campo"><label>' + escapar(etiqueta) + interior + "</label>" +
     (ayuda ? '<p class="ayuda">' + escapar(ayuda) + "</p>" : "") + "</div>";
+}
+function validarCamposBanco(zona, pieza) {
+  /* Error junto al campo, en llano y con qué hacer (0.10.48). */
+  zona.querySelectorAll(".error-campo").forEach((nodo) => nodo.remove());
+  const reglas = {
+    __nombre: "Ponle un nombre a la pieza para reconocerla.",
+    salida_id: "Elige la salida de la que partir.",
+    columna: "Elige la columna que quieres filtrar.",
+    valor: "Escribe el valor con el que comparar, o elige «está vacío».",
+    agrupar: "Elige por qué columna agrupar.",
+    campo_medida: "Elige la columna numérica a resumir (para contar filas no hace falta).",
+    columna_grupo: "Elige la columna que separa los grupos.",
+    columna_valor: "Elige la columna numérica a comparar.",
+    grupo_a: "Escribe el primer grupo, por ejemplo «Tienda».",
+    grupo_b: "Escribe el segundo grupo, distinto del primero.",
+    columna_x: "Elige qué va en el eje horizontal.",
+    columna_y: "Elige la columna numérica del eje vertical.",
+    plantilla: "Escribe el texto con huecos entre llaves, por ejemplo «subió un {x} %».",
+  };
+  zona.querySelectorAll("[data-banco-param]").forEach((control) => {
+    const clave = control.dataset.bancoParam;
+    let falta = !String(control.value || "").trim();
+    if (clave === "valor" && ["vacio", "no_vacio"].includes(
+        (pieza.parametros || {}).operador)) falta = false;
+    if (clave === "campo_medida" &&
+        (pieza.parametros || {}).medida === "cuenta") falta = false;
+    if (clave === "grupo_b" && !falta &&
+        control.value.trim() === String((pieza.parametros || {}).grupo_a || "").trim()) {
+      falta = true;
+    }
+    control.removeAttribute("aria-invalid");
+    if (!falta || !reglas[clave]) return;
+    control.setAttribute("aria-invalid", "true");
+    const error = document.createElement("span");
+    error.className = "error-campo";
+    error.setAttribute("role", "alert");
+    error.textContent = reglas[clave];
+    control.insertAdjacentElement("afterend", error);
+  });
 }
 function pintarConfigBanco() {
   const zona = $("banco-config");
@@ -11771,6 +12148,7 @@ function pintarConfigBanco() {
       'id="banco-conectar-boton">Conectar cable</button></div>';
   }
   zona.innerHTML = html;
+  validarCamposBanco(zona, pieza);
   zona.querySelectorAll("[data-banco-param]").forEach((control) =>
     control.addEventListener("change", () => {
       const clave = control.dataset.bancoParam;
@@ -11781,6 +12159,7 @@ function pintarConfigBanco() {
           .find((item) => item.id === control.value);
         if (salida) pieza.nombre = salida.nombre;
       }
+      validarCamposBanco(zona, pieza);
       programarGuardadoBanco();
     }));
   zona.querySelectorAll("[data-banco-hueco]").forEach((control) =>
@@ -11819,8 +12198,8 @@ function pintarEnviarBanco() {
     : panel.motivo;
   $("banco-enviar-motivo").textContent = panel.apto
     ? (panel.sin_contraste_r
-      ? "Sin R se enviarán las medias descriptivas y los supuestos, " +
-        "marcados sin contraste: sin intervalo ni valores p."
+      ? "Sin contraste: falta R. Se enviarán las medias descriptivas " +
+        "y los supuestos, sin intervalo ni valor p inventado."
       : "")
     : panel.motivo;
   $("banco-enviar-estado").textContent = panel.en_dashboard
@@ -12066,7 +12445,15 @@ function verSalida(salida, modo, focoOrigen) {
   }
   $("boton-guardar-foto").disabled = estadoSalida.codigo === "sin_ejecutar";
   mensaje("mensaje-foto-salida", "", "exito");
-  conectarDescargas($("descargas-salida"), "mensaje-descarga-salida");
+  conectarDescargas($("descargas-salida"), "mensaje-descarga-salida",
+    (nombreArchivo) => {
+      const actual = estado.salidas.find((s) => s.id === estado.salidaElegida);
+      mostrarExitoExportar(
+        "Listo: se generó «" + nombreArchivo + "»" +
+          (actual ? " con " + numeroAgrupado(filasBuenasSalida(actual)) +
+            " filas de «" + actual.nombre + "»." : "."),
+        "Está en la carpeta de descargas de tu navegador.");
+    });
   actualizarBotonExportar();
   mensaje("mensaje-salida", "", "exito");
   /* Las filas viven en el panel inferior único: recogido al entrar en la
@@ -12098,6 +12485,9 @@ $("formulario-foto-salida").addEventListener("submit", async (evento) => {
     await refrescarProyecto();
     mensaje("mensaje-foto-salida", foto.mensaje ||
       "Copia fija de hoy guardada.", "exito");
+    mostrarExitoExportar(
+      "Listo: se guardó la foto de los datos de «" + salida.nombre + "».",
+      "Queda guardada en este equipo, con su fecha, tal cual está hoy.");
   } catch (error) {
     mensaje("mensaje-foto-salida", error.message, "fallo");
   } finally { boton.disabled = false; }
@@ -12430,6 +12820,13 @@ $("formulario-exportar-bd").addEventListener("submit", async (evento) => {
   }
   const datos = datosConexionExportar();
   if (!datos) return;
+  if (!confirm("Permiso para enviar fuera: las filas de esta salida " +
+      "saldrán de este equipo a la tabla «" + tablaDestino +
+      "» de esa base de datos. ¿Enviarlas ahora?")) {
+    mensaje("resultado-exportar-bd",
+      "No se ha enviado nada: tus datos siguen en este equipo.", "aviso-msg");
+    return;
+  }
   const boton = $("expbd-exportar");
   boton.disabled = true;
   $("expbd-probar").disabled = true;
@@ -12443,6 +12840,9 @@ $("formulario-exportar-bd").addEventListener("submit", async (evento) => {
     limpiarPreviaExportar(false);
     mensaje("resultado-exportar-bd", texto +
       " Para repetir, mira otra vez la vista previa.", "exito");
+    mostrarExitoExportar("Listo: " + texto,
+      "Está en la tabla «" + ((resultado && resultado.tabla) || tablaDestino) +
+      "» de la base de datos que elegiste.");
   } catch (error) {
     // Sin perder lo escrito: el formulario queda como estaba para corregir.
     mensaje("resultado-exportar-bd", error.message, "fallo");

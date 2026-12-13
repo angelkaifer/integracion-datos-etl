@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.48] - 2026-12-13
+
+### Cambiado
+
+- **Pantalla 4 · Salida + banco en modo enfoque**: «Tus resultados
+  limpios» con las salidas con nombre de origen, filas reales,
+  Exportar desplegable (archivo, foto de los datos y base de datos)
+  y «Ver esta salida» como estaban; justo debajo, el banco de
+  construcción paso a paso, nada mágico.
+- **Banco en modo enfoque**: panel «Datos que pasan aquí» plegable,
+  paleta que se recoge tras elegir pieza, densidad cómoda, letra
+  A−/A+ (la global de la 0.10.47, también en el banco) y lista de
+  piezas alternativa al lienzo para seleccionar y ver datos, editar,
+  ejecutar hasta una pieza y conectar con teclado («Conectar desde
+  aquí» y luego «Conectar aquí», Escape cancela). Cuentas
+  reconciliadas visibles con cifras reales y estados con palabras
+  explicados donde aparecen.
+- **R en espera en ámbar en la pieza**: «En espera: falta R», una
+  frase y dos salidas («Instalar R con ayuda» / «Seguir sin esta
+  pieza»), sin chip rojo ni párrafo dentro de la pieza; rojo solo si
+  impide seguir. Comparar sin R sigue enviable al dashboard con
+  «Sin contraste: falta R» y sin valor p inventado; el dashboard
+  funciona perfecto sin R. «Enviar a dashboard» como estaba: apto
+  solo al día y presentable, sin redirección y con tarjeta vinculada.
+- **Cierre sobrio al exportar**: qué se generó, dónde está y el
+  siguiente paso sugerido («Dejarlo listo para el mes que viene» o
+  «Repetir con archivo nuevo»), sin confeti; permiso explícito antes
+  de enviar filas fuera a una base de datos. Errores de configuración
+  del banco junto al campo, en llano y con qué hacer.
+
 ## [0.10.47] - 2026-12-13
 
 ### Cambiado

@@ -8522,6 +8522,43 @@ class Servicio:
         "error": "Error",
     }
 
+    # R ausente no es un error que impida seguir (0.10.48): la pieza
+    # comparar queda «en espera» en ámbar, con una frase y dos salidas;
+    # el código interno sigue siendo error para aptitud y bloqueos, y
+    # el resultado descriptivo sigue enviable sin contraste ni p.
+    _FRASE_ESPERA_R = (
+        "Sin contraste: falta R (R no encontrado en este equipo); "
+        "las medias ya están y el resto funciona perfecto sin R."
+    )
+
+    @classmethod
+    def _estado_banco_dict(cls, pieza: PiezaBanco, estado: dict) -> dict:
+        """Estado presentado de una pieza, con la espera de R en ámbar.
+
+        Args:
+            pieza: pieza del banco.
+            estado: estado evaluado (código, motivo y resultado).
+
+        Returns:
+            Dict {codigo, etiqueta, motivo, espera_r}: si comparar
+            grupos solo falla por falta de R, etiqueta «En espera:
+            falta R», motivo de una frase y ``espera_r`` verdadero.
+        """
+        resultado = estado.get("resultado") or {}
+        espera_r = bool(
+            pieza.tipo == "comparar_grupos"
+            and estado["codigo"] == "error"
+            and resultado.get("sin_contraste_r")
+        )
+        return {
+            "codigo": estado["codigo"],
+            "etiqueta": (
+                "En espera: falta R" if espera_r else cls._ETIQUETAS_ESTADO_BANCO[estado["codigo"]]
+            ),
+            "motivo": cls._FRASE_ESPERA_R if espera_r else estado["motivo"],
+            "espera_r": espera_r,
+        }
+
     def _contexto_elegir_banco(
         self, proyecto_id: str, pieza: PiezaBanco, salidas: list[Salida]
     ) -> tuple[dict, str]:
@@ -8626,8 +8663,12 @@ class Servicio:
                 estado["codigo"] = (
                     "sin_configurar" if codigo_origen == "sin_configurar" else "desactualizada"
                 )
+                origen_dict = self._estado_banco_dict(origen, estados[bloqueante.origen_id])
                 estado["motivo"] = (
-                    f"Espera a «{origen.nombre}», que está "
+                    f"Espera a «{origen.nombre}», en espera de R: sin "
+                    "contraste hasta que R esté o sigas sin esa pieza."
+                    if origen_dict["espera_r"]
+                    else f"Espera a «{origen.nombre}», que está "
                     f"{self._ETIQUETAS_ESTADO_BANCO[codigo_origen].lower()}: "
                     + (estados[bloqueante.origen_id]["motivo"] or "revisa esa pieza.")
                 )
@@ -8819,12 +8860,8 @@ class Servicio:
             "x": pieza.x,
             "y": pieza.y,
             "vivo": bool(catalogo.get("vivo")),
-            "estado": {
-                "codigo": estado["codigo"],
-                "etiqueta": self._ETIQUETAS_ESTADO_BANCO[estado["codigo"]],
-                "motivo": estado["motivo"],
-            },
-            "resumen": resultado.get("resumen") or estado["motivo"],
+            "estado": self._estado_banco_dict(pieza, estado),
+            "resumen": resultado.get("resumen") or self._estado_banco_dict(pieza, estado)["motivo"],
             "filas_entrada": resultado.get("filas_entrada"),
             "filas_salida": resultado.get("filas_salida"),
             "filas_usadas": resultado.get("filas_usadas"),
@@ -9020,11 +9057,17 @@ class Servicio:
             {
                 "pieza_id": pieza.id,
                 "nombre": pieza.nombre,
-                "mensaje": evaluacion["estados"][pieza.id]["motivo"],
+                "mensaje": self._estado_banco_dict(pieza, evaluacion["estados"][pieza.id])[
+                    "motivo"
+                ],
+                "espera_r": self._estado_banco_dict(pieza, evaluacion["estados"][pieza.id])[
+                    "espera_r"
+                ],
             }
             for pieza in piezas
             if pieza.id in alcance and evaluacion["estados"][pieza.id]["codigo"] == "error"
         ]
+        solo_espera_r = bool(errores) and all(e["espera_r"] for e in errores)
         banco = self.obtener_banco(proyecto_id)
         banco["ejecucion"] = {
             "hasta_pieza_id": hasta_pieza_id,
@@ -9039,6 +9082,9 @@ class Servicio:
                 if hasta_pieza_id and not errores
                 else "Banco ejecutado."
                 if not errores
+                else "Se ha ejecutado lo que se ha podido; una pieza "
+                "espera a R y el resto sigue igual."
+                if solo_espera_r
                 else "Se ha ejecutado lo que se ha podido; revisa la pieza "
                 "con error, el resto sigue igual."
             ),
@@ -9111,21 +9157,18 @@ class Servicio:
                 "Esto es el resultado anterior guardado: la pieza está "
                 "desactualizada y estas cifras ya no son las actuales.",
             )
-        if estado["codigo"] != "al_dia" and estado["motivo"]:
-            avisos.insert(0, estado["motivo"])
+        estado_dict = self._estado_banco_dict(pieza, estado)
+        if estado["codigo"] != "al_dia" and estado_dict["motivo"]:
+            avisos.insert(0, estado_dict["motivo"])
         return {
             "titulo": titulo or f"Datos que pasan aquí · {pieza.nombre}",
             "pieza_id": pieza.id,
             "nombre": pieza.nombre,
             "tipo": pieza.tipo,
             "puerto": puerto,
-            "estado": {
-                "codigo": estado["codigo"],
-                "etiqueta": self._ETIQUETAS_ESTADO_BANCO[estado["codigo"]],
-                "motivo": estado["motivo"],
-            },
+            "estado": estado_dict,
             "antiguo": antiguo,
-            "resumen": resultado.get("resumen") or estado["motivo"],
+            "resumen": resultado.get("resumen") or estado_dict["motivo"],
             "tabla": (
                 {"columnas": tabla.get("columnas") or [], "filas": pagina}
                 if tabla and puerto in (None, "tabla", "grafico")
@@ -9205,8 +9248,7 @@ class Servicio:
         nombre_limpio = " ".join(str(nombre or "").split())
         if not nombre_limpio:
             raise ValueError(
-                "Ponle un nombre a tu conjunto de pasos, "
-                "por ejemplo «mi análisis mensual»."
+                "Ponle un nombre a tu conjunto de pasos, por ejemplo «mi análisis mensual»."
             )
         piezas, cables = self.repo.cargar_banco(proyecto_id)
         if not piezas:

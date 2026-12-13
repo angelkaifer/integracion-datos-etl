@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.47)
+## Estado (0.10.48)
 
 Pantalla 1 · Proyectos como entrada (0.10.45): «¿Qué quieres resolver
 hoy?» con la promesa de una frase y la confianza visible («Tus datos no
@@ -181,8 +181,11 @@ foco de teclado siempre visible, estados con palabras, R en espera en
 ámbar con salida, respeto a reducir movimiento, sin desplazamiento
 horizontal de página al ampliar y jerga traducida («tu conjunto de
 pasos», «copia fija de hoy»). Las pantallas se rehacen por entregas:
-Proyectos en la 0.10.45, Llegada en la 0.10.46 y Trabajo con retoques
-(sin rediseñar el lienzo) en la 0.10.47: letra A−/A+ recordada en el
+Proyectos en la 0.10.45, Llegada en la 0.10.46, Trabajo con retoques
+(sin rediseñar el lienzo) en la 0.10.47 y Salida con el banco en modo
+enfoque en la 0.10.48 (panel plegable, paleta que se recoge, lista de
+piezas con teclado, R en espera en ámbar con dos salidas y cierre
+sobrio al exportar): letra A−/A+ recordada en el
 navegador, lista de pasos alternativa al lienzo para seleccionar,
 editar, ejecutar hasta un paso y conectar sin ratón («Conectar desde
 aquí» y luego «Conectar aquí»), cuentas reconciliadas bajo el lienzo

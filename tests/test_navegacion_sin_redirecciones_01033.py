@@ -116,6 +116,11 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # opcional; cargar no redirige.
         '() => mostrarEtapa("trabajo"));',
         'mostrarEtapa("salida");',
+        # «Repetir con archivo nuevo» del cierre al exportar (0.10.48)
+        # e «Instalar R con ayuda» de la pieza en espera: botones
+        # explícitos, exportar y esperar no redirigen.
+        '$("exito-repetir").addEventListener("click", () => mostrarEtapa("llegada"));',
+        'e.stopPropagation(); mostrarEtapa("herramientas");',
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.
         '"Ir a Informes", () => mostrarEtapa("informes"));',

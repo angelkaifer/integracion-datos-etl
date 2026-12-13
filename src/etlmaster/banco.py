@@ -969,10 +969,8 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
     comparar_r = getattr(motor_r, "comparar_grupos", None)
     if comparar_r is None:
         raise ErrorPiezaBanco(
-            "R no encontrado en este equipo, así que esta pieza no se puede "
-            "contrastar. Se enseñan las medias y los supuestos ya "
-            "comprobados; el resto del banco y el dashboard funcionan "
-            "perfectos sin R. Puedes instalar R desde Herramientas, con tu permiso.",
+            "Sin contraste: falta R (R no encontrado en este equipo); "
+            "las medias ya están y el resto funciona perfecto sin R.",
             datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
