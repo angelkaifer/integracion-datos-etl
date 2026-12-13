@@ -134,7 +134,26 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.62)
+## Estado (0.10.63)
+
+Trabajo del testeo 5 (0.10.63, puntos 5 y 7): «Unir dos tablas» se
+explica en su propio editor, visible al abrirlo y sin pasar por el
+ⓘ, con un ejemplo de pyme en llano —pedidos (pedido, cliente,
+importe) completados con el nombre y el teléfono de clientes
+(cliente, nombre, teléfono) porque las dos tablas comparten el
+cliente, sin teclearlo ni copiarlo a mano— y con qué pasa si un
+pedido no empareja con ningún cliente según «Qué filas se quedan»
+(se queda con nombre y teléfono vacíos, no sale, o se quedan también
+los clientes sin pedidos); la misma explicación, con JOIN solo como
+alias secundario, va en la descripción y el ejemplo de la ayuda del
+paso. La semántica de la unión no cambia. En el panel de datos, el
+⚠ de la cabecera de una columna con valores que no encajan es ahora
+un botón propio, hermano del de ordenar y nunca anidado: un clic (o
+Enter/Espacio con el foco en él) activa «solo filas con errores» y
+otro clic lo desactiva y vuelve a todas, sincronizado con el
+conmutador «Todas / Solo filas con errores» y con el contador de la
+misma consulta, con aria-pressed, etiqueta en llano, foco visible
+que vuelve al mismo ⚠ tras repintar y objetivo táctil de 44 px.
 
 Programar en hora del sistema (0.10.62, punto 21 del testeo 4):
 «6 · Programar» ya no usa Hora Madrid, usa la zona horaria del

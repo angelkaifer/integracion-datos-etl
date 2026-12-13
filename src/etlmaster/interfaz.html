@@ -1130,7 +1130,23 @@ button.ordenar{width:100%;background:none;border:0;padding:0;min-height:44px;
 th.numerica button.ordenar{justify-content:flex-end;text-align:right}
 button.ordenar .tipo{font-weight:400;font-size:.84em;color:var(--tinta-suave)}
 button.ordenar .flecha-orden{color:var(--tinta-suave);font-weight:400}
-button.ordenar .aviso-columna{color:var(--aviso-texto)}
+/* Cabecera con aviso (0.10.63, testeo 5 punto 7): ordenar y el ⚠ son
+   dos botones hermanos, nunca uno dentro de otro. El ⚠ alterna «solo
+   filas con errores» con objetivo táctil digno y estado visible. */
+.cabecera-columna{display:flex;align-items:center;gap:.2rem}
+.cabecera-columna button.ordenar{width:auto;flex:1 1 auto}
+button.aviso-columna-boton{flex:0 0 auto;min-width:44px;min-height:44px;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:none;border:1px solid transparent;border-radius:999px;
+  padding:.2rem .45rem;font:inherit;font-size:1.05rem;line-height:1;
+  color:var(--aviso-texto);cursor:pointer}
+button.aviso-columna-boton:hover{border-color:var(--aviso-borde);
+  background:var(--aviso-fondo)}
+button.aviso-columna-boton:focus-visible{outline:3px solid var(--foco);
+  outline-offset:2px}
+button.aviso-columna-boton[aria-pressed="true"]{
+  background:var(--aviso-fondo);border-color:var(--aviso-borde);
+  box-shadow:inset 0 0 0 1px var(--aviso-borde);font-weight:700}
 table.datos.tabla-panel tr.fila-error td{background:var(--error-fondo)}
 table.datos.tabla-panel tr.fila-error td.numero{color:var(--error);
   font-weight:700}
@@ -1480,6 +1496,26 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 #nodo-guardar{font-weight:700;padding:.65rem 1.6rem}
 .titulo-dialogo-nodo{display:flex;align-items:center;gap:.6rem}
 .titulo-dialogo-nodo h2{margin:.2rem 0}
+/* Ejemplo visible de «Unir dos tablas» (0.10.63, testeo 5 punto 5):
+   pedidos + clientes -> pedidos completados, sin esconderlo tras el ⓘ. */
+.ejemplo-union{background:var(--fila-alt);border:1px solid var(--linea);
+  border-radius:var(--radio-control);padding:.7rem .9rem;margin:.6rem 0}
+.ejemplo-union h3{margin:0 0 .35rem;font-size:1rem;color:var(--titulo)}
+.ejemplo-union p{margin:.35rem 0}
+.ejemplo-union-tablas{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;
+  margin:.55rem 0}
+.ejemplo-union-tablas figure{margin:0;overflow-x:auto;max-width:100%}
+.ejemplo-union-tablas figcaption{font-weight:700;color:var(--titulo);
+  margin-bottom:.25rem}
+.ejemplo-union table{border-collapse:collapse;font-size:.88rem;
+  background:var(--superficie)}
+.ejemplo-union th,.ejemplo-union td{border:1px solid var(--linea);
+  padding:.28rem .5rem;text-align:left;white-space:nowrap}
+.ejemplo-union th{background:var(--chip-fondo);color:var(--chip-texto)}
+.ejemplo-union .clave-compartida{font-weight:700}
+.ejemplo-union .sin-pareja{color:var(--tinta-suave);font-style:italic}
+.ejemplo-union-flecha{font-size:1.25rem;font-weight:700;
+  color:var(--flujo-oscuro)}
 /* Micro-respuesta al ejecutar: las flechas «pasan» solo mientras la
    ejecución real está en curso; sin progreso inventado y la regla
    global de movimiento reducido apaga la animación. */
@@ -1930,7 +1966,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Para ver o exportar las filas apartadas de un paso, clic derecho sobre él y «Dirigir errores a…»: crea o elige un paso «Ver filas con errores» (también está en el grupo Limpiar) y las filas llegan ahí tal cual, con su motivo en una columna final, listas para conectarlas a una Salida. Es tu elección explícita en el lienzo: si nadie recoge los errores, todo sigue como hasta ahora y las filas que no encajan en una salida tipada se siguen rechazando sin dejar rastro tras el aviso. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, «Dirigir errores a…», Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Si sabes Python, el paso avanzado «Mi código Python» (Operaciones → Avanzado) te deja escribir tu transformación con pandas: entra una tabla en «datos» y sale una tabla en «resultado», sin archivos, red ni sistema, en un proceso aislado con límites de tiempo y memoria; su previa solo corre al pulsar «Probar mi código con la muestra». Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Para ver o exportar las filas apartadas de un paso, clic derecho sobre él y «Dirigir errores a…»: crea o elige un paso «Ver filas con errores» (también está en el grupo Limpiar) y las filas llegan ahí tal cual, con su motivo en una columna final, listas para conectarlas a una Salida. En el panel de datos, el ⚠ de la cabecera de una columna es un botón: un clic enseña solo las filas con errores y otro clic vuelve a todas, igual que el conmutador «Todas / Solo filas con errores». Es tu elección explícita en el lienzo: si nadie recoge los errores, todo sigue como hasta ahora y las filas que no encajan en una salida tipada se siguen rechazando sin dejar rastro tras el aviso. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, «Dirigir errores a…», Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Si sabes Python, el paso avanzado «Mi código Python» (Operaciones → Avanzado) te deja escribir tu transformación con pandas: entra una tabla en «datos» y sale una tabla en «resultado», sin archivos, red ni sistema, en un proceso aislado con límites de tiempo y memoria; su previa solo corre al pulsar «Probar mi código con la muestra». Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -2984,6 +3020,78 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   </div>
   <p class="suave" id="dialogo-nodo-descripcion" hidden></p>
   <div class="aviso-caja" id="dialogo-nodo-retirado" hidden></div>
+  <section class="ejemplo-union" id="dialogo-nodo-ejemplo-union"
+    aria-label="Para qué sirve unir dos tablas, con un ejemplo" hidden>
+    <h3>Para qué sirve, con un ejemplo</h3>
+    <p>Completa una tabla con datos que ya tienes en otra, sin
+      teclearlos ni copiarlos a mano pedido a pedido. Tus pedidos saben
+      el importe, pero no cómo se llama el cliente ni su teléfono; eso
+      está en tu tabla de clientes. Como las dos tablas comparten el
+      <strong>cliente</strong>, la unión busca el cliente de cada pedido
+      y le añade su nombre y su teléfono a esa fila. Si un teléfono
+      cambia, lo cambias una vez en clientes y sale bien en todos sus
+      pedidos.</p>
+    <div class="ejemplo-union-tablas">
+      <figure>
+        <figcaption>Tu tabla de pedidos</figcaption>
+        <table>
+          <thead><tr><th scope="col">pedido</th>
+            <th scope="col" class="clave-compartida">cliente</th>
+            <th scope="col">importe</th></tr></thead>
+          <tbody>
+            <tr><td>P-1</td><td class="clave-compartida">C-7</td>
+              <td>120,00 €</td></tr>
+            <tr><td>P-2</td><td class="clave-compartida">C-9</td>
+              <td>45,00 €</td></tr>
+          </tbody>
+        </table>
+      </figure>
+      <span class="ejemplo-union-flecha" aria-hidden="true">+</span>
+      <figure>
+        <figcaption>Tu tabla de clientes</figcaption>
+        <table>
+          <thead><tr><th scope="col" class="clave-compartida">cliente</th>
+            <th scope="col">nombre</th><th scope="col">teléfono</th></tr></thead>
+          <tbody>
+            <tr><td class="clave-compartida">C-7</td><td>Ana Ruiz</td>
+              <td>600 111 222</td></tr>
+          </tbody>
+        </table>
+      </figure>
+      <span class="ejemplo-union-flecha" aria-hidden="true">→</span>
+      <figure>
+        <figcaption>Pedidos ya completados</figcaption>
+        <table>
+          <thead><tr><th scope="col">pedido</th>
+            <th scope="col" class="clave-compartida">cliente</th>
+            <th scope="col">importe</th><th scope="col">nombre</th>
+            <th scope="col">teléfono</th></tr></thead>
+          <tbody>
+            <tr><td>P-1</td><td class="clave-compartida">C-7</td>
+              <td>120,00 €</td><td>Ana Ruiz</td><td>600 111 222</td></tr>
+            <tr><td>P-2</td><td class="clave-compartida">C-9</td>
+              <td>45,00 €</td>
+              <td class="sin-pareja">(vacío)</td>
+              <td class="sin-pareja">(vacío)</td></tr>
+          </tbody>
+        </table>
+      </figure>
+    </div>
+    <p>El pedido P-2 no empareja con ningún cliente, porque C-9 no está
+      en tu tabla de clientes. Qué pasa con él lo eliges abajo, en «Qué
+      filas se quedan»: con <strong>«todas las de la principal»</strong>
+      (la de partida, como en la tabla de arriba) el pedido se queda y
+      el nombre y el teléfono salen vacíos, para que veas que ese
+      cliente falta en tu lista; con <strong>«solo las que coinciden en
+      las dos»</strong> ese pedido no sale; con <strong>«todas las de
+      las dos»</strong> se quedan también los clientes sin pedidos, con
+      el pedido y el importe vacíos. Y las opciones «solo las… sin
+      coincidencia» dejan justo las filas que no emparejan, para
+      cazarlas.</p>
+    <p class="suave">Esto es la unión que en otros programas se llama
+      JOIN; aquí solo tienes que decir qué columna coincide en las dos
+      tablas y qué columnas de la otra quieres traer.</p>
+  </section>
   <form id="formulario-nodo" novalidate>
     <div class="campo">
       <label for="nodo-nombre" id="nodo-nombre-etiqueta">Nombre del paso</label>
@@ -3281,6 +3389,7 @@ const estado = {
   panelFocoOrigen: null,
   panelTemporizadorBuscar: null,
   panelOrdenPendienteFoco: null,
+  panelAvisoPendienteFoco: null,
   panelExtrasAbierto: null,
   filasEntrada: { 0: null, 1: null },
   ejecucion: null,
@@ -10346,6 +10455,10 @@ async function abrirEditor(nodo) {
     ? (accion.descripcion || "") +
       (accion.ejemplo ? " Ejemplo: " + accion.ejemplo : "")
     : "Si no la renombras, la salida se presenta con el nombre de su origen sin extensión; si le pones nombre, ese manda en todas partes.";
+  /* El ejemplo pedidos+clientes se ve al abrir «Unir dos tablas», sin
+     pasar por el ⓘ (0.10.63, testeo 5 punto 5); en el resto, fuera. */
+  $("dialogo-nodo-ejemplo-union").hidden =
+    !(accion && accion.id === "unir_tablas");
   const avisoRetirado = $("dialogo-nodo-retirado");
   avisoRetirado.hidden = !nodo.retirada;
   avisoRetirado.textContent = nodo.retirada
@@ -12135,19 +12248,18 @@ function tablaPanelHtml() {
   for (const columna of columnas) {
     const ordenada = consulta && consulta.ordenar === columna.nombre;
     const direccion = ordenada ? consulta.direccion : "";
+    const soloErrores = Boolean(consulta && consulta.soloErrores);
     html += '<th scope="col"' + (esColumnaNumerica(columna) ? ' class="numerica"' : "") +
       (ordenada
         ? ' aria-sort="' +
           (direccion === "desc" ? "descending" : "ascending") + '"' : "") +
-      ">" +
+      '><span class="cabecera-columna">' +
       '<button type="button" class="ordenar" data-ordenar="' +
       escapar(columna.nombre) + '">' +
       '<span class="solo-lector">Ordenar por </span>' +
       "<span>" + escapar(columna.nombre) + "</span>" +
       (columna.tipo
         ? '<span class="tipo">' + escapar(nombreTipo(columna.tipo)) + "</span>" : "") +
-      (columna.con_aviso
-        ? '<span class="aviso-columna" aria-hidden="true">⚠</span>' : "") +
       '<span class="flecha-orden" aria-hidden="true">' +
       (ordenada ? (direccion === "desc" ? "↓" : "↑") : "↕") + "</span>" +
       '<span class="solo-lector">' +
@@ -12157,7 +12269,25 @@ function tablaPanelHtml() {
           (direccion === "desc" ? "mayor a menor" : "menor a mayor") +
           "; pulsa para cambiar el orden"
         : "; pulsa para ordenar de menor a mayor") +
-      "</span></button></th>";
+      "</span></button>" +
+      /* El ⚠ es su propio botón, hermano del de ordenar (nunca
+         anidado): alterna «solo filas con errores» (0.10.63). */
+      (columna.con_aviso
+        ? '<button type="button" class="aviso-columna-boton" ' +
+          'data-solo-errores-columna="' + escapar(columna.nombre) + '" ' +
+          'aria-pressed="' + String(soloErrores) + '" ' +
+          'aria-label="' + (soloErrores
+            ? "Estás viendo solo las filas con errores. Pulsa el aviso " +
+              "de «" + escapar(columna.nombre) +
+              "» otra vez para ver todas las filas"
+            : "Ver solo las filas con errores: hay valores que no " +
+              "encajan en «" + escapar(columna.nombre) + "»") + '" ' +
+          'title="' + (soloErrores
+            ? "Viendo solo las filas con errores; pulsa para ver todas"
+            : "Ver solo las filas con errores") + '">' +
+          '<span aria-hidden="true">⚠</span></button>'
+        : "") +
+      "</span></th>";
   }
   if (hayMotivo) html += '<th scope="col">Motivo</th>';
   html += "</tr></thead><tbody>";
@@ -12283,6 +12413,11 @@ function pintarCuerpoPanel() {
         : "Sin orden: las filas vuelven a su orden de llegada.");
       cargarDatosPanel();
     }));
+  /* Clic (o Enter/Espacio) en el ⚠ de una columna: alterna «solo
+     filas con errores» (0.10.63, testeo 5 punto 7). */
+  cuerpo.querySelectorAll("[data-solo-errores-columna]").forEach((boton) =>
+    boton.addEventListener("click", () =>
+      alternarSoloErroresPanel(boton.dataset.soloErroresColumna)));
   const verTodas = $("panel-datos-ver-todas");
   if (verTodas) {
     verTodas.addEventListener("click", () =>
@@ -12317,6 +12452,16 @@ function pintarCuerpoPanel() {
       if (boton) boton.focus({ preventScroll: true });
     }
     estado.panelOrdenPendienteFoco = null;
+  }
+  /* Tras alternar con el ⚠, el foco vuelve a ese mismo ⚠: con el
+     teclado se puede desactivar sin perder el sitio. */
+  if (estado.panelAvisoPendienteFoco && !estado.panelCargando) {
+    if (document.activeElement === document.body) {
+      const boton = cuerpo.querySelector('[data-solo-errores-columna="' +
+        CSS.escape(estado.panelAvisoPendienteFoco) + '"]');
+      if (boton) boton.focus({ preventScroll: true });
+    }
+    estado.panelAvisoPendienteFoco = null;
   }
 }
 
@@ -12445,18 +12590,34 @@ $("panel-datos-muestra").addEventListener("click", () => {
   if (estado.panelConsulta) estado.panelConsulta.pagina = 1;
   cargarDatosPanel();
 });
-$("panel-datos-todas").addEventListener("click", () => {
-  if (!estado.panelConsulta || !estado.panelConsulta.soloErrores) return;
-  estado.panelConsulta.soloErrores = false;
-  estado.panelConsulta.pagina = 1;
+/* Un solo sitio cambia «solo filas con errores»: el conmutador
+   Todas/Solo… y el ⚠ de cada columna con aviso quedan sincronizados
+   (aria-pressed al momento y al repintar) y el contador sale de la
+   misma consulta, así las cifras que se ven son las filas que llegan. */
+function fijarSoloErroresPanel(valor, columnaAviso) {
+  const consulta = estado.panelConsulta;
+  if (!consulta || consulta.soloErrores === valor) return;
+  consulta.soloErrores = valor;
+  consulta.pagina = 1;
+  $("panel-datos-todas").setAttribute("aria-pressed", String(!valor));
+  $("panel-datos-solo-errores").setAttribute("aria-pressed", String(valor));
+  document.querySelectorAll("[data-solo-errores-columna]").forEach((boton) =>
+    boton.setAttribute("aria-pressed", String(valor)));
+  if (columnaAviso) estado.panelAvisoPendienteFoco = columnaAviso;
+  anunciar(valor
+    ? "Viendo solo las filas con errores. Pulsa el aviso otra vez " +
+      "o «Todas» para ver todas las filas."
+    : "Viendo todas las filas.");
   cargarDatosPanel();
-});
-$("panel-datos-solo-errores").addEventListener("click", () => {
-  if (!estado.panelConsulta || estado.panelConsulta.soloErrores) return;
-  estado.panelConsulta.soloErrores = true;
-  estado.panelConsulta.pagina = 1;
-  cargarDatosPanel();
-});
+}
+function alternarSoloErroresPanel(columnaAviso) {
+  if (!estado.panelConsulta) return;
+  fijarSoloErroresPanel(!estado.panelConsulta.soloErrores, columnaAviso);
+}
+$("panel-datos-todas").addEventListener("click", () =>
+  fijarSoloErroresPanel(false));
+$("panel-datos-solo-errores").addEventListener("click", () =>
+  fijarSoloErroresPanel(true));
 $("panel-datos-buscar").addEventListener("input", (evento) => {
   const consulta = estado.panelConsulta;
   if (!consulta) return;

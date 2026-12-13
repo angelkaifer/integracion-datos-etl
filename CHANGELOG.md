@@ -5,6 +5,42 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.63] - 2026-12-13
+
+### Cambiado
+
+- **Para qué sirve unir dos tablas, en su editor (testeo 5, punto
+  5)**: Angel seguía sin ver para qué se usa realmente la unión, así
+  que el editor de «Unir dos tablas» enseña el ejemplo al abrirlo,
+  sin esconderlo tras el ⓘ: pedidos (pedido, cliente, importe) más
+  clientes (cliente, nombre, teléfono) dan los pedidos completados
+  con el nombre y el teléfono de cada cliente, porque las dos tablas
+  comparten el cliente, sin teclearlo ni copiarlo a mano pedido a
+  pedido. Las tres mini-tablas enseñan también el pedido que no
+  empareja con ningún cliente y el texto dice en llano qué pasa con
+  él según «Qué filas se quedan»: con «todas las de la principal» se
+  queda con el nombre y el teléfono vacíos, con «solo las que
+  coinciden en las dos» no sale, con «todas las de las dos» se quedan
+  también los clientes sin pedidos, y las opciones «solo las… sin
+  coincidencia» dejan justo las que no emparejan. La descripción, el
+  ejemplo de la ayuda del paso y la ayuda de «Qué filas se quedan»
+  cuentan lo mismo, con JOIN solo como alias secundario y sin jerga
+  SQL como protagonista. La semántica de la unión no cambia.
+- **El ⚠ de una columna alterna «solo filas con errores» (testeo 5,
+  punto 7)**: en el panel de datos, la cabecera de una columna con
+  valores que no encajan ya no lleva el ⚠ dentro del botón de
+  ordenar: ordenar y el ⚠ son dos botones hermanos, nunca anidados.
+  Un clic en el ⚠ activa «solo filas con errores» y otro clic lo
+  desactiva y vuelve a todas, además del conmutador «Todas / Solo
+  filas con errores» que ya había, con el estado sincronizado entre
+  los tres (aria-pressed al momento y al repintar) y el contador
+  saliendo de la misma consulta, así las cifras que se ven son las
+  filas que llegan. El botón ⚠ lleva etiqueta en llano («Ver solo
+  las filas con errores: hay valores que no encajan en «importe»»),
+  objetivo táctil de 44 px, foco visible y, tras repintar, el foco
+  vuelve al mismo ⚠ para poder desactivarlo con el teclado sin
+  perder el sitio. La ayuda de Trabajo lo dice también.
+
 ## [0.10.62] - 2026-12-13
 
 ### Cambiado

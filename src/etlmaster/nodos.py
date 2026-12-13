@@ -837,9 +837,28 @@ _CATALOGO: tuple[dict, ...] = (
         "unir_tablas",
         "Unir tablas",
         "Unir dos tablas",
-        "Sirve para añadir a una tabla datos de otra que comparte una "
-        "clave con ella: los mismos clientes, pedidos o fechas (es la "
-        "unión que en SQL se llama JOIN). Junta dos tablas por una o "
+        "Sirve para completar una tabla con datos que ya tienes en otra, "
+        "sin teclearlos ni copiarlos a mano fila a fila. Ejemplo de una "
+        "pyme: tu tabla de pedidos tiene pedido, cliente e importe —sabes "
+        "cuánto es cada pedido, pero no cómo se llama el cliente ni su "
+        "teléfono— y tu tabla de clientes tiene cliente, nombre y "
+        "teléfono. Como cada pedido comparte una clave con tu tabla de "
+        "clientes, el cliente (los mismos clientes, pedidos o fechas), "
+        "la unión busca el cliente "
+        "de cada pedido en la tabla de clientes y le añade su nombre y "
+        "su teléfono a esa fila; si un teléfono cambia, lo cambias una "
+        "vez en clientes y sale bien en todos sus pedidos. Es la unión "
+        "que en SQL se llama JOIN, pero no necesitas saber SQL: solo "
+        "decir qué columna coincide en las dos tablas y qué columnas de "
+        "la otra quieres traer. Si un pedido no empareja con ningún "
+        "cliente, depende de «Qué filas se quedan»: con «todas las de la "
+        "principal» (la de partida) el pedido se queda y el nombre y el "
+        "teléfono salen vacíos, para que veas que ese cliente falta en "
+        "tu lista; con «solo las que coinciden en las dos» ese pedido no "
+        "sale; con «todas las de las dos» se quedan también los clientes "
+        "sin pedidos, con el pedido y el importe vacíos; y las opciones "
+        "«solo las… sin coincidencia» dejan justo las filas que no "
+        "emparejan, para cazarlas. Junta dos tablas por una o "
         "varias condiciones entre columnas: a cada fila de la principal "
         "le añade solo las columnas de la otra tabla que marques "
         "(puedes no marcar ninguna: el resultado es la principal con "
@@ -863,8 +882,10 @@ _CATALOGO: tuple[dict, ...] = (
         "Con «un cobro puede pagar varias facturas» el importe se "
         "reparte: una fila por asignación, con el estado del cobro, lo "
         "asignado y lo pendiente, también si el pago es parcial.",
-        "Pedidos con el nombre del cliente, uniendo por el correo; o el "
-        "banco contra la contabilidad en modo conciliar.",
+        "Pedidos (pedido, cliente, importe) completados con el nombre y "
+        "el teléfono de clientes (cliente, nombre, teléfono), uniendo "
+        "por el cliente que comparten; o el banco contra la "
+        "contabilidad en modo conciliar.",
         "⇋",
         2,
         [
@@ -916,6 +937,14 @@ _CATALOGO: tuple[dict, ...] = (
                     ("conciliar", "conciliar (uno a uno por importe)"),
                 ),
                 por_defecto="conservar_todas_principal",
+                ayuda="Qué pasa con las filas que no emparejan. Ejemplo: "
+                "un pedido cuyo cliente no está en tu tabla de clientes. "
+                "Con «todas las de la principal» el pedido se queda y el "
+                "nombre y el teléfono salen vacíos; con «solo las que "
+                "coinciden en las dos» ese pedido no sale; con «todas las "
+                "de las dos» se quedan también los clientes sin pedidos. "
+                "Las opciones «solo las… sin coincidencia» dejan justo "
+                "las que no emparejan, para cazarlas.",
             ),
             _parametro(
                 "conciliar",
