@@ -28,7 +28,7 @@ def test_pantalla_unica_ajustes_y_ayuda_sin_duplicar():
     # Dónde queda cada cosa, en la misma pantalla.
     for tarjeta in (
         "<h2>Apariencia</h2>",
-        "<h2>R para análisis</h2>",
+        "<h2>R, el lenguaje del banco</h2>",
         "<h2>Ayuda</h2>",
         "<h2>Qué es ETLMaster</h2>",
         "<h2>Qué viene después</h2>",
@@ -164,9 +164,9 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.55"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.55"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.56"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.56"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.55)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.56)" in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -427,9 +427,9 @@ class Repositorio(Protocol):
 class MotorR(Protocol):
     """R en tiempo de ejecución como proceso externo (``Rscript``).
 
-    El elemento «Análisis con R» del dashboard es añadido, nunca
-    imprescindible: el dashboard funciona perfecto sin R y, si R falta o
-    falla, solo falla ese elemento con un mensaje en lenguaje llano.
+    R es el lenguaje del banco de construcción, nunca imprescindible:
+    el dashboard funciona perfecto sin R y, si R falta o falla, solo
+    espera o falla esa pieza, con un mensaje en lenguaje llano.
     """
 
     def estado(self) -> dict:
@@ -487,6 +487,53 @@ class MotorR(Protocol):
         Raises:
             ValueError: si R no está disponible o el contraste falla,
                 con el motivo en lenguaje llano.
+        """
+        ...
+
+    def contingencia(
+        self,
+        tabla: Tabla,
+        columna_filas: str,
+        columna_columnas: str,
+        metodo: str,
+        simular: bool,
+        semilla: int,
+    ) -> dict:
+        """Valor p del cruce de dos columnas (chi-cuadrado o Fisher).
+
+        Args:
+            tabla: tabla que llega a la pieza «Tabla de contingencia».
+            columna_filas: columna de las filas del cruce.
+            columna_columnas: columna de las columnas del cruce.
+            metodo: ``chi_cuadrado`` o ``fisher`` ya decidido.
+            simular: True si el p se simula.
+            semilla: semilla visible de la simulación.
+
+        Returns:
+            Dict con ``p_valor``.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        ...
+
+    def ejecutar_codigo_banco(self, tabla: Tabla, codigo: str, semilla: int) -> dict:
+        """Ejecuta el código R tocado de una pieza, con control estricto.
+
+        Entra una tabla («datos») y sale una tabla o resultado
+        («resultado»), sin archivos, red ni sistema; solo se llama
+        cuando la persona pulsa ejecutar.
+
+        Args:
+            tabla: tabla que llega a la pieza.
+            codigo: código R tocado por la persona.
+            semilla: semilla visible para lo aleatorio.
+
+        Returns:
+            Dict ``{tabla, cifra}`` ya comprobado.
+
+        Raises:
+            ValueError: en llano si usa lo prohibido, falta R o falla.
         """
         ...
 

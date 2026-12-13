@@ -130,7 +130,7 @@ def test_r_en_espera_ambar_una_frase_y_dos_salidas(servicio: Servicio):
     assert comparar["estado"]["etiqueta"] == "En espera: falta R"
     # Una frase, no un párrafo dentro de la pieza.
     assert comparar["estado"]["motivo"].count(".") <= 1
-    assert "Sin contraste" in comparar["estado"]["motivo"]
+    assert "En espera: falta R" in comparar["estado"]["motivo"]
     assert "perfecto sin R" in comparar["estado"]["motivo"]
     # Presentación ámbar, no roja; rojo solo si impide seguir.
     assert ".banco-estado.estado-en_espera_r{background:var(--aviso-fondo)" in INTERFAZ
@@ -187,9 +187,9 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.10.55"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.55"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.56"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.56"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.55)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.56)" in (raiz / "README.md").read_text(encoding="utf-8")

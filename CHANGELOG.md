@@ -5,6 +5,48 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.56] - 2026-12-13
+
+### Añadido
+
+- **R, lenguaje del banco, familia 1 (punto 15 del testeo 3)**: no hay
+  plantillas de script de R; R es el lenguaje del banco de
+  construcción y el usuario construye con él. Piezas nuevas
+  «Descriptivos» (media, mediana, desviación, cuartiles, atípicos
+  contados y asimetría, en total o por grupo) y «Frecuencias y
+  proporciones» (porcentaje con denominador dicho y ausentes como
+  «sin valor»), que calculan también sin R; «Tabla de contingencia»
+  (cruce con conteos, esperados, chi-cuadrado/Fisher con supuestos en
+  llano, V de Cramér, p simulado con semilla visible cuando toca);
+  «Comparar grupos» gana diferencia de medianas y tamaño del efecto
+  (d de Cohen y g de Hedges). Puertos tipados, «Datos que pasan aquí»
+  reconciliado y «Enviar a dashboard» en las aptas, también sin
+  contraste y sin valor p inventado.
+- **Código R visible y editable donde aplica**: filtrar, agrupar,
+  descriptivos, frecuencias, comparar y contingencia enseñan su
+  código generado y la persona experta lo toca; editar marca la pieza
+  como «código tocado», con deshacer y «volver al código generado»
+  siempre disponibles. El código tocado solo se ejecuta al pulsar
+  ejecutar (nunca al abrir, guardar o insertar un componente) y por
+  el mismo control estricto: entra una tabla («datos») y sale una
+  tabla o resultado («resultado»), sin archivos, red ni sistema, con
+  validación previa que nombra lo prohibido, entorno R propio con lo
+  peligroso tapado, proceso sin shell con tiempo límite y entorno
+  mínimo, y en Linux solo lectura con bubblewrap si puede. Frontera
+  honesta declarada en la propia pieza: R no es una caja de arena
+  absoluta. Error de R en llano y aislado a la pieza; cuentas
+  reconciliadas sin inventar qué filas usó el código tocado.
+
+### Cambiado
+
+- **Mensajes de R corregidos a la nueva realidad**: fuera «los
+  elementos Análisis con R y Comparar grupos pueden calcularse» de
+  Ajustes y ayuda y del estado de R; ahora R es el lenguaje del
+  banco, sin R los descriptivos calculan y lo que contrasta queda
+  «En espera: falta R» en ámbar con sus salidas, y el dashboard
+  funciona perfecto sin R. El elemento guardado de mediana por grupo
+  pasa a llamarse «Mediana por grupo y atípicos (con R)».
+
 ## [0.10.55] - 2026-12-13
 
 ### Añadido

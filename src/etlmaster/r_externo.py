@@ -17,12 +17,18 @@ tenga lo que necesitamos de R sin empaquetarlo en el instalador:
   paquete X») con arreglo en un clic.
 - Si R falla, solo falla ese elemento del dashboard, con aviso claro.
 
-Seguridad de la ejecución: el script R lo genera la app desde una
-plantilla cerrada de este módulo, nunca código libre del usuario; los
-datos viajan por un archivo temporal con columnas renombradas (``grupo``
-y ``valor``), el proceso corre sin shell, con tiempo límite y sin red en
-el script. La instalación de paquetes es la única operación que usa la
-red, y solo cuando el usuario pulsa el arreglo.
+R es el lenguaje del banco de construcción (0.10.56): no hay
+plantillas de script sueltas; cada pieza construible enseña su código
+R y, donde aplica, la persona experta lo toca. Los contrastes de las
+piezas sin tocar corren con el código generado por la app; el código
+tocado corre solo cuando la persona pulsa ejecutar y por el control
+estricto de ``validar_codigo_r_editado`` (entra una tabla, sale una
+tabla o resultado, sin archivos, red ni sistema), con la frontera y
+sus límites declarados ahí mismo, sin prometer aislamiento absoluto.
+Los datos viajan por archivos temporales, el proceso corre sin shell,
+con tiempo límite y entorno mínimo sin secretos. La instalación de
+paquetes es la única operación que usa la red, y solo cuando el
+usuario pulsa el arreglo.
 """
 
 import contextlib
@@ -89,7 +95,7 @@ for (grupo in grupos) {
 write.csv(resultado, salida, row.names = FALSE, fileEncoding = "UTF-8")
 """
 
-# Plantilla cerrada de «Comparar grupos» del banco (0.10.42). Lee
+# Código generado de «Comparar grupos» del banco (0.10.42). Lee
 # grupo/valor de un CSV temporal y escribe clave=valor con el contraste
 # de Welch, Mann-Whitney y Shapiro por grupo. R base, sin red ni paquetes.
 _PLANTILLA_COMPARAR_GRUPOS = """
@@ -135,6 +141,413 @@ for (paquete in paquetes) {
 }
 """
 
+# --- Código R tocado del banco (0.10.56) ---------------------------------
+# Frontera declarada, sin prometer aislamiento absoluto:
+# 1) Solo se ejecuta al pulsar ejecutar (nunca al abrir/guardar/insertar).
+# 2) Validación estática previa: sin archivos, red, sistema, paquetes
+#    nuevos ni trucos de evaluación (eval/get/parse/:: salvo stats:: y
+#    graphics::, comillas invertidas, <<-). Lo prohibido se nombra en llano.
+# 3) En R, el código se evalúa en un entorno propio cuyo padre es el
+#    paquete stats (no el entorno global de la app), con las funciones
+#    peligrosas tapadas por un error en llano, «datos» como única entrada
+#    y «resultado» como única salida comprobada (tabla/cifra con topes).
+# 4) Proceso Rscript sin shell, --vanilla, carpeta temporal como cwd,
+#    entorno mínimo sin secretos, tiempo límite y salida con tope.
+# 5) En Linux, si bubblewrap está y funciona, el proceso va además con
+#    el sistema de archivos en solo lectura salvo su carpeta temporal.
+# Límites honestos: R no es una caja de arena; un código muy retorcido
+# podría buscar un camino no previsto en su propio equipo (es el R de la
+# persona, como en RStudio). Por eso el código tocado va marcado, solo
+# corre con su clic y nunca viene ejecutado de un archivo o componente.
+
+MAX_CODIGO_R_EDITADO = 20_000
+MAX_FILAS_RESULTADO_R = 100_000
+MAX_COLUMNAS_RESULTADO_R = 200
+
+_FUNCIONES_R_PROHIBIDAS = frozenset(
+    {
+        "system",
+        "system2",
+        "shell",
+        "shell.exec",
+        "pipe",
+        "fifo",
+        "file",
+        "url",
+        "gzfile",
+        "bzfile",
+        "xzfile",
+        "unz",
+        "socketConnection",
+        "download.file",
+        "read.csv",
+        "read.csv2",
+        "read.table",
+        "read.delim",
+        "read.delim2",
+        "read.fwf",
+        "readRDS",
+        "readLines",
+        "readBin",
+        "readChar",
+        "scan",
+        "write.csv",
+        "write.csv2",
+        "write.table",
+        "saveRDS",
+        "save",
+        "save.image",
+        "load",
+        "source",
+        "sys.source",
+        "library",
+        "require",
+        "requireNamespace",
+        "loadNamespace",
+        "install.packages",
+        "remove.packages",
+        "update.packages",
+        "setwd",
+        "getwd",
+        "list.files",
+        "list.dirs",
+        "dir",
+        "file.exists",
+        "file.remove",
+        "file.create",
+        "file.rename",
+        "file.copy",
+        "file.append",
+        "file.symlink",
+        "file.link",
+        "dir.create",
+        "unlink",
+        "tempfile",
+        "tempdir",
+        "path.expand",
+        "normalizePath",
+        "eval",
+        "evalq",
+        "parse",
+        "get",
+        "get0",
+        "mget",
+        "assign",
+        "do.call",
+        "match.fun",
+        "environment",
+        "parent.frame",
+        "parent.env",
+        "globalenv",
+        "baseenv",
+        "emptyenv",
+        "new.env",
+        "attach",
+        "detach",
+        "options",
+        "sink",
+        "quit",
+        "q",
+        "dyn.load",
+        "dyn.unload",
+        ".Internal",
+        ".Call",
+        ".External",
+        ".Fortran",
+        ".Primitive",
+        "serialize",
+        "unserialize",
+        "pdf",
+        "png",
+        "jpeg",
+        "tiff",
+        "bmp",
+        "svg",
+        "postscript",
+        "dev.off",
+        "dev.new",
+        "x11",
+        "windows",
+        "quartz",
+        "data",
+        "help",
+        "example",
+        "demo",
+        "vignette",
+        "browseURL",
+        "edit",
+        "fix",
+        "browser",
+        "debug",
+        "trace",
+        "setTimeLimit",
+        "Sys.setenv",
+        "Sys.getenv",
+        "Sys.unsetenv",
+        "Sys.chmod",
+        "Sys.umask",
+        "Sys.sleep",
+        "system.file",
+        "R.home",
+        "connections",
+        "showConnections",
+        "closeAllConnections",
+        "writeLines",
+        "writeBin",
+        "writeChar",
+        "cat",
+        "print",
+        "message",
+        "warning",
+        "stop",
+        "readline",
+        "menu",
+        "choose.files",
+        "choose.dir",
+        "file.choose",
+        "getExportedValue",
+        # Quitar la tapa del entorno o llegar a otro entorno desharía
+        # la frontera: también prohibido.
+        "rm",
+        "remove",
+        "getNamespace",
+        ".getNamespace",
+        "asNamespace",
+        "as.environment",
+        "pos.to.env",
+        "topenv",
+        "sys.frame",
+        "sys.call",
+        "sys.function",
+        "sys.parent",
+        "eval.parent",
+        "unlockBinding",
+        "lockBinding",
+        "makeActiveBinding",
+        "activeBindingFunction",
+        "textConnection",
+        "rawConnection",
+        "gzcon",
+        "socketAccept",
+        "serverSocket",
+        "getLoadedDLLs",
+        "getDLLRegisteredRoutines",
+        "dynGet",
+        "getFromNamespace",
+        "getNativeSymbolInfo",
+        "loadedNamespaces",
+        "search",
+        "searchpaths",
+        "find.package",
+        "packageVersion",
+        "sessionInfo",
+        "capabilities",
+        "extSoftVersion",
+    }
+)
+# stop/message/cat/print se tapan en el entorno pero no se prohíben al
+# escribir: son inofensivos y el error en llano sale por la pieza. Se
+# retiran de la lista estática para no castigar código normal.
+_FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS - {"cat", "print", "message", "warning", "stop"}
+
+
+def _codigo_r_sin_textos(codigo: str) -> str:
+    """Código R sin comentarios ni cadenas, para buscar lo prohibido.
+
+    Una cadena que dice «system» es inofensiva sin eval/get (también
+    prohibidos); buscar dentro de cadenas solo daría falsos avisos.
+    """
+    salida: list[str] = []
+    i = 0
+    while i < len(codigo):
+        caracter = codigo[i]
+        if caracter == "#":
+            while i < len(codigo) and codigo[i] != "\n":
+                i += 1
+            continue
+        if caracter in ('"', "'"):
+            comilla = caracter
+            i += 1
+            while i < len(codigo):
+                if codigo[i] == "\\":
+                    i += 2
+                    continue
+                if codigo[i] == comilla:
+                    i += 1
+                    break
+                i += 1
+            salida.append('""')
+            continue
+        salida.append(caracter)
+        i += 1
+    return "".join(salida)
+
+
+def validar_codigo_r_editado(codigo: str) -> None:
+    """Control estricto previo del código R tocado, en llano.
+
+    Args:
+        codigo: código R escrito por la persona en una pieza.
+
+    Raises:
+        ValueError: si pasa el tope o usa archivos, red, sistema,
+            paquetes o trucos de evaluación; nombra lo prohibido y el
+            camino bueno (datos -> resultado).
+    """
+    if len(codigo) > MAX_CODIGO_R_EDITADO:
+        raise ValueError(
+            f"Tu código R pasa de {MAX_CODIGO_R_EDITADO:,} caracteres y no "
+            "se ha ejecutado. Acórtalo o vuelve al código generado; el "
+            "resto del banco sigue igual."
+        )
+    limpio = _codigo_r_sin_textos(codigo)
+    if "`" in limpio:
+        raise ValueError(
+            "Tu código R usa comillas invertidas (`...`) y no se ha "
+            "ejecutado: con ellas se pueden esconder funciones de sistema. "
+            "Escribe el nombre de la función tal cual; entra «datos» y "
+            "sale «resultado»."
+        )
+    if "<<-" in limpio or "->>" in limpio:
+        raise ValueError(
+            "Tu código R usa asignación hacia fuera (<<- o ->>) y no se ha "
+            "ejecutado: la pieza solo recibe «datos» y devuelve "
+            "«resultado», sin tocar nada fuera."
+        )
+    sin_permitidos = limpio.replace("stats::", "").replace("graphics::", "")
+    if "::" in sin_permitidos:
+        raise ValueError(
+            "Tu código R usa «::» para llegar a un paquete y no se ha "
+            "ejecutado: solo se permite stats:: y graphics:: de R base, "
+            "sin paquetes nuevos ni funciones de sistema escondidas."
+        )
+    identificadores = set(re.findall(r"[A-Za-z.][A-Za-z0-9._]*", limpio))
+    prohibidas = sorted(identificadores & _FUNCIONES_R_PROHIBIDAS)
+    if prohibidas:
+        lista = ", ".join(f"«{nombre}»" for nombre in prohibidas[:5])
+        raise ValueError(
+            f"Tu código R usa {lista} y no se ha ejecutado: en el banco "
+            "solo entra una tabla («datos») y sale una tabla o resultado "
+            "(«resultado»), sin archivos, red ni sistema. Quita eso o "
+            "vuelve al código generado; el resto del banco sigue igual."
+        )
+
+
+# Envoltorio en R del código tocado: lee «datos», evalúa el código en un
+# entorno propio con lo peligroso tapado y escribe «resultado» ya
+# comprobado. El error del código sale en un archivo aparte, en llano.
+_PLANTILLA_CODIGO_BANCO = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]; salida_tabla <- args[2]; salida_cifra <- args[3]
+salida_error <- args[4]; ruta_codigo <- args[5]
+semilla <- suppressWarnings(as.integer(args[6]))
+if (is.na(semilla)) semilla <- 20261213L
+fallar <- function(mensaje) {
+  writeLines(substr(mensaje, 1, 500), salida_error, useBytes = TRUE)
+  quit(save = "no", status = 3)
+}
+datos <- tryCatch(
+  read.csv(entrada, colClasses = "character", check.names = FALSE,
+           na.strings = c(""), encoding = "UTF-8"),
+  error = function(error) fallar("No se ha podido preparar la tabla de entrada."))
+for (columna in names(datos)) {
+  valores <- datos[[columna]]
+  numeros <- suppressWarnings(as.numeric(valores))
+  if (all(is.na(valores) | !is.na(numeros))) datos[[columna]] <- numeros
+}
+codigo <- paste(readLines(ruta_codigo, warn = FALSE, encoding = "UTF-8"),
+                collapse = "\\n")
+expresiones <- tryCatch(parse(text = codigo),
+  error = function(error) fallar(paste0(
+    "Tu código R no se entiende: ", conditionMessage(error))))
+entorno <- new.env(parent = as.environment("package:stats"))
+entorno$datos <- datos
+tapadas <- c("system", "system2", "shell", "shell.exec", "pipe", "file",
+  "url", "download.file", "read.csv", "read.table", "readRDS",
+  "readLines", "write.csv", "write.table", "saveRDS", "save", "load",
+  "source", "library", "require", "install.packages", "setwd",
+  "list.files", "file.exists", "unlink", "eval", "parse", "get",
+  "assign", "do.call", "environment", "parent.frame", "globalenv",
+  "baseenv", "attach", "options", "sink", "quit", "dyn.load",
+  "serialize", "unserialize", "pdf", "png", "jpeg", "svg",
+  "socketConnection", "tempfile", "Sys.setenv", "Sys.getenv",
+  "rm", "remove", "getNamespace", "as.environment", "asNamespace",
+  "topenv", "sys.frame", "eval.parent", "unlockBinding",
+  "makeActiveBinding", "textConnection", "rawConnection", "gzcon")
+for (nombre in tapadas) {
+  entorno[[nombre]] <- local({
+    n <- nombre
+    function(...) stop(paste0("«", n, "» no se puede usar en el banco: ",
+      "solo entra «datos» y sale «resultado», sin archivos, red ni sistema."))
+  })
+}
+set.seed(semilla)
+tryCatch(eval(expresiones, envir = entorno),
+  error = function(error) fallar(conditionMessage(error)))
+if (!exists("resultado", envir = entorno, inherits = FALSE)) {
+  fallar(paste0("Tu código R no deja ningún «resultado»: asigna ",
+    "resultado <- tu tabla (o list(tabla = ..., cifra = ...))."))
+}
+resultado <- get("resultado", envir = entorno, inherits = FALSE)
+tabla <- NULL; cifra <- NULL
+if (is.data.frame(resultado)) {
+  tabla <- resultado
+} else if (is.list(resultado) && !is.null(resultado$tabla)) {
+  tabla <- resultado$tabla; cifra <- resultado$cifra
+} else if (is.numeric(resultado) && !is.null(names(resultado))) {
+  cifra <- resultado
+  tabla <- data.frame(nombre = names(resultado),
+                      valor = as.numeric(resultado),
+                      stringsAsFactors = FALSE)
+} else {
+  fallar(paste0("«resultado» debe ser una tabla (data.frame), un vector ",
+    "numérico con nombres o list(tabla = ..., cifra = ...)."))
+}
+if (!is.data.frame(tabla)) fallar("La tabla de «resultado» no es una tabla.")
+if (nrow(tabla) > 100000 || ncol(tabla) > 200) {
+  fallar(paste0("«resultado» es demasiado grande para la pieza ",
+    "(tope: 100.000 filas y 200 columnas). Agrupa o filtra antes."))
+}
+for (columna in names(tabla)) {
+  if (is.factor(tabla[[columna]])) tabla[[columna]] <- as.character(tabla[[columna]])
+  if (is.list(tabla[[columna]])) {
+    fallar("«resultado» lleva una columna que no es de valores simples.")
+  }
+}
+write.csv(tabla, salida_tabla, row.names = FALSE, fileEncoding = "UTF-8")
+if (!is.null(cifra)) {
+  if (!is.numeric(cifra) || is.null(names(cifra))) {
+    fallar("La cifra de «resultado» debe ser un vector numérico con nombres.")
+  }
+  lineas <- paste0(names(cifra), "=",
+                   format(as.numeric(cifra), digits = 15, scientific = TRUE))
+  writeLines(lineas, salida_cifra, useBytes = TRUE)
+}
+"""
+
+# Plantilla cerrada de contingencia: lee las dos columnas y devuelve el
+# valor p de chi-cuadrado o Fisher (simulado con semilla si se pide).
+_PLANTILLA_CONTINGENCIA = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]; salida <- args[2]; metodo <- args[3]
+simular <- identical(args[4], "1")
+semilla <- suppressWarnings(as.integer(args[5]))
+if (is.na(semilla)) semilla <- 20261213L
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+datos <- datos[!is.na(datos$en_filas) & !is.na(datos$en_columnas), , drop = FALSE]
+cruce <- table(datos$en_filas, datos$en_columnas)
+set.seed(semilla)
+contraste <- if (identical(metodo, "fisher")) {
+  fisher.test(cruce, simulate.p.value = simular, B = 10000)
+} else {
+  chisq.test(cruce, correct = FALSE, simulate.p.value = simular, B = 10000)
+}
+writeLines(paste0("p_valor=", format(contraste$p.value, digits = 15,
+                                     scientific = TRUE)),
+           salida, useBytes = TRUE)
+"""
+
 
 def en_contenedor() -> bool:
     """True si la app corre dentro de un contenedor (Docker o similar).
@@ -167,7 +580,7 @@ MENSAJE_R_EN_DOCKER = (
     "puede instalar R en tu Windows: el botón de instalación guiada no "
     "funcionaría y por eso no se ofrece. Además, un R instalado en tu "
     "Windows no lo vería el contenedor. El dashboard funciona perfecto "
-    "sin R. Si quieres los elementos «Análisis con R», arranca "
+    "sin R. Si quieres que las piezas del banco calculen con R, arranca "
     "ETLMaster con iniciar.bat en tu Windows y pulsa «Instalar R con "
     "ayuda guiada» en Ajustes y ayuda desde esa copia: ahí sí se descarga "
     "de CRAN y se instala en la carpeta de datos de la app, sin "
@@ -534,9 +947,15 @@ class MotorRscript:
         }
 
     def _ejecutar(
-        self, rscript: str, script: str, argumentos: list[str], tiempo_limite: int
+        self,
+        rscript: str,
+        script: str,
+        argumentos: list[str],
+        tiempo_limite: int,
+        aislar: bool = False,
+        carpetas_aislamiento: tuple[Path, ...] = (),
     ) -> subprocess.CompletedProcess[str]:
-        """Ejecuta una plantilla cerrada con Rscript, sin shell y con límite.
+        """Ejecuta un guion R con Rscript, sin shell y con límite.
 
         La salida va a archivos temporales con tope de lectura: un R que
         escupa megabytes no llena la memoria de la app. Al pasar el
@@ -553,8 +972,40 @@ class MotorRscript:
             errores_path = Path(carpeta) / "errores.txt"
             try:
                 with salida_path.open("wb") as salida_f, errores_path.open("wb") as errores_f:
+                    comando = [rscript, "--vanilla", str(ruta_script), *argumentos]
+                    if aislar and sys.platform != "win32":
+                        bwrap = shutil.which("bwrap")
+                        if bwrap:
+                            # Solo lectura salvo las carpetas temporales
+                            # de esta ejecución. Sin red no se promete:
+                            # el espacio de red no siempre se puede crear
+                            # y la frontera de red es la validación.
+                            comando = [
+                                bwrap,
+                                "--ro-bind",
+                                "/",
+                                "/",
+                                "--dev",
+                                "/dev",
+                                "--proc",
+                                "/proc",
+                                "--tmpfs",
+                                "/tmp",
+                                "--bind",
+                                carpeta,
+                                carpeta,
+                                *[
+                                    parte
+                                    for extra in carpetas_aislamiento
+                                    for parte in ("--bind", str(extra), str(extra))
+                                ],
+                                "--die-with-parent",
+                                "--chdir",
+                                carpeta,
+                                *comando,
+                            ]
                     proceso = subprocess.Popen(
-                        [rscript, "--vanilla", str(ruta_script), *argumentos],
+                        comando,
                         stdout=salida_f,
                         stderr=errores_f,
                         stdin=subprocess.DEVNULL,
@@ -572,7 +1023,8 @@ class MotorRscript:
                         ) from error
             except OSError as error:
                 raise ValueError(
-                    "No se ha podido arrancar R en este equipo. Revisa su estado en Ajustes y ayuda."
+                    "No se ha podido arrancar R en este equipo. "
+                    "Revisa su estado en Ajustes y ayuda."
                 ) from error
             return subprocess.CompletedProcess(
                 args=[rscript],
@@ -670,8 +1122,9 @@ class MotorRscript:
         if not candidatos:
             mensaje = (
                 "R no encontrado en este equipo. El dashboard funciona "
-                "perfecto sin R; solo los elementos «Análisis con R» lo "
-                "necesitan."
+                "perfecto sin R; solo las piezas del banco que contrastan "
+                "o llevan código R tocado lo necesitan, y quedan en espera "
+                "en ámbar con sus descriptivos."
             )
             pasos: list[str] = []
             if self.rscript_path:
@@ -773,7 +1226,8 @@ class MotorRscript:
                     "disponible": True,
                     "estado": "listo",
                     "mensaje": (
-                        f"R listo ({origen}): los elementos «Análisis con R» pueden calcularse."
+                        f"R listo ({origen}): R es el lenguaje del banco; las piezas "
+                        "pueden contrastar y ejecutar su código R."
                     ),
                     "version": version,
                     "origen": origen,
@@ -943,7 +1397,7 @@ class MotorRscript:
         grupo_a: str,
         grupo_b: str,
     ) -> dict:
-        """Contrasta dos grupos con R base vía Rscript y plantilla cerrada.
+        """Contrasta dos grupos con R base vía Rscript.
 
         Welch (no exige varianzas iguales), Mann-Whitney como alternativa
         sin suponer campana y Shapiro-Wilk por grupo para el supuesto de
@@ -989,9 +1443,7 @@ class MotorRscript:
             except ValueError:
                 malos.append(valor)
                 continue
-            etiqueta = (
-                "sí" if grupo is True else "no" if grupo is False else str(grupo)
-            )
+            etiqueta = "sí" if grupo is True else "no" if grupo is False else str(grupo)
             if etiqueta not in (grupo_a, grupo_b):
                 continue
             filas_csv.append(
@@ -1054,6 +1506,295 @@ class MotorRscript:
             )
         return contraste
 
+    def contingencia(
+        self,
+        tabla: Tabla,
+        columna_filas: str,
+        columna_columnas: str,
+        metodo: str,
+        simular: bool,
+        semilla: int,
+    ) -> dict:
+        """Valor p del cruce de dos columnas con R base.
+
+        Chi-cuadrado sin corrección de Yates o Fisher; con p simulado
+        y semilla visible cuando los esperados son pequeños o Fisher
+        cruza más de 2x2. Los conteos y supuestos ya los calculó la
+        pieza; aquí solo viaja el contraste.
+
+        Args:
+            tabla: tabla que llega a la pieza.
+            columna_filas: columna de las filas del cruce.
+            columna_columnas: columna de las columnas del cruce.
+            metodo: ``chi_cuadrado`` o ``fisher`` (ya decidido).
+            simular: True si el p se simula.
+            semilla: semilla visible de la simulación.
+
+        Returns:
+            Dict con ``p_valor``.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano y
+                aislado a esta pieza.
+        """
+        if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"La tabla de contingencia admite hasta {MAX_FILAS_ANALISIS_R:,} "
+                "filas y la tabla que llega tiene más. Filtra o agrupa antes."
+            )
+        for campo in (columna_filas, columna_columnas):
+            if tabla.columna(campo) is None:
+                raise ValueError(f"El campo «{campo}» no está en la tabla que llega.")
+        filas_csv: list[dict[str, str]] = []
+        for fila in tabla.filas:
+            valor_fila = fila.get(columna_filas)
+            valor_columna = fila.get(columna_columnas)
+            if es_vacio(valor_fila) or es_vacio(valor_columna):
+                continue
+            filas_csv.append(
+                {
+                    "en_filas": "sí"
+                    if valor_fila is True
+                    else "no"
+                    if valor_fila is False
+                    else str(valor_fila),
+                    "en_columnas": "sí"
+                    if valor_columna is True
+                    else "no"
+                    if valor_columna is False
+                    else str(valor_columna),
+                }
+            )
+        candidatos = self.candidatos_rscript()
+        if not candidatos:
+            raise ValueError(
+                "R no encontrado en este equipo, así que esta pieza no se "
+                "puede contrastar. El resto del banco y el dashboard "
+                "funcionan perfectos sin R. Puedes instalar R desde "
+                "Ajustes y ayuda, con tu permiso."
+            )
+        with tempfile.TemporaryDirectory(prefix="etlmaster-r-contingencia-") as carpeta:
+            entrada = Path(carpeta) / "datos.csv"
+            salida = Path(carpeta) / "resultado.txt"
+            with entrada.open("w", newline="", encoding="utf-8") as archivo:
+                escritor = csv.DictWriter(archivo, fieldnames=["en_filas", "en_columnas"])
+                escritor.writeheader()
+                escritor.writerows(filas_csv)
+            proceso = None
+            for _origen, rscript in candidatos:
+                salida.unlink(missing_ok=True)
+                try:
+                    proceso = self._ejecutar(
+                        rscript,
+                        _PLANTILLA_CONTINGENCIA,
+                        [
+                            str(entrada),
+                            str(salida),
+                            "fisher" if metodo == "fisher" else "chi",
+                            "1" if simular else "0",
+                            str(semilla),
+                        ],
+                        self.tiempo_limite,
+                    )
+                except ValueError:
+                    if _origen == candidatos[-1][0]:
+                        raise
+                    continue
+                if proceso.returncode == 0 and salida.is_file():
+                    break
+            if proceso is None or proceso.returncode != 0 or not salida.is_file():
+                raise ValueError(
+                    "El contraste con R ha fallado y esta pieza no se ha "
+                    "calculado. Revisa el estado de R en Ajustes y ayuda."
+                )
+            texto = salida.read_text(encoding="utf-8", errors="replace")
+        for linea in texto.splitlines():
+            clave, separador, valor = linea.partition("=")
+            if separador and clave.strip() == "p_valor":
+                try:
+                    numero = float(valor.strip())
+                except ValueError:
+                    break
+                if numero == numero:
+                    return {"p_valor": numero}
+        raise ValueError(
+            "El contraste con R no ha devuelto un resultado que se "
+            "entienda y esta pieza no se ha calculado."
+        )
+
+    def ejecutar_codigo_banco(self, tabla: Tabla, codigo: str, semilla: int) -> dict:
+        """Ejecuta el código R tocado de una pieza del banco.
+
+        Frontera (ver el bloque de ``validar_codigo_r_editado``):
+        validación estática sin archivos/red/sistema, entorno R propio
+        con lo peligroso tapado, entra «datos» y sale «resultado»
+        comprobado, proceso sin shell con tiempo límite y entorno
+        mínimo, y en Linux bubblewrap en solo lectura si funciona.
+        No es un aislamiento absoluto y así se declara en la interfaz.
+
+        Args:
+            tabla: tabla que llega a la pieza (única entrada).
+            codigo: código R tocado por la persona.
+            semilla: semilla visible para lo aleatorio.
+
+        Returns:
+            Dict ``{tabla: {columnas, filas}, cifra: dict o None}``.
+
+        Raises:
+            ValueError: en llano si el código usa lo prohibido, falta
+                R o el código falla; aislado a esta pieza.
+        """
+        validar_codigo_r_editado(codigo)
+        if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"El código R de esta pieza admite hasta {MAX_FILAS_ANALISIS_R:,} "
+                "filas y la tabla que llega tiene más. Filtra o agrupa antes."
+            )
+        candidatos = self.candidatos_rscript()
+        if not candidatos:
+            raise ValueError(
+                "R no encontrado en este equipo, así que el código tocado "
+                "de esta pieza no se puede ejecutar. El resto del banco y "
+                "el dashboard funcionan perfectos sin R. Puedes instalar "
+                "R desde Ajustes y ayuda, con tu permiso, o volver al "
+                "código generado."
+            )
+        nombres = [columna.nombre for columna in tabla.columnas]
+        with tempfile.TemporaryDirectory(prefix="etlmaster-r-codigo-") as carpeta:
+            base = Path(carpeta)
+            entrada = base / "datos.csv"
+            salida_tabla = base / "resultado.csv"
+            salida_cifra = base / "cifra.txt"
+            salida_error = base / "error.txt"
+            ruta_codigo = base / "codigo_pieza.R"
+            ruta_codigo.write_text(codigo, encoding="utf-8")
+            with entrada.open("w", newline="", encoding="utf-8") as archivo:
+                escritor = csv.DictWriter(archivo, fieldnames=nombres)
+                escritor.writeheader()
+                for fila in tabla.filas:
+                    escritor.writerow(
+                        {
+                            nombre: "" if es_vacio(fila.get(nombre)) else fila.get(nombre)
+                            for nombre in nombres
+                        }
+                    )
+            argumentos = [
+                str(entrada),
+                str(salida_tabla),
+                str(salida_cifra),
+                str(salida_error),
+                str(ruta_codigo),
+                str(semilla),
+            ]
+            proceso = None
+            for _origen, rscript in candidatos:
+                for ruta in (salida_tabla, salida_cifra, salida_error):
+                    ruta.unlink(missing_ok=True)
+                try:
+                    proceso = self._ejecutar(
+                        rscript,
+                        _PLANTILLA_CODIGO_BANCO,
+                        argumentos,
+                        self.tiempo_limite,
+                        aislar=True,
+                        carpetas_aislamiento=(base,),
+                    )
+                except ValueError:
+                    if _origen == candidatos[-1][0]:
+                        raise
+                    continue
+                if salida_tabla.is_file() or salida_error.is_file():
+                    break
+                if proceso.stderr.strip().startswith("bwrap:"):
+                    # bubblewrap no puede en este equipo: se repite sin
+                    # esa capa, con el resto de la frontera intacta.
+                    for ruta in (salida_tabla, salida_cifra, salida_error):
+                        ruta.unlink(missing_ok=True)
+                    proceso = self._ejecutar(
+                        rscript,
+                        _PLANTILLA_CODIGO_BANCO,
+                        argumentos,
+                        self.tiempo_limite,
+                    )
+                    break
+            if salida_error.is_file():
+                mensaje = salida_error.read_text(encoding="utf-8", errors="replace").strip()
+                mensaje = mensaje.replace(carpeta, "la carpeta temporal")
+                raise ValueError(
+                    "Tu código R ha fallado en esta pieza: "
+                    + (mensaje[:500] or "error sin detalle")
+                    + " Revisa el código, deshaz el cambio o vuelve al "
+                    "código generado; el resto del banco sigue igual."
+                )
+            if proceso is None or proceso.returncode != 0 or not salida_tabla.is_file():
+                raise ValueError(
+                    "El código R de esta pieza no ha devuelto un resultado "
+                    "que se entienda y la pieza no se ha calculado. Revisa "
+                    "el estado de R en Ajustes y ayuda; el resto sigue igual."
+                )
+            with salida_tabla.open(newline="", encoding="utf-8") as archivo:
+                lector = csv.DictReader(archivo)
+                columnas_salida = list(lector.fieldnames or [])
+                filas_crudas = list(lector)
+            if (
+                len(filas_crudas) > MAX_FILAS_RESULTADO_R
+                or len(columnas_salida) > MAX_COLUMNAS_RESULTADO_R
+            ):
+                raise ValueError(
+                    "«resultado» es demasiado grande para la pieza. Agrupa o filtra antes."
+                )
+            cifra: dict[str, float] | None = None
+            if salida_cifra.is_file():
+                cifra = {}
+                for linea in salida_cifra.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines():
+                    clave, separador, valor = linea.partition("=")
+                    if not separador:
+                        continue
+                    try:
+                        numero = float(valor.strip())
+                    except ValueError:
+                        continue
+                    if numero == numero:
+                        cifra[clave.strip()] = numero
+                if not cifra:
+                    cifra = None
+        filas: list[dict] = []
+        tipos: dict[str, str] = {}
+        for nombre in columnas_salida:
+            numerica = True
+            for fila in filas_crudas:
+                valor = fila.get(nombre)
+                if valor in (None, "", "NA"):
+                    continue
+                try:
+                    float(valor)
+                except (TypeError, ValueError):
+                    numerica = False
+                    break
+            tipos[nombre] = "numero" if numerica else "texto"
+        for fila in filas_crudas:
+            limpia: dict[str, object] = {}
+            for nombre in columnas_salida:
+                valor = fila.get(nombre)
+                if valor in (None, "", "NA"):
+                    limpia[nombre] = None
+                elif tipos[nombre] == "numero":
+                    numero = float(valor)  # type: ignore[arg-type]
+                    limpia[nombre] = int(numero) if numero == int(numero) else numero
+                else:
+                    limpia[nombre] = valor
+            filas.append(limpia)
+        return {
+            "tabla": {
+                "columnas": [
+                    {"nombre": nombre, "tipo": tipos[nombre]} for nombre in columnas_salida
+                ],
+                "filas": filas,
+            },
+            "cifra": cifra,
+        }
 
     # -- Instalación guiada -------------------------------------------------
 
@@ -1300,7 +2041,7 @@ class MotorRscript:
         resultado = {**estado, "pasos": []}
         self._fijar_progreso(
             "listo",
-            "R instalado correctamente. Ya puedes añadir elementos «Análisis con R».",
+            "R instalado correctamente. Ya puedes ejecutar las piezas del banco con R.",
             porcentaje=100,
             resultado=resultado,
         )

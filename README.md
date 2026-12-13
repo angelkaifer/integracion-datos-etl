@@ -134,7 +134,23 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.55)
+## Estado (0.10.56)
+
+R, lenguaje del banco, familia 1 (0.10.56, punto 15 del testeo 3):
+sin plantillas de script de R; cada pieza construible enseña su
+código R y, donde aplica, se puede tocar (marcado como código
+tocado, deshacer y volver al generado, solo se ejecuta al pulsar
+ejecutar, entra una tabla y sale una tabla o resultado, sin
+archivos, red ni sistema, con la frontera declarada sin prometer
+aislamiento absoluto). Piezas nuevas «Descriptivos», «Frecuencias y
+proporciones» y «Tabla de contingencia» (chi-cuadrado/Fisher con
+supuestos en llano, V de Cramér y semilla visible), «Comparar
+grupos» con tamaño del efecto, «Datos que pasan aquí» reconciliado
+y «Enviar a dashboard» en las aptas. Sin R, descriptivos y
+frecuencias calculan, lo que contrasta espera en ámbar con sus
+salidas y el dashboard funciona perfecto. Mensajes de Ajustes
+corregidos: R es el lenguaje del banco.
+
 
 Programar (0.10.55, punto 13 del testeo 3): pestaña aparte
 «6 · Programar» después de Informes, incluida en las flechas

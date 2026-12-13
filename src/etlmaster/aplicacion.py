@@ -180,7 +180,7 @@ _FORMATOS_SALIDA = (
 NOMBRES_TIPO_INFORME = {
     "informe": "Informe",
     "estadistica": "Resumen estadístico",
-    "r": "Análisis con R",
+    "r": "Mediana por grupo y atípicos (con R)",
     "pieza": "Resultado del banco",
 }
 NOMBRES_MEDIDA_EXTRA = {
@@ -797,7 +797,7 @@ class Servicio:
             motor_r: motor que implementa el puerto ``MotorR``; si no se
                 pasa, el real por ``Rscript`` con la configuración del
                 entorno. El dashboard funciona perfecto sin R: solo los
-                elementos «Análisis con R» lo necesitan.
+                piezas del banco que contrastan con R lo necesitan.
             extra_parquet: extra opcional Parquet (detección e
                 instalación guiada como R); si no se pasa, el real
                 con la carpeta de datos de la configuración.
@@ -8019,8 +8019,8 @@ class Servicio:
         la cara manda su resultado guardado nuevo); si la pieza queda
         desactualizada se enseña lo último guardado etiquetado como
         antiguo con su fecha, nunca como actual, y si queda en error
-        o sin configurar la tarjeta lo dice sin cifras. Comparar
-        grupos sin R enseña sus medias descriptivas y supuestos con el
+        o sin configurar la tarjeta lo dice sin cifras. Comparar grupos
+        o contingencia sin R enseña sus descriptivos y supuestos con el
         aviso de que no hay contraste. Sin R, el resto de tarjetas
         funciona perfecto.
 
@@ -8088,7 +8088,7 @@ class Servicio:
             resultado = estado["resultado"]
             estado_datos = _estado_datos("actual", ejecutado_en=fecha)
         elif aptitud["apto"] and aptitud["sin_contraste_r"]:
-            # Comparar sin R: descriptivos y supuestos actuales, sin
+            # Sin R: descriptivos y supuestos actuales, sin
             # ninguna cifra inferencial inventada.
             resultado = estado["resultado"]
             avisos.append(estado["motivo"])
@@ -8952,8 +8952,8 @@ class Servicio:
                     )
                 if calculo["sin_contraste_r"]:
                     origen.append(
-                        "Aviso: sin R no hay contraste; se congelan las "
-                        "medias descriptivas y los supuestos comprobados, "
+                        "Aviso: sin R no hay contraste; se congelan "
+                        "los descriptivos y los supuestos comprobados, "
                         "sin intervalo ni valores p."
                     )
                 origen.extend(calculo["supuestos"])
@@ -9271,8 +9271,8 @@ class Servicio:
     # el código interno sigue siendo error para aptitud y bloqueos, y
     # el resultado descriptivo sigue enviable sin contraste ni p.
     _FRASE_ESPERA_R = (
-        "Sin contraste: falta R (R no encontrado en este equipo); "
-        "las medias ya están y el resto funciona perfecto sin R."
+        "En espera: falta R (R no encontrado en este equipo); los "
+        "descriptivos ya están y el resto funciona perfecto sin R."
     )
 
     @classmethod
@@ -9290,9 +9290,8 @@ class Servicio:
         """
         resultado = estado.get("resultado") or {}
         espera_r = bool(
-            pieza.tipo == "comparar_grupos"
-            and estado["codigo"] == "error"
-            and resultado.get("sin_contraste_r")
+            estado["codigo"] == "error"
+            and (resultado.get("espera_r") or resultado.get("sin_contraste_r"))
         )
         return {
             "codigo": estado["codigo"],
@@ -9436,7 +9435,7 @@ class Servicio:
                 )
                 estados[pieza_id] = estado
                 continue
-            vivo = bool(banco_mod.pieza_catalogo(pieza.tipo)["vivo"])
+            vivo = banco_mod.es_vivo(pieza)
             if vivo or (ejecutar_ids is not None and pieza_id in ejecutar_ids):
                 try:
                     resultado = banco_mod.ejecutar_pieza(pieza, entradas, contexto)
@@ -9572,7 +9571,7 @@ class Servicio:
             if cable.puerto_destino == "tabla" and tabla is not None:
                 columnas_entrada = _columnas_a_dicts(tabla.columnas)
                 columna_grupo = str(pieza.parametros.get("columna_grupo") or "")
-                if pieza.tipo == "comparar_grupos" and columna_grupo:
+                if pieza.tipo in ("comparar_grupos", "descriptivos") and columna_grupo:
                     vistos: list[str] = []
                     for fila in tabla.filas:
                         etiqueta = banco_mod.etiqueta_grupo(fila.get(columna_grupo))
@@ -9603,7 +9602,11 @@ class Servicio:
             "parametros": pieza.parametros,
             "x": pieza.x,
             "y": pieza.y,
-            "vivo": bool(catalogo.get("vivo")),
+            "vivo": banco_mod.es_vivo(pieza),
+            "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "codigo_r_editable": bool(catalogo.get("codigo_r_editable")),
+            "familia": catalogo.get("familia", ""),
+            "semilla": banco_mod.semilla_de(pieza),
             "estado": self._estado_banco_dict(pieza, estado),
             "resumen": resultado.get("resumen") or self._estado_banco_dict(pieza, estado)["motivo"],
             "filas_entrada": resultado.get("filas_entrada"),
@@ -9708,6 +9711,16 @@ class Servicio:
             if not isinstance(dato, dict):
                 raise ValueError("Una pieza del banco no se entiende. No se ha guardado nada.")
             parametros = dato.get("parametros") or {}
+            if (
+                isinstance(parametros, dict)
+                and isinstance(parametros.get("codigo_r_editado"), str)
+                and len(parametros["codigo_r_editado"]) > banco_mod.MAX_CODIGO_R_EDITADO
+            ):
+                raise ValueError(
+                    "El código R tocado de una pieza pasa de "
+                    f"{banco_mod.MAX_CODIGO_R_EDITADO:,} caracteres. "
+                    "Acórtalo o vuelve al código generado; no se ha guardado nada."
+                )
             if not isinstance(parametros, dict):
                 raise ValueError(
                     "Una pieza trae parámetros que no encajan. No se ha guardado nada."
@@ -9936,17 +9949,29 @@ class Servicio:
             "dashboard": self._dashboard_pieza_dict(
                 evaluacion, pieza, self._tarjetas_pieza(proyecto_id)
             ),
+            "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "codigo_r_editable": pieza.tipo in banco_mod.TIPOS_CODIGO_R_EDITABLE,
+            "semilla": (
+                resultado.get("semilla")
+                if resultado.get("semilla") is not None
+                else banco_mod.semilla_de(pieza)
+            ),
         }
 
     def codigo_r_banco(self, proyecto_id: str, pieza_id: str) -> dict:
-        """Código R visible de una pieza, copiable, de plantilla cerrada.
+        """Código R de una pieza: vigente, generado y si está tocado.
+
+        R es el lenguaje del banco: donde aplica, la persona experta
+        ve y toca el código; deshacer y «volver al código generado»
+        siempre están disponibles en la interfaz.
 
         Args:
             proyecto_id: id del proyecto.
             pieza_id: pieza cuyo código se enseña.
 
         Returns:
-            Dict {pieza_id, nombre, codigo, plantilla_version}.
+            Dict {pieza_id, nombre, codigo, codigo_generado, tocado,
+            editable, semilla, limites, plantilla_version}.
 
         Raises:
             ValueError: si el proyecto o la pieza no existen.
@@ -9962,10 +9987,28 @@ class Servicio:
             salida = self.repo.obtener_salida(salida_id)
             if salida is not None and salida.proyecto_id == proyecto_id:
                 nombre_salida = self._nombre_visible_salida(proyecto_id, salida)
+        editable = pieza.tipo in banco_mod.TIPOS_CODIGO_R_EDITABLE
         return {
             "pieza_id": pieza.id,
             "nombre": pieza.nombre,
             "codigo": banco_mod.codigo_r_pieza(pieza, nombre_salida),
+            "codigo_generado": banco_mod.codigo_r_generado(pieza, nombre_salida),
+            "tocado": banco_mod.es_codigo_tocado(pieza, nombre_salida),
+            "editable": editable,
+            "semilla": banco_mod.semilla_de(pieza),
+            "limites": (
+                "Entra una tabla en «datos» y sale «resultado» (tabla, "
+                "vector numérico con nombres o list(tabla = ..., "
+                "cifra = ...)), sin archivos, red ni sistema. Solo se "
+                "ejecuta cuando pulsas ejecutar. Frontera honesta: R no "
+                "es una caja de arena absoluta; es tu R en tu equipo, "
+                "con validación previa, entorno propio, tiempo límite "
+                "y, en Linux si puede, solo lectura. Revisa código "
+                "tocado que venga de otra persona antes de ejecutarlo."
+                if editable
+                else "Esta pieza enseña su código R, pero no se edita "
+                "aquí: su salida no es una tabla o cifra del banco."
+            ),
             "plantilla_version": banco_mod.VERSION_PLANTILLAS_R,
         }
 

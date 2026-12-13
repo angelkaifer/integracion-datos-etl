@@ -399,6 +399,9 @@ section.etapa.visible{display:block}
   background:var(--chip-fondo);color:var(--titulo);font-size:1.05rem}
 .banco-codigo{background:var(--consola);color:var(--consola-texto);border-radius:var(--radio-control);
   padding:.8rem;overflow:auto;max-height:340px;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea.banco-codigo{width:100%;box-sizing:border-box;font-family:ui-monospace,Consolas,monospace;
+  white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
+.banco-familia{margin:.7rem 0 .3rem;font-size:.85rem;color:var(--titulo)}
 .banco-grafico{margin:.6rem 0;padding:.7rem;max-width:560px;background:var(--grafico-fondo);
   border:1px solid var(--linea);border-radius:var(--radio)}
 .banco-grafico svg{width:100%;height:auto;display:block}
@@ -1995,7 +1998,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p inventado, y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos y frecuencias calculan igual y lo que contrasta queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p inventado, y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas. Modo enfoque:
         paleta que se recoge tras elegir, panel plegable y lista de pasos.</p>
@@ -2103,8 +2106,15 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </div>
           <div id="banco-codigo-zona" hidden>
             <h4>Código R de esta pieza</h4>
-            <pre class="banco-codigo" id="banco-codigo-r" tabindex="0"></pre>
+            <p class="suave" id="banco-codigo-estado" role="status"></p>
+            <label class="solo-lector" for="banco-codigo-r">Código R de esta pieza</label>
+            <textarea class="banco-codigo" id="banco-codigo-r" rows="14"
+              spellcheck="false" aria-describedby="banco-codigo-limites"></textarea>
+            <p class="suave" id="banco-codigo-limites"></p>
             <div class="fila-botones">
+              <button type="button" class="boton" id="banco-guardar-codigo-r">Guardar código tocado</button>
+              <button type="button" class="boton secundario" id="banco-deshacer-codigo-r">Deshacer</button>
+              <button type="button" class="boton secundario" id="banco-volver-codigo-r">Volver al código generado</button>
               <button type="button" class="boton secundario" id="banco-copiar-codigo-r">Copiar código R</button>
             </div>
           </div>
@@ -2443,7 +2453,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <select id="informe-tipo">
             <option value="informe">Informe: agrupar y calcular una medida</option>
             <option value="estadistica">Resumen estadístico de una columna numérica</option>
-            <option value="r">Análisis con R: mediana por grupo y valores atípicos</option>
+            <option value="r">Mediana por grupo y atípicos (con R)</option>
           </select>
           <p class="ayuda" id="informe-tipo-ayuda">Agrupa la salida por uno o más
             campos y calcula contar, sumar, media, mediana y demás medidas.</p>
@@ -2604,10 +2614,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           botones y objetivos siguen midiendo al menos 44 px.</p>
       </div>
       <div class="tarjeta">
-        <h2>R para análisis</h2>
-        <p>Los elementos «Análisis con R» y «Comparar grupos» calculan con
-          R, un programa estadístico gratuito que corre en tu equipo. Es
-          un añadido opcional.</p>
+        <h2>R, el lenguaje del banco</h2>
+        <p>R es el lenguaje del banco de construcción de resultados: las
+          piezas que contrastan («Comparar grupos», «Tabla de
+          contingencia») y el código R que toques calculan con R, un
+          programa estadístico gratuito que corre en tu equipo. Es un
+          añadido opcional: sin R, descriptivos y frecuencias calculan
+          igual y el dashboard funciona perfecto.</p>
         <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
         <p id="progreso-r" role="status" hidden></p>
         <progress id="barra-r" max="100" value="0" hidden
@@ -12407,11 +12420,17 @@ function pintarBanco() {
   $("banco-sin-salidas").hidden = !banco.sin_salidas;
   $("banco-zona").hidden = Boolean(banco.sin_salidas);
   if (banco.sin_salidas) return;
-  $("banco-paleta-piezas").innerHTML = (banco.catalogo || []).map((pieza) =>
+  let familiaActual = "";
+  $("banco-paleta-piezas").innerHTML = (banco.catalogo || []).map((pieza) => {
+    const encabezado = pieza.familia && pieza.familia !== familiaActual
+      ? '<h4 class="banco-familia">' + escapar(pieza.familia) + "</h4>" : "";
+    familiaActual = pieza.familia || familiaActual;
+    return encabezado +
     '<button type="button" class="banco-pieza-paleta" draggable="true" ' +
     'data-banco-anadir="' + escapar(pieza.id) + '" title="Pulsa para añadirla al lienzo, o arrástrala hasta donde quieras">' +
     "<strong>" + escapar(pieza.titulo) + "</strong><span>" +
-    escapar(pieza.descripcion) + "</span></button>").join("");
+    escapar(pieza.descripcion) + "</span></button>";
+  }).join("");
   $("banco-paleta-piezas").querySelectorAll("[data-banco-anadir]").forEach((boton) => {
     boton.addEventListener("click", () => {
       anadirPiezaBanco(boton.dataset.bancoAnadir);
@@ -12506,8 +12525,8 @@ const EXPLICACION_ESTADO_BANCO = {
     "Ejecútala para ver cifras nuevas; si no, nada se rompe.",
   sin_configurar: "Sin configurar: termina de elegir sus opciones.",
   error: "Error: impide seguir en esta pieza; revisa el aviso.",
-  en_espera_r: "En espera: falta R. Sin contraste: falta R; las " +
-    "medias ya están y el resto funciona perfecto sin R.",
+  en_espera_r: "En espera: falta R. Sin contraste: falta R; los " +
+    "descriptivos ya están y el resto funciona perfecto sin R.",
 };
 function claseEstadoBanco(pieza) {
   return pieza.estado && pieza.estado.espera_r
@@ -12532,8 +12551,10 @@ function cuentasBancoTexto(datos) {
 function bloqueEsperaRBanco(pieza) {
   if (!pieza.estado || !pieza.estado.espera_r ||
       estado.bancoEsperaOculta.has(pieza.id)) return "";
-  return '<span class="banco-espera-r"><p>Sin contraste: falta R. ' +
-    'Puedes enviarla así, sin valor p inventado.</p>' +
+  return '<span class="banco-espera-r"><p>En espera: falta R. ' +
+    (pieza.codigo_tocado
+      ? 'Su código tocado solo se ejecuta con R; puedes volver al código generado.'
+      : 'Puedes enviarla así, sin valor p inventado.') + '</p>' +
     '<span class="fila-botones">' +
     '<button type="button" class="boton secundario" data-banco-instalar-r="' +
     escapar(pieza.id) + '">Instalar R con ayuda</button>' +
@@ -12590,6 +12611,8 @@ function pintarPiezasBanco() {
         ? '<span class="banco-cuentas-pieza">' +
           escapar(cuentasBancoTexto(pieza)) + "</span>" : "") +
       bloqueEsperaRBanco(pieza) +
+      (pieza.codigo_tocado
+        ? '<span class="banco-en-dashboard">Código R tocado</span>' : "") +
       (pieza.dashboard && pieza.dashboard.en_dashboard
         ? '<span class="banco-en-dashboard">En el dashboard</span>' : "") +
       (pieza.dashboard && pieza.dashboard.apto
@@ -12845,6 +12868,8 @@ async function anadirPiezaBanco(tipo, posicion) {
   if (tipo === "agrupar_resumir") parametros.medida = "contar";
   if (tipo === "grafico") parametros.tipo_grafico = "barras";
   if (tipo === "texto_huecos") parametros.plantilla = "subió un {x} %";
+  if (tipo === "contingencia") { parametros.metodo = "auto"; parametros.semilla = "20261213"; }
+  if (tipo === "comparar_grupos") parametros.semilla = "20261213";
   const pieza = {
     id: nuevoId(), tipo, nombre, parametros,
     x: posicion ? posicion.x : posicionLibreBanco().x,
@@ -12991,9 +13016,18 @@ function etiquetaCifraBanco(campo) {
     suma_resultados: "Suma de los resultados", grupos: "Grupos",
     filas_usadas: "Filas usadas", diferencia: "Diferencia de medias",
     diferencia_porcentual: "Diferencia (%)", intervalo_min: "Intervalo, mínimo",
-    intervalo_max: "Intervalo, máximo", p_valor: "Valor p (Welch)",
+    intervalo_max: "Intervalo, máximo", p_valor: "Valor p",
     p_valor_mann_whitney: "Valor p (Mann-Whitney)",
     shapiro_a: "Shapiro, primer grupo", shapiro_b: "Shapiro, segundo grupo",
+    diferencia_medianas: "Diferencia de medianas",
+    tamano_efecto_d: "Tamaño del efecto (d de Cohen)",
+    tamano_efecto_g: "Tamaño del efecto (g de Hedges)",
+    media: "Media", mediana: "Mediana", desviacion: "Desviación",
+    categorias: "Valores distintos", porcentaje_mayor: "Porcentaje mayor (%)",
+    chi_cuadrado: "Chi-cuadrado", grados_libertad: "Grados de libertad",
+    cramer_v: "V de Cramér", esperado_minimo: "Esperado mínimo",
+    celdas_esperado_menor_5: "Celdas con esperado menor que 5",
+    semilla: "Semilla (reproducible)",
   };
   if (etiquetas[campo]) return etiquetas[campo];
   if (campo.startsWith("media_")) return "Media de " + campo.slice(6);
@@ -13080,6 +13114,10 @@ function pintarInspeccionBanco(consulta) {
     escapar(EXPLICACION_ESTADO_BANCO[datos.estado.espera_r
       ? "en_espera_r" : datos.estado.codigo] || "") + "</p>";
   if (datos.resumen) html += "<p>" + escapar(datos.resumen) + "</p>";
+  if (datos.codigo_tocado) {
+    html += '<p class="banco-en-dashboard">Código R tocado por ti · ' +
+      "semilla visible: " + escapar(datos.semilla ?? "") + "</p>";
+  }
   if (cuentasBancoTexto(datos)) {
     html += '<p class="banco-conteos">' + escapar(cuentasBancoTexto(datos)) + "</p>";
   }
@@ -13158,6 +13196,8 @@ function validarCamposBanco(zona, pieza) {
     columna_valor: "Elige la columna numérica a comparar.",
     grupo_a: "Escribe el primer grupo, por ejemplo «Tienda».",
     grupo_b: "Escribe el segundo grupo, distinto del primero.",
+    columna_filas: "Elige la columna que va en las filas del cruce.",
+    columna_columnas: "Elige la columna que va en las columnas del cruce.",
     columna_x: "Elige qué va en el eje horizontal.",
     columna_y: "Elige la columna numérica del eje vertical.",
     plantilla: "Escribe el texto con huecos entre llaves, por ejemplo «subió un {x} %».",
@@ -13292,9 +13332,60 @@ function pintarConfigBanco() {
       '<datalist id="banco-valores-grupo">' +
       (pieza.valores_grupo || []).map((valor) =>
         '<option value="' + escapar(valor) + '">').join("") + "</datalist>" +
-      '<p class="suave">La diferencia es el segundo grupo menos el primero. ' +
-      "Se ejecuta con R al pulsar «Ejecutar hasta aquí»; los supuestos se " +
+      campoBanco("Semilla (para tu código R si lo tocas)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "Visible y reproducible: misma semilla y mismos datos, mismo resultado.") +
+      '<p class="suave">La diferencia es el segundo grupo menos el primero, ' +
+      "con su tamaño del efecto (d de Cohen y g de Hedges). Se ejecuta " +
+      "con R al pulsar «Ejecutar hasta aquí»; los supuestos se " +
       "comprueban antes y el valor p nunca es un veredicto.</p>";
+  } else if (pieza.tipo === "descriptivos") {
+    html += campoBanco("Columna numérica a describir",
+        '<select data-banco-param="columna_valor">' +
+        opcionesColumnasBanco(pieza, "columna_valor") + "</select>") +
+      campoBanco("Separar por grupo (opcional)",
+        '<select data-banco-param="columna_grupo">' +
+        '<option value="">Sin separar: toda la tabla</option>' +
+        opcionesColumnasBanco(pieza, "columna_grupo") + "</select>",
+        "Media, mediana, desviación, cuartiles, atípicos contados y " +
+        "asimetría, con ausentes reconciliados. Calcula también sin R.") +
+      '<p class="suave">Su código R se puede tocar desde «Ver código R ' +
+      'de esta pieza»: entra «datos» y sale «resultado».</p>';
+  } else if (pieza.tipo === "frecuencias") {
+    html += campoBanco("Columna de la que contar valores",
+        '<select data-banco-param="columna">' +
+        opcionesColumnasBanco(pieza, "columna") + "</select>",
+        "Cuántas veces sale cada valor y qué proporción es, con los " +
+        "ausentes contados como «sin valor». Calcula también sin R.");
+  } else if (pieza.tipo === "contingencia") {
+    const metodos = [
+      ["auto", "Automático (recomendado)"],
+      ["chi_cuadrado", "Chi-cuadrado"],
+      ["fisher", "Fisher"],
+    ];
+    html += campoBanco("Columna de las filas",
+        '<select data-banco-param="columna_filas">' +
+        opcionesColumnasBanco(pieza, "columna_filas") + "</select>") +
+      campoBanco("Columna de las columnas",
+        '<select data-banco-param="columna_columnas">' +
+        opcionesColumnasBanco(pieza, "columna_columnas") + "</select>") +
+      campoBanco("Contraste",
+        '<select data-banco-param="metodo">' + metodos.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.metodo || "auto") === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>",
+        "Automático: Fisher en cruces 2x2 con esperado pequeño; si no, " +
+        "chi-cuadrado. Los supuestos se comprueban antes y el valor p " +
+        "nunca es un veredicto.") +
+      campoBanco("Semilla (para el valor p simulado)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "Visible y reproducible: misma semilla y mismos datos, mismo p. " +
+        "Se ejecuta con R al pulsar «Ejecutar hasta aquí»; sin R, los " +
+        "conteos quedan en espera en ámbar, enviables sin p inventado.");
   } else if (pieza.tipo === "grafico") {
     const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
     html += campoBanco("Tipo de gráfico",
@@ -13533,7 +13624,7 @@ function pintarEnviarBanco() {
     : panel.motivo;
   $("banco-enviar-motivo").textContent = panel.apto
     ? (panel.sin_contraste_r
-      ? "Sin contraste: falta R. Se enviarán las medias descriptivas " +
+      ? "Sin contraste: falta R. Se enviarán los descriptivos " +
         "y los supuestos, sin intervalo ni valor p inventado."
       : "")
     : panel.motivo;
@@ -13623,27 +13714,92 @@ $("banco-quitar-cable").addEventListener("click", async () => {
   await guardarBanco("Cable quitado.");
   if (estado.bancoSeleccionada) seleccionarPiezaBanco(estado.bancoSeleccionada);
 });
+/* Código R de la pieza (0.10.56): R es el lenguaje del banco. Donde
+   aplica se puede tocar; editar marca la pieza como «código tocado»,
+   deshacer y «volver al código generado» siempre están disponibles, y
+   el código tocado solo se ejecuta al pulsar ejecutar. */
+estado.bancoCodigo = null;
+estado.bancoCodigoHistorial = [];
+function pintarCodigoBanco(datos) {
+  estado.bancoCodigo = datos;
+  const zona = $("banco-codigo-r");
+  zona.value = datos.codigo;
+  zona.readOnly = !datos.editable;
+  $("banco-codigo-estado").textContent = datos.tocado
+    ? "Código tocado por ti: esta pieza está marcada como tal y solo " +
+      "se ejecuta cuando pulsas ejecutar. Semilla visible: " + datos.semilla + "."
+    : datos.editable
+      ? "Código generado desde la configuración. Puedes tocarlo: al " +
+        "guardarlo, la pieza quedará marcada como código tocado. " +
+        "Semilla visible: " + datos.semilla + "."
+      : "Código generado, solo para ver y copiar.";
+  $("banco-codigo-limites").textContent = datos.limites || "";
+  $("banco-guardar-codigo-r").hidden = !datos.editable;
+  $("banco-volver-codigo-r").hidden = !datos.editable;
+  $("banco-deshacer-codigo-r").hidden = !datos.editable;
+  $("banco-deshacer-codigo-r").disabled = !estado.bancoCodigoHistorial.length;
+  $("banco-codigo-zona").hidden = false;
+}
+async function cargarCodigoBanco() {
+  if (!estado.bancoSeleccionada) return null;
+  const datos = await api(bancoUrl() + "/piezas/" +
+    encodeURIComponent(estado.bancoSeleccionada) + "/codigo-r");
+  pintarCodigoBanco(datos);
+  return datos;
+}
+async function guardarCodigoBanco(codigo, mensajeExito) {
+  const pieza = bancoPieza(estado.bancoSeleccionada);
+  if (!pieza) return;
+  const anterior = (pieza.parametros || {}).codigo_r_editado || "";
+  estado.bancoCodigoHistorial.push(anterior);
+  pieza.parametros = { ...(pieza.parametros || {}),
+    codigo_r_editado: codigo };
+  const guardado = await guardarBanco(mensajeExito);
+  if (!guardado) { estado.bancoCodigoHistorial.pop(); return; }
+  seleccionarPiezaBanco(pieza.id);
+  await cargarCodigoBanco();
+}
 $("banco-ver-codigo-r").addEventListener("click", async () => {
-  if (!estado.bancoSeleccionada) return;
   try {
-    const datos = await api(bancoUrl() + "/piezas/" +
-      encodeURIComponent(estado.bancoSeleccionada) + "/codigo-r");
-    $("banco-codigo-r").textContent = datos.codigo;
-    $("banco-codigo-zona").hidden = false;
+    await cargarCodigoBanco();
     $("banco-codigo-r").focus();
   } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
 });
+$("banco-guardar-codigo-r").addEventListener("click", async () => {
+  const datos = estado.bancoCodigo;
+  if (!datos) return;
+  const codigo = $("banco-codigo-r").value;
+  if (codigo.trim() === String(datos.codigo_generado || "").trim()) {
+    await guardarCodigoBanco("",
+      "Ese código es el generado: la pieza deja de estar tocada.");
+    return;
+  }
+  await guardarCodigoBanco(codigo,
+    "Código tocado guardado: la pieza está marcada como código tocado " +
+    "y solo se ejecutará cuando pulses «Ejecutar hasta aquí».");
+});
+$("banco-volver-codigo-r").addEventListener("click", async () => {
+  await guardarCodigoBanco("",
+    "De vuelta al código generado: la pieza ya no está tocada.");
+});
+$("banco-deshacer-codigo-r").addEventListener("click", async () => {
+  const pieza = bancoPieza(estado.bancoSeleccionada);
+  if (!pieza || !estado.bancoCodigoHistorial.length) return;
+  const anterior = estado.bancoCodigoHistorial.pop();
+  pieza.parametros = { ...(pieza.parametros || {}),
+    codigo_r_editado: anterior };
+  const guardado = await guardarBanco("Cambio de código deshecho.");
+  if (!guardado) return;
+  seleccionarPiezaBanco(pieza.id);
+  await cargarCodigoBanco();
+});
 $("banco-copiar-codigo-r").addEventListener("click", async () => {
-  const codigo = $("banco-codigo-r").textContent;
+  const codigo = $("banco-codigo-r").value;
   try {
     await navigator.clipboard.writeText(codigo);
     mensaje("mensaje-banco", "Código R copiado.", "exito");
   } catch (error) {
-    const seleccion = window.getSelection();
-    const rango = document.createRange();
-    rango.selectNodeContents($("banco-codigo-r"));
-    seleccion.removeAllRanges();
-    seleccion.addRange(rango);
+    $("banco-codigo-r").select();
     mensaje("mensaje-banco", "Código R seleccionado: cópialo con Ctrl+C.", "aviso-msg");
   }
 });
@@ -14961,7 +15117,7 @@ function pintarEstadoR(estadoR) {
     caja.style.borderColor = "var(--ok)";
     caja.textContent = "✓ R listo" + version +
       (estadoR.origen ? " · origen: " + estadoR.origen : "") +
-      ". Los elementos «Análisis con R» y «Comparar grupos» pueden calcularse." +
+      ". R es el lenguaje del banco: las piezas pueden contrastar y ejecutar su código R." +
       (estadoR.ruta ? " Está en «" + estadoR.ruta + "»." : "");
   } else if (estadoR.disponible) {
     caja.className = "estado-espera";
@@ -15033,7 +15189,7 @@ async function seguirInstalacionR() {
       } else if (progreso.resultado) {
         pintarEstadoR(progreso.resultado);
         mensaje("mensaje-r", progreso.resultado.disponible
-          ? "R instalado correctamente. Ya puedes añadir elementos «Análisis con R»."
+          ? "R instalado correctamente. Ya puedes ejecutar las piezas del banco con R."
           : "Sigue los pasos de arriba para terminar de instalar R.",
           progreso.resultado.disponible ? "exito" : "fallo");
       }

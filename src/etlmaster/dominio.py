@@ -177,7 +177,10 @@ TIPOS_PIEZA_BANCO = (
     "elegir_tabla",
     "filtrar",
     "agrupar_resumir",
+    "descriptivos",
+    "frecuencias",
     "comparar_grupos",
+    "contingencia",
     "grafico",
     "texto_huecos",
 )
@@ -1732,7 +1735,9 @@ class ResultadoPiezaBanco:
 class ComponenteBanco:
     """Trozo del banco guardado con nombre para reutilizarlo.
 
-    Guarda piezas y cables como datos declarativos (sin código libre):
+    Guarda piezas y cables como datos; si una pieza lleva código R
+    tocado por la persona, viaja marcado como tal y solo se ejecuta
+    cuando ella pulsa ejecutar, nunca al abrir o insertar:
     al insertarlo en la paleta se copian con ids nuevos y las salidas
     referenciadas se remapean si siguen existiendo en el proyecto.
 
