@@ -517,6 +517,40 @@ class MotorR(Protocol):
         """
         ...
 
+    def correlacion(self, tabla: Tabla, columna_x: str, columna_y: str, metodo: str) -> dict:
+        """Intervalo (Pearson) y valor p de la correlación con R base.
+
+        El coeficiente y el n usado ya los calculó la pieza; Spearman
+        no lleva intervalo porque R no lo da aquí.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        ...
+
+    def regresion(
+        self, tabla: Tabla, columna_respuesta: str, columnas_predictoras: list[str]
+    ) -> dict:
+        """Errores estándar, t y valores p de la regresión con ``lm``.
+
+        Coeficientes, R² y residuos ya los calculó la pieza.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        ...
+
+    def serie_temporal(self, valores: list[float], periodo: int, pasos: int) -> dict:
+        """Intervalo de predicción del 95 % de la serie con R.
+
+        Mismo modelo aditivo declarado de la pieza; la previsión
+        puntual ya está calculada y no promete acierto.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        ...
+
     def ejecutar_codigo_banco(self, tabla: Tabla, codigo: str, semilla: int) -> dict:
         """Ejecuta el código R tocado de una pieza, con control estricto.
 

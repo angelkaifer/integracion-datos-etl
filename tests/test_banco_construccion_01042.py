@@ -235,6 +235,10 @@ def test_sin_salidas_estado_vacio_en_llano(servicio: Servicio) -> None:
         "frecuencias",
         "comparar_grupos",
         "contingencia",
+        "correlacion",
+        "regresion",
+        "serie_temporal",
+        "grafico_investigacion",
         "grafico",
         "texto_huecos",
     ]

@@ -134,22 +134,28 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.56)
+## Estado (0.10.57)
 
-R, lenguaje del banco, familia 1 (0.10.56, punto 15 del testeo 3):
-sin plantillas de script de R; cada pieza construible enseña su
-código R y, donde aplica, se puede tocar (marcado como código
-tocado, deshacer y volver al generado, solo se ejecuta al pulsar
-ejecutar, entra una tabla y sale una tabla o resultado, sin
-archivos, red ni sistema, con la frontera declarada sin prometer
-aislamiento absoluto). Piezas nuevas «Descriptivos», «Frecuencias y
-proporciones» y «Tabla de contingencia» (chi-cuadrado/Fisher con
-supuestos en llano, V de Cramér y semilla visible), «Comparar
-grupos» con tamaño del efecto, «Datos que pasan aquí» reconciliado
-y «Enviar a dashboard» en las aptas. Sin R, descriptivos y
-frecuencias calculan, lo que contrasta espera en ámbar con sus
-salidas y el dashboard funciona perfecto. Mensajes de Ajustes
-corregidos: R es el lenguaje del banco.
+R, lenguaje del banco, familia 2 (0.10.57, punto 15 del testeo 3):
+piezas nuevas «Correlación» (Pearson/Spearman con supuestos y n
+usado; intervalo y valor p con R), «Regresión lineal» construible
+por variables (simple o múltiple: coeficientes, R² y residuos fila
+a fila inspeccionables; errores estándar y valores p con R),
+«Serie temporal» (tendencia, media móvil, descomposición estacional
+básica y previsión sencilla con intervalo de predicción de R, sin
+prometer acierto) y «Gráfico de investigación» (dispersión con
+recta, residuos, histograma/densidad, caja por grupo y serie con
+previsión, cada uno con su tabla exacta detrás). Puertos tipados,
+«Datos que pasan aquí» reconciliado, supuestos en llano, semilla
+visible donde hay aleatoriedad y «Enviar a dashboard» en las aptas.
+Código R visible y editable donde aplica, con la misma frontera
+declarada de la familia 1 (descriptivos, frecuencias, contingencia
+y comparar grupos con tamaño del efecto): sin plantillas, código
+tocado marcado con deshacer y volver al generado, solo se ejecuta
+al pulsar ejecutar y sin prometer aislamiento absoluto. Sin R, los
+descriptivos y los gráficos de investigación calculan, lo que
+contrasta espera en ámbar con sus salidas (su tabla ya calculada
+alimenta la pieza siguiente) y el dashboard funciona perfecto.
 
 
 Programar (0.10.55, punto 13 del testeo 3): pestaña aparte

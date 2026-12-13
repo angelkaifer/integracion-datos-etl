@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.57] - 2026-12-13
+
+### Añadido
+
+- **R, lenguaje del banco, familia 2 (punto 15 del testeo 3)**:
+  piezas nuevas construibles con puertos tipados e inspección
+  «Datos que pasan aquí» reconciliada. «Correlación» Pearson/Spearman
+  con supuestos en llano y n usado (intervalo de Pearson y valor p
+  con R; Spearman sin intervalo inventado). «Regresión lineal»
+  simple o múltiple eligiendo variables: coeficientes, R² y residuos
+  fila a fila inspeccionables en la tabla que pasa (errores estándar,
+  t y valores p con R), avisos calculados de colinealidad (VIF),
+  residuos extremos y extrapolación. «Serie temporal»: tendencia,
+  media móvil centrada, descomposición estacional aditiva básica y
+  previsión sencilla con intervalo de predicción de R, declarado sin
+  prometer acierto. «Gráfico de investigación»: dispersión con
+  recta, residuos, histograma/densidad, caja por grupo y serie con
+  previsión y banda, cada uno con su tabla exacta detrás. Paleta por
+  familias en llano («Relación entre dos columnas», «Explicar con
+  otras columnas», «Series en el tiempo», «Gráficos de
+  investigación») y «Enviar a dashboard» en las aptas.
+- **Código R visible y editable** también en correlación, regresión
+  y serie temporal, con el mismo contrato y frontera declarada de la
+  familia 1 (entra «datos», sale «resultado», validación estática,
+  entorno propio, `Rscript --vanilla`, tiempo límite y topes,
+  bubblewrap en solo lectura si puede, límites honestos sin seguro
+  absoluto); los gráficos de investigación enseñan su código sin
+  editarlo, como «Gráfico». Semilla visible donde hay aleatoriedad.
+
+### Cambiado
+
+- **Sin R**: descriptivos, frecuencias y gráficos de investigación
+  calculan igual y el dashboard funciona perfecto; correlación,
+  regresión y el intervalo de la serie quedan «En espera: falta R»
+  en ámbar con «Instalar R con ayuda» o «Seguir sin esta pieza»,
+  enviables sin intervalo ni valor p inventado. La tabla ya
+  calculada de una pieza en espera (residuos, serie) alimenta la
+  pieza siguiente, con aviso, en vez de bloquear la cadena.
+
 ## [0.10.56] - 2026-12-13
 
 ### Añadido

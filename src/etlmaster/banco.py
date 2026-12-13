@@ -27,6 +27,19 @@ cuando la persona pulsa ejecutar, con Rscript externo y R base, sin
 paquetes nuevos. Sin R, esas piezas quedan en espera en ámbar con sus
 descriptivos ya comprobados y el resto del banco funciona igual.
 
+Familia 2 (0.10.57): correlación (Pearson/Spearman), regresión lineal
+construible por variables, serie temporal con tendencia, media
+móvil, descomposición estacional básica y previsión sencilla, y
+gráficos de investigación (dispersión con recta, residuos,
+histograma/densidad, caja por grupo y serie con previsión), cada uno
+con su tabla exacta detrás. El coeficiente, el ajuste y la previsión
+puntual se calculan en la pieza (descriptivos, también sin R); el
+intervalo, el valor p y los errores estándar los da R. Sin R esas
+piezas quedan en espera en ámbar, enviables sin contraste inventado,
+y su tabla ya calculada alimenta la pieza siguiente (por ejemplo el
+gráfico de residuos); los gráficos de investigación calculan en vivo
+sin R y el dashboard funciona perfecto sin R.
+
 Enviar al dashboard (0.10.43): solo lo que la persona envía llega a
 Informes, una tarjeta por pieza. El criterio de aptitud vive en
 ``aptitud_dashboard`` y es el mismo para el botón, el servidor y los
@@ -48,7 +61,14 @@ from typing import Any
 
 from .dominio import CableBanco, PiezaBanco
 from .informes import MEDIDAS_INFORME, NOMBRES_MEDIDA, calcular_informe
-from .tipos import Columna, Tabla, convertir, error_valores_que_no_encajan, es_vacio
+from .tipos import (
+    Columna,
+    Tabla,
+    convertir,
+    error_valores_que_no_encajan,
+    es_vacio,
+    interpretar_fecha,
+)
 
 VERSION_PLANTILLAS_R = 2
 # Semilla visible por defecto donde hay aleatoriedad (p simulado en
@@ -67,8 +87,20 @@ TIPOS_CODIGO_R_EDITABLE = (
     "frecuencias",
     "comparar_grupos",
     "contingencia",
+    "correlacion",
+    "regresion",
+    "serie_temporal",
 )
 METODOS_CONTINGENCIA = ("auto", "chi_cuadrado", "fisher")
+METODOS_CORRELACION = ("ambos", "pearson", "spearman")
+TIPOS_GRAFICO_INVESTIGACION = (
+    "dispersion_recta",
+    "residuos",
+    "histograma",
+    "densidad",
+    "caja_grupo",
+    "serie_prevision",
+)
 
 # Catálogo de piezas como datos extensibles. «vivo» = resultado barato
 # que se recalcula al cambiar parámetros; la pieza cara (comparar
@@ -165,6 +197,59 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "resultado_dashboard": "tabla",
         "familia": "Tablas de contingencia",
         "codigo_r_editable": True,
+    },
+    {
+        "id": "correlacion",
+        "titulo": "Correlación",
+        "descripcion": "¿suben y bajan a la vez dos columnas?",
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+        ],
+        "vivo": False,
+        "resultado_dashboard": "tabla",
+        "familia": "Relación entre dos columnas",
+        "codigo_r_editable": True,
+    },
+    {
+        "id": "regresion",
+        "titulo": "Regresión lineal",
+        "descripcion": "explicar una columna con otras",
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+        ],
+        "vivo": False,
+        "resultado_dashboard": "tabla",
+        "familia": "Explicar con otras columnas",
+        "codigo_r_editable": True,
+    },
+    {
+        "id": "serie_temporal",
+        "titulo": "Serie temporal",
+        "descripcion": "tendencia, estacionalidad y previsión sencilla",
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+        ],
+        "vivo": False,
+        "resultado_dashboard": "grafico",
+        "familia": "Series en el tiempo",
+        "codigo_r_editable": True,
+    },
+    {
+        "id": "grafico_investigacion",
+        "titulo": "Gráfico de investigación",
+        "descripcion": "dispersión con recta, residuos, caja…",
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [{"puerto": "grafico", "tipo": "grafico"}],
+        "vivo": True,
+        "resultado_dashboard": "grafico",
+        "familia": "Gráficos de investigación",
+        "codigo_r_editable": False,
     },
     {
         "id": "grafico",
@@ -454,6 +539,37 @@ def medida_agrupar(pieza: PiezaBanco) -> str:
     return MEDIDAS_AGRUPAR_VIEJAS.get(medida, medida)
 
 
+def columnas_predictoras(pieza: PiezaBanco) -> list[str]:
+    """Columnas que explican en «Regresión lineal», sin repetir.
+
+    Acepta la lista ``columnas_predictoras`` (construible por
+    variables: una para regresión simple, varias para múltiple).
+    """
+    campos = pieza.parametros.get("columnas_predictoras")
+    if not isinstance(campos, list):
+        return []
+    limpios: list[str] = []
+    for campo in campos:
+        nombre = str(campo).strip()
+        if nombre and nombre not in limpios:
+            limpios.append(nombre)
+    return limpios
+
+
+def entero_param(pieza: PiezaBanco, clave: str, defecto: int) -> int | None:
+    """Entero de un parámetro, o ``None`` si lo guardado no es entero."""
+    valor = pieza.parametros.get(clave)
+    if valor in (None, ""):
+        return defecto
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor
+    if isinstance(valor, str) and re.fullmatch(r"[+-]?\d+", valor.strip()):
+        return int(valor.strip())
+    return None
+
+
 def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str | None:
     """Qué le falta a una pieza para poder calcularse, en llano.
 
@@ -539,6 +655,74 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
             return "Elige dos columnas distintas para cruzarlas."
         if (texto("metodo") or "auto") not in METODOS_CONTINGENCIA:
             return "Elige el contraste: automático, chi-cuadrado o Fisher."
+    elif pieza.tipo == "correlacion":
+        if not texto("columna_x"):
+            return "Elige la primera columna numérica."
+        if not texto("columna_y"):
+            return "Elige la segunda columna numérica."
+        if texto("columna_x") == texto("columna_y"):
+            return "Elige dos columnas distintas: una columna consigo misma siempre da 1."
+        if (texto("metodo") or "ambos") not in METODOS_CORRELACION:
+            return "Elige el método: Pearson, Spearman o los dos."
+    elif pieza.tipo == "regresion":
+        if not texto("columna_respuesta"):
+            return "Elige la columna que quieres explicar."
+        predictoras = columnas_predictoras(pieza)
+        if not predictoras:
+            return (
+                "Elige al menos una columna que explique: una es "
+                "regresión simple, varias es múltiple."
+            )
+        if texto("columna_respuesta") in predictoras:
+            return (
+                "La columna a explicar no puede explicarse a sí misma: quítala de las que explican."
+            )
+    elif pieza.tipo == "serie_temporal":
+        if not texto("columna_tiempo"):
+            return "Elige la columna del tiempo (fecha o número que ordena)."
+        if not texto("columna_valor"):
+            return "Elige la columna numérica de la serie."
+        if texto("columna_tiempo") == texto("columna_valor"):
+            return "Elige dos columnas distintas: el tiempo y el valor."
+        periodo = entero_param(pieza, "periodo_estacional", 12)
+        if periodo is None or not 0 <= periodo <= 52:
+            return (
+                "El periodo estacional debe ser un entero entre 0 y 52 "
+                "(12 si es mensual, 7 si es diario semanal, 0 si no hay "
+                "estacionalidad)."
+            )
+        pasos = entero_param(pieza, "pasos_prevision", 3)
+        if pasos is None or not 1 <= pasos <= 24:
+            return "La previsión debe ser de 1 a 24 pasos: más lejos, menos se puede decir."
+        ventana = entero_param(pieza, "ventana_media_movil", 0)
+        if ventana is None or ventana == 1 or not 0 <= ventana <= 51:
+            return "La ventana de la media móvil debe ser 0 (automática) o un entero entre 2 y 51."
+    elif pieza.tipo == "grafico_investigacion":
+        tipo_inv = texto("tipo_investigacion") or "dispersion_recta"
+        if tipo_inv not in TIPOS_GRAFICO_INVESTIGACION:
+            return (
+                "Elige el gráfico: dispersión con recta, residuos, "
+                "histograma, densidad, caja por grupo o serie con previsión."
+            )
+        if tipo_inv in ("dispersion_recta", "residuos", "serie_prevision"):
+            if not texto("columna_x"):
+                return "Elige qué va en el eje horizontal."
+            if not texto("columna_y"):
+                return "Elige la columna numérica del eje vertical."
+        elif tipo_inv in ("histograma", "densidad"):
+            if not texto("columna_y"):
+                return "Elige la columna numérica que quieres mirar."
+            intervalos = entero_param(pieza, "intervalos", 0)
+            if intervalos is None or intervalos == 1 or not 0 <= intervalos <= 50:
+                return (
+                    "Los intervalos del histograma deben ser 0 "
+                    "(automáticos) o un entero entre 2 y 50."
+                )
+        elif tipo_inv == "caja_grupo":
+            if not texto("columna_grupo"):
+                return "Elige la columna que separa los grupos."
+            if not texto("columna_y"):
+                return "Elige la columna numérica de cada caja."
     elif pieza.tipo == "grafico":
         if (texto("tipo_grafico") or "barras") not in TIPOS_GRAFICO:
             return "Elige el tipo de gráfico: barras, línea o dispersión."
@@ -612,9 +796,19 @@ def aptitud_dashboard(
             return apto()
         if codigo_estado == "error" and con_resultado and resultado.get("sin_contraste_r"):
             return apto(sin_contraste_r=True)
-    if pieza.tipo == "contingencia":
+    if pieza.tipo in ("contingencia", "correlacion", "regresion", "serie_temporal"):
+        # Familia 1 y 2: sin R, lo descriptivo ya calculado (conteos,
+        # coeficiente, ajuste con residuos, serie con previsión
+        # puntual) sí va al dashboard, marcado sin contraste; el
+        # intervalo o el valor p no se inventan. Un freno de
+        # supuestos no lleva la marca y no se envía.
         tabla = resultado.get("tabla") if isinstance(resultado.get("tabla"), dict) else {}
-        if codigo_estado == "error" and tabla.get("filas") and resultado.get("sin_contraste_r"):
+        grafico = resultado.get("grafico") if isinstance(resultado.get("grafico"), dict) else {}
+        if (
+            codigo_estado == "error"
+            and (tabla.get("filas") or grafico.get("puntos"))
+            and resultado.get("sin_contraste_r")
+        ):
             return apto(sin_contraste_r=True)
     if codigo_estado == "sin_configurar":
         return no_apto(
@@ -633,7 +827,7 @@ def aptitud_dashboard(
             "error. " + (motivo or "Revisa el aviso de esta pieza.")
         )
     # Al día: falta que el resultado sea presentable, no un vacío.
-    if pieza.tipo == "grafico":
+    if pieza.tipo in ("grafico", "grafico_investigacion", "serie_temporal"):
         grafico = resultado.get("grafico") if isinstance(resultado.get("grafico"), dict) else {}
         if not grafico.get("puntos"):
             return no_apto(
@@ -755,6 +949,7 @@ def _resultado_base(tipo: str, resumen: str) -> dict[str, Any]:
     return {
         "tipo": tipo,
         "tabla": None,
+        "tabla_coeficientes": None,
         "cifra": None,
         "grafico": None,
         "texto": None,
@@ -1806,6 +2001,1527 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
     return parcial(avisos, cifra)
 
 
+def _pares_dos_columnas(
+    tabla: Tabla, columna_x: Columna, columna_y: Columna
+) -> tuple[list[tuple[dict, float, float]], int, int, int]:
+    """Pares completos de dos columnas numéricas, ausentes reconciliados.
+
+    Un valor no vacío que no es número bloquea sin cifra, como en el
+    resto del banco. Devuelve pares y ausentes solo-x, solo-y y ambas.
+    """
+    pares: list[tuple[dict, float, float]] = []
+    ausentes_x = ausentes_y = ausentes_ambas = 0
+    malos_x: list[Any] = []
+    malos_y: list[Any] = []
+    for fila in tabla.filas:
+        valor_x, valor_y = fila.get(columna_x.nombre), fila.get(columna_y.nombre)
+        numero_x = numero_y = None
+        if not es_vacio(valor_x):
+            try:
+                numero_x = float(convertir(valor_x, "numero"))  # type: ignore[arg-type]
+            except ValueError:
+                malos_x.append(valor_x)
+        if not es_vacio(valor_y):
+            try:
+                numero_y = float(convertir(valor_y, "numero"))  # type: ignore[arg-type]
+            except ValueError:
+                malos_y.append(valor_y)
+        if es_vacio(valor_x) and es_vacio(valor_y):
+            ausentes_ambas += 1
+        elif es_vacio(valor_x):
+            ausentes_x += 1
+        elif es_vacio(valor_y):
+            ausentes_y += 1
+        elif numero_x is not None and numero_y is not None:
+            pares.append((fila, numero_x, numero_y))
+    if malos_x:
+        raise ErrorPiezaBanco(
+            str(error_valores_que_no_encajan(columna_x.nombre, malos_x, "numero"))
+        )
+    if malos_y:
+        raise ErrorPiezaBanco(
+            str(error_valores_que_no_encajan(columna_y.nombre, malos_y, "numero"))
+        )
+    return pares, ausentes_x, ausentes_y, ausentes_ambas
+
+
+def _pearson(xs: list[float], ys: list[float]) -> float | None:
+    """Coeficiente de Pearson, o ``None`` si una columna es constante."""
+    media_x, media_y = statistics.fmean(xs), statistics.fmean(ys)
+    sxx = math.fsum((x - media_x) ** 2 for x in xs)
+    syy = math.fsum((y - media_y) ** 2 for y in ys)
+    if sxx <= 0 or syy <= 0:
+        return None
+    return math.fsum(
+        (x - media_x) * (y - media_y) for x, y in zip(xs, ys, strict=True)
+    ) / math.sqrt(sxx * syy)
+
+
+def _rangos(valores: list[float]) -> list[float]:
+    """Rangos con empates promediados, como R (para Spearman)."""
+    orden = sorted(range(len(valores)), key=lambda i: valores[i])
+    rangos = [0.0] * len(valores)
+    i = 0
+    while i < len(orden):
+        j = i
+        while j + 1 < len(orden) and valores[orden[j + 1]] == valores[orden[i]]:
+            j += 1
+        rango_medio = (i + j) / 2 + 1
+        for k in range(i, j + 1):
+            rangos[orden[k]] = rango_medio
+        i = j + 1
+    return rangos
+
+
+def _ols(diseno: list[list[float]], y: list[float]) -> list[float] | None:
+    """Mínimos cuadrados por QR (Gram-Schmidt modificado).
+
+    Devuelve los coeficientes, o ``None`` si el diseño es singular
+    (una columna es combinación exacta de otras o constante): ahí no
+    hay coeficientes únicos que enseñar y no se inventan.
+    """
+    n = len(y)
+    k = len(diseno[0]) if diseno else 0
+    columnas = [[diseno[i][j] for i in range(n)] for j in range(k)]
+    q: list[list[float]] = []
+    r = [[0.0] * k for _ in range(k)]
+    for j in range(k):
+        vector = list(columnas[j])
+        norma_original = math.sqrt(math.fsum(v * v for v in vector))
+        for i in range(j):
+            r[i][j] = math.fsum(q[i][t] * vector[t] for t in range(n))
+            vector = [vector[t] - r[i][j] * q[i][t] for t in range(n)]
+        norma = math.sqrt(math.fsum(v * v for v in vector))
+        if norma <= 1e-10 * max(norma_original, 1.0):
+            return None
+        r[j][j] = norma
+        q.append([v / norma for v in vector])
+    qty = [math.fsum(q[j][t] * y[t] for t in range(n)) for j in range(k)]
+    coeficientes = [0.0] * k
+    for j in range(k - 1, -1, -1):
+        resto = qty[j] - math.fsum(r[j][m] * coeficientes[m] for m in range(j + 1, k))
+        coeficientes[j] = resto / r[j][j]
+    return coeficientes
+
+
+def _ajustados(diseno: list[list[float]], coeficientes: list[float]) -> list[float]:
+    return [
+        math.fsum(fila[j] * coeficientes[j] for j in range(len(coeficientes))) for fila in diseno
+    ]
+
+
+def _espera_r(parcial: dict, mensaje: str) -> ErrorPiezaBanco:
+    """Error de espera en ámbar: descriptivo hecho, contraste con R."""
+    return ErrorPiezaBanco(mensaje, datos=parcial)
+
+
+def _ejecutar_correlacion(pieza: PiezaBanco, entradas: list[dict], contexto: dict) -> dict:
+    """Correlación Pearson/Spearman con supuestos y n usado.
+
+    El coeficiente se calcula en la pieza (descriptivo); el intervalo
+    (Pearson) y el valor p los da R. Sin R queda en espera en ámbar,
+    enviable sin intervalo ni p inventado.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
+    columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+    metodo = str(parametros.get("metodo") or "ambos")
+    pares, ausentes_x, ausentes_y, ausentes_ambas = _pares_dos_columnas(tabla, columna_x, columna_y)
+    ausentes = ausentes_x + ausentes_y + ausentes_ambas
+    xs = [par[1] for par in pares]
+    ys = [par[2] for par in pares]
+    n = len(pares)
+    supuestos: list[str] = [
+        f"Filas que llegan: {len(tabla.filas)}; usadas (con las dos "
+        f"columnas): {n}; fuera por valor vacío: {ausentes} "
+        f"({ausentes_x} sin «{columna_x.nombre}», {ausentes_y} sin "
+        f"«{columna_y.nombre}» y {ausentes_ambas} sin ninguna de las dos).",
+        "Cada fila debe ser una observación independiente: si la misma "
+        "persona o pedido sale repetido, el contraste exagera la certeza.",
+        "Correlación no es causa: que dos columnas suban a la vez no "
+        "prueba que una mueva a la otra; puede haber una tercera detrás.",
+    ]
+    contraste_r: dict[str, float] = {}
+
+    def parcial(avisos: list[str], cifra: dict | None, sin_contraste_r: bool = False) -> dict:
+        filas = []
+        if metodo in ("ambos", "pearson") and cifra and cifra.get("pearson_r") is not None:
+            filas.append(
+                {
+                    "método": "Pearson",
+                    "coeficiente": cifra["pearson_r"],
+                    "filas usadas": n,
+                    "intervalo mínimo": (
+                        _normalizar(contraste_r["pearson_intervalo_min"])
+                        if "pearson_intervalo_min" in contraste_r
+                        else None
+                    ),
+                    "intervalo máximo": (
+                        _normalizar(contraste_r["pearson_intervalo_max"])
+                        if "pearson_intervalo_max" in contraste_r
+                        else None
+                    ),
+                    "valor p": (
+                        _normalizar(contraste_r["pearson_p"])
+                        if "pearson_p" in contraste_r
+                        else None
+                    ),
+                }
+            )
+        if metodo in ("ambos", "spearman") and cifra and cifra.get("spearman_rho") is not None:
+            filas.append(
+                {
+                    "método": "Spearman",
+                    "coeficiente": cifra["spearman_rho"],
+                    "filas usadas": n,
+                    "intervalo mínimo": None,
+                    "intervalo máximo": None,
+                    "valor p": (
+                        _normalizar(contraste_r["spearman_p"])
+                        if "spearman_p" in contraste_r
+                        else None
+                    ),
+                }
+            )
+        columnas = (
+            Columna("método", "texto"),
+            Columna("coeficiente", "numero"),
+            Columna("filas usadas", "entero"),
+            Columna("intervalo mínimo", "numero"),
+            Columna("intervalo máximo", "numero"),
+            Columna("valor p", "numero"),
+        )
+        resultado = _resultado_base(
+            "tabla",
+            f"correlación {columna_x.nombre} × {columna_y.nombre} · {n} filas usadas",
+        )
+        resultado["tabla"] = _tabla_a_dict(Tabla(columnas, filas)) if filas else None
+        resultado["cifra"] = cifra
+        resultado["avisos"] = avisos
+        resultado["supuestos"] = supuestos
+        resultado["filas_entrada"] = len(tabla.filas)
+        resultado["filas_salida"] = len(filas)
+        resultado["filas_usadas"] = n
+        resultado["ausentes"] = ausentes
+        resultado["sin_contraste_r"] = sin_contraste_r
+        resultado["espera_r"] = sin_contraste_r
+        resultado["semilla"] = semilla_de(pieza)
+        return resultado
+
+    if n < 3:
+        raise ErrorPiezaBanco(
+            f"No hay correlación que calcular: solo {n} "
+            f"{'fila tiene' if n == 1 else 'filas tienen'} las dos columnas "
+            "y hacen falta al menos 3. Se enseñan las cuentas, sin conclusión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    r_pearson = _pearson(xs, ys)
+    if r_pearson is None:
+        constante = columna_x.nombre if len(set(xs)) == 1 else columna_y.nombre
+        raise ErrorPiezaBanco(
+            f"No hay correlación que calcular: «{constante}» vale lo mismo "
+            "en todas las filas usadas, así que no sube ni baja con nada. "
+            "Se enseñan las cuentas, sin conclusión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    rho = _pearson(_rangos(xs), _rangos(ys))
+    cifra: dict[str, Any] = {"filas_usadas": n}
+    if metodo in ("ambos", "pearson"):
+        cifra["pearson_r"] = _normalizar(r_pearson)
+    if metodo in ("ambos", "spearman") and rho is not None:
+        cifra["spearman_rho"] = _normalizar(rho)
+    avisos: list[str] = []
+    if n < 10:
+        avisos.append(
+            f"Ojo: la correlación solo usa {n} filas; con tan pocas, un "
+            "coeficiente alto puede ser azar: no saques conclusiones firmes."
+        )
+    empates = (n - len(set(xs))) + (n - len(set(ys)))
+    if metodo in ("ambos", "spearman") and empates:
+        avisos.append(
+            "Hay valores repetidos (empates): Spearman los promedia en el "
+            "rango y su valor p en R es aproximado, no exacto."
+        )
+    for nombre, valores in ((columna_x.nombre, xs), (columna_y.nombre, ys)):
+        if n > 2 and statistics.pstdev(valores) > 0:
+            media = statistics.fmean(valores)
+            desviacion = statistics.pstdev(valores)
+            extremos = sum(1 for v in valores if abs(v - media) > 3 * desviacion)
+            if extremos:
+                avisos.append(
+                    f"Revisa: «{nombre}» tiene {extremos} "
+                    f"{'valor extremo' if extremos == 1 else 'valores extremos'} "
+                    "(a más de 3 desviaciones de su media). Pearson los nota "
+                    "mucho; mira la dispersión con recta antes de concluir."
+                )
+    magnitud = abs(r_pearson)
+    lectura = (
+        "casi nula"
+        if magnitud < 0.1
+        else "débil"
+        if magnitud < 0.3
+        else "moderada"
+        if magnitud < 0.5
+        else "fuerte"
+        if magnitud < 0.8
+        else "muy fuerte"
+    )
+    supuestos.append(
+        f"Pearson r = {formatear_numero_es(_normalizar(r_pearson))} con "
+        f"{n} filas: relación en línea recta {lectura} en estas filas "
+        "(regla orientativa; cuánto importa depende del tema). Pearson "
+        "supone una relación recta y lo mueven los valores extremos."
+    )
+    if rho is not None and metodo in ("ambos", "spearman"):
+        supuestos.append(
+            f"Spearman rho = {formatear_numero_es(_normalizar(rho))}: la "
+            "misma cuenta sobre rangos, así que mide si una sube cuando "
+            "la otra sube aunque no sea en línea recta, y los extremos "
+            "pesan menos. R no da intervalo para Spearman aquí; no se inventa."
+        )
+    motor_r = contexto.get("motor_r")
+    correlacion_r = getattr(motor_r, "correlacion", None)
+    if correlacion_r is None:
+        raise _espera_r(
+            parcial(avisos, cifra, sin_contraste_r=True),
+            "Sin contraste: falta R (R no encontrado en este equipo); "
+            "el coeficiente ya está y el resto funciona perfecto sin R.",
+        )
+    try:
+        contraste_r.update(correlacion_r(tabla, columna_x.nombre, columna_y.nombre, metodo))
+    except ValueError as error:
+        mensaje = str(error)
+        if "Se enseñan" not in mensaje:
+            mensaje += (
+                " Se enseñan el coeficiente y los supuestos ya comprobados; "
+                "el resto del banco sigue igual."
+            )
+        raise ErrorPiezaBanco(mensaje, datos=parcial(avisos, cifra, sin_contraste_r=True)) from None
+    if "pearson_intervalo_min" in contraste_r and "pearson_intervalo_max" in contraste_r:
+        cifra["intervalo_min"] = _normalizar(contraste_r["pearson_intervalo_min"])
+        cifra["intervalo_max"] = _normalizar(contraste_r["pearson_intervalo_max"])
+        supuestos.append(
+            "Intervalo de confianza del 95 % para Pearson: de "
+            f"{formatear_numero_es(cifra['intervalo_min'])} a "
+            f"{formatear_numero_es(cifra['intervalo_max'])}. Si el intervalo "
+            "incluye el cero, los datos también encajan con que no haya relación."
+        )
+    for clave, nombre in (("pearson_p", "Pearson"), ("spearman_p", "Spearman")):
+        if clave in contraste_r:
+            cifra[f"p_valor_{clave.split('_')[0]}"] = _normalizar(contraste_r[clave])
+            supuestos.append(
+                f"Valor p de {nombre} = "
+                f"{formatear_numero_es(_normalizar(contraste_r[clave]))}: dice "
+                "cuánto encajaría un coeficiente así si en realidad no "
+                "hubiera relación; no es un veredicto de «real» o «azar»."
+            )
+    return parcial(avisos, cifra)
+
+
+def _ejecutar_regresion(pieza: PiezaBanco, entradas: list[dict], contexto: dict) -> dict:
+    """Regresión lineal construible por variables, simple o múltiple.
+
+    Coeficientes, R² y residuos fila a fila se calculan en la pieza
+    (la tabla que pasa son los residuos, para inspeccionarlos y para
+    el gráfico de residuos); errores estándar, t y valores p los da
+    R con ``lm``. Sin R queda en espera en ámbar, enviable sin
+    contraste inventado. Avisos de supuestos calculados, no inventados:
+    colinealidad (VIF), residuos extremos y rangos de extrapolación.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    respuesta = _columna_o_error(tabla, str(parametros.get("columna_respuesta") or ""), pieza)
+    predictoras = [_columna_o_error(tabla, nombre, pieza) for nombre in columnas_predictoras(pieza)]
+    columnas = [respuesta, *predictoras]
+    for columna in columnas:
+        _numeros_de(tabla, columna)  # valores malos bloquean sin cifra
+    usadas_filas: list[tuple[int, list[float]]] = []
+    ausentes_por_columna = {columna.nombre: 0 for columna in columnas}
+    for indice, fila in enumerate(tabla.filas, start=1):
+        valores: list[float] = []
+        completa = True
+        for columna in columnas:
+            valor = fila.get(columna.nombre)
+            if es_vacio(valor):
+                ausentes_por_columna[columna.nombre] += 1
+                completa = False
+            else:
+                valores.append(float(convertir(valor, "numero")))  # type: ignore[arg-type]
+        if completa:
+            usadas_filas.append((indice, valores))
+    n = len(usadas_filas)
+    ausentes = len(tabla.filas) - n
+    k = len(predictoras) + 1
+    detalle_ausentes = ", ".join(
+        f"{cuantos} sin «{nombre}»" for nombre, cuantos in ausentes_por_columna.items() if cuantos
+    )
+    supuestos: list[str] = [
+        f"Filas que llegan: {len(tabla.filas)}; usadas (con todas las "
+        f"columnas del modelo): {n}; fuera por valor vacío: {ausentes}"
+        + (f" ({detalle_ausentes})" if detalle_ausentes else "")
+        + ".",
+        "El modelo supone que «"
+        + respuesta.nombre
+        + "» se mueve en línea recta con "
+        + ", ".join(f"«{c.nombre}»" for c in predictoras)
+        + ", que cada fila es independiente y, para los valores p e "
+        "intervalos de R, que los residuos tienen forma de campana y "
+        "dispersión parecida en todo el rango. Mira el gráfico de "
+        "residuos: un embudo o una curva dicen que eso no se cumple.",
+        "Regresión no es causa: un coeficiente dice cuánto se mueve «"
+        + respuesta.nombre
+        + "» en estas filas cuando la otra columna sube una unidad y "
+        "las demás se quedan; no prueba que la mueva.",
+    ]
+    contraste_r: dict[str, float] = {}
+    coeficientes: list[float] = []
+
+    def parcial(
+        avisos: list[str],
+        cifra: dict | None,
+        tabla_residuos: dict | None = None,
+        sin_contraste_r: bool = False,
+    ) -> dict:
+        filas_coef = []
+        terminos = ["constante", *[c.nombre for c in predictoras]]
+        for i, termino in enumerate(terminos):
+            if i >= len(coeficientes):
+                break
+            filas_coef.append(
+                {
+                    "término": termino,
+                    "coeficiente": _normalizar(coeficientes[i]),
+                    "error estándar": (
+                        _normalizar(contraste_r[f"coef_{i}_error"])
+                        if f"coef_{i}_error" in contraste_r
+                        else None
+                    ),
+                    "t": (
+                        _normalizar(contraste_r[f"coef_{i}_t"])
+                        if f"coef_{i}_t" in contraste_r
+                        else None
+                    ),
+                    "valor p": (
+                        _normalizar(contraste_r[f"coef_{i}_p"])
+                        if f"coef_{i}_p" in contraste_r
+                        else None
+                    ),
+                }
+            )
+        resultado = _resultado_base(
+            "tabla",
+            f"regresión de {respuesta.nombre} · {n} filas usadas",
+        )
+        resultado["tabla"] = tabla_residuos
+        resultado["tabla_coeficientes"] = (
+            _tabla_a_dict(
+                Tabla(
+                    (
+                        Columna("término", "texto"),
+                        Columna("coeficiente", "numero"),
+                        Columna("error estándar", "numero"),
+                        Columna("t", "numero"),
+                        Columna("valor p", "numero"),
+                    ),
+                    filas_coef,
+                )
+            )
+            if filas_coef
+            else None
+        )
+        resultado["cifra"] = cifra
+        resultado["avisos"] = avisos
+        resultado["supuestos"] = supuestos
+        resultado["filas_entrada"] = len(tabla.filas)
+        resultado["filas_salida"] = n if tabla_residuos else 0
+        resultado["filas_usadas"] = n
+        resultado["ausentes"] = ausentes
+        resultado["sin_contraste_r"] = sin_contraste_r
+        resultado["espera_r"] = sin_contraste_r
+        resultado["semilla"] = semilla_de(pieza)
+        return resultado
+
+    if n <= k:
+        raise ErrorPiezaBanco(
+            f"No hay regresión que calcular: quedan {n} filas usadas y el "
+            f"modelo tiene {k} coeficientes (constante y "
+            f"{len(predictoras)} {'columna' if len(predictoras) == 1 else 'columnas'} "
+            "que explican); hacen falta más filas que coeficientes para "
+            "que queden residuos que mirar. Se enseñan las cuentas, sin conclusión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    y = [valores[0] for _, valores in usadas_filas]
+    if len(set(y)) == 1:
+        raise ErrorPiezaBanco(
+            f"No hay regresión que calcular: «{respuesta.nombre}» vale lo "
+            "mismo en todas las filas usadas, así que no hay variación "
+            "que explicar. Se enseñan las cuentas, sin conclusión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    diseno = [[1.0, *valores[1:]] for _, valores in usadas_filas]
+    ajuste = _ols(diseno, y)
+    if ajuste is None:
+        raise ErrorPiezaBanco(
+            "No hay coeficientes únicos: una de las columnas que explican "
+            "es combinación exacta de las otras o vale siempre lo mismo "
+            "(colinealidad exacta). Quita la columna repetida y vuelve a "
+            "ejecutar; se enseñan las cuentas, sin conclusión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    coeficientes = ajuste
+    ajustados = _ajustados(diseno, coeficientes)
+    residuos = [real - ajustado for real, ajustado in zip(y, ajustados, strict=True)]
+    media_y = statistics.fmean(y)
+    sst = math.fsum((valor - media_y) ** 2 for valor in y)
+    sse = math.fsum(residuo**2 for residuo in residuos)
+    r2 = 1 - sse / sst if sst > 0 else 0.0
+    r2_ajustado = 1 - (1 - r2) * (n - 1) / (n - k)
+    sigma = math.sqrt(sse / (n - k))
+    nombres_usados = {c.nombre for c in columnas} | {"fila"}
+    nombre_ajustado = "ajustado" if "ajustado" not in nombres_usados else "valor ajustado"
+    nombre_residuo = "residuo" if "residuo" not in nombres_usados else "residuo del modelo"
+    filas_residuos = []
+    for (indice, valores), ajustado, residuo in zip(usadas_filas, ajustados, residuos, strict=True):
+        fila_residuo: dict[str, Any] = {"fila": indice, respuesta.nombre: _normalizar(valores[0])}
+        for columna, valor in zip(predictoras, valores[1:], strict=True):
+            fila_residuo[columna.nombre] = _normalizar(valor)
+        fila_residuo[nombre_ajustado] = _normalizar(ajustado)
+        fila_residuo[nombre_residuo] = _normalizar(residuo)
+        filas_residuos.append(fila_residuo)
+    columnas_residuos = (
+        (Columna("fila", "entero"), Columna(respuesta.nombre, "numero"))
+        + tuple(Columna(c.nombre, "numero") for c in predictoras)
+        + (Columna(nombre_ajustado, "numero"), Columna(nombre_residuo, "numero"))
+    )
+    tabla_residuos = _tabla_a_dict(Tabla(columnas_residuos, filas_residuos))
+    cifra: dict[str, Any] = {
+        "r2": _normalizar(r2),
+        "r2_ajustado": _normalizar(r2_ajustado),
+        "sigma_residuos": _normalizar(sigma),
+        "constante": _normalizar(coeficientes[0]),
+        "filas_usadas": n,
+    }
+    avisos: list[str] = []
+    if n < 10 * k:
+        avisos.append(
+            f"Ojo: {n} filas usadas para {k} coeficientes es poco "
+            "(regla orientativa: unas 10 filas por coeficiente); los "
+            "coeficientes pueden moverse mucho con filas nuevas."
+        )
+    if sigma <= 1e-9 * max(1.0, statistics.pstdev(y)):
+        avisos.append(
+            "El ajuste es perfecto en estas filas (residuos cero): suele "
+            "ser una columna calculada desde las otras, no un "
+            "descubrimiento; los valores p de R no significan nada aquí."
+        )
+    else:
+        extremos = sum(1 for residuo in residuos if abs(residuo) > 3 * sigma)
+        if extremos:
+            avisos.append(
+                f"Revisa: {extremos} "
+                f"{'residuo extremo' if extremos == 1 else 'residuos extremos'} "
+                "(a más de 3 veces la dispersión típica del residuo). "
+                "Están en la tabla de residuos, contados y sin quitar: "
+                "mira esas filas antes de concluir."
+            )
+    if len(predictoras) >= 2:
+        for j, columna in enumerate(predictoras):
+            objetivo = [valores[1 + j] for _, valores in usadas_filas]
+            otros = [m for m in range(len(predictoras)) if m != j]
+            diseno_otros = [[1.0, *[valores[1 + m] for m in otros]] for _, valores in usadas_filas]
+            ajuste_otros = _ols(diseno_otros, objetivo)
+            if ajuste_otros is None:
+                continue
+            ajustados_otros = _ajustados(diseno_otros, ajuste_otros)
+            sst_otros = math.fsum((valor - statistics.fmean(objetivo)) ** 2 for valor in objetivo)
+            if sst_otros <= 0:
+                continue
+            r2_otros = (
+                1
+                - math.fsum(
+                    (real - ajustado) ** 2
+                    for real, ajustado in zip(objetivo, ajustados_otros, strict=True)
+                )
+                / sst_otros
+            )
+            if r2_otros >= 0.999:
+                avisos.append(
+                    f"Revisa: «{columna.nombre}» casi se puede calcular "
+                    "desde las demás columnas que explican (colinealidad "
+                    "casi exacta): su coeficiente es inestable y no se "
+                    "puede leer por separado."
+                )
+            elif r2_otros > 0.8:
+                vif = 1 / (1 - r2_otros)
+                avisos.append(
+                    f"Revisa: «{columna.nombre}» se parece mucho a las "
+                    f"demás columnas que explican (VIF "
+                    f"{formatear_numero_es(_normalizar(vif))}, por encima "
+                    "de 5): su coeficiente puede cambiar mucho si quitas "
+                    "o añades una columna parecida."
+                )
+    rangos = ", ".join(
+        f"«{columna.nombre}» entre "
+        f"{formatear_numero_es(_normalizar(min(valores[1 + j] for _, valores in usadas_filas)))} "
+        f"y {formatear_numero_es(_normalizar(max(valores[1 + j] for _, valores in usadas_filas)))}"
+        for j, columna in enumerate(predictoras)
+    )
+    supuestos.append(
+        f"R² = {formatear_numero_es(_normalizar(r2))} (ajustado "
+        f"{formatear_numero_es(_normalizar(r2_ajustado))}): el modelo "
+        f"explica el {formatear_numero_es(_normalizar(100 * r2))} % de "
+        f"la variación de «{respuesta.nombre}» en estas {n} filas; el "
+        "resto queda en los residuos. Fuera de los rangos vistos ("
+        + rangos
+        + ") el modelo extrapola y no hay datos que lo respalden."
+    )
+    for columna, coeficiente in zip(predictoras, coeficientes[1:], strict=True):
+        supuestos.append(
+            f"«{columna.nombre}»: coeficiente "
+            f"{formatear_numero_es(_normalizar(coeficiente))}; cuando sube "
+            f"una unidad y lo demás se queda, «{respuesta.nombre}» se "
+            "mueve eso en estas filas."
+        )
+    motor_r = contexto.get("motor_r")
+    regresion_r = getattr(motor_r, "regresion", None)
+    if regresion_r is None:
+        resultado = parcial(avisos, cifra, tabla_residuos, sin_contraste_r=True)
+        resultado["grafico"] = _grafico_residuos(ajustados, residuos)
+        raise _espera_r(
+            resultado,
+            "Sin contraste: falta R (R no encontrado en este equipo); "
+            "el ajuste y los residuos ya están y el resto funciona "
+            "perfecto sin R.",
+        )
+    try:
+        contraste_r.update(regresion_r(tabla, respuesta.nombre, [c.nombre for c in predictoras]))
+    except ValueError as error:
+        mensaje = str(error)
+        if "Se enseñan" not in mensaje:
+            mensaje += (
+                " Se enseñan el ajuste, los residuos y los supuestos ya "
+                "comprobados; el resto del banco sigue igual."
+            )
+        resultado = parcial(avisos, cifra, tabla_residuos, sin_contraste_r=True)
+        resultado["grafico"] = _grafico_residuos(ajustados, residuos)
+        raise ErrorPiezaBanco(mensaje, datos=resultado) from None
+    if "p_modelo" in contraste_r:
+        cifra["p_valor_modelo"] = _normalizar(contraste_r["p_modelo"])
+        supuestos.append(
+            "Valor p del modelo en conjunto = "
+            f"{formatear_numero_es(cifra['p_valor_modelo'])}: dice cuánto "
+            "encajaría un ajuste así si ninguna columna explicara nada; "
+            "no es un veredicto y no sustituye a mirar los residuos."
+        )
+    resultado = parcial(avisos, cifra, tabla_residuos)
+    resultado["grafico"] = _grafico_residuos(ajustados, residuos)
+    resultado["resumen"] = (
+        f"regresión de {respuesta.nombre} · R² "
+        f"{formatear_numero_es(_normalizar(r2))} · {n} filas usadas"
+    )
+    return resultado
+
+
+def _grafico_residuos(ajustados: list[float], residuos: list[float]) -> dict:
+    """Gráfico de residuos contra ajustado, con su línea de cero."""
+    return {
+        "tipo": "residuos",
+        "columna_x": "ajustado",
+        "columna_y": "residuo",
+        "puntos": [
+            {"x": _normalizar(ajustado), "y": _normalizar(residuo)}
+            for ajustado, residuo in zip(ajustados, residuos, strict=True)
+        ],
+        "linea_cero": True,
+    }
+
+
+def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: dict) -> dict:
+    """Serie temporal: tendencia, media móvil, estacional y previsión.
+
+    Modelo aditivo sencillo y declarado: tendencia en línea recta más
+    índice estacional por posición del periodo, ajustado por mínimos
+    cuadrados en la pieza; la previsión puntual sale de ese modelo y
+    su intervalo de predicción del 95 % lo da R (``predict.lm``).
+    Sin R queda en espera en ámbar, enviable sin intervalo inventado.
+    La previsión supone que el patrón sigue: no promete acierto.
+    """
+    from datetime import timedelta
+
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    columna_tiempo = _columna_o_error(tabla, str(parametros.get("columna_tiempo") or ""), pieza)
+    columna_valor = _columna_o_error(tabla, str(parametros.get("columna_valor") or ""), pieza)
+    _numeros_de(tabla, columna_valor)
+    periodo = entero_param(pieza, "periodo_estacional", 12) or 0
+    pasos = entero_param(pieza, "pasos_prevision", 3) or 3
+    ventana_param = entero_param(pieza, "ventana_media_movil", 0) or 0
+    puntos: list[tuple[float, str, float, Any]] = []
+    ausentes_tiempo = ausentes_valor = ausentes_ambas = 0
+    malos_tiempo: list[Any] = []
+    for fila in tabla.filas:
+        tiempo_crudo = fila.get(columna_tiempo.nombre)
+        valor_crudo = fila.get(columna_valor.nombre)
+        if es_vacio(tiempo_crudo) and es_vacio(valor_crudo):
+            ausentes_ambas += 1
+            continue
+        if es_vacio(tiempo_crudo):
+            ausentes_tiempo += 1
+            continue
+        if es_vacio(valor_crudo):
+            ausentes_valor += 1
+            continue
+        clave: float | None = None
+        fecha = None
+        try:
+            clave = float(convertir(tiempo_crudo, "numero"))  # type: ignore[arg-type]
+        except ValueError:
+            fecha = interpretar_fecha(str(tiempo_crudo).strip())
+            if fecha is not None:
+                clave = float(fecha.toordinal())
+        if clave is None:
+            malos_tiempo.append(tiempo_crudo)
+            continue
+        puntos.append(
+            (
+                clave,
+                etiqueta_grupo(tiempo_crudo),
+                float(convertir(valor_crudo, "numero")),  # type: ignore[arg-type]
+                fecha,
+            )
+        )
+    if malos_tiempo:
+        raise ErrorPiezaBanco(
+            f"La columna del tiempo «{columna_tiempo.nombre}» lleva "
+            f"valores que no son fecha ni número, por ejemplo "
+            f"«{str(malos_tiempo[0])[:60]}». Corrige esos valores en "
+            "«3 · Trabajo» o elige otra columna; no se ha calculado nada."
+        )
+    puntos.sort(key=lambda punto: punto[0])
+    n = len(puntos)
+    ausentes = ausentes_tiempo + ausentes_valor + ausentes_ambas
+    supuestos: list[str] = [
+        f"Filas que llegan: {len(tabla.filas)}; usadas en la serie: {n}; "
+        f"fuera por valor vacío: {ausentes} ({ausentes_tiempo} sin "
+        f"«{columna_tiempo.nombre}», {ausentes_valor} sin "
+        f"«{columna_valor.nombre}» y {ausentes_ambas} sin ninguna de las dos).",
+        "La serie se ordena por «"
+        + columna_tiempo.nombre
+        + "» y el modelo supone pasos regulares (cada fila, un paso): "
+        "si faltan periodos en medio, la tendencia y la estacionalidad "
+        "se leen por orden de filas, no por calendario.",
+        "Previsión sencilla y declarada: tendencia en línea recta"
+        + (" más patrón estacional que se repite" if periodo >= 2 else "")
+        + ", suponiendo que el patrón sigue igual. No promete acierto: "
+        "un cambio de patrón la deja fuera, intervalo incluido.",
+    ]
+    contraste_r: dict[str, float] = {}
+    estado_modelo: dict[str, Any] = {}
+
+    def parcial(avisos: list[str], cifra: dict | None, sin_contraste_r: bool = False) -> dict:
+        resultado = _resultado_base(
+            "grafico",
+            f"serie de {columna_valor.nombre} · {n} pasos · previsión {pasos}",
+        )
+        resultado["tabla"] = estado_modelo.get("tabla")
+        resultado["grafico"] = estado_modelo.get("grafico")
+        resultado["cifra"] = cifra
+        resultado["avisos"] = avisos
+        resultado["supuestos"] = supuestos
+        resultado["filas_entrada"] = len(tabla.filas)
+        resultado["filas_salida"] = (n + pasos) if estado_modelo.get("tabla") else 0
+        resultado["filas_usadas"] = n
+        resultado["ausentes"] = ausentes
+        resultado["sin_contraste_r"] = sin_contraste_r
+        resultado["espera_r"] = sin_contraste_r
+        resultado["semilla"] = semilla_de(pieza)
+        return resultado
+
+    if n < 3:
+        raise ErrorPiezaBanco(
+            f"No hay serie que ajustar: solo {n} "
+            f"{'fila tiene' if n == 1 else 'filas tienen'} tiempo y valor "
+            "y hacen falta al menos 3 pasos. Se enseñan las cuentas, sin previsión.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    claves = [punto[0] for punto in puntos]
+    if len(set(claves)) != n:
+        repetidos = sorted({punto[1] for punto in puntos if claves.count(punto[0]) > 1})
+        raise ErrorPiezaBanco(
+            "No hay serie que ajustar: el tiempo se repite en "
+            + ", ".join(f"«{etiqueta}»" for etiqueta in repetidos[:5])
+            + ". Agrupa antes a un valor por paso (por ejemplo con "
+            "«Agrupar y resumir»); no se ha sumado ni promediado nada en silencio.",
+            datos=parcial([], {"filas_usadas": n}),
+        )
+    valores = [punto[2] for punto in puntos]
+    diferencias = [claves[i + 1] - claves[i] for i in range(n - 1)]
+    paso_tipico = statistics.median(diferencias)
+    avisos: list[str] = []
+    huecos = sum(1 for diferencia in diferencias if diferencia > 1.5 * paso_tipico)
+    if huecos:
+        avisos.append(
+            f"Revisa: hay {huecos} "
+            f"{'salto' if huecos == 1 else 'saltos'} de tiempo más grandes "
+            "que el paso típico (huecos en la serie). El modelo cuenta "
+            "filas, no calendario: si falta un periodo, la estacionalidad "
+            "se desplaza."
+        )
+    estacional = periodo >= 2 and n >= 2 * periodo and n > periodo + 2
+    if periodo >= 2 and not estacional:
+        avisos.append(
+            f"Con {n} pasos no se puede estimar un patrón estacional de "
+            f"periodo {periodo} (hacen falta al menos {2 * periodo} pasos, "
+            "dos vueltas completas): se ajusta solo la tendencia y la "
+            "columna «estacional» queda a cero, declarado."
+        )
+    periodo_efectivo = periodo if estacional else 0
+
+    def diseno_de(t: int) -> list[float]:
+        fila_diseno = [1.0, float(t)]
+        if estacional:
+            posicion = (t - 1) % periodo + 1
+            fila_diseno += [1.0 if posicion == p else 0.0 for p in range(2, periodo + 1)]
+        return fila_diseno
+
+    diseno = [diseno_de(t) for t in range(1, n + 1)]
+    coeficientes = _ols(diseno, valores)
+    if coeficientes is None:
+        raise ErrorPiezaBanco(
+            "No se ha podido ajustar la serie con estos datos. Revisa el "
+            "periodo estacional o junta más pasos; se enseñan las cuentas, "
+            "sin previsión.",
+            datos=parcial(avisos, {"filas_usadas": n}),
+        )
+    ajustados = _ajustados(diseno, coeficientes)
+    residuos = [valor - ajustado for valor, ajustado in zip(valores, ajustados, strict=True)]
+    grados = n - len(coeficientes)
+    sigma = math.sqrt(math.fsum(r**2 for r in residuos) / grados) if grados > 0 else 0.0
+    if estacional:
+        indices = [0.0, *coeficientes[2:]]
+        media_indices = statistics.fmean(indices)
+        estacional_de = lambda t: indices[(t - 1) % periodo] - media_indices  # noqa: E731
+        tendencia_de = lambda t: coeficientes[0] + coeficientes[1] * t + media_indices  # noqa: E731
+    else:
+        estacional_de = lambda t: 0.0  # noqa: E731
+        tendencia_de = lambda t: coeficientes[0] + coeficientes[1] * t  # noqa: E731
+    ventana = ventana_param or (periodo if periodo >= 2 else 3)
+    if ventana > n:
+        avisos.append(
+            f"La ventana de la media móvil ({ventana}) es mayor que la "
+            f"serie ({n} pasos): se usa {n} y solo el centro tiene valor."
+        )
+        ventana = n
+    media_movil: list[float | None] = []
+    mitad = ventana // 2
+    for i in range(n):
+        inicio = i - mitad if ventana % 2 == 1 else i - ventana // 2 + 1
+        fin = inicio + ventana
+        if inicio < 0 or fin > n:
+            media_movil.append(None)
+        else:
+            media_movil.append(statistics.fmean(valores[inicio:fin]))
+    previsiones = [_ajustados([diseno_de(t)], coeficientes)[0] for t in range(n + 1, n + pasos + 1)]
+    es_fecha = puntos[-1][3] is not None
+    etiquetas_futuras: list[str] = []
+    for paso in range(1, pasos + 1):
+        if es_fecha:
+            fecha_futura = puntos[-1][3] + timedelta(days=round(paso_tipico) * paso)
+            etiquetas_futuras.append(fecha_futura.isoformat())
+        else:
+            etiquetas_futuras.append(
+                formatear_numero_es(_normalizar(claves[-1] + paso_tipico * paso))
+            )
+    if es_fecha and len(set(diferencias)) > 1:
+        avisos.append(
+            "Las fechas futuras se calculan con el paso típico de la "
+            "serie: si tus pasos son meses, la fecha exacta puede "
+            "correrse unos días; la previsión es por paso, no por día."
+        )
+    if pasos > max(1, n // 2):
+        avisos.append(
+            f"Ojo: prever {pasos} pasos con {n} de historia es mirar "
+            "lejos; cuanto más lejos, menos dice la previsión."
+        )
+    supuestos.append(
+        f"Tendencia: {formatear_numero_es(_normalizar(coeficientes[1]))} "
+        f"por paso en estos {n} pasos. Dispersión típica del resto "
+        f"(sigma): {formatear_numero_es(_normalizar(sigma))}."
+        + (
+            " La descomposición es aditiva: valor = tendencia + "
+            "estacional + resto, y cada columna está en la tabla."
+            if estacional
+            else ""
+        )
+    )
+
+    def construir_tabla_y_grafico() -> None:
+        filas: list[dict] = []
+        for i, punto in enumerate(puntos):
+            t = i + 1
+            filas.append(
+                {
+                    columna_tiempo.nombre: punto[1],
+                    columna_valor.nombre: _normalizar(punto[2]),
+                    "tendencia": _normalizar(tendencia_de(t)),
+                    "media móvil": (
+                        _normalizar(media_movil[i]) if media_movil[i] is not None else None
+                    ),
+                    "estacional": _normalizar(estacional_de(t)),
+                    "ajustado": _normalizar(ajustados[i]),
+                    "resto": _normalizar(residuos[i]),
+                    "previsión": None,
+                    "intervalo mínimo": None,
+                    "intervalo máximo": None,
+                }
+            )
+        puntos_grafico = [
+            {"x": punto[1], "y": _normalizar(punto[2]), "serie": "valor"} for punto in puntos
+        ]
+        banda: list[dict] = []
+        for paso in range(1, pasos + 1):
+            t = n + paso
+            intervalo_min = contraste_r.get(f"prev_{paso}_min")
+            intervalo_max = contraste_r.get(f"prev_{paso}_max")
+            filas.append(
+                {
+                    columna_tiempo.nombre: etiquetas_futuras[paso - 1],
+                    columna_valor.nombre: None,
+                    "tendencia": _normalizar(tendencia_de(t)),
+                    "media móvil": None,
+                    "estacional": _normalizar(estacional_de(t)),
+                    "ajustado": None,
+                    "resto": None,
+                    "previsión": _normalizar(previsiones[paso - 1]),
+                    "intervalo mínimo": (
+                        _normalizar(intervalo_min) if intervalo_min is not None else None
+                    ),
+                    "intervalo máximo": (
+                        _normalizar(intervalo_max) if intervalo_max is not None else None
+                    ),
+                }
+            )
+            puntos_grafico.append(
+                {
+                    "x": etiquetas_futuras[paso - 1],
+                    "y": _normalizar(previsiones[paso - 1]),
+                    "serie": "previsión",
+                }
+            )
+            if intervalo_min is not None and intervalo_max is not None:
+                banda.append(
+                    {
+                        "x": etiquetas_futuras[paso - 1],
+                        "min": _normalizar(intervalo_min),
+                        "max": _normalizar(intervalo_max),
+                    }
+                )
+        columnas = (
+            Columna(columna_tiempo.nombre, "texto"),
+            Columna(columna_valor.nombre, "numero"),
+            Columna("tendencia", "numero"),
+            Columna("media móvil", "numero"),
+            Columna("estacional", "numero"),
+            Columna("ajustado", "numero"),
+            Columna("resto", "numero"),
+            Columna("previsión", "numero"),
+            Columna("intervalo mínimo", "numero"),
+            Columna("intervalo máximo", "numero"),
+        )
+        estado_modelo["tabla"] = _tabla_a_dict(Tabla(columnas, filas))
+        estado_modelo["grafico"] = {
+            "tipo": "serie_prevision",
+            "columna_x": columna_tiempo.nombre,
+            "columna_y": columna_valor.nombre,
+            "puntos": puntos_grafico,
+            "banda": banda,
+        }
+
+    construir_tabla_y_grafico()
+    cifra: dict[str, Any] = {
+        "pendiente_por_paso": _normalizar(coeficientes[1]),
+        "prevision_siguiente": _normalizar(previsiones[0]),
+        "sigma_residuos": _normalizar(sigma),
+        "periodo_estacional": periodo_efectivo,
+        "filas_usadas": n,
+    }
+    motor_r = contexto.get("motor_r")
+    serie_r = getattr(motor_r, "serie_temporal", None)
+    if serie_r is None:
+        raise _espera_r(
+            parcial(avisos, cifra, sin_contraste_r=True),
+            "Sin intervalo: falta R (R no encontrado en este equipo); "
+            "la serie y la previsión puntual ya están y el resto "
+            "funciona perfecto sin R.",
+        )
+    try:
+        contraste_r.update(serie_r(valores, periodo_efectivo, pasos))
+    except ValueError as error:
+        mensaje = str(error)
+        if "Se enseñan" not in mensaje:
+            mensaje += (
+                " Se enseñan la serie, la descomposición y la previsión "
+                "puntual ya calculadas; el resto del banco sigue igual."
+            )
+        raise ErrorPiezaBanco(mensaje, datos=parcial(avisos, cifra, sin_contraste_r=True)) from None
+    construir_tabla_y_grafico()
+    supuestos.append(
+        "Intervalo de predicción del 95 % de R en la tabla y en la "
+        "banda del gráfico: incluye el ruido de cada paso, no solo la "
+        "duda de la tendencia, y aun así supone que el patrón sigue. "
+        "Si el valor real cae fuera, el patrón ha cambiado."
+    )
+    return parcial(avisos, cifra)
+
+
+def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> dict:
+    """Gráficos de investigación, en vivo y también sin R.
+
+    Dispersión con recta, residuos, histograma, densidad, caja por
+    grupo y serie con previsión. Cada gráfico lleva detrás su tabla
+    exacta (los puntos, intervalos o cajas dibujados) y las cuentas
+    reconcilian: entraron = usadas + ausentes.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    tipo = str(parametros.get("tipo_investigacion") or "dispersion_recta")
+
+    def base(resumen: str) -> dict:
+        resultado = _resultado_base("grafico", resumen)
+        resultado["filas_entrada"] = len(tabla.filas)
+        return resultado
+
+    if tipo in ("dispersion_recta", "residuos"):
+        columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
+        columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+        pares, ausentes_x, ausentes_y, ausentes_ambas = _pares_dos_columnas(
+            tabla, columna_x, columna_y
+        )
+        ausentes = ausentes_x + ausentes_y + ausentes_ambas
+        xs = [par[1] for par in pares]
+        ys = [par[2] for par in pares]
+        if not pares:
+            raise ErrorPiezaBanco(
+                "No hay puntos que dibujar: ninguna fila tiene las dos "
+                f"columnas («{columna_x.nombre}» y «{columna_y.nombre}»). "
+                "Revisa la pieza anterior o elige otras columnas."
+            )
+        avisos: list[str] = []
+        if ausentes:
+            avisos.append(
+                f"El gráfico dibuja {len(pares)} de {len(tabla.filas)} "
+                f"filas: {ausentes} quedan fuera por valor vacío "
+                f"({ausentes_x} sin «{columna_x.nombre}», {ausentes_y} sin "
+                f"«{columna_y.nombre}» y {ausentes_ambas} sin ninguna). "
+                "La tabla exacta lleva solo los puntos dibujados."
+            )
+        if tipo == "residuos":
+            resultado = base(f"residuos · {len(pares)} puntos")
+            resultado["tabla"] = _tabla_a_dict(
+                Tabla(
+                    (Columna(columna_x.nombre, "numero"), Columna(columna_y.nombre, "numero")),
+                    [
+                        {columna_x.nombre: _normalizar(x), columna_y.nombre: _normalizar(y)}
+                        for x, y in zip(xs, ys, strict=True)
+                    ],
+                )
+            )
+            resultado["grafico"] = {
+                "tipo": "residuos",
+                "columna_x": columna_x.nombre,
+                "columna_y": columna_y.nombre,
+                "puntos": [
+                    {"x": _normalizar(x), "y": _normalizar(y)} for x, y in zip(xs, ys, strict=True)
+                ],
+                "linea_cero": True,
+            }
+            resultado["supuestos"] = [
+                f"Filas que llegan: {len(tabla.filas)}; puntos dibujados: "
+                f"{len(pares)}; fuera por valor vacío: {ausentes}.",
+                "Residuos contra ajustado: sin patrón (nube alrededor del "
+                "cero) es lo bueno; una curva dice que falta forma en el "
+                "modelo y un embudo, que la dispersión crece con el nivel. "
+                f"Media del residuo dibujado: "
+                f"{formatear_numero_es(_normalizar(statistics.fmean(ys)))}.",
+            ]
+            resultado["avisos"] = avisos
+            resultado["filas_salida"] = len(pares)
+            resultado["filas_usadas"] = len(pares)
+            resultado["ausentes"] = ausentes
+            return resultado
+        if len(pares) < 2 or len(set(xs)) == 1:
+            raise ErrorPiezaBanco(
+                "No hay recta que dibujar: hacen falta al menos 2 puntos "
+                f"con «{columna_x.nombre}» variando. Se enseñan las cuentas.",
+            )
+        coeficientes = _ols([[1.0, x] for x in xs], ys)
+        if coeficientes is None:
+            raise ErrorPiezaBanco("No hay recta que dibujar con estos puntos.")
+        intercepto, pendiente = coeficientes
+        ajustados = [intercepto + pendiente * x for x in xs]
+        residuos = [y - ajustado for y, ajustado in zip(ys, ajustados, strict=True)]
+        nombres = {columna_x.nombre, columna_y.nombre}
+        nombre_ajustado = "ajustado" if "ajustado" not in nombres else "valor ajustado"
+        nombre_residuo = "residuo" if "residuo" not in nombres else "residuo de la recta"
+        resultado = base(f"dispersión con recta · {len(pares)} puntos")
+        resultado["tabla"] = _tabla_a_dict(
+            Tabla(
+                (
+                    Columna(columna_x.nombre, "numero"),
+                    Columna(columna_y.nombre, "numero"),
+                    Columna(nombre_ajustado, "numero"),
+                    Columna(nombre_residuo, "numero"),
+                ),
+                [
+                    {
+                        columna_x.nombre: _normalizar(x),
+                        columna_y.nombre: _normalizar(y),
+                        nombre_ajustado: _normalizar(ajustado),
+                        nombre_residuo: _normalizar(residuo),
+                    }
+                    for x, y, ajustado, residuo in zip(xs, ys, ajustados, residuos, strict=True)
+                ],
+            )
+        )
+        resultado["grafico"] = {
+            "tipo": "dispersion_recta",
+            "columna_x": columna_x.nombre,
+            "columna_y": columna_y.nombre,
+            "puntos": [
+                {"x": _normalizar(x), "y": _normalizar(y)} for x, y in zip(xs, ys, strict=True)
+            ],
+            "recta": {
+                "pendiente": _normalizar(pendiente),
+                "intercepto": _normalizar(intercepto),
+                "x_min": _normalizar(min(xs)),
+                "x_max": _normalizar(max(xs)),
+                "y_min": _normalizar(intercepto + pendiente * min(xs)),
+                "y_max": _normalizar(intercepto + pendiente * max(xs)),
+            },
+        }
+        r_pearson = _pearson(xs, ys)
+        resultado["supuestos"] = [
+            f"Filas que llegan: {len(tabla.filas)}; puntos dibujados: "
+            f"{len(pares)}; fuera por valor vacío: {ausentes}.",
+            f"Recta de mínimos cuadrados: «{columna_y.nombre}» = "
+            f"{formatear_numero_es(_normalizar(intercepto))} + "
+            f"{formatear_numero_es(_normalizar(pendiente))} × "
+            f"«{columna_x.nombre}»"
+            + (
+                f"; correlación de Pearson r = {formatear_numero_es(_normalizar(r_pearson))}."
+                if r_pearson is not None
+                else "."
+            )
+            + " La recta describe estos puntos; no prueba causa y fuera "
+            "del rango dibujado extrapola sin datos que la respalden.",
+        ]
+        if len(pares) < 10:
+            avisos.append(
+                f"Ojo: solo {len(pares)} puntos; la recta puede cambiar "
+                "mucho con unos pocos puntos más."
+            )
+        resultado["avisos"] = avisos
+        resultado["filas_salida"] = len(pares)
+        resultado["filas_usadas"] = len(pares)
+        resultado["ausentes"] = ausentes
+        return resultado
+
+    if tipo in ("histograma", "densidad"):
+        columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+        pares_y, ausentes = _numeros_de(tabla, columna_y)
+        valores = [numero for _, numero in pares_y]
+        if not valores:
+            raise ErrorPiezaBanco(
+                f"«{columna_y.nombre}» no tiene ningún valor numérico en "
+                "la tabla que llega: no hay gráfico que dibujar."
+            )
+        avisos = []
+        if ausentes:
+            avisos.append(
+                f"El gráfico usa {len(valores)} de {len(tabla.filas)} "
+                f"filas: {ausentes} tienen «{columna_y.nombre}» vacío y "
+                "quedan fuera, contadas."
+            )
+        if tipo == "histograma":
+            intervalos_param = entero_param(pieza, "intervalos", 0) or 0
+            intervalos = intervalos_param or min(50, max(1, math.ceil(math.log2(len(valores))) + 1))
+            minimo, maximo = min(valores), max(valores)
+            if minimo == maximo:
+                intervalos = 1
+                ancho = 1.0
+                minimo -= 0.5
+            else:
+                ancho = (maximo - minimo) / intervalos
+            filas = []
+            puntos = []
+            for i in range(intervalos):
+                desde = minimo + i * ancho
+                hasta = desde + ancho
+                cuenta = sum(
+                    1
+                    for valor in valores
+                    if desde <= valor < hasta or (i == intervalos - 1 and valor == hasta)
+                )
+                centro = (desde + hasta) / 2
+                filas.append(
+                    {
+                        "desde": _normalizar(desde),
+                        "hasta": _normalizar(hasta),
+                        "centro": _normalizar(centro),
+                        "filas": cuenta,
+                        "porcentaje": _normalizar(100.0 * cuenta / len(valores)),
+                    }
+                )
+                puntos.append(
+                    {
+                        "x": _normalizar(centro),
+                        "y": cuenta,
+                        "desde": _normalizar(desde),
+                        "hasta": _normalizar(hasta),
+                    }
+                )
+            resultado = base(f"histograma de {columna_y.nombre} · {intervalos} intervalos")
+            resultado["tabla"] = _tabla_a_dict(
+                Tabla(
+                    (
+                        Columna("desde", "numero"),
+                        Columna("hasta", "numero"),
+                        Columna("centro", "numero"),
+                        Columna("filas", "entero"),
+                        Columna("porcentaje", "numero"),
+                    ),
+                    filas,
+                )
+            )
+            resultado["grafico"] = {
+                "tipo": "histograma",
+                "columna_x": columna_y.nombre,
+                "columna_y": "filas",
+                "puntos": puntos,
+                "ancho_intervalo": _normalizar(ancho),
+            }
+            resultado["supuestos"] = [
+                f"Filas que llegan: {len(tabla.filas)}; usadas: "
+                f"{len(valores)}; fuera por «{columna_y.nombre}» vacío: "
+                f"{ausentes}. El porcentaje reparte las filas usadas.",
+                f"{intervalos} intervalos de ancho "
+                f"{formatear_numero_es(_normalizar(ancho))}"
+                + (" (automáticos, regla de Sturges)" if not intervalos_param else "")
+                + ": cada intervalo incluye su «desde» y excluye su "
+                "«hasta», salvo el último, que incluye el máximo. Cambiar "
+                "los intervalos cambia la forma que se ve.",
+            ]
+            resultado["avisos"] = avisos
+            resultado["filas_salida"] = intervalos
+            resultado["filas_usadas"] = len(valores)
+            resultado["ausentes"] = ausentes
+            return resultado
+        if len(valores) < 2 or statistics.pstdev(valores) == 0:
+            raise ErrorPiezaBanco(
+                f"No hay densidad que dibujar: «{columna_y.nombre}» "
+                "necesita al menos 2 valores distintos. Mira el "
+                "histograma o los descriptivos."
+            )
+        desviacion = statistics.stdev(valores)
+        iqr = _cuantil_tipo7(valores, 0.75) - _cuantil_tipo7(valores, 0.25)
+        escala = min(desviacion, iqr / 1.34) if iqr > 0 else desviacion
+        ancho_banda = 0.9 * escala * len(valores) ** (-0.2) or desviacion
+        desde = min(valores) - 3 * ancho_banda
+        hasta = max(valores) + 3 * ancho_banda
+        rejilla = [desde + (hasta - desde) * i / 63 for i in range(64)]
+        densidades = [
+            math.fsum(math.exp(-0.5 * ((x - valor) / ancho_banda) ** 2) for valor in valores)
+            / (len(valores) * ancho_banda * math.sqrt(2 * math.pi))
+            for x in rejilla
+        ]
+        resultado = base(f"densidad de {columna_y.nombre} · {len(valores)} filas usadas")
+        resultado["tabla"] = _tabla_a_dict(
+            Tabla(
+                (Columna(columna_y.nombre, "numero"), Columna("densidad", "numero")),
+                [
+                    {columna_y.nombre: _normalizar(x), "densidad": _normalizar(d)}
+                    for x, d in zip(rejilla, densidades, strict=True)
+                ],
+            )
+        )
+        resultado["grafico"] = {
+            "tipo": "densidad",
+            "columna_x": columna_y.nombre,
+            "columna_y": "densidad",
+            "puntos": [
+                {"x": _normalizar(x), "y": _normalizar(d)}
+                for x, d in zip(rejilla, densidades, strict=True)
+            ],
+        }
+        resultado["supuestos"] = [
+            f"Filas que llegan: {len(tabla.filas)}; usadas: "
+            f"{len(valores)}; fuera por «{columna_y.nombre}» vacío: {ausentes}.",
+            "Curva de densidad suavizada (núcleo gaussiano, ancho de "
+            f"banda {formatear_numero_es(_normalizar(ancho_banda))}, regla "
+            "de Silverman): el área bajo la curva es 1 y la altura no "
+            "es un conteo. Con pocas filas la curva inventa suavidad "
+            "que los datos no tienen; compárala con el histograma.",
+        ]
+        if len(valores) < 30:
+            avisos.append(
+                f"Ojo: solo {len(valores)} filas usadas; la curva de "
+                "densidad con tan pocas es más suavizado que dato."
+            )
+        resultado["avisos"] = avisos
+        resultado["filas_salida"] = len(rejilla)
+        resultado["filas_usadas"] = len(valores)
+        resultado["ausentes"] = ausentes
+        return resultado
+
+    if tipo == "caja_grupo":
+        columna_grupo = _columna_o_error(tabla, str(parametros.get("columna_grupo") or ""), pieza)
+        columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+        _numeros_de(tabla, columna_y)
+        por_grupo: dict[str, list[float]] = {}
+        ausentes_por_grupo: dict[str, int] = {}
+        ausentes = 0
+        for fila in tabla.filas:
+            etiqueta = etiqueta_grupo(fila.get(columna_grupo.nombre))
+            valor = fila.get(columna_y.nombre)
+            if es_vacio(valor):
+                ausentes += 1
+                ausentes_por_grupo[etiqueta] = ausentes_por_grupo.get(etiqueta, 0) + 1
+                por_grupo.setdefault(etiqueta, [])
+                continue
+            por_grupo.setdefault(etiqueta, []).append(
+                float(convertir(valor, "numero"))  # type: ignore[arg-type]
+            )
+        usadas = sum(len(valores) for valores in por_grupo.values())
+        if not usadas:
+            raise ErrorPiezaBanco(
+                f"«{columna_y.nombre}» no tiene ningún valor numérico en "
+                "la tabla que llega: no hay cajas que dibujar."
+            )
+        filas = []
+        cajas = []
+        avisos = []
+        for etiqueta in sorted(por_grupo, key=_clave_orden_grupo):
+            valores = por_grupo[etiqueta]
+            if not valores:
+                filas.append(
+                    {
+                        columna_grupo.nombre: etiqueta,
+                        "filas usadas": 0,
+                        "ausentes": ausentes_por_grupo.get(etiqueta, 0),
+                        "mínimo": None,
+                        "cuartil 1": None,
+                        "mediana": None,
+                        "cuartil 3": None,
+                        "máximo": None,
+                        "atípicos": 0,
+                    }
+                )
+                avisos.append(
+                    f"El grupo «{etiqueta}» no tiene valores de "
+                    f"«{columna_y.nombre}»: sale en la tabla con sus "
+                    "ausentes y sin caja inventada."
+                )
+                continue
+            q1 = _cuantil_tipo7(valores, 0.25)
+            mediana = _cuantil_tipo7(valores, 0.5)
+            q3 = _cuantil_tipo7(valores, 0.75)
+            iqr = q3 - q1
+            dentro = [v for v in valores if q1 - 1.5 * iqr <= v <= q3 + 1.5 * iqr]
+            atipicos = sorted(v for v in valores if v < q1 - 1.5 * iqr or v > q3 + 1.5 * iqr)
+            filas.append(
+                {
+                    columna_grupo.nombre: etiqueta,
+                    "filas usadas": len(valores),
+                    "ausentes": ausentes_por_grupo.get(etiqueta, 0),
+                    "mínimo": _normalizar(min(valores)),
+                    "cuartil 1": _normalizar(q1),
+                    "mediana": _normalizar(mediana),
+                    "cuartil 3": _normalizar(q3),
+                    "máximo": _normalizar(max(valores)),
+                    "atípicos": len(atipicos),
+                }
+            )
+            cajas.append(
+                {
+                    "grupo": etiqueta,
+                    "minimo": _normalizar(min(dentro) if dentro else min(valores)),
+                    "cuartil_1": _normalizar(q1),
+                    "mediana": _normalizar(mediana),
+                    "cuartil_3": _normalizar(q3),
+                    "maximo": _normalizar(max(dentro) if dentro else max(valores)),
+                    "atipicos": [_normalizar(v) for v in atipicos],
+                    "filas": len(valores),
+                }
+            )
+            if len(valores) < 5:
+                avisos.append(
+                    f"Ojo: «{etiqueta}» solo tiene {len(valores)} "
+                    f"{'fila usada' if len(valores) == 1 else 'filas usadas'}; "
+                    "su caja describe esas filas y poco más."
+                )
+        if ausentes:
+            avisos.insert(
+                0,
+                f"Se han usado {usadas} de {len(tabla.filas)} filas: "
+                f"{ausentes} tienen «{columna_y.nombre}» vacío y quedan "
+                "fuera, contadas en la columna «ausentes» de su grupo.",
+            )
+        resultado = base(f"caja de {columna_y.nombre} por {columna_grupo.nombre}")
+        resultado["tabla"] = _tabla_a_dict(
+            Tabla(
+                (
+                    Columna(columna_grupo.nombre, "texto"),
+                    Columna("filas usadas", "entero"),
+                    Columna("ausentes", "entero"),
+                    Columna("mínimo", "numero"),
+                    Columna("cuartil 1", "numero"),
+                    Columna("mediana", "numero"),
+                    Columna("cuartil 3", "numero"),
+                    Columna("máximo", "numero"),
+                    Columna("atípicos", "entero"),
+                ),
+                filas,
+            )
+        )
+        resultado["grafico"] = {
+            "tipo": "caja_grupo",
+            "columna_x": columna_grupo.nombre,
+            "columna_y": columna_y.nombre,
+            "puntos": [{"x": caja["grupo"], "y": caja["mediana"]} for caja in cajas],
+            "cajas": cajas,
+        }
+        resultado["supuestos"] = [
+            f"Filas que llegan: {len(tabla.filas)}; usadas: {usadas}; "
+            f"fuera por «{columna_y.nombre}» vacío: {ausentes}.",
+            "La caja va del cuartil 1 al 3 con la mediana dentro; los "
+            "bigotes llegan al valor más lejano dentro de 1,5 veces el "
+            "rango intercuartílico y lo de fuera son atípicos contados, "
+            "nunca quitados. Comparar cajas no prueba causa.",
+        ]
+        resultado["avisos"] = avisos
+        resultado["filas_salida"] = len(filas)
+        resultado["filas_usadas"] = usadas
+        resultado["ausentes"] = ausentes
+        return resultado
+
+    # serie_prevision: dibuja la tabla que llega (normalmente la de la
+    # pieza «Serie temporal») en su orden, con banda si la trae.
+    columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
+    columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+    nombre_prevision = str(parametros.get("columna_prevision") or "").strip()
+    nombre_min = str(parametros.get("columna_intervalo_min") or "").strip()
+    nombre_max = str(parametros.get("columna_intervalo_max") or "").strip()
+    columna_prevision = (
+        _columna_o_error(tabla, nombre_prevision, pieza) if nombre_prevision else None
+    )
+    columna_min = _columna_o_error(tabla, nombre_min, pieza) if nombre_min else None
+    columna_max = _columna_o_error(tabla, nombre_max, pieza) if nombre_max else None
+    for columna in (columna_y, columna_prevision, columna_min, columna_max):
+        if columna is not None:
+            _numeros_de(tabla, columna)
+    puntos = []
+    banda = []
+    filas_exactas = []
+    usadas = 0
+    for fila in tabla.filas:
+        etiqueta = etiqueta_grupo(fila.get(columna_x.nombre))
+        valor = fila.get(columna_y.nombre)
+        prevision = fila.get(columna_prevision.nombre) if columna_prevision else None
+        fila_exacta: dict[str, Any] = {columna_x.nombre: etiqueta}
+        fila_exacta[columna_y.nombre] = (
+            _normalizar(float(convertir(valor, "numero")))  # type: ignore[arg-type]
+            if not es_vacio(valor)
+            else None
+        )
+        if columna_prevision:
+            fila_exacta[columna_prevision.nombre] = (
+                _normalizar(float(convertir(prevision, "numero")))  # type: ignore[arg-type]
+                if not es_vacio(prevision)
+                else None
+            )
+        intervalo_min = fila.get(columna_min.nombre) if columna_min else None
+        intervalo_max = fila.get(columna_max.nombre) if columna_max else None
+        if columna_min:
+            fila_exacta[columna_min.nombre] = (
+                _normalizar(float(convertir(intervalo_min, "numero")))  # type: ignore[arg-type]
+                if not es_vacio(intervalo_min)
+                else None
+            )
+        if columna_max:
+            fila_exacta[columna_max.nombre] = (
+                _normalizar(float(convertir(intervalo_max, "numero")))  # type: ignore[arg-type]
+                if not es_vacio(intervalo_max)
+                else None
+            )
+        if es_vacio(valor) and es_vacio(prevision):
+            continue
+        usadas += 1
+        filas_exactas.append(fila_exacta)
+        if not es_vacio(valor):
+            puntos.append(
+                {
+                    "x": etiqueta,
+                    "y": _normalizar(float(convertir(valor, "numero"))),  # type: ignore[arg-type]
+                    "serie": "valor",
+                }
+            )
+        if not es_vacio(prevision):
+            puntos.append(
+                {
+                    "x": etiqueta,
+                    "y": _normalizar(float(convertir(prevision, "numero"))),  # type: ignore[arg-type]
+                    "serie": "previsión",
+                }
+            )
+            if not es_vacio(intervalo_min) and not es_vacio(intervalo_max):
+                banda.append(
+                    {
+                        "x": etiqueta,
+                        "min": _normalizar(float(convertir(intervalo_min, "numero"))),  # type: ignore[arg-type]
+                        "max": _normalizar(float(convertir(intervalo_max, "numero"))),  # type: ignore[arg-type]
+                    }
+                )
+    ausentes = len(tabla.filas) - usadas
+    if not puntos:
+        raise ErrorPiezaBanco(
+            "No hay serie que dibujar: ninguna fila trae valor ni "
+            "previsión. Conecta la pieza «Serie temporal» o elige otras columnas."
+        )
+    columnas_exactas = [Columna(columna_x.nombre, "texto"), Columna(columna_y.nombre, "numero")]
+    if columna_prevision:
+        columnas_exactas.append(Columna(columna_prevision.nombre, "numero"))
+    if columna_min:
+        columnas_exactas.append(Columna(columna_min.nombre, "numero"))
+    if columna_max:
+        columnas_exactas.append(Columna(columna_max.nombre, "numero"))
+    resultado = base(f"serie con previsión · {len(puntos)} puntos")
+    resultado["tabla"] = _tabla_a_dict(Tabla(tuple(columnas_exactas), filas_exactas))
+    resultado["grafico"] = {
+        "tipo": "serie_prevision",
+        "columna_x": columna_x.nombre,
+        "columna_y": columna_y.nombre,
+        "puntos": puntos,
+        "banda": banda,
+    }
+    resultado["supuestos"] = [
+        f"Filas que llegan: {len(tabla.filas)}; dibujadas: {usadas}; "
+        f"sin valor ni previsión: {ausentes}. Se dibuja en el orden "
+        "que llega la tabla, sin reordenar en silencio.",
+        "La previsión y su banda vienen de la pieza anterior: suponen "
+        "que el patrón sigue y no prometen acierto.",
+    ]
+    resultado["avisos"] = (
+        [f"{ausentes} filas no traen valor ni previsión y no se dibujan; quedan contadas."]
+        if ausentes
+        else []
+    )
+    resultado["filas_salida"] = len(filas_exactas)
+    resultado["filas_usadas"] = usadas
+    resultado["ausentes"] = ausentes
+    return resultado
+
+
 def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: dict) -> dict:
     """Ejecuta el código R tocado de una pieza, aislado a esa pieza.
 
@@ -2023,6 +3739,14 @@ def ejecutar_pieza(pieza: PiezaBanco, entradas: list[dict], contexto: dict | Non
         return _ejecutar_comparar(pieza, entradas, contexto)
     if pieza.tipo == "contingencia":
         return _ejecutar_contingencia(pieza, entradas, contexto)
+    if pieza.tipo == "correlacion":
+        return _ejecutar_correlacion(pieza, entradas, contexto)
+    if pieza.tipo == "regresion":
+        return _ejecutar_regresion(pieza, entradas, contexto)
+    if pieza.tipo == "serie_temporal":
+        return _ejecutar_serie_temporal(pieza, entradas, contexto)
+    if pieza.tipo == "grafico_investigacion":
+        return _ejecutar_grafico_investigacion(pieza, entradas)
     if pieza.tipo == "grafico":
         return _ejecutar_grafico(pieza, entradas)
     return _ejecutar_texto(pieza, entradas)
@@ -2298,6 +4022,171 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "            cramer_v = cramer_v,\n"
             "            esperado_minimo = min(esperados)))\n"
         )
+    elif pieza.tipo == "correlacion":
+        columna_x = str(parametros.get("columna_x") or "x")
+        columna_y = str(parametros.get("columna_y") or "y")
+        metodo = str(parametros.get("metodo") or "ambos")
+        cuerpo = (
+            f"x <- datos[[{_r_texto(columna_x)}]]\n"
+            f"y <- datos[[{_r_texto(columna_y)}]]\n"
+            "completas <- !is.na(x) & !is.na(y)  # ausentes fuera, contados\n"
+            "x <- x[completas]; y <- y[completas]\n"
+            "# Supuestos: filas independientes; Pearson supone relación\n"
+            "# recta y lo mueven los extremos; Spearman va por rangos.\n"
+            "# Correlación no es causa.\n"
+            f"# Método elegido en la pieza: {metodo}.\n"
+        )
+        if metodo in ("ambos", "pearson"):
+            cuerpo += (
+                'pearson <- cor.test(x, y, method = "pearson")\n'
+                "pearson$estimate; pearson$conf.int; pearson$p.value\n"
+            )
+        if metodo in ("ambos", "spearman"):
+            cuerpo += (
+                "# Spearman: R no da intervalo aquí; con empates el p es\n"
+                "# aproximado.\n"
+                'spearman <- suppressWarnings(cor.test(x, y, method = "spearman"))\n'
+                "spearman$estimate; spearman$p.value\n"
+            )
+        cuerpo += "resultado <- data.frame(\n" + (
+            '  metodo = c("Pearson", "Spearman"),\n'
+            "  coeficiente = c(unname(pearson$estimate),\n"
+            "                  unname(spearman$estimate)),\n"
+            "  filas_usadas = length(x),\n"
+            "  valor_p = c(pearson$p.value, spearman$p.value))\n"
+            if metodo == "ambos"
+            else f'  metodo = "{"Pearson" if metodo == "pearson" else "Spearman"}",\n'
+            f"  coeficiente = unname({metodo}$estimate),\n"
+            "  filas_usadas = length(x),\n"
+            f"  valor_p = {metodo}$p.value)\n"
+        )
+    elif pieza.tipo == "regresion":
+        respuesta = str(parametros.get("columna_respuesta") or "respuesta")
+        predictoras = columnas_predictoras(pieza) or ["predictora"]
+        asignaciones = "".join(
+            f"datos[[{_r_texto(nombre)}]] <- as.numeric(datos[[{_r_texto(nombre)}]])\n"
+            for nombre in [respuesta, *predictoras]
+        )
+        # Nombres internos y/x1/x2: la fórmula no necesita comillas
+        # invertidas (prohibidas en el código tocado) aunque tus
+        # columnas lleven espacios.
+        formula = " + ".join(f"x{i}" for i in range(1, len(predictoras) + 1))
+        cuerpo = (
+            asignaciones
+            + "# Solo filas completas: los ausentes quedan fuera y se cuentan.\n"
+            + "completas <- complete.cases(datos[, c("
+            + ", ".join(_r_texto(nombre) for nombre in [respuesta, *predictoras])
+            + "), drop = FALSE])\n"
+            + "modelo_datos <- datos[completas, , drop = FALSE]\n"
+            + "para_modelo <- data.frame(\n"
+            + f"  y = modelo_datos[[{_r_texto(respuesta)}]]"
+            + "".join(
+                f",\n  x{i} = modelo_datos[[{_r_texto(nombre)}]]"
+                for i, nombre in enumerate(predictoras, start=1)
+            )
+            + ")\n"
+            + "# Supuestos: relación recta, filas independientes y, para\n"
+            + "# los p, residuos con forma de campana y dispersión parecida.\n"
+            + "# Regresión no es causa.\n"
+            + f"modelo <- lm(y ~ {formula}, para_modelo)  # segundo argumento: los datos\n"
+            + "summary(modelo)  # coeficientes, errores estándar, t, p y R2\n"
+            + "graphics::plot(fitted(modelo), residuals(modelo))\n"
+            + "# residuos: sin patrón alrededor del cero es lo bueno\n"
+            + "graphics::abline(h = 0, lty = 2)\n"
+            + "# La tabla que pasa son los residuos fila a fila.\n"
+            + "resultado <- data.frame(fila = which(completas),\n"
+            + f"  {_r_texto(respuesta)} = modelo_datos[[{_r_texto(respuesta)}]],\n"
+            + "".join(
+                f"  {_r_texto(nombre)} = modelo_datos[[{_r_texto(nombre)}]],\n"
+                for nombre in predictoras
+            )
+            + "  ajustado = fitted(modelo), residuo = residuals(modelo),\n"
+            + "  check.names = FALSE)\n"
+        )
+    elif pieza.tipo == "serie_temporal":
+        columna_tiempo = str(parametros.get("columna_tiempo") or "tiempo")
+        columna_valor = str(parametros.get("columna_valor") or "valor")
+        periodo = entero_param(pieza, "periodo_estacional", 12) or 0
+        pasos = entero_param(pieza, "pasos_prevision", 3) or 3
+        ventana = entero_param(pieza, "ventana_media_movil", 0) or 0
+        cuerpo = (
+            f"orden <- order(datos[[{_r_texto(columna_tiempo)}]])\n"
+            "serie <- datos[orden, , drop = FALSE]\n"
+            f"valores <- as.numeric(serie[[{_r_texto(columna_valor)}]])\n"
+            "completas <- !is.na(valores)  # ausentes fuera, contados\n"
+            "valores <- valores[completas]\n"
+            "n <- length(valores); t <- seq_len(n)\n"
+            f"periodo <- {periodo}  # 12 mensual, 7 semanal, 0 sin estacionalidad\n"
+            f"pasos <- {pasos}\n"
+            f"ventana <- {ventana}  # 0 = automática en la pieza\n"
+            "# Media móvil centrada (bordes sin valor, declarado).\n"
+            "media_movil <- as.numeric(filter(valores,\n"
+            "  rep(1 / max(ventana, 1), max(ventana, 1)), sides = 2))\n"
+            "# Modelo aditivo declarado: tendencia recta + estacional.\n"
+            "# La previsión supone que el patrón sigue: no promete acierto.\n"
+            "if (periodo >= 2 && n >= 2 * periodo) {\n"
+            "  posicion <- factor((t - 1) %% periodo + 1)\n"
+            "  modelo <- lm(valores ~ t + posicion)\n"
+            "  futuro <- data.frame(t = (n + 1):(n + pasos),\n"
+            "    posicion = factor(((n + 1):(n + pasos) - 1) %% periodo + 1,\n"
+            "                      levels = levels(posicion)))\n"
+            "} else {\n"
+            "  modelo <- lm(valores ~ t)\n"
+            "  futuro <- data.frame(t = (n + 1):(n + pasos))\n"
+            "}\n"
+            "prevision <- predict(modelo, newdata = futuro,\n"
+            '                     interval = "prediction", level = 0.95)\n'
+            "resultado <- data.frame(paso = c(t, (n + 1):(n + pasos)),\n"
+            "  valor = c(valores, rep(NA, pasos)),\n"
+            "  ajustado = c(fitted(modelo), rep(NA, pasos)),\n"
+            "  resto = c(residuals(modelo), rep(NA, pasos)),\n"
+            '  prevision = c(rep(NA, n), prevision[, "fit"]),\n'
+            '  intervalo_minimo = c(rep(NA, n), prevision[, "lwr"]),\n'
+            '  intervalo_maximo = c(rep(NA, n), prevision[, "upr"]))\n'
+        )
+    elif pieza.tipo == "grafico_investigacion":
+        tipo_inv = str(parametros.get("tipo_investigacion") or "dispersion_recta")
+        columna_x = str(parametros.get("columna_x") or "x")
+        columna_y = str(parametros.get("columna_y") or "y")
+        columna_grupo = str(parametros.get("columna_grupo") or "grupo")
+        if tipo_inv == "dispersion_recta":
+            cuerpo = (
+                f"plot(datos[[{_r_texto(columna_x)}]], datos[[{_r_texto(columna_y)}]],\n"
+                f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
+                f"abline(lm(datos[[{_r_texto(columna_y)}]] ~ datos[[{_r_texto(columna_x)}]]))\n"
+            )
+        elif tipo_inv == "residuos":
+            cuerpo = (
+                f"plot(datos[[{_r_texto(columna_x)}]], datos[[{_r_texto(columna_y)}]],\n"
+                f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
+                "abline(h = 0, lty = 2)  # sin patrón alrededor del cero es lo bueno\n"
+            )
+        elif tipo_inv == "histograma":
+            intervalos = entero_param(pieza, "intervalos", 0) or 0
+            cuerpo = (
+                f"hist(datos[[{_r_texto(columna_y)}]],\n"
+                + (f"  breaks = {intervalos},\n" if intervalos else "")
+                + f'  xlab = {_r_texto(columna_y)}, main = "")\n'
+            )
+        elif tipo_inv == "densidad":
+            cuerpo = (
+                f"plot(density(datos[[{_r_texto(columna_y)}]], na.rm = TRUE),\n"
+                f'  xlab = {_r_texto(columna_y)}, main = "")\n'
+                "# Curva suavizada: el área es 1 y la altura no es un conteo.\n"
+            )
+        elif tipo_inv == "caja_grupo":
+            cuerpo = (
+                f"boxplot(datos[[{_r_texto(columna_y)}]] ~ datos[[{_r_texto(columna_grupo)}]],\n"
+                f"  xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
+            )
+        else:
+            columna_prevision = str(parametros.get("columna_prevision") or "previsión")
+            cuerpo = (
+                f'plot(datos[[{_r_texto(columna_y)}]], type = "l",\n'
+                f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
+                f"lines(datos[[{_r_texto(columna_prevision)}]], lty = 2)\n"
+                "# La banda de intervalo va en la tabla exacta de la pieza.\n"
+            )
     elif pieza.tipo == "grafico":
         tipo_grafico = str(parametros.get("tipo_grafico") or "barras")
         columna_x = str(parametros.get("columna_x") or "x")

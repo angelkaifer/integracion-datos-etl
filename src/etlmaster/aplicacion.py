@@ -8056,6 +8056,7 @@ class Servicio:
             "total": None,
             "filas_entrada": 0,
             "grafico_banco": None,
+            "tabla_coeficientes": None,
             "texto": None,
             "cifra": None,
             "supuestos": [],
@@ -8149,6 +8150,7 @@ class Servicio:
             "avisos": avisos,
             "filas_entrada": int(resultado.get("filas_entrada") or 0),
             "grafico_banco": resultado.get("grafico"),
+            "tabla_coeficientes": resultado.get("tabla_coeficientes"),
             "texto": resultado.get("texto"),
             "cifra": resultado.get("cifra"),
             "supuestos": list(resultado.get("supuestos") or []),
@@ -8235,6 +8237,7 @@ class Servicio:
             "cifra": calculo["cifra"],
             "supuestos": calculo["supuestos"],
             "grafico_banco": calculo["grafico_banco"],
+            "tabla_coeficientes": calculo["tabla_coeficientes"],
             "agrupar": [],
             "medida": informe.medida,
             "medida_nombre": NOMBRES_MEDIDA_EXTRA[informe.medida],
@@ -9392,14 +9395,30 @@ class Servicio:
             if faltante:
                 estados[pieza_id] = estado
                 continue
-            bloqueante = next(
-                (
-                    cable
-                    for cable in entradas_cables
-                    if estados[cable.origen_id]["codigo"] != "al_dia"
-                ),
-                None,
-            )
+            # Una pieza en espera de R ya calculó su tabla descriptiva
+            # (conteos, residuos, serie): la pieza siguiente que recibe
+            # tabla puede construir sobre ella sin R, con aviso. Lo que
+            # no se puede es inventar su contraste.
+            avisos_origen_espera: list[str] = []
+            bloqueante = None
+            for cable in entradas_cables:
+                estado_origen = estados[cable.origen_id]
+                if estado_origen["codigo"] == "al_dia":
+                    continue
+                resultado_origen = estado_origen["resultado"] or {}
+                if (
+                    cable.puerto_destino == "tabla"
+                    and resultado_origen.get("espera_r")
+                    and banco_mod.tabla_de_resultado(resultado_origen) is not None
+                ):
+                    avisos_origen_espera.append(
+                        f"Viene de «{por_id[cable.origen_id].nombre}», en "
+                        "espera de R: se usa su tabla ya calculada, sin "
+                        "contraste inventado."
+                    )
+                    continue
+                bloqueante = cable
+                break
             if bloqueante is not None:
                 origen = por_id[bloqueante.origen_id]
                 codigo_origen = estados[bloqueante.origen_id]["codigo"]
@@ -9464,6 +9483,11 @@ class Servicio:
                     estado["codigo"] = "error"
                     estado["motivo"] = str(error)
                 else:
+                    if avisos_origen_espera:
+                        resultado["avisos"] = [
+                            *avisos_origen_espera,
+                            *(resultado.get("avisos") or []),
+                        ]
                     estado["codigo"] = "al_dia"
                     estado["motivo"] = ""
                     estado["resultado"] = resultado
@@ -9938,6 +9962,9 @@ class Servicio:
             "limite": limite,
             "desde": desde,
             "cifra": resultado.get("cifra") if puerto in (None, "cifra") else None,
+            "tabla_coeficientes": (
+                resultado.get("tabla_coeficientes") if puerto in (None, "tabla") else None
+            ),
             "grafico": resultado.get("grafico") if puerto in (None, "grafico") else None,
             "texto": resultado.get("texto") if puerto in (None, "texto") else None,
             "avisos": avisos,

@@ -181,6 +181,10 @@ TIPOS_PIEZA_BANCO = (
     "frecuencias",
     "comparar_grupos",
     "contingencia",
+    "correlacion",
+    "regresion",
+    "serie_temporal",
+    "grafico_investigacion",
     "grafico",
     "texto_huecos",
 )

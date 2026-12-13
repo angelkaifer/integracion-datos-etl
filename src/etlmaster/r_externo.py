@@ -548,6 +548,100 @@ writeLines(paste0("p_valor=", format(contraste$p.value, digits = 15,
            salida, useBytes = TRUE)
 """
 
+# Plantillas cerradas familia 2 (0.10.57). Mismo patrón: CSV temporal
+# con columnas renombradas, R base, clave=valor de vuelta. El
+# coeficiente, el ajuste y la previsión puntual ya los calculó la
+# pieza; aquí solo viaja el contraste (intervalo, p, errores estándar
+# e intervalo de predicción).
+_PLANTILLA_CORRELACION = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]; salida <- args[2]; metodo <- args[3]
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+datos$x <- suppressWarnings(as.numeric(datos$x))
+datos$y <- suppressWarnings(as.numeric(datos$y))
+datos <- datos[!is.na(datos$x) & !is.na(datos$y), , drop = FALSE]
+valores <- c()
+if (metodo %in% c("ambos", "pearson")) {
+  pearson <- cor.test(datos$x, datos$y, method = "pearson")
+  valores <- c(valores,
+    pearson_intervalo_min = unname(pearson$conf.int[1]),
+    pearson_intervalo_max = unname(pearson$conf.int[2]),
+    pearson_p = pearson$p.value)
+}
+if (metodo %in% c("ambos", "spearman")) {
+  spearman <- suppressWarnings(cor.test(datos$x, datos$y, method = "spearman"))
+  valores <- c(valores, spearman_p = spearman$p.value)
+}
+lineas <- paste0(names(valores), "=", format(valores, digits = 15, scientific = TRUE))
+writeLines(lineas, salida, useBytes = TRUE)
+"""
+
+_PLANTILLA_REGRESION = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]; salida <- args[2]
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+for (columna in names(datos)) {
+  datos[[columna]] <- suppressWarnings(as.numeric(datos[[columna]]))
+}
+datos <- datos[complete.cases(datos), , drop = FALSE]
+predictoras <- setdiff(names(datos), "y")
+modelo <- lm(reformulate(predictoras, response = "y"), data = datos)
+resumen <- summary(modelo)
+coeficientes <- resumen$coefficients
+valores <- c()
+for (i in seq_len(nrow(coeficientes))) {
+  valores[paste0("coef_", i - 1, "_error")] <- coeficientes[i, "Std. Error"]
+  valores[paste0("coef_", i - 1, "_t")] <- coeficientes[i, "t value"]
+  valores[paste0("coef_", i - 1, "_p")] <- coeficientes[i, "Pr(>|t|)"]
+}
+valores["r2"] <- resumen$r.squared
+valores["r2_ajustado"] <- resumen$adj.r.squared
+valores["sigma"] <- resumen$sigma
+f <- resumen$fstatistic
+if (!is.null(f)) {
+  valores["p_modelo"] <- pf(f[1], f[2], f[3], lower.tail = FALSE)
+}
+lineas <- paste0(names(valores), "=", format(valores, digits = 15, scientific = TRUE))
+writeLines(lineas, salida, useBytes = TRUE)
+"""
+
+_PLANTILLA_SERIE_TEMPORAL = """
+args <- commandArgs(trailingOnly = TRUE)
+entrada <- args[1]; salida <- args[2]
+periodo <- suppressWarnings(as.integer(args[3]))
+pasos <- suppressWarnings(as.integer(args[4]))
+if (is.na(periodo)) periodo <- 0L
+if (is.na(pasos) || pasos < 1L) pasos <- 1L
+datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
+                  na.strings = c(""), encoding = "UTF-8")
+valores <- suppressWarnings(as.numeric(datos$valor))
+valores <- valores[!is.na(valores)]
+n <- length(valores); t <- seq_len(n)
+if (periodo >= 2 && n >= 2 * periodo) {
+  posicion <- factor((t - 1) %% periodo + 1)
+  modelo <- lm(valores ~ t + posicion)
+  futuro <- data.frame(t = (n + 1):(n + pasos),
+    posicion = factor(((n + 1):(n + pasos) - 1) %% periodo + 1,
+                      levels = levels(posicion)))
+} else {
+  modelo <- lm(valores ~ t)
+  futuro <- data.frame(t = (n + 1):(n + pasos))
+}
+prevision <- predict(modelo, newdata = futuro,
+                     interval = "prediction", level = 0.95)
+salida_valores <- c()
+for (i in seq_len(pasos)) {
+  salida_valores[paste0("prev_", i)] <- prevision[i, "fit"]
+  salida_valores[paste0("prev_", i, "_min")] <- prevision[i, "lwr"]
+  salida_valores[paste0("prev_", i, "_max")] <- prevision[i, "upr"]
+}
+lineas <- paste0(names(salida_valores), "=",
+                 format(salida_valores, digits = 15, scientific = TRUE))
+writeLines(lineas, salida, useBytes = TRUE)
+"""
+
 
 def en_contenedor() -> bool:
     """True si la app corre dentro de un contenedor (Docker o similar).
@@ -1620,6 +1714,188 @@ class MotorRscript:
         raise ValueError(
             "El contraste con R no ha devuelto un resultado que se "
             "entienda y esta pieza no se ha calculado."
+        )
+
+    def _contraste_clave_valor(
+        self,
+        plantilla: str,
+        campos: list[str],
+        filas_csv: list[dict[str, str]],
+        argumentos: list[str],
+        prefijo: str,
+        que: str,
+    ) -> dict[str, float]:
+        """Ejecuta una plantilla cerrada que devuelve clave=valor.
+
+        Mismo control que comparar/contingencia: CSV temporal, proceso
+        sin shell con tiempo límite y entorno mínimo, candidatos de
+        Rscript en orden y fallo en llano aislado a la pieza.
+        """
+        candidatos = self.candidatos_rscript()
+        if not candidatos:
+            raise ValueError(
+                "R no encontrado en este equipo, así que esta pieza no se "
+                "puede contrastar. El resto del banco y el dashboard "
+                "funcionan perfectos sin R. Puedes instalar R desde "
+                "Ajustes y ayuda, con tu permiso."
+            )
+        with tempfile.TemporaryDirectory(prefix=prefijo) as carpeta:
+            entrada = Path(carpeta) / "datos.csv"
+            salida = Path(carpeta) / "resultado.txt"
+            with entrada.open("w", newline="", encoding="utf-8") as archivo:
+                escritor = csv.DictWriter(archivo, fieldnames=campos)
+                escritor.writeheader()
+                escritor.writerows(filas_csv)
+            proceso = None
+            for _origen, rscript in candidatos:
+                salida.unlink(missing_ok=True)
+                try:
+                    proceso = self._ejecutar(
+                        rscript,
+                        plantilla,
+                        [str(entrada), str(salida), *argumentos],
+                        self.tiempo_limite,
+                    )
+                except ValueError:
+                    if _origen == candidatos[-1][0]:
+                        raise
+                    continue
+                if proceso.returncode == 0 and salida.is_file():
+                    break
+            if proceso is None or proceso.returncode != 0 or not salida.is_file():
+                raise ValueError(
+                    f"{que} con R ha fallado y esta pieza no se ha "
+                    "contrastado. Revisa el estado de R en Ajustes y ayuda."
+                )
+            texto = salida.read_text(encoding="utf-8", errors="replace")
+        contraste: dict[str, float] = {}
+        for linea in texto.splitlines():
+            clave, separador, valor = linea.partition("=")
+            if not separador:
+                continue
+            try:
+                numero = float(valor.strip())
+            except ValueError:
+                continue
+            if numero == numero:  # NA de R llega como NaN: no se enseña
+                contraste[clave.strip()] = numero
+        if not contraste:
+            raise ValueError(
+                f"{que} con R no ha devuelto un resultado que se "
+                "entienda y esta pieza no se ha contrastado."
+            )
+        return contraste
+
+    def _filas_numericas_csv(
+        self, tabla: Tabla, columnas: list[tuple[str, str]]
+    ) -> list[dict[str, str]]:
+        """Filas completas de columnas numéricas, renombradas para R."""
+        for _renombrada, campo in columnas:
+            if tabla.columna(campo) is None:
+                raise ValueError(f"El campo «{campo}» no está en la tabla que llega.")
+        filas_csv: list[dict[str, str]] = []
+        malos: dict[str, list[Valor]] = {campo: [] for _, campo in columnas}
+        for fila in tabla.filas:
+            registro: dict[str, str] = {}
+            completa = True
+            for renombrada, campo in columnas:
+                valor = fila.get(campo)
+                if es_vacio(valor):
+                    completa = False
+                    continue
+                try:
+                    convertido = convertir(valor, "numero")
+                except ValueError:
+                    malos[campo].append(valor)
+                    completa = False
+                    continue
+                registro[renombrada] = repr(float(convertido))  # type: ignore[arg-type]
+            if completa:
+                filas_csv.append(registro)
+        for _renombrada, campo in columnas:
+            if malos[campo]:
+                raise error_valores_que_no_encajan(campo, malos[campo], "numero")
+        return filas_csv
+
+    def correlacion(self, tabla: Tabla, columna_x: str, columna_y: str, metodo: str) -> dict:
+        """Intervalo y valor p de la correlación con R base.
+
+        Pearson con su intervalo del 95 %; Spearman solo con valor p
+        (R no da intervalo aquí y no se inventa). El coeficiente ya lo
+        calculó la pieza.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano y
+                aislado a esta pieza.
+        """
+        if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"La correlación admite hasta {MAX_FILAS_ANALISIS_R:,} filas "
+                "y la tabla que llega tiene más. Filtra o agrupa antes."
+            )
+        filas_csv = self._filas_numericas_csv(tabla, [("x", columna_x), ("y", columna_y)])
+        return self._contraste_clave_valor(
+            _PLANTILLA_CORRELACION,
+            ["x", "y"],
+            filas_csv,
+            [metodo],
+            "etlmaster-r-correlacion-",
+            "La correlación",
+        )
+
+    def regresion(
+        self, tabla: Tabla, columna_respuesta: str, columnas_predictoras: list[str]
+    ) -> dict:
+        """Errores estándar, t y valores p de la regresión con ``lm``.
+
+        Coeficientes, R² y residuos ya los calculó la pieza; aquí
+        viaja el contraste de cada término y el del modelo.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"La regresión admite hasta {MAX_FILAS_ANALISIS_R:,} filas "
+                "y la tabla que llega tiene más. Filtra o agrupa antes."
+            )
+        columnas = [("y", columna_respuesta)] + [
+            (f"x{i}", nombre) for i, nombre in enumerate(columnas_predictoras, start=1)
+        ]
+        filas_csv = self._filas_numericas_csv(tabla, columnas)
+        return self._contraste_clave_valor(
+            _PLANTILLA_REGRESION,
+            [renombrada for renombrada, _ in columnas],
+            filas_csv,
+            [],
+            "etlmaster-r-regresion-",
+            "La regresión",
+        )
+
+    def serie_temporal(self, valores: list[float], periodo: int, pasos: int) -> dict:
+        """Intervalo de predicción de la serie con ``predict.lm``.
+
+        Mismo modelo aditivo declarado de la pieza (tendencia recta
+        más estacional por posición si el periodo se pudo estimar);
+        la previsión puntual ya la calculó la pieza y aquí viaja su
+        intervalo del 95 %, que incluye el ruido de cada paso.
+
+        Raises:
+            ValueError: si R falta o el contraste falla, en llano.
+        """
+        if len(valores) > MAX_FILAS_ANALISIS_R:
+            raise ValueError(
+                f"La serie admite hasta {MAX_FILAS_ANALISIS_R:,} pasos "
+                "y la tabla que llega tiene más. Agrupa antes a pasos más grandes."
+            )
+        filas_csv = [{"valor": repr(float(valor))} for valor in valores]
+        return self._contraste_clave_valor(
+            _PLANTILLA_SERIE_TEMPORAL,
+            ["valor"],
+            filas_csv,
+            [str(periodo), str(pasos)],
+            "etlmaster-r-serie-",
+            "La serie temporal",
         )
 
     def ejecutar_codigo_banco(self, tabla: Tabla, codigo: str, semilla: int) -> dict:

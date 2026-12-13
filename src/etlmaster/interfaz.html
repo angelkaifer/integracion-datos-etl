@@ -1998,7 +1998,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos y frecuencias calculan igual y lo que contrasta queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p inventado, y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas. Modo enfoque:
         paleta que se recoge tras elegir, panel plegable y lista de pasos.</p>
@@ -2617,10 +2617,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <h2>R, el lenguaje del banco</h2>
         <p>R es el lenguaje del banco de construcción de resultados: las
           piezas que contrastan («Comparar grupos», «Tabla de
-          contingencia») y el código R que toques calculan con R, un
-          programa estadístico gratuito que corre en tu equipo. Es un
-          añadido opcional: sin R, descriptivos y frecuencias calculan
-          igual y el dashboard funciona perfecto.</p>
+          contingencia», «Correlación», «Regresión lineal» y el
+          intervalo de «Serie temporal») y el código R que toques
+          calculan con R, un programa estadístico gratuito que corre
+          en tu equipo. Es un añadido opcional: sin R, descriptivos,
+          frecuencias y gráficos de investigación calculan igual, lo
+          que contrasta espera en ámbar sin cifras inventadas y el
+          dashboard funciona perfecto.</p>
         <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
         <p id="progreso-r" role="status" hidden></p>
         <progress id="barra-r" max="100" value="0" hidden
@@ -12870,6 +12873,15 @@ async function anadirPiezaBanco(tipo, posicion) {
   if (tipo === "texto_huecos") parametros.plantilla = "subió un {x} %";
   if (tipo === "contingencia") { parametros.metodo = "auto"; parametros.semilla = "20261213"; }
   if (tipo === "comparar_grupos") parametros.semilla = "20261213";
+  if (tipo === "correlacion") { parametros.metodo = "ambos"; parametros.semilla = "20261213"; }
+  if (tipo === "regresion") { parametros.columnas_predictoras = []; parametros.semilla = "20261213"; }
+  if (tipo === "serie_temporal") {
+    parametros.periodo_estacional = "12"; parametros.pasos_prevision = "3";
+    parametros.ventana_media_movil = "0"; parametros.semilla = "20261213";
+  }
+  if (tipo === "grafico_investigacion") {
+    parametros.tipo_investigacion = "dispersion_recta"; parametros.intervalos = "0";
+  }
   const pieza = {
     id: nuevoId(), tipo, nombre, parametros,
     x: posicion ? posicion.x : posicionLibreBanco().x,
@@ -13028,6 +13040,14 @@ function etiquetaCifraBanco(campo) {
     cramer_v: "V de Cramér", esperado_minimo: "Esperado mínimo",
     celdas_esperado_menor_5: "Celdas con esperado menor que 5",
     semilla: "Semilla (reproducible)",
+    pearson_r: "Correlación de Pearson (r)", spearman_rho: "Correlación de Spearman (rho)",
+    p_valor_pearson: "Valor p (Pearson)", p_valor_spearman: "Valor p (Spearman)",
+    r2: "R² (variación explicada)", r2_ajustado: "R² ajustado",
+    sigma_residuos: "Dispersión típica del residuo", constante: "Constante",
+    p_valor_modelo: "Valor p del modelo",
+    pendiente_por_paso: "Tendencia por paso",
+    prevision_siguiente: "Previsión del paso siguiente",
+    periodo_estacional: "Periodo estacional usado",
   };
   if (etiquetas[campo]) return etiquetas[campo];
   if (campo.startsWith("media_")) return "Media de " + campo.slice(6);
@@ -13045,55 +13065,159 @@ function graficoBancoHtml(grafico) {
   if (!grafico || !(grafico.puntos || []).length) return "";
   const puntos = grafico.puntos;
   const valoresY = puntos.map((punto) => Number(punto.y) || 0);
+  const banda = grafico.banda || [];
+  const cajas = grafico.cajas || [];
+  for (const tramo of banda) valoresY.push(Number(tramo.min) || 0, Number(tramo.max) || 0);
+  for (const caja of cajas) {
+    valoresY.push(caja.minimo, caja.maximo, ...(caja.atipicos || []));
+  }
+  if (grafico.recta) valoresY.push(grafico.recta.y_min, grafico.recta.y_max);
   const minY = Math.min(0, ...valoresY), maxY = Math.max(0, ...valoresY);
   const rangoY = (maxY - minY) || 1;
   const ancho = 320, alto = 190, margen = 34;
   const yDe = (valor) => alto - margen - ((valor - minY) / rangoY) * (alto - 2 * margen);
   let interior = '<line x1="' + margen + '" y1="' + yDe(0) + '" x2="' + (ancho - 8) +
     '" y2="' + yDe(0) + '" stroke="var(--eje)" stroke-width="1"/>';
-  if (grafico.tipo === "barras") {
+  const esNumericoX = ["dispersion", "dispersion_recta", "residuos", "histograma",
+    "densidad"].includes(grafico.tipo);
+  let xDe = null;
+  if (esNumericoX) {
+    const valoresX = puntos.map((punto) => Number(punto.x) || 0);
+    if (grafico.recta) valoresX.push(grafico.recta.x_min, grafico.recta.x_max);
+    const minX = Math.min(...valoresX), maxX = Math.max(...valoresX);
+    const rangoX = (maxX - minX) || 1;
+    xDe = (valor) => margen + 6 + ((Number(valor) - minX) / rangoX) * (ancho - margen - 18);
+    interior += '<text x="' + margen + '" y="' + (alto - 12) +
+      '" font-size="11" fill="var(--tinta)">' + escapar(numeroBanco(minX)) + "</text>" +
+      '<text x="' + (ancho - 8) + '" y="' + (alto - 12) + '" text-anchor="end" ' +
+      'font-size="11" fill="var(--tinta)">' + escapar(numeroBanco(maxX)) + "</text>";
+  }
+  if (grafico.tipo === "barras" || grafico.tipo === "histograma") {
     const paso = (ancho - margen - 12) / puntos.length;
     interior += puntos.map((punto, indice) => {
       const x = margen + 4 + indice * paso;
       const y = yDe(Math.max(0, Number(punto.y) || 0));
       const altoBarra = Math.max(1, Math.abs(yDe(Number(punto.y) || 0) - yDe(0)));
+      const etiqueta = grafico.tipo === "histograma"
+        ? numeroBanco(punto.desde) + "–" + numeroBanco(punto.hasta)
+        : recortar(String(punto.x), 14);
       return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, paso - 8) +
         '" height="' + altoBarra + '" fill="var(--serie-' + (indice % 6) +
         ')" rx="3"/>' +
         '<text x="' + (x + paso / 2 - 4) + '" y="' + (alto - 12) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(recortar(String(punto.x), 14)) + "</text>" +
+        escapar(etiqueta) + "</text>" +
         '<text x="' + (x + paso / 2 - 4) + '" y="' + (y - 4) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
         escapar(numeroBanco(punto.y)) + "</text>";
     }).join("");
-  } else if (grafico.tipo === "linea") {
+  } else if (grafico.tipo === "linea" || grafico.tipo === "serie_prevision") {
     const paso = puntos.length > 1 ? (ancho - margen - 16) / (puntos.length - 1) : 0;
-    const coordenadas = puntos.map((punto, indice) =>
-      (margen + 6 + indice * paso) + "," + yDe(Number(punto.y) || 0)).join(" ");
-    interior += '<polyline points="' + coordenadas +
-      '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>' +
-      puntos.map((punto, indice) =>
-        '<circle cx="' + (margen + 6 + indice * paso) + '" cy="' +
-        yDe(Number(punto.y) || 0) + '" r="3.5" fill="var(--serie-0)"/>' +
-        /* Valores en el gráfico también en línea (0.10.49). */
-        '<text x="' + (margen + 6 + indice * paso) + '" y="' +
-        (yDe(Number(punto.y) || 0) - 7) +
+    const xIndice = (indice) => margen + 6 + indice * paso;
+    if (banda.length) {
+      const indicesBanda = puntos.map((punto, indice) => [punto, indice])
+        .filter(([punto]) => banda.some((tramo) => String(tramo.x) === String(punto.x)));
+      const arriba = indicesBanda.map(([, indice]) => {
+        const tramo = banda.find((item) =>
+          String(item.x) === String(puntos[indice].x));
+        return xIndice(indice) + "," + yDe(Number(tramo.max) || 0);
+      });
+      const abajo = indicesBanda.slice().reverse().map(([, indice]) => {
+        const tramo = banda.find((item) =>
+          String(item.x) === String(puntos[indice].x));
+        return xIndice(indice) + "," + yDe(Number(tramo.min) || 0);
+      });
+      if (arriba.length > 1) {
+        interior += '<polygon points="' + arriba.concat(abajo).join(" ") +
+          '" fill="var(--serie-0)" fill-opacity="0.18"/>';
+      }
+    }
+    const historicos = puntos.map((punto, indice) => [punto, indice])
+      .filter(([punto]) => punto.serie !== "previsión");
+    const previsiones = puntos.map((punto, indice) => [punto, indice])
+      .filter(([punto]) => punto.serie === "previsión");
+    const lineaDe = (lista, guiones) => lista.length > 1
+      ? '<polyline points="' + lista.map(([, indice]) =>
+          xIndice(indice) + "," + yDe(Number(puntos[indice].y) || 0)).join(" ") +
+        '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"' +
+        (guiones ? ' stroke-dasharray="5 4"' : "") + "/>"
+      : "";
+    interior += lineaDe(historicos, false);
+    if (previsiones.length && historicos.length) {
+      interior += lineaDe([historicos[historicos.length - 1], ...previsiones], true);
+    } else {
+      interior += lineaDe(previsiones, true);
+    }
+    interior += puntos.map((punto, indice) =>
+      '<circle cx="' + xIndice(indice) + '" cy="' + yDe(Number(punto.y) || 0) +
+      '" r="3.5" fill="' + (punto.serie === "previsión"
+        ? "var(--serie-1)" : "var(--serie-0)") + '"/>' +
+      (puntos.length <= 14
+        ? '<text x="' + xIndice(indice) + '" y="' + (yDe(Number(punto.y) || 0) - 7) +
+          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+          escapar(numeroBanco(punto.y)) + "</text>"
+        : "") +
+      /* Etiquetas x espaciadas: todas se solapan en series largas. */
+      (indice % Math.ceil(puntos.length / 5) === 0 || indice === puntos.length - 1
+        ? '<text x="' + xIndice(indice) + '" y="' + (alto - 12) +
+          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+          escapar(recortar(String(punto.x), 7)) + "</text>"
+        : "")).join("");
+    if (previsiones.length) {
+      interior += '<text x="' + (ancho - 8) + '" y="16" text-anchor="end" ' +
+        'font-size="11" fill="var(--tinta)">- - previsión' +
+        (banda.length ? " · banda: intervalo" : "") + "</text>";
+    }
+  } else if (grafico.tipo === "densidad") {
+    interior += '<polyline points="' + puntos.map((punto) =>
+      xDe(punto.x) + "," + yDe(Number(punto.y) || 0)).join(" ") +
+      '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>';
+  } else if (grafico.tipo === "caja_grupo") {
+    const paso = (ancho - margen - 12) / Math.max(1, cajas.length);
+    interior += cajas.map((caja, indice) => {
+      const centro = margen + 4 + indice * paso + paso / 2 - 4;
+      const anchoCaja = Math.max(14, paso - 26);
+      return '<line x1="' + centro + '" y1="' + yDe(caja.maximo) + '" x2="' + centro +
+        '" y2="' + yDe(caja.minimo) + '" stroke="var(--flujo-oscuro)" stroke-width="2"/>' +
+        '<rect x="' + (centro - anchoCaja / 2) + '" y="' + yDe(caja.cuartil_3) +
+        '" width="' + anchoCaja + '" height="' +
+        Math.max(2, yDe(caja.cuartil_1) - yDe(caja.cuartil_3)) +
+        '" fill="var(--serie-' + (indice % 6) + ')" fill-opacity="0.55" ' +
+        'stroke="var(--flujo-oscuro)"/>' +
+        '<line x1="' + (centro - anchoCaja / 2) + '" y1="' + yDe(caja.mediana) +
+        '" x2="' + (centro + anchoCaja / 2) + '" y2="' + yDe(caja.mediana) +
+        '" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>' +
+        (caja.atipicos || []).map((valor) =>
+          '<circle cx="' + centro + '" cy="' + yDe(valor) +
+          '" r="3" fill="none" stroke="var(--flujo-oscuro)"/>').join("") +
+        '<text x="' + centro + '" y="' + (alto - 12) + '" text-anchor="middle" ' +
+        'font-size="11" fill="var(--tinta)">' +
+        escapar(recortar(String(caja.grupo), 14)) + "</text>" +
+        '<text x="' + centro + '" y="' + (yDe(caja.mediana) - 6) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(numeroBanco(punto.y)) + "</text>" +
-        '<text x="' + (margen + 6 + indice * paso) + '" y="' + (alto - 12) +
-        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(recortar(String(punto.x), 14)) + "</text>").join("");
+        escapar(numeroBanco(caja.mediana)) + "</text>";
+    }).join("");
   } else {
-    const valoresX = puntos.map((punto) => Number(punto.x) || 0);
-    const minX = Math.min(...valoresX), maxX = Math.max(...valoresX);
-    const rangoX = (maxX - minX) || 1;
+    /* dispersión, dispersión con recta y residuos */
+    if (grafico.recta) {
+      interior += '<line x1="' + xDe(grafico.recta.x_min) + '" y1="' +
+        yDe(grafico.recta.y_min) + '" x2="' + xDe(grafico.recta.x_max) +
+        '" y2="' + yDe(grafico.recta.y_max) +
+        '" stroke="var(--serie-1)" stroke-width="2.5"/>';
+    }
+    if (grafico.linea_cero) {
+      interior += '<line x1="' + margen + '" y1="' + yDe(0) + '" x2="' + (ancho - 8) +
+        '" y2="' + yDe(0) + '" stroke="var(--serie-1)" stroke-width="1.5" ' +
+        'stroke-dasharray="5 4"/>';
+    }
     interior += puntos.map((punto) =>
-      '<circle cx="' + (margen + 6 + ((Number(punto.x) - minX) / rangoX) *
-        (ancho - margen - 18)) + '" cy="' + yDe(Number(punto.y) || 0) +
+      '<circle cx="' + xDe(punto.x) + '" cy="' + yDe(Number(punto.y) || 0) +
       '" r="4" fill="var(--flujo-oscuro)" fill-opacity="0.75"/>').join("");
   }
-  const nombres = { barras: "barras", linea: "línea", dispersion: "dispersión" };
+  const nombres = { barras: "barras", linea: "línea", dispersion: "dispersión",
+    dispersion_recta: "dispersión con recta", residuos: "residuos",
+    histograma: "histograma", densidad: "densidad", caja_grupo: "caja por grupo",
+    serie_prevision: "serie con previsión" };
   return '<div class="banco-grafico"><h4>Gráfico de ' +
     escapar(nombres[grafico.tipo] || grafico.tipo) + " · " +
     escapar(grafico.columna_y) + " por " + escapar(grafico.columna_x) +
@@ -13140,8 +13264,17 @@ function pintarInspeccionBanco(consulta) {
       .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) + "</dt><dd>" +
         escapar(numeroBanco(valor)) + "</dd>").join("") + "</dl>";
   }
+  if (datos.tabla_coeficientes && (datos.tabla_coeficientes.columnas || []).length) {
+    html += "<h4>Coeficientes del modelo</h4>" +
+      '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+      'aria-label="Coeficientes del modelo">' +
+      tablaHtml(datos.tabla_coeficientes.columnas, datos.tabla_coeficientes.filas) +
+      "</div>";
+  }
   if (datos.tabla && (datos.tabla.columnas || []).length) {
-    html += "<h4>" + (datos.grafico ? "Tabla exacta del gráfico" : "Tabla que pasa aquí") +
+    html += "<h4>" + (datos.tabla_coeficientes
+        ? "Residuos, fila a fila (tabla que pasa aquí)"
+        : datos.grafico ? "Tabla exacta del gráfico" : "Tabla que pasa aquí") +
       " (" + plural(datos.total_filas_tabla || 0, "fila", "filas") + ")</h4>" +
       '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Datos que pasan aquí">' +
       tablaHtml(datos.tabla.columnas, datos.tabla.filas) + "</div>";
@@ -13200,6 +13333,9 @@ function validarCamposBanco(zona, pieza) {
     columna_columnas: "Elige la columna que va en las columnas del cruce.",
     columna_x: "Elige qué va en el eje horizontal.",
     columna_y: "Elige la columna numérica del eje vertical.",
+    columna_respuesta: "Elige la columna que quieres explicar.",
+    columna_tiempo: "Elige la columna del tiempo (fecha o número que ordena).",
+    columna_valor: "Elige la columna numérica.",
     plantilla: "Escribe el texto con huecos entre llaves, por ejemplo «subió un {x} %».",
   };
   zona.querySelectorAll("[data-banco-param]").forEach((control) => {
@@ -13386,6 +13522,140 @@ function pintarConfigBanco() {
         "Visible y reproducible: misma semilla y mismos datos, mismo p. " +
         "Se ejecuta con R al pulsar «Ejecutar hasta aquí»; sin R, los " +
         "conteos quedan en espera en ámbar, enviables sin p inventado.");
+  } else if (pieza.tipo === "correlacion") {
+    const metodosCorr = [
+      ["ambos", "Los dos (Pearson y Spearman)"],
+      ["pearson", "Pearson (relación en línea recta)"],
+      ["spearman", "Spearman (por rangos, extremos pesan menos)"],
+    ];
+    html += campoBanco("Primera columna numérica",
+        '<select data-banco-param="columna_x">' +
+        opcionesColumnasBanco(pieza, "columna_x") + "</select>") +
+      campoBanco("Segunda columna numérica",
+        '<select data-banco-param="columna_y">' +
+        opcionesColumnasBanco(pieza, "columna_y") + "</select>") +
+      campoBanco("Método",
+        '<select data-banco-param="metodo">' + metodosCorr.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.metodo || "ambos") === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>",
+        "El coeficiente y el n usado se calculan en la pieza; el " +
+        "intervalo (Pearson) y el valor p los da R al ejecutar. Sin R " +
+        "queda en espera en ámbar, enviable sin contraste inventado. " +
+        "Correlación no es causa.") +
+      campoBanco("Semilla (para tu código R si lo tocas)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "Visible y reproducible: misma semilla y mismos datos, mismo resultado.");
+  } else if (pieza.tipo === "regresion") {
+    const predictorasActuales = Array.isArray(parametros.columnas_predictoras)
+      ? parametros.columnas_predictoras : [];
+    const columnasReg = pieza.columnas_entrada || [];
+    html += campoBanco("Columna que quieres explicar",
+        '<select data-banco-param="columna_respuesta">' +
+        opcionesColumnasBanco(pieza, "columna_respuesta") + "</select>") +
+      '<div class="campo"><span style="font-weight:600">' +
+        "Columnas que explican (una: simple; varias: múltiple)</span>" +
+        '<div class="lista-casillas" id="banco-predictoras">' +
+        (columnasReg.length ? columnasReg.map((columna) =>
+          '<label><input type="checkbox" data-banco-predictora value="' +
+          escapar(columna.nombre) + '"' +
+          (predictorasActuales.includes(columna.nombre) ? " checked" : "") + "> " +
+          escapar(columna.nombre) + ' <span class="suave">(' +
+          escapar(nombreTipo(columna.tipo)) + ")</span></label>").join("")
+          : '<span class="suave">Conecta primero una tabla de entrada ' +
+            "y aquí elegirás qué columnas explican.</span>") +
+        "</div></div>" +
+      campoBanco("Semilla (para tu código R si lo tocas)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "Coeficientes, R² y residuos fila a fila se calculan en la " +
+        "pieza; errores estándar y valores p los da R al ejecutar. " +
+        "Sin R queda en espera en ámbar y su tabla de residuos " +
+        "alimenta el gráfico de residuos. Regresión no es causa.");
+  } else if (pieza.tipo === "serie_temporal") {
+    html += campoBanco("Columna del tiempo",
+        '<select data-banco-param="columna_tiempo">' +
+        opcionesColumnasBanco(pieza, "columna_tiempo") + "</select>",
+        "Fecha o número que ordena; un valor por paso.") +
+      campoBanco("Columna numérica de la serie",
+        '<select data-banco-param="columna_valor">' +
+        opcionesColumnasBanco(pieza, "columna_valor") + "</select>") +
+      campoBanco("Periodo estacional",
+        '<input type="number" data-banco-param="periodo_estacional" min="0" ' +
+        'max="52" step="1" value="' +
+        escapar(parametros.periodo_estacional ?? "12") + '">',
+        "12 si tus pasos son meses, 7 si son días con patrón semanal, " +
+        "0 si no hay estacionalidad. Hacen falta dos vueltas completas " +
+        "para estimarla; si no, solo tendencia, declarado.") +
+      campoBanco("Pasos de previsión",
+        '<input type="number" data-banco-param="pasos_prevision" min="1" ' +
+        'max="24" step="1" value="' +
+        escapar(parametros.pasos_prevision ?? "3") + '">',
+        "Previsión sencilla: tendencia y patrón estacional suponiendo " +
+        "que siguen igual. No promete acierto.") +
+      campoBanco("Ventana de la media móvil (0 = automática)",
+        '<input type="number" data-banco-param="ventana_media_movil" min="0" ' +
+        'max="51" step="1" value="' +
+        escapar(parametros.ventana_media_movil ?? "0") + '">',
+        "Media móvil centrada; los bordes quedan sin valor, declarado.") +
+      campoBanco("Semilla (para tu código R si lo tocas)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "El intervalo de predicción lo da R al ejecutar; sin R, la " +
+        "serie y la previsión puntual quedan en espera en ámbar, " +
+        "enviables sin intervalo inventado.");
+  } else if (pieza.tipo === "grafico_investigacion") {
+    const tiposInv = [
+      ["dispersion_recta", "Dispersión con recta"],
+      ["residuos", "Residuos (tras una regresión)"],
+      ["histograma", "Histograma"],
+      ["densidad", "Densidad (curva suavizada)"],
+      ["caja_grupo", "Caja por grupo"],
+      ["serie_prevision", "Serie con previsión (tras «Serie temporal»)"],
+    ];
+    const tipoInv = parametros.tipo_investigacion || "dispersion_recta";
+    html += campoBanco("Tipo de gráfico de investigación",
+        '<select data-banco-param="tipo_investigacion">' + tiposInv.map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          (tipoInv === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>",
+        "Calcula en vivo, también sin R, y su tabla exacta va siempre " +
+        "junto al gráfico.") +
+      campoBanco("Eje horizontal / tiempo / grupo",
+        '<select data-banco-param="columna_x">' +
+        opcionesColumnasBanco(pieza, "columna_x") + "</select>",
+        "En residuos suele ser «ajustado»; en serie, la columna del tiempo.") +
+      campoBanco("Eje vertical (número)",
+        '<select data-banco-param="columna_y">' +
+        opcionesColumnasBanco(pieza, "columna_y") + "</select>",
+        "En histograma y densidad es la columna que quieres mirar; " +
+        "en residuos, «residuo».") +
+      campoBanco("Columna que separa los grupos (caja por grupo)",
+        '<select data-banco-param="columna_grupo">' +
+        '<option value="">Sin separar</option>' +
+        opcionesColumnasBanco(pieza, "columna_grupo") + "</select>") +
+      campoBanco("Columna de previsión (serie con previsión)",
+        '<select data-banco-param="columna_prevision">' +
+        '<option value="">Sin previsión</option>' +
+        opcionesColumnasBanco(pieza, "columna_prevision") + "</select>",
+        "Tras «Serie temporal» suele ser «previsión», con su banda " +
+        "«intervalo mínimo» y «intervalo máximo».") +
+      campoBanco("Intervalo mínimo (opcional)",
+        '<select data-banco-param="columna_intervalo_min">' +
+        '<option value="">Sin banda</option>' +
+        opcionesColumnasBanco(pieza, "columna_intervalo_min") + "</select>") +
+      campoBanco("Intervalo máximo (opcional)",
+        '<select data-banco-param="columna_intervalo_max">' +
+        '<option value="">Sin banda</option>' +
+        opcionesColumnasBanco(pieza, "columna_intervalo_max") + "</select>") +
+      campoBanco("Intervalos del histograma (0 = automáticos)",
+        '<input type="number" data-banco-param="intervalos" min="0" ' +
+        'max="50" step="1" value="' +
+        escapar(parametros.intervalos ?? "0") + '">');
   } else if (pieza.tipo === "grafico") {
     const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
     html += campoBanco("Tipo de gráfico",
@@ -13466,6 +13736,14 @@ function pintarConfigBanco() {
         .map((casilla) => casilla.value);
       pieza.parametros = { ...(pieza.parametros || {}),
         agrupar_campos: campos, agrupar: campos[0] || "" };
+    }));
+  zona.querySelectorAll("[data-banco-predictora]").forEach((control) =>
+    control.addEventListener("change", () => {
+      const campos = Array.from(
+        zona.querySelectorAll("[data-banco-predictora]:checked"))
+        .map((casilla) => casilla.value);
+      pieza.parametros = { ...(pieza.parametros || {}),
+        columnas_predictoras: campos };
     }));
   zona.querySelectorAll("[data-banco-hueco]").forEach((control) =>
     control.addEventListener("change", () => {
@@ -13624,7 +13902,7 @@ function pintarEnviarBanco() {
     : panel.motivo;
   $("banco-enviar-motivo").textContent = panel.apto
     ? (panel.sin_contraste_r
-      ? "Sin contraste: falta R. Se enviarán los descriptivos " +
+      ? "Sin contraste: falta R. Se enviará lo ya calculado " +
         "y los supuestos, sin intervalo ni valor p inventado."
       : "")
     : panel.motivo;
@@ -14546,6 +14824,14 @@ function pintarDashboard() {
       ? (informe.texto
           ? '<div class="banco-texto-resultado">' + escapar(informe.texto) + "</div>" : "") +
         (informe.grafico_banco ? graficoBancoHtml(informe.grafico_banco) : "") +
+        (informe.tabla_coeficientes &&
+            (informe.tabla_coeficientes.columnas || []).length
+          ? "<h4>Coeficientes del modelo</h4>" +
+            '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+            'aria-label="Coeficientes del modelo">' +
+            tablaHtml(informe.tabla_coeficientes.columnas,
+              informe.tabla_coeficientes.filas) + "</div>"
+          : "") +
         (informe.cifra && Object.keys(informe.cifra).length
           ? '<dl class="banco-cifras">' + Object.entries(informe.cifra)
               .filter(([, valor]) => valor !== null && valor !== undefined)
