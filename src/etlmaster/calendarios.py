@@ -77,7 +77,7 @@ ESTRUCTURAS: tuple[EstructuraCalendario, ...] = (
         "Cada día con su ejercicio y su trimestre de ejercicio según "
         "el día en que empieza tu ejercicio (por ejemplo 1 de julio). "
         "Las equivalencias entre códigos de un ejercicio y otro se "
-        "cruzan después con «Añadir filas a otra tabla» o «Buscar en otra "
+        "cruzan después con «Volcar en otra tabla» o «Buscar en otra "
         "tabla», como datos tuyos.",
     ),
 )

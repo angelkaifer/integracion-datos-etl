@@ -207,9 +207,9 @@ def test_esquema_cambiado_avisa_sin_ejecutar(servicio):
     salida = servicio.listar_salidas(proyecto_id)[0]
     assert salida["esquema_cambiado"] is True
     assert "canal" in salida["aviso_esquema"]
-    assert any("esquema ha cambiado" in aviso for aviso in salida["avisos"])
+    assert any("columnas han cambiado" in aviso for aviso in salida["avisos"])  # llano 0.10.61
     # Descargar lo anterior sin confirmar lo dice en el error.
-    with pytest.raises(ValueError, match="esquema ha cambiado"):
+    with pytest.raises(ValueError, match="columnas han cambiado"):
         servicio.descargar_salida(proyecto_id, salida["id"], "csv")
     # Confirmado, baja el resultado guardado con su esquema de entonces.
     datos, _nombre, _mime = servicio.descargar_salida(

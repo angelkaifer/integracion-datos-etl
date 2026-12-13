@@ -45,7 +45,7 @@ MENU_ESPERADO = {
         "Filas sin pareja en la otra tabla",
         "Generar combinaciones esperadas",
         "Apilar tablas",
-        "Añadir filas a otra tabla",  # antes «Mapear tabla» (0.10.59)
+        "Volcar en otra tabla",  # antes «Mapear tabla»/«Añadir filas…» (0.10.61)
         "Aplicar un calendario",
     ],
     "Operaciones": [

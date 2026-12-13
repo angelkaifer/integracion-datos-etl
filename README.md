@@ -134,7 +134,35 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.60)
+## Estado (0.10.61)
+
+Salida y banco del testeo 4 (0.10.61, puntos 14, 15 y 17 y extra):
+la tarjeta de salida ya no enseña el conteo de filas ni todas las
+columnas por defecto; un botón pequeño «👁 Ver datos» (sustituye a
+«Ver esta salida») abre el panel de datos como antes, y el aviso de
+la tarjeta informa en tono suave y letra pequeña, sin el amarillo
+que abrumaba (rojo solo si impide seguir; el ámbar «En espera:
+falta R» se mantiene donde aplica). Los apartados laterales del
+banco de construcción tienen mejor aspecto: paleta y «Datos que
+pasan aquí» más anchos, con títulos y ayuda claros, plegado como
+riel digno con su nombre en vertical y sin texto aplastado, en
+claro, oscuro y móvil sin scroll horizontal. En el listado de
+operaciones, «Mi código Python · paso avanzado» ya lleva su espacio
+y su etiqueta. «Mi código R» se comporta como «Mi código Python»:
+el código se escribe en su ventana de edición al crear o editar la
+pieza, sin tener que conectarla primero ni ir después a «Ver código
+R», con deshacer y vuelta a la plantilla y el sandbox y los límites
+intactos. Clic derecho (o Mayús+F10) en una pieza del banco abre su
+menú como en Trabajo con los datos: editar, ver datos, ayuda,
+ejecutar hasta aquí, conectar desde aquí, ver código R, enviar a
+dashboard si es apta y eliminar; en un cable, ver datos y quitarlo.
+Decisión de Angel: «Unir dos tablas» es el JOIN de SQL (añade
+valores de otra tabla que comparte clave) y el paso de mapear se
+llama «Volcar en otra tabla» (id interno «mapear» por
+compatibilidad; el buscador sigue encontrándolo por «mapear» y
+«añadir filas»): el destino conserva sus filas y recibe debajo las
+volcadas según el mapeo de columnas de dentro del paso,
+descartando lo no especificado, sin nodo «mapear» suelto.
 
 Errores y cambiar valores del testeo 4 (0.10.60): nuevo paso
 «Ver filas con errores» en Limpiar (tipo Write-To-Log / «No hace
@@ -159,7 +187,7 @@ botón opcional «Ir a…»); «Eliminar columnas» marca una o varias;
 la unión de tablas permite no elegir ninguna columna de la segunda
 y su ayuda explica que añade valores de otra tabla que comparte
 clave, frente a «Apilar tablas» para poner filas una debajo de
-otra; «Mapear tabla» pasa a «Añadir filas a otra tabla», donde el
+otra; «Mapear tabla» pasa a «Volcar en otra tabla» (0.10.61), donde el
 destino conserva sus filas y recibe debajo las importadas de la
 original según la asignación. Una columna existente siempre se
 elige de la lista de columnas reales, nunca se escribe a mano.
@@ -393,7 +421,7 @@ Resumen honesto:
   valor, si encuentra 0 o más de 1 filas, da error con la cifra y no
   cambia nada; la salida sin renombrar se presenta con el nombre de su
   origen sin extensión («nombre1 / nombre2» en una unión), exportar se
-  resume en un desplegable junto a «Ver esta salida» (Archivo con icono
+  resume en un desplegable junto a «Ver datos» (Archivo con icono
   y nombre de cada formato, Foto de los datos y Base de datos) y la
   sección «Informes» vive en la etapa Salida como resumen y acceso
   (0.10.40) y justo debajo de las salidas vive el banco de construcción

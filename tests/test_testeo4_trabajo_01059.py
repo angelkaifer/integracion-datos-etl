@@ -263,9 +263,9 @@ def test_anadir_filas_destino_no_se_rejuzga():
 
 def test_anadir_filas_nombre_editor_y_cuentas():
     accion = accion_por_id("mapear")
-    assert accion["nombre"] == "Añadir filas a otra tabla"
+    assert accion["nombre"] == "Volcar en otra tabla"  # renombrado en 0.10.61
     assert "conserva sus filas" in accion["descripcion"]
-    assert "«Mapear tabla»" in accion["descripcion"]  # nombre anterior declarado
+    assert "mapeo de columnas" in accion["descripcion"]  # dentro del paso (0.10.61)
     editor = INTERFAZ[INTERFAZ.index("function pintarEditorMapear") :]
     editor = editor[: editor.index("function leerAsignaciones")]
     assert "conserva sus filas" in editor

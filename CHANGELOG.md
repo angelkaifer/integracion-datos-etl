@@ -5,6 +5,57 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.61] - 2026-12-13
+
+### Cambiado
+
+- **Salida breve (testeo 4, punto 14)**: la tarjeta de salida ya no
+  enseña el conteo de filas («11 filas») ni todas las columnas por
+  defecto. Un botón pequeño «👁 Ver datos» sustituye a «Ver esta
+  salida» y abre el panel de datos como antes; si las columnas
+  cambiaron desde la ejecución, quedan en un desplegable cerrado.
+  La advertencia amarilla que abrumaba pasa a aviso que informa:
+  tono neutro, letra pequeña y texto en llano («Todavía sin
+  ejecutar…», «Esto es el resultado anterior…»); rojo solo si impide
+  seguir y el ámbar «En espera: falta R» se mantiene donde aplica.
+  Ayudas actualizadas.
+- **Laterales del banco con mejor aspecto (punto 15)**: paleta de
+  piezas y panel «Datos que pasan aquí» más anchos (248/368 px),
+  con cabecera, título claro y ayuda breve; al plegarse quedan como
+  riel digno con su nombre en vertical y objetivo táctil amplio, sin
+  texto aplastado. Claro, oscuro y móvil sin scroll horizontal y
+  objetivos de 44 px o más.
+- **«Mi código Python · paso avanzado» (punto 17)**: corregido el
+  «Pythonpaso» sin espacio del listado de operaciones; la etiqueta
+  «· paso avanzado» se ve como chip en todo el listado.
+- **«Mi código R» como «Mi código Python» (punto 17)**: el código se
+  escribe en su ventana de edición al crear o editar la pieza, con
+  la plantilla ya dentro, sin tener que conectarla primero ni ir
+  después a un apartado «Ver código R». Deshacer y vuelta a la
+  plantilla dentro del editor; sandbox, límites, semilla visible y
+  ámbar «En espera: falta R» intactos; solo se ejecuta al pulsar
+  ejecutar.
+- **«Volcar en otra tabla» (decisión de Angel)**: el paso de mapear
+  se llama así (antes «Añadir filas a otra tabla»; id interno
+  «mapear» por compatibilidad y el buscador sigue encontrándolo por
+  «mapear» y «añadir filas»). El mapeo de columnas es una función
+  dentro del paso, sin nodo «mapear» suelto: la tabla de destino
+  conserva sus filas y recibe debajo las volcadas de la original
+  según el mapeo, descartando lo no especificado. «Unir dos tablas»
+  queda como el JOIN de SQL: añade valores de otra tabla que
+  comparte clave con la principal.
+
+### Añadido
+
+- **Clic derecho en el banco (extra)**: como en Trabajo con los
+  datos, clic derecho o Mayús+F10 en una pieza abre su menú
+  (editar, ver datos, ayuda, ejecutar hasta aquí, conectar desde
+  aquí, ver código R, enviar a dashboard si es apta —deshabilitado
+  con su motivo si no— y eliminar), también desde la lista de
+  piezas; en un cable, ver los datos que pasan y quitarlo. Menú con
+  flechas, Inicio/Fin, Escape con vuelta de foco y objetivos de
+  44 px.
+
 ## [0.10.60] - 2026-12-13
 
 ### Añadido

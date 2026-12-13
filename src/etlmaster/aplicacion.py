@@ -723,7 +723,7 @@ def _diferencia_esquema(actual: tuple, guardado: tuple) -> str | None:
         partes.append("; ".join(cambiadas))
     if not partes:
         partes.append("el orden de las columnas ha cambiado")
-    return "El esquema ha cambiado desde la ejecución: " + "; ".join(partes) + "."
+    return "Las columnas han cambiado desde la última ejecución: " + "; ".join(partes) + "."
 
 
 def _plural(cantidad: int, singular: str, plural: str) -> str:
@@ -6968,12 +6968,12 @@ class Servicio:
             ]
             if estado["codigo"] == "sin_ejecutar":
                 avisos.append(
-                    "Sin ejecutar todavía: pulsa «▶ Ejecutar transformación» "
-                    "en «3 · Trabajo» para producir el resultado."
+                    "Todavía sin ejecutar. Cuando quieras el resultado, "
+                    "pulsa «▶ Ejecutar transformación» en «3 · Trabajo»."
                 )
             elif estado["codigo"] in ("cambios_sin_ejecutar", "error"):
                 avisos.append(
-                    "Se enseña el resultado anterior: "
+                    "Esto es el resultado anterior: "
                     + (estado.get("motivo") or "hay cambios sin ejecutar.")
                 )
             diferencia = (
@@ -6983,9 +6983,9 @@ class Servicio:
             )
             if diferencia:
                 avisos.append(
-                    diferencia + " Lo que se descarga o se enseña es el resultado guardado, "
-                    "con su esquema de entonces; ejecuta la transformación "
-                    "para producir el esquema nuevo."
+                    diferencia + " Puedes descargar el resultado guardado tal cual; "
+                    "ejecuta la transformación cuando quieras las "
+                    "columnas nuevas."
                 )
             listado.append(
                 {

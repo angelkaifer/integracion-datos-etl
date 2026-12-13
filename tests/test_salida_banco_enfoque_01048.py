@@ -59,14 +59,15 @@ def _banco_sin_r(servicio: Servicio) -> tuple[str, dict]:
 
 
 def test_salida_tus_resultados_limpios_como_estaban():
-    """Pastilla 4, título, Exportar desplegable y Ver esta salida."""
+    """Pastilla 4, título, Exportar desplegable y «Ver datos» (0.10.61)."""
     assert "4 · Salida de datos + banco de construcción" in INTERFAZ
     assert "<h1>Tus resultados limpios</h1>" in INTERFAZ
     assert "Guárdalos donde quieras o construye informes" in INTERFAZ
     assert 'data-exportar-opcion="archivo"' in INTERFAZ
     assert 'data-exportar-opcion="foto"' in INTERFAZ
     assert 'data-exportar-opcion="bd"' in INTERFAZ
-    assert "Ver esta salida" in INTERFAZ
+    assert "Ver datos" in INTERFAZ
+    assert "Ver esta salida" not in INTERFAZ
     # Banco justo debajo de las salidas, nada mágico.
     assert INTERFAZ.index('id="lista-salidas"') < INTERFAZ.index('id="seccion-banco"')
     assert "Nada mágico: añades piezas, las conectas" in INTERFAZ
@@ -77,7 +78,7 @@ def test_banco_modo_enfoque_panel_paleta_letra_y_lista():
     assert 'class="banco-zona enfoque" id="banco-zona"' in INTERFAZ
     assert 'id="banco-modo-enfoque"' in INTERFAZ
     assert 'id="banco-plegar-panel"' in INTERFAZ
-    assert "Plegar datos" in INTERFAZ
+    assert "Plegar" in INTERFAZ
     assert 'id="banco-plegar-paleta"' in INTERFAZ
     # La paleta se recoge tras elegir pieza en modo enfoque.
     assert "if (estado.bancoEnfoque) recogerPaletaBanco(true);" in INTERFAZ
@@ -97,7 +98,7 @@ def test_banco_modo_enfoque_panel_paleta_letra_y_lista():
         assert texto in INTERFAZ
     # Densidad cómoda y objetivos de 44 px en el enfoque.
     assert ".banco-zona.enfoque .banco-pieza-paleta{min-height:44px" in INTERFAZ
-    assert ".banco-plegar{min-width:44px;min-height:44px}" in INTERFAZ
+    assert ".banco-plegar{min-width:44px;min-height:44px" in INTERFAZ
 
 
 def test_cuentas_reconciliadas_y_estados_con_palabras(servicio: Servicio):
@@ -187,9 +188,9 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.10.60"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.60"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.61"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.61"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.60)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.61)" in (raiz / "README.md").read_text(encoding="utf-8")

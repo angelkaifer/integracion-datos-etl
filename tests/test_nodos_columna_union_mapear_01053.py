@@ -313,7 +313,7 @@ def test_mapear_errores_en_llano_sin_volcar_nada():
 def test_mapear_editor_sin_autoasignacion_y_con_cuentas():
     accion = accion_por_id("mapear")
     # Renombrado y semántica nueva en 0.10.59 (punto 11 testeo 4).
-    assert accion["nombre"] == "Añadir filas a otra tabla"
+    assert accion["nombre"] == "Volcar en otra tabla"  # renombrado en 0.10.61
     assert "conserva sus filas" in accion["descripcion"]
     editor = INTERFAZ[INTERFAZ.index("function pintarEditorMapear") :]
     editor = editor[: editor.index("function leerAsignaciones")]

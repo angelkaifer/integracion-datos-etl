@@ -1345,12 +1345,15 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "mapear",
         "Unir tablas",
-        "Añadir filas a otra tabla",
-        "La tabla de destino (segunda entrada) conserva sus filas tal "
-        "cual y se le añaden debajo las filas importadas de la tabla "
-        "de origen (primera entrada), colocadas en las columnas de "
-        "destino según tu asignación: eliges de qué columna de origen "
-        "sale cada columna de destino (o un valor fijo, o vacío). Las "
+        "Volcar en otra tabla",
+        "Vuelca una tabla en otra: la tabla de destino (segunda "
+        "entrada) conserva sus filas tal cual y recibe debajo las "
+        "filas volcadas de la tabla de origen (primera entrada), "
+        "colocadas en las columnas de destino según el mapeo de "
+        "columnas de este paso: eliges de qué columna de origen "
+        "sale cada columna de destino (o un valor fijo, o vacío). "
+        "El mapeo es una función dentro de este paso, no un paso "
+        "«mapear» suelto. Las "
         "columnas de origen que no especifiques se descartan y no "
         "salen; las de destino sin asignación quedan vacías en las "
         "filas importadas. El formato que manda es el de destino, con "
@@ -1358,18 +1361,18 @@ _CATALOGO: tuple[dict, ...] = (
         "encaje en el tipo de destino no pasa, va apartada y, al "
         "conectar a Salida o al ejecutar, el aviso pequeño ofrece "
         "Deshacer u Omitir; tras Omitir o cerrarse el aviso no queda "
-        "rastro de ella en la salida. Antes este paso se llamaba "
-        "«Mapear tabla» y solo salían las filas importadas; ahora el "
-        "resultado es la tabla de destino con sus filas más las "
-        "importadas.",
-        "Pedidos nuevos añadidos debajo de la tabla de pedidos de "
+        "rastro de ella en la salida. El resultado es la tabla de "
+        "destino con sus filas más las volcadas. No confundir con "
+        "«Unir dos tablas», que es el JOIN de SQL: añade valores de "
+        "otra tabla que comparte clave con la principal.",
+        "Pedidos nuevos volcados debajo de la tabla de pedidos de "
         "siempre, descartando las columnas que no se especifican.",
         "→",
         2,
         [
             _parametro(
                 "asignaciones",
-                "Dónde va cada columna en las filas importadas",
+                "Mapeo de columnas: dónde va cada columna en las filas volcadas",
                 "asignaciones",
                 ayuda="Por cada columna de destino: de qué columna de "
                 "origen sale en las filas importadas, un valor fijo o "
@@ -3569,13 +3572,15 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "apilar varias tablas",
     ),
     "mapear": (
+        "volcar en otra tabla",
+        "volcar",
+        "volcar filas",
         "añadir filas a otra tabla",
         "anadir filas",
         "importar filas a otra tabla",
         "mapear tabla",
         "mapear",
-        "volcar filas",
-        "volcar en otra tabla",
+        "mapeo de columnas",
         "encajar",
         "adaptar esquema",
         "viajera",
@@ -6634,7 +6639,7 @@ def _buscar_parecidos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
 
 
 def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """«Añadir filas a otra tabla»: destino conserva y recibe importadas.
+    """«Volcar en otra tabla»: destino conserva y recibe las volcadas.
 
     La tabla de destino (segunda entrada) conserva sus filas tal cual
     y debajo se le añaden las filas importadas de la de origen
