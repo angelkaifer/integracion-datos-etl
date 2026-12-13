@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.59] - 2026-12-13
+
+### Cambiado
+
+- **Trabajo, testeo 4 (puntos 8, 9, 10, 11 y extra de columnas)**:
+  retirado el aviso «te quedas en…» de todos los mensajes (era
+  depuración); sin redirecciones automáticas y con el botón
+  opcional «Ir a…» que ya existía. «Eliminar una columna» pasa a
+  «Eliminar columnas»: se marcan una o varias columnas de la tabla,
+  las filas quedan intactas, las cuentas se reconcilian
+  (columnas antes - eliminadas = después) y los pasos guardados
+  con el parámetro antiguo de una sola columna siguen ejecutando.
+  La unión de tablas permite no elegir ninguna columna de la
+  segunda tabla: el resultado es la principal con las filas
+  emparejadas según la clave y el tipo de unión, sin columnas
+  añadidas; su ayuda responde la duda en llano (añade valores de
+  otra tabla que comparte clave —mismos clientes, pedidos o
+  fechas—, la unión que en SQL se llama JOIN; juntar tablas
+  distintas poniendo filas una debajo de otra es «Apilar tablas»).
+  «Mapear tabla» pasa a llamarse «Añadir filas a otra tabla» (id
+  interno «mapear» por compatibilidad) con semántica nueva: la
+  tabla de destino conserva sus filas tal cual y se le añaden
+  debajo las importadas de la original según la asignación de
+  columnas, descartando las de origen no especificadas y dejando
+  vacías en las importadas las de destino sin asignación; cuentas
+  filas de destino antes + importadas = resultado, y las
+  importadas que no encajan en el tipo de destino van apartadas
+  como hasta ahora. Los pasos guardados antiguos ejecutan con la
+  semántica nueva declarada, sin migración destructiva.
+- **Columna existente nunca a mano (extra del testeo 4)**: auditoría
+  de todos los pasos del lienzo y piezas del banco; donde se
+  referencia una columna existente se elige de la lista de
+  columnas reales. Corregidos los campos de texto que quedaban sin
+  conectar (columna única, lista de columnas y editores de
+  condiciones/claves/orden/calidad): ahora selector vacío con la
+  elección guardada y aviso de conectar el paso. Siguen siendo
+  texto la columna nueva, el nombre nuevo al renombrar, los
+  valores, las expresiones y el código avanzado.
+
 ## [0.10.58] - 2026-12-13
 
 ### Añadido

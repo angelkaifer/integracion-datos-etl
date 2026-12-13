@@ -206,7 +206,7 @@ def test_interfaz_sin_rastro_ni_texto_viejo():
     # El aviso se queda, sin prometer registro ni descarga.
     assert 'id="aviso-no-encajan"' in HTML
     # 0.10.33: Deshacer ya no arrastra a Trabajo; te quedas donde estás.
-    assert "«Deshacer» quita esa conexión y te quedas aquí." in HTML
+    assert "«Deshacer» quita esa conexión." in HTML
     assert "descárgalas con su motivo" not in HTML
 
 

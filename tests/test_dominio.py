@@ -552,8 +552,11 @@ def test_mapear_viajera_a_receptora_con_aviso_de_perdidos():
         [viajera, receptora],
     )
     assert resultado.tabla.nombres() == receptora.nombres()
-    assert len(resultado.tabla.filas) == 5
-    primera = resultado.tabla.filas[0]
+    # 0.10.59 (punto 11 testeo 4): destino conserva sus 6 filas y se
+    # le añaden las 5 importadas debajo: 6 + 5 = 11.
+    assert len(resultado.tabla.filas) == len(receptora.filas) + 5 == 11
+    assert resultado.tabla.filas[: len(receptora.filas)] == receptora.filas
+    primera = resultado.tabla.filas[len(receptora.filas)]
     assert primera["tipo"] == "pedido"
     assert primera["id_externo"] == "P-101"
     assert primera["cliente_email"] == "lucia.fernandez@example.com"

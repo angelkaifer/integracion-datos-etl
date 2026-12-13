@@ -106,7 +106,7 @@ def test_ayuda_bajo_demanda_ejemplo_avisos_y_atajos_reales():
     assert "datos\n            <strong>ficticios</strong> etiquetados" in seccion
     assert 'id="ajustes-ejemplo"' in seccion
     assert '"/api/proyectos/ejemplo"' in INTERFAZ
-    assert "Te quedas en Ajustes y ayuda." in INTERFAZ
+    assert "Te quedas en" not in INTERFAZ  # aviso retirado en 0.10.59
     assert "<summary>Qué significa cada aviso</summary>" in seccion
     for aviso in (
         "✓ Sin avisos",
@@ -164,9 +164,9 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.58"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.59"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.58)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.59)" in (RAIZ / "README.md").read_text(encoding="utf-8")

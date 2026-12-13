@@ -54,11 +54,11 @@ def test_eliminar_una_columna_en_su_grupo_y_buscable():
     grupos = {g["grupo"]: g["acciones"] for g in catalogo_menu()}
     operaciones = grupos["Operaciones"]
     eliminar = next(a for a in operaciones if a["id"] == "eliminar_columna")
-    assert eliminar["nombre"] == "Eliminar una columna"
+    assert eliminar["nombre"] == "Eliminar columnas"  # renombrado en 0.10.59 (punto 9 testeo 4)
     assert eliminar["subgrupo"] == "Dar forma"
     # Junto a «Seleccionar y renombrar columnas», donde se busca.
     nombres = [a["nombre"] for a in operaciones]
-    assert nombres.index("Eliminar una columna") == (
+    assert nombres.index("Eliminar columnas") == (
         nombres.index("Seleccionar y renombrar columnas") + 1
     )
     for palabra in ("eliminar una columna", "borrar columna", "quitar una columna"):
@@ -76,7 +76,7 @@ def test_eliminar_columna_cuentas_reconciliadas_filas_intactas():
     assert resultado.filas_error == ()
     aviso = resultado.avisos[0]
     assert "Se ha eliminado la columna «nombre»" in aviso
-    assert "Columnas: de 3 a 2" in aviso
+    assert "Columnas: 3 - 1 = 2" in aviso
     assert "2 entraron y 2 salen en total" in aviso
     assert "no quita ninguna fila" in aviso
     # La entrada no se toca.
@@ -89,13 +89,13 @@ def test_eliminar_columna_inexistente_error_llano_sin_cambiar_nada():
         ejecutar_accion("eliminar_columna", {"columna": "telefono"}, [tabla])
     assert tabla.nombres() == ["id", "nombre", "importe"]
     assert len(tabla.filas) == 2
-    with pytest.raises(ValueError, match="Elige la columna que se elimina"):
+    with pytest.raises(ValueError, match="Marca al menos una columna"):
         ejecutar_accion("eliminar_columna", {}, [tabla])
 
 
 def test_eliminar_la_unica_columna_no_deja_tabla_sin_columnas():
     tabla = hacer_tabla([("nombre", "texto")], [{"nombre": "Ana"}])
-    with pytest.raises(ValueError, match="única columna"):
+    with pytest.raises(ValueError, match="todas las columnas"):
         ejecutar_accion("eliminar_columna", {"columna": "nombre"}, [tabla])
 
 
@@ -213,7 +213,8 @@ def test_unir_editor_eleccion_legado_y_validacion():
     assert "añadirá como «" in INTERFAZ
     assert "clave de igualdad: no se " in INTERFAZ
     # Paso nuevo sin elección: Guardar bloqueado en llano.
-    assert "no se añaden todas sin elección" in INTERFAZ
+    # 0.10.59 (punto 10 testeo 4): no marcar ninguna es válido.
+    assert "Puedes no marcar ninguna" in INTERFAZ
     accion = accion_por_id("unir_tablas")
     parametro = next(
         p for p in accion["parametros"] if p["clave"] == "columnas_secundaria_a_anadir"
@@ -258,8 +259,9 @@ def test_mapear_vuelca_en_formato_destino_descartando_no_especificadas():
     assert resultado.tabla.columnas == _destino().columnas
     assert resultado.tabla.filas == ({"nombre": "Ana", "importe": "12,5", "canal": "web"},)
     aviso = resultado.avisos[0]
-    assert "entran 2 filas de origen" in aviso
-    assert "1 en la salida correcta y 1 apartada por no encajar" in aviso
+    assert "se le importan 2 filas de origen" in aviso
+    assert "0 + 2 = 2 en total" in aviso
+    assert "1 salen en la salida correcta y 1 apartada por no encajar" in aviso
     assert "2 usadas y 1 descartada por no especificadas, de 3" in aviso
     assert "2 desde origen, 1 con valor fijo y 0 vacías, de 3" in aviso
     assert "Se descartan: «extra»" in aviso
@@ -310,11 +312,12 @@ def test_mapear_errores_en_llano_sin_volcar_nada():
 
 def test_mapear_editor_sin_autoasignacion_y_con_cuentas():
     accion = accion_por_id("mapear")
-    assert accion["nombre"] == "Mapear tabla"
-    assert "No cambia el formato de ninguna tabla" in accion["descripcion"]
+    # Renombrado y semántica nueva en 0.10.59 (punto 11 testeo 4).
+    assert accion["nombre"] == "Añadir filas a otra tabla"
+    assert "conserva sus filas" in accion["descripcion"]
     editor = INTERFAZ[INTERFAZ.index("function pintarEditorMapear") :]
     editor = editor[: editor.index("function leerAsignaciones")]
-    assert "No cambia el formato de ninguna tabla" in editor
+    assert "conserva sus filas" in editor
     assert "Nada se asigna solo por llamarse igual" in editor
     assert "Deshacer u Omitir" in editor
     assert "no queda rastro" in editor

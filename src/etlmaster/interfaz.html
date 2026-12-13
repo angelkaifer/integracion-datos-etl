@@ -3006,8 +3006,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 <dialog id="dialogo-confirmar-cierre-plantillas"
   aria-labelledby="confirmar-cierre-plantillas-titulo">
   <h2 id="confirmar-cierre-plantillas-titulo">¿Seguro que quieres cerrar?</h2>
-  <p class="suave">Se cerrará el cuadro de plantillas y seguirás en Proyectos,
-    sin crear ningún proyecto.</p>
+  <p class="suave">Se cerrará el cuadro de plantillas sin crear
+    ningún proyecto.</p>
   <label class="casilla-aviso">
     <input type="checkbox" id="plantillas-no-volver-avisar">
     No volver a mostrar este aviso
@@ -3268,8 +3268,8 @@ $("ajustes-ejemplo").addEventListener("click", async (evento) => {
     const ejemplo = await apiJson("/api/proyectos/ejemplo", "POST", {});
     await abrirProyecto(ejemplo.id);
     mensajeConIrA("mensaje-ajustes-ejemplo",
-      "Ejemplo creado y activo, con datos ficticios etiquetados. " +
-      "Te quedas en Ajustes y ayuda.", "proyectos");
+      "Ejemplo creado y activo, con datos ficticios etiquetados.",
+      "proyectos");
   } catch (error) { mensaje("mensaje-ajustes-ejemplo", error.message, "fallo"); }
   finally { evento.target.disabled = false; }
 });
@@ -4067,7 +4067,7 @@ function conectarTarjetasProyecto() {
       ensenarProyectoEnLista(boton.dataset.abrir);
       mensajeConIrA("mensaje-proyecto",
         "Proyecto «" + (estado.proyecto ? estado.proyecto.nombre : "") +
-        "» activo. Te quedas en Proyectos.", "llegada");
+        "» activo.", "llegada");
       $("mensaje-proyecto").focus();
     }));
   document.querySelectorAll("[data-repetir]").forEach((boton) =>
@@ -4145,7 +4145,7 @@ async function accionProyecto(id, accion, botonMenu) {
       await abrirProyecto(id);
       ensenarProyectoEnLista(id);
       mensajeConIrA("mensaje-proyecto",
-        "Proyecto «" + p.nombre + "» activo. Te quedas en Proyectos.",
+        "Proyecto «" + p.nombre + "» activo.",
         "llegada");
       $("mensaje-proyecto").focus();
       return;
@@ -4309,7 +4309,7 @@ $("puerta-ejemplo").addEventListener("click", async (evento) => {
     await abrirProyecto(ejemplo.id);
     ensenarProyectoEnLista(ejemplo.id);
     mensajeConIrA("mensaje-proyecto",
-      "Ejemplo creado y activo. Te quedas en Proyectos; su tarjeta está en la lista.",
+      "Ejemplo creado y activo; su tarjeta está en la lista.",
       "trabajo");
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { evento.target.disabled = false; }
@@ -4358,7 +4358,7 @@ async function cargarArchivoDesdeEntrada(archivo) {
       const avisos = (subida.avisos_archivo || []).join(" ");
       mensajeConIrA("mensaje-proyecto",
         "Proyecto «" + proyecto.nombre + "» creado y archivo cargado tal " +
-        "cual venía. Te quedas en Proyectos; en Llegada ves qué trae." +
+        "cual venía; en Llegada ves qué trae." +
         (avisos ? " " + avisos : ""), "llegada");
     }
     $("mensaje-proyecto").focus();
@@ -4565,7 +4565,7 @@ async function crearProyectoDesdePlantilla(plantillaId, boton) {
     ensenarProyectoEnLista(proyecto.id);
     mensajeConIrA("mensaje-proyecto",
       "Proyecto «" + proyecto.nombre + "» creado desde la plantilla y activo. " +
-      "Te quedas en Proyectos; su tarjeta y la guía de tres pasos están aquí.",
+      "Su tarjeta y la guía de tres pasos están aquí.",
       "llegada");
     $("mensaje-proyecto").focus();
     $("mensaje-proyecto").scrollIntoView({ block: "nearest" });
@@ -4757,12 +4757,12 @@ $("importar-confirmar").addEventListener("click", async (evento) => {
     ensenarProyectoEnLista(proyecto.id);
     mensajeConAccion("mensaje-lista-proyectos",
       "Proyecto importado correctamente: «" + proyecto.nombre +
-      "». Te quedas en Proyectos; su tarjeta está en la lista.",
+      "»; su tarjeta está en la lista.",
       "exito", "Abrir aquí", async () => {
         await abrirProyecto(proyecto.id);
         ensenarProyectoEnLista(proyecto.id);
         mensajeConIrA("mensaje-lista-proyectos",
-          "Proyecto «" + proyecto.nombre + "» activo. Sigues en Proyectos.",
+          "Proyecto «" + proyecto.nombre + "» activo.",
           "llegada");
         $("mensaje-lista-proyectos").focus();
       });
@@ -4916,7 +4916,7 @@ $("selector-proyecto").addEventListener("change", async (evento) => {
   if (!evento.target.value) return;
   await abrirProyecto(evento.target.value);
   anunciar("Proyecto «" + (estado.proyecto ? estado.proyecto.nombre : "") +
-    "» activo. Sigues en " + NOMBRES_ETAPA[estado.etapa] + ".");
+    "» activo.");
 });
 $("formulario-proyecto").addEventListener("submit", async (evento) => {
   evento.preventDefault();
@@ -4934,7 +4934,7 @@ $("formulario-proyecto").addEventListener("submit", async (evento) => {
     ensenarProyectoEnLista(proyecto.id);
     mensajeConIrA("mensaje-proyecto",
       "Proyecto «" + proyecto.nombre + "» creado y activo. " +
-      "Te quedas en Proyectos; su tarjeta está en la lista.", "llegada");
+      "Su tarjeta está en la lista.", "llegada");
   } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
   finally { desbloquear(); }
 });
@@ -5064,8 +5064,8 @@ async function corregirDesdeFuente(boton) {
       { sinAbrirPanel: true, mensajeId: "mensaje-subida" });
     if (resultado && resultado.guardado) {
       mensajeConIrA("mensaje-subida",
-        "Paso «" + resultado.nodo.nombre + "» añadido y conectado en el lienzo. " +
-        "Te quedas en Llegada.", "trabajo");
+        "Paso «" + resultado.nodo.nombre + "» añadido y conectado en el lienzo.",
+        "trabajo");
       $("mensaje-subida").focus();
     }
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
@@ -5734,7 +5734,7 @@ async function subirArchivo(archivo) {
     mensajeConIrA("mensaje-subida",
       "Archivo cargado tal cual: " + subida.num_filas + " filas. " +
       estadoTexto + " El original queda intacto." +
-      (avisos ? " " + avisos : "") + " Te quedas en Llegada.", "trabajo");
+      (avisos ? " " + avisos : ""), "trabajo");
   } catch (error) { mensaje("mensaje-subida", error.message, "fallo"); }
   finally {
     subiendoArchivo = false;
@@ -8609,7 +8609,7 @@ function textoAvisoNoEncajan(salida, informe, hayMasSalidas) {
     html += "<p>En la muestra de preparación; al ejecutar se confirman " +
       "los números.</p>";
   }
-  html += "<p>«Deshacer» quita esa conexión y te quedas aquí.</p>";
+  html += "<p>«Deshacer» quita esa conexión.</p>";
   if (hayMasSalidas) {
     html += "<p>Hay más salidas en la misma situación.</p>";
   }
@@ -8719,8 +8719,7 @@ async function deshacerAvisoNoEncajan() {
   let texto;
   let correcto = false;
   if (!conexion) {
-    texto = "Esa conexión ya no está: no hay nada que deshacer. " +
-      "Te quedas en " + NOMBRES_ETAPA[estado.etapa] + ".";
+    texto = "Esa conexión ya no está: no hay nada que deshacer.";
     correcto = true;
   } else {
     estado.flujo.conexiones = estado.flujo.conexiones
@@ -8735,8 +8734,7 @@ async function deshacerAvisoNoEncajan() {
       texto = "Deshecho: se ha quitado la conexión" +
         (origen ? " de «" + origen.nombre + "»" : "") +
         " a la salida «" + aviso.salida.nombre +
-        "». Te quedas en " + NOMBRES_ETAPA[estado.etapa] +
-        "; corrige las filas en Trabajo cuando quieras y vuelve a conectar cuando encajen.";
+        "». Corrige las filas en Trabajo cuando quieras y vuelve a conectar cuando encajen.";
     } else {
       texto = "No se ha podido quitar la conexión a la salida «" +
         aviso.salida.nombre + "»; se ha recargado el flujo guardado.";
@@ -8874,7 +8872,7 @@ async function conectar(origen, destino, salida) {
     if (destino.tipo === "salida") {
       mensajeConIrA("mensaje-lienzo",
         "Conectado «" + origen.nombre + "» → «" + destino.nombre +
-        "». Te quedas en Trabajo.", "salida");
+        "».", "salida");
     }
     if (destino.tipo === "salida" && salida === "correcta") {
       revisarNoEncajanAlConectar(destino, conexionNueva.id, origen.id);
@@ -9112,6 +9110,7 @@ $("dialogo-nodo").addEventListener("close", () => {
 async function columnasDeEntrada(nodo) {
   const columnas = { 0: null, 1: null };
   estado.filasEntrada = { 0: null, 1: null };
+  estado.totalesEntrada = { 0: null, 1: null };
   for (const conexion of estado.flujo.conexiones.filter(
       (c) => c.destino_id === nodo.id && c.salida !== "salida_caja")) {
     try {
@@ -9119,6 +9118,8 @@ async function columnasDeEntrada(nodo) {
         "/nodos/" + encodeURIComponent(conexion.origen_id) + "/vista-previa?limite=3");
       columnas[conexion.puerto] = vista.columnas || [];
       estado.filasEntrada[conexion.puerto] = vista.filas || [];
+      estado.totalesEntrada[conexion.puerto] =
+        typeof vista.total === "number" ? vista.total : null;
     } catch (error) { columnas[conexion.puerto] = null; }
   }
   return columnas;
@@ -9138,17 +9139,21 @@ const puertoDeParametroEditor = (parametro) =>
   typeof parametro.puerto === "number" ? parametro.puerto
     : (parametro.clave.includes("secundaria") ||
        parametro.clave === "columnas_a_traer" ? 1 : 0);
-/* Columnas de una lista con su tipo si el paso está conectado; si no,
-   campo de texto para guardar la configuración parcial sin inventar
-   columnas. */
+/* Una columna existente siempre se elige de la lista de columnas
+   reales de la tabla, nunca se escribe a mano. Sin conectar no hay
+   lista todavía: selector vacío con la elección guardada, si la
+   había, y aviso de conectar; la configuración parcial se guarda
+   sin inventar columnas. */
 function controlColumnaEditor(id, puerto, valor, etiqueta) {
   const columnas = estado.columnasEntrada[puerto];
   if (columnas) {
     return '<select id="' + id + '" data-columna-editor>' +
       opcionesColumna(columnas, valor || "", false) + "</select>";
   }
-  return '<input type="text" id="' + id + '" data-columna-editor value="' +
-    escapar(valor || "") + '" placeholder="Nombre de la columna">';
+  return '<select id="' + id + '" data-columna-editor>' +
+    '<option value="">Conecta el paso para elegir la columna</option>' +
+    (valor ? '<option value="' + escapar(valor) + '" selected>' +
+      escapar(valor) + " (guardada)</option>" : "") + "</select>";
 }
 function opcionesOperador(valorActual) {
   return OPERADORES_CONDICION.map(([valor, etiqueta]) =>
@@ -9629,7 +9634,8 @@ function validarDialogo(nodo, accion, parametros) {
     return errores;
   const conectado = pasoConectado(nodo, accion);
   const ACCIONES_COLUMNAS_OBLIGATORIAS = ["cambiar_tipo", "rellenar_vacios",
-    "mayusculas", "quitar_acentos", "redondear", "columnas_a_filas"];
+    "mayusculas", "quitar_acentos", "redondear", "columnas_a_filas",
+    "eliminar_columna"];
   const TEXTOS_OBLIGATORIOS = {
     buscar_reemplazar: ["buscar"], calculadora: ["expresion"],
     columna_segun_condicion: ["nueva_columna"],
@@ -9704,12 +9710,10 @@ function validarDialogo(nodo, accion, parametros) {
     else if (accion.id === "unir_columnas" && parametro.clave === "columnas" &&
         (!Array.isArray(valor) || valor.length < 2))
       falta = "Marca dos o más columnas para unirlas.";
-    else if (accion.id === "unir_tablas" &&
-        parametro.clave === "columnas_secundaria_a_anadir" &&
-        !parametros.conciliar &&
-        (!Array.isArray(valor) || !valor.length))
-      falta = "Marca qué columnas de la otra tabla se añaden a la " +
-        "principal; no se añaden todas sin elección.";
+    /* Unir tablas: no marcar ninguna columna de la otra tabla es
+       válido (sale la principal emparejada, sin columnas añadidas);
+       lo que no se hace es añadirlas todas sin elección, y eso ya
+       lo evita la lista vacía guardada como elección. */
     else if (accion.id === "mapear" && parametro.clave === "asignaciones") {
       const asignaciones = Array.isArray(valor) ? valor : [];
       const especificadas = asignaciones.filter((a) =>
@@ -9717,7 +9721,8 @@ function validarDialogo(nodo, accion, parametros) {
         a.origen === "fijo" && String(a.valor || "").trim());
       if (!especificadas.length) {
         falta = "Elige dónde va al menos una columna de origen, o un " +
-          "valor fijo: lo que no especifiques se descarta.";
+          "valor fijo: lo que no especifiques se descarta y las filas " +
+          "importadas saldrían vacías.";
         control = document.querySelector("[data-asignacion] select") || control;
       }
     }
@@ -10174,9 +10179,11 @@ function pintarParametros(nodo, accion) {
               ? (parametro.etiqueta_vacia || "Sin grupo (todas juntas)")
               : "") +
           "</select>"
-        : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
-          '" data-tipo="columna" value="' + escapar(valor || "") +
-          '" placeholder="Nombre de la columna (conecta el paso para elegirla de una lista)">';
+        : '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columna">' +
+          '<option value="">Conecta el paso para elegir la columna</option>' +
+          (valor ? '<option value="' + escapar(valor) + '" selected>' +
+            escapar(valor) + " (guardada)</option>" : "") + "</select>";
     } else if (parametro.tipo === "columnas") {
       const columnas = estado.columnasEntrada[
         puertoDeParametroEditor(parametro)];
@@ -10219,13 +10226,24 @@ function pintarParametros(nodo, accion) {
             (elegidas.includes(c.nombre) ? " checked" : "") + "> " + escapar(c.nombre) +
             ' <span class="suave">(' + escapar(nombreTipo(c.tipo)) + ")</span>" +
             notaUnion(c) + "</label>").join("") + "</div>" +
+          (accion.id === "unir_tablas" &&
+              parametro.clave === "columnas_secundaria_a_anadir"
+            ? '<p class="ayuda">Puedes no marcar ninguna: el resultado ' +
+              "es la tabla principal con las filas emparejadas según " +
+              "la clave y el tipo de unión, sin columnas añadidas.</p>"
+            : "") +
           (unionGuardadaAntigua
             ? '<p class="ayuda">Esta unión se guardó antes de poder ' +
               "elegir columnas: vienen marcadas todas, como se añadían " +
               "hasta ahora. Desmarca las que no quieras añadir.</p>" : "")
-        : '<input type="text" id="' + id + '" data-param="' + escapar(parametro.clave) +
-          '" data-tipo="columnas-texto" value="' + escapar(elegidas.join(", ")) +
-          '" placeholder="Columnas separadas por comas">';
+        : '<div class="lista-casillas" data-param="' + escapar(parametro.clave) +
+          '" data-tipo="columnas">' +
+          (elegidas.length ? elegidas.map((nombre) =>
+            '<label><input type="checkbox" value="' + escapar(nombre) +
+            '" checked> ' + escapar(nombre) +
+            ' <span class="suave">(guardada)</span></label>').join("")
+            : '<span class="suave">Conecta el paso y aquí marcarás ' +
+              "las columnas de la tabla.</span>") + "</div>";
     } else if (parametro.tipo === "seleccion") {
       control = '<select id="' + id + '" data-param="' + escapar(parametro.clave) +
         '" data-tipo="seleccion">' + (parametro.opciones || []).map((opcion) => {
@@ -10433,34 +10451,40 @@ function leerMedidas() {
   }));
 }
 
-/* Editor especial: mapear tabla (origen puerto 0 → destino puerto 1).
-   No cambia el formato de ninguna tabla: vuelca las filas de origen en
-   el formato de destino, que manda con sus columnas y tipos. Nada se
-   asigna solo por llamarse igual: la persona elige dónde va cada
-   columna y la no especificada se descarta. */
+/* Editor especial: «Añadir filas a otra tabla» (id interno mapear;
+   origen puerto 0 → destino puerto 1). La tabla de destino conserva
+   sus filas y se le añaden debajo las importadas de la de origen,
+   colocadas según la asignación. Nada se asigna solo por llamarse
+   igual: la persona elige dónde va cada columna, la de origen no
+   especificada se descarta y la de destino sin asignación queda
+   vacía en las filas importadas. */
 function pintarEditorMapear(nodo) {
   const zona = $("nodo-parametros");
   const origen = estado.columnasEntrada[0];
   const destino = estado.columnasEntrada[1];
   if (!origen || !destino) {
     zona.innerHTML = '<div class="aviso-caja">Conecta primero las dos ' +
-      "entradas: la tabla de origen (sus filas son las que se vuelcan) " +
-      "y la tabla de destino (su formato manda y no cambia). Después " +
-      "podrás elegir dónde va cada columna.</div>";
+      "entradas: la tabla de origen (de la que se importan las filas, " +
+      "primera entrada) y la tabla de destino (conserva sus filas y " +
+      "recibe las importadas debajo, segunda entrada). Después podrás " +
+      "elegir dónde va cada columna.</div>";
     return;
   }
   const guardadas = Array.isArray(nodo.parametros.asignaciones)
     ? nodo.parametros.asignaciones : [];
-  zona.innerHTML = "<p><strong>No cambia el formato de ninguna tabla.</strong> " +
-    "Vuelca las filas de la tabla de origen en la de destino, cuyo " +
-    "formato manda con sus columnas y sus tipos. Elige dónde va cada " +
-    "columna de origen; la que no especifiques se descarta y no sale. " +
-    "Nada se asigna solo por llamarse igual. Las filas que no encajen " +
-    "en el tipo de destino no pasan: al conectar a Salida o al ejecutar " +
-    "verás el aviso pequeño con Deshacer u Omitir, y tras Omitir o " +
-    "cerrarse no queda rastro de ellas en la salida.</p>" +
+  zona.innerHTML = "<p><strong>La tabla de destino conserva sus filas</strong> " +
+    "y se le añaden debajo las filas importadas de la tabla de origen. " +
+    "Elige de qué columna de origen sale cada columna de destino en " +
+    "las filas importadas; la de origen que no especifiques se " +
+    "descarta y la de destino sin asignación queda vacía en las " +
+    "importadas. Nada se asigna solo por llamarse igual. Una fila " +
+    "importada que no encaje en el tipo de destino no pasa: al " +
+    "conectar a Salida o al ejecutar verás el aviso pequeño con " +
+    "Deshacer u Omitir, y tras Omitir o cerrarse no queda rastro de " +
+    "ella en la salida.</p>" +
     '<table class="asignaciones"><thead><tr><th>Columna de destino ' +
-    "(formato que manda)</th><th>Sale de</th><th>Valor</th></tr></thead><tbody>" +
+    "(la tabla que conserva sus filas)</th><th>En las filas importadas " +
+    "sale de</th><th>Valor</th></tr></thead><tbody>" +
     destino.map((columnaDestino) => {
       const asignacion = guardadas.find(
         (a) => a.campo_receptor === columnaDestino.nombre) ||
@@ -10501,10 +10525,22 @@ function pintarEditorMapear(nodo) {
     const desdeOrigen = asignaciones.filter((a) => a.origen === "campo").length;
     const conFijo = asignaciones.filter((a) => a.origen === "fijo").length;
     const vacias = destino.length - desdeOrigen - conFijo;
+    const filasDestino = estado.totalesEntrada ? estado.totalesEntrada[1] : null;
+    const filasOrigen = estado.totalesEntrada ? estado.totalesEntrada[0] : null;
+    const cuentaFilas = (typeof filasDestino === "number" &&
+        typeof filasOrigen === "number")
+      ? "filas de destino antes " + filasDestino +
+        " + filas importadas de origen " + filasOrigen + " = " +
+        (filasDestino + filasOrigen) + " en el resultado (antes de " +
+        "apartar las importadas que no encajen en el tipo de " +
+        "destino, que la previa cuenta); "
+      : "";
     $("aviso-mapear").innerHTML = '<div class="aviso-caja">Cuentas: ' +
+      cuentaFilas +
       "columnas de origen " + usadas.length + " usadas y " +
       descartadas.length + " descartadas por no especificadas, de " +
-      origen.length + "; columnas de destino " + desdeOrigen +
+      origen.length + "; columnas de destino en las filas importadas " +
+      desdeOrigen +
       " desde origen, " + conFijo + " con valor fijo y " + vacias +
       " vacías, de " + destino.length + "." +
       (descartadas.length
@@ -10653,9 +10689,6 @@ function leerParametros(nodo) {
     if (control.dataset.tipo === "columnas") {
       parametros[clave] = Array.from(control.querySelectorAll("input:checked"))
         .map((casilla) => casilla.value);
-    } else if (control.dataset.tipo === "columnas-texto" ||
-        control.dataset.tipo === "lista-texto") {
-      parametros[clave] = control.value.split(",").map((t) => t.trim()).filter(Boolean);
     } else if (control.dataset.tipo === "numero") {
       parametros[clave] = control.value === "" ? "" : Number(control.value);
     } else if (control.dataset.tipo === "si_no") {

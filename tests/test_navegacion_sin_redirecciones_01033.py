@@ -26,10 +26,10 @@ def test_abrir_proyecto_activa_sin_cambiar_de_etapa():
     abrir = _trozo("async function abrirProyecto(id)", "async function refrescarProyecto()")
     assert "mostrarEtapa(" not in abrir
     assert "await refrescarEtapaActual();" in abrir
-    # El selector superior tampoco mueve: anuncia que sigues donde estás.
+    # El selector superior tampoco mueve (aviso «sigues en» retirado en 0.10.59).
     selector = _trozo('$("selector-proyecto").addEventListener', '$("formulario-proyecto")')
     assert "mostrarEtapa(" not in selector
-    assert "Sigues en " in selector
+    assert "Sigues en " not in selector
 
 
 def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
@@ -89,7 +89,7 @@ def test_aviso_de_apartadas_y_deshacer_no_mueven():
     assert "await refrescarEtapaActual();" in deshacer
     assert 'mensajeConIrA(mensajeId, texto, "trabajo")' in deshacer
     # El aviso ya no promete volver a Trabajo.
-    assert "«Deshacer» quita esa conexión y te quedas aquí." in HTML
+    assert "«Deshacer» quita esa conexión." in HTML
     assert "vuelve a Trabajo" not in HTML
 
 

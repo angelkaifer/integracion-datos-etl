@@ -823,13 +823,20 @@ _CATALOGO: tuple[dict, ...] = (
         "unir_tablas",
         "Unir tablas",
         "Unir dos tablas",
-        "Junta dos tablas por una o varias condiciones entre columnas: "
-        "a cada fila de la principal le añade solo las columnas de la "
-        "otra tabla que marques (no todas sin elección) de las filas "
+        "Sirve para añadir a una tabla datos de otra que comparte una "
+        "clave con ella: los mismos clientes, pedidos o fechas (es la "
+        "unión que en SQL se llama JOIN). Junta dos tablas por una o "
+        "varias condiciones entre columnas: a cada fila de la principal "
+        "le añade solo las columnas de la otra tabla que marques "
+        "(puedes no marcar ninguna: el resultado es la principal con "
+        "las filas emparejadas según la clave y el tipo de unión, sin "
+        "columnas añadidas) de las filas "
         "que cumplan todas las condiciones, por ejemplo que la zona sea "
         "igual, el precio sea menor o igual que el presupuesto y las "
         "habitaciones sean mayor o igual que las pedidas. Cada pareja "
         "que cumple crea una fila. Los valores vacíos nunca emparejan. "
+        "No sirve para juntar dos tablas totalmente distintas poniendo "
+        "sus filas una debajo de otra: para eso está «Apilar tablas». "
         "En modo conciliar "
         "empareja uno a uno importes iguales, con el signo contrario o "
         "con el mismo signo según cómo vengan en cada tabla (o según un "
@@ -1324,29 +1331,38 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "mapear",
         "Unir tablas",
-        "Mapear tabla",
-        "No cambia el formato de ninguna tabla: vuelca las filas de la "
-        "tabla de origen (primera entrada) en la tabla de destino "
-        "(segunda entrada), cuyo formato manda con sus columnas y sus "
-        "tipos. Eliges dónde va cada columna de origen; la que no "
-        "especifiques se descarta y no sale. Una columna de destino "
-        "puede salir de una de origen, de un valor fijo o quedar vacía. "
-        "Las filas cuyo valor no encaje en el tipo de destino no pasan: "
-        "van apartadas y, al conectar a Salida o al ejecutar, el aviso "
-        "pequeño ofrece Deshacer u Omitir; tras Omitir o cerrarse el "
-        "aviso no queda rastro de ellas en la salida.",
-        "Pedidos nuevos volcados en la tabla de pedidos de siempre, "
-        "descartando las columnas que no se especifican.",
+        "Añadir filas a otra tabla",
+        "La tabla de destino (segunda entrada) conserva sus filas tal "
+        "cual y se le añaden debajo las filas importadas de la tabla "
+        "de origen (primera entrada), colocadas en las columnas de "
+        "destino según tu asignación: eliges de qué columna de origen "
+        "sale cada columna de destino (o un valor fijo, o vacío). Las "
+        "columnas de origen que no especifiques se descartan y no "
+        "salen; las de destino sin asignación quedan vacías en las "
+        "filas importadas. El formato que manda es el de destino, con "
+        "sus columnas y sus tipos: una fila importada cuyo valor no "
+        "encaje en el tipo de destino no pasa, va apartada y, al "
+        "conectar a Salida o al ejecutar, el aviso pequeño ofrece "
+        "Deshacer u Omitir; tras Omitir o cerrarse el aviso no queda "
+        "rastro de ella en la salida. Antes este paso se llamaba "
+        "«Mapear tabla» y solo salían las filas importadas; ahora el "
+        "resultado es la tabla de destino con sus filas más las "
+        "importadas.",
+        "Pedidos nuevos añadidos debajo de la tabla de pedidos de "
+        "siempre, descartando las columnas que no se especifican.",
         "→",
         2,
         [
             _parametro(
                 "asignaciones",
-                "Dónde va cada columna",
+                "Dónde va cada columna en las filas importadas",
                 "asignaciones",
                 ayuda="Por cada columna de destino: de qué columna de "
-                "origen sale, un valor fijo o vacío. Las columnas de "
-                "origen que no especifiques se descartan.",
+                "origen sale en las filas importadas, un valor fijo o "
+                "vacío. Las columnas de origen que no especifiques se "
+                "descartan y las de destino sin asignación quedan "
+                "vacías en las filas importadas. Las filas que ya "
+                "tenía la tabla de destino se conservan tal cual.",
             )
         ],
     ),
@@ -1769,23 +1785,25 @@ _CATALOGO: tuple[dict, ...] = (
     _accion(
         "eliminar_columna",
         "Operaciones",
-        "Eliminar una columna",
-        "Elimina una sola columna de la tabla, la que elijas. Las demás "
+        "Eliminar columnas",
+        "Elimina las columnas que marques, una o varias. Las demás "
         "columnas y todas las filas se quedan igual: no se quita "
-        "ninguna fila por eliminar la columna. Si la columna elegida "
-        "ya no existe, el paso da un error en llano y no cambia nada. "
-        "Para quitar varias de una vez o renombrar, «Seleccionar y "
+        "ninguna fila por eliminar columnas. Si alguna columna "
+        "marcada ya no existe, el paso da un error en llano y no "
+        "cambia nada. Para renombrar o reordenar, «Seleccionar y "
         "renombrar columnas».",
-        "Eliminar la columna «telefono» y quedarse con el resto tal cual.",
+        "Eliminar las columnas «telefono» y «notas» y quedarse con el resto tal cual.",
         "⌫",
         1,
         [
             _parametro(
-                "columna",
-                "Columna que se elimina",
-                "columna",
-                ayuda="Solo esa columna desaparece; las filas no se tocan.",
-            )
+                "columnas",
+                "Columnas que se eliminan",
+                "columnas",
+                ayuda="Marca una o varias; solo esas desaparecen y las filas no se tocan.",
+            ),
+            # Compatibilidad: pasos guardados con la columna única.
+            _parametro("columna", "Columna que se elimina", "columna"),
         ],
     ),
     _accion(
@@ -3523,7 +3541,11 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "apilar varias tablas",
     ),
     "mapear": (
+        "añadir filas a otra tabla",
+        "anadir filas",
+        "importar filas a otra tabla",
         "mapear tabla",
+        "mapear",
         "volcar filas",
         "volcar en otra tabla",
         "encajar",
@@ -3576,6 +3598,8 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "reordenar",
     ),
     "eliminar_columna": (
+        "eliminar columnas",
+        "eliminar varias columnas",
         "eliminar una columna",
         "eliminar columna",
         "borrar una columna",
@@ -6582,16 +6606,24 @@ def _buscar_parecidos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
 
 
 def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """«Mapear tabla»: vuelca las filas de origen en el formato destino.
+    """«Añadir filas a otra tabla»: destino conserva y recibe importadas.
 
-    No cambia el formato de ninguna tabla: la salida tiene las
-    columnas y los tipos de la tabla de destino (segunda entrada) y
-    las filas de la de origen (primera entrada). Cada columna de
-    destino sale de una de origen, de un valor fijo o queda vacía;
-    las columnas de origen no especificadas se descartan y no salen.
-    El tipo de destino manda: una fila cuyo valor no encaje en el tipo
-    de su columna de destino va apartada a la salida de error, como
-    en el resto de pasos, y no pasa a la salida.
+    La tabla de destino (segunda entrada) conserva sus filas tal cual
+    y debajo se le añaden las filas importadas de la de origen
+    (primera entrada), colocadas según la asignación de columnas:
+    cada columna de destino sale de una de origen, de un valor fijo o
+    queda vacía; las columnas de origen no especificadas se descartan
+    y las de destino sin asignación quedan vacías en las filas
+    importadas. El tipo de destino manda en las importadas: una cuyo
+    valor no encaje va apartada a la salida de error y no pasa. Las
+    filas que ya tenía el destino no se vuelven a juzgar: se
+    conservan, aunque un valor suyo no encajara con su propio tipo
+    (llegó así en bruto y no es este paso quien lo aparta).
+
+    Compatibilidad: el id interno sigue siendo «mapear» y las
+    asignaciones guardadas se leen igual; lo que cambia es la
+    semántica declarada (antes solo salían las importadas, ahora
+    también las que ya tenía el destino), sin migración destructiva.
     """
     origen, destino = entradas
     asignaciones = parametros.get("asignaciones") or []
@@ -6606,12 +6638,12 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         if not isinstance(campo_destino, str) or destino.columna(campo_destino) is None:
             raise ValueError(
                 f"La columna «{campo_destino}» ya no está en la tabla de destino. "
-                "Elige otra; no se ha volcado nada."
+                "Elige otra; no se ha añadido nada."
             )
         if campo_destino in por_destino:
             raise ValueError(
                 f"La columna de destino «{campo_destino}» está rellena dos veces. "
-                "Deja una sola; no se ha volcado nada."
+                "Deja una sola; no se ha añadido nada."
             )
         de_donde = asignacion.get("origen", "vacio")
         if de_donde not in ("campo", "fijo", "vacio"):
@@ -6624,11 +6656,11 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             if not isinstance(campo_origen, str) or origen.columna(campo_origen) is None:
                 raise ValueError(
                     f"La columna «{campo_origen}» ya no está en la tabla de origen. "
-                    "Elige otra; no se ha volcado nada."
+                    "Elige otra; no se ha añadido nada."
                 )
             usados_origen.add(campo_origen)
         por_destino[campo_destino] = asignacion
-    filas: list[dict] = []
+    importadas: list[dict] = []
     for fila in origen.filas:
         nueva: dict = {}
         for columna in destino.columnas:
@@ -6639,8 +6671,19 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
                 nueva[columna.nombre] = fila.get(asignacion["valor"])
             else:
                 nueva[columna.nombre] = asignacion.get("valor")
-        filas.append(nueva)
-    resultado = particionar(Tabla(destino.columnas, filas))
+        importadas.append(nueva)
+    # Solo las importadas se juzgan contra el tipo de destino; las que
+    # ya tenía el destino se conservan tal cual, sin re-juzgarlas.
+    juzgadas = particionar(Tabla(destino.columnas, importadas))
+    resultado = ResultadoAccion(
+        tabla=Tabla(
+            destino.columnas,
+            [dict(fila) for fila in destino.filas] + list(juzgadas.tabla.filas),
+        ),
+        filas_error=juzgadas.filas_error,
+        avisos=juzgadas.avisos,
+        descartadas=juzgadas.descartadas,
+    )
     descartadas = [n for n in origen.nombres() if n not in usados_origen]
     desde_origen = sum(1 for a in por_destino.values() if a.get("origen", "vacio") == "campo")
     con_fijo = sum(1 for a in por_destino.values() if a.get("origen") == "fijo")
@@ -6650,17 +6693,21 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     palabra_descartadas = "descartada" if len(descartadas) == 1 else "descartadas"
     palabra_vacias = "vacía" if vacias == 1 else "vacías"
     cuentas = (
-        f"Vuelco: entran {len(origen.filas)} "
-        f"{'fila' if len(origen.filas) == 1 else 'filas'} de origen y salen "
-        f"con el formato de destino ({len(destino.columnas)} columnas, con "
-        f"los tipos de destino): {len(resultado.tabla.filas)} en la salida "
-        f"correcta y {len(resultado.filas_error)} {palabra_apartadas} por no encajar "
+        f"Filas: la tabla de destino tenía {len(destino.filas)} "
+        f"{'fila' if len(destino.filas) == 1 else 'filas'}, que se "
+        f"{'conserva' if len(destino.filas) == 1 else 'conservan'} "
+        f"tal cual, y se le importan {len(origen.filas)} "
+        f"{'fila' if len(origen.filas) == 1 else 'filas'} de origen: "
+        f"{len(destino.filas)} + {len(origen.filas)} = "
+        f"{len(destino.filas) + len(origen.filas)} en total, de las que "
+        f"{len(resultado.tabla.filas)} salen en la salida correcta y "
+        f"{len(resultado.filas_error)} {palabra_apartadas} por no encajar "
         "en el tipo de destino, que no pasan a la salida. "
         f"Columnas de origen: {len(usados_origen)} {palabra_usadas} y "
         f"{len(descartadas)} {palabra_descartadas} por no especificadas, de "
-        f"{len(origen.columnas)}. Columnas de destino: {desde_origen} desde "
-        f"origen, {con_fijo} con valor fijo y {vacias} {palabra_vacias}, de "
-        f"{len(destino.columnas)}."
+        f"{len(origen.columnas)}. Columnas de destino en las filas "
+        f"importadas: {desde_origen} desde origen, {con_fijo} con valor "
+        f"fijo y {vacias} {palabra_vacias}, de {len(destino.columnas)}."
     )
     if descartadas:
         lista = ", ".join(f"«{nombre}»" for nombre in descartadas)
@@ -6669,32 +6716,47 @@ def _mapear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
 
 
 def _eliminar_columna(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """«Eliminar una columna»: quita solo esa columna, filas intactas.
+    """«Eliminar columnas»: quita las marcadas (una o varias), filas intactas.
 
-    Si la columna no existe, error en llano antes de tocar nada. La
-    única columna de una tabla no se puede eliminar: la tabla se
-    quedaría sin columnas.
+    Compatibilidad: un paso guardado con el parámetro antiguo de una
+    sola columna («columna») sigue ejecutando igual; si viene la
+    lista nueva («columnas»), manda la lista, aunque el parámetro
+    antiguo siga guardado. Si alguna marcada no existe o se marcaran
+    todas, error en llano antes de tocar nada.
     """
     tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"), "columna que se elimina")
-    if len(tabla.columnas) == 1:
+    if isinstance(parametros.get("columnas"), list | tuple):
+        nombres = _lista_columnas(tabla, parametros.get("columnas"), "columnas que se eliminan")
+    elif parametros.get("columna"):
+        nombres = [
+            _columna_existente(tabla, parametros.get("columna"), "columna que se elimina").nombre
+        ]
+    else:
+        nombres = []
+    if not nombres:
+        raise ValueError("Marca al menos una columna para eliminar; no se ha cambiado nada.")
+    if len(nombres) >= len(tabla.columnas):
         raise ValueError(
-            f"«{columna.nombre}» es la única columna de la tabla: si la "
-            "eliminas, la tabla se queda sin columnas. No se ha cambiado nada."
+            "No se pueden eliminar todas las columnas: la tabla se "
+            "quedaría sin columnas. Deja al menos una; no se ha "
+            "cambiado nada."
         )
-    columnas = tuple(c for c in tabla.columnas if c.nombre != columna.nombre)
+    eliminar = set(nombres)
+    columnas = tuple(c for c in tabla.columnas if c.nombre not in eliminar)
     filas = [
         {nombre: fila.get(nombre) for nombre in (c.nombre for c in columnas)}
         for fila in tabla.filas
     ]
     resultado = particionar(Tabla(columnas, filas))
+    lista = ", ".join(f"«{nombre}»" for nombre in nombres)
     cuentas = (
-        f"Se ha eliminado la columna «{columna.nombre}». Columnas: de "
-        f"{len(tabla.columnas)} a {len(columnas)}. Filas: {len(tabla.filas)} "
-        f"entraron y {len(tabla.filas)} salen en total "
+        f"Se {'ha eliminado la columna' if len(nombres) == 1 else 'han eliminado las columnas'} "
+        f"{lista}. Columnas: {len(tabla.columnas)} - {len(nombres)} = "
+        f"{len(columnas)}. Filas: {len(tabla.filas)} entraron y "
+        f"{len(tabla.filas)} salen en total "
         f"({len(resultado.tabla.filas)} en la salida correcta y "
         f"{len(resultado.filas_error)} apartadas en la de error); eliminar "
-        "la columna no quita ninguna fila."
+        "columnas no quita ninguna fila."
     )
     return _con_aviso_cuentas(resultado, cuentas)
 

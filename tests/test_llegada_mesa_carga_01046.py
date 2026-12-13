@@ -110,7 +110,7 @@ def test_progreso_con_datos_reales_sin_redireccion(html):
     assert "Listo para ejecutar" not in html
     # Al cargar, aviso con filas reales y botón opcional, sin moverse.
     assert "Archivo cargado tal cual: " in html
-    assert "Te quedas en Llegada" in html
+    assert "Te quedas en" not in html  # aviso retirado en 0.10.59
 
 
 def test_otras_fuentes_permiso_explicito_y_bd_honestas(html):
@@ -168,9 +168,9 @@ def test_sin_cargar_y_aviso_real_en_detalle(cliente):
 
 def test_version_01046():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.58"' in (
+    assert 'version = "0.10.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.59"' in (
         RAIZ / "src" / "etlmaster" / "__init__.py"
     ).read_text(encoding="utf-8")
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Estado (0.10.58)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "Estado (0.10.59)" in (RAIZ / "README.md").read_text(encoding="utf-8")

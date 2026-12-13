@@ -44,7 +44,7 @@ MENU_ESPERADO = {
         "Filas sin pareja en la otra tabla",
         "Generar combinaciones esperadas",
         "Apilar tablas",
-        "Mapear tabla",
+        "Añadir filas a otra tabla",  # antes «Mapear tabla» (0.10.59)
         "Aplicar un calendario",
     ],
     "Operaciones": [
@@ -60,7 +60,7 @@ MENU_ESPERADO = {
         "Numerar filas",
         "Convertir unidades",
         "Seleccionar y renombrar columnas",
-        "Eliminar una columna",
+        "Eliminar columnas",  # antes «Eliminar una columna» (0.10.59)
         "Ordenar",
         "Columnas a filas",
         "Filas a columnas",

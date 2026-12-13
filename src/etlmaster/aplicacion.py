@@ -10292,8 +10292,7 @@ class Servicio:
             creada = False
             mensaje = (
                 f"Tarjeta actualizada en el dashboard: «{tarjeta.nombre}» "
-                f"sigue vinculada a la pieza «{pieza.nombre}». Te quedas "
-                "en Salida; ve a Informes cuando quieras."
+                f"sigue vinculada a la pieza «{pieza.nombre}»."
             )
         else:
             tarjeta = Informe(
@@ -10312,8 +10311,7 @@ class Servicio:
             creada = True
             mensaje = (
                 f"Enviado al dashboard: «{tarjeta.nombre}» ya está en "
-                f"Informes, vinculado a la pieza «{pieza.nombre}». Te "
-                "quedas en Salida; ve a Informes cuando quieras."
+                f"Informes, vinculado a la pieza «{pieza.nombre}»."
             )
         self.repo.guardar_informe(tarjeta)
         self.repo.registrar_actividad(proyecto_id, mensaje, self._ahora())

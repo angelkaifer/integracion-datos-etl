@@ -80,7 +80,7 @@ def test_tres_caminos_directos_sin_clic_extra() -> None:
     caminos = _trozo('document.querySelectorAll("[data-camino]")', "/* Soltar un archivo")
     assert "crearProyectoDesdePlantilla(boton.dataset.camino, boton)" in caminos
     crear = _trozo("async function crearProyectoDesdePlantilla", "let plantillasDialogoToken")
-    assert "Te quedas en Proyectos" in crear
+    assert "Te quedas en" not in crear  # aviso retirado en 0.10.59
     assert 'mensajeConIrA("mensaje-proyecto"' in crear
     assert "mostrarEtapa" not in crear
 
@@ -136,7 +136,7 @@ def test_zona_soltar_entrada_carga_de_verdad() -> None:
     assert "enviarArchivoConEleccion(" in carga
     assert '"/fuentes"' in carga
     assert "mostrarEtapa" not in carga
-    assert "Te quedas en Proyectos" in carga
+    assert "Te quedas en" not in carga  # aviso retirado en 0.10.59
     # Formato no admitido: no se crea ningún proyecto.
     assert "No se ha creado ningún proyecto." in carga
     # Cancelar la elección deja el proyecto vacío y el aviso lo dice.
@@ -210,9 +210,9 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.10.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.58"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.59"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Estado (0.10.58)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "Estado (0.10.59)" in (RAIZ / "README.md").read_text(encoding="utf-8")

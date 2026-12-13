@@ -134,7 +134,18 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.58)
+## Estado (0.10.59)
+
+Trabajo del testeo 4 (0.10.59, puntos 8 a 11 y extra de columnas):
+fuera el aviso «te quedas en…» (sin redirecciones automáticas, con
+botón opcional «Ir a…»); «Eliminar columnas» marca una o varias;
+la unión de tablas permite no elegir ninguna columna de la segunda
+y su ayuda explica que añade valores de otra tabla que comparte
+clave, frente a «Apilar tablas» para poner filas una debajo de
+otra; «Mapear tabla» pasa a «Añadir filas a otra tabla», donde el
+destino conserva sus filas y recibe debajo las importadas de la
+original según la asignación. Una columna existente siempre se
+elige de la lista de columnas reales, nunca se escribe a mano.
 
 Piezas avanzadas abiertas en ambos bancos (0.10.58, decisión de
 Angel), con control estricto: solo entra una tabla y sale una tabla,
