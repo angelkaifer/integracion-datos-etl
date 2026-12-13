@@ -298,13 +298,19 @@ tabla_informes = TablaSql(
         nullable=False,
         index=True,
     ),
+    # Exactamente una fuente (0.10.43): salida_id en informe,
+    # estadistica y r; pieza_id en la tarjeta enviada desde el banco.
+    # pieza_id sin clave foránea a propósito, como salidas.nodo_id:
+    # borrar la pieza del banco no borra su tarjeta en silencio, la
+    # deja marcada sin origen con su nombre guardado en parámetros.
     Column(
         "salida_id",
         String,
         ForeignKey("salidas.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
     ),
+    Column("pieza_id", String, nullable=True, index=True),
     Column("nombre", String, nullable=False),
     Column("agrupar_json", Text, nullable=False),
     Column("medida", String, nullable=False),
@@ -731,6 +737,7 @@ def _informe_de_fila(fila: Any) -> Informe:
         creado_en=_fecha_de_texto(fila.creado_en),
         tipo=getattr(fila, "tipo", None) or "informe",
         parametros=json.loads(getattr(fila, "parametros_json", None) or "{}"),
+        pieza_id=getattr(fila, "pieza_id", None),
     )
 
 
@@ -855,6 +862,7 @@ def _resultado_paso_de_fila(fila: Any, filas: tuple, filas_error: tuple) -> Resu
         duracion_ms=fila.duracion_ms or 0,
         reutilizado=bool(fila.reutilizado),
     )
+
 
 def _pieza_banco_de_fila(fila: Any) -> PiezaBanco:
     """Traduce una fila SQL a PiezaBanco."""
@@ -1479,6 +1487,7 @@ class RepositorioSql:
                 "id": informe.id,
                 "proyecto_id": informe.proyecto_id,
                 "salida_id": informe.salida_id,
+                "pieza_id": informe.pieza_id,
                 "nombre": informe.nombre,
                 "agrupar_json": json.dumps(list(informe.agrupar), ensure_ascii=False),
                 "medida": informe.medida,
@@ -2043,9 +2052,7 @@ class RepositorioSql:
                     )
                 )
 
-    def cargar_banco(
-        self, proyecto_id: str
-    ) -> tuple[list[PiezaBanco], list[CableBanco]]:
+    def cargar_banco(self, proyecto_id: str) -> tuple[list[PiezaBanco], list[CableBanco]]:
         """Piezas y cables del banco de un proyecto, en su orden.
 
         Args:
@@ -2204,7 +2211,6 @@ class RepositorioSql:
                     tabla_analisis_componentes.c.id == componente_id
                 )
             )
-
 
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del archivo SQLite, o ``None``.

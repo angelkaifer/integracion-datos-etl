@@ -70,10 +70,15 @@ class FlujoEntrada(BaseModel):
 
 
 class InformeEntrada(BaseModel):
-    """Cuerpo de creación de un elemento del dashboard."""
+    """Cuerpo de creación o edición de un elemento del dashboard.
+
+    Exactamente una fuente: ``salida_id`` en informe, estadística y R;
+    en una tarjeta del banco no viaja salida y la edición solo cambia
+    el título (la tarjeta se crea enviando la pieza desde el banco).
+    """
 
     nombre: str = Field(min_length=1)
-    salida_id: str
+    salida_id: str | None = None
     agrupar: list[str] = Field(default_factory=list)
     medida: str = "contar"
     campo_medida: str | None = None
@@ -178,6 +183,12 @@ class EjecutarBancoEntrada(BaseModel):
     """Cuerpo opcional de ejecutar el banco: todo o hasta una pieza."""
 
     hasta_pieza_id: str | None = None
+
+
+class EnviarDashboardEntrada(BaseModel):
+    """Cuerpo opcional de enviar una pieza al dashboard: su título."""
+
+    nombre: str | None = Field(default=None, max_length=200)
 
 
 class ComponenteBancoEntrada(BaseModel):
@@ -1142,8 +1153,9 @@ def crear_app(servicio: Any = None) -> FastAPI:
         )
 
     # Banco de construcción de resultados (0.10.42): justo debajo de las
-    # salidas en la etapa Salida. Sin botón de enviar a dashboard en
-    # esta entrega: el banco construye y la sección Informes presenta.
+    # salidas en la etapa Salida. El banco construye y, solo si la
+    # persona pulsa «Enviar a dashboard» (0.10.43), Informes presenta
+    # la tarjeta vinculada a su pieza; sin redirección automática.
     @app.get("/api/proyectos/{proyecto_id}/banco")
     def obtener_banco(proyecto_id: str) -> Any:
         """Banco con piezas, cables, estados y salidas disponibles."""
@@ -1152,14 +1164,10 @@ def crear_app(servicio: Any = None) -> FastAPI:
     @app.put("/api/proyectos/{proyecto_id}/banco")
     def guardar_banco(proyecto_id: str, entrada: BancoEntrada) -> Any:
         """Guarda el grafo del banco entero, validado en llano."""
-        return _a_jsonable(
-            servicio.guardar_banco(proyecto_id, entrada.piezas, entrada.cables)
-        )
+        return _a_jsonable(servicio.guardar_banco(proyecto_id, entrada.piezas, entrada.cables))
 
     @app.post("/api/proyectos/{proyecto_id}/banco/ejecutar")
-    def ejecutar_banco(
-        proyecto_id: str, entrada: EjecutarBancoEntrada | None = None
-    ) -> Any:
+    def ejecutar_banco(proyecto_id: str, entrada: EjecutarBancoEntrada | None = None) -> Any:
         """Ejecuta todo el banco o hasta una pieza y sus ancestros."""
         hasta = entrada.hasta_pieza_id if entrada else None
         return _a_jsonable(servicio.ejecutar_banco(proyecto_id, hasta))
@@ -1183,36 +1191,47 @@ def crear_app(servicio: Any = None) -> FastAPI:
             )
         )
 
+    @app.post(
+        "/api/proyectos/{proyecto_id}/banco/piezas/{pieza_id}/enviar-dashboard",
+        status_code=201,
+    )
+    def enviar_pieza_dashboard(
+        proyecto_id: str,
+        pieza_id: str,
+        entrada: EnviarDashboardEntrada | None = None,
+    ) -> Any:
+        """Envía el resultado apto de una pieza al dashboard.
+
+        Una tarjeta por pieza: reenviar actualiza la suya. Responde
+        con el aviso en llano y la tarjeta; no redirige a Informes.
+        """
+        return _a_jsonable(
+            servicio.enviar_pieza_dashboard(
+                proyecto_id, pieza_id, entrada.nombre if entrada else None
+            )
+        )
+
     @app.get("/api/proyectos/{proyecto_id}/banco/piezas/{pieza_id}/codigo-r")
     def codigo_r_banco(proyecto_id: str, pieza_id: str) -> Any:
         """Código R visible y copiable de una pieza."""
         return _a_jsonable(servicio.codigo_r_banco(proyecto_id, pieza_id))
 
     @app.post("/api/proyectos/{proyecto_id}/banco/componentes", status_code=201)
-    def guardar_componente_banco(
-        proyecto_id: str, entrada: ComponenteBancoEntrada
-    ) -> Any:
+    def guardar_componente_banco(proyecto_id: str, entrada: ComponenteBancoEntrada) -> Any:
         """Guarda el trozo como componente propio reutilizable."""
         return _a_jsonable(
-            servicio.guardar_componente_banco(
-                proyecto_id, entrada.nombre, entrada.hasta_pieza_id
-            )
+            servicio.guardar_componente_banco(proyecto_id, entrada.nombre, entrada.hasta_pieza_id)
         )
 
-    @app.post(
-        "/api/proyectos/{proyecto_id}/banco/componentes/{componente_id}/insertar"
-    )
+    @app.post("/api/proyectos/{proyecto_id}/banco/componentes/{componente_id}/insertar")
     def insertar_componente_banco(proyecto_id: str, componente_id: str) -> Any:
         """Inserta una copia del componente en el lienzo del banco."""
-        return _a_jsonable(
-            servicio.insertar_componente_banco(proyecto_id, componente_id)
-        )
+        return _a_jsonable(servicio.insertar_componente_banco(proyecto_id, componente_id))
 
     @app.delete("/api/proyectos/{proyecto_id}/banco/componentes/{componente_id}")
     def borrar_componente_banco(proyecto_id: str, componente_id: str) -> Any:
         """Quita un componente de la paleta del proyecto."""
         return _a_jsonable(servicio.borrar_componente_banco(proyecto_id, componente_id))
-
 
     @app.get("/api/proyectos/{proyecto_id}/informes/resumen")
     def resumen_informes(proyecto_id: str) -> Any:
@@ -1229,7 +1248,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
             servicio.crear_informe(
                 proyecto_id,
                 entrada.nombre,
-                entrada.salida_id,
+                entrada.salida_id or "",
                 entrada.agrupar,
                 entrada.medida,
                 entrada.campo_medida,
@@ -1245,7 +1264,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 proyecto_id,
                 informe_id,
                 entrada.nombre,
-                entrada.salida_id,
+                entrada.salida_id or "",
                 entrada.agrupar,
                 entrada.medida,
                 entrada.campo_medida,

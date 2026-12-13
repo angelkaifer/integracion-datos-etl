@@ -107,9 +107,15 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         'boton.addEventListener("click", () => mostrarEtapa(boton.dataset.etapa));',
         'if (estado.proyectoId) mostrarEtapa("llegada");',
         'mostrarEtapa("salida");',
+        # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
+        # botón opcional, enviar no redirige.
+        '"Ir a Informes", () => mostrarEtapa("informes"));',
         # «Ir a Informes» en la sección Informes de Salida (0.10.40):
         # botón opcional, solo navega si la persona lo pulsa.
         'mostrarEtapa("informes"));',
+        # «Ver la pieza en el banco» en la tarjeta (0.10.43): vuelta
+        # pedida por la persona, con la pieza seleccionada.
+        'mostrarEtapa("salida");',
         'boton.addEventListener("click", () => mostrarEtapa("trabajo")));',
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "herramientas"]',
         'mostrarEtapa("proyectos");',
@@ -118,4 +124,5 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
     # Esos dos botones explícitos dicen a dónde van.
     assert ">Enviar a exportar</button>" in HTML
     assert ">Corregir en Trabajo</button>" in HTML
+    assert "Ver la pieza en el banco" in HTML
     assert re.search(r'"Ir a " \+ NOMBRES_ETAPA\[etapaDestino\]', HTML)

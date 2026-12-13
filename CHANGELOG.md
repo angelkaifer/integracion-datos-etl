@@ -5,6 +5,42 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.43] - 2026-12-13
+
+### Añadido
+
+- **Botón «Enviar a dashboard» en el banco de construcción** (punto 12
+  del testeo de Angel, propuesta A): solo llega a Informes lo que la
+  persona envía, una tarjeta por pieza y reenviar actualiza la suya,
+  sin redirección automática (aviso en llano «Enviado al dashboard»
+  con botón opcional «Ir a Informes»). Criterio de aptitud, el mismo
+  en botón, servidor y tests: pieza al día con resultado presentable
+  (gráfico con puntos, texto con huecos rellenos, agrupar y resumir
+  con grupos, comparar grupos con resultado, elegir tabla o filtrar
+  con filas); sin configurar, desactualizada sin ejecutar, en error o
+  vacío no se envía y el botón queda deshabilitado con el motivo en
+  llano. La única excepción es Comparar grupos sin R o con fallo de
+  R: sus medias descriptivas y supuestos sí van al dashboard, marcados
+  sin contraste y sin cifra inferencial inventada; un freno de
+  supuestos no es un resultado y no se envía. Título en llano editable
+  al enviar y después en la propia tarjeta. La tarjeta sabe de qué
+  pieza y construcción viene, con su fecha: al reejecutar con datos
+  nuevos se actualiza, y si la pieza queda desactualizada o en error
+  lo dice y no enseña cifras viejas como actuales (lo último guardado
+  solo etiquetado como antiguo con su fecha). «Ver la pieza en el
+  banco» devuelve a Salida con la pieza seleccionada, solo si la
+  persona lo pulsa. Exportar copia congelada (archivo o base de
+  datos) incluye estas tarjetas con procedencia y fecha. Quitar la
+  tarjeta no borra la pieza; borrar la pieza avisa antes y la tarjeta
+  queda marcada sin origen, sin cifras, nada silencioso. Técnica:
+  fuente alternativa «pieza de análisis» en el elemento del panel con
+  exactamente una fuente (salida o pieza), migración 0012 compatible
+  e idempotente, informes actuales intactos y elemento R anterior
+  conviviendo; exportar/importar incluye las tarjetas vinculadas solo
+  si existen (formato versión 4; sin tarjetas, el formato de siempre,
+  y una versión antigua ante la 4 falla en llano en vez de importar a
+  medias).
+
 ## [0.10.42] - 2026-12-13
 
 ### Añadido

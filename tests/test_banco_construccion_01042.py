@@ -249,7 +249,7 @@ def test_migracion_0011_idempotente_y_compatible(tmp_path: Path) -> None:
     } <= tablas
     with motor.connect() as conexion:
         version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0011"
+    assert version == "0012"
     # Segunda pasada: idempotente, sin tocar nada.
     aplicar_migraciones(motor)
     motor.dispose()
@@ -461,7 +461,7 @@ def test_exportar_importar_con_banco_version_3(servicio: Servicio) -> None:
     assert "banco" not in json.loads(datos_sin)
 
 
-def test_api_banco_e_interfaz_sin_enviar_a_dashboard(servicio: Servicio) -> None:
+def test_api_banco_e_interfaz(servicio: Servicio) -> None:
     cliente = TestClient(crear_app(servicio))
     proyecto_id, salida_id = _proyecto_con_salida(servicio)
     piezas, cables = _piezas_ventas(salida_id)
@@ -481,8 +481,8 @@ def test_api_banco_e_interfaz_sin_enviar_a_dashboard(servicio: Servicio) -> None
     assert respuesta.status_code == 200
     respuesta = cliente.get(f"/api/proyectos/{proyecto_id}/banco/piezas/a1/codigo-r")
     assert "aggregate" in respuesta.json()["codigo"]
-    # Interfaz: banco justo debajo de las salidas, antes que Informes,
-    # y sin el botón de enviar a dashboard (eso es la siguiente entrega).
+    # Interfaz: banco justo debajo de las salidas, antes que Informes.
+    # El botón de enviar a dashboard llegó en 0.10.43.
     posicion_salidas = INTERFAZ.index('id="lista-salidas"')
     posicion_banco = INTERFAZ.index('id="seccion-banco"')
     posicion_informes = INTERFAZ.index('id="seccion-informes-salida"')
@@ -490,4 +490,4 @@ def test_api_banco_e_interfaz_sin_enviar_a_dashboard(servicio: Servicio) -> None
     assert "Construye tu resultado paso a paso" in INTERFAZ
     assert "Datos que pasan aquí" in INTERFAZ
     assert "Ver código R de esta pieza" in INTERFAZ
-    assert "Enviar a dashboard" not in INTERFAZ
+    assert "Enviar a dashboard" in INTERFAZ

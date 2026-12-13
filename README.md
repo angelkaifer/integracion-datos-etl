@@ -133,7 +133,7 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.42)
+## Estado (0.10.43)
 
 El detalle completo, con lo probado, lo pendiente y las decisiones que
 esperan, está en [docs/estado-y-hoja-de-ruta.md](docs/estado-y-hoja-de-ruta.md).
@@ -154,7 +154,10 @@ Resumen honesto:
   de resultados paso a paso (0.10.42): piezas en llano con cables
   centro-lado, «Datos que pasan aquí» con cifras reconciliadas,
   resultado vivo en lo barato, Comparar grupos con R y supuestos,
-  código R visible por pieza y componentes propios reutilizables;
+  código R visible por pieza y componentes propios reutilizables, con
+  botón «Enviar a dashboard» en los resultados aptos (0.10.43): solo
+  llega a Informes lo que la persona envía, una tarjeta vinculada por
+  pieza con procedencia y fecha, sin redirección automática;
   llegada en bruto, ejecución explícita, salida con esquema, foto congelada
   reutilizable como fuente e informes con copia congelada. Filas que no
   pasan: aviso de 10 segundos con Deshacer/Omitir y después sin rastro en

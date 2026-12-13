@@ -141,7 +141,10 @@ MEDIDAS_INFORME = (
     "porcentaje_total",
 )
 FORMATOS_COPIA = ("pdf", "csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
-TIPOS_INFORME = ("informe", "estadistica", "r")
+# «pieza» (0.10.43): tarjeta enviada desde el banco de construcción.
+# Su fuente es una pieza de análisis, no una salida; exactamente una
+# de las dos fuentes, nunca ambas ni ninguna.
+TIPOS_INFORME = ("informe", "estadistica", "r", "pieza")
 ESTADOS_EJECUCION = (
     "ejecutando",
     "completada",
@@ -910,25 +913,36 @@ class Salida:
 
 
 class Informe:
-    """Elemento del dashboard sobre una salida: informe, estadística o R.
+    """Elemento del dashboard: sobre una salida o sobre una pieza del banco.
 
-    Tres tipos conviven en el dashboard y todos son dinámicos en la
+    Cuatro tipos conviven en el dashboard y todos son dinámicos en la
     aplicación y se congelan al exportar una copia:
 
-    - ``informe``: agrupa por uno o más campos y calcula una medida (contar,
-      sumar, media, porcentaje de otra columna o del total…).
+    - ``informe``: agrupa por uno o más campos de una salida y calcula
+      una medida (contar, sumar, media, porcentaje de otra columna o
+      del total…).
     - ``estadistica``: resumen estadístico en Python de una columna
-      numérica (media, mediana, desviación, cuartiles, atípicos).
-    - ``r``: análisis con R en tiempo de ejecución (mediana por grupo y
-      atípicos). Es un elemento añadido, nunca imprescindible: el
-      dashboard funciona perfecto sin R.
+      numérica de una salida (media, mediana, desviación, cuartiles,
+      atípicos).
+    - ``r``: análisis con R en tiempo de ejecución sobre una salida
+      (mediana por grupo y atípicos). Es un elemento añadido, nunca
+      imprescindible: el dashboard funciona perfecto sin R.
+    - ``pieza`` (0.10.43): tarjeta enviada desde el banco de
+      construcción, vinculada a su pieza de análisis. Solo llega al
+      dashboard lo que la persona envía, una tarjeta por pieza.
+
+    Exactamente una fuente: ``salida_id`` en los tres primeros tipos y
+    ``pieza_id`` en ``pieza``, nunca ambas ni ninguna. Si la pieza se
+    borra del banco, la tarjeta conserva su ``pieza_id`` y queda
+    marcada sin origen con el nombre guardado en parámetros: nada
+    desaparece en silencio.
     """
 
     def __init__(
         self,
         id: str,
         proyecto_id: str,
-        salida_id: str,
+        salida_id: str | None,
         nombre: str,
         agrupar: tuple[str, ...],
         medida: str,
@@ -936,13 +950,17 @@ class Informe:
         creado_en: datetime,
         tipo: str = "informe",
         parametros: dict | None = None,
+        pieza_id: str | None = None,
     ) -> None:
         """Crea el elemento del dashboard.
 
         Args:
             id: identificador único.
             proyecto_id: proyecto al que pertenece.
-            salida_id: salida que resume.
+            salida_id: salida que resume; ``None`` en una tarjeta de
+                pieza del banco.
+            pieza_id: pieza del banco que alimenta la tarjeta; solo en
+                el tipo ``pieza``.
             nombre: nombre visible, no vacío.
             agrupar: campos de agrupación; uno o más en ``informe``, el
                 campo de grupo en ``r`` y ninguno en ``estadistica``.
@@ -951,7 +969,7 @@ class Informe:
             campo_medida: campo medido; obligatorio salvo al contar filas,
                 donde debe venir vacío.
             creado_en: marca de tiempo UTC con zona horaria.
-            tipo: ``informe``, ``estadistica`` o ``r``.
+            tipo: ``informe``, ``estadistica``, ``r`` o ``pieza``.
             parametros: parámetros extra del elemento (se guarda una
                 copia); en «porcentaje» lleva ``campo_base``, la
                 columna denominador.
@@ -965,6 +983,7 @@ class Informe:
         self.id = id
         self.proyecto_id = proyecto_id
         self.salida_id = salida_id
+        self.pieza_id = pieza_id
         self.nombre = nombre
         self.tipo = tipo
         self.agrupar = agrupar
@@ -972,11 +991,29 @@ class Informe:
         self.campo_medida = campo_medida
         self.creado_en = creado_en
         self.parametros = parametros if parametros is not None else {}
+        # Exactamente una fuente: salida o pieza, según el tipo.
+        if bool(self._salida_id) == bool(self._pieza_id):
+            raise ValueError(
+                "Un elemento del dashboard tiene exactamente una fuente: "
+                "una salida o una pieza del banco de construcción."
+            )
+        if self._tipo == "pieza" and not self._pieza_id:
+            raise ValueError("Una tarjeta del banco necesita la pieza de la que viene.")
+        if self._tipo != "pieza" and self._pieza_id:
+            raise ValueError(
+                "Solo una tarjeta del banco viene de una pieza; el resto viene de una salida."
+            )
         if self._tipo == "informe":
             if self._medida != "contar" and self._campo_medida is None:
                 raise ValueError("Elige el campo que quieres medir en el informe.")
             if self._medida == "contar" and self._campo_medida is not None:
                 raise ValueError("Si la medida es «contar», no hace falta campo de medida.")
+        elif self._tipo == "pieza":
+            if self._campo_medida is not None:
+                raise ValueError(
+                    "Una tarjeta del banco no mide un campo: enseña el "
+                    "resultado de su pieza tal cual se construyó."
+                )
         elif self._campo_medida is None:
             raise ValueError("Elige la columna numérica que quieres resumir.")
 
@@ -999,13 +1036,22 @@ class Informe:
         self._proyecto_id = validar_texto(valor, "proyecto_id")
 
     @property
-    def salida_id(self) -> str:
-        """Salida que resume."""
+    def salida_id(self) -> str | None:
+        """Salida que resume; ``None`` en una tarjeta de pieza."""
         return self._salida_id
 
     @salida_id.setter
-    def salida_id(self, valor: str) -> None:
-        self._salida_id = validar_texto(valor, "salida_id")
+    def salida_id(self, valor: str | None) -> None:
+        self._salida_id = validar_texto_opcional(valor, "salida_id")
+
+    @property
+    def pieza_id(self) -> str | None:
+        """Pieza del banco que alimenta la tarjeta, si es de pieza."""
+        return self._pieza_id
+
+    @pieza_id.setter
+    def pieza_id(self, valor: str | None) -> None:
+        self._pieza_id = validar_texto_opcional(valor, "pieza_id")
 
     @property
     def nombre(self) -> str:
@@ -1018,7 +1064,7 @@ class Informe:
 
     @property
     def tipo(self) -> str:
-        """Tipo de elemento: informe, estadistica o r."""
+        """Tipo de elemento: informe, estadistica, r o pieza."""
         return self._tipo
 
     @tipo.setter
@@ -1032,25 +1078,29 @@ class Informe:
 
     @agrupar.setter
     def agrupar(self, valor: tuple[str, ...]) -> None:
-        minimo = 0 if self._tipo == "estadistica" else 1
+        minimo = 0 if self._tipo in ("estadistica", "pieza") else 1
         campos = validar_tupla(valor, "agrupar", tipo_elemento=str, minimo=minimo)
         limpios = tuple(validar_texto(campo, "campo de agrupación") for campo in campos)
         if len(set(limpios)) != len(limpios):
             raise ValueError("Los campos de agrupación no se pueden repetir.")
         if self._tipo == "estadistica" and limpios:
             raise ValueError("El resumen estadístico no agrupa: resume la columna entera.")
+        if self._tipo == "pieza" and limpios:
+            raise ValueError(
+                "Una tarjeta del banco no agrupa: la agrupación, si la hay, ya la hizo su pieza."
+            )
         if self._tipo == "r" and len(limpios) != 1:
             raise ValueError("El análisis con R agrupa por un solo campo.")
         self._agrupar = limpios
 
     @property
     def medida(self) -> str:
-        """Medida del informe, o «resumen»/«analisis_r» según el tipo."""
+        """Medida del informe, o «resumen»/«analisis_r»/«pieza» según el tipo."""
         return self._medida
 
     @medida.setter
     def medida(self, valor: str) -> None:
-        esperada = {"estadistica": "resumen", "r": "analisis_r"}.get(self._tipo)
+        esperada = {"estadistica": "resumen", "r": "analisis_r", "pieza": "pieza"}.get(self._tipo)
         if esperada is not None:
             if valor != esperada:
                 raise ValueError(f"La medida de un elemento «{self._tipo}» debe ser «{esperada}».")
@@ -1590,9 +1640,7 @@ class CableBanco:
 
     @puerto_origen.setter
     def puerto_origen(self, valor: str) -> None:
-        self._puerto_origen = validar_en_opciones(
-            valor, "puerto de origen", TIPOS_PUERTO_BANCO
-        )
+        self._puerto_origen = validar_en_opciones(valor, "puerto de origen", TIPOS_PUERTO_BANCO)
 
     @property
     def puerto_destino(self) -> str:
@@ -1601,9 +1649,7 @@ class CableBanco:
 
     @puerto_destino.setter
     def puerto_destino(self, valor: str) -> None:
-        self._puerto_destino = validar_en_opciones(
-            valor, "puerto de destino", TIPOS_PUERTO_BANCO
-        )
+        self._puerto_destino = validar_en_opciones(valor, "puerto de destino", TIPOS_PUERTO_BANCO)
 
     def __eq__(self, otro: object) -> bool:
         return isinstance(otro, CableBanco) and self._id == otro._id

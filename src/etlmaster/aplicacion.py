@@ -178,10 +178,12 @@ NOMBRES_TIPO_INFORME = {
     "informe": "Informe",
     "estadistica": "Resumen estadístico",
     "r": "Análisis con R",
+    "pieza": "Resultado del banco",
 }
 NOMBRES_MEDIDA_EXTRA = {
     "resumen": "Resumen estadístico",
     "analisis_r": "Mediana por grupo y valores atípicos",
+    "pieza": "Pieza de análisis",
 }
 
 
@@ -506,6 +508,9 @@ def _estado_datos(
         "parcial": "◐ Parcial: no se completó para todos los valores",
         "informe_roto": "✕ Informe roto",
         "error_calculo": "✕ No se ha calculado",
+        "sin_origen": "✕ Sin origen: la pieza ya no está en el banco",
+        "desactualizada": "⚠ Desactualizada: vuelve a ejecutar la pieza",
+        "sin_configurar": "○ Sin configurar",
     }
     return {
         "codigo": codigo,
@@ -2788,6 +2793,8 @@ class Servicio:
             )
         self.repo.guardar_salidas(copia.id, salidas_copia)
         for informe in self.repo.listar_informes(proyecto_id):
+            if informe.tipo == "pieza":
+                continue  # se duplica tras el banco, con su pieza remapeada
             if informe.salida_id not in mapa_salidas:
                 continue
             self.repo.guardar_informe(
@@ -2866,6 +2873,26 @@ class Servicio:
                     nombre=componente.nombre,
                     definicion=definicion,
                     creado_en=componente.creado_en,
+                )
+            )
+        # Tarjetas del banco: vinculadas a la pieza copiada; si la
+        # pieza ya no estaba, la tarjeta sigue marcada sin origen.
+        for informe in self.repo.listar_informes(proyecto_id):
+            if informe.tipo != "pieza":
+                continue
+            self.repo.guardar_informe(
+                Informe(
+                    id=_nuevo_id(),
+                    proyecto_id=copia.id,
+                    salida_id=None,
+                    nombre=informe.nombre,
+                    agrupar=(),
+                    medida="pieza",
+                    campo_medida=None,
+                    creado_en=informe.creado_en,
+                    tipo="pieza",
+                    parametros=dict(informe.parametros),
+                    pieza_id=mapa_piezas.get(informe.pieza_id or "", informe.pieza_id),
                 )
             )
         self.repo.registrar_actividad(
@@ -3150,9 +3177,18 @@ class Servicio:
             }
             for salida in salidas
         ]
+        # Banco de construcción (0.10.42): viaja declarativo, sin código
+        # libre y sin resultados. Las salidas referenciadas viajan por
+        # clave, como los informes. Las tarjetas enviadas desde el
+        # banco (0.10.43) viajan vinculadas a su pieza por clave; una
+        # tarjeta sin origen viaja con su nombre guardado y sin clave.
+        piezas_banco, cables_banco = self.repo.cargar_banco(proyecto_id)
+        componentes_banco = self.repo.listar_componentes_banco(proyecto_id)
+        clave_pieza = {pieza.id: f"p{indice + 1}" for indice, pieza in enumerate(piezas_banco)}
+        informes_proyecto = self.repo.listar_informes(proyecto_id)
         informes_archivo = [
             {
-                "salida_clave": clave_salida[informe.salida_id],
+                "salida_clave": clave_salida[informe.salida_id or ""],
                 "nombre": informe.nombre,
                 "agrupar": list(informe.agrupar),
                 "medida": informe.medida,
@@ -3160,17 +3196,22 @@ class Servicio:
                 "tipo": informe.tipo,
                 "parametros": _sin_secretos(dict(informe.parametros)),
             }
-            for informe in self.repo.listar_informes(proyecto_id)
-            if informe.salida_id in clave_salida
+            for informe in informes_proyecto
+            if informe.tipo != "pieza" and informe.salida_id in clave_salida
+        ] + [
+            {
+                "pieza_clave": clave_pieza.get(informe.pieza_id or ""),
+                "nombre": informe.nombre,
+                "agrupar": [],
+                "medida": "pieza",
+                "campo_medida": None,
+                "tipo": "pieza",
+                "parametros": _sin_secretos(dict(informe.parametros)),
+            }
+            for informe in informes_proyecto
+            if informe.tipo == "pieza"
         ]
-        # Banco de construcción (0.10.42): viaja declarativo, sin código
-        # libre y sin resultados. Las salidas referenciadas viajan por
-        # clave, como los informes.
-        piezas_banco, cables_banco = self.repo.cargar_banco(proyecto_id)
-        componentes_banco = self.repo.listar_componentes_banco(proyecto_id)
-        clave_pieza = {
-            pieza.id: f"p{indice + 1}" for indice, pieza in enumerate(piezas_banco)
-        }
+        hay_tarjetas_pieza = any(informe.tipo == "pieza" for informe in informes_proyecto)
 
         def parametros_a_archivo(tipo: str, parametros: dict, mapa_claves: dict) -> dict:
             salida = _sin_secretos(dict(parametros))
@@ -3182,9 +3223,7 @@ class Servicio:
                 salida["huecos"] = [
                     {
                         **hueco,
-                        "origen_clave": mapa_claves.get(
-                            str(hueco.get("origen_id") or "")
-                        ),
+                        "origen_clave": mapa_claves.get(str(hueco.get("origen_id") or "")),
                     }
                     if isinstance(hueco, dict)
                     else hueco
@@ -3201,9 +3240,7 @@ class Servicio:
                     "clave": clave_pieza[pieza.id],
                     "tipo": pieza.tipo,
                     "nombre": pieza.nombre,
-                    "parametros": parametros_a_archivo(
-                        pieza.tipo, pieza.parametros, clave_pieza
-                    ),
+                    "parametros": parametros_a_archivo(pieza.tipo, pieza.parametros, clave_pieza),
                     "x": pieza.x,
                     "y": pieza.y,
                 }
@@ -3254,11 +3291,15 @@ class Servicio:
         hay_banco = bool(piezas_banco or componentes_banco)
         datos = {
             "formato": "etlmaster-proyecto",
-            # Versión 3 solo si hay banco de construcción; versión 2 solo
-            # si hay cajas; si no, sigue la 1, que las versiones anteriores
-            # leen tal cual. Con banco o caja, una versión antigua falla
-            # en llano en vez de importar a medias en silencio.
-            "version": 3
+            # Versión 4 solo si hay tarjetas del banco en el dashboard;
+            # versión 3 solo si hay banco de construcción; versión 2
+            # solo si hay cajas; si no, sigue la 1, que las versiones
+            # anteriores leen tal cual. Con tarjeta, banco o caja, una
+            # versión antigua falla en llano en vez de importar a
+            # medias en silencio.
+            "version": 4
+            if hay_tarjetas_pieza
+            else 3
             if hay_banco
             else 2
             if any(nodo.tipo == "repetir" for nodo in nodos)
@@ -3465,7 +3506,7 @@ class Servicio:
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
             )
         version = datos.get("version")
-        if version not in (1, 2, 3):
+        if version not in (1, 2, 3, 4):
             raise ValueError(
                 "Ese archivo es de otra versión del formato de proyecto y "
                 "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
@@ -3775,10 +3816,34 @@ class Servicio:
             salidas.append(salida)
 
         informes: list[Informe] = []
+        # Tarjetas del banco (versión 4): se resuelven tras leer el
+        # banco, porque su fuente es una pieza, no una salida.
+        tarjetas_crudas: list[dict] = []
         for crudo in self._lista_de_archivo(datos, "informes", "los informes"):
             if not isinstance(crudo, dict):
                 raise ValueError(
                     "Ese archivo trae un informe que no se entiende. No se ha importado nada."
+                )
+            if str(crudo.get("tipo") or "informe") == "pieza":
+                if version < 4:
+                    raise ValueError(
+                        "Ese archivo trae una tarjeta del banco pero dice "
+                        "ser de una versión anterior del formato: no "
+                        "encaja y no se ha importado nada."
+                    )
+                if crudo.get("salida_clave") is not None:
+                    raise ValueError(
+                        "Ese archivo trae una tarjeta del banco que "
+                        "también apunta a una salida: cada tarjeta tiene "
+                        "exactamente una fuente. No se ha importado nada."
+                    )
+                tarjetas_crudas.append(crudo)
+                continue
+            if crudo.get("pieza_clave") is not None:
+                raise ValueError(
+                    "Ese archivo trae un informe que también apunta a "
+                    "una pieza del banco: cada tarjeta tiene exactamente "
+                    "una fuente. No se ha importado nada."
                 )
             salida_informe = por_clave_salida.get(str(crudo.get("salida_clave")))
             if salida_informe is None:
@@ -3827,6 +3892,7 @@ class Servicio:
         banco_piezas: list[PiezaBanco] = []
         banco_cables: list[CableBanco] = []
         banco_componentes: list[ComponenteBanco] = []
+        por_clave_pieza: dict[str, PiezaBanco] = {}
         banco_crudo = datos.get("banco")
         if banco_crudo is not None and version < 3:
             raise ValueError(
@@ -3882,9 +3948,7 @@ class Servicio:
                     parametros["huecos"] = nuevos_huecos
                 return parametros
 
-            piezas_crudas = self._lista_de_archivo(
-                banco_crudo, "piezas", "las piezas del banco"
-            )
+            piezas_crudas = self._lista_de_archivo(banco_crudo, "piezas", "las piezas del banco")
             por_clave_pieza: dict[str, PiezaBanco] = {}
             for cruda in piezas_crudas:
                 if not isinstance(cruda, dict):
@@ -3907,9 +3971,7 @@ class Servicio:
                     x=_coordenada(cruda.get("x")),
                     y=_coordenada(cruda.get("y")),
                 )
-            mapa_claves_pieza = {
-                clave: pieza.id for clave, pieza in por_clave_pieza.items()
-            }
+            mapa_claves_pieza = {clave: pieza.id for clave, pieza in por_clave_pieza.items()}
             for cruda in piezas_crudas:
                 pieza = por_clave_pieza[str(cruda.get("clave"))]
                 try:
@@ -3927,9 +3989,7 @@ class Servicio:
                         f"{error} No se ha importado nada."
                     ) from None
                 banco_piezas.append(pieza)
-            for cruda in self._lista_de_archivo(
-                banco_crudo, "cables", "los cables del banco"
-            ):
+            for cruda in self._lista_de_archivo(banco_crudo, "cables", "los cables del banco"):
                 if not isinstance(cruda, dict):
                     raise ValueError(
                         "Ese archivo trae un cable del banco que no se "
@@ -4027,6 +4087,57 @@ class Servicio:
                         creado_en=ahora,
                     )
                 )
+
+        # Tarjetas del banco ya con el banco leído: vinculadas a su
+        # pieza importada, o marcadas sin origen si viajaban sin ella.
+        piezas_con_tarjeta: set[str] = set()
+        for crudo in tarjetas_crudas:
+            parametros = crudo.get("parametros") or {}
+            if not isinstance(parametros, dict):
+                raise ValueError(
+                    "Ese archivo trae una tarjeta del banco con "
+                    "parámetros que no encajan. No se ha importado nada."
+                )
+            pieza_clave = crudo.get("pieza_clave")
+            if pieza_clave is None:
+                pieza_id = _nuevo_id()  # sin origen, con su nombre guardado
+            else:
+                pieza_destino = por_clave_pieza.get(str(pieza_clave))
+                if pieza_destino is None:
+                    raise ValueError(
+                        "Ese archivo trae una tarjeta del banco que "
+                        "apunta a una pieza que no viene en el archivo. "
+                        "No se ha importado nada."
+                    )
+                pieza_id = pieza_destino.id
+                if pieza_id in piezas_con_tarjeta:
+                    raise ValueError(
+                        "Ese archivo trae dos tarjetas para la misma "
+                        "pieza del banco: cada pieza tiene una tarjeta. "
+                        "No se ha importado nada."
+                    )
+                piezas_con_tarjeta.add(pieza_id)
+            try:
+                informes.append(
+                    Informe(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        salida_id=None,
+                        nombre=str(crudo.get("nombre") or ""),
+                        agrupar=(),
+                        medida="pieza",
+                        campo_medida=None,
+                        creado_en=ahora,
+                        tipo="pieza",
+                        parametros=_sin_secretos(parametros),
+                        pieza_id=pieza_id,
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae una tarjeta del banco que no "
+                    f"encaja: {error} No se ha importado nada."
+                ) from None
 
         fuentes_sin_datos = [fuente.nombre for fuente, cargas in fuentes if not cargas]
         avisos: list[str] = []
@@ -7036,7 +7147,7 @@ class Servicio:
             ValueError: si la salida del informe no existe o el flujo no se
                 puede ejecutar.
         """
-        salida = self._salida_o_error(proyecto_id, informe.salida_id)
+        salida = self._salida_o_error(proyecto_id, informe.salida_id or "")
         nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         guardado, vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         if guardado is None:
@@ -7202,7 +7313,7 @@ class Servicio:
         salida_por_id = {salida.id: salida for salida in salidas}
         resumen = []
         for informe in self.repo.listar_informes(proyecto_id):
-            salida = salida_por_id.get(informe.salida_id)
+            salida = salida_por_id.get(informe.salida_id or "")
             estado = vigencia.get(salida.nodo_id, {}) if salida is not None else {}
             resumen.append(
                 {
@@ -7211,12 +7322,258 @@ class Servicio:
                     "tipo": informe.tipo,
                     "tipo_nombre": NOMBRES_TIPO_INFORME[informe.tipo],
                     "salida_id": informe.salida_id,
-                    "salida_nombre": visibles.get(informe.salida_id, ""),
+                    "salida_nombre": visibles.get(informe.salida_id or "", ""),
+                    # Tarjeta del banco: su procedencia es la pieza.
+                    "pieza_id": informe.pieza_id,
+                    "pieza_nombre": (
+                        str(informe.parametros.get("pieza_nombre") or "")
+                        if informe.tipo == "pieza"
+                        else ""
+                    ),
                     "creado_en": informe.creado_en.isoformat(),
                     "actualizado_en": estado.get("ejecutado_en"),
                 }
             )
         return resumen
+
+    # Filas que enseña una tarjeta de tabla en el dashboard; la copia
+    # congelada lleva siempre la tabla entera.
+    _FILAS_TARJETA_DASHBOARD = 200
+
+    def _calculo_tarjeta_pieza(
+        self,
+        proyecto_id: str,
+        informe: Informe,
+        evaluacion: dict | None = None,
+    ) -> dict:
+        """Resultado vigente de una tarjeta enviada desde el banco.
+
+        La tarjeta sabe de qué pieza viene y enseña su resultado tal
+        cual se construyó, con procedencia y fecha. Al reejecutar con
+        datos nuevos se actualiza sola (las piezas vivas recalculan y
+        la cara manda su resultado guardado nuevo); si la pieza queda
+        desactualizada se enseña lo último guardado etiquetado como
+        antiguo con su fecha, nunca como actual, y si queda en error
+        o sin configurar la tarjeta lo dice sin cifras. Comparar
+        grupos sin R enseña sus medias descriptivas y supuestos con el
+        aviso de que no hay contraste. Sin R, el resto de tarjetas
+        funciona perfecto.
+
+        Args:
+            proyecto_id: id del proyecto.
+            informe: tarjeta de tipo ``pieza``.
+            evaluacion: evaluación del banco ya calculada, si la hay
+                (el dashboard evalúa una sola vez para todas).
+
+        Returns:
+            Dict con tabla entera, avisos, estado de datos con fecha,
+            gráfico/texto/cifra/supuestos según la pieza, procedencia
+            y si lo enseñado es antiguo o va sin contraste de R.
+        """
+        evaluacion = evaluacion or self._evaluar_banco(proyecto_id)
+        pieza = next(
+            (item for item in evaluacion["piezas"] if item.id == informe.pieza_id),
+            None,
+        )
+        nombre_guardado = str(informe.parametros.get("pieza_nombre") or informe.nombre)
+        tipo_guardado = str(informe.parametros.get("pieza_tipo") or "")
+        catalogo = banco_mod.pieza_catalogo(pieza.tipo if pieza else tipo_guardado) or {}
+        procedencia = {
+            "pieza_id": informe.pieza_id,
+            "pieza_nombre": pieza.nombre if pieza else nombre_guardado,
+            "pieza_tipo": pieza.tipo if pieza else tipo_guardado,
+            "pieza_titulo": catalogo.get("titulo", "Pieza del banco"),
+            "sin_origen": pieza is None,
+        }
+        base: dict[str, Any] = {
+            "tabla": Tabla((), []),
+            "avisos": [],
+            "total": None,
+            "filas_entrada": 0,
+            "grafico_banco": None,
+            "texto": None,
+            "cifra": None,
+            "supuestos": [],
+            "procedencia": procedencia,
+            "clase": str(catalogo.get("resultado_dashboard") or "tabla"),
+            "antiguo": False,
+            "sin_contraste_r": False,
+            "resumen": "",
+        }
+        if pieza is None:
+            aviso = (
+                f"La pieza «{nombre_guardado}» ya no está en el banco de "
+                "construcción, así que esta tarjeta queda sin origen y "
+                "sin cifras. Quítala del dashboard si ya no la quieres; "
+                "sus copias congeladas se conservan con su fecha."
+            )
+            return {
+                **base,
+                "avisos": [aviso],
+                "estado_datos": _estado_datos("sin_origen", motivo=aviso),
+            }
+        estado = evaluacion["estados"][pieza.id]
+        aptitud = banco_mod.aptitud_dashboard(
+            pieza, estado["codigo"], estado["resultado"], estado["motivo"]
+        )
+        fecha = estado.get("fecha_datos")
+        resultado: dict | None = None
+        avisos: list[str] = []
+        if estado["codigo"] == "al_dia":
+            resultado = estado["resultado"]
+            estado_datos = _estado_datos("actual", ejecutado_en=fecha)
+        elif aptitud["apto"] and aptitud["sin_contraste_r"]:
+            # Comparar sin R: descriptivos y supuestos actuales, sin
+            # ninguna cifra inferencial inventada.
+            resultado = estado["resultado"]
+            avisos.append(estado["motivo"])
+            estado_datos = _estado_datos(
+                "error",
+                ejecutado_en=fecha,
+                motivo=estado["motivo"],
+                etiqueta="⚠ Sin contraste: falta R",
+            )
+        elif estado["codigo"] == "desactualizada":
+            guardado = estado["guardado"]
+            if guardado is not None:
+                resultado = guardado.datos
+                base["antiguo"] = True
+                fecha_texto = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid")).strftime(
+                    "%d/%m/%Y a las %H:%M"
+                )
+                avisos.append(
+                    "La pieza está desactualizada: esto es su último "
+                    f"resultado guardado, del {fecha_texto}, y ya no es "
+                    "el actual. Vuelve al banco en Salida, ejecútala y "
+                    "la tarjeta se actualizará con la fecha nueva."
+                )
+            else:
+                avisos.append(
+                    "La pieza está desactualizada y todavía no tiene "
+                    "resultado guardado que enseñar: " + estado["motivo"]
+                )
+            estado_datos = _estado_datos(
+                "desactualizada", ejecutado_en=fecha, motivo=estado["motivo"]
+            )
+        elif estado["codigo"] == "sin_configurar":
+            avisos.append(
+                "La pieza está sin configurar, así que la tarjeta no "
+                "enseña cifras: " + estado["motivo"]
+            )
+            estado_datos = _estado_datos(
+                "sin_configurar", ejecutado_en=fecha, motivo=estado["motivo"]
+            )
+        else:  # error sin resultado enviable
+            avisos.append(
+                "La pieza tiene un error, así que la tarjeta no "
+                "enseña cifras viejas como actuales: " + estado["motivo"]
+            )
+            estado_datos = _estado_datos("error", ejecutado_en=fecha, motivo=estado["motivo"])
+        if resultado is None:
+            return {**base, "avisos": avisos, "estado_datos": estado_datos}
+        avisos.extend(resultado.get("avisos") or [])
+        tabla = banco_mod.tabla_de_resultado(resultado)
+        if base["clase"] == "texto":
+            texto = str(resultado.get("texto") or "")
+            # La copia congelada de un texto es su texto, en una tabla
+            # de una columna; en el dashboard se enseña como texto.
+            tabla = Tabla((Columna("texto", "texto"),), [{"texto": texto}] if texto else [])
+        return {
+            **base,
+            "tabla": tabla or Tabla((), []),
+            "avisos": avisos,
+            "filas_entrada": int(resultado.get("filas_entrada") or 0),
+            "grafico_banco": resultado.get("grafico"),
+            "texto": resultado.get("texto"),
+            "cifra": resultado.get("cifra"),
+            "supuestos": list(resultado.get("supuestos") or []),
+            "sin_contraste_r": bool(aptitud["sin_contraste_r"]),
+            "resumen": str(resultado.get("resumen") or ""),
+            "estado_datos": estado_datos,
+        }
+
+    def _detalle_tarjeta_pieza(
+        self,
+        proyecto_id: str,
+        informe: Informe,
+        evaluacion: dict | None = None,
+    ) -> dict:
+        """Detalle visible de una tarjeta del banco en el dashboard.
+
+        Misma forma que el detalle de un informe, más la procedencia
+        (pieza y construcción de la que viene), el gráfico/texto/cifra
+        de la pieza y si lo enseñado es antiguo o va sin contraste.
+        La tabla se enseña recortada con el conteo reconciliado; la
+        copia congelada lleva la tabla entera.
+        """
+        calculo = self._calculo_tarjeta_pieza(proyecto_id, informe, evaluacion)
+        tabla = calculo["tabla"]
+        procedencia = calculo["procedencia"]
+        avisos = list(calculo["avisos"])
+        total_filas = len(tabla.filas)
+        filas_visibles = list(tabla.filas[: self._FILAS_TARJETA_DASHBOARD])
+        if total_filas > len(filas_visibles):
+            avisos.append(
+                f"Se enseñan las primeras {len(filas_visibles)} de "
+                f"{total_filas} filas; la copia congelada lleva la "
+                "tabla entera."
+            )
+        estado_datos = calculo["estado_datos"]
+        return {
+            "estado_datos": estado_datos,
+            "roto": estado_datos["codigo"] in ("sin_origen", "sin_configurar")
+            or (estado_datos["codigo"] == "error" and not calculo["sin_contraste_r"]),
+            "ejecutado_en": estado_datos.get("ejecutado_en"),
+            "id": informe.id,
+            "nombre": informe.nombre,
+            "tipo": informe.tipo,
+            "tipo_nombre": NOMBRES_TIPO_INFORME[informe.tipo],
+            "salida_id": None,
+            "salida_nombre": "",
+            "pieza_id": informe.pieza_id,
+            "pieza_nombre": procedencia["pieza_nombre"],
+            "pieza_tipo": procedencia["pieza_tipo"],
+            "pieza_titulo": procedencia["pieza_titulo"],
+            "procedencia": procedencia,
+            "procedencia_texto": (
+                f"Viene de la pieza «{procedencia['pieza_nombre']}» "
+                f"({procedencia['pieza_titulo']}) del banco de "
+                "construcción en Salida."
+            ),
+            "clase_dashboard": calculo["clase"],
+            "antiguo": calculo["antiguo"],
+            "sin_contraste_r": calculo["sin_contraste_r"],
+            "resumen": calculo["resumen"],
+            "texto": calculo["texto"],
+            "cifra": calculo["cifra"],
+            "supuestos": calculo["supuestos"],
+            "grafico_banco": calculo["grafico_banco"],
+            "agrupar": [],
+            "medida": informe.medida,
+            "medida_nombre": NOMBRES_MEDIDA_EXTRA[informe.medida],
+            "campo_medida": None,
+            "campo_base": None,
+            "tabla": {
+                "columnas": _columnas_a_dicts(tabla.columnas),
+                "filas": filas_visibles,
+            },
+            "total_filas_tabla": total_filas,
+            "grafico": None,
+            "total": None,
+            "filas_entrada": calculo["filas_entrada"],
+            "filas_error": 0,
+            "avisos": avisos,
+            "aviso": " ".join(avisos) if avisos else None,
+            "copias": [
+                {
+                    "id": copia.id,
+                    "fecha": copia.fecha.isoformat(),
+                    "destino": copia.destino,
+                    "formato": copia.formato,
+                }
+                for copia in self.repo.listar_copias(informe.id)
+            ],
+        }
 
     def _detalle_informe(
         self, proyecto_id: str, informe: Informe, resultados: dict | None = None
@@ -7232,6 +7589,9 @@ class Servicio:
             medida es numérica, total si contar/sumar, avisos y copias
             congeladas con fecha y destino.
         """
+        if informe.tipo == "pieza":
+            evaluacion = resultados.get("evaluacion_banco") if resultados else None
+            return self._detalle_tarjeta_pieza(proyecto_id, informe, evaluacion)
         salida = self.repo.obtener_salida(informe.salida_id)
         try:
             calculo = self._calculo_informe(proyecto_id, informe, resultados)
@@ -7407,6 +7767,11 @@ class Servicio:
         nombre_limpio = (nombre or "").strip()
         if not nombre_limpio:
             raise ValueError("Pon un nombre al informe para poder añadirlo.")
+        if tipo == "pieza":
+            raise ValueError(
+                "Una tarjeta del banco no se crea desde aquí: construye "
+                "la pieza en Salida y pulsa «Enviar a dashboard»."
+            )
         if tipo not in TIPOS_INFORME:
             raise ValueError("El tipo de elemento debe ser «informe», «estadistica» o «r».")
         esquema = {columna.nombre: columna.tipo for columna in salida.esquema}
@@ -7669,6 +8034,32 @@ class Servicio:
                 definición no encaja con el esquema.
         """
         anterior = self._informe_o_error(proyecto_id, informe_id)
+        if anterior.tipo == "pieza":
+            # La tarjeta del banco solo cambia de título desde aquí;
+            # su contenido manda la pieza, que se edita en Salida.
+            nombre_limpio = " ".join(str(nombre or "").split())[:200]
+            if not nombre_limpio:
+                raise ValueError("Pon un título a la tarjeta para poder guardarla.")
+            tarjeta = Informe(
+                id=anterior.id,
+                proyecto_id=proyecto_id,
+                salida_id=None,
+                nombre=nombre_limpio,
+                agrupar=(),
+                medida="pieza",
+                campo_medida=None,
+                creado_en=anterior.creado_en,
+                tipo="pieza",
+                parametros=dict(anterior.parametros),
+                pieza_id=anterior.pieza_id,
+            )
+            self.repo.guardar_informe(tarjeta)
+            self.repo.registrar_actividad(
+                proyecto_id,
+                f"Tarjeta del banco renombrada a «{nombre_limpio}».",
+                self._ahora(),
+            )
+            return self._detalle_tarjeta_pieza(proyecto_id, tarjeta)
         (
             _salida,
             nombre_limpio,
@@ -7717,9 +8108,111 @@ class Servicio:
         """
         informe = self._informe_o_error(proyecto_id, informe_id)
         self.repo.borrar_informe(informe_id)
-        self.repo.registrar_actividad(
-            proyecto_id, f"Informe «{informe.nombre}» eliminado.", self._ahora()
+        # Quitar la tarjeta no borra la pieza: sigue en el banco y se
+        # puede volver a enviar cuando se quiera.
+        texto = (
+            f"Tarjeta «{informe.nombre}» quitada del dashboard; la "
+            "pieza sigue en el banco de construcción."
+            if informe.tipo == "pieza"
+            else f"Informe «{informe.nombre}» eliminado."
         )
+        self.repo.registrar_actividad(proyecto_id, texto, self._ahora())
+
+    def _exportar_copia_tarjeta_pieza(
+        self,
+        proyecto_id: str,
+        informe: Informe,
+        formato: str,
+        confirmar_antiguo: bool,
+    ) -> tuple[bytes, str, str]:
+        """Copia congelada de una tarjeta del banco, con procedencia.
+
+        Congela la tabla entera de la pieza tal cual está ahora (en un
+        gráfico, su tabla exacta; en un texto, su texto), con la
+        pieza de la que viene y la fecha de los datos en el PDF. Si la
+        pieza está desactualizada solo se congela lo antiguo
+        confirmándolo sabiendo su fecha; sin origen, sin configurar o
+        en error no hay copia que congelar. Comparar sin R congela sus
+        descriptivos con el aviso de que no hay contraste.
+        """
+        calculo = self._calculo_tarjeta_pieza(proyecto_id, informe)
+        codigo = calculo["estado_datos"]["codigo"]
+        if codigo == "desactualizada" and not confirmar_antiguo:
+            raise ValueError(
+                "La tarjeta se calcula sobre un resultado anterior con "
+                "cambios sin ejecutar: vuelve al banco en Salida, "
+                "ejecuta la pieza para congelar lo nuevo, o confirma "
+                "que quieres congelar el resultado anterior con su fecha."
+            )
+        if codigo not in ("actual", "desactualizada") and not calculo["sin_contraste_r"]:
+            raise ValueError(
+                calculo["avisos"][0]
+                if calculo["avisos"]
+                else "Esta tarjeta no tiene cifras que congelar ahora mismo."
+            )
+        tabla = calculo["tabla"]
+        ahora = self._ahora()
+        procedencia = calculo["procedencia"]
+        copia = CopiaInforme(
+            id=_nuevo_id(),
+            informe_id=informe.id,
+            fecha=ahora,
+            destino=f"archivo {formato.upper()}",
+            formato=formato,
+            proyecto_id=proyecto_id,
+            informe_nombre=informe.nombre,
+        )
+        try:
+            if formato == "pdf":
+                ejecutado_en = calculo["estado_datos"].get("ejecutado_en")
+                fecha_datos = (
+                    datetime.fromisoformat(ejecutado_en)
+                    .astimezone(ZoneInfo("Europe/Madrid"))
+                    .strftime("%d/%m/%Y a las %H:%M")
+                    if ejecutado_en
+                    else "sin fecha de ejecución"
+                )
+                origen = [
+                    f"Origen de estas cifras: pieza «{procedencia['pieza_nombre']}» "
+                    f"({procedencia['pieza_titulo']}) del banco de "
+                    f"construcción en Salida, datos del {fecha_datos}.",
+                    "Fecha de esta copia congelada: "
+                    + ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y a las %H:%M")
+                    + ". La tarjeta en la aplicación sigue siendo dinámica.",
+                ]
+                if calculo["antiguo"]:
+                    origen.append(
+                        "Aviso: al congelar, la pieza estaba "
+                        "desactualizada; estas cifras son de su último "
+                        "resultado guardado, con su fecha arriba."
+                    )
+                if calculo["sin_contraste_r"]:
+                    origen.append(
+                        "Aviso: sin R no hay contraste; se congelan las "
+                        "medias descriptivas y los supuestos comprobados, "
+                        "sin intervalo ni valores p."
+                    )
+                origen.extend(calculo["supuestos"])
+                contenido = escribir_pdf(
+                    tabla, titulo=informe.nombre, origen=tuple(origen), total=None
+                )
+            else:
+                contenido = _ESCRITORES[formato](tabla)
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError(
+                "No se ha podido generar el archivo de la copia: algún "
+                "valor de la tarjeta es demasiado grande para ese formato. "
+                "Prueba con CSV o revisa los datos."
+            ) from None
+        self.repo.guardar_copia(copia, [dict(fila) for fila in tabla.filas])
+        self.repo.registrar_actividad(
+            proyecto_id,
+            f"Copia de la tarjeta «{informe.nombre}» exportada como {copia.destino}.",
+            ahora,
+        )
+        return (contenido, _nombre_descarga(informe.nombre, formato), _MIMES[formato])
 
     def exportar_copia_informe(
         self,
@@ -7758,6 +8251,10 @@ class Servicio:
             raise ValueError(
                 f"La copia del informe se puede exportar como PDF o como {_FORMATOS_SALIDA}."
             )
+        if informe.tipo == "pieza":
+            return self._exportar_copia_tarjeta_pieza(
+                proyecto_id, informe, formato, confirmar_antiguo
+            )
         calculo = self._calculo_informe(proyecto_id, informe)
         if calculo["estado_datos"]["codigo"] != "actual" and not confirmar_antiguo:
             raise ValueError(
@@ -7768,7 +8265,7 @@ class Servicio:
             )
         tabla = calculo["tabla"]
         ahora = self._ahora()
-        salida = self._salida_o_error(proyecto_id, informe.salida_id)
+        salida = self._salida_o_error(proyecto_id, informe.salida_id or "")
         nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         guardado, _vigencia = self._guardado_y_vigencia(proyecto_id, salida.nodo_id)
         diferencia = (
@@ -7899,9 +8396,24 @@ class Servicio:
             raise ValueError("La clave debe ser una lista de columnas del informe.")
         clave = [columna for columna in clave_cruda if columna]
         # En base de datos solo entra lo al día, igual que en Salida.
-        salida_informe = self._salida_o_error(proyecto_id, informe.salida_id)
-        self._exigir_salida_al_dia(proyecto_id, salida_informe)
-        tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
+        if informe.tipo == "pieza":
+            calculo_pieza = self._calculo_tarjeta_pieza(proyecto_id, informe)
+            if (
+                calculo_pieza["estado_datos"]["codigo"] != "actual"
+                and not (calculo_pieza["sin_contraste_r"])
+            ):
+                raise ValueError(
+                    calculo_pieza["avisos"][0]
+                    if calculo_pieza["avisos"]
+                    else "Esta tarjeta no está al día: vuelve al banco en "
+                    "Salida y ejecuta la pieza antes de congelarla en "
+                    "una base de datos."
+                )
+            tabla = calculo_pieza["tabla"]
+        else:
+            salida_informe = self._salida_o_error(proyecto_id, informe.salida_id or "")
+            self._exigir_salida_al_dia(proyecto_id, salida_informe)
+            tabla = self._calculo_informe(proyecto_id, informe)["tabla"]
         nombres = tabla.nombres()
         if modo == "actualizar":
             if not clave:
@@ -7972,8 +8484,9 @@ class Servicio:
     # -- Banco de construcción de resultados (0.10.42) -------------------
     # Lienzo de piezas justo debajo de las salidas en la etapa Salida
     # (propuesta A aprobada por Angel): el banco construye paso a paso y
-    # la sección Informes presenta; enviar al dashboard es la siguiente
-    # entrega. Grafo propio con puertos tipados, cálculo en servidor,
+    # la sección Informes presenta lo que la persona envía con «Enviar
+    # a dashboard» (0.10.43), una tarjeta vinculada por pieza. Grafo
+    # propio con puertos tipados, cálculo en servidor,
     # resultado vivo en las piezas baratas y ejecución por pasos en la
     # cara (comparar grupos con R). Sin salidas, estado vacío en llano:
     # la app arranca vacía y aquí no se precarga nada.
@@ -8014,12 +8527,13 @@ class Servicio:
             "tabla_salida": tabla,
             "nombre_salida": nombre_visible,
             "salida_desactualizada": vigencia["codigo"] in ("cambios_sin_ejecutar", "error"),
+            # Fecha de la ejecución que produjo la tabla: la tarjeta
+            # del dashboard la enseña y se actualiza al reejecutar.
+            "fecha_salida": guardado.creado_en if guardado is not None else None,
         }
         return contexto, huella_origen
 
-    def _evaluar_banco(
-        self, proyecto_id: str, ejecutar_ids: set[str] | None = None
-    ) -> dict:
+    def _evaluar_banco(self, proyecto_id: str, ejecutar_ids: set[str] | None = None) -> dict:
         """Evalúa el banco entero: estados, huellas y resultados vigentes.
 
         Las piezas baratas se calculan en vivo en orden topológico; la
@@ -8045,17 +8559,22 @@ class Servicio:
             contexto: dict[str, Any] = {"motor_r": self.motor_r}
             huella_origen = ""
             if pieza.tipo == "elegir_tabla":
-                contexto, huella_origen = self._contexto_elegir_banco(
-                    proyecto_id, pieza, salidas
-                )
+                contexto, huella_origen = self._contexto_elegir_banco(proyecto_id, pieza, salidas)
             huella = banco_mod.huella_pieza(pieza, huellas_entrada, huella_origen)
             guardado = guardados.get(pieza_id)
             faltante = banco_mod.configuracion_faltante(pieza, cables)
             if pieza.tipo == "elegir_tabla" and contexto.get("salida_inexistente"):
                 faltante = (
-                    "La salida que elegiste ya no está en el proyecto. "
-                    "Elige otra de tus salidas."
+                    "La salida que elegiste ya no está en el proyecto. Elige otra de tus salidas."
                 )
+            # Fecha de los datos que enseña la pieza: la ejecución de
+            # la salida de origen, heredada por las piezas vivas; la
+            # cara manda la de su propia ejecución guardada.
+            fechas_entrada = [
+                estados[cable.origen_id].get("fecha_datos")
+                for cable in entradas_cables
+                if estados[cable.origen_id].get("fecha_datos") is not None
+            ]
             estado: dict[str, Any] = {
                 "pieza": pieza,
                 "huella": huella,
@@ -8063,6 +8582,8 @@ class Servicio:
                 "resultado": None,
                 "codigo": "sin_configurar",
                 "motivo": faltante or "",
+                "fecha_datos": contexto.get("fecha_salida")
+                or (max(fechas_entrada) if fechas_entrada else None),
             }
             if faltante:
                 estados[pieza_id] = estado
@@ -8118,6 +8639,7 @@ class Servicio:
                         datos["error"] = str(error)
                         estado["resultado"] = datos
                     if not vivo:
+                        estado["fecha_datos"] = self._ahora()
                         a_guardar.append(
                             ResultadoPiezaBanco(
                                 id=_nuevo_id(),
@@ -8127,7 +8649,7 @@ class Servicio:
                                 estado="error",
                                 datos=estado["resultado"]
                                 or {"error": str(error), "avisos": [], "supuestos": []},
-                                creado_en=self._ahora(),
+                                creado_en=estado["fecha_datos"],
                             )
                         )
                 except ValueError as error:
@@ -8138,6 +8660,7 @@ class Servicio:
                     estado["motivo"] = ""
                     estado["resultado"] = resultado
                     if not vivo:
+                        estado["fecha_datos"] = self._ahora()
                         a_guardar.append(
                             ResultadoPiezaBanco(
                                 id=_nuevo_id(),
@@ -8146,15 +8669,20 @@ class Servicio:
                                 huella=huella,
                                 estado="al_dia",
                                 datos=resultado,
-                                creado_en=self._ahora(),
+                                creado_en=estado["fecha_datos"],
                             )
                         )
             elif guardado is not None and guardado.huella == huella:
                 estado["codigo"] = guardado.estado
                 estado["resultado"] = guardado.datos
                 estado["motivo"] = str(guardado.datos.get("error") or "")
+                estado["fecha_datos"] = guardado.creado_en
             else:
                 estado["codigo"] = "desactualizada"
+                if guardado is not None:
+                    # Fecha del resultado anterior guardado: se enseña
+                    # etiquetado como antiguo, nunca como actual.
+                    estado["fecha_datos"] = guardado.creado_en
                 estado["motivo"] = (
                     "Cambió su entrada o su configuración desde la última "
                     "ejecución. Pulsa «Ejecutar hasta aquí» para recalcularla; "
@@ -8176,7 +8704,49 @@ class Servicio:
             "salidas": salidas,
         }
 
-    def _pieza_banco_a_dict(self, evaluacion: dict, pieza: PiezaBanco) -> dict:
+    def _tarjetas_pieza(self, proyecto_id: str) -> dict[str, Informe]:
+        """Tarjetas del dashboard vinculadas a piezas, por pieza.
+
+        Una tarjeta por pieza: reenviar actualiza la suya, nunca crea
+        otra. Las tarjetas cuya pieza ya no está siguen existiendo
+        marcadas sin origen; aquí solo interesan las vinculadas a
+        piezas presentes cuando se cruza con el banco.
+        """
+        return {
+            informe.pieza_id: informe
+            for informe in self.repo.listar_informes(proyecto_id)
+            if informe.tipo == "pieza" and informe.pieza_id
+        }
+
+    @staticmethod
+    def _dashboard_pieza_dict(
+        evaluacion: dict, pieza: PiezaBanco, tarjetas: dict[str, Informe]
+    ) -> dict:
+        """Aptitud para el dashboard y tarjeta vinculada de una pieza.
+
+        El criterio es ``banco_mod.aptitud_dashboard``: el botón de la
+        interfaz, el servidor al enviar y los tests usan el mismo.
+        """
+        estado = evaluacion["estados"][pieza.id]
+        aptitud = banco_mod.aptitud_dashboard(
+            pieza, estado["codigo"], estado["resultado"], estado["motivo"]
+        )
+        tarjeta = tarjetas.get(pieza.id)
+        return {
+            **aptitud,
+            "en_dashboard": (
+                {"informe_id": tarjeta.id, "nombre": tarjeta.nombre}
+                if tarjeta is not None
+                else None
+            ),
+        }
+
+    def _pieza_banco_a_dict(
+        self,
+        evaluacion: dict,
+        pieza: PiezaBanco,
+        tarjetas: dict[str, Informe] | None = None,
+    ) -> dict:
         """Pieza del banco tal cual la pinta la interfaz, con su estado."""
         estado = evaluacion["estados"][pieza.id]
         resultado = estado["resultado"] or {}
@@ -8202,12 +8772,8 @@ class Servicio:
                         if len(vistos) >= 100:
                             break
                     valores_grupo = vistos
-            if cable.puerto_destino == "cifra" and isinstance(
-                origen_resultado.get("cifra"), dict
-            ):
-                origen = next(
-                    item for item in evaluacion["piezas"] if item.id == cable.origen_id
-                )
+            if cable.puerto_destino == "cifra" and isinstance(origen_resultado.get("cifra"), dict):
+                origen = next(item for item in evaluacion["piezas"] if item.id == cable.origen_id)
                 campos_cifra.append(
                     {
                         "origen_id": cable.origen_id,
@@ -8243,6 +8809,7 @@ class Servicio:
             "columnas_entrada": columnas_entrada,
             "valores_grupo": valores_grupo,
             "campos_cifra": campos_cifra,
+            "dashboard": self._dashboard_pieza_dict(evaluacion, pieza, tarjetas or {}),
         }
 
     def obtener_banco(self, proyecto_id: str) -> dict:
@@ -8266,6 +8833,7 @@ class Servicio:
         evaluacion = self._evaluar_banco(proyecto_id)
         salidas = self.listar_salidas(proyecto_id)
         componentes = self.repo.listar_componentes_banco(proyecto_id)
+        tarjetas = self._tarjetas_pieza(proyecto_id)
         return {
             "catalogo": [dict(pieza) for pieza in banco_mod.CATALOGO_PIEZAS],
             "salidas": [
@@ -8279,7 +8847,7 @@ class Servicio:
                 for salida in salidas
             ],
             "piezas": [
-                self._pieza_banco_a_dict(evaluacion, pieza)
+                self._pieza_banco_a_dict(evaluacion, pieza, tarjetas)
                 for pieza in evaluacion["piezas"]
             ],
             "cables": [
@@ -8375,13 +8943,28 @@ class Servicio:
                     f"Un cable del banco no encaja: {error} No se ha guardado nada."
                 ) from None
         banco_mod.validar_grafo(piezas_dominio, cables_dominio)
+        # Borrar una pieza con tarjeta en el dashboard no es silencioso:
+        # la tarjeta queda marcada sin origen y se avisa en llano.
+        piezas_antes, _cables_antes = self.repo.cargar_banco(proyecto_id)
+        ids_nuevos = {pieza.id for pieza in piezas_dominio}
+        tarjetas = self._tarjetas_pieza(proyecto_id)
+        avisos = [
+            f"Has quitado la pieza «{pieza.nombre}»: su tarjeta "
+            f"«{tarjetas[pieza.id].nombre}» queda en el dashboard "
+            "marcada sin origen, sin cifras. Quítala desde Informes si "
+            "ya no la quieres; sus copias congeladas se conservan."
+            for pieza in piezas_antes
+            if pieza.id not in ids_nuevos and pieza.id in tarjetas
+        ]
         self.repo.guardar_banco(proyecto_id, piezas_dominio, cables_dominio)
-        return self.obtener_banco(proyecto_id)
+        for aviso in avisos:
+            self.repo.registrar_actividad(proyecto_id, aviso, self._ahora())
+        banco = self.obtener_banco(proyecto_id)
+        banco["avisos"] = avisos
+        return banco
 
     @_con_cerrojo
-    def ejecutar_banco(
-        self, proyecto_id: str, hasta_pieza_id: str | None = None
-    ) -> dict:
+    def ejecutar_banco(self, proyecto_id: str, hasta_pieza_id: str | None = None) -> dict:
         """Ejecuta el banco entero o hasta una pieza, con sus ancestros.
 
         Las piezas baratas ya van en vivo; ejecutar es lo que calcula la
@@ -8416,8 +8999,7 @@ class Servicio:
                 "mensaje": evaluacion["estados"][pieza.id]["motivo"],
             }
             for pieza in piezas
-            if pieza.id in alcance
-            and evaluacion["estados"][pieza.id]["codigo"] == "error"
+            if pieza.id in alcance and evaluacion["estados"][pieza.id]["codigo"] == "error"
         ]
         banco = self.obtener_banco(proyecto_id)
         banco["ejecucion"] = {
@@ -8425,8 +9007,7 @@ class Servicio:
             "ejecutadas": [
                 pieza_id
                 for pieza_id in evaluacion["orden"]
-                if pieza_id in alcance
-                and evaluacion["estados"][pieza_id]["codigo"] == "al_dia"
+                if pieza_id in alcance and evaluacion["estados"][pieza_id]["codigo"] == "al_dia"
             ],
             "errores": errores,
             "mensaje": (
@@ -8477,9 +9058,7 @@ class Servicio:
         puerto = None
         titulo = ""
         if cable_id:
-            cable = next(
-                (item for item in evaluacion["cables"] if item.id == cable_id), None
-            )
+            cable = next((item for item in evaluacion["cables"] if item.id == cable_id), None)
             if cable is None:
                 raise ValueError("Ese cable no existe en el banco de este proyecto.")
             pieza_id = cable.origen_id
@@ -8540,6 +9119,9 @@ class Servicio:
             "filas_salida": resultado.get("filas_salida"),
             "filas_usadas": resultado.get("filas_usadas"),
             "ausentes": resultado.get("ausentes"),
+            "dashboard": self._dashboard_pieza_dict(
+                evaluacion, pieza, self._tarjetas_pieza(proyecto_id)
+            ),
         }
 
     def codigo_r_banco(self, proyecto_id: str, pieza_id: str) -> dict:
@@ -8684,9 +9266,7 @@ class Servicio:
         desplazamiento_x = max((pieza.x for pieza in piezas), default=0.0) + 260.0
         salidas_ids = {salida.id for salida in self.repo.listar_salidas(proyecto_id)}
         datos_piezas = [
-            dato
-            for dato in componente.definicion.get("piezas") or []
-            if isinstance(dato, dict)
+            dato for dato in componente.definicion.get("piezas") or [] if isinstance(dato, dict)
         ]
         mapa = {str(dato.get("clave") or ""): _nuevo_id() for dato in datos_piezas}
         nuevas: list[PiezaBanco] = []
@@ -8760,6 +9340,96 @@ class Servicio:
         self.repo.borrar_componente_banco(componente_id)
         return self.obtener_banco(proyecto_id)
 
+    @_con_cerrojo
+    def enviar_pieza_dashboard(
+        self, proyecto_id: str, pieza_id: str, nombre: str | None = None
+    ) -> dict:
+        """Envía el resultado de una pieza al dashboard (Informes).
+
+        Nada llega al dashboard solo: solo lo que la persona envía con
+        este botón. Una tarjeta por pieza: reenviar la misma pieza
+        actualiza su tarjeta (y su título si se escribe uno nuevo), no
+        crea otra. Sin redirección automática: se devuelve el aviso en
+        llano y la interfaz ofrece «Ir a Informes» como botón opcional.
+
+        Args:
+            proyecto_id: id del proyecto.
+            pieza_id: pieza cuyo resultado se envía.
+            nombre: título de la tarjeta; vacío conserva el de la
+                tarjeta si ya existe o usa el nombre de la pieza.
+
+        Returns:
+            Dict {mensaje, creada, informe_id, pieza_id, tarjeta} con
+            el detalle ya calculado de la tarjeta vinculada.
+
+        Raises:
+            ValueError: si el proyecto o la pieza no existen, o el
+                resultado no es apto para el dashboard, con el motivo
+                en llano (sin configurar, desactualizada, error, vacío).
+        """
+        self._proyecto_o_error(proyecto_id)
+        evaluacion = self._evaluar_banco(proyecto_id)
+        pieza = next((item for item in evaluacion["piezas"] if item.id == pieza_id), None)
+        if pieza is None:
+            raise ValueError("Esa pieza no existe en el banco de este proyecto.")
+        estado = evaluacion["estados"][pieza.id]
+        aptitud = banco_mod.aptitud_dashboard(
+            pieza, estado["codigo"], estado["resultado"], estado["motivo"]
+        )
+        if not aptitud["apto"]:
+            raise ValueError(aptitud["motivo"])
+        nombre_limpio = " ".join(str(nombre or "").split())[:200]
+        parametros = {"pieza_nombre": pieza.nombre, "pieza_tipo": pieza.tipo}
+        existente = self._tarjetas_pieza(proyecto_id).get(pieza.id)
+        if existente is not None:
+            tarjeta = Informe(
+                id=existente.id,
+                proyecto_id=proyecto_id,
+                salida_id=None,
+                nombre=nombre_limpio or existente.nombre,
+                agrupar=(),
+                medida="pieza",
+                campo_medida=None,
+                creado_en=existente.creado_en,
+                tipo="pieza",
+                parametros=parametros,
+                pieza_id=pieza.id,
+            )
+            creada = False
+            mensaje = (
+                f"Tarjeta actualizada en el dashboard: «{tarjeta.nombre}» "
+                f"sigue vinculada a la pieza «{pieza.nombre}». Te quedas "
+                "en Salida; ve a Informes cuando quieras."
+            )
+        else:
+            tarjeta = Informe(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                salida_id=None,
+                nombre=nombre_limpio or pieza.nombre,
+                agrupar=(),
+                medida="pieza",
+                campo_medida=None,
+                creado_en=self._ahora(),
+                tipo="pieza",
+                parametros=parametros,
+                pieza_id=pieza.id,
+            )
+            creada = True
+            mensaje = (
+                f"Enviado al dashboard: «{tarjeta.nombre}» ya está en "
+                f"Informes, vinculado a la pieza «{pieza.nombre}». Te "
+                "quedas en Salida; ve a Informes cuando quieras."
+            )
+        self.repo.guardar_informe(tarjeta)
+        self.repo.registrar_actividad(proyecto_id, mensaje, self._ahora())
+        return {
+            "mensaje": mensaje,
+            "creada": creada,
+            "informe_id": tarjeta.id,
+            "pieza_id": pieza.id,
+            "tarjeta": self._detalle_tarjeta_pieza(proyecto_id, tarjeta, evaluacion),
+        }
 
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: elementos por defecto e informes dinámicos.
@@ -8850,11 +9520,23 @@ class Servicio:
                 "detalle": detalle_actividad,
             },
         ]
+        informes = self.repo.listar_informes(proyecto_id)
+        # Una sola evaluación del banco para todas las tarjetas de
+        # pieza; sin tarjetas, el dashboard ni toca el banco.
+        evaluacion_banco = (
+            self._evaluar_banco(proyecto_id)
+            if any(informe.tipo == "pieza" for informe in informes)
+            else None
+        )
         return {
             "elementos": elementos,
             "informes": [
-                self._detalle_informe(proyecto_id, informe)
-                for informe in self.repo.listar_informes(proyecto_id)
+                self._detalle_informe(
+                    proyecto_id,
+                    informe,
+                    {"evaluacion_banco": evaluacion_banco},
+                )
+                for informe in informes
             ],
             "ejecucion": self.estado_ejecucion(proyecto_id),
             "salidas": [

@@ -15,6 +15,17 @@ solo se ejecuta cuando la persona pulsa ejecutar, con Rscript externo
 y plantilla cerrada de R base, sin paquetes nuevos. Sin R, esa pieza
 avisa en llano con sus supuestos ya comprobados y el resto del banco
 funciona igual.
+
+Enviar al dashboard (0.10.43): solo lo que la persona envía llega a
+Informes, una tarjeta por pieza. El criterio de aptitud vive en
+``aptitud_dashboard`` y es el mismo para el botón, el servidor y los
+tests: resultado presentable y al día (gráfico con puntos, texto con
+cifras, tabla resumen o tabla elegida/filtrada con filas, comparación
+con resultado). La única excepción es «Comparar grupos» sin R o con
+fallo de R: sus medias descriptivas y supuestos ya comprobados sí
+pueden ir al dashboard, marcadas sin contraste; un freno de supuestos
+(grupo pequeño, grupos constantes o sin elegir) no es un resultado y
+no se envía.
 """
 
 import hashlib
@@ -40,6 +51,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "entradas": [],
         "salidas": [{"puerto": "tabla", "tipo": "tabla"}],
         "vivo": True,
+        "resultado_dashboard": "tabla",
     },
     {
         "id": "filtrar",
@@ -48,6 +60,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [{"puerto": "tabla", "tipo": "tabla"}],
         "vivo": True,
+        "resultado_dashboard": "tabla",
     },
     {
         "id": "agrupar_resumir",
@@ -59,6 +72,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
             {"puerto": "cifra", "tipo": "cifra"},
         ],
         "vivo": True,
+        "resultado_dashboard": "tabla",
     },
     {
         "id": "comparar_grupos",
@@ -70,6 +84,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
             {"puerto": "cifra", "tipo": "cifra"},
         ],
         "vivo": False,
+        "resultado_dashboard": "comparacion",
     },
     {
         "id": "grafico",
@@ -78,6 +93,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [{"puerto": "grafico", "tipo": "grafico"}],
         "vivo": True,
+        "resultado_dashboard": "grafico",
     },
     {
         "id": "texto_huecos",
@@ -86,6 +102,7 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "entradas": [{"puerto": "cifra", "tipo": "cifra", "multiple": True}],
         "salidas": [{"puerto": "texto", "tipo": "texto"}],
         "vivo": True,
+        "resultado_dashboard": "texto",
     },
 )
 
@@ -331,6 +348,115 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
         if not texto("columna_y"):
             return "Elige la columna numérica del eje vertical."
     return None
+
+
+def aptitud_dashboard(
+    pieza: PiezaBanco,
+    codigo_estado: str,
+    resultado: dict | None,
+    motivo: str = "",
+) -> dict[str, Any]:
+    """Si el resultado de una pieza puede enviarse al dashboard, y por qué.
+
+    Criterio (0.10.43), el mismo para el botón, el servidor y los tests:
+
+    - Apto: pieza al día con resultado presentable. Gráfico con al
+      menos un punto; texto con huecos ya rellenos; agrupar y resumir
+      con al menos un grupo; comparar grupos con contraste calculado;
+      elegir tabla o filtrar con una tabla al día con filas (la tabla
+      tal cual también es un resultado que la persona construyó).
+    - Excepción: comparar grupos en error solo por falta de R o fallo
+      de R (``sin_contraste_r``) es apto con sus medias descriptivas y
+      supuestos, marcado sin contraste. Un freno de supuestos (grupo
+      con menos de 2 filas, grupos constantes o sin elegir) no es un
+      resultado y no se envía.
+    - No apto: sin configurar, desactualizada sin ejecutar, en error,
+      gráfico sin puntos, tabla sin filas o texto vacío. El motivo va
+      en llano para enseñarlo junto al botón deshabilitado.
+
+    Args:
+        pieza: pieza cuyo resultado se valora.
+        codigo_estado: estado vigente (sin_configurar, al_dia,
+            desactualizada o error).
+        resultado: resultado vigente de la pieza, si lo hay; en
+            comparar sin R, el parcial descriptivo ya comprobado.
+        motivo: motivo del estado, en llano, si lo hay.
+
+    Returns:
+        Dict ``{apto, clase, motivo, sin_contraste_r}``: clase es cómo
+        se presenta la tarjeta (grafico, texto, tabla o comparacion).
+    """
+    clase = str(_POR_ID[pieza.tipo].get("resultado_dashboard") or "tabla")
+    resultado = resultado or {}
+
+    def no_apto(texto: str) -> dict[str, Any]:
+        return {
+            "apto": False,
+            "clase": clase,
+            "motivo": texto,
+            "sin_contraste_r": False,
+        }
+
+    def apto(sin_contraste_r: bool = False) -> dict[str, Any]:
+        return {
+            "apto": True,
+            "clase": clase,
+            "motivo": "",
+            "sin_contraste_r": sin_contraste_r,
+        }
+
+    if pieza.tipo == "comparar_grupos":
+        cifra = resultado.get("cifra") if isinstance(resultado.get("cifra"), dict) else {}
+        tabla = resultado.get("tabla") if isinstance(resultado.get("tabla"), dict) else {}
+        con_resultado = cifra.get("diferencia") is not None and bool(tabla.get("filas"))
+        if codigo_estado == "al_dia" and con_resultado:
+            return apto()
+        if codigo_estado == "error" and con_resultado and resultado.get("sin_contraste_r"):
+            return apto(sin_contraste_r=True)
+    if codigo_estado == "sin_configurar":
+        return no_apto(
+            "Todavía no se puede enviar al dashboard: "
+            + (motivo or "termina de configurar esta pieza.")
+        )
+    if codigo_estado == "desactualizada":
+        return no_apto(
+            "Todavía no se puede enviar al dashboard: la pieza está "
+            "desactualizada. Ejecútala («Ejecutar hasta aquí») y envía "
+            "el resultado nuevo, no uno viejo."
+        )
+    if codigo_estado == "error":
+        return no_apto(
+            "Todavía no se puede enviar al dashboard: la pieza tiene un "
+            "error. " + (motivo or "Revisa el aviso de esta pieza.")
+        )
+    # Al día: falta que el resultado sea presentable, no un vacío.
+    if pieza.tipo == "grafico":
+        grafico = resultado.get("grafico") if isinstance(resultado.get("grafico"), dict) else {}
+        if not grafico.get("puntos"):
+            return no_apto(
+                "Este gráfico no tiene puntos que dibujar, así que no "
+                "aporta nada en el dashboard. Revisa las columnas o la "
+                "tabla que le llega."
+            )
+        return apto()
+    if pieza.tipo == "texto_huecos":
+        if not str(resultado.get("texto") or "").strip():
+            return no_apto(
+                "Este texto está vacío: escribe el texto y sus huecos antes de enviarlo."
+            )
+        return apto()
+    tabla = resultado.get("tabla") if isinstance(resultado.get("tabla"), dict) else {}
+    if not tabla.get("filas"):
+        if pieza.tipo == "agrupar_resumir":
+            return no_apto(
+                "Este resumen no tiene ningún grupo con datos, así que "
+                "no aporta nada en el dashboard. Revisa la tabla que le llega."
+            )
+        return no_apto(
+            "Esta tabla no tiene filas, así que no aporta nada en el "
+            "dashboard. Revisa la salida o el filtro antes de enviarla."
+        )
+    return apto()
 
 
 def huella_pieza(
@@ -733,7 +859,9 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
         Columna("filas", "entero"),
     )
 
-    def parcial(avisos: list[str], cifra: dict | None = None) -> dict:
+    def parcial(
+        avisos: list[str], cifra: dict | None = None, sin_contraste_r: bool = False
+    ) -> dict:
         filas = []
         for etiqueta in (grupo_a, grupo_b):
             if etiqueta in por_grupo:
@@ -756,6 +884,10 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
         resultado["filas_salida"] = len(filas)
         resultado["filas_usadas"] = usadas
         resultado["ausentes"] = ausentes
+        # Solo el fallo de R (ausente o roto) deja un resultado
+        # descriptivo enviable al dashboard, marcado sin contraste.
+        # Un freno de supuestos no lleva esta marca: no es un resultado.
+        resultado["sin_contraste_r"] = sin_contraste_r
         return resultado
 
     if not grupo_a or not grupo_b or grupo_a == grupo_b:
@@ -841,7 +973,7 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
             "contrastar. Se enseñan las medias y los supuestos ya "
             "comprobados; el resto del banco y el dashboard funcionan "
             "perfectos sin R. Puedes instalar R desde Herramientas, con tu permiso.",
-            datos=parcial(avisos, cifra_base),
+            datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
         contraste = comparar_r(tabla, columna_grupo.nombre, columna_valor.nombre, grupo_a, grupo_b)
@@ -852,7 +984,9 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
                 " Se enseñan las medias y los supuestos ya comprobados; "
                 "el resto del banco sigue igual."
             )
-        raise ErrorPiezaBanco(mensaje, datos=parcial(avisos, cifra_base)) from None
+        raise ErrorPiezaBanco(
+            mensaje, datos=parcial(avisos, cifra_base, sin_contraste_r=True)
+        ) from None
     cifra = dict(cifra_base)
     for clave in (
         "intervalo_min",

@@ -298,9 +298,24 @@ section.etapa.visible{display:block}
   background:var(--chip-fondo);color:var(--titulo);font-size:1.05rem}
 .banco-codigo{background:var(--consola);color:var(--consola-texto);border-radius:var(--radio-control);
   padding:.8rem;overflow:auto;max-height:340px;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.banco-grafico{margin:.6rem 0;padding:.7rem;background:var(--grafico-fondo);
+.banco-grafico{margin:.6rem 0;padding:.7rem;max-width:560px;background:var(--grafico-fondo);
   border:1px solid var(--linea);border-radius:var(--radio)}
 .banco-grafico svg{width:100%;height:auto;display:block}
+/* Enviar a dashboard (0.10.43): botón en la pieza apta y en el panel
+   con título editable; si no es apta, deshabilitado con el motivo. */
+.banco-en-dashboard{display:inline-block;margin-left:.35rem;border-radius:999px;
+  padding:.08rem .55rem;font-size:.8rem;font-weight:700;
+  background:var(--chip-fondo);color:var(--chip-texto)}
+.banco-enviar-pieza{display:block;margin-top:.45rem;width:100%}
+.banco-enviar-zona{border-top:1px solid var(--linea);margin-top:.8rem;padding-top:.6rem}
+.banco-enviar-zona .campo input{width:100%}
+.distintivo.estado-desactualizada,.distintivo.estado-sin_configurar{
+  background:var(--aviso-fondo);color:var(--aviso-texto)}
+.distintivo.estado-sin_origen{background:var(--error-fondo);color:var(--error);
+  border:1px solid var(--error)}
+.tarjeta-titulo-pieza{display:flex;gap:.5rem;flex-wrap:wrap;align-items:end;margin:.4rem 0}
+.tarjeta-titulo-pieza .campo{margin:0;flex:0 1 420px}
+.tarjeta-titulo-pieza input{width:100%}
 @media (max-width:1180px){.banco-zona{grid-template-columns:170px minmax(0,1fr)}
   .banco-panel{grid-column:1/-1}}
 @media (max-width:680px){.banco-zona{grid-template-columns:minmax(0,1fr)}
@@ -1525,7 +1540,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como componente propio («mi análisis mensual») para reutilizarlo. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos» se ejecuta cuando tú pulsas, con sus supuestos comprobados y frenos en llano. Cada pieza enseña su código R. Guarda el trozo como componente propio («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, comparar grupos avisa en llano y el resto funciona perfecto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas.</p>
       <div class="mensaje" id="mensaje-banco" role="status"></div>
@@ -1573,6 +1588,19 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           <div id="banco-inspeccion">
             <p class="suave">Clic en cualquier pieza o cable y ves sus datos
               intermedios. Si algo no cuadra, aviso en llano aquí, no al final.</p>
+          </div>
+          <div class="banco-enviar-zona" id="banco-enviar-zona" hidden>
+            <h4>Enviar al dashboard</h4>
+            <p class="suave" id="banco-enviar-estado"></p>
+            <div class="campo">
+              <label for="banco-enviar-titulo">Título de la tarjeta en Informes</label>
+              <input type="text" id="banco-enviar-titulo" maxlength="200">
+            </div>
+            <div class="fila-botones">
+              <button type="button" class="boton" id="banco-enviar-dashboard"
+                aria-describedby="banco-enviar-motivo">Enviar a dashboard</button>
+            </div>
+            <p class="suave" id="banco-enviar-motivo"></p>
           </div>
           <div id="banco-config"></div>
           <div class="fila-botones">
@@ -10276,6 +10304,8 @@ estado.bancoCableSeleccionado = null;
 estado.bancoConectandoDesde = null;
 estado.bancoZoom = 1;
 estado.bancoInspeccion = null;
+estado.bancoPiezaPendiente = null;  // vuelta desde una tarjeta de Informes
+estado.bancoEnviarPiezaId = null;
 let bancoGuardadoTemporizador = null;
 
 const bancoPieza = (id) => ((estado.banco && estado.banco.piezas) || [])
@@ -10289,6 +10319,19 @@ async function cargarBanco() {
   try {
     estado.banco = await api(bancoUrl());
     pintarBanco();
+    /* Vuelta pedida desde una tarjeta de Informes: se selecciona su
+       pieza en el banco. Nunca es una redirección automática. */
+    if (estado.bancoPiezaPendiente && bancoPieza(estado.bancoPiezaPendiente)) {
+      const pendiente = estado.bancoPiezaPendiente;
+      estado.bancoPiezaPendiente = null;
+      seleccionarPiezaBanco(pendiente);
+      $("seccion-banco").scrollIntoView({ behavior: "smooth", block: "start" });
+      const elemento = $("banco-piezas").querySelector(
+        '[data-banco-pieza="' + CSS.escape(String(pendiente)) + '"]');
+      if (elemento) elemento.focus();
+      return;
+    }
+    estado.bancoPiezaPendiente = null;
     if (estado.bancoSeleccionada && bancoPieza(estado.bancoSeleccionada)) {
       await inspeccionarBanco({ pieza_id: estado.bancoSeleccionada });
     }
@@ -10404,6 +10447,13 @@ function pintarPiezasBanco() {
       '<span class="detalle">' + escapar(pieza.resumen || "") + "</span>" +
       '<span class="banco-estado estado-' + escapar(pieza.estado.codigo) + '">' +
       escapar(pieza.estado.etiqueta) + "</span>" +
+      (pieza.dashboard && pieza.dashboard.en_dashboard
+        ? '<span class="banco-en-dashboard">En el dashboard</span>' : "") +
+      (pieza.dashboard && pieza.dashboard.apto
+        ? '<button type="button" class="boton secundario banco-enviar-pieza" ' +
+          'data-banco-enviar="' + escapar(pieza.id) + '" aria-label="Enviar a ' +
+          'dashboard el resultado de «' + escapar(pieza.nombre) + '»">' +
+          "Enviar a dashboard</button>" : "") +
       ((bancoCatalogo(pieza.tipo).salidas || []).length
         ? '<button type="button" class="banco-puerto' +
           (estado.bancoConectandoDesde === pieza.id ? " conectando" : "") +
@@ -10444,8 +10494,20 @@ function pintarPiezasBanco() {
         programarGuardadoBanco();
       }
     });
-    elemento.addEventListener("pointerdown", (evento) =>
-      empezarArrastrePiezaBanco(evento, elemento, piezaId));
+    elemento.addEventListener("pointerdown", (evento) => {
+      if (evento.target.closest("[data-banco-enviar]")) return;
+      empezarArrastrePiezaBanco(evento, elemento, piezaId);
+    });
+  });
+  zona.querySelectorAll("[data-banco-enviar]").forEach((boton) => {
+    boton.addEventListener("click", (evento) => {
+      evento.stopPropagation();
+      const pieza = bancoPieza(boton.dataset.bancoEnviar);
+      const titulo = pieza && pieza.dashboard && pieza.dashboard.en_dashboard
+        ? pieza.dashboard.en_dashboard.nombre : (pieza ? pieza.nombre : "");
+      enviarPiezaBanco(boton.dataset.bancoEnviar, titulo);
+    });
+    boton.addEventListener("pointerdown", (evento) => evento.stopPropagation());
   });
   zona.querySelectorAll("[data-banco-puerto]").forEach((boton) => {
     boton.addEventListener("click", (evento) => {
@@ -10464,6 +10526,7 @@ function pintarPiezasBanco() {
   });
   pintarCablesBanco();
   const haySeleccion = Boolean(estado.bancoSeleccionada && bancoPieza(estado.bancoSeleccionada));
+  pintarEnviarBanco();
   $("banco-ejecutar-hasta").hidden = !haySeleccion;
   $("banco-ver-codigo-r").hidden = !haySeleccion;
   $("banco-quitar-pieza").hidden = !haySeleccion;
@@ -10544,7 +10607,11 @@ async function guardarBanco(mensajeExito) {
       cables: estado.banco.cables || [],
     });
     pintarBanco();
-    if (mensajeExito) mensaje("mensaje-banco", mensajeExito, "exito");
+    const avisos = estado.banco.avisos || [];
+    if (avisos.length) {
+      mensaje("mensaje-banco", avisos.join(" "), "aviso-msg");
+      cargarResumenInformesSalida();
+    } else if (mensajeExito) mensaje("mensaje-banco", mensajeExito, "exito");
     return true;
   } catch (error) {
     mensaje("mensaje-banco", error.message, "fallo");
@@ -10916,6 +10983,56 @@ function pintarConfigBanco() {
     else mensaje("mensaje-banco", "Elige primero la pieza de la que sale el cable.", "aviso-msg");
   });
 }
+/* Enviar a dashboard (0.10.43): solo llega a Informes lo que la
+   persona envía, una tarjeta por pieza; reenviar actualiza su
+   tarjeta. Sin redirección automática: aviso en llano con botón
+   opcional «Ir a Informes». Si la pieza no es apta, el botón del
+   panel queda deshabilitado con el motivo al lado. */
+function pintarEnviarBanco() {
+  const zona = $("banco-enviar-zona");
+  const pieza = estado.bancoSeleccionada ? bancoPieza(estado.bancoSeleccionada) : null;
+  if (!pieza || !pieza.dashboard) { zona.hidden = true; return; }
+  zona.hidden = false;
+  const panel = pieza.dashboard;
+  const boton = $("banco-enviar-dashboard");
+  boton.disabled = !panel.apto;
+  boton.title = panel.apto
+    ? "Lleva este resultado a Informes como tarjeta vinculada a esta pieza"
+    : panel.motivo;
+  $("banco-enviar-motivo").textContent = panel.apto
+    ? (panel.sin_contraste_r
+      ? "Sin R se enviarán las medias descriptivas y los supuestos, " +
+        "marcados sin contraste: sin intervalo ni valores p."
+      : "")
+    : panel.motivo;
+  $("banco-enviar-estado").textContent = panel.en_dashboard
+    ? "Ya está en el dashboard como «" + panel.en_dashboard.nombre +
+      "». Reenviar actualiza esa tarjeta, no crea otra."
+    : "Todavía no está en el dashboard: nada llega a Informes hasta que lo envías.";
+  if (estado.bancoEnviarPiezaId !== pieza.id) {
+    estado.bancoEnviarPiezaId = pieza.id;
+    $("banco-enviar-titulo").value = panel.en_dashboard
+      ? panel.en_dashboard.nombre : pieza.nombre;
+  }
+}
+async function enviarPiezaBanco(piezaId, titulo) {
+  try {
+    const respuesta = await apiJson(
+      bancoUrl() + "/piezas/" + encodeURIComponent(piezaId) + "/enviar-dashboard",
+      "POST", { nombre: titulo || null });
+    estado.bancoEnviarPiezaId = null;  // el título guardado manda al repintar
+    await cargarBanco();
+    cargarResumenInformesSalida();
+    mensajeConAccion("mensaje-banco", respuesta.mensaje, "exito",
+      "Ir a Informes", () => mostrarEtapa("informes"));
+    anunciar(respuesta.mensaje);
+  } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
+}
+$("banco-enviar-dashboard").addEventListener("click", () => {
+  if (!estado.bancoSeleccionada) return;
+  enviarPiezaBanco(estado.bancoSeleccionada,
+    $("banco-enviar-titulo").value.trim());
+});
 async function ejecutarBanco(hastaPiezaId) {
   try {
     estado.banco = await apiJson(bancoUrl() + "/ejecutar", "POST",
@@ -10950,6 +11067,13 @@ $("banco-guardar-componente").addEventListener("click", async () => {
 $("banco-quitar-pieza").addEventListener("click", async () => {
   if (!estado.bancoSeleccionada) return;
   const piezaId = estado.bancoSeleccionada;
+  const pieza = bancoPieza(piezaId);
+  if (pieza && pieza.dashboard && pieza.dashboard.en_dashboard &&
+      !confirm("Esta pieza tiene la tarjeta «" +
+        pieza.dashboard.en_dashboard.nombre + "» en el dashboard. " +
+        "Si quitas la pieza, la tarjeta quedará marcada sin origen, " +
+        "sin cifras, hasta que la quites desde Informes. " +
+        "¿Quitar la pieza del banco?")) return;
   estado.banco.piezas = (estado.banco.piezas || []).filter((pieza) => pieza.id !== piezaId);
   estado.banco.cables = (estado.banco.cables || [])
     .filter((cable) => cable.origen_id !== piezaId && cable.destino_id !== piezaId);
@@ -11062,10 +11186,15 @@ function pintarResumenInformesSalida(informes) {
     '<li><span class="nombre-informe">' + escapar(informe.nombre) + "</span>" +
     (informe.tipo && informe.tipo !== "informe"
       ? '<span class="suave">' + escapar(informe.tipo_nombre || "") + "</span>" : "") +
-    '<span class="suave">de «' + escapar(informe.salida_nombre || "") + "»</span>" +
-    '<span class="suave">' + (informe.actualizado_en
-      ? "datos actualizados el " + escapar(fechaLegible(informe.actualizado_en))
-      : "sin ejecutar todavía") + "</span></li>").join("") + "</ul>";
+    (informe.tipo === "pieza"
+      ? '<span class="suave">de la pieza «' +
+        escapar(informe.pieza_nombre || "") +
+        "» del banco de construcción</span>"
+      : '<span class="suave">de «' + escapar(informe.salida_nombre || "") + "»</span>" +
+        '<span class="suave">' + (informe.actualizado_en
+          ? "datos actualizados el " + escapar(fechaLegible(informe.actualizado_en))
+          : "sin ejecutar todavía") + "</span>") +
+    "</li>").join("") + "</ul>";
 }
 $("ir-a-informes-desde-salida").addEventListener("click", () =>
   mostrarEtapa("informes"));
@@ -11644,12 +11773,15 @@ function pintarDashboard() {
     const cuandoEjecucion = informe.ejecutado_en
       ? " · cifras de la ejecución del " + escapar(fechaLegible(informe.ejecutado_en))
       : "";
-    const resumen = (informe.tipo === "estadistica"
+    const esPieza = informe.tipo === "pieza";
+    const resumen = esPieza
+      ? escapar(informe.procedencia_texto || "") + " · dinámico" + cuandoEjecucion
+      : ((informe.tipo === "estadistica"
       ? "De la salida «" + escapar(informe.salida_nombre || "") + "», " +
         escapar(medida) + " · dinámico"
       : "De la salida «" + escapar(informe.salida_nombre || "") +
         "», agrupado por " + (informe.agrupar || []).map((c) => "«" + escapar(c) + "»")
-          .join(", ") + " · " + escapar(medida) + " · dinámico") + cuandoEjecucion;
+          .join(", ") + " · " + escapar(medida) + " · dinámico") + cuandoEjecucion);
     const formatos = [FORMATO_PDF].concat(FORMATOS_DESCARGA).map((formato) =>
       '<button type="button" class="boton secundario" data-exportar-copia="' +
       escapar(informe.id) + '" data-formato="' + formato.id +
@@ -11657,6 +11789,31 @@ function pintarDashboard() {
       escapar(nombreFormatoConExtension(formato)) + '"' +
       (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") + '>' +
       etiquetaFormato(formato) + "</button>").join("");
+    const contenidoPieza = esPieza
+      ? (informe.texto
+          ? '<div class="banco-texto-resultado">' + escapar(informe.texto) + "</div>" : "") +
+        (informe.grafico_banco ? graficoBancoHtml(informe.grafico_banco) : "") +
+        (informe.cifra && Object.keys(informe.cifra).length
+          ? '<dl class="banco-cifras">' + Object.entries(informe.cifra)
+              .filter(([, valor]) => valor !== null && valor !== undefined)
+              .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) +
+                "</dt><dd>" + escapar(numeroBanco(valor)) + "</dd>").join("") + "</dl>"
+          : "") +
+        ((informe.supuestos || []).length
+          ? "<h4>Supuestos comprobados y frenos</h4><ul>" +
+            informe.supuestos.map((supuesto) =>
+              "<li>" + escapar(supuesto) + "</li>").join("") + "</ul>"
+          : "")
+      : "";
+    const tituloPieza = esPieza
+      ? '<div class="tarjeta-titulo-pieza"><div class="campo">' +
+        '<label for="titulo-tarjeta-' + escapar(informe.id) +
+        '">Título de la tarjeta</label>' +
+        '<input type="text" id="titulo-tarjeta-' + escapar(informe.id) +
+        '" maxlength="200" value="' + escapar(informe.nombre) + '"></div>' +
+        '<button type="button" class="boton secundario" data-titulo-tarjeta="' +
+        escapar(informe.id) + '">Guardar título</button></div>'
+      : "";
     return '<div class="tarjeta"><div class="informe-cabecera"><div><h3>' +
       escapar(informe.nombre) + ' <span class="etiqueta">añadido por ti</span>' +
       (informe.tipo && informe.tipo !== "informe"
@@ -11671,21 +11828,29 @@ function pintarDashboard() {
             ? " · " + escapar(fechaLegible(informe.estado_datos.ejecutado_en))
             : "") + "</span></p>" : "") + "</div>" +
       '<div class="fila-botones" style="margin-top:0">' +
-      '<button type="button" class="boton secundario" data-editar-informe="' +
-      escapar(informe.id) + '" aria-label="Editar el informe «' +
-      escapar(informe.nombre) + '»">Editar informe</button>' +
-      (informe.roto
+      (esPieza
+        ? (informe.procedencia && informe.procedencia.sin_origen ? "" :
+            '<button type="button" class="boton secundario" data-ver-pieza-banco="' +
+            escapar(informe.pieza_id || "") + '">Ver la pieza en el banco</button>')
+        : '<button type="button" class="boton secundario" data-editar-informe="' +
+          escapar(informe.id) + '" aria-label="Editar el informe «' +
+          escapar(informe.nombre) + '»">Editar informe</button>') +
+      (informe.roto && !esPieza
         ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
           escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
       '<button type="button" class="boton peligro" data-eliminar-informe="' +
       escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
-      '" aria-label="Eliminar el informe «' + escapar(informe.nombre) +
-      '»">Eliminar informe</button></div></div>' + avisos +
-      graficoInformeHtml(informe) +
-      '<div class="tabla-envoltura" tabindex="0" role="region" ' +
-      'aria-label="Tabla del informe «' + escapar(informe.nombre) + '»">' +
-      tablaInformeHtml(informe, columnas, tabla.filas) +
-      "</div>" +
+      '" data-es-pieza="' + (esPieza ? "1" : "") +
+      '" aria-label="' + (esPieza ? "Quitar del dashboard la tarjeta «" :
+        "Eliminar el informe «") + escapar(informe.nombre) +
+      '»">' + (esPieza ? "Quitar del dashboard" : "Eliminar informe") +
+      "</button></div></div>" + tituloPieza + avisos + contenidoPieza +
+      (esPieza ? "" : graficoInformeHtml(informe)) +
+      (esPieza && informe.clase_dashboard === "texto" ? "" :
+        '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+        'aria-label="Tabla del informe «' + escapar(informe.nombre) + '»">' +
+        tablaInformeHtml(informe, columnas, tabla.filas) +
+        "</div>") +
       '<div class="fila-botones"><span><strong>Exportar copia congelada:</strong></span>' +
       formatos +
       '<button type="button" class="boton secundario" data-copia-bd="' +
@@ -11700,14 +11865,42 @@ function pintarDashboard() {
       exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
   zona.querySelectorAll("[data-editar-informe]").forEach((boton) =>
     boton.addEventListener("click", () => editarInforme(boton.dataset.editarInforme)));
+  zona.querySelectorAll("[data-ver-pieza-banco]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      /* Vuelta pedida por la persona: Salida con su pieza seleccionada. */
+      estado.bancoPiezaPendiente = boton.dataset.verPiezaBanco;
+      mostrarEtapa("salida");
+    }));
+  zona.querySelectorAll("[data-titulo-tarjeta]").forEach((boton) =>
+    boton.addEventListener("click", async () => {
+      const informeId = boton.dataset.tituloTarjeta;
+      const entrada = $("titulo-tarjeta-" + informeId);
+      const titulo = entrada ? entrada.value.trim() : "";
+      if (!titulo) {
+        mensaje("mensaje-informes", "Pon un título a la tarjeta para poder guardarla.", "fallo");
+        return;
+      }
+      try {
+        await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/informes/" + encodeURIComponent(informeId), "PUT",
+          { nombre: titulo, tipo: "pieza", medida: "pieza" });
+        await cargarInformes();
+        mensaje("mensaje-informes",
+          "Título guardado: la tarjeta sigue vinculada a su pieza.", "exito");
+      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    }));
   zona.querySelectorAll("[data-ir-trabajo-informe]").forEach((boton) =>
     boton.addEventListener("click", () => mostrarEtapa("trabajo")));
   zona.querySelectorAll("[data-copia-bd]").forEach((boton) =>
     boton.addEventListener("click", () => abrirCopiaBd(boton.dataset.copiaBd)));
   zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>
     boton.addEventListener("click", async () => {
-      if (!confirm("¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
-        "»? El registro de sus copias congeladas se conserva en el dashboard.")) return;
+      if (!confirm(boton.dataset.esPieza
+        ? "¿Quitar la tarjeta «" + boton.dataset.nombre + "» del dashboard? " +
+          "La pieza sigue en el banco de construcción y podrás volver a " +
+          "enviarla. El registro de sus copias congeladas se conserva."
+        : "¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
+          "»? El registro de sus copias congeladas se conserva en el dashboard.")) return;
       try {
         await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),
@@ -11719,7 +11912,9 @@ function pintarDashboard() {
           cerrarCopiaBd();
         }
         await cargarInformes();
-        mensaje("mensaje-informes", "Informe eliminado correctamente.", "exito");
+        mensaje("mensaje-informes", boton.dataset.esPieza
+          ? "Tarjeta quitada del dashboard; la pieza sigue en el banco."
+          : "Informe eliminado correctamente.", "exito");
       } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
     }));
 }
