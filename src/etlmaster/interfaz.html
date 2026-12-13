@@ -2812,6 +2812,22 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             imagen con el extra o usar la copia local).</p>
         </details>
       </div>
+      <div class="tarjeta">
+        <h2>Probar en el móvil (red local)</h2>
+        <p>Por defecto ETLMaster solo responde en este equipo. Si quieres
+          probarlo en tu móvil, puedes activar el acceso desde tu red
+          local: solo tu wifi de casa, nunca internet, y solo quien
+          tenga el código de sesión que se genera en cada arranque.
+          Instalar R o Parquet y conectar Google siguen siendo solo
+          desde este equipo.</p>
+        <p id="estado-red-local" role="status">Comprobando…</p>
+        <p class="suave">Para activarlo: pon
+          <span class="mono">ETLMASTER_RED_LOCAL=1</span> en el archivo
+          <span class="mono">.env</span> junto a la aplicación, cierra
+          ETLMaster y vuelve a abrirlo con iniciar.bat. Aquí aparecerá
+          la dirección completa para abrir en el móvil. Para apagarlo,
+          quita esa línea y reinicia.</p>
+      </div>
       <div class="tarjeta ayuda-ajustes">
         <h2>Ayuda</h2>
         <details>
@@ -4017,7 +4033,7 @@ function mostrarEtapa(etapa) {
   if (etapa === "salida") cargarSalida();
   if (etapa === "informes") cargarInformes();
   if (etapa === "programar") cargarProgramar().catch(() => {});
-  if (etapa === "herramientas") { cargarEstadoR(); cargarEstadoParquet(); }
+  if (etapa === "herramientas") { cargarEstadoR(); cargarEstadoParquet(); cargarRedLocal(); }
 }
 /* Ofrece ir a otra etapa sin imponerla (regla de Angel: sin
    redirecciones entre pestañas salvo caso muy específico). */
@@ -16778,6 +16794,27 @@ async function cargarEstadoR() {
       boton.disabled = false;
       if (teniaFoco) boton.focus({ preventScroll: true });
     }
+  }
+}
+
+async function cargarRedLocal() {
+  const caja = $("estado-red-local");
+  if (!caja) return;
+  try {
+    const estado = await api("/api/red-local", { timeout_ms: 10000 });
+    if (estado.activada && estado.urls && estado.urls.length) {
+      caja.className = "estado-espera";
+      caja.textContent = "✓ Acceso desde la red local activado. En el móvil, " +
+        "conectado a tu wifi, abre: " + estado.urls.join("  ·  ") +
+        " (código de sesión: " + estado.codigo + "). Quien tenga el " +
+        "código y esté en tu wifi puede usar la app; apágalo quitando " +
+        "ETLMASTER_RED_LOCAL del .env y reiniciando.";
+    } else {
+      caja.className = "";
+      caja.textContent = "Apagado: solo este equipo puede abrir ETLMaster.";
+    }
+  } catch (error) {
+    caja.textContent = "No se ha podido comprobar el acceso desde la red local: " + error.message;
   }
 }
 $("comprobar-r").addEventListener("click", cargarEstadoR);

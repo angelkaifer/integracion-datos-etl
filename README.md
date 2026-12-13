@@ -134,7 +134,12 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.68)
+## Estado (0.10.69)
+
+Testeo 6, punto 18 (0.10.69): acceso desde la red local para
+probar en el móvil, opt-in con ETLMASTER_RED_LOCAL=1, apagado por
+defecto, solo wifi de casa con código de sesión y nunca internet.
+Captura 374.
 
 Testeo 6, puntos 12 y 13 (0.10.68): Access incluido en
 `iniciar.bat` sin pedir ayuda (sqlalchemy-access solo en Windows)

@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.69] - 2026-12-13
+
+### Añadido
+
+- **Probar en el móvil por la red local (testeo 6, punto 18)**: la
+  guardia local impedía la prueba en el móvil. Ahora hay opt-in
+  explícito y seguro, apagado por defecto: con
+  `ETLMASTER_RED_LOCAL=1` en el `.env` el servidor escucha también
+  en la red de casa y exige el código de sesión generado en cada
+  arranque (URL completa en consola y en la tarjeta «Probar en el
+  móvil (red local)» de Ajustes; cookie HttpOnly tras abrirla).
+  Solo IP privada de casa: una IP pública se rechaza siempre, nunca
+  internet. Instalar R o Parquet y conectar Google siguen siendo
+  solo desde el propio equipo, aunque el móvil tenga el código.
+
 ## [0.10.68] - 2026-12-13
 
 ### Corregido

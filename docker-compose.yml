@@ -56,6 +56,11 @@ services:
       ETLMASTER_MAX_SUBIDA_MB: "${ETLMASTER_MAX_SUBIDA_MB:-100}"
       ETLMASTER_HOSTS_PERMITIDOS: "${ETLMASTER_HOSTS_PERMITIDOS:-}"
       ETLMASTER_RETENCION_CARGAS: "${ETLMASTER_RETENCION_CARGAS:-0}"
+      # Red local para el móvil: en Docker el puerto se publica solo
+      # en 127.0.0.1, así que no aplica; fijas a vacío a propósito.
+      # Para probarla, la copia de iniciar.bat con ETLMASTER_RED_LOCAL=1.
+      ETLMASTER_RED_LOCAL: ""
+      ETLMASTER_CODIGO_RED_LOCAL: ""
     volumes:
       - datos:/datos
     restart: unless-stopped

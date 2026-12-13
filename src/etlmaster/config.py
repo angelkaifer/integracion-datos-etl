@@ -63,6 +63,12 @@ class Config(BaseSettings):
     datos_dir: str = ""
     max_subida_mb: int = Field(default=100, ge=1)
     hosts_permitidos: str = ""
+    # Acceso desde la red local (probar en el móvil): apagado por
+    # defecto. Con ETLMASTER_RED_LOCAL=1 el servidor escucha también
+    # en la red de casa y exige el código de sesión que se enseña en
+    # la consola y en Ajustes; nunca se expone a internet.
+    red_local: bool = False
+    codigo_red_local: str = ""
 
 
 def obtener_config() -> Config:

@@ -454,6 +454,50 @@ def _hosts_permitidos() -> set[str]:
     return permitidos
 
 
+def _red_local_activada() -> bool:
+    """True si el acceso desde la red local está activado a propósito.
+
+    Apagado por defecto: solo con ``ETLMASTER_RED_LOCAL=1`` (o la
+    configuración equivalente) la guardia acepta peticiones desde la
+    red de casa, y siempre con el código de sesión.
+    """
+    declarado = os.environ.get("ETLMASTER_RED_LOCAL", "").strip().lower()
+    if declarado in ("1", "true", "si", "sí"):
+        return True
+    if declarado in ("0", "false", "no"):
+        return False
+    try:
+        from etlmaster.config import obtener_config
+
+        return bool(obtener_config().red_local)
+    except Exception:
+        return False
+
+
+def _codigo_red_local() -> str:
+    """Código de sesión de la red local (vacío = nadie entra por ahí)."""
+    codigo = os.environ.get("ETLMASTER_CODIGO_RED_LOCAL", "").strip()
+    if codigo:
+        return codigo
+    try:
+        from etlmaster.config import obtener_config
+
+        return (obtener_config().codigo_red_local or "").strip()
+    except Exception:
+        return ""
+
+
+def _es_ip_privada(direccion: str) -> bool:
+    """True si es una IP de red local (RFC 1918) o loopback."""
+    import ipaddress
+
+    try:
+        ip = ipaddress.ip_address(direccion)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback
+
+
 def _instalar_guardia_local(app: FastAPI) -> None:
     """Protege la aplicación local de webs ajenas y añade cabeceras.
 
@@ -495,17 +539,78 @@ def _instalar_guardia_local(app: FastAPI) -> None:
 
         cabecera_host = (peticion.headers.get("host") or "").lower()
         host = cabecera_host.rsplit(":", 1)[0].strip("[]")
-        if host not in _hosts_permitidos():
-            return _con_cabeceras(
-                JSONResponse(
-                    status_code=403,
-                    content={
-                        "detail": "Esta aplicación solo responde en tu propio "
-                        "equipo. Ábrela desde http://127.0.0.1:8103/."
-                    },
-                ),
-                peticion.url.path,
+        cliente = peticion.client.host if peticion.client else ""
+        es_local = host in _hosts_permitidos()
+        # Red local (probar en el móvil): solo si se activó a
+        # propósito, solo desde IP privada de casa y solo con el
+        # código de sesión (cookie tras abrir la URL con ?codigo=).
+        # Nunca internet: una IP pública se rechaza siempre.
+        if not es_local:
+            codigo = _codigo_red_local()
+            en_red_local = (
+                _red_local_activada()
+                and bool(codigo)
+                and _es_ip_privada(host)
+                and _es_ip_privada(cliente)
             )
+            if not en_red_local:
+                return _con_cabeceras(
+                    JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Esta aplicación solo responde en tu propio "
+                            "equipo. Ábrela desde http://127.0.0.1:8103/. Para "
+                            "probarla en el móvil, activa el acceso desde la "
+                            "red local en Ajustes y ayuda."
+                        },
+                    ),
+                    peticion.url.path,
+                )
+            import secrets as _secrets
+
+            dado = peticion.query_params.get("codigo") or peticion.cookies.get(
+                "etlmaster_red_local", ""
+            )
+            if not _secrets.compare_digest(dado, codigo):
+                return _con_cabeceras(
+                    JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Falta el código de sesión de la red "
+                            "local o no es correcto. Abre en el móvil la "
+                            "dirección completa que enseña ETLMaster en "
+                            "Ajustes y ayuda, con su código."
+                        },
+                    ),
+                    peticion.url.path,
+                )
+            if peticion.query_params.get("codigo"):
+                # Código correcto en la URL: cookie de sesión y URL
+                # limpia, para que el código no quede en el historial.
+                respuesta = RedirectResponse(url="/", status_code=303)
+                respuesta.set_cookie(
+                    "etlmaster_red_local",
+                    codigo,
+                    httponly=True,
+                    samesite="strict",
+                    path="/",
+                )
+                return _con_cabeceras(respuesta, peticion.url.path)
+            # Lo sensible (instalar R/Parquet, Google) solo desde el
+            # propio equipo, aunque el móvil tenga el código.
+            if peticion.url.path.startswith(
+                ("/auth/", "/api/r/", "/api/parquet/", "/api/google/", "/api/red-local")
+            ):
+                return _con_cabeceras(
+                    JSONResponse(
+                        status_code=403,
+                        content={
+                            "detail": "Esto solo se puede hacer desde el "
+                            "propio equipo, no desde la red local."
+                        },
+                    ),
+                    peticion.url.path,
+                )
         # Tope de cuerpo antes de parsear: JSON holgado para un lienzo
         # grande; multipart según el tope de subida configurado.
         longitud = peticion.headers.get("content-length")
@@ -555,7 +660,7 @@ def _instalar_guardia_local(app: FastAPI) -> None:
                 host_origen = (partes.hostname or "").lower()
                 puerto_origen = partes.port or (443 if partes.scheme == "https" else 80)
                 puerto_host = cabecera_host.rsplit(":", 1)[1] if ":" in cabecera_host else ""
-                mismo_origen = host_origen in _hosts_permitidos() and (
+                mismo_origen = (host_origen in _hosts_permitidos() or host_origen == host) and (
                     not puerto_host.isdigit() or int(puerto_host) == puerto_origen
                 )
                 if not mismo_origen:
@@ -726,6 +831,30 @@ def crear_app(servicio: Any = None) -> FastAPI:
             except ValueError:
                 retencion = 0
         return {"version": __version__, "retencion_cargas": retencion}
+
+    @app.get("/api/red-local")
+    def estado_red_local() -> dict[str, Any]:
+        """Estado del acceso por red local para Ajustes (solo local)."""
+        from etlmaster.cli import _direcciones_red_local
+        from etlmaster.config import obtener_config
+
+        activada = _red_local_activada()
+        puerto = 8103
+        try:
+            puerto = int(obtener_config().puerto or 8103)
+        except Exception:
+            pass
+        codigo = _codigo_red_local() if activada else ""
+        return {
+            "activada": activada,
+            "codigo": codigo,
+            "urls": [
+                f"http://{direccion}:{puerto}/?codigo={codigo}"
+                for direccion in _direcciones_red_local()
+            ]
+            if activada and codigo
+            else [],
+        }
 
     @app.get("/api/proyectos")
     def listar_proyectos() -> Any:
