@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.10.67"
+version = "0.10.68"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -45,9 +45,17 @@ oracle = [
     "oracledb>=2.0",
 ]
 sqlserver = [
-    # SQL Server, Access y SAP ASE van por ODBC (pyodbc) y necesitan
-    # además el controlador ODBC del fabricante instalado en el sistema.
+    # SQL Server y SAP ASE van por ODBC (pyodbc) y necesitan además
+    # el controlador ODBC del fabricante instalado en el sistema.
     "pyodbc>=5.0",
+]
+access = [
+    # Access va por ODBC (pyodbc) con el dialecto sqlalchemy-access;
+    # en Windows hace falta además el Access Database Engine de
+    # Microsoft. Desde 0.10.68 va incluido en todas-bd para que
+    # iniciar.bat lo instale sin pedir ayuda (testeo 6, punto 13).
+    "pyodbc>=5.0",
+    "sqlalchemy-access>=2.0; sys_platform == 'win32'",
 ]
 db2 = [
     "ibm-db-sa>=0.4",
@@ -61,6 +69,7 @@ todas-bd = [
     "pymysql>=1.1",
     "oracledb>=2.0",
     "pyodbc>=5.0",
+    "sqlalchemy-access>=2.0; sys_platform == 'win32'",
     "ibm-db-sa>=0.4",
     "sqlalchemy-firebird>=2.0",
 ]

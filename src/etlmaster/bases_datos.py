@@ -269,17 +269,21 @@ def explicar_error_bd(
     bajo = texto.lower()
 
     # Access: el controlador ODBC de Microsoft solo existe en Windows.
-    if tipo_id == "access" and (
-        sys.platform != "win32"
-        or any(
-            marca in texto for marca in ("IM002", "Data source name not found", "Can't open lib")
-        )
-    ):
+    if tipo_id == "access" and sys.platform != "win32":
         return (
             "Microsoft Access solo funciona en Windows: su controlador ODBC "
             "solo existe allí. En este equipo no se puede abrir un archivo "
             "Access; usa la aplicación en Windows con el Access Database "
             "Engine instalado."
+        )
+    if tipo_id == "access" and any(
+        marca in texto for marca in ("IM002", "Data source name not found", "Can't open lib")
+    ):
+        return (
+            "Falta el controlador ODBC de Microsoft Access (Access "
+            "Database Engine) en este Windows. Instálalo desde Microsoft "
+            "(gratuito, misma arquitectura 64 bits que tu Python) y vuelve "
+            "a intentarlo; el resto de ETLMaster funciona sin él."
         )
 
     # Controlador de Python ausente: se dice qué paquete falta.
@@ -300,6 +304,12 @@ def explicar_error_bd(
         nota = ""
         if modulo == "pyodbc":
             nota = " Además hay que instalar en el sistema el controlador ODBC del fabricante."
+        if paquete == "sqlalchemy-access":
+            return (
+                "Falta «sqlalchemy-access», que viene incluido con "
+                "ETLMaster: cierra la aplicación y vuelve a abrirla con "
+                "iniciar.bat para que se instale solo, y reinténtalo."
+            )
         return (
             f"Este equipo no tiene lo necesario para abrir {tipo['nombre']} "
             f"(falta «{paquete}»). Pide ayuda para instalarlo y vuelve a "

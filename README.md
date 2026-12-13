@@ -134,7 +134,13 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.67)
+## Estado (0.10.68)
+
+Testeo 6, puntos 12 y 13 (0.10.68): Access incluido en
+`iniciar.bat` sin pedir ayuda (sqlalchemy-access solo en Windows)
+y aviso llano si falta el Access Database Engine; Db2 sin
+arrancar en la VM de desarrollo con causa exacta y kit de PC.
+Captura 373.
 
 Testeo 6, puntos 9 y 10 (0.10.67): el aviso de que falta R se
 explica en llano junto al aviso, en Ajustes y en la pieza del

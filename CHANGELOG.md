@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.68] - 2026-12-13
+
+### Corregido
+
+- **Access incluido y Db2 comprobado (testeo 6, puntos 12 y 13)**:
+  «sqlalchemy-access» va incluido en el extra `access` y en
+  `todas-bd` solo en Windows (arrastra pywin32), así que
+  `iniciar.bat` lo instala sin pedir ayuda; en Linux/Docker se
+  omite y la instalación no se rompe. Si falta el controlador ODBC
+  de Microsoft, el aviso lo nombra en llano (Access Database
+  Engine, 64 bits) en vez de decir que Access solo va en Windows
+  estando ya en Windows. Db2 no arranca en la VM de desarrollo
+  (sin demonio Docker, podman sin overlay y la imagen exige
+  privilegios): causa exacta y kit de PC actualizados, sin
+  presentarlo como probado aquí.
+
 ## [0.10.67] - 2026-12-13
 
 ### Corregido
