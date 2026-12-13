@@ -133,7 +133,22 @@ Orden sugerido para una primera prueba:
    canal sumando el importe), mira el gráfico junto a la tabla y exporta una
    copia congelada a CSV o a una base de datos.
 
-## Estado (0.10.49)
+## Estado (0.10.50)
+
+Ajustes y ayuda «A tu manera» y cierre transversal (0.10.50): la
+antigua pantalla Herramientas pasa a «Ajustes y ayuda» sin duplicar
+pantallas, con apariencia claro/oscuro/automático, letra A−/A+ y
+densidad cómoda o compacta persistentes (objetivos siempre de al
+menos 44 px). R para análisis en espera en ámbar («El resto funciona
+perfecto sin él») con «Instalar R con ayuda» con consentimiento,
+huella y firma intactas, o listo con versión y origen reales. Ayuda
+bajo demanda: ejemplo con datos ficticios etiquetados, qué significa
+cada aviso y atajos de teclado reales, sin párrafos permanentes.
+Cierre transversal: oscuro con la misma legibilidad en las cinco
+pantallas, móvil en una columna sin desplazamiento horizontal salvo
+tablas y lienzos, foco visible, zoom al 200 % sin desplazamiento
+horizontal salvo tablas, movimiento reducido y estados con palabras.
+NVDA y móvil real siguen pendientes: no se afirma nada sobre ellos.
 
 Pantalla 5 · Informes/dashboard como escaparate y cierre (0.10.49):
 «Listo para enseñar» con tarjetas limpias, chip «Añadido por ti»,

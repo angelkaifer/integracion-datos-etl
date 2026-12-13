@@ -693,7 +693,7 @@ def crear_app(servicio: Any = None) -> FastAPI:
 
     @app.get("/api/configuracion")
     def configuracion() -> dict[str, Any]:
-        """Ajustes vigentes que la interfaz enseña en Herramientas."""
+        """Ajustes vigentes que la interfaz enseña en Ajustes y ayuda."""
         retencion = 0
         try:
             from etlmaster.config import obtener_config

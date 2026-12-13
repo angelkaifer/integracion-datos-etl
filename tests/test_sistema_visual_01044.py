@@ -101,7 +101,8 @@ def test_objetivos_44px_foco_y_movimiento() -> None:
     assert "button{font:inherit;cursor:pointer;min-height:44px}" in INTERFAZ
     assert ".flecha-etapa{position:fixed" in INTERFAZ
     assert "width:44px;height:68px" in INTERFAZ  # flechas laterales ‹ ›
-    assert ".flecha-etapa{width:44px;height:56px" in INTERFAZ  # también móvil
+    # 0.10.50: en móvil se ocultan; en escritorio miden 44x68.
+    assert "width:44px;height:68px" in INTERFAZ
     assert "#banco-zoom-menos,#banco-zoom-mas{min-width:44px" in INTERFAZ
     assert ".chip-grupo{display:inline-flex;align-items:center;gap:.45rem;height:44px" in INTERFAZ
     # Conector del banco: área táctil de 44 sin mover el centro del lado.
@@ -118,7 +119,8 @@ def test_objetivos_44px_foco_y_movimiento() -> None:
 def test_estados_con_palabras_y_r_en_espera_ambar() -> None:
     assert ".estado-espera{background:var(--aviso-fondo)" in INTERFAZ
     assert "En espera: falta R." in INTERFAZ
-    assert "puedes seguir sin esta parte o instalar R desde aquí" in INTERFAZ
+    # 0.10.50: frase cerrada de Ajustes y ayuda.
+    assert "El resto funciona perfecto sin él" in INTERFAZ
     # El estado nunca va solo en color: etiquetas de texto en piezas.
     assert "pieza.estado.etiqueta" in INTERFAZ
 
@@ -143,8 +145,8 @@ def test_jerga_transversal_traducida() -> None:
 
 
 def test_version_01044() -> None:
-    # La versión vigente la fija la última entrega (0.10.49).
-    assert 'version = "0.10.49"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.49"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    # La versión vigente la fija la última entrega (0.10.50).
+    assert 'version = "0.10.50"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.50"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )

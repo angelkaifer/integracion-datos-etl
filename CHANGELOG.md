@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.50] - 2026-12-13
+
+### Cambiado
+
+- **Ajustes y ayuda «A tu manera», cierre de la cadena de interfaz**:
+  la antigua pantalla Herramientas pasa a llamarse «Ajustes y ayuda»
+  sin duplicar pantallas. Apariencia claro/oscuro/automático y letra
+  A−/A+ (los mismos ajustes de cabecera y Trabajo/Salida) y densidad
+  cómoda o compacta, persistentes en el navegador; en compacta los
+  objetivos siguen midiendo al menos 44 px.
+- **R para análisis**: en espera en ámbar con palabras («⏳ En espera:
+  falta R. El resto funciona perfecto sin él») y botón «Instalar R
+  con ayuda» con consentimiento explícito, huella y firma intactas y
+  progreso y errores en llano; si R está, estado listo con su versión
+  y origen reales. Los mensajes del servidor ya apuntan a «Ajustes y
+  ayuda».
+- **Ayuda bajo demanda**: ver el ejemplo con datos ficticios
+  etiquetados, qué significa cada aviso y atajos de teclado reales,
+  en desplegables, sin párrafos permanentes; el detalle de instalación
+  de R también espera tras su ⓘ. Qué es ETLMaster, la retención del
+  historial y «Qué viene después» (programación automática todavía no
+  usable) quedan en la misma pantalla.
+- **Transversal de cierre**: tema oscuro con la misma legibilidad en
+  las cinco pantallas, móvil en una columna sin desplazamiento
+  horizontal salvo tablas y lienzos, objetivos de al menos 44 px,
+  foco visible, zoom al 200 % sin desplazamiento horizontal salvo
+  tablas, movimiento reducido respetado y estados con palabras.
+
 ## [0.10.49] - 2026-12-13
 
 ### Cambiado

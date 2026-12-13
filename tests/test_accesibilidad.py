@@ -146,7 +146,8 @@ def test_sistema_visual_b_y_tema_elegible(cliente):
     assert fuente.headers["content-type"].startswith("font/woff2")
     assert 30_000 < len(fuente.content) < 60_000
     # Tema: claro por defecto, interruptor visible y automático como opción.
-    assert '<html lang="es" data-tema="claro">' in html
+    # 0.10.50: densidad cómoda por defecto junto al tema.
+    assert '<html lang="es" data-tema="claro" data-densidad="comoda">' in html
     assert 'id="selector-tema"' in html
     for opcion in ('value="claro"', 'value="oscuro"', 'value="automatico"'):
         assert opcion in html

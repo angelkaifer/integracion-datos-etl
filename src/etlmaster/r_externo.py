@@ -53,7 +53,7 @@ MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
 PAQUETES_R: dict[str, str] = {}
 TIEMPO_LIMITE_SEGUNDOS = 60
 # Comprobar el estado debe responder pronto: si Rscript no contesta en
-# este tiempo, Herramientas lo dice en vez de quedarse esperando.
+# este tiempo, Ajustes y ayuda lo dice en vez de quedarse esperando.
 TIEMPO_LIMITE_ESTADO_SEGUNDOS = 15
 TIEMPO_LIMITE_INSTALACION_SEGUNDOS = 900
 MAX_FILAS_ANALISIS_R = 500_000
@@ -169,7 +169,7 @@ MENSAJE_R_EN_DOCKER = (
     "Windows no lo vería el contenedor. El dashboard funciona perfecto "
     "sin R. Si quieres los elementos «Análisis con R», arranca "
     "ETLMaster con iniciar.bat en tu Windows y pulsa «Instalar R con "
-    "ayuda guiada» en Herramientas desde esa copia: ahí sí se descarga "
+    "ayuda guiada» en Ajustes y ayuda desde esa copia: ahí sí se descarga "
     "de CRAN y se instala en la carpeta de datos de la app, sin "
     "permisos de administrador."
 )
@@ -313,7 +313,7 @@ class MotorRscript:
 
         Defensivo: cualquier fallo del registro (clave ausente, permisos,
         valor raro) devuelve ``None`` y el estado se dice en lenguaje
-        llano, nunca una excepción sin respuesta en Herramientas. Se
+        llano, nunca una excepción sin respuesta en Ajustes y ayuda. Se
         miran la máquina y el usuario, y ``bin`` y ``bin\\x64``.
 
         La ruta no cuelga de ``R`` directamente: el instalador escribe
@@ -572,7 +572,7 @@ class MotorRscript:
                         ) from error
             except OSError as error:
                 raise ValueError(
-                    "No se ha podido arrancar R en este equipo. Revisa su estado en Herramientas."
+                    "No se ha podido arrancar R en este equipo. Revisa su estado en Ajustes y ayuda."
                 ) from error
             return subprocess.CompletedProcess(
                 args=[rscript],
@@ -620,7 +620,7 @@ class MotorRscript:
         }
 
     def progreso_instalacion_r(self) -> dict:
-        """Progreso de la instalación guiada, para pintarlo en Herramientas.
+        """Progreso de la instalación guiada, para pintarlo en Ajustes y ayuda.
 
         La descarga son unos 91 MB y la instalación tarda: sin progreso
         visible el usuario solo veía un mensaje fijo, repetía el clic o
@@ -787,7 +787,7 @@ class MotorRscript:
         mensaje = (
             (ultimo_error + " " if ultimo_error else "")
             + "Revisa su instalación o instálalo de nuevo desde "
-            "Herramientas. El dashboard funciona perfecto sin R."
+            "Ajustes y ayuda. El dashboard funciona perfecto sin R."
         )
         if self.en_contenedor:
             mensaje = MENSAJE_R_EN_DOCKER
@@ -866,7 +866,7 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que este elemento no "
                 "se puede calcular. El resto del dashboard sigue igual. "
-                "Puedes instalar R desde Herramientas, con tu permiso."
+                "Puedes instalar R desde Ajustes y ayuda, con tu permiso."
             )
         avisos: list[str] = []
         if vacios:
@@ -914,7 +914,7 @@ class MotorRscript:
                 raise ValueError(
                     "El análisis con R ha fallado y este elemento no se ha "
                     "calculado. El resto del dashboard sigue igual. "
-                    "Revisa el estado de R en Herramientas."
+                    "Revisa el estado de R en Ajustes y ayuda."
                 )
             with salida.open(newline="", encoding="utf-8") as archivo:
                 filas_r = list(csv.DictReader(archivo))
@@ -1005,7 +1005,7 @@ class MotorRscript:
                 "R no encontrado en este equipo, así que esta pieza no se "
                 "puede contrastar. El resto del banco y el dashboard "
                 "funcionan perfectos sin R. Puedes instalar R desde "
-                "Herramientas, con tu permiso."
+                "Ajustes y ayuda, con tu permiso."
             )
         with tempfile.TemporaryDirectory(prefix="etlmaster-r-comparar-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
@@ -1033,7 +1033,7 @@ class MotorRscript:
             if proceso is None or proceso.returncode != 0 or not salida.is_file():
                 raise ValueError(
                     "El contraste con R ha fallado y esta pieza no se ha "
-                    "calculado. Revisa el estado de R en Herramientas."
+                    "calculado. Revisa el estado de R en Ajustes y ayuda."
                 )
             texto = salida.read_text(encoding="utf-8", errors="replace")
         contraste: dict[str, float] = {}
@@ -1061,7 +1061,7 @@ class MotorRscript:
         """Arranca la instalación guiada en segundo plano y da el progreso.
 
         La petición HTTP ya no se queda minutos esperando sin decir
-        nada: responde al instante con la fase y Herramientas pregunta
+        nada: responde al instante con la fase y Ajustes y ayuda pregunta
         el progreso hasta que termina bien o con el error en llano. Si
         ya hay una instalación en curso, devuelve su progreso en vez de
         lanzar otra encima.
@@ -1073,7 +1073,7 @@ class MotorRscript:
         if not consentimiento:
             raise ValueError(
                 "Instalar R necesita tu permiso expreso: pulsa el botón "
-                "de instalación en Herramientas cuando quieras hacerlo."
+                "de instalación en Ajustes y ayuda cuando quieras hacerlo."
             )
         if self.progreso_instalacion_r()["en_curso"]:
             return self.progreso_instalacion_r()
@@ -1145,12 +1145,12 @@ class MotorRscript:
         if not consentimiento:
             raise ValueError(
                 "Instalar R necesita tu permiso expreso: pulsa el botón "
-                "de instalación en Herramientas cuando quieras hacerlo."
+                "de instalación en Ajustes y ayuda cuando quieras hacerlo."
             )
         if not self._bloqueo_instalacion.acquire(blocking=False):
             raise ValueError(
                 "Ya hay una instalación de R en curso: mira su progreso "
-                "en Herramientas y espera a que termine antes de repetir."
+                "en Ajustes y ayuda y espera a que termine antes de repetir."
             )
         try:
             return self._instalar_r_con_bloqueo()
@@ -1185,7 +1185,7 @@ class MotorRscript:
                     "Instala R con el gestor de paquetes de tu sistema "
                     "(por ejemplo, en Ubuntu o Debian: sudo apt install r-base).",
                     "O descárgalo desde el enlace oficial de CRAN.",
-                    "Vuelve a Herramientas y comprueba el estado: la app "
+                    "Vuelve a Ajustes y ayuda y comprueba el estado: la app "
                     "detecta R sola, sin reiniciar.",
                 ],
             }
@@ -1221,7 +1221,7 @@ class MotorRscript:
                 "La firma del instalador de R no se ha podido verificar "
                 f"como válida de la R Foundation ({detalle_firma}), así "
                 "que no se ha ejecutado y se ha borrado la descarga. "
-                "Vuelve a intentarlo desde Herramientas; si se repite, "
+                "Vuelve a intentarlo desde Ajustes y ayuda; si se repite, "
                 "descárgalo tú desde el enlace oficial e instálalo a mano."
             )
         self._fijar_progreso(
@@ -1261,14 +1261,14 @@ class MotorRscript:
             raise ValueError(
                 "El instalador de R ha tardado demasiado y se ha "
                 f"detenido. Su registro está en «{registro}». Vuelve a "
-                "intentarlo desde Herramientas (se limpian los parciales) "
+                "intentarlo desde Ajustes y ayuda (se limpian los parciales) "
                 "o instálalo tú desde el enlace oficial."
             ) from error
         except OSError as error:
             raise ValueError(
                 "No se ha podido arrancar el instalador de R "
                 f"({error}). Puede que un antivirus lo esté bloqueando. "
-                "Vuelve a intentarlo desde Herramientas o instálalo tú "
+                "Vuelve a intentarlo desde Ajustes y ayuda o instálalo tú "
                 "desde el enlace oficial; la app lo detectará sola."
             ) from error
         self._fijar_progreso(
@@ -1284,7 +1284,7 @@ class MotorRscript:
                 f"El instalador de R ha terminado con código "
                 f"{proceso.returncode}: {significado}. "
                 + self._cola_registro_instalador(registro)
-                + "Vuelve a intentarlo desde Herramientas (se limpian "
+                + "Vuelve a intentarlo desde Ajustes y ayuda (se limpian "
                 "los parciales y no se vuelve a descargar) o instálalo "
                 "tú desde el enlace oficial; la app lo detectará sola."
             )
@@ -1294,7 +1294,7 @@ class MotorRscript:
                 f"aparece donde la app lo busca («{self._rscript_portable()}» "
                 f"ni «{self._rscript_portable_x64()}»). "
                 + self._cola_registro_instalador(registro)
-                + "Vuelve a intentarlo desde Herramientas o instálalo tú "
+                + "Vuelve a intentarlo desde Ajustes y ayuda o instálalo tú "
                 "desde el enlace oficial; la app lo detectará sola."
             )
         resultado = {**estado, "pasos": []}
@@ -1324,7 +1324,7 @@ class MotorRscript:
                     "Queda una instalación de R a medias en "
                     f"«{destino}» y no se ha podido limpiar ({error}). "
                     "Cierra cualquier programa de R que esté abierto y "
-                    "vuelve a intentarlo desde Herramientas."
+                    "vuelve a intentarlo desde Ajustes y ayuda."
                 ) from error
 
     @staticmethod
@@ -1429,7 +1429,7 @@ class MotorRscript:
             raise ValueError(
                 "No se ha podido descargar R desde CRAN por un problema "
                 f"de red ({type(error).__name__}). Comprueba tu conexión "
-                "y vuelve a intentarlo desde Herramientas, o descárgalo "
+                "y vuelve a intentarlo desde Ajustes y ayuda, o descárgalo "
                 "tú desde el enlace oficial; la app lo detectará sola."
             ) from error
         except OSError as error:
@@ -1452,7 +1452,7 @@ class MotorRscript:
                 f"{huella.hexdigest()} y la publicada por CRAN es "
                 f"{MD5_INSTALADOR_R_GUIADA}. No se ha ejecutado nada y se "
                 "ha borrado la descarga. Vuelve a intentarlo desde "
-                "Herramientas; si se repite, descárgalo tú desde el "
+                "Ajustes y ayuda; si se repite, descárgalo tú desde el "
                 "enlace oficial."
             )
 
@@ -1540,7 +1540,7 @@ class MotorRscript:
         estado = self.estado()
         if not estado["disponible"]:
             raise ValueError(
-                "R no encontrado en este equipo: primero hay que instalar R desde Herramientas."
+                "R no encontrado en este equipo: primero hay que instalar R desde Ajustes y ayuda."
             )
         faltantes = estado["paquetes_faltantes"]
         if not faltantes:
@@ -1563,7 +1563,7 @@ class MotorRscript:
                 raise ValueError(
                     f"No se ha podido instalar el paquete «{paquete}» de R. "
                     "Comprueba tu conexión y vuelve a intentarlo desde "
-                    "Herramientas."
+                    "Ajustes y ayuda."
                 )
         estado_final = self.estado()
         if estado_final["paquetes_faltantes"]:
@@ -1571,7 +1571,7 @@ class MotorRscript:
             raise ValueError(
                 f"El paquete {lista} de R no ha quedado en su versión "
                 "fijada tras instalarlo. Comprueba tu conexión y vuelve "
-                "a intentarlo desde Herramientas."
+                "a intentarlo desde Ajustes y ayuda."
             )
         return estado_final
 

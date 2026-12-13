@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-tema="claro">
+<html lang="es" data-tema="claro" data-densidad="comoda">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,10 @@ try {
   const temaGuardado = localStorage.getItem("etlmaster-tema");
   if (["claro", "oscuro", "automatico"].includes(temaGuardado)) {
     document.documentElement.dataset.tema = temaGuardado;
+  }
+  const densidadGuardada = localStorage.getItem("etlmaster-densidad");
+  if (["comoda", "compacta"].includes(densidadGuardada)) {
+    document.documentElement.dataset.densidad = densidadGuardada;
   }
   const letraGuardada = Number(localStorage.getItem("etlmaster-letra"));
   if ([0.9, 1, 1.125, 1.25].includes(letraGuardada)) {
@@ -227,11 +231,9 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
   color:var(--flujo-oscuro)}
 .flecha-etapa-izquierda{left:.5rem}
 .flecha-etapa-derecha{right:.5rem}
-@media (max-width:680px){
-  .flecha-etapa{width:44px;height:56px;min-height:56px;font-size:1.4rem;opacity:.68}
-  .flecha-etapa-izquierda{left:.25rem}
-  .flecha-etapa-derecha{right:.25rem}
-}
+/* En móvil las flechas flotantes tapaban el contenido (0.10.50):
+   la navegación superior ya cambia de etapa y queda a la vista. */
+@media (max-width:760px){.flecha-etapa{display:none}}
 .contador-avisos{background:#f59e0b;color:#1c1206;border:0;border-radius:999px;
   padding:.4rem .8rem;font-weight:600}
 .contador-avisos.sin-avisos{background:var(--consola-hover);color:#9fd8b4}
@@ -248,13 +250,42 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
   border:1px solid var(--aviso-borde);border-radius:var(--radio-control);
   padding:.6rem .8rem;font-weight:600}
 
+/* Densidad (0.10.50): cómoda por defecto; compacta reduce rellenos y
+   huecos, nunca los objetivos (siguen de al menos 44 px). */
+:root{--relleno-tarjeta:1.25rem;--hueco-rejilla:1rem;--relleno-celda:.55rem .75rem}
+:root[data-densidad="compacta"]{--relleno-tarjeta:.8rem;--hueco-rejilla:.6rem;
+  --relleno-celda:.3rem .55rem}
+.rejilla-ajustes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--hueco-rejilla);align-items:start;margin:.8rem 0}
+.rejilla-ajustes .tarjeta{margin:0}
+@media (max-width:1180px){.rejilla-ajustes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.rejilla-ajustes{grid-template-columns:minmax(0,1fr)}}
+.grupo-opciones{display:flex;flex-wrap:wrap;gap:.45rem;margin:.4rem 0 .8rem}
+.grupo-opciones button{min-height:44px;padding:.5rem .95rem;border-radius:999px;
+  border:1px solid var(--borde-control);background:var(--superficie);color:var(--tinta);
+  font-weight:600}
+.grupo-opciones button[aria-pressed="true"]{background:var(--boton-fondo);
+  color:var(--boton-texto);border-color:transparent}
+.etiqueta-ajuste{font-weight:600;color:var(--titulo);margin:.7rem 0 .1rem}
+.ayuda-ajustes details{border-top:1px solid var(--linea);padding:.35rem 0}
+.ayuda-ajustes summary{display:flex;align-items:center;gap:.45rem;min-height:44px;cursor:pointer}
+.ayuda-ajustes summary::before{content:"▸";color:var(--flujo-oscuro);font-weight:700}
+.ayuda-ajustes details[open]>summary::before,details.ayuda-ajustes[open]>summary::before{content:"▾"}
+#enlace-r{display:inline-flex;align-items:center;min-height:44px;
+  color:var(--flujo-oscuro);font-weight:600}
+.ayuda-ajustes ul{margin:.3rem 0 .6rem;padding-left:1.2rem}
+.ayuda-ajustes li{margin:.35rem 0}
+kbd{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.88em;
+  border:1px solid var(--borde-control);border-bottom-width:2px;border-radius:6px;
+  padding:.05rem .35rem;background:var(--chip-fondo);color:var(--chip-texto)}
 html{scroll-padding-top:9rem;scroll-padding-bottom:6rem}
 main{max-width:1440px;margin:0 auto;padding:1.5rem 1rem 3rem;scroll-margin-top:9rem}
+@media (min-width:1100px){main{padding-left:4.5rem;padding-right:4.5rem}}
 section.etapa{display:none}
 section.etapa.visible{display:block}
 .tarjeta{overflow-wrap:anywhere;background:var(--superficie);border:1px solid var(--linea);border-radius:var(--radio);
-  padding:1.25rem;margin:.8rem 0;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra)}
-.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:1rem}
+  padding:var(--relleno-tarjeta);margin:.8rem 0;box-shadow:0 1px 3px var(--sombra),0 10px 28px -20px var(--sombra)}
+.rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:var(--hueco-rejilla)}
 .rejilla .tarjeta{margin:0}
 .boton{background:var(--boton-fondo);color:var(--boton-texto);border:0;border-radius:999px;
   min-height:44px;padding:.55rem 1.15rem;font-weight:600;display:inline-flex;align-items:center;
@@ -437,7 +468,7 @@ table.datos{border-collapse:collapse;width:100%;font-size:.92rem}
 table.datos th{background:var(--consola);color:var(--consola-texto);text-align:left;padding:.65rem .75rem;height:40px;font-weight:600;
   position:sticky;top:0}
 table.datos th .suave{color:var(--consola-suave);font-weight:400}
-table.datos td{border-bottom:1px solid var(--linea);padding:.55rem .75rem;height:40px;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
+table.datos td{border-bottom:1px solid var(--linea);padding:var(--relleno-celda);height:40px;vertical-align:top;overflow-wrap:anywhere;max-width:340px}
 table.datos th{overflow-wrap:anywhere;max-width:340px}
 table.datos tr:nth-child(even) td{background:var(--fila-alt)}
 table.datos td.mala{background:var(--error-fondo)!important;color:var(--error);font-weight:600}
@@ -915,9 +946,11 @@ body.con-panel-datos{padding-bottom:96px}
 .panel-datos.recogido{height:auto;min-height:44px}
 .panel-datos.vistazo{height:max(280px,38dvh)}
 .panel-datos.amplio{height:85dvh}
-.panel-datos-asa{position:absolute;top:0;left:0;right:0;height:16px;z-index:5;
+.panel-datos-asa{position:absolute;top:-14px;left:0;right:0;height:44px;z-index:5;
   cursor:ns-resize;touch-action:none;display:flex;align-items:flex-start;
-  justify-content:center;padding-top:5px;border-radius:16px 16px 0 0}
+  justify-content:center;padding-top:19px;border-radius:16px 16px 0 0}
+.panel-datos-barra .boton,.panel-datos-cabecera button,.panel-datos-cabecera input,
+.panel-datos-cabecera select,.panel-datos-cabecera a{position:relative;z-index:6}
 .panel-datos-asa span{display:block;width:56px;height:5px;border-radius:999px;
   background:var(--borde-control)}
 .panel-datos-asa:hover span,.panel-datos-asa:focus-visible span{
@@ -1354,7 +1387,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" data-etapa="trabajo">3 · Trabajo con los datos</button>
     <button type="button" data-etapa="salida">4 · Salida de datos</button>
     <button type="button" data-etapa="informes">5 · Informes de datos</button>
-    <button type="button" data-etapa="herramientas">Herramientas</button>
+    <button type="button" data-etapa="herramientas">Ajustes y ayuda</button>
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
       aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
   </nav>
@@ -2411,9 +2444,140 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </div>
   </section>
 
-  <!-- Herramientas -->
+  <!-- Ajustes y ayuda (0.10.50): la antigua pantalla Herramientas,
+       sin duplicar pantallas. Aquí quedan apariencia, R para análisis,
+       ayuda bajo demanda, qué es ETLMaster y qué viene después. -->
   <section class="etapa" id="etapa-herramientas">
-    <h1>Herramientas</h1>
+    <p class="pastilla-etapa">Ajustes y ayuda</p>
+    <div class="titulo-con-ayuda"><h1>A tu manera</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Ajustes y ayuda" data-ayuda-texto="Apariencia, letra y densidad se recuerdan en este navegador y valen para toda la aplicación; también puedes cambiar el tema arriba y la letra en Trabajo y en el banco de Salida, es el mismo ajuste. R para análisis es opcional: el resto funciona perfecto sin él. La ayuda de cada cosa sigue junto a ella con su ⓘ; aquí está reunida bajo demanda, sin párrafos permanentes." aria-label="Ayuda: Ajustes y ayuda">ⓘ</button></div>
+    <p class="suave">Todo queda en tu equipo. Ayuda ⓘ junto a cada cosa,
+      sin párrafos permanentes.</p>
+    <div class="rejilla-ajustes">
+      <div class="tarjeta">
+        <h2>Apariencia</h2>
+        <p class="etiqueta-ajuste" id="etiqueta-tema-ajustes">Tema</p>
+        <div class="grupo-opciones" role="group" aria-labelledby="etiqueta-tema-ajustes">
+          <button type="button" data-tema-opcion="claro" aria-pressed="true">Claro</button>
+          <button type="button" data-tema-opcion="oscuro" aria-pressed="false">Oscuro</button>
+          <button type="button" data-tema-opcion="automatico" aria-pressed="false">Automático</button>
+        </div>
+        <p class="etiqueta-ajuste" id="etiqueta-letra-ajustes">Letra</p>
+        <div class="grupo-opciones grupo-letra" role="group" aria-labelledby="etiqueta-letra-ajustes">
+          <button type="button" data-letra-menos aria-label="Letra más pequeña">A−</button>
+          <button type="button" data-letra-mas aria-label="Letra más grande">A+</button>
+          <span class="suave" id="estado-letra-ajustes" role="status">Tamaño normal</span>
+        </div>
+        <p class="etiqueta-ajuste" id="etiqueta-densidad-ajustes">Densidad</p>
+        <div class="grupo-opciones" role="group" aria-labelledby="etiqueta-densidad-ajustes">
+          <button type="button" data-densidad-opcion="comoda" aria-pressed="true">Cómoda</button>
+          <button type="button" data-densidad-opcion="compacta" aria-pressed="false">Compacta</button>
+        </div>
+        <p class="suave">Se recuerda en este navegador. En compacta los
+          botones y objetivos siguen midiendo al menos 44 px.</p>
+      </div>
+      <div class="tarjeta">
+        <h2>R para análisis</h2>
+        <p>Los elementos «Análisis con R» y «Comparar grupos» calculan con
+          R, un programa estadístico gratuito que corre en tu equipo. Es
+          un añadido opcional.</p>
+        <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
+        <p id="progreso-r" role="status" hidden></p>
+        <progress id="barra-r" max="100" value="0" hidden
+          aria-label="Progreso de la instalación de R"></progress>
+        <div class="fila-botones">
+          <button type="button" class="boton" id="instalar-r" hidden>
+            Instalar R con ayuda</button>
+          <button type="button" class="boton" id="instalar-paquetes-r" hidden>
+            Instalar los paquetes que faltan</button>
+          <button type="button" class="boton secundario" id="comprobar-r">
+            Comprobar de nuevo</button>
+          <a id="enlace-r" href="https://cran.r-project.org/bin/windows/base/"
+            target="_blank" rel="noopener">Descargar R desde CRAN (sitio oficial)</a>
+        </div>
+        <div class="mensaje" id="mensaje-r" role="status"></div>
+        <details class="ayuda-ajustes">
+          <summary>ⓘ Cómo se instala, con tu permiso</summary>
+          <p class="suave">La instalación guiada descarga el instalador oficial de
+            CRAN y lo instala en la carpeta de datos de ETLMaster, sin permisos de
+            administrador y solo con tu permiso; antes de ejecutarlo se comprueba
+            su huella fijada y su firma de la R Foundation. Los paquetes que hagan
+            falta van a una biblioteca propia de la app, con versiones fijadas
+            exactas. En Linux o macOS se dan los pasos para instalarlo con tu
+            sistema, sin pedirte la contraseña. Si ETLMaster corre en Docker,
+            desde el contenedor no se puede instalar R en tu Windows: la
+            tarjeta lo dice y da el camino correcto en vez de un botón que no
+            puede cumplir.</p>
+        </details>
+      </div>
+      <div class="tarjeta ayuda-ajustes">
+        <h2>Ayuda</h2>
+        <details>
+          <summary>Ver el ejemplo</summary>
+          <p>Un proyecto de <strong>ejemplo</strong>, con datos
+            <strong>ficticios</strong> etiquetados como ejemplo, para ver el
+            camino completo sin tocar datos reales. Puedes borrarlo cuando
+            quieras.</p>
+          <div class="fila-botones">
+            <button type="button" class="boton secundario" id="ajustes-ejemplo">
+              Crear el ejemplo con datos ficticios</button>
+          </div>
+          <div class="mensaje" id="mensaje-ajustes-ejemplo" role="status"></div>
+        </details>
+        <details>
+          <summary>Qué significa cada aviso</summary>
+          <ul>
+            <li><strong>✓ Sin avisos</strong>: el archivo entró tal cual y
+              todos sus valores encajan con el tipo de su columna.</li>
+            <li><strong>⚠ Valores que no encajan</strong>: alguna celda no
+              encaja con el tipo de su columna. Todas las filas están
+              cargadas tal cual; se corrige en Trabajo.</li>
+            <li><strong>⚠ Todavía sin archivo</strong>: ese hueco de la
+              plantilla aún espera su archivo en Llegada.</li>
+            <li><strong>Filas que no pasan a una salida</strong>: el aviso
+              pequeño ofrece Deshacer u Omitir. Si omites o el aviso
+              expira, no queda rastro ni cálculo parcial.</li>
+            <li><strong>Al día</strong>: el resultado corresponde a tus
+              pasos actuales. <strong>Cambios sin ejecutar</strong>: lo que
+              ves es del cálculo anterior; si no ejecutas, nada se rompe y
+              tus pasos quedan guardados. <strong>Sin ejecutar
+              todavía</strong>: aún no hay resultado completo.</li>
+            <li><strong>⚠ Desactualizada</strong>: esas cifras son de la
+              fecha que dice la tarjeta, no la cifra actual.</li>
+            <li><strong>⏳ En espera: falta R</strong>: solo espera esa
+              pieza; el resto funciona perfecto sin él y no se inventa
+              ningún valor.</li>
+            <li><strong>Error</strong>: algo impide seguir en ese paso; el
+              aviso dice qué hacer y lo guardado de antes no se pierde.</li>
+            <li><strong>Guardado en tu equipo</strong>: tu trabajo queda en
+              este equipo y puedes cerrar y seguir mañana.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>Atajos de teclado</summary>
+          <ul>
+            <li><kbd>Tab</kbd> recorre botones, campos y pasos en orden;
+              <kbd>Mayús</kbd>+<kbd>Tab</kbd> va hacia atrás.</li>
+            <li>En Trabajo, <kbd>Ctrl</kbd>+<kbd>K</kbd> busca un paso.</li>
+            <li>En Trabajo, <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace y
+              <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>Z</kbd> o
+              <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace.</li>
+            <li>En un paso del lienzo, <kbd>Enter</kbd> o <kbd>Espacio</kbd>
+              abre el vistazo de sus datos, las flechas lo mueven,
+              <kbd>Suprimir</kbd> lo elimina tras confirmar y
+              <kbd>Mayús</kbd>+<kbd>F10</kbd> abre su menú.</li>
+            <li>Para conectar sin ratón: <kbd>Enter</kbd> en la flecha ↓ de
+              un paso, <kbd>Tab</kbd> hasta el destino y <kbd>Enter</kbd>
+              otra vez. En las listas de pasos y piezas, «Conectar desde
+              aquí» y luego «Conectar aquí».</li>
+            <li><kbd>Escape</kbd> cierra lo que esté abierto, de uno en uno,
+              cancela una conexión empezada y baja el panel de datos por
+              niveles.</li>
+            <li>En el asa del panel de datos, flechas arriba y abajo ajustan
+              su altura; con <kbd>Mayús</kbd>, pasos grandes.</li>
+          </ul>
+        </details>
+      </div>
+    </div>
     <div class="tarjeta">
       <h2>Qué es ETLMaster</h2>
       <p>ETLMaster trae tus datos tal cual vienen, te deja trabajarlos en un lienzo
@@ -2427,41 +2591,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           recientes por fuente.</p></details>
     </div>
     <div class="tarjeta">
-      <h2>R para análisis estadístico</h2>
-      <p>Los elementos «Análisis con R» del dashboard calculan la mediana por
-        grupo y los valores atípicos con R, un programa estadístico gratuito
-        que corre en tu equipo. Es un añadido: el dashboard funciona perfecto
-        sin R y, si R falta o falla, solo falla ese elemento.</p>
-      <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
-      <p id="progreso-r" role="status" hidden></p>
-      <progress id="barra-r" max="100" value="0" hidden
-        aria-label="Progreso de la instalación de R"></progress>
-      <div class="fila-botones">
-        <button type="button" class="boton" id="instalar-r" hidden>
-          Instalar R con ayuda guiada</button>
-        <button type="button" class="boton" id="instalar-paquetes-r" hidden>
-          Instalar los paquetes que faltan</button>
-        <button type="button" class="boton secundario" id="comprobar-r">
-          Comprobar de nuevo</button>
-        <a id="enlace-r" href="https://cran.r-project.org/bin/windows/base/"
-          target="_blank" rel="noopener">Descargar R desde CRAN (sitio oficial)</a>
-      </div>
-      <div class="mensaje" id="mensaje-r" role="status"></div>
-      <p class="suave">La instalación guiada descarga el instalador oficial de
-        CRAN y lo instala en la carpeta de datos de ETLMaster, sin permisos de
-        administrador y solo con tu permiso; antes de ejecutarlo se comprueba
-        su huella fijada y su firma de la R Foundation. Los paquetes que hagan
-        falta van a una biblioteca propia de la app, con versiones fijadas
-        exactas. En Linux o macOS se dan los pasos para instalarlo con tu
-        sistema, sin pedirte la contraseña. Si ETLMaster corre en Docker,
-        desde el contenedor no se puede instalar R en tu Windows: la
-        tarjeta lo dice y da el camino correcto en vez de un botón que no
-        puede cumplir.</p>
-    </div>
-    <div class="tarjeta">
       <h2>Qué viene después</h2>
       <ul>
-        <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos.</li>
+        <li>Programación automática: que el flujo se ejecute solo cuando lleguen datos nuevos. Todavía no se puede usar.</li>
       </ul>
     </div>
   </section>
@@ -2880,6 +3012,10 @@ function aplicarTema(tema, guardar) {
   document.documentElement.dataset.tema = valido;
   const selector = $("selector-tema");
   if (selector) selector.value = valido;
+  document.querySelectorAll("[data-tema-opcion]").forEach((boton) => {
+    boton.setAttribute("aria-pressed",
+      String(boton.dataset.temaOpcion === valido));
+  });
   if (guardar) {
     try { localStorage.setItem("etlmaster-tema", valido); } catch (error) { /* Sin guardar. */ }
   }
@@ -2903,6 +3039,48 @@ function cerrarAvisoTema(tema) {
 }
 $("aviso-tema-oscuro").addEventListener("click", () => cerrarAvisoTema("oscuro"));
 $("aviso-tema-claro").addEventListener("click", () => cerrarAvisoTema("claro"));
+/* Ajustes y ayuda (0.10.50): los mismos ajustes de siempre, reunidos.
+   Tema y letra son los de la cabecera y Trabajo/Salida; la densidad
+   cómoda es la del sistema visual y compacta solo reduce rellenos. */
+document.querySelectorAll("[data-tema-opcion]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    aplicarTema(boton.dataset.temaOpcion, true);
+    $("aviso-tema").hidden = true;
+    anunciar("Tema " + boton.textContent.trim().toLowerCase() + ".");
+  });
+});
+function aplicarDensidad(densidad, guardar) {
+  const valida = ["comoda", "compacta"].includes(densidad) ? densidad : "comoda";
+  document.documentElement.dataset.densidad = valida;
+  document.querySelectorAll("[data-densidad-opcion]").forEach((boton) => {
+    boton.setAttribute("aria-pressed",
+      String(boton.dataset.densidadOpcion === valida));
+  });
+  if (guardar) {
+    try { localStorage.setItem("etlmaster-densidad", valida); }
+    catch (error) { /* Sin guardar: vale para esta sesión. */ }
+  }
+}
+aplicarDensidad(document.documentElement.dataset.densidad || "comoda", false);
+document.querySelectorAll("[data-densidad-opcion]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    aplicarDensidad(boton.dataset.densidadOpcion, true);
+    anunciar(boton.dataset.densidadOpcion === "compacta"
+      ? "Densidad compacta. Los objetivos siguen midiendo al menos 44 píxeles."
+      : "Densidad cómoda.");
+  });
+});
+$("ajustes-ejemplo").addEventListener("click", async (evento) => {
+  evento.target.disabled = true;
+  try {
+    const ejemplo = await apiJson("/api/proyectos/ejemplo", "POST", {});
+    await abrirProyecto(ejemplo.id);
+    mensajeConIrA("mensaje-ajustes-ejemplo",
+      "Ejemplo creado y activo, con datos ficticios etiquetados. " +
+      "Te quedas en Ajustes y ayuda.", "proyectos");
+  } catch (error) { mensaje("mensaje-ajustes-ejemplo", error.message, "fallo"); }
+  finally { evento.target.disabled = false; }
+});
 
 /* Ayuda ⓘ: el texto que antes era párrafo permanente, sin perderlo. */
 document.querySelectorAll("[data-ayuda-texto]").forEach((boton) => {
@@ -3091,10 +3269,10 @@ function chipsEsquema(esquema) {
 const NOMBRES_ETAPA = {
   proyectos: "1 · Proyectos", llegada: "2 · Llegada de datos",
   trabajo: "3 · Trabajo con los datos", salida: "4 · Salida de datos",
-  informes: "5 · Informes de datos", herramientas: "Herramientas",
+  informes: "5 · Informes de datos", herramientas: "Ajustes y ayuda",
 };
 /* Orden de las flechas laterales: el mismo de la navegación superior,
-   Herramientas incluida tras Informes. En los extremos la flecha que
+   Ajustes y ayuda incluido tras Informes. En los extremos la flecha que
    no lleva a ningún sitio se oculta. */
 const ORDEN_ETAPAS = ["proyectos", "llegada", "trabajo", "salida",
   "informes", "herramientas"];
@@ -6283,6 +6461,9 @@ function pintarBotonesLetra() {
     .forEach((boton) => {
       boton.disabled = escala >= ESCALAS_LETRA[ESCALAS_LETRA.length - 1];
     });
+  const estadoLetra = $("estado-letra-ajustes");
+  if (estadoLetra) estadoLetra.textContent = escala === 1 ? "Tamaño normal"
+    : escala < 1 ? "Más pequeña" : "Más grande";
 }
 function cambiarLetra(paso) {
   const indice = ESCALAS_LETRA.indexOf(escalaLetraActual()) + paso;
@@ -13749,31 +13930,42 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
   }
 });
 
-/* ---------- Herramientas: estado de R ---------- */
+/* ---------- Ajustes y ayuda: estado de R ---------- */
 let ultimoEstadoR = null;
 let siguiendoInstalacionR = false;
 function pintarEstadoR(estadoR) {
   ultimoEstadoR = estadoR;
   const caja = $("estado-r");
   const version = estadoR.version ? " (" + estadoR.version + ")" : "";
-  caja.className = estadoR.disponible ? "" : "estado-espera";
-  caja.textContent = (estadoR.disponible ? "" :
-    "En espera: falta R. El resto de ETLMaster funciona sin R; " +
-    "puedes seguir sin esta parte o instalar R desde aquí. ") +
-    estadoR.mensaje + version;
-  if (estadoR.disponible && estadoR.ruta) {
-    caja.textContent += " Está en «" + estadoR.ruta + "».";
+  if (estadoR.disponible && estadoR.estado === "listo") {
+    /* Listo con versión y origen reales, nunca inventados. */
+    caja.className = "estado-espera";
+    caja.style.background = "var(--ok-fondo)";
+    caja.style.color = "var(--ok)";
+    caja.style.borderColor = "var(--ok)";
+    caja.textContent = "✓ R listo" + version +
+      (estadoR.origen ? " · origen: " + estadoR.origen : "") +
+      ". Los elementos «Análisis con R» y «Comparar grupos» pueden calcularse." +
+      (estadoR.ruta ? " Está en «" + estadoR.ruta + "»." : "");
+  } else if (estadoR.disponible) {
+    caja.className = "estado-espera";
+    caja.style.background = ""; caja.style.color = ""; caja.style.borderColor = "";
+    caja.textContent = "⚠ " + estadoR.mensaje + version +
+      (estadoR.origen ? " Origen: " + estadoR.origen + "." : "") +
+      (estadoR.ruta ? " Está en «" + estadoR.ruta + "»." : "");
+  } else {
+    /* En espera en ámbar, con palabras: rojo solo si impide seguir. */
+    caja.className = "estado-espera";
+    caja.style.background = ""; caja.style.color = ""; caja.style.borderColor = "";
+    caja.textContent = "⏳ En espera: falta R. El resto funciona perfecto sin él. " +
+      estadoR.mensaje;
   }
   $("instalar-r").hidden = estadoR.arreglo !== "instalar_r";
   $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
   // El botón promete solo lo que puede cumplir en este entorno: en
-  // Windows instala de verdad; en Linux/macOS enseña los pasos; en
-  // Docker ni aparece (arreglo viene vacío y el mensaje lo explica).
-  if (estadoR.entorno === "windows") {
-    $("instalar-r").textContent = "Instalar R con ayuda guiada";
-  } else if (estadoR.entorno === "otro") {
-    $("instalar-r").textContent = "Cómo instalar R en este sistema";
-  }
+  // Windows instala de verdad; en Linux/macOS enseña los pasos al
+  // pulsarlo; en Docker ni aparece (arreglo viene vacío).
+  $("instalar-r").textContent = "Instalar R con ayuda";
   if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
   const pasos = estadoR.pasos || [];
@@ -13784,9 +13976,7 @@ function pintarEstadoR(estadoR) {
   if (instalacion && instalacion.en_curso) seguirInstalacionR();
   else if (instalacion && instalacion.error && !estadoR.disponible) {
     mensaje("mensaje-r", instalacion.error, "fallo");
-    if (estadoR.entorno === "windows") {
-      $("instalar-r").textContent = "Reintentar la instalación de R";
-    }
+    $("instalar-r").textContent = "Reintentar: instalar R con ayuda";
   }
 }
 function pintarProgresoR(progreso) {
@@ -13822,7 +14012,7 @@ async function seguirInstalacionR() {
         await cargarEstadoR();
         mensaje("mensaje-r", progreso.error, "fallo");
         if (ultimoEstadoR && ultimoEstadoR.entorno === "windows") {
-          boton.textContent = "Reintentar la instalación de R";
+          boton.textContent = "Reintentar: instalar R con ayuda";
         }
       } else if (progreso.resultado) {
         pintarEstadoR(progreso.resultado);
@@ -13854,9 +14044,9 @@ async function cargarEstadoR() {
   } catch (error) {
     $("estado-r").className = "estado-espera";
     $("estado-r").textContent =
-      "En espera: no se ha podido comprobar si R está en este equipo: " + error.message +
-      " El dashboard funciona perfecto sin R; puedes volver a comprobarlo " +
-      "o instalar R desde aquí.";
+      "⏳ En espera: falta R. El resto funciona perfecto sin él. " +
+      "No se ha podido comprobar si R está en este equipo: " + error.message +
+      " Puedes volver a comprobarlo o instalar R con ayuda desde aquí.";
     $("instalar-r").hidden = false;
   } finally {
     if (boton) {
@@ -13868,9 +14058,15 @@ async function cargarEstadoR() {
 $("comprobar-r").addEventListener("click", cargarEstadoR);
 $("instalar-r").addEventListener("click", async () => {
   const enWindows = !ultimoEstadoR || ultimoEstadoR.entorno === "windows";
-  if (enWindows && !confirm("Se descargará R desde CRAN (sitio oficial) y se instalará " +
-    "en la carpeta de datos de ETLMaster, sin permisos de administrador. " +
-    "¿Quieres hacerlo ahora?")) return;
+  const consentimiento = enWindows
+    ? "Se descargará R desde CRAN (sitio oficial) y se instalará " +
+      "en la carpeta de datos de ETLMaster, sin permisos de administrador. " +
+      "Antes de ejecutarlo se comprobarán su huella fijada y su firma. " +
+      "¿Quieres hacerlo ahora?"
+    : "En este sistema ETLMaster no instala R por ti: te enseñará los " +
+      "pasos para instalarlo con tu sistema, sin pedirte la contraseña. " +
+      "¿Quieres verlos ahora?";
+  if (!confirm(consentimiento)) return;
   const boton = $("instalar-r");
   boton.disabled = true;
   mensaje("mensaje-r", "", "exito");

@@ -10026,7 +10026,7 @@ class Servicio:
 
         Returns:
             Dict del puerto ``MotorR`` (listo / no encontrado / faltan
-            paquetes), para la tarjeta de Herramientas.
+            paquetes), para la tarjeta de Ajustes y ayuda.
         """
         return self.motor_r.estado()
 
@@ -10081,6 +10081,6 @@ class Servicio:
         if not consentimiento:
             raise ValueError(
                 "Instalar paquetes de R descarga y ejecuta código de CRAN "
-                "en este equipo: confírmalo desde Herramientas para seguir."
+                "en este equipo: confírmalo desde Ajustes y ayuda para seguir."
             )
         return self.motor_r.instalar_paquetes()
