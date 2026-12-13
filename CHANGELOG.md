@@ -5,6 +5,43 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.58] - 2026-12-13
+
+### Añadido
+
+- **Piezas avanzadas abiertas en ambos bancos** (decisión de Angel):
+  control estricto en los dos, solo entra una tabla y sale una
+  tabla, sin archivos, red ni sistema operativo, con aviso de paso
+  avanzado y cuentas reconciliadas de filas que entran y salen.
+- **«Mi código R» en el banco de construcción**: paso propio desde
+  cero con el contrato del código tocado (entra «datos», sale
+  «resultado» tabla o cifra), editor con aviso avanzado, semilla
+  visible, deshacer y vuelta a la plantilla, inspección con cuentas
+  (entraron/salieron; lo de dentro no se inventa), «Enviar a
+  dashboard» si el resultado es apto y espera en ámbar si falta R.
+  Solo se ejecuta al pulsar ejecutar. En Linux, si bubblewrap puede,
+  R corre además sin red (namespaces) y en solo lectura, con límites
+  de tiempo y memoria; en Windows no hay bubblewrap y así se declara.
+- **«Mi código Python» en Trabajo** (Operaciones → Avanzado): nodo
+  como el script de Spoon/Kettle, la persona escribe su
+  transformación con pandas (entran «datos» DataFrame con «pd»/«np»
+  cargados, sale «resultado» DataFrame). Sandbox por capas:
+  validación AST con lista cerrada de módulos (pandas, numpy y
+  biblioteca segura; sin `os`/`sys`/`subprocess`/`socket`/`open`/
+  `eval` ni atributos peligrosos, nombrados en llano), proceso hijo
+  separado sin shell con entorno mínimo sin secretos y cwd temporal,
+  builtins recortados, `__import__` vigilado y gancho de auditoría
+  no retirable contra archivos/red/subprocesos, bubblewrap sin red y
+  con sistema de archivos mínimo en solo lectura donde puede
+  (verificado en Linux), límites de tiempo de pared y CPU, memoria,
+  archivo y topes de filas/columnas. Nunca `eval` en el proceso
+  principal. La previa del editor no corre al teclear: «Probar mi
+  código con la muestra» la ejecuta sobre la muestra etiquetada, y
+  la ejecución completa da las mismas cuentas sobre todas las filas.
+  El aviso del paso declara qué aislamiento se usó de verdad; en
+  Windows/macOS no hay bubblewrap y no se promete aislamiento del
+  sistema operativo.
+
 ## [0.10.57] - 2026-12-13
 
 ### Añadido

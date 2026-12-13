@@ -9628,6 +9628,8 @@ class Servicio:
             "y": pieza.y,
             "vivo": banco_mod.es_vivo(pieza),
             "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "codigo_propio": pieza.tipo == "mi_codigo_r",
+            "avanzado": bool(catalogo.get("avanzado")),
             "codigo_r_editable": bool(catalogo.get("codigo_r_editable")),
             "familia": catalogo.get("familia", ""),
             "semilla": banco_mod.semilla_de(pieza),
@@ -9977,6 +9979,7 @@ class Servicio:
                 evaluacion, pieza, self._tarjetas_pieza(proyecto_id)
             ),
             "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "codigo_propio": pieza.tipo == "mi_codigo_r",
             "codigo_r_editable": pieza.tipo in banco_mod.TIPOS_CODIGO_R_EDITABLE,
             "semilla": (
                 resultado.get("semilla")
@@ -10021,17 +10024,22 @@ class Servicio:
             "codigo": banco_mod.codigo_r_pieza(pieza, nombre_salida),
             "codigo_generado": banco_mod.codigo_r_generado(pieza, nombre_salida),
             "tocado": banco_mod.es_codigo_tocado(pieza, nombre_salida),
+            "propio": pieza.tipo == "mi_codigo_r",
             "editable": editable,
             "semilla": banco_mod.semilla_de(pieza),
             "limites": (
-                "Entra una tabla en «datos» y sale «resultado» (tabla, "
+                ("Paso avanzado · Mi código R. " if pieza.tipo == "mi_codigo_r" else "")
+                + "Entra una tabla en «datos» y sale «resultado» (tabla, "
                 "vector numérico con nombres o list(tabla = ..., "
                 "cifra = ...)), sin archivos, red ni sistema. Solo se "
                 "ejecuta cuando pulsas ejecutar. Frontera honesta: R no "
                 "es una caja de arena absoluta; es tu R en tu equipo, "
-                "con validación previa, entorno propio, tiempo límite "
-                "y, en Linux si puede, solo lectura. Revisa código "
-                "tocado que venga de otra persona antes de ejecutarlo."
+                "con validación previa, entorno propio, límites de "
+                "tiempo y memoria y, en Linux si bubblewrap puede, sin "
+                "red y solo lectura. En Windows no hay bubblewrap: el "
+                "aislamiento de red/archivos lo da la validación, no el "
+                "sistema operativo. Revisa código que venga de otra "
+                "persona antes de ejecutarlo."
                 if editable
                 else "Esta pieza enseña su código R, pero no se edita "
                 "aquí: su salida no es una tabla o cifra del banco."

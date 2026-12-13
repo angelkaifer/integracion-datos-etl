@@ -236,7 +236,7 @@ def test_catalogo_menu_junto_a_buscar_y_reemplazar_y_buscador():
     assert "modificar" in accion["sinonimos"]
     assert "una sola celda" in accion["descripcion"]
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [14, 9, 32]
+    assert [len(g["acciones"]) for g in menu] == [14, 9, 33]
     limpiar = [a["id"] for a in menu[0]["acciones"]]
     assert limpiar.index("modificar_unico_valor") == limpiar.index("buscar_reemplazar") + 1
     claves = [p["clave"] for p in accion["parametros"]]

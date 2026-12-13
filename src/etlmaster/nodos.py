@@ -28,6 +28,7 @@ from .calendarios import (
     TRIMESTRE_ESCOLAR_POR_MES,
     estructura_por_clave,
 )
+from .codigo_python import PLANTILLA_CODIGO_PYTHON, ejecutar_codigo_python
 from .informes import PERCENTILES, media_ponderada, percentil
 from .jerarquias import (
     Articulo,
@@ -217,6 +218,7 @@ def _accion(
     *,
     retirada: bool = False,
     max_entradas: int | None = None,
+    avanzado: bool = False,
 ) -> dict:
     """Entrada del catálogo de acciones.
 
@@ -234,6 +236,7 @@ def _accion(
         "max_entradas": max_entradas or num_entradas,
         "parametros": parametros,
         "retirada": retirada,
+        "avanzado": avanzado,
     }
 
 
@@ -3109,6 +3112,38 @@ _CATALOGO: tuple[dict, ...] = (
             ),
         ],
     ),
+    # --- Operaciones: Avanzado (1) ---
+    _accion(
+        "mi_codigo_python",
+        "Operaciones",
+        "Mi código Python",
+        "Paso avanzado: escribe tu transformación en Python con pandas, "
+        "como el script de Spoon/Kettle. Contrato estricto: entra una "
+        "tabla en «datos» (un DataFrame, con «pd» y «np» cargados) y "
+        "sale una tabla en «resultado» (otro DataFrame). Sin archivos, "
+        "sin red y sin sistema operativo: el código corre en un proceso "
+        "aislado con límites de tiempo y memoria, y si falla, el error "
+        "queda en este paso y el resto del flujo sigue igual. Las "
+        "cuentas dicen cuántas filas entraron, cuántas salieron y "
+        "cuántas quedaron apartadas.",
+        '«resultado = datos[datos["importe"] > 100]» se queda con las '
+        "filas de importe mayor que 100.",
+        "Py",
+        1,
+        [
+            _parametro(
+                "codigo",
+                "Tu código Python (con pandas)",
+                "codigo",
+                por_defecto=PLANTILLA_CODIGO_PYTHON,
+                ayuda="Entra «datos» y debe salir «resultado», una tabla. "
+                "Sin archivos, red ni sistema; solo pandas, numpy y "
+                "módulos seguros. La previa no corre al teclear: pulsa "
+                "«Probar mi código con la muestra».",
+            )
+        ],
+        avanzado=True,
+    ),
     # --- Retiradas: fuera del menú, ejecutables para flujos guardados ---
     _accion(
         "eliminar_filas",
@@ -3330,6 +3365,7 @@ _SUBGRUPOS: dict[str, str] = {
     "coste_receta_producto": "Recetas y jerarquías",
     "necesidades_fabricar_comprar": "Recetas y jerarquías",
     "organigrama_categorias": "Recetas y jerarquías",
+    "mi_codigo_python": "Avanzado",
 }
 
 # Palabras con las que la gente busca cada acción sin saber su nombre
@@ -3729,6 +3765,15 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
         "subordinados",
         "equipo",
         "ruta",
+    ),
+    "mi_codigo_python": (
+        "python",
+        "pandas",
+        "codigo",
+        "script",
+        "programar",
+        "avanzado",
+        "dataframe",
     ),
     "eliminar_filas": ("borrar filas", "quitar filas por numero"),
     "quitar_espacios_dobles": ("espacios dobles", "limpiar espacios"),
@@ -13122,6 +13167,78 @@ def _repetir_por_cada(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
     )
 
 
+def _mi_codigo_python(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """Paso avanzado: código Python con pandas, en sandbox.
+
+    Contrato estricto (``codigo_python``): entra una tabla en
+    ``datos`` y sale una tabla en ``resultado``, sin archivos, red ni
+    sistema. Las cuentas se reconcilian con la verdad: entraron,
+    salieron (correctas y apartadas) y la diferencia se declara sin
+    inventar qué hizo el código por dentro; si salen más filas de las
+    que entraron, se dice que el código las ha creado.
+    """
+    tabla = entradas[0]
+    codigo = parametros.get("codigo")
+    if not isinstance(codigo, str) or not codigo.strip():
+        raise ValueError(
+            "Escribe tu código Python en el paso: entra «datos» y debe "
+            "salir «resultado» con tu tabla transformada."
+        )
+    salida = ejecutar_codigo_python(tabla, codigo)
+    resultado = particionar(salida["tabla"])
+    entraron = len(tabla.filas)
+    buenas = len(resultado.tabla.filas)
+    apartadas = len(resultado.filas_error)
+    salieron = buenas + apartadas
+
+    def filas_texto(numero: int) -> str:
+        return f"{numero} fila" if numero == 1 else f"{numero} filas"
+
+    cuentas = (
+        f"Paso avanzado · Mi código Python: entraron {filas_texto(entraron)} "
+        f"y salieron {filas_texto(salieron)} ({buenas} en la salida "
+        f"correcta y {apartadas} apartadas en la de error)."
+    )
+    if salieron < entraron:
+        cuentas += (
+            f" {filas_texto(entraron - salieron)} que entraron no "
+            "salen: tu código las ha filtrado, agrupado o resumido; "
+            "míralo en tu código si necesitas esa cuenta."
+        )
+    elif salieron > entraron:
+        cuentas += (
+            f" Salieron {filas_texto(salieron - entraron)} más de las "
+            "que entraron: tu código las ha creado."
+        )
+    if salida["aislamiento"] == "bubblewrap":
+        cuentas += (
+            " Ejecutado en proceso aislado sin red (bubblewrap), con límites de tiempo y memoria."
+        )
+    else:
+        cuentas += (
+            " Ejecutado en proceso separado con límites de tiempo; en "
+            "este equipo no hay bubblewrap, así que el aislamiento de "
+            "archivos y red lo dan la validación previa y el gancho de "
+            "auditoría, no el sistema operativo."
+        )
+    avisos = [cuentas, *resultado.avisos]
+    if salida["no_encajan"]:
+        avisos.append(
+            f"{salida['no_encajan']} valores no encajaban en el tipo "
+            "declarado de su columna y han llegado vacíos a «datos» "
+            "(las columnas numéricas y de fecha llegan convertidas "
+            "según su tipo)."
+        )
+    if salida["impreso"]:
+        avisos.append("Tu código imprimió: " + salida["impreso"])
+    return ResultadoAccion(
+        resultado.tabla,
+        resultado.filas_error,
+        tuple(avisos),
+        max(0, entraron - salieron),
+    )
+
+
 _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "repetir_por_cada": _repetir_por_cada,
     "recortar_espacios": _recortar_espacios,
@@ -13193,6 +13310,7 @@ _EJECUTORES: dict[str, Callable[[dict, list[Tabla]], ResultadoAccion]] = {
     "coste_receta_producto": _coste_receta_producto,
     "necesidades_fabricar_comprar": _necesidades_fabricar_comprar,
     "organigrama_categorias": _organigrama_categorias,
+    "mi_codigo_python": _mi_codigo_python,
 }
 
 
@@ -13209,7 +13327,8 @@ def ejecutar_accion(accion_id: str, parametros: dict, entradas: list[Tabla]) -> 
 
     Returns:
         Resultado con la tabla buena, las filas de error, los avisos y las
-        descartadas. Salvo en uniones, apilar y agrupar, se cumple
+        descartadas. Salvo en uniones, apilar, agrupar y «Mi código
+        Python» (que puede crear filas), se cumple
         entrada = buenas + error + descartadas.
 
     Raises:

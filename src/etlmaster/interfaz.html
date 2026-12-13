@@ -399,8 +399,9 @@ section.etapa.visible{display:block}
   background:var(--chip-fondo);color:var(--titulo);font-size:1.05rem}
 .banco-codigo{background:var(--consola);color:var(--consola-texto);border-radius:var(--radio-control);
   padding:.8rem;overflow:auto;max-height:340px;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere}
-textarea.banco-codigo{width:100%;box-sizing:border-box;font-family:ui-monospace,Consolas,monospace;
+textarea.banco-codigo,textarea.codigo-paso{width:100%;box-sizing:border-box;font-family:ui-monospace,Consolas,monospace;
   white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical}
+.aviso-avanzado{background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);border-radius:var(--radio-control);padding:.6rem .8rem;margin:.5rem 0}
 .banco-familia{margin:.7rem 0 .3rem;font-size:.85rem;color:var(--titulo)}
 .banco-grafico{margin:.6rem 0;padding:.7rem;max-width:560px;background:var(--grafico-fondo);
   border:1px solid var(--linea);border-radius:var(--radio)}
@@ -1848,7 +1849,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 3 · Trabajo -->
   <section class="etapa" id="etapa-trabajo">
-    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>3 · Trabajo con los datos</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Trabajo con los datos" data-ayuda-texto="Los pasos están arriba: busca por lo que quieres hacer («duplicados», «BUSCARV», «iva»; atajo Ctrl+K) o abre un grupo —Limpiar, Unir tablas, Operaciones— y pulsa un paso para añadirlo al lienzo (no se conecta solo); también puedes arrastrarlo hasta donde quieras, y lo mismo con el botón «＋ Salida». El botón ⓘ de cada paso enseña su ayuda sin añadirlo, y «Fijar abierto» deja el grupo desplegado como bandeja. El primer clic en un nodo solo lo selecciona; una vez seleccionado, un clic abre su edición si es un paso o el vistazo de sus datos en el panel fijo de abajo si es una fuente, una salida o la caja, sin tapar el flujo. El doble clic sigue como estaba (en una fuente, abre sus datos en grande; en la caja, la abre; en un paso, su edición) y arrastrar un nodo lo mueve sin abrir nada: si llegas al borde del lienzo, la vista se desplaza sola para seguir llevándolo. Arrastrando en el lienzo vacío mueves la vista; con Ctrl + arrastrar en el vacío dibujas un marco que selecciona varios nodos a la vez para eliminarlos juntos desde la barra de selección (las fuentes de entrada no se quitan desde el lienzo: se quedan y la barra lo dice), Ctrl + clic en un nodo lo añade o lo quita de la selección, y el botón «Volver al centro» encuadra todos los nodos. En el clic derecho, una fuente de entrada no tiene «Editar» porque no se edita: tiene «Ver datos»; los pasos conservan «Editar» y «Ver datos». En «Editar paso», clic fuera del cuadro lo cierra como Cancelar, y si hay cambios sin guardar pregunta antes de tirarlos. Para conectar, arrastra la flecha ↓ de un nodo hasta otro nodo. Atajos: Mayús + arrastrar = salida correcta, Mayús + botón derecho = salida de error. Con el teclado: Tab llega a la cinta de pasos, a cada nodo y al panel de datos. En un nodo, Enter o Espacio abre el vistazo de sus datos y lleva el foco al panel (desde ahí, Tab llega a «Editar paso»), Ctrl+Espacio lo añade o lo quita de la selección múltiple, las flechas lo mueven, Suprimir elimina lo seleccionado tras confirmar (con varios seleccionados, todos a la vez; Ctrl+Z deshace) y Mayús+F10 (o el botón derecho) abre su menú con Editar (en una fuente, no: solo Ver datos), Ver datos, Ayuda, «▶ Ejecutar hasta aquí», «▶ Ejecutar desde aquí» y Eliminar: con esas dos opciones ejecutas solo una parte del flujo, y una ejecución parcial no deja al día las demás ramas. «Ejecutar desde aquí» necesita que los pasos anteriores estén al día; si no, el menú dice por qué. Para conectar sin ratón, pulsa Enter en la flecha ↓ de un nodo, Tab hasta el nodo destino y Enter otra vez. Escape cierra lo que esté abierto, de uno en uno, y baja el panel de datos por niveles: de amplio a vistazo y de vistazo a recogido. Al construir trabajas con una muestra etiquetada: junto a Ejecutar, «Muestra» elige cuántas primeras filas de cada fuente se usan para preparar (de 100 a 10.000), y nunca es el resultado completo. El resultado completo existe solo tras «▶ Ejecutar transformación», que guarda cada paso y marca con ⚠ los cambios sin ejecutar. Ctrl+Z deshace; Ctrl+Mayús+Z o Ctrl+Y rehace. Si el lienzo no te va, «Ver pasos como lista» enseña los mismos pasos en orden para seleccionar, editar, ejecutar hasta uno y conectar con «Conectar desde aquí» y luego «Conectar aquí», sin ratón. Si sabes Python, el paso avanzado «Mi código Python» (Operaciones → Avanzado) te deja escribir tu transformación con pandas: entra una tabla en «datos» y sale una tabla en «resultado», sin archivos, red ni sistema, en un proceso aislado con límites de tiempo y memoria; su previa solo corre al pulsar «Probar mi código con la muestra». Letra A−/A+ ajusta el tamaño de la letra y se recuerda en este navegador." aria-label="Ayuda: Trabajo con los datos">ⓘ</button></div>
     <p class="suave" id="resumen-lienzo"></p>
     <div class="mensaje" id="mensaje-lienzo" role="status" tabindex="-1"></div>
     <div class="banda-migracion" id="banda-migracion" hidden>
@@ -1998,7 +1999,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
          salidas. El banco construye paso a paso; la sección Informes
          de abajo presenta lo ya creado, sin duplicarse. -->
     <div class="tarjeta" id="seccion-banco">
-      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
+      <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí». Tú mandas. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Y si sabes R, la pieza avanzada «Mi código R» es un paso tuyo desde cero: entra una tabla en «datos» y sale «resultado», sin archivos, red ni sistema, con semilla visible y deshacer; solo se ejecuta al pulsar ejecutar y sin R queda en espera en ámbar. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalar R con ayuda» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas. Modo enfoque:
         paleta que se recoge tras elegir, panel plegable y lista de pasos.</p>
@@ -6252,6 +6253,7 @@ function filaAccionPaso(accion, grupo, motivo) {
     '<span class="icono" aria-hidden="true">' + escapar(accion.icono || "·") +
     '</span><span class="texto-accion"><span class="nombre-accion">' +
     escapar(accion.nombre) +
+    (accion.avanzado ? '<span class="grupo-resultado">paso avanzado</span>' : "") +
     (motivo !== null ? '<span class="grupo-resultado">' +
       escapar(etiquetaGrupo(grupo)) + "</span>" : "") +
     '</span><span class="ayuda-accion">' + escapar(accion.descripcion || "") +
@@ -7446,6 +7448,9 @@ function pintarLienzo() {
       escapar(iconoNodo) + '</span><div class="texto-nodo">' +
       '<div class="nombre">' + escapar(nombreNodoVisible(nodo)) + "</div>" +
       '<div class="detalle">' + detalleNodo(nodo) + "</div>" +
+      (accionNodo && accionNodo.avanzado
+        ? '<span class="distintivo-retirado">Paso avanzado · código propio</span>'
+        : "") +
       (nodo.retirada
         ? '<span class="distintivo-retirado">Paso retirado</span>' +
           '<span class="nota-retirado">Sigue funcionando; puedes ' +
@@ -9629,6 +9634,7 @@ function validarDialogo(nodo, accion, parametros) {
     buscar_reemplazar: ["buscar"], calculadora: ["expresion"],
     columna_segun_condicion: ["nueva_columna"],
     columna_valor_fijo: ["nueva_columna"], unir_columnas: ["nueva_columna"],
+    mi_codigo_python: ["codigo"],
   };
   for (const parametro of parametrosVisibles(accion)) {
     const campoVisible = document.querySelector(
@@ -9809,11 +9815,25 @@ function pintarResultadoPrevia(datos) {
   }
   pintarPrevia(resumen, detalle);
 }
-async function pedirPreviaImpacto() {
+async function pedirPreviaImpacto(forzar) {
   const nodo = estado.nodoEditando;
   const accion = estado.accionEditando;
   if (!nodo || nodo.tipo !== "accion" || !accion) return;
   const token = ++estado.previaToken;
+  if (accion.id === "mi_codigo_python" && !forzar) {
+    /* Paso avanzado: el código no corre al teclear ni al abrir el
+       editor; solo cuando la persona pulsa «Probar». */
+    pintarPrevia("Paso avanzado: tu código no se ejecuta al teclear. " +
+      "Pulsa «Probar mi código con la muestra» para ver qué pasaría " +
+      "con las primeras filas; la ejecución completa es al pulsar " +
+      "«▶ Ejecutar transformación».",
+      '<div class="fila-botones"><button type="button" class="boton" ' +
+      'id="boton-probar-codigo">Probar mi código con la muestra</button></div>');
+    const botonProbar = $("boton-probar-codigo");
+    if (botonProbar) botonProbar.addEventListener("click",
+      () => pedirPreviaImpacto(true));
+    return;
+  }
   if (!pasoConectado(nodo, accion)) {
     pintarPrevia("Conecta este paso para ver la previa. " +
       "Puedes guardar la configuración parcial tal cual está.", "");
@@ -10236,6 +10256,20 @@ function pintarParametros(nodo, accion) {
           "una detrás de otra, sin apilar de dos en dos.</p>"
         : '<p class="ayuda">Conecta las tablas a este paso y aquí ' +
           "pondrás el nombre de origen de cada una.</p>";
+    } else if (parametro.tipo === "codigo") {
+      /* Paso avanzado (0.10.58): editor de código con aviso y
+         contrato declarados; la previa solo corre al pulsar
+         «Probar», nunca al teclear. */
+      control = '<div class="aviso-avanzado" role="note"><strong>Paso ' +
+        "avanzado.</strong> Entra una tabla en «datos» y debe salir una " +
+        "tabla en «resultado». Sin archivos, red ni sistema operativo: " +
+        "el código corre aislado, con límites de tiempo y memoria, y " +
+        "si falla, el error queda en este paso.</div>" +
+        '<textarea class="codigo-paso" id="' + id + '" data-param="' +
+        escapar(parametro.clave) + '" data-tipo="codigo" rows="14" ' +
+        'spellcheck="false" aria-describedby="ayuda-param-' +
+        idSeguro(parametro.clave) + '">' +
+        escapar(valor === undefined ? "" : valor) + "</textarea>";
     } else if (parametro.tipo === "numero") {
       control = '<input type="number" id="' + id + '" data-param="' +
         escapar(parametro.clave) + '" data-tipo="numero" value="' +
@@ -12432,7 +12466,10 @@ function pintarBanco() {
     '<button type="button" class="banco-pieza-paleta" draggable="true" ' +
     'data-banco-anadir="' + escapar(pieza.id) + '" title="Pulsa para añadirla al lienzo, o arrástrala hasta donde quieras">' +
     "<strong>" + escapar(pieza.titulo) + "</strong><span>" +
-    escapar(pieza.descripcion) + "</span></button>";
+    escapar(pieza.descripcion) + "</span>" +
+    (pieza.avanzado
+      ? '<span class="banco-en-dashboard">Paso avanzado</span>' : "") +
+    "</button>";
   }).join("");
   $("banco-paleta-piezas").querySelectorAll("[data-banco-anadir]").forEach((boton) => {
     boton.addEventListener("click", () => {
@@ -12555,9 +12592,11 @@ function bloqueEsperaRBanco(pieza) {
   if (!pieza.estado || !pieza.estado.espera_r ||
       estado.bancoEsperaOculta.has(pieza.id)) return "";
   return '<span class="banco-espera-r"><p>En espera: falta R. ' +
-    (pieza.codigo_tocado
-      ? 'Su código tocado solo se ejecuta con R; puedes volver al código generado.'
-      : 'Puedes enviarla así, sin valor p inventado.') + '</p>' +
+    (pieza.codigo_propio
+      ? 'Tu código R solo se ejecuta con R; el resto funciona perfecto sin R.'
+      : pieza.codigo_tocado
+        ? 'Su código tocado solo se ejecuta con R; puedes volver al código generado.'
+        : 'Puedes enviarla así, sin valor p inventado.') + '</p>' +
     '<span class="fila-botones">' +
     '<button type="button" class="boton secundario" data-banco-instalar-r="' +
     escapar(pieza.id) + '">Instalar R con ayuda</button>' +
@@ -12614,8 +12653,10 @@ function pintarPiezasBanco() {
         ? '<span class="banco-cuentas-pieza">' +
           escapar(cuentasBancoTexto(pieza)) + "</span>" : "") +
       bloqueEsperaRBanco(pieza) +
-      (pieza.codigo_tocado
-        ? '<span class="banco-en-dashboard">Código R tocado</span>' : "") +
+      (pieza.codigo_propio
+        ? '<span class="banco-en-dashboard">Mi código R · paso avanzado</span>'
+        : pieza.codigo_tocado
+          ? '<span class="banco-en-dashboard">Código R tocado</span>' : "") +
       (pieza.dashboard && pieza.dashboard.en_dashboard
         ? '<span class="banco-en-dashboard">En el dashboard</span>' : "") +
       (pieza.dashboard && pieza.dashboard.apto
@@ -13238,7 +13279,10 @@ function pintarInspeccionBanco(consulta) {
     escapar(EXPLICACION_ESTADO_BANCO[datos.estado.espera_r
       ? "en_espera_r" : datos.estado.codigo] || "") + "</p>";
   if (datos.resumen) html += "<p>" + escapar(datos.resumen) + "</p>";
-  if (datos.codigo_tocado) {
+  if (datos.codigo_propio) {
+    html += '<p class="banco-en-dashboard">Paso avanzado · Mi código R · ' +
+      "semilla visible: " + escapar(datos.semilla ?? "") + "</p>";
+  } else if (datos.codigo_tocado) {
     html += '<p class="banco-en-dashboard">Código R tocado por ti · ' +
       "semilla visible: " + escapar(datos.semilla ?? "") + "</p>";
   }
@@ -13656,6 +13700,21 @@ function pintarConfigBanco() {
         '<input type="number" data-banco-param="intervalos" min="0" ' +
         'max="50" step="1" value="' +
         escapar(parametros.intervalos ?? "0") + '">');
+  } else if (pieza.tipo === "mi_codigo_r") {
+    html += '<div class="aviso-avanzado" role="note"><strong>Paso ' +
+      "avanzado.</strong> Es tu código R desde cero: entra una tabla en " +
+      "«datos» y debe salir «resultado» (tabla o cifra). Sin archivos, " +
+      "red ni sistema; solo se ejecuta cuando pulsas ejecutar, y sin R " +
+      "queda en espera en ámbar.</div>" +
+      campoBanco("Semilla (para tu código R)",
+        '<input type="number" data-banco-param="semilla" min="0" ' +
+        'max="2147483647" step="1" value="' +
+        escapar(parametros.semilla ?? "20261213") + '">',
+        "Visible y reproducible: misma semilla y mismos datos, mismo resultado.") +
+      '<p class="suave">El código se escribe en «Ver código R de esta ' +
+      "pieza», con deshacer y vuelta a la plantilla. Conecta una tabla " +
+      "de entrada y, si el resultado es apto, «Enviar a dashboard» lo " +
+      "lleva a Informes.</p>";
   } else if (pieza.tipo === "grafico") {
     const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
     html += campoBanco("Tipo de gráfico",
@@ -14003,14 +14062,22 @@ function pintarCodigoBanco(datos) {
   const zona = $("banco-codigo-r");
   zona.value = datos.codigo;
   zona.readOnly = !datos.editable;
-  $("banco-codigo-estado").textContent = datos.tocado
-    ? "Código tocado por ti: esta pieza está marcada como tal y solo " +
-      "se ejecuta cuando pulsas ejecutar. Semilla visible: " + datos.semilla + "."
-    : datos.editable
-      ? "Código generado desde la configuración. Puedes tocarlo: al " +
-        "guardarlo, la pieza quedará marcada como código tocado. " +
-        "Semilla visible: " + datos.semilla + "."
-      : "Código generado, solo para ver y copiar.";
+  $("banco-codigo-estado").textContent = datos.propio
+    ? "Paso avanzado · Mi código R: es tu código, entra «datos» y sale " +
+      "«resultado». Solo se ejecuta cuando pulsas ejecutar. Semilla " +
+      "visible: " + datos.semilla + "."
+    : datos.tocado
+      ? "Código tocado por ti: esta pieza está marcada como tal y solo " +
+        "se ejecuta cuando pulsas ejecutar. Semilla visible: " + datos.semilla + "."
+      : datos.editable
+        ? "Código generado desde la configuración. Puedes tocarlo: al " +
+          "guardarlo, la pieza quedará marcada como código tocado. " +
+          "Semilla visible: " + datos.semilla + "."
+        : "Código generado, solo para ver y copiar.";
+  $("banco-guardar-codigo-r").textContent = datos.propio
+    ? "Guardar mi código R" : "Guardar código tocado";
+  $("banco-volver-codigo-r").textContent = datos.propio
+    ? "Volver a la plantilla" : "Volver al código generado";
   $("banco-codigo-limites").textContent = datos.limites || "";
   $("banco-guardar-codigo-r").hidden = !datos.editable;
   $("banco-volver-codigo-r").hidden = !datos.editable;
@@ -14049,16 +14116,24 @@ $("banco-guardar-codigo-r").addEventListener("click", async () => {
   const codigo = $("banco-codigo-r").value;
   if (codigo.trim() === String(datos.codigo_generado || "").trim()) {
     await guardarCodigoBanco("",
-      "Ese código es el generado: la pieza deja de estar tocada.");
+      datos.propio
+        ? "Ese código es la plantilla: la pieza queda con la plantilla."
+        : "Ese código es el generado: la pieza deja de estar tocada.");
     return;
   }
   await guardarCodigoBanco(codigo,
-    "Código tocado guardado: la pieza está marcada como código tocado " +
-    "y solo se ejecutará cuando pulses «Ejecutar hasta aquí».");
+    datos.propio
+      ? "Tu código R está guardado y solo se ejecutará cuando pulses " +
+        "«Ejecutar hasta aquí»."
+      : "Código tocado guardado: la pieza está marcada como código tocado " +
+        "y solo se ejecutará cuando pulses «Ejecutar hasta aquí».");
 });
 $("banco-volver-codigo-r").addEventListener("click", async () => {
+  const datos = estado.bancoCodigo;
   await guardarCodigoBanco("",
-    "De vuelta al código generado: la pieza ya no está tocada.");
+    datos && datos.propio
+      ? "De vuelta a la plantilla de tu código."
+      : "De vuelta al código generado: la pieza ya no está tocada.");
 });
 $("banco-deshacer-codigo-r").addEventListener("click", async () => {
   const pieza = bancoPieza(estado.bancoSeleccionada);

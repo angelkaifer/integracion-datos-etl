@@ -153,8 +153,13 @@ for (paquete in paquetes) {
 #    y «resultado» como única salida comprobada (tabla/cifra con topes).
 # 4) Proceso Rscript sin shell, --vanilla, carpeta temporal como cwd,
 #    entorno mínimo sin secretos, tiempo límite y salida con tope.
-# 5) En Linux, si bubblewrap está y funciona, el proceso va además con
-#    el sistema de archivos en solo lectura salvo su carpeta temporal.
+# 5) En Linux, si bubblewrap está y funciona, el proceso va además
+#    sin red (namespaces, --unshare-all) y con el sistema de
+#    archivos en solo lectura salvo su carpeta temporal; verificado
+#    en la VM de desarrollo el 2026-12-13. Si bubblewrap no puede,
+#    se repite sin esa capa y el resto de la frontera queda intacto.
+# 6) Límites de memoria y CPU por resource donde el sistema lo
+#    permite (Linux/macOS); en Windows queda el límite de tiempo.
 # Límites honestos: R no es una caja de arena; un código muy retorcido
 # podría buscar un camino no previsto en su propio equipo (es el R de la
 # persona, como en RStudio). Por eso el código tocado va marcado, solo
@@ -723,6 +728,33 @@ def url_instalador_r(version: str = VERSION_R_GUIADA) -> str:
     return f"https://cran.r-project.org/bin/windows/base/old/{version}/R-{version}-win.exe"
 
 
+MEMORIA_LIMITE_CODIGO_R_MB = 2048
+
+
+def _limites_codigo_banco(tiempo_limite: int):
+    """Límites memoria/CPU/archivo para el hijo de código del banco.
+
+    Devuelve la función ``preexec_fn`` o ``None`` si el sistema no
+    tiene ``resource`` (Windows: queda el límite de tiempo, declarado
+    en la interfaz). Memoria generosa para R base; lo que se busca es
+    que un código que se desboca muera en su pieza, no en la app.
+    """
+    try:
+        import resource
+    except ImportError:
+        return None
+
+    def aplicar() -> None:
+        memoria = MEMORIA_LIMITE_CODIGO_R_MB * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (memoria, memoria))
+        resource.setrlimit(resource.RLIMIT_CPU, (tiempo_limite + 5, tiempo_limite + 10))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024,) * 2)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+    return aplicar
+
+
 class MotorRscript:
     """Motor R real: detecta, comprueba, instala y analiza con Rscript."""
 
@@ -1070,10 +1102,10 @@ class MotorRscript:
                     if aislar and sys.platform != "win32":
                         bwrap = shutil.which("bwrap")
                         if bwrap:
-                            # Solo lectura salvo las carpetas temporales
-                            # de esta ejecución. Sin red no se promete:
-                            # el espacio de red no siempre se puede crear
-                            # y la frontera de red es la validación.
+                            # Sin red (namespaces) y solo lectura salvo
+                            # las carpetas temporales de esta ejecución.
+                            # Sin --proc: montar /proc falla en
+                            # contenedores y Rscript no lo necesita.
                             comando = [
                                 bwrap,
                                 "--ro-bind",
@@ -1081,8 +1113,6 @@ class MotorRscript:
                                 "/",
                                 "--dev",
                                 "/dev",
-                                "--proc",
-                                "/proc",
                                 "--tmpfs",
                                 "/tmp",
                                 "--bind",
@@ -1093,6 +1123,7 @@ class MotorRscript:
                                     for extra in carpetas_aislamiento
                                     for parte in ("--bind", str(extra), str(extra))
                                 ],
+                                "--unshare-all",
                                 "--die-with-parent",
                                 "--chdir",
                                 carpeta,
@@ -1106,6 +1137,11 @@ class MotorRscript:
                         cwd=carpeta,
                         env=self._entorno(),
                         start_new_session=sys.platform != "win32",
+                        preexec_fn=(
+                            _limites_codigo_banco(tiempo_limite)
+                            if aislar and sys.platform != "win32"
+                            else None
+                        ),
                     )
                     try:
                         codigo = proceso.wait(timeout=tiempo_limite)

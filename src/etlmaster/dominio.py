@@ -184,6 +184,7 @@ TIPOS_PIEZA_BANCO = (
     "correlacion",
     "regresion",
     "serie_temporal",
+    "mi_codigo_r",
     "grafico_investigacion",
     "grafico",
     "texto_huecos",

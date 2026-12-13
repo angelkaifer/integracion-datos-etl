@@ -164,4 +164,4 @@ def test_catalogo_menu_y_sinonimos():
     assert "arqueo" in accion["sinonimos"]
     assert "tolerancia redondeo" in accion["sinonimos"]
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [14, 9, 32]
+    assert [len(g["acciones"]) for g in menu] == [14, 9, 33]

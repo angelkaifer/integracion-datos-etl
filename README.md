@@ -134,7 +134,26 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.57)
+## Estado (0.10.58)
+
+Piezas avanzadas abiertas en ambos bancos (0.10.58, decisión de
+Angel), con control estricto: solo entra una tabla y sale una tabla,
+sin archivos, red ni sistema operativo. En el banco de construcción,
+«Mi código R» es un paso propio desde cero (entra «datos», sale
+«resultado» tabla o cifra) con editor y aviso de paso avanzado,
+semilla visible, deshacer y vuelta a la plantilla, inspección con
+cuentas reconciliadas, «Enviar a dashboard» si es apto y espera en
+ámbar si falta R; solo se ejecuta al pulsar ejecutar. En Trabajo,
+«Mi código Python» (Operaciones → Avanzado) es el nodo script con
+pandas: entra «datos» (DataFrame, «pd»/«np» cargados) y sale
+«resultado» (DataFrame), en sandbox por capas (validación AST con
+módulos cerrados, proceso hijo sin shell ni secretos, builtins
+recortados y gancho de auditoría, bubblewrap sin red donde puede,
+límites de tiempo/memoria y topes), nunca `eval` en el proceso
+principal; la previa solo corre al pulsar «Probar mi código con la
+muestra» y el aviso declara el aislamiento real de cada ejecución,
+sin prometer aislamiento absoluto donde no hay bubblewrap
+(Windows/macOS).
 
 R, lenguaje del banco, familia 2 (0.10.57, punto 15 del testeo 3):
 piezas nuevas «Correlación» (Pearson/Spearman con supuestos y n

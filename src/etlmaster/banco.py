@@ -40,6 +40,19 @@ y su tabla ya calculada alimenta la pieza siguiente (por ejemplo el
 gráfico de residuos); los gráficos de investigación calculan en vivo
 sin R y el dashboard funciona perfecto sin R.
 
+Pieza avanzada propia (0.10.58, decisión de Angel: piezas avanzadas
+abiertas al máximo en ambos bancos): «Mi código R» es un paso que la
+persona crea desde cero en el banco, con el mismo contrato estricto
+que el código tocado (entra una tabla en ``datos`` y sale una tabla o
+resultado en ``resultado``, sin archivos, red ni sistema), editor con
+aviso de paso avanzado, semilla visible, deshacer y vuelta a la
+plantilla, inspección con cuentas reconciliadas (entraron/salieron;
+qué filas usó el código por dentro no se inventa), «Enviar a
+dashboard» si el resultado es apto y espera en ámbar si falta R. Solo
+se ejecuta al pulsar ejecutar, nunca al abrir, guardar o insertar un
+componente. En Trabajo, el espejo es el nodo «Mi código Python» con
+pandas en sandbox (``codigo_python``).
+
 Enviar al dashboard (0.10.43): solo lo que la persona envía llega a
 Informes, una tarjeta por pieza. El criterio de aptitud vive en
 ``aptitud_dashboard`` y es el mismo para el botón, el servidor y los
@@ -81,6 +94,7 @@ MAX_CODIGO_R_EDITADO = 20_000
 # gráfico) y «Texto con huecos» (sale texto) enseñan su código, pero
 # no se editan aquí porque su salida no es tabla/cifra.
 TIPOS_CODIGO_R_EDITABLE = (
+    "mi_codigo_r",
     "filtrar",
     "agrupar_resumir",
     "descriptivos",
@@ -252,6 +266,21 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "codigo_r_editable": False,
     },
     {
+        "id": "mi_codigo_r",
+        "titulo": "Mi código R",
+        "descripcion": "paso avanzado: tu código R, datos → resultado",
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+        ],
+        "vivo": False,
+        "resultado_dashboard": "tabla",
+        "familia": "Avanzado",
+        "codigo_r_editable": True,
+        "avanzado": True,
+    },
+    {
         "id": "grafico",
         "titulo": "Gráfico",
         "descripcion": "barras, línea, dispersión",
@@ -347,6 +376,10 @@ def es_codigo_tocado(pieza: PiezaBanco, nombre_salida: str = "") -> bool:
     ahora desde su configuración: volver al generado (o guardar el
     mismo texto) deja de estar tocado sin perder nada.
     """
+    if pieza.tipo == "mi_codigo_r":
+        # La pieza propia es código de la persona desde que nace,
+        # aunque aún lleve la plantilla sin tocar.
+        return True
     editado = codigo_r_editado_de(pieza)
     if not editado.strip():
         return False
@@ -3534,12 +3567,17 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
     """
     tabla = _entrada_tabla(entradas, pieza)
     semilla = semilla_de(pieza)
+    propio = pieza.tipo == "mi_codigo_r"
     codigo = codigo_r_editado_de(pieza)
+    if propio and not codigo.strip():
+        codigo = codigo_r_generado(pieza)
+    etiqueta = "mi código R" if propio else "código tocado"
     motor_r = contexto.get("motor_r")
     ejecutar = getattr(motor_r, "ejecutar_codigo_banco", None)
     if ejecutar is None:
-        parcial = _resultado_base("tabla", f"código tocado · {pieza.nombre}")
+        parcial = _resultado_base("tabla", f"{etiqueta} · {pieza.nombre}")
         parcial["codigo_tocado"] = True
+        parcial["codigo_propio"] = propio
         parcial["espera_r"] = True
         parcial["sin_contraste_r"] = True
         parcial["semilla"] = semilla
@@ -3547,20 +3585,27 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
         parcial["filas_usadas"] = None
         parcial["ausentes"] = None
         parcial["avisos"] = [
-            "Esta pieza lleva código R tocado por ti y sin R no se puede "
-            "ejecutar. Puedes volver al código generado o instalar R "
-            "desde Ajustes y ayuda; el resto funciona perfecto sin R."
+            (
+                "Paso avanzado · Mi código R: sin R no se puede ejecutar. "
+                "Puedes instalar R desde Ajustes y ayuda; el resto "
+                "funciona perfecto sin R."
+                if propio
+                else "Esta pieza lleva código R tocado por ti y sin R no se puede "
+                "ejecutar. Puedes volver al código generado o instalar R "
+                "desde Ajustes y ayuda; el resto funciona perfecto sin R."
+            )
         ]
         raise ErrorPiezaBanco(
-            "En espera: falta R para ejecutar el código tocado de esta "
+            f"En espera: falta R para ejecutar {etiqueta} de esta "
             "pieza; el resto funciona perfecto sin R.",
             datos=parcial,
         )
     try:
         salida = ejecutar(tabla, codigo, semilla)
     except ValueError as error:
-        parcial = _resultado_base("tabla", f"código tocado · {pieza.nombre}")
+        parcial = _resultado_base("tabla", f"{etiqueta} · {pieza.nombre}")
         parcial["codigo_tocado"] = True
+        parcial["codigo_propio"] = propio
         parcial["espera_r"] = "R no encontrado" in str(error)
         parcial["sin_contraste_r"] = parcial["espera_r"]
         parcial["semilla"] = semilla
@@ -3568,30 +3613,44 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
         parcial["filas_usadas"] = None
         parcial["ausentes"] = None
         parcial["avisos"] = [
-            "El fallo queda en esta pieza: revisa tu código R, deshaz el "
-            "cambio o vuelve al código generado. El resto del banco sigue igual."
+            "El fallo queda en esta pieza: revisa tu código R o deshaz "
+            "el cambio"
+            + ("." if propio else " o vuelve al código generado.")
+            + " El resto del banco sigue igual."
         ]
         raise ErrorPiezaBanco(str(error), datos=parcial) from None
     resultado = _resultado_base(
-        "tabla", f"código tocado · {len(salida.get('tabla', {}).get('filas') or [])} filas"
+        "tabla", f"{etiqueta} · {len(salida.get('tabla', {}).get('filas') or [])} filas"
     )
     resultado["tabla"] = salida.get("tabla")
     resultado["cifra"] = salida.get("cifra")
     resultado["codigo_tocado"] = True
+    resultado["codigo_propio"] = propio
     resultado["semilla"] = semilla
     resultado["filas_entrada"] = len(tabla.filas)
     resultado["filas_salida"] = len((salida.get("tabla") or {}).get("filas") or [])
     resultado["filas_usadas"] = None
     resultado["ausentes"] = None
     resultado["avisos"] = [
-        f"Código tocado por ti, ejecutado con semilla {semilla}: entraron "
-        f"{len(tabla.filas)} filas y salieron {resultado['filas_salida']}. "
-        "Qué filas usó tu código por dentro no se sabe desde fuera y no "
-        "se inventa; míralo en tu código si necesitas esa cuenta."
+        (
+            f"Paso avanzado · Mi código R, ejecutado con semilla {semilla}: "
+            if propio
+            else f"Código tocado por ti, ejecutado con semilla {semilla}: "
+        )
+        + f"entraron {len(tabla.filas)} filas y salieron "
+        f"{resultado['filas_salida']}. Qué filas usó tu código por "
+        "dentro no se sabe desde fuera y no se inventa; míralo en tu "
+        "código si necesitas esa cuenta."
     ]
     resultado["supuestos"] = [
-        "Resultado de código R tocado: la pieza está marcada como tal y "
-        "«volver al código generado» siempre está disponible."
+        (
+            "Resultado de tu código R propio: la pieza está marcada "
+            "como paso avanzado y «volver a la plantilla» siempre está "
+            "disponible."
+            if propio
+            else "Resultado de código R tocado: la pieza está marcada como tal y "
+            "«volver al código generado» siempre está disponible."
+        )
     ]
     return resultado
 
@@ -3767,8 +3826,9 @@ def codigo_r_pieza(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     Returns:
         El código que manda en la pieza ahora mismo.
     """
-    if es_codigo_tocado(pieza, nombre_salida):
-        return codigo_r_editado_de(pieza)
+    editado = codigo_r_editado_de(pieza)
+    if editado.strip() and es_codigo_tocado(pieza, nombre_salida):
+        return editado
     return codigo_r_generado(pieza, nombre_salida)
 
 
@@ -3790,14 +3850,21 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     """
     parametros = pieza.parametros
     editable = pieza.tipo in TIPOS_CODIGO_R_EDITABLE
+    propio = pieza.tipo == "mi_codigo_r"
     cabecera = (
-        f"# ETLMaster · banco de construcción · código generado v{VERSION_PLANTILLAS_R}\n"
+        f"# ETLMaster · banco de construcción · "
+        f"{'plantilla de tu código' if propio else 'código generado'} "
+        f"v{VERSION_PLANTILLAS_R}\n"
         f"# Pieza: {pieza.nombre} ({_POR_ID[pieza.tipo]['titulo']})\n"
         "# R base, sin paquetes nuevos. R es el lenguaje del banco: "
         "este código es el de la pieza.\n"
         + (
-            "# Puedes tocarlo: entra una tabla en «datos» y debe salir "
-            "«resultado»\n# (data.frame, vector numérico con nombres o "
+            (
+                "# Paso avanzado: es tu código. Entra una tabla en «datos» y debe salir "
+                if propio
+                else "# Puedes tocarlo: entra una tabla en «datos» y debe salir "
+            )
+            + "«resultado»\n# (data.frame, vector numérico con nombres o "
             "list(tabla = ..., cifra = ...)).\n"
             "# Sin archivos, red ni sistema; solo se ejecuta cuando pulsas ejecutar.\n"
             f"set.seed({semilla_de(pieza)})  # semilla visible: lo aleatorio se repite igual\n"
@@ -3811,6 +3878,20 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             f"# Tabla de partida: la salida «{nombre}» ya ejecutada.\n"
             "# Exporta esa salida a CSV y cárgala así:\n"
             f"datos <- read.csv({_r_texto(nombre + '.csv')}, stringsAsFactors = FALSE)\n"
+            "resultado <- datos\n"
+        )
+    elif pieza.tipo == "mi_codigo_r":
+        cuerpo = (
+            "# Paso avanzado: escribe aquí tu código R desde cero.\n"
+            "# Contrato: entra una tabla en «datos» y debe salir\n"
+            "# «resultado»: un data.frame, un vector numérico con\n"
+            "# nombres o list(tabla = ..., cifra = ...).\n"
+            "# Sin archivos, red ni sistema; solo R base (stats:: y\n"
+            "# graphics::). Solo se ejecuta cuando pulsas ejecutar.\n"
+            "# Ejemplo: media de una columna por grupo.\n"
+            '#   resultado <- aggregate(datos[["importe"]],\n'
+            '#     by = list(datos[["canal"]]), FUN = mean)\n'
+            "# Tal cual está, la pieza devuelve la tabla sin tocar:\n"
             "resultado <- datos\n"
         )
     elif pieza.tipo == "filtrar":

@@ -239,6 +239,7 @@ def test_sin_salidas_estado_vacio_en_llano(servicio: Servicio) -> None:
         "regresion",
         "serie_temporal",
         "grafico_investigacion",
+        "mi_codigo_r",
         "grafico",
         "texto_huecos",
     ]

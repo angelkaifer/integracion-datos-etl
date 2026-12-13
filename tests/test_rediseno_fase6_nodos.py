@@ -80,6 +80,7 @@ MENU_ESPERADO = {
         "Coste de una receta o producto",
         "Qué necesito fabricar o comprar",
         "Organigrama y categorías",
+        "Mi código Python",
     ],
 }
 
@@ -99,17 +100,17 @@ RETIRADAS = [
 
 
 def test_menu_exacto_55_con_grupos_y_nombres():
-    """El menú es exactamente el aprobado: 14 + 9 + 32, en ese orden."""
+    """El menú es exactamente el aprobado: 14 + 9 + 33, en ese orden."""
     menu = catalogo_menu()
     assert [grupo["grupo"] for grupo in menu] == ["Limpiar", "Unir tablas", "Operaciones"]
     for grupo in menu:
         assert [accion["nombre"] for accion in grupo["acciones"]] == MENU_ESPERADO[grupo["grupo"]]
         assert all(accion["retirada"] is False for accion in grupo["acciones"])
-    assert sum(len(grupo["acciones"]) for grupo in menu) == 55
+    assert sum(len(grupo["acciones"]) for grupo in menu) == 56
 
 
 def test_subgrupos_coherentes():
-    """Limpiar en Filas/Valores/Texto, Unir en Tablas, Operaciones en cuatro."""
+    """Limpiar en Filas/Valores/Texto, Unir en Tablas, Operaciones en cinco."""
     por_grupo = {
         grupo["grupo"]: [accion["subgrupo"] for accion in grupo["acciones"]]
         for grupo in catalogo_menu()
@@ -120,7 +121,8 @@ def test_subgrupos_coherentes():
     assert operaciones[:11] == ["Crear columnas"] * 11
     assert operaciones[11:18] == ["Dar forma"] * 7
     assert operaciones[18:29] == ["Resumir"] * 11
-    assert operaciones[29:] == ["Recetas y jerarquías"] * 3
+    assert operaciones[29:32] == ["Recetas y jerarquías"] * 3
+    assert operaciones[32:] == ["Avanzado"]
 
 
 def test_sinonimos_con_jerga_de_excel():
