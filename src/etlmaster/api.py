@@ -48,6 +48,8 @@ class PlantillaEntrada(BaseModel):
     """Cuerpo de creación de proyecto desde una plantilla."""
 
     plantilla_id: str
+    variante_id: str = ""
+    ajuste_columnas: Any = None
 
 
 class DuplicarProyectoEntrada(BaseModel):
@@ -897,9 +899,21 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def listar_plantillas() -> Any:
         return _a_jsonable(servicio.listar_plantillas())
 
+    @app.get("/api/catalogo-fase2")
+    def catalogo_fase2() -> Any:
+        return _a_jsonable(servicio.catalogo_fase2())
+
+    @app.get("/api/plantillas/buscar")
+    def buscar_plantillas(texto: str = "", sector: str = "") -> Any:
+        return _a_jsonable(servicio.buscar_plantillas(texto, sector))
+
     @app.post("/api/proyectos/desde-plantilla", status_code=201)
     def crear_desde_plantilla(entrada: PlantillaEntrada) -> Any:
-        return _a_jsonable(servicio.crear_proyecto_desde_plantilla(entrada.plantilla_id))
+        return _a_jsonable(
+            servicio.crear_proyecto_desde_plantilla(
+                entrada.plantilla_id, entrada.variante_id, entrada.ajuste_columnas
+            )
+        )
 
     @app.get("/api/proyectos/{proyecto_id}/historial")
     def historial_proyecto(proyecto_id: str) -> Any:

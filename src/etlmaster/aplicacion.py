@@ -34,6 +34,7 @@ los traduce a códigos HTTP (404 si el texto dice «no existe»).
 """
 
 import contextlib
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -126,6 +127,17 @@ from etlmaster.panel_datos import (
     preparar_resultado,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
+from etlmaster.catalogo_fase2 import (
+    PAQUETES_R_CERRADO,
+    PREGUNTAS_GUIADAS,
+    PROBLEMAS_FASE2,
+    buscar_catalogo,
+    estado_cuarentena,
+    filtros_catalogo,
+    huella_codigo,
+    metadatos_plantilla,
+    plan_medicion_sesion_r,
+)
 from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
 from etlmaster.programacion import (
     Horario,
@@ -792,6 +804,275 @@ def _con_cerrojo(metodo):
             return metodo(self, *args, **kwargs)
 
     return envoltura
+
+
+def _paso_accion(plantilla: dict, accion: str) -> dict | None:
+    return next((p for p in plantilla["pasos"] if p["accion"] == accion), None)
+
+
+def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str, ajuste) -> str:
+    """Aplica la variante elegida a los pasos reales de la plantilla.
+
+    La variante no es una etiqueta: cambia parámetros/acción del paso
+    que la realiza. El ajuste de columnas finales es aparte y añade
+    «Seleccionar y renombrar columnas» al final si se nombran columnas.
+    Devuelve nota llana para actividad/guía.
+    """
+    pasos = plantilla["pasos"]
+
+    def params(accion: str) -> dict | None:
+        paso = _paso_accion(plantilla, accion)
+        return paso["parametros"] if paso else None
+
+    def quitar(accion: str) -> None:
+        plantilla["pasos"] = [p for p in pasos if p["accion"] != accion]
+        if plantilla["pasos"]:
+            plantilla["salida"]["entrada"] = plantilla["pasos"][-1]["clave"]
+
+    v = variante_id
+    if base_id == "gen-juntar-dos-archivos":
+        p = params("unir_tablas")
+        if p is not None:
+            p["modo"] = {
+                "solo-coincidencias": "solo_coinciden",
+                "todo-primer-archivo": "conservar_todas_principal",
+                "lo-que-no-tiene-pareja": "solo_sin_coincidencia_principal",
+            }[v]
+    elif base_id in {"gen-traer-datos-otra-lista", "sec-relacionar-externa"}:
+        p = params("buscar_en_otra")
+        if p is not None and v in {"dejar-hueco", "poner-cero", "apartar-sin-pareja"}:
+            p["si_no_encuentra"] = {
+                "dejar-hueco": "vacio",
+                "poner-cero": "cero",
+                "apartar-sin-pareja": "error",
+            }[v]
+    elif base_id == "gen-buscar-parecidos":
+        p = params("buscar_parecidos")
+        if p is not None:
+            p["umbral"] = {
+                "proponer-parecido": 85,
+                "solo-parecidos-claros": 95,
+                "revisar-dudosos": 70,
+            }[v]
+    elif base_id == "sec-sin-pareja":
+        p = params("filas_sin_pareja")
+        if p is not None:
+            p["lado"] = "principal" if v == "principal-sin-pareja" else "secundaria"
+    elif base_id == "sec-apilar-archivos":
+        p = params("apilar")
+        if p is not None:
+            p["columna_origen"] = v == "apilar-con-origen"
+    elif base_id == "gen-valor-vigente-fecha":
+        p = params("valor_vigente_fecha")
+        if p is not None and v == "vigente-con-tope":
+            p["antiguedad_maxima_dias"] = 365
+    elif base_id == "gen-calendario":
+        p = params("aplicar_calendario")
+        if p is not None:
+            if v == "excluir-no-laborables":
+                p["modo"] = "excluir"
+            elif v == "mover-al-laborable":
+                p["modo"] = "marcar"
+                p["desplazar"] = "siguiente"
+    elif base_id == "sec-duplicados-calidad":
+        if v == "solo-repetidos":
+            quitar("quitar_filas_con_celdas_vacias")
+        elif v == "solo-imposibles":
+            quitar("quitar_duplicados")
+    elif base_id == "sec-texto-a-numeros":
+        p = params("cambiar_tipo")
+        if p is not None:
+            p["tipo_nuevo"] = {"a-numero": "numero", "a-fecha": "fecha", "a-si-no": "si_no"}[v]
+    elif base_id == "gen-rellenar-huecos":
+        p = params("rellenar_vacios")
+        if p is not None:
+            p["modo"] = {
+                "valor-anterior": "anterior",
+                "valor-fijo": "valor_fijo",
+                "valor-siguiente": "siguiente",
+            }[v]
+            if v == "valor-fijo":
+                p["valor"] = "sin dato"
+    elif base_id == "gen-filtrar-filas":
+        p = params("filtrar")
+        if p is not None:
+            p["conjuncion"] = "todas" if v == "cumplen-todas" else "alguna"
+    elif base_id == "sec-agrupar-total":
+        p = params("agrupar_resumir")
+        if p is not None:
+            medida = {
+                "total-por-grupo": "sumar",
+                "media-por-grupo": "media",
+                "contar-por-grupo": "contar",
+                "porcentaje-del-total": "porcentaje_total",
+            }[v]
+            p["medidas"] = [{"campo": "importe", "medida": medida, "nombre": "resultado"}]
+            o = params("ordenar")
+            if o is not None:
+                o["columna"] = "resultado"
+    elif base_id == "sec-serie-temporal":
+        p = params("sacar_parte_fecha")
+        if p is not None and v == "evolucion-por-trimestre":
+            p["parte"] = "trimestre_anno"
+            p["nueva_columna"] = "trimestre"
+            a = params("agrupar_resumir")
+            if a is not None:
+                a["agrupar"] = ["trimestre", "entidad"]
+    elif base_id == "gen-comparar-dos-archivos":
+        p = params("historico_cambios")
+        if p is not None and v == "altas-y-bajas":
+            p["si_desaparece"] = "cerrar"
+    elif base_id == "gen-ultima-fila-grupo":
+        p = params("ultima_fila_grupo")
+        if p is not None:
+            p["modo"] = "ultima" if v == "ultima-de-cada-grupo" else "primera"
+    elif base_id == "gen-ranking-n-primeros":
+        p = params("ordenar")
+        if p is not None and v != "primeros-tal-cual":
+            p["direccion"] = "descendente" if v == "mayores-primero" else "ascendente"
+        if v == "primeros-tal-cual":
+            quitar("ordenar")
+    elif base_id == "sec-prorrateo-reparto":
+        p = params("repartir_total")
+        if p is not None and v == "partes-iguales":
+            p["columna_peso"] = ""
+    elif base_id == "sec-solapes":
+        p = params("detectar_solapes")
+        if p is not None:
+            p["modo"] = "todas" if v == "marcar-solapes" else "solo_conflictos"
+    elif base_id == "gen-consumo-entre-lecturas":
+        p = params("consumo_entre_lecturas")
+        if p is not None:
+            p["si_baja"] = {
+                "consumo-normal": "error",
+                "contador-cambiado": "reinicio",
+                "contador-dio-la-vuelta": "vuelta",
+            }[v]
+    elif base_id == "gen-girar-tabla" and v == "filas-a-columnas":
+        paso = _paso_accion(plantilla, "columnas_a_filas")
+        if paso is not None:
+            paso["accion"] = "filas_a_columnas"
+            paso["nombre"] = "Filas a columnas"
+            paso["parametros"] = {
+                "agrupar": ["entidad"],
+                "columna_clave": "mes",
+                "columna_valor": "importe",
+                "medida": "sumar",
+            }
+    elif base_id == "gen-partir-unir-texto" and v == "unir-columnas":
+        paso = _paso_accion(plantilla, "dividir_columna")
+        if paso is not None:
+            paso["accion"] = "unir_columnas"
+            paso["nombre"] = "Unir columnas"
+            paso["parametros"] = {
+                "columnas": ["parte_1", "parte_2"],
+                "separador": " ",
+                "nueva_columna": "entidad_completa",
+            }
+    elif base_id == "gen-calcular-fechas":
+        paso = _paso_accion(plantilla, "calcular_fechas")
+        if paso is not None:
+            if v == "dias-entre-fechas":
+                paso["parametros"] = {
+                    "columna": "fecha",
+                    "operacion": "dias_hasta_hoy",
+                    "nueva_columna": "dias_desde",
+                }
+            elif v == "parte-de-la-fecha":
+                paso["accion"] = "sacar_parte_fecha"
+                paso["nombre"] = "Sacar parte de la fecha"
+                paso["parametros"] = {
+                    "columna": "fecha",
+                    "parte": "mes_anno",
+                    "nueva_columna": "mes",
+                }
+    # Ajuste aparte: columnas finales (compatible con cualquier variante).
+    columnas: list[str] = []
+    if isinstance(ajuste, (list, tuple)):
+        columnas = [str(c).strip() for c in ajuste if str(c).strip()]
+    elif isinstance(ajuste, str) and ajuste.strip():
+        columnas = [c.strip() for c in ajuste.split(",") if c.strip()]
+    elif isinstance(ajuste, dict):
+        columnas = [str(c).strip() for c in ajuste.get("columnas", []) if str(c).strip()]
+    nota = ""
+    if columnas:
+        clave = "elegir_columnas_finales"
+        plantilla["pasos"].append(
+            {
+                "clave": clave,
+                "accion": "seleccionar_renombrar",
+                "nombre": "Elegir columnas finales",
+                "parametros": {"columnas": [{"origen": c, "destino": c} for c in columnas]},
+                "entradas": [plantilla["salida"]["entrada"]],
+            }
+        )
+        plantilla["salida"]["entrada"] = clave
+        nota = "Columnas finales elegidas: " + ", ".join(columnas) + "."
+    return nota
+
+
+def _crear_banco_plantilla(
+    servicio, proyecto_id: str, salida, plantilla: dict, variante_id: str
+) -> None:
+    """Banco preparado para plantillas de análisis/informe, sin datos.
+
+    Elegir tabla (la salida) + pieza según variante; nada se ejecuta al
+    crear y sin R la pieza de contraste queda en espera con instalación
+    en un clic. El resto de plantillas no fuerza banco.
+    """
+    base = plantilla["id"]
+    pieza_tipo = None
+    parametros: dict = {}
+    if base == "gen-descriptivos-frecuencias":
+        pieza_tipo = "frecuencias" if variante_id == "cuantos-de-cada-valor" else "descriptivos"
+        parametros = (
+            {"columna_valor": "importe"} if pieza_tipo == "descriptivos" else {"columna": "grupo"}
+        )
+    elif base == "gen-estadistica-comparada":
+        pieza_tipo = {
+            "comparar-dos-grupos": "comparar_grupos",
+            "dependen-dos-categorias": "contingencia",
+            "se-relacionan-dos-cantidades": "correlacion",
+            "cuanto-influye-una-en-otra": "regresion",
+        }[variante_id]
+        parametros = {
+            "comparar_grupos": {"columna_valor": "importe", "columna_grupo": "grupo"},
+            "contingencia": {"columna_filas": "grupo", "columna_columnas": "entidad"},
+            "correlacion": {"columna_x": "importe", "columna_y": "base"},
+            "regresion": {"columna_respuesta": "importe", "columnas_predictoras": ["base"]},
+        }[pieza_tipo]
+    elif base in {"sec-informe-direccion", "sec-serie-temporal"}:
+        pieza_tipo = "agrupar_resumir"
+        parametros = {"agrupar_campos": ["entidad"], "medida": "sumar", "campo_medida": "importe"}
+    if pieza_tipo is None:
+        return
+    elegir = PiezaBanco(
+        id=_nuevo_id(),
+        proyecto_id=proyecto_id,
+        tipo="elegir_tabla",
+        nombre=salida.nombre,
+        parametros={"salida_id": salida.id},
+        x=40.0,
+        y=40.0,
+    )
+    pieza = PiezaBanco(
+        id=_nuevo_id(),
+        proyecto_id=proyecto_id,
+        tipo=pieza_tipo,
+        nombre=banco_mod.pieza_catalogo(pieza_tipo)["titulo"],
+        parametros=parametros,
+        x=340.0,
+        y=40.0,
+    )
+    cable = CableBanco(
+        id=_nuevo_id(),
+        proyecto_id=proyecto_id,
+        origen_id=elegir.id,
+        destino_id=pieza.id,
+        puerto_origen="tabla",
+        puerto_destino="tabla",
+    )
+    servicio.repo.guardar_banco(proyecto_id, [elegir, pieza], [cable])
 
 
 class Servicio:
@@ -2327,10 +2608,7 @@ class Servicio:
                 "Desarchívalo desde «1 · Proyectos» si quieres que "
                 "vuelva a ejecutarse."
             )
-        elif (
-            registro_previo is None
-            and programacion.proyecto_id in self._ejecuciones_en_curso
-        ):
+        elif registro_previo is None and programacion.proyecto_id in self._ejecuciones_en_curso:
             motivo_omitida = (
                 "No se ejecutó: el proyecto ya se estaba ejecutando en "
                 "ese momento. La próxima vez por horario sigue en pie."
@@ -4585,14 +4863,10 @@ class Servicio:
                 continue
             detalle = dict(fuente.detalle)
             salida_clave = detalle.pop("salida_clave", None)
-            destino = (
-                por_clave_salida.get(str(salida_clave)) if salida_clave else None
-            )
+            destino = por_clave_salida.get(str(salida_clave)) if salida_clave else None
             if destino is None and detalle.get("salida_id"):
                 nombre_salida = str(detalle.get("salida_nombre") or "")
-                destino = next(
-                    (s for s in salidas if s.nombre == nombre_salida), None
-                )
+                destino = next((s for s in salidas if s.nombre == nombre_salida), None)
             if destino is not None:
                 detalle["salida_id"] = destino.id
                 fuente.detalle = detalle
@@ -5064,34 +5338,72 @@ class Servicio:
             huecos de fuente que espera cada plantilla. El catálogo vive
             en ``plantillas.py`` y crece añadiendo datos, sin tocar UI.
         """
-        return [
-            {
-                "id": plantilla["id"],
-                "nombre": plantilla["nombre"],
-                "sector": plantilla["sector"],
-                "tipos_negocio": plantilla["tipos_negocio"],
-                "entornos": plantilla["entornos"],
-                "ritmo": plantilla["ritmo"],
-                "para_quien": plantilla["para_quien"],
-                "necesitas": plantilla["necesitas"],
-                "obtienes": plantilla["obtienes"],
-                "descripcion": plantilla["descripcion"],
-                "que_no_hace": plantilla["que_no_hace"],
-                "palabras_clave": plantilla["palabras_clave"],
-                "tarea_llano": plantilla.get("tarea_llano") or "",
-                "ejemplo_guiado": plantilla.get("ejemplo_guiado"),
-                "pasos": [paso["nombre"] for paso in plantilla["pasos"]],
-                "fuentes": [
-                    {"nombre": fuente["nombre"], "hueco": fuente["hueco"]}
-                    for fuente in plantilla["fuentes"]
-                ],
-                "salida": plantilla["salida"]["nombre"],
-            }
-            for plantilla in catalogo_plantillas()
-        ]
+        salida = []
+        for plantilla in catalogo_plantillas():
+            try:
+                meta = metadatos_plantilla(plantilla["id"])
+            except KeyError:
+                meta = {}
+            salida.append(
+                {
+                    "id": plantilla["id"],
+                    "nombre": plantilla["nombre"],
+                    "sector": plantilla["sector"],
+                    "tipos_negocio": plantilla["tipos_negocio"],
+                    "entornos": plantilla["entornos"],
+                    "ritmo": plantilla["ritmo"],
+                    "para_quien": plantilla["para_quien"],
+                    "necesitas": plantilla["necesitas"],
+                    "obtienes": plantilla["obtienes"],
+                    "descripcion": plantilla["descripcion"],
+                    "que_no_hace": plantilla["que_no_hace"],
+                    "palabras_clave": plantilla["palabras_clave"],
+                    "tarea_llano": plantilla.get("tarea_llano") or "",
+                    "ejemplo_guiado": plantilla.get("ejemplo_guiado"),
+                    "pasos": [paso["nombre"] for paso in plantilla["pasos"]],
+                    "fuentes": [
+                        {"nombre": fuente["nombre"], "hueco": fuente["hueco"]}
+                        for fuente in plantilla["fuentes"]
+                    ],
+                    "salida": plantilla["salida"]["nombre"],
+                    "tipo_catalogo": meta.get("tipo", "sector"),
+                    "base_id": meta.get("base_id", plantilla["id"]),
+                    "base_nombre": meta.get("base_nombre", plantilla["nombre"]),
+                    "declaracion_base": (
+                        f"Es {meta.get('base_nombre', '').lower()}, con los nombres de tu sector."
+                        if meta.get("tipo") == "sector"
+                        else ""
+                    ),
+                    "variantes": meta.get("variantes", []),
+                    "variante_preseleccionada": meta.get("variante_preseleccionada", ""),
+                    "ajustes": meta.get("ajustes", []),
+                    "ajuste_columnas": meta.get("ajuste_columnas"),
+                    "selector_variantes": "visible",
+                }
+            )
+        # General primero en Todos; dentro, orden del catálogo.
+        salida.sort(key=lambda x: 0 if x["sector"] == "General" else 1)
+        return salida
+
+    def catalogo_fase2(self) -> dict:
+        """54 problemas, 50 preguntas, filtros y paquetes R cerrados."""
+        sectores = sorted({p["sector"] for p in catalogo_plantillas()})
+        return {
+            "problemas": [dict(x) for x in PROBLEMAS_FASE2],
+            "preguntas_guiadas": [dict(x) for x in PREGUNTAS_GUIADAS],
+            "filtros": filtros_catalogo(sectores),
+            "paquetes_r": [dict(x) for x in PAQUETES_R_CERRADO],
+            "plan_medicion_sesion_r": plan_medicion_sesion_r(),
+        }
+
+    def buscar_plantillas(self, texto: str = "", sector: str = "") -> list[dict]:
+        """Busca por operación/variante; General antes que sector en Todos."""
+        return buscar_catalogo(texto, sector)
 
     @_con_cerrojo
-    def crear_proyecto_desde_plantilla(self, plantilla_id: str) -> dict:
+    def crear_proyecto_desde_plantilla(
+        self, plantilla_id: str, variante_id: str = "", ajuste_columnas=None
+    ) -> dict:
         """Crea un proyecto desde una plantilla, sin datos y sin ejecutar.
 
         Las fuentes quedan registradas como huecos con las columnas
@@ -5110,9 +5422,17 @@ class Servicio:
         Raises:
             ValueError: si la plantilla no existe.
         """
-        plantilla = plantilla_por_id(plantilla_id)
-        if plantilla is None:
+        plantilla_original = plantilla_por_id(plantilla_id)
+        if plantilla_original is None:
             raise ValueError("Esa plantilla no existe. Elige una de la lista de plantillas.")
+        plantilla = deepcopy(plantilla_original)
+        meta = metadatos_plantilla(plantilla_id)
+        variante_elegida = variante_id or meta["variante_preseleccionada"]
+        if variante_elegida not in {v["id"] for v in meta["variantes"]}:
+            raise ValueError("Esa variante no existe para esta plantilla. Elige una de la lista.")
+        nota_variante = _aplicar_variante_plantilla(
+            plantilla, meta["base_id"], variante_elegida, ajuste_columnas
+        )
         ahora = self._ahora()
         proyecto = Proyecto(
             id=_nuevo_id(),
@@ -5230,16 +5550,21 @@ class Servicio:
                     creado_en=ahora,
                 )
             )
+        _crear_banco_plantilla(self, proyecto.id, salida, plantilla, variante_elegida)
         huecos = [fuente.detalle["hueco"] for fuente in fuentes]
         self.repo.registrar_actividad(
             proyecto.id,
-            f"Proyecto creado desde la plantilla «{plantilla['nombre']}». "
-            "Guía: 1) proyecto creado; 2) suelta tus archivos en los huecos "
+            f"Proyecto creado desde la plantilla «{plantilla['nombre']}» "
+            f"(base «{meta['base_nombre']}», variante «{variante_elegida}»). "
+            + (nota_variante + " " if nota_variante else "")
+            + "Guía: 1) proyecto creado; 2) suelta tus archivos en los huecos "
             f"({'; '.join(huecos)}); 3) ejecuta y mira tu informe. "
             "Sin datos precargados.",
             ahora,
         )
         resumen = self._resumen_proyecto(proyecto)
+        resumen["base_id"] = meta["base_id"]
+        resumen["variante_id"] = variante_elegida
         resumen["guia_plantilla"] = [
             "Proyecto creado con el flujo ya montado.",
             "Suelta tus archivos en los huecos de Llegada: " + "; ".join(huecos),
@@ -5930,8 +6255,7 @@ class Servicio:
         ) == len([c for c in antes if c not in columnas_nombres])
         if antes != columnas_nombres and solo_forma:
             parejas = ", ".join(
-                f"«{par['antes']}» ahora viene como «{par['ahora']}»"
-                for par in misma_forma
+                f"«{par['antes']}» ahora viene como «{par['ahora']}»" for par in misma_forma
             )
             detalle["aviso_esquema"] = (
                 "Solo ha cambiado la forma de los nombres de columna ("
@@ -5970,9 +6294,7 @@ class Servicio:
         return "".join(c for c in descompuesto if not unicodedata.combining(c))
 
     @classmethod
-    def _columnas_mismo_nombre_otra_forma(
-        cls, antes: list, ahora: list
-    ) -> list[dict]:
+    def _columnas_mismo_nombre_otra_forma(cls, antes: list, ahora: list) -> list[dict]:
         """Pares antes/ahora que solo difieren en la forma del nombre."""
         nuevas = [c for c in ahora if c not in antes]
         ausentes = [c for c in antes if c not in ahora]
@@ -6017,9 +6339,7 @@ class Servicio:
         antes = [columna.nombre for columna in fuente.columnas]
         columnas_nuevas = [c for c in columnas_nombres if c not in antes]
         columnas_ausentes = [c for c in antes if c not in columnas_nombres]
-        columnas_reordenadas = (
-            antes != columnas_nombres and set(antes) == set(columnas_nombres)
-        )
+        columnas_reordenadas = antes != columnas_nombres and set(antes) == set(columnas_nombres)
         # Mismo nombre con otra forma («IMPORTE», « Importe »): no es
         # una columna nueva ni una que deja de venir, pero los pasos
         # buscan el nombre exacto, así que se avisa aparte y en llano.
@@ -6079,8 +6399,7 @@ class Servicio:
             )
         if misma_forma:
             parejas = ", ".join(
-                f"«{par['antes']}» ahora viene como «{par['ahora']}»"
-                for par in misma_forma
+                f"«{par['antes']}» ahora viene como «{par['ahora']}»" for par in misma_forma
             )
             que_hacer.append(
                 "Columnas con el mismo nombre y otra forma ("
@@ -7460,9 +7779,7 @@ class Servicio:
                 carga = self.repo.ultima_carga(foto.id)
                 filas = self.repo.filas_de_carga(carga.id) if carga else []
                 totales_por_columna = {
-                    columna.nombre: self._suma_columna(
-                        filas, columna.nombre, columna.tipo
-                    )
+                    columna.nombre: self._suma_columna(filas, columna.nombre, columna.tipo)
                     for columna in foto.columnas
                     if columna.nombre != columna_fecha
                     and columna.tipo in ("entero", "numero", "porcentaje", "duracion")
@@ -7479,20 +7796,14 @@ class Servicio:
                     continue
                 total = float(total)
                 antes = totales_antes.get(columna.nombre)
-                acumulados[columna.nombre] = round(
-                    acumulados.get(columna.nombre, 0) + total, 10
-                )
+                acumulados[columna.nombre] = round(acumulados.get(columna.nombre, 0) + total, 10)
                 totales.append(
                     {
                         "columna": columna.nombre,
                         "total": total,
-                        "diferencia": (
-                            round(total - antes, 10) if antes is not None else None
-                        ),
+                        "diferencia": (round(total - antes, 10) if antes is not None else None),
                         "diferencia_pct": (
-                            round((total - antes) / abs(antes) * 100, 2)
-                            if antes
-                            else None
+                            round((total - antes) / abs(antes) * 100, 2) if antes else None
                         ),
                         "acumulado": acumulados[columna.nombre],
                     }
@@ -7503,9 +7814,7 @@ class Servicio:
                 {
                     "nombre": foto.nombre,
                     "fecha": fecha_foto,
-                    "misma_fecha_que_anterior": bool(
-                        fecha_foto and fecha_foto == fecha_antes
-                    ),
+                    "misma_fecha_que_anterior": bool(fecha_foto and fecha_foto == fecha_antes),
                     "filas": num_filas,
                     "diferencia_filas": (
                         num_filas - filas_antes if filas_antes is not None else None
@@ -7720,9 +8029,9 @@ class Servicio:
                 "que descargar: pulsa «▶ Ejecutar transformación» en "
                 "«3 · Trabajo»."
             )
-        fecha_ejecucion = guardado.creado_en.astimezone(
-            ZoneInfo("Europe/Madrid")
-        ).strftime("%Y-%m-%d")
+        fecha_ejecucion = guardado.creado_en.astimezone(ZoneInfo("Europe/Madrid")).strftime(
+            "%Y-%m-%d"
+        )
         nombre = f"{nombre_visible} {fecha_ejecucion}"
         constancia_antiguo = ""
         diferencia = _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
@@ -7894,9 +8203,7 @@ class Servicio:
                 # Totales numéricos de la foto, para que el histórico
                 # no recargue todas las filas en cada visita a Salida.
                 "totales_foto": {
-                    columna.nombre: self._suma_columna(
-                        filas, columna.nombre, columna.tipo
-                    )
+                    columna.nombre: self._suma_columna(filas, columna.nombre, columna.tipo)
                     for columna in columnas
                     if columna.nombre != columna_fecha
                     and columna.tipo in ("entero", "numero", "porcentaje", "duracion")
