@@ -49,6 +49,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Total por tipo de factura»** en **5 · Informes**, agrupado por `tipo` y sumando `total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Sumar base, IVA y total de tres meses de facturas a mano, separando emitidas y recibidas.** La plantilla saca el trimestre de la fecha y agrupa base, IVA y total por trimestre y tipo; la salida «Resumen trimestral» trae las dos filas listas para revisar.
+2. **Se cuela una factura de otro trimestre porque la exportaste con un rango de fechas más amplio.** Con «Sacar parte de la fecha» y «Filtrar filas» dejas solo el trimestre que toca, y las de fuera quedan apartadas con su cuenta reconciliada, no mezcladas en la suma.
+3. **Hay rectificativas y abonos con importe negativo que no sabes si restan.** Con «Columna según condición» las marcas como tales y «Agrupar y resumir» las resta dentro de su tipo, para ver el neto del trimestre y también cuánto suman los abonos por separado.
+4. **Mezclas tipos de IVA distintos y el total no te dice cuánto va a cada tipo.** Con «Calculadora» sacas el porcentaje que representa el IVA sobre la base de cada factura y agrupas por ese porcentaje, así ves base e IVA separados por tipo sin clasificar factura a factura.
+5. **La misma factura entra dos veces porque exportaste dos veces o juntaste dos archivos.** «Quitar repetidos» por número de factura evita que una emitida se sume dos veces y te infle el trimestre.
+6. **Hay facturas con base más IVA distinto del total, por redondeo o por un error al emitirla.** Con «Calculadora» calculas la diferencia y con «Comprobar datos» señalas las que no cuadran; «Ver filas con errores» te las enseña para corregirlas en origen antes de cerrar.
+7. **Faltan facturas incompletas: sin fecha, sin base o sin tipo.** «Quitar filas incompletas» las aparta y las cuentas (entraron · usadas · apartadas · salieron) te dicen cuántas son, para que ninguna desaparezca de la suma sin que lo sepas.
+8. **Quieres saber si este trimestre vendes más o gastas más que el anterior.** Guardas la foto congelada de cada trimestre y el histórico compara trimestre a trimestre; en Salida, «Serie temporal» y «Comparar grupos» muestran la evolución de emitidas frente a recibidas.
+9. **Una gestoría prepara el trimestre de muchos autónomos con el mismo criterio.** Si el archivo trae la columna de cliente, «Repetir pasos por cada…» repite el resumen para cada uno sin rehacer el lienzo, y cada salida se descarga o se exporta a base de datos por separado.
+10. **Tienes que pasar las cifras a tu gestoría en un documento claro, no en una hoja suelta.** Con «Texto con huecos» y «Gráfico» montas el informe «Total por tipo de factura» y lo exportas congelado en PDF con título y fecha, para que quede constancia de qué cifras entregaste y cuándo.
+11. **Esperas que presente el modelo trimestral o que decida qué gasto es deducible.** Eso no lo hace ni calcula el modelo oficial: prepara base, IVA y total por tipo y trimestre, señala las facturas que no cuadran y deja las cifras listas para que tú o tu gestoría las presentéis.
+
 ## La próxima vez
 
 El trimestre siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del trimestre y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre para comparar trimestres.

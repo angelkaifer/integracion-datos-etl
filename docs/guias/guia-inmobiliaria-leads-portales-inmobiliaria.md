@@ -49,6 +49,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Leads por portal»** en **5 · Informes**, agrupado por `portal` y contando filas. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **El mismo interesado llega por dos o tres portales y se le llama dos veces.** «Quitar repetidos» por correo deja un lead por persona y «Ordenar» por fecha pone primero al que llegó antes.
+2. **Los correos vienen con mayúsculas y espacios y el repetido no se detecta.** «Limpiar espacios» y «Cambiar valores» normalizan el correo antes de quitar repetidos, para que la misma dirección escrita de dos maneras cuente una sola vez.
+3. **Hay leads sin correo o sin fecha que ensucian la lista de trabajo.** «Quitar filas incompletas» los aparta con cuentas reconciliadas (entraron · usadas · apartadas · salieron) y «Ver filas con errores» te enseña cuáles hay que completar a mano.
+4. **Cada semana llegan leads nuevos y se mezclan con los de la semana pasada.** «Repetir con archivo nuevo» aplica el mismo flujo al archivo nuevo; si un portal cambia sus columnas, te lo cuenta en llano sin romper lo guardado.
+5. **No sabes qué portal trae demanda de verdad y cuál solo trae ruido.** El informe «Leads por portal» cuenta por portal y, cruzando con tu archivo de visitas con «Buscar en otra tabla», ves qué portal acaba en visita y cuál no.
+6. **Dos leads parecen la misma persona pero el correo no es idéntico, por una letra cambiada.** «Buscar parecidos en otra tabla» propone las parejas parecidas para que decidas tú; no fusiona nada por su cuenta.
+7. **Los leads viejos sin atender se quedan al fondo de la lista.** «Calcular con fechas» saca los días desde que llegó cada lead y «Ordenar» pone arriba los que llevan más tiempo esperando.
+8. **Cada agente o zona necesita su propia lista sin ver la de los demás.** «Repetir pasos por cada…» repite el flujo por agente o zona y cada salida se descarga por separado.
+9. **Dirección pide la evolución de la demanda mes a mes para decidir dónde anunciar.** La foto congelada de cada cierre y el histórico mes a mes comparan leads por portal, y en Salida «Gráfico» y «Enviar a dashboard» lo dejan listo para enseñar.
+10. **Las visitas concertadas se solapan en la agenda del mismo agente.** Si traes tu archivo de visitas, «Detectar solapes» señala las citas que pisan la misma hora para moverlas antes de que el cliente aparezca.
+11. **Quieres que entre en los portales, descargue los leads y escriba a cada interesado.** Eso no lo hace: no se conecta a los portales ni contacta con nadie. Lo que sí prepara es la lista limpia sin repetidos, ordenada por fecha, para que el contacto lo hagáis vosotros.
+
 ## La próxima vez
 
 La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo de la semana y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado.

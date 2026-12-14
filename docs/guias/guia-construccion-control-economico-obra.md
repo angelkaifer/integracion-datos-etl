@@ -52,6 +52,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Presupuesto por capítulo»** en **5 · Informes**, agrupado por `capitulo` y sumando `presupuesto_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes cuánto queda por certificar en cada capítulo de la obra.** La plantilla resume por capítulo y calcula presupuesto, certificado, pendiente y porcentaje ejecutado en «Control económico por capítulo».
+2. **Una partida certifica más de lo presupuestado y nadie lo ve hasta el final.** Con «Filtrar filas» y «Columna según condición» marcas las partidas y capítulos pasados de presupuesto, y con «Comprobar datos» señalas importes imposibles antes de certificar.
+3. **Llevas varias obras a la vez y cada una trae su archivo con sus capítulos.** Con «Apilar tablas» juntas las partidas de todas, «Repetir pasos por cada…» repite el control obra a obra y «Agrupar y resumir» da el total de la empresa sin mezclar capítulos de obras distintas.
+4. **Cada mes certificas y no sabes cuánto ha avanzado de verdad respecto al mes anterior.** La foto congelada de cada cierre alimenta el histórico mes a mes, «Histórico de cambios» enseña qué partidas se movieron y «Calculadora» saca el avance del mes por capítulo.
+5. **Aparecen partidas nuevas o un capítulo cambia de nombre y el control se descuadra.** Con «Repetir con archivo nuevo» la excepción se cuenta en llano sin romper lo guardado, y con «Buscar parecidos en otra tabla» y «Cambiar valores» casas el nombre nuevo con el de siempre.
+6. **Lo certificado no coincide con lo que llevas gastado en proveedores y subcontratas.** Con «Buscar en otra tabla» traes los costes reales por capítulo, «Filas sin pareja en la otra tabla» saca gastos sin partida y «Comparar dos cantidades (arqueo)» enfrenta certificado frente a gastado.
+7. **Las certificaciones se cobran a plazo y pierdes de vista qué vence y cuándo.** Si traes la fecha de vencimiento de cada certificación, «Vencimientos y caducidades» las ordena por urgencia y «Calcular con fechas» saca los días de retraso de las vencidas sin cobrar.
+8. **Los importes vienen como texto, hay partidas repetidas y presupuestos a cero que rompen el porcentaje.** Con «Cambiar el tipo», «Quitar repetidos» y «Comprobar calidad» dejas la tabla limpia, y lo apartado queda contado en las cuentas reconciliadas y visible en «Ver filas con errores».
+9. **Los gastos generales de la obra no están repartidos y cada capítulo parece más rentable de lo que es.** Con «Repartir un total» distribuyes esos gastos entre capítulos según el criterio que traigas, para ver el pendiente real de cada uno.
+10. **Tienes que enseñar el estado de la obra a dirección o al cliente sin pasarle todas las partidas.** En Salida montas el informe «Presupuesto por capítulo» con «Gráfico» de presupuesto frente a certificado y «Texto con huecos», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha.
+11. **Esperas que certifique, facture o planifique los plazos de la obra.** Eso no lo hace: trabaja con las partidas, presupuestos y certificados que tú traigas, y lo que sí prepara es el control por capítulo y obra, con lo pendiente, lo pasado de presupuesto y lo vencido sin cobrar.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

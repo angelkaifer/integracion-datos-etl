@@ -49,6 +49,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Importe por sede»** en **5 · Informes**, agrupado por `sede` y sumando `importe_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Cada sede exporta sus pedidos y el resumen mensual se monta a mano.** Suelta los archivos en Llegada en bruto, júntalos con «Apilar tablas» y resume con «Agrupar y resumir» por sede y mes sacado con «Sacar parte de la fecha». La salida «Ventas por sede y mes» queda lista para descargar o exportar a tu base de datos.
+2. **La misma sede viene escrita de tres maneras según el archivo.** «Limpiar espacios» y «Cambiar valores» dejan un solo nombre por sede antes de agrupar, para que no salgan dos filas de la misma sede en el resumen.
+3. **Los importes llegan como texto, con coma decimal o con el símbolo de moneda pegado.** «Cambiar el tipo» los pasa a número y las filas que no encajan quedan apartadas con cuentas reconciliadas (entraron · usadas · apartadas · salieron); con «Ver filas con errores» ves cuáles son sin perder ninguna en silencio.
+4. **Al recargar el mes se solapan días con la exportación anterior y algunos pedidos se cuentan dos veces.** «Quitar repetidos» elimina los pedidos duplicados antes de resumir, y «Repetir con archivo nuevo» reutiliza el flujo guardado sin rehacerlo.
+5. **Aparece una sede nueva o una columna cambiada en el archivo del mes.** Al repetir la carga te lo cuenta en llano sin romper lo guardado, y decides si esa sede entra en el resumen o queda apartada con «Filtrar filas».
+6. **Hay pedidos sin sede o sin fecha que descuadran el total.** «Quitar filas incompletas» y «Comprobar datos» los separan del resumen y los dejan a la vista para pedir la corrección a la sede que los envió.
+7. **Dirección pide ver qué sede crece y cuál cae, no solo la tabla.** En Salida, el banco de construcción añade «Gráfico» y «Serie temporal» sobre el resumen por sede y mes, y «Enviar a dashboard» deja la foto para enseñarla.
+8. **El total consolidado no cuadra con el que da contabilidad.** «Comparar dos cantidades (arqueo)» enfrenta tu suma de pedidos con la cifra de contabilidad y señala la diferencia por sede para buscar dónde está.
+9. **Cada mes hay que repetir el mismo análisis sede a sede para enviarlo a cada responsable.** «Repetir pasos por cada…» ejecuta el mismo flujo por cada sede y «Texto con huecos» prepara el texto del informe con las cifras de cada una.
+10. **Comparar con meses anteriores obliga a rescatar hojas viejas.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara sedes sin rehacer nada; «Programar» puede ejecutar el cierre solo a su hora.
+11. **Quieres que se conecte solo a los sistemas de cada sede y traiga los pedidos.** Eso no lo hace: trabaja con las exportaciones que sueltes en Llegada. Lo que sí prepara es el consolidado, el informe congelado con título y fecha en PDF y la exportación a tu base de datos.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

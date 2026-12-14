@@ -51,6 +51,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 Esta plantilla no deja informe preparado: el resultado queda en **4 · Salida**, listo para descargar o para construir encima en el banco de construcción y enviar al dashboard solo lo que decidas.
 
+## Problemas que resuelve
+
+1. **El mismo cliente aparece varias veces con el mismo correo.** «Quitar repetidos» por `correo` deja un cliente por correo desde `nombre, correo, telefono`.
+2. **Los correos vienen con espacios y parecen distintos.** «Limpiar espacios» los iguala antes de quitar repetidos, para que el mismo correo no pase dos veces.
+3. **Hay filas sin correo que no sirven para contactar.** «Quitar filas incompletas» las aparta y «Ver filas con errores» enseña cuáles son, sin borrarlas en silencio.
+4. **Quieres la lista ordenada para buscar a alguien rápido.** «Ordenar» por `nombre` deja «Clientes sin repetidos» en orden alfabético.
+5. **Juntas clientes de dos listas y se duplican entre ellas.** «Apilar tablas» une las listas y después «Quitar repetidos» por correo deja una sola fila por cliente.
+6. **Quieres saber qué clientes de una lista no están en la otra.** «Filas sin pareja en la otra tabla» por correo señala los que solo están en una de las dos.
+7. **Hay clientes parecidos con correos casi iguales y sospechas que son la misma persona.** «Buscar parecidos en otra tabla» los pone uno junto a otro para que decidas tú si son el mismo.
+8. **Faltan teléfonos en parte de la lista.** «Comprobar calidad» cuenta cuántas filas tienen cada columna completa, para saber qué tan usable queda la lista.
+9. **Cada mes llega una lista actualizada y repites la limpieza.** «Repetir con archivo nuevo» rehace la limpieza sin montar el flujo otra vez, y si trae columnas nuevas te lo cuenta en llano sin romper lo guardado.
+10. **Necesitas llevar la lista limpia a otro programa.** Descargas «Clientes sin repetidos» en el formato que necesites o la exportas a tu base de datos.
+11. **Esperas que fusione clientes parecidos o borre duplicados de tu programa de clientes.** Eso no lo hace: no fusiona parecidos ni toca tu programa, pero sí prepara una lista sin repetidos exactos por correo para importarla o revisarla.
+
 ## La próxima vez
 
 Cuando lo necesites otra vez, no rehaces nada: en Llegada, «Repetir con archivo nuevo» con la lista actualizada y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado.

@@ -49,6 +49,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Prima por estado del vencimiento»** en **5 · Informes**, agrupado por `estado del vencimiento` y sumando `prima`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Las renovaciones se escapan porque nadie mira la lista completa de vencimientos.** «Filtrar filas» aparta las pólizas anuladas y «Ordenar» por vencimiento deja la salida «Renovaciones por urgencia» empezando por la que vence antes.
+2. **Hay pólizas ya vencidas mezcladas con las que vencen dentro de meses.** «Vencimientos y caducidades» separa vencidas, próximas y lejanas, y «Calcular con fechas» saca los días que quedan para cada una.
+3. **La misma póliza aparece dos veces porque se exportó de dos compañías o dos veces del programa.** «Quitar repetidos» deja una fila por póliza antes de ordenar la lista de trabajo.
+4. **El estado viene escrito de varias maneras y las anuladas no se apartan bien.** «Limpiar espacios» y «Cambiar valores» unifican los estados para que «anulada» sea siempre «anulada» y el filtro no deje escapar ninguna.
+5. **Las primas llegan como texto y no se puede sumar la cartera.** «Cambiar el tipo» las pasa a número y las filas que no encajan quedan apartadas con cuentas reconciliadas (entraron · usadas · apartadas · salieron), visibles con «Ver filas con errores».
+6. **No sabes cuánta prima vence este mes ni por qué ramo.** «Agrupar y resumir» suma la prima por ramo y por estado del vencimiento, y el informe «Prima por estado del vencimiento» lo deja listo para enseñar.
+7. **Un cliente tiene dos pólizas del mismo ramo que se pisan en fechas y paga dos veces por lo mismo.** «Detectar solapes» señala las pólizas del mismo cliente y ramo cuyas fechas se solapan para revisarlas con el cliente.
+8. **Los recibos devueltos no se cruzan con la cartera y el impago se descubre tarde.** Cruzando tu archivo de recibos con «Buscar en otra tabla» y sacando los que no tienen pareja con «Filas sin pareja en la otra tabla», la lista de impagos sale junto a la póliza que los originó.
+9. **Cada comercial o ramo necesita su lista de renovaciones del mes.** «Repetir pasos por cada…» repite el flujo por comercial o ramo y cada salida se descarga por separado; «Programar» puede preparar la lista solo a su hora.
+10. **Comparar la cartera con el mes anterior obliga a guardar hojas sueltas.** «Repetir con archivo nuevo» reutiliza el flujo, la foto congelada de cada cierre alimenta el histórico mes a mes y «Histórico de cambios» muestra qué pólizas entraron, salieron o cambiaron de prima.
+11. **Quieres que avise a cada cliente y renueve la póliza con la compañía.** Eso no lo hace: no envía avisos ni renueva nada. Lo que sí prepara es la lista por urgencia con la prima de cada vencimiento, y el informe congelado con título y fecha en PDF para trabajar sobre ella.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

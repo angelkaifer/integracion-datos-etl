@@ -52,6 +52,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Kilómetros por vehículo»** en **5 · Informes**, agrupado por `matricula` y sumando `kilometros_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes qué camión gasta más por kilómetro.** «Agrupar y resumir» por `matricula` y «Calculadora» para coste por kilómetro y litros a los 100 salen de `matricula, conductor, fecha, kilometros, litros, importe`.
+2. **Los partes de cada conductor llegan en archivos separados.** «Apilar tablas» los junta en una sola tabla antes de resumir por vehículo, sin pegar hojas a mano.
+3. **Un parte viene sin litros o sin importe y descuadra el mes.** «Quitar filas incompletas» lo aparta y «Ver filas con errores» lo enseña; las cuentas reconciliadas (entraron · usadas · apartadas · salieron) dejan claro qué entró en el cálculo.
+4. **La misma matrícula viene escrita de dos maneras y parece dos camiones.** «Limpiar espacios» y «Buscar y reemplazar» unifican la escritura antes de agrupar.
+5. **Quieres cruzar los viajes con tu lista de vehículos y su tipo.** «Buscar en otra tabla» trae el dato del vehículo a cada viaje por matrícula, y «Filas sin pareja en la otra tabla» señala matrículas que no están en tu lista.
+6. **El mes nuevo trae un conductor o un vehículo nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y el resumen incluye lo nuevo si tú lo aceptas.
+7. **Necesitas ver si el consumo de un camión empeora con los meses.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara coste por kilómetro y litros a los 100 por matrícula.
+8. **Te piden un informe de kilómetros por vehículo para enseñar.** El informe «Kilómetros por vehículo» se congela con título y fecha en PDF, y en Salida puedes añadir un «Gráfico» y «Enviar a dashboard».
+9. **Quieres el coste separado por conductor, no solo por camión.** «Repetir pasos por cada…» repite el resumen por conductor sin montar un flujo nuevo para cada uno.
+10. **Los importes vienen con coma decimal y como texto.** «Cambiar el tipo» los pasa a número; lo que no encaje queda apartado y contado, no sumado como cero.
+11. **Esperas que planifique rutas o controle los tacógrafos.** Eso no lo hace: no decide rutas ni lee tacógrafos, pero sí resume tus partes en coste por vehículo para decidir con datos.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

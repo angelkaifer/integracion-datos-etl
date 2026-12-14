@@ -49,6 +49,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Kilos por socio»** en **5 · Informes**, agrupado por `socio` y sumando `kilos_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Cerrar la campaña por socio obliga a sumar entrega a entrega a mano.** «Agrupar y resumir» suma kilos e importe por socio y parcela y «Calculadora» saca el precio medio por kilo en la salida «Entregas por socio y parcela».
+2. **La misma entrega de báscula se apunta dos veces y el socio sale con kilos de más.** «Quitar repetidos» elimina la entrega duplicada antes de resumir, con cuentas reconciliadas (entraron · usadas · apartadas · salieron) para comprobar el total.
+3. **El mismo socio o la misma parcela vienen escritos de varias maneras según quién apuntó.** «Limpiar espacios» y «Cambiar valores» dejan un solo nombre por socio y parcela, y «Buscar parecidos en otra tabla» propone las parejas dudosas para confirmarlas.
+4. **Hay entregas sin kilos, sin importe o con cantidades imposibles.** «Quitar filas incompletas» y «Comprobar datos» las apartan y quedan a la vista con «Ver filas con errores» para corregirlas con el socio antes de cerrar.
+5. **Cada mes llegan entregas nuevas y el resumen de campaña se rehace.** «Repetir con archivo nuevo» aplica el flujo guardado al archivo del mes; si entra un socio nuevo, te lo cuenta en llano sin romper lo guardado.
+6. **La junta pide kilos por socio y la evolución de la campaña, no la tabla entera.** El informe «Kilos por socio» agrupa por socio, y «Gráfico» con «Enviar a dashboard» en Salida lo deja listo para enseñar en la reunión.
+7. **Hay que repartir un gasto o un anticipo entre los socios según los kilos entregados.** «Repartir un total» distribuye la cantidad que marques en proporción a los kilos de cada socio, sin hacer las cuentas uno a uno.
+8. **Cada socio quiere su resumen de entregas sin ver el de los demás.** «Repetir pasos por cada…» repite el flujo por socio y «Texto con huecos» prepara el texto de su resumen con sus kilos, su importe y su precio medio.
+9. **No se sabe qué parcela rinde más por superficie.** Cruzando tu archivo de parcelas con «Buscar en otra tabla» y dividiendo con «Calculadora», los kilos por hectárea de cada parcela salen junto a los kilos totales.
+10. **Comparar esta campaña con la anterior obliga a rescatar papeles viejos.** La foto congelada de cada cierre y el histórico mes a mes comparan kilos e importe por socio entre campañas sin rehacer nada.
+11. **Quieres que liquide y pague a cada socio y presente los papeles oficiales de la campaña.** Eso no lo hace: no paga ni presenta nada ante ninguna administración. Lo que sí prepara son las cifras por socio y parcela y el informe congelado con título y fecha en PDF para que la liquidación la hagáis vosotros con los números claros.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

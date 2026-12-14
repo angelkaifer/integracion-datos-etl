@@ -51,6 +51,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Productos por situación de stock»** en **5 · Informes**, agrupado por `situacion` y contando filas. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes qué productos están bajo el stock mínimo hasta que se acaban en la tienda.** La plantilla cruza ventas con inventario y marca en «Ventas y stock por producto» qué hay que reponer, con unidades vendidas, stock y mínimo en la misma fila.
+2. **Se vende un producto que no está en el inventario, o hay stock de algo que no se vende nunca.** Con «Filas sin pareja en la otra tabla» sacas ambas listas: referencias vendidas sin ficha y referencias con stock y cero ventas, que es donde se queda el dinero parado.
+3. **El mismo producto aparece con nombres distintos en ventas y en inventario, y el cruce no lo encuentra.** Con «Limpiar espacios», «Cambiar valores» y «Buscar parecidos en otra tabla» unificas las variantes una vez y el cruce queda hecho para las semanas siguientes.
+4. **El stock sale negativo o no coincide con lo que hay en la estantería.** Con «Comprobar calidad» señalas stocks imposibles y con «Comparar dos cantidades (arqueo)» enfrentas el stock del archivo con el recuento que traigas, para ver el descuadre producto a producto.
+5. **El archivo de ventas trae líneas repetidas porque exportaste dos veces el mismo periodo.** «Quitar repetidos» limpia las líneas duplicadas antes de «Agrupar y resumir» por producto, para no inflar unidades ni importe.
+6. **Hay producto parado: mucho stock y ventas flojas, ocupando sitio y dinero.** Con «Columna según condición» marcas los que superan cierto stock con pocas ventas y con «Ordenar» los pones arriba de la lista para decidir rebaja, devolución o dejar de pedirlos.
+7. **Tienes varias tiendas y cada una exporta su archivo con su formato.** Con «Apilar tablas» juntas las ventas de todas, «Repetir pasos por cada…» repite el control tienda a tienda y en Salida «Comparar grupos» enfrenta el stock y las ventas de cada una.
+8. **Hay lotes que caducan y te enteras cuando ya no se pueden vender.** Si tu inventario trae fecha de caducidad, «Vencimientos y caducidades» ordena los lotes por lo que caduca antes para sacarlos o rebajarlos a tiempo.
+9. **No sabes si un producto vende cada vez más o se está apagando.** Guardas la foto congelada de cada semana y el histórico compara semana a semana; «Acumulado y media móvil» suaviza los picos y «Serie temporal» muestra la tendencia por producto.
+10. **Pides al proveedor de memoria y unas veces te quedas corto y otras te sobra.** Con «Qué necesito fabricar o comprar» calculas cuánto pedir según stock actual, mínimo y ritmo de ventas, y la lista sale en la salida para descargarla o exportarla a tu base de datos.
+11. **Esperas que haga el pedido al proveedor o que se conecte a tu caja.** Eso no lo hace: trabaja con los archivos de ventas e inventario que exportes, y lo que sí prepara es la lista de qué reponer, cuánto y qué está parado o descuadrado.
+
 ## La próxima vez
 
 La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo de la semana y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado.

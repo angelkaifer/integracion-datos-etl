@@ -53,6 +53,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Coste total por plato»** en **5 · Informes**, agrupado por `plato` y sumando `coste_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes qué plato gana dinero y cuál se lo come.** La plantilla cruza ventas por plato con su coste unitario y saca en «Food cost por plato» ingreso, coste y porcentaje de coste sobre ingreso de cada plato.
+2. **Sube el precio de un ingrediente y el coste de media carta queda desactualizado.** Si traes los ingredientes de cada plato, «Coste de una receta o producto» recalcula el coste del plato con los precios nuevos, sin rehacer escandallo a escandallo a mano.
+3. **Se vende un plato que no tiene coste calculado, o tienes coste de platos que ya no están en carta.** Con «Filas sin pareja en la otra tabla» sacas ambas listas: platos vendidos sin coste, que salen del cálculo sin avisar, y costes de platos retirados que ya no pintan nada.
+4. **La caja nombra el plato de una manera y cocina de otra, y el cruce no los junta.** Con «Limpiar espacios», «Cambiar valores» y «Buscar parecidos en otra tabla» unificas los nombres una vez y el cruce queda hecho para los meses siguientes.
+5. **Hay género que caduca en la cámara y se tira sin que nadie lo vea venir.** Si tu inventario trae fechas, «Vencimientos y caducidades» ordena lo que caduca antes, y con «Qué necesito fabricar o comprar» ajustas la compra a lo que de verdad se vende.
+6. **El menú del día se vende a un precio único y no sabes cuánto coste lleva cada parte.** Con «Repartir un total» distribuyes el precio o el coste del menú entre sus platos, para que el porcentaje de coste del menú no esconda un primero o un segundo ruinoso.
+7. **Un plato estrella deja de vender o su coste sube mes a mes y te enteras tarde.** La foto congelada de cada mes alimenta el histórico, y «Serie temporal», «Acumulado y media móvil» y «Comparar grupos» muestran unidades y porcentaje de coste por plato en el tiempo.
+8. **Tienes varios locales y cada uno vende y compra por su lado.** Con «Apilar tablas» juntas las ventas de todos, «Repetir pasos por cada…» repite el food cost local a local y en Salida comparas el mismo plato entre locales.
+9. **Las unidades vienen vacías, el precio como texto o hay devoluciones mezcladas con ventas.** Con «Cambiar el tipo», «Quitar filas incompletas» y «Comprobar calidad» dejas la tabla limpia, y las filas apartadas quedan contadas en las cuentas reconciliadas y visibles en «Ver filas con errores».
+10. **Tienes que enseñar a tu socio o a cocina dónde se va el margen, sin pasar la hoja entera.** En Salida, «Gráfico» enfrenta unidades vendidas y porcentaje de coste por plato, «Descriptivos» resume la carta y el informe «Coste total por plato» se exporta congelado en PDF con título y fecha o se envía a dashboard.
+11. **Esperas que ponga los precios de la carta, haga el pedido al proveedor o se conecte a tu caja.** Eso no lo hace: trabaja con las ventas y costes que tú exportes, y lo que sí prepara es el coste y el margen por plato para que decidas precios, carta y compras tú.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

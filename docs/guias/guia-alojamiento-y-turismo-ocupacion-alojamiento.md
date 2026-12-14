@@ -52,6 +52,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Ingresos por canal»** en **5 · Informes**, agrupado por `canal` y sumando `importe_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes qué canal trae reservas ni a qué precio por noche.** «Sacar parte de la fecha» obtiene el mes de `fecha_entrada` y «Agrupar y resumir» por mes y `canal` da reservas, noches, ingresos e importe por noche desde `habitacion, fecha_entrada, noches, importe, canal`.
+2. **Cada plataforma exporta sus reservas en un archivo distinto.** «Apilar tablas» junta las exportaciones antes de resumir, siempre que traigan las mismas columnas.
+3. **Una reserva cancelada sigue en la exportación y suma ingresos que no hubo.** «Filtrar filas» la deja fuera del resumen y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas se apartaron.
+4. **El mismo canal viene escrito de varias formas y se parte en tres.** «Limpiar espacios» y «Cambiar valores» unifican el nombre del canal antes de agrupar.
+5. **Hay reservas sin importe o sin noches.** «Quitar filas incompletas» las aparta y «Ver filas con errores» te enseña cuáles corregir en la exportación.
+6. **Quieres comparar esta temporada con la anterior.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara ocupación e ingresos por canal.
+7. **Te piden un informe de ingresos por canal para el propietario.** El informe «Ingresos por canal» se congela con título y fecha en PDF, y puedes añadir un «Gráfico» en Salida y «Enviar a dashboard».
+8. **Necesitas el resumen separado por habitación o por canal.** «Repetir pasos por cada…» repite el flujo por cada valor sin copiar pasos a mano.
+9. **El archivo del mes nuevo trae un canal nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si ese canal entra en la comparación.
+10. **Quieres ver si el precio por noche sube cuando sube la ocupación.** En el banco de construcción, «Correlación» entre noches e importe por noche y «Serie temporal» por mes lo muestran con tus propios cierres.
+11. **Esperas que se conecte a la plataforma de reservas y actualice precios o disponibilidad.** Eso no lo hace: no se conecta a ninguna plataforma ni a tu programa de gestión, pero sí trabaja con la exportación que sueltes en Llegada en bruto.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

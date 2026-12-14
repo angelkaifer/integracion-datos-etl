@@ -50,6 +50,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Horas por centro»** en **5 · Informes**, agrupado por `centro` y sumando `horas_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Cada mes sumas fichajes a mano para la prenómina.** Con «Agrupar y resumir» por `empleado` y `centro` obtienes jornadas y `horas_total` desde `empleado, centro, fecha, horas`, sin rehacer la hoja.
+2. **Una persona trabaja en dos centros y sus horas quedan mezcladas.** Agrupando por empleado y centro a la vez, cada centro recibe solo sus jornadas y sus horas.
+3. **El archivo del mes nuevo trae un centro o un empleado que no existía.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen.
+4. **Hay fichajes repetidos porque el archivo se exportó dos veces.** «Quitar repetidos» deja una fila por fichaje antes de sumar, y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas se apartaron.
+5. **Algunas filas vienen sin horas o sin centro.** «Quitar filas incompletas» las aparta y «Ver filas con errores» te enseña cuáles son, para corregirlas en origen en vez de sumar un cero en silencio.
+6. **Las horas vienen como texto y no suman.** «Cambiar el tipo» las pasa a número en el lienzo; lo que no encaje queda apartado y contado, no perdido.
+7. **Quieres saber si un centro hace más horas extra que otro.** En el banco de construcción de Salida, «Agrupar y resumir» y «Gráfico» por `centro` dejan la comparación lista para «Enviar a dashboard».
+8. **Necesitas el mismo resumen separado por cada centro para enviarlo a cada responsable.** «Repetir pasos por cada…» repite el flujo por centro y descargas cada salida en el formato que necesites.
+9. **Te piden comparar este mes con el anterior.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara jornadas y horas por centro sin volver a cargar archivos viejos.
+10. **La gestoría te pide el cierre en un formato concreto y a una hora fija.** Descargas «Horas por empleado y centro» en el formato que necesites o lo exportas a tu base de datos, y con «Programar» se ejecuta solo a su hora.
+11. **Esperas que haga las nóminas o juzgue si una ausencia está justificada.** Eso no lo hace: no calcula nóminas ni decide incidencias, pero sí deja las horas por empleado y centro preparadas y reconciliadas para quien las haga.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

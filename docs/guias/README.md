@@ -4,7 +4,9 @@ Una guía por cada una de las 24 plantillas, por sector y tarea, sin
 nombres propios. Cada guía dice para quién es, qué archivos traer,
 con qué palabras encontrar la plantilla en «¿Qué quieres resolver?»,
 el paso a paso en llano, un ejemplo guiado ficticio, el informe que
-se obtiene y cómo repetir la próxima vez sin rehacerlo.
+se obtiene, los problemas que resuelve —mínimo diez por sector, con
+lo que hoy no hace dicho en llano— y cómo repetir la próxima vez sin
+rehacerlo.
 
 - [Autónomo y gestoría — Conciliar banco con facturas](guia-autonomo-y-gestoria-conciliar-banco-facturas.md): Para quien cierra el mes cruzando el banco a mano.
 - [Autónomo y gestoría — Resumen trimestral del autónomo](guia-autonomo-y-gestoria-resumen-trimestral-autonomo.md): Para preparar el trimestre sin sumar facturas a mano.

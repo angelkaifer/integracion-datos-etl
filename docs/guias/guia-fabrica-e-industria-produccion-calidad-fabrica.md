@@ -50,6 +50,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Piezas buenas por orden»** en **5 · Informes**, agrupado por `orden` y sumando `buenas`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **Los partes de turno se suman a mano para saber cómo fue cada orden.** «Agrupar y resumir» junta los partes por orden y «Calculadora» saca el total de piezas y el porcentaje de piezas buenas de la salida «Producción por orden».
+2. **Un turno rinde peor que otro y nadie lo ve hasta fin de mes.** Agrupando también por turno y usando «Comparar grupos» en Salida, el porcentaje de piezas buenas de cada turno queda uno junto a otro.
+3. **El mismo parte se entrega dos veces y la orden sale inflada.** «Quitar repetidos» elimina el parte duplicado antes de resumir, y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) confirman cuántas filas entraron y cuántas salieron.
+4. **Faltan partes de algún turno o vienen con casillas en blanco.** «Quitar filas incompletas» y «Comprobar calidad» apartan esos partes y los dejan a la vista para reclamarlos al turno que no los entregó.
+5. **Las piezas vienen como texto o con cantidades imposibles, como más malas que fabricadas.** «Cambiar el tipo» pasa las cantidades a número y «Comprobar datos» señala las filas que no pueden ser, sin que desaparezcan en silencio.
+6. **La calidad de una orden empeora poco a poco y se nota tarde.** «Serie temporal» y «Acumulado y media móvil» en Salida muestran la tendencia del porcentaje bueno semana a semana sobre la foto congelada de cada cierre.
+7. **Cada semana se repite el mismo resumen y se rehace la hoja.** «Repetir con archivo nuevo» ejecuta el flujo guardado con los partes de la semana y «Programar» puede lanzarlo solo a su hora.
+8. **Hay varias líneas o plantas y cada responsable quiere solo lo suyo.** «Repetir pasos por cada…» repite el resumen por línea o planta y cada salida se descarga por separado.
+9. **Saber las piezas buenas no basta: hace falta el coste de lo desechado.** Cruzando con tu archivo de costes con «Buscar en otra tabla» o con «Coste de una receta o producto», el desperdicio de cada orden sale también en euros.
+10. **Para la orden siguiente hay que saber qué material falta.** «Qué necesito fabricar o comprar» compara lo que pide la orden con el stock que traigas y prepara la lista de lo que hay que fabricar o comprar.
+11. **Quieres que pare la máquina cuando la calidad cae o que planifique la producción.** Eso no lo hace: no se conecta a las máquinas ni planifica. Lo que sí prepara es el resumen por orden y turno y el informe congelado con título y fecha en PDF para decidir con las cifras delante.
+
 ## La próxima vez
 
 La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo de la semana y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado.

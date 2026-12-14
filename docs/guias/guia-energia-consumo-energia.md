@@ -51,6 +51,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Consumo por suministro»** en **5 · Informes**, agrupado por `suministro` y sumando `kwh_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **La curva de carga trae miles de filas por horas y sumar el mes a mano es imposible.** «Sacar parte de la fecha» obtiene el mes y «Agrupar y resumir» suma los kWh por suministro y mes en la salida «Consumo por suministro y mes».
+2. **El archivo trae lecturas acumuladas del contador, no el consumo de cada periodo.** «Consumo entre lecturas» resta cada lectura de la anterior y deja el consumo real entre una y otra.
+3. **Faltan horas en la curva o la misma hora viene dos veces y el total sale mal.** «Quitar repetidos» elimina la hora duplicada y «Comprobar calidad» señala los huecos, con cuentas reconciliadas (entraron · usadas · apartadas · salieron) para saber qué entró y qué se usó.
+4. **Los kWh llegan como texto, con coma decimal o con huecos.** «Cambiar el tipo» los pasa a número, «Quitar filas vacías» retira las filas sin dato y «Ver filas con errores» enseña las que no encajan.
+5. **Cada mes llega el archivo nuevo y se rehace el resumen desde cero.** «Repetir con archivo nuevo» ejecuta el flujo guardado; si aparece un suministro nuevo o desaparece uno, te lo cuenta en llano sin romper lo guardado.
+6. **No se ve si un suministro gasta más que el mes pasado ni cuál se dispara.** La foto congelada de cada cierre y el histórico mes a mes comparan suministros, y «Serie temporal» con «Gráfico» en Salida lo muestra de un vistazo.
+7. **Un consumo raro un día concreto pasa desapercibido entre miles de filas.** «Descriptivos» y «Filtrar filas» señalan los días que se salen de lo habitual de ese suministro para mirarlos antes de dar el mes por bueno.
+8. **El cliente quiere saber cuánto le cuesta ese consumo, no solo los kWh.** «Calculadora» multiplica los kWh por el precio que tú le pongas y «Texto con huecos» prepara el texto del informe con sus cifras; el precio lo pones tú, no sale de ninguna tarifa oficial.
+9. **Llevas muchos clientes y cada uno necesita su resumen mensual.** «Repetir pasos por cada…» repite el flujo por cliente o suministro y cada salida se descarga o se exporta a tu base de datos por separado.
+10. **Quieres relacionar el consumo con el frío o el calor del mes.** Cruzando tu archivo de temperaturas con «Buscar en otra tabla» y usando «Correlación» en Salida, ves si el gasto sube cuando baja la temperatura.
+11. **Quieres que se conecte a la distribuidora, descargue la curva y facture con la tarifa oficial.** Eso no lo hace: no se conecta a ninguna plataforma ni factura. Lo que sí prepara es el consumo por suministro y mes y el informe congelado con título y fecha en PDF a partir de los archivos que sueltes.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

@@ -52,6 +52,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Importe pendiente por comunidad»** en **5 · Informes**, agrupado por `comunidad` y sumando `importe_pendiente`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **No sabes qué comunidad debe cuánto sin repasar recibo a recibo.** «Filtrar filas» se queda con lo no pagado y «Agrupar y resumir» por `comunidad` da recibos e importe pendiente desde `comunidad, propietario, concepto, cuota, vencimiento, estado`.
+2. **Quieres empezar por la comunidad que más debe.** «Ordenar» por importe pendiente pone la mayor deuda primero en «Cuotas pendientes por comunidad».
+3. **Necesitas saber qué propietarios deben dentro de una comunidad.** Filtrando por esa comunidad y agrupando por `propietario` ves la deuda persona a persona sin tocar el resto.
+4. **Hay cuotas vencidas hace meses mezcladas con las de este mes.** «Vencimientos y caducidades» sobre `vencimiento` separa lo vencido de lo que aún no vence.
+5. **El estado viene escrito de varias formas y una pagada parece pendiente.** «Limpiar espacios» y «Cambiar valores» unifican `estado` antes de filtrar, recordando que «pagada» marca las cobradas.
+6. **Un recibo viene sin cuota o sin propietario.** «Quitar filas incompletas» lo aparta y «Ver filas con errores» lo enseña; las cuentas reconciliadas (entraron · usadas · apartadas · salieron) evitan que desaparezca en silencio.
+7. **El mes nuevo trae una comunidad o un concepto nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen.
+8. **Te piden el estado de deuda para una junta.** El informe «Importe pendiente por comunidad» se congela con título y fecha en PDF, listo para enseñar sin retocar la hoja.
+9. **Quieres ver si la deuda de una comunidad baja mes a mes.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara el pendiente por comunidad.
+10. **Necesitas la lista separada por comunidad para cada presidente.** «Repetir pasos por cada…» repite el flujo por comunidad y descargas cada salida en el formato que necesites.
+11. **Esperas que reclame a los vecinos o emita los recibos.** Eso no lo hace: no reclama ni emite recibos, pero sí prepara la deuda por comunidad y propietario para que reclames con la lista clara.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.

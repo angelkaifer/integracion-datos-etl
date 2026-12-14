@@ -50,6 +50,20 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 La plantilla deja preparado el informe **«Importe por canal»** en **5 · Informes**, agrupado por `canal` y sumando `importe_total`. Al exportarlo se congela con título y fecha.
 
+## Problemas que resuelve
+
+1. **La exportación de pedidos es una lista enorme y no ves cuánto vendes por mes y canal.** La plantilla quita filas vacías, saca el mes de la fecha y resume pedidos e importe por mes y canal en «Pedidos por mes y canal».
+2. **Los pedidos cancelados, devueltos o reembolsados inflan las ventas si sumas todo.** Con «Filtrar filas» por estado dejas fuera lo que no es venta firme, o con «Columna según condición» lo marcas y agrupas por estado para ver cuánto se cae después de vender.
+3. **Descargas el mes con días del anterior y los pedidos se cuentan dos veces.** «Quitar repetidos» por identificador de pedido limpia el solape, y «Histórico de cambios» te enseña qué pedidos cambiaron de estado entre una descarga y la siguiente.
+4. **No sabes si vendes a clientes nuevos o siempre a los mismos, ni cuánto gasta cada uno.** Con «Agrupar y resumir» por cliente sacas pedidos e importe por cliente y con «Calculadora» el ticket medio; «Quedarse con la última fila de cada grupo» te deja la compra más reciente de cada uno.
+5. **Cada canal escribe su nombre de una manera y los importes vienen como texto con símbolo de euro.** Con «Limpiar espacios», «Cambiar valores» y «Cambiar el tipo» unificas canales y dejas el importe como número, para que web y marketplace no salgan partidos en tres grupos.
+6. **Hay pedidos sin importe, sin cliente o sin estado que rompen las sumas.** «Quitar filas incompletas» y «Comprobar calidad» los apartan con cuentas reconciliadas (entraron · usadas · apartadas · salieron) y «Ver filas con errores» te los muestra para reclamarlos a la plataforma o corregirlos.
+7. **Quieres comparar canales y meses sin montar una tabla nueva cada vez.** La foto congelada de cada cierre alimenta el histórico mes a mes, y en Salida «Comparar grupos», «Frecuencias y proporciones» y «Serie temporal» enfrentan importe y peso de cada canal en el tiempo.
+8. **El marketplace te ingresa menos de lo vendido y no sabes si son comisiones o pedidos que faltan.** Con «Buscar en otra tabla» cruzas pedidos con los pagos recibidos, «Filas sin pareja en la otra tabla» saca los pedidos no cobrados y «Comparar dos cantidades (arqueo)» enfrenta vendido frente a cobrado.
+9. **Vendes en varias tiendas o marketplaces y cada exportación viene por su lado.** Con «Apilar tablas» juntas todos los pedidos en una sola tabla y «Repetir pasos por cada…» repite el resumen por tienda o canal sin rehacer el lienzo.
+10. **Tienes que enseñar el mes a tu socio sin pasarle la exportación entera.** En Salida montas el informe «Importe por canal» con «Gráfico» y «Texto con huecos», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha; «Programar» puede ejecutar el cierre a su hora con el archivo ya cargado.
+11. **Esperas que se conecte a tu tienda, descargue los pedidos o gestione los envíos.** Eso no lo hace: trabaja con el archivo que exportes de cada plataforma, y lo que sí prepara es el resumen por mes y canal, los pedidos que no cuadran con lo cobrado y la comparación entre canales.
+
 ## La próxima vez
 
 El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con el archivo del mes y ejecutas otra vez. Si trae columnas o valores nuevos, te lo cuenta en llano sin romper lo guardado; guarda la foto congelada de cada cierre y el histórico comparará mes a mes.
