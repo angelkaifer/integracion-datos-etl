@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.82] - 2026-12-14
+
+### Añadido
+
+- **La prueba programada consta en curso (nocturna ciclo 9)**:
+Programar: «Ejecutar ahora» lanzaba el hilo sin registrar nada, la respuesta volvía con el historial vacío y una revisión por horario en ese hueco chocaba con la prueba y quedaba con error. Ahora la prueba consta en curso antes del hilo, como la ejecución manual, y la vez por horario coincidente queda omitida con su motivo. Capturas 403-404.
+
 ## [0.10.81] - 2026-12-14
 
 ### Añadido

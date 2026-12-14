@@ -2277,7 +2277,13 @@ class Servicio:
         )
 
     def _ejecutar_programacion(
-        self, programacion: Programacion, prevista: datetime, origen: str
+        self,
+        programacion: Programacion,
+        prevista: datetime,
+        origen: str,
+        *,
+        vez_previa: EjecucionProgramada | None = None,
+        registro_previo: dict | None = None,
     ) -> EjecucionProgramada:
         """Ejecuta una vez y deja el resultado en el historial.
 
@@ -2308,7 +2314,10 @@ class Servicio:
                 "Desarchívalo desde «1 · Proyectos» si quieres que "
                 "vuelva a ejecutarse."
             )
-        elif programacion.proyecto_id in self._ejecuciones_en_curso:
+        elif (
+            registro_previo is None
+            and programacion.proyecto_id in self._ejecuciones_en_curso
+        ):
             motivo_omitida = (
                 "No se ejecutó: el proyecto ya se estaba ejecutando en "
                 "ese momento. La próxima vez por horario sigue en pie."
@@ -2325,7 +2334,7 @@ class Servicio:
             )
             self.repo.guardar_ejecucion_programada(vez)
             return vez
-        vez = EjecucionProgramada(
+        vez = vez_previa or EjecucionProgramada(
             id=_nuevo_id(),
             programacion_id=programacion.id,
             proyecto_id=programacion.proyecto_id,
@@ -2334,9 +2343,15 @@ class Servicio:
             estado="en_curso",
             iniciada_en=self._ahora(),
         )
-        self.repo.guardar_ejecucion_programada(vez)
+        if vez_previa is None:
+            self.repo.guardar_ejecucion_programada(vez)
         try:
-            resultado = self.ejecutar_transformacion(programacion.proyecto_id)
+            if registro_previo is None:
+                resultado = self.ejecutar_transformacion(programacion.proyecto_id)
+            else:
+                resultado = self.ejecutar_transformacion(
+                    programacion.proyecto_id, _registro_previo=registro_previo
+                )
         except ValueError as fallo:
             cerrada = EjecucionProgramada(
                 id=vez.id,
@@ -2403,16 +2418,40 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         programacion = self._programacion_o_error(proyecto_id, programacion_id)
-        if proyecto_id in self._ejecuciones_en_curso:
-            raise ValueError(
-                "Ya se está ejecutando la transformación de este "
-                "proyecto: espera a que termine para probar la "
-                "programación."
-            )
         ahora = self._ahora()
+        # La prueba consta en curso ANTES de lanzar el hilo, como la
+        # ejecución manual: si no, la respuesta volvía con el
+        # historial vacío y una revisión por horario en ese hueco
+        # chocaba con la prueba y quedaba «con error» en vez de
+        # omitida con su motivo.
+        with self._cerrojo_ejecucion:
+            if proyecto_id in self._ejecuciones_en_curso:
+                raise ValueError(
+                    "Ya se está ejecutando la transformación de este "
+                    "proyecto: espera a que termine para probar la "
+                    "programación."
+                )
+            registro_en_curso = self._registro_en_curso(_alcance_completa())
+            self._ejecuciones_en_curso[proyecto_id] = registro_en_curso
+        vez = EjecucionProgramada(
+            id=_nuevo_id(),
+            programacion_id=programacion.id,
+            proyecto_id=proyecto_id,
+            origen="ahora",
+            prevista_para=ahora,
+            estado="en_curso",
+            iniciada_en=ahora,
+        )
+        self.repo.guardar_ejecucion_programada(vez)
 
         def trabajar() -> None:
-            self._ejecutar_programacion(programacion, ahora, "ahora")
+            self._ejecutar_programacion(
+                programacion,
+                ahora,
+                "ahora",
+                vez_previa=vez,
+                registro_previo=registro_en_curso,
+            )
 
         hilo = threading.Thread(
             target=trabajar, name=f"programacion-{programacion_id}", daemon=True

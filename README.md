@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.81)
+## Estado (0.10.82)
+
+Programar: «Ejecutar ahora» lanzaba el hilo sin registrar nada, la respuesta volvía con el historial vacío y una revisión por horario en ese hueco chocaba con la prueba y quedaba con error. Ahora la prueba consta en curso antes del hilo, como la ejecución manual, y la vez por horario coincidente queda omitida con su motivo. Capturas 403-404.
 
 Formatos de llegada: el extracto del banco con «1.234,56 €» y el pago contable «(250,00 €)» se detectaba como texto. Ahora la moneda en un extremo (€ o EUR) es adorno y el importe es número, con la llegada en bruto intacta; «12 €/mes» sigue sin ser un número. Capturas 401-402.
 
