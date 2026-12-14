@@ -6,7 +6,9 @@ Para usar Postgres basta definir ``ETLMASTER_DATABASE_URL`` con una URL de
 SQLAlchemy, por ejemplo ``postgresql+psycopg://usuario:clave@host:5432/etlmaster``.
 """
 
-from pydantic import Field
+from typing import Any
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +42,18 @@ class Config(BaseSettings):
             por defecto ``~/.etlmaster``. Ahí viven el R portable de la
             instalación guiada y la biblioteca de paquetes de R que
             gestiona la app.
+        modo_servidor: servicio web multi-cliente con cuentas
+            (``ETLMASTER_MODO_SERVIDOR=1``); apagado por defecto, el
+            modo local de un solo usuario no cambia.
+        servidor_dir: raíz de cuentas del modo servidor
+            (``ETLMASTER_SERVIDOR_DIR``); por defecto
+            ``~/.etlmaster-servidor``. Cada cuenta tiene ahí su propia
+            base SQLite y su carpeta de datos.
+        registro_abierto: si cualquiera puede crear cuenta en modo
+            servidor (``ETLMASTER_REGISTRO_ABIERTO``); se puede cerrar
+            tras crear las cuentas previstas.
+        sesion_horas: duración máxima de la sesión en modo servidor
+            (``ETLMASTER_SESION_HORAS``).
     """
 
     # El archivo .env junto a la aplicación sí se lee (fase 10: antes los
@@ -69,6 +83,24 @@ class Config(BaseSettings):
     # la consola y en Ajustes; nunca se expone a internet.
     red_local: bool = False
     codigo_red_local: str = ""
+    # Modo servidor multi-cliente (0.11.6): opt-in explícito. Sin
+    # activarlo no hay cuentas ni registro y todo sigue como siempre.
+    modo_servidor: bool = False
+    servidor_dir: str = ""
+    registro_abierto: bool = True
+    sesion_horas: int = Field(default=24, ge=1, le=24 * 30)
+
+    @field_validator("red_local", "modo_servidor", mode="before")
+    @classmethod
+    def _vacio_es_apagado(cls, valor: Any) -> Any:
+        # docker-compose pasa las variables vacías cuando no se
+        # definen: vacío es apagado, no un error de arranque.
+        return False if valor == "" else valor
+
+    @field_validator("registro_abierto", mode="before")
+    @classmethod
+    def _vacio_es_abierto(cls, valor: Any) -> Any:
+        return True if valor == "" else valor
 
 
 def obtener_config() -> Config:

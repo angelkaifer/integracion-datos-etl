@@ -70,7 +70,7 @@ def test_catalogo_emergente_cuadrado_general_destacada():
     assert "marcarCategoriaPlantillas" in HTML
     # Tarjetas derecha con info a detalle y variantes visibles explicadas.
     assert "data-plantilla-info" in HTML
-    # Variantes en la ayuda/detalle, no en la tarjeta (0.11.5).
+    # Variantes en la ayuda/detalle, no en la tarjeta (0.11.6).
     assert "variantes-plantilla" in HTML
     assert "data-variante-radio" not in HTML
     assert "declaracion_base" in HTML

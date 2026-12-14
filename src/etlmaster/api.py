@@ -6,10 +6,12 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import contextvars
 import html
 import json
 import logging
 import os
+import secrets
 import unicodedata
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
@@ -32,6 +34,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from etlmaster import __version__
 from etlmaster.formatos import EleccionNecesariaError
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
+from etlmaster.servidor import ErrorServidor, token_csrf
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
 _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
@@ -235,6 +238,32 @@ class CopiaEntrada(BaseModel):
     confirmar_antiguo: bool = False
 
 
+class CuentaEntrada(BaseModel):
+    """Cuerpo de registro o inicio de sesión (modo servidor)."""
+
+    correo: str = Field(max_length=320)
+    contrasena: str = Field(max_length=256)
+
+
+# Servicio de la cuenta de la petición en curso (modo servidor). La
+# guardia lo fija antes de llamar al endpoint y lo retira al terminar;
+# los endpoints no cambian: hablan con el proxy como con el servicio
+# local de siempre.
+_servicio_contexto: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "etlmaster_servicio_cuenta", default=None
+)
+
+
+class _ServicioPorPeticion:
+    """Proxy al servicio de la cuenta autenticada de cada petición."""
+
+    def __getattr__(self, nombre: str) -> Any:
+        servicio = _servicio_contexto.get()
+        if servicio is None:
+            raise ValueError("Inicia sesión para usar ETLMaster.")
+        return getattr(servicio, nombre)
+
+
 def _a_jsonable(valor: Any) -> Any:
     """Convierte dicts, objetos del dominio y fechas a datos JSON.
 
@@ -387,6 +416,14 @@ def _servicio_por_defecto() -> Any:
     return Servicio(crear_repositorio(config.database_url))
 
 
+def _tope_subida_mb() -> int:
+    """Tope de subida configurado (``ETLMASTER_MAX_SUBIDA_MB``)."""
+    try:
+        return max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
+    except ValueError:
+        return 100
+
+
 async def _leer_subida(archivo: UploadFile) -> bytes:
     """Lee un archivo subido con tope de tamaño, en trozos.
 
@@ -400,12 +437,7 @@ async def _leer_subida(archivo: UploadFile) -> bytes:
         ValueError: en lenguaje llano si supera el tope
             (``ETLMASTER_MAX_SUBIDA_MB``, 100 MB por defecto).
     """
-    import os
-
-    try:
-        tope_mb = max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
-    except ValueError:
-        tope_mb = 100
+    tope_mb = _tope_subida_mb()
     tope = tope_mb * 1024 * 1024
     trozos: list[bytes] = []
     total = 0
@@ -508,7 +540,15 @@ def _es_ip_privada(direccion: str) -> bool:
     return ip.is_private or ip.is_loopback
 
 
-def _instalar_guardia_local(app: FastAPI) -> None:
+def _es_https(peticion: Request) -> bool:
+    """True si la petición llegó por HTTPS (directo o tras proxy)."""
+    if peticion.url.scheme == "https":
+        return True
+    reenviado = (peticion.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return reenviado == "https"
+
+
+def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
     """Protege la aplicación local de webs ajenas y añade cabeceras.
 
     La app no tiene cuentas porque es local de un solo usuario, pero sin
@@ -521,6 +561,10 @@ def _instalar_guardia_local(app: FastAPI) -> None:
 
     Args:
         app: aplicación FastAPI recién creada.
+        gestor: gestor de cuentas si el modo servidor está activado;
+            con él, además de la guardia local se exige sesión en la
+            API y token CSRF en cada mutación, y el servicio de la
+            cuenta queda fijado para la petición.
     """
 
     csp = (
@@ -530,7 +574,7 @@ def _instalar_guardia_local(app: FastAPI) -> None:
         "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 
-    def _con_cabeceras(respuesta: Any, ruta: str) -> Any:
+    def _con_cabeceras(respuesta: Any, ruta: str, peticion: Any = None) -> Any:
         respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
         respuesta.headers.setdefault("X-Frame-Options", "DENY")
         respuesta.headers.setdefault("Content-Security-Policy", csp)
@@ -541,6 +585,10 @@ def _instalar_guardia_local(app: FastAPI) -> None:
         )
         if ruta.startswith(("/api/", "/auth/")):
             respuesta.headers.setdefault("Cache-Control", "no-store")
+        if peticion is not None and _es_https(peticion):
+            respuesta.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return respuesta
 
     @app.middleware("http")
@@ -551,6 +599,7 @@ def _instalar_guardia_local(app: FastAPI) -> None:
         host = cabecera_host.rsplit(":", 1)[0].strip("[]")
         cliente = peticion.client.host if peticion.client else ""
         es_local = host in _hosts_permitidos()
+        cuenta = None
         # Red local (probar en el móvil): solo si se activó a
         # propósito, solo desde IP privada de casa y solo con el
         # código de sesión (cookie tras abrir la URL con ?codigo=).
@@ -558,7 +607,8 @@ def _instalar_guardia_local(app: FastAPI) -> None:
         if not es_local:
             codigo = _codigo_red_local()
             en_red_local = (
-                _red_local_activada()
+                gestor is None
+                and _red_local_activada()
                 and bool(codigo)
                 and _es_ip_privada(host)
                 and _es_ip_privada(cliente)
@@ -568,10 +618,16 @@ def _instalar_guardia_local(app: FastAPI) -> None:
                     JSONResponse(
                         status_code=403,
                         content={
-                            "detail": "Esta aplicación solo responde en tu propio "
-                            "equipo. Ábrela desde http://127.0.0.1:8103/. Para "
-                            "probarla en el móvil, activa el acceso desde la "
-                            "red local en Ajustes y ayuda."
+                            "detail": (
+                                "Este servidor no responde con ese nombre. "
+                                "Quien lo administra debe añadir el dominio a "
+                                "ETLMASTER_HOSTS_PERMITIDOS."
+                                if gestor is not None
+                                else "Esta aplicación solo responde en tu propio "
+                                "equipo. Ábrela desde http://127.0.0.1:8103/. Para "
+                                "probarla en el móvil, activa el acceso desde la "
+                                "red local en Ajustes y ayuda."
+                            )
                         },
                     ),
                     peticion.url.path,
@@ -621,6 +677,47 @@ def _instalar_guardia_local(app: FastAPI) -> None:
                     ),
                     peticion.url.path,
                 )
+        if gestor is not None:
+            ruta = peticion.url.path
+            publicas = {
+                "/",
+                "/activos/inter-variable.woff2",
+                "/api/salud",
+                "/api/servidor/estado",
+                "/api/cuenta/registro",
+                "/api/cuenta/login",
+            }
+            token = peticion.cookies.get("etlmaster_sesion", "")
+            cuenta = gestor.cuenta_de_sesion(token) if token else None
+            if ruta not in publicas and ruta.startswith(("/api/", "/auth/")):
+                if cuenta is None:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=401,
+                            content={
+                                "detail": "Inicia sesión para usar ETLMaster. "
+                                "Si aún no tienes cuenta, créala en la pantalla "
+                                "de acceso."
+                            },
+                        ),
+                        ruta,
+                        peticion,
+                    )
+                if peticion.method not in ("GET", "HEAD", "OPTIONS"):
+                    dado = peticion.headers.get("x-csrf-token", "")
+                    if not secrets.compare_digest(dado, token_csrf(token)):
+                        return _con_cabeceras(
+                            JSONResponse(
+                                status_code=403,
+                                content={
+                                    "detail": "La petición no lleva el token de "
+                                    "seguridad de tu sesión y se ha rechazado. "
+                                    "Recarga la página e inténtalo de nuevo."
+                                },
+                            ),
+                            ruta,
+                            peticion,
+                        )
         # Tope de cuerpo antes de parsear: JSON holgado para un lienzo
         # grande; multipart según el tope de subida configurado.
         longitud = peticion.headers.get("content-length")
@@ -684,28 +781,51 @@ def _instalar_guardia_local(app: FastAPI) -> None:
                         ),
                         peticion.url.path,
                     )
-        respuesta = await siguiente(peticion)
-        return _con_cabeceras(respuesta, peticion.url.path)
+        marca = None
+        if gestor is not None and cuenta is not None:
+            marca = _servicio_contexto.set(gestor.servicio_de(cuenta))
+        try:
+            respuesta = await siguiente(peticion)
+        finally:
+            if marca is not None:
+                _servicio_contexto.reset(marca)
+        return _con_cabeceras(respuesta, peticion.url.path, peticion)
 
 
-def crear_app(servicio: Any = None) -> FastAPI:
+def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     """Crea la aplicación FastAPI de ETLMaster.
 
     Args:
-        servicio: servicio de aplicación inyectado; si es None se crea el real
-            desde la configuración.
+        servicio: servicio de aplicación inyectado (modo local); si es
+            None y no hay modo servidor, se crea el real desde la
+            configuración.
+        servidor: gestor de cuentas del modo servidor multi-cliente.
+            Si es None y el entorno activa
+            ``ETLMASTER_MODO_SERVIDOR=1`` sin servicio inyectado, se
+            crea desde la configuración y se arrancan los
+            programadores de todas las cuentas.
 
     Returns:
         Aplicación FastAPI con la interfaz y las rutas /api del contrato.
     """
-    if servicio is None:
+    gestor = servidor
+    if gestor is None and servicio is None:
+        from etlmaster.servidor import gestor_desde_config, modo_servidor_activado
+
+        if modo_servidor_activado():
+            gestor = gestor_desde_config()
+            gestor.iniciar_todos_los_programadores()
+    if gestor is not None:
+        # Cada petición habla con el servicio de su cuenta (proxy).
+        servicio = _ServicioPorPeticion()
+    elif servicio is None:
         servicio = _servicio_por_defecto()
     # Sin /docs ni /openapi.json: la interfaz es la única puerta y el
     # mapa de rutas no se publica.
     app = FastAPI(
         title="ETLMaster", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
     )
-    _instalar_guardia_local(app)
+    _instalar_guardia_local(app, gestor)
     from starlette.middleware.gzip import GZipMiddleware
 
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -724,6 +844,10 @@ def crear_app(servicio: Any = None) -> FastAPI:
         # Disco lleno al cargar, ejecutar o descargar: 507 en llano,
         # nunca un 500 con traza (0.9.8).
         return JSONResponse(status_code=507, content={"detail": MENSAJE_SIN_ESPACIO})
+
+    @app.exception_handler(ErrorServidor)
+    async def _error_servidor(_peticion: Request, error: ErrorServidor) -> JSONResponse:
+        return JSONResponse(status_code=error.codigo, content={"detail": str(error)})
 
     @app.exception_handler(ValueError)
     async def _error_negocio(_peticion: Request, error: ValueError) -> JSONResponse:
@@ -827,6 +951,100 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def salud() -> dict[str, str]:
         return {"estado": "ok", "version": __version__}
 
+    def _sin_modo_servidor() -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "detail": "Esta copia de ETLMaster funciona en local, sin "
+                "cuentas. El modo servidor se activa con "
+                "ETLMASTER_MODO_SERVIDOR=1."
+            },
+        )
+
+    def _respuesta_sesion(peticion: Request, cuenta: Any, token: str, codigo: int) -> JSONResponse:
+        respuesta = JSONResponse(
+            status_code=codigo,
+            content={"correo": cuenta.correo, "csrf": token_csrf(token)},
+        )
+        respuesta.set_cookie(
+            "etlmaster_sesion",
+            token,
+            max_age=(gestor.sesion_horas if gestor else 24) * 3600,
+            httponly=True,
+            samesite="lax",
+            secure=_es_https(peticion),
+            path="/",
+        )
+        return respuesta
+
+    @app.get("/api/servidor/estado")
+    def estado_servidor(peticion: Request) -> Any:
+        """Modo servidor y sesión actual, para la pantalla de acceso."""
+        if gestor is None:
+            return {"modo_servidor": False, "autenticado": False, "correo": None}
+        token = peticion.cookies.get("etlmaster_sesion", "")
+        cuenta = gestor.cuenta_de_sesion(token) if token else None
+        return {
+            "modo_servidor": True,
+            "autenticado": cuenta is not None,
+            "correo": cuenta.correo if cuenta else None,
+            "csrf": token_csrf(token) if cuenta else None,
+            "registro_abierto": gestor.registro_abierto,
+        }
+
+    @app.post("/api/cuenta/registro", status_code=201)
+    def registrar_cuenta(entrada: CuentaEntrada, peticion: Request) -> Any:
+        """Crea la cuenta con su espacio aislado y abre sesión."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        ip = peticion.client.host if peticion.client else ""
+        cuenta, token = gestor.registrar(entrada.correo, entrada.contrasena, ip)
+        return _respuesta_sesion(peticion, cuenta, token, 201)
+
+    @app.post("/api/cuenta/login")
+    def iniciar_sesion_cuenta(entrada: CuentaEntrada, peticion: Request) -> Any:
+        """Abre sesión; el fallo no dice si la cuenta existe."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        ip = peticion.client.host if peticion.client else ""
+        cuenta, token = gestor.iniciar_sesion(entrada.correo, entrada.contrasena, ip)
+        return _respuesta_sesion(peticion, cuenta, token, 200)
+
+    @app.post("/api/cuenta/logout")
+    def cerrar_sesion_cuenta(peticion: Request) -> Any:
+        """Cierra la sesión en el servidor y borra la cookie."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        gestor.cerrar_sesion(peticion.cookies.get("etlmaster_sesion", ""))
+        respuesta = JSONResponse(content={"cerrada": True})
+        respuesta.delete_cookie(
+            "etlmaster_sesion",
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=_es_https(peticion),
+        )
+        return respuesta
+
+    @app.get("/api/cuenta/copia")
+    def copia_cuenta(peticion: Request) -> Any:
+        """Copia de seguridad ZIP de la propia cuenta."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
+        datos = gestor.copia_cuenta(cuenta)
+        fecha = datetime.now().strftime("%Y-%m-%d")
+        return _respuesta_archivo(datos, f"copia-etlmaster-{fecha}.zip", "application/zip")
+
+    @app.post("/api/cuenta/restaurar")
+    async def restaurar_cuenta(peticion: Request, archivo: Annotated[UploadFile, File()]) -> Any:
+        """Restaura una copia validada de la propia cuenta."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
+        contenido = await _leer_subida(archivo)
+        return gestor.restaurar_cuenta(cuenta, contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
+
     @app.get("/api/configuracion")
     def configuracion() -> dict[str, Any]:
         """Ajustes vigentes que la interfaz enseña en Ajustes y ayuda."""
@@ -840,11 +1058,18 @@ def crear_app(servicio: Any = None) -> FastAPI:
                 retencion = int(os.environ.get("ETLMASTER_RETENCION_CARGAS", "0"))
             except ValueError:
                 retencion = 0
-        return {"version": __version__, "retencion_cargas": retencion}
+        return {
+            "version": __version__,
+            "retencion_cargas": retencion,
+            "modo_servidor": gestor is not None,
+        }
 
     @app.get("/api/red-local")
     def estado_red_local() -> dict[str, Any]:
         """Estado del acceso por red local para Ajustes (solo local)."""
+        if gestor is not None:
+            # En servidor manda la cuenta, no el código de red local.
+            return {"activada": False, "codigo": "", "urls": [], "modo_servidor": True}
         from etlmaster.cli import _direcciones_red_local
         from etlmaster.config import obtener_config
 

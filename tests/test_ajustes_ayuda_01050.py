@@ -168,8 +168,8 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.5"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.5"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.6"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.6"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

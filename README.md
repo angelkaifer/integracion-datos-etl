@@ -108,7 +108,8 @@ con sus archivos, sus palabras y su informe.
 `.ndjson`), LibreOffice (`.ods`), texto delimitado (`.txt`, `.tsv`),
 XML (`.xml`), YAML (`.yaml`, `.yml`), HTML con tablas (`.html`,
 `.htm`), Avro (`.avro`), BC3 de construcción (`.bc3`),
-EIAC de seguros (`.eiac`), SQLite (`.sqlite`, `.db`, `.sqlite3`),
+EIAC de seguros (`.eiac`),
+SEPA bancario (`.sepa`), SQLite (`.sqlite`, `.db`, `.sqlite3`),
 texto de ancho fijo (`.dat` y `.txt` sin separador, definiendo las
 columnas en pantalla) y comprimidos ZIP y `.gz` con un archivo de
 datos dentro (si hay varios, eliges cuál). Todo llega en bruto, tal
@@ -130,6 +131,11 @@ pip install "etlmaster[parquet]"
 
 Sin el extra, soltar un `.parquet` no rompe nada: la aplicación lo
 explica en llano y no carga nada a medias.
+
+La matriz completa y contrastada con el código —formatos de entrada y
+salida y las 10 bases de datos con su estado honesto (7 probadas;
+Db2, Access y SAP ASE con su límite declarado)— está en
+[docs/formatos-y-bases-de-datos.md](docs/formatos-y-bases-de-datos.md).
 
 
 ## Datos de ejemplo y orden de prueba sugerido
@@ -172,6 +178,7 @@ comentada.
 | --- | --- | --- |
 | `ETLMASTER_HOST` | `127.0.0.1` | Dirección en la que escucha el servidor. En Docker es `0.0.0.0` dentro del contenedor y el puerto se publica solo en `127.0.0.1`. |
 | `ETLMASTER_PUERTO` | `8103` | Puerto web de la aplicación. |
+| `ETLMASTER_MODO_SERVIDOR` | apagado | Servicio web multi-cliente con cuentas y espacio aislado por cuenta. Ver [docs/modo-servidor.md](docs/modo-servidor.md). |
 | `ETLMASTER_DATABASE_URL` | `sqlite:///etlmaster.db` | Dónde se guardan proyectos, fuentes, flujos e informes. |
 
 Con Docker y PostgreSQL (opcional): el servicio `db` de
@@ -194,6 +201,10 @@ tu equipo, cámbiala y pásala por entorno.
   de las 62 plantillas, paso a paso en llano.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
+- [Formatos y bases de datos](docs/formatos-y-bases-de-datos.md): matriz
+  contrastada con el código y estado honesto de las 10 bases de datos.
+- [Modo servidor multi-cliente](docs/modo-servidor.md): cuentas,
+  aislamiento, copia por cuenta y límites antes de producción pública.
 - [CHANGELOG.md](CHANGELOG.md): qué trae cada versión.
 - [CONTRIBUTING.md](CONTRIBUTING.md) y [SECURITY.md](SECURITY.md).
 

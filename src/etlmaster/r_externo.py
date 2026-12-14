@@ -886,6 +886,7 @@ class MotorRscript:
         tiempo_limite: int = TIEMPO_LIMITE_SEGUNDOS,
         plataforma: str | None = None,
         contenedor: bool | None = None,
+        modo_servidor: bool = False,
     ) -> None:
         """Guarda la configuración de detección y paquetes.
 
@@ -903,8 +904,14 @@ class MotorRscript:
                 para probar el flujo Windows con simulación.
             contenedor: True si la app corre en Docker; por defecto se
                 detecta. Inyectable para pruebas.
+            modo_servidor: True en el servicio multi-cliente: sin
+                instalación automática (solo administración, fuera de
+                la aplicación) y ejecución con temporales, HOME y
+                biblioteca de paquetes dentro de la carpeta de la
+                cuenta (``datos_dir``).
         """
         self.rscript_path = rscript_path
+        self.modo_servidor = modo_servidor
         self.plataforma = plataforma or sys.platform
         self._contenedor_forzado = contenedor
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else Path.home() / ".etlmaster"
@@ -954,8 +961,35 @@ class MotorRscript:
 
     @property
     def instalacion_guiada_posible(self) -> bool:
-        """Solo en Windows sin Docker el botón puede instalar de verdad."""
-        return self.entorno == "windows"
+        """Solo en Windows sin Docker el botón puede instalar de verdad.
+
+        En modo servidor nunca: instalar es cosa de administración.
+        """
+        return not self.modo_servidor and self.entorno == "windows"
+
+    @property
+    def carpeta_temporales(self) -> Path:
+        """Temporales de ejecución de R de esta cuenta (modo servidor)."""
+        return self.datos_dir / "tmp-r"
+
+    def _temporal(self, prefijo: str) -> tempfile.TemporaryDirectory:
+        """Carpeta temporal de una ejecución de R.
+
+        En modo servidor vive dentro de la carpeta de la cuenta, no
+        en el temporal compartido del sistema; en local, como siempre.
+        """
+        if self.modo_servidor:
+            self.carpeta_temporales.mkdir(parents=True, exist_ok=True)
+            return tempfile.TemporaryDirectory(prefix=prefijo, dir=self.carpeta_temporales)
+        return tempfile.TemporaryDirectory(prefix=prefijo)
+
+    def _sin_instalacion_en_servidor(self) -> None:
+        if self.modo_servidor:
+            raise ValueError(
+                "En el servicio web la instalación automática de R está "
+                "desactivada: solo quien administra el servidor puede "
+                "instalarlo fuera de la aplicación. El resto funciona sin R."
+            )
 
     def _rscript_portable(self) -> Path:
         """Ruta del Rscript del R portable de la instalación guiada."""
@@ -1144,6 +1178,13 @@ class MotorRscript:
         )
         entorno = {clave: os.environ[clave] for clave in permitidas if clave in os.environ}
         entorno["R_LIBS_USER"] = str(self.carpeta_paquetes)
+        if self.modo_servidor:
+            # Ni HOME ni temporales compartidos entre cuentas.
+            self.carpeta_temporales.mkdir(parents=True, exist_ok=True)
+            entorno["HOME"] = str(self.datos_dir)
+            entorno["TMPDIR"] = str(self.carpeta_temporales)
+            entorno["TMP"] = str(self.carpeta_temporales)
+            entorno["TEMP"] = str(self.carpeta_temporales)
         return entorno
 
     def _entorno_instalador(self) -> dict[str, str]:
@@ -1211,7 +1252,7 @@ class MotorRscript:
             ValueError: si R no arranca o se pasa del tiempo límite, en
                 lenguaje llano.
         """
-        with tempfile.TemporaryDirectory(prefix="etlmaster-r-") as carpeta:
+        with self._temporal("etlmaster-r-") as carpeta:
             ruta_script = Path(carpeta) / "analisis.R"
             ruta_script.write_text(script, encoding="utf-8")
             salida_path = Path(carpeta) / "salida.txt"
@@ -1317,6 +1358,8 @@ class MotorRscript:
         return {
             **estado,
             "entorno": self.entorno,
+            "modo_servidor": self.modo_servidor,
+            "instalacion_automatica": not self.modo_servidor,
             "instalacion_guiada_posible": self.instalacion_guiada_posible,
             "instalacion": self.progreso_instalacion_r(),
         }
@@ -1407,7 +1450,7 @@ class MotorRscript:
                     "origen": None,
                     "paquetes_faltantes": [],
                     "paquetes_detalle": [],
-                    "arreglo": None if self.en_contenedor else "instalar_r",
+                    "arreglo": None if (self.en_contenedor or self.modo_servidor) else "instalar_r",
                     "enlace_oficial": ENLACE_OFICIAL_R,
                     "pasos": pasos,
                 }
@@ -1510,7 +1553,7 @@ class MotorRscript:
                 "origen": None,
                 "paquetes_faltantes": [],
                 "paquetes_detalle": [],
-                "arreglo": None if self.en_contenedor else "instalar_r",
+                "arreglo": None if (self.en_contenedor or self.modo_servidor) else "instalar_r",
                 "enlace_oficial": ENLACE_OFICIAL_R,
                 "pasos": [],
             }
@@ -1598,7 +1641,7 @@ class MotorRscript:
                 "Revisa la salida o elige otra columna."
             )
             return Tabla(columnas, []), tuple(avisos)
-        with tempfile.TemporaryDirectory(prefix="etlmaster-r-datos-") as carpeta:
+        with self._temporal("etlmaster-r-datos-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
             salida = Path(carpeta) / "resultado.csv"
             with entrada.open("w", newline="", encoding="utf-8") as archivo:
@@ -1717,7 +1760,7 @@ class MotorRscript:
                 "automática de R» en este aviso para instalarlo con "
                 "tu permiso."
             )
-        with tempfile.TemporaryDirectory(prefix="etlmaster-r-comparar-") as carpeta:
+        with self._temporal("etlmaster-r-comparar-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
             salida = Path(carpeta) / "resultado.txt"
             with entrada.open("w", newline="", encoding="utf-8") as archivo:
@@ -1832,7 +1875,7 @@ class MotorRscript:
                 "automática de R» en este aviso para instalarlo con "
                 "tu permiso."
             )
-        with tempfile.TemporaryDirectory(prefix="etlmaster-r-contingencia-") as carpeta:
+        with self._temporal("etlmaster-r-contingencia-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
             salida = Path(carpeta) / "resultado.txt"
             with entrada.open("w", newline="", encoding="utf-8") as archivo:
@@ -1905,7 +1948,7 @@ class MotorRscript:
                 "automática de R» en este aviso para instalarlo con "
                 "tu permiso."
             )
-        with tempfile.TemporaryDirectory(prefix=prefijo) as carpeta:
+        with self._temporal(prefijo) as carpeta:
             entrada = Path(carpeta) / "datos.csv"
             salida = Path(carpeta) / "resultado.txt"
             with entrada.open("w", newline="", encoding="utf-8") as archivo:
@@ -2118,7 +2161,7 @@ class MotorRscript:
                 "generado."
             )
         nombres = [columna.nombre for columna in tabla.columnas]
-        with tempfile.TemporaryDirectory(prefix="etlmaster-r-codigo-") as carpeta:
+        with self._temporal("etlmaster-r-codigo-") as carpeta:
             base = Path(carpeta)
             entrada = base / "datos.csv"
             salida_tabla = base / "resultado.csv"
@@ -2269,6 +2312,7 @@ class MotorRscript:
             ValueError: sin consentimiento, o en Docker, donde el botón
                 no puede instalar en el Windows del usuario.
         """
+        self._sin_instalacion_en_servidor()
         if not consentimiento:
             raise ValueError(
                 "Instalar R necesita tu permiso expreso: pulsa "
@@ -2342,6 +2386,7 @@ class MotorRscript:
             ValueError: si no hay consentimiento o la descarga o la
                 instalación fallan, en lenguaje llano y con detalle.
         """
+        self._sin_instalacion_en_servidor()
         if not consentimiento:
             raise ValueError(
                 "Instalar R necesita tu permiso expreso: pulsa "
@@ -2815,6 +2860,7 @@ class MotorRscript:
             ValueError: si R no está disponible o un paquete no se puede
                 instalar, en lenguaje llano.
         """
+        self._sin_instalacion_en_servidor()
         estado = self.estado()
         if not estado["disponible"]:
             raise ValueError(

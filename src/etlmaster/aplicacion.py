@@ -198,6 +198,10 @@ _ESCRITORES = {
 _FORMATOS_SALIDA = (
     "CSV, XLSX, ODS, JSON, XML, TSV, JSONL, YAML, HTML, SQLite, Avro, Parquet, Feather u ORC"
 )
+# Formatos de salida de datos que el código sabe escribir de verdad
+# (la matriz de docs/formatos-y-bases-de-datos.md se contrasta con
+# esto en tests; el PDF es solo copia congelada de informe).
+FORMATOS_SALIDA = tuple(_ESCRITORES)
 
 NOMBRES_TIPO_INFORME = {
     "informe": "Informe",
@@ -1106,6 +1110,8 @@ class Servicio:
         motor_r: Any = None,
         extra_parquet: Any = None,
         zona_programar: Any = None,
+        datos_dir: str | Path | None = None,
+        modo_servidor: bool = False,
     ) -> None:
         """Guarda las dependencias inyectadas.
 
@@ -1128,6 +1134,15 @@ class Servicio:
                 corre ETLMaster, detectada en cada uso (0.10.62).
                 Solo Programar: las fechas de negocio siguen en
                 Europe/Madrid.
+            datos_dir: carpeta de datos propia de este servicio. En
+                modo servidor es la de la cuenta: token de Google,
+                biblioteca de paquetes de R y temporales de R viven
+                ahí y no se comparten con otras cuentas. Sin pasarla,
+                la de la configuración como siempre.
+            modo_servidor: True en el servicio multi-cliente; la
+                instalación automática de R y de Parquet queda
+                desactivada (solo quien administra el servidor puede
+                instalarlos fuera de la aplicación).
 
         Raises:
             ValueError: si la retención es negativa.
@@ -1135,6 +1150,8 @@ class Servicio:
         self.repo = repo
         self.reloj = reloj or (lambda: datetime.now(UTC))
         self._zona_programar_inyectada = zona_programar
+        self.datos_dir = Path(datos_dir).expanduser() if datos_dir else None
+        self.modo_servidor = modo_servidor
         if motor_r is None:
             from etlmaster.config import obtener_config
             from etlmaster.r_externo import MotorRscript
@@ -1142,14 +1159,17 @@ class Servicio:
             config_r = obtener_config()
             motor_r = MotorRscript(
                 rscript_path=config_r.rscript,
-                datos_dir=config_r.datos_dir or None,
+                datos_dir=self.datos_dir or config_r.datos_dir or None,
+                modo_servidor=modo_servidor,
             )
         self.motor_r = motor_r
         if extra_parquet is None:
             from etlmaster.config import obtener_config
             from etlmaster.extra_parquet import ExtraParquet
 
-            extra_parquet = ExtraParquet(datos_dir=obtener_config().datos_dir or None)
+            extra_parquet = ExtraParquet(
+                datos_dir=self.datos_dir or obtener_config().datos_dir or None
+            )
         self.extra_parquet = extra_parquet
         if retencion_cargas is None:
             from etlmaster.config import obtener_config
@@ -6122,11 +6142,14 @@ class Servicio:
             from etlmaster.google_oauth import GoogleOAuth
 
             config = obtener_config()
-            ruta = (
-                _Ruta(config.google_token_path).expanduser()
-                if config.google_token_path
-                else _Ruta.home() / ".etlmaster" / "google_token.json"
-            )
+            # En modo servidor cada cuenta guarda su token en su
+            # carpeta; la ruta global del .env no se comparte.
+            if self.datos_dir is not None:
+                ruta = self.datos_dir / "google_token.json"
+            elif config.google_token_path:
+                ruta = _Ruta(config.google_token_path).expanduser()
+            else:
+                ruta = _Ruta.home() / ".etlmaster" / "google_token.json"
             self._google_cliente = GoogleOAuth(
                 config.google_client_id, config.google_client_secret, ruta
             )
@@ -11788,6 +11811,15 @@ class Servicio:
 
     # -- R en tiempo de ejecución -------------------------------------------
 
+    def _sin_instalacion_automatica(self, que: str) -> None:
+        """En servidor nadie instala desde la web: lo hace administración."""
+        if self.modo_servidor:
+            raise ValueError(
+                f"En el servicio web la instalación automática de {que} está "
+                "desactivada: solo quien administra el servidor puede "
+                f"instalarlo fuera de la aplicación. El resto funciona sin {que}."
+            )
+
     def estado_r(self) -> dict:
         """Salud de R en lenguaje llano, con el arreglo si falta algo.
 
@@ -11795,7 +11827,26 @@ class Servicio:
             Dict del puerto ``MotorR`` (listo / no encontrado / faltan
             paquetes), para la tarjeta de Ajustes y ayuda.
         """
-        return self.motor_r.estado()
+        estado = self.motor_r.estado()
+        if self.modo_servidor:
+            estado = {
+                **estado,
+                "modo_servidor": True,
+                "instalacion_automatica": False,
+                "instalacion_guiada_posible": False,
+                "arreglo": None,
+            }
+            if not estado.get("disponible"):
+                estado["mensaje"] = (
+                    "R no está instalado en el servidor. Es una dependencia "
+                    "externa guiada, no viene incluido en ETLMaster, y en el "
+                    "servicio web solo quien lo administra puede instalarlo "
+                    "fuera de la aplicación. El dashboard funciona perfecto "
+                    "sin R; solo las piezas del banco que contrastan o llevan "
+                    "código R tocado lo necesitan, y quedan en espera en ámbar "
+                    "con sus descriptivos."
+                )
+        return estado
 
     def instalar_r(self, consentimiento: bool) -> dict:
         """Instalación guiada de R con consentimiento expreso.
@@ -11810,6 +11861,7 @@ class Servicio:
             ValueError: si no hay consentimiento o la instalación falla,
                 en lenguaje llano.
         """
+        self._sin_instalacion_automatica("R")
         return self.motor_r.instalar_r(consentimiento)
 
     def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
@@ -11845,6 +11897,7 @@ class Servicio:
             ValueError: sin consentimiento, si R no está disponible o
                 un paquete no se puede instalar, en lenguaje llano.
         """
+        self._sin_instalacion_automatica("R")
         if not consentimiento:
             raise ValueError(
                 "Instalar paquetes de R descarga y ejecuta código de CRAN "
@@ -11862,7 +11915,15 @@ class Servicio:
             Dict de ``ExtraParquet.estado`` (listo / no instalado,
             con el arreglo o el camino correcto en Docker).
         """
-        return self.extra_parquet.estado()
+        estado = self.extra_parquet.estado()
+        if self.modo_servidor:
+            estado = {
+                **estado,
+                "modo_servidor": True,
+                "instalacion_automatica": False,
+                "arreglo": None,
+            }
+        return estado
 
     def iniciar_instalacion_parquet(self, consentimiento: bool) -> dict:
         """Arranca la instalación del extra Parquet y da el progreso.
@@ -11877,6 +11938,7 @@ class Servicio:
         Raises:
             ValueError: sin consentimiento o en Docker.
         """
+        self._sin_instalacion_automatica("Parquet")
         return self.extra_parquet.iniciar_instalacion(consentimiento)
 
     def progreso_instalacion_parquet(self) -> dict:

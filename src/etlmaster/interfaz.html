@@ -304,6 +304,21 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .confianza{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:.35rem .8rem;
   border:1px solid var(--consola-borde);border-radius:999px;color:var(--consola-texto);
   font-weight:600}
+/* Modo servidor (0.11.6): acceso con cuenta y cuenta en la barra. */
+.cuenta-servidor{display:flex;align-items:center;gap:.5rem;color:var(--consola-suave);
+  font-weight:600;overflow-wrap:anywhere}
+.cuenta-servidor button{background:transparent;border:1px solid var(--consola-borde);
+  color:var(--consola-nav);border-radius:999px;padding:.4rem .8rem;font-weight:600}
+.acceso-servidor{position:fixed;inset:0;z-index:80;background:var(--fondo);
+  display:flex;align-items:center;justify-content:center;padding:1rem;overflow:auto}
+.acceso-servidor[hidden]{display:none}
+.acceso-tarjeta{background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);padding:1.5rem;max-width:26rem;width:100%}
+.acceso-tarjeta .logo{color:var(--titulo)}
+.acceso-tarjeta .logo span{color:var(--flujo-oscuro)}
+.acceso-tarjeta label{display:block;font-weight:600;margin:.8rem 0 .3rem}
+.acceso-tarjeta input{width:100%;box-sizing:border-box}
+.acceso-tarjeta .fila-botones{margin-top:1rem}
 /* Zoom del navegador 200% o más (testeo 6, punto 19): el ancho útil
    se estrecha y la cabecera fija tapaba casi toda la pantalla, sin
    poder alcanzar el contenido. Con poco ancho o poca altura la
@@ -1657,7 +1672,34 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
       aria-label="Sin avisos. Ver los avisos en la llegada de datos">Sin avisos</button>
   </nav>
+  <div class="cuenta-servidor" id="cuenta-servidor" hidden>
+    <span id="cuenta-correo"></span>
+    <button type="button" id="cerrar-sesion">Cerrar sesión</button>
+  </div>
 </header>
+<section class="acceso-servidor" id="acceso-servidor" hidden
+  aria-labelledby="acceso-titulo">
+  <form class="acceso-tarjeta" id="formulario-acceso">
+    <div class="logo">ETL<span>Master</span></div>
+    <h1 id="acceso-titulo">Inicia sesión</h1>
+    <p class="suave">Cada cuenta tiene su propio espacio: tus proyectos
+      no los ve ninguna otra cuenta.</p>
+    <label for="acceso-correo">Correo</label>
+    <input id="acceso-correo" name="correo" type="email" required
+      autocomplete="email" maxlength="320">
+    <label for="acceso-contrasena">Contraseña</label>
+    <input id="acceso-contrasena" name="contrasena" type="password" required
+      autocomplete="current-password" maxlength="256">
+    <p class="suave" id="acceso-ayuda" hidden>Al menos 10 caracteres:
+      una frase corta que recuerdes vale más que símbolos raros.</p>
+    <div class="mensaje" id="mensaje-acceso" role="alert"></div>
+    <div class="fila-botones">
+      <button type="submit" class="boton" id="acceso-enviar">Iniciar sesión</button>
+      <button type="button" class="boton secundario" id="acceso-alternar">
+        Crear una cuenta</button>
+    </div>
+  </form>
+</section>
 <div class="franja" id="franja-estado"></div>
 <div class="aviso-tema" id="aviso-tema" role="status" hidden>
   <span>Tu equipo usa tema oscuro. ETLMaster empieza en claro para trabajar
@@ -2936,6 +2978,22 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             imagen con el extra o usar la copia local).</p>
         </details>
       </div>
+      <div class="tarjeta" id="tarjeta-cuenta-servidor" hidden>
+        <h2>Tu cuenta y tu copia</h2>
+        <p>Estás en el servicio web con tu cuenta
+          (<strong id="cuenta-correo-ajustes"></strong>). Tu copia de
+          seguridad lleva tus proyectos y tus datos; no lleva tu
+          contraseña ni la conexión de Google (se vuelve a conectar).</p>
+        <div class="fila-botones">
+          <button type="button" class="boton" id="descargar-copia-cuenta">
+            Descargar mi copia de seguridad</button>
+          <label class="boton secundario" for="restaurar-copia-cuenta">
+            Restaurar una copia mía</label>
+          <input type="file" id="restaurar-copia-cuenta" accept=".zip"
+            class="solo-lector">
+        </div>
+        <div class="mensaje" id="mensaje-cuenta" role="status"></div>
+      </div>
       <div class="tarjeta">
         <h2>Probar en el móvil (red local)</h2>
         <p>Por defecto ETLMaster solo responde en este equipo. Si quieres
@@ -3796,8 +3854,14 @@ function limpiarMensajes() {
     if (caja.textContent) pintarMensaje(caja, "", "exito");
   });
 }
+let csrfServidor = null;  // token CSRF de la sesión (modo servidor)
+let modoServidor = false;
 async function api(ruta, opciones) {
   const opts = Object.assign({}, opciones || {});
+  if (csrfServidor && opts.method && opts.method !== "GET") {
+    opts.headers = Object.assign({}, opts.headers || {},
+      { "X-CSRF-Token": csrfServidor });
+  }
   let temporizador = null;
   if (opts.timeout_ms) {
     const control = new AbortController();
@@ -4256,10 +4320,11 @@ function avisoRCabeceraHtml() {
   const breve = "R es el programa estadístico gratuito del bloque " +
     "estadístico (banco de construcción): sin él, esas piezas " +
     "esperan en ámbar y el resto funciona igual.";
-  return '<span class="aviso-r-cabecera" id="aviso-r-cabecera" ' +
-    'title="' + escapar(breve) + '">⚠ Falta R' +
+  const boton = estadoRCabecera.instalacion_automatica === false ? "" :
     '<button type="button" data-instalar-r-automatico ' +
-    'title="' + escapar(breve) + '">Instalación automática de R</button></span>';
+    'title="' + escapar(breve) + '">Instalación automática de R</button>';
+  return '<span class="aviso-r-cabecera" id="aviso-r-cabecera" ' +
+    'title="' + escapar(breve) + '">⚠ Falta R' + boton + '</span>';
 }
 function pintarFranja() {
   const partes = [];
@@ -17199,7 +17264,8 @@ async function exportarCopia(informeId, formato, confirmarAntiguo) {
       encodeURIComponent(estado.proyectoId) + "/informes/" +
       encodeURIComponent(informeId) + "/exportar-copia", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: Object.assign({ "Content-Type": "application/json" },
+          csrfServidor ? { "X-CSRF-Token": csrfServidor } : {}),
         body: JSON.stringify({ formato, confirmar_antiguo: Boolean(confirmarAntiguo) }),
       });
     if (!respuesta.ok) {
@@ -17702,8 +17768,8 @@ function pintarEstadoR(estadoR) {
   // Aviso permanente mientras falte R: el botón solo se oculta si R
   // ya está listo. En Docker sigue visible y al pulsarlo se explica
   // el camino bueno (iniciar.bat), sin prometer lo imposible.
-  $("instalar-r").hidden =
-    estadoR.disponible && estadoR.estado === "listo";
+  $("instalar-r").hidden = estadoR.instalacion_automatica === false ||
+    (estadoR.disponible && estadoR.estado === "listo");
   $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
   // El botón promete solo lo que puede cumplir en este entorno: en
   // Windows instala de verdad; en Linux/macOS enseña los pasos al
@@ -17795,7 +17861,7 @@ async function cargarEstadoR() {
       "No se ha podido comprobar si R está en este equipo: " + error.message +
       " Puedes volver a comprobarlo o pulsar «Instalación automática " +
       "de R» aquí mismo.";
-    $("instalar-r").hidden = false;
+    $("instalar-r").hidden = modoServidor;
     pintarAvisoPermanenteR(null, error);
   } finally {
     if (boton) {
@@ -18074,9 +18140,81 @@ $("instalar-parquet").addEventListener("click", async () => {
   }
 });
 
+/* ---------- Cuenta del modo servidor (0.11.6) ---------- */
+let registroEnAcceso = false;
+function pintarAccesoServidor(estadoServidor) {
+  $("acceso-servidor").hidden = false;
+  $("acceso-alternar").hidden = !estadoServidor.registro_abierto;
+  $("acceso-correo").focus();
+}
+$("acceso-alternar").addEventListener("click", () => {
+  registroEnAcceso = !registroEnAcceso;
+  $("acceso-titulo").textContent = registroEnAcceso ? "Crea tu cuenta" : "Inicia sesión";
+  $("acceso-enviar").textContent = registroEnAcceso ? "Crear cuenta" : "Iniciar sesión";
+  $("acceso-alternar").textContent = registroEnAcceso
+    ? "Ya tengo cuenta" : "Crear una cuenta";
+  $("acceso-ayuda").hidden = !registroEnAcceso;
+  $("acceso-contrasena").autocomplete =
+    registroEnAcceso ? "new-password" : "current-password";
+  mensaje("mensaje-acceso", "", "exito");
+});
+$("formulario-acceso").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const boton = $("acceso-enviar");
+  boton.disabled = true;
+  try {
+    await apiJson(registroEnAcceso ? "/api/cuenta/registro" : "/api/cuenta/login",
+      "POST", { correo: $("acceso-correo").value.trim(),
+        contrasena: $("acceso-contrasena").value });
+    location.reload();
+  } catch (error) {
+    mensaje("mensaje-acceso", error.message, "fallo");
+    boton.disabled = false;
+  }
+});
+$("cerrar-sesion").addEventListener("click", async () => {
+  try { await api("/api/cuenta/logout", { method: "POST" }); }
+  catch (error) { /* la recarga enseña el acceso igualmente */ }
+  location.reload();
+});
+$("descargar-copia-cuenta").addEventListener("click", () =>
+  descargarArchivo("/api/cuenta/copia", $("descargar-copia-cuenta"), "mensaje-cuenta"));
+$("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
+  const archivo = evento.target.files[0];
+  evento.target.value = "";
+  if (!archivo) return;
+  if (!confirm("Restaurar esta copia sustituye tus proyectos y datos " +
+      "actuales por los de la copia. ¿Seguir?")) return;
+  const datos = new FormData();
+  datos.append("archivo", archivo);
+  try {
+    const resultado = await api("/api/cuenta/restaurar",
+      { method: "POST", body: datos });
+    mensaje("mensaje-cuenta", "Copia restaurada: " + resultado.proyectos +
+      " proyecto(s). Recargando…", "exito");
+    setTimeout(() => location.reload(), 800);
+  } catch (error) { mensaje("mensaje-cuenta", error.message, "fallo"); }
+});
+
 /* ---------- Arranque ---------- */
 (async function arrancar() {
   try {
+    const estadoServidor = await api("/api/servidor/estado").catch(() => null);
+    if (estadoServidor && estadoServidor.modo_servidor) {
+      modoServidor = true;
+      if (!estadoServidor.autenticado) {
+        pintarAccesoServidor(estadoServidor);
+        return;
+      }
+      csrfServidor = estadoServidor.csrf;
+      $("cuenta-servidor").hidden = false;
+      $("cuenta-correo").textContent = estadoServidor.correo;
+      $("tarjeta-cuenta-servidor").hidden = false;
+      $("cuenta-correo-ajustes").textContent = estadoServidor.correo;
+      const confianza = document.querySelector(".confianza-entrada");
+      if (confianza) confianza.textContent =
+        "Tu espacio es solo de tu cuenta: ninguna otra cuenta ve tus proyectos.";
+    }
     const salud = await api("/api/salud");
     $("version-herramientas").textContent = salud.version || "0.7.0";
     const configuracion = await api("/api/configuracion").catch(() => null);

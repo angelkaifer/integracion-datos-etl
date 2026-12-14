@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.6] - 2026-12-14
+
+### Añadido
+
+- **Modo servidor multi-cliente** (opt-in con
+  `ETLMASTER_MODO_SERVIDOR=1`; el modo local sin cuentas no cambia):
+  registro, inicio y cierre de sesión con contraseña scrypt salada,
+  cookie HttpOnly/SameSite con expiración, token CSRF en cada cambio,
+  límite de intentos y mensajes que no dicen si una cuenta existe.
+  Cada cuenta tiene su propia base SQLite y su carpeta de datos
+  (proyectos, token de Google, paquetes de R y programaciones no se
+  comparten; sin sesión la API responde 401). Pantalla de acceso y
+  cuenta con cerrar sesión en la interfaz.
+- **Copia de seguridad por cuenta**: descargar y restaurar el ZIP de
+  la propia cuenta desde Ajustes (validado antes de tocar nada; la
+  copia de otra cuenta no se restaura) y por CLI con
+  `etlmaster copia|restaurar <correo> <archivo>`. No viajan la
+  contraseña ni el token de Google.
+- **R en servidor**: instalación automática desactivada (solo quien
+  administra el servidor puede instalarlo fuera de la aplicación, con
+  aviso claro), ejecución con temporales, HOME y biblioteca de
+  paquetes dentro de la carpeta de cada cuenta.
+- **Matriz contrastada de formatos y bases de datos**
+  (`docs/formatos-y-bases-de-datos.md`), comprobada con tests contra
+  el código: entrada y salida completas y 10 bases de datos con
+  estado honesto (7 probadas; Db2, Access y SAP ASE con su límite).
+- Guía del modo servidor (`docs/modo-servidor.md`) con sus límites
+  antes de producción pública: TLS con dominio, correo de
+  recuperación, administración y escala.
+
 ## [0.11.5] - 2026-12-14
 
 ### Corregido

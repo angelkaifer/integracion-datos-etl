@@ -370,7 +370,7 @@ def test_importar_invalido_400_sin_crear(cliente, servicio):
     casos = [
         b"esto no es json",
         json.dumps({"formato": "otra-cosa", "version": 1}).encode(),
-        # La 5 es el formato con programaciones (0.11.5); una
+        # La 5 es el formato con programaciones (0.11.6); una
             # versión futura desconocida se rechaza en llano.
             variante(lambda d: d.update(version=6)),
         variante(

@@ -1,4 +1,4 @@
-"""Serie nocturna 0.11.5: un defecto real por ciclo, con su test.
+"""Serie nocturna 0.11.6: un defecto real por ciclo, con su test.
 
 1 Catálogo: General primera/activa, tarjeta sin variantes.
 2 R 30/33: cuentas del catálogo (la ejecución real va en el informe).

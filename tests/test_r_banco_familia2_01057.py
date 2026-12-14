@@ -786,8 +786,8 @@ def test_interfaz_familia2() -> None:
 
 def test_version_01057_en_todo() -> None:
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.5"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.5"' in (raiz / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.6"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.6"' in (raiz / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (raiz / "README.md").read_text(encoding="utf-8")

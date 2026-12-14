@@ -4,12 +4,18 @@ Lee la configuración del entorno (prefijo ETLMASTER_), crea el repositorio y
 el servicio, y sirve la interfaz y la API con uvicorn. Con ``migrar`` solo
 aplica las migraciones versionadas (Alembic) y termina: la app ya migra al
 arrancar, así que el comando es para quien quiera hacerlo a mano antes.
+
+Con ``ETLMASTER_MODO_SERVIDOR=1`` sirve el modo multi-cliente con
+cuentas (cada una con su base y sus datos). En ese modo, además:
+``etlmaster copia <correo> <destino.zip>`` y
+``etlmaster restaurar <correo> <copia.zip>`` para administración local.
 """
 
 import os
 import secrets
 import socket
 import sys
+from pathlib import Path
 
 import uvicorn
 
@@ -25,6 +31,11 @@ def main() -> None:
     if sys.argv[1:] == ["migrar"]:
         crear_repositorio(config.database_url).cerrar()
         print("Esquema migrado a la última versión. Tus datos se conservan.")
+        return
+    if config.modo_servidor and _comando_copia(sys.argv[1:]):
+        return
+    if config.modo_servidor:
+        _arrancar_servidor(config)
         return
     servicio = Servicio(crear_repositorio(config.database_url))
     # Programación automática (0.10.55): el hilo revisa si toca alguna
@@ -68,6 +79,73 @@ def _direcciones_red_local() -> list[str]:
     except OSError:
         pass
     return direcciones or ["<la IP de este equipo en tu wifi>"]
+
+
+def _comando_copia(argumentos: list[str]) -> bool:
+    """Copia o restauración de una cuenta por CLI (administración).
+
+    Returns:
+        True si era un comando de copia/restauración (hecho o con
+        error explicado), False si hay que arrancar el servidor.
+    """
+    if not argumentos or argumentos[0] not in ("copia", "restaurar"):
+        return False
+    from etlmaster.servidor import ErrorServidor, gestor_desde_config
+
+    if len(argumentos) != 3:
+        print("Uso: etlmaster copia <correo> <destino.zip>")
+        print("     etlmaster restaurar <correo> <copia.zip>")
+        raise SystemExit(2)
+    comando, correo, ruta = argumentos
+    gestor = gestor_desde_config()
+    gestor.iniciar_programadores = False
+    cuenta = gestor.cuenta_por_correo(correo)
+    if cuenta is None:
+        print(f"No hay ninguna cuenta con el correo {correo} en este servidor.")
+        raise SystemExit(1)
+    try:
+        if comando == "copia":
+            destino = Path(ruta)
+            destino.write_bytes(gestor.copia_cuenta(cuenta))
+            print(f"Copia de {correo} guardada en {destino}.")
+        else:
+            contenido = Path(ruta).read_bytes()
+            config = obtener_config()
+            resultado = gestor.restaurar_cuenta(
+                cuenta, contenido, max_bytes=config.max_subida_mb * 1024 * 1024
+            )
+            print(f"Copia restaurada en la cuenta {correo}: {resultado['proyectos']} proyecto(s).")
+    except (ErrorServidor, OSError) as error:
+        print(str(error))
+        raise SystemExit(1) from None
+    return True
+
+
+def _arrancar_servidor(config) -> None:
+    """Sirve el modo multi-cliente: cuentas, sesiones y aislamiento."""
+    from etlmaster.servidor import gestor_desde_config
+
+    gestor = gestor_desde_config()
+    cuentas = gestor.iniciar_todos_los_programadores()
+    print("ETLMaster en modo servidor multi-cliente (cuentas con sesión).")
+    print(f"Cuentas existentes: {cuentas}. Datos en {gestor.raiz}.")
+    print("Registro de cuentas nuevas: " + ("abierto." if gestor.registro_abierto else "cerrado."))
+    if config.host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "AVISO: escuchando fuera de este equipo sin TLS propio. "
+            "Para uso real pon un proxy HTTPS con dominio delante y "
+            "añade el dominio a ETLMASTER_HOSTS_PERMITIDOS; sin HTTPS "
+            "las contraseñas viajan en claro por la red."
+        )
+    print(f"ETLMaster en http://{config.host}:{config.puerto}/")
+    uvicorn.run(
+        crear_app(servidor=gestor),
+        host=config.host,
+        port=config.puerto,
+        access_log=False,
+        proxy_headers=True,
+        forwarded_allow_ips="127.0.0.1",
+    )
 
 
 if __name__ == "__main__":
