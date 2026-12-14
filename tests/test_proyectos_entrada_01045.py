@@ -115,7 +115,8 @@ def test_plantillas_escaneables_y_cierre_como_estaba() -> None:
     # Detalle único en el botón info; la tarjeta no duplica desplegable.
     assert "<details>" not in tarjeta
     assert "plantilla-info" in tarjeta
-    assert "data-variante-radio" in tarjeta
+    assert "data-variante-radio" not in tarjeta
+    assert "formas de hacerlo: pulsa ⓘ" in tarjeta
     # Cerrar sin cambios con el botón no pide confirmación; clic fuera
     # y Escape mantienen el aviso con «No volver a mostrar» (punto 2).
     assert '$("plantillas-cerrar").addEventListener("click", () =>' in INTERFAZ
@@ -209,8 +210,8 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.11.4"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.4"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.5"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.5"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

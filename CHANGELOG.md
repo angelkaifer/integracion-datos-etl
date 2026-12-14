@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.5] - 2026-12-14
+
+### Corregido
+
+- **Catálogo primera pantalla**: ⭐ General primera y activa al abrir
+  el cuadro emergente, tarjetas compactas con las variantes en la
+  ayuda (ⓘ) y búsqueda con palabras en todo el catálogo.
+- **Modificar valor**: un porcentaje multiplica y divide como
+  fracción (10 % de 200 son 20); sumar y promediar sigue en puntos.
+- **Comprobar calidad**: las reglas de signo y decimales solo valen
+  en columnas de número (antes podían reventar en fecha/texto), los
+  decimales cuentan con miles español e inglés, único y lista
+  comparan por tipo (1, 1.0 y «01» son el mismo número) y el aviso
+  de cuentas cuadra con la salida final.
+- **Aislamiento por proyecto**: guardar el lienzo o el banco ya no
+  acepta apuntar a la fuente o la salida de otro proyecto.
+- **Código R tocado**: la referencia indirecta a funciones
+  prohibidas («f <- scan») y «:::» quedan rechazadas, con más
+  funciones de sistema tapadas en el entorno de ejecución.
+- **Copias de proyecto**: las programaciones viajan en el archivo
+  .etlmaster y al importar entran pausadas, con aviso en la revisión.
+- **Formatos**: el CSV de una sola columna con decimales se puede
+  volver a subir, XLSX conserva inf/nan como texto fiel y SQLite
+  guarda enteros fuera de su rango como texto sin aproximarlos.
+
 ## [0.11.4] - 2026-12-14
 
 ### Corregido

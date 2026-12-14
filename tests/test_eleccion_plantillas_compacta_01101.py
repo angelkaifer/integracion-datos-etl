@@ -11,24 +11,29 @@ def test_tarjeta_compacta_sin_churro():
     assert 'class="dato-plantilla"' in HTML
 
 def test_selector_variantes_y_detalle_unico():
-    assert "data-variante-radio" in HTML
-    assert "variante-opcion" in HTML
+    # 0.11.5: las variantes viven en la ayuda (detalle), no en la
+    # tarjeta: la tarjeta es compacta y el ⓘ abre el detalle.
+    assert "variantes-plantilla" in HTML
+    assert "data-variante-radio" not in HTML
     assert "plantilla-info" in HTML
     assert "Encaja con tu búsqueda" in HTML
 
 def test_filtro_todos_general_segunda():
+    # 0.11.5: General primera y activa al abrir; Todos queda debajo.
     assert "'<option value=\"\">Todos</option>'" in HTML
     assert "'<option value=\"General\">General</option>'" in HTML
-    assert HTML.index('value="">Todos') < HTML.index('value="General">General')
+    selector = HTML.split('id="sector-plantilla"')[1].split("</select>")[0]
+    assert selector.index('value="General"') < selector.index('value=""')
 
 def test_version():
-    assert 'version = "0.11.4"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.5"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():
     tarjeta = HTML.split("function tarjetaPlantilla")[1]
     assert "<select" not in tarjeta.split("function puntuarPlantilla")[0]
-    assert 'type="radio"' in HTML and "variante-opcion" in HTML
+    assert 'type="radio"' in HTML and "variante-plantilla" in HTML
+    assert "data-variante-radio" not in tarjeta.split("function puntuarPlantilla")[0]
     assert "Empieza por la operación en llano" in HTML
     assert 'placeholder="Ej.: juntar, repetidos"' in HTML
     assert "sinAcentos(plantilla.nombre).includes(frase)" in HTML
@@ -75,7 +80,10 @@ def test_primera_pantalla_sin_buscar_operaciones_llano(tmp_path):
     assert all(v["explicacion"] for p in primeras for v in p["variantes"])
     tarjeta = HTML.split("function tarjetaPlantilla")[1].split(
         "function puntuarPlantilla")[0]
-    assert "<select" not in tarjeta and 'type="radio"' in tarjeta
+    # 0.11.5: sin desplegable ni radios en la tarjeta; las variantes
+    # con explicación viven en la ayuda (detalle).
+    assert "<select" not in tarjeta and 'type="radio"' not in tarjeta
+    assert "variantes-plantilla" in HTML
     # Intro de una línea y placeholder que cabe entero.
     assert "⭐ General</strong>); si tu negocio tiene nombre" in HTML or "Empieza por la operación en llano" in HTML
     assert 'placeholder="Ej.: juntar, repetidos"' in HTML

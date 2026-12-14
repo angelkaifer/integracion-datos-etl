@@ -511,6 +511,12 @@ def _delimitador_csv(texto: str) -> str:
                 en_comillas = not en_comillas
             elif not en_comillas and caracter in conteo:
                 conteo[caracter] += 1
+        if not any(conteo.values()):
+            # Cabecera de una sola columna: sin separador a la vista
+            # manda el punto y coma español, o la coma decimal de los
+            # datos («28,5 %») se partiría en dos campos al releer el
+            # CSV que la propia app exporta.
+            return ";"
         mejor = ","
         for candidato in (";", "\t", "|"):
             if conteo[candidato] > conteo[mejor]:
@@ -3532,7 +3538,9 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             celdas = []
             for columna in columnas:
                 valor = fila.get(columna)
-                if isinstance(valor, float):
+                if isinstance(valor, float) and not math.isfinite(valor):
+                    valor = str(valor)  # inf/nan: texto fiel, no celda vacía
+                elif isinstance(valor, float):
                     valor = _numero_limpio(valor)
                 if isinstance(valor, str):
                     valor = _texto_xml_valido(valor)
@@ -3578,6 +3586,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             [
                 ("sí" if valor else "no")
                 if isinstance(valor, bool)
+                else str(valor)
+                if isinstance(valor, float) and not math.isfinite(valor)
                 else _texto_xml_valido(valor)
                 if isinstance(valor, str)
                 else float(valor) / 1440
@@ -3934,6 +3944,16 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
         tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
         definiciones = []
         for nombre, tipo in tipos.items():
+            if tipo == "entero" and any(
+                isinstance(fila.get(nombre), int)
+                and not isinstance(fila.get(nombre), bool)
+                and not -(2**63) <= fila.get(nombre) < 2**63  # type: ignore[operator]
+                for fila in tabla.filas
+            ):
+                # Un entero que no cabe en INTEGER: la columna sale
+                # TEXT o la afinidad lo convertiría en REAL aproximado.
+                definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}" TEXT')
+                continue
             fisico = {
                 "entero": "INTEGER",
                 "numero": "REAL",
@@ -3955,6 +3975,10 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
                     valores.append(1 if valor else 0)
                 elif isinstance(valor, bool):
                     valores.append("sí" if valor else "no")
+                elif isinstance(valor, int) and not -(2**63) <= valor < 2**63:
+                    # Fuera del INTEGER de SQLite: texto fiel en la
+                    # misma columna, sin OverflowError ni perderlo.
+                    valores.append(str(valor))
                 else:
                     # Encaje o no: tal cual (float sin ruido binario).
                     # SQLite guarda el texto que no encaja en la columna

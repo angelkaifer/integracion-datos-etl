@@ -4348,6 +4348,19 @@ class Servicio:
             ],
         }
         hay_banco = bool(piezas_banco or componentes_banco)
+        # Programaciones: viajan como horario en llano, sin historial.
+        # Al importar entran pausadas: una copia no empieza a
+        # ejecutarse sola en otro equipo sin que nadie lo active.
+        programaciones_archivo = [
+            {
+                "nombre": programacion.nombre,
+                "frecuencia": programacion.horario.frecuencia,
+                "hora": programacion.horario.hora_texto,
+                "dia_semana": programacion.horario.dia_semana,
+                "dia_mes": programacion.horario.dia_mes,
+            }
+            for programacion in self.repo.listar_programaciones(proyecto_id)
+        ]
         datos = {
             "formato": "etlmaster-proyecto",
             # Versión 4 solo si hay tarjetas del banco en el dashboard;
@@ -4356,7 +4369,9 @@ class Servicio:
             # anteriores leen tal cual. Con tarjeta, banco o caja, una
             # versión antigua falla en llano en vez de importar a
             # medias en silencio.
-            "version": 4
+            "version": 5
+            if programaciones_archivo
+            else 4
             if hay_tarjetas_pieza
             else 3
             if hay_banco
@@ -4374,6 +4389,8 @@ class Servicio:
         }
         if hay_banco:
             datos["banco"] = banco_archivo
+        if programaciones_archivo:
+            datos["programaciones"] = programaciones_archivo
         contenido = json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
         fecha = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d")
         nombre = _nombre_descarga(f"{proyecto.nombre} {fecha}", "etlmaster")
@@ -4565,7 +4582,7 @@ class Servicio:
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
             )
         version = datos.get("version")
-        if version not in (1, 2, 3, 4):
+        if version not in (1, 2, 3, 4, 5):
             raise ValueError(
                 "Ese archivo es de otra versión del formato de proyecto y "
                 "esta versión de ETLMaster no sabe leerlo. No se ha importado nada."
@@ -5223,6 +5240,30 @@ class Servicio:
                     f"encaja: {error} No se ha importado nada."
                 ) from None
 
+        programaciones: list[Programacion] = []
+        for cruda in self._lista_de_archivo(datos, "programaciones", "las programaciones"):
+            if not isinstance(cruda, dict):
+                raise ValueError(
+                    "Ese archivo trae una programación que no se entiende. No se ha importado nada."
+                )
+            try:
+                horario = self._horario_desde_datos(cruda)
+                programaciones.append(
+                    Programacion(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        nombre=str(cruda.get("nombre") or ""),
+                        horario=horario,
+                        activa=False,
+                        creada_en=ahora,
+                        proxima_en=None,
+                    )
+                )
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    f"Ese archivo trae una programación que no encaja: {error} "
+                    "No se ha importado nada."
+                ) from None
         fuentes_sin_datos = [fuente.nombre for fuente, cargas in fuentes if not cargas]
         avisos: list[str] = []
         if con_datos and total_filas:
@@ -5249,6 +5290,17 @@ class Servicio:
                 f"Ya hay un proyecto llamado «{nombre}»: se importará como "
                 f"«{nombre_final}», sin tocar el que ya tienes."
             )
+        if programaciones:
+            avisos.append(
+                f"Trae {len(programaciones)} "
+                f"{_plural(len(programaciones), 'programación', 'programaciones')}: "
+                "entrará pausada y no se ejecutará hasta que la actives "
+                "en «6 · Programar»."
+                if len(programaciones) == 1
+                else f"Trae {len(programaciones)} programaciones: entrarán "
+                "pausadas y no se ejecutarán hasta que las actives en "
+                "«6 · Programar»."
+            )
         avisos.extend(avisos_migracion)
         avisos.append(
             "Al importarlo no se ejecutará nada: las salidas quedarán sin "
@@ -5268,6 +5320,7 @@ class Servicio:
             "banco_piezas": banco_piezas,
             "banco_cables": banco_cables,
             "banco_componentes": banco_componentes,
+            "programaciones": programaciones,
             "total_filas": total_filas,
             "avisos": avisos,
         }
@@ -5296,6 +5349,7 @@ class Servicio:
             "num_salidas": len(analisis["salidas"]),
             "num_informes": len(analisis["informes"]),
             "num_piezas_banco": len(analisis.get("banco_piezas") or []),
+            "num_programaciones": len(analisis.get("programaciones") or []),
             "total_filas": analisis["total_filas"],
             "fuentes": [fuente.nombre for fuente, _cargas in analisis["fuentes"]],
             "avisos": analisis["avisos"],
@@ -5341,6 +5395,8 @@ class Servicio:
                 )
             for componente in analisis.get("banco_componentes") or []:
                 self.repo.guardar_componente_banco(componente)
+            for programacion in analisis.get("programaciones") or []:
+                self.repo.guardar_programacion(programacion)
         except Exception:
             # Todo o nada también si falla al guardar: fuera lo a medias.
             with contextlib.suppress(Exception):
@@ -6919,6 +6975,17 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         nodos_dominio = [self._nodo_desde_dato(proyecto_id, dato) for dato in nodos]
+        # Aislamiento por proyecto: un nodo no puede apuntar a la
+        # fuente de otro proyecto (quedaría roto y, en un servicio
+        # multi-cliente, sería la puerta a datos ajenos).
+        fuentes_propias = {fuente.id for fuente in self.repo.listar_fuentes(proyecto_id)}
+        for nodo in nodos_dominio:
+            if nodo.fuente_id and nodo.fuente_id not in fuentes_propias:
+                raise ValueError(
+                    "Ese nodo apunta a una fuente que no es de este "
+                    "proyecto. Vuelve a cargar el lienzo y repite el "
+                    "cambio; no se ha guardado nada."
+                )
         nodos_dominio, _avisos = self._migrar_nodos(nodos_dominio)
         conexiones_dominio = [self._conexion_desde_dato(proyecto_id, dato) for dato in conexiones]
         validar_flujo(nodos_dominio, conexiones_dominio)
@@ -10717,6 +10784,16 @@ class Servicio:
                     f"Un cable del banco no encaja: {error} No se ha guardado nada."
                 ) from None
         banco_mod.validar_grafo(piezas_dominio, cables_dominio)
+        salidas_propias = {salida.id for salida in self.repo.listar_salidas(proyecto_id)}
+        for pieza in piezas_dominio:
+            if pieza.tipo == "elegir_tabla":
+                salida_id = str(pieza.parametros.get("salida_id") or "")
+                if salida_id and salida_id not in salidas_propias:
+                    raise ValueError(
+                        "Esa pieza apunta a una salida que no es de este "
+                        "proyecto. Elige una salida de este proyecto; no "
+                        "se ha guardado nada."
+                    )
         # Borrar una pieza con tarjeta en el dashboard no es silencioso:
         # la tarjeta queda marcada sin origen y se avisa en llano.
         piezas_antes, _cables_antes = self.repo.cargar_banco(proyecto_id)

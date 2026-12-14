@@ -696,10 +696,6 @@ details.seccion-proyectos{margin:1rem 0}
 .plantilla p{margin:.2rem 0;font-size:.9rem}
 .plantilla .frase-plantilla{color:var(--tinta-suave)}
 .plantilla .dato-plantilla{overflow-wrap:anywhere}
-.variantes-tarjeta{border:0;padding:0;margin:.35rem 0}
-.variantes-tarjeta legend{font-size:.82rem;color:var(--tinta-suave);padding:0}
-.variante-opcion{display:flex;gap:.4rem;align-items:flex-start;min-height:44px;padding:.25rem .4rem;border:1px solid var(--linea);border-radius:var(--radio-control);margin:.25rem 0;cursor:pointer;font-size:.85rem;line-height:1.3}
-.variante-opcion input{margin-top:.2rem;flex:0 0 auto}
 .plantilla{border:1px solid var(--linea);border-radius:var(--radio-control);
   padding:.7rem .8rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
@@ -3325,9 +3321,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <nav class="menu-categorias" id="menu-categorias-plantillas"
       aria-label="Categorías de plantillas">
       <h3>Tipo de negocio</h3>
-      <button type="button" data-categoria-plantilla="" class="activa">Todos</button>
       <button type="button" data-categoria-plantilla="General"
-        class="categoria-general">⭐ General</button>
+        class="categoria-general activa" aria-pressed="true">⭐ General</button>
+      <button type="button" data-categoria-plantilla="" aria-pressed="false">Todos</button>
     </nav>
     <div class="catalogo-derecha">
       <div class="filtros-plantillas">
@@ -3342,7 +3338,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </div>
       <select id="sector-plantilla" hidden aria-hidden="true" tabindex="-1">
-        <option value="">Todos</option><option value="General">General</option>
+        <option value="General" selected>General</option><option value="">Todos</option>
       </select>
       <div id="plantilla-detalle" hidden aria-live="polite"></div>
       <h3 id="titulo-recomendadas">⭐ General — casi cualquier problema</h3>
@@ -4952,16 +4948,6 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
   const variante = (plantilla.variantes || []).find((v) => v.id === varianteId) ||
     (plantilla.variantes || []).find((v) => v.id === plantilla.variante_preseleccionada);
   const frase = plantilla.para_quien || plantilla.tarea_llano || "";
-  const selector = (plantilla.variantes || []).length > 1
-    ? '<fieldset class="variantes-tarjeta"><legend>Cómo lo quieres</legend>' +
-      plantilla.variantes.map((v) =>
-        '<label class="variante-opcion"><input type="radio" name="variante-' +
-        escapar(plantilla.id) + '" value="' + escapar(v.id) +
-        '" data-variante-radio="' + escapar(plantilla.id) + '"' +
-        (variante && v.id === variante.id ? " checked" : "") +
-        '><span><strong>' + escapar(v.nombre) + "</strong> — " +
-        escapar(v.explicacion) + "</span></label>").join("") + "</fieldset>"
-    : "";
   return '<div class="plantilla">' +
     '<div class="plantilla-cabecera"><div>' +
     '<p class="sector-plantilla">' + escapar(plantilla.sector || "General") + "</p>" +
@@ -4979,7 +4965,9 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
       escapar(plantilla.obtienes) + "</p>" : "") +
     (plantilla.necesitas ? '<p class="dato-plantilla"><strong>Necesitas:</strong> ' +
       escapar(plantilla.necesitas) + "</p>" : "") +
-    selector +
+    ((plantilla.variantes || []).length > 1
+      ? '<p class="suave">Tiene ' + plantilla.variantes.length +
+        ' formas de hacerlo: pulsa ⓘ para verlas y elegir.</p>' : "") +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
     'data-plantilla="' + escapar(plantilla.id) + '" data-variante="' +
     escapar(variante ? variante.id : "") +
@@ -5031,8 +5019,11 @@ function pintarAsistentePlantillas() {
   let puntuadas = catalogoPlantillas.map((plantilla, orden) => ({
     plantilla, orden, ...puntuarPlantilla(plantilla, texto, sector, ritmo),
   }));
-  if (sector === "General") puntuadas = puntuadas.filter((x) => x.plantilla.sector === "General");
-  else if (sector) puntuadas = puntuadas.filter((x) => x.plantilla.sector === sector);
+  /* Al buscar con tus palabras se mira en todo el catálogo (General
+     primero): la categoría elegida no esconde la plantilla sectorial
+     que encaja con lo escrito. */
+  if (!texto && sector === "General") puntuadas = puntuadas.filter((x) => x.plantilla.sector === "General");
+  else if (!texto && sector) puntuadas = puntuadas.filter((x) => x.plantilla.sector === sector);
   if (ritmo) puntuadas = puntuadas.filter((x) => x.plantilla.ritmo === ritmo);
   if (texto) puntuadas = puntuadas.filter((x) => x.puntos > 0);
   puntuadas.sort((a, b) =>
@@ -5059,13 +5050,6 @@ function conectarTarjetasPlantilla() {
   document.querySelectorAll("#dialogo-plantillas [data-plantilla-info]").forEach((boton) =>
     boton.addEventListener("click", () =>
       pintarDetallePlantilla(boton.dataset.plantillaInfo, boton.dataset.variante)));
-  document.querySelectorAll("#dialogo-plantillas [data-variante-radio]").forEach((radio) =>
-    radio.addEventListener("change", () => {
-      const tarjeta = radio.closest(".plantilla");
-      tarjeta.querySelectorAll("[data-plantilla], [data-plantilla-info]").forEach((b) => {
-        b.dataset.variante = radio.value;
-      });
-    }));
 }
 function pintarDetallePlantilla(plantillaId, varianteId) {
   const plantilla = catalogoPlantillas.find((p) => p.id === plantillaId);
@@ -5162,6 +5146,9 @@ $("boton-plantillas").addEventListener("click", async (evento) => {
   $("plantillas-recomendadas").innerHTML =
     '<p class="suave">Cargando las plantillas…</p>';
   $("plantillas-dialogo").innerHTML = "";
+  $("buscar-plantilla").value = "";
+  $("ritmo-plantilla").value = "";
+  $("sector-plantilla").value = "General";
   abrirDialogoProyecto("dialogo-plantillas", evento.currentTarget);
   $("buscar-plantilla").focus();
   try {
@@ -5170,18 +5157,19 @@ $("boton-plantillas").addEventListener("click", async (evento) => {
     const sectores = [...new Set(catalogoPlantillas.map((p) => p.sector))]
       .filter((x) => x !== "General").sort((a, b) => a.localeCompare(b, "es"));
     const ritmos = [...new Set(catalogoPlantillas.map((p) => p.ritmo))];
-    $("sector-plantilla").innerHTML = '<option value="">Todos</option>' +
-      '<option value="General">General</option>' +
+    $("sector-plantilla").innerHTML = '<option value="General">General</option>' +
+      '<option value="">Todos</option>' +
       sectores.map((x) => '<option value="' + escapar(x) + '">' +
         escapar(x) + "</option>").join("");
     $("menu-categorias-plantillas").innerHTML =
       "<h3>Tipo de negocio</h3>" +
-      '<button type="button" data-categoria-plantilla="">Todos</button>' +
       '<button type="button" data-categoria-plantilla="General" ' +
       'class="categoria-general">⭐ General</button>' +
+      '<button type="button" data-categoria-plantilla="">Todos</button>' +
       sectores.map((x) => '<button type="button" data-categoria-plantilla="' +
         escapar(x) + '">' + escapar(x) + "</button>").join("");
-    marcarCategoriaPlantillas($("sector-plantilla").value);
+    $("sector-plantilla").value = "General";
+    marcarCategoriaPlantillas("General");
     $("menu-categorias-plantillas")
       .querySelectorAll("[data-categoria-plantilla]").forEach((boton) =>
         boton.addEventListener("click", () => {

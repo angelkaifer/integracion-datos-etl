@@ -8342,6 +8342,24 @@ def _calcular_modificar_valor(
                     "Elige valores de columnas de número o cambia la operación."
                 )
         cantidades = [Decimal(str(operando["convertido"])) for operando in operandos]
+        # Un porcentaje guarda puntos (28,5 = 28,5 %): al sumar o
+        # promediar manda el punto, pero al multiplicar o dividir es
+        # una fracción (10 % de 200 son 20, no 2.000).
+        resultado_porcentaje = False
+        if operacion in ("multiplicar", "dividir"):
+            tipos_operandos = [operando["columna"].tipo for operando in operandos]
+            # 10 % × 20 % = 2 % y 10 % ÷ 2 = 5 % salen en porcentaje;
+            # 10 % × 200 = 20 y 20 % ÷ 10 % = 2 salen en número.
+            resultado_porcentaje = (
+                all(tipo == "porcentaje" for tipo in tipos_operandos)
+                if operacion == "multiplicar"
+                else tipos_operandos[0] == "porcentaje"
+                and all(tipo != "porcentaje" for tipo in tipos_operandos[1:])
+            )
+            cantidades = [
+                cantidad / 100 if operando["columna"].tipo == "porcentaje" else cantidad
+                for cantidad, operando in zip(cantidades, operandos, strict=True)
+            ]
         if operacion == "sumar":
             cantidad = sum(cantidades, Decimal(0))
         elif operacion == "restar":
@@ -8379,6 +8397,9 @@ def _calcular_modificar_valor(
         else:  # maximo
             cantidad = max(cantidades)
         tipos = {operando["columna"].tipo for operando in operandos}
+        if operacion in ("multiplicar", "dividir") and resultado_porcentaje:
+            # 10 % × 20 % = 2 % y 10 % ÷ 2 = 5 %: vuelve a puntos.
+            return _numero_desde_decimal_modificar_valor(cantidad * 100), "porcentaje"
         if operacion == "porcentaje_cambio" or (
             tipos == {"porcentaje"}
             and operacion in ("sumar", "restar", "media", "minimo", "maximo")
@@ -9613,6 +9634,39 @@ def _patron_peligroso(patron: str) -> bool:
     return False
 
 
+def _limite_decimales(cruda: dict, columna: Columna) -> int:
+    """Máximo de decimales de la regla, o error llano."""
+    crudo = cruda.get("valor")
+    if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
+        raise ValueError(
+            f"En los decimales de «{columna.nombre}» escribe cuántos "
+            "decimales se admiten como máximo."
+        )
+    try:
+        numero = int(str(crudo).strip())
+    except ValueError:
+        raise ValueError(
+            f"El máximo de decimales de «{columna.nombre}» debe ser un "
+            "número sin decimales, como 2."
+        ) from None
+    if numero < 0:
+        raise ValueError(f"El máximo de decimales de «{columna.nombre}» no puede ser negativo.")
+    return numero
+
+
+def _clave_calidad(columna: Columna, valor: object) -> str:
+    """Clave de igualdad según el tipo: 1, 1.0 y «01» son el mismo número."""
+    try:
+        convertido = convertir(valor, columna.tipo)  # type: ignore[arg-type]
+    except (ValueError, TypeError):
+        return "texto:" + str(valor).strip().casefold()
+    if isinstance(convertido, bool):
+        return "si_no:" + ("sí" if convertido else "no")
+    if isinstance(convertido, int | float):
+        return "numero:" + format(Decimal(str(convertido)).normalize(), "f")
+    return "valor:" + str(convertido).strip().casefold()
+
+
 def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
     """Valida una regla de calidad antes de tocar ninguna fila (lote atómico)."""
     if not isinstance(cruda, dict):
@@ -9702,7 +9756,7 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                 f"En el formato de «{columna.nombre}» elige uno de estos: {lista}."
             )
         preparada["formato"] = elegido
-    elif regla in ("longitud", "decimales"):
+    elif regla == "longitud":
         def _limite(clave: str, papel: str) -> int | None:
             crudo = cruda.get(clave)
             if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
@@ -9740,16 +9794,45 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                     "decimales se admiten como máximo."
                 )
             preparada["maximo"] = maximo
+    elif regla in ("positivo", "no_negativo", "distinto_cero", "decimales"):
+        if columna.tipo not in ("entero", "numero", "porcentaje"):
+            raise ValueError(
+                f"La regla de «{columna.nombre}» solo vale en columnas de "
+                f"número y esa columna es de tipo "
+                f"«{nombre_visible_tipo(columna.tipo)}»: elige otra regla "
+                "para esa columna."
+            )
+        if regla == "decimales":
+            maximo_dec = _limite_decimales(cruda, columna)
+            preparada["maximo"] = maximo_dec
     elif regla == "unico":
         conteos: dict[str, int] = {}
         for fila in tabla.filas:
             valor = fila.get(columna.nombre)
             if es_vacio(valor):
                 continue
-            clave = str(valor).strip().casefold()
+            clave = _clave_calidad(columna, valor)
             conteos[clave] = conteos.get(clave, 0) + 1
         preparada["conteos"] = conteos
     return preparada
+
+
+def _decimales_de_texto(texto: str) -> int:
+    """Decimales escritos, con miles español o inglés: 1.234,56 son 2."""
+    limpio = texto.replace(" ", "").lstrip("+-")
+    if "," in limpio and "." in limpio:
+        separador = "," if limpio.rfind(",") > limpio.rfind(".") else "."
+        parte = limpio.rsplit(separador, 1)[1]
+        return len(parte) if parte.isdigit() else 0
+    if "," in limpio:
+        parte = limpio.rsplit(",", 1)[1]
+        return len(parte) if parte.isdigit() else 0
+    if "." in limpio:
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+", limpio):
+            return 0  # miles español: 1.234 es mil doscientos…
+        parte = limpio.rsplit(".", 1)[1]
+        return len(parte) if parte.isdigit() else 0
+    return 0
 
 
 def _incumple_calidad(regla: dict, valor: object) -> str | None:
@@ -9773,8 +9856,10 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             return None
         return f"«{nombre}» vale «{valor}» y no es {descripcion}."
     if regla["regla"] == "lista":
-        texto = str(valor).strip().casefold()
-        if any(texto == permitido.casefold() for permitido in regla["valores"]):
+        if any(
+            _clave_calidad(columna, valor) == _clave_calidad(columna, permitido)
+            for permitido in regla["valores"]
+        ):
             return None
         permitidos = ", ".join(f"«{v}»" for v in regla["valores"])
         return f"«{nombre}» vale «{valor}» y debe ser uno de estos valores: {permitidos}."
@@ -9792,7 +9877,7 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             )
         return None
     if regla["regla"] == "unico":
-        if regla["conteos"].get(str(valor).strip().casefold(), 0) > 1:
+        if regla["conteos"].get(_clave_calidad(columna, valor), 0) > 1:
             return f"«{nombre}» vale «{valor}» y se repite: debe ser único."
         return None
     if regla["regla"] in ("positivo", "no_negativo", "distinto_cero"):
@@ -9890,9 +9975,8 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             )
         return None
     if regla["regla"] == "decimales":
-        texto = str(valor).strip().replace("%", "").strip()
-        parte = re.split(r"[.,]", texto)
-        decimales = len(parte[1]) if len(parte) == 2 and parte[1].isdigit() else 0
+        texto = str(valor).strip().replace("%", "").replace("€", "").strip()
+        decimales = _decimales_de_texto(texto)
         if decimales > regla["maximo"]:
             return (
                 f"«{nombre}» vale «{valor}» y tiene {decimales} decimales; "
@@ -10006,11 +10090,35 @@ def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     # Las columnas juzgadas no apartan por su tipo por la puerta de
     # atrás: ya las ha juzgado este paso, con su motivo.
     juzgadas = tuple({regla["columna"].nombre for regla in reglas})
-    return particionar(
+    resultado = particionar(
         Tabla(columnas, filas),
         errores_previos=tuple(errores),
         avisos=tuple(avisos),
         excluir_columnas=juzgadas,
+    )
+    # El aviso de cuentas manda sobre la salida final: otra columna
+    # puede apartar filas por su tipo y las cifras deben cuadrar
+    # (buenas + apartadas = total), no solo las de las reglas.
+    buenas_finales = len(resultado.tabla.filas)
+    apartadas_finales = len(resultado.filas_error)
+    if apartadas_finales == con_problemas:
+        aviso_cuentas = (
+            f"Calidad: {buenas_finales} "
+            f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
+            f"{con_problemas} con problemas de {total}."
+        )
+    else:
+        aviso_cuentas = (
+            f"Calidad: {buenas_finales} "
+            f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
+            f"{apartadas_finales} apartadas de {total} "
+            f"({con_problemas} incumplen alguna regla)."
+        )
+    return ResultadoAccion(
+        resultado.tabla,
+        resultado.filas_error,
+        (aviso_cuentas, *resultado.avisos[1:]),
+        resultado.descartadas,
     )
 
 

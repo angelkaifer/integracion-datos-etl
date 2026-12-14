@@ -370,6 +370,48 @@ _FUNCIONES_R_PROHIBIDAS = frozenset(
         "sessionInfo",
         "capabilities",
         "extSoftVersion",
+        "commandArgs",
+        "Sys.info",
+        "Sys.getpid",
+        "Sys.time",
+        "Sys.Date",
+        "Sys.which",
+        "stdin",
+        "stdout",
+        "stderr",
+        "getConnection",
+        "open",
+        "close",
+        "readRenviron",
+        "R.Version",
+        ".libPaths",
+        "installed.packages",
+        "available.packages",
+        "getOption",
+        "formals",
+        "body",
+        "sys.parents",
+        "sys.nframe",
+        "match.call",
+        "deparse",
+        "dump",
+        "savehistory",
+        "loadhistory",
+        "timestamp",
+        "alarm",
+        "setSessionTimeLimit",
+        "proc.time",
+        "system.time",
+        "gc",
+        "memory.size",
+        "memory.limit",
+        "object.size",
+        "tracemem",
+        "retracemem",
+        "untracemem",
+        "refcnt",
+        "inspect",
+        "capabilities",
     }
 )
 # stop/message/cat/print se tapan en el entorno pero no se prohíben al
@@ -446,6 +488,13 @@ def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
             "ejecutado: la pieza solo recibe «datos» y devuelve "
             "«resultado», sin tocar nada fuera."
         )
+    if ":::" in limpio:
+        raise ValueError(
+            "Tu código R usa «:::» para llegar a lo interno de un paquete "
+            "y no se ha ejecutado: solo se permite stats:: y graphics:: "
+            "de R base, sin paquetes nuevos ni funciones de sistema "
+            "escondidas."
+        )
     permitidos = {"stats", "graphics", *paquetes_permitidos}
     sin_permitidos = limpio
     for paquete in permitidos:
@@ -458,11 +507,25 @@ def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
             "del catálogo cerrado), sin paquetes nuevos ni funciones de "
             "sistema escondidas."
         )
-    # Solo llamadas: «data = marco» y «q = 1» son nombres de argumento,
-    # no las funciones data()/q(); prohibirlas rompía el código que la
-    # propia app genera para lm/glm/arima.
-    llamadas = set(re.findall(r"([A-Za-z.][A-Za-z0-9._]*)\s*\(", limpio))
-    prohibidas = sorted(llamadas & _FUNCIONES_R_PROHIBIDAS)
+    # Llamadas y referencias: «f <- scan; f(...)» o «(system)(...)»
+    # llegaban a la función sin llamarla por su nombre. Se prohíbe el
+    # identificador suelto, salvo nombre de argumento («data = marco»,
+    # «q = 1»: prohibirlos rompía el código que la propia app genera
+    # para lm/glm/arima) y campo tras «$» o «@» («datos$file» es una
+    # columna, no la función file()).
+    referencias = set()
+    for coincidencia in re.finditer(r"[A-Za-z.][A-Za-z0-9._]*", limpio):
+        nombre = coincidencia.group(0)
+        if nombre not in _FUNCIONES_R_PROHIBIDAS:
+            continue
+        antes = limpio[: coincidencia.start()].rstrip()
+        despues = limpio[coincidencia.end() :].lstrip()
+        if antes.endswith(("$", "@")):
+            continue
+        if despues.startswith("=") and not despues.startswith("=="):
+            continue  # nombre de argumento o de elemento de lista
+        referencias.add(nombre)
+    prohibidas = sorted(referencias)
     if prohibidas:
         lista = ", ".join(f"«{nombre}»" for nombre in prohibidas[:5])
         raise ValueError(
@@ -513,7 +576,27 @@ tapadas <- c("system", "system2", "shell", "shell.exec", "pipe", "file",
   "socketConnection", "tempfile", "Sys.setenv", "Sys.getenv",
   "rm", "remove", "getNamespace", "as.environment", "asNamespace",
   "topenv", "sys.frame", "eval.parent", "unlockBinding",
-  "makeActiveBinding", "textConnection", "rawConnection", "gzcon")
+  "makeActiveBinding", "textConnection", "rawConnection", "gzcon",
+  "scan", "readBin", "readChar", "writeBin", "writeChar", "fifo",
+  "gzfile", "bzfile", "xzfile", "unz", "commandArgs", "Sys.info",
+  "Sys.getpid", "Sys.time", "Sys.Date", "Sys.which", "stdin",
+  "stdout", "stderr", "getConnection", "open", "close",
+  "readRenviron", "R.Version", ".libPaths", "installed.packages",
+  "available.packages", "getOption", "formals", "body",
+  "sys.parents", "sys.nframe", "match.call", "deparse", "dump",
+  "proc.time", "system.time", "capabilities", "dir", "getwd",
+  "list.dirs", "file.remove", "file.create", "file.rename",
+  "file.copy", "dir.create", "tempdir", "path.expand",
+  "normalizePath", "get0", "mget", "match.fun", "parent.env",
+  "emptyenv", "new.env", "detach", "dyn.unload", ".Internal",
+  ".Call", ".External", ".Fortran", ".Primitive", "data", "help",
+  "browseURL", "edit", "fix", "browser", "debug", "trace",
+  "Sys.unsetenv", "Sys.chmod", "Sys.umask", "Sys.sleep",
+  "system.file", "R.home", "connections", "showConnections",
+  "closeAllConnections", "readline", "menu", "getExportedValue",
+  "loadNamespace", "requireNamespace", "remove.packages",
+  "update.packages", "sys.source", "save.image", "read.csv2",
+  "read.delim", "read.delim2", "read.fwf", "write.csv2")
 for (nombre in tapadas) {
   entorno[[nombre]] <- local({
     n <- nombre
