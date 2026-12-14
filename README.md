@@ -46,11 +46,11 @@ sin cuentas y sin registro.
   e impagos o resumen ventas y stock sin un programa de gestión.
 - **Analistas** que consolidan exportaciones de varias sedes y
   necesitan resultados defendibles, con cada paso inspeccionable.
-- **Negocios que hablan su propio idioma** —«camiones y gasoil»,
-  «vecinos que no pagan», «nóminas y turnos»—, con 24 plantillas por
-  tipo de negocio que se encuentran con esas mismas palabras: autónomo y
-  gestoría, comercio, agencia, hostelería, construcción, academia y
-  clínica, distribución, inmobiliaria, fábrica, seguros, energía,
+- **24 plantillas por tipo de negocio**, que se encuentran con las
+  palabras de cada trabajo —«camiones y gasoil», «vecinos que no
+  pagan», «nóminas y turnos»—: autónomo y gestoría, comercio,
+  agencia, hostelería, construcción, academia y clínica,
+  distribución, inmobiliaria, fábrica, seguros, energía,
   cooperativa, municipal, RRHH, transporte, alojamiento, servicios
   técnicos y administración de fincas, entre otras. Cada plantilla
   monta el flujo con huecos para tus archivos (sin datos
@@ -188,7 +188,7 @@ Simulación anual de cooperativa, municipal, RRHH, transporte y alojamiento: si 
 
 Simulación anual de fábrica, constructora, agencia, correduría y energía: dos fotos con la misma fecha son una corrección de ese cierre (certificación corregida, factura refacturada, prima regularizada), no dos meses. El histórico de Salida las marca y explica que la comparación es contra la foto que corrige. Capturas 391-392.
 
-Simulación anual de restaurante, distribuidora, inmobiliaria, clínica y academia: al recargar el mes siguiente se avisan también los valores que dejan de venir (la sede que cierra, el profesional que se va), en llano y sin tocar lo guardado. Presentación: el README deja por el momento las secciones «Cómo probarlo» y «Límites honestos», «Para quién» va por tipo de usuario sin nombres propios y el paso Programar se explica por su beneficio. Capturas 389-390.
+Simulación anual de restaurante, distribuidora, inmobiliaria, clínica y academia: al recargar el mes siguiente se avisan también los valores que dejan de venir (la sede que cierra, el profesional que se va), en llano y sin tocar lo guardado. Capturas 389-390.
 
 Simulación anual de autónomo, gestoría, analista, tienda y ecommerce: el histórico de Salida enseña ahora, junto a la diferencia frente al cierre anterior, su variación en % y el acumulado de los cierres guardados por columna. Sin base honesta (primera foto o cierre anterior a cero) no se presenta %. Capturas 387-388.
 
