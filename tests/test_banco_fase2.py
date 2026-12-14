@@ -109,23 +109,16 @@ def test_cuentas_30_de_33():
     ]
 
 
-def test_tandas_20_6_4_y_3_comodines():
+def test_tandas_sin_cran_sin_fijar_y_3_comodines():
+    # 0.11.3: las 4 que dependían de CRAN sin fijar (lme4, ranger,
+    # metafor, igraph) pasaron a nlme/rpart/R base: 30/30 cubiertas.
     cubiertas = CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2
-    assert sum(1 for e in cubiertas if e["tanda"] == 1) == 20
-    assert sum(1 for e in cubiertas if e["tanda"] == 2) == 6
-    assert sum(1 for e in cubiertas if e["tanda"] == 3) == 4
+    assert len(cubiertas) == 30
+    assert all(e["tanda"] in (1, 2) for e in cubiertas)
     assert all(e["tanda"] is None for e in COMODINES_FASE2)
-    # Tandas 1 y 2 no descargan paquetes: R base o recomendados.
     for entrada in cubiertas:
-        if entrada["tanda"] in (1, 2):
-            assert entrada["origen_paquete"] in ("base", "recomendado")
-            assert entrada["estado_cobertura"] == "cubierta"
-        else:
-            assert entrada["origen_paquete"] == "cran_cerrado"
-            assert entrada["estado_cobertura"] == "no_disponible_hasta_fijar"
-            # Sin huellas inventadas.
-            assert entrada["version_paquete"] is None
-            assert entrada["sha256_paquete"] is None
+        assert entrada["origen_paquete"] in ("base", "recomendado")
+        assert entrada["estado_cobertura"] == "cubierta"
 
 
 def test_entradas_compatibles_con_catalogo_piezas():
@@ -205,14 +198,17 @@ def test_codigo_sin_parametros_no_inventa_margen_ni_referencia():
     assert '.col_num("importe")' in codigo
 
 
-def test_codigo_tanda3_usa_paquete_con_doble_dos_puntos():
+def test_codigo_antes_tanda3_usa_r_base_o_recomendado():
     for tipo, llamada in (
-        ("mixtos", "lme4::lmer("),
-        ("random_forest", "ranger::ranger("),
-        ("meta_analisis", "metafor::rma("),
-        ("red_relaciones", "igraph::graph_from_data_frame("),
+        ("mixtos", "nlme::lme("),
+        ("random_forest", "rpart::rpart("),
+        ("meta_analisis", "optimize(neg_reml"),
+        ("red_relaciones", "adyacencia <- matrix("),
     ):
-        assert llamada in codigo_r_fase2(tipo)
+        codigo = codigo_r_fase2(tipo)
+        assert llamada in codigo
+        for prohibido in ("lme4::", "ranger::", "metafor::", "igraph::"):
+            assert prohibido not in codigo
 
 
 def test_parametros_invalidos():
@@ -291,7 +287,7 @@ def test_error_del_motor_se_propaga():
         )
 
 
-def test_paquete_no_fijado_no_llama_al_motor():
+def test_mixtos_ya_cubierto_llama_al_motor():
     motor = MotorFalso()
     tabla = Tabla(
         [Columna("valor", "numero"), Columna("sede", "texto")],
@@ -306,11 +302,9 @@ def test_paquete_no_fijado_no_llama_al_motor():
         {"columna_respuesta": "valor", "columna_grupo": "sede"},
         motor_r=motor,
     )
-    assert resultado["estado"] == "no_disponible_hasta_fijar"
-    assert resultado["estado_cobertura"] == "no_disponible_hasta_fijar"
-    assert resultado["tabla"] is None and resultado["cifra"] is None
-    assert "lme4::lmer(" in resultado["codigo_r"]
-    assert motor.llamadas == []
+    assert resultado["estado_cobertura"] == "cubierta"
+    assert "nlme::lme(" in resultado["codigo_r"]
+    assert motor.llamadas != []
 
 
 @pytest.mark.parametrize("tipo", ["factorial", "bayes", "mapa"])

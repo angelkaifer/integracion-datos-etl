@@ -3892,9 +3892,11 @@ def ejecutar_pieza(pieza: PiezaBanco, entradas: list[dict], contexto: dict | Non
         # Ruta segura código generado: paquetes declarados recomendados.
         if motor is not None and hasattr(motor, "ejecutar_codigo_generado_banco"):
             paquetes = [
-                p.strip()
-                for p in str(entrada.get("paquete") or "").replace("+", ",").split(",")
-                if p.strip()
+                trozo.strip().split()[0]
+                for trozo in str(entrada.get("paquete") or "")
+                .replace("+", ",")
+                .split(",")
+                if trozo.strip()
             ]
 
             class _MotorGenerado:

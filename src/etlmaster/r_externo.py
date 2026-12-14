@@ -404,7 +404,7 @@ def _codigo_r_sin_textos(codigo: str) -> str:
 
 
 PAQUETES_R_GENERADO_PERMITIDOS = frozenset(
-    {"stats", "graphics", "survival", "cluster", "rpart", "boot", "MASS", "nnet"}
+    {"stats", "graphics", "survival", "cluster", "rpart", "boot", "MASS", "nnet", "nlme"}
 )
 
 
@@ -451,8 +451,11 @@ def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
             "del catálogo cerrado), sin paquetes nuevos ni funciones de "
             "sistema escondidas."
         )
-    identificadores = set(re.findall(r"[A-Za-z.][A-Za-z0-9._]*", limpio))
-    prohibidas = sorted(identificadores & _FUNCIONES_R_PROHIBIDAS)
+    # Solo llamadas: «data = marco» y «q = 1» son nombres de argumento,
+    # no las funciones data()/q(); prohibirlas rompía el código que la
+    # propia app genera para lm/glm/arima.
+    llamadas = set(re.findall(r"([A-Za-z.][A-Za-z0-9._]*)\s*\(", limpio))
+    prohibidas = sorted(llamadas & _FUNCIONES_R_PROHIBIDAS)
     if prohibidas:
         lista = ", ".join(f"«{nombre}»" for nombre in prohibidas[:5])
         raise ValueError(

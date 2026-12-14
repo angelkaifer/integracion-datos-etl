@@ -765,6 +765,13 @@ _CATALOGO: tuple[dict, ...] = (
                     ("correo", "correo"),
                     ("telefono", "teléfono español"),
                     ("codigo_postal", "código postal"),
+                    ("cif", "CIF de empresa"),
+                    ("matricula", "matrícula española"),
+                    ("ean13", "código de barras EAN-13"),
+                    ("isbn13", "ISBN-13 de libro"),
+                    ("uuid", "UUID"),
+                    ("url", "dirección web (URL)"),
+                    ("ip", "dirección IP"),
                 ),
                 por_defecto="nif",
             ),
@@ -792,10 +799,13 @@ _CATALOGO: tuple[dict, ...] = (
         "Limpiar",
         "Comprobar calidad",
         "Comprueba varias reglas de calidad a la vez, cada una en su "
-        "columna: que no esté vacía, que esté en un rango, que sea uno "
-        "de los valores permitidos, que cumpla un patrón o que sea un "
-        "NIF, NIE, CIF, IBAN, correo o teléfono válido, con su letra o "
-        "dígito de control cuando lo tiene. Nunca borra en silencio: "
+        "columna, y las opciones cambian según el tipo de la columna: "
+        "que no esté vacía, que encaje con su tipo, rango, valores "
+        "permitidos, patrón, formato de fecha/número/texto/sí-no, "
+        "longitud, decimales, que no se repita, signo o un documento "
+        "(NIF, NIE, CIF, IBAN, correo, teléfono, código postal, "
+        "matrícula, EAN-13, ISBN-13, UUID, web o IP) con su control "
+        "cuando lo tiene. Nunca borra en silencio: "
         "las filas buenas siguen y las que incumplen van a la salida de "
         "error con el motivo de cada regla, o quedan marcadas con su "
         "motivo en una columna nueva. Una celda vacía solo incumple la "
@@ -1705,13 +1715,10 @@ _CATALOGO: tuple[dict, ...] = (
             ),
             _parametro(
                 "operandos",
-                "Valores elegidos",
-                "texto",
-                ayuda="Dos o más valores, cada uno con el valor de la "
-                "clave de su fila y su columna. En el formulario "
-                "genérico va como texto JSON: "
-                '[{"valor_clave": "A-123", "columna": "importe"}, '
-                '{"valor_clave": "B-200", "columna": "importe"}].',
+                "Valores elegidos (dos o más)",
+                "operandos",
+                ayuda="Cada valor se elige por el valor de la clave "
+                "de su fila y su columna, nunca por el número de fila.",
             ),
             _parametro(
                 "operacion",
@@ -1744,14 +1751,11 @@ _CATALOGO: tuple[dict, ...] = (
             _parametro(
                 "destino",
                 "Celda destino",
-                "texto",
+                "celda_destino",
                 opcional=True,
-                ayuda="La fila destino por su clave y su columna. En "
-                "el formulario genérico va como texto JSON: "
-                '{"valor_clave": "TOTAL", "columna": "importe"}. Sin '
-                "«columna» y con columna nueva, el resultado va solo a "
-                "esa fila en la columna nueva. Vacío si el resultado "
-                "va a una columna nueva en todas las filas.",
+                ayuda="La fila destino por su clave y su columna "
+                "existente. Sin columna y con columna nueva, el "
+                "resultado va solo a esa fila en la columna nueva.",
             ),
             _parametro(
                 "columna_destino",
@@ -9298,13 +9302,69 @@ def _es_codigo_postal(texto: str) -> bool:
     return re.fullmatch(r"\d{5}", limpio) is not None and 1 <= int(limpio[:2]) <= 52
 
 
+def _es_matricula(texto: str) -> bool:
+    """Matrícula española actual: 4 cifras y 3 letras sin vocales ni Ñ/Q."""
+    limpio = re.sub(r"[\s-]", "", texto).upper()
+    return re.fullmatch(r"\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3}", limpio) is not None
+
+
+def _es_ean13(texto: str) -> bool:
+    """Código de barras EAN-13 con su dígito de control."""
+    limpio = re.sub(r"\s", "", texto)
+    if not re.fullmatch(r"\d{13}", limpio):
+        return False
+    suma = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(limpio[:12]))
+    return (10 - suma % 10) % 10 == int(limpio[12])
+
+
+def _es_isbn13(texto: str) -> bool:
+    """ISBN-13 (prefijo 978/979) con su dígito de control."""
+    limpio = re.sub(r"[\s-]", "", texto)
+    return limpio[:3] in ("978", "979") and _es_ean13(limpio)
+
+
+def _es_uuid(texto: str) -> bool:
+    """Identificador UUID en su forma habitual con guiones."""
+    return (
+        re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+            texto.strip(),
+        )
+        is not None
+    )
+
+
+def _es_ip(texto: str) -> bool:
+    """Dirección IP (IPv4 o IPv6) bien formada."""
+    import ipaddress
+
+    try:
+        ipaddress.ip_address(texto.strip())
+    except ValueError:
+        return False
+    return True
+
+
+def _es_url(texto: str) -> bool:
+    """Dirección web http/https bien formada."""
+    return re.fullmatch(r"https?://[^\s/$.?#][^\s]*", texto.strip(), re.I) is not None
+
+
 _COMPROBACIONES = {
     "nif": ("un NIF válido", _es_nif),
     "nie": ("un NIE válido", _es_nie),
+    "cif": ("un CIF válido", _es_cif),
     "iban": ("un IBAN válido", _es_iban),
     "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
     "telefono": ("un teléfono español válido", _es_telefono),
     "codigo_postal": ("un código postal válido", _es_codigo_postal),
+    "matricula": ("una matrícula válida", _es_matricula),
+    "ean13": ("un código de barras EAN-13 válido", _es_ean13),
+    "isbn13": ("un ISBN-13 válido", _es_isbn13),
+    "uuid": ("un UUID válido", _es_uuid),
+    "url": ("una dirección web válida", _es_url),
+    "ip": ("una dirección IP válida", _es_ip),
 }
 
 
@@ -9318,7 +9378,11 @@ def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     columna = _columna_existente(tabla, parametros.get("columna"), "columna a comprobar")
     comprobacion = parametros.get("comprobacion") or "nif"
     if comprobacion not in _COMPROBACIONES:
-        raise ValueError("Elige qué comprobar: NIF, NIE, IBAN, correo, teléfono o código postal.")
+        raise ValueError(
+            "Elige qué comprobar: NIF, NIE, CIF, IBAN, correo, teléfono, "
+            "código postal, matrícula, EAN-13, ISBN-13, UUID, dirección "
+            "web o IP."
+        )
     modo = parametros.get("modo") or "marcar"
     if modo not in ("marcar", "error"):
         raise ValueError(
@@ -9416,9 +9480,67 @@ _FORMATOS_CALIDAD = {
     "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
     "telefono": ("un teléfono válido", _es_telefono_amplio),
     "codigo_postal": ("un código postal válido", _es_codigo_postal),
+    "matricula": ("una matrícula válida", _es_matricula),
+    "ean13": ("un código de barras EAN-13 válido", _es_ean13),
+    "isbn13": ("un ISBN-13 válido", _es_isbn13),
+    "uuid": ("un UUID válido", _es_uuid),
+    "url": ("una dirección web válida", _es_url),
+    "ip": ("una dirección IP válida", _es_ip),
 }
 
-_REGLAS_CALIDAD = ("obligatorio", "rango", "lista", "patron", *_FORMATOS_CALIDAD)
+# Reglas por tipo/naturaleza (estilo Data Validator): el editor ofrece
+# solo las que encajan con el tipo de la columna elegida, y aquí se
+# comprueban de verdad. «valor» guarda el formato elegido en las
+# reglas de formato y el mínimo en longitud; «valor2», el máximo.
+_REGLAS_CALIDAD = (
+    "obligatorio",
+    "tipo_correcto",
+    "rango",
+    "lista",
+    "patron",
+    "formato_fecha",
+    "formato_numero",
+    "formato_texto",
+    "formato_bool",
+    "longitud",
+    "decimales",
+    "unico",
+    "positivo",
+    "no_negativo",
+    "distinto_cero",
+    *_FORMATOS_CALIDAD,
+)
+
+_FORMATOS_FECHA = {
+    "dd/mm/aaaa": ("%d/%m/%Y", "día/mes/año, como 31/12/2026"),
+    "dd-mm-aaaa": ("%d-%m-%Y", "día-mes-año, como 31-12-2026"),
+    "aaaa-mm-dd": ("%Y-%m-%d", "año-mes-día, como 2026-12-31"),
+    "dd.mm.aaaa": ("%d.%m.%Y", "día.mes.año, como 31.12.2026"),
+    "dd/mm/aa": ("%d/%m/%y", "día/mes/año corto, como 31/12/26"),
+    "con_hora": ("%d/%m/%Y %H:%M", "fecha y hora, como 31/12/2026 09:30"),
+    "iso_hora": ("%Y-%m-%dT%H:%M:%S", "fecha y hora ISO, como 2026-12-31T09:30:00"),
+}
+_FORMATOS_NUMERO = {
+    "es": "español, como 1.234,56",
+    "en": "inglés, como 1,234.56",
+    "entero": "sin decimales, como 1234",
+    "porcentaje": "con signo %, como 28,5 %",
+    "moneda": "con euro, como 1.234,56 €",
+}
+_FORMATOS_TEXTO = {
+    "mayusculas": "todo en mayúsculas",
+    "minusculas": "todo en minúsculas",
+    "titulo": "cada palabra con mayúscula inicial",
+    "sin_espacios_extremos": "sin espacios al principio ni al final",
+    "solo_letras": "solo letras y espacios",
+    "alfanumerico": "solo letras, cifras y espacios",
+}
+_FORMATOS_BOOL = {
+    "si_no": "sí o no",
+    "true_false": "true o false",
+    "1_0": "1 o 0",
+    "s_n": "S o N",
+}
 
 
 def _valor_rango(columna: Columna, crudo: object, papel: str) -> object:
@@ -9500,9 +9622,11 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
     if regla not in _REGLAS_CALIDAD:
         raise ValueError(
             f"En la regla de «{columna.nombre}» elige qué debe cumplir: "
-            "que no esté vacía, un rango, uno de los valores permitidos, "
-            "un patrón o un formato (NIF, NIE, CIF, IBAN, correo, "
-            "teléfono o código postal)."
+            "que no esté vacía, que encaje con su tipo, un rango, uno de "
+            "los valores permitidos, un patrón, un formato de fecha, "
+            "número, texto o sí/no, una longitud, que no se repita o un "
+            "documento (NIF, NIE, CIF, IBAN, correo, teléfono, código "
+            "postal, matrícula, EAN-13, ISBN-13, UUID, web o IP)."
         )
     preparada: dict = {
         "columna": columna,
@@ -9564,6 +9688,67 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                 "por ejemplo «\\d{5}» para cinco cifras."
             ) from None
         preparada["patron_texto"] = patron
+    elif regla in ("formato_fecha", "formato_numero", "formato_texto", "formato_bool"):
+        formatos = {
+            "formato_fecha": _FORMATOS_FECHA,
+            "formato_numero": _FORMATOS_NUMERO,
+            "formato_texto": _FORMATOS_TEXTO,
+            "formato_bool": _FORMATOS_BOOL,
+        }[regla]
+        elegido = str(cruda.get("valor") or "").strip()
+        if elegido not in formatos:
+            lista = ", ".join(f"«{clave}»" for clave in formatos)
+            raise ValueError(
+                f"En el formato de «{columna.nombre}» elige uno de estos: {lista}."
+            )
+        preparada["formato"] = elegido
+    elif regla in ("longitud", "decimales"):
+        def _limite(clave: str, papel: str) -> int | None:
+            crudo = cruda.get(clave)
+            if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
+                return None
+            try:
+                numero = int(str(crudo).strip())
+            except ValueError:
+                raise ValueError(
+                    f"El {papel} de «{columna.nombre}» debe ser un número "
+                    "sin decimales, como 3."
+                ) from None
+            if numero < 0:
+                raise ValueError(f"El {papel} de «{columna.nombre}» no puede ser negativo.")
+            return numero
+
+        if regla == "longitud":
+            minimo = _limite("valor", "mínimo de caracteres")
+            maximo = _limite("valor2", "máximo de caracteres")
+            if minimo is None and maximo is None:
+                raise ValueError(
+                    f"En la longitud de «{columna.nombre}» escribe el mínimo, "
+                    "el máximo o los dos."
+                )
+            if minimo is not None and maximo is not None and minimo > maximo:
+                raise ValueError(
+                    f"En la longitud de «{columna.nombre}» el mínimo es mayor "
+                    "que el máximo: revísalos."
+                )
+            preparada.update(minimo=minimo, maximo=maximo)
+        else:
+            maximo = _limite("valor", "máximo de decimales")
+            if maximo is None:
+                raise ValueError(
+                    f"En los decimales de «{columna.nombre}» escribe cuántos "
+                    "decimales se admiten como máximo."
+                )
+            preparada["maximo"] = maximo
+    elif regla == "unico":
+        conteos: dict[str, int] = {}
+        for fila in tabla.filas:
+            valor = fila.get(columna.nombre)
+            if es_vacio(valor):
+                continue
+            clave = str(valor).strip().casefold()
+            conteos[clave] = conteos.get(clave, 0) + 1
+        preparada["conteos"] = conteos
     return preparada
 
 
@@ -9597,6 +9782,123 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
         if regla["patron"].fullmatch(str(valor).strip()):
             return None
         return f"«{nombre}» vale «{valor}» y no cumple el patrón «{regla['patron_texto']}»."
+    if regla["regla"] == "tipo_correcto":
+        try:
+            convertir(valor, columna.tipo)  # type: ignore[arg-type]
+        except (ValueError, TypeError):
+            return (
+                f"«{nombre}» vale «{valor}» y no encaja con el tipo de su "
+                f"columna ({nombre_visible_tipo(columna.tipo)})."
+            )
+        return None
+    if regla["regla"] == "unico":
+        if regla["conteos"].get(str(valor).strip().casefold(), 0) > 1:
+            return f"«{nombre}» vale «{valor}» y se repite: debe ser único."
+        return None
+    if regla["regla"] in ("positivo", "no_negativo", "distinto_cero"):
+        comparable = _comparable_rango(columna, valor)
+        if comparable is None:
+            return (
+                f"«{nombre}» vale «{valor}» y no es un número, así que no "
+                "puede cumplir la regla de signo."
+            )
+        if regla["regla"] == "positivo" and not comparable > 0:  # type: ignore[operator]
+            return f"«{nombre}» vale «{valor}» y debe ser mayor que cero."
+        if regla["regla"] == "no_negativo" and comparable < 0:  # type: ignore[operator]
+            return f"«{nombre}» vale «{valor}» y no puede ser negativo."
+        if regla["regla"] == "distinto_cero" and comparable == 0:
+            return f"«{nombre}» vale cero y debe ser distinto de cero."
+        return None
+    if regla["regla"] == "formato_fecha":
+        patron_fecha, descripcion = _FORMATOS_FECHA[regla["formato"]]
+        try:
+            datetime.strptime(str(valor).strip(), patron_fecha)
+        except ValueError:
+            return (
+                f"«{nombre}» vale «{valor}» y no es una fecha en formato "
+                f"{descripcion}."
+            )
+        return None
+    if regla["regla"] == "formato_numero":
+        texto = str(valor).strip()
+        patrones = {
+            "es": r"[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d+)?",
+            "en": r"[+-]?(\d{1,3}(,\d{3})*|\d+)(\.\d+)?",
+            "entero": r"[+-]?\d+",
+            "porcentaje": r"[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d+)?\s*%",
+            "moneda": r"[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d{1,2})?\s*€",
+        }
+        if re.fullmatch(patrones[regla["formato"]], texto) is None:
+            return (
+                f"«{nombre}» vale «{valor}» y no es un número en formato "
+                f"{_FORMATOS_NUMERO[regla['formato']]}."
+            )
+        return None
+    if regla["regla"] == "formato_texto":
+        texto = str(valor)
+        cumple = {
+            "mayusculas": texto == texto.upper() and any(c.isalpha() for c in texto),
+            "minusculas": texto == texto.lower() and any(c.isalpha() for c in texto),
+            "titulo": texto.strip() == texto.strip().title(),
+            "sin_espacios_extremos": texto == texto.strip(),
+            "solo_letras": re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]+", texto.strip())
+            is not None,
+            "alfanumerico": re.fullmatch(
+                r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ]+", texto.strip()
+            )
+            is not None,
+        }[regla["formato"]]
+        if not cumple:
+            return (
+                f"«{nombre}» vale «{valor}» y debe estar "
+                f"{_FORMATOS_TEXTO[regla['formato']]}."
+            )
+        return None
+    if regla["regla"] == "formato_bool":
+        texto = str(valor).strip().casefold()
+        conjuntos = {
+            "si_no": {"sí", "si", "no"},
+            "true_false": {"true", "false"},
+            "1_0": {"1", "0"},
+            "s_n": {"s", "n"},
+        }
+        if isinstance(valor, bool):
+            texto = "true" if valor else "false"
+            if regla["formato"] == "si_no":
+                texto = "sí" if valor else "no"
+            elif regla["formato"] == "1_0":
+                texto = "1" if valor else "0"
+            elif regla["formato"] == "s_n":
+                texto = "s" if valor else "n"
+        if texto not in conjuntos[regla["formato"]]:
+            return (
+                f"«{nombre}» vale «{valor}» y debe ser "
+                f"{_FORMATOS_BOOL[regla['formato']]}."
+            )
+        return None
+    if regla["regla"] == "longitud":
+        largo = len(str(valor))
+        if regla["minimo"] is not None and largo < regla["minimo"]:
+            return (
+                f"«{nombre}» vale «{valor}» ({largo} caracteres) y debe "
+                f"tener al menos {regla['minimo']}."
+            )
+        if regla["maximo"] is not None and largo > regla["maximo"]:
+            return (
+                f"«{nombre}» vale «{valor}» ({largo} caracteres) y debe "
+                f"tener como máximo {regla['maximo']}."
+            )
+        return None
+    if regla["regla"] == "decimales":
+        texto = str(valor).strip().replace("%", "").strip()
+        parte = re.split(r"[.,]", texto)
+        decimales = len(parte[1]) if len(parte) == 2 and parte[1].isdigit() else 0
+        if decimales > regla["maximo"]:
+            return (
+                f"«{nombre}» vale «{valor}» y tiene {decimales} decimales; "
+                f"se admiten como máximo {regla['maximo']}."
+            )
+        return None
     # Rango: un valor que ni siquiera es del tipo no puede estar dentro.
     comparable = _comparable_rango(columna, valor)
     minimo, maximo = regla["minimo"], regla["maximo"]
@@ -9624,6 +9926,8 @@ def _etiqueta_regla_calidad(regla: dict) -> str:
         return f"«{nombre}» en la lista"
     if regla["regla"] == "patron":
         return f"«{nombre}» con patrón"
+    if regla["regla"] not in _FORMATOS_CALIDAD:
+        return f"«{nombre}» ({regla['regla'].replace('_', ' ')})"
     return f"«{nombre}» {_FORMATOS_CALIDAD[regla['regla']][0]}"
 
 

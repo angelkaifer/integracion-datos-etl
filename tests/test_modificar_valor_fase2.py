@@ -631,15 +631,13 @@ def test_catalogo_nombre_grupo_parametros_y_sinonimos():
         "destino",
         "columna_destino",
     ]
-    # Solo tipos de parámetro que el formulario genérico ya sabe
-    # pintar; operandos y destino van como texto JSON en ese
-    # formulario y estructurados desde la interfaz específica.
-    assert {p["tipo"] for p in parametros.values()} <= {"texto", "seleccion", "columna", "columnas"}
+    # Editor específico por clave (0.11.3): operandos y destino se
+    # eligen en la interfaz, sin JSON a mano.
     assert parametros["columna_clave"]["tipo"] == "columna"
-    assert parametros["operandos"]["tipo"] == "texto"
-    assert "JSON" in parametros["operandos"]["ayuda"]
-    assert parametros["destino"]["tipo"] == "texto"
-    assert "JSON" in parametros["destino"]["ayuda"]
+    assert parametros["operandos"]["tipo"] == "operandos"
+    assert "JSON" not in parametros["operandos"]["ayuda"]
+    assert parametros["destino"]["tipo"] == "celda_destino"
+    assert "JSON" not in parametros["destino"]["ayuda"]
     assert [o["valor"] for o in parametros["operacion"]["opciones"]] == [
         "sumar",
         "restar",

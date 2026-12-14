@@ -22,15 +22,15 @@ def test_filtro_todos_general_segunda():
     assert HTML.index('value="">Todos') < HTML.index('value="General">General')
 
 def test_version():
-    assert 'version = "0.11.2"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.3"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():
     tarjeta = HTML.split("function tarjetaPlantilla")[1]
     assert "<select" not in tarjeta.split("function puntuarPlantilla")[0]
     assert 'type="radio"' in HTML and "variante-opcion" in HTML
-    assert "General</strong> primero; debajo, tu sector." in HTML
-    assert 'placeholder="Ej.: juntar dos archivos"' in HTML
+    assert "Empieza por la operación en llano" in HTML
+    assert 'placeholder="Ej.: juntar, repetidos"' in HTML
     assert "sinAcentos(plantilla.nombre).includes(frase)" in HTML
 
 
@@ -77,5 +77,5 @@ def test_primera_pantalla_sin_buscar_operaciones_llano(tmp_path):
         "function puntuarPlantilla")[0]
     assert "<select" not in tarjeta and 'type="radio"' in tarjeta
     # Intro de una línea y placeholder que cabe entero.
-    assert "<strong>General</strong> primero; debajo, tu sector.</p>" in HTML
-    assert 'placeholder="Ej.: juntar dos archivos"' in HTML
+    assert "⭐ General</strong>); si tu negocio tiene nombre" in HTML or "Empieza por la operación en llano" in HTML
+    assert 'placeholder="Ej.: juntar, repetidos"' in HTML

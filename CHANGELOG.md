@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.3] - 2026-12-14
+
+### Corregido
+
+- **Banco 30/33 de verdad**: mixtos (`nlme`), bosque aleatorio
+  (`rpart` por remuestreo), meta-análisis y red de relaciones (R
+  base) ya no dependen de paquetes CRAN sin fijar; ninguna pieza
+  queda «no disponible». 3 comodines declarados por «Mi código R».
+- **Catálogo como modelo**: cuadro emergente en Proyectos con menú
+  cuadrado de categorías a la izquierda (⭐ General destacada),
+  tarjetas a la derecha con botón de información a su detalle y
+  variantes visibles con explicación; clic fuera pide confirmación.
+- **Aviso R en cabecera**: en la fila Proyecto/Etapa, a la derecha y
+  en ámbar si falta R, con explicación breve al pasar el ratón e
+  instalación automática en un clic en el propio aviso, como en el
+  banco. La huella oficial de CRAN decide la instalación en Windows
+  aunque el certificado sea ilegible.
+- **«Modificar valor» usable**: editor por clave (valor de la clave
+  y columna, con sugerencias de claves reales), destino por clave y
+  operaciones que se ajustan a los tipos elegidos; sin JSON a mano.
+- **Validaciones por tipo y formato**: las reglas de «Comprobar
+  calidad» cambian según el tipo de columna (fecha, número, texto,
+  sí/no, documentos…) con formato concreto, longitud, decimales,
+  único, signo y tipo correcto, cada una con su explicación.
+
 ## [0.11.0] - 2026-12-14
 
 ### Añadido

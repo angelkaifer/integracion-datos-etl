@@ -296,6 +296,11 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 .franja strong{color:var(--consola-texto)}
 .franja .con-errores{color:#fcd34d;font-weight:700}
 .franja .guardado{color:#86efac;font-weight:600}
+.aviso-r-cabecera{display:inline-flex;align-items:center;gap:.5rem;margin-left:auto;
+  background:#f59e0b;color:#1c1206;border-radius:999px;padding:.3rem .8rem;font-weight:700}
+.aviso-r-cabecera button{background:#1c1206;color:#fde68a;border:0;border-radius:999px;
+  padding:.35rem .7rem;font-weight:700;min-height:44px;cursor:pointer}
+.aviso-r-cabecera + .confianza{margin-left:0}
 .confianza{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:.35rem .8rem;
   border:1px solid var(--consola-borde);border-radius:999px;color:var(--consola-texto);
   font-weight:600}
@@ -689,8 +694,8 @@ details.seccion-proyectos{margin:1rem 0}
 .acciones-proyectos .ayuda{flex:1 1 260px;color:var(--tinta-suave)}
 .lista-plantillas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:.6rem;margin:.6rem 0}
 .plantilla p{margin:.2rem 0;font-size:.9rem}
-.plantilla .frase-plantilla{color:var(--tinta-suave);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.plantilla .dato-plantilla{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.plantilla .frase-plantilla{color:var(--tinta-suave)}
+.plantilla .dato-plantilla{overflow-wrap:anywhere}
 .variantes-tarjeta{border:0;padding:0;margin:.35rem 0}
 .variantes-tarjeta legend{font-size:.82rem;color:var(--tinta-suave);padding:0}
 .variante-opcion{display:flex;gap:.4rem;align-items:flex-start;min-height:44px;padding:.25rem .4rem;border:1px solid var(--linea);border-radius:var(--radio-control);margin:.25rem 0;cursor:pointer;font-size:.85rem;line-height:1.3}
@@ -699,7 +704,22 @@ details.seccion-proyectos{margin:1rem 0}
   padding:.7rem .8rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
 .plantilla .que-no-hace{margin:.45rem 0}
-#dialogo-plantillas{max-width:860px;width:min(860px,calc(100vw - 2rem));padding-top:0}
+#dialogo-plantillas{max-width:1180px;width:min(1180px,calc(100vw - 2rem));padding-top:0}
+.catalogo-cuadrado{display:grid;grid-template-columns:220px minmax(0,1fr);gap:1rem;align-items:start}
+.menu-categorias{border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.8rem;display:grid;gap:.25rem;position:sticky;top:4.5rem;background:var(--superficie)}
+.menu-categorias h3{margin:.1rem 0 .5rem;font-size:.95rem;color:var(--tinta-suave)}
+.menu-categorias button{text-align:left;background:transparent;border:0;border-radius:8px;
+  padding:.55rem .7rem;min-height:44px;font-weight:600;color:var(--tinta);cursor:pointer}
+.menu-categorias button:hover{background:var(--chip-fondo)}
+.menu-categorias button.activa{background:var(--chip-fondo);color:var(--chip-texto)}
+.menu-categorias button.categoria-general{border:2px solid var(--aviso-borde);
+  background:var(--aviso-fondo);color:var(--aviso-texto);font-size:1.02rem}
+.menu-categorias button.categoria-general.activa{outline:3px solid var(--flujo)}
+.catalogo-derecha{min-width:0}
+@media (max-width:720px){.catalogo-cuadrado{grid-template-columns:1fr}
+  .menu-categorias{position:static;display:flex;flex-wrap:wrap}
+  .menu-categorias h3{flex:1 1 100%}}
 /* Cabecera fija del cuadro de plantillas: el Cerrar se ve sin bajar. */
 .dialogo-cabecera{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;
   gap:.5rem 1rem;align-items:center;justify-content:space-between;
@@ -1456,6 +1476,10 @@ fieldset.grupo-param legend{font-weight:600;padding:0 .3rem}
   padding:.6rem 0;border-bottom:1px solid var(--linea)}
 .fila-editor:last-of-type{border-bottom:0}
 .fila-condicion,.fila-calidad{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fila-operando{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
+.fila-operando .subcampo{min-width:0}
+[data-calidad-explicacion]{grid-column:1/-1;margin:0}
+@media (max-width:640px){.fila-operando{grid-template-columns:1fr}}
 .fila-editor .subcampo{min-width:0}
 .fila-condicion .boton-icono-editor,.fila-calidad .boton-icono-editor{justify-self:start}
 .fila-clave{grid-template-columns:1fr minmax(150px,auto) 1fr auto}
@@ -3295,27 +3319,38 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <h2 id="dialogo-plantillas-titulo">¿Qué quieres resolver?</h2>
     <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
   </div>
-  <p class="suave"><strong>General</strong> primero; debajo, tu sector.</p>
-  <div class="filtros-plantillas">
-    <div class="campo">
-      <label for="buscar-plantilla">¿Qué quieres resolver?</label>
-      <input type="search" id="buscar-plantilla"
-        placeholder="Ej.: juntar dos archivos">
-    </div>
-    <div class="campo">
-      <label for="sector-plantilla">Tipo de negocio</label>
-      <select id="sector-plantilla"><option value="">Todos</option></select>
-    </div>
-    <div class="campo">
-      <label for="ritmo-plantilla">Cada cuánto</label>
-      <select id="ritmo-plantilla"><option value="">Da igual</option></select>
+  <p class="suave">Empieza por la operación en llano (<strong>⭐ General</strong>);
+    si tu negocio tiene nombre para eso, también está en su categoría.</p>
+  <div class="catalogo-cuadrado">
+    <nav class="menu-categorias" id="menu-categorias-plantillas"
+      aria-label="Categorías de plantillas">
+      <h3>Tipo de negocio</h3>
+      <button type="button" data-categoria-plantilla="" class="activa">Todos</button>
+      <button type="button" data-categoria-plantilla="General"
+        class="categoria-general">⭐ General</button>
+    </nav>
+    <div class="catalogo-derecha">
+      <div class="filtros-plantillas">
+        <div class="campo">
+          <label for="buscar-plantilla">Busca con tus palabras</label>
+          <input type="search" id="buscar-plantilla"
+            placeholder="Ej.: juntar, repetidos">
+        </div>
+        <div class="campo">
+          <label for="ritmo-plantilla">Cada cuánto</label>
+          <select id="ritmo-plantilla"><option value="">Da igual</option></select>
+        </div>
+      </div>
+      <select id="sector-plantilla" hidden aria-hidden="true" tabindex="-1">
+        <option value="">Todos</option><option value="General">General</option>
+      </select>
+      <div id="plantilla-detalle" hidden aria-live="polite"></div>
+      <h3 id="titulo-recomendadas">⭐ General — casi cualquier problema</h3>
+      <div class="lista-plantillas" id="plantillas-recomendadas" aria-live="polite"></div>
+      <h3 id="titulo-todas-plantillas">Con el nombre de tu sector</h3>
+      <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
     </div>
   </div>
-  <div id="plantilla-detalle" hidden aria-live="polite"></div>
-  <h3 id="titulo-recomendadas">General</h3>
-  <div class="lista-plantillas" id="plantillas-recomendadas" aria-live="polite"></div>
-  <h3 id="titulo-todas-plantillas">Con el nombre de tu sector</h3>
-  <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
   <div class="mensaje" id="mensaje-plantillas" role="status"></div>
 </dialog>
 
@@ -4213,6 +4248,20 @@ async function refrescarEtapaActual() {
   else if (estado.etapa === "programar") await cargarProgramar();
   pintarGuiaPlantilla();
 }
+let estadoRCabecera = null;  // null = sin comprobar; objeto = estado R
+function avisoRCabeceraHtml() {
+  if (!estadoRCabecera) return "";
+  const listo = estadoRCabecera.disponible &&
+    estadoRCabecera.estado === "listo";
+  if (listo) return "";
+  const breve = "R es el programa estadístico gratuito del bloque " +
+    "estadístico (banco de construcción): sin él, esas piezas " +
+    "esperan en ámbar y el resto funciona igual.";
+  return '<span class="aviso-r-cabecera" id="aviso-r-cabecera" ' +
+    'title="' + escapar(breve) + '">⚠ Falta R' +
+    '<button type="button" data-instalar-r-automatico ' +
+    'title="' + escapar(breve) + '">Instalación automática de R</button></span>';
+}
 function pintarFranja() {
   const partes = [];
   if (estado.proyecto) {
@@ -4231,6 +4280,8 @@ function pintarFranja() {
     : "Tus datos no salen de este equipo";
   partes.push('<span class="confianza guardado" id="confianza-guardado" ' +
     'role="status">' + escapar(textoGuardado) + "</span>");
+  const avisoR = avisoRCabeceraHtml();
+  if (avisoR) partes.push(avisoR);
   const avisos = estado.proyecto ? (estado.proyecto.avisos_total || 0) : 0;
   if (avisos > 0) {
     partes.push('<span class="con-errores">⚠ ' + avisos +
@@ -4962,6 +5013,13 @@ function puntuarPlantilla(plantilla, texto, sector, ritmo) {
   }
   return { puntos, motivo: motivos.join(" y "), varianteId };
 }
+function marcarCategoriaPlantillas(categoria) {
+  document.querySelectorAll("[data-categoria-plantilla]").forEach((boton) => {
+    const activa = boton.dataset.categoriaPlantilla === (categoria || "");
+    boton.classList.toggle("activa", activa);
+    boton.setAttribute("aria-pressed", String(activa));
+  });
+}
 function pintarAsistentePlantillas() {
   $("plantilla-detalle").hidden = true;
   const texto = $("buscar-plantilla").value.trim();
@@ -4980,7 +5038,9 @@ function pintarAsistentePlantillas() {
   const generales = puntuadas.filter((x) => x.plantilla.sector === "General");
   const sectoriales = puntuadas.filter((x) => x.plantilla.sector !== "General");
   $("titulo-recomendadas").hidden = !generales.length;
-  $("titulo-recomendadas").textContent = texto ? "General: encaja con lo que buscas" : "General";
+  $("titulo-recomendadas").textContent = texto
+    ? "⭐ General: encaja con lo que buscas"
+    : "⭐ General — casi cualquier problema";
   $("plantillas-recomendadas").innerHTML = generales.length
     ? generales.map((x) => tarjetaPlantilla(x.plantilla, x.motivo, x.varianteId)).join("")
     : (sector && sector !== "General" ? "" :
@@ -5111,6 +5171,21 @@ $("boton-plantillas").addEventListener("click", async (evento) => {
       '<option value="General">General</option>' +
       sectores.map((x) => '<option value="' + escapar(x) + '">' +
         escapar(x) + "</option>").join("");
+    $("menu-categorias-plantillas").innerHTML =
+      "<h3>Tipo de negocio</h3>" +
+      '<button type="button" data-categoria-plantilla="">Todos</button>' +
+      '<button type="button" data-categoria-plantilla="General" ' +
+      'class="categoria-general">⭐ General</button>' +
+      sectores.map((x) => '<button type="button" data-categoria-plantilla="' +
+        escapar(x) + '">' + escapar(x) + "</button>").join("");
+    marcarCategoriaPlantillas($("sector-plantilla").value);
+    $("menu-categorias-plantillas")
+      .querySelectorAll("[data-categoria-plantilla]").forEach((boton) =>
+        boton.addEventListener("click", () => {
+          $("sector-plantilla").value = boton.dataset.categoriaPlantilla;
+          marcarCategoriaPlantillas(boton.dataset.categoriaPlantilla);
+          pintarAsistentePlantillas();
+        }));
     $("ritmo-plantilla").innerHTML = '<option value="">Da igual</option>' +
       ritmos.map((x) => '<option value="' + escapar(x) + '">' +
         escapar(x) + "</option>").join("");
@@ -9849,7 +9924,7 @@ const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
 /* ---------- Diálogo de paso (fase 6): previa, editores y errores ---------- */
 const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden",
-  "reglas_calidad", "cambios"];
+  "reglas_calidad", "cambios", "operandos"];
 const COMPARAR_CON = [
   ["valor", "un valor que escribo"],
   ["columna", "otra columna"],
@@ -10005,9 +10080,20 @@ function filaOrdenHtml(parametro, indice, orden, total) {
 }
 const REGLAS_CALIDAD = [
   ["obligatorio", "no puede estar vacía"],
+  ["tipo_correcto", "encaja con el tipo de su columna"],
   ["rango", "está en un rango"],
   ["lista", "es uno de los valores permitidos"],
   ["patron", "cumple un patrón"],
+  ["formato_fecha", "fecha en un formato concreto"],
+  ["formato_numero", "número en un formato concreto"],
+  ["formato_texto", "texto en un formato concreto"],
+  ["formato_bool", "sí/no en un formato concreto"],
+  ["longitud", "longitud entre un mínimo y un máximo"],
+  ["decimales", "como máximo tantos decimales"],
+  ["unico", "no se repite en la columna"],
+  ["positivo", "mayor que cero"],
+  ["no_negativo", "no negativo (cero o más)"],
+  ["distinto_cero", "distinto de cero"],
   ["nif", "es un NIF válido"],
   ["nie", "es un NIE válido"],
   ["cif", "es un CIF válido"],
@@ -10015,14 +10101,99 @@ const REGLAS_CALIDAD = [
   ["correo", "es un correo válido"],
   ["telefono", "es un teléfono válido"],
   ["codigo_postal", "es un código postal válido"],
+  ["matricula", "es una matrícula válida"],
+  ["ean13", "es un código de barras EAN-13 válido"],
+  ["isbn13", "es un ISBN-13 válido"],
+  ["uuid", "es un UUID válido"],
+  ["url", "es una dirección web válida"],
+  ["ip", "es una dirección IP válida"],
 ];
+const DOCUMENTOS_CALIDAD = ["nif", "nie", "cif", "iban", "correo",
+  "telefono", "codigo_postal", "matricula", "ean13", "isbn13", "uuid",
+  "url", "ip"];
+/* Las opciones cambian según el tipo de la columna elegida, como en
+   un Data Validator: a una fecha no se le ofrece «positivo» y a un
+   número no se le ofrece «formato de texto». */
+const REGLAS_POR_TIPO = {
+  texto: ["obligatorio", "tipo_correcto", "lista", "patron",
+    "formato_texto", "longitud", "unico", ...DOCUMENTOS_CALIDAD],
+  entero: ["obligatorio", "tipo_correcto", "rango", "lista",
+    "formato_numero", "unico", "positivo", "no_negativo",
+    "distinto_cero"],
+  numero: ["obligatorio", "tipo_correcto", "rango", "lista",
+    "formato_numero", "decimales", "unico", "positivo", "no_negativo",
+    "distinto_cero"],
+  porcentaje: ["obligatorio", "tipo_correcto", "rango", "lista",
+    "formato_numero", "decimales", "positivo", "no_negativo"],
+  fecha: ["obligatorio", "tipo_correcto", "rango", "formato_fecha",
+    "unico"],
+  fecha_hora: ["obligatorio", "tipo_correcto", "rango",
+    "formato_fecha", "unico"],
+  hora: ["obligatorio", "tipo_correcto", "rango", "unico"],
+  duracion: ["obligatorio", "tipo_correcto", "unico", "positivo",
+    "no_negativo"],
+  si_no: ["obligatorio", "tipo_correcto", "formato_bool", "lista"],
+  email: ["obligatorio", "tipo_correcto", "correo", "unico",
+    "formato_texto", "longitud"],
+  url: ["obligatorio", "tipo_correcto", "url", "unico", "longitud"],
+};
+const FORMATOS_CALIDAD = {
+  formato_fecha: [["dd/mm/aaaa", "31/12/2026 (día/mes/año)"],
+    ["dd-mm-aaaa", "31-12-2026"], ["aaaa-mm-dd", "2026-12-31 (ISO)"],
+    ["dd.mm.aaaa", "31.12.2026"], ["dd/mm/aa", "31/12/26"],
+    ["con_hora", "31/12/2026 09:30"],
+    ["iso_hora", "2026-12-31T09:30:00 (ISO con hora)"]],
+  formato_numero: [["es", "español: 1.234,56"],
+    ["en", "inglés: 1,234.56"], ["entero", "sin decimales: 1234"],
+    ["porcentaje", "con %: 28,5 %"], ["moneda", "con €: 1.234,56 €"]],
+  formato_texto: [["mayusculas", "TODO EN MAYÚSCULAS"],
+    ["minusculas", "todo en minúsculas"],
+    ["titulo", "Cada Palabra Con Mayúscula"],
+    ["sin_espacios_extremos", "sin espacios al principio/final"],
+    ["solo_letras", "solo letras y espacios"],
+    ["alfanumerico", "solo letras, cifras y espacios"]],
+  formato_bool: [["si_no", "sí / no"], ["true_false", "true / false"],
+    ["1_0", "1 / 0"], ["s_n", "S / N"]],
+};
+const EXPLICACION_REGLA = {
+  obligatorio: "Una celda vacía incumple; el resto de reglas no juzgan vacías.",
+  tipo_correcto: "Cada valor debe encajar con el tipo declarado de la columna.",
+  rango: "Escribe el mínimo, el máximo o los dos; fuera de ahí, incumple.",
+  lista: "Solo valen los valores escritos, separados con «;».",
+  patron: "Patrón completo del valor, por ejemplo \\d{5} para cinco cifras.",
+  formato_fecha: "La fecha debe venir exactamente en ese formato y ser real.",
+  formato_numero: "El número debe venir escrito exactamente así.",
+  formato_texto: "El texto debe venir exactamente así.",
+  formato_bool: "Solo se admiten esas dos formas de decir sí/no.",
+  longitud: "Caracteres del valor entre el mínimo y el máximo que pongas.",
+  decimales: "Decimales tras la coma o el punto, como máximo los indicados.",
+  unico: "Ningún valor puede repetirse en la columna (sin contar vacías).",
+  positivo: "Mayor que cero; cero y negativos incumplen.",
+  no_negativo: "Cero o más; los negativos incumplen.",
+  distinto_cero: "Cualquier número menos cero.",
+};
+function reglasCalidadParaColumna(nombreColumna, reglaActual) {
+  const columna = (estado.columnasEntrada[0] || [])
+    .find((c) => c.nombre === nombreColumna);
+  const permitidas = columna && REGLAS_POR_TIPO[columna.tipo]
+    ? REGLAS_POR_TIPO[columna.tipo]
+    : REGLAS_CALIDAD.map(([valor]) => valor);
+  const lista = permitidas.includes(reglaActual) || !reglaActual
+    ? permitidas : [reglaActual, ...permitidas];
+  return lista.map((valor) => {
+    const entrada = REGLAS_CALIDAD.find(([v]) => v === valor);
+    return [valor, entrada ? entrada[1] : valor];
+  });
+}
 function filaCalidadHtml(parametro, indice, regla) {
   const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const tipo = regla.regla || "obligatorio";
-  const conValor = ["lista", "patron"].includes(tipo);
-  const esRango = tipo === "rango";
+  const conValor = ["lista", "patron", "decimales"].includes(tipo);
+  const esFormato = tipo in FORMATOS_CALIDAD;
+  const esRango = tipo === "rango" || tipo === "longitud";
   const etiquetaValor = tipo === "lista"
-    ? "Valores permitidos (separados con ;)" : "Patrón";
+    ? "Valores permitidos (separados con ;)"
+    : tipo === "decimales" ? "Decimales como máximo" : "Patrón";
   return '<div class="fila-editor fila-calidad" data-fila-editor="' +
     indice + '">' +
     '<div class="subcampo"><label for="' + idBase + '-columna">Columna</label>' +
@@ -10030,10 +10201,23 @@ function filaCalidadHtml(parametro, indice, regla) {
     '</div><div class="subcampo"><label for="' + idBase +
     '-regla">Debe cumplir</label><select id="' + idBase +
     '-regla" data-calidad-regla>' +
-    REGLAS_CALIDAD.map(([valor, etiqueta]) =>
+    reglasCalidadParaColumna(regla.columna, tipo)
+      .map(([valor, etiqueta]) =>
       '<option value="' + valor + '"' +
       (valor === tipo ? " selected" : "") + ">" + etiqueta +
       "</option>").join("") + "</select></div>" +
+    '<div class="subcampo" data-calidad-formato-envoltura' +
+    (esFormato ? "" : " hidden") + '><label for="' + idBase +
+    '-formato">Formato</label><select id="' + idBase +
+    '-formato" data-calidad-formato>' +
+    (FORMATOS_CALIDAD[tipo] || []).map(([valor, etiqueta]) =>
+      '<option value="' + valor + '"' +
+      (valor === regla.valor ? " selected" : "") + ">" + etiqueta +
+      "</option>").join("") + "</select></div>" +
+    '<p class="ayuda" data-calidad-explicacion>' +
+    escapar(EXPLICACION_REGLA[tipo] ||
+      "Se comprueba el formato y su dígito/letra de control cuando lo tiene; no se consulta ningún registro oficial.") +
+    "</p>" +
     '<div class="subcampo" data-calidad-valor-envoltura' +
     (conValor ? "" : " hidden") + '><label for="' + idBase + '-valor">' +
     etiquetaValor + '</label><input type="text" id="' + idBase +
@@ -10042,13 +10226,13 @@ function filaCalidadHtml(parametro, indice, regla) {
       ? "" : regla.valor) + '"></div>' +
     '<div class="subcampo" data-calidad-min-envoltura' +
     (esRango ? "" : " hidden") + '><label for="' + idBase +
-    '-min">Como mínimo</label><input type="text" id="' + idBase +
+    '-min">' + (tipo === "longitud" ? "Caracteres como mínimo" : "Como mínimo") + '</label><input type="text" id="' + idBase +
     '-min" data-calidad-valor value="' +
     escapar(regla.valor === undefined || regla.valor === null
       ? "" : regla.valor) + '"></div>' +
     '<div class="subcampo" data-calidad-max-envoltura' +
     (esRango ? "" : " hidden") + '><label for="' + idBase +
-    '-max">Como máximo</label><input type="text" id="' + idBase +
+    '-max">' + (tipo === "longitud" ? "Caracteres como máximo" : "Como máximo") + '</label><input type="text" id="' + idBase +
     '-max" data-calidad-valor2 value="' +
     escapar(regla.valor2 === undefined || regla.valor2 === null
       ? "" : regla.valor2) + '"></div>' +
@@ -10155,6 +10339,44 @@ function filaCambioHtml(parametro, indice, cambio) {
     '" placeholder="Vacío deja la celda vacía"></div></div></div>';
 }
 
+function valoresClaveModificarValor() {
+  const control = document.querySelector('[data-param="columna_clave"]');
+  const columnaClave = control ? control.value
+    : (estado.borradorNodo && estado.borradorNodo.parametros
+        ? estado.borradorNodo.parametros.columna_clave : "");
+  if (!columnaClave) return [];
+  const vistos = new Set(); const valores = [];
+  for (const fila of estado.filasEntrada[0] || []) {
+    const valor = fila[columnaClave];
+    if (valor === null || valor === undefined || valor === "") continue;
+    const texto = String(valor);
+    if (!vistos.has(texto)) { vistos.add(texto); valores.push(texto); }
+    if (valores.length >= 100) break;
+  }
+  return valores;
+}
+function datalistClavesHtml() {
+  const valores = valoresClaveModificarValor();
+  return '<datalist id="claves-modificar-valor">' + valores.map((v) =>
+    '<option value="' + escapar(v) + '"></option>').join("") + "</datalist>";
+}
+function filaOperandoHtml(parametro, indice, operando) {
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
+  return '<div class="fila-editor fila-operando" data-fila-editor="' +
+    indice + '">' +
+    '<div class="subcampo"><label for="' + idBase +
+    '-clave">Valor de la clave de su fila</label>' +
+    '<input type="text" id="' + idBase + '-clave" data-operando-clave ' +
+    'list="claves-modificar-valor" placeholder="Ej.: A-123" value="' +
+    escapar(operando.valor_clave === undefined || operando.valor_clave === null
+      ? "" : operando.valor_clave) + '"></div>' +
+    '<div class="subcampo"><label for="' + idBase +
+    '-columna">Columna del valor</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, operando.columna) +
+    '</div><button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar el valor elegido ' +
+    (indice + 1) + '">×</button></div>';
+}
 const FILA_VACIA_EDITOR = {
   condiciones: () => ({ columna: "", operador: "igual", valor: "",
     comparar_con: "valor", columna_comparar: "" }),
@@ -10165,6 +10387,7 @@ const FILA_VACIA_EDITOR = {
   reglas_calidad: () => ({ columna: "", regla: "obligatorio", valor: "",
     valor2: "", motivo: "" }),
   cambios: () => ({ columna: "", fila: "", valor_actual: null, valor_nuevo: "" }),
+  operandos: () => ({ valor_clave: "", columna: "" }),
 };
 const TEXTO_ANADIR_EDITOR = {
   condiciones: "＋ Añadir otra condición",
@@ -10173,6 +10396,7 @@ const TEXTO_ANADIR_EDITOR = {
   orden: "＋ Añadir otra columna al orden",
   reglas_calidad: "＋ Añadir otra regla de calidad",
   cambios: "＋ Añadir otro cambio",
+  operandos: "＋ Añadir otro valor",
 };
 /* ¿El esquema trae fila de defecto para las reglas? Puede venir como
    campo del parámetro («defecto» / «resultado_defecto») o como regla
@@ -10201,6 +10425,15 @@ function filasEditorHtml(parametro, valor) {
   }
   if (!filas.length) filas = [FILA_VACIA_EDITOR[parametro.tipo]()];
   let html = parametro.tipo === "cambios" ? tablaCambiosHtml(filas) : "";
+  if (parametro.tipo === "operandos") {
+    if (filas.length < 2)
+      filas = filas.concat(Array.from({ length: 2 - filas.length },
+        () => FILA_VACIA_EDITOR.operandos()));
+    html += datalistClavesHtml() +
+      '<p class="ayuda">Elige dos o más valores por la clave de su fila ' +
+      "(nunca por el número de fila): la operación de abajo se ajusta " +
+      "a los tipos de las columnas elegidas.</p>";
+  }
   html += filas.map((fila, indice) => {
     if (parametro.tipo === "condiciones")
       return filaCondicionHtml(parametro, indice, fila || {});
@@ -10212,6 +10445,8 @@ function filasEditorHtml(parametro, valor) {
       return filaCalidadHtml(parametro, indice, fila || {});
     if (parametro.tipo === "cambios")
       return filaCambioHtml(parametro, indice, fila || {});
+    if (parametro.tipo === "operandos")
+      return filaOperandoHtml(parametro, indice, fila || {});
     return filaOrdenHtml(parametro, indice, fila || {}, filas.length);
   }).join("");
   if (parametro.tipo === "reglas" && defecto !== null) {
@@ -10266,12 +10501,21 @@ function leerEditorLista(clave, tipo) {
     return filas.map((fila) => {
       const regla = fila.querySelector("[data-calidad-regla]").value;
       const valores = fila.querySelectorAll("[data-calidad-valor]");
+      const formato = fila.querySelector("[data-calidad-formato]");
       return { columna: fila.querySelector("[data-columna-editor]").value.trim(),
         regla,
-        valor: regla === "rango" ? valores[1].value : valores[0].value,
+        valor: (regla in FORMATOS_CALIDAD) && formato ? formato.value
+          : (regla === "rango" || regla === "longitud")
+            ? valores[1].value : valores[0].value,
         valor2: fila.querySelector("[data-calidad-valor2]").value,
         motivo: "" };
     }).filter((r) => r.columna);
+  }
+  if (tipo === "operandos") {
+    return filas.map((fila) => ({
+      valor_clave: fila.querySelector("[data-operando-clave]").value.trim(),
+      columna: fila.querySelector("[data-columna-editor]").value.trim(),
+    })).filter((o) => o.valor_clave || o.columna);
   }
   if (tipo === "cambios") {
     return filas.map((fila) => {
@@ -10333,15 +10577,52 @@ function actualizarCamposCondicion(fila) {
 
 /* Al cambiar la regla de calidad, solo se enseña el valor que toca. */
 function actualizarCamposCalidad(fila) {
-  const tipo = fila.querySelector("[data-calidad-regla]").value;
+  const selectorRegla = fila.querySelector("[data-calidad-regla]");
+  const columna = fila.querySelector("[data-columna-editor]").value;
+  const opciones = reglasCalidadParaColumna(columna, selectorRegla.value);
+  const permitidas = opciones.map(([valor]) => valor);
+  if (!permitidas.includes(selectorRegla.value))
+    selectorRegla.value = permitidas[0] || "obligatorio";
+  selectorRegla.innerHTML = opciones.map(([valor, etiqueta]) =>
+    '<option value="' + valor + '"' +
+    (valor === selectorRegla.value ? " selected" : "") + ">" +
+    etiqueta + "</option>").join("");
+  const tipo = selectorRegla.value;
   fila.querySelector("[data-calidad-valor-envoltura]").hidden =
-    !["lista", "patron"].includes(tipo);
-  fila.querySelector("[data-calidad-min-envoltura]").hidden = tipo !== "rango";
-  fila.querySelector("[data-calidad-max-envoltura]").hidden = tipo !== "rango";
+    !["lista", "patron", "decimales"].includes(tipo);
+  const envolturaFormato = fila.querySelector(
+    "[data-calidad-formato-envoltura]");
+  if (envolturaFormato) {
+    envolturaFormato.hidden = !(tipo in FORMATOS_CALIDAD);
+    const selectorFormato = fila.querySelector("[data-calidad-formato]");
+    if (tipo in FORMATOS_CALIDAD) {
+      const actual = selectorFormato.value;
+      selectorFormato.innerHTML = FORMATOS_CALIDAD[tipo]
+        .map(([valor, etiqueta]) => '<option value="' + valor + '"' +
+          (valor === actual ? " selected" : "") + ">" + etiqueta +
+          "</option>").join("");
+    }
+  }
+  const conMinMax = tipo === "rango" || tipo === "longitud";
+  fila.querySelector("[data-calidad-min-envoltura]").hidden = !conMinMax;
+  fila.querySelector("[data-calidad-max-envoltura]").hidden = !conMinMax;
+  const etiquetaMin = fila.querySelector(
+    "[data-calidad-min-envoltura] label");
+  const etiquetaMax = fila.querySelector(
+    "[data-calidad-max-envoltura] label");
+  if (etiquetaMin) etiquetaMin.textContent = tipo === "longitud"
+    ? "Caracteres como mínimo" : "Como mínimo";
+  if (etiquetaMax) etiquetaMax.textContent = tipo === "longitud"
+    ? "Caracteres como máximo" : "Como máximo";
   const etiqueta = fila.querySelector(
     "[data-calidad-valor-envoltura] label");
   if (etiqueta) etiqueta.textContent = tipo === "lista"
-    ? "Valores permitidos (separados con ;)" : "Patrón";
+    ? "Valores permitidos (separados con ;)"
+    : tipo === "decimales" ? "Decimales como máximo" : "Patrón";
+  const explicacion = fila.querySelector("[data-calidad-explicacion]");
+  if (explicacion) explicacion.textContent = EXPLICACION_REGLA[tipo] ||
+    "Se comprueba el formato y su dígito/letra de control cuando lo " +
+    "tiene; no se consulta ningún registro oficial.";
 }
 
 /* El esquema trae también los parámetros antiguos equivalentes
@@ -10431,11 +10712,58 @@ const VISIBILIDAD_PARAMETRO = {
   rellenar_vacios: { valor: ["modo", ["valor_fijo"]] },
   comprobar_datos: { nueva_columna: ["modo", ["marcar"]] },
   comprobar_calidad: { nueva_columna: ["modo", ["marcar"]] },
+  modificar_valor: { separador: ["operacion", ["unir"]] },
   apilar: {
     origenes: ["columna_origen", true],
     nombre_columna_origen: ["columna_origen", true],
   },
 };
+const OPERACIONES_POR_TIPO = {
+  entero: ["sumar", "restar", "multiplicar", "dividir",
+    "porcentaje_cambio", "media", "minimo", "maximo"],
+  numero: ["sumar", "restar", "multiplicar", "dividir",
+    "porcentaje_cambio", "media", "minimo", "maximo"],
+  porcentaje: ["sumar", "restar", "multiplicar", "dividir",
+    "porcentaje_cambio", "media", "minimo", "maximo"],
+  duracion: ["sumar", "restar", "media", "minimo", "maximo"],
+  fecha: ["dias_entre", "sumar_dias"],
+  fecha_hora: ["dias_entre", "sumar_dias"],
+  texto: ["unir"], email: ["unir"], url: ["unir"],
+  si_no: ["y", "o"],
+};
+/* La operación se ajusta a los tipos de las columnas elegidas: con
+   números no se ofrece «unir textos», con fechas solo días, etc. */
+function actualizarOperacionesModificarValor() {
+  const accion = estado.accionEditando;
+  if (!accion || accion.id !== "modificar_valor") return;
+  const selector = document.querySelector('[data-param="operacion"]');
+  if (!selector) return;
+  const columnas = estado.columnasEntrada[0] || [];
+  const elegidas = Array.from(document.querySelectorAll(
+    '[data-editor-clave="operandos"] [data-columna-editor]'))
+    .map((c) => c.value).filter(Boolean);
+  let permitidas = null;
+  for (const nombre of elegidas) {
+    const columna = columnas.find((c) => c.nombre === nombre);
+    if (!columna) continue;
+    const ops = OPERACIONES_POR_TIPO[columna.tipo] || [];
+    permitidas = permitidas === null ? new Set(ops)
+      : new Set([...permitidas].filter((op) => ops.includes(op)));
+  }
+  /* Fecha + número (sumar días) es la mezcla válida declarada. */
+  const tipos = new Set(elegidas.map((nombre) => {
+    const columna = columnas.find((c) => c.nombre === nombre);
+    return columna ? columna.tipo : "";
+  }));
+  if ((tipos.has("fecha") || tipos.has("fecha_hora")) &&
+      [...tipos].some((t) => ["entero", "numero"].includes(t)))
+    permitidas = new Set(["sumar_dias"]);
+  for (const opcion of selector.options)
+    opcion.hidden = Boolean(permitidas && permitidas.size &&
+      !permitidas.has(opcion.value));
+  if (permitidas && permitidas.size && !permitidas.has(selector.value))
+    selector.value = [...permitidas][0];
+}
 function actualizarVisibilidadParametros() {
   const accion = estado.accionEditando;
   if (!accion) return;
@@ -10558,14 +10886,19 @@ function validarDialogo(nodo, accion, parametros) {
             (!c.fila && !("valor_referencia" in c))))
         falta = "Cada cambio necesita su columna y su fila: pulsa la " +
           "celda en la tabla o elige columna y fila en las listas.";
+      else if (parametro.tipo === "operandos" &&
+          (filas.length < 2 ||
+           filas.some((o) => !o.valor_clave || !o.columna)))
+        falta = "Elige al menos dos valores completos: valor de la " +
+          "clave de su fila y su columna en cada uno.";
       else if (parametro.tipo === "claves" &&
           filas.some((c) => !c.principal || !c.secundaria))
         falta = "Cada condición necesita la columna de las dos tablas.";
       else if (parametro.tipo === "reglas_calidad" &&
           filas.some((r) => !r.columna ||
-            (["lista", "patron"].includes(r.regla) &&
+            (["lista", "patron", "decimales"].includes(r.regla) &&
               !String(r.valor).trim()) ||
-            (r.regla === "rango" &&
+            (["rango", "longitud"].includes(r.regla) &&
               !String(r.valor).trim() && !String(r.valor2).trim())))
         falta = "Completa cada regla: columna y, cuando toca, su valor.";
     } else if (parametro.clave === "columnas" &&
@@ -10999,6 +11332,28 @@ function pintarParametros(nodo, accion) {
         TEXTO_ANADIR_EDITOR[parametro.tipo] + "</button>" +
         '<p class="error-campo" role="alert" id="error-param-' + idSeguro(parametro.clave) +
         '" hidden></p></fieldset>';
+    } else if (parametro.tipo === "celda_destino") {
+      const destino = (valor && typeof valor === "object") ? valor : {};
+      control = datalistClavesHtml() +
+        '<div class="fila-editor fila-operando">' +
+        '<div class="subcampo"><label for="' + id + '-clave">' +
+        "Valor de la clave de la fila destino</label>" +
+        '<input type="text" id="' + id + '-clave" data-destino-clave ' +
+        'list="claves-modificar-valor" placeholder="Ej.: TOTAL" value="' +
+        escapar(destino.valor_clave === undefined || destino.valor_clave === null
+          ? "" : destino.valor_clave) + '"></div>' +
+        '<div class="subcampo"><label for="' + id + '-columna">' +
+        "Columna destino existente</label>" +
+        controlColumnaEditor(id + "-columna", 0, destino.columna) +
+        "</div></div>" +
+        '<p class="ayuda">O deja esto vacío y pon abajo el nombre de ' +
+        "una columna nueva: sin fila destino, todas las filas llevan " +
+        "el resultado; con fila destino y columna nueva, solo esa fila.</p>";
+      return '<fieldset class="campo grupo-param" data-param-campo="' +
+        escapar(parametro.clave) + '"><legend>' +
+        escapar(parametro.etiqueta) + " (opcional)</legend>" + control +
+        '<p class="error-campo" role="alert" id="error-param-' +
+        idSeguro(parametro.clave) + '" hidden></p></fieldset>';
     } else if (parametro.tipo === "si_no") {
       return '<div class="campo casilla-si-no" data-param-campo="' +
         escapar(parametro.clave) + '"><label>' +
@@ -11201,6 +11556,7 @@ function pintarParametros(nodo, accion) {
       control.setAttribute("aria-describedby", referencias.join(" "));
   });
   actualizarVisibilidadParametros();
+  actualizarOperacionesModificarValor();
   const zonaMedidas = zona.querySelector("[data-medidas]");
   if (zonaMedidas) pintarEditorMedidas(nodo, zonaMedidas);
   const botonDeducir = zona.querySelector("#boton-deducir");
@@ -11622,6 +11978,16 @@ function leerParametros(nodo) {
       parametros.valor_nuevo = "";
     }
   }
+  const destinoClave = document.querySelector("[data-destino-clave]");
+  if (destinoClave) {
+    const columnaDestino = document.querySelector(
+      '[data-param-campo="destino"] [data-columna-editor]');
+    const claveDestino = destinoClave.value.trim();
+    parametros.destino = claveDestino
+      ? { valor_clave: claveDestino,
+          columna: columnaDestino ? columnaDestino.value.trim() : "" }
+      : null;
+  }
   if (document.querySelector("[data-medidas]")) parametros.medidas = leerMedidas();
   if (document.querySelector("[data-ejemplos]"))
     parametros.ejemplos = leerEjemplosDialogo();
@@ -11801,8 +12167,11 @@ $("nodo-parametros").addEventListener("change", (evento) => {
   if (fila && (evento.target.matches("[data-cond-operador]") ||
       evento.target.matches("[data-cond-comparar]")))
     actualizarCamposCondicion(fila);
-  if (fila && evento.target.matches("[data-calidad-regla]"))
+  if (fila && (evento.target.matches("[data-calidad-regla]") ||
+      (evento.target.matches("[data-columna-editor]") &&
+       fila.querySelector("[data-calidad-regla]"))))
     actualizarCamposCalidad(fila);
+  actualizarOperacionesModificarValor();
   actualizarVisibilidadParametros();
   programarPreviaImpacto();
 });
@@ -17241,6 +17610,9 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
 let ultimoEstadoR = null;
 let siguiendoInstalacionR = false;
 function pintarAvisoPermanenteR(estadoR, error) {
+  estadoRCabecera = error
+    ? { disponible: false, estado: "sin_comprobar" } : estadoR;
+  pintarFranja();
   const zona = $("descubrimiento-r");
   if (!zona) return;
   const listo = estadoR && estadoR.disponible && estadoR.estado === "listo";
@@ -17724,6 +18096,7 @@ $("instalar-parquet").addEventListener("click", async () => {
           " cargas más recientes por fuente."
         : "Historial de cargas: se conservan todas.";
     }
+    comprobarAvisoPermanenteR();  // aviso R en cabecera desde el arranque
     const proyectos = await cargarProyectos();
     const activoValido = estado.proyectoId && proyectos.some(
       (p) => p.id === estado.proyectoId && !p.eliminado_en && !p.archivado);

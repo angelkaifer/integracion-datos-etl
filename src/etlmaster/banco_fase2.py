@@ -27,11 +27,10 @@ Contrato:
   cuentas (filas de entrada, usadas y ausentes según las columnas
   elegidas). Con motor llama a
   ``motor_r.ejecutar_codigo_banco(tabla, codigo, semilla)``.
-- Tanda 3 (paquete CRAN del catálogo cerrado): el código generado usa
-  ``paquete::`` pero, mientras la entrada no lleve versión y huella
-  SHA-256 fijadas (hoy ``None``: no se inventan huellas), su
-  ``estado_cobertura`` es ``no_disponible_hasta_fijar`` y
-  ``ejecutar_fase2`` no llama al motor. Los comodines devuelven
+- Ninguna pieza depende de un paquete CRAN sin fijar: mixtos usa
+  ``nlme`` y el bosque ``rpart`` (recomendados que viajan con R), y
+  meta-análisis y red se calculan en R base con las fórmulas a la
+  vista en el código generado. Los comodines devuelven
   ``estado="comodin_declarado"`` sin ejecutar nada guiado.
 """
 
@@ -175,9 +174,9 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
         "Grupos dentro de grupos (mixtos)",
         "comparar teniendo en cuenta la sede, tienda o centro de cada fila",
         "Modelos con estructura",
-        "lme4",
-        "cran_cerrado",
-        3,
+        "nlme (viaja con R)",
+        "recomendado",
+        2,
         [
             _col("columna_respuesta", "Columna a explicar", "La cantidad de interés.", "numerica"),
             _col(
@@ -194,7 +193,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
             "Si el modelo no converge o sale singular, se declara: no se fuerza "
             "ni se esconde, y el modelo simple sigue disponible.",
         ],
-        llamada_r="lme4::lmer(",
+        llamada_r="nlme::lme(",
     ),
     _entrada(
         "mediacion",
@@ -534,9 +533,9 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
         "Juntar estudios (meta-análisis)",
         "una cifra común desde varios resultados con su error",
         "Juntar resultados",
-        "metafor",
-        "cran_cerrado",
-        3,
+        "stats (R base)",
+        "base",
+        1,
         [
             _col(
                 "columna_efecto",
@@ -570,16 +569,16 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
             "única se lee con ese aviso delante, no sola.",
             "Juntar solo estudios publicados puede sesgar: lo no publicado no está en la tabla.",
         ],
-        llamada_r="metafor::rma(",
+        llamada_r="optimize(neg_reml",
     ),
     _entrada(
         "red_relaciones",
         "Red de relaciones",
         "quién se relaciona con quién y cuánto, según los datos",
         "Relaciones",
-        "igraph",
-        "cran_cerrado",
-        3,
+        "base (R base)",
+        "base",
+        1,
         [
             _col("columna_origen", "Columna de origen", "Quién o qué sale.", "categorica"),
             _col("columna_destino", "Columna de destino", "Quién o qué recibe.", "categorica"),
@@ -602,7 +601,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
             "Solo salen relaciones que constan en los datos: el dibujo no prueba influencia.",
             "Estar en el centro de la red no significa mandar: significa conectar mucho.",
         ],
-        llamada_r="igraph::graph_from_data_frame(",
+        llamada_r="adyacencia <- matrix(",
     ),
 )
 
@@ -885,9 +884,9 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
         "Predecir: bosque aleatorio (random forest)",
         "muchos árboles votando, con acierto fuera de muestra",
         "Predecir y clasificar",
-        "ranger",
-        "cran_cerrado",
-        3,
+        "rpart (viaja con R)",
+        "recomendado",
+        2,
         [
             _col(
                 "columna_respuesta",
@@ -925,7 +924,7 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
             "El acierto que vale es el de las filas guardadas, siempre visible.",
         ],
         "arbol_decision",
-        "ranger::ranger(",
+        "rpart::rpart(",
     ),
     _variante(
         "icc",
@@ -1647,6 +1646,9 @@ tabla <- .coef(modelo)
 tabla$razon_probabilidades <- exp(tabla$estimacion)  # odds ratio
 tabla$intervalo_min <- exp(tabla$estimacion - qnorm(0.975) * tabla$error_estandar)
 tabla$intervalo_max <- exp(tabla$estimacion + qnorm(0.975) * tabla$error_estandar)
+# Con separación perfecta la razón no es finita: hueco declarado, no Inf.
+for (columna_or in c("razon_probabilidades", "intervalo_min", "intervalo_max"))
+  tabla[[columna_or]][!is.finite(tabla[[columna_or]])] <- NA
 ajustados <- fitted(modelo); n1 <- sum(marco$y == 1); n0 <- sum(marco$y == 0)
 auc <- (sum(rank(ajustados)[marco$y == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
 resultado <- list(
@@ -1719,26 +1721,77 @@ resultado <- list(
     ),
     "random_forest": lambda p, semilla: _cuerpo(
         """
+# Bosque aleatorio con rpart (paquete recomendado que viaja con R):
+# cada árbol se entrena con una muestra con reemplazo y un subconjunto
+# aleatorio de columnas; el voto/promedio de los árboles predice y el
+# error fuera de bolsa (OOB) sale de las filas que cada árbol no vio.
 nombres_x <- $PREDICTORAS; tarea <- $TAREA
 marco <- .marco($RESPUESTA, nombres_x, y_numerica = tarea == "regresion")
 if (tarea == "clasificacion") marco$y <- factor(as.character(marco$y))
 indices <- sample(seq_len(nrow(marco)),
                   size = max(1, floor(nrow(marco) * (1 - $PROPORCION))))
 entrena <- marco[indices, , drop = FALSE]; prueba <- marco[-indices, , drop = FALSE]
-modelo <- ranger::ranger(y ~ ., data = entrena, num.trees = $ARBOLES,
-                         importance = "impurity", seed = $SEMILLA_CODIGO)
-predicho <- predict(modelo, data = prueba)$predictions
-importancia <- modelo$variable.importance
+n_arboles <- $ARBOLES; n_x <- length(nombres_x)
+mtry <- max(1, floor(if (tarea == "clasificacion") sqrt(n_x) else n_x / 3))
+columnas_x <- paste0("x", seq_len(n_x))
+importancia <- setNames(rep(0, n_x), columnas_x)
+pred_prueba <- list(); pred_oob <- list(); filas_oob <- list()
+for (arbol in seq_len(n_arboles)) {
+  muestra <- sample(seq_len(nrow(entrena)), replace = TRUE)
+  elegidas <- sort(sample(columnas_x, size = min(mtry, n_x)))
+  formula_arbol <- as.formula(paste("y ~", paste(elegidas, collapse = " + ")))
+  modelo <- rpart::rpart(formula_arbol, data = entrena[muestra, , drop = FALSE],
+    method = if (tarea == "clasificacion") "class" else "anova",
+    control = rpart::rpart.control(minsplit = 2, cp = 0, maxdepth = 30))
+  if (!is.null(modelo$variable.importance)) {
+    nombres_imp <- names(modelo$variable.importance)
+    importancia[nombres_imp] <- importancia[nombres_imp] +
+      as.numeric(modelo$variable.importance)
+  }
+  pred_prueba[[arbol]] <- if (tarea == "clasificacion") {
+    as.character(predict(modelo, newdata = prueba, type = "class"))
+  } else as.numeric(predict(modelo, newdata = prueba))
+  fuera <- setdiff(seq_len(nrow(entrena)), unique(muestra))
+  if (length(fuera)) {
+    filas_oob[[arbol]] <- fuera
+    pred_oob[[arbol]] <- if (tarea == "clasificacion") {
+      as.character(predict(modelo, newdata = entrena[fuera, , drop = FALSE],
+                           type = "class"))
+    } else as.numeric(predict(modelo, newdata = entrena[fuera, , drop = FALSE]))
+  }
+}
+votar <- function(predicciones, n) {
+  matriz <- matrix(unlist(predicciones), nrow = n)
+  if (tarea == "regresion") return(rowMeans(matriz))
+  apply(matriz, 1, function(fila) names(sort(table(fila), decreasing = TRUE))[1])
+}
+predicho <- votar(pred_prueba, nrow(prueba))
+# Error OOB: voto solo de los árboles que no vieron cada fila.
+oob <- rep(NA, nrow(entrena))
+for (fila in seq_len(nrow(entrena))) {
+  votos <- c()
+  for (arbol in seq_along(pred_oob))
+    if (fila %in% filas_oob[[arbol]])
+      votos <- c(votos, pred_oob[[arbol]][match(fila, filas_oob[[arbol]])])
+  if (length(votos)) oob[fila] <- if (tarea == "regresion") {
+    mean(as.numeric(votos))
+  } else names(sort(table(votos), decreasing = TRUE))[1]
+}
+con_oob <- !is.na(oob)
+error_oob <- if (tarea == "clasificacion") {
+  mean(as.character(oob[con_oob]) != as.character(entrena$y[con_oob]))
+} else mean((as.numeric(oob[con_oob]) - entrena$y[con_oob])^2)
 resultado <- list(
   tabla = data.frame(
-    columna = nombres_x[match(names(importancia), paste0("x", seq_along(nombres_x)))],
-    importancia = as.numeric(importancia), stringsAsFactors = FALSE),
+    columna = nombres_x,
+    importancia = as.numeric(importancia[columnas_x]),
+    stringsAsFactors = FALSE),
   cifra = c(filas_usadas = nrow(marco), filas_prueba = nrow(prueba),
             acierto_fuera_muestra = if (tarea == "clasificacion")
               mean(as.character(predicho) == as.character(prueba$y)) else NA,
             rmse_fuera_muestra = if (tarea == "regresion")
               sqrt(mean((predicho - prueba$y)^2)) else NA,
-            error_oob = modelo$prediction.error))
+            error_oob = error_oob))
 """,
         RESPUESTA=_columna_r(p, "columna_respuesta"),
         PREDICTORAS=_columnas_r(p, "columnas_predictoras"),
@@ -1956,28 +2009,34 @@ _GENERADORES.update(
     {
         "mixtos": lambda p, semilla: _cuerpo(
             """
+# Modelo mixto con nlme (paquete recomendado que viaja con R):
+# nivel propio de cada grupo (intercepto aleatorio), REML.
 nombres_x <- $PREDICTORAS
 marco <- .marco($RESPUESTA, nombres_x)
 ok <- .filas_marco($RESPUESTA, nombres_x)
 marco$g <- factor(.col_txt($GRUPO)[ok])  # nivel propio de cada grupo
-terminos <- c(if (length(nombres_x)) paste0("x", seq_along(nombres_x)), "(1 | g)")
+terminos <- if (length(nombres_x)) paste0("x", seq_along(nombres_x)) else "1"
 formula_modelo <- as.formula(paste("y ~", paste(terminos, collapse = " + ")))
-modelo <- lme4::lmer(formula_modelo, data = marco)
-coeficientes <- summary(modelo)$coefficients
-varianza_grupo <- as.numeric(lme4::VarCorr(modelo)$g[1])
-varianza_residual <- sigma(modelo)^2
+modelo <- nlme::lme(formula_modelo, random = ~ 1 | g, data = marco,
+                    method = "REML", na.action = na.omit)
+coeficientes <- summary(modelo)$tTable
+varianzas <- nlme::VarCorr(modelo)
+varianza_grupo <- as.numeric(varianzas[1, "Variance"])
+varianza_residual <- as.numeric(varianzas[2, "Variance"])
 resultado <- list(
   tabla = data.frame(termino = rownames(coeficientes),
-                     estimacion = coeficientes[, 1],
-                     error_estandar = coeficientes[, 2],
-                     estadistico_t = coeficientes[, 3], row.names = NULL,
+                     estimacion = coeficientes[, "Value"],
+                     error_estandar = coeficientes[, "Std.Error"],
+                     estadistico_t = coeficientes[, "t-value"],
+                     valor_p = coeficientes[, "p-value"], row.names = NULL,
                      stringsAsFactors = FALSE),
   cifra = c(filas_usadas = nrow(marco), grupos = nlevels(marco$g),
             varianza_grupo = varianza_grupo,
             varianza_residual = varianza_residual,
             proporcion_varianza_grupo = varianza_grupo /
               (varianza_grupo + varianza_residual),
-            singular_1_si = as.numeric(lme4::isSingular(modelo))))
+            singular_1_si = as.numeric(varianza_grupo /
+              (varianza_grupo + varianza_residual) < 1e-6)))
 """,
             RESPUESTA=_columna_r(p, "columna_respuesta"),
             PREDICTORAS=_columnas_r(p, "columnas_predictoras", 0)
@@ -2251,8 +2310,11 @@ limite_superior <- function(n, errores) {
 candidatas <- seq_len(min(poblacion, 100000))
 cumplen <- candidatas[limite_superior(candidatas, errores) <= error_tolerable]
 muestra_necesaria <- if (length(cumplen)) cumplen[1] else poblacion
-muestra_conclusion <- if (is.finite(muestra_revisada)) muestra_revisada
-                      else muestra_necesaria
+muestra_conclusion <- if (is.finite(muestra_revisada)) {
+  muestra_revisada
+} else {
+  muestra_necesaria
+}
 limite <- limite_superior(muestra_conclusion, errores)
 resultado <- list(
   tabla = data.frame(
@@ -2273,22 +2335,48 @@ resultado <- list(
         ),
         "meta_analisis": lambda p, semilla: _cuerpo(
             """
+# Meta-análisis en R base: efecto común ponderado por 1/(se^2+tau2).
+# FE supone tau2=0; DL estima tau2 por momentos (DerSimonian-Laird);
+# REML maximiza la verosimilitud restringida con optimize().
 efecto <- .col_num($EFECTO); error_estandar <- .col_num($ERROR)
 estudio <- $ESTUDIO
 nombres <- if (nzchar(estudio)) .col_txt(estudio) else paste("Estudio", seq_along(efecto))
 ok <- .completas(efecto, error_estandar, nombres)
 efecto <- efecto[ok]; error_estandar <- error_estandar[ok]; nombres <- nombres[ok]
-modelo <- metafor::rma(yi = efecto, sei = error_estandar, method = $METODO)
+k <- length(efecto); varianza <- error_estandar^2; metodo <- $METODO
+pesos_fe <- 1 / varianza
+media_fe <- sum(pesos_fe * efecto) / sum(pesos_fe)
+Q <- sum(pesos_fe * (efecto - media_fe)^2)
+tau2 <- 0
+if (metodo == "DL") {
+  C <- sum(pesos_fe) - sum(pesos_fe^2) / sum(pesos_fe)
+  tau2 <- max(0, (Q - (k - 1)) / C)
+} else if (metodo == "REML") {
+  neg_reml <- function(t2) {
+    w <- 1 / (varianza + t2); media <- sum(w * efecto) / sum(w)
+    0.5 * (sum(log(varianza + t2)) + log(sum(w)) +
+           sum(w * (efecto - media)^2))
+  }
+  tope <- max(1, 10 * (var(efecto) + mean(varianza)))
+  optimo <- optimize(neg_reml, interval = c(0, tope))
+  tau2 <- if (neg_reml(0) <= optimo$objective) 0 else optimo$minimum
+}
+pesos <- 1 / (varianza + tau2)
+estimacion <- sum(pesos * efecto) / sum(pesos)
+error_comun <- sqrt(1 / sum(pesos))
+z <- estimacion / error_comun
+i2 <- if (Q > 0) max(0, 100 * (Q - (k - 1)) / Q) else 0
 resultado <- list(
   tabla = data.frame(estudio = nombres, efecto = efecto,
                      error_estandar = error_estandar,
-                     peso = as.numeric(weights(modelo)),
+                     peso = 100 * pesos / sum(pesos),
                      stringsAsFactors = FALSE),
-  cifra = c(filas_usadas = length(efecto),
-            estimacion_comun = as.numeric(modelo$beta),
-            intervalo_min = modelo$ci.lb, intervalo_max = modelo$ci.ub,
-            p_valor = modelo$pval, tau2 = modelo$tau2, i2 = modelo$I2,
-            p_heterogeneidad = modelo$QEp))
+  cifra = c(filas_usadas = k,
+            estimacion_comun = estimacion,
+            intervalo_min = estimacion - 1.96 * error_comun,
+            intervalo_max = estimacion + 1.96 * error_comun,
+            p_valor = 2 * pnorm(-abs(z)), tau2 = tau2, i2 = i2,
+            p_heterogeneidad = pchisq(Q, df = k - 1, lower.tail = FALSE)))
 """,
             EFECTO=_columna_r(p, "columna_efecto"),
             ERROR=_columna_r(p, "columna_error_estandar"),
@@ -2297,6 +2385,8 @@ resultado <- list(
         ),
         "red_relaciones": lambda p, semilla: _cuerpo(
             """
+# Red de relaciones en R base: matriz de adyacencia, grado,
+# intermediación (Brandes), densidad y componentes por búsqueda.
 origen <- .col_txt($ORIGEN); destino <- .col_txt($DESTINO)
 peso_columna <- $PESO
 peso <- if (nzchar(peso_columna)) .col_num(peso_columna) else rep(1, length(origen))
@@ -2306,17 +2396,65 @@ aristas <- aggregate(peso[ok],
                      FUN = sum)
 names(aristas)[3] <- "peso"
 dirigido <- $DIRIGIDO
-grafo <- igraph::graph_from_data_frame(aristas, directed = dirigido)
+nodos <- sort(unique(c(aristas$origen, aristas$destino)))
+n <- length(nodos)
+adyacencia <- matrix(0, n, n, dimnames = list(nodos, nodos))
+for (i in seq_len(nrow(aristas))) {
+  adyacencia[aristas$origen[i], aristas$destino[i]] <-
+    adyacencia[aristas$origen[i], aristas$destino[i]] + aristas$peso[i]
+  if (!dirigido)
+    adyacencia[aristas$destino[i], aristas$origen[i]] <-
+      adyacencia[aristas$destino[i], aristas$origen[i]] + aristas$peso[i]
+}
+grado <- rowSums(adyacencia != 0) + colSums(adyacencia != 0) -
+  ifelse(diag(adyacencia) != 0, 1, 0)
+# Brandes sin pesos: caminos más cortos por BFS desde cada nodo.
+intermediacion <- setNames(rep(0, n), nodos)
+vecinos_de <- function(v) which(adyacencia[v, ] != 0)
+for (fuente in seq_len(n)) {
+  pila <- c(); predecesores <- vector("list", n)
+  sigma <- rep(0, n); sigma[fuente] <- 1
+  distancia <- rep(-1, n); distancia[fuente] <- 0
+  cola <- fuente
+  while (length(cola)) {
+    v <- cola[1]; cola <- cola[-1]; pila <- c(pila, v)
+    for (w in vecinos_de(v)) {
+      if (distancia[w] < 0) { distancia[w] <- distancia[v] + 1; cola <- c(cola, w) }
+      if (distancia[w] == distancia[v] + 1) {
+        sigma[w] <- sigma[w] + sigma[v]
+        predecesores[[w]] <- c(predecesores[[w]], v)
+      }
+    }
+  }
+  delta <- rep(0, n)
+  for (w in rev(pila)) {
+    for (v in predecesores[[w]])
+      delta[v] <- delta[v] + (sigma[v] / sigma[w]) * (1 + delta[w])
+    if (w != fuente) intermediacion[w] <- intermediacion[w] + delta[w]
+  }
+}
+if (!dirigido) intermediacion <- intermediacion / 2
+# Componentes (sin dirección para contarlas).
+vistos <- rep(FALSE, n); componentes <- 0
+for (v in seq_len(n)) if (!vistos[v]) {
+  componentes <- componentes + 1; cola <- v; vistos[v] <- TRUE
+  while (length(cola)) {
+    actual <- cola[1]; cola <- cola[-1]
+    enlazados <- which(adyacencia[actual, ] != 0 | adyacencia[, actual] != 0)
+    nuevos <- enlazados[!vistos[enlazados]]
+    vistos[nuevos] <- TRUE; cola <- c(cola, nuevos)
+  }
+}
+relaciones <- sum(adyacencia != 0)
+if (!dirigido) relaciones <- (relaciones + sum(diag(adyacencia) != 0)) / 2
+densidad <- if (n > 1) relaciones / (if (dirigido) n * (n - 1) else n * (n - 1) / 2) else 0
 resultado <- list(
-  tabla = data.frame(
-    nodo = igraph::V(grafo)$name,
-    grado = as.numeric(igraph::degree(grafo, mode = "all")),
-    intermediacion = as.numeric(igraph::betweenness(grafo, directed = dirigido)),
-    stringsAsFactors = FALSE),
-  cifra = c(filas_usadas = sum(ok), nodos = igraph::vcount(grafo),
-            relaciones = igraph::ecount(grafo),
-            densidad = igraph::edge_density(grafo),
-            componentes = igraph::components(grafo)$no))
+  tabla = data.frame(nodo = nodos, grado = as.numeric(grado),
+                     intermediacion = as.numeric(intermediacion),
+                     stringsAsFactors = FALSE),
+  cifra = c(filas_usadas = sum(ok), nodos = n,
+            relaciones = relaciones, densidad = densidad,
+            componentes = componentes))
 """,
             ORIGEN=_columna_r(p, "columna_origen"),
             DESTINO=_columna_r(p, "columna_destino"),
@@ -2815,7 +2953,18 @@ def ejecutar_fase2(
     if not callable(ejecutar):
         raise TypeError("«motor_r» debe tener ejecutar_codigo_banco(tabla, codigo, semilla).")
     try:
-        salida = ejecutar(tabla, codigo, semilla)
+        generado = getattr(motor_r, "ejecutar_codigo_generado_banco", None)
+        if callable(generado):
+            paquetes = [
+                trozo.strip().split()[0]
+                for trozo in str(entrada.get("paquete") or "")
+                .replace("+", ",")
+                .split(",")
+                if trozo.strip()
+            ]
+            salida = generado(tabla, codigo, semilla, paquetes)
+        else:
+            salida = ejecutar(tabla, codigo, semilla)
     except ValueError as error:
         if "R no encontrado" in str(error):
             return _resultado(
