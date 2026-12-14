@@ -214,6 +214,13 @@ class EnviarDashboardEntrada(BaseModel):
     nombre: str | None = Field(default=None, max_length=200)
 
 
+class PreguntaBancoEntrada(BaseModel):
+    """Cuerpo de crear piezas desde una pregunta guiada."""
+
+    pregunta_id: str
+    salida_id: str = ""
+
+
 class ComponenteBancoEntrada(BaseModel):
     """Cuerpo de guardar un componente propio del banco."""
 
@@ -1383,6 +1390,12 @@ def crear_app(servicio: Any = None) -> FastAPI:
     def guardar_banco(proyecto_id: str, entrada: BancoEntrada) -> Any:
         """Guarda el grafo del banco entero, validado en llano."""
         return _a_jsonable(servicio.guardar_banco(proyecto_id, entrada.piezas, entrada.cables))
+
+    @app.post("/api/proyectos/{proyecto_id}/banco/desde-pregunta", status_code=201)
+    def crear_desde_pregunta(proyecto_id: str, entrada: PreguntaBancoEntrada) -> Any:
+        return _a_jsonable(
+            servicio.crear_pieza_desde_pregunta(proyecto_id, entrada.pregunta_id, entrada.salida_id)
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/banco/ejecutar")
     def ejecutar_banco(proyecto_id: str, entrada: EjecutarBancoEntrada | None = None) -> Any:

@@ -72,6 +72,13 @@ import re
 import statistics
 from typing import Any
 
+from .banco_fase2 import (
+    CATALOGO_PIEZAS_FASE2,
+    COMODINES_FASE2,
+    VARIANTES_FASE2,
+    codigo_r_fase2,
+    ejecutar_fase2,
+)
 from .dominio import CableBanco, PiezaBanco
 from .informes import MEDIDAS_INFORME, NOMBRES_MEDIDA, calcular_informe
 from .tipos import (
@@ -95,6 +102,7 @@ MAX_CODIGO_R_EDITADO = 20_000
 # no se editan aquí porque su salida no es tabla/cifra.
 TIPOS_CODIGO_R_EDITABLE = (
     "mi_codigo_r",
+    *(e["id"] for e in CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2),
     "filtrar",
     "agrupar_resumir",
     "descriptivos",
@@ -303,6 +311,10 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "codigo_r_editable": False,
     },
 )
+
+# Fase 2: 12 piezas + 18 variantes + 3 comodines declarados (30/33).
+CATALOGO_PIEZAS = CATALOGO_PIEZAS + CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2
+TIPOS_FASE2 = frozenset(e["id"] for e in CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2)
 
 _POR_ID = {pieza["id"]: pieza for pieza in CATALOGO_PIEZAS}
 
@@ -624,6 +636,32 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
         if not texto("salida_id"):
             return "Elige una de tus salidas para empezar."
         return None
+    # Cuarentena: código importado no se ejecuta hasta aprobar su huella exacta.
+    if parametros.get("codigo_importado_sin_aprobar"):
+        import hashlib as _hashlib
+
+        codigo = codigo_r_editado_de(pieza)
+        huella = _hashlib.sha256(codigo.encode("utf-8")).hexdigest() if codigo else ""
+        aprobadas = parametros.get("huellas_codigo_aprobadas") or []
+        if huella not in aprobadas:
+            return (
+                "Código importado en cuarentena: revísalo y aprueba su huella "
+                f"SHA-256 ({huella[:12]}…) para poder ejecutarlo. Si el código "
+                "cambia, la huella cambia y vuelve a cuarentena."
+            )
+    if pieza.tipo in TIPOS_FASE2:
+        if not entradas:
+            return "Conecta una tabla de entrada con un cable."
+        entrada = _POR_ID[pieza.tipo]
+        for campo in entrada.get("campos", []):
+            if not campo.get("requerido"):
+                continue
+            valor = parametros.get(campo["clave"])
+            if valor in (None, "", []):
+                return f"Elige «{campo['etiqueta']}» para esta pieza."
+            if campo["tipo"] == "columnas" and campo.get("minimo", 1) > len(valor or []):
+                return f"«{campo['etiqueta']}» necesita al menos {campo['minimo']} columnas."
+        return None
     if pieza.tipo == "texto_huecos":
         if not entradas:
             return "Conecta una pieza que dé una cifra (agrupar o comparar grupos)."
@@ -869,6 +907,32 @@ def aptitud_dashboard(
                 "tabla que le llega."
             )
         return apto()
+    # Cuarentena: código importado no se ejecuta hasta aprobar su huella exacta.
+    if parametros.get("codigo_importado_sin_aprobar"):
+        import hashlib as _hashlib
+
+        codigo = codigo_r_editado_de(pieza)
+        huella = _hashlib.sha256(codigo.encode("utf-8")).hexdigest() if codigo else ""
+        aprobadas = parametros.get("huellas_codigo_aprobadas") or []
+        if huella not in aprobadas:
+            return (
+                "Código importado en cuarentena: revísalo y aprueba su huella "
+                f"SHA-256 ({huella[:12]}…) para poder ejecutarlo. Si el código "
+                "cambia, la huella cambia y vuelve a cuarentena."
+            )
+    if pieza.tipo in TIPOS_FASE2:
+        if not entradas:
+            return "Conecta una tabla de entrada con un cable."
+        entrada = _POR_ID[pieza.tipo]
+        for campo in entrada.get("campos", []):
+            if not campo.get("requerido"):
+                continue
+            valor = parametros.get(campo["clave"])
+            if valor in (None, "", []):
+                return f"Elige «{campo['etiqueta']}» para esta pieza."
+            if campo["tipo"] == "columnas" and campo.get("minimo", 1) > len(valor or []):
+                return f"«{campo['etiqueta']}» necesita al menos {campo['minimo']} columnas."
+        return None
     if pieza.tipo == "texto_huecos":
         if not str(resultado.get("texto") or "").strip():
             return no_apto(
@@ -3843,6 +3907,33 @@ def ejecutar_pieza(pieza: PiezaBanco, entradas: list[dict], contexto: dict | Non
         return _ejecutar_regresion(pieza, entradas, contexto)
     if pieza.tipo == "serie_temporal":
         return _ejecutar_serie_temporal(pieza, entradas, contexto)
+    if pieza.tipo in TIPOS_FASE2:
+        tabla = _entrada_tabla(entradas, pieza)
+        motor = contexto.get("motor_r")
+        entrada = _POR_ID[pieza.tipo]
+        # Ruta segura código generado: paquetes declarados recomendados.
+        if motor is not None and hasattr(motor, "ejecutar_codigo_generado_banco"):
+            paquetes = [
+                p.strip()
+                for p in str(entrada.get("paquete") or "").replace("+", ",").split(",")
+                if p.strip()
+            ]
+
+            class _MotorGenerado:
+                def ejecutar_codigo_banco(self, tabla_, codigo, semilla):
+                    return motor.ejecutar_codigo_generado_banco(tabla_, codigo, semilla, paquetes)
+
+            motor = _MotorGenerado()
+        try:
+            resultado = ejecutar_fase2(
+                tabla, pieza.tipo, pieza.parametros, motor, semilla_de(pieza)
+            )
+        except ValueError as error:
+            raise ErrorPiezaBanco(str(error)) from None
+        if resultado["estado"] != "al_dia":
+            mensaje = resultado["avisos"][0] if resultado.get("avisos") else resultado["resumen"]
+            raise ErrorPiezaBanco(mensaje, datos=resultado)
+        return resultado
     if pieza.tipo == "grafico_investigacion":
         return _ejecutar_grafico_investigacion(pieza, entradas)
     if pieza.tipo == "grafico":
@@ -3888,6 +3979,11 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         Guion R comentado en llano.
     """
     parametros = pieza.parametros
+    if pieza.tipo in TIPOS_FASE2:
+        try:
+            return codigo_r_fase2(pieza.tipo, parametros, semilla_de(pieza))
+        except ValueError:
+            return codigo_r_fase2(pieza.tipo, {}, semilla_de(pieza))
     editable = pieza.tipo in TIPOS_CODIGO_R_EDITABLE
     propio = pieza.tipo == "mi_codigo_r"
     cabecera = (

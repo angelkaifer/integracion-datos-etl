@@ -10,6 +10,7 @@ import ast
 import bisect
 import calendar
 import copy
+import hashlib
 import json
 import math
 import re
@@ -14305,6 +14306,14 @@ def _mi_codigo_python(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
             "Escribe tu código Python en el paso: entra «datos» y debe "
             "salir «resultado» con tu tabla transformada."
         )
+    if parametros.get("codigo_importado_sin_aprobar"):
+        huella = hashlib.sha256(codigo.encode("utf-8")).hexdigest()
+        if huella not in (parametros.get("huellas_codigo_aprobadas") or []):
+            raise ValueError(
+                "Código Python importado en cuarentena: revísalo y aprueba su "
+                f"huella SHA-256 ({huella[:12]}…) para poder ejecutarlo. Si el "
+                "código cambia, la huella cambia y vuelve a cuarentena."
+            )
     salida = ejecutar_codigo_python(tabla, codigo)
     resultado = particionar(salida["tabla"])
     entraron = len(tabla.filas)

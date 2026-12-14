@@ -396,7 +396,12 @@ def _codigo_r_sin_textos(codigo: str) -> str:
     return "".join(salida)
 
 
-def validar_codigo_r_editado(codigo: str) -> None:
+PAQUETES_R_GENERADO_PERMITIDOS = frozenset(
+    {"stats", "graphics", "survival", "cluster", "rpart", "boot", "MASS", "nnet"}
+)
+
+
+def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
     """Control estricto previo del código R tocado, en llano.
 
     Args:
@@ -427,12 +432,17 @@ def validar_codigo_r_editado(codigo: str) -> None:
             "ejecutado: la pieza solo recibe «datos» y devuelve "
             "«resultado», sin tocar nada fuera."
         )
-    sin_permitidos = limpio.replace("stats::", "").replace("graphics::", "")
+    permitidos = {"stats", "graphics", *paquetes_permitidos}
+    sin_permitidos = limpio
+    for paquete in permitidos:
+        sin_permitidos = sin_permitidos.replace(f"{paquete}::", "")
     if "::" in sin_permitidos:
         raise ValueError(
             "Tu código R usa «::» para llegar a un paquete y no se ha "
-            "ejecutado: solo se permite stats:: y graphics:: de R base, "
-            "sin paquetes nuevos ni funciones de sistema escondidas."
+            "ejecutado: solo se permite stats:: y graphics:: de R base "
+            "(y, en código generado por la app, los paquetes declarados "
+            "del catálogo cerrado), sin paquetes nuevos ni funciones de "
+            "sistema escondidas."
         )
     identificadores = set(re.findall(r"[A-Za-z.][A-Za-z0-9._]*", limpio))
     prohibidas = sorted(identificadores & _FUNCIONES_R_PROHIBIDAS)
@@ -1954,7 +1964,22 @@ class MotorRscript:
             "La serie temporal",
         )
 
-    def ejecutar_codigo_banco(self, tabla: Tabla, codigo: str, semilla: int) -> dict:
+    def ejecutar_codigo_generado_banco(
+        self, tabla: Tabla, codigo: str, semilla: int, paquetes_permitidos=()
+    ) -> dict:
+        """Ejecuta código generado por la app con paquetes declarados.
+
+        Solo namespaces del catálogo cerrado/recomendados que viajan
+        con R; el resto de la frontera (sin archivos/red/sistema) es
+        la misma que para código tocado. Código de la persona nunca
+        entra por aquí.
+        """
+        permitidos = tuple(p for p in paquetes_permitidos if p in PAQUETES_R_GENERADO_PERMITIDOS)
+        return self.ejecutar_codigo_banco(tabla, codigo, semilla, paquetes_permitidos=permitidos)
+
+    def ejecutar_codigo_banco(
+        self, tabla: Tabla, codigo: str, semilla: int, paquetes_permitidos=()
+    ) -> dict:
         """Ejecuta el código R tocado de una pieza del banco.
 
         Frontera (ver el bloque de ``validar_codigo_r_editado``):
@@ -1976,7 +2001,7 @@ class MotorRscript:
             ValueError: en llano si el código usa lo prohibido, falta
                 R o el código falla; aislado a esta pieza.
         """
-        validar_codigo_r_editado(codigo)
+        validar_codigo_r_editado(codigo, paquetes_permitidos)
         if len(tabla.filas) > MAX_FILAS_ANALISIS_R:
             raise ValueError(
                 f"El código R de esta pieza admite hasta {MAX_FILAS_ANALISIS_R:,} "
@@ -2566,9 +2591,7 @@ class MotorRscript:
         de un firmante aceptado, se acepta y se dice. Sin huella
         coincidente o con otro firmante, nunca.
         """
-        firmante_aceptado = any(
-            aceptado in firmante for aceptado in FIRMANTES_R_ACEPTADOS
-        )
+        firmante_aceptado = any(aceptado in firmante for aceptado in FIRMANTES_R_ACEPTADOS)
         if estado_firma == "Valid" and firmante_aceptado:
             return True, f"firma válida de «{firmante}»"
         if estado_firma == "UnknownError" and firmante_aceptado and huella_coincide:

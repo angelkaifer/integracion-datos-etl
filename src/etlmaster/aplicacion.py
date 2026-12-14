@@ -127,6 +127,7 @@ from etlmaster.panel_datos import (
     preparar_resultado,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
+from etlmaster.banco_fase2 import codigo_r_fase2
 from etlmaster.catalogo_fase2 import (
     PAQUETES_R_CERRADO,
     PREGUNTAS_GUIADAS,
@@ -1073,6 +1074,17 @@ def _crear_banco_plantilla(
         puerto_destino="tabla",
     )
     servicio.repo.guardar_banco(proyecto_id, [elegir, pieza], [cable])
+
+
+def _marcar_cuarentena(parametros: dict, codigo: str) -> dict:
+    """Marca código importado sin aprobar, por huella exacta SHA-256."""
+    if not codigo or not codigo.strip():
+        return parametros
+    salida = dict(parametros)
+    salida["codigo_importado_sin_aprobar"] = True
+    salida["huella_codigo_importado"] = huella_codigo(codigo)
+    salida["huellas_codigo_aprobadas"] = []
+    return salida
 
 
 class Servicio:
@@ -4765,6 +4777,11 @@ class Servicio:
                     )
                 nodo.padre_id = padre.id
         nodos, avisos_migracion = self._migrar_nodos(nodos)
+        for nodo in nodos:
+            if nodo.accion == "mi_codigo_python":
+                codigo_imp = (nodo.parametros or {}).get("codigo")
+                if isinstance(codigo_imp, str) and codigo_imp.strip():
+                    nodo.parametros = _marcar_cuarentena(dict(nodo.parametros), codigo_imp)
 
         conexiones: list[Conexion] = []
         for cruda in self._lista_de_archivo(datos, "conexiones", "las conexiones"):
@@ -5044,6 +5061,9 @@ class Servicio:
                         f"Ese archivo trae una pieza del banco que no encaja: "
                         f"{error} No se ha importado nada."
                     ) from None
+                codigo_imp = pieza.parametros.get("codigo_r_editado")
+                if isinstance(codigo_imp, str) and codigo_imp.strip():
+                    pieza.parametros = _marcar_cuarentena(pieza.parametros, codigo_imp)
                 banco_piezas.append(pieza)
             for cruda in self._lista_de_archivo(banco_crudo, "cables", "los cables del banco"):
                 if not isinstance(cruda, dict):
@@ -6740,6 +6760,11 @@ class Servicio:
         self._proyecto_o_error(proyecto_id)
         nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
         nodos, avisos_migracion = self._migrar_nodos(nodos)
+        for nodo in nodos:
+            if nodo.accion == "mi_codigo_python":
+                codigo_imp = (nodo.parametros or {}).get("codigo")
+                if isinstance(codigo_imp, str) and codigo_imp.strip():
+                    nodo.parametros = _marcar_cuarentena(dict(nodo.parametros), codigo_imp)
         fuentes = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
         return {
             "ejecucion": self.estado_ejecucion(proyecto_id),
@@ -10127,17 +10152,23 @@ class Servicio:
             falta R», motivo de una frase y ``espera_r`` verdadero.
         """
         resultado = estado.get("resultado") or {}
-        espera_r = bool(
-            estado["codigo"] == "error"
-            and (resultado.get("espera_r") or resultado.get("sin_contraste_r"))
-        )
+        espera_r = bool(estado["codigo"] == "error" and resultado.get("espera_r"))
+        estado_resultado = str(resultado.get("estado") or "")
+        etiqueta = cls._ETIQUETAS_ESTADO_BANCO[estado["codigo"]]
+        if espera_r:
+            etiqueta = "En espera: falta R"
+        elif estado_resultado == "no_disponible_hasta_fijar":
+            etiqueta = "No disponible hasta fijar el paquete"
+        elif estado_resultado == "comodin_declarado":
+            etiqueta = "Comodín declarado: Mi código R"
+        elif "cuarentena" in str(estado["motivo"]).lower():
+            etiqueta = "Código importado en cuarentena"
         return {
             "codigo": estado["codigo"],
-            "etiqueta": (
-                "En espera: falta R" if espera_r else cls._ETIQUETAS_ESTADO_BANCO[estado["codigo"]]
-            ),
+            "etiqueta": etiqueta,
             "motivo": cls._FRASE_ESPERA_R if espera_r else estado["motivo"],
             "espera_r": espera_r,
+            "estado_resultado": estado_resultado,
         }
 
     def _contexto_elegir_banco(
@@ -10464,6 +10495,16 @@ class Servicio:
             "vivo": banco_mod.es_vivo(pieza),
             "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
             "codigo_propio": pieza.tipo == "mi_codigo_r",
+            "cuarentena": estado_cuarentena(
+                banco_mod.codigo_r_editado_de(pieza),
+                pieza.parametros.get("huellas_codigo_aprobadas") or [],
+            )
+            if pieza.parametros.get("codigo_importado_sin_aprobar")
+            else None,
+            "campos": catalogo.get("campos", []),
+            "paquete": catalogo.get("paquete", ""),
+            "estado_cobertura": catalogo.get("estado_cobertura", ""),
+            "avisos_interpretacion": catalogo.get("avisos_interpretacion", []),
             "avanzado": bool(catalogo.get("avanzado")),
             "codigo_r_editable": bool(catalogo.get("codigo_r_editable")),
             "familia": catalogo.get("familia", ""),
@@ -10586,6 +10627,20 @@ class Servicio:
                 raise ValueError(
                     "Una pieza trae parámetros que no encajan. No se ha guardado nada."
                 )
+            parametros = dict(parametros)
+            codigo = parametros.get("codigo_r_editado")
+            if isinstance(codigo, str) and codigo:
+                huella = huella_codigo(codigo)
+                aprobar = parametros.pop("aprobar_codigo_huella", None)
+                if aprobar == huella:
+                    aprobadas = list(parametros.get("huellas_codigo_aprobadas") or [])
+                    if huella not in aprobadas:
+                        aprobadas.append(huella)
+                    parametros["huellas_codigo_aprobadas"] = aprobadas
+                    parametros["codigo_importado_sin_aprobar"] = False
+                elif parametros.get("codigo_importado_sin_aprobar"):
+                    # Si cambia el código importado, nueva huella en cuarentena.
+                    parametros["huella_codigo_importado"] = huella
             try:
                 piezas_dominio.append(
                     PiezaBanco(
@@ -10640,6 +10695,127 @@ class Servicio:
             self.repo.registrar_actividad(proyecto_id, aviso, self._ahora())
         banco = self.obtener_banco(proyecto_id)
         banco["avisos"] = avisos
+        return banco
+
+    @_con_cerrojo
+    def crear_pieza_desde_pregunta(
+        self, proyecto_id: str, pregunta_id: str, salida_id: str = ""
+    ) -> dict:
+        """Crea piezas reales desde una pregunta guiada (forma híbrida).
+
+        La pregunta en llano construye la pieza de verdad en el grafo;
+        lista y lienzo enseñan el mismo grafo. Preguntas de plantilla
+        devuelven la plantilla base sin crear pieza falsa. Comodines
+        abren «Mi código R» con ejemplo comentado declarado.
+        """
+        self._proyecto_o_error(proyecto_id)
+        pregunta = next((q for q in PREGUNTAS_GUIADAS if q["id"] == pregunta_id), None)
+        if pregunta is None:
+            raise ValueError("Esa pregunta guiada no existe. Elige una de la lista.")
+        if pregunta["destino_tipo"] == "plantilla":
+            banco = self.obtener_banco(proyecto_id)
+            banco["pregunta"] = dict(pregunta)
+            banco["plantilla_base_id"] = pregunta["plantilla_base_id"]
+            return banco
+        mapa = {
+            1: "descriptivos",
+            2: "frecuencias",
+            3: "agrupar_resumir",
+            4: "agrupar_resumir",
+            6: "descriptivos",
+            7: "grafico_investigacion",
+            8: "comparar_grupos",
+            9: "variante_anova",
+            10: "variante_pareadas",
+            11: "variante_una_muestra",
+            12: "variante_tost",
+            13: "variante_ancova",
+            14: "variante_manova",
+            15: "mixtos",
+            16: "correlacion",
+            17: "regresion",
+            18: "variante_logistica",
+            19: "variante_poisson",
+            20: "mediacion",
+            21: "clustering",
+            22: "arbol_decision",
+            23: "pca",
+            24: "mide_bien",
+            25: "contingencia",
+            26: "variante_binomial",
+            27: "variante_ab",
+            28: "variante_mcnemar",
+            29: "variante_intervalo_proporcion",
+            30: "serie_temporal",
+            31: "variante_arima",
+            32: "supervivencia",
+            34: "control_proceso",
+            35: "benford",
+            36: "muestra_auditoria",
+            37: "variante_potencia",
+            38: "meta_analisis",
+            39: "mi_codigo_r",
+            40: "grafico",
+            41: "texto_huecos",
+            42: "agrupar_resumir",
+            43: "mi_codigo_r",
+            44: "red_relaciones",
+        }
+        tipo = mapa[pregunta["numero"]]
+        parametros: dict = {}
+        if pregunta["numero"] == 4:
+            parametros = {"medida": "porcentaje"}
+        elif pregunta["numero"] == 7:
+            parametros = {"tipo_investigacion": "histograma"}
+        elif pregunta["numero"] == 39:
+            parametros = {"codigo_r_editado": codigo_r_fase2("comodin_bayes", {})}
+        elif pregunta["numero"] == 43:
+            parametros = {"codigo_r_editado": codigo_r_fase2("comodin_mapa", {})}
+        piezas, cables = self.repo.cargar_banco(proyecto_id)
+        desplazamiento = max((pieza.x for pieza in piezas), default=0.0) + 280.0
+        salidas = self.repo.listar_salidas(proyecto_id)
+        salida = next((x for x in salidas if x.id == salida_id), salidas[0] if salidas else None)
+        nuevas: list[PiezaBanco] = []
+        nuevos_cables: list[CableBanco] = []
+        origen_id = ""
+        if salida is not None and tipo != "texto_huecos":
+            elegir = PiezaBanco(
+                id=_nuevo_id(),
+                proyecto_id=proyecto_id,
+                tipo="elegir_tabla",
+                nombre=salida.nombre,
+                parametros={"salida_id": salida.id},
+                x=desplazamiento,
+                y=40.0,
+            )
+            nuevas.append(elegir)
+            origen_id = elegir.id
+        pieza = PiezaBanco(
+            id=_nuevo_id(),
+            proyecto_id=proyecto_id,
+            tipo=tipo,
+            nombre=pregunta["pregunta"][:200],
+            parametros=parametros,
+            x=desplazamiento + (300.0 if origen_id else 0.0),
+            y=40.0,
+        )
+        nuevas.append(pieza)
+        if origen_id:
+            nuevos_cables.append(
+                CableBanco(
+                    id=_nuevo_id(),
+                    proyecto_id=proyecto_id,
+                    origen_id=origen_id,
+                    destino_id=pieza.id,
+                    puerto_origen="tabla",
+                    puerto_destino="tabla",
+                )
+            )
+        banco_mod.validar_grafo(piezas + nuevas, cables + nuevos_cables)
+        self.repo.guardar_banco(proyecto_id, piezas + nuevas, cables + nuevos_cables)
+        banco = self.obtener_banco(proyecto_id)
+        banco["pregunta"] = dict(pregunta)
+        banco["pieza_creada_id"] = pieza.id
         return banco
 
     @_con_cerrojo
@@ -11002,6 +11178,9 @@ class Servicio:
         for dato in datos_piezas:
             nuevo_id = mapa[str(dato.get("clave") or "")]
             parametros = dict(dato.get("parametros") or {})
+            codigo_imp = parametros.get("codigo_r_editado")
+            if isinstance(codigo_imp, str) and codigo_imp.strip():
+                parametros = _marcar_cuarentena(parametros, codigo_imp)
             salida_valida = parametros.get("salida_id") in salidas_ids
             if dato.get("tipo") == "elegir_tabla" and not salida_valida:
                 parametros["salida_id"] = ""
