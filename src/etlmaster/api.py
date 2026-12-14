@@ -317,6 +317,7 @@ def _flujo_a_dict(resultado: Any) -> dict[str, Any]:
             "conexiones": _a_jsonable(resultado.get("conexiones", [])),
             "ejecucion": _a_jsonable(resultado.get("ejecucion")),
             "avisos_migracion": _a_jsonable(resultado.get("avisos_migracion", [])),
+            "sugerencia_repetir": _a_jsonable(resultado.get("sugerencia_repetir")),
         }
     nodos, conexiones = resultado
     return {"nodos": _a_jsonable(list(nodos)), "conexiones": _a_jsonable(list(conexiones))}

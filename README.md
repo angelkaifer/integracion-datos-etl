@@ -134,7 +134,16 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.71)
+## Estado (0.10.72)
+
+En Salida, bloque breve sobre el banco: qué piezas ejecutan R
+  (Comparar grupos, Tabla de contingencia, Correlación, Regresión
+  lineal, Serie temporal y Mi código R) y qué sigue funcionando sin
+  R. En Trabajo, si una fuente trae columna sede, grupo o centro, el
+  lienzo propone «Repetir pasos por cada…» con sus valores reales,
+  sin crear nada hasta pulsar; la salida juntada lleva la procedencia
+  por grupo y cuentas reconciliadas. Capturas 380-382.
+
 
 Simulación de utilidad real: 9 de 24 perfiles no encontraron
   plantilla. Nuevas para transporte (coste por camión y ruta),

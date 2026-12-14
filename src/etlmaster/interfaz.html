@@ -1498,6 +1498,12 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   border-radius:999px;border:1px solid var(--borde-control);
   background:var(--superficie);color:var(--tinta);font-weight:700}
 .grupo-letra button:disabled{opacity:.45;cursor:not-allowed}
+.descubrimiento-r{border:1px solid var(--linea);border-radius:.6rem;
+  padding:.6rem .9rem;margin:.6rem 0;background:var(--fila-alt)}
+.descubrimiento-r p{margin:.25rem 0}
+.aviso-repetir-sede{margin:.6rem 0 0;padding:.65rem .9rem;
+  border:1px solid var(--linea);border-radius:.6rem;background:var(--fila-alt)}
+.aviso-repetir-sede p{margin:.15rem 0}
 .cuentas-lienzo{margin:.6rem 0 0;padding:.65rem .9rem;border:1px solid var(--linea);
   border-radius:var(--radio-control);background:var(--superficie)}
 .cuentas-lienzo p{margin:.15rem 0}
@@ -2105,6 +2111,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </div>
     </div>
+    <div class="aviso-repetir-sede" id="aviso-repetir-sede" role="status" hidden></div>
     <div class="cuentas-lienzo" id="cuentas-lienzo" role="status" hidden></div>
     <section class="lista-pasos-trabajo" id="lista-pasos-trabajo" hidden
       aria-labelledby="titulo-lista-pasos">
@@ -2150,6 +2157,23 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div class="titulo-con-ayuda"><h2>Construye tu resultado paso a paso</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Banco de construcción de resultados" data-ayuda-texto="Nada mágico: añades piezas pequeñas en llano, las conectas con cables y miras los datos que pasan entre paso y paso en el panel «Datos que pasan aquí», debajo del lienzo y recogido hasta que eliges una pieza o un cable. Tú mandas. Todo el bloque es el lienzo, como en Trabajo: arriba están el buscador de piezas y los grupos por familia (se despliegan por encima sin mover el lienzo y se recogen con «Recoger», independientes del panel de abajo), «Ejecutar todo» (recalcula todas las piezas del banco con los datos de ahora; si no lo pulsas, lo que ves puede ser del cálculo anterior y nada se rompe), guardar tu conjunto de pasos, el zoom, «Volver al centro» (encuadra todas las piezas), el modo enfoque, la lista de pasos alternativa y la letra A−/A+. Pulsa una pieza de un grupo o búscala y pulsa para añadirla, o arrástrala al lienzo: la pieza nueva nace a la vista, debajo de la elegida si la hay, y la vista se encuadra en ella. Para conectar, arrastra el círculo → de una pieza hasta otra, o púlsalo y luego pulsa la pieza destino. Arrastrando en el vacío mueves la vista y, si llevas una pieza al borde, la vista se desplaza sola para seguir llevándola. Primer clic en una pieza: la selecciona y sus datos se ven en el panel de abajo; segundo clic sobre la ya seleccionada: abre su edición, como en los nodos de Trabajo. Las piezas baratas se recalculan en vivo al cambiar su configuración; «Comparar grupos», «Tabla de contingencia», «Correlación», «Regresión lineal», «Serie temporal» y cualquier pieza con código tocado se ejecutan cuando tú pulsas, con sus supuestos comprobados y frenos en llano. R es el lenguaje del banco: cada pieza enseña su código R y, donde aplica, puedes tocarlo (queda marcado como código tocado, con deshacer y volver al código generado). Y si sabes R, la pieza avanzada «Mi código R» es un paso tuyo desde cero: el código se escribe en su ventana de edición al crearla o editarla, como «Mi código Python», sin tener que conectarla primero; entra una tabla en «datos» y sale «resultado», sin archivos, red ni sistema, con semilla visible, deshacer y vuelta a la plantilla; solo se ejecuta al pulsar ejecutar y sin R queda en espera en ámbar («En espera: falta R»). Clic derecho (o Mayús+F10) en una pieza abre su menú, como en Trabajo: editar, ver datos, ayuda, ejecutar hasta aquí, enviar a dashboard si es apta y eliminar. Guarda el trozo como tu conjunto de pasos (componente) con nombre («mi análisis mensual») para reutilizarlo. Cuando un resultado está listo, «Enviar a dashboard» lo lleva a Informes como tarjeta vinculada a su pieza: solo llega lo que tú envías, una tarjeta por pieza, y reenviar la actualiza. Sin R, descriptivos, frecuencias y gráficos de investigación calculan igual; lo que contrasta (comparar, contingencia, correlación, regresión y el intervalo de la serie) queda en espera en ámbar («En espera: falta R») con «Instalación automática de R» o «Seguir sin esta pieza», se puede enviar sin contraste y sin valor p ni intervalo inventado, su tabla ya calculada alimenta la pieza siguiente (por ejemplo el gráfico de residuos) y el resto funciona perfecto. La previsión de la serie es sencilla y declarada: supone que el patrón sigue y no promete acierto." aria-label="Ayuda: Banco de construcción de resultados">ⓘ</button></div>
       <p class="suave">Nada mágico: añades piezas, las conectas y miras los
         datos que pasan entre paso y paso. Tú mandas.</p>
+      <div class="descubrimiento-r" id="descubrimiento-r">
+        <p><strong>¿Quieres comparar o buscar relaciones?</strong> Aquí
+          debajo, en el banco, construyes el resultado pieza a pieza.
+          Estas piezas ejecutan <strong>R</strong> (el programa
+          estadístico gratuito) cuando tú pulsas ejecutar:
+          <span class="chip">Comparar grupos</span>
+          <span class="chip">Tabla de contingencia</span>
+          <span class="chip">Correlación</span>
+          <span class="chip">Regresión lineal</span>
+          <span class="chip">Serie temporal</span>
+          <span class="chip">Mi código R</span></p>
+        <p class="suave">Sin R sigue funcionando todo lo demás:
+          descriptivos, frecuencias, gráficos y el resto del banco
+          calculan igual. Solo esas piezas quedan en espera en ámbar
+          («En espera: falta R»), sin inventar ningún resultado, y
+          puedes seguir sin ellas o instalar R cuando quieras.</p>
+      </div>
       <div class="banco-barra" role="group" aria-label="Opciones del banco">
         <div class="buscador-pasos">
           <label class="solo-lectores" for="banco-buscador-piezas">Buscar una pieza</label>
@@ -6945,6 +6969,8 @@ async function guardarFlujo(textoExito, registrar, mensajeId) {
       "PUT", { nodos: estado.flujo.nodos, conexiones: estado.flujo.conexiones });
     if (respuesta && respuesta.avisos_migracion)
       pintarAvisosMigracion(respuesta.avisos_migracion);
+    if (respuesta && "sugerencia_repetir" in respuesta)
+      estado.flujo.sugerencia_repetir = respuesta.sugerencia_repetir;
     if (respuesta && respuesta.ejecucion) aplicarEjecucion(respuesta.ejecucion, false);
     if (respuesta && Array.isArray(respuesta.nodos)) {
       const frescos = new Map(respuesta.nodos.map((n) => [n.id, n]));
@@ -7638,7 +7664,74 @@ function detalleNodo(nodo) {
   return accion ? escapar(accion.nombre)
     : escapar(nodo.accion_nombre || nodo.nombre || nodo.accion || "");
 }
+/* Descubrimiento «Repetir pasos por cada…» por sede/grupo (0.10.72):
+   si una fuente trae columna sede/grupo/centro y no hay caja, se
+   propone aquí, en el lienzo, sin crear nada hasta pulsar. La salida
+   juntada lleva la columna como procedencia de cada fila y las
+   cuentas reconciliadas de la caja se ven bajo el lienzo. */
+let avisoRepetirDescartado = "";
+async function crearCajaRepetirSugerida(columna) {
+  const posicion = posicionLibre();
+  const nodoCaja = {
+    id: nuevoId(), tipo: "repetir", accion: "repetir_por_cada",
+    fuente_id: null, nombre: "Repetir por cada " + columna,
+    parametros: { columna: columna,
+      entradas: [{ modo: "repartida", columna: columna }],
+      recogida: false, ancho: 640, alto: 380 },
+    x: posicion.x, y: posicion.y, padre_id: null,
+  };
+  estado.flujo.nodos.push(nodoCaja);
+  estado.flujo.sugerencia_repetir = null;
+  pintarLienzo();
+  mostrarNodoNuevo(nodoCaja);
+  const elementoCaja = document.querySelector(
+    '[data-nodo="' + CSS.escape(String(nodoCaja.id)) + '"]');
+  if (elementoCaja) elementoCaja.focus();
+  await guardarFlujo("Caja «Repetir por cada " + columna + "» creada. " +
+    "Conéctale la tabla, ábrela con «Abrir caja», pon dentro los pasos " +
+    "que se repiten igual por cada " + columna + " y conecta la caja " +
+    "a tu salida: el resultado se junta con «" + columna + "» en " +
+    "cada fila, para saber de dónde viene.");
+}
+function pintarAvisoRepetir() {
+  const zona = $("aviso-repetir-sede");
+  if (!zona) return;
+  const sugerencia = estado.flujo && estado.flujo.sugerencia_repetir;
+  if (!sugerencia || avisoRepetirDescartado ===
+      (estado.proyectoId + ":" + sugerencia.columna)) {
+    zona.hidden = true; zona.innerHTML = ""; return;
+  }
+  const valores = sugerencia.valores
+    ? " Hay " + sugerencia.valores + " valores" +
+      (sugerencia.ejemplos && sugerencia.ejemplos.length
+        ? " (" + sugerencia.ejemplos.join(", ") +
+          (sugerencia.valores > sugerencia.ejemplos.length ? "…" : "") + ")"
+        : "") + "."
+    : "";
+  zona.innerHTML = "<p><strong>¿Lo mismo por cada " +
+    escapar(sugerencia.columna) + "?</strong> Tu fuente «" +
+    escapar(sugerencia.fuente) + "» trae la columna «" +
+    escapar(sugerencia.columna) + "»." + escapar(valores) +
+    " Con «Repetir pasos por cada…» montas los pasos una sola vez " +
+    "dentro de una caja y se hacen igual por cada " +
+    escapar(sugerencia.columna) + "; la salida se junta en una sola " +
+    "tabla con «" + escapar(sugerencia.columna) + "» en cada fila " +
+    "(su procedencia) y sus cuentas reconciliadas.</p>" +
+    '<div class="fila-botones"><button type="button" class="boton" ' +
+    'id="boton-crear-caja-repetir">Crear la caja «Repetir por cada ' +
+    escapar(sugerencia.columna) + '»</button>' +
+    '<button type="button" class="boton secundario" ' +
+    'id="boton-descartar-repetir">Ahora no</button></div>';
+  zona.hidden = false;
+  $("boton-crear-caja-repetir").addEventListener("click", () =>
+    crearCajaRepetirSugerida(sugerencia.columna));
+  $("boton-descartar-repetir").addEventListener("click", () => {
+    avisoRepetirDescartado = estado.proyectoId + ":" + sugerencia.columna;
+    pintarAvisoRepetir();
+  });
+}
 function pintarLienzo() {
+  pintarAvisoRepetir();
   const lienzo = $("lienzo");
   lienzo.querySelectorAll(".nodo").forEach((el) => el.remove());
   const cajaAbierta = cajaAbiertaNodo();

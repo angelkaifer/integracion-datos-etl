@@ -6120,6 +6120,7 @@ class Servicio:
         fuentes = {f.id: f for f in self.repo.listar_fuentes(proyecto_id)}
         return {
             "ejecucion": self.estado_ejecucion(proyecto_id),
+            "sugerencia_repetir": self._sugerencia_repetir(nodos, list(fuentes.values())),
             "avisos_migracion": avisos_migracion,
             "nodos": [
                 {
@@ -6153,6 +6154,60 @@ class Servicio:
                 for conexion in conexiones
             ],
         }
+
+    def _sugerencia_repetir(self, nodos: list, fuentes: list) -> dict | None:
+        """Propuesta descubrible de «Repetir pasos por cada…» por sede/grupo.
+
+        Si una fuente trae columna sede, grupo, centro, delegación o
+        sucursal y todavía no hay caja que repita por ella, se propone
+        en el lienzo (sin crear nada): los pasos de dentro se harían
+        igual por cada valor y la salida juntada llevaría la columna
+        como procedencia de cada fila. Con carga, se cuentan los
+        valores distintos reales; sin carga, no se inventa ninguno.
+
+        Returns:
+            Dict {columna, fuente, valores, ejemplos} o ``None``.
+        """
+        candidatas = {"sede", "grupo", "centro", "delegacion", "sucursal"}
+        ya_repite = {
+            str(nodo.parametros.get("columna") or "").strip().lower()
+            for nodo in nodos
+            if nodo.tipo == "repetir"
+        }
+        for fuente in fuentes:
+            for columna in fuente.columnas:
+                clave = (
+                    columna.nombre.strip()
+                    .lower()
+                    .replace("ó", "o")
+                    .replace("á", "a")
+                    .replace("é", "e")
+                    .replace("í", "i")
+                    .replace("ú", "u")
+                )
+                if clave not in candidatas or clave in ya_repite:
+                    continue
+                valores = None
+                ejemplos: list[str] = []
+                ultima = self.repo.ultima_carga(fuente.id)
+                if ultima is not None:
+                    vistos: dict[str, str] = {}
+                    for fila in self.repo.filas_de_carga(ultima.id):
+                        valor = fila.get(columna.nombre)
+                        if valor is None or str(valor).strip() == "":
+                            continue
+                        vistos.setdefault(str(valor).strip().lower(), str(valor).strip())
+                    valores = len(vistos)
+                    ejemplos = list(vistos.values())[:4]
+                    if valores < 2:
+                        continue
+                return {
+                    "columna": columna.nombre,
+                    "fuente": fuente.nombre,
+                    "valores": valores,
+                    "ejemplos": ejemplos,
+                }
+        return None
 
     @_con_cerrojo
     def guardar_flujo(self, proyecto_id: str, nodos: list, conexiones: list) -> dict:

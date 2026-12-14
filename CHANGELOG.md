@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.72] - 2026-12-14
+
+### Añadido
+
+- **Descubrimiento de R en Salida y de repetir por sede/grupo (simulaciones)**:
+En Salida, bloque breve sobre el banco: qué piezas ejecutan R
+  (Comparar grupos, Tabla de contingencia, Correlación, Regresión
+  lineal, Serie temporal y Mi código R) y qué sigue funcionando sin
+  R. En Trabajo, si una fuente trae columna sede, grupo o centro, el
+  lienzo propone «Repetir pasos por cada…» con sus valores reales,
+  sin crear nada hasta pulsar; la salida juntada lleva la procedencia
+  por grupo y cuentas reconciliadas. Capturas 380-382.
+
 ## [0.10.71] - 2026-12-14
 
 ### Añadido
