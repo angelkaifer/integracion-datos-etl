@@ -1,8 +1,11 @@
 """Presentación del producto lista para publicar (sin publicar).
 
-README profesional con qué resuelve, para quién, flujo 1-6, capturas
-reales y límites honestos; guías por tipo de usuario y presentación
-visual autocontenida en docs/.
+README profesional con qué resuelve, para quién (por tipo de usuario,
+sin nombres propios), flujo 1-6 y capturas reales; guías por tipo de
+usuario y presentación visual autocontenida en docs/. Por orden de
+Angel (2026-12-14), el README no lleva por el momento las secciones
+«Cómo probarlo» ni «Límites honestos»; los límites siguen declarados
+en la presentación de docs/ y en el registro de trabajo.
 """
 
 from pathlib import Path
@@ -12,25 +15,34 @@ README = (RAIZ / "README.md").read_text(encoding="utf-8")
 
 
 def test_readme_presenta_el_producto():
-    """Qué resuelve, para quién, flujo 1-6 e instalación."""
+    """Qué resuelve, para quién y flujo 1-6."""
     for texto in (
         "## Qué resuelve",
         "## Para quién",
         "## El flujo, en 6 etapas",
         "1. **Proyectos.**",
         "6. **Programar.**",
-        "## Cómo probarlo",
+        "Deja el cierre hecho sin acordarte de él",
         "24 plantillas",
         "sin que tus datos salgan de tu equipo",
     ):
         assert texto in README, texto
 
 
-def test_readme_limites_honestos():
-    """BD 7/10 y R/Windows pendientes, declarados sin maquillar."""
-    assert "7 de 10 probadas contra servidor real" in README
-    assert "pendiente de probar" in README
-    assert "Sin R" in README
+def test_readme_sin_secciones_retiradas_ni_nombres():
+    """Sin «Cómo probarlo»/«Límites honestos» ni nombres propios.
+
+    Orden de Angel (2026-12-14): esas dos secciones salen del README
+    por el momento y «Para quién» va por tipo de usuario. La
+    declaración BD 7/10 sigue en la presentación de docs/.
+    """
+    assert "## Cómo probarlo" not in README
+    assert "## Límites honestos" not in README
+    for nombre in ("Carmen", "Javier", "Sofía"):
+        assert nombre not in README, nombre
+    assert "tu sector" not in README.lower()
+    presentacion = (RAIZ / "docs/presentacion.html").read_text(encoding="utf-8")
+    assert "7 de 10" in presentacion
 
 
 def test_readme_capturas_reales_existen():

@@ -46,9 +46,9 @@ sin cuentas y sin registro.
   e impagos o resumen ventas y stock sin un programa de gestión.
 - **Analistas** que consolidan exportaciones de varias sedes y
   necesitan resultados defendibles, con cada paso inspeccionable.
-- **Sectores concretos**, con 24 plantillas por tipo de negocio que
-  se encuentran con las palabras de cada perfil —«camiones y
-  gasoil», «vecinos que no pagan», «nóminas y turnos»—: autónomo y
+- **Negocios que hablan su propio idioma** —«camiones y gasoil»,
+  «vecinos que no pagan», «nóminas y turnos»—, con 24 plantillas por
+  tipo de negocio que se encuentran con esas mismas palabras: autónomo y
   gestoría, comercio, agencia, hostelería, construcción, academia y
   clínica, distribución, inmobiliaria, fábrica, seguros, energía,
   cooperativa, municipal, RRHH, transporte, alojamiento, servicios
@@ -58,9 +58,8 @@ sin cuentas y sin registro.
   informe preparado.
 
 Guías paso a paso por tipo de usuario en
-[`docs/guias/`](docs/guias/): Carmen (administrativa contable),
-Javier (autónomo), Sofía (analista de macroempresa) y los sectores
-de las plantillas nuevas.
+[`docs/guias/`](docs/guias/): administrativa contable, autónomo,
+analista de macroempresa y los sectores de las plantillas nuevas.
 
 ## El flujo, en 6 etapas
 
@@ -94,71 +93,12 @@ de las plantillas nuevas.
    banco o los informes que añades, cada tarjeta con su procedencia
    y su fecha. Al exportar (PDF, archivo o base de datos) se congela
    con título y fecha.
-6. **Programar.** Que un proyecto se ejecute solo a su hora, en hora
-   del sistema de tu equipo, con su historial de ejecuciones.
+6. **Programar.** Deja el cierre hecho sin acordarte de él: el
+   proyecto se ejecuta solo a la hora que digas (hora de tu equipo),
+   el resultado queda listo para cuando llegues y cada ejecución
+   queda en su historial, con sus avisos si algo cambió ese mes.
 
 ![Histórico mes a mes en la tarjeta de salida](docs/capturas/384-salida-historico-meses-oscuro.png)
-
-## Cómo probarlo
-
-Elige **una** de las dos vías. No arranques las dos a la vez: ambas
-usan el puerto **8103** y la segunda fallará porque el puerto ya
-estará ocupado.
-
-### Con Docker (recomendado si ya lo tienes)
-
-```bash
-docker compose up --build
-```
-
-Y abre <http://127.0.0.1:8103/>. Los datos se guardan en el volumen
-de Docker `datos`, así que sobreviven a parar y volver a arrancar el
-contenedor. Para detenerlo, `Ctrl+C` y luego `docker compose down`
-(sin `-v`, que borraría el volumen con tus datos).
-
-### Sin Docker, en tu equipo
-
-- **Windows:** doble clic en `iniciar.bat`. Detecta tu Python, crea
-  el entorno virtual `.venv` si falta, instala el paquete, abre el
-  navegador y arranca el servidor. Necesitas Python 3.12 o posterior
-  instalado desde [python.org](https://www.python.org/downloads/);
-  el propio script te explica qué hacer si solo tienes el alias de
-  la Microsoft Store.
-- **Linux o macOS:** `./iniciar.sh`, con el mismo comportamiento.
-
-En ambos casos la app queda en <http://127.0.0.1:8103/> y se detiene
-con `Ctrl+C` en su ventana.
-
-### A mano (si ya tienes el paquete instalado)
-
-```bash
-etlmaster
-# o, equivalente:
-python -m etlmaster.cli
-```
-
-## Límites honestos
-
-- **Bases de datos: 7 de 10 probadas contra servidor real**
-  (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle y
-  Firebird). IBM Db2 está comprobado con kit pero pendiente de
-  servidor real en el equipo de Angel; Microsoft Access solo en
-  Windows con el controlador del fabricante, pendiente de probar
-  allí; SAP ASE no tiene servidor gratuito disponible.
-- **R y Windows**: la instalación guiada de R y el arranque en
-  Windows están preparados y probados en Linux; la prueba en el PC
-  Windows de Angel (R real, Access, Docker) sigue pendiente y es
-  solo suya. Sin R, el dashboard y el resto del banco funcionan
-  perfectos.
-- **Formatos sectoriales** (BC3 de construcción, EIAC de seguros,
-  SEPA bancario) probados con archivos sintéticos; falta la primera
-  carga con archivos reales.
-- La app escucha solo en tu equipo (`127.0.0.1`), con acceso
-  opcional desde la red local de casa protegido por código de
-  sesión. No es un servicio en internet ni multiusuario.
-- No hace nóminas, no presenta impuestos, no reclama pagos ni se
-  conecta a tu programa de gestión: prepara las cifras y las listas
-  para que tú las revises y decidas.
 
 ## Formatos de archivo
 
@@ -220,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.74)
+## Estado (0.10.75)
+
+Simulación anual de restaurante, distribuidora, inmobiliaria, clínica y academia: al recargar el mes siguiente se avisan también los valores que dejan de venir (la sede que cierra, el profesional que se va), en llano y sin tocar lo guardado. Presentación: el README deja por el momento las secciones «Cómo probarlo» y «Límites honestos», «Para quién» va por tipo de usuario sin nombres propios y el paso Programar se explica por su beneficio. Capturas 389-390.
 
 Simulación anual de autónomo, gestoría, analista, tienda y ecommerce: el histórico de Salida enseña ahora, junto a la diferencia frente al cierre anterior, su variación en % y el acumulado de los cierres guardados por columna. Sin base honesta (primera foto o cierre anterior a cero) no se presenta %. Capturas 387-388.
 
@@ -718,8 +660,9 @@ tu equipo, cámbiala y pásala por entorno.
 
 - [Presentación del producto](docs/presentacion.html): página visual
   autocontenida con capturas reales.
-- [Guías por tipo de usuario](docs/guias/): Carmen, Javier, Sofía y
-  los sectores de las plantillas nuevas, paso a paso en llano.
+- [Guías por tipo de usuario](docs/guias/): administrativa contable,
+  autónomo, analista de macroempresa y los sectores de las
+  plantillas nuevas, paso a paso en llano.
 - [Estado y hoja de ruta](docs/estado-y-hoja-de-ruta.md): qué hay, qué
   está probado, qué falta y qué decisiones esperan.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se

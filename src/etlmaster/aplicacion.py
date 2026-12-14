@@ -5856,17 +5856,20 @@ class Servicio:
         """Lo que trae de nuevo el archivo del mes siguiente, en llano.
 
         Compara con la carga anterior (que se conserva en el historial,
-        intacta): columnas nuevas y ausentes, valores nuevos en
-        columnas de texto con pocos valores (sede, estado, canal…; en
-        columnas con muchos valores distintos sería ruido), filas
-        antes/ahora y valores que no encajan con el tipo de su columna.
+        intacta): columnas nuevas y ausentes, valores nuevos y valores
+        que dejan de venir en columnas de texto con pocos valores
+        (sede, estado, canal…; en columnas con muchos valores distintos
+        sería ruido), filas antes/ahora y valores que no encajan con
+        el tipo de su columna. Que un grupo deje de venir (la sede que
+        cierra, el profesional que se va) se avisa igual que uno nuevo:
+        en silencio, el resumen del mes parecería una caída sin causa.
         Nada se corrige ni se descarta aquí: la llegada es en bruto y
         cada excepción dice qué hacer en Trabajo. Si no hay carga
         anterior o no hay ninguna excepción, ``None``.
 
         Returns:
             Dict con columnas_nuevas, columnas_ausentes,
-            valores_nuevos, filas_antes, filas_ahora,
+            valores_nuevos, valores_ausentes, filas_antes, filas_ahora,
             valores_no_encajan, que_hacer y resumen, o ``None``.
         """
         ultima = self.repo.ultima_carga(fuente.id)
@@ -5878,6 +5881,7 @@ class Servicio:
         columnas_ausentes = [c for c in antes if c not in columnas_nombres]
         tipos_antes = {c.nombre: c.tipo for c in fuente.columnas}
         valores_nuevos = []
+        valores_ausentes = []
         for columna in columnas_nombres:
             if columna not in antes or tipos_antes.get(columna) != "texto":
                 continue
@@ -5888,19 +5892,28 @@ class Servicio:
             }
             if not previos or len(previos) > 30:
                 continue
-            nuevos = []
-            for fila in filas:
-                valor = fila.get(columna)
-                if valor is None or not str(valor).strip():
-                    continue
-                texto = str(valor).strip()
-                if texto not in previos and texto not in nuevos:
-                    nuevos.append(texto)
+            actuales = {
+                str(fila.get(columna)).strip()
+                for fila in filas
+                if fila.get(columna) is not None and str(fila.get(columna)).strip()
+            }
+            nuevos = sorted(actuales - previos)
             if nuevos:
                 valores_nuevos.append(
                     {"columna": columna, "valores": nuevos[:5], "total": len(nuevos)}
                 )
-        if not (columnas_nuevas or columnas_ausentes or valores_nuevos or aviso_total):
+            ausentes = sorted(previos - actuales)
+            if ausentes:
+                valores_ausentes.append(
+                    {"columna": columna, "valores": ausentes[:5], "total": len(ausentes)}
+                )
+        if not (
+            columnas_nuevas
+            or columnas_ausentes
+            or valores_nuevos
+            or valores_ausentes
+            or aviso_total
+        ):
             return None
         que_hacer = []
         if columnas_nuevas:
@@ -5925,6 +5938,15 @@ class Servicio:
                 + ". Entran como un grupo más; si es el mismo con otro nombre, "
                 "unifícalo en Trabajo con «Buscar y reemplazar»."
             )
+        for grupo in valores_ausentes:
+            que_hacer.append(
+                f"Valores que dejan de venir en «{grupo['columna']}»: "
+                + ", ".join(grupo["valores"])
+                + ("…" if grupo["total"] > len(grupo["valores"]) else "")
+                + ". Este mes no traen filas; si es un cierre o una baja, "
+                "no hay nada que corregir, y lo guardado de meses "
+                "anteriores no se toca."
+            )
         if aviso_total:
             que_hacer.append(
                 f"{aviso_total} valor(es) no encajan con el tipo de su columna: "
@@ -5940,6 +5962,7 @@ class Servicio:
             "columnas_nuevas": columnas_nuevas,
             "columnas_ausentes": columnas_ausentes,
             "valores_nuevos": valores_nuevos,
+            "valores_ausentes": valores_ausentes,
             "filas_antes": len(filas_antes),
             "filas_ahora": len(filas),
             "valores_no_encajan": aviso_total,
