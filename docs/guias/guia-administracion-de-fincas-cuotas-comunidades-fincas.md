@@ -54,16 +54,16 @@ La plantilla deja preparado el informe **«Importe pendiente por comunidad»** e
 
 ## Problemas que resuelve
 
-1. **No sabes qué comunidad debe cuánto sin repasar recibo a recibo.** «Filtrar filas» se queda con lo no pagado y «Agrupar y resumir» por `comunidad` da recibos e importe pendiente desde `comunidad, propietario, concepto, cuota, vencimiento, estado`.
-2. **Quieres empezar por la comunidad que más debe.** «Ordenar» por importe pendiente pone la mayor deuda primero en «Cuotas pendientes por comunidad».
-3. **Necesitas saber qué propietarios deben dentro de una comunidad.** Filtrando por esa comunidad y agrupando por `propietario` ves la deuda persona a persona sin tocar el resto.
-4. **Hay cuotas vencidas hace meses mezcladas con las de este mes.** «Vencimientos y caducidades» sobre `vencimiento` separa lo vencido de lo que aún no vence.
-5. **El estado viene escrito de varias formas y una pagada parece pendiente.** «Limpiar espacios» y «Cambiar valores» unifican `estado` antes de filtrar, recordando que «pagada» marca las cobradas.
-6. **Un recibo viene sin cuota o sin propietario.** «Quitar filas incompletas» lo aparta y «Ver filas con errores» lo enseña; las cuentas reconciliadas (entraron · usadas · apartadas · salieron) evitan que desaparezca en silencio.
-7. **El mes nuevo trae una comunidad o un concepto nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen.
-8. **Te piden el estado de deuda para una junta.** El informe «Importe pendiente por comunidad» se congela con título y fecha en PDF, listo para enseñar sin retocar la hoja.
-9. **Quieres ver si la deuda de una comunidad baja mes a mes.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara el pendiente por comunidad.
-10. **Necesitas la lista separada por comunidad para cada presidente.** «Repetir pasos por cada…» repite el flujo por comunidad y descargas cada salida en el formato que necesites.
+1. **No sabes qué comunidad debe cuánto sin repasar recibo a recibo.** «Filtrar filas» se queda con lo no pagado y «Agrupar y resumir» por `comunidad` da recibos e importe pendiente desde `comunidad, propietario, concepto, cuota, vencimiento, estado`. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+2. **Quieres empezar por la comunidad que más debe.** «Ordenar» por importe pendiente pone la mayor deuda primero en «Cuotas pendientes por comunidad». Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+3. **Necesitas saber qué propietarios deben dentro de una comunidad.** Filtrando por esa comunidad y agrupando por `propietario` ves la deuda persona a persona sin tocar el resto. Plantilla secundaria: «Rendimiento por unidad: coste, margen o conversión» (`sec-ratio-rendimiento`), en «¿Qué quieres resolver?».
+4. **Hay cuotas vencidas hace meses mezcladas con las de este mes.** «Vencimientos y caducidades» sobre `vencimiento` separa lo vencido de lo que aún no vence. Plantilla secundaria: «Vencimientos por urgencia: vencido, esta semana, próximo» (`sec-vencimientos-proximos`), en «¿Qué quieres resolver?».
+5. **El estado viene escrito de varias formas y una pagada parece pendiente.** «Limpiar espacios» y «Cambiar valores» unifican `estado` antes de filtrar, recordando que «pagada» marca las cobradas. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
+6. **Un recibo viene sin cuota o sin propietario.** «Quitar filas incompletas» lo aparta y «Ver filas con errores» lo enseña; las cuentas reconciliadas (entraron · usadas · apartadas · salieron) evitan que desaparezca en silencio. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+7. **El mes nuevo trae una comunidad o un concepto nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
+8. **Te piden el estado de deuda para una junta.** El informe «Importe pendiente por comunidad» se congela con título y fecha en PDF, listo para enseñar sin retocar la hoja. Plantilla secundaria: «Rendimiento por unidad: coste, margen o conversión» (`sec-ratio-rendimiento`), en «¿Qué quieres resolver?».
+9. **Quieres ver si la deuda de una comunidad baja mes a mes.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara el pendiente por comunidad. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
+10. **Necesitas la lista separada por comunidad para cada presidente.** «Repetir pasos por cada…» repite el flujo por comunidad y descargas cada salida en el formato que necesites. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 11. **Esperas que reclame a los vecinos o emita los recibos.** Eso no lo hace: no reclama ni emite recibos, pero sí prepara la deuda por comunidad y propietario para que reclames con la lista clara.
 
 ## La próxima vez

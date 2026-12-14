@@ -54,15 +54,15 @@ La plantilla deja preparado el informe **«Valor en almacén por situación»** 
 ## Problemas que resuelve
 
 1. **No sabes qué productos están sin stock o por debajo del mínimo.** «Columna según condición» marca la situación de cada producto comparando `stock` con `stock_minimo`, desde `producto, stock, stock_minimo, precio`.
-2. **Quieres saber cuánto vale lo que hay en el almacén.** «Calculadora» multiplica stock por `precio` y «Agrupar y resumir» suma el valor total en «Inventario para revisar».
-3. **Hay filas vacías de productos dados de baja.** «Quitar filas vacías» las aparta y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas salieron del recuento.
-4. **El stock viene como texto y no se puede comparar con el mínimo.** «Cambiar el tipo» lo pasa a número; lo que no encaje queda apartado y contado, no tratado como cero.
-5. **Quieres revisar solo lo que falta, sin el resto del catálogo.** «Filtrar filas» por situación deja solo productos sin stock o bajo el mínimo.
-6. **El mismo producto aparece en dos almacenes con filas separadas.** «Agrupar y resumir» por `producto` junta su stock total antes de compararlo con el mínimo.
-7. **Cruzas el inventario con tu lista de proveedores para saber a quién pedir.** «Buscar en otra tabla» trae el proveedor de cada producto, y «Filas sin pareja en la otra tabla» señala productos sin proveedor asignado.
-8. **Cada recuento repites la misma revisión.** «Repetir con archivo nuevo» rehace la revisión con el inventario actualizado, y si trae productos nuevos te lo cuenta en llano sin romper lo guardado.
-9. **Te piden enseñar el valor en almacén por situación.** El informe «Valor en almacén por situación» se congela con título y fecha en PDF, y un «Gráfico» en Salida puede ir a «Enviar a dashboard».
-10. **Quieres ver si el valor en almacén crece mes a mes.** Guardas la foto congelada de cada recuento y el histórico mes a mes compara valor y productos bajo el mínimo.
+2. **Quieres saber cuánto vale lo que hay en el almacén.** «Calculadora» multiplica stock por `precio` y «Agrupar y resumir» suma el valor total en «Inventario para revisar». Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+3. **Hay filas vacías de productos dados de baja.** «Quitar filas vacías» las aparta y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas salieron del recuento. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+4. **El stock viene como texto y no se puede comparar con el mínimo.** «Cambiar el tipo» lo pasa a número; lo que no encaje queda apartado y contado, no tratado como cero. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
+5. **Quieres revisar solo lo que falta, sin el resto del catálogo.** «Filtrar filas» por situación deja solo productos sin stock o bajo el mínimo. Plantilla secundaria: «Excepciones que rompen la regla, apartadas con motivo» (`sec-excepciones-reglas`), en «¿Qué quieres resolver?».
+6. **El mismo producto aparece en dos almacenes con filas separadas.** «Agrupar y resumir» por `producto` junta su stock total antes de compararlo con el mínimo. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+7. **Cruzas el inventario con tu lista de proveedores para saber a quién pedir.** «Buscar en otra tabla» trae el proveedor de cada producto, y «Filas sin pareja en la otra tabla» señala productos sin proveedor asignado. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+8. **Cada recuento repites la misma revisión.** «Repetir con archivo nuevo» rehace la revisión con el inventario actualizado, y si trae productos nuevos te lo cuenta en llano sin romper lo guardado. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
+9. **Te piden enseñar el valor en almacén por situación.** El informe «Valor en almacén por situación» se congela con título y fecha en PDF, y un «Gráfico» en Salida puede ir a «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+10. **Quieres ver si el valor en almacén crece mes a mes.** Guardas la foto congelada de cada recuento y el histórico mes a mes compara valor y productos bajo el mínimo. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 11. **Esperas que haga los pedidos o actualice tu almacén.** Eso no lo hace: no pide ni cambia tu almacén, pero sí señala qué conviene revisar y cuánto vale lo que hay.
 
 ## La próxima vez

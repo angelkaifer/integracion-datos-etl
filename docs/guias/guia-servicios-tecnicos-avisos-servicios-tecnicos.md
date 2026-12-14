@@ -52,16 +52,16 @@ La plantilla deja preparado el informe **«Avisos por estado»** en **5 · Infor
 
 ## Problemas que resuelve
 
-1. **Cada semana cuentas avisos pendientes a mano.** «Agrupar y resumir» por `tecnico` y `estado` da avisos, horas e importe desde `tecnico, cliente, fecha, estado, horas, importe`.
-2. **No sabes qué técnico lleva más carga pendiente.** Ordenando la salida «Avisos por técnico y estado» con «Ordenar» ves quién acumula pendientes y horas sin repasar parte a parte.
-3. **El mismo estado viene escrito de varias maneras y se cuenta por separado.** «Limpiar espacios» y «Cambiar valores» unifican `estado` antes de agrupar, para que pendiente sea siempre pendiente.
-4. **Hay avisos repetidos porque se exportó dos veces la misma semana.** «Quitar repetidos» deja un aviso por fila repetida y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran lo apartado.
-5. **Faltan horas o importe en avisos ya hechos.** «Quitar filas incompletas» los aparta y «Ver filas con errores» señala cuáles completar antes de cerrar la semana.
-6. **Quieres saber qué clientes repiten aviso.** En Salida, «Agrupar y resumir» por `cliente` y «Frecuencias y proporciones» muestran qué clientes concentran avisos.
-7. **Necesitas el resumen separado por técnico para repartirlo.** «Repetir pasos por cada…» repite el flujo por técnico y descargas cada salida en el formato que necesites.
-8. **La semana nueva trae un técnico o un estado nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen.
-9. **Te piden enseñar cómo va el servicio en una reunión.** El informe «Avisos por estado» se congela con título y fecha en PDF, y un «Gráfico» en Salida puede ir a «Enviar a dashboard».
-10. **Quieres comparar semanas y ver si los pendientes bajan.** Guardas la foto congelada de cada cierre y el histórico compara avisos, horas e importe semana a semana.
+1. **Cada semana cuentas avisos pendientes a mano.** «Agrupar y resumir» por `tecnico` y `estado` da avisos, horas e importe desde `tecnico, cliente, fecha, estado, horas, importe`. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+2. **No sabes qué técnico lleva más carga pendiente.** Ordenando la salida «Avisos por técnico y estado» con «Ordenar» ves quién acumula pendientes y horas sin repasar parte a parte. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+3. **El mismo estado viene escrito de varias maneras y se cuenta por separado.** «Limpiar espacios» y «Cambiar valores» unifican `estado` antes de agrupar, para que pendiente sea siempre pendiente. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
+4. **Hay avisos repetidos porque se exportó dos veces la misma semana.** «Quitar repetidos» deja un aviso por fila repetida y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran lo apartado. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+5. **Faltan horas o importe en avisos ya hechos.** «Quitar filas incompletas» los aparta y «Ver filas con errores» señala cuáles completar antes de cerrar la semana. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+6. **Quieres saber qué clientes repiten aviso.** En Salida, «Agrupar y resumir» por `cliente` y «Frecuencias y proporciones» muestran qué clientes concentran avisos. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+7. **Necesitas el resumen separado por técnico para repartirlo.** «Repetir pasos por cada…» repite el flujo por técnico y descargas cada salida en el formato que necesites. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
+8. **La semana nueva trae un técnico o un estado nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y decides si entra en el resumen. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
+9. **Te piden enseñar cómo va el servicio en una reunión.** El informe «Avisos por estado» se congela con título y fecha en PDF, y un «Gráfico» en Salida puede ir a «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+10. **Quieres comparar semanas y ver si los pendientes bajan.** Guardas la foto congelada de cada cierre y el histórico compara avisos, horas e importe semana a semana. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 11. **Esperas que asigne avisos a técnicos o avise a los clientes.** Eso no lo hace: no asigna ni envía avisos, pero sí deja pendientes, horas e importe por técnico preparados para repartir el trabajo.
 
 ## La próxima vez

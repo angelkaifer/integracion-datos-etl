@@ -1,6 +1,6 @@
 # Guías por sector
 
-Una guía por cada una de las 24 plantillas, por sector y tarea, sin
+Una guía por cada una de las 24 plantillas de sector, con sus problemas enlazados a las 18 plantillas secundarias, por sector y tarea, sin
 nombres propios. Cada guía dice para quién es, qué archivos traer,
 con qué palabras encontrar la plantilla en «¿Qué quieres resolver?»,
 el paso a paso en llano, un ejemplo guiado ficticio, el informe que

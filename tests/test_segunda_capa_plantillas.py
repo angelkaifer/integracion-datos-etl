@@ -89,6 +89,39 @@ CASOS = {
          b"Norte,A,5\nSur,B,40\n"},
         2, "importe_total", Decimal("55"),
     ),
+    "sec-informe-direccion": (
+        "informe para direccion ensenar a mi socio resumen para ensenar",
+        {"principal.csv": b"entidad,importe\nA,10\nA,15\nB,40\n"},
+        2, "importe_total", Decimal("65"),
+    ),
+    "sec-ratio-rendimiento": (
+        "ratio rendimiento coste por unidad por superficie",
+        {"principal.csv": b"entidad,importe,base\nA,100,10\nB,90,30\n"},
+        2, "ratio", Decimal("13"),
+    ),
+    "sec-reponer-fabricar": (
+        "reponer stock bajo minimo lista reposicion cuanto pedir",
+        {"principal.csv": b"entidad,stock,stock_minimo\nA,2,10\nB,20,10\n"},
+        1, "cantidad_a_reponer", Decimal("8"),
+    ),
+    "sec-prorrateo-reparto": (
+        "prorrateo repartir gasto reparto proporcional entre socios",
+        {"principal.csv": b"entidad,peso\nA,1\nB,2\nC,2\n"},
+        3, "parte del total", Decimal("1000"),
+    ),
+    "sec-solapes": (
+        "solapes fechas se pisan polizas solapadas doble reserva",
+        {"principal.csv": b"entidad,inicio,fin\nA,2026-01-01,2026-01-10\n"
+         b"A,2026-01-05,2026-01-15\nA,2026-02-01,2026-02-05\n"},
+        3, "nº de solapes", Decimal("2"),
+    ),
+    "sec-relacionar-externa": (
+        "relacionar externa consumo clima serie externa fecha",
+        {"principal.csv": b"fecha,importe\n2026-01-01,10\n2026-01-02,20\n",
+         "serie-externa.csv": b"fecha,valor_externo\n2026-01-01,5\n"
+         b"2026-01-02,7\n"},
+        2, "valor_externo", Decimal("12"),
+    ),
 }
 
 

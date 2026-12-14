@@ -46,7 +46,7 @@ sin cuentas y sin registro.
   e impagos o resumen ventas y stock sin un programa de gestión.
 - **Analistas** que consolidan exportaciones de varias sedes y
   necesitan resultados defendibles, con cada paso inspeccionable.
-- **24 plantillas por tipo de negocio**, que se encuentran con las
+- **42 plantillas: 24 por tipo de negocio y 18 por problema frecuente**, que se encuentran con las
   palabras de cada trabajo —«camiones y gasoil», «vecinos que no
   pagan», «nóminas y turnos»—: autónomo y gestoría, comercio,
   agencia, hostelería, construcción, academia y clínica,
@@ -58,13 +58,13 @@ sin cuentas y sin registro.
   informe preparado.
 
 Una guía paso a paso por cada sector en
-[`docs/guias/`](docs/guias/README.md): las 24 plantillas, cada una
+[`docs/guias/`](docs/guias/README.md): las 42 plantillas, cada una
 con sus archivos, sus palabras y su informe.
 
 ## El flujo, en 6 etapas
 
 1. **Proyectos.** «¿Qué quieres resolver hoy?»: tres caminos por
-   tarea, las 24 plantillas por sector, proyecto en blanco, ejemplo
+   tarea, las 42 plantillas por sector y problema, proyecto en blanco, ejemplo
    con datos ficticios o importar un proyecto exportado.
 2. **Llegada de datos.** Suelta tus archivos tal cual: Excel, CSV,
    JSON, LibreOffice, texto, XML y muchos más (ver «Formatos de
@@ -190,7 +190,7 @@ tu equipo, cámbiala y pásala por entorno.
 - [Presentación del producto](docs/presentacion.html): página visual
   autocontenida con capturas reales.
 - [Guías por sector](docs/guias/README.md): una guía por cada una
-  de las 24 plantillas, paso a paso en llano.
+  de las 42 plantillas, paso a paso en llano.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
 - [CHANGELOG.md](CHANGELOG.md): qué trae cada versión.

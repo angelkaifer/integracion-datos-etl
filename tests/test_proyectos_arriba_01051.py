@@ -43,7 +43,7 @@ def test_sin_proyectos_entrada_tal_cual_en_el_html() -> None:
         seccion.index('id="bloque-empezar-nuevo"'),
         seccion.index('<h1 id="titulo-entrada">¿Qué quieres resolver hoy?</h1>'),
         seccion.index("Limpiar el Excel de cada mes"),
-        seccion.index("Ver las 24 plantillas por sector"),
+        seccion.index("Ver las 42 plantillas por sector y problema"),
         seccion.index('id="zona-soltar-entrada"'),
         seccion.index("Crear proyecto en blanco"),
         seccion.index('id="guia-plantilla-proyectos"'),

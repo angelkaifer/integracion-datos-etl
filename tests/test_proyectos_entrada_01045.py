@@ -69,7 +69,7 @@ def test_tres_caminos_directos_sin_clic_extra() -> None:
         # La plantilla más cercana se declara en cada tarjeta.
         "la más cercana a limpiar un archivo",
         "la más cercana a un gráfico mensual",
-        "Ver las 24 plantillas por sector",
+        "Ver las 42 plantillas por sector y problema",
     ):
         assert texto in seccion, texto
     # Nada de puerta intermedia «Ver estos 3 caminos».
@@ -102,8 +102,8 @@ def test_caminos_crean_proyecto_con_huecos_sin_datos(cliente) -> None:
         assert sorted(proyecto["archivos_que_faltan"]) == sorted(huecos)
         assert proyecto["ultima_ejecucion"] is None
         assert proyecto["es_ejemplo"] is False
-    # El catálogo sigue siendo de 24 plantillas por sector.
-    assert len(cliente.get("/api/plantillas").json()) == 24
+    # El catálogo es de 42 plantillas por sector y problema.
+    assert len(cliente.get("/api/plantillas").json()) == 42
 
 
 def test_plantillas_escaneables_y_cierre_como_estaba() -> None:

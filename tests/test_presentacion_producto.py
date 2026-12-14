@@ -22,7 +22,7 @@ def test_readme_presenta_el_producto():
         "1. **Proyectos.**",
         "6. **Programar.**",
         "Deja el cierre hecho sin acordarte de él",
-        "24 plantillas",
+        "42 plantillas",
         "sin que tus datos salgan de tu equipo",
     ):
         assert texto in README, texto

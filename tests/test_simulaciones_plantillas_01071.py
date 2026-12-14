@@ -131,9 +131,9 @@ def test_buscador_encuentra_los_9_perfiles_con_sus_palabras(perfil):
 
 
 def test_catalogo_24_con_tarea_y_ejemplo_en_los_9(cliente):
-    """24 plantillas; los 9 perfiles llevan tarea en llano y ejemplo."""
+    """42 plantillas; los 9 perfiles llevan tarea en llano y ejemplo."""
     plantillas = cliente.get("/api/plantillas").json()
-    assert len(plantillas) == 24
+    assert len(plantillas) == 42
     por_id = {p["id"]: p for p in plantillas}
     for _, plantilla_id in PERFILES.values():
         plantilla = por_id[plantilla_id]
@@ -180,7 +180,7 @@ def test_plantilla_nueva_flujo_huecos_y_cuadre(cliente, servicio, plantilla_id):
 def test_interfaz_ejemplo_guiado_sin_redireccion():
     """Tarjeta con tarea y ejemplo desplegable; nada se crea solo."""
     html = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
-    assert "Ver las 24 plantillas por sector" in html
+    assert "Ver las 42 plantillas por sector y problema" in html
     assert "Ver un ejemplo guiado, " in html
     assert "sin tus datos" in html
     assert "no se carga nada ni se crea ningún" in html

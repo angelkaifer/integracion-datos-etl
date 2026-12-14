@@ -53,16 +53,16 @@ Esta plantilla no deja informe preparado: el resultado queda en **4 · Salida**,
 
 ## Problemas que resuelve
 
-1. **El mismo cliente aparece varias veces con el mismo correo.** «Quitar repetidos» por `correo` deja un cliente por correo desde `nombre, correo, telefono`.
-2. **Los correos vienen con espacios y parecen distintos.** «Limpiar espacios» los iguala antes de quitar repetidos, para que el mismo correo no pase dos veces.
-3. **Hay filas sin correo que no sirven para contactar.** «Quitar filas incompletas» las aparta y «Ver filas con errores» enseña cuáles son, sin borrarlas en silencio.
-4. **Quieres la lista ordenada para buscar a alguien rápido.** «Ordenar» por `nombre` deja «Clientes sin repetidos» en orden alfabético.
-5. **Juntas clientes de dos listas y se duplican entre ellas.** «Apilar tablas» une las listas y después «Quitar repetidos» por correo deja una sola fila por cliente.
-6. **Quieres saber qué clientes de una lista no están en la otra.** «Filas sin pareja en la otra tabla» por correo señala los que solo están en una de las dos.
-7. **Hay clientes parecidos con correos casi iguales y sospechas que son la misma persona.** «Buscar parecidos en otra tabla» los pone uno junto a otro para que decidas tú si son el mismo.
-8. **Faltan teléfonos en parte de la lista.** «Comprobar calidad» cuenta cuántas filas tienen cada columna completa, para saber qué tan usable queda la lista.
-9. **Cada mes llega una lista actualizada y repites la limpieza.** «Repetir con archivo nuevo» rehace la limpieza sin montar el flujo otra vez, y si trae columnas nuevas te lo cuenta en llano sin romper lo guardado.
-10. **Necesitas llevar la lista limpia a otro programa.** Descargas «Clientes sin repetidos» en el formato que necesites o la exportas a tu base de datos.
+1. **El mismo cliente aparece varias veces con el mismo correo.** «Quitar repetidos» por `correo` deja un cliente por correo desde `nombre, correo, telefono`. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+2. **Los correos vienen con espacios y parecen distintos.** «Limpiar espacios» los iguala antes de quitar repetidos, para que el mismo correo no pase dos veces. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+3. **Hay filas sin correo que no sirven para contactar.** «Quitar filas incompletas» las aparta y «Ver filas con errores» enseña cuáles son, sin borrarlas en silencio. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+4. **Quieres la lista ordenada para buscar a alguien rápido.** «Ordenar» por `nombre` deja «Clientes sin repetidos» en orden alfabético. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+5. **Juntas clientes de dos listas y se duplican entre ellas.** «Apilar tablas» une las listas y después «Quitar repetidos» por correo deja una sola fila por cliente. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
+6. **Quieres saber qué clientes de una lista no están en la otra.** «Filas sin pareja en la otra tabla» por correo señala los que solo están en una de las dos. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+7. **Hay clientes parecidos con correos casi iguales y sospechas que son la misma persona.** «Buscar parecidos en otra tabla» los pone uno junto a otro para que decidas tú si son el mismo. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
+8. **Faltan teléfonos en parte de la lista.** «Comprobar calidad» cuenta cuántas filas tienen cada columna completa, para saber qué tan usable queda la lista. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
+9. **Cada mes llega una lista actualizada y repites la limpieza.** «Repetir con archivo nuevo» rehace la limpieza sin montar el flujo otra vez, y si trae columnas nuevas te lo cuenta en llano sin romper lo guardado. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
+10. **Necesitas llevar la lista limpia a otro programa.** Descargas «Clientes sin repetidos» en el formato que necesites o la exportas a tu base de datos. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 11. **Esperas que fusione clientes parecidos o borre duplicados de tu programa de clientes.** Eso no lo hace: no fusiona parecidos ni toca tu programa, pero sí prepara una lista sin repetidos exactos por correo para importarla o revisarla.
 
 ## La próxima vez
