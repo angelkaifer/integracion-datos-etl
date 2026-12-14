@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.75)
+## Estado (0.10.76)
+
+Simulación anual de fábrica, constructora, agencia, correduría y energía: dos fotos con la misma fecha son una corrección de ese cierre (certificación corregida, factura refacturada, prima regularizada), no dos meses. El histórico de Salida las marca y explica que la comparación es contra la foto que corrige. Capturas 391-392.
 
 Simulación anual de restaurante, distribuidora, inmobiliaria, clínica y academia: al recargar el mes siguiente se avisan también los valores que dejan de venir (la sede que cierra, el profesional que se va), en llano y sin tocar lo guardado. Presentación: el README deja por el momento las secciones «Cómo probarlo» y «Límites honestos», «Para quién» va por tipo de usuario sin nombres propios y el paso Programar se explica por su beneficio. Capturas 389-390.
 

@@ -13090,9 +13090,17 @@ function pintarSalidas() {
         salida.historico_fotos.map((foto) =>
           "<li><strong>" + escapar(foto.fecha || "") + "</strong> · «" +
           escapar(foto.nombre) + "»: " + foto.filas + " filas" +
+          (foto.misma_fecha_que_anterior
+            ? " (misma fecha que el cierre anterior: corrección de ese " +
+              "cierre, no un mes más; la comparación es contra la foto " +
+              "que corrige)"
+            : "") +
           (foto.diferencia_filas !== null && foto.diferencia_filas !== undefined
             ? " (" + (foto.diferencia_filas > 0 ? "+" : "") +
-              foto.diferencia_filas + " frente al mes anterior)" : "") +
+              foto.diferencia_filas +
+              (foto.misma_fecha_que_anterior
+                ? " filas frente a la foto que corrige)"
+                : " frente al mes anterior)") : "") +
           (foto.totales || []).map((total) =>
             " · «" + escapar(total.columna) + "» suma " +
             Number(total.total).toLocaleString("es-ES") +

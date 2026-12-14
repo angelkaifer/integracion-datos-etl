@@ -7247,12 +7247,16 @@ class Servicio:
         guardados. Las cuentas salen de las filas congeladas de cada
         foto; si un total no se puede sumar, no se presenta. El % no se
         presenta sin foto anterior o si la anterior sumaba cero: no hay
-        base honesta para calcularlo.
+        base honesta para calcularlo. Dos fotos con la misma fecha son
+        una corrección de ese cierre, no dos meses: se marcan con
+        ``misma_fecha_que_anterior`` para que la comparación no se lea
+        como evolución mensual (certificación corregida en obra, factura
+        de energía refacturada, prima regularizada).
 
         Returns:
-            Lista de {nombre, fecha, filas, diferencia_filas, totales}
-            donde totales es [{columna, total, diferencia,
-            diferencia_pct, acumulado}].
+            Lista de {nombre, fecha, filas, diferencia_filas,
+            misma_fecha_que_anterior, totales} donde totales es
+            [{columna, total, diferencia, diferencia_pct, acumulado}].
         """
         fotos = [
             fuente
@@ -7264,6 +7268,7 @@ class Servicio:
         totales_antes: dict[str, float] = {}
         acumulados: dict[str, float] = {}
         filas_antes = None
+        fecha_antes = None
         for foto in fotos:
             carga = self.repo.ultima_carga(foto.id)
             filas = self.repo.filas_de_carga(carga.id) if carga else []
@@ -7297,10 +7302,14 @@ class Servicio:
                     }
                 )
                 totales_antes[columna.nombre] = total
+            fecha_foto = foto.detalle.get("fecha_foto")
             historico.append(
                 {
                     "nombre": foto.nombre,
-                    "fecha": foto.detalle.get("fecha_foto"),
+                    "fecha": fecha_foto,
+                    "misma_fecha_que_anterior": bool(
+                        fecha_foto and fecha_foto == fecha_antes
+                    ),
                     "filas": len(filas),
                     "diferencia_filas": (
                         len(filas) - filas_antes if filas_antes is not None else None
@@ -7309,6 +7318,7 @@ class Servicio:
                 }
             )
             filas_antes = len(filas)
+            fecha_antes = fecha_foto
         return historico
 
     def _resultado_salida(self, proyecto_id: str, salida: Salida) -> ResultadoNodo:
