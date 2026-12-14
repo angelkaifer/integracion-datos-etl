@@ -3488,6 +3488,27 @@ def _valor_csv_espanol(valor: Valor, tipo: str = "") -> str:
     return _valor_texto(valor)
 
 
+def _escritor_delimitado(salida: io.StringIO, delimitador: str):
+    """Escritor CSV/TSV que entrecomilla campos con espacio inicial.
+
+    Al leer, un espacio tras el separador se toma como formato y se
+    quita; si el dato empieza de verdad por espacio y sale sin
+    comillas, al volver a subir el archivo se pierde ese espacio.
+    Entrecomillar solo las filas afectadas conserva el dato y deja
+    el resto del archivo como siempre.
+    """
+    normal = csv.writer(salida, delimiter=delimitador, lineterminator="\r\n")
+    todo = csv.writer(salida, delimiter=delimitador, lineterminator="\r\n", quoting=csv.QUOTE_ALL)
+
+    def escribir_fila(campos: list[str]) -> None:
+        if any(campo.startswith(" ") for campo in campos[1:]):
+            todo.writerow(campos)
+        else:
+            normal.writerow(campos)
+
+    return escribir_fila
+
+
 def escribir_csv(tabla: "Tabla") -> bytes:
     """Escribe una tabla como CSV español UTF-8 con BOM, listo para Excel.
 
@@ -3505,10 +3526,10 @@ def escribir_csv(tabla: "Tabla") -> bytes:
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
-    escritor = csv.writer(salida, delimiter=";", lineterminator="\r\n")
-    escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
+    escribir_fila = _escritor_delimitado(salida, ";")
+    escribir_fila([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
-        escritor.writerow(
+        escribir_fila(
             [
                 _texto_seguro_hoja(_valor_csv_espanol(fila.get(columna), tipos.get(columna, "")))
                 for columna in columnas
@@ -3818,10 +3839,10 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
-    escritor = csv.writer(salida, delimiter="\t", lineterminator="\r\n")
-    escritor.writerow([_texto_seguro_hoja(columna) for columna in columnas])
+    escribir_fila = _escritor_delimitado(salida, "\t")
+    escribir_fila([_texto_seguro_hoja(columna) for columna in columnas])
     for fila in tabla.filas:
-        escritor.writerow(
+        escribir_fila(
             [
                 _texto_seguro_hoja(_valor_visible_tipo(fila.get(columna), tipos.get(columna, "")))
                 for columna in columnas

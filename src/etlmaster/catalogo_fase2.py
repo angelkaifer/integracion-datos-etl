@@ -1212,13 +1212,25 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 "_orden": entrada["orden"],
             }
         )
+
+    # El nombre exacto manda sobre todo lo demás: quien busca
+    # «Cobros e impagos» quiere esa plantilla, no una general que
+    # menciona cobros. Sin nombre exacto, en Todos General va antes
+    # que sector; dentro de cada grupo, puntos.
+    def _exacto(r: dict) -> int:
+        return 0 if frase and _sin_acentos(r["nombre"]) == frase else 1
+
     if sector_norm in ("", "todos"):
-        # General antes que sector en Todos; dentro de cada grupo, puntos.
         resultados.sort(
-            key=lambda r: (0 if r["tipo"] == "general" else 1, -r["puntos"], r["_orden"])
+            key=lambda r: (
+                _exacto(r),
+                0 if r["tipo"] == "general" else 1,
+                -r["puntos"],
+                r["_orden"],
+            )
         )
     else:
-        resultados.sort(key=lambda r: (-r["puntos"], r["_orden"]))
+        resultados.sort(key=lambda r: (_exacto(r), -r["puntos"], r["_orden"]))
     for resultado in resultados:
         del resultado["_orden"]
     return resultados

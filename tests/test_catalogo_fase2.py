@@ -146,11 +146,12 @@ def test_columnas_aparte_no_es_variante():
 
 def test_buscar_todos_general_antes_que_sector_y_filtro_sector():
     todos = buscar_catalogo("")
-    assert len(todos) == 38 + 21
+    # 38 bases generales + 3 heredadas General con nombre propio (0.11.7).
+    assert len(todos) == 41 + 21
     tipos = [r["tipo"] for r in todos]
-    assert tipos[:38] == ["general"] * 38
-    assert tipos[38:] == ["sector"] * 21
-    assert len(buscar_catalogo("", sector="General")) == 38
+    assert tipos[:41] == ["general"] * 41
+    assert tipos[41:] == ["sector"] * 21
+    assert len(buscar_catalogo("", sector="General")) == 41
     comercio = buscar_catalogo("", sector="Comercio")
     assert {r["plantilla_id"] for r in comercio} == {
         "ventas-stock-tienda",

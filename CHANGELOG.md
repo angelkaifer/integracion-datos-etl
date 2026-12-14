@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.8] - 2026-12-14
+
+### Corregido
+
+- **Catálogo**: buscar el nombre exacto de una plantilla de sector
+  la devuelve primera, no una general que la menciona.
+- **Modificar valor**: el porcentaje de cambio mezclando un
+  porcentaje con un número se rechaza por ambiguo, como sumar.
+- **Modo servidor**: una copia con manifiesto que no es un objeto o
+  con archivos repetidos dentro se rechaza en llano sin tocar nada;
+  el límite de registro cuenta también los intentos fallidos, y al
+  restaurar bien no queda la base anterior en la carpeta.
+- **Formatos**: el CSV y el TSV propios conservan un espacio
+  inicial de dato al volver a subirlos.
+- **Comprobar calidad**: el resumen por regla habla en llano
+  («sin repetidos»), no con el identificador interno.
+
 ## [0.11.7] - 2026-12-14
 
 ### Corregido

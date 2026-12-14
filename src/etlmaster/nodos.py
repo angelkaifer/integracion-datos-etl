@@ -8343,7 +8343,8 @@ def _calcular_modificar_valor(
                 )
         tipos_elegidos = {operando["columna"].tipo for operando in operandos}
         if (
-            operacion in ("sumar", "restar", "media", "minimo", "maximo")
+            operacion
+            in ("sumar", "restar", "media", "minimo", "maximo", "porcentaje_cambio")
             and "porcentaje" in tipos_elegidos
             and tipos_elegidos != {"porcentaje"}
         ):
@@ -10023,6 +10024,21 @@ def _etiqueta_regla_calidad(regla: dict) -> str:
         return f"«{nombre}» en la lista"
     if regla["regla"] == "patron":
         return f"«{nombre}» con patrón"
+    llanas = {
+        "tipo_correcto": "con el tipo correcto",
+        "longitud": "con la longitud pedida",
+        "decimales": "con los decimales pedidos",
+        "unico": "sin repetidos",
+        "positivo": "en positivo",
+        "no_negativo": "sin negativos",
+        "distinto_cero": "distinta de cero",
+        "formato_fecha": "con formato de fecha",
+        "formato_numero": "con formato de número",
+        "formato_texto": "con formato de texto",
+        "formato_bool": "con formato de sí/no",
+    }
+    if regla["regla"] in llanas:
+        return f"«{nombre}» {llanas[regla['regla']]}"
     if regla["regla"] not in _FORMATOS_CALIDAD:
         return f"«{nombre}» ({regla['regla'].replace('_', ' ')})"
     return f"«{nombre}» {_FORMATOS_CALIDAD[regla['regla']][0]}"

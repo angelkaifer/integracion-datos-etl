@@ -242,9 +242,13 @@ class GestorServidor:
                 "Pide a quien administra el servidor que te cree una.",
                 403,
             )
+        # El límite se comprueba y se cuenta antes de validar: los
+        # intentos fallidos (correo malo, contraseña corta, cuenta ya
+        # existente) también cuentan, o el límite no limita nada.
+        self._comprobar_limite(f"registro:{ip}", maximo=20, ventana=3600)
+        self._registrar_intento(f"registro:{ip}")
         correo = self._normalizar_correo(correo)
         self._validar_contrasena(contrasena)
-        self._comprobar_limite(f"registro:{ip}", maximo=20, ventana=3600)
         cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo)
         with self._cerrojo:
             try:
@@ -263,7 +267,6 @@ class GestorServidor:
                     "No se ha podido crear la cuenta. Prueba a iniciar sesión o usa otro correo.",
                     409,
                 ) from None
-            self._registrar_intento(f"registro:{ip}")
             carpeta = self.carpeta_cuenta(cuenta.id)
             (carpeta / "datos").mkdir(parents=True, exist_ok=True)
             self._proteger(carpeta)
@@ -294,7 +297,11 @@ class GestorServidor:
                 "SELECT id, correo, huella FROM cuentas WHERE correo = ?", (correo_limpio,)
             ).fetchone()
         huella = fila["huella"] if fila else _HUELLA_RELLENO
-        if not _contrasena_valida(contrasena or "", huella) or fila is None:
+        if (
+            not isinstance(contrasena, str)
+            or not _contrasena_valida(contrasena, huella)
+            or fila is None
+        ):
             self._registrar_intento(clave)
             self._registrar_intento(clave_cuenta)
             raise ErrorServidor(MENSAJE_ACCESO, 401)
@@ -323,7 +330,7 @@ class GestorServidor:
 
     def cuenta_de_sesion(self, token: str) -> Cuenta | None:
         """Cuenta de una sesión vigente, o None si no vale o expiró."""
-        if not token:
+        if not token or not isinstance(token, str):
             return None
         huella = hashlib.sha256(token.encode()).hexdigest()
         ahora = datetime.now(UTC).isoformat()
@@ -340,7 +347,7 @@ class GestorServidor:
 
     def cerrar_sesion(self, token: str) -> None:
         """Invalida la sesión en el servidor, no solo la cookie."""
-        if not token:
+        if not token or not isinstance(token, str):
             return
         with self._cerrojo, self._conectar() as conexion:
             conexion.execute(
@@ -500,6 +507,9 @@ class GestorServidor:
             ) from None
         if len(nombres) > 10_000:
             raise ErrorServidor("La copia contiene demasiados archivos.", 422)
+        if len(set(nombres)) != len(nombres):
+            # Entradas repetidas: qué copia vale sería ambiguo.
+            raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         total_descomprimido = 0
         for info in archivo.infolist():
             nombre = info.filename
@@ -518,6 +528,8 @@ class GestorServidor:
             manifiesto = json.loads(archivo.read("manifiesto.json").decode("utf-8"))
         except (ValueError, UnicodeDecodeError, KeyError):
             raise ErrorServidor("El manifiesto de la copia no se puede leer.", 422) from None
+        if not isinstance(manifiesto, dict):
+            raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         if manifiesto.get("formato") != "etlmaster-copia-cuenta":
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         if manifiesto.get("cuenta_id") != cuenta.id:
@@ -582,6 +594,10 @@ class GestorServidor:
             # Servicio nuevo sobre la base restaurada: migra si la copia
             # era de una versión anterior y reanuda su programador.
             servicio = self.servicio_de(cuenta)
+            # La base anterior solo era red de seguridad durante la
+            # restauración: con el servicio ya en marcha sobre la
+            # nueva, no se queda una copia vieja en la carpeta.
+            (carpeta / "etlmaster.db.antes-de-restaurar").unlink(missing_ok=True)
             return {
                 "restaurada": True,
                 "proyectos": len(servicio.listar_proyectos()),
