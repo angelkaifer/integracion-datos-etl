@@ -40,6 +40,9 @@ services:
       # Sin .env quedan vacías o con el valor por defecto de la app;
       # ningún secreto va escrito en este archivo.
       ETLMASTER_FUENTE_API_CLAVE: "${ETLMASTER_FUENTE_API_CLAVE:-}"
+      # Destinos autorizados para esa clave (obligatorio en modo
+      # servidor; sin lista la clave no se envía a nadie).
+      ETLMASTER_FUENTE_API_DESTINOS: "${ETLMASTER_FUENTE_API_DESTINOS:-}"
       # Google Sheets: sin estas dos, Sheets aparece sin configurar
       # dentro de Docker aunque el .env las tenga.
       ETLMASTER_GOOGLE_CLIENT_ID: "${ETLMASTER_GOOGLE_CLIENT_ID:-}"

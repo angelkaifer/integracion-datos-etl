@@ -5,6 +5,38 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.10] - 2026-12-15
+
+### Corregido
+
+- **Modo servidor, copias**: restaurar rechaza rutas absolutas,
+  `..`, enlaces y cualquier entrada fuera de la copia; el manifiesto
+  se valida (correo, cuenta y versión) y la base se comprueba entera
+  antes de sustituir nada. Si algo falla, la cuenta queda como
+  estaba. La copia ya no lleva el token de Google anidado ni
+  instaladores, y restaurar conserva R, sus paquetes y Parquet.
+- **Modo servidor, R y red**: el código R ya no escapa por
+  `getAnywhere`, `cat(file=)`, `read.dcf` y similares; en servidor
+  solo corre aislado con bubblewrap (sin red ni carpetas ajenas) y
+  sin aislamiento no se ejecuta. La clave global de API solo viaja
+  a destinos autorizados (`ETLMASTER_FUENTE_API_DESTINOS`) y las
+  fuentes API/dirección bloquean la red interna en servidor.
+- **Modo servidor, cuentas**: el límite de intentos es atómico con
+  peticiones simultáneas; cada cuenta puede cambiar su contraseña y
+  administración puede desactivar/reactivar cuentas por CLI. La
+  guardia de origen compara también el puerto, incluido IPv6.
+- **R**: entorno UTF-8 forzado; «sí» ya no cuenta 0 en silencio con
+  locale POSIX.
+- **Plantillas**: cada variante cambia el flujo de verdad (también
+  en sectoriales, con sus columnas y medidas propias) y ninguna
+  rompe con los huecos declarados. La búsqueda usa el backend:
+  nombre exacto primero sea general o de sector, puntuación y
+  espacios no rompen, una palabra suelta no cambia la variante
+  preseleccionada y «a»/«de» no devuelven medio catálogo.
+- **Ajuste de columnas**: las columnas finales se validan contra las
+  que el flujo produce; una desconocida se rechaza en llano sin
+  crear nada.
+
 ## [0.11.9] - 2026-12-15
 
 ### Corregido

@@ -128,7 +128,7 @@ def test_cargar_api_y_url_simuladas(cliente, proyecto, monkeypatch):
     monkeypatch.setattr(
         aplicacion.fuentes_web,
         "leer_api",
-        lambda direccion, clave=None: (
+        lambda direccion, clave=None, **_kw: (
             ["nombre", "importe"],
             [{"nombre": "Ana", "importe": "10"}, {"nombre": "Pedro", "importe": "mal"}],
         ),
@@ -155,7 +155,7 @@ def test_cargar_api_y_url_simuladas(cliente, proyecto, monkeypatch):
     monkeypatch.setattr(
         aplicacion.fuentes_web,
         "leer_archivo_url",
-        lambda direccion: (["a"], [{"a": "1"}], "csv"),
+        lambda direccion, **_kw: (["a"], [{"a": "1"}], "csv"),
     )
     carga_url = cliente.post(
         f"/api/proyectos/{proyecto['id']}/fuentes/url",

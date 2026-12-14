@@ -45,8 +45,8 @@ def test_catalogo_general_primera_activa_y_tarjeta_compacta():
     assert "formas de hacerlo: pulsa ⓘ" in tarjeta
     # Al abrir se restaura la primera pantalla del modelo.
     assert '$("sector-plantilla").value = "General";' in HTML
-    # Buscar mira en todo el catálogo.
-    assert "if (!texto && sector" in HTML
+    # Buscar mira en todo el catálogo, con el backend (0.11.10).
+    assert '"/api/plantillas/buscar?texto="' in HTML
 
 
 # 3 -----------------------------------------------------------------

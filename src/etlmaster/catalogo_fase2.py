@@ -1050,24 +1050,92 @@ def metadatos_plantilla(plantilla_id: str) -> dict:
     }
 
 
+# Palabras que no buscan nada por sí solas: «a» o «de» no pueden
+# devolver medio catálogo por subcadena.
+_PALABRAS_VACIAS_BUSQUEDA = frozenset(
+    {
+        "a", "al", "con", "de", "del", "e", "el", "en", "es", "la",
+        "las", "lo", "los", "o", "para", "por", "que", "se", "su",
+        "un", "una", "unas", "unos", "y",
+    }
+)
+
+
+def _normalizar_busqueda(texto: str) -> str:
+    """Sin acentos, puntuación a espacio y espacios colapsados.
+
+    «  Cobros,  e impagos! » y «Cobros e impagos» son la misma
+    búsqueda; antes la puntuación y los espacios de más rompían el
+    nombre exacto.
+    """
+    sin_acentos = _sin_acentos(texto)
+    limpio = "".join(c if c.isalnum() else " " for c in sin_acentos)
+    return " ".join(limpio.split())
+
+
+def _frase_en_texto(frase: str, texto_normalizado: str) -> bool:
+    """La frase aparece como palabras enteras, no como subcadena."""
+    return bool(frase) and f" {frase} " in f" {texto_normalizado} "
+
+
 def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
-    """Puntos por frase exacta o por palabras sueltas en los campos dados."""
+    """Puntos por frase exacta o por palabras enteras en los campos.
+
+    ``frase`` ya viene normalizada con ``_normalizar_busqueda``. Las
+    palabras vacías («a», «de»…) no puntúan solas y ninguna palabra
+    puntúa como subcadena de otra.
+    """
     if not frase:
+        return 0, ""
+    tokens = [t for t in frase.split() if t not in _PALABRAS_VACIAS_BUSQUEDA]
+    if not tokens:
         return 0, ""
     mejor, motivo = 0, ""
     for texto, puntos in campos:
-        normalizado = _sin_acentos(texto)
-        if frase and frase in normalizado:
+        normalizado = _normalizar_busqueda(texto)
+        if _frase_en_texto(frase, normalizado):
             if puntos > mejor:
                 mejor, motivo = puntos, texto
         else:
-            tokens = [t for t in frase.split() if len(t) > 2]
-            aciertos = sum(1 for t in tokens if t in normalizado)
-            if aciertos and tokens:
+            palabras_campo = set(normalizado.split())
+            aciertos = sum(1 for t in tokens if t in palabras_campo)
+            if aciertos:
                 parcial = round(puntos * aciertos / len(tokens) * 0.6)
                 if parcial > mejor:
                     mejor, motivo = parcial, texto
     return mejor, motivo
+
+
+def _coincide_frase_propia(frase: str, nombre: str, palabras) -> str:
+    """Frase propia (nombre o palabra) que la búsqueda nombra entera.
+
+    La variante solo cambia si la búsqueda dice su frase («solo
+    vencidos»), no por una palabra suelta que aparece en su
+    explicación. Devuelve la frase coincidente o «».
+    """
+    for candidata in [nombre, *palabras]:
+        normalizada = _normalizar_busqueda(candidata)
+        if normalizada and _frase_en_texto(normalizada, frase):
+            return candidata
+    return ""
+
+
+_REALES_POR_ID: dict | None = None
+
+
+def _plantilla_real(plantilla_id: str) -> dict:
+    """Plantilla real del catálogo (palabras clave, para quién…).
+
+    Import perezoso: ``plantillas`` no depende de este módulo, pero
+    cargar el catálogo entero al importar el catálogo fase 2 sería
+    trabajo para quien solo pide metadatos.
+    """
+    global _REALES_POR_ID
+    if _REALES_POR_ID is None:
+        from etlmaster.plantillas import catalogo_plantillas
+
+        _REALES_POR_ID = {p["id"]: p for p in catalogo_plantillas()}
+    return _REALES_POR_ID.get(plantilla_id, {})
 
 
 def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
@@ -1082,7 +1150,13 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
     """
     if not isinstance(texto, str) or not isinstance(sector, str):
         raise TypeError("texto y sector deben ser texto")
-    frase = _sin_acentos(texto)
+    frase = _normalizar_busqueda(texto)
+    if frase and all(
+        token in _PALABRAS_VACIAS_BUSQUEDA for token in frase.split()
+    ):
+        # «a», «de», «y»… no buscan nada: sin resultados, no medio
+        # catálogo por subcadena.
+        return []
     sector_norm = _sin_acentos(sector)
     entradas: list[dict] = []
     for orden, base in enumerate(PLANTILLAS_GENERALES):
@@ -1148,47 +1222,60 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 ),
             )
         else:
+            real = _plantilla_real(entrada["plantilla_id"])
             campos = (
                 [(entrada["nombre"], 70 if entrada["tipo"] == "sector" else 65)]
                 + [(p, 70) for p in entrada["palabras_propias"]]
+                + [(p, 60) for p in real.get("palabras_clave") or []]
                 + [
                     (base["nombre"], 50),
+                    (entrada["sector"], 45),
                     (base["descripcion"], 40),
+                    (real.get("para_quien") or "", 35),
                     (base["necesitas"], 30),
                     (base["obtienes"], 30),
+                    (" ".join(real.get("tipos_negocio") or []), 30),
+                    (real.get("tarea_llano") or "", 30),
                 ]
+                # Las variantes se encuentran buscando, pero solo
+                # cambian si la búsqueda dice su frase entera (abajo).
+                + [(v["nombre"], 45) for v in base["variantes"]]
+                + [(palabra, 45) for v in base["variantes"] for palabra in v["palabras"]]
+                + [(v["explicacion"], 25) for v in base["variantes"]]
             )
             puntos, acierto = _puntos_frase(frase, campos)
             motivo = f"Coincide con «{acierto}»" if acierto else ""
-            if frase and frase in _sin_acentos(entrada["nombre"]):
+            nombre_norm = _normalizar_busqueda(entrada["nombre"])
+            if _frase_en_texto(frase, nombre_norm):
                 # El nombre propio manda: «juntar» es Juntar dos
                 # archivos antes que una variante que lo menciona.
                 puntos += 40
                 motivo = f"Coincide con su nombre «{entrada['nombre']}»"
-            mejor_variante, variante_acierto = 0, None
-            for variante in base["variantes"]:
-                p_v, a_v = _puntos_frase(
-                    frase,
-                    [(variante["nombre"], 90)]
-                    + [(p, 100) for p in variante["palabras"]]
-                    + [(variante["explicacion"], 45)],
-                )
-                if p_v > mejor_variante:
-                    mejor_variante, variante_acierto = p_v, (variante, a_v)
-            if variante_acierto and mejor_variante >= puntos:
-                variante, a_v = variante_acierto
-                puntos, variante_id = mejor_variante, variante["id"]
-                motivo = (
-                    f"Coincide con la variante «{variante['nombre']}» de {base['nombre']} («{a_v}»)"
-                )
+            # La variante solo cambia si la búsqueda dice su frase
+            # entera, y nunca cuando se ha buscado el nombre exacto
+            # de la plantilla (ese nombre manda y la preseleccionada
+            # se queda).
+            if frase != nombre_norm:
+                for variante in base["variantes"]:
+                    if variante["id"] == variante_id:
+                        continue
+                    a_v = _coincide_frase_propia(
+                        frase, variante["nombre"], variante["palabras"]
+                    )
+                    if a_v:
+                        variante_id = variante["id"]
+                        puntos = max(puntos, 100)
+                        motivo = (
+                            f"Coincide con la variante «{variante['nombre']}» "
+                            f"de {base['nombre']} («{a_v}»)"
+                        )
+                        break
             ajuste = base["ajuste_columnas"]
             if ajuste:
-                p_a, a_a = _puntos_frase(
-                    frase,
-                    [(ajuste["nombre"], 90)] + [(p, 95) for p in ajuste["palabras"]],
-                )
-                if p_a > puntos:
-                    puntos, ajuste_id = p_a, ajuste["id"]
+                a_a = _coincide_frase_propia(frase, ajuste["nombre"], ajuste["palabras"])
+                if a_a and frase != nombre_norm:
+                    puntos = max(puntos, 95)
+                    ajuste_id = ajuste["id"]
                     motivo = (
                         f"Coincide con el ajuste aparte «{ajuste['nombre']}» "
                         f"de {base['nombre']} («{a_a}»); la variante no cambia"
@@ -1218,7 +1305,7 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
     # menciona cobros. Sin nombre exacto, en Todos General va antes
     # que sector; dentro de cada grupo, puntos.
     def _exacto(r: dict) -> int:
-        return 0 if frase and _sin_acentos(r["nombre"]) == frase else 1
+        return 0 if frase and _normalizar_busqueda(r["nombre"]) == frase else 1
 
     if sector_norm in ("", "todos"):
         resultados.sort(

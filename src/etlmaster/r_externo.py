@@ -414,10 +414,87 @@ _FUNCIONES_R_PROHIBIDAS = frozenset(
         "capabilities",
     }
 )
-# stop/message/cat/print se tapan en el entorno pero no se prohíben al
-# escribir: son inofensivos y el error en llano sale por la pieza. Se
-# retiran de la lista estática para no castigar código normal.
+# Escapes que la denylist anterior no veía (sonda 0.11.10):
+# getAnywhere localizaba «system» en cualquier namespace, cat/dput/
+# write.dcf escribían archivos, read.dcf leía /etc/passwd, Sys.glob y
+# file.info exploraban el disco, str2lang construía llamadas y
+# sys.status llegaba a los marcos del envoltorio. Se prohíben por
+# nombre y, en validar_codigo_r_editado, por prefijo entero
+# (Sys.*, file.*, read.*, write.*, sys.*, dev.*).
+_FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS | frozenset(
+    {
+        "getAnywhere",
+        "read.dcf",
+        "write.dcf",
+        "dput",
+        "Sys.glob",
+        "file.info",
+        "str2lang",
+        "str2expression",
+        "sys.status",
+        "sys.calls",
+        "sys.frames",
+        "apropos",
+        "find",
+        "objects",
+        "ls",
+        "ls.str",
+        "exists",
+        "quote",
+        "call",
+        "as.call",
+        "as.name",
+        "as.symbol",
+        "substitute",
+        "expression",
+        "namespaceExport",
+        "getExportedValue",
+        "library.dynam",
+        ".dynLibs",
+        ".External2",
+        ".Call.graphics",
+        ".External.graphics",
+        ".Traceback",
+        ".Last",
+        ".First",
+        "file.edit",
+        "file.show",
+        "file.access",
+        "file_test",
+        "Sys.readlink",
+        "Sys.setFileTime",
+        "Sys.getlocale",
+        "Sys.setlocale",
+        "Sys.timezone",
+        "download",
+        "contrib.url",
+        "setRepositories",
+        "chooseCRANmirror",
+        "old.packages",
+        "new.packages",
+        "flush.connection",
+        "seek",
+        "truncate",
+        "pushBack",
+        "clipboard",
+        "recover",
+        "dump.frames",
+        "traceback",
+        "untrace",
+        "data.entry",
+        "xedit",
+        "citation",
+        "help.search",
+        "RShowDoc",
+        "news",
+    }
+)
+# stop/message/cat/print no se prohíben al escribir: son inofensivos
+# sin archivo (cat con file= sí se rechaza en la validación) y el
+# error en llano sale por la pieza. Se retiran de la lista estática
+# para no castigar código normal.
 _FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS - {"cat", "print", "message", "warning", "stop"}
+_PREFIJOS_R_PROHIBIDOS = ("Sys.", "file.", "read.", "write.", "sys.", "dev.")
 
 
 def _codigo_r_sin_textos(codigo: str) -> str:
@@ -513,10 +590,34 @@ def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
     # «q = 1»: prohibirlos rompía el código que la propia app genera
     # para lm/glm/arima) y campo tras «$» o «@» («datos$file» es una
     # columna, no la función file()).
+    # cat(..., file = "...") escribe en un archivo: se rechaza solo
+    # esa forma; cat a secas sigue valiendo para depurar. Se mira el
+    # paréntesis entero, con anidados, no hasta el primer «)».
+    cat_con_archivo = False
+    for coincidencia in re.finditer(r"\bcat\s*\(", limpio):
+        profundidad = 0
+        for indice in range(coincidencia.end() - 1, len(limpio)):
+            if limpio[indice] == "(":
+                profundidad += 1
+            elif limpio[indice] == ")":
+                profundidad -= 1
+                if profundidad == 0:
+                    if re.search(r"\bfile\s*=", limpio[coincidencia.end() : indice]):
+                        cat_con_archivo = True
+                    break
+    if cat_con_archivo:
+        raise ValueError(
+            "Tu código R usa «cat» con «file =» para escribir en un "
+            "archivo y no se ha ejecutado: en el banco solo entra una "
+            "tabla («datos») y sale una tabla o resultado "
+            "(«resultado»), sin archivos, red ni sistema."
+        )
     referencias = set()
     for coincidencia in re.finditer(r"[A-Za-z.][A-Za-z0-9._]*", limpio):
         nombre = coincidencia.group(0)
-        if nombre not in _FUNCIONES_R_PROHIBIDAS:
+        if nombre not in _FUNCIONES_R_PROHIBIDAS and not nombre.startswith(
+            _PREFIJOS_R_PROHIBIDOS
+        ):
             continue
         antes = limpio[: coincidencia.start()].rstrip()
         despues = limpio[coincidencia.end() :].lstrip()
@@ -565,44 +666,23 @@ expresiones <- tryCatch(parse(text = codigo),
     "Tu código R no se entiende: ", conditionMessage(error))))
 entorno <- new.env(parent = as.environment("package:stats"))
 entorno$datos <- datos
-tapadas <- c("system", "system2", "shell", "shell.exec", "pipe", "file",
-  "url", "download.file", "read.csv", "read.table", "readRDS",
-  "readLines", "write.csv", "write.table", "saveRDS", "save", "load",
-  "source", "library", "require", "install.packages", "setwd",
-  "list.files", "file.exists", "unlink", "eval", "parse", "get",
-  "assign", "do.call", "environment", "parent.frame", "globalenv",
-  "baseenv", "attach", "options", "sink", "quit", "dyn.load",
-  "serialize", "unserialize", "pdf", "png", "jpeg", "svg",
-  "socketConnection", "tempfile", "Sys.setenv", "Sys.getenv",
-  "rm", "remove", "getNamespace", "as.environment", "asNamespace",
-  "topenv", "sys.frame", "eval.parent", "unlockBinding",
-  "makeActiveBinding", "textConnection", "rawConnection", "gzcon",
-  "scan", "readBin", "readChar", "writeBin", "writeChar", "fifo",
-  "gzfile", "bzfile", "xzfile", "unz", "commandArgs", "Sys.info",
-  "Sys.getpid", "Sys.time", "Sys.Date", "Sys.which", "stdin",
-  "stdout", "stderr", "getConnection", "open", "close",
-  "readRenviron", "R.Version", ".libPaths", "installed.packages",
-  "available.packages", "getOption", "formals", "body",
-  "sys.parents", "sys.nframe", "match.call", "deparse", "dump",
-  "proc.time", "system.time", "capabilities", "dir", "getwd",
-  "list.dirs", "file.remove", "file.create", "file.rename",
-  "file.copy", "dir.create", "tempdir", "path.expand",
-  "normalizePath", "get0", "mget", "match.fun", "parent.env",
-  "emptyenv", "new.env", "detach", "dyn.unload", ".Internal",
-  ".Call", ".External", ".Fortran", ".Primitive", "data", "help",
-  "browseURL", "edit", "fix", "browser", "debug", "trace",
-  "Sys.unsetenv", "Sys.chmod", "Sys.umask", "Sys.sleep",
-  "system.file", "R.home", "connections", "showConnections",
-  "closeAllConnections", "readline", "menu", "getExportedValue",
-  "loadNamespace", "requireNamespace", "remove.packages",
-  "update.packages", "sys.source", "save.image", "read.csv2",
-  "read.delim", "read.delim2", "read.fwf", "write.csv2")
+tapadas <- c(__TAPADAS_R__)
 for (nombre in tapadas) {
   entorno[[nombre]] <- local({
     n <- nombre
     function(...) stop(paste0("«", n, "» no se puede usar en el banco: ",
       "solo entra «datos» y sale «resultado», sin archivos, red ni sistema."))
   })
+}
+# cat sin archivo vale para depurar; con file= escribiría fuera.
+entorno$cat <- function(..., file = "", sep = " ", fill = FALSE,
+                        labels = NULL, append = FALSE) {
+  if (!identical(file, "")) {
+    stop("«cat» con «file =» no se puede usar en el banco: solo entra ",
+         "«datos» y sale «resultado», sin archivos, red ni sistema.")
+  }
+  base::cat(..., file = "", sep = sep, fill = fill, labels = labels,
+            append = append)
 }
 set.seed(semilla)
 tryCatch(eval(expresiones, envir = entorno),
@@ -647,6 +727,14 @@ if (!is.null(cifra)) {
   writeLines(lineas, salida_cifra, useBytes = TRUE)
 }
 """
+
+# Las tapas del entorno salen de la misma lista que la validación
+# estática: una sola fuente, sin divergencia entre lo que se prohíbe
+# al escribir y lo que se tapa al ejecutar.
+_PLANTILLA_CODIGO_BANCO = _PLANTILLA_CODIGO_BANCO.replace(
+    "__TAPADAS_R__",
+    ", ".join(f'"{nombre}"' for nombre in sorted(_FUNCIONES_R_PROHIBIDAS)),
+)
 
 # Plantilla cerrada de contingencia: lee las dos columnas y devuelve el
 # valor p de chi-cuadrado o Fisher (simulado con semilla si se pide).
@@ -1177,6 +1265,12 @@ class MotorRscript:
             "USERNAME",
         )
         entorno = {clave: os.environ[clave] for clave in permitidas if clave in os.environ}
+        if sys.platform != "win32":
+            # Con locale POSIX/C, R leía «sí» como bytes sueltos y el
+            # binomial contaba 0 éxitos en silencio. Se fuerza UTF-8
+            # en el proceso R, venga lo que venga del entorno.
+            entorno["LANG"] = "C.UTF-8"
+            entorno["LC_ALL"] = "C.UTF-8"
         entorno["R_LIBS_USER"] = str(self.carpeta_paquetes)
         if self.modo_servidor:
             # Ni HOME ni temporales compartidos entre cuentas.
@@ -1233,6 +1327,66 @@ class MotorRscript:
             if clave.upper() in por_mayusculas
         }
 
+    def _comando_aislado(
+        self,
+        bwrap: str,
+        comando: list[str],
+        carpeta: str,
+        carpetas_aislamiento: tuple[Path, ...],
+        rscript: str,
+    ) -> list[str]:
+        """Comando bubblewrap con el disco casi vacío, no solo lectura.
+
+        Antes se montaba ``/`` entero en solo lectura: el código que
+        escapara de la validación podía LEER /etc/passwd y las
+        carpetas de otras cuentas. Ahora dentro solo existe /usr
+        (R y sus bibliotecas), lo mínimo de /etc para que R arranque
+        (/etc/R, alternatives, ld.so.cache, hora local), /dev, un
+        /tmp vacío y la carpeta temporal de esta ejecución. Sin red
+        (``--unshare-all``) y sin /proc. La biblioteca de paquetes
+        de la propia cuenta y un Rscript fuera de /usr se montan en
+        solo lectura en su ruta; nada más de la cuenta entra.
+        """
+        argumentos = [bwrap, "--ro-bind", "/usr", "/usr"]
+        for nombre in ("bin", "lib", "lib64", "sbin"):
+            ruta = Path("/") / nombre
+            if ruta.is_symlink():
+                argumentos += ["--symlink", os.readlink(ruta), str(ruta)]
+            elif ruta.is_dir():
+                argumentos += ["--ro-bind", str(ruta), str(ruta)]
+        argumentos += ["--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/etc"]
+        for ruta_etc in ("/etc/R", "/etc/alternatives", "/etc/ld.so.cache",
+                         "/etc/localtime", "/etc/timezone"):
+            if Path(ruta_etc).exists():
+                argumentos += ["--ro-bind", ruta_etc, ruta_etc]
+        # Rscript fuera de /usr (R portable de la cuenta, /opt…): se
+        # monta solo su prefijo de instalación, en solo lectura.
+        ruta_rscript = Path(rscript)
+        if not str(ruta_rscript).startswith("/usr/"):
+            prefijo = ruta_rscript.parent.parent
+            if prefijo.name == "bin":
+                prefijo = prefijo.parent
+            if len(prefijo.parts) >= 3 and prefijo.is_dir():
+                argumentos += ["--ro-bind", str(prefijo), str(prefijo)]
+        if self.carpeta_paquetes.is_dir():
+            argumentos += [
+                "--ro-bind",
+                str(self.carpeta_paquetes),
+                str(self.carpeta_paquetes),
+            ]
+        argumentos += ["--bind", carpeta, carpeta]
+        for extra in carpetas_aislamiento:
+            if str(extra) != carpeta:
+                argumentos += ["--bind", str(extra), str(extra)]
+        argumentos += [
+            "--unshare-all",
+            "--die-with-parent",
+            "--chdir",
+            carpeta,
+            *comando,
+        ]
+        return argumentos
+
     def _ejecutar(
         self,
         rscript: str,
@@ -1260,43 +1414,41 @@ class MotorRscript:
             try:
                 with salida_path.open("wb") as salida_f, errores_path.open("wb") as errores_f:
                     comando = [rscript, "--vanilla", str(ruta_script), *argumentos]
-                    if aislar and sys.platform != "win32":
-                        bwrap = shutil.which("bwrap")
+                    entorno = self._entorno()
+                    if aislar:
+                        bwrap = shutil.which("bwrap") if sys.platform != "win32" else None
                         if bwrap:
-                            # Sin red (namespaces) y solo lectura salvo
-                            # las carpetas temporales de esta ejecución.
-                            # Sin --proc: montar /proc falla en
-                            # contenedores y Rscript no lo necesita.
-                            comando = [
-                                bwrap,
-                                "--ro-bind",
-                                "/",
-                                "/",
-                                "--dev",
-                                "/dev",
-                                "--tmpfs",
-                                "/tmp",
-                                "--bind",
-                                carpeta,
-                                carpeta,
-                                *[
-                                    parte
-                                    for extra in carpetas_aislamiento
-                                    for parte in ("--bind", str(extra), str(extra))
-                                ],
-                                "--unshare-all",
-                                "--die-with-parent",
-                                "--chdir",
-                                carpeta,
-                                *comando,
-                            ]
+                            comando = self._comando_aislado(
+                                bwrap, comando, carpeta, carpetas_aislamiento, rscript
+                            )
+                            # Dentro del aislamiento solo existe la
+                            # carpeta temporal: HOME y temporales ahí.
+                            entorno["HOME"] = carpeta
+                            entorno["TMPDIR"] = carpeta
+                            entorno["TMP"] = carpeta
+                            entorno["TEMP"] = carpeta
+                            if not self.carpeta_paquetes.is_dir():
+                                entorno["R_LIBS_USER"] = str(Path(carpeta) / "r-paquetes")
+                        elif self.modo_servidor:
+                            # Fallar cerrado: en el servicio web el
+                            # código R de una cuenta no corre sin
+                            # aislamiento del sistema de archivos y la
+                            # red, aunque pase la validación estática.
+                            raise ValueError(
+                                "En el servicio web el código R solo se ejecuta "
+                                "con aislamiento (bubblewrap) y en este servidor "
+                                "no está disponible, así que esta pieza no se ha "
+                                "calculado. El resto del banco y el dashboard "
+                                "funcionan sin R; pide a quien administra el "
+                                "servidor que instale bubblewrap."
+                            )
                     proceso = subprocess.Popen(
                         comando,
                         stdout=salida_f,
                         stderr=errores_f,
                         stdin=subprocess.DEVNULL,
                         cwd=carpeta,
-                        env=self._entorno(),
+                        env=entorno,
                         start_new_session=sys.platform != "win32",
                         preexec_fn=(
                             _limites_codigo_banco(tiempo_limite)
@@ -2207,8 +2359,20 @@ class MotorRscript:
                 if salida_tabla.is_file() or salida_error.is_file():
                     break
                 if proceso.stderr.strip().startswith("bwrap:"):
-                    # bubblewrap no puede en este equipo: se repite sin
-                    # esa capa, con el resto de la frontera intacta.
+                    if self.modo_servidor:
+                        # Fallar cerrado: en el servicio web no se
+                        # repite sin aislamiento.
+                        raise ValueError(
+                            "En el servicio web el código R solo se ejecuta "
+                            "con aislamiento (bubblewrap) y en este servidor "
+                            "no ha podido arrancar, así que esta pieza no se "
+                            "ha calculado. El resto del banco y el dashboard "
+                            "funcionan sin R; pide a quien administra el "
+                            "servidor que revise bubblewrap."
+                        )
+                    # En local, bubblewrap no puede en este equipo: se
+                    # repite sin esa capa, con el resto de la frontera
+                    # intacta y declarada (es el R de la propia persona).
                     for ruta in (salida_tabla, salida_cifra, salida_error):
                         ruta.unlink(missing_ok=True)
                     proceso = self._ejecutar(

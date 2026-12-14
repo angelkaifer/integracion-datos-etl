@@ -35,6 +35,12 @@ class Config(BaseSettings):
         fuente_api_clave: clave para APIs web que la piden
             (``ETLMASTER_FUENTE_API_CLAVE``); solo en .env, nunca en la
             base de datos.
+        fuente_api_destinos: destinos a los que la clave anterior
+            puede viajar (``ETLMASTER_FUENTE_API_DESTINOS``, separados
+            por comas: orígenes, anfitriones o ``*.dominio``). En modo
+            servidor es obligatorio para usar la clave: ninguna cuenta
+            puede hacer que la clave global viaje a un destino que
+            administración no haya autorizado.
         rscript: ruta a ``Rscript`` si R no está en el PATH
             (``ETLMASTER_RSCRIPT``); vacío = se busca en el PATH, en la
             carpeta de datos de la app y, en Windows, en el registro.
@@ -73,6 +79,7 @@ class Config(BaseSettings):
     google_client_secret: str = ""
     google_token_path: str = ""
     fuente_api_clave: str = ""
+    fuente_api_destinos: str = ""
     rscript: str = ""
     datos_dir: str = ""
     max_subida_mb: int = Field(default=100, ge=1)

@@ -26,7 +26,7 @@ def test_filtro_todos_general_segunda():
     assert selector.index('value="General"') < selector.index('value=""')
 
 def test_version():
-    assert 'version = "0.11.9"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.10"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():
@@ -36,7 +36,9 @@ def test_variantes_visibles_sin_desplegable_e_intro_breve():
     assert "data-variante-radio" not in tarjeta.split("function puntuarPlantilla")[0]
     assert "Empieza por la operación en llano" in HTML
     assert 'placeholder="Ej.: juntar, repetidos"' in HTML
-    assert "sinAcentos(plantilla.nombre).includes(frase)" in HTML
+    # 0.11.10: la búsqueda manda en el backend, no en la UI local.
+    assert '"/api/plantillas/buscar?texto="' in HTML
+    assert "fraseEnTexto(frase, nombreNorm)" in HTML
 
 
 def test_juntar_dos_archivos_crea_general_no_conciliar(tmp_path):

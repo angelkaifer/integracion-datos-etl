@@ -130,6 +130,40 @@ def _redireccion_interna(anfitrion: str, resolver: bool) -> bool:
     return False
 
 
+def destino_autorizado(direccion: str, destinos: str) -> bool:
+    """True si la dirección está entre los destinos autorizados.
+
+    ``destinos`` es la lista de administración separada por comas:
+    orígenes exactos (``https://api.ejemplo.com`` o con puerto),
+    anfitriones (``api.ejemplo.com``) o comodín de subdominio
+    (``*.ejemplo.com``). Sin lista, ningún destino está autorizado:
+    la clave global del servidor no viaja «a donde pida una cuenta».
+    """
+    esquema, anfitrion, puerto = _origen(validar_direccion(direccion))
+    for entrada in (destinos or "").split(","):
+        entrada = entrada.strip().lower().rstrip("/")
+        if not entrada:
+            continue
+        if "://" in entrada:
+            try:
+                e_esquema, e_anfitrion, e_puerto = _origen(validar_direccion(entrada))
+            except ValueError:
+                continue
+            if (esquema, anfitrion, puerto) == (e_esquema, e_anfitrion, e_puerto):
+                return True
+        elif entrada.startswith("*."):
+            if anfitrion.endswith(entrada[1:]) and anfitrion != entrada[2:]:
+                return True
+        else:
+            nombre, separador, puerto_texto = entrada.rpartition(":")
+            if separador and puerto_texto.isdigit():
+                if anfitrion == nombre and puerto == int(puerto_texto):
+                    return True
+            elif anfitrion == entrada.rstrip("."):
+                return True
+    return False
+
+
 def _origen(direccion: str) -> tuple[str, str, int]:
     """Origen (esquema, anfitrión, puerto) de una dirección validada."""
     partes = urlparse(direccion)
@@ -169,6 +203,7 @@ def _cliente(
     direccion: str,
     cabeceras: dict[str, str],
     transporte: httpx.BaseTransport | None,
+    sin_proxy: bool = False,
 ) -> httpx.Client:
     """Cliente HTTP para pedir una dirección web.
 
@@ -187,7 +222,10 @@ def _cliente(
         follow_redirects=False,  # a mano: ver _pedir
         transport=transporte,
         trust_env=False,
-        proxy=None if transporte is not None else _proxy_para(direccion),
+        # En modo servidor (bloquear_internas) no se usa el proxy del
+        # entorno: la comprobación de destino interno debe ser la que
+        # manda, no la resolución que haga un proxy.
+        proxy=None if transporte is not None or sin_proxy else _proxy_para(direccion),
     )
 
 
@@ -196,6 +234,7 @@ def _pedir(
     cabeceras: dict[str, str],
     transporte: httpx.BaseTransport | None,
     que: str,
+    bloquear_internas: bool = False,
 ) -> httpx.Response:
     """Hace el GET y traduce los fallos a lenguaje llano.
 
@@ -225,8 +264,25 @@ def _pedir(
         cabeceras_actuales = dict(cabeceras)
         respuesta = None
         for _ in range(6):
+            if bloquear_internas:
+                # Modo servidor: ninguna cuenta puede hacer que el
+                # servidor pida a su red interna (loopback, privadas,
+                # metadatos), ni en la dirección escrita ni tras una
+                # redirección, ni por un nombre que resuelva dentro.
+                anfitrion_actual = (urlparse(direccion_actual).hostname or "").lower()
+                if _redireccion_interna(anfitrion_actual, resolver=transporte is None):
+                    raise ValueError(
+                        "Esa dirección apunta a la red interna del servidor "
+                        "y en el servicio web no se puede cargar desde ahí. "
+                        "Usa una dirección pública o sube el archivo."
+                    )
             with (
-                _cliente(direccion_actual, cabeceras_actuales, transporte) as cliente,
+                _cliente(
+                    direccion_actual,
+                    cabeceras_actuales,
+                    transporte,
+                    sin_proxy=bloquear_internas,
+                ) as cliente,
                 cliente.stream("GET", direccion_actual) as respuesta_stream,
             ):
                 if respuesta_stream.status_code in (301, 302, 303, 307, 308):
@@ -361,6 +417,7 @@ def leer_api(
     direccion: str,
     clave: str | None = None,
     transporte: httpx.BaseTransport | None = None,
+    bloquear_internas: bool = False,
 ) -> tuple[list[str], list[dict]]:
     """Lee las filas de una API web que devuelve JSON, en bruto.
 
@@ -394,7 +451,9 @@ def leer_api(
                 "https de ese servicio y vuelve a intentarlo."
             )
         cabeceras["Authorization"] = f"Bearer {clave.strip()}"
-    respuesta = _pedir(direccion_valida, cabeceras, transporte, "la API")
+    respuesta = _pedir(
+        direccion_valida, cabeceras, transporte, "la API", bloquear_internas=bloquear_internas
+    )
     try:
         datos = respuesta.json()
     except ValueError:
@@ -500,6 +559,7 @@ def _detectar_formato(direccion: str, tipo_contenido: str, contenido: bytes) -> 
 def leer_archivo_url(
     direccion: str,
     transporte: httpx.BaseTransport | None = None,
+    bloquear_internas: bool = False,
 ) -> tuple[list[str], list[dict], str]:
     """Descarga un archivo de texto de una dirección web, en bruto.
 
@@ -535,6 +595,7 @@ def leer_archivo_url(
         },
         transporte,
         "el archivo",
+        bloquear_internas=bloquear_internas,
     )
     contenido = respuesta.content
     if not contenido.strip():

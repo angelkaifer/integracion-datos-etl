@@ -26,6 +26,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import stat
 import threading
 import time
 import uuid
@@ -49,6 +50,43 @@ MENSAJE_ACCESO = "Correo o contraseña incorrectos. Revisa los datos e inténtal
 # una credencial (se vuelve a conectar), el R portable y los paquetes
 # se reinstalan, y los temporales son de una ejecución concreta.
 _EXCLUIDOS_COPIA = ("google_token.json", "r", "r-paquetes", "tmp-r", "parquet")
+# Carpetas de primer nivel que restaurar conserva tal cual están en la
+# cuenta (no viajan en la copia, pero tampoco se borran al restaurar).
+_PRESERVADOS_RESTAURAR = ("r", "r-paquetes", "tmp-r", "parquet")
+_EXTENSIONES_INSTALADOR = (".exe", ".msi", ".dmg", ".pkg", ".deb", ".rpm", ".appimage")
+
+
+def _es_instalador(nombre: str) -> bool:
+    """True si un nombre de archivo parece un instalador descargado."""
+    bajo = nombre.lower()
+    return bajo.endswith(_EXTENSIONES_INSTALADOR) or (
+        bajo.startswith(("instalador", "installer", "setup")) and "." in bajo
+    )
+
+
+def _excluido_de_copia(relativa: Path) -> bool:
+    """True si una ruta de ``datos/`` no debe viajar ni restaurarse.
+
+    El token de Google y los instaladores se excluyen a cualquier
+    nivel (un token anidado en una subcarpeta sigue siendo una
+    credencial); las carpetas reservadas de R/Parquet/temporales se
+    excluyen en el primer nivel, que es donde la app las crea.
+    """
+    partes = relativa.parts
+    if not partes:
+        return True
+    if partes[0] in _EXCLUIDOS_COPIA:
+        return True
+    if any(parte.lower() == "google_token.json" for parte in partes):
+        return True
+    return _es_instalador(partes[-1])
+
+
+def _version_tupla(texto: object) -> tuple[int, ...] | None:
+    """Versión «x.y.z» como tupla comparable, o None si no lo es."""
+    if not isinstance(texto, str) or not re.fullmatch(r"\d+(?:\.\d+){1,3}", texto.strip()):
+        return None
+    return tuple(int(parte) for parte in texto.strip().split("."))
 
 
 class ErrorServidor(ValueError):
@@ -184,7 +222,8 @@ class GestorServidor:
                     id TEXT PRIMARY KEY,
                     correo TEXT NOT NULL UNIQUE,
                     huella TEXT NOT NULL,
-                    creado_en TEXT NOT NULL
+                    creado_en TEXT NOT NULL,
+                    activa INTEGER NOT NULL DEFAULT 1
                 );
                 CREATE TABLE IF NOT EXISTS sesiones (
                     huella_token TEXT PRIMARY KEY,
@@ -200,6 +239,14 @@ class GestorServidor:
                     ON intentos(clave, instante);
                 """
             )
+            # Cuentas creadas antes de existir «activa» (0.11.10).
+            columnas = {
+                fila[1] for fila in conexion.execute("PRAGMA table_info(cuentas)")
+            }
+            if "activa" not in columnas:
+                conexion.execute(
+                    "ALTER TABLE cuentas ADD COLUMN activa INTEGER NOT NULL DEFAULT 1"
+                )
         self._proteger(self.raiz / "cuentas.db")
 
     def carpeta_cuenta(self, cuenta_id: str) -> Path:
@@ -242,11 +289,12 @@ class GestorServidor:
                 "Pide a quien administra el servidor que te cree una.",
                 403,
             )
-        # El límite se comprueba y se cuenta antes de validar: los
+        # El límite se reserva de forma atómica antes de validar: los
         # intentos fallidos (correo malo, contraseña corta, cuenta ya
-        # existente) también cuentan, o el límite no limita nada.
-        self._comprobar_limite(f"registro:{ip}", maximo=20, ventana=3600)
-        self._registrar_intento(f"registro:{ip}")
+        # existente) también cuentan, o el límite no limita nada, y
+        # una ráfaga en paralelo no puede colarse entre comprobar y
+        # contar.
+        self._reservar_intentos([(f"registro:{ip}", 20, 3600)])
         correo = self._normalizar_correo(correo)
         self._validar_contrasena(contrasena)
         cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo)
@@ -284,29 +332,34 @@ class GestorServidor:
         # También por cuenta a secas: adivinar desde muchas IP a la
         # vez no debe saltarse el límite (con margen más amplio).
         clave_cuenta = f"acceso-cuenta:{huella_correo}"
-        self._comprobar_limite(
-            clave, maximo=self.max_intentos, ventana=self.ventana_intentos_segundos
-        )
-        self._comprobar_limite(
-            clave_cuenta,
-            maximo=self.max_intentos * 3,
-            ventana=self.ventana_intentos_segundos,
+        # Reserva atómica ANTES de scrypt: contar después de comprobar
+        # la contraseña dejaba pasar una ráfaga en paralelo entera
+        # (24 intentos a la vez sin ningún 429). La reserva se borra
+        # si el acceso sale bien; si falla, queda como intento fallido.
+        # La clave lleva cuenta+IP y además cuenta a secas: tras un
+        # proxy que comparte IP entre clientes, el límite por cuenta
+        # sigue protegiendo cada cuenta sin bloquear a las demás por
+        # la IP común (ver docs/modo-servidor.md).
+        reservas = self._reservar_intentos(
+            [
+                (clave, self.max_intentos, self.ventana_intentos_segundos),
+                (clave_cuenta, self.max_intentos * 3, self.ventana_intentos_segundos),
+            ]
         )
         with self._conectar() as conexion:
             fila = conexion.execute(
-                "SELECT id, correo, huella FROM cuentas WHERE correo = ?", (correo_limpio,)
+                "SELECT id, correo, huella, activa FROM cuentas WHERE correo = ?",
+                (correo_limpio,),
             ).fetchone()
         huella = fila["huella"] if fila else _HUELLA_RELLENO
         if (
             not isinstance(contrasena, str)
             or not _contrasena_valida(contrasena, huella)
             or fila is None
+            or not fila["activa"]
         ):
-            self._registrar_intento(clave)
-            self._registrar_intento(clave_cuenta)
             raise ErrorServidor(MENSAJE_ACCESO, 401)
-        self._limpiar_intentos(clave)
-        self._limpiar_intentos(clave_cuenta)
+        self._liberar_reservas(reservas)
         cuenta = Cuenta(id=fila["id"], correo=fila["correo"])
         self.servicio_de(cuenta)
         return cuenta, self._crear_sesion(cuenta.id)
@@ -337,7 +390,7 @@ class GestorServidor:
         with self._conectar() as conexion:
             fila = conexion.execute(
                 "SELECT c.id, c.correo FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id "
-                "WHERE s.huella_token = ? AND s.expira_en > ?",
+                "WHERE s.huella_token = ? AND s.expira_en > ? AND c.activa = 1",
                 (huella, ahora),
             ).fetchone()
             if fila is None:
@@ -365,36 +418,127 @@ class GestorServidor:
         return Cuenta(id=fila["id"], correo=fila["correo"]) if fila else None
 
     def todas_las_cuentas(self) -> list[Cuenta]:
-        """Cuentas existentes, para arrancar sus programadores."""
+        """Cuentas activas, para arrancar sus programadores."""
         with self._conectar() as conexion:
-            filas = conexion.execute("SELECT id, correo FROM cuentas ORDER BY creado_en").fetchall()
+            filas = conexion.execute(
+                "SELECT id, correo FROM cuentas WHERE activa = 1 ORDER BY creado_en"
+            ).fetchall()
         return [Cuenta(id=fila["id"], correo=fila["correo"]) for fila in filas]
+
+    def cambiar_contrasena(
+        self, cuenta: Cuenta, actual: str, nueva: str, token_sesion: str = ""
+    ) -> None:
+        """Cambia la contraseña de la propia cuenta y cierra el resto.
+
+        Exige la contraseña actual (una sesión robada sin la
+        contraseña no puede cambiarla), valida la nueva como en el
+        registro, limita los intentos y deja viva solo la sesión que
+        hace el cambio; las demás se cierran en el servidor.
+        """
+        self._validar_contrasena(nueva)
+        reservas = self._reservar_intentos(
+            [(f"cambio-contrasena:{cuenta.id}", self.max_intentos, self.ventana_intentos_segundos)]
+        )
+        with self._conectar() as conexion:
+            fila = conexion.execute(
+                "SELECT huella, activa FROM cuentas WHERE id = ?", (cuenta.id,)
+            ).fetchone()
+        if (
+            fila is None
+            or not fila["activa"]
+            or not isinstance(actual, str)
+            or not _contrasena_valida(actual, fila["huella"])
+        ):
+            raise ErrorServidor(
+                "La contraseña actual no es correcta y no se ha cambiado nada.", 401
+            )
+        huella_sesion = (
+            hashlib.sha256(token_sesion.encode()).hexdigest() if token_sesion else ""
+        )
+        with self._cerrojo, self._conectar() as conexion:
+            conexion.execute(
+                "UPDATE cuentas SET huella = ? WHERE id = ?",
+                (_huella_contrasena(nueva), cuenta.id),
+            )
+            conexion.execute(
+                "DELETE FROM sesiones WHERE cuenta_id = ? AND huella_token != ?",
+                (cuenta.id, huella_sesion),
+            )
+        self._liberar_reservas(reservas)
+
+    def fijar_cuenta_activa(self, cuenta: Cuenta, activa: bool) -> None:
+        """Desactiva o reactiva una cuenta (administración por CLI).
+
+        Desactivar cierra sus sesiones, para su programador y deja
+        sus datos intactos; reactivar la devuelve tal cual. No hay
+        roles ni panel: solo quien tiene acceso al servidor puede
+        hacerlo, con ``etlmaster desactivar-cuenta <correo>``.
+        """
+        with self._cerrojo, self._conectar() as conexion:
+            conexion.execute(
+                "UPDATE cuentas SET activa = ? WHERE id = ?",
+                (1 if activa else 0, cuenta.id),
+            )
+            if not activa:
+                conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (cuenta.id,))
+        if not activa:
+            self._descartar_servicio(cuenta.id)
 
     # -- Límite de intentos ----------------------------------------------------
 
-    def _comprobar_limite(self, clave: str, *, maximo: int, ventana: int) -> None:
-        desde = time.time() - ventana
-        with self._conectar() as conexion:
-            conexion.execute("DELETE FROM intentos WHERE instante < ?", (time.time() - 86400,))
-            total = conexion.execute(
-                "SELECT COUNT(*) FROM intentos WHERE clave = ? AND instante >= ?",
-                (clave, desde),
-            ).fetchone()[0]
-        if total >= maximo:
-            raise ErrorServidor(
-                "Demasiados intentos seguidos. Espera unos minutos e inténtalo de nuevo.",
-                429,
-            )
+    def _reservar_intentos(
+        self, limites: list[tuple[str, int, int]]
+    ) -> list[int]:
+        """Reserva intentos de forma atómica y devuelve sus rowid.
 
-    def _registrar_intento(self, clave: str) -> None:
-        with self._cerrojo, self._conectar() as conexion:
-            conexion.execute(
-                "INSERT INTO intentos (clave, instante) VALUES (?, ?)", (clave, time.time())
-            )
+        Comprobar el límite y contar el intento van en la misma
+        transacción inmediata y bajo el cerrojo del gestor: una
+        ráfaga en paralelo se cuenta entera antes de que ninguna
+        petición llegue a scrypt, y a partir del máximo responde 429
+        sin gastar derivación. Si la operación sale bien, quien
+        llama libera la reserva con ``_liberar_reservas``; si falla,
+        la reserva queda como intento fallido en la ventana.
+        """
+        ahora = time.time()
+        with self._cerrojo:
+            conexion = self._conectar()
+            try:
+                conexion.execute("BEGIN IMMEDIATE")
+                conexion.execute(
+                    "DELETE FROM intentos WHERE instante < ?", (ahora - 86400,)
+                )
+                for clave, maximo, ventana in limites:
+                    total = conexion.execute(
+                        "SELECT COUNT(*) FROM intentos WHERE clave = ? AND instante >= ?",
+                        (clave, ahora - ventana),
+                    ).fetchone()[0]
+                    if total >= maximo:
+                        conexion.rollback()
+                        raise ErrorServidor(
+                            "Demasiados intentos seguidos. Espera unos minutos "
+                            "e inténtalo de nuevo.",
+                            429,
+                        )
+                reservas = []
+                for clave, _maximo, _ventana in limites:
+                    cursor = conexion.execute(
+                        "INSERT INTO intentos (clave, instante) VALUES (?, ?)",
+                        (clave, ahora),
+                    )
+                    reservas.append(int(cursor.lastrowid))
+                conexion.commit()
+                return reservas
+            finally:
+                conexion.close()
 
-    def _limpiar_intentos(self, clave: str) -> None:
+    def _liberar_reservas(self, reservas: list[int]) -> None:
+        """Borra las reservas de una operación que salió bien."""
+        if not reservas:
+            return
         with self._cerrojo, self._conectar() as conexion:
-            conexion.execute("DELETE FROM intentos WHERE clave = ?", (clave,))
+            conexion.executemany(
+                "DELETE FROM intentos WHERE rowid = ?", [(rowid,) for rowid in reservas]
+            )
 
     # -- Servicio aislado por cuenta ------------------------------------------
 
@@ -478,12 +622,19 @@ class GestorServidor:
             finally:
                 temporal.unlink(missing_ok=True)
             datos = carpeta / "datos"
-            if datos.is_dir():
+            if datos.is_dir() and not datos.is_symlink():
                 for ruta in sorted(datos.rglob("*")):
-                    if not ruta.is_file() or ruta.is_symlink():
+                    # Sin seguir enlaces: un symlink dentro de datos no
+                    # puede arrastrar archivos de fuera a la copia.
+                    if ruta.is_symlink() or not ruta.is_file():
                         continue
                     relativa = ruta.relative_to(datos)
-                    if relativa.parts and relativa.parts[0] in _EXCLUIDOS_COPIA:
+                    if _excluido_de_copia(relativa):
+                        continue
+                    if any(
+                        (datos / Path(*relativa.parts[:i])).is_symlink()
+                        for i in range(1, len(relativa.parts))
+                    ):
                         continue
                     archivo.write(ruta, f"datos/{relativa.as_posix()}")
         return bufer.getvalue()
@@ -513,10 +664,31 @@ class GestorServidor:
         total_descomprimido = 0
         for info in archivo.infolist():
             nombre = info.filename
+            # Solo tres clases de entrada: manifiesto, base y datos/…
+            # con componentes limpios. «datos//ruta/absoluta» pasaba el
+            # control de «..» y Path la convertía en ruta absoluta al
+            # unirla: se rechaza cualquier componente vacío, «.»,
+            # «..», barra invertida, «:» (unidad/ADS de Windows) o NUL,
+            # y cualquier entrada que no sea archivo o carpeta normal
+            # (enlaces simbólicos y especiales incluidos).
+            es_carpeta = nombre.endswith("/")
+            limpio = nombre[:-1] if es_carpeta else nombre
+            partes = limpio.split("/")
+            modo = (info.external_attr >> 16) & 0xFFFF
+            tipo = stat.S_IFMT(modo) if modo else 0
             if (
-                nombre.startswith(("/", "\\"))
-                or ".." in Path(nombre).parts
-                or ":" in nombre.split("/")[0]
+                not limpio
+                or "\\" in nombre
+                or "\x00" in nombre
+                or any(parte in ("", ".", "..") or ":" in parte for parte in partes)
+                or limpio.startswith("/")
+                or (tipo and tipo not in (stat.S_IFREG, stat.S_IFDIR))
+                or (es_carpeta and limpio not in ("datos",) and not limpio.startswith("datos/"))
+                or (
+                    not es_carpeta
+                    and limpio not in ("manifiesto.json", "etlmaster.db")
+                    and not limpio.startswith("datos/")
+                )
             ):
                 raise ErrorServidor("La copia contiene rutas no admitidas.", 422)
             total_descomprimido += info.file_size
@@ -532,6 +704,31 @@ class GestorServidor:
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         if manifiesto.get("formato") != "etlmaster-copia-cuenta":
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
+        if manifiesto.get("version_formato") != 1 or isinstance(
+            manifiesto.get("version_formato"), bool
+        ):
+            raise ErrorServidor(
+                "Esa copia es de un formato que esta versión no sabe restaurar.", 422
+            )
+        version_copia = _version_tupla(manifiesto.get("version_app"))
+        version_actual = _version_tupla(__version__) or (0,)
+        if version_copia is None or version_copia > version_actual:
+            raise ErrorServidor(
+                "Esa copia viene de una versión más nueva de ETLMaster y "
+                "no se puede restaurar aquí sin perder datos. Actualiza "
+                "ETLMaster y vuelve a intentarlo; no se ha tocado nada.",
+                422,
+            )
+        creada_en = manifiesto.get("creada_en")
+        try:
+            datetime.fromisoformat(str(creada_en))
+        except ValueError:
+            raise ErrorServidor("El manifiesto de la copia no se puede leer.", 422) from None
+        if manifiesto.get("correo") != cuenta.correo:
+            raise ErrorServidor(
+                "Esta copia no pertenece a tu cuenta, así que no se puede restaurar aquí.",
+                403,
+            )
         if manifiesto.get("cuenta_id") != cuenta.id:
             # Ni se confirma de quién es: solo que no es de esta cuenta.
             raise ErrorServidor(
@@ -550,57 +747,93 @@ class GestorServidor:
             self._validar_base_copia(staging / "etlmaster.db")
             datos_nuevos = staging / "datos"
             datos_nuevos.mkdir()
+            raiz_datos = datos_nuevos.resolve()
             for nombre in nombres:
                 if not nombre.startswith("datos/") or nombre.endswith("/"):
                     continue
-                relativa = Path(nombre.removeprefix("datos/"))
-                if relativa.parts and relativa.parts[0] in _EXCLUIDOS_COPIA:
+                relativa = Path(*nombre.removeprefix("datos/").split("/"))
+                if _excluido_de_copia(relativa):
                     continue
                 destino = datos_nuevos / relativa
+                # Contención comprobada sobre la ruta resuelta, no
+                # solo sobre el texto: nada puede salir de staging.
+                if raiz_datos not in destino.resolve().parents:
+                    raise ErrorServidor("La copia contiene rutas no admitidas.", 422)
                 destino.parent.mkdir(parents=True, exist_ok=True)
-                destino.write_bytes(archivo.read(nombre))
+                with destino.open("xb") as salida:
+                    salida.write(archivo.read(nombre))
+            datos = carpeta / "datos"
+            anterior = carpeta / "etlmaster.db.antes-de-restaurar"
+            datos_anteriores = staging / "datos-anteriores"
             with self._cerrojo:
                 self._descartar_servicio(cuenta.id)
-                anterior = carpeta / "etlmaster.db.antes-de-restaurar"
                 tenia_base = (carpeta / "etlmaster.db").exists()
                 if tenia_base:
                     shutil.copy2(carpeta / "etlmaster.db", anterior)
+                # Lo que no viaja en la copia se aparta y se devuelve:
+                # token de Google, R, paquetes, temporales y Parquet
+                # de la cuenta no se borran al restaurar.
+                preservados = staging / "preservados"
+                preservados.mkdir()
                 try:
+                    if datos.exists() and not datos.is_symlink():
+                        for nombre_preservado in (
+                            "google_token.json",
+                            *_PRESERVADOS_RESTAURAR,
+                        ):
+                            origen = datos / nombre_preservado
+                            if origen.exists() or origen.is_symlink():
+                                shutil.move(str(origen), str(preservados / nombre_preservado))
+                        shutil.move(str(datos), str(datos_anteriores))
                     os.replace(staging / "etlmaster.db", carpeta / "etlmaster.db")
                     for sufijo in ("-wal", "-shm"):
                         Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(missing_ok=True)
-                    datos = carpeta / "datos"
-                    if datos.exists():
-                        # Se conserva el token de Google actual: no viaja
-                        # en la copia y restaurar no debe desconectarlo.
-                        token = datos / "google_token.json"
-                        token_guardado = token.read_bytes() if token.is_file() else None
-                        shutil.rmtree(datos)
-                    else:
-                        token_guardado = None
                     shutil.move(str(datos_nuevos), str(datos))
-                    if token_guardado is not None:
-                        (datos / "google_token.json").write_bytes(token_guardado)
+                    for preservado in preservados.iterdir():
+                        shutil.move(str(preservado), str(datos / preservado.name))
+                    if (datos / "google_token.json").is_file():
                         self._proteger(datos / "google_token.json")
-                except OSError:
-                    if tenia_base and anterior.exists():
-                        shutil.copy2(anterior, carpeta / "etlmaster.db")
+                    self._proteger(carpeta / "etlmaster.db")
+                    # Servicio nuevo sobre la base restaurada: si no
+                    # arranca o no lista, se vuelve a lo anterior entero
+                    # (base y datos), no se deja la cuenta inutilizable.
+                    servicio = self.servicio_de(cuenta)
+                    proyectos = len(servicio.listar_proyectos())
+                except Exception:
+                    self._descartar_servicio(cuenta.id)
+                    try:
+                        if datos.exists():
+                            shutil.rmtree(datos)
+                        if datos_anteriores.exists():
+                            shutil.move(str(datos_anteriores), str(datos))
+                            for preservado in preservados.iterdir():
+                                destino = datos / preservado.name
+                                if destino.exists():
+                                    if destino.is_dir() and not destino.is_symlink():
+                                        shutil.rmtree(destino)
+                                    else:
+                                        destino.unlink()
+                                shutil.move(str(preservado), str(destino))
+                        if tenia_base and anterior.exists():
+                            shutil.copy2(anterior, carpeta / "etlmaster.db")
+                            for sufijo in ("-wal", "-shm"):
+                                Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(
+                                    missing_ok=True
+                                )
+                    except OSError:
+                        pass
                     raise ErrorServidor(
                         "No se ha podido restaurar la copia y se ha conservado "
                         "lo que había. Inténtalo de nuevo.",
                         500,
                     ) from None
-                self._proteger(carpeta / "etlmaster.db")
-            # Servicio nuevo sobre la base restaurada: migra si la copia
-            # era de una versión anterior y reanuda su programador.
-            servicio = self.servicio_de(cuenta)
             # La base anterior solo era red de seguridad durante la
             # restauración: con el servicio ya en marcha sobre la
             # nueva, no se queda una copia vieja en la carpeta.
-            (carpeta / "etlmaster.db.antes-de-restaurar").unlink(missing_ok=True)
+            anterior.unlink(missing_ok=True)
             return {
                 "restaurada": True,
-                "proyectos": len(servicio.listar_proyectos()),
+                "proyectos": proyectos,
                 "creada_en": manifiesto.get("creada_en") or "",
             }
         finally:
@@ -609,29 +842,103 @@ class GestorServidor:
 
     @staticmethod
     def _validar_base_copia(ruta: Path) -> None:
+        """Valida la base de la copia en staging, sin tocar la cuenta.
+
+        No basta con que existan tres tablas con el nombre esperado:
+        una base artesanal con ``proyectos/fuentes/nodos`` y una
+        columna ``x`` pasaba y dejaba la cuenta inutilizable. Se
+        exige integridad, claves foráneas sanas, ninguna vista ni
+        disparador (código que se ejecutaría al escribir), el esquema
+        inicial completo y, sobre todo, abrirla de verdad con el
+        repositorio (migraciones incluidas) y listar proyectos en
+        staging. Solo si todo eso funciona se sustituye la de verdad.
+        """
+        mensaje = (
+            "La base de datos de la copia no es de ETLMaster o está dañada; "
+            "no se ha restaurado nada."
+        )
+        # Esquema inicial (migración 0001): lo mínimo que cualquier
+        # copia legítima, también de una versión anterior, trae.
+        nucleo = {
+            "proyectos": {"id", "nombre", "creado_en"},
+            "fuentes": {"id", "proyecto_id", "nombre", "columnas_json"},
+            "cargas": {"id", "fuente_id", "fecha", "num_filas"},
+            "filas_cargadas": {"id", "carga_id", "datos_json"},
+            "nodos": {"id", "proyecto_id", "tipo", "nombre", "parametros_json"},
+            "conexiones": {"id", "proyecto_id", "origen_id", "destino_id"},
+            "salidas": {"id", "proyecto_id", "nodo_id", "nombre"},
+            "informes": {"id", "proyecto_id", "salida_id", "nombre"},
+            "copias_informe": {"id", "informe_id", "fecha"},
+            "actividad": {"id", "proyecto_id", "texto", "fecha"},
+        }
         try:
             conexion = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True)
             try:
                 integridad = conexion.execute("PRAGMA integrity_check").fetchone()[0]
-                tablas = {
+                foraneas = conexion.execute("PRAGMA foreign_key_check").fetchall()
+                objetos = conexion.execute(
+                    "SELECT type, name FROM sqlite_master "
+                    "WHERE name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+                tablas = {nombre for tipo, nombre in objetos if tipo == "table"}
+                columnas = {
+                    tabla: {
+                        fila[1]
+                        for fila in conexion.execute(f"PRAGMA table_info({tabla})")
+                    }
+                    for tabla in nucleo
+                    if tabla in tablas
+                }
+            finally:
+                conexion.close()
+        except sqlite3.DatabaseError:
+            raise ErrorServidor(mensaje, 422) from None
+        if (
+            integridad != "ok"
+            or foraneas
+            or any(tipo in ("view", "trigger") for tipo, _nombre in objetos)
+            or not set(nucleo) <= tablas
+            or any(not columnas_minimas <= columnas.get(tabla, set())
+                   for tabla, columnas_minimas in nucleo.items())
+        ):
+            raise ErrorServidor(mensaje, 422)
+        # Apertura real en staging: migraciones + esquema completo
+        # actual + lectura de proyectos. Si algo de esto falla, la
+        # cuenta de verdad ni se ha tocado.
+        from etlmaster.persistencia import crear_repositorio, metadatos
+
+        repo = None
+        try:
+            repo = crear_repositorio(f"sqlite:///{ruta}")
+            repo.listar_proyectos()
+            conexion = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True)
+            try:
+                tablas_despues = {
                     fila[0]
                     for fila in conexion.execute(
                         "SELECT name FROM sqlite_master WHERE type = 'table'"
                     )
                 }
+                for tabla in metadatos.tables.values():
+                    presentes = {
+                        fila[1]
+                        for fila in conexion.execute(f"PRAGMA table_info({tabla.name})")
+                    }
+                    if not {columna.name for columna in tabla.columns} <= presentes:
+                        raise ErrorServidor(mensaje, 422)
             finally:
                 conexion.close()
-        except sqlite3.DatabaseError:
-            raise ErrorServidor(
-                "La base de datos de la copia está dañada y no se ha restaurado nada.",
-                422,
-            ) from None
-        if integridad != "ok" or not {"proyectos", "fuentes", "nodos"} <= tablas:
-            raise ErrorServidor(
-                "La base de datos de la copia no es de ETLMaster o está dañada; "
-                "no se ha restaurado nada.",
-                422,
-            )
+            if not set(metadatos.tables) <= tablas_despues:
+                raise ErrorServidor(mensaje, 422)
+        except ErrorServidor:
+            raise
+        except Exception:
+            raise ErrorServidor(mensaje, 422) from None
+        finally:
+            if repo is not None:
+                repo.cerrar()
+            for sufijo in ("-wal", "-shm"):
+                Path(f"{ruta}{sufijo}").unlink(missing_ok=True)
 
 
 class _suprimir_oserror:

@@ -88,10 +88,37 @@ def _comando_copia(argumentos: list[str]) -> bool:
         True si era un comando de copia/restauración (hecho o con
         error explicado), False si hay que arrancar el servidor.
     """
-    if not argumentos or argumentos[0] not in ("copia", "restaurar"):
+    if not argumentos or argumentos[0] not in (
+        "copia",
+        "restaurar",
+        "desactivar-cuenta",
+        "activar-cuenta",
+    ):
         return False
     from etlmaster.servidor import ErrorServidor, gestor_desde_config
 
+    if argumentos[0] in ("desactivar-cuenta", "activar-cuenta"):
+        if len(argumentos) != 2:
+            print(f"Uso: etlmaster {argumentos[0]} <correo>")
+            raise SystemExit(2)
+        gestor = gestor_desde_config()
+        gestor.iniciar_programadores = False
+        cuenta = gestor.cuenta_por_correo(argumentos[1])
+        if cuenta is None:
+            print(f"No hay ninguna cuenta con el correo {argumentos[1]} en este servidor.")
+            raise SystemExit(1)
+        activa = argumentos[0] == "activar-cuenta"
+        gestor.fijar_cuenta_activa(cuenta, activa)
+        print(
+            f"Cuenta {argumentos[1]} {'reactivada' if activa else 'desactivada'}: "
+            + (
+                "puede volver a entrar con su contraseña."
+                if activa
+                else "sesiones cerradas y datos intactos; se reactiva con "
+                "«etlmaster activar-cuenta»."
+            )
+        )
+        return True
     if len(argumentos) != 3:
         print("Uso: etlmaster copia <correo> <destino.zip>")
         print("     etlmaster restaurar <correo> <copia.zip>")

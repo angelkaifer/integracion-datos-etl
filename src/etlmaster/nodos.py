@@ -8121,6 +8121,18 @@ def _modificar_unico_valor(parametros: dict, entradas: list[Tabla]) -> Resultado
     cambios = parametros.get("cambios")
     if isinstance(cambios, list) and cambios:
         return _cambiar_valores(cambios, tabla)
+    if isinstance(cambios, list):
+        # Lista vacía explícita: paso recién creado (p. ej. desde una
+        # plantilla) al que aún no se le ha elegido ninguna celda. No
+        # es un error ni cambia nada; se avisa en llano.
+        return particionar(
+            tabla,
+            avisos=(
+                "Todavía no has elegido ningún valor concreto que "
+                "cambiar: abre el paso y elige las celdas viendo la "
+                "tabla. De momento no se ha cambiado nada.",
+            ),
+        )
     if cambios is not None and not isinstance(cambios, list):
         raise ValueError("Los cambios deben ser una lista de celdas elegidas en la tabla.")
     columna = _columna_existente(tabla, parametros.get("columna"), "columna que quieres modificar")

@@ -22,6 +22,12 @@ ETLMASTER_HOSTS_PERMITIDOS=datos.example.com
 ETLMASTER_REGISTRO_ABIERTO=0
 # Duración máxima de la sesión en horas (por defecto 24)
 ETLMASTER_SESION_HORAS=24
+# Clave global para APIs web y destinos a los que se puede enviar.
+# En modo servidor la lista es obligatoria: sin ella la clave no se
+# envía a ningún destino (una cuenta no puede exfiltrarla a su
+# servidor). Origen u anfitrión, comodín «*.ejemplo.com» incluido.
+ETLMASTER_FUENTE_API_CLAVE=
+ETLMASTER_FUENTE_API_DESTINOS=https://api.ejemplo.com
 ```
 
 Y arrancar como siempre (`etlmaster` o `iniciar.bat`). Al entrar, la
@@ -50,17 +56,40 @@ puede crearla si el registro está abierto.
   servidor solo como huella SHA-256 y con expiración.
 - Token CSRF exigido en cada cambio (crear, guardar, ejecutar,
   borrar…), además de la guardia de origen de siempre.
-- Límite de intentos de acceso por cuenta e IP, y mensajes que no
-  dicen si una cuenta existe.
+- Límite de intentos de acceso atómico (se cuenta antes de
+  comprobar la contraseña, también con peticiones simultáneas) por
+  cuenta+IP y por cuenta, y mensajes que no dicen si una cuenta
+  existe. Tras un proxy en la misma máquina se respeta
+  `X-Forwarded-For` solo desde `127.0.0.1`; si el proxy está en otra
+  máquina, todas las visitas comparten la IP del proxy y manda el
+  límite por cuenta.
 - Cabeceras de seguridad (CSP, `X-Frame-Options`, `nosniff`,
   `Referrer-Policy`, HSTS tras HTTPS), hosts permitidos explícitos y
   topes de tamaño de subida.
 - R: la instalación automática queda desactivada en el servidor.
   Solo quien administra el servidor puede instalar R fuera de la
   aplicación; la aplicación lo detecta y lo dice en llano. Lo mismo
-  con el extra Parquet.
+  con el extra Parquet. El código R de una cuenta solo corre dentro
+  del aislamiento de bubblewrap (sin red, sin `/etc/passwd`, sin las
+  carpetas de otras cuentas, solo su carpeta temporal y su biblioteca
+  de paquetes en lectura); si no hay aislamiento disponible, en modo
+  servidor no se ejecuta y se dice en llano, nunca se reintenta sin
+  aislar. En local, el R de la propia persona sigue como siempre.
+- Fuentes API y dirección web: en modo servidor se bloquean los
+  destinos de red interna (loopback, redes privadas, enlace local y
+  metadatos de nube), también tras redirecciones y aunque el nombre
+  resuelva dentro. En local no se bloquean: manda quien escribió la
+  dirección en su propio equipo. Las bases de datos externas que
+  configure cada cuenta siguen saliendo desde el servidor: acota la
+  red del servidor si eso importa en tu despliegue.
 - Los secretos (claves de Google, de API) siguen solo en el `.env`
   del servidor, nunca en las bases de las cuentas ni en las copias.
+  La clave global de API solo viaja a los destinos de
+  `ETLMASTER_FUENTE_API_DESTINOS`; a cualquier otro destino no se
+  envía y se avisa en llano.
+- Cada cuenta puede cambiar su contraseña desde Ajustes (cierra sus
+  demás sesiones). Quien administra puede desactivar y reactivar una
+  cuenta por CLI sin tocar sus datos (ver abajo).
 
 ## Copia de seguridad por cuenta
 
@@ -74,6 +103,8 @@ Por línea de comandos, para administración local del servidor:
 ```bash
 etlmaster copia nombre@empresa.es copia-nombre.zip
 etlmaster restaurar nombre@empresa.es copia-nombre.zip
+etlmaster desactivar-cuenta nombre@empresa.es
+etlmaster activar-cuenta nombre@empresa.es
 ```
 
 La restauración por CLI se hace con el servidor parado, para que no
@@ -89,18 +120,20 @@ internet como servicio público falta, como mínimo:
   aplicación avisa al arrancar si escucha fuera del equipo.
 - **Correo de recuperación de contraseña** y verificación de correo:
   hoy, si alguien olvida su contraseña, no hay autoservicio.
-- **Administración**: no hay panel de administración (crear, pausar o
-  borrar cuentas, cuotas de espacio); el registro se puede cerrar por
-  configuración y las copias se hacen por CLI.
+- **Administración**: no hay roles ni panel de administración (crear
+  o borrar cuentas desde la web, cuotas de espacio). Sí hay cambio de
+  contraseña propio y desactivar/reactivar por CLI; el registro se
+  puede cerrar por configuración y las copias se hacen por CLI.
 - **Escala**: un SQLite por cuenta va bien para un servicio modesto;
   con muchos clientes concurrentes tocaría valorar Postgres
   multi-tenant.
 - **Google Sheets**: el token es de cada cuenta, pero la URI de
   redirección OAuth registrada en Google debe apuntar al dominio del
   servidor para que la conexión funcione fuera de local.
-- **Salidas de red**: cargar desde una API web, una dirección o una
-  base de datos externa sale desde el servidor; en un servicio
-  público habría que acotar destinos internos antes de abrirlo.
+- **Salidas de red**: las fuentes API/dirección ya bloquean la red
+  interna en modo servidor; las bases de datos externas de cada
+  cuenta no, así que en un servicio público conviene acotar la red
+  del servidor (cortafuegos de salida) antes de abrirlo.
 - **Copia del servidor entero**: la copia por cuenta no sustituye a
   respaldar la carpeta raíz completa (`ETLMASTER_SERVIDOR_DIR`) con
   su `cuentas.db`.

@@ -245,6 +245,13 @@ class CuentaEntrada(BaseModel):
     contrasena: str = Field(max_length=256)
 
 
+class CambioContrasenaEntrada(BaseModel):
+    """Cuerpo de cambio de contraseña de la propia cuenta."""
+
+    actual: str = Field(max_length=256)
+    nueva: str = Field(max_length=256)
+
+
 # Servicio de la cuenta de la petición en curso (modo servidor). La
 # guardia lo fija antes de llamar al endpoint y lo retira al terminar;
 # los endpoints no cambian: hablan con el proxy como con el servicio
@@ -548,6 +555,34 @@ def _es_https(peticion: Request) -> bool:
     return reenviado == "https"
 
 
+def _host_y_puerto(cabecera: str, esquema: str = "http") -> tuple[str, int]:
+    """Host y puerto efectivo de una cabecera Host u Origin.
+
+    Sin puerto escrito, el puerto efectivo es el del esquema
+    (80/443): antes, un Host sin puerto aceptaba cualquier puerto
+    de Origin y otra página local en otro puerto podía operar la
+    aplicación (CSRF local). IPv6 va entre corchetes
+    (``[::1]:8103``) y se devuelve sin ellos.
+    """
+    texto = (cabecera or "").strip().lower()
+    defecto = 443 if esquema == "https" else 80
+    if texto.startswith("["):
+        cierre = texto.find("]")
+        if cierre == -1:
+            return texto.strip("[]"), defecto
+        host = texto[1:cierre]
+        resto = texto[cierre + 1 :]
+        if resto.startswith(":") and resto[1:].isdigit():
+            return host, int(resto[1:])
+        return host, defecto
+    if texto.count(":") == 1:
+        host, puerto = texto.rsplit(":", 1)
+        if puerto.isdigit():
+            return host, int(puerto)
+        return host, defecto
+    return texto, defecto
+
+
 def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
     """Protege la aplicación local de webs ajenas y añade cabeceras.
 
@@ -596,7 +631,10 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         from urllib.parse import urlparse
 
         cabecera_host = (peticion.headers.get("host") or "").lower()
-        host = cabecera_host.rsplit(":", 1)[0].strip("[]")
+        # Tras un proxy HTTPS el esquema que ve la persona es https
+        # aunque dentro sea http: el puerto efectivo sale de ese.
+        esquema = "https" if _es_https(peticion) else peticion.url.scheme
+        host, puerto_host = _host_y_puerto(cabecera_host, esquema)
         cliente = peticion.client.host if peticion.client else ""
         es_local = host in _hosts_permitidos()
         cuenta = None
@@ -765,11 +803,14 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
             if origen:
                 partes = urlparse(origen)
                 host_origen = (partes.hostname or "").lower()
-                puerto_origen = partes.port or (443 if partes.scheme == "https" else 80)
-                puerto_host = cabecera_host.rsplit(":", 1)[1] if ":" in cabecera_host else ""
-                mismo_origen = (host_origen in _hosts_permitidos() or host_origen == host) and (
-                    not puerto_host.isdigit() or int(puerto_host) == puerto_origen
-                )
+                try:
+                    puerto_origen = partes.port or (443 if partes.scheme == "https" else 80)
+                except ValueError:
+                    puerto_origen = -1
+                # Mismo origen de verdad: mismo nombre y mismo puerto
+                # efectivo. «localhost» y «127.0.0.1» no se mezclan, y
+                # un Host sin puerto es 80/443, no «cualquier puerto».
+                mismo_origen = host_origen == host and puerto_host == puerto_origen
                 if not mismo_origen:
                     return _con_cabeceras(
                         JSONResponse(
@@ -1025,6 +1066,21 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             secure=_es_https(peticion),
         )
         return respuesta
+
+    @app.post("/api/cuenta/contrasena")
+    def cambiar_contrasena_cuenta(
+        entrada: CambioContrasenaEntrada, peticion: Request
+    ) -> Any:
+        """Cambia la contraseña propia; cierra las demás sesiones."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        token = peticion.cookies.get("etlmaster_sesion", "")
+        cuenta = gestor.cuenta_de_sesion(token)
+        gestor.cambiar_contrasena(cuenta, entrada.actual, entrada.nueva, token)
+        return {
+            "cambiada": True,
+            "mensaje": "Contraseña cambiada. Las demás sesiones se han cerrado.",
+        }
 
     @app.get("/api/cuenta/copia")
     def copia_cuenta(peticion: Request) -> Any:

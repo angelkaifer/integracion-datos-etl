@@ -2,7 +2,10 @@
 # Sin secretos en la imagen: la configuración llega por variables de entorno.
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# UTF-8 siempre: con locale POSIX, R contaba «sí» como 0 en silencio.
+ENV LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
