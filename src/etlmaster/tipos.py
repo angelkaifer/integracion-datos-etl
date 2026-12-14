@@ -622,6 +622,17 @@ def encaja(valor: Valor, tipo: str) -> bool:
         return True
     if clasificado == "entero" and tipo == "numero":
         return True
+    # Un número ya guardado sin decimales (45.0, típico de Excel o
+    # de una media que sale exacta) es un entero de verdad, igual
+    # que el texto «45,0» ya encajaba; 46.5 sigue sin encajar.
+    if (
+        clasificado == "numero"
+        and tipo == "entero"
+        and isinstance(valor, int | float)
+        and not isinstance(valor, bool)
+        and float(valor).is_integer()
+    ):
+        return True
     # Un número guardado en una columna porcentaje son sus puntos
     # porcentuales (28,5 en la columna es 28,5 %): encaja.
     if clasificado in ("entero", "numero") and tipo == "porcentaje":
@@ -811,13 +822,9 @@ def _sin_moneda(texto: str) -> str:
         return limpio[:-1].strip()
     if limpio.startswith("€"):
         return limpio[1:].strip()
-    if limpio.upper().endswith("EUR") and (
-        len(limpio) == 3 or limpio[-4] in " \t\u00a0"
-    ):
+    if limpio.upper().endswith("EUR") and (len(limpio) == 3 or limpio[-4] in " \t\u00a0"):
         return limpio[:-3].strip()
-    if limpio.upper().startswith("EUR") and (
-        len(limpio) == 3 or limpio[3] in " \t\u00a0"
-    ):
+    if limpio.upper().startswith("EUR") and (len(limpio) == 3 or limpio[3] in " \t\u00a0"):
         return limpio[3:].strip()
     return limpio
 
@@ -962,8 +969,7 @@ def _numero_desde_texto(texto: str) -> int | float:
         if _numero_canonico(texto) is not None:
             raise ValueError(f"«{texto}» es demasiado grande para ser un número usable.")
         raise ValueError(
-            f"«{texto}» no es un número (por ejemplo, 45,99, 45.99, "
-            "1.234,56 o 1.234,56 €)."
+            f"«{texto}» no es un número (por ejemplo, 45,99, 45.99, 1.234,56 o 1.234,56 €)."
         )
     return numero
 

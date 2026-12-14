@@ -2654,8 +2654,19 @@ class Servicio:
                 "ese momento. La próxima vez por horario sigue en pie."
             )
         if motivo_omitida is not None:
+            # Si la prueba ya constaba en curso (vez_previa), se cierra
+            # ESA vez como omitida, no se crea otra: crear una nueva
+            # dejaba la primera en_curso para siempre. Y el registro
+            # en curso que reservó ejecutar_programacion_ahora se
+            # libera aquí, porque ejecutar_transformacion (que es
+            # quien lo libera en el camino normal) no llega a correr;
+            # sin esto el proyecto quedaba bloqueado tras desarchivar.
+            if registro_previo is not None:
+                with self._cerrojo_ejecucion:
+                    if self._ejecuciones_en_curso.get(programacion.proyecto_id) is registro_previo:
+                        self._ejecuciones_en_curso.pop(programacion.proyecto_id, None)
             vez = EjecucionProgramada(
-                id=_nuevo_id(),
+                id=vez_previa.id if vez_previa is not None else _nuevo_id(),
                 programacion_id=programacion.id,
                 proyecto_id=programacion.proyecto_id,
                 origen=origen,
@@ -2776,13 +2787,20 @@ class Servicio:
         self.repo.guardar_ejecucion_programada(vez)
 
         def trabajar() -> None:
-            self._ejecutar_programacion(
-                programacion,
-                ahora,
-                "ahora",
-                vez_previa=vez,
-                registro_previo=registro_en_curso,
-            )
+            try:
+                self._ejecutar_programacion(
+                    programacion,
+                    ahora,
+                    "ahora",
+                    vez_previa=vez,
+                    registro_previo=registro_en_curso,
+                )
+            finally:
+                # Red de seguridad: pase lo que pase en el hilo, el
+                # proyecto no queda bloqueado como «en curso».
+                with self._cerrojo_ejecucion:
+                    if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
+                        self._ejecuciones_en_curso.pop(proyecto_id, None)
 
         hilo = threading.Thread(
             target=trabajar, name=f"programacion-{programacion_id}", daemon=True

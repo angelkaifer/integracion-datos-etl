@@ -2370,9 +2370,7 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             while ancestro is not None:
                 for hermano in ancestro:
                     # Fuera otros registros: su contenido no es cabecera.
-                    contiene_registro = any(
-                        id(nodo) in ids_registros for nodo in hermano.iter()
-                    )
+                    contiene_registro = any(id(nodo) in ids_registros for nodo in hermano.iter())
                     if (
                         id(hermano) not in cadena
                         and _nombre_local(hermano.tag) != mejor_etiqueta
@@ -4207,6 +4205,12 @@ def _numero_visible(valor: Valor, tipo: str = "") -> str:
     if isinstance(valor, bool):
         return "sí" if valor else "no"
     if isinstance(valor, int | float) and math.isfinite(float(valor)):
+        if tipo == "duracion":
+            # Minutos guardados, h:mm en papel, igual que en el CSV
+            # y en pantalla (2265 se lee 37:45, no 2.265).
+            from etlmaster.tipos import formatear_duracion
+
+            return formatear_duracion(valor)
         valor = _numero_limpio(valor)
         if tipo == "porcentaje":
             # En papel: dos decimales como mucho, sin ceros de relleno
@@ -4335,9 +4339,15 @@ def escribir_pdf(
         [_texto_pdf(fila.get(nombre), tipos[nombre]) for nombre in nombres] for fila in tabla.filas
     ]
 
-    # Geometría A4 vertical y anchos de columna según el contenido.
-    ancho_pagina, alto_pagina, margen = 595.28, 841.89, 42.0
+    # Geometría A4: vertical con pocas columnas y apaisada con
+    # muchas, para que las cabeceras y los valores se lean enteros
+    # con salto de línea en vez de recortarse con «…» en silencio.
+    apaisado = len(nombres) >= 7
+    ancho_pagina, alto_pagina = (841.89, 595.28) if apaisado else (595.28, 841.89)
+    margen = 42.0
     ancho_util = ancho_pagina - 2 * margen
+    tamano_tabla = 9.0 if len(nombres) <= 6 else 8.0 if len(nombres) <= 10 else 7.5
+    alto_linea = tamano_tabla + 3.5
     if nombres:
         pesos = []
         for indice, nombre in enumerate(nombres):
@@ -4348,10 +4358,10 @@ def escribir_pdf(
     else:
         anchos = []
 
-    def recortar(texto: str, ancho: float, tamano: float) -> str:
-        """Recorta a lo que cabe en la columna, con «…» si se corta."""
-        maximo = max(3, int(ancho / (tamano * 0.52)))
-        return texto if len(texto) <= maximo else texto[: maximo - 1] + "…"
+    def envolver(texto: str, ancho: float) -> list[str]:
+        """Parte un texto en las líneas que caben en su columna."""
+        maximo = max(3, int((ancho - 6) / (tamano_tabla * 0.52)))
+        return _partir_linea(texto, maximo)
 
     # Páginas como listas de operaciones de dibujo (texto y líneas).
     paginas: list[bytes] = []
@@ -4382,47 +4392,60 @@ def escribir_pdf(
 
     def cabecera_tabla() -> None:
         nonlocal y
-        x = margen
-        for indice, nombre in enumerate(nombres):
-            texto_en(x + 3, y, recortar(nombre, anchos[indice] - 6, 9), "F2", 9)
-            x += anchos[indice]
-        y -= 5
+        celdas = [envolver(nombre, anchos[indice]) for indice, nombre in enumerate(nombres)]
+        for numero_linea in range(max((len(celda) for celda in celdas), default=1)):
+            x = margen
+            for indice, celda in enumerate(celdas):
+                if numero_linea < len(celda):
+                    texto_en(x + 3, y, celda[numero_linea], "F2", tamano_tabla)
+                x += anchos[indice]
+            y -= alto_linea
+        y -= 2
         linea(margen, margen + ancho_util, y, 1.0)
-        y -= 14
+        y -= alto_linea
 
-    for linea_titulo in _partir_linea(titulo.strip(), 58):
+    for linea_titulo in _partir_linea(titulo.strip(), 82 if apaisado else 58):
         texto_en(margen, y, linea_titulo, "F2", 16)
         y -= 21
     y -= 2
     for texto_origen in origen:
-        for parte in _partir_linea(str(texto_origen), 104):
+        for parte in _partir_linea(str(texto_origen), 148 if apaisado else 104):
             texto_en(margen, y, parte, "F1", 9)
             y -= 12.5
     y -= 8
     if nombres:
         cabecera_tabla()
         for fila in filas_texto:
-            if y < margen + 28:
+            celdas = [envolver(valor, anchos[indice]) for indice, valor in enumerate(fila)]
+            lineas_fila = max((len(celda) for celda in celdas), default=1)
+            if y - lineas_fila * alto_linea < margen + 10:
                 nueva_pagina()
                 cabecera_tabla()
-            x = margen
-            for indice, valor in enumerate(fila):
-                texto_en(x + 3, y, recortar(valor, anchos[indice] - 6, 9), "F1", 9)
-                x += anchos[indice]
-            y -= 5
+            for numero_linea in range(lineas_fila):
+                x = margen
+                for indice, celda in enumerate(celdas):
+                    if numero_linea < len(celda):
+                        texto_en(x + 3, y, celda[numero_linea], "F1", tamano_tabla)
+                    x += anchos[indice]
+                y -= alto_linea
+            y -= 2
             linea(margen, margen + ancho_util, y, 0.3)
-            y -= 13
+            y -= alto_linea - 3.5
         if total is not None:
-            if y < margen + 28:
+            tipo_total = tipos[nombres[-1]] if nombres else "numero"
+            texto_total = _numero_visible(total, tipo_total)
+            lineas_total = envolver(texto_total, anchos[-1]) if anchos else [texto_total]
+            if y - len(lineas_total) * alto_linea < margen + 10:
                 nueva_pagina()
                 cabecera_tabla()
-            tipo_total = tipos[nombres[-1]] if nombres else "numero"
-            texto_en(margen + 3, y, "Total", "F2", 9)
+            texto_en(margen + 3, y, "Total", "F2", tamano_tabla)
             x_total = margen + sum(anchos[:-1]) + 3 if len(anchos) > 1 else margen + 60
-            texto_en(x_total, y, _numero_visible(total, tipo_total), "F2", 9)
-            y -= 5
+            for parte in lineas_total:
+                texto_en(x_total, y, parte, "F2", tamano_tabla)
+                y -= alto_linea
+            y -= 2
             linea(margen, margen + ancho_util, y, 1.0)
-            y -= 14
+            y -= alto_linea
     else:
         texto_en(margen, y, "Este informe no tiene filas que enseñar.", "F1", 10)
         y -= 16

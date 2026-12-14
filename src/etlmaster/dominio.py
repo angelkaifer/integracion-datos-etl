@@ -143,7 +143,28 @@ MEDIDAS_INFORME = (
     "porcentaje",
     "porcentaje_total",
 )
-FORMATOS_COPIA = ("pdf", "csv", "xlsx", "ods", "json", "xml", "tsv", "base_datos")
+# Todos los formatos que la tarjeta de informe ofrece y que los
+# escritores de formatos.py saben escribir de verdad, más el PDF
+# (copia para entregar) y base_datos. Si un formato se ofrece en la
+# interfaz, tiene que estar aquí o la copia siempre fallaría.
+FORMATOS_COPIA = (
+    "pdf",
+    "csv",
+    "xlsx",
+    "ods",
+    "json",
+    "xml",
+    "tsv",
+    "jsonl",
+    "yaml",
+    "html",
+    "sqlite",
+    "avro",
+    "parquet",
+    "feather",
+    "orc",
+    "base_datos",
+)
 # «pieza» (0.10.43): tarjeta enviada desde el banco de construcción.
 # Su fuente es una pieza de análisis, no una salida; exactamente una
 # de las dos fuentes, nunca ambas ni ninguna.

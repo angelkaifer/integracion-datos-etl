@@ -158,7 +158,7 @@ flujo.
 | `informe_id` | texto, clave ajena → `informes.id` | Informe exportado. |
 | `fecha` | texto ISO UTC | Cuándo se exportó. |
 | `destino` | texto | A dónde fue, por ejemplo «archivo CSV» o «base de datos SQLite · tabla «ventas»». |
-| `formato` | texto | Uno de los 6 formatos de archivo o `base_datos`. |
+| `formato` | texto | Uno de los formatos de archivo de la copia (PDF, CSV, XLSX, ODS, JSON, XML, TSV, JSONL, YAML, HTML, SQLite, Avro, Parquet, Feather u ORC) o `base_datos`. |
 | `datos_json` | JSON | La tabla del informe tal como se exportó. |
 
 ### `actividad`

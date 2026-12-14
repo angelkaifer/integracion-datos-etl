@@ -5,6 +5,23 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.9] - 2026-12-15
+
+### Corregido
+
+- **Programar**: probar una programación con el proyecto archivado
+  ya no deja la vez en curso para siempre ni bloquea el proyecto
+  tras desarchivarlo; queda omitida con su motivo, una sola vez.
+- **Tipos**: un número ya guardado sin decimales (45.0) encaja en
+  una columna entero, igual que el texto «45,0»; 46.5 sigue fuera.
+- **Informes**: la copia congelada admite de verdad los formatos
+  que la tarjeta ofrece (JSONL, YAML, HTML, SQLite, Avro y, con el
+  extra opcional, Parquet, Feather y ORC); antes siempre fallaban.
+- **PDF de informe**: la duración se lee en horas y minutos
+  (37:45) como en el CSV, no en minutos crudos; con muchas
+  columnas el PDF sale apaisado y cabeceras y valores se parten en
+  líneas en vez de recortarse.
+
 ## [0.11.8] - 2026-12-14
 
 ### Corregido
