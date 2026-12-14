@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.81] - 2026-12-14
+
+### Añadido
+
+- **Importes en euros detectados como número (nocturna ciclo 8)**:
+Formatos de llegada: el extracto del banco con «1.234,56 €» y el pago contable «(250,00 €)» se detectaba como texto. Ahora la moneda en un extremo (€ o EUR) es adorno y el importe es número, con la llegada en bruto intacta; «12 €/mes» sigue sin ser un número. Capturas 401-402.
+
 ## [0.10.80] - 2026-12-14
 
 ### Añadido

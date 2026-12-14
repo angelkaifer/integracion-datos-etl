@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.80)
+## Estado (0.10.81)
+
+Formatos de llegada: el extracto del banco con «1.234,56 €» y el pago contable «(250,00 €)» se detectaba como texto. Ahora la moneda en un extremo (€ o EUR) es adorno y el importe es número, con la llegada en bruto intacta; «12 €/mes» sigue sin ser un número. Capturas 401-402.
 
 Volumen tipo analista (100.000 pedidos): listar Salida recargaba todas las filas de cada foto para sumar el histórico (1,5 s por foto). Ahora los totales se guardan con la foto al congelarla y el histórico los usa; las fotos antiguas sin totales se siguen sumando desde sus filas. Capturas 399-400.
 

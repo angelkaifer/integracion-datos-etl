@@ -243,7 +243,7 @@
           "columnas_malas": [
             "importe_texto"
           ],
-          "motivo": "«abc» no es un número (por ejemplo, 45,99, 45.99 o 1.234,56)."
+          "motivo": "«abc» no es un número (por ejemplo, 45,99, 45.99, 1.234,56 o 1.234,56 €)."
         },
         {
           "fila": {

@@ -178,7 +178,7 @@ def test_porcentajes(valor, esperado):
 
 @pytest.mark.parametrize(
     "valor",
-    ["abc", "1.23,45", "12,34,56", "1 23,45", "1.234,56,7", "--5", "(1.234,56", "12,5 €"],
+    ["abc", "1.23,45", "12,34,56", "1 23,45", "1.234,56,7", "--5", "(1.234,56", "12,5 €/mes"],
 )
 def test_numeros_invalidos_error_no_cero(valor):
     assert clasificar_valor(valor) == "texto"

@@ -804,6 +804,24 @@ def _grupos_miles_validos(parte_entera: str, separador: str) -> str | None:
     return "".join(grupos)
 
 
+def _sin_moneda(texto: str) -> str:
+    """Quita el adorno de moneda (€ o EUR) de un extremo, si lo hay."""
+    limpio = texto.strip()
+    if limpio.endswith("€"):
+        return limpio[:-1].strip()
+    if limpio.startswith("€"):
+        return limpio[1:].strip()
+    if limpio.upper().endswith("EUR") and (
+        len(limpio) == 3 or limpio[-4] in " \t\u00a0"
+    ):
+        return limpio[:-3].strip()
+    if limpio.upper().startswith("EUR") and (
+        len(limpio) == 3 or limpio[3] in " \t\u00a0"
+    ):
+        return limpio[3:].strip()
+    return limpio
+
+
 def _numero_canonico(texto: str) -> str | None:
     """Número desde cualquier estilo habitual, o ``None`` si no lo es.
 
@@ -811,7 +829,10 @@ def _numero_canonico(texto: str) -> str | None:
     («1234,56» y «1234.56»), miles con el otro signo («1.234,56» y
     «1,234.56»: manda como decimal el último signo), miles con espacio
     normal o fino («1 234,56»), signo, contable entre paréntesis
-    («(1.234,56)» es negativo), «,5» y «.5», «5,» y «5.», y exponente
+    («(1.234,56)» es negativo), moneda en euros al principio o al
+    final («1.234,56 €», «€ 1.234,56», «(250,00 €)», «1.234,56 EUR»,
+    como llega el
+    extracto del banco), «,5» y «.5», «5,» y «5.», y exponente
     («1,5e3»). Regla ambigua declarada, la de siempre en la app:
     «1.234» y «1,234» con un solo signo son decimales (1,234), no
     miles; los miles sin decimales necesitan dos grupos («1.250.000»)
@@ -828,11 +849,17 @@ def _numero_canonico(texto: str) -> str | None:
     limpio = texto.strip()
     if not limpio:
         return None
+    # Moneda en euros solo como adorno en un extremo: «1.234,56 €»,
+    # «€ 1.234,56» o dentro del contable «(250,00 €)». Un «€/mes» o
+    # cualquier otra letra sigue sin ser un número.
+    limpio = _sin_moneda(limpio)
+    if not limpio:
+        return None
     negativo = False
     if limpio.startswith("(") and limpio.endswith(")"):
         # Contable: «(1.234,56)» es -1234,56; sin signo dentro.
         negativo = True
-        limpio = limpio[1:-1].strip()
+        limpio = _sin_moneda(limpio[1:-1].strip())
         if limpio[:1] in "+-":
             return None
     if limpio[:1] in "+-":
@@ -934,7 +961,10 @@ def _numero_desde_texto(texto: str) -> int | float:
     if numero is None:
         if _numero_canonico(texto) is not None:
             raise ValueError(f"«{texto}» es demasiado grande para ser un número usable.")
-        raise ValueError(f"«{texto}» no es un número (por ejemplo, 45,99, 45.99 o 1.234,56).")
+        raise ValueError(
+            f"«{texto}» no es un número (por ejemplo, 45,99, 45.99, "
+            "1.234,56 o 1.234,56 €)."
+        )
     return numero
 
 
