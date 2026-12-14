@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.84)
+## Estado (0.10.85)
+
+Piezas del banco con R real y datos límite: todo se explica en llano, pero la tabla de correlación/regresión enseñaba la columna «valor p» en crudo en el panel (0,00 o notación científica). Ahora el panel la enseña «< 0,001» por debajo de 0,001, como las cifras y los supuestos. Capturas 409-410.
 
 Accesibilidad a 320 px: la cabecera se apilaba en vertical y ocupaba toda la primera pantalla. Ahora las etapas van en una fila desplazable de lado con objetivos de 44 px, proyecto y tema comparten fila y «Sin avisos» queda fijo a la izquierda de la fila. Capturas 407-408.
 

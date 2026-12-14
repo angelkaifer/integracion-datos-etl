@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.85] - 2026-12-14
+
+### Añadido
+
+- **Valor p sin cero también en la tabla del banco (nocturna ciclo 12)**:
+Piezas del banco con R real y datos límite: todo se explica en llano, pero la tabla de correlación/regresión enseñaba la columna «valor p» en crudo en el panel (0,00 o notación científica). Ahora el panel la enseña «< 0,001» por debajo de 0,001, como las cifras y los supuestos. Capturas 409-410.
+
 ## [0.10.84] - 2026-12-14
 
 ### Añadido

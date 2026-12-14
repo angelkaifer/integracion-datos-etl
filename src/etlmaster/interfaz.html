@@ -12151,6 +12151,12 @@ async function cargarDatosPanel(opciones) {
 /* ---------- Formato español de valores ---------- */
 
 function formatearNumeroPanel(valor, columna) {
+  /* La columna «valor p» de correlación/regresión: un valor p nunca
+     es exactamente cero, así que por debajo de 0,001 se enseña
+     «< 0,001», igual que en las cifras y supuestos del banco. */
+  if (columna && columna.nombre === "valor p" &&
+      Number.isFinite(Number(valor)) &&
+      Number(valor) >= 0 && Number(valor) < 0.001) return "< 0,001";
   /* Porcentaje: puntos porcentuales con coma y signo, dos decimales
      como mucho y sin ceros de relleno (28,5 %; 76,92 %; 30 %). */
   if (columna && columna.tipo === "duracion" &&
