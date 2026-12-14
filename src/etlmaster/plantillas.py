@@ -1967,6 +1967,177 @@ _CATALOGO = (
 )
 
 
+# --- Segunda capa: plantillas secundarias por problema (no por sector) ---
+# Cada una resuelve un problema que las guías de sector listan como
+# secundario; se encuentra con las palabras del problema y del sector,
+# y el flujo se parametriza cambiando las columnas del hueco.
+
+def _secundaria(id_, nombre, palabras, necesitas, obtienes, descripcion,
+                que_no_hace, fuentes, pasos, salida, informe, ejemplo):
+    """Plantilla secundaria con metadatos comunes de descubrimiento."""
+    return _plantilla(
+        id=id_, nombre=nombre, sector="Problemas frecuentes",
+        tipos_negocio=["pyme", "autónomo", "gestoría", "administración"],
+        ritmo="cuando lo necesites",
+        para_quien="Para quien tiene este problema concreto, sea cual sea su sector.",
+        necesitas=necesitas, obtienes=obtienes, descripcion=descripcion,
+        que_no_hace=que_no_hace, palabras_clave=palabras,
+        tarea_llano=nombre, ejemplo_guiado=_ejemplo(ejemplo[0], ejemplo[1]),
+        fuentes=fuentes, pasos=pasos,
+        salida={"nombre": salida, "entrada": pasos[-1]["clave"]},
+        informe=informe,
+    )
+
+
+def _hueco(clave, nombre, columnas):
+    """Hueco secundario: archivo del usuario, sin datos precargados."""
+    cols = ", ".join(c for c, _ in columnas)
+    return _fuente(clave, nombre,
+                   f"Suelta aquí tu archivo — CSV o Excel con {cols}. Aún sin cargar",
+                   columnas)
+
+
+_CATALOGO = _CATALOGO + (
+    _secundaria(
+        "sec-duplicados-calidad", "Quitar repetidos y filas imposibles",
+        ["repetidos", "duplicados", "dos veces", "exportado dos veces",
+         "filas vacias", "sin importe", "cuotas duplicadas", "leads repetidos",
+         "fichajes repetidos", "poliza dos veces", "avisos repetidos"],
+        "Tu archivo tal cual llega, con entidad, fecha e importe.",
+        "Una fila por entidad, fecha e importe; lo incompleto apartado y contado.",
+        "Aparta filas sin entidad o sin importe y quita repetidos exactos "
+        "por entidad, fecha e importe. Espera columnas: entidad, fecha, importe.",
+        "No decide qué repetido es el bueno si difieren: esos quedan para que los mires.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("fecha", "fecha"), ("importe", "numero")])],
+        [_paso("completas", "quitar_filas_con_celdas_vacias",
+               "Apartar filas incompletas", {"columnas": ["entidad", "importe"]},
+               ["principal"]),
+         _paso("sin_repetidos", "quitar_duplicados", "Quitar repetidos exactos",
+               {"columnas": ["entidad", "fecha", "importe"]}, ["completas"])],
+        "Sin repetidos ni incompletas",
+        {"nombre": "Filas que quedan por entidad", "agrupar": ["entidad"],
+         "medida": "contar", "campo_medida": None},
+        ("Archivo ficticio con la misma fila dos veces y una sin importe.",
+         "Queda una vez la fila buena; la incompleta queda apartada y contada."),
+    ),
+    _secundaria(
+        "sec-variantes-limpieza", "Unificar nombres y estados escritos de varias formas",
+        ["escrito de varias formas", "mayusculas", "espacios", "mismo canal",
+         "misma sede", "matricula dos maneras", "estado pagada pagado",
+         "nombre distinto", "variantes"],
+        "Tu archivo tal cual, con entidad y estado.",
+        "Entidad y estado en una sola forma, sin partir el mismo en tres.",
+        "Limpia espacios y pasa entidad y estado a mayúsculas para que la "
+        "misma cosa escrita de varias formas cuente una. Espera: entidad, estado, importe.",
+        "No adivina que dos nombres distintos son la misma persona: eso lo confirmas tú.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("estado", "texto"), ("importe", "numero")])],
+        [_paso("espacios", "recortar_espacios", "Limpiar espacios",
+               {"columna": "todas"}, ["principal"]),
+         _paso("entidad", "mayusculas", "Entidad en una sola forma",
+               {"columna": "entidad", "modo": "mayusculas"}, ["espacios"]),
+         _paso("estado", "mayusculas", "Estado en una sola forma",
+               {"columna": "estado", "modo": "mayusculas"}, ["entidad"])],
+        "Nombres y estados unificados",
+        {"nombre": "Importe por estado unificado", "agrupar": ["estado"],
+         "medida": "sumar", "campo_medida": "importe"},
+        ("Archivo ficticio con «web», « WEB » y «Web» como canal.",
+         "Los tres quedan como WEB y suman juntos."),
+    ),
+    _secundaria(
+        "sec-texto-a-numeros", "Importes y cantidades que vienen como texto",
+        ["importe como texto", "coma decimal", "simbolo euro", "no suma",
+         "kwh texto", "horas texto", "primas texto", "stock texto"],
+        "Tu archivo con el importe como texto, con coma o símbolo.",
+        "Importe como número de verdad, listo para sumar; lo que no encaja apartado.",
+        "Cambia el tipo de importe a número. Espera columnas: entidad, importe "
+        "(texto con coma decimal o símbolo de euro).",
+        "No inventa el importe de una fila ilegible: queda apartada con su motivo.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("importe", "texto")])],
+        [_paso("numero", "cambiar_tipo", "Importe a número",
+               {"columna": "importe", "tipo_nuevo": "numero"}, ["principal"])],
+        "Importes como números",
+        {"nombre": "Total por entidad", "agrupar": ["entidad"],
+         "medida": "sumar", "campo_medida": "importe"},
+        ("Archivo ficticio con importes «1.234,56 €» y «80,00».",
+         "Salen como números 1234.56 y 80, sumables."),
+    ),
+    _secundaria(
+        "sec-sin-pareja", "Filas que no tienen pareja en la otra lista",
+        ["sin pareja", "no esta en la otra lista", "huerfanos", "sin cuota",
+         "sin pareja banco", "producto no esta inventario", "sin coste plato",
+         "recibos devueltos", "clientes dados de baja"],
+        "Tu lista principal + la lista con la que debe cuadrar, por entidad.",
+        "Las filas de tu lista que no aparecen en la otra, para revisarlas.",
+        "Busca filas de la principal sin pareja en la maestra por entidad. "
+        "Espera en ambas: entidad, importe.",
+        "No borra ni crea la pareja que falta: solo enseña cuáles faltan.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("importe", "numero")]),
+         _hueco("maestra", "lista-maestra.csv",
+                [("entidad", "texto"), ("importe", "numero")])],
+        [_paso("sin_pareja", "filas_sin_pareja", "Filas sin pareja",
+               {"claves": [{"principal": "entidad", "secundaria": "entidad"}],
+                "lado": "principal"}, ["principal", "maestra"])],
+        "Filas sin pareja",
+        {"nombre": "Sin pareja por entidad", "agrupar": ["entidad"],
+         "medida": "sumar", "campo_medida": "importe"},
+        ("Listas ficticias: tres entidades en la principal, dos en la maestra.",
+         "Sale la entidad que falta en la maestra, con su importe."),
+    ),
+    _secundaria(
+        "sec-agrupar-total", "Total por cliente, comunidad, sede o producto",
+        ["total por cliente", "cuanto debe cada uno", "sumar por entidad",
+         "deuda total", "total por comunidad", "total por sede",
+         "quien debe mas", "resumen por grupo"],
+        "Tu archivo con entidad e importe.",
+        "Total y número de filas por entidad, de mayor a menor.",
+        "Agrupa y suma importe por entidad y ordena de mayor a menor. "
+        "Espera columnas: entidad, importe.",
+        "No reparte ni reclama: solo suma lo que hay.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("importe", "numero")])],
+        [_paso("totales", "agrupar_resumir", "Total por entidad",
+               {"agrupar": ["entidad"],
+                "medidas": [{"campo": "importe", "medida": "sumar",
+                             "nombre": "importe_total"},
+                            {"campo": "importe", "medida": "contar",
+                             "nombre": "filas"}]}, ["principal"]),
+         _paso("orden", "ordenar", "De mayor a menor",
+               {"columna": "importe_total", "descendente": True}, ["totales"])],
+        "Total por entidad",
+        {"nombre": "Importe total por entidad", "agrupar": ["entidad"],
+         "medida": "sumar", "campo_medida": "importe_total"},
+        ("Archivo ficticio con tres filas de dos entidades.",
+         "Sale el total de cada entidad, la mayor primero."),
+    ),
+    _secundaria(
+        "sec-arqueo-parcial", "Pagos parciales: cuánto falta de verdad",
+        ["pago parcial", "paga una parte", "arqueo", "esperado cobrado",
+         "resto pendiente", "no cuadra banco", "descuadre dinero"],
+        "Tu archivo con lo esperado y lo cobrado por entidad.",
+        "Cada fila con su estado de arqueo y la diferencia exacta.",
+        "Compara esperado frente a cobrado con tolerancia de redondeo. "
+        "Espera columnas: entidad, esperado, cobrado.",
+        "No reclama la diferencia: dice cuánto falta y en qué fila.",
+        [_hueco("principal", "principal.csv",
+                [("entidad", "texto"), ("esperado", "numero"),
+                 ("cobrado", "numero")])],
+        [_paso("arqueo", "comparar_cantidades", "Arqueo esperado frente a cobrado",
+               {"columna_esperada": "esperado", "columna_real": "cobrado"},
+               ["principal"])],
+        "Arqueo con resto pendiente",
+        {"nombre": "Filas por estado del arqueo",
+         "agrupar": ["estado del arqueo"], "medida": "contar",
+         "campo_medida": None},
+        ("Archivo ficticio: cuota de 100 con 60 cobrados y otra de 50 pagada entera.",
+         "La primera sale «no cuadra» con su diferencia; la segunda cuadra."),
+    ),
+)
+
+
 def catalogo_plantillas() -> list[dict]:
     """Catálogo completo como datos nuevos en cada llamada.
 
