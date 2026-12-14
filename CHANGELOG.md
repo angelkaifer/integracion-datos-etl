@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.86] - 2026-12-14
+
+### Añadido
+
+- **Mismo nombre de columna, otra forma, sin alarma (nocturna ciclo 13)**:
+Recarga mensual: cabeceras en mayúsculas o con espacios («IMPORTE», « Importe ») avisaban de columnas nuevas y ausentes como si fuera otro archivo. Ahora se reconoce el mismo nombre con otra forma y se dice en llano qué hacer (los pasos buscan el nombre exacto), sin renombrar nada en silencio. Capturas 411-412.
+
 ## [0.10.85] - 2026-12-14
 
 ### Añadido

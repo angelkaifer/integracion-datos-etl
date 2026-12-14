@@ -1,4 +1,4 @@
-"""Nocturna ciclo 5: plantillas con palabras de integrador (0.10.85).
+"""Nocturna ciclo 5: plantillas con palabras de integrador (0.10.86).
 
 Simulación anual de servicios técnicos, administración de fincas,
 integrador de datos, cadena multisede y analista: el integrador no
@@ -45,8 +45,8 @@ def test_busquedas_anteriores_no_se_rompen():
 
 def test_version_01078():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.85"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.85"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.86"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.85)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.86)" in (RAIZ / "README.md").read_text(encoding="utf-8")

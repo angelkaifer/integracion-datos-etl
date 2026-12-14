@@ -294,9 +294,9 @@ def test_union_es_el_join_de_sql():
 
 
 def test_version_01061_en_todo():
-    assert 'version = "0.10.85"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.85"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.86"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.85)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.86)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.61]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -40,6 +40,7 @@ import math
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -5911,7 +5912,23 @@ class Servicio:
         if excepciones is not None:
             detalle["excepciones_mes_nuevo"] = excepciones
         antes = [columna.nombre for columna in fuente.columnas]
-        if antes != columnas_nombres and set(antes) == set(columnas_nombres):
+        misma_forma = self._columnas_mismo_nombre_otra_forma(antes, columnas_nombres)
+        solo_forma = bool(misma_forma) and len(misma_forma) == len(
+            [c for c in columnas_nombres if c not in antes]
+        ) == len([c for c in antes if c not in columnas_nombres])
+        if antes != columnas_nombres and solo_forma:
+            parejas = ", ".join(
+                f"«{par['antes']}» ahora viene como «{par['ahora']}»"
+                for par in misma_forma
+            )
+            detalle["aviso_esquema"] = (
+                "Solo ha cambiado la forma de los nombres de columna ("
+                + parejas
+                + "): son las mismas columnas, pero los pasos buscan el "
+                "nombre exacto; renómbralas en Trabajo al nombre de "
+                "antes o reexporta con las cabeceras de siempre."
+            )
+        elif antes != columnas_nombres and set(antes) == set(columnas_nombres):
             # Solo cambia el orden (típico al reexportar el Excel del
             # mes): las columnas son las mismas y el lienzo trabaja por
             # nombre, así que no hay nada que revisar.
@@ -5929,6 +5946,35 @@ class Servicio:
                 "lienzo y los informes que usaban las columnas de antes."
             )
         return detalle
+
+    @staticmethod
+    def _forma_nombre_columna(nombre: str) -> str:
+        """Nombre de columna reducido a su forma: sin espacios de los
+        extremos ni repetidos, en minúsculas y sin acentos. Sirve
+        para reconocer «IMPORTE», « Importe » e «importe» como el
+        mismo nombre con otra forma, sin renombrar nada."""
+        limpio = " ".join(str(nombre).split()).casefold()
+        descompuesto = unicodedata.normalize("NFD", limpio)
+        return "".join(c for c in descompuesto if not unicodedata.combining(c))
+
+    @classmethod
+    def _columnas_mismo_nombre_otra_forma(
+        cls, antes: list, ahora: list
+    ) -> list[dict]:
+        """Pares antes/ahora que solo difieren en la forma del nombre."""
+        nuevas = [c for c in ahora if c not in antes]
+        ausentes = [c for c in antes if c not in ahora]
+        pares = []
+        usadas = set()
+        for ausente in ausentes:
+            for nueva in nuevas:
+                if nueva in usadas:
+                    continue
+                if cls._forma_nombre_columna(ausente) == cls._forma_nombre_columna(nueva):
+                    pares.append({"antes": ausente, "ahora": nueva})
+                    usadas.add(nueva)
+                    break
+        return pares
 
     def _excepciones_mes_nuevo(
         self, fuente: Fuente, columnas_nombres: list, filas: list, aviso_total: int
@@ -5962,6 +6008,17 @@ class Servicio:
         columnas_reordenadas = (
             antes != columnas_nombres and set(antes) == set(columnas_nombres)
         )
+        # Mismo nombre con otra forma («IMPORTE», « Importe »): no es
+        # una columna nueva ni una que deja de venir, pero los pasos
+        # buscan el nombre exacto, así que se avisa aparte y en llano.
+        misma_forma = self._columnas_mismo_nombre_otra_forma(antes, columnas_nombres)
+        if misma_forma:
+            columnas_nuevas = [
+                c for c in columnas_nuevas if c not in {p["ahora"] for p in misma_forma}
+            ]
+            columnas_ausentes = [
+                c for c in columnas_ausentes if c not in {p["antes"] for p in misma_forma}
+            ]
         tipos_antes = {c.nombre: c.tipo for c in fuente.columnas}
         valores_nuevos = []
         valores_ausentes = []
@@ -5993,6 +6050,7 @@ class Servicio:
         if not (
             columnas_nuevas
             or columnas_ausentes
+            or misma_forma
             or columnas_reordenadas
             or valores_nuevos
             or valores_ausentes
@@ -6006,6 +6064,19 @@ class Servicio:
                 + ", ".join(columnas_nombres)
                 + "): son las mismas y no rompe nada, porque los pasos "
                 "trabajan por nombre de columna."
+            )
+        if misma_forma:
+            parejas = ", ".join(
+                f"«{par['antes']}» ahora viene como «{par['ahora']}»"
+                for par in misma_forma
+            )
+            que_hacer.append(
+                "Columnas con el mismo nombre y otra forma ("
+                + parejas
+                + "): son las mismas columnas, cargadas tal cual, pero "
+                "los pasos buscan el nombre exacto, así que renómbralas "
+                "en Trabajo al nombre de antes o reexporta el archivo "
+                "con las cabeceras de siempre."
             )
         if columnas_nuevas:
             que_hacer.append(
@@ -6053,6 +6124,7 @@ class Servicio:
             "columnas_nuevas": columnas_nuevas,
             "columnas_ausentes": columnas_ausentes,
             "columnas_reordenadas": columnas_reordenadas,
+            "columnas_mismo_nombre_otra_forma": misma_forma,
             "valores_nuevos": valores_nuevos,
             "valores_ausentes": valores_ausentes,
             "filas_antes": len(filas_antes),
