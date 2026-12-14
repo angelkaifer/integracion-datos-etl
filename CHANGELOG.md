@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.71] - 2026-12-14
+
+### Añadido
+
+- **Plantillas que se encuentran con las palabras de cada perfil (simulaciones)**:
+Simulación de utilidad real: 9 de 24 perfiles no encontraron
+  plantilla. Nuevas para transporte (coste por camión y ruta),
+  alojamiento (ocupación por mes y canal), servicios técnicos
+  (avisos por técnico) y administración de fincas (cuotas por
+  comunidad); refuerzo de palabras y tarea en llano en distribuidora,
+  constructora, energía, municipal y RRHH. Cada una lleva ejemplo
+  guiado ficticio en su tarjeta, sin datos y sin crear nada.
+  Catálogo de 24. Capturas 377-379.
+
 ## [0.10.70] - 2026-12-13
 
 ### Corregido

@@ -118,7 +118,7 @@ def test_catalogo_como_datos_extensible(cliente):
     assert respuesta.status_code == 200, respuesta.text
     plantillas = respuesta.json()
     assert [p["id"] for p in plantillas[:8]] == SECTOR
-    assert len(plantillas) == 20
+    assert len(plantillas) == 24
     for plantilla in plantillas:
         assert plantilla["sector"]
         assert plantilla["ritmo"]
@@ -169,7 +169,7 @@ def test_plantilla_sector_crea_flujo_y_ejecuta(cliente, servicio, plantilla_id):
 
 
 def test_interfaz_tres_tarjetas_y_asistente_c():
-    """Proyectos: caminos directos + 20 plantillas en ventana flotante C."""
+    """Proyectos: caminos directos + 24 plantillas en ventana flotante C."""
     html = (Path(__file__).resolve().parents[1] / "src" / "etlmaster" / "interfaz.html").read_text(
         encoding="utf-8"
     )
@@ -177,7 +177,7 @@ def test_interfaz_tres_tarjetas_y_asistente_c():
         "Crear proyecto en blanco",
         "Ejemplo con datos ficticios",
         "Importar un proyecto",
-        'id="boton-plantillas">Ver las 20 plantillas por sector</button>',
+        'id="boton-plantillas">Ver las 24 plantillas por sector</button>',
         "¿Qué quieres resolver?",
         'id="buscar-plantilla"',
         'id="sector-plantilla"',

@@ -4995,6 +4995,8 @@ class Servicio:
                 "descripcion": plantilla["descripcion"],
                 "que_no_hace": plantilla["que_no_hace"],
                 "palabras_clave": plantilla["palabras_clave"],
+                "tarea_llano": plantilla.get("tarea_llano") or "",
+                "ejemplo_guiado": plantilla.get("ejemplo_guiado"),
                 "pasos": [paso["nombre"] for paso in plantilla["pasos"]],
                 "fuentes": [
                     {"nombre": fuente["nombre"], "hueco": fuente["hueco"]}

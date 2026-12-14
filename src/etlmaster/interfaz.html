@@ -1665,7 +1665,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       </article>
     </div>
     <p class="ver-plantillas"><button type="button" class="enlace-boton"
-      id="boton-plantillas">Ver las 20 plantillas por sector</button></p>
+      id="boton-plantillas">Ver las 24 plantillas por sector</button></p>
     <div class="tarjeta zona-soltar-entrada" id="zona-soltar-entrada">
       <h2 class="encabezado-empezar">O suelta aquí tu archivo y empezamos por ver qué trae</h2>
       <p class="suave">Se crea un proyecto nuevo con el nombre de tu archivo
@@ -3205,7 +3205,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <div class="campo">
       <label for="buscar-plantilla">¿Qué quieres resolver?</label>
       <input type="search" id="buscar-plantilla"
-        placeholder="Por ejemplo: conciliar el banco, impagos, stock">
+        placeholder="Por ejemplo: camiones y gasoil, vecinos que no pagan, nóminas">
     </div>
     <div class="campo">
       <label for="sector-plantilla">Tipo de negocio</label>
@@ -4753,6 +4753,13 @@ function tarjetaPlantilla(plantilla, motivo) {
     '<span class="chip">' + escapar(paso) + "</span>").join("");
   const huecos = (plantilla.fuentes || []).map((fuente) =>
     "<li>" + escapar(fuente.hueco) + "</li>").join("");
+  const ejemplo = plantilla.ejemplo_guiado
+    ? '<details class="ejemplo-guiado"><summary>Ver un ejemplo guiado, ' +
+      'sin tus datos</summary><p><strong>Entra (ficticio):</strong> ' +
+      escapar(plantilla.ejemplo_guiado.entrada) + '</p><p><strong>Sale:</strong> ' +
+      escapar(plantilla.ejemplo_guiado.salida) + '</p><p class="suave">Es solo ' +
+      'para ver el funcionamiento: no se carga nada ni se crea ningún ' +
+      'proyecto hasta que pulses «Usar esta plantilla».</p></details>' : "";
   const detalle = (plantilla.que_no_hace
       ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
         escapar(plantilla.que_no_hace) + "</p>" : "") +
@@ -4764,7 +4771,10 @@ function tarjetaPlantilla(plantilla, motivo) {
     "<h4>" + escapar(plantilla.nombre) + "</h4>" +
     (motivo ? '<p class="motivo"><strong>Te la recomendamos porque</strong> ' +
       escapar(motivo) + "</p>" : "") +
+    (plantilla.tarea_llano ? '<p class="tarea-llano">«' +
+      escapar(plantilla.tarea_llano) + '»</p>' : "") +
     (plantilla.para_quien ? "<p>" + escapar(plantilla.para_quien) + "</p>" : "") +
+    ejemplo +
     (plantilla.obtienes ? "<p><strong>Obtienes:</strong> " +
       escapar(plantilla.obtienes) + "</p>" : "") +
     (plantilla.necesitas ? "<p><strong>Necesitas:</strong> " +
@@ -4787,7 +4797,7 @@ function puntuarPlantilla(plantilla, texto, sector, ritmo) {
   }
   const bolsa = sinAcentos([plantilla.nombre, plantilla.sector,
     ...(plantilla.tipos_negocio || []), ...(plantilla.palabras_clave || []),
-    plantilla.para_quien || "", plantilla.necesitas || "",
+    plantilla.tarea_llano || "", plantilla.para_quien || "", plantilla.necesitas || "",
     plantilla.obtienes || "", plantilla.descripcion || ""].join(" "));
   const palabras = sinAcentos(texto).split(/\s+/).filter((w) => w.length > 2);
   const aciertos = palabras.filter((w) => bolsa.includes(w));

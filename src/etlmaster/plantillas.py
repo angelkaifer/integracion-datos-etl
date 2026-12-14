@@ -12,6 +12,7 @@ huecos que dicen qué archivo soltar y con qué columnas.
 """
 
 import copy
+import unicodedata
 
 
 def _fuente(clave, nombre, hueco, columnas):
@@ -40,11 +41,22 @@ def _plantilla(**datos):
         "necesitas": "",
         "obtienes": "",
         "palabras_clave": [],
+        "tarea_llano": "",
+        "ejemplo_guiado": None,
         "informe": None,
         "entornos": [],
     }
     base.update(datos)
     return base
+
+
+def _ejemplo(entrada, salida):
+    """Ejemplo guiado ficticio: qué entra y qué sale, sin datos reales.
+
+    Solo se enseña en la tarjeta de la plantilla; no se carga nada ni
+    se crea proyecto hasta que la persona pulsa «Usar esta plantilla».
+    """
+    return {"entrada": entrada, "salida": salida}
 
 
 _CATALOGO = (
@@ -530,7 +542,38 @@ _CATALOGO = (
             "capitulo, partida, presupuesto, certificado."
         ),
         que_no_hace="No certifica ni factura: prepara el control para revisarlo.",
-        palabras_clave=["obra", "construccion", "capitulos", "certificacion", "presupuesto"],
+        palabras_clave=[
+            "obra",
+            "construccion",
+            "constructora",
+            "capitulos",
+            "certificacion",
+            "certificaciones",
+            "mediciones",
+            "subcontratas",
+            "subcontratistas",
+            "gremios",
+            "jefe de obra",
+            "encargado",
+            "partidas",
+            "presupuesto",
+            "desviacion",
+            "acopios",
+            "materiales",
+            "reformas",
+            "edificacion",
+            "promocion",
+            "viviendas",
+            "cuanto queda por certificar",
+        ],
+        tarea_llano="Soy una constructora y quiero ver cuánto queda por "
+        "certificar en cada obra y capítulo.",
+        ejemplo_guiado=_ejemplo(
+            "Partidas ficticias: capítulo «Cimentación», "
+            "presupuesto 10.000 € y certificado 6.000 €.",
+            "Cimentación: pendiente 4.000 €, ejecutado el 60 %. Sin "
+            "tus datos: solo para ver el recorrido.",
+        ),
         fuentes=[
             _fuente(
                 "partidas",
@@ -713,7 +756,42 @@ _CATALOGO = (
             "referencia, stock_contado."
         ),
         que_no_hace="No ajusta tu almacén ni tu programa: señala los descuadres.",
-        palabras_clave=["distribuidora", "almacen", "recuento", "descuadre", "stock"],
+        palabras_clave=[
+            "distribuidora",
+            "distribucion",
+            "mayorista",
+            "almacen",
+            "recuento",
+            "descuadre",
+            "stock",
+            "existencias",
+            "inventario",
+            "reparto",
+            "repartidor",
+            "rutas",
+            "albaranes",
+            "albaran",
+            "cajas",
+            "palets",
+            "pedidos",
+            "clientes",
+            "furgoneta",
+            "entregas",
+            "genero",
+            "mercancia",
+            "picking",
+            "referencias",
+            "roturas",
+            "mermas",
+            "lo que dice el programa no cuadra con las estanterias",
+        ],
+        tarea_llano="Somos una distribuidora y lo que dice el programa "
+        "no cuadra con las estanterías.",
+        ejemplo_guiado=_ejemplo(
+            "Recuento ficticio: referencia A1, programa 10, contado 8.",
+            "A1: diferencia −2, marcada «descuadre» para revisarla. "
+            "Sin tus datos: solo para ver el recorrido.",
+        ),
         fuentes=[
             _fuente(
                 "sistema",
@@ -971,7 +1049,36 @@ _CATALOGO = (
         obtienes="kWh por suministro y mes.",
         descripcion=("Suma los kWh por suministro y mes. Espera columnas: suministro, fecha, kwh."),
         que_no_hace="No factura ni aplica tarifas oficiales: suma tu consumo.",
-        palabras_clave=["energia", "consumo", "kwh", "cups", "curva", "suministro"],
+        palabras_clave=[
+            "energia",
+            "consumo",
+            "kwh",
+            "cups",
+            "curva",
+            "suministro",
+            "luz",
+            "factura electrica",
+            "placas solares",
+            "autoconsumo",
+            "fotovoltaica",
+            "comercializadora",
+            "contador",
+            "lecturas",
+            "tarifa",
+            "peajes",
+            "potencia",
+            "excedentes",
+            "vertido",
+            "gas",
+            "calefaccion",
+            "cuanto gasto de luz cada mes",
+        ],
+        tarea_llano="Quiero saber cuánto gasto de luz (o genero con "
+        "placas) cada mes y por suministro.",
+        ejemplo_guiado=_ejemplo(
+            "Lecturas ficticias de un suministro: 10 kWh un día y 9,5 kWh al siguiente.",
+            "Ese mes suma 19,5 kWh para ese suministro. Sin tus datos: solo para ver el recorrido.",
+        ),
         fuentes=[
             _fuente(
                 "lecturas",
@@ -1085,7 +1192,33 @@ _CATALOGO = (
             "capitulo, partida, credito, obligaciones."
         ),
         que_no_hace="No certifica la contabilidad oficial: prepara la foto para revisarla.",
-        palabras_clave=["municipal", "ayuntamiento", "presupuesto", "ejecucion", "transparencia"],
+        palabras_clave=[
+            "municipal",
+            "ayuntamiento",
+            "presupuesto",
+            "ejecucion",
+            "transparencia",
+            "intervencion",
+            "tesoreria",
+            "gasto publico",
+            "capitulos",
+            "partidas presupuestarias",
+            "obligaciones reconocidas",
+            "credito disponible",
+            "concejalia",
+            "pleno",
+            "administracion local",
+            "corporacion",
+            "recaudacion",
+            "cuanto presupuesto queda",
+        ],
+        tarea_llano="Trabajo en un ayuntamiento y quiero publicar "
+        "cuánto presupuesto queda por capítulo.",
+        ejemplo_guiado=_ejemplo(
+            "Partidas ficticias: capítulo 1, crédito 1.500 € y obligaciones 1.300 €.",
+            "Capítulo 1: pendiente 200 €, ejecutado el 86,7 %. Sin "
+            "tus datos: solo para ver el recorrido.",
+        ),
         fuentes=[
             _fuente(
                 "partidas",
@@ -1163,7 +1296,41 @@ _CATALOGO = (
             "sin nombres, si lo prefieres."
         ),
         que_no_hace="No hace nóminas ni juzga incidencias: suma las horas que traes.",
-        palabras_clave=["rrhh", "horas", "fichajes", "jornada", "prenomina", "centro"],
+        palabras_clave=[
+            "rrhh",
+            "recursos humanos",
+            "horas",
+            "fichajes",
+            "fichar",
+            "jornada",
+            "prenomina",
+            "nominas",
+            "nomina",
+            "vacaciones",
+            "bajas",
+            "altas",
+            "turnos",
+            "cuadrantes",
+            "empleados",
+            "plantilla",
+            "personal",
+            "absentismo",
+            "horas extra",
+            "extras",
+            "convenio",
+            "centro",
+            "centro de trabajo",
+            "control horario",
+            "permisos",
+            "contratos",
+            "horas de cada empleado para la nomina",
+        ],
+        tarea_llano="Llevo RRHH y necesito las horas de cada empleado y "
+        "centro para preparar la nómina.",
+        ejemplo_guiado=_ejemplo(
+            "Fichajes ficticios: E1 en Norte, 8 h un día y 7,5 h al siguiente.",
+            "E1 · Norte: 2 jornadas, 15,5 horas. Sin tus datos: solo para ver el recorrido.",
+        ),
         fuentes=[
             _fuente(
                 "fichajes",
@@ -1199,6 +1366,378 @@ _CATALOGO = (
             "agrupar": ["centro"],
             "medida": "sumar",
             "campo_medida": "horas_total",
+        },
+    ),
+    _plantilla(
+        id="coste-rutas-transporte",
+        entornos=["transporte"],
+        nombre="Coste por camión y ruta",
+        sector="Transporte y flota",
+        tipos_negocio=["transporte", "empresa de transporte", "flota", "mensajería"],
+        ritmo="mensual",
+        para_quien="Para ver qué camión gasta más por kilómetro, sin sumar partes a mano.",
+        necesitas="Viajes o partes con matrícula, fecha, kilómetros, litros e importe.",
+        obtienes="Viajes, kilómetros, litros, coste por kilómetro y consumo a los 100.",
+        descripcion=(
+            "Resume por matrícula y calcula coste por kilómetro y litros "
+            "a los 100. Espera columnas: matricula, conductor, fecha, "
+            "kilometros, litros, importe."
+        ),
+        que_no_hace="No planifica rutas ni controla tacógrafos: resume tus partes de viaje.",
+        palabras_clave=[
+            "transporte",
+            "camiones",
+            "camion",
+            "flota",
+            "conductores",
+            "conductor",
+            "rutas",
+            "kilometros",
+            "gasoil",
+            "combustible",
+            "entregas",
+            "portes",
+            "carga",
+            "mercancias",
+            "vehiculos",
+            "tacografo",
+            "dietas",
+            "peajes",
+            "coste por kilometro",
+        ],
+        tarea_llano="Tengo camiones y quiero saber cuánto me cuesta cada ruta y cada vehículo.",
+        ejemplo_guiado=_ejemplo(
+            "Viajes ficticios: camión 1234ABC, 200 km, 60 litros, 90 €.",
+            "1234ABC: 0,45 €/km y 30 litros a los 100. Sin tus datos: solo para ver el recorrido.",
+        ),
+        fuentes=[
+            _fuente(
+                "viajes",
+                "viajes.csv",
+                "Suelta aquí tus viajes — CSV o Excel con matricula, "
+                "conductor, fecha, kilometros, litros e importe. Aún sin cargar",
+                [
+                    ("matricula", "texto"),
+                    ("conductor", "texto"),
+                    ("fecha", "fecha"),
+                    ("kilometros", "numero"),
+                    ("litros", "numero"),
+                    ("importe", "numero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "por_vehiculo",
+                "agrupar_resumir",
+                "Resumir por vehículo",
+                {
+                    "agrupar": ["matricula"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "viajes"},
+                        {"campo": "kilometros", "medida": "sumar", "nombre": "kilometros_total"},
+                        {"campo": "litros", "medida": "sumar", "nombre": "litros_total"},
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                    ],
+                },
+                ["viajes"],
+            ),
+            _paso(
+                "coste_km",
+                "calculadora",
+                "Coste por kilómetro",
+                {
+                    "nombre_nueva": "coste_por_kilometro",
+                    "expresion": "[importe_total] / [kilometros_total]",
+                },
+                ["por_vehiculo"],
+            ),
+            _paso(
+                "consumo",
+                "calculadora",
+                "Litros a los 100 kilómetros",
+                {
+                    "nombre_nueva": "litros_a_los_100",
+                    "expresion": "[litros_total] / [kilometros_total] * 100",
+                },
+                ["coste_km"],
+            ),
+        ],
+        salida={"nombre": "Coste por vehículo", "entrada": "consumo"},
+        informe={
+            "nombre": "Kilómetros por vehículo",
+            "agrupar": ["matricula"],
+            "medida": "sumar",
+            "campo_medida": "kilometros_total",
+        },
+    ),
+    _plantilla(
+        id="ocupacion-alojamiento",
+        entornos=["alojamiento"],
+        nombre="Ocupación e ingresos por mes y canal",
+        sector="Alojamiento y turismo",
+        tipos_negocio=["hotel", "hostal", "alojamiento", "casa rural", "apartamento turístico"],
+        ritmo="mensual",
+        para_quien="Para ver qué canal trae reservas y a qué precio por noche.",
+        necesitas="Reservas con habitación, fecha de entrada, noches, importe y canal.",
+        obtienes="Reservas, noches, ingresos e importe por noche por mes y canal.",
+        descripcion=(
+            "Resume reservas por mes de entrada y canal. Espera columnas: "
+            "habitacion, fecha_entrada, noches, importe, canal."
+        ),
+        que_no_hace="No se conecta a Booking ni a tu PMS: trabaja con la exportación que sueltes.",
+        palabras_clave=[
+            "alojamiento",
+            "hotel",
+            "hostal",
+            "apartamento turistico",
+            "casa rural",
+            "pension",
+            "reservas",
+            "huespedes",
+            "habitaciones",
+            "ocupacion",
+            "pernoctaciones",
+            "booking",
+            "canal",
+            "temporada",
+            "recepcion",
+            "precio por noche",
+        ],
+        tarea_llano="Llevo un alojamiento y quiero ver reservas, "
+        "noches e ingresos por mes y canal.",
+        ejemplo_guiado=_ejemplo(
+            "Reservas ficticias de enero por web: 2 reservas, 5 noches, 400 €.",
+            "Enero · web: 80 € por noche. Sin tus datos: solo para ver el recorrido.",
+        ),
+        fuentes=[
+            _fuente(
+                "reservas",
+                "reservas.csv",
+                "Suelta aquí tus reservas — CSV o Excel con habitacion, "
+                "fecha_entrada, noches, importe y canal. Aún sin cargar",
+                [
+                    ("habitacion", "texto"),
+                    ("fecha_entrada", "fecha"),
+                    ("noches", "entero"),
+                    ("importe", "numero"),
+                    ("canal", "texto"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "mes",
+                "sacar_parte_fecha",
+                "Sacar el mes de entrada",
+                {"columna": "fecha_entrada", "parte": "mes_anno", "nueva_columna": "mes"},
+                ["reservas"],
+            ),
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Reservas por mes y canal",
+                {
+                    "agrupar": ["mes", "canal"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "reservas"},
+                        {"campo": "noches", "medida": "sumar", "nombre": "noches_total"},
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                    ],
+                },
+                ["mes"],
+            ),
+            _paso(
+                "precio_noche",
+                "calculadora",
+                "Importe por noche",
+                {
+                    "nombre_nueva": "importe_por_noche",
+                    "expresion": "[importe_total] / [noches_total]",
+                },
+                ["resumen"],
+            ),
+        ],
+        salida={"nombre": "Ocupación por mes y canal", "entrada": "precio_noche"},
+        informe={
+            "nombre": "Ingresos por canal",
+            "agrupar": ["canal"],
+            "medida": "sumar",
+            "campo_medida": "importe_total",
+        },
+    ),
+    _plantilla(
+        id="avisos-servicios-tecnicos",
+        entornos=["servicios-tecnicos"],
+        nombre="Avisos y reparaciones por técnico",
+        sector="Servicios técnicos",
+        tipos_negocio=["servicios técnicos", "servicio técnico", "mantenimiento", "instalaciones"],
+        ritmo="semanal",
+        para_quien="Para ver avisos, horas e importe por técnico y estado, sin contar a mano.",
+        necesitas="Avisos u órdenes con técnico, fecha, estado, horas e importe.",
+        obtienes="Avisos, horas e importe por técnico y estado (pendiente, hecho…).",
+        descripcion=(
+            "Resume avisos por técnico y estado. Espera columnas: "
+            "tecnico, cliente, fecha, estado, horas, importe."
+        ),
+        que_no_hace="No asigna avisos ni avisa a clientes: resume tus partes para revisarlos.",
+        palabras_clave=[
+            "servicios tecnicos",
+            "servicio tecnico",
+            "avisos",
+            "reparaciones",
+            "tecnicos",
+            "ordenes de trabajo",
+            "averias",
+            "mantenimiento",
+            "instalaciones",
+            "visitas",
+            "partes de trabajo",
+            "incidencias",
+            "sat",
+            "climatizacion",
+            "fontaneria",
+            "avisos pendientes",
+        ],
+        tarea_llano="Tenemos técnicos en la calle y quiero ver avisos "
+        "pendientes y horas por técnico.",
+        ejemplo_guiado=_ejemplo(
+            "Avisos ficticios: Ana, 2 hechos (3 h, 180 €) y 1 pendiente.",
+            "Ana · hecho: 2 avisos, 3 horas, 180 €; Ana · pendiente: 1 aviso. Sin tus datos.",
+        ),
+        fuentes=[
+            _fuente(
+                "avisos",
+                "avisos.csv",
+                "Suelta aquí tus avisos — CSV o Excel con tecnico, cliente, "
+                "fecha, estado, horas e importe. Aún sin cargar",
+                [
+                    ("tecnico", "texto"),
+                    ("cliente", "texto"),
+                    ("fecha", "fecha"),
+                    ("estado", "texto"),
+                    ("horas", "numero"),
+                    ("importe", "numero"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "resumen",
+                "agrupar_resumir",
+                "Avisos por técnico y estado",
+                {
+                    "agrupar": ["tecnico", "estado"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "avisos"},
+                        {"campo": "horas", "medida": "sumar", "nombre": "horas_total"},
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                    ],
+                },
+                ["avisos"],
+            )
+        ],
+        salida={"nombre": "Avisos por técnico y estado", "entrada": "resumen"},
+        informe={
+            "nombre": "Avisos por estado",
+            "agrupar": ["estado"],
+            "medida": "sumar",
+            "campo_medida": "avisos",
+        },
+    ),
+    _plantilla(
+        id="cuotas-comunidades-fincas",
+        entornos=["fincas"],
+        nombre="Cuotas pendientes por comunidad",
+        sector="Administración de fincas",
+        tipos_negocio=["administración de fincas", "administrador de fincas", "comunidades"],
+        ritmo="mensual",
+        para_quien="Para ver qué comunidad debe cuánto, sin repasar recibo a recibo.",
+        necesitas="Recibos con comunidad, propietario, concepto, cuota, vencimiento y estado.",
+        obtienes="Recibos e importe pendientes por comunidad, ordenados por importe.",
+        descripcion=(
+            "Se queda con lo no pagado y lo resume por comunidad. Espera "
+            "columnas: comunidad, propietario, concepto, cuota, "
+            "vencimiento, estado (en estado, «pagada» para las cobradas)."
+        ),
+        que_no_hace="No reclama a vecinos ni emite recibos: prepara la deuda por comunidad.",
+        palabras_clave=[
+            "administracion de fincas",
+            "administrador de fincas",
+            "fincas",
+            "comunidad de propietarios",
+            "comunidades",
+            "vecinos",
+            "cuotas",
+            "derramas",
+            "propietarios",
+            "recibos",
+            "morosos",
+            "morosidad",
+            "junta",
+            "portal",
+            "escalera",
+            "garajes",
+            "trasteros",
+            "vecinos que no pagan",
+        ],
+        tarea_llano="Administro fincas y quiero saber qué vecinos no "
+        "pagan y cuánto debe cada comunidad.",
+        ejemplo_guiado=_ejemplo(
+            "Recibos ficticios de «Portal A»: 2 pendientes de 50 € y 1 pagada.",
+            "Portal A: 2 recibos pendientes, 100 €. Sin tus datos: solo para ver el recorrido.",
+        ),
+        fuentes=[
+            _fuente(
+                "recibos",
+                "recibos-comunidades.csv",
+                "Suelta aquí tus recibos — CSV o Excel con comunidad, "
+                "propietario, concepto, cuota, vencimiento y estado. Aún sin cargar",
+                [
+                    ("comunidad", "texto"),
+                    ("propietario", "texto"),
+                    ("concepto", "texto"),
+                    ("cuota", "numero"),
+                    ("vencimiento", "fecha"),
+                    ("estado", "texto"),
+                ],
+            )
+        ],
+        pasos=[
+            _paso(
+                "pendientes",
+                "filtrar",
+                "Quedarse con lo no pagado",
+                {"columna": "estado", "operador": "distinto", "valor": "pagada"},
+                ["recibos"],
+            ),
+            _paso(
+                "por_comunidad",
+                "agrupar_resumir",
+                "Pendiente por comunidad",
+                {
+                    "agrupar": ["comunidad"],
+                    "medidas": [
+                        {"campo": None, "medida": "contar", "nombre": "recibos_pendientes"},
+                        {"campo": "cuota", "medida": "sumar", "nombre": "importe_pendiente"},
+                    ],
+                },
+                ["pendientes"],
+            ),
+            _paso(
+                "ordenar",
+                "ordenar",
+                "Ordenar por importe pendiente",
+                {"columna": "importe_pendiente", "direccion": "descendente"},
+                ["por_comunidad"],
+            ),
+        ],
+        salida={"nombre": "Cuotas pendientes por comunidad", "entrada": "ordenar"},
+        informe={
+            "nombre": "Importe pendiente por comunidad",
+            "agrupar": ["comunidad"],
+            "medida": "sumar",
+            "campo_medida": "importe_pendiente",
         },
     ),
     _plantilla(
@@ -1435,3 +1974,65 @@ def plantilla_por_id(plantilla_id: str) -> dict | None:
         if plantilla["id"] == plantilla_id:
             return copy.deepcopy(plantilla)
     return None
+
+
+def _sin_acentos(texto: str) -> str:
+    """Texto en minúsculas y sin acentos, para buscar como se habla."""
+    descompuesto = unicodedata.normalize("NFD", str(texto or "").lower())
+    return "".join(c for c in descompuesto if unicodedata.category(c) != "Mn")
+
+
+def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> list[dict]:
+    """Plantillas ordenadas como en «¿Qué quieres resolver?».
+
+    Mismo criterio que la interfaz: sector y ritmo suman, y cada
+    palabra de más de dos letras que aparece en nombre, sector, tipos
+    de negocio, palabras clave, tarea en llano o textos de la tarjeta
+    suma. Sin criterio, el orden del catálogo.
+
+    Returns:
+        Lista de ``{"plantilla": dict, "puntos": int, "motivo": str}``
+        ordenada de más a menos encaje (empates: orden del catálogo).
+    """
+    palabras = [w for w in _sin_acentos(texto).split() if len(w) > 2]
+    puntuadas = []
+    for orden, plantilla in enumerate(_CATALOGO):
+        puntos = 0
+        motivos = []
+        if sector and plantilla["sector"] == sector:
+            puntos += 4
+            motivos.append(f"es de tu tipo de negocio ({sector})")
+        if ritmo and plantilla["ritmo"] == ritmo:
+            puntos += 2
+            motivos.append(f"está pensada para hacerlo {ritmo}")
+        bolsa = _sin_acentos(
+            " ".join(
+                [
+                    plantilla["nombre"],
+                    plantilla["sector"],
+                    *plantilla["tipos_negocio"],
+                    *plantilla["palabras_clave"],
+                    plantilla.get("tarea_llano") or "",
+                    plantilla["para_quien"],
+                    plantilla["necesitas"],
+                    plantilla["obtienes"],
+                    plantilla["descripcion"],
+                ]
+            )
+        )
+        aciertos = [w for w in palabras if w in bolsa]
+        if aciertos:
+            puntos += len(aciertos) * 3
+            motivos.append("encaja con lo que buscas: " + ", ".join(aciertos))
+        puntuadas.append(
+            {
+                "plantilla": copy.deepcopy(plantilla),
+                "puntos": puntos,
+                "motivo": " y ".join(motivos),
+                "_orden": orden,
+            }
+        )
+    puntuadas.sort(key=lambda x: (-x["puntos"], x["_orden"]))
+    for puntuada in puntuadas:
+        del puntuada["_orden"]
+    return puntuadas

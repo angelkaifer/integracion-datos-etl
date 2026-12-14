@@ -134,7 +134,17 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.70)
+## Estado (0.10.71)
+
+Simulación de utilidad real: 9 de 24 perfiles no encontraron
+  plantilla. Nuevas para transporte (coste por camión y ruta),
+  alojamiento (ocupación por mes y canal), servicios técnicos
+  (avisos por técnico) y administración de fincas (cuotas por
+  comunidad); refuerzo de palabras y tarea en llano en distribuidora,
+  constructora, energía, municipal y RRHH. Cada una lleva ejemplo
+  guiado ficticio en su tarjeta, sin datos y sin crear nada.
+  Catálogo de 24. Capturas 377-379.
+
 
 Testeo 6, punto 19 (0.10.70): a zoom 200% o más la cabecera ya
 no tapa el contenido; con poco ancho o altura deja de ser fija y

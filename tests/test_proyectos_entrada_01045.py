@@ -3,7 +3,7 @@
 «¿Qué quieres resolver hoy?» con promesa de una frase y confianza
 visible, tres caminos por tarea accionables directos (sin clic extra)
 que crean el proyecto desde la plantilla más cercana declarada en la
-tarjeta, las 20 plantillas por sector detrás con tarjetas escaneables
+tarjeta, las 24 plantillas por sector detrás con tarjetas escaneables
 (problema, Obtienes, Necesitas; detalle desplegable), zona de soltar
 archivo que de verdad carga, crear en blanco / ejemplo etiquetado /
 importar como puertas claras y «Tu trabajo de este mes» con última
@@ -69,7 +69,7 @@ def test_tres_caminos_directos_sin_clic_extra() -> None:
         # La plantilla más cercana se declara en cada tarjeta.
         "la más cercana a limpiar un archivo",
         "la más cercana a un gráfico mensual",
-        "Ver las 20 plantillas por sector",
+        "Ver las 24 plantillas por sector",
     ):
         assert texto in seccion, texto
     # Nada de puerta intermedia «Ver estos 3 caminos».
@@ -102,8 +102,8 @@ def test_caminos_crean_proyecto_con_huecos_sin_datos(cliente) -> None:
         assert sorted(proyecto["archivos_que_faltan"]) == sorted(huecos)
         assert proyecto["ultima_ejecucion"] is None
         assert proyecto["es_ejemplo"] is False
-    # El catálogo sigue siendo de 20 plantillas por sector.
-    assert len(cliente.get("/api/plantillas").json()) == 20
+    # El catálogo sigue siendo de 24 plantillas por sector.
+    assert len(cliente.get("/api/plantillas").json()) == 24
 
 
 def test_plantillas_escaneables_y_cierre_como_estaba() -> None:
@@ -210,9 +210,9 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.10.70"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.70"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.71"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.71"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Estado (0.10.70)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "Estado (0.10.71)" in (RAIZ / "README.md").read_text(encoding="utf-8")

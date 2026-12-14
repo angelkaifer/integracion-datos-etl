@@ -39,6 +39,10 @@ ENTORNOS_18 = {
     "cooperativa",
     "municipal",
     "rrhh",
+    "transporte",
+    "alojamiento",
+    "servicios-tecnicos",
+    "fincas",
 }
 
 NUEVAS = [
@@ -137,11 +141,11 @@ def cliente(servicio):
 
 
 def test_catalogo_cubre_los_18_entornos(cliente):
-    """20 plantillas; las de sector cubren los 18 tipos simulados."""
+    """24 plantillas; las de sector cubren los 22 tipos simulados."""
     respuesta = cliente.get("/api/plantillas")
     assert respuesta.status_code == 200, respuesta.text
     plantillas = respuesta.json()
-    assert len(plantillas) == 20
+    assert len(plantillas) == 24
     cubiertos = {e for p in plantillas for e in p["entornos"]}
     assert cubiertos == ENTORNOS_18
     for plantilla in plantillas:
