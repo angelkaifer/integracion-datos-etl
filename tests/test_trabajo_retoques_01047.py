@@ -227,9 +227,9 @@ def test_cuentas_reconciliadas_con_flujo_real(cliente):
 
 def test_version_01047():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.79"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.79"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.80"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.80"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "Estado (0.10.79)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "Estado (0.10.80)" in (RAIZ / "README.md").read_text(encoding="utf-8")

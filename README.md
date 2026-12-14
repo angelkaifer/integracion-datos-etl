@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.79)
+## Estado (0.10.80)
+
+Volumen tipo analista (100.000 pedidos): listar Salida recargaba todas las filas de cada foto para sumar el histórico (1,5 s por foto). Ahora los totales se guardan con la foto al congelarla y el histórico los usa; las fotos antiguas sin totales se siguen sumando desde sus filas. Capturas 399-400.
 
 Diagonal de entornos y banco con R real: un contraste muy claro devolvía p = 0 por redondeo y se enseñaba «valor p = 0». Ahora por debajo de 0,001 se enseña «< 0,001» en supuestos, avisos, texto con huecos y cifras. Sin R, la pieza queda en espera con sus descriptivos y sin p inventado. Capturas 397-398.
 

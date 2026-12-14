@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.80] - 2026-12-14
+
+### Añadido
+
+- **Histórico sin recargar las filas de cada foto (nocturna ciclo 7)**:
+Volumen tipo analista (100.000 pedidos): listar Salida recargaba todas las filas de cada foto para sumar el histórico (1,5 s por foto). Ahora los totales se guardan con la foto al congelarla y el histórico los usa; las fotos antiguas sin totales se siguen sumando desde sus filas. Capturas 399-400.
+
 ## [0.10.79] - 2026-12-14
 
 ### Añadido

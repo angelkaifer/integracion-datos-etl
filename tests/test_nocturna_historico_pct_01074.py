@@ -1,4 +1,4 @@
-"""Nocturna ciclo 1: histórico con % y acumulado (0.10.79).
+"""Nocturna ciclo 1: histórico con % y acumulado (0.10.80).
 
 Simulación anual de autónomo, gestoría, analista, tienda y ecommerce:
 la diferencia absoluta no basta para leer el mes (ticket de 80 € frente
@@ -103,8 +103,8 @@ def test_interfaz_ensena_pct_y_acumulado():
 
 def test_version_01074():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.79"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.79"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.80"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.80"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.79)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.80)" in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -7266,8 +7266,12 @@ class Servicio:
         más reciente, sin perder ninguna: fecha, filas y totales de las
         columnas numéricas, cada una con la diferencia frente a la foto
         anterior, su variación en % y el acumulado de los cierres
-        guardados. Las cuentas salen de las filas congeladas de cada
-        foto; si un total no se puede sumar, no se presenta. El % no se
+        guardados. Las cuentas salen de los totales guardados con cada
+        foto al congelarla (con 100.000 filas, recargarlas para sumar
+        costaba más de un segundo por foto en cada visita a Salida);
+        las fotos antiguas sin totales guardados se suman desde sus
+        filas congeladas, como antes. Si un total no se puede sumar,
+        no se presenta. El % no se
         presenta sin foto anterior o si la anterior sumaba cero: no hay
         base honesta para calcularlo. Dos fotos con la misma fecha son
         una corrección de ese cierre, no dos meses: se marcan con
@@ -7292,18 +7296,34 @@ class Servicio:
         filas_antes = None
         fecha_antes = None
         for foto in fotos:
-            carga = self.repo.ultima_carga(foto.id)
-            filas = self.repo.filas_de_carga(carga.id) if carga else []
             columna_fecha = foto.detalle.get("columna_fecha")
+            guardados = foto.detalle.get("totales_foto")
+            if isinstance(guardados, dict):
+                # Camino rápido: totales y filas guardados al congelar.
+                totales_por_columna = guardados
+                num_filas = int(foto.detalle.get("num_filas") or 0)
+            else:
+                carga = self.repo.ultima_carga(foto.id)
+                filas = self.repo.filas_de_carga(carga.id) if carga else []
+                totales_por_columna = {
+                    columna.nombre: self._suma_columna(
+                        filas, columna.nombre, columna.tipo
+                    )
+                    for columna in foto.columnas
+                    if columna.nombre != columna_fecha
+                    and columna.tipo in ("entero", "numero", "porcentaje", "duracion")
+                }
+                num_filas = len(filas)
             totales = []
             for columna in foto.columnas:
                 if columna.nombre == columna_fecha:
                     continue
                 if columna.tipo not in ("entero", "numero", "porcentaje", "duracion"):
                     continue
-                total = self._suma_columna(filas, columna.nombre, columna.tipo)
+                total = totales_por_columna.get(columna.nombre)
                 if total is None:
                     continue
+                total = float(total)
                 antes = totales_antes.get(columna.nombre)
                 acumulados[columna.nombre] = round(
                     acumulados.get(columna.nombre, 0) + total, 10
@@ -7332,14 +7352,14 @@ class Servicio:
                     "misma_fecha_que_anterior": bool(
                         fecha_foto and fecha_foto == fecha_antes
                     ),
-                    "filas": len(filas),
+                    "filas": num_filas,
                     "diferencia_filas": (
-                        len(filas) - filas_antes if filas_antes is not None else None
+                        num_filas - filas_antes if filas_antes is not None else None
                     ),
                     "totales": totales,
                 }
             )
-            filas_antes = len(filas)
+            filas_antes = num_filas
             fecha_antes = fecha_foto
         return historico
 
@@ -7712,6 +7732,16 @@ class Servicio:
                 "ejecutado_en": guardado.creado_en.isoformat(),
                 "num_filas": len(filas),
                 "columna_fecha": columna_fecha,
+                # Totales numéricos de la foto, para que el histórico
+                # no recargue todas las filas en cada visita a Salida.
+                "totales_foto": {
+                    columna.nombre: self._suma_columna(
+                        filas, columna.nombre, columna.tipo
+                    )
+                    for columna in columnas
+                    if columna.nombre != columna_fecha
+                    and columna.tipo in ("entero", "numero", "porcentaje", "duracion")
+                },
             },
         )
         carga = Carga(
