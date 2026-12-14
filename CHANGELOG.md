@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.79] - 2026-12-14
+
+### Añadido
+
+- **Valor p sin cero imposible en el banco (nocturna ciclo 6)**:
+Diagonal de entornos y banco con R real: un contraste muy claro devolvía p = 0 por redondeo y se enseñaba «valor p = 0». Ahora por debajo de 0,001 se enseña «< 0,001» en supuestos, avisos, texto con huecos y cifras. Sin R, la pieza queda en espera con sus descriptivos y sin p inventado. Capturas 397-398.
+
 ## [0.10.78] - 2026-12-14
 
 ### Añadido

@@ -480,9 +480,9 @@ section.etapa.visible{display:block}
   border:1px dashed var(--borde-control);border-radius:var(--radio);padding:1rem}
 .banco-panel .campo select,.banco-panel .campo input,.banco-panel .campo textarea{width:100%}
 .banco-conteos{font-weight:600;color:var(--titulo)}
-.banco-cifras{display:grid;grid-template-columns:auto 1fr;gap:.25rem .8rem;margin:.6rem 0}
+.banco-cifras{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem .8rem;margin:.6rem 0}
 .banco-cifras dt{font-weight:600;color:var(--titulo);overflow-wrap:anywhere}
-.banco-cifras dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.banco-cifras dd{margin:0;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .banco-texto-resultado{border-left:4px solid var(--flujo);padding:.6rem .9rem;margin:.6rem 0;
   background:var(--chip-fondo);color:var(--titulo);font-size:1.05rem}
 .banco-codigo{background:var(--consola);color:var(--consola-texto);border-radius:var(--radio-control);
@@ -14184,9 +14184,13 @@ function etiquetaCifraBanco(campo) {
   if (campo.startsWith("filas_")) return "Filas de " + campo.slice(6);
   return campo.replaceAll("_", " ");
 }
-function numeroBanco(valor) {
+function numeroBanco(valor, campo) {
   if (valor === null || valor === undefined) return "—";
   if (typeof valor === "number") {
+    /* Un valor p nunca es exactamente cero: por debajo de 0,001 se
+       enseña «< 0,001», igual que en los supuestos del banco. */
+    if (campo && (campo.startsWith("p_valor") || campo.startsWith("shapiro")) &&
+        valor >= 0 && valor < 0.001) return "< 0,001";
     return valor.toLocaleString("es-ES", { maximumFractionDigits: 4 });
   }
   return String(valor);
@@ -14395,7 +14399,7 @@ function pintarInspeccionBanco(consulta) {
     html += '<dl class="banco-cifras">' + Object.entries(datos.cifra)
       .filter(([, valor]) => valor !== null && valor !== undefined)
       .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) + "</dt><dd>" +
-        escapar(numeroBanco(valor)) + "</dd>").join("") + "</dl>";
+        escapar(numeroBanco(valor, campo)) + "</dd>").join("") + "</dl>";
   }
   if (datos.tabla_coeficientes && (datos.tabla_coeficientes.columnas || []).length) {
     html += "<h4>Coeficientes del modelo</h4>" +
@@ -16271,7 +16275,7 @@ function pintarDashboard() {
           ? '<dl class="banco-cifras">' + Object.entries(informe.cifra)
               .filter(([, valor]) => valor !== null && valor !== undefined)
               .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) +
-                "</dt><dd>" + escapar(numeroBanco(valor)) + "</dd>").join("") + "</dl>"
+                "</dt><dd>" + escapar(numeroBanco(valor, campo)) + "</dd>").join("") + "</dl>"
           : "") +
         ((informe.supuestos || []).length
           ? "<h4>Supuestos comprobados y frenos</h4><ul>" +

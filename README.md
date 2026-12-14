@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.78)
+## Estado (0.10.79)
+
+Diagonal de entornos y banco con R real: un contraste muy claro devolvía p = 0 por redondeo y se enseñaba «valor p = 0». Ahora por debajo de 0,001 se enseña «< 0,001» en supuestos, avisos, texto con huecos y cifras. Sin R, la pieza queda en espera con sus descriptivos y sin p inventado. Capturas 397-398.
 
 Simulación anual de servicios técnicos, administración de fincas, integrador de datos, cadena multisede y analista: «integrador datos migración clientes sistemas» y «asesoría fiscal nóminas clientes» ahora encuentran su plantilla la primera, sin romper las búsquedas de RRHH ni transporte. Capturas 395-396.
 

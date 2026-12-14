@@ -946,6 +946,26 @@ def formatear_numero_es(valor: Any) -> str:
     return texto
 
 
+def formatear_p(valor: Any) -> str:
+    """Valor p en llano, sin enseñar un cero imposible.
+
+    Un contraste muy claro da p tan pequeño que R lo devuelve como 0
+    por redondeo; «valor p = 0» sería falso (nunca es exactamente
+    cero). Por debajo de 0,001 se enseña «< 0,001» y entre 0,001 y
+    0,01 con tres decimales, para que no se lea 0 al redondear a dos.
+    """
+    if isinstance(valor, bool) or not isinstance(valor, int | float):
+        return str(valor)
+    numero = float(valor)
+    if not math.isfinite(numero):
+        return str(valor)
+    if 0 <= numero < 0.001:
+        return "< 0,001"
+    if numero < 0.01:
+        return f"{numero:.3f}".replace(".", ",")
+    return formatear_numero_es(numero)
+
+
 def _normalizar(numero: float) -> int | float:
     redondeado = round(float(numero), 10)
     return int(redondeado) if redondeado == int(redondeado) else redondeado
@@ -1505,7 +1525,7 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
     if cifra.get("p_valor") is not None:
         supuestos.append(
             "El valor p ("
-            + formatear_numero_es(cifra["p_valor"])
+            + formatear_p(cifra["p_valor"])
             + ") dice cuánto encajaría una diferencia así si en realidad no "
             "hubiera diferencia entre grupos; no es un veredicto de «real» "
             "o «azar» y no mide cuánto importa la diferencia."
@@ -1522,7 +1542,7 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
         if valor_p is not None and float(valor_p) < 0.05:
             avisos.append(
                 f"La forma de «{grupo}» no parece de campana (Shapiro-Wilk "
-                f"p = {formatear_numero_es(valor_p)}): mira también las "
+                f"p = {formatear_p(valor_p)}): mira también las "
                 "medianas y la prueba de Mann-Whitney antes de concluir."
             )
     resultado = parcial(avisos, cifra)
@@ -2025,7 +2045,7 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
         supuestos.append(
             f"Contraste {nombre_metodo}"
             + (" con p simulado" if simular else "")
-            + f": valor p = {formatear_numero_es(cifra['p_valor'])}. Dice "
+            + f": valor p = {formatear_p(cifra['p_valor'])}. Dice "
             "cuánto encajaría un cruce así si en realidad no hubiera "
             "asociación; no es un veredicto de «real» o «azar» y no mide "
             "cuánto importa la asociación (para eso mira los conteos, los "
@@ -2345,7 +2365,7 @@ def _ejecutar_correlacion(pieza: PiezaBanco, entradas: list[dict], contexto: dic
             cifra[f"p_valor_{clave.split('_')[0]}"] = _normalizar(contraste_r[clave])
             supuestos.append(
                 f"Valor p de {nombre} = "
-                f"{formatear_numero_es(_normalizar(contraste_r[clave]))}: dice "
+                f"{formatear_p(_normalizar(contraste_r[clave]))}: dice "
                 "cuánto encajaría un coeficiente así si en realidad no "
                 "hubiera relación; no es un veredicto de «real» o «azar»."
             )
@@ -2643,7 +2663,7 @@ def _ejecutar_regresion(pieza: PiezaBanco, entradas: list[dict], contexto: dict)
         cifra["p_valor_modelo"] = _normalizar(contraste_r["p_modelo"])
         supuestos.append(
             "Valor p del modelo en conjunto = "
-            f"{formatear_numero_es(cifra['p_valor_modelo'])}: dice cuánto "
+            f"{formatear_p(cifra['p_valor_modelo'])}: dice cuánto "
             "encajaría un ajuste así si ninguna columna explicara nada; "
             "no es un veredicto y no sustituye a mirar los residuos."
         )
@@ -3747,7 +3767,13 @@ def _ejecutar_texto(pieza: PiezaBanco, entradas: list[dict]) -> dict:
                 "con estos datos. Revisa esa pieza; el texto no se rellena "
                 "con un número inventado."
             )
-        valores[nombre] = formatear_numero_es(cifra[campo])
+        # Un hueco con un valor p se rellena con el mismo formato
+        # honesto: nunca «0» a secas.
+        valores[nombre] = (
+            formatear_p(cifra[campo])
+            if campo.startswith("p_valor") or campo.startswith("shapiro")
+            else formatear_numero_es(cifra[campo])
+        )
     faltan = [nombre for nombre in _PATRON_HUECO.findall(plantilla) if nombre not in valores]
     if faltan:
         lista = ", ".join("{" + nombre + "}" for nombre in faltan)
