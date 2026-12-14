@@ -1498,6 +1498,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   border-radius:999px;border:1px solid var(--borde-control);
   background:var(--superficie);color:var(--tinta);font-weight:700}
 .grupo-letra button:disabled{opacity:.45;cursor:not-allowed}
+.historico-meses{border-top:1px solid var(--linea);margin-top:.6rem;
+  padding-top:.4rem}
+.historico-meses h3{margin:.2rem 0;font-size:1rem}
+.historico-meses ul{margin:.3rem 0;padding-left:1.2rem}
 .descubrimiento-r{border:1px solid var(--linea);border-radius:.6rem;
   padding:.6rem .9rem;margin:.6rem 0;background:var(--fila-alt)}
 .descubrimiento-r p{margin:.25rem 0}
@@ -5635,7 +5639,9 @@ function pintarFuentes() {
         }
         await cargarLlegada();
         refrescarPanelSiEs("fuente", fuenteId);
-        const avisosRecarga = [recargada.aviso_recarga, recargada.aviso_esquema]
+        const excepciones = recargada.excepciones_mes_nuevo;
+        const avisosRecarga = [recargada.aviso_recarga,
+          excepciones ? excepciones.resumen : recargada.aviso_esquema]
           .concat(recargada.avisos_archivo || []).filter(Boolean).join(" ");
         const texto = "Archivo vuelto a cargar correctamente: " +
           "la carga nueva queda en el historial y la anterior se conserva." +
@@ -13075,6 +13081,25 @@ function pintarSalidas() {
         "descarga ahora):</p><p>" + chipsEsquema(salida.esquema_guardado) +
         '</p><p class="suave">Columnas nuevas al ejecutar:</p><p>' +
         chipsEsquema(salida.esquema) + "</p></details>"
+      : "") +
+    ((salida.historico_fotos || []).length
+      ? '<div class="historico-meses"><h3>Histórico mes a mes</h3>' +
+        '<p class="suave">Foto congelada por cierre, sin perder los ' +
+        'meses anteriores; cada una se compara con la anterior.</p><ul>' +
+        salida.historico_fotos.map((foto) =>
+          "<li><strong>" + escapar(foto.fecha || "") + "</strong> · «" +
+          escapar(foto.nombre) + "»: " + foto.filas + " filas" +
+          (foto.diferencia_filas !== null && foto.diferencia_filas !== undefined
+            ? " (" + (foto.diferencia_filas > 0 ? "+" : "") +
+              foto.diferencia_filas + " frente al mes anterior)" : "") +
+          (foto.totales || []).map((total) =>
+            " · «" + escapar(total.columna) + "» suma " +
+            Number(total.total).toLocaleString("es-ES") +
+            (total.diferencia !== null && total.diferencia !== undefined
+              ? " (" + (total.diferencia > 0 ? "+" : "") +
+                Number(total.diferencia).toLocaleString("es-ES") + ")"
+              : "")).join("") + "</li>").join("") +
+        "</ul></div>"
       : "") +
     (salida.avisos || []).map((aviso) =>
       '<div class="aviso-salida" role="note"><span class="icono-info" ' +

@@ -5797,6 +5797,9 @@ class Servicio:
         columnas = tuple(detectar_tipos(columnas_nombres, filas))
         aviso = aviso_tipos(columnas_nombres, filas)
         ahora = self._ahora()
+        excepciones = self._excepciones_mes_nuevo(
+            fuente, columnas_nombres, filas, int(aviso["total"])
+        )
         actualizada = Fuente(
             id=fuente.id,
             proyecto_id=proyecto_id,
@@ -5805,6 +5808,9 @@ class Servicio:
             huella_sha256=huella,
             columnas=columnas,
             creado_en=fuente.creado_en,
+            origen=fuente.origen,
+            identidad=fuente.identidad,
+            detalle=dict(fuente.detalle),
         )
         carga = Carga(
             id=_nuevo_id(),
@@ -5832,6 +5838,8 @@ class Servicio:
             )
         if avisos_archivo:
             detalle["avisos_archivo"] = avisos_archivo
+        if excepciones is not None:
+            detalle["excepciones_mes_nuevo"] = excepciones
         antes = [columna.nombre for columna in fuente.columnas]
         if antes != columnas_nombres:
             detalle["aviso_esquema"] = (
@@ -5841,6 +5849,103 @@ class Servicio:
                 "lienzo y los informes que usaban las columnas de antes."
             )
         return detalle
+
+    def _excepciones_mes_nuevo(
+        self, fuente: Fuente, columnas_nombres: list, filas: list, aviso_total: int
+    ) -> dict | None:
+        """Lo que trae de nuevo el archivo del mes siguiente, en llano.
+
+        Compara con la carga anterior (que se conserva en el historial,
+        intacta): columnas nuevas y ausentes, valores nuevos en
+        columnas de texto con pocos valores (sede, estado, canal…; en
+        columnas con muchos valores distintos sería ruido), filas
+        antes/ahora y valores que no encajan con el tipo de su columna.
+        Nada se corrige ni se descarta aquí: la llegada es en bruto y
+        cada excepción dice qué hacer en Trabajo. Si no hay carga
+        anterior o no hay ninguna excepción, ``None``.
+
+        Returns:
+            Dict con columnas_nuevas, columnas_ausentes,
+            valores_nuevos, filas_antes, filas_ahora,
+            valores_no_encajan, que_hacer y resumen, o ``None``.
+        """
+        ultima = self.repo.ultima_carga(fuente.id)
+        if ultima is None:
+            return None
+        filas_antes = self.repo.filas_de_carga(ultima.id)
+        antes = [columna.nombre for columna in fuente.columnas]
+        columnas_nuevas = [c for c in columnas_nombres if c not in antes]
+        columnas_ausentes = [c for c in antes if c not in columnas_nombres]
+        tipos_antes = {c.nombre: c.tipo for c in fuente.columnas}
+        valores_nuevos = []
+        for columna in columnas_nombres:
+            if columna not in antes or tipos_antes.get(columna) != "texto":
+                continue
+            previos = {
+                str(fila.get(columna)).strip()
+                for fila in filas_antes
+                if fila.get(columna) is not None and str(fila.get(columna)).strip()
+            }
+            if not previos or len(previos) > 30:
+                continue
+            nuevos = []
+            for fila in filas:
+                valor = fila.get(columna)
+                if valor is None or not str(valor).strip():
+                    continue
+                texto = str(valor).strip()
+                if texto not in previos and texto not in nuevos:
+                    nuevos.append(texto)
+            if nuevos:
+                valores_nuevos.append(
+                    {"columna": columna, "valores": nuevos[:5], "total": len(nuevos)}
+                )
+        if not (columnas_nuevas or columnas_ausentes or valores_nuevos or aviso_total):
+            return None
+        que_hacer = []
+        if columnas_nuevas:
+            que_hacer.append(
+                "Columnas nuevas ("
+                + ", ".join(columnas_nuevas)
+                + "): ya están cargadas tal cual; úsalas en Trabajo si te sirven "
+                "o déjalas, no rompen lo guardado."
+            )
+        if columnas_ausentes:
+            que_hacer.append(
+                "Columnas que ya no vienen ("
+                + ", ".join(columnas_ausentes)
+                + "): revisa en Trabajo los pasos e informes que las usaban; "
+                "lo guardado de meses anteriores no se toca."
+            )
+        for grupo in valores_nuevos:
+            que_hacer.append(
+                f"Valores nuevos en «{grupo['columna']}»: "
+                + ", ".join(grupo["valores"])
+                + ("…" if grupo["total"] > len(grupo["valores"]) else "")
+                + ". Entran como un grupo más; si es el mismo con otro nombre, "
+                "unifícalo en Trabajo con «Buscar y reemplazar»."
+            )
+        if aviso_total:
+            que_hacer.append(
+                f"{aviso_total} valor(es) no encajan con el tipo de su columna: "
+                "quedan cargados tal cual, con todas sus filas, y se corrigen "
+                "en Trabajo. Si una salida con tipos los rechaza, verás el aviso "
+                "pequeño con Deshacer u Omitir, y tras Omitir no queda rastro."
+            )
+        resumen = (
+            f"Mes nuevo frente a la carga anterior: {len(filas_antes)} → "
+            f"{len(filas)} filas. " + " ".join(que_hacer)
+        )
+        return {
+            "columnas_nuevas": columnas_nuevas,
+            "columnas_ausentes": columnas_ausentes,
+            "valores_nuevos": valores_nuevos,
+            "filas_antes": len(filas_antes),
+            "filas_ahora": len(filas),
+            "valores_no_encajan": aviso_total,
+            "que_hacer": que_hacer,
+            "resumen": resumen,
+        }
 
     @_con_cerrojo
     def borrar_fuente(self, proyecto_id: str, fuente_id: str) -> None:
@@ -7093,6 +7198,7 @@ class Servicio:
                     "filas_buenas": guardado.filas_salida if guardado else 0,
                     "esquema_cambiado": bool(diferencia),
                     "aviso_esquema": diferencia,
+                    "historico_fotos": self._historico_fotos(proyecto_id, salida.id),
                     "avisos": avisos,
                     "estado_datos": {
                         clave: estado[clave]
@@ -7107,6 +7213,67 @@ class Servicio:
                 }
             )
         return listado
+
+    def _historico_fotos(self, proyecto_id: str, salida_id: str) -> list[dict]:
+        """Foto congelada por mes de una salida, con su comparación.
+
+        Todas las fotos guardadas de la salida, de la más antigua a la
+        más reciente, sin perder ninguna: fecha, filas y totales de las
+        columnas numéricas, cada una con la diferencia frente a la foto
+        anterior. Las cuentas salen de las filas congeladas de cada
+        foto; si un total no se puede sumar, no se presenta.
+
+        Returns:
+            Lista de {nombre, fecha, filas, diferencia_filas, totales}
+            donde totales es [{columna, total, diferencia}].
+        """
+        fotos = [
+            fuente
+            for fuente in self.repo.listar_fuentes(proyecto_id)
+            if fuente.origen == "foto" and fuente.detalle.get("salida_id") == salida_id
+        ]
+        fotos.sort(key=lambda f: (str(f.detalle.get("fecha_foto") or ""), f.creado_en))
+        historico = []
+        totales_antes: dict[str, float] = {}
+        filas_antes = None
+        for foto in fotos:
+            carga = self.repo.ultima_carga(foto.id)
+            filas = self.repo.filas_de_carga(carga.id) if carga else []
+            columna_fecha = foto.detalle.get("columna_fecha")
+            totales = []
+            for columna in foto.columnas:
+                if columna.nombre == columna_fecha:
+                    continue
+                if columna.tipo not in ("entero", "numero", "porcentaje", "duracion"):
+                    continue
+                total = self._suma_columna(filas, columna.nombre, columna.tipo)
+                if total is None:
+                    continue
+                totales.append(
+                    {
+                        "columna": columna.nombre,
+                        "total": total,
+                        "diferencia": (
+                            round(total - totales_antes[columna.nombre], 10)
+                            if columna.nombre in totales_antes
+                            else None
+                        ),
+                    }
+                )
+                totales_antes[columna.nombre] = total
+            historico.append(
+                {
+                    "nombre": foto.nombre,
+                    "fecha": foto.detalle.get("fecha_foto"),
+                    "filas": len(filas),
+                    "diferencia_filas": (
+                        len(filas) - filas_antes if filas_antes is not None else None
+                    ),
+                    "totales": totales,
+                }
+            )
+            filas_antes = len(filas)
+        return historico
 
     def _resultado_salida(self, proyecto_id: str, salida: Salida) -> ResultadoNodo:
         """Resultado guardado de una salida, sin re-ejecutar en silencio.

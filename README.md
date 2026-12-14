@@ -134,7 +134,16 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.72)
+## Estado (0.10.73)
+
+Al recargar el archivo del mes siguiente, las excepciones se ven
+  en llano y se tratan sin romper lo guardado: columnas nuevas y
+  ausentes, valores nuevos por columna y valores que no encajan,
+  con la carga anterior conservada en el historial. En Salida, cada
+  salida enseña su histórico mes a mes: foto congelada por cierre,
+  filas y totales con la diferencia frente al mes anterior, sin
+  perder los meses anteriores. Capturas 383-385.
+
 
 En Salida, bloque breve sobre el banco: qué piezas ejecutan R
   (Comparar grupos, Tabla de contingencia, Correlación, Regresión

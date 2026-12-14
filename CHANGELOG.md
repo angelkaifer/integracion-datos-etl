@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.73] - 2026-12-14
+
+### Añadido
+
+- **Excepciones del mes nuevo e histórico mes a mes (simulaciones)**:
+Al recargar el archivo del mes siguiente, las excepciones se ven
+  en llano y se tratan sin romper lo guardado: columnas nuevas y
+  ausentes, valores nuevos por columna y valores que no encajan,
+  con la carga anterior conservada en el historial. En Salida, cada
+  salida enseña su histórico mes a mes: foto congelada por cierre,
+  filas y totales con la diferencia frente al mes anterior, sin
+  perder los meses anteriores. Capturas 383-385.
+
 ## [0.10.72] - 2026-12-14
 
 ### Añadido
