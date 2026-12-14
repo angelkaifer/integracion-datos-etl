@@ -1,4 +1,4 @@
-"""Nocturna ciclo 3: corrección de un cierre en el histórico (0.10.77).
+"""Nocturna ciclo 3: corrección de un cierre en el histórico (0.10.78).
 
 Simulación anual de fábrica, constructora, agencia, correduría y
 energía: una certificación corregida, una factura refacturada o una
@@ -91,8 +91,8 @@ def test_interfaz_explica_la_correccion():
 
 def test_version_01076():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.77"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.77"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.78"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.78"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.77)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.78)" in (RAIZ / "README.md").read_text(encoding="utf-8")

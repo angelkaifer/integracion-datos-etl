@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.77)
+## Estado (0.10.78)
+
+Simulación anual de servicios técnicos, administración de fincas, integrador de datos, cadena multisede y analista: «integrador datos migración clientes sistemas» y «asesoría fiscal nóminas clientes» ahora encuentran su plantilla la primera, sin romper las búsquedas de RRHH ni transporte. Capturas 395-396.
 
 Simulación anual de cooperativa, municipal, RRHH, transporte y alojamiento: si el archivo del mes trae las mismas columnas en otro orden, se dice en llano y sin alarma («solo ha cambiado el orden, no rompe nada»), en vez del aviso de revisar el lienzo. Si falta una columna de verdad, el aviso serio sigue. Capturas 393-394.
 

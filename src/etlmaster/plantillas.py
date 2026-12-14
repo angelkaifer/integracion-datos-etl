@@ -143,7 +143,10 @@ _CATALOGO = (
             "numero, tipo (emitida/recibida), fecha, base, iva, total."
         ),
         que_no_hace="No presenta impuestos ni calcula el modelo oficial: prepara las cifras.",
-        palabras_clave=["trimestre", "iva", "autonomo", "impuestos", "modelo"],
+        palabras_clave=[
+            "trimestre", "iva", "autonomo", "impuestos", "modelo",
+            "asesoria", "fiscal", "gestoria", "nominas", "clientes",
+        ],
         fuentes=[
             _fuente(
                 "facturas",
@@ -692,7 +695,10 @@ _CATALOGO = (
         entornos=["analista"],
         nombre="Consolidar ventas de varias sedes",
         sector="Empresa y análisis",
-        tipos_negocio=["analista de datos", "macroempresa", "empresa", "analista"],
+        tipos_negocio=[
+            "analista de datos", "macroempresa", "empresa", "analista",
+            "integrador de datos", "consultora de datos",
+        ],
         ritmo="mensual",
         para_quien="Para consolidar exportaciones de varias sedes en un resumen mensual.",
         necesitas="Pedidos con sede, fecha e importe.",
@@ -701,7 +707,10 @@ _CATALOGO = (
             "Resume pedidos e importe por sede y mes. Espera columnas: sede, fecha, importe."
         ),
         que_no_hace="No se conecta a tus sistemas: trabaja con las exportaciones que sueltes.",
-        palabras_clave=["sedes", "consolidar", "analista", "macroempresa", "mensual"],
+        palabras_clave=[
+            "sedes", "consolidar", "analista", "macroempresa", "mensual",
+            "integrador", "integracion", "migracion", "sistemas", "erp",
+        ],
         fuentes=[
             _fuente(
                 "pedidos",

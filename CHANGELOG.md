@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.78] - 2026-12-14
+
+### Añadido
+
+- **Plantillas con las palabras del integrador y la asesoría (nocturna ciclo 5)**:
+Simulación anual de servicios técnicos, administración de fincas, integrador de datos, cadena multisede y analista: «integrador datos migración clientes sistemas» y «asesoría fiscal nóminas clientes» ahora encuentran su plantilla la primera, sin romper las búsquedas de RRHH ni transporte. Capturas 395-396.
+
 ## [0.10.77] - 2026-12-14
 
 ### Añadido
