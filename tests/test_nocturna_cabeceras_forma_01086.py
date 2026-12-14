@@ -1,4 +1,4 @@
-"""Nocturna ciclo 13: mismo nombre, otra forma (0.10.86).
+"""Nocturna ciclo 13: mismo nombre, otra forma (0.10.87).
 
 Diagonal tienda/clínica/correduría/transporte/multisede, las 24
 plantillas creadas/cargadas/ejecutadas con informe, y recarga
@@ -76,8 +76,8 @@ def test_columna_nueva_de_verdad_sigue_avisando(servicio):
 
 def test_version_01086():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.86"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.87"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.86)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.87)" in (RAIZ / "README.md").read_text(encoding="utf-8")

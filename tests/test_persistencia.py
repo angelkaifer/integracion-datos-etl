@@ -6,6 +6,7 @@ congelada), el historial de cargas conservado, el borrado en cascada y
 las reglas de duplicados y recarga del servicio.
 """
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -417,7 +418,7 @@ def test_servicio_flujo_salida_con_esquema_informe_y_copia_congelada(
     ]
 
     datos, nombre, mime = servicio.exportar_copia_informe(proyecto["id"], informe["id"], "csv")
-    assert nombre == "Importe por cliente.csv"
+    assert re.fullmatch(r"Importe por cliente \d{4}-\d{2}-\d{2}\.csv", nombre)
     assert mime.startswith("text/csv")
     assert b"Ana;15" in datos
 

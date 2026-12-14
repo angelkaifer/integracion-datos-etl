@@ -291,6 +291,18 @@ def _nombre_descarga(nombre: str, formato: str) -> str:
     return f"{limpio}.{formato}"
 
 
+def _nombre_copia_congelada(nombre: str, formato: str, ahora: datetime) -> str:
+    """Nombre de descarga de una copia congelada, con su fecha.
+
+    Sin fecha, la copia de cada mes se llamaba igual y al descargarla
+    sobrescribía la del mes anterior en la carpeta de descargas,
+    justo la copia que había que conservar. Fecha de negocio
+    Europe/Madrid, como el resto de fechas de cierre.
+    """
+    fecha = ahora.astimezone(ZoneInfo("Europe/Madrid")).strftime("%Y-%m-%d")
+    return _nombre_descarga(f"{nombre} {fecha}", formato)
+
+
 def _tipo_archivo(nombre: str) -> str:
     """Extensión de un archivo subido; compuesta si es texto en .gz.
 
@@ -9484,7 +9496,7 @@ class Servicio:
             f"Copia de la tarjeta «{informe.nombre}» exportada como {copia.destino}.",
             ahora,
         )
-        return (contenido, _nombre_descarga(informe.nombre, formato), _MIMES[formato])
+        return (contenido, _nombre_copia_congelada(informe.nombre, formato, ahora), _MIMES[formato])
 
     def exportar_copia_informe(
         self,
@@ -9607,7 +9619,7 @@ class Servicio:
             + (f" {diferencia}" if diferencia else ""),
             ahora,
         )
-        return (contenido, _nombre_descarga(informe.nombre, formato), _MIMES[formato])
+        return (contenido, _nombre_copia_congelada(informe.nombre, formato, ahora), _MIMES[formato])
 
     def probar_copia_informe_bd(self, proyecto_id: str, informe_id: str, datos: dict) -> dict:
         """Prueba la conexión destino de una copia, sin escribir nada.

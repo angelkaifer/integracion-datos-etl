@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.87] - 2026-12-14
+
+### Añadido
+
+- **La copia congelada lleva su fecha en el nombre (nocturna ciclo 14)**:
+Informes: la copia fija de cada mes se descargaba con el mismo nombre y sobrescribía la del mes anterior en descargas, justo la que había que conservar para comparar. Ahora el nombre lleva la fecha de la copia (Europe/Madrid), en informe y en tarjeta del banco. Capturas 413-414.
+
 ## [0.10.86] - 2026-12-14
 
 ### Añadido

@@ -1,4 +1,4 @@
-"""Nocturna ciclo 8: importes en euros como número (0.10.86).
+"""Nocturna ciclo 8: importes en euros como número (0.10.87).
 
 Diagonal analista/inmobiliaria/agencia/RRHH/integrador y formatos de
 llegada: el extracto del banco trae «1.234,56 €» y el pago contable
@@ -56,8 +56,8 @@ def test_llegada_banco_detecta_numero_y_conserva_bruto(servicio):
 
 def test_version_01081():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.86"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.87"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.86)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.87)" in (RAIZ / "README.md").read_text(encoding="utf-8")

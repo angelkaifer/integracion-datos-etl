@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.86)
+## Estado (0.10.87)
+
+Informes: la copia fija de cada mes se descargaba con el mismo nombre y sobrescribía la del mes anterior en descargas, justo la que había que conservar para comparar. Ahora el nombre lleva la fecha de la copia (Europe/Madrid), en informe y en tarjeta del banco. Capturas 413-414.
 
 Recarga mensual: cabeceras en mayúsculas o con espacios («IMPORTE», « Importe ») avisaban de columnas nuevas y ausentes como si fuera otro archivo. Ahora se reconoce el mismo nombre con otra forma y se dice en llano qué hacer (los pasos buscan el nombre exacto), sin renombrar nada en silencio. Capturas 411-412.
 
