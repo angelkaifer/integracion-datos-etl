@@ -27,9 +27,7 @@ def servicio(tmp_path):
 def test_descarga_salida_con_fecha_de_ejecucion(servicio):
     """Nombre «ventas AAAA-MM-DD.csv» y contenido intacto."""
     proyecto = servicio.crear_proyecto("Ventas", "")
-    servicio.subir_fuente(
-        proyecto["id"], "enero.csv", "sede;importe\nNorte;100\n".encode()
-    )
+    servicio.subir_fuente(proyecto["id"], "enero.csv", "sede;importe\nNorte;100\n".encode())
     flujo = servicio.obtener_flujo(proyecto["id"])
     nodo_fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
     servicio.guardar_flujo(
@@ -59,17 +57,15 @@ def test_descarga_salida_con_fecha_de_ejecucion(servicio):
     )
     servicio.ejecutar_transformacion(proyecto["id"])
     salida_id = servicio.listar_salidas(proyecto["id"])[0]["id"]
-    contenido, nombre, _mime = servicio.descargar_salida(
-        proyecto["id"], salida_id, "csv"
-    )
+    contenido, nombre, _mime = servicio.descargar_salida(proyecto["id"], salida_id, "csv")
     assert re.fullmatch(r"ventas \d{4}-\d{2}-\d{2}\.csv", nombre)
     assert "Norte;100" in contenido.decode("utf-8-sig")
 
 
 def test_version_01088():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

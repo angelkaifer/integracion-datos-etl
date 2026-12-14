@@ -57,6 +57,7 @@ MENU_ESPERADO = {
         "Quedarse con una parte del texto",
         "Sacar parte de la fecha",
         "Calcular con fechas",
+        "Modificar valor",
         "Redondear",
         "Numerar filas",
         "Convertir unidades",
@@ -107,7 +108,7 @@ def test_menu_exacto_55_con_grupos_y_nombres():
     for grupo in menu:
         assert [accion["nombre"] for accion in grupo["acciones"]] == MENU_ESPERADO[grupo["grupo"]]
         assert all(accion["retirada"] is False for accion in grupo["acciones"])
-    assert sum(len(grupo["acciones"]) for grupo in menu) == 57
+    assert sum(len(grupo["acciones"]) for grupo in menu) == 58
 
 
 def test_subgrupos_coherentes():
@@ -119,11 +120,11 @@ def test_subgrupos_coherentes():
     assert set(por_grupo["Limpiar"]) == {"Filas", "Valores", "Texto"}
     assert set(por_grupo["Unir tablas"]) == {"Tablas"}
     operaciones = por_grupo["Operaciones"]
-    assert operaciones[:11] == ["Crear columnas"] * 11
-    assert operaciones[11:18] == ["Dar forma"] * 7
-    assert operaciones[18:29] == ["Resumir"] * 11
-    assert operaciones[29:32] == ["Recetas y jerarquías"] * 3
-    assert operaciones[32:] == ["Avanzado"]
+    assert operaciones[:12] == ["Crear columnas"] * 12
+    assert operaciones[12:19] == ["Dar forma"] * 7
+    assert operaciones[19:30] == ["Resumir"] * 11
+    assert operaciones[30:33] == ["Recetas y jerarquías"] * 3
+    assert operaciones[33:] == ["Avanzado"]
 
 
 def test_sinonimos_con_jerga_de_excel():

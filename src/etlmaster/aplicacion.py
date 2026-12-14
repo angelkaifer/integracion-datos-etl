@@ -34,7 +34,6 @@ los traduce a códigos HTTP (404 si el texto dice «no existe»).
 """
 
 import contextlib
-from copy import deepcopy
 import hashlib
 import json
 import math
@@ -44,6 +43,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Callable
+from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -53,6 +53,18 @@ from zoneinfo import ZoneInfo
 from etlmaster import banco as banco_mod
 from etlmaster import bases_datos, fuentes_web
 from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sugerir_siguiente
+from etlmaster.banco_fase2 import codigo_r_fase2
+from etlmaster.catalogo_fase2 import (
+    PAQUETES_R_CERRADO,
+    PREGUNTAS_GUIADAS,
+    PROBLEMAS_FASE2,
+    buscar_catalogo,
+    estado_cuarentena,
+    filtros_catalogo,
+    huella_codigo,
+    metadatos_plantilla,
+    plan_medicion_sesion_r,
+)
 from etlmaster.dominio import (
     TIPOS_ARCHIVO,
     TIPOS_INFORME,
@@ -127,18 +139,6 @@ from etlmaster.panel_datos import (
     preparar_resultado,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
-from etlmaster.banco_fase2 import codigo_r_fase2
-from etlmaster.catalogo_fase2 import (
-    PAQUETES_R_CERRADO,
-    PREGUNTAS_GUIADAS,
-    PROBLEMAS_FASE2,
-    buscar_catalogo,
-    estado_cuarentena,
-    filtros_catalogo,
-    huella_codigo,
-    metadatos_plantilla,
-    plan_medicion_sesion_r,
-)
 from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
 from etlmaster.programacion import (
     Horario,
@@ -819,16 +819,22 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
     «Seleccionar y renombrar columnas» al final si se nombran columnas.
     Devuelve nota llana para actividad/guía.
     """
-    pasos = plantilla["pasos"]
 
     def params(accion: str) -> dict | None:
         paso = _paso_accion(plantilla, accion)
         return paso["parametros"] if paso else None
 
     def quitar(accion: str) -> None:
-        plantilla["pasos"] = [p for p in pasos if p["accion"] != accion]
-        if plantilla["pasos"]:
-            plantilla["salida"]["entrada"] = plantilla["pasos"][-1]["clave"]
+        quitados = {
+            p["clave"]: (p["entradas"][0] if p["entradas"] else None)
+            for p in plantilla["pasos"]
+            if p["accion"] == accion
+        }
+        plantilla["pasos"] = [p for p in plantilla["pasos"] if p["accion"] != accion]
+        for paso in plantilla["pasos"]:
+            paso["entradas"] = [quitados.get(e, e) for e in paso["entradas"]]
+        if plantilla["salida"]["entrada"] in quitados:
+            plantilla["salida"]["entrada"] = quitados[plantilla["salida"]["entrada"]]
 
     v = variante_id
     if base_id == "gen-juntar-dos-archivos":
@@ -907,10 +913,11 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 "contar-por-grupo": "contar",
                 "porcentaje-del-total": "porcentaje_total",
             }[v]
-            p["medidas"] = [{"campo": "importe", "medida": medida, "nombre": "resultado"}]
+            nombre_previo = (p.get("medidas") or [{}])[0].get("nombre", "resultado")
+            p["medidas"] = [{"campo": "importe", "medida": medida, "nombre": nombre_previo}]
             o = params("ordenar")
             if o is not None:
-                o["columna"] = "resultado"
+                o["columna"] = nombre_previo
     elif base_id == "sec-serie-temporal":
         p = params("sacar_parte_fecha")
         if p is not None and v == "evolucion-por-trimestre":
@@ -5450,9 +5457,18 @@ class Servicio:
         variante_elegida = variante_id or meta["variante_preseleccionada"]
         if variante_elegida not in {v["id"] for v in meta["variantes"]}:
             raise ValueError("Esa variante no existe para esta plantilla. Elige una de la lista.")
-        nota_variante = _aplicar_variante_plantilla(
-            plantilla, meta["base_id"], variante_elegida, ajuste_columnas
-        )
+        # La sectorial ya viene contextualizada con su variante
+        # preseleccionada: no se reaplica sobre su flujo. Solo se
+        # aplica en la base general o si se elige otra variante.
+        nota_variante = ""
+        if plantilla_id == meta["base_id"] or variante_elegida != meta["variante_preseleccionada"]:
+            nota_variante = _aplicar_variante_plantilla(
+                plantilla, meta["base_id"], variante_elegida, ajuste_columnas
+            )
+        elif ajuste_columnas:
+            nota_variante = _aplicar_variante_plantilla(
+                plantilla, meta["base_id"], "__solo_ajuste__", ajuste_columnas
+            )
         ahora = self._ahora()
         proyecto = Proyecto(
             id=_nuevo_id(),

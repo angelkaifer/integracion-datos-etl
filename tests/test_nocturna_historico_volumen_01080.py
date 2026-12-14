@@ -26,9 +26,7 @@ def servicio(tmp_path):
 
 def _proyecto_con_foto(servicio):
     proyecto = servicio.crear_proyecto("Pedidos", "")
-    servicio.subir_fuente(
-        proyecto["id"], "pedidos.csv", b"sede,importe\nNorte,100\nSur,250\n"
-    )
+    servicio.subir_fuente(proyecto["id"], "pedidos.csv", b"sede,importe\nNorte,100\nSur,250\n")
     flujo = servicio.obtener_flujo(proyecto["id"])
     fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
     nodos = list(flujo["nodos"]) + [
@@ -65,9 +63,7 @@ def _proyecto_con_foto(servicio):
 def test_historico_usa_totales_guardados_sin_recargar_filas(servicio, monkeypatch):
     """Con totales guardados, el histórico no lee las filas de la foto."""
     pid, _ = _proyecto_con_foto(servicio)
-    foto = next(
-        f for f in servicio.repo.listar_fuentes(pid) if f.origen == "foto"
-    )
+    foto = next(f for f in servicio.repo.listar_fuentes(pid) if f.origen == "foto")
     assert foto.detalle["totales_foto"] == {"importe": 350}
 
     def prohibido(carga_id):
@@ -83,9 +79,7 @@ def test_historico_usa_totales_guardados_sin_recargar_filas(servicio, monkeypatc
 def test_foto_antigua_sin_totales_se_suma_desde_filas(servicio):
     """Foto sin totales guardados (anterior): camino de siempre."""
     pid, _ = _proyecto_con_foto(servicio)
-    foto = next(
-        f for f in servicio.repo.listar_fuentes(pid) if f.origen == "foto"
-    )
+    foto = next(f for f in servicio.repo.listar_fuentes(pid) if f.origen == "foto")
     detalle = dict(foto.detalle)
     detalle.pop("totales_foto")
     from etlmaster.dominio import Fuente
@@ -110,8 +104,8 @@ def test_foto_antigua_sin_totales_se_suma_desde_filas(servicio):
 
 def test_version_01080():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

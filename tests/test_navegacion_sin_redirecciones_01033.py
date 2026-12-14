@@ -48,7 +48,7 @@ def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
 
 def test_plantilla_cierra_el_modal_al_elegir_y_se_queda_en_proyectos():
     crear = _trozo(
-        "async function crearProyectoDesdePlantilla(plantillaId, boton)",
+        "async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas)",
         "let plantillasDialogoToken",
     )
     # El modal se cierra antes de pedir la creación: no puede quedar

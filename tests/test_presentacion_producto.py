@@ -22,7 +22,7 @@ def test_readme_presenta_el_producto():
         "1. **Proyectos.**",
         "6. **Programar.**",
         "Deja el cierre hecho sin acordarte de él",
-        "42 plantillas",
+        "62 plantillas",
         "sin que tus datos salgan de tu equipo",
     ):
         assert texto in README, texto
@@ -57,13 +57,13 @@ def test_readme_capturas_reales_existen():
 
 
 def test_guias_y_presentacion_en_docs():
-    """24 guías por sector y 42 plantillas, sin nombres; presentación."""
-    guias = sorted(
-        p.name for p in (RAIZ / "docs/guias").glob("guia-*.md")
-    )
-    assert len(guias) == 24, guias
+    """21 guías por sector, 41 generales y 62 plantillas, sin nombres; presentación."""
+    guias = sorted(p.name for p in (RAIZ / "docs/guias").glob("guia-*.md"))
+    guias_sector = [g for g in guias if not g.startswith("guia-general-")]
+    assert len(guias_sector) == 21, guias_sector
+    assert len(guias) == 62, guias
     indice = (RAIZ / "docs/guias/README.md").read_text(encoding="utf-8")
-    for guia in guias:
+    for guia in guias_sector:
         assert f"]({guia})" in indice, guia
         texto = (RAIZ / "docs/guias" / guia).read_text(encoding="utf-8")
         for apartado in (
@@ -77,9 +77,7 @@ def test_guias_y_presentacion_en_docs():
             "## La próxima vez",
         ):
             assert apartado in texto, (guia, apartado)
-        problemas = texto.split("## Problemas que resuelve", 1)[1].split(
-            "## La próxima vez", 1
-        )[0]
+        problemas = texto.split("## Problemas que resuelve", 1)[1].split("## La próxima vez", 1)[0]
         import re
 
         numerados = re.findall(r"^\d+\. \*\*", problemas, flags=re.M)

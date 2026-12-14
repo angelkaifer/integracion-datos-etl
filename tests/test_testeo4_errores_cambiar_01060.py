@@ -53,7 +53,7 @@ def test_catalogo_ver_filas_con_errores_descubrible():
     assert "Dirigir errores a" in accion["descripcion"]
     assert "sin dejar rastro" in accion["descripcion"]
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [15, 9, 33]
+    assert [len(g["acciones"]) for g in menu] == [15, 9, 34]
     limpiar = [a["id"] for a in menu[0]["acciones"]]
     assert limpiar.index("ver_filas_con_errores") == (limpiar.index("quitar_filas_con_errores") + 1)
 
@@ -329,8 +329,8 @@ def test_interfaz_editor_visual_de_celdas():
 
 
 def test_version_01060():
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

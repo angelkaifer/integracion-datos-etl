@@ -22,9 +22,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 def _proyecto_con_foto(servicio):
     proyecto = servicio.crear_proyecto("Ventas canal", "")
-    servicio.subir_fuente(
-        proyecto["id"], "ventas.csv", b"canal,importe\nTienda,100\nOnline,150\n"
-    )
+    servicio.subir_fuente(proyecto["id"], "ventas.csv", b"canal,importe\nTienda,100\nOnline,150\n")
     flujo = servicio.obtener_flujo(proyecto["id"])
     fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
     servicio.guardar_flujo(
@@ -104,8 +102,8 @@ def test_dialogo_declara_que_programaciones_no_viajan():
 
 def test_version_01083():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

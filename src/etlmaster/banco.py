@@ -313,7 +313,11 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
 )
 
 # Fase 2: 12 piezas + 18 variantes + 3 comodines declarados (30/33).
-CATALOGO_PIEZAS = CATALOGO_PIEZAS + CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2
+_TODAS_PIEZAS = CATALOGO_PIEZAS + CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2
+_ORDEN_FAMILIA = {
+    familia: i for i, familia in enumerate(dict.fromkeys(p["familia"] for p in _TODAS_PIEZAS))
+}
+CATALOGO_PIEZAS = tuple(sorted(_TODAS_PIEZAS, key=lambda p: _ORDEN_FAMILIA[p["familia"]]))
 TIPOS_FASE2 = frozenset(e["id"] for e in CATALOGO_PIEZAS_FASE2 + VARIANTES_FASE2 + COMODINES_FASE2)
 
 _POR_ID = {pieza["id"]: pieza for pieza in CATALOGO_PIEZAS}
@@ -907,32 +911,6 @@ def aptitud_dashboard(
                 "tabla que le llega."
             )
         return apto()
-    # Cuarentena: código importado no se ejecuta hasta aprobar su huella exacta.
-    if parametros.get("codigo_importado_sin_aprobar"):
-        import hashlib as _hashlib
-
-        codigo = codigo_r_editado_de(pieza)
-        huella = _hashlib.sha256(codigo.encode("utf-8")).hexdigest() if codigo else ""
-        aprobadas = parametros.get("huellas_codigo_aprobadas") or []
-        if huella not in aprobadas:
-            return (
-                "Código importado en cuarentena: revísalo y aprueba su huella "
-                f"SHA-256 ({huella[:12]}…) para poder ejecutarlo. Si el código "
-                "cambia, la huella cambia y vuelve a cuarentena."
-            )
-    if pieza.tipo in TIPOS_FASE2:
-        if not entradas:
-            return "Conecta una tabla de entrada con un cable."
-        entrada = _POR_ID[pieza.tipo]
-        for campo in entrada.get("campos", []):
-            if not campo.get("requerido"):
-                continue
-            valor = parametros.get(campo["clave"])
-            if valor in (None, "", []):
-                return f"Elige «{campo['etiqueta']}» para esta pieza."
-            if campo["tipo"] == "columnas" and campo.get("minimo", 1) > len(valor or []):
-                return f"«{campo['etiqueta']}» necesita al menos {campo['minimo']} columnas."
-        return None
     if pieza.tipo == "texto_huecos":
         if not str(resultado.get("texto") or "").strip():
             return no_apto(

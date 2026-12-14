@@ -62,9 +62,7 @@ def test_segunda_foto_misma_fecha_es_correccion(servicio):
         proyecto["id"], fuente["id"], "cert.csv", b"capitulo,importe\nestructura,1150\n"
     )
     servicio.ejecutar_transformacion(proyecto["id"])
-    servicio.guardar_foto_salida(
-        proyecto["id"], salida_id, "Cierre enero corregido", "2026-01-31"
-    )
+    servicio.guardar_foto_salida(proyecto["id"], salida_id, "Cierre enero corregido", "2026-01-31")
     servicio.recargar_fuente(
         proyecto["id"], fuente["id"], "cert.csv", b"capitulo,importe\nestructura,1300\n"
     )
@@ -91,8 +89,8 @@ def test_interfaz_explica_la_correccion():
 
 def test_version_01076():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

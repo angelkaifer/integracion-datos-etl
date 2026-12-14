@@ -23,9 +23,7 @@ def _primera(texto):
 
 def test_integrador_encuentra_su_plantilla():
     """Las palabras del integrador llevan a consolidar, sin empate."""
-    assert _primera("integrador datos migracion clientes sistemas") == (
-        "consolidar-sedes-analista"
-    )
+    assert _primera("integrador datos migracion clientes sistemas") == ("consolidar-sedes-analista")
     assert _primera("migracion erp sistemas datos") == "consolidar-sedes-analista"
 
 
@@ -45,8 +43,8 @@ def test_busquedas_anteriores_no_se_rompen():
 
 def test_version_01078():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

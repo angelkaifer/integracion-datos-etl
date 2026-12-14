@@ -57,9 +57,7 @@ def _proyecto_con_salida(servicio, csv_inicial):
 
 def test_historico_pct_y_acumulado_cuadran(servicio):
     """350 → 470 (+34,29 %) → 350 (−25,53 %); acumulado 350/820/1170."""
-    pid, fid, salida_id = _proyecto_con_salida(
-        servicio, b"sede,importe\nNorte,100\nSur,250\n"
-    )
+    pid, fid, salida_id = _proyecto_con_salida(servicio, b"sede,importe\nNorte,100\nSur,250\n")
     servicio.ejecutar_transformacion(pid)
     servicio.guardar_foto_salida(pid, salida_id, "Cierre enero", "2026-01-31")
     servicio.recargar_fuente(pid, fid, "ventas.csv", b"sede,importe\nNorte,470\n")
@@ -79,9 +77,7 @@ def test_historico_pct_y_acumulado_cuadran(servicio):
 
 def test_sin_base_no_hay_pct(servicio):
     """Anterior a cero: diferencia sí, % no (no se inventa)."""
-    pid, fid, salida_id = _proyecto_con_salida(
-        servicio, b"sede,importe\nNorte,100\nSur,-100\n"
-    )
+    pid, fid, salida_id = _proyecto_con_salida(servicio, b"sede,importe\nNorte,100\nSur,-100\n")
     servicio.ejecutar_transformacion(pid)
     servicio.guardar_foto_salida(pid, salida_id, "Cierre enero", "2026-01-31")
     servicio.recargar_fuente(pid, fid, "ventas.csv", b"sede,importe\nNorte,50\n")
@@ -103,8 +99,8 @@ def test_interfaz_ensena_pct_y_acumulado():
 
 def test_version_01074():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -38,9 +38,7 @@ def test_valor_que_deja_de_venir_se_avisa(servicio):
         b"sede,canal,importe\nNorte,web,120\nNorte,telefono,60\n",
     )
     excepciones = detalle["excepciones_mes_nuevo"]
-    assert excepciones["valores_ausentes"] == [
-        {"columna": "sede", "valores": ["Sur"], "total": 1}
-    ]
+    assert excepciones["valores_ausentes"] == [{"columna": "sede", "valores": ["Sur"], "total": 1}]
     assert excepciones["valores_nuevos"] == []
     texto = " ".join(excepciones["que_hacer"])
     assert "Valores que dejan de venir en «sede»: Sur" in texto
@@ -78,8 +76,8 @@ def test_mes_igual_sigue_sin_avisar(servicio):
 
 def test_version_01075():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

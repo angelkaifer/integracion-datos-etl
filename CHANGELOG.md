@@ -5,6 +5,32 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.0] - 2026-12-14
+
+### Añadido
+
+- **Catálogo general por operación**: 62 plantillas (41 General,
+  segunda tras Todos, y 21 con el nombre de cada sector declarando su
+  base), variantes con selector visible y explicaciones —«Todo lo
+  del primer archivo», «Lo que no tiene pareja»— y «Elegir columnas
+  finales» como ajuste aparte. Botón de información arriba a la
+  derecha de cada tarjeta a su detalle. 54 problemas y 50 preguntas
+  guiadas catalogados sin inventar.
+- **Banco híbrido**: «¿Qué quieres saber?» con las 50 preguntas crea
+  piezas reales; formulario guiado por campos, lista accesible y
+  lienzo sobre el mismo grafo. 12 piezas nuevas y 18 variantes
+  cubren 30 de 33 huecos estadísticos con R como motor principal
+  externo guiado; 3 comodines declarados por «Mi código R». Paquetes
+  CRAN sin versión y huella fijadas se declaran no disponibles, sin
+  compilar ni fingir el cálculo.
+- **Nodo «Modificar valor»** por clave estable: dos o más valores,
+  operación según tipos y destino por clave o columna nueva, todo o
+  nada con cuentas reconciliadas.
+- **Cuarentena de código importado**: R/Python importado no se
+  ejecuta hasta aprobar su huella SHA-256 exacta; si cambia, vuelve
+  a cuarentena. Catálogo cerrado de paquetes R y plan de medición
+  de sesión persistente sin afirmar medición.
+
 ## [0.10.90] - 2026-12-14
 
 ### Cambiado

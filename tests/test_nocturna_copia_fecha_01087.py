@@ -63,9 +63,7 @@ def test_copia_congelada_con_fecha_en_el_nombre(servicio):
     informe = servicio.crear_informe(
         proyecto["id"], "Importe por sede", salida_id, ["sede"], "sumar", "importe"
     )
-    contenido, nombre, _mime = servicio.exportar_copia_informe(
-        proyecto["id"], informe["id"], "csv"
-    )
+    contenido, nombre, _mime = servicio.exportar_copia_informe(proyecto["id"], informe["id"], "csv")
     assert re.fullmatch(r"Importe por sede \d{4}-\d{2}-\d{2}\.csv", nombre)
     assert "Norte;100" in contenido.decode("utf-8-sig")
     _pdf, nombre_pdf, _mime_pdf = servicio.exportar_copia_informe(
@@ -76,8 +74,8 @@ def test_copia_congelada_con_fecha_en_el_nombre(servicio):
 
 def test_version_01087():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

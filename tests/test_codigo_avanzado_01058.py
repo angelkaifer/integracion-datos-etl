@@ -134,7 +134,7 @@ def test_catalogo_ambos_bancos_avanzado() -> None:
     assert accion["parametros"][0]["tipo"] == "codigo"
     assert accion["parametros"][0]["por_defecto"] == PLANTILLA_CODIGO_PYTHON
     menu = catalogo_menu()
-    assert [len(g["acciones"]) for g in menu] == [15, 9, 33]
+    assert [len(g["acciones"]) for g in menu] == [15, 9, 34]
 
     pieza = pieza_catalogo("mi_codigo_r")
     assert pieza is not None
@@ -144,7 +144,7 @@ def test_catalogo_ambos_bancos_avanzado() -> None:
     assert pieza["codigo_r_editable"] is True
     assert pieza["entradas"] == [{"puerto": "tabla", "tipo": "tabla", "multiple": False}]
     assert {s["tipo"] for s in pieza["salidas"]} == {"tabla", "cifra"}
-    assert len(CATALOGO_PIEZAS) == 14
+    assert len(CATALOGO_PIEZAS) == 47  # 14 + 12 piezas + 18 variantes + 3 comodines fase 2
 
 
 def test_plantillas_validas_y_contrato_visible() -> None:
@@ -634,8 +634,8 @@ def test_interfaz_piezas_avanzadas() -> None:
 
 
 def test_version_01058_en_todo() -> None:
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

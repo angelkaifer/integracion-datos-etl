@@ -64,9 +64,7 @@ def test_supuestos_ensenan_p_menor_que(servicio):
     for i in range(15):
         filas.append(f"Tienda,{80 + i % 5}")
         filas.append(f"Online,{110 + i % 4}")
-    servicio.subir_fuente(
-        proyecto["id"], "ventas.csv", ("\n".join(filas) + "\n").encode()
-    )
+    servicio.subir_fuente(proyecto["id"], "ventas.csv", ("\n".join(filas) + "\n").encode())
     flujo = servicio.obtener_flujo(proyecto["id"])
     fuente = next(n for n in flujo["nodos"] if n["tipo"] == "fuente")
     nodos = list(flujo["nodos"]) + [
@@ -146,8 +144,8 @@ def test_interfaz_cifras_p_sin_cero():
 
 def test_version_01079():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.0"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.0"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

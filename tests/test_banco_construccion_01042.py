@@ -227,22 +227,15 @@ def test_sin_salidas_estado_vacio_en_llano(servicio: Servicio) -> None:
     assert banco["sin_salidas"] is True
     assert "Primero hacen falta salidas" in banco["mensaje_vacio"]
     assert banco["piezas"] == []  # nada precargado
-    assert [pieza["id"] for pieza in banco["catalogo"]] == [
-        "elegir_tabla",
-        "filtrar",
-        "agrupar_resumir",
-        "descriptivos",
-        "frecuencias",
-        "comparar_grupos",
-        "contingencia",
-        "correlacion",
-        "regresion",
-        "serie_temporal",
-        "grafico_investigacion",
-        "mi_codigo_r",
-        "grafico",
-        "texto_huecos",
-    ]
+    ids = [pieza["id"] for pieza in banco["catalogo"]]
+    assert len(ids) == 47  # 14 originales + 33 fase 2 (30 cubiertas + 3 comodines)
+    for original in (
+        "elegir_tabla", "filtrar", "agrupar_resumir", "descriptivos",
+        "frecuencias", "comparar_grupos", "contingencia", "correlacion",
+        "regresion", "serie_temporal", "grafico_investigacion",
+        "mi_codigo_r", "grafico", "texto_huecos",
+    ):
+        assert original in ids
 
 
 def test_migracion_0011_idempotente_y_compatible(tmp_path: Path) -> None:
