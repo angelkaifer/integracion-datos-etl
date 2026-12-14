@@ -136,7 +136,7 @@ def test_ajustes_aviso_permanente_y_dependencia_externa():
     assert "cada aviso de que" in ajustes
     assert 'id="instalar-r">' in ajustes
     # El botón solo se oculta con R listo, tampoco en Docker; en modo
-    # servidor (0.11.6) no se ofrece: instala administración.
+    # servidor (0.11.7) no se ofrece: instala administración.
     pintar = segmento("function pintarEstadoR(estadoR)", "function pintarProgresoR")
     assert '$("instalar-r").hidden = estadoR.instalacion_automatica === false ||' in pintar
     assert '(estadoR.disponible && estadoR.estado === "listo");' in pintar
@@ -172,8 +172,8 @@ def test_ningun_texto_viejo_manda_a_buscar_el_boton():
 
 
 def test_version_01090():
-    assert 'version = "0.11.6"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.6"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.7"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.7"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.90]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

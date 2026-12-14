@@ -1098,6 +1098,23 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 "palabras_propias": base["palabras"],
             }
         )
+    for orden, mapa in enumerate(MAPA_SECUNDARIAS_GENERAL_BASE.values()):
+        if mapa["plantilla_id"] in _BASE_POR_ID:
+            continue
+        # Heredadas General con nombre propio: también se encuentran
+        # buscando, como en el catálogo completo (62, no 59).
+        entradas.append(
+            {
+                "orden": 500 + orden,
+                "tipo": "general",
+                "plantilla_id": mapa["plantilla_id"],
+                "nombre": mapa["nombre"],
+                "sector": "General",
+                "base": _BASE_POR_ID[mapa["base_id"]],
+                "variante_preseleccionada": mapa["variante_preseleccionada"],
+                "palabras_propias": mapa["palabras"],
+            }
+        )
     for orden, mapa in enumerate(MAPA_SECTORIAL_BASE.values()):
         entradas.append(
             {
@@ -1143,6 +1160,11 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
             )
             puntos, acierto = _puntos_frase(frase, campos)
             motivo = f"Coincide con «{acierto}»" if acierto else ""
+            if frase and frase in _sin_acentos(entrada["nombre"]):
+                # El nombre propio manda: «juntar» es Juntar dos
+                # archivos antes que una variante que lo menciona.
+                puntos += 40
+                motivo = f"Coincide con su nombre «{entrada['nombre']}»"
             mejor_variante, variante_acierto = 0, None
             for variante in base["variantes"]:
                 p_v, a_v = _puntos_frase(

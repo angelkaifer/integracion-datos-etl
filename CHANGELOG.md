@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.7] - 2026-12-14
+
+### Corregido
+
+- **Formatos**: la fila final vacía de XLSX, ODS y HTML ya no se
+  pierde en silencio: se avisa en llano de que no se ha cargado.
+- **Catálogo**: buscar encuentra las 62 plantillas (las tres
+  heredadas General incluidas) y el nombre propio manda en el
+  ranking («juntar» es Juntar dos archivos primero).
+- **Modificar valor**: sumar/restar/media/mínimo/máximo mezclando
+  porcentaje con número se rechaza por ambiguo; multiplicar sigue
+  aplicando el porcentaje a la cantidad. Plural de apartadas.
+
 ## [0.11.6] - 2026-12-14
 
 ### Añadido

@@ -301,17 +301,35 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
         )
 
 
+def _aviso_filas_vacias_finales(cantidad: int) -> str:
+    """Aviso en llano de filas vacías del final no cargadas."""
+    if cantidad == 1:
+        return (
+            "La última fila venía vacía y no se ha cargado: en una hoja "
+            "es formato, no un dato. Si esa fila importaba, ponle un "
+            "valor en alguna columna y vuelve a subirlo."
+        )
+    return (
+        f"Las últimas {cantidad} filas venían vacías y no se han "
+        "cargado: en una hoja son formato, no datos. Si alguna "
+        "importaba, ponle un valor en alguna columna y vuelve a subirlo."
+    )
+
+
 def _tabla_desde_filas_crudas(
     nombre: str, filas_crudas: list[list], que: str
-) -> tuple[list[str], list[dict]]:
+) -> tuple[list[str], list[dict], list[str]]:
     """Tabla desde filas crudas con cabecera en la primera fila.
 
-    Las filas vacías del final son formato, no datos; una vacía entre
-    datos se conserva. Si una fila trae más celdas que la cabecera, la
-    cabecera se amplía con «columna N» para no perder ninguna celda.
+    Las filas vacías del final son formato, no datos, y se avisa de
+    cuántas no se cargan; una vacía entre datos se conserva. Si una
+    fila trae más celdas que la cabecera, la cabecera se amplía con
+    «columna N» para no perder ninguna celda.
     """
+    vacias_finales = 0
     while filas_crudas and all(valor is None or valor == "" for valor in filas_crudas[-1]):
         filas_crudas.pop()
+        vacias_finales += 1
     if not filas_crudas:
         raise _error_lectura(nombre, f"{que} está vacío, no tiene ni cabecera.")
     ancho = max(len(fila) for fila in filas_crudas)
@@ -324,7 +342,8 @@ def _tabla_desde_filas_crudas(
         }
         for campos in filas_crudas[1:]
     ]
-    return columnas, filas
+    avisos = [_aviso_filas_vacias_finales(vacias_finales)] if vacias_finales and filas else []
+    return columnas, filas, avisos
 
 
 def _comprobar_topes(nombre: str, columnas: list[str], filas: list[dict]) -> None:
@@ -956,10 +975,14 @@ def _leer_xlsx(
             "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
             "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
         ) from None
-    # Las filas vacías del final son formato de la hoja, no datos; una fila
-    # vacía entre datos se conserva tal cual.
+    # Las filas vacías del final son formato de la hoja, no datos, y se
+    # avisa; una fila vacía entre datos se conserva tal cual.
+    vacias_finales = 0
     while filas_crudas and all(valor is None for valor in filas_crudas[-1]):
         filas_crudas.pop()
+        vacias_finales += 1
+    if vacias_finales and len(filas_crudas) > 1:
+        avisos.append(_aviso_filas_vacias_finales(vacias_finales))
     if not filas_crudas:
         raise _error_lectura(nombre, "la primera hoja está vacía, no tiene ni cabecera.")
     columnas = _nombres_unicos(filas_crudas[0])
@@ -1301,6 +1324,14 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         while celdas and celdas[-1] is None:
             celdas.pop()
         if not celdas:
+            if repeticiones == 1:
+                # Fila vacía escrita tal cual: entra y, si queda al
+                # final, se avisa de que no se carga.
+                if vacias_pendientes:
+                    filas_crudas.extend([[]] * vacias_pendientes)
+                    vacias_pendientes = 0
+                filas_crudas.append([])
+                continue
             # Vacías repetidas (LibreOffice repite el resto de la hoja):
             # solo cuentan si después viene una fila con datos.
             vacias_pendientes += repeticiones
@@ -1325,8 +1356,10 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "fórmula: ha llegado su último valor calculado, o vacío si el "
             "archivo no se había calculado. La fórmula en sí no se carga."
         )
-    columnas, filas = _tabla_desde_filas_crudas(nombre, filas_crudas, "la primera hoja")
-    return columnas, filas, avisos
+    columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
+        nombre, filas_crudas, "la primera hoja"
+    )
+    return columnas, filas, avisos + avisos_tabla
 
 
 def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
@@ -1389,8 +1422,10 @@ def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             else:
                 celdas.append(valor)
         filas_crudas.append(celdas)
-    columnas, filas = _tabla_desde_filas_crudas(nombre, filas_crudas, "la primera hoja")
-    return columnas, filas, avisos
+    columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
+        nombre, filas_crudas, "la primera hoja"
+    )
+    return columnas, filas, avisos + avisos_tabla
 
 
 def _leer_yaml(
@@ -1613,8 +1648,8 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
         )
-    columnas, filas = _tabla_desde_filas_crudas(nombre, rejilla, "la tabla HTML")
-    return columnas, filas, avisos
+    columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, rejilla, "la tabla HTML")
+    return columnas, filas, avisos + avisos_tabla
 
 
 def _eleccion_ancho_fijo(nombre: str, texto: str) -> EleccionNecesariaError:

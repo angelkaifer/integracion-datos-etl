@@ -8341,6 +8341,19 @@ def _calcular_modificar_valor(
                     f"«{nombre_visible_tipo(operando['columna'].tipo)}». "
                     "Elige valores de columnas de número o cambia la operación."
                 )
+        tipos_elegidos = {operando["columna"].tipo for operando in operandos}
+        if (
+            operacion in ("sumar", "restar", "media", "minimo", "maximo")
+            and "porcentaje" in tipos_elegidos
+            and tipos_elegidos != {"porcentaje"}
+        ):
+            raise _fallo_modificar_valor(
+                f"«{etiqueta}» mezclando un porcentaje con un número "
+                "es ambiguo: no se sabe si el porcentaje vale sus "
+                "puntos o su fracción. Elige valores todos en "
+                "porcentaje o todos en número; para aplicar un "
+                "porcentaje a una cantidad usa «multiplicar»."
+            )
         cantidades = [Decimal(str(operando["convertido"])) for operando in operandos]
         # Un porcentaje guarda puntos (28,5 = 28,5 %): al sumar o
         # promediar manda el punto, pero al multiplicar o dividir es
@@ -10111,8 +10124,10 @@ def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
         aviso_cuentas = (
             f"Calidad: {buenas_finales} "
             f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
-            f"{apartadas_finales} apartadas de {total} "
-            f"({con_problemas} incumplen alguna regla)."
+            f"{apartadas_finales} "
+            f"{'apartada' if apartadas_finales == 1 else 'apartadas'} de {total} "
+            f"({con_problemas} "
+            f"{'incumple' if con_problemas == 1 else 'incumplen'} alguna regla)."
         )
     return ResultadoAccion(
         resultado.tabla,
