@@ -72,3 +72,7 @@ La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» c
 ## Lo que no hace
 
 No hace pedidos al proveedor: señala qué conviene reponer.
+
+## Base general
+
+Esta guía de sector es la base general [Total por cliente, comunidad, sede o producto](guia-general-sec-agrupar-total.md) con los nombres de tu sector y su variante preseleccionada.

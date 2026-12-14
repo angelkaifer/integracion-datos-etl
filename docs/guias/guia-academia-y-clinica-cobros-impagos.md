@@ -70,3 +70,7 @@ La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» c
 ## Lo que no hace
 
 No reclama ni envía avisos: prepara la lista para que la revises.
+
+## Base general
+
+Esta guía de sector es la base general [Vencimientos por urgencia: vencido, esta semana, próximo](guia-general-sec-vencimientos-proximos.md) con los nombres de tu sector y su variante preseleccionada.

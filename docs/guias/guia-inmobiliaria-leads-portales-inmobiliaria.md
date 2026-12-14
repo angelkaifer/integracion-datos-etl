@@ -70,3 +70,7 @@ La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» c
 ## Lo que no hace
 
 No contacta con nadie ni fusiona parecidos: solo repetidos exactos.
+
+## Base general
+
+Esta guía de sector es la base general [Quitar repetidos y filas imposibles](guia-general-sec-duplicados-calidad.md) con los nombres de tu sector y su variante preseleccionada.

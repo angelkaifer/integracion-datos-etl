@@ -73,3 +73,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No certifica ni factura: prepara el control para revisarlo.
+
+## Base general
+
+Esta guía de sector es la base general [Total por cliente, comunidad, sede o producto](guia-general-sec-agrupar-total.md) con los nombres de tu sector y su variante preseleccionada.

@@ -71,3 +71,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No hace nóminas ni juzga incidencias: suma las horas que traes.
+
+## Base general
+
+Esta guía de sector es la base general [Total por cliente, comunidad, sede o producto](guia-general-sec-agrupar-total.md) con los nombres de tu sector y su variante preseleccionada.

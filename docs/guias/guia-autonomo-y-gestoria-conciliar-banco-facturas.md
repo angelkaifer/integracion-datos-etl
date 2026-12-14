@@ -70,3 +70,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No reclama ni paga nada: solo señala qué cuadra y qué no.
+
+## Base general
+
+Esta guía de sector es la base general [Juntar dos archivos por una columna común](guia-general-gen-juntar-dos-archivos.md) con los nombres de tu sector y su variante preseleccionada.

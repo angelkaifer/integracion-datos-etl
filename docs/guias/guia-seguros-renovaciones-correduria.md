@@ -70,3 +70,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No renueva ni avisa a clientes: prepara la lista por urgencia.
+
+## Base general
+
+Esta guía de sector es la base general [Vencimientos por urgencia: vencido, esta semana, próximo](guia-general-sec-vencimientos-proximos.md) con los nombres de tu sector y su variante preseleccionada.

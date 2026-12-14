@@ -70,3 +70,7 @@ El trimestre siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo�
 ## Lo que no hace
 
 No presenta impuestos ni calcula el modelo oficial: prepara las cifras.
+
+## Base general
+
+Esta guía de sector es la base general [Evolución mes a mes: sube, baja o se dispara](guia-general-sec-serie-temporal.md) con los nombres de tu sector y su variante preseleccionada.

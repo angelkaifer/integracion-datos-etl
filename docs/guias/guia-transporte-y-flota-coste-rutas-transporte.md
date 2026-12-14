@@ -73,3 +73,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No planifica rutas ni controla tacógrafos: resume tus partes de viaje.
+
+## Base general
+
+Esta guía de sector es la base general [Rendimiento por unidad: coste, margen o conversión](guia-general-sec-ratio-rendimiento.md) con los nombres de tu sector y su variante preseleccionada.

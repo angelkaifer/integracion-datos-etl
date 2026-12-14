@@ -74,3 +74,7 @@ La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» c
 ## Lo que no hace
 
 No ajusta tu almacén ni tu programa: señala los descuadres.
+
+## Base general
+
+Esta guía de sector es la base general [Traer datos de otra lista](guia-general-gen-traer-datos-otra-lista.md) con los nombres de tu sector y su variante preseleccionada.

@@ -74,3 +74,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No calcula escandallos ni precios: usa el coste que ya tienes.
+
+## Base general
+
+Esta guía de sector es la base general [Qué hay que reponer o fabricar, y cuánto](guia-general-sec-reponer-fabricar.md) con los nombres de tu sector y su variante preseleccionada.

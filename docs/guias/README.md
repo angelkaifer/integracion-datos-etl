@@ -1,6 +1,6 @@
 # Guías por sector
 
-Una guía por cada una de las 24 plantillas de sector, con sus problemas enlazados a las 18 plantillas secundarias, por sector y tarea, sin
+Una guía por cada plantilla de sector y una por cada base general, enlazadas entre sí, sin
 nombres propios. Cada guía dice para quién es, qué archivos traer,
 con qué palabras encontrar la plantilla en «¿Qué quieres resolver?»,
 el paso a paso en llano, un ejemplo guiado ficticio, el informe que
@@ -32,3 +32,46 @@ rehacerlo.
 - [General — Preparar facturas vencidas](guia-general-preparar-facturas-vencidas.md): Para revisar qué facturas han vencido sin pagar.
 - [General — Preparar la lista de clientes sin repetidos](guia-general-preparar-clientes-sin-repetidos.md): Para dejar tu lista de clientes limpia de repetidos exactos.
 - [General — Preparar el inventario para revisar](guia-general-preparar-inventario.md): Para revisar qué falta en el almacén y cuánto vale.
+
+## Guías generales por operación
+
+General es el punto fuerte y va segunda tras Todos en el catálogo; cada sector declara su base general.
+
+- [Quitar repetidos y filas imposibles](guia-general-sec-duplicados-calidad.md)
+- [Unificar nombres y estados escritos de varias formas](guia-general-sec-variantes-limpieza.md)
+- [Importes y cantidades que vienen como texto](guia-general-sec-texto-a-numeros.md)
+- [Filas que no tienen pareja en la otra lista](guia-general-sec-sin-pareja.md)
+- [Total por cliente, comunidad, sede o producto](guia-general-sec-agrupar-total.md)
+- [Pagos parciales: cuánto falta de verdad](guia-general-sec-arqueo-parcial.md)
+- [Vencimientos por urgencia: vencido, esta semana, próximo](guia-general-sec-vencimientos-proximos.md)
+- [Excepciones que rompen la regla, apartadas con motivo](guia-general-sec-excepciones-reglas.md)
+- [Juntar archivos de cada plataforma, conductor o centro](guia-general-sec-apilar-archivos.md)
+- [Repetir el cierre con el archivo del mes nuevo](guia-general-sec-mes-nuevo-repetir.md)
+- [Evolución mes a mes: sube, baja o se dispara](guia-general-sec-serie-temporal.md)
+- [El mismo resumen separado por sede, cliente o responsable](guia-general-sec-repetir-por-grupo.md)
+- [Informe para enseñar, sin pasar la tabla entera](guia-general-sec-informe-direccion.md)
+- [Rendimiento por unidad: coste, margen o conversión](guia-general-sec-ratio-rendimiento.md)
+- [Qué hay que reponer o fabricar, y cuánto](guia-general-sec-reponer-fabricar.md)
+- [Repartir un gasto entre socios, obras o platos](guia-general-sec-prorrateo-reparto.md)
+- [Fechas que se pisan: pólizas, reservas o turnos solapados](guia-general-sec-solapes.md)
+- [Cruzar tu consumo con clima, precios u otra serie](guia-general-sec-relacionar-externa.md)
+- [Juntar dos archivos por una columna común](guia-general-gen-juntar-dos-archivos.md)
+- [Traer datos de otra lista](guia-general-gen-traer-datos-otra-lista.md)
+- [Buscar parecidos cuando el nombre no coincide exacto](guia-general-gen-buscar-parecidos.md)
+- [Volcar filas en otra tabla con mapeo](guia-general-gen-volcar-otra-tabla.md)
+- [Qué debería haber y falta](guia-general-gen-combinaciones-esperadas.md)
+- [Valor que valía en cada fecha](guia-general-gen-valor-vigente-fecha.md)
+- [Aplicar un calendario](guia-general-gen-calendario.md)
+- [Rellenar huecos con el valor anterior o uno fijo](guia-general-gen-rellenar-huecos.md)
+- [Quedarme solo con las filas que cumplen…](guia-general-gen-filtrar-filas.md)
+- [Comparar dos meses o dos archivos: qué cambió](guia-general-gen-comparar-dos-archivos.md)
+- [Acumulado y media móvil](guia-general-gen-acumulado-media-movil.md)
+- [Última fila de cada grupo](guia-general-gen-ultima-fila-grupo.md)
+- [Los N primeros: ranking](guia-general-gen-ranking-n-primeros.md)
+- [Calcular una columna nueva](guia-general-gen-columna-calculada.md)
+- [Consumo entre lecturas](guia-general-gen-consumo-entre-lecturas.md)
+- [Columnas a filas y filas a columnas: girar la tabla](guia-general-gen-girar-tabla.md)
+- [Partir o unir columnas de texto](guia-general-gen-partir-unir-texto.md)
+- [Calcular con fechas](guia-general-gen-calcular-fechas.md)
+- [Cómo es una columna: descriptivos y frecuencias](guia-general-gen-descriptivos-frecuencias.md)
+- [Comparar grupos y relaciones: estadística](guia-general-gen-estadistica-comparada.md)

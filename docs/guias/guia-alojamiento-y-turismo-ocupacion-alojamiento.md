@@ -73,3 +73,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No se conecta a ninguna plataforma de reservas ni a tu programa de gestión: trabaja con la exportación que sueltes.
+
+## Base general
+
+Esta guía de sector es la base general [Rendimiento por unidad: coste, margen o conversión](guia-general-sec-ratio-rendimiento.md) con los nombres de tu sector y su variante preseleccionada.

@@ -71,3 +71,7 @@ La semana siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» c
 ## Lo que no hace
 
 No para máquinas ni planifica producción: resume tus partes.
+
+## Base general
+
+Esta guía de sector es la base general [Rendimiento por unidad: coste, margen o conversión](guia-general-sec-ratio-rendimiento.md) con los nombres de tu sector y su variante preseleccionada.

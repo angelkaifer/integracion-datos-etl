@@ -70,3 +70,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No se conecta a tus sistemas: trabaja con las exportaciones que sueltes.
+
+## Base general
+
+Esta guía de sector es la base general [Juntar archivos de cada plataforma, conductor o centro](guia-general-sec-apilar-archivos.md) con los nombres de tu sector y su variante preseleccionada.

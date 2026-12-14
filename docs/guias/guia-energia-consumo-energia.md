@@ -72,3 +72,7 @@ El mes siguiente no rehaces nada: en Llegada, «Repetir con archivo nuevo» con 
 ## Lo que no hace
 
 No factura ni aplica tarifas oficiales: suma tu consumo.
+
+## Base general
+
+Esta guía de sector es la base general [Evolución mes a mes: sube, baja o se dispara](guia-general-sec-serie-temporal.md) con los nombres de tu sector y su variante preseleccionada.
