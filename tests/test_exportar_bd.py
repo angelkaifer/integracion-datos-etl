@@ -7,6 +7,7 @@ nombre con acentos, probar conexión, insertar, cambiar los datos y
 actualizar por clave con conteos exactos.
 """
 
+import re
 import sqlite3
 import sys
 
@@ -296,7 +297,10 @@ def test_descargar_los_seis_formatos_con_acentos(cliente):
         assert respuesta.status_code == 200, (formato, respuesta.text)
         assert respuesta.headers["content-type"].startswith(mime), formato
         disposicion = respuesta.headers["content-disposition"]
-        assert f'filename="Clientes_aei_n.{formato}"' in disposicion, disposicion
+        assert re.search(
+            rf'filename="Clientes_aei_n_\d{{4}}-\d{{2}}-\d{{2}}\.{formato}"',
+            disposicion,
+        ), disposicion
         assert "filename*=UTF-8''Clientes%20%C3%A1%C3%A9%C3%AD%20%C3%B1" in disposicion
         assert respuesta.content
     csv = cliente.get(

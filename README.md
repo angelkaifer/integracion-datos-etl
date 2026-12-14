@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.87)
+## Estado (0.10.88)
+
+Salida: descargar el resultado de cada mes se llamaba siempre igual y sobrescribía el del mes anterior en descargas. Ahora el nombre lleva la fecha de la ejecución (Europe/Madrid); el resultado anterior confirmado sigue llevando su fecha y hora. Capturas 415-416.
 
 Informes: la copia fija de cada mes se descargaba con el mismo nombre y sobrescribía la del mes anterior en descargas, justo la que había que conservar para comparar. Ahora el nombre lleva la fecha de la copia (Europe/Madrid), en informe y en tarjeta del banco. Capturas 413-414.
 

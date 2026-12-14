@@ -7689,7 +7689,9 @@ class Servicio:
         Al día descarga sin más. Con cambios sin ejecutar solo descarga
         el resultado anterior si se confirma expresamente, y el nombre
         del archivo lleva su fecha para que no se confunda con lo nuevo.
-        Nunca ejecutada no descarga nada.
+        Nunca ejecutada no descarga nada. El nombre lleva siempre la
+        fecha de la ejecución (Europe/Madrid): la descarga de cada mes
+        no sobrescribe la del mes anterior en descargas.
 
         Args:
             proyecto_id: id del proyecto.
@@ -7718,7 +7720,10 @@ class Servicio:
                 "que descargar: pulsa «▶ Ejecutar transformación» en "
                 "«3 · Trabajo»."
             )
-        nombre = nombre_visible
+        fecha_ejecucion = guardado.creado_en.astimezone(
+            ZoneInfo("Europe/Madrid")
+        ).strftime("%Y-%m-%d")
+        nombre = f"{nombre_visible} {fecha_ejecucion}"
         constancia_antiguo = ""
         diferencia = _diferencia_esquema(tuple(salida.esquema), tuple(guardado.columnas))
         if vigencia["codigo"] != "actual":

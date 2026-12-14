@@ -229,9 +229,9 @@ def test_volcar_en_otra_tabla_nombre_unificado_y_alias_mapear():
 
 
 def test_version_01064():
-    assert 'version = "0.10.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.87"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.88"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.87)" in README
+    assert "## Estado (0.10.88)" in README
     assert "## [0.10.64]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

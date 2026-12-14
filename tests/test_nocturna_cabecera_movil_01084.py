@@ -1,4 +1,4 @@
-"""Nocturna ciclo 11: cabecera compacta en móvil estrecho (0.10.87).
+"""Nocturna ciclo 11: cabecera compacta en móvil estrecho (0.10.88).
 
 Diagonal gestoría/distribuidora/constructora/municipal/fincas y
 accesibilidad: sin botones sin nombre ni campos sin etiqueta en las
@@ -25,8 +25,8 @@ def test_cabecera_movil_estrecho():
 
 def test_version_01084():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.87"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.88"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.87)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.88)" in (RAIZ / "README.md").read_text(encoding="utf-8")

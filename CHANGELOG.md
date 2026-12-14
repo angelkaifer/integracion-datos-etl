@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.88] - 2026-12-14
+
+### Añadido
+
+- **La descarga de salida lleva la fecha de ejecución (nocturna ciclo 15)**:
+Salida: descargar el resultado de cada mes se llamaba siempre igual y sobrescribía el del mes anterior en descargas. Ahora el nombre lleva la fecha de la ejecución (Europe/Madrid); el resultado anterior confirmado sigue llevando su fecha y hora. Capturas 415-416.
+
 ## [0.10.87] - 2026-12-14
 
 ### Añadido

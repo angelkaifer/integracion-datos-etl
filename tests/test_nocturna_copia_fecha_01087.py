@@ -1,4 +1,4 @@
-"""Nocturna ciclo 14: la copia congelada lleva su fecha (0.10.87).
+"""Nocturna ciclo 14: la copia congelada lleva su fecha (0.10.88).
 
 Diagonal ecommerce/academia/energía/alojamiento/autónomo e informes:
 la copia fija de cada mes se descargaba con el mismo nombre
@@ -76,8 +76,8 @@ def test_copia_congelada_con_fecha_en_el_nombre(servicio):
 
 def test_version_01087():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.87"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.88"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.87)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.88)" in (RAIZ / "README.md").read_text(encoding="utf-8")

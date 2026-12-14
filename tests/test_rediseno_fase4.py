@@ -7,6 +7,7 @@ que falla sin contaminar las demás y migración que conserva datos
 nacidos «sin ejecutar todavía».
 """
 
+import re
 import sqlite3
 import time
 
@@ -135,7 +136,7 @@ def test_ejecutar_guarda_resultado_y_tarjeta(servicio):
     assert salida["estado_datos"]["codigo"] == "actual"
     assert salida["num_filas"] == 2
     datos, nombre, _mime = servicio.descargar_salida(pid, salida["id"], "csv")
-    assert nombre == "Ventas limpias.csv"
+    assert re.fullmatch(r"Ventas limpias \d{4}-\d{2}-\d{2}\.csv", nombre)
     assert b"Ana;10" in datos and b"Luis;20" in datos
     tarjeta = servicio.listar_proyectos()[0]
     assert tarjeta["ultima_ejecucion"]["estado"] == "completada"

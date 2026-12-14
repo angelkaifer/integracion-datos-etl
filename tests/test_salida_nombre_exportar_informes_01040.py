@@ -9,6 +9,7 @@ acción; y el espacio liberado deja en Salida la sección «Informes» como
 resumen y acceso, sin redirección automática.
 """
 
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -161,7 +162,7 @@ def test_renombrada_respetada_en_todas_partes(servicio: Servicio) -> None:
     )
     servicio.ejecutar_transformacion(proyecto_id)
     assert servicio.listar_salidas(proyecto_id)[0]["nombre"] == "Ventas limpias"
-    assert servicio.descargar_salida(proyecto_id, salida_id, "csv")[1] == ("Ventas limpias.csv")
+    assert re.fullmatch(r"Ventas limpias \d{4}-\d{2}-\d{2}\.csv", servicio.descargar_salida(proyecto_id, salida_id, "csv")[1])
     foto = servicio.guardar_foto_salida(proyecto_id, salida_id, "", "2026-11-30")
     assert foto["nombre"] == "Ventas limpias · foto 30/11/2026"
     assert foto["detalle"]["salida_nombre"] == "Ventas limpias"
@@ -196,7 +197,7 @@ def test_descarga_y_foto_con_nombre_de_origen(servicio: Servicio) -> None:
     )
     servicio.ejecutar_transformacion(proyecto_id)
     contenido, nombre, _mime = servicio.descargar_salida(proyecto_id, salida_id, "csv")
-    assert nombre == "pedidos noviembre - clientes_zaragoza.csv"
+    assert re.fullmatch(r"pedidos noviembre - clientes_zaragoza \d{4}-\d{2}-\d{2}\.csv", nombre)
     assert b"importe" in contenido
     foto = servicio.guardar_foto_salida(proyecto_id, salida_id, "", "2026-11-30")
     assert foto["nombre"] == ("pedidos noviembre / clientes_zaragoza · foto 30/11/2026")
