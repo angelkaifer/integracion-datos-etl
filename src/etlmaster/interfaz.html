@@ -13085,7 +13085,8 @@ function pintarSalidas() {
     ((salida.historico_fotos || []).length
       ? '<div class="historico-meses"><h3>Histórico mes a mes</h3>' +
         '<p class="suave">Foto congelada por cierre, sin perder los ' +
-        'meses anteriores; cada una se compara con la anterior.</p><ul>' +
+        'meses anteriores; cada una se compara con la anterior en ' +
+        'importe y en %, con el acumulado de los cierres guardados.</p><ul>' +
         salida.historico_fotos.map((foto) =>
           "<li><strong>" + escapar(foto.fecha || "") + "</strong> · «" +
           escapar(foto.nombre) + "»: " + foto.filas + " filas" +
@@ -13097,7 +13098,17 @@ function pintarSalidas() {
             Number(total.total).toLocaleString("es-ES") +
             (total.diferencia !== null && total.diferencia !== undefined
               ? " (" + (total.diferencia > 0 ? "+" : "") +
-                Number(total.diferencia).toLocaleString("es-ES") + ")"
+                Number(total.diferencia).toLocaleString("es-ES") +
+                (total.diferencia_pct !== null &&
+                  total.diferencia_pct !== undefined
+                  ? ", " + (total.diferencia_pct > 0 ? "+" : "") +
+                    Number(total.diferencia_pct).toLocaleString("es-ES",
+                      {maximumFractionDigits: 1}) + " %"
+                  : "") + ")"
+              : "") +
+            (total.acumulado !== null && total.acumulado !== undefined
+              ? " · acumulado " +
+                Number(total.acumulado).toLocaleString("es-ES")
               : "")).join("") + "</li>").join("") +
         "</ul></div>"
       : "") +

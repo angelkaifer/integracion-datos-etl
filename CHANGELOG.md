@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.74] - 2026-12-14
+
+### Añadido
+
+- **Histórico mes a mes con variación en % y acumulado (nocturna ciclo 1)**:
+Simulación anual de autónomo, gestoría, analista, tienda y ecommerce: el histórico de Salida enseña ahora, junto a la diferencia frente al cierre anterior, su variación en % y el acumulado de los cierres guardados por columna. Sin base honesta (primera foto o cierre anterior a cero) no se presenta %. Capturas 387-388.
+
 ## [0.10.73] - 2026-12-14
 
 ### Añadido

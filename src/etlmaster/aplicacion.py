@@ -7220,12 +7220,16 @@ class Servicio:
         Todas las fotos guardadas de la salida, de la más antigua a la
         más reciente, sin perder ninguna: fecha, filas y totales de las
         columnas numéricas, cada una con la diferencia frente a la foto
-        anterior. Las cuentas salen de las filas congeladas de cada
-        foto; si un total no se puede sumar, no se presenta.
+        anterior, su variación en % y el acumulado de los cierres
+        guardados. Las cuentas salen de las filas congeladas de cada
+        foto; si un total no se puede sumar, no se presenta. El % no se
+        presenta sin foto anterior o si la anterior sumaba cero: no hay
+        base honesta para calcularlo.
 
         Returns:
             Lista de {nombre, fecha, filas, diferencia_filas, totales}
-            donde totales es [{columna, total, diferencia}].
+            donde totales es [{columna, total, diferencia,
+            diferencia_pct, acumulado}].
         """
         fotos = [
             fuente
@@ -7235,6 +7239,7 @@ class Servicio:
         fotos.sort(key=lambda f: (str(f.detalle.get("fecha_foto") or ""), f.creado_en))
         historico = []
         totales_antes: dict[str, float] = {}
+        acumulados: dict[str, float] = {}
         filas_antes = None
         for foto in fotos:
             carga = self.repo.ultima_carga(foto.id)
@@ -7249,15 +7254,23 @@ class Servicio:
                 total = self._suma_columna(filas, columna.nombre, columna.tipo)
                 if total is None:
                     continue
+                antes = totales_antes.get(columna.nombre)
+                acumulados[columna.nombre] = round(
+                    acumulados.get(columna.nombre, 0) + total, 10
+                )
                 totales.append(
                     {
                         "columna": columna.nombre,
                         "total": total,
                         "diferencia": (
-                            round(total - totales_antes[columna.nombre], 10)
-                            if columna.nombre in totales_antes
+                            round(total - antes, 10) if antes is not None else None
+                        ),
+                        "diferencia_pct": (
+                            round((total - antes) / abs(antes) * 100, 2)
+                            if antes
                             else None
                         ),
+                        "acumulado": acumulados[columna.nombre],
                     }
                 )
                 totales_antes[columna.nombre] = total

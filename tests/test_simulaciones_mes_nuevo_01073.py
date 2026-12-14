@@ -1,4 +1,4 @@
-"""Simulaciones: excepciones del mes nuevo e histórico (0.10.73).
+"""Simulaciones: excepciones del mes nuevo e histórico (0.10.74).
 
 Al repetir el flujo el mes siguiente con archivo nuevo, las
 excepciones se ven y se tratan sin romper lo guardado: columnas
@@ -181,8 +181,8 @@ def test_interfaz_excepciones_e_historico():
 
 def test_version_01073():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.73"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.73"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.74"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.74"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.73)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.74)" in (RAIZ / "README.md").read_text(encoding="utf-8")

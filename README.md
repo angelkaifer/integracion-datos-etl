@@ -220,7 +220,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.73)
+## Estado (0.10.74)
+
+Simulación anual de autónomo, gestoría, analista, tienda y ecommerce: el histórico de Salida enseña ahora, junto a la diferencia frente al cierre anterior, su variación en % y el acumulado de los cierres guardados por columna. Sin base honesta (primera foto o cierre anterior a cero) no se presenta %. Capturas 387-388.
 
 Al recargar el archivo del mes siguiente, las excepciones se ven
   en llano y se tratan sin romper lo guardado: columnas nuevas y
