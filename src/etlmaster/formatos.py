@@ -2238,10 +2238,13 @@ def _aplanar_xml(elemento: Any, prefijo: str, salida: dict, contador: dict) -> N
                 salida[prefijo] = (
                     anterior + [texto] if isinstance(anterior, list) else [anterior, texto]
                 )
-                contador["anidado"] = contador.get("anidado", 0) + 1
             else:
                 salida[prefijo] = texto
         return
+    # Texto mixto («URGENTE<Detalle>x</Detalle>»): no perderlo.
+    texto_propio = (elemento.text or "").strip()
+    if texto_propio and prefijo:
+        salida[f"{prefijo}.#texto"] = texto_propio
     for hijo in hijos:
         nombre_hijo = _nombre_local(hijo.tag)
         _aplanar_xml(hijo, f"{prefijo}.{nombre_hijo}" if prefijo else nombre_hijo, salida, contador)
@@ -2280,18 +2283,36 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "puede leer como XML. Revisa el archivo o pide a la compañía "
             "que lo vuelva a generar. No se ha cargado nada.",
         ) from None
-    # Grupo repetido más numeroso en cualquier nivel = registros.
+    # Registros = grupo repetido más superficial que no sea un simple
+    # envoltorio. Con pocos recibos y muchas coberturas por recibo, el
+    # grupo más numeroso sería «Cobertura» y cada fila perdería su
+    # recibo; el registro de verdad es el repetido de arriba.
     padres: dict[int, Any] = {}
-    mejor: list[Any] = []
-    mejor_etiqueta = ""
+    profundidad: dict[int, int] = {id(raiz): 0}
+    candidatos: list[tuple[int, int, str, list[Any]]] = []
     for padre in raiz.iter():
         grupos: dict[str, list[Any]] = {}
         for hijo in padre:
             padres[id(hijo)] = padre
+            profundidad[id(hijo)] = profundidad[id(padre)] + 1
             grupos.setdefault(_nombre_local(hijo.tag), []).append(hijo)
         for etiqueta, grupo in grupos.items():
-            if len(grupo) > len(mejor):
-                mejor, mejor_etiqueta = grupo, etiqueta
+            if len(grupo) < 2:
+                continue
+            # Envoltorio: sin atributos ni texto y todos sus hijos con
+            # la misma etiqueta repetida (p. ej. «Seccion» de recibos).
+            envoltorio = all(
+                not elemento.attrib
+                and not (elemento.text or "").strip()
+                and len({_nombre_local(hijo.tag) for hijo in elemento}) == 1
+                for elemento in grupo
+            )
+            if not envoltorio:
+                candidatos.append((profundidad[id(grupo[0])], -len(grupo), etiqueta, grupo))
+    candidatos.sort(key=lambda candidato: (candidato[0], candidato[1]))
+    mejor: list[Any] = candidatos[0][3] if candidatos else []
+    mejor_etiqueta = candidatos[0][2] if candidatos else ""
+    ids_registros = {id(elemento) for elemento in mejor}
     contador: dict = {}
     crudas: list[dict] = []
     if len(mejor) > 1:
@@ -2307,7 +2328,15 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             ancestro = padres.get(id(elemento))
             while ancestro is not None:
                 for hermano in ancestro:
-                    if id(hermano) not in cadena and _nombre_local(hermano.tag) != mejor_etiqueta:
+                    # Fuera otros registros: su contenido no es cabecera.
+                    contiene_registro = any(
+                        id(nodo) in ids_registros for nodo in hermano.iter()
+                    )
+                    if (
+                        id(hermano) not in cadena
+                        and _nombre_local(hermano.tag) != mejor_etiqueta
+                        and not contiene_registro
+                    ):
                         contexto: dict = {}
                         _aplanar_xml(
                             hermano,
@@ -2332,6 +2361,16 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "en columnas «cabecera.…». No se ha validado el esquema EIAC "
             "ni se han interpretado los códigos de proceso o de ramo."
         ]
+        if any(
+            clave.startswith("cabecera.") and "total" in clave.lower()
+            for registro_crudo in crudas
+            for clave in registro_crudo
+        ):
+            avisos.append(
+                "Los totales del pie del fichero llegan repetidos en "
+                "columnas «cabecera.…» en cada fila: no los sumes, ya "
+                "son el total del fichero."
+            )
     else:
         registro = {}
         _aplanar_xml(raiz, "", registro, contador)
