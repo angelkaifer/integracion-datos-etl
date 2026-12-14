@@ -101,20 +101,6 @@ code { background: rgba(127,127,127,.18); padding: .1rem .35rem; border-radius: 
     <li><strong>24 sectores</strong>: transporte, alojamiento, servicios técnicos, administración de fincas, energía, recursos humanos, municipal, construcción, distribución y más, cada uno con su plantilla y su guía por sector.</li>
   </ul>
 </section>
-<section>
-  <h2>Cómo probarlo</h2>
-  <p>Con Docker: <code>docker compose up --build</code> y abre
-  <code>http://127.0.0.1:8103/</code>. Sin Docker: doble clic en
-  <code>iniciar.bat</code> (Windows) o <code>./iniciar.sh</code>
-  (Linux/macOS), con Python 3.12 o posterior.</p>
-  <h2>Límites honestos</h2>
-  <ul>
-    <li>Bases de datos probadas contra servidor real: <strong>7 de 10</strong> (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle y Firebird). Db2 y Access, pendientes de prueba en el equipo de Angel; SAP ASE no tiene servidor gratuito.</li>
-    <li>R y Windows están preparados y probados en Linux; la prueba en PC Windows real queda para Angel. Sin R, todo lo demás funciona perfecto.</li>
-    <li>Formatos sectoriales (BC3, EIAC, SEPA) probados con archivos sintéticos; falta la primera carga real.</li>
-    <li>Local y monousuario: no es un servicio en internet. No hace nóminas, no presenta impuestos ni reclama pagos: prepara las cifras y tú decides.</li>
-  </ul>
-</section>
 </main>
 <footer>ETLMaster · Autor: Angel Kaifer Guzman · Licencia EUPL-1.2</footer>
 </body>
