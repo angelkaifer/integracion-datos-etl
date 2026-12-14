@@ -50,9 +50,16 @@ from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encaja
 ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
 VERSION_R_GUIADA = "4.6.2"
 # Huella MD5 publicada por CRAN junto al instalador fijado
-# (md5sum.R-4.6.2.txt). MD5 solo detecta corrupción/manipulación frente
-# a esta huella fijada en código; en Windows además se comprueba la
-# firma Authenticode antes de ejecutar nada. Ojo, causa raíz del fallo
+# (md5sum.R-4.6.2.txt). La descarga es HTTPS desde CRAN y esta huella
+# fijada en código es la garantía que decide: si coincide, el archivo
+# es byte a byte el instalador oficial fijado. La firma Authenticode
+# es un refuerzo, no un bloqueo: en el Windows de Angel el certificado
+# ni siquiera se puede leer («la forma especificada para el sujeto no
+# es la compatible…», UnknownError sin firmante también al leer el
+# certificado embebido), y rechazar por eso dejaba la instalación de
+# un clic imposible pese a la huella coincidente. Solo bloquea un
+# firmante legible distinto del esperado o una huella que no coincide.
+# Ojo, causa raíz del fallo anterior
 # en el Windows de Angel (2026-12-14): el instalador oficial de R para
 # Windows NO lo firma la R Foundation, lo firma Martyn Plummer (del
 # equipo de R) con su certificado personal de Sectigo, verificado
@@ -2578,43 +2585,59 @@ class MotorRscript:
     def _decision_firma(
         estado_firma: str, firmante: str, huella_coincide: bool
     ) -> tuple[bool, str]:
-        """Decide si la firma basta para ejecutar el instalador.
+        """Decide si se puede ejecutar el instalador descargado.
 
-        Camino normal: estado Valid y firmante aceptado (Martyn
-        Plummer, que firma el instalador oficial, o R Foundation).
-        Camino de rescate, el fallo de Angel: Windows devuelve
-        UnknownError sin firmante cuando no puede completar la cadena
-        de certificados o la revocación en ese equipo, aunque el
-        archivo sea el oficial byte a byte. Como antes de llegar aquí
-        la huella MD5 ya coincidió con la fijada de CRAN, el archivo
-        es idéntico al oficial; si además el certificado embebido es
-        de un firmante aceptado, se acepta y se dice. Sin huella
-        coincidente o con otro firmante, nunca.
+        La garantía que decide es la huella oficial fijada: la
+        descarga llega por HTTPS de CRAN y, si la huella coincide, el
+        archivo es byte a byte el instalador oficial fijado. La firma
+        Authenticode refuerza, no bloquea: en el Windows de Angel
+        devuelve UnknownError sin firmante y el certificado embebido
+        tampoco se puede leer («la forma especificada para el sujeto
+        no es la compatible o la conocida por el proveedor de
+        confianza especificado»), así que exigir un firmante legible
+        rechazaba el instalador bueno y borraba la descarga.
+
+        Bloquea solo lo que sí es señal de peligro: un firmante
+        legible distinto del esperado (Martyn Plummer, que firma el
+        instalador oficial, o R Foundation) o una huella que no
+        coincide con la fijada.
         """
         firmante_aceptado = any(aceptado in firmante for aceptado in FIRMANTES_R_ACEPTADOS)
+        if firmante and not firmante_aceptado:
+            return False, f"firmante no esperado: «{firmante}»"
+        if not huella_coincide:
+            return False, "la huella no coincide con la oficial fijada de CRAN"
         if estado_firma == "Valid" and firmante_aceptado:
-            return True, f"firma válida de «{firmante}»"
-        if estado_firma == "UnknownError" and firmante_aceptado and huella_coincide:
+            return True, f"firma válida de «{firmante}» y huella oficial de CRAN"
+        if estado_firma == "UnknownError" and firmante_aceptado:
             return True, (
                 f"firma de «{firmante}»; Windows no pudo completar la "
                 "cadena de certificados (UnknownError), pero la huella "
                 "coincide con la oficial de CRAN"
             )
-        if estado_firma:
-            return False, f"estado de la firma: {estado_firma}" + (
-                f", firmante: «{firmante}»" if firmante else ", sin firmante"
+        if estado_firma in ("UnknownError", "") and not firmante:
+            # Caso exacto de Angel: certificado ilegible en ese
+            # Windows. La huella fijada coincidente basta.
+            return True, (
+                "Windows no ha podido leer el certificado del "
+                "instalador (UnknownError, sin firmante), pero la "
+                "huella coincide con la oficial fijada de CRAN y la "
+                "descarga es HTTPS de CRAN"
             )
-        return False, "Windows no ha devuelto el estado de la firma"
+        return False, f"estado de la firma: {estado_firma}" + (
+            f", firmante: «{firmante}»" if firmante else ", sin firmante"
+        )
 
     def _verificar_firma(self, instalador: Path) -> tuple[bool, str]:
         """Firma Authenticode del instalador oficial de R, con detalle.
 
         Returns:
-            ``(True, detalle)`` si la firma es válida de un firmante
-            aceptado, o si Windows da UnknownError pero el certificado
-            embebido es aceptado y la huella fijada de CRAN coincide;
-            si no, ``(False, motivo llano)`` con estado, firmante y
-            mensaje de Windows, para que el fallo no sea un silencio.
+            ``(True, detalle)`` si la huella fijada de CRAN coincide
+            y no hay un firmante legible distinto del esperado: la
+            firma es refuerzo y un certificado ilegible en ese
+            Windows (UnknownError sin firmante) no bloquea. Si no,
+            ``(False, motivo llano)`` con estado, firmante y mensaje
+            de Windows, para que el fallo no sea un silencio.
         """
         if self.plataforma != "win32":
             return False, "la firma solo se puede comprobar en Windows"
@@ -2654,6 +2677,14 @@ class MotorRscript:
                     stdin=subprocess.DEVNULL,
                 )
             except (OSError, subprocess.TimeoutExpired) as error:
+                # Ni siquiera se pudo preguntar por la firma: si la
+                # huella fijada coincide, basta (firma = refuerzo).
+                if huella_coincide:
+                    return True, (
+                        "Windows no ha podido comprobar la firma "
+                        f"({error}), pero la huella coincide con la "
+                        "oficial fijada de CRAN"
+                    )
                 return False, f"Windows no ha podido comprobar la firma ({error})"
             salida = (proceso.stdout or "").strip().splitlines()
             detalle = salida[-1] if salida else ""

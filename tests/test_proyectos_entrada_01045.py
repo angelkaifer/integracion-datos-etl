@@ -115,7 +115,7 @@ def test_plantillas_escaneables_y_cierre_como_estaba() -> None:
     # Detalle único en el botón info; la tarjeta no duplica desplegable.
     assert "<details>" not in tarjeta
     assert "plantilla-info" in tarjeta
-    assert "data-variante-selector" in tarjeta
+    assert "data-variante-radio" in tarjeta
     # Cerrar sin cambios con el botón no pide confirmación; clic fuera
     # y Escape mantienen el aviso con «No volver a mostrar» (punto 2).
     assert '$("plantillas-cerrar").addEventListener("click", () =>' in INTERFAZ

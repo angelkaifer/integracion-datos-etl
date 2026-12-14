@@ -691,8 +691,10 @@ details.seccion-proyectos{margin:1rem 0}
 .plantilla p{margin:.25rem 0;font-size:.92rem}
 .plantilla .frase-plantilla{color:var(--tinta-suave)}
 .plantilla .dato-plantilla{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.plantilla .variante-selector{width:100%;min-height:44px;margin:.35rem 0 .15rem}
-.plantilla .variante-explicacion{font-size:.85rem;color:var(--tinta-suave)}
+.variantes-tarjeta{border:0;padding:0;margin:.4rem 0}
+.variantes-tarjeta legend{font-size:.85rem;color:var(--tinta-suave);padding:0}
+.variante-opcion{display:flex;gap:.45rem;align-items:flex-start;min-height:44px;padding:.3rem .45rem;border:1px solid var(--linea);border-radius:var(--radio-control);margin:.3rem 0;cursor:pointer;font-size:.88rem}
+.variante-opcion input{margin-top:.2rem;flex:0 0 auto}
 .plantilla{border:1px solid var(--linea);border-radius:var(--radio-control);
   padding:.7rem .8rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
@@ -3292,16 +3294,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <h2 id="dialogo-plantillas-titulo">¿Qué quieres resolver?</h2>
     <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
   </div>
-  <p class="suave"><strong>General</strong> es el punto fuerte: operaciones
-    en llano para casi cualquier problema con tus archivos. Debajo, las
-    mismas bases con el nombre de tu sector. Al usar una se crea un proyecto
-    nuevo con el flujo montado y huecos para tus archivos, sin datos
-    precargados. Podrás cambiarlo todo.</p>
+  <p class="suave"><strong>General</strong> primero; debajo, tu sector.
+    Al usar una se crea un proyecto con huecos para tus archivos.</p>
   <div class="filtros-plantillas">
     <div class="campo">
       <label for="buscar-plantilla">¿Qué quieres resolver?</label>
       <input type="search" id="buscar-plantilla"
-        placeholder="Por ejemplo: camiones y gasoil, vecinos que no pagan, nóminas">
+        placeholder="Ej.: juntar dos archivos, nóminas">
     </div>
     <div class="campo">
       <label for="sector-plantilla">Tipo de negocio</label>
@@ -4900,14 +4899,14 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
     (plantilla.variantes || []).find((v) => v.id === plantilla.variante_preseleccionada);
   const frase = plantilla.para_quien || plantilla.tarea_llano || "";
   const selector = (plantilla.variantes || []).length > 1
-    ? '<label class="suave" for="variante-' + escapar(plantilla.id) + '">Cómo lo quieres</label>' +
-      '<select class="variante-selector" id="variante-' + escapar(plantilla.id) +
-      '" data-variante-selector="' + escapar(plantilla.id) + '">' +
-      plantilla.variantes.map((v) => '<option value="' + escapar(v.id) + '"' +
-        (variante && v.id === variante.id ? " selected" : "") + '>' +
-        escapar(v.nombre) + "</option>").join("") + "</select>" +
-      '<p class="variante-explicacion" data-variante-explicacion="' +
-      escapar(plantilla.id) + '">' + escapar(variante ? variante.explicacion : "") + "</p>"
+    ? '<fieldset class="variantes-tarjeta"><legend>Cómo lo quieres</legend>' +
+      plantilla.variantes.map((v) =>
+        '<label class="variante-opcion"><input type="radio" name="variante-' +
+        escapar(plantilla.id) + '" value="' + escapar(v.id) +
+        '" data-variante-radio="' + escapar(plantilla.id) + '"' +
+        (variante && v.id === variante.id ? " checked" : "") +
+        '><span><strong>' + escapar(v.nombre) + "</strong> — " +
+        escapar(v.explicacion) + "</span></label>").join("") + "</fieldset>"
     : "";
   return '<div class="plantilla">' +
     '<div class="plantilla-cabecera"><div>' +
@@ -4954,6 +4953,7 @@ function puntuarPlantilla(plantilla, texto, sector, ritmo) {
       break;
     }
   }
+  if (frase && sinAcentos(plantilla.nombre).includes(frase)) puntos += 50;
   const palabras = sinAcentos(texto).split(/\s+/).filter((w) => w.length > 2);
   const aciertos = palabras.filter((w) => bolsa.includes(w));
   if (aciertos.length) {
@@ -4996,15 +4996,11 @@ function conectarTarjetasPlantilla() {
   document.querySelectorAll("#dialogo-plantillas [data-plantilla-info]").forEach((boton) =>
     boton.addEventListener("click", () =>
       pintarDetallePlantilla(boton.dataset.plantillaInfo, boton.dataset.variante)));
-  document.querySelectorAll("#dialogo-plantillas [data-variante-selector]").forEach((sel) =>
-    sel.addEventListener("change", () => {
-      const plantilla = catalogoPlantillas.find((x) => x.id === sel.dataset.varianteSelector);
-      const variante = plantilla && (plantilla.variantes || []).find((v) => v.id === sel.value);
-      const tarjeta = sel.closest(".plantilla");
-      const explicacion = tarjeta.querySelector("[data-variante-explicacion]");
-      if (explicacion) explicacion.textContent = variante ? variante.explicacion : "";
+  document.querySelectorAll("#dialogo-plantillas [data-variante-radio]").forEach((radio) =>
+    radio.addEventListener("change", () => {
+      const tarjeta = radio.closest(".plantilla");
       tarjeta.querySelectorAll("[data-plantilla], [data-plantilla-info]").forEach((b) => {
-        b.dataset.variante = sel.value;
+        b.dataset.variante = radio.value;
       });
     }));
 }
