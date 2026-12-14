@@ -52,6 +52,43 @@ CASOS = {
         {"principal.csv": b"entidad,esperado,cobrado\nA,100,60\nB,50,50\n"},
         2, "cobrado", Decimal("110"),
     ),
+    "sec-vencimientos-proximos": (
+        "vencimientos proximos vence esta semana caducan lotes",
+        {"principal.csv": b"entidad,importe,vencimiento\nA,10,2020-01-01\n"
+         b"B,20,2099-01-01\n"},
+        2, "importe", Decimal("30"),
+    ),
+    "sec-excepciones-reglas": (
+        "excepciones supera presupuesto cancelados devueltos stock negativo",
+        {"principal.csv": b"entidad,estado,importe\nA,pagada,10\n"
+         b"B,pendiente,30\nC,pendiente,20\n"},
+        2, "importe", Decimal("50"),
+    ),
+    "sec-apilar-archivos": (
+        "apilar archivos cada plataforma archivo distinto juntar exportaciones",
+        {"origen-a.csv": b"entidad,fecha,importe\nA,2026-01-01,10\n"
+         b"B,2026-01-02,20\n",
+         "origen-b.csv": b"entidad,fecha,importe\nC,2026-01-01,30\n"},
+        3, "importe", Decimal("60"),
+    ),
+    "sec-mes-nuevo-repetir": (
+        "mes nuevo repetir archivo nuevo cada mes rehacer resumen",
+        {"principal.csv": b"entidad,fecha,importe\nA,2026-02-01,10\n"
+         b"A,2026-02-01,10\nA,2026-02-02,15\n"},
+        1, "importe_total", Decimal("25"),
+    ),
+    "sec-serie-temporal": (
+        "evolucion mes a mes comparar mes anterior historico meses",
+        {"principal.csv": b"entidad,fecha,importe\nA,2026-01-05,10\n"
+         b"A,2026-01-20,5\nA,2026-02-03,30\n"},
+        2, "importe_total", Decimal("45"),
+    ),
+    "sec-repetir-por-grupo": (
+        "separado por sede lista por comunidad cada responsable lo suyo",
+        {"principal.csv": b"grupo,entidad,importe\nNorte,A,10\n"
+         b"Norte,A,5\nSur,B,40\n"},
+        2, "importe_total", Decimal("55"),
+    ),
 }
 
 
