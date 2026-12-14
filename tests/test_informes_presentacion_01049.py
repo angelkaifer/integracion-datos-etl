@@ -249,4 +249,4 @@ def test_version_01049():
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.88)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado" not in (raiz / "README.md").read_text(encoding="utf-8")

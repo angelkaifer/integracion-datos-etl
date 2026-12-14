@@ -233,5 +233,5 @@ def test_version_01064():
     assert '__version__ = "0.10.88"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.88)" in README
+    assert "## Estado" not in README
     assert "## [0.10.64]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

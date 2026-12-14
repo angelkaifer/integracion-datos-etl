@@ -37,6 +37,7 @@ def test_readme_sin_secciones_retiradas_ni_nombres():
     """
     assert "## Cómo probarlo" not in README
     assert "## Límites honestos" not in README
+    assert "## Estado" not in README
     for nombre in ("Carmen", "Javier", "Sofía"):
         assert nombre not in README, nombre
     assert "tu sector" not in README.lower()
@@ -56,7 +57,7 @@ def test_readme_capturas_reales_existen():
 
 
 def test_guias_y_presentacion_en_docs():
-    """Una guía por sector (24 plantillas), sin nombres; presentación."""
+    """24 guías por sector y 42 plantillas, sin nombres; presentación."""
     guias = sorted(
         p.name for p in (RAIZ / "docs/guias").glob("guia-*.md")
     )
