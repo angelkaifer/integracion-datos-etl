@@ -3915,6 +3915,16 @@ class Servicio:
             }
             for salida in salidas
         ]
+        # Fotos congeladas: su detalle apunta a la salida por id de
+        # este equipo; en el archivo viaja por clave, como el resto,
+        # o al importar la foto quedaba huérfana y el histórico de la
+        # salida importada salía vacío aunque la foto viajara.
+        for entrada in fuentes_archivo:
+            detalle = entrada.get("detalle") or {}
+            if entrada.get("origen") == "foto" and detalle.get("salida_id"):
+                detalle = dict(detalle)
+                detalle["salida_clave"] = clave_salida.get(str(detalle.pop("salida_id")))
+                entrada["detalle"] = detalle
         # Banco de construcción (0.10.42): viaja declarativo, sin código
         # libre y sin resultados. Las salidas referenciadas viajan por
         # clave, como los informes. Las tarjetas enviadas desde el
@@ -4552,6 +4562,27 @@ class Servicio:
                 ) from None
             por_clave_salida[clave] = salida
             salidas.append(salida)
+
+        # Fotos congeladas: se reenganchan a la salida importada. Por
+        # clave en archivos nuevos; en archivos antiguos, que traían
+        # el id del equipo de origen, por el nombre de la salida que
+        # la propia foto guarda.
+        for fuente, _cargas in fuentes:
+            if fuente.origen != "foto":
+                continue
+            detalle = dict(fuente.detalle)
+            salida_clave = detalle.pop("salida_clave", None)
+            destino = (
+                por_clave_salida.get(str(salida_clave)) if salida_clave else None
+            )
+            if destino is None and detalle.get("salida_id"):
+                nombre_salida = str(detalle.get("salida_nombre") or "")
+                destino = next(
+                    (s for s in salidas if s.nombre == nombre_salida), None
+                )
+            if destino is not None:
+                detalle["salida_id"] = destino.id
+                fuente.detalle = detalle
 
         informes: list[Informe] = []
         # Tarjetas del banco (versión 4): se resuelven tras leer el

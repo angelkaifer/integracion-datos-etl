@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.83] - 2026-12-14
+
+### Añadido
+
+- **La foto exportada no queda huérfana al importar (nocturna ciclo 10)**:
+Exportar/importar con datos: la foto viajaba pero apuntaba al id de salida del equipo de origen y el histórico importado salía vacío. Ahora viaja por clave de salida y se reengancha al importar; los archivos antiguos se rescatan por el nombre de salida. El diálogo declara que programaciones e historial no viajan. Capturas 405-406.
+
 ## [0.10.82] - 2026-12-14
 
 ### Añadido

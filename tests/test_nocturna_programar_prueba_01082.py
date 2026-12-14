@@ -1,4 +1,4 @@
-"""Nocturna ciclo 9: la prueba programada consta en curso (0.10.82).
+"""Nocturna ciclo 9: la prueba programada consta en curso (0.10.83).
 
 Diagonal tienda/clínica/correduría/transporte/multisede y Programar:
 «Ejecutar ahora» lanzaba el hilo sin registrar nada, la respuesta
@@ -90,8 +90,8 @@ def test_prueba_consta_en_curso_y_horario_coincidente_omitido(servicio):
 
 def test_version_01082():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.82"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.82"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.82)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")

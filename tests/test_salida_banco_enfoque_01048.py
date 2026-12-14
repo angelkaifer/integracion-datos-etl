@@ -190,9 +190,9 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.10.82"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.82"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.83"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.83"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## Estado (0.10.82)" in (raiz / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.83)" in (raiz / "README.md").read_text(encoding="utf-8")

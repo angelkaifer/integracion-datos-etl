@@ -1,4 +1,4 @@
-"""Nocturna ciclo 6: valor p sin cero imposible (0.10.82).
+"""Nocturna ciclo 6: valor p sin cero imposible (0.10.83).
 
 Diagonal de entornos (autónomo, restaurante, fábrica, cooperativa,
 servicios técnicos) y banco de construcción con R real: un contraste
@@ -146,8 +146,8 @@ def test_interfaz_cifras_p_sin_cero():
 
 def test_version_01079():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.82"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.82"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.82)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.82)
+## Estado (0.10.83)
+
+Exportar/importar con datos: la foto viajaba pero apuntaba al id de salida del equipo de origen y el histórico importado salía vacío. Ahora viaja por clave de salida y se reengancha al importar; los archivos antiguos se rescatan por el nombre de salida. El diálogo declara que programaciones e historial no viajan. Capturas 405-406.
 
 Programar: «Ejecutar ahora» lanzaba el hilo sin registrar nada, la respuesta volvía con el historial vacío y una revisión por horario en ese hueco chocaba con la prueba y quedaba con error. Ahora la prueba consta en curso antes del hilo, como la ejecución manual, y la vez por horario coincidente queda omitida con su motivo. Capturas 403-404.
 
