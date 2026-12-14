@@ -192,8 +192,6 @@ tu equipo, cámbiala y pásala por entorno.
 - [Guías por tipo de usuario](docs/guias/): administrativa contable,
   autónomo, analista de macroempresa y los sectores de las
   plantillas nuevas, paso a paso en llano.
-- [Estado y hoja de ruta](docs/estado-y-hoja-de-ruta.md): qué hay, qué
-  está probado, qué falta y qué decisiones esperan.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
 - [CHANGELOG.md](CHANGELOG.md): qué trae cada versión.
