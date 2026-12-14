@@ -1,4 +1,5 @@
 from pathlib import Path
+
 RAIZ = Path(__file__).resolve().parents[1]
 HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
@@ -21,19 +22,21 @@ def test_filtro_todos_general_segunda():
     assert HTML.index('value="">Todos') < HTML.index('value="General">General')
 
 def test_version():
-    assert 'version = "0.11.1"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.2"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():
-    assert "<select" not in HTML.split("function tarjetaPlantilla")[1].split("function puntuarPlantilla")[0]
+    tarjeta = HTML.split("function tarjetaPlantilla")[1]
+    assert "<select" not in tarjeta.split("function puntuarPlantilla")[0]
     assert 'type="radio"' in HTML and "variante-opcion" in HTML
     assert "General</strong> primero; debajo, tu sector." in HTML
-    assert 'placeholder="Ej.: juntar dos archivos, nóminas"' in HTML
+    assert 'placeholder="Ej.: juntar dos archivos"' in HTML
     assert "sinAcentos(plantilla.nombre).includes(frase)" in HTML
 
 
 def test_juntar_dos_archivos_crea_general_no_conciliar(tmp_path):
     from fastapi.testclient import TestClient
+
     from etlmaster.api import crear_app
     from etlmaster.aplicacion import Servicio
     from etlmaster.persistencia import crear_repositorio
@@ -49,3 +52,30 @@ def test_juntar_dos_archivos_crea_general_no_conciliar(tmp_path):
         texto = str(detalle)
         assert "conservar_todas_principal" in texto
         assert "Conciliar banco" not in texto
+
+
+def test_primera_pantalla_sin_buscar_operaciones_llano(tmp_path):
+    """Render por defecto: lo primero que se ve, sin escribir nada."""
+    from etlmaster.aplicacion import Servicio
+    from etlmaster.persistencia import crear_repositorio
+
+    servicio = Servicio(crear_repositorio(f"sqlite:///{tmp_path}/t.db"))
+    catalogo = servicio.listar_plantillas()
+    primeras = catalogo[:4]
+    assert [p["nombre"] for p in primeras] == [
+        "Juntar dos archivos por una columna común",
+        "Traer datos de otra lista (buscar un valor)",
+        "Buscar parecidos cuando el nombre no coincide exacto",
+        "Filas que están en uno y no en otro",
+    ]
+    assert all(p["sector"] == "General" for p in primeras)
+    assert not any(p["nombre"].startswith("Preparar ") for p in catalogo[:38])
+    # Variantes como opciones visibles con explicación, no desplegable.
+    assert all(len(p["variantes"]) >= 2 for p in primeras)
+    assert all(v["explicacion"] for p in primeras for v in p["variantes"])
+    tarjeta = HTML.split("function tarjetaPlantilla")[1].split(
+        "function puntuarPlantilla")[0]
+    assert "<select" not in tarjeta and 'type="radio"' in tarjeta
+    # Intro de una línea y placeholder que cabe entero.
+    assert "<strong>General</strong> primero; debajo, tu sector.</p>" in HTML
+    assert 'placeholder="Ej.: juntar dos archivos"' in HTML

@@ -56,6 +56,7 @@ from etlmaster.asistencia import correcciones_error, deducir_desde_ejemplos, sug
 from etlmaster.banco_fase2 import codigo_r_fase2
 from etlmaster.catalogo_fase2 import (
     PAQUETES_R_CERRADO,
+    PLANTILLAS_GENERALES,
     PREGUNTAS_GUIADAS,
     PROBLEMAS_FASE2,
     buscar_catalogo,
@@ -5366,23 +5367,38 @@ class Servicio:
             en ``plantillas.py`` y crece añadiendo datos, sin tocar UI.
         """
         salida = []
-        for plantilla in catalogo_plantillas():
+        orden_general = {p["id"]: i for i, p in enumerate(PLANTILLAS_GENERALES)}
+        for orden, plantilla in enumerate(catalogo_plantillas()):
             try:
                 meta = metadatos_plantilla(plantilla["id"])
             except KeyError:
                 meta = {}
+            # La vista por defecto abre con las operaciones generales en
+            # llano (inventario fase 2), no con las secundarias antiguas
+            # «Preparar…»: nombre y textos salen de la base general.
+            es_base_general = plantilla["id"] in orden_general
             salida.append(
                 {
                     "id": plantilla["id"],
-                    "nombre": plantilla["nombre"],
+                    "nombre": meta.get("nombre", plantilla["nombre"])
+                    if es_base_general
+                    else plantilla["nombre"],
                     "sector": plantilla["sector"],
                     "tipos_negocio": plantilla["tipos_negocio"],
                     "entornos": plantilla["entornos"],
                     "ritmo": plantilla["ritmo"],
-                    "para_quien": plantilla["para_quien"],
-                    "necesitas": plantilla["necesitas"],
-                    "obtienes": plantilla["obtienes"],
-                    "descripcion": plantilla["descripcion"],
+                    "para_quien": meta.get("descripcion", plantilla["para_quien"])
+                    if es_base_general
+                    else plantilla["para_quien"],
+                    "necesitas": meta.get("necesitas", plantilla["necesitas"])
+                    if es_base_general
+                    else plantilla["necesitas"],
+                    "obtienes": meta.get("obtienes", plantilla["obtienes"])
+                    if es_base_general
+                    else plantilla["obtienes"],
+                    "descripcion": meta.get("descripcion", plantilla["descripcion"])
+                    if es_base_general
+                    else plantilla["descripcion"],
                     "que_no_hace": plantilla["que_no_hace"],
                     "palabras_clave": plantilla["palabras_clave"],
                     "tarea_llano": plantilla.get("tarea_llano") or "",
@@ -5406,10 +5422,18 @@ class Servicio:
                     "ajustes": meta.get("ajustes", []),
                     "ajuste_columnas": meta.get("ajuste_columnas"),
                     "selector_variantes": "visible",
+                    "_orden": (
+                        (0, orden_general[plantilla["id"]])
+                        if es_base_general
+                        else (1, orden)
+                        if plantilla["sector"] == "General"
+                        else (2, orden)
+                    ),
                 }
             )
-        # General primero en Todos; dentro, orden del catálogo.
-        salida.sort(key=lambda x: 0 if x["sector"] == "General" else 1)
+        # General primero en Todos: operaciones en llano por inventario,
+        # después el resto de General y debajo las de sector.
+        salida.sort(key=lambda x: x.pop("_orden"))
         return salida
 
     def catalogo_fase2(self) -> dict:
