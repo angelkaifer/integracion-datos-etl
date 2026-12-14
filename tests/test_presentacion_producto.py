@@ -1,8 +1,8 @@
 """Presentación del producto lista para publicar (sin publicar).
 
 README profesional con qué resuelve, para quién (por tipo de usuario,
-sin nombres propios), flujo 1-6 y capturas reales; guías por tipo de
-usuario y presentación visual autocontenida en docs/. Por orden de
+sin nombres propios), flujo 1-6 y capturas reales; una guía por sector y
+presentación visual autocontenida en docs/. Por orden de
 Angel (2026-12-14), el README no lleva por el momento las secciones
 «Cómo probarlo» ni «Límites honestos»; los límites siguen declarados
 en la presentación de docs/ y en el registro de trabajo.
@@ -56,15 +56,29 @@ def test_readme_capturas_reales_existen():
 
 
 def test_guias_y_presentacion_en_docs():
-    """Guías de Carmen, Javier, Sofía y sectores; presentación HTML."""
-    guias = sorted(p.name for p in (RAIZ / "docs/guias").glob("*.md"))
-    assert guias == [
-        "guia-carmen-administrativa-contable.md",
-        "guia-javier-autonomo.md",
-        "guia-sectores-plantillas-nuevas.md",
-        "guia-sofia-analista-macroempresa.md",
-    ]
+    """Una guía por sector (24 plantillas), sin nombres; presentación."""
+    guias = sorted(
+        p.name for p in (RAIZ / "docs/guias").glob("guia-*.md")
+    )
+    assert len(guias) == 24, guias
+    indice = (RAIZ / "docs/guias/README.md").read_text(encoding="utf-8")
+    for guia in guias:
+        assert f"]({guia})" in indice, guia
+        texto = (RAIZ / "docs/guias" / guia).read_text(encoding="utf-8")
+        for apartado in (
+            "## Para quién",
+            "## Qué archivos sueles traer",
+            "## Encuentra la plantilla con tus palabras",
+            "## Paso a paso",
+            "## Ejemplo guiado ficticio",
+            "## El informe que obtienes",
+            "## La próxima vez",
+        ):
+            assert apartado in texto, (guia, apartado)
     presentacion = (RAIZ / "docs/presentacion.html").read_text(encoding="utf-8")
+    for nombre in ("Carmen", "Javier", "Sofía"):
+        assert nombre not in presentacion, nombre
+        assert nombre not in indice, nombre
     assert "ETLMaster" in presentacion
     assert presentacion.count("data:image/png;base64,") >= 6
     assert "7 de 10" in presentacion

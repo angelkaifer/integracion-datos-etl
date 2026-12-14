@@ -57,9 +57,9 @@ sin cuentas y sin registro.
   precargados), guía de tres pasos, ejemplo guiado ficticio e
   informe preparado.
 
-Guías paso a paso por tipo de usuario en
-[`docs/guias/`](docs/guias/): administrativa contable, autónomo,
-analista de macroempresa y los sectores de las plantillas nuevas.
+Una guía paso a paso por cada sector en
+[`docs/guias/`](docs/guias/README.md): las 24 plantillas, cada una
+con sus archivos, sus palabras y su informe.
 
 ## El flujo, en 6 etapas
 
@@ -189,9 +189,8 @@ tu equipo, cámbiala y pásala por entorno.
 
 - [Presentación del producto](docs/presentacion.html): página visual
   autocontenida con capturas reales.
-- [Guías por tipo de usuario](docs/guias/): administrativa contable,
-  autónomo, analista de macroempresa y los sectores de las
-  plantillas nuevas, paso a paso en llano.
+- [Guías por sector](docs/guias/README.md): una guía por cada una
+  de las 24 plantillas, paso a paso en llano.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
 - [CHANGELOG.md](CHANGELOG.md): qué trae cada versión.
