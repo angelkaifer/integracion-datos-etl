@@ -146,7 +146,7 @@ def test_jerga_transversal_traducida() -> None:
 
 def test_version_01044() -> None:
     # La versión vigente la fija la última entrega (0.10.52).
-    assert 'version = "0.11.3"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.3"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.4"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.4"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )

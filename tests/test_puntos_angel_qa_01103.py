@@ -287,3 +287,16 @@ def test_validador_r_no_bloquea_codigo_generado():
         validar_codigo_r_editado("q()")
     with pytest.raises(ValueError):
         validar_codigo_r_editado("data(iris)")
+
+
+def test_primera_pantalla_catalogo_y_atajo_general():
+    assert "catalogoVisto" in HTML
+    assert 'data-camino="gen-juntar-dos-archivos"' in HTML
+    assert "Empieza con la plantilla «Conciliar banco" not in HTML
+
+
+def test_huellas_r_md5_y_sha256():
+    from etlmaster.r_externo import MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA
+
+    assert len(MD5_INSTALADOR_R_GUIADA) == 32
+    assert len(SHA256_INSTALADOR_R_GUIADA) == 64

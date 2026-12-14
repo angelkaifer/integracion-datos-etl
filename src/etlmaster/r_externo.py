@@ -68,6 +68,13 @@ VERSION_R_GUIADA = "4.6.2"
 # Signing CA R36). Exigir «R Foundation» rechazaba siempre el
 # instalador bueno. Se aceptan ambos firmantes exactos.
 MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
+# SHA-256 del mismo instalador, calculado sobre la descarga oficial
+# de CRAN cuyo MD5 coincide con el publicado (2026-12-14). Se exigen
+# ambas huellas: MD5 ata con lo publicado por CRAN y SHA-256 es la
+# garantía fuerte aunque el certificado sea ilegible en Windows.
+SHA256_INSTALADOR_R_GUIADA = (
+    "b0b0053baa1963b6d8a28c9642d50107ef9ce2f41c8b9a90e952846c8918b38a"
+)
 FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
 # Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
 # mediana por grupo y los atípicos salen de R base (median, quantile).
@@ -2312,7 +2319,8 @@ class MotorRscript:
         registro = self.datos_dir / "r-instalacion.log"
         self.datos_dir.mkdir(parents=True, exist_ok=True)
         self._limpiar_parciales(destino, parcial)
-        if instalador.is_file() and self._huella_md5_archivo(instalador) == MD5_INSTALADOR_R_GUIADA:
+        if instalador.is_file() and self._huellas_archivo(instalador) == (
+            MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA):
             # Reintento tras un fallo del instalador: el archivo ya
             # descargado y verificado no se vuelve a bajar (91 MB).
             self._fijar_progreso(
@@ -2440,16 +2448,17 @@ class MotorRscript:
                 ) from error
 
     @staticmethod
-    def _huella_md5_archivo(ruta: Path) -> str | None:
-        """MD5 de un archivo ya descargado, o None si no se puede leer."""
-        huella = hashlib.md5(usedforsecurity=False)
+    def _huellas_archivo(ruta: Path) -> tuple[str, str] | None:
+        """(MD5, SHA-256) de un archivo, o None si no se puede leer."""
+        md5 = hashlib.md5(usedforsecurity=False)
+        sha256 = hashlib.sha256()
         try:
             with ruta.open("rb") as archivo:
                 for trozo in iter(lambda: archivo.read(1024 * 1024), b""):
-                    huella.update(trozo)
+                    md5.update(trozo); sha256.update(trozo)
         except OSError:
             return None
-        return huella.hexdigest()
+        return md5.hexdigest(), sha256.hexdigest()
 
     def _descargar_instalador(self, parcial: Path) -> None:
         """Descarga el instalador de CRAN a un .part, con progreso.
@@ -2495,6 +2504,7 @@ class MotorRscript:
                 descriptor = os.open(parcial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 total = 0
                 huella = hashlib.md5(usedforsecurity=False)
+                huella_sha256 = hashlib.sha256()
                 try:
                     for trozo in respuesta.iter_bytes(chunk_size=256 * 1024):
                         total += len(trozo)
@@ -2504,7 +2514,7 @@ class MotorRscript:
                                 "ser el instalador oficial, así que se ha "
                                 "detenido y no se ha ejecutado nada."
                             )
-                        huella.update(trozo)
+                        huella.update(trozo); huella_sha256.update(trozo)
                         os.write(descriptor, trozo)
                         porcentaje = (
                             min(100, round(total * 100 / bytes_totales)) if bytes_totales else None
@@ -2556,7 +2566,8 @@ class MotorRscript:
             "Descarga completa. Comprobando que su huella coincide con la publicada por CRAN…",
             porcentaje=100,
         )
-        if total < 10 * 1024 * 1024 or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA:
+        if (total < 10 * 1024 * 1024 or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA
+                or huella_sha256.hexdigest() != SHA256_INSTALADOR_R_GUIADA):
             parcial.unlink(missing_ok=True)
             raise ValueError(
                 "Lo descargado no coincide con el instalador oficial de "
@@ -2664,7 +2675,8 @@ class MotorRscript:
             "Write-Output ($firma.Status.ToString() + '|' + $firmante + "
             "'|' + $firma.StatusMessage)"
         )
-        huella_coincide = self._huella_md5_archivo(instalador) == MD5_INSTALADOR_R_GUIADA
+        huella_coincide = self._huellas_archivo(instalador) == (
+            MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA)
         ultimo: tuple[bool, str] = (False, "Windows no ha devuelto el estado de la firma")
         # UnknownError puede ser un tropiezo transitorio de red al
         # bajar la cadena/revocación: un reintento antes de rendirse.

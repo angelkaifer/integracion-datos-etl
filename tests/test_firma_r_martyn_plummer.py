@@ -76,6 +76,9 @@ def test_verificar_firma_lee_certificado_embebido_en_unknownerror(tmp_path, monk
         "MD5_INSTALADOR_R_GUIADA",
         hashlib.md5(contenido, usedforsecurity=False).hexdigest(),
     )
+    monkeypatch.setattr(
+        r_externo, "SHA256_INSTALADOR_R_GUIADA", hashlib.sha256(contenido).hexdigest()
+    )
     motor = MotorRscript(datos_dir=tmp_path / "datos", plataforma="win32", contenedor=False)
     comandos = []
 
@@ -109,6 +112,9 @@ def test_verificar_firma_caso_exacto_angel_certificado_ilegible(tmp_path, monkey
         r_externo,
         "MD5_INSTALADOR_R_GUIADA",
         hashlib.md5(contenido, usedforsecurity=False).hexdigest(),
+    )
+    monkeypatch.setattr(
+        r_externo, "SHA256_INSTALADOR_R_GUIADA", hashlib.sha256(contenido).hexdigest()
     )
     motor = MotorRscript(datos_dir=tmp_path / "datos", plataforma="win32", contenedor=False)
     llamadas = []

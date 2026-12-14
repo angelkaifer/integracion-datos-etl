@@ -1715,11 +1715,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           fiarte del resultado.</p>
         <p class="obtienes"><strong>Obtienes:</strong> un solo archivo y la
           lista de diferencias a la vista.</p>
-        <p class="plantilla-camino">Empieza con la plantilla «Conciliar banco
-          con facturas»: dos huecos, uno para cada archivo, y el cruce ya
+        <p class="plantilla-camino">Empieza con la plantilla general «Juntar dos archivos por una
+          columna común»: dos huecos, uno para cada archivo, y el cruce ya
           montado para que lo veas paso a paso.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="conciliar-banco-facturas">Juntar mis archivos</button></div>
+          data-camino="gen-juntar-dos-archivos">Juntar mis archivos</button></div>
       </article>
       <article class="tarjeta camino">
         <h2 class="encabezado-empezar">Un gráfico para enseñar</h2>
@@ -4216,7 +4216,10 @@ function mostrarEtapa(etapa) {
   actualizarPanelPorEtapa(etapa);
   document.title = NOMBRES_ETAPA[etapa] +
     (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
-  if (etapa === "proyectos") cargarProyectos().catch(() => {});
+  if (etapa === "proyectos") { cargarProyectos().catch(() => {});
+    if (!estado.catalogoVisto) { estado.catalogoVisto = true;
+      setTimeout(() => { if (estado.etapa === "proyectos" &&
+        !$("dialogo-plantillas").open) $("boton-plantillas").click(); }, 50); } }
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();

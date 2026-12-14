@@ -568,6 +568,8 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
             "Si los estudios difieren mucho entre sí (heterogeneidad), la cifra "
             "única se lee con ese aviso delante, no sola.",
             "Juntar solo estudios publicados puede sesgar: lo no publicado no está en la tabla.",
+            "Cálculo propio en R base (REML/DL/FE), sin paquete metafor: "
+            "mismo modelo, implementación declarada y código editable.",
         ],
         llamada_r="optimize(neg_reml",
     ),
@@ -922,6 +924,8 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
             "«Importante» no es «causa»: la importancia dice qué columnas usa "
             "el bosque, no qué provoca qué.",
             "El acierto que vale es el de las filas guardadas, siempre visible.",
+            "Bosque construido remuestreando árboles rpart (viaja con R), "
+            "sin paquete ranger: aproximación declarada, código editable.",
         ],
         "arbol_decision",
         "rpart::rpart(",

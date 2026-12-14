@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.4] - 2026-12-14
+
+### Corregido
+
+- **Primera pantalla = catálogo**: al entrar en Proyectos se abre el
+  cuadro emergente del modelo; el atajo «Juntar dos archivos» usa la
+  plantilla general, no «Conciliar banco con facturas».
+- **Firma R**: se exigen MD5 publicado por CRAN y SHA-256 fijado del
+  mismo instalador; certificado ilegible ya no bloquea si ambas
+  huellas coinciden, firmante legible distinto sigue bloqueando.
+- **Honestidad del banco**: bosque y meta-análisis declaran su
+  implementación sin paquete CRAN en el propio texto de la pieza.
+
 ## [0.11.3] - 2026-12-14
 
 ### Corregido

@@ -22,7 +22,7 @@ def test_filtro_todos_general_segunda():
     assert HTML.index('value="">Todos') < HTML.index('value="General">General')
 
 def test_version():
-    assert 'version = "0.11.3"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.4"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():

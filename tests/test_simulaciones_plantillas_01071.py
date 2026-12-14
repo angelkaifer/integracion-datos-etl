@@ -181,7 +181,7 @@ def test_interfaz_ejemplo_guiado_sin_redireccion():
     """Tarjeta con tarea y ejemplo desplegable; nada se crea solo."""
     html = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
     assert "Ver las 62 plantillas: General y por sector" in html
-    # Catálogo cuadrado 0.11.3: categorías izquierda, tarjetas derecha,
+    # Catálogo cuadrado 0.11.4: categorías izquierda, tarjetas derecha,
     # detalle en el botón de información; nada se crea solo.
     assert 'class="catalogo-cuadrado"' in html
     assert "data-plantilla-info" in html
@@ -190,8 +190,8 @@ def test_interfaz_ejemplo_guiado_sin_redireccion():
 
 def test_version_01071():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.3"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.3"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.4"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.4"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

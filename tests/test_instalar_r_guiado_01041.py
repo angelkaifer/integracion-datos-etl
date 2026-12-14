@@ -28,6 +28,7 @@ from etlmaster.r_externo import MotorRscript, en_contenedor
 
 CONTENIDO = b"x" * (11 * 1024 * 1024)
 MD5_CONTENIDO = hashlib.md5(CONTENIDO, usedforsecurity=False).hexdigest()
+SHA256_CONTENIDO = hashlib.sha256(CONTENIDO).hexdigest()
 
 
 class _RespuestaFalsa:
@@ -65,6 +66,7 @@ def _motor_windows(tmp_path, monkeypatch) -> MotorRscript:
     for variable in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(r_externo, "MD5_INSTALADOR_R_GUIADA", MD5_CONTENIDO)
+    monkeypatch.setattr(r_externo, "SHA256_INSTALADOR_R_GUIADA", SHA256_CONTENIDO)
     return MotorRscript(datos_dir=tmp_path / "datos", plataforma="win32", contenedor=False)
 
 
