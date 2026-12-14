@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.77] - 2026-12-14
+
+### Añadido
+
+- **Columnas reordenadas sin alarma en el mes nuevo (nocturna ciclo 4)**:
+Simulación anual de cooperativa, municipal, RRHH, transporte y alojamiento: si el archivo del mes trae las mismas columnas en otro orden, se dice en llano y sin alarma («solo ha cambiado el orden, no rompe nada»), en vez del aviso de revisar el lienzo. Si falta una columna de verdad, el aviso serio sigue. Capturas 393-394.
+
 ## [0.10.76] - 2026-12-14
 
 ### Añadido

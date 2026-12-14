@@ -634,9 +634,9 @@ def test_interfaz_piezas_avanzadas() -> None:
 
 
 def test_version_01058_en_todo() -> None:
-    assert 'version = "0.10.76"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.76"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.10.77"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.77"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.76)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.77)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert "## [0.10.59]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

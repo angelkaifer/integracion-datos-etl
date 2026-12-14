@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.76)
+## Estado (0.10.77)
+
+Simulación anual de cooperativa, municipal, RRHH, transporte y alojamiento: si el archivo del mes trae las mismas columnas en otro orden, se dice en llano y sin alarma («solo ha cambiado el orden, no rompe nada»), en vez del aviso de revisar el lienzo. Si falta una columna de verdad, el aviso serio sigue. Capturas 393-394.
 
 Simulación anual de fábrica, constructora, agencia, correduría y energía: dos fotos con la misma fecha son una corrección de ese cierre (certificación corregida, factura refacturada, prima regularizada), no dos meses. El histórico de Salida las marca y explica que la comparación es contra la foto que corrige. Capturas 391-392.
 

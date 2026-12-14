@@ -5841,7 +5841,17 @@ class Servicio:
         if excepciones is not None:
             detalle["excepciones_mes_nuevo"] = excepciones
         antes = [columna.nombre for columna in fuente.columnas]
-        if antes != columnas_nombres:
+        if antes != columnas_nombres and set(antes) == set(columnas_nombres):
+            # Solo cambia el orden (típico al reexportar el Excel del
+            # mes): las columnas son las mismas y el lienzo trabaja por
+            # nombre, así que no hay nada que revisar.
+            detalle["aviso_esquema"] = (
+                "Solo ha cambiado el orden de las columnas (ahora: "
+                f"{', '.join(columnas_nombres)}): son las mismas de la "
+                "carga anterior y no rompe nada, porque los pasos "
+                "trabajan por nombre de columna."
+            )
+        elif antes != columnas_nombres:
             detalle["aviso_esquema"] = (
                 "Ojo: las columnas han cambiado respecto a la carga "
                 f"anterior (antes: {', '.join(antes) or 'ninguna'}; ahora: "
@@ -5879,6 +5889,9 @@ class Servicio:
         antes = [columna.nombre for columna in fuente.columnas]
         columnas_nuevas = [c for c in columnas_nombres if c not in antes]
         columnas_ausentes = [c for c in antes if c not in columnas_nombres]
+        columnas_reordenadas = (
+            antes != columnas_nombres and set(antes) == set(columnas_nombres)
+        )
         tipos_antes = {c.nombre: c.tipo for c in fuente.columnas}
         valores_nuevos = []
         valores_ausentes = []
@@ -5910,12 +5923,20 @@ class Servicio:
         if not (
             columnas_nuevas
             or columnas_ausentes
+            or columnas_reordenadas
             or valores_nuevos
             or valores_ausentes
             or aviso_total
         ):
             return None
         que_hacer = []
+        if columnas_reordenadas:
+            que_hacer.append(
+                "Solo ha cambiado el orden de las columnas (ahora: "
+                + ", ".join(columnas_nombres)
+                + "): son las mismas y no rompe nada, porque los pasos "
+                "trabajan por nombre de columna."
+            )
         if columnas_nuevas:
             que_hacer.append(
                 "Columnas nuevas ("
@@ -5961,6 +5982,7 @@ class Servicio:
         return {
             "columnas_nuevas": columnas_nuevas,
             "columnas_ausentes": columnas_ausentes,
+            "columnas_reordenadas": columnas_reordenadas,
             "valores_nuevos": valores_nuevos,
             "valores_ausentes": valores_ausentes,
             "filas_antes": len(filas_antes),
