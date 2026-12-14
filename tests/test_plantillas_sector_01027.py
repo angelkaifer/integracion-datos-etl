@@ -184,7 +184,7 @@ def test_interfaz_tres_tarjetas_y_asistente_c():
         'id="sector-plantilla"',
         'id="ritmo-plantilla"',
         "Con el nombre de tu sector",
-        "Te la recomendamos porque",
+        "Encaja con tu búsqueda",
         'id="guia-plantilla"',
     ):
         assert texto in html, texto

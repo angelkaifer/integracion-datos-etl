@@ -687,9 +687,14 @@ details.seccion-proyectos{margin:1rem 0}
 /* Proyectos completo (fase 8): plantillas, importar/exportar e historial */
 .acciones-proyectos{margin-top:.9rem;border-top:1px solid var(--linea);padding-top:.8rem}
 .acciones-proyectos .ayuda{flex:1 1 260px;color:var(--tinta-suave)}
-.lista-plantillas{display:grid;gap:.8rem;margin:.8rem 0}
+.lista-plantillas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:.6rem;margin:.6rem 0}
+.plantilla p{margin:.25rem 0;font-size:.92rem}
+.plantilla .frase-plantilla{color:var(--tinta-suave)}
+.plantilla .dato-plantilla{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.plantilla .variante-selector{width:100%;min-height:44px;margin:.35rem 0 .15rem}
+.plantilla .variante-explicacion{font-size:.85rem;color:var(--tinta-suave)}
 .plantilla{border:1px solid var(--linea);border-radius:var(--radio-control);
-  padding:.9rem;background:var(--fila-alt)}
+  padding:.7rem .8rem;background:var(--fila-alt)}
 .plantilla h3,.plantilla h4{margin:.1rem 0 .35rem;font-size:1.05rem;color:var(--titulo)}
 .plantilla .que-no-hace{margin:.45rem 0}
 #dialogo-plantillas{max-width:860px;width:min(860px,calc(100vw - 2rem));padding-top:0}
@@ -4891,28 +4896,22 @@ function duracionLegible(ms) {
    ritmo, palabras clave); crecer por tipo de negocio no toca esta UI. */
 let catalogoPlantillas = [];
 function tarjetaPlantilla(plantilla, motivo, varianteId) {
-  const pasos = (plantilla.pasos || []).map((paso) =>
-    '<span class="chip">' + escapar(paso) + "</span>").join("");
-  const huecos = (plantilla.fuentes || []).map((fuente) =>
-    "<li>" + escapar(fuente.hueco) + "</li>").join("");
-  const ejemplo = plantilla.ejemplo_guiado
-    ? '<details class="ejemplo-guiado"><summary>Ver un ejemplo guiado, ' +
-      'sin tus datos</summary><p><strong>Entra (ficticio):</strong> ' +
-      escapar(plantilla.ejemplo_guiado.entrada) + '</p><p><strong>Sale:</strong> ' +
-      escapar(plantilla.ejemplo_guiado.salida) + '</p><p class="suave">Es solo ' +
-      'para ver el funcionamiento: no se carga nada ni se crea ningún ' +
-      'proyecto hasta que pulses «Usar esta plantilla».</p></details>' : "";
-  const detalle = (plantilla.que_no_hace
-      ? '<p class="que-no-hace"><strong>Qué no hace:</strong> ' +
-        escapar(plantilla.que_no_hace) + "</p>" : "") +
-    (huecos ? "<p><strong>Huecos para tus archivos:</strong></p><ul>" + huecos + "</ul>" : "") +
-    (pasos ? '<p><strong>Flujo ya montado:</strong> ' + pasos + "</p>" : "");
   const variante = (plantilla.variantes || []).find((v) => v.id === varianteId) ||
     (plantilla.variantes || []).find((v) => v.id === plantilla.variante_preseleccionada);
+  const frase = plantilla.para_quien || plantilla.tarea_llano || "";
+  const selector = (plantilla.variantes || []).length > 1
+    ? '<label class="suave" for="variante-' + escapar(plantilla.id) + '">Cómo lo quieres</label>' +
+      '<select class="variante-selector" id="variante-' + escapar(plantilla.id) +
+      '" data-variante-selector="' + escapar(plantilla.id) + '">' +
+      plantilla.variantes.map((v) => '<option value="' + escapar(v.id) + '"' +
+        (variante && v.id === variante.id ? " selected" : "") + '>' +
+        escapar(v.nombre) + "</option>").join("") + "</select>" +
+      '<p class="variante-explicacion" data-variante-explicacion="' +
+      escapar(plantilla.id) + '">' + escapar(variante ? variante.explicacion : "") + "</p>"
+    : "";
   return '<div class="plantilla">' +
     '<div class="plantilla-cabecera"><div>' +
-    '<p class="sector-plantilla">' + escapar(plantilla.sector || "General") +
-    " · " + escapar(plantilla.ritmo || "") + "</p>" +
+    '<p class="sector-plantilla">' + escapar(plantilla.sector || "General") + "</p>" +
     "<h4>" + escapar(plantilla.nombre) + "</h4></div>" +
     '<button type="button" class="boton secundario plantilla-info" ' +
     'data-plantilla-info="' + escapar(plantilla.id) + '" ' +
@@ -4921,20 +4920,13 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
     '" title="Ver detalle y variantes">ⓘ</button></div>' +
     (plantilla.declaracion_base
       ? '<p class="suave">' + escapar(plantilla.declaracion_base) + "</p>" : "") +
-    (variante ? '<p><strong>Variante:</strong> ' + escapar(variante.nombre) +
-      ' — ' + escapar(variante.explicacion) + "</p>" : "") +
-    (motivo ? '<p class="motivo"><strong>Te la recomendamos porque</strong> ' +
-      escapar(motivo) + "</p>" : "") +
-    (plantilla.tarea_llano ? '<p class="tarea-llano">«' +
-      escapar(plantilla.tarea_llano) + '»</p>' : "") +
-    (plantilla.para_quien ? "<p>" + escapar(plantilla.para_quien) + "</p>" : "") +
-    ejemplo +
-    (plantilla.obtienes ? "<p><strong>Obtienes:</strong> " +
+    (frase ? '<p class="frase-plantilla">' + escapar(frase) + "</p>" : "") +
+    (motivo ? '<p class="motivo">Encaja con tu búsqueda: ' + escapar(motivo) + "</p>" : "") +
+    (plantilla.obtienes ? '<p class="dato-plantilla"><strong>Obtienes:</strong> ' +
       escapar(plantilla.obtienes) + "</p>" : "") +
-    (plantilla.necesitas ? "<p><strong>Necesitas:</strong> " +
+    (plantilla.necesitas ? '<p class="dato-plantilla"><strong>Necesitas:</strong> ' +
       escapar(plantilla.necesitas) + "</p>" : "") +
-    (detalle ? "<details><summary>Ver detalle: qué no hace, huecos y pasos</summary>" +
-      detalle + "</details>" : "") +
+    selector +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
     'data-plantilla="' + escapar(plantilla.id) + '" data-variante="' +
     escapar(variante ? variante.id : "") +
@@ -4944,12 +4936,8 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
 function puntuarPlantilla(plantilla, texto, sector, ritmo) {
   let puntos = 0;
   const motivos = [];
-  if (sector && plantilla.sector === sector) {
-    puntos += 4; motivos.push("es de tu tipo de negocio (" + sector + ")");
-  }
-  if (ritmo && plantilla.ritmo === ritmo) {
-    puntos += 2; motivos.push("está pensada para hacerlo " + ritmo);
-  }
+  if (sector && plantilla.sector === sector) puntos += 4;
+  if (ritmo && plantilla.ritmo === ritmo) puntos += 2;
   const bolsa = sinAcentos([plantilla.nombre, plantilla.sector,
     plantilla.base_nombre || "", ...(plantilla.tipos_negocio || []),
     ...(plantilla.palabras_clave || []),
@@ -4962,7 +4950,7 @@ function puntuarPlantilla(plantilla, texto, sector, ritmo) {
       .map((x) => sinAcentos(x));
     if (frase && palabrasVariante.some((x) => x && (frase.includes(x) || x.includes(frase)))) {
       varianteId = variante.id; puntos += 12;
-      motivos.push("encaja con la variante «" + variante.nombre + "»");
+      motivos.push("la variante «" + variante.nombre + "»");
       break;
     }
   }
@@ -4970,7 +4958,7 @@ function puntuarPlantilla(plantilla, texto, sector, ritmo) {
   const aciertos = palabras.filter((w) => bolsa.includes(w));
   if (aciertos.length) {
     puntos += aciertos.length * 3;
-    motivos.push("encaja con lo que buscas: " + aciertos.join(", "));
+    motivos.push(aciertos.join(", "));
   }
   return { puntos, motivo: motivos.join(" y "), varianteId };
 }
@@ -5008,6 +4996,17 @@ function conectarTarjetasPlantilla() {
   document.querySelectorAll("#dialogo-plantillas [data-plantilla-info]").forEach((boton) =>
     boton.addEventListener("click", () =>
       pintarDetallePlantilla(boton.dataset.plantillaInfo, boton.dataset.variante)));
+  document.querySelectorAll("#dialogo-plantillas [data-variante-selector]").forEach((sel) =>
+    sel.addEventListener("change", () => {
+      const plantilla = catalogoPlantillas.find((x) => x.id === sel.dataset.varianteSelector);
+      const variante = plantilla && (plantilla.variantes || []).find((v) => v.id === sel.value);
+      const tarjeta = sel.closest(".plantilla");
+      const explicacion = tarjeta.querySelector("[data-variante-explicacion]");
+      if (explicacion) explicacion.textContent = variante ? variante.explicacion : "";
+      tarjeta.querySelectorAll("[data-plantilla], [data-plantilla-info]").forEach((b) => {
+        b.dataset.variante = sel.value;
+      });
+    }));
 }
 function pintarDetallePlantilla(plantillaId, varianteId) {
   const plantilla = catalogoPlantillas.find((p) => p.id === plantillaId);
