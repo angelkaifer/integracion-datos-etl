@@ -116,11 +116,11 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # opcional; cargar no redirige.
         '() => mostrarEtapa("trabajo"));',
         'mostrarEtapa("salida");',
-        # «Repetir con archivo nuevo» del cierre al exportar (0.10.48)
-        # e «Instalar R con ayuda» de la pieza en espera: botones
-        # explícitos, exportar y esperar no redirigen.
+        # «Repetir con archivo nuevo» del cierre al exportar (0.10.48):
+        # botón explícito, exportar no redirige. «Instalación
+        # automática de R» ya no se limita a llevar a Ajustes
+        # (0.10.90): arranca la instalación desde el propio aviso.
         '$("exito-repetir").addEventListener("click", () => mostrarEtapa("llegada"));',
-        'e.stopPropagation(); mostrarEtapa("herramientas");',
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.
         '"Ir a Informes", () => mostrarEtapa("informes"));',
@@ -137,6 +137,12 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
+        # «Instalación automática de R» (0.10.90): solo tras pulsar
+        # instalar en un aviso se va a Ajustes a ver el progreso, a
+        # seguir una instalación en curso o a leer el camino Docker.
+        'mostrarEtapa("herramientas");',
+        'mostrarEtapa("herramientas");',
+        'if (estado.etapa !== "herramientas") mostrarEtapa("herramientas");',
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',

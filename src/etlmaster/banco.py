@@ -1496,7 +1496,9 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
     if comparar_r is None:
         raise ErrorPiezaBanco(
             "Sin contraste: falta R (R no encontrado en este equipo); "
-            "las medias ya están y el resto funciona perfecto sin R.",
+            "las medias ya están y el resto funciona perfecto sin R. "
+            "Pulsa «Instalación automática de R» en este aviso para "
+            "instalarlo con tu permiso.",
             datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
@@ -2016,7 +2018,9 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
     if contingencia_r is None:
         raise ErrorPiezaBanco(
             "Sin contraste: falta R (R no encontrado en este equipo); "
-            "los conteos ya están y el resto funciona perfecto sin R.",
+            "los conteos ya están y el resto funciona perfecto sin R. "
+            "Pulsa «Instalación automática de R» en este aviso para "
+            "instalarlo con tu permiso.",
             datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
@@ -2339,7 +2343,9 @@ def _ejecutar_correlacion(pieza: PiezaBanco, entradas: list[dict], contexto: dic
         raise _espera_r(
             parcial(avisos, cifra, sin_contraste_r=True),
             "Sin contraste: falta R (R no encontrado en este equipo); "
-            "el coeficiente ya está y el resto funciona perfecto sin R.",
+            "el coeficiente ya está y el resto funciona perfecto sin R. "
+            "Pulsa «Instalación automática de R» en este aviso para "
+            "instalarlo con tu permiso.",
         )
     try:
         contraste_r.update(correlacion_r(tabla, columna_x.nombre, columna_y.nombre, metodo))
@@ -2645,7 +2651,8 @@ def _ejecutar_regresion(pieza: PiezaBanco, entradas: list[dict], contexto: dict)
             resultado,
             "Sin contraste: falta R (R no encontrado en este equipo); "
             "el ajuste y los residuos ya están y el resto funciona "
-            "perfecto sin R.",
+            "perfecto sin R. Pulsa «Instalación automática de R» en "
+            "este aviso para instalarlo con tu permiso.",
         )
     try:
         contraste_r.update(regresion_r(tabla, respuesta.nombre, [c.nombre for c in predictoras]))
@@ -3006,7 +3013,8 @@ def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: 
             parcial(avisos, cifra, sin_contraste_r=True),
             "Sin intervalo: falta R (R no encontrado en este equipo); "
             "la serie y la previsión puntual ya están y el resto "
-            "funciona perfecto sin R.",
+            "funciona perfecto sin R. Pulsa «Instalación automática "
+            "de R» en este aviso para instalarlo con tu permiso.",
         )
     try:
         contraste_r.update(serie_r(valores, periodo_efectivo, pasos))
@@ -3607,17 +3615,22 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
         parcial["avisos"] = [
             (
                 "Paso avanzado · Mi código R: sin R no se puede ejecutar. "
-                "Puedes instalar R desde Ajustes y ayuda; el resto "
-                "funciona perfecto sin R."
+                "R no viene incluido: pulsa «Instalación automática "
+                "de R» en este aviso para instalarlo con tu permiso; "
+                "el resto funciona perfecto sin R."
                 if propio
                 else "Esta pieza lleva código R tocado por ti y sin R no se puede "
-                "ejecutar. Puedes volver al código generado o instalar R "
-                "desde Ajustes y ayuda; el resto funciona perfecto sin R."
+                "ejecutar. Puedes volver al código generado o pulsar "
+                "«Instalación automática de R» en este aviso para "
+                "instalarlo con tu permiso; el resto funciona perfecto "
+                "sin R."
             )
         ]
         raise ErrorPiezaBanco(
             f"En espera: falta R para ejecutar {etiqueta} de esta "
-            "pieza; el resto funciona perfecto sin R.",
+            "pieza; el resto funciona perfecto sin R. Pulsa "
+            "«Instalación automática de R» en este aviso para "
+            "instalarlo con tu permiso.",
             datos=parcial,
         )
     try:

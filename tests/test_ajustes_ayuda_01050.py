@@ -38,9 +38,12 @@ def test_pantalla_unica_ajustes_y_ayuda_sin_duplicar():
     # Desde 0.10.55 ya se puede usar: vive en «6 · Programar».
     assert "ya está en «6 · Programar»" in INTERFAZ
     assert "Todavía no se puede usar" not in INTERFAZ
-    # Los mensajes del servidor ya no apuntan a la pantalla antigua.
+    # Los mensajes del servidor ya no apuntan a la pantalla antigua
+    # ni mandan a buscar el botón a Ajustes: cada aviso de falta de
+    # R lleva «Instalación automática de R» en el propio aviso.
     assert "Herramientas" not in R_EXTERNO
-    assert "desde Ajustes y ayuda" in R_EXTERNO
+    assert "desde Ajustes y ayuda" not in R_EXTERNO
+    assert "en este aviso" in R_EXTERNO
 
 
 def test_apariencia_tema_y_letra_persistentes_y_sincronizados():
@@ -89,7 +92,7 @@ def test_r_en_espera_ambar_o_listo_con_version_y_origen_reales():
     # firma intactas (0.10.41) y progreso/errores en llano.
     assert "huella fijada y su firma" in INTERFAZ
     assert "sin pedirte la contraseña" in INTERFAZ
-    assert "if (!confirm(consentimiento)) return;" in INTERFAZ
+    assert "if (!confirm(consentimiento)) {" in INTERFAZ
     assert "{ consentimiento: true }" in INTERFAZ
     assert "pintarProgresoR" in INTERFAZ and "seguirInstalacionR" in INTERFAZ
     # Listo: versión y origen que devuelve el servidor, sin inventar.
@@ -165,8 +168,8 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.10.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.89"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

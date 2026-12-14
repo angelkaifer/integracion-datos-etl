@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.90] - 2026-12-14
+
+### Cambiado
+
+- **Todos los avisos de que falta R llevan instalación en un clic**:
+  R es una dependencia externa guiada, no viene incluido en
+  ETLMaster. Mientras falte, el aviso es permanente en el banco y
+  en Ajustes, claro y orientativo (qué falta, qué sigue
+  funcionando, qué espera en ámbar y qué hacer), y cada aviso de
+  falta de R —pieza, «Mi código R», editor, enviar a dashboard,
+  Informes, ayuda, mensajes del servidor y Ajustes— lleva en el
+  propio aviso «Instalación automática de R», que arranca la
+  instalación con permiso expreso sin limitarse a llevar a
+  Ajustes. «Seguir sin esta pieza» recoge la explicación pero
+  deja la acción. En Docker y desde el móvil el botón explica el
+  camino bueno (iniciar.bat / propio equipo). Al instalar,
+  banco e Informes se repintan y los avisos desaparecen.
+
 ## [0.10.89] - 2026-12-14
 
 ### Corregido

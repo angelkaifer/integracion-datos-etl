@@ -660,10 +660,11 @@ def en_contenedor() -> bool:
     """True si la app corre dentro de un contenedor (Docker o similar).
 
     Dentro de un contenedor la app no puede instalar nada en el sistema
-    del usuario que abre el navegador: prometer «Instalar R con ayuda
-    guiada» ahí era el bucle de pulsar, conceder el permiso y que no
-    pasara nada (el proceso es Linux y solo devolvía pasos de apt que
-    el usuario sin privilegios del contenedor ni siquiera puede seguir).
+    del usuario que abre el navegador: el aviso permanente de que
+    falta R lleva «Instalación automática de R», pero al pulsarlo en
+    Docker se explica el camino bueno (iniciar.bat) en vez de
+    prometer lo imposible o devolver pasos de apt que el usuario sin
+    privilegios del contenedor ni siquiera puede seguir.
     La imagen Docker lo declara con ``ETLMASTER_EN_CONTENEDOR=1``; sin
     esa variable se miran las marcas habituales del entorno.
     """
@@ -683,15 +684,16 @@ def en_contenedor() -> bool:
 
 # Mensaje único para el camino Docker: en llano, con el camino correcto.
 MENSAJE_R_EN_DOCKER = (
-    "ETLMaster está corriendo dentro de Docker, así que desde aquí no "
-    "puede instalar R en tu Windows: el botón de instalación guiada no "
-    "funcionaría y por eso no se ofrece. Además, un R instalado en tu "
-    "Windows no lo vería el contenedor. El dashboard funciona perfecto "
-    "sin R. Si quieres que las piezas del banco calculen con R, arranca "
-    "ETLMaster con iniciar.bat en tu Windows y pulsa «Instalar R con "
-    "ayuda guiada» en Ajustes y ayuda desde esa copia: ahí sí se descarga "
-    "de CRAN y se instala en la carpeta de datos de la app, sin "
-    "permisos de administrador."
+    "En espera: falta R en esta copia de Docker. R es una dependencia "
+    "externa guiada, no viene incluido en ETLMaster, y desde el "
+    "contenedor no se puede instalar en tu Windows; además, un R "
+    "instalado en tu Windows no lo vería el contenedor. El dashboard "
+    "funciona perfecto sin R y el resto también; solo esperan en ámbar "
+    "las piezas que contrastan o ejecutan código R. Si quieres que "
+    "calculen con R, arranca ETLMaster con iniciar.bat en tu Windows "
+    "y pulsa ahí «Instalación automática de R» en el aviso: ahí sí se "
+    "descarga de CRAN y se instala en la carpeta de datos de la app, "
+    "sin permisos de administrador."
 )
 
 # Significado llano de los códigos de salida del instalador de R
@@ -1259,10 +1261,13 @@ class MotorRscript:
         candidatos = self.candidatos_rscript()
         if not candidatos:
             mensaje = (
-                "R no encontrado en este equipo. El dashboard funciona "
-                "perfecto sin R; solo las piezas del banco que contrastan "
-                "o llevan código R tocado lo necesitan, y quedan en espera "
-                "en ámbar con sus descriptivos."
+                "R no encontrado en este equipo. R es una dependencia "
+                "externa guiada, no viene incluido en ETLMaster. El "
+                "dashboard funciona perfecto sin R; solo las piezas del "
+                "banco que contrastan o llevan código R tocado lo "
+                "necesitan, y quedan en espera en ámbar con sus "
+                "descriptivos. Pulsa «Instalación automática de R» en "
+                "este aviso para instalarlo con tu permiso."
             )
             pasos: list[str] = []
             if self.rscript_path:
@@ -1270,10 +1275,12 @@ class MotorRscript:
                     "La ruta de R configurada en ETLMASTER_RSCRIPT no "
                     f"existe o no se puede ejecutar: «{self.rscript_path}». "
                     "Corrígela en el .env o quita la variable para que la "
-                    "app busque R sola. El dashboard funciona perfecto sin R."
+                    "app busque R sola. El dashboard funciona perfecto sin R. "
+                    "Si prefieres la instalación guiada, pulsa "
+                    "«Instalación automática de R» en este aviso."
                 )
             if self.en_contenedor:
-                # En Docker no se ofrece un botón que promete lo
+                # En Docker el botón del aviso no promete lo
                 # imposible: se dice en llano y se da el camino bueno.
                 mensaje = MENSAJE_R_EN_DOCKER
                 if self.rscript_path:
@@ -1378,8 +1385,9 @@ class MotorRscript:
             )
         mensaje = (
             (ultimo_error + " " if ultimo_error else "")
-            + "Revisa su instalación o instálalo de nuevo desde "
-            "Ajustes y ayuda. El dashboard funciona perfecto sin R."
+            + "Revisa su instalación o pulsa «Instalación automática "
+            "de R» en este aviso para instalarlo de nuevo con tu "
+            "permiso. El dashboard funciona perfecto sin R."
         )
         if self.en_contenedor:
             mensaje = MENSAJE_R_EN_DOCKER
@@ -1458,7 +1466,8 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que este elemento no "
                 "se puede calcular. El resto del dashboard sigue igual. "
-                "Puedes instalar R desde Ajustes y ayuda, con tu permiso."
+                "Pulsa «Instalación automática de R» en este aviso para "
+                "instalarlo con tu permiso."
             )
         avisos: list[str] = []
         if vacios:
@@ -1594,8 +1603,9 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que esta pieza no se "
                 "puede contrastar. El resto del banco y el dashboard "
-                "funcionan perfectos sin R. Puedes instalar R desde "
-                "Ajustes y ayuda, con tu permiso."
+                "funcionan perfectos sin R. Pulsa «Instalación "
+                "automática de R» en este aviso para instalarlo con "
+                "tu permiso."
             )
         with tempfile.TemporaryDirectory(prefix="etlmaster-r-comparar-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
@@ -1708,8 +1718,9 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que esta pieza no se "
                 "puede contrastar. El resto del banco y el dashboard "
-                "funcionan perfectos sin R. Puedes instalar R desde "
-                "Ajustes y ayuda, con tu permiso."
+                "funcionan perfectos sin R. Pulsa «Instalación "
+                "automática de R» en este aviso para instalarlo con "
+                "tu permiso."
             )
         with tempfile.TemporaryDirectory(prefix="etlmaster-r-contingencia-") as carpeta:
             entrada = Path(carpeta) / "datos.csv"
@@ -1780,8 +1791,9 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que esta pieza no se "
                 "puede contrastar. El resto del banco y el dashboard "
-                "funcionan perfectos sin R. Puedes instalar R desde "
-                "Ajustes y ayuda, con tu permiso."
+                "funcionan perfectos sin R. Pulsa «Instalación "
+                "automática de R» en este aviso para instalarlo con "
+                "tu permiso."
             )
         with tempfile.TemporaryDirectory(prefix=prefijo) as carpeta:
             entrada = Path(carpeta) / "datos.csv"
@@ -1975,9 +1987,10 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que el código tocado "
                 "de esta pieza no se puede ejecutar. El resto del banco y "
-                "el dashboard funcionan perfectos sin R. Puedes instalar "
-                "R desde Ajustes y ayuda, con tu permiso, o volver al "
-                "código generado."
+                "el dashboard funcionan perfectos sin R. Pulsa "
+                "«Instalación automática de R» en este aviso para "
+                "instalarlo con tu permiso, o vuelve al código "
+                "generado."
             )
         nombres = [columna.nombre for columna in tabla.columnas]
         with tempfile.TemporaryDirectory(prefix="etlmaster-r-codigo-") as carpeta:
@@ -2133,8 +2146,9 @@ class MotorRscript:
         """
         if not consentimiento:
             raise ValueError(
-                "Instalar R necesita tu permiso expreso: pulsa el botón "
-                "de instalación en Ajustes y ayuda cuando quieras hacerlo."
+                "Instalar R necesita tu permiso expreso: pulsa "
+                "«Instalación automática de R» en el aviso cuando "
+                "quieras hacerlo."
             )
         if self.progreso_instalacion_r()["en_curso"]:
             return self.progreso_instalacion_r()
@@ -2205,8 +2219,9 @@ class MotorRscript:
         """
         if not consentimiento:
             raise ValueError(
-                "Instalar R necesita tu permiso expreso: pulsa el botón "
-                "de instalación en Ajustes y ayuda cuando quieras hacerlo."
+                "Instalar R necesita tu permiso expreso: pulsa "
+                "«Instalación automática de R» en el aviso cuando "
+                "quieras hacerlo."
             )
         if not self._bloqueo_instalacion.acquire(blocking=False):
             raise ValueError(
@@ -2282,7 +2297,7 @@ class MotorRscript:
                 "La firma del instalador de R no se ha podido verificar "
                 f"como la del instalador oficial de R ({detalle_firma}), así "
                 "que no se ha ejecutado y se ha borrado la descarga. "
-                "Vuelve a intentarlo desde Ajustes y ayuda; si se repite, "
+                "Pulsa «Reintentar: instalación automática de R»; si se repite, "
                 "descárgalo tú desde el enlace oficial e instálalo a mano."
             )
         self._fijar_progreso(
@@ -2322,14 +2337,15 @@ class MotorRscript:
             raise ValueError(
                 "El instalador de R ha tardado demasiado y se ha "
                 f"detenido. Su registro está en «{registro}». Vuelve a "
-                "intentarlo desde Ajustes y ayuda (se limpian los parciales) "
+                "intentarlo con «Reintentar: instalación automática de R» "
+                "(se limpian los parciales) "
                 "o instálalo tú desde el enlace oficial."
             ) from error
         except OSError as error:
             raise ValueError(
                 "No se ha podido arrancar el instalador de R "
                 f"({error}). Puede que un antivirus lo esté bloqueando. "
-                "Vuelve a intentarlo desde Ajustes y ayuda o instálalo tú "
+                "Pulsa «Reintentar: instalación automática de R» o instálalo tú "
                 "desde el enlace oficial; la app lo detectará sola."
             ) from error
         self._fijar_progreso(
@@ -2345,7 +2361,7 @@ class MotorRscript:
                 f"El instalador de R ha terminado con código "
                 f"{proceso.returncode}: {significado}. "
                 + self._cola_registro_instalador(registro)
-                + "Vuelve a intentarlo desde Ajustes y ayuda (se limpian "
+                + "Pulsa «Reintentar: instalación automática de R» (se limpian "
                 "los parciales y no se vuelve a descargar) o instálalo "
                 "tú desde el enlace oficial; la app lo detectará sola."
             )
@@ -2355,7 +2371,7 @@ class MotorRscript:
                 f"aparece donde la app lo busca («{self._rscript_portable()}» "
                 f"ni «{self._rscript_portable_x64()}»). "
                 + self._cola_registro_instalador(registro)
-                + "Vuelve a intentarlo desde Ajustes y ayuda o instálalo tú "
+                + "Pulsa «Reintentar: instalación automática de R» o instálalo tú "
                 "desde el enlace oficial; la app lo detectará sola."
             )
         resultado = {**estado, "pasos": []}
@@ -2385,7 +2401,7 @@ class MotorRscript:
                     "Queda una instalación de R a medias en "
                     f"«{destino}» y no se ha podido limpiar ({error}). "
                     "Cierra cualquier programa de R que esté abierto y "
-                    "vuelve a intentarlo desde Ajustes y ayuda."
+                    "pulsa «Reintentar: instalación automática de R»."
                 ) from error
 
     @staticmethod
@@ -2490,7 +2506,7 @@ class MotorRscript:
             raise ValueError(
                 "No se ha podido descargar R desde CRAN por un problema "
                 f"de red ({type(error).__name__}). Comprueba tu conexión "
-                "y vuelve a intentarlo desde Ajustes y ayuda, o descárgalo "
+                "y pulsa «Reintentar: instalación automática de R», o descárgalo "
                 "tú desde el enlace oficial; la app lo detectará sola."
             ) from error
         except OSError as error:
@@ -2650,7 +2666,9 @@ class MotorRscript:
         estado = self.estado()
         if not estado["disponible"]:
             raise ValueError(
-                "R no encontrado en este equipo: primero hay que instalar R desde Ajustes y ayuda."
+                "R no encontrado en este equipo: primero pulsa "
+                "«Instalación automática de R» en este aviso para "
+                "instalarlo con tu permiso."
             )
         faltantes = estado["paquetes_faltantes"]
         if not faltantes:
@@ -2672,16 +2690,18 @@ class MotorRscript:
             if proceso.returncode != 0:
                 raise ValueError(
                     f"No se ha podido instalar el paquete «{paquete}» de R. "
-                    "Comprueba tu conexión y vuelve a intentarlo desde "
-                    "Ajustes y ayuda."
+                    "Comprueba tu conexión y pulsa «Instalación "
+                    "automática de R» en este aviso para intentarlo "
+                    "de nuevo."
                 )
         estado_final = self.estado()
         if estado_final["paquetes_faltantes"]:
             lista = ", ".join(f"«{paquete}»" for paquete in estado_final["paquetes_faltantes"])
             raise ValueError(
                 f"El paquete {lista} de R no ha quedado en su versión "
-                "fijada tras instalarlo. Comprueba tu conexión y vuelve "
-                "a intentarlo desde Ajustes y ayuda."
+                "fijada tras instalarlo. Comprueba tu conexión y pulsa "
+                "«Instalación automática de R» en este aviso para "
+                "intentarlo de nuevo."
             )
         return estado_final
 

@@ -9479,7 +9479,11 @@ class Servicio:
                     origen.append(
                         "Aviso: sin R no hay contraste; se congelan "
                         "los descriptivos y los supuestos comprobados, "
-                        "sin intervalo ni valores p."
+                        "sin intervalo ni valores p. R es una "
+                        "dependencia externa guiada, no incluida: en "
+                        "la aplicación, cada aviso de que falta R "
+                        "lleva «Instalación automática de R» en un "
+                        "clic."
                     )
                 origen.extend(calculo["supuestos"])
                 contenido = escribir_pdf(
@@ -9797,7 +9801,9 @@ class Servicio:
     # el resultado descriptivo sigue enviable sin contraste ni p.
     _FRASE_ESPERA_R = (
         "En espera: falta R (R no encontrado en este equipo); los "
-        "descriptivos ya están y el resto funciona perfecto sin R."
+        "descriptivos ya están y el resto funciona perfecto sin R; "
+        "pulsa «Instalación automática de R» en este aviso para "
+        "instalarlo con tu permiso."
     )
 
     @classmethod
@@ -11239,7 +11245,8 @@ class Servicio:
         if not consentimiento:
             raise ValueError(
                 "Instalar paquetes de R descarga y ejecuta código de CRAN "
-                "en este equipo: confírmalo desde Ajustes y ayuda para seguir."
+                "en este equipo: confírmalo con «Instalación automática "
+                "de R» en el aviso para seguir."
             )
         return self.motor_r.instalar_paquetes()
 

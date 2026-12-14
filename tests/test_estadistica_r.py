@@ -168,7 +168,7 @@ def test_motor_sin_r_estado_y_fallo_limitado(tmp_path):
     # Con un valor que no encaja bloquea por tipado, haya R o no.
     with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
         motor.analizar(_tabla_ventas(), "canal", "importe")
-    with pytest.raises(ValueError, match="primero hay que instalar R"):
+    with pytest.raises(ValueError, match="primero pulsa «Instalación automática de R» en este aviso"):
         motor.instalar_paquetes()
 
 

@@ -374,6 +374,7 @@ def test_interfaz_cuenta_progreso_y_reintento(tmp_path):
     assert 'id="progreso-r"' in html
     assert 'id="barra-r"' in html
     assert "/api/r/instalacion" in html
-    # 0.10.50: el reintento conserva «Instalar R con ayuda».
-    assert "Reintentar: instalar R con ayuda" in html
+    # 0.10.90: el reintento dice la acción tal cual, en el aviso.
+    assert "Reintentar: instalación automática de R" in html
+    assert "instalar R con ayuda" not in html
     assert "desde el contenedor no se puede instalar R en tu Windows" in html
