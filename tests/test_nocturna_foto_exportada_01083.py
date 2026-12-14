@@ -1,4 +1,4 @@
-"""Nocturna ciclo 10: la foto exportada no queda huérfana (0.10.88).
+"""Nocturna ciclo 10: la foto exportada no queda huérfana (0.10.89).
 
 Diagonal ecommerce/academia/energía/alojamiento/autónomo y
 exportar/importar: con datos, la foto viajaba pero su detalle
@@ -104,8 +104,8 @@ def test_dialogo_declara_que_programaciones_no_viajan():
 
 def test_version_01083():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.88"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.89"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

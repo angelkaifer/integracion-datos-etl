@@ -51,9 +51,17 @@ ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
 VERSION_R_GUIADA = "4.6.2"
 # Huella MD5 publicada por CRAN junto al instalador fijado
 # (md5sum.R-4.6.2.txt). MD5 solo detecta corrupción/manipulación frente
-# a esta huella fijada en código; en Windows además se exige firma
-# Authenticode válida de la R Foundation antes de ejecutar nada.
+# a esta huella fijada en código; en Windows además se comprueba la
+# firma Authenticode antes de ejecutar nada. Ojo, causa raíz del fallo
+# en el Windows de Angel (2026-12-14): el instalador oficial de R para
+# Windows NO lo firma la R Foundation, lo firma Martyn Plummer (del
+# equipo de R) con su certificado personal de Sectigo, verificado
+# extrayendo el certificado del instalador 4.6.2 descargado de CRAN
+# (CN=Martyn Plummer, O=Martyn Plummer, emisor Sectigo Public Code
+# Signing CA R36). Exigir «R Foundation» rechazaba siempre el
+# instalador bueno. Se aceptan ambos firmantes exactos.
 MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
+FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
 # Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
 # mediana por grupo y los atípicos salen de R base (median, quantile).
 PAQUETES_R: dict[str, str] = {}
@@ -2272,7 +2280,7 @@ class MotorRscript:
             instalador.unlink(missing_ok=True)
             raise ValueError(
                 "La firma del instalador de R no se ha podido verificar "
-                f"como válida de la R Foundation ({detalle_firma}), así "
+                f"como la del instalador oficial de R ({detalle_firma}), así "
                 "que no se ha ejecutado y se ha borrado la descarga. "
                 "Vuelve a intentarlo desde Ajustes y ayuda; si se repite, "
                 "descárgalo tú desde el enlace oficial e instálalo a mano."
@@ -2525,55 +2533,104 @@ class MotorRscript:
         cola = " | ".join(lineas[-3:])[:400]
         return f"El registro del instalador («{registro}») termina: «{cola}». "
 
-    def _verificar_firma(self, instalador: Path) -> tuple[bool, str]:
-        """Firma Authenticode válida y de la R Foundation, con detalle.
+    @staticmethod
+    def _decision_firma(
+        estado_firma: str, firmante: str, huella_coincide: bool
+    ) -> tuple[bool, str]:
+        """Decide si la firma basta para ejecutar el instalador.
 
-        Returns:
-            ``(True, detalle)`` solo si el estado es Valid y el firmante
-            es la R Foundation; si no, ``(False, motivo llano)`` con el
-            estado y el firmante que devolvió Windows, para que el fallo
-            no sea un silencio.
+        Camino normal: estado Valid y firmante aceptado (Martyn
+        Plummer, que firma el instalador oficial, o R Foundation).
+        Camino de rescate, el fallo de Angel: Windows devuelve
+        UnknownError sin firmante cuando no puede completar la cadena
+        de certificados o la revocación en ese equipo, aunque el
+        archivo sea el oficial byte a byte. Como antes de llegar aquí
+        la huella MD5 ya coincidió con la fijada de CRAN, el archivo
+        es idéntico al oficial; si además el certificado embebido es
+        de un firmante aceptado, se acepta y se dice. Sin huella
+        coincidente o con otro firmante, nunca.
         """
-        if self.plataforma != "win32":
-            return False, "la firma solo se puede comprobar en Windows"
-        entorno = self._entorno_instalador()
-        entorno["ETLMASTER_INSTALADOR_R"] = str(instalador)
-        # La ruta viaja por variable de entorno, nunca interpolada en el
-        # comando, para que un nombre raro no inyecte PowerShell.
-        comando = (
-            "$firma = Get-AuthenticodeSignature -LiteralPath "
-            "$env:ETLMASTER_INSTALADOR_R; "
-            "Write-Output ($firma.Status.ToString() + '|' + "
-            "$firma.SignerCertificate.Subject); "
-            "if ($firma.Status -eq 'Valid' -and "
-            "$firma.SignerCertificate.Subject -match 'R Foundation') "
-            "{ exit 0 } else { exit 1 }"
+        firmante_aceptado = any(
+            aceptado in firmante for aceptado in FIRMANTES_R_ACEPTADOS
         )
-        try:
-            proceso = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-                env=entorno,
-                stdin=subprocess.DEVNULL,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return False, f"Windows no ha podido comprobar la firma ({error})"
-        salida = (proceso.stdout or "").strip().splitlines()
-        detalle = salida[-1] if salida else ""
-        estado_firma, _, firmante = detalle.partition("|")
-        if proceso.returncode == 0:
+        if estado_firma == "Valid" and firmante_aceptado:
             return True, f"firma válida de «{firmante}»"
+        if estado_firma == "UnknownError" and firmante_aceptado and huella_coincide:
+            return True, (
+                f"firma de «{firmante}»; Windows no pudo completar la "
+                "cadena de certificados (UnknownError), pero la huella "
+                "coincide con la oficial de CRAN"
+            )
         if estado_firma:
             return False, f"estado de la firma: {estado_firma}" + (
                 f", firmante: «{firmante}»" if firmante else ", sin firmante"
             )
         return False, "Windows no ha devuelto el estado de la firma"
 
+    def _verificar_firma(self, instalador: Path) -> tuple[bool, str]:
+        """Firma Authenticode del instalador oficial de R, con detalle.
+
+        Returns:
+            ``(True, detalle)`` si la firma es válida de un firmante
+            aceptado, o si Windows da UnknownError pero el certificado
+            embebido es aceptado y la huella fijada de CRAN coincide;
+            si no, ``(False, motivo llano)`` con estado, firmante y
+            mensaje de Windows, para que el fallo no sea un silencio.
+        """
+        if self.plataforma != "win32":
+            return False, "la firma solo se puede comprobar en Windows"
+        entorno = self._entorno_instalador()
+        entorno["ETLMASTER_INSTALADOR_R"] = str(instalador)
+        # La ruta viaja por variable de entorno, nunca interpolada en el
+        # comando, para que un nombre raro no inyecte PowerShell. Si
+        # Get-AuthenticodeSignature no devuelve firmante (UnknownError),
+        # el certificado embebido se lee aparte con CreateFromSignedFile,
+        # que no necesita completar la cadena.
+        comando = (
+            "$firma = Get-AuthenticodeSignature -LiteralPath "
+            "$env:ETLMASTER_INSTALADOR_R; "
+            "$firmante = ''; "
+            "if ($firma.SignerCertificate) "
+            "{ $firmante = $firma.SignerCertificate.Subject }; "
+            "if (-not $firmante) { try { $firmante = "
+            "[System.Security.Cryptography.X509Certificates."
+            "X509Certificate]::CreateFromSignedFile("
+            "$env:ETLMASTER_INSTALADOR_R).Subject } catch { } }; "
+            "Write-Output ($firma.Status.ToString() + '|' + $firmante + "
+            "'|' + $firma.StatusMessage)"
+        )
+        huella_coincide = self._huella_md5_archivo(instalador) == MD5_INSTALADOR_R_GUIADA
+        ultimo: tuple[bool, str] = (False, "Windows no ha devuelto el estado de la firma")
+        # UnknownError puede ser un tropiezo transitorio de red al
+        # bajar la cadena/revocación: un reintento antes de rendirse.
+        for _intento in range(2):
+            try:
+                proceso = subprocess.run(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                    env=entorno,
+                    stdin=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.TimeoutExpired) as error:
+                return False, f"Windows no ha podido comprobar la firma ({error})"
+            salida = (proceso.stdout or "").strip().splitlines()
+            detalle = salida[-1] if salida else ""
+            partes = detalle.split("|", 2)
+            estado_firma = partes[0] if partes else ""
+            firmante = partes[1] if len(partes) > 1 else ""
+            mensaje = partes[2].strip() if len(partes) > 2 else ""
+            ultimo = self._decision_firma(estado_firma, firmante, huella_coincide)
+            if ultimo[0] or estado_firma != "UnknownError":
+                return ultimo
+            if mensaje:
+                ultimo = (False, f"{ultimo[1]} ({mensaje})")
+        return ultimo
+
     def _firma_instalador_valida(self, instalador: Path) -> bool:
-        """Firma Authenticode válida y de la R Foundation (solo Windows)."""
+        """Firma Authenticode del instalador oficial de R (solo Windows)."""
         return self._verificar_firma(instalador)[0]
 
     def instalar_paquetes(self) -> dict:

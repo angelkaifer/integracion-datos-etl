@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.89] - 2026-12-14
+
+### Corregido
+
+- **Instalación automática de R en Windows**: la comprobación de firma
+  exigía firmante «R Foundation», pero el instalador oficial de R para
+  Windows lo firma Martyn Plummer con su certificado personal de
+  Sectigo, así que rechazaba siempre el instalador bueno (en el equipo
+  de Angel: «UnknownError, sin firmante»). Ahora se aceptan los
+  firmantes reales, el certificado embebido se lee aunque Windows no
+  complete la cadena de certificados y, si la huella coincide con la
+  oficial de CRAN, la instalación sigue con un clic.
+
 ## [0.10.88] - 2026-12-14
 
 ### Añadido

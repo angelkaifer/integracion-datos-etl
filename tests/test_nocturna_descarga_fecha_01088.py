@@ -1,4 +1,4 @@
-"""Nocturna ciclo 15: la descarga de salida lleva fecha (0.10.88).
+"""Nocturna ciclo 15: la descarga de salida lleva fecha (0.10.89).
 
 Diagonal autónomo/restaurante/fábrica/cooperativa/servicios técnicos
 y Salida: descargar el resultado de cada mes se llamaba siempre igual
@@ -68,8 +68,8 @@ def test_descarga_salida_con_fecha_de_ejecucion(servicio):
 
 def test_version_01088():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.88"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.89"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")
