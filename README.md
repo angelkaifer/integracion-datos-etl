@@ -1,47 +1,109 @@
 # ETLMaster
 
-Herramienta web local para traer datos tal cual vienen, trabajarlos en un
-lienzo visual, exportar el resultado y generar informes. Pensada para quien
-hoy pelea con hojas de cálculo a mano: sin programar, en español llano y con
-los datos en tu propio equipo.
+**Prepara los archivos de cada mes viendo cada paso, sin programar y
+sin que tus datos salgan de tu equipo — y el mes que viene repites
+sin rehacerlo.**
 
-La aplicación arranca vacía, sin proyectos ni datos precargados. Todo lo que
-ves lo has subido tú.
+ETLMaster es una herramienta web local para quien hoy pelea con hojas
+de cálculo a mano: trae tus datos tal cual vienen, los trabajas en un
+lienzo visual paso a paso, exportas el resultado limpio y construyes
+informes y gráficos para enseñar. Nada mágico: tú montas los pasos,
+ves los datos que pasan entre paso y paso y decides cuándo ejecutar.
 
-## El flujo, en 5 pestañas
+La aplicación arranca vacía, sin proyectos ni datos precargados.
+Todo lo que ves lo has subido tú. Tus datos no salen de este equipo:
+sin cuentas y sin registro.
 
-1. **Proyectos.** Tus proyectos locales; la app arranca sin ninguno.
-2. **Llegada de datos.** Traes tus datos tal cual vienen: archivos
-   (Excel, CSV, JSON, LibreOffice, texto, XML y muchos más; ver
-   «Formatos de archivo»), una tabla de una de las 10 bases de datos
-   (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM Db2,
-   Firebird, Access y SAP ASE), una API web, la dirección web de un
-   archivo o una hoja de Google Sheets. Aquí no se limpia nada: cada fila se guarda en bruto, con sus
-   espacios, sus fechas raras y sus errores. Solo se detectan los tipos de
-   cada columna y se avisa, a modo de resumen, de los valores que no encajan
-   (por ejemplo un importe que dice «NO ES UN NÚMERO»). Si subes dos veces el
-   mismo archivo, o uno con el mismo nombre, la app lo rechaza y te lo dice.
-   Cada fuente guarda su historial de cargas: puedes volver a cargar una
-   versión nueva sin perder la anterior.
-3. **Trabajo con los datos.** Un lienzo donde conectas nodos: la fuente, las
-   acciones (limpieza, uniones y operaciones) y la salida. Cada nodo separa
-   las filas buenas de las filas con errores, para que veas exactamente qué
-   falla y por qué, sin perder ninguna fila por el camino.
-4. **Salida de datos.** Cada nodo de salida es una tabla resultado con su
-   esquema (columnas y tipos). Puedes verla, buscar en ella y descargarla
-   en los formatos de «Formatos de archivo».
-5. **Informes.** Un dashboard con los totales del proyecto y los informes
-   que añadas: agrupar por uno o más campos de una salida, sin máximo, con
-   9 medidas (contar, sumar, media, mínimo, máximo, distintos, primero,
-   último y mediana), gráfico de barras junto a la tabla y total que cuadra
-   con los grupos. El informe se calcula al momento; al exportar una copia
-   a archivo o a base de datos se congela con fecha y destino, para que
-   quede constancia de lo que se entregó.
+![Plantillas por sector: buscar con tus palabras](docs/capturas/377-plantillas-transporte-claro.png)
+
+## Qué resuelve
+
+- **El Excel de cada mes** que llega con repetidos, fechas que
+  cambian de formato e importes con coma o punto: lo limpias paso a
+  paso una vez y el camino queda guardado para el mes siguiente.
+- **Juntar dos archivos** (banco y contabilidad, ventas e
+  inventario, stock del programa y recuento): se cruzan por lo que
+  tienen en común y ves qué no cuadra, fila a fila, antes de fiarte.
+- **Un gráfico para enseñar**: de tu archivo a un informe con sus
+  cifras, su tabla exacta, título y fecha, listo para enseñar o
+  guardar en PDF sin retocar nada.
+- **Lo mismo por cada sede, cliente o portal**: montas los pasos una
+  sola vez dentro de una caja «Repetir pasos por cada…» y se hacen
+  igual por cada valor; la salida se junta con su procedencia.
+- **El mes siguiente sin rehacerlo**: recargas el archivo nuevo y
+  las excepciones se ven en llano —columnas nuevas o que ya no
+  vienen, valores nuevos, valores que no encajan— sin romper lo
+  guardado. Cada cierre puede quedar como foto congelada y el
+  histórico mes a mes compara sin perder los meses anteriores.
+
+![Repetir pasos por cada sede, propuesto en el lienzo](docs/capturas/381-trabajo-repetir-sede-oscuro.png)
+
+## Para quién
+
+- **Administrativas y contables** que cierran el mes cruzando banco,
+  facturas y hojas de cada departamento.
+- **Autónomos y pymes** que preparan el trimestre, controlan cobros
+  e impagos o resumen ventas y stock sin un programa de gestión.
+- **Analistas** que consolidan exportaciones de varias sedes y
+  necesitan resultados defendibles, con cada paso inspeccionable.
+- **Sectores concretos**, con 24 plantillas por tipo de negocio que
+  se encuentran con las palabras de cada perfil —«camiones y
+  gasoil», «vecinos que no pagan», «nóminas y turnos»—: autónomo y
+  gestoría, comercio, agencia, hostelería, construcción, academia y
+  clínica, distribución, inmobiliaria, fábrica, seguros, energía,
+  cooperativa, municipal, RRHH, transporte, alojamiento, servicios
+  técnicos y administración de fincas, entre otras. Cada plantilla
+  monta el flujo con huecos para tus archivos (sin datos
+  precargados), guía de tres pasos, ejemplo guiado ficticio e
+  informe preparado.
+
+Guías paso a paso por tipo de usuario en
+[`docs/guias/`](docs/guias/): Carmen (administrativa contable),
+Javier (autónomo), Sofía (analista de macroempresa) y los sectores
+de las plantillas nuevas.
+
+## El flujo, en 6 etapas
+
+1. **Proyectos.** «¿Qué quieres resolver hoy?»: tres caminos por
+   tarea, las 24 plantillas por sector, proyecto en blanco, ejemplo
+   con datos ficticios o importar un proyecto exportado.
+2. **Llegada de datos.** Suelta tus archivos tal cual: Excel, CSV,
+   JSON, LibreOffice, texto, XML y muchos más (ver «Formatos de
+   archivo»), una tabla de base de datos, una API web, la dirección
+   web de un archivo o una hoja de Google Sheets. Aquí no se limpia
+   nada: cada fila se guarda en bruto, con sus espacios, sus fechas
+   raras y sus errores; la detección de tipos solo avisa. Cada
+   fuente guarda su historial de cargas.
+3. **Trabajo con los datos.** Un lienzo donde conectas pasos:
+   limpiar, unir, agrupar, calcular… Cada paso separa las filas
+   buenas de las que no encajan, con cuentas reconciliadas
+   (entraron · usadas · apartadas · salieron) para que ninguna fila
+   desaparezca en silencio.
+4. **Salida de datos + banco de construcción.** Tus resultados
+   limpios, exportables a archivo, foto congelada o base de datos.
+   Justo debajo construyes tu resultado pieza a pieza —resúmenes,
+   gráficos, comparaciones— y envías al dashboard solo lo que tú
+   decides. Las piezas que ejecutan R (Comparar grupos, Tabla de
+   contingencia, Correlación, Regresión lineal, Serie temporal y
+   Mi código R) se anuncian en llano; sin R, todo lo demás funciona
+   igual y esas piezas quedan en espera, sin inventar resultados.
+
+   ![El banco de construcción y qué piezas usan R](docs/capturas/380-salida-descubrimiento-r-claro.png)
+
+5. **Informes.** Tu dashboard: solo llega lo que envías desde el
+   banco o los informes que añades, cada tarjeta con su procedencia
+   y su fecha. Al exportar (PDF, archivo o base de datos) se congela
+   con título y fecha.
+6. **Programar.** Que un proyecto se ejecute solo a su hora, en hora
+   del sistema de tu equipo, con su historial de ejecuciones.
+
+![Histórico mes a mes en la tarjeta de salida](docs/capturas/384-salida-historico-meses-oscuro.png)
 
 ## Cómo probarlo
 
-Elige **una** de las dos vías. No arranques las dos a la vez: ambas usan el
-puerto **8103** y la segunda fallará porque el puerto ya estará ocupado.
+Elige **una** de las dos vías. No arranques las dos a la vez: ambas
+usan el puerto **8103** y la segunda fallará porque el puerto ya
+estará ocupado.
 
 ### Con Docker (recomendado si ya lo tienes)
 
@@ -49,22 +111,23 @@ puerto **8103** y la segunda fallará porque el puerto ya estará ocupado.
 docker compose up --build
 ```
 
-Y abre <http://127.0.0.1:8103/>. Los datos se guardan en el volumen de Docker
-`datos`, así que sobreviven a parar y volver a arrancar el contenedor. Para
-detenerlo, `Ctrl+C` y luego `docker compose down` (sin `-v`, que borraría el
-volumen con tus datos).
+Y abre <http://127.0.0.1:8103/>. Los datos se guardan en el volumen
+de Docker `datos`, así que sobreviven a parar y volver a arrancar el
+contenedor. Para detenerlo, `Ctrl+C` y luego `docker compose down`
+(sin `-v`, que borraría el volumen con tus datos).
 
 ### Sin Docker, en tu equipo
 
-- **Windows:** doble clic en `iniciar.bat`. Detecta tu Python, crea el
-  entorno virtual `.venv` si falta, instala el paquete, abre el navegador y
-  arranca el servidor. Necesitas Python 3.12 o posterior instalado desde
-  [python.org](https://www.python.org/downloads/); el propio script te
-  explica qué hacer si solo tienes el alias de la Microsoft Store.
+- **Windows:** doble clic en `iniciar.bat`. Detecta tu Python, crea
+  el entorno virtual `.venv` si falta, instala el paquete, abre el
+  navegador y arranca el servidor. Necesitas Python 3.12 o posterior
+  instalado desde [python.org](https://www.python.org/downloads/);
+  el propio script te explica qué hacer si solo tienes el alias de
+  la Microsoft Store.
 - **Linux o macOS:** `./iniciar.sh`, con el mismo comportamiento.
 
-En ambos casos la app queda en <http://127.0.0.1:8103/> y se detiene con
-`Ctrl+C` en su ventana.
+En ambos casos la app queda en <http://127.0.0.1:8103/> y se detiene
+con `Ctrl+C` en su ventana.
 
 ### A mano (si ya tienes el paquete instalado)
 
@@ -73,6 +136,29 @@ etlmaster
 # o, equivalente:
 python -m etlmaster.cli
 ```
+
+## Límites honestos
+
+- **Bases de datos: 7 de 10 probadas contra servidor real**
+  (PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle y
+  Firebird). IBM Db2 está comprobado con kit pero pendiente de
+  servidor real en el equipo de Angel; Microsoft Access solo en
+  Windows con el controlador del fabricante, pendiente de probar
+  allí; SAP ASE no tiene servidor gratuito disponible.
+- **R y Windows**: la instalación guiada de R y el arranque en
+  Windows están preparados y probados en Linux; la prueba en el PC
+  Windows de Angel (R real, Access, Docker) sigue pendiente y es
+  solo suya. Sin R, el dashboard y el resto del banco funcionan
+  perfectos.
+- **Formatos sectoriales** (BC3 de construcción, EIAC de seguros,
+  SEPA bancario) probados con archivos sintéticos; falta la primera
+  carga con archivos reales.
+- La app escucha solo en tu equipo (`127.0.0.1`), con acceso
+  opcional desde la red local de casa protegido por código de
+  sesión. No es un servicio en internet ni multiusuario.
+- No hace nóminas, no presenta impuestos, no reclama pagos ni se
+  conecta a tu programa de gestión: prepara las cifras y las listas
+  para que tú las revises y decidas.
 
 ## Formatos de archivo
 
@@ -587,10 +673,10 @@ Resumen honesto:
 - Auditoría de seguridad y accesibilidad en 0.10.17. La app escucha solo
   en tu equipo (`127.0.0.1`); exponerla fuera exigiría autenticación,
   decisión aún sin tomar.
-- Todavía no incluye programación automática de cargas o ejecuciones:
-  su diseño va después de aprobar el flujo. Plantillas por sector
-  (opción C, 20 en el catálogo con cobertura de los 18 tipos de
-  negocio simulados) con cabecera fija y Cerrar visible, aviso al
+- Programación de ejecuciones a su hora (etapa 6) con historial;
+  la recarga automática de fuentes no está incluida. Plantillas por sector
+  (opción C, 24 en el catálogo, con los perfiles de las
+  simulaciones de utilidad real cubiertos) con cabecera fija y Cerrar visible, aviso al
   cerrarlas con clic fuera o Escape y flechas laterales entre etapas;
   la info de un nodo vuelve a donde estaba la persona sin cerrar lo de
   detrás. El lienzo se arrastra desde el vacío, se desplaza solo al
@@ -628,6 +714,10 @@ tu equipo, cámbiala y pásala por entorno.
 
 ## Documentación
 
+- [Presentación del producto](docs/presentacion.html): página visual
+  autocontenida con capturas reales.
+- [Guías por tipo de usuario](docs/guias/): Carmen, Javier, Sofía y
+  los sectores de las plantillas nuevas, paso a paso en llano.
 - [Estado y hoja de ruta](docs/estado-y-hoja-de-ruta.md): qué hay, qué
   está probado, qué falta y qué decisiones esperan.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
