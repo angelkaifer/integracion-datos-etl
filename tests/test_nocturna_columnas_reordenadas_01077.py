@@ -1,4 +1,4 @@
-"""Nocturna ciclo 4: columnas reordenadas sin alarma (0.10.83).
+"""Nocturna ciclo 4: columnas reordenadas sin alarma (0.10.84).
 
 Simulación anual de cooperativa, municipal, RRHH, transporte y
 alojamiento: al reexportar el archivo del mes es típico que las
@@ -60,8 +60,8 @@ def test_columna_que_falta_sigue_avisando(servicio):
 
 def test_version_01077():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.84"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.84"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.84)" in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Nocturna ciclo 2: valores que dejan de venir (0.10.83).
+"""Nocturna ciclo 2: valores que dejan de venir (0.10.84).
 
 Simulación anual de restaurante, distribuidora, inmobiliaria, clínica
 y academia: el mes nuevo avisaba de valores nuevos pero no de los que
@@ -78,8 +78,8 @@ def test_mes_igual_sigue_sin_avisar(servicio):
 
 def test_version_01075():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.84"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.84"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.84)" in (RAIZ / "README.md").read_text(encoding="utf-8")

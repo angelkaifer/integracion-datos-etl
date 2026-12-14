@@ -191,9 +191,9 @@ def test_interfaz_ejemplo_guiado_sin_redireccion():
 
 def test_version_01071():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.84"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.84"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.84)" in (RAIZ / "README.md").read_text(encoding="utf-8")
     assert plantilla_por_id("coste-rutas-transporte") is not None

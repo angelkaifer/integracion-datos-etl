@@ -307,6 +307,23 @@ nav.etapas button:disabled{color:var(--consola-suave);cursor:not-allowed}
 @media (max-width:1100px),(max-height:600px){
   .barra,.franja{position:static}
 }
+/* Móvil estrecho (320 px, nocturna ciclo 11): la cabecera se apilaba
+   en vertical y ocupaba toda la primera pantalla antes de llegar al
+   contenido. Las etapas pasan a una fila que se desplaza de lado,
+   con objetivos de 44 px, y proyecto/tema comparten fila. */
+@media (max-width:560px){
+  .barra{padding:.5rem .7rem;gap:.4rem .6rem}
+  .logo{font-size:1.1rem}
+  .barra .proyecto-actual{flex:1 1 auto;min-width:0}
+  .barra select{max-width:150px;min-width:0;flex:1 1 auto}
+  nav.etapas{flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;
+    margin-left:0;padding-bottom:.15rem;scrollbar-width:thin}
+  nav.etapas button{white-space:nowrap;padding:.45rem .7rem;min-height:44px}
+  .contador-avisos{padding:.35rem .6rem;min-height:44px;order:-1;
+    position:sticky;left:0;flex:0 0 auto}
+  .franja{padding:.4rem .7rem;gap:.3rem .8rem}
+  .confianza{margin-left:0}
+}
 .estado-espera{background:var(--aviso-fondo);color:var(--aviso-texto);
   border:1px solid var(--aviso-borde);border-radius:var(--radio-control);
   padding:.6rem .8rem;font-weight:600}

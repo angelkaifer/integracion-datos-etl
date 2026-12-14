@@ -1,4 +1,4 @@
-"""Nocturna ciclo 7: histórico sin recargar 100.000 filas (0.10.83).
+"""Nocturna ciclo 7: histórico sin recargar 100.000 filas (0.10.84).
 
 Diagonal gestoría/distribuidora/constructora/municipal/fincas y
 volumen tipo analista: listar Salida recargaba todas las filas de
@@ -110,8 +110,8 @@ def test_foto_antigua_sin_totales_se_suma_desde_filas(servicio):
 
 def test_version_01080():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.10.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.10.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.10.84"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.10.84"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## Estado (0.10.83)" in (RAIZ / "README.md").read_text(encoding="utf-8")
+    assert "## Estado (0.10.84)" in (RAIZ / "README.md").read_text(encoding="utf-8")

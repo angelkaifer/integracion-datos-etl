@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "etlmaster"
-version = "0.10.83"
+version = "0.10.84"
 description = "ETLMaster: herramienta web local para traer datos en bruto, trabajarlos en un lienzo, exportar el resultado y generar informes."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -52,7 +52,7 @@ sqlserver = [
 access = [
     # Access va por ODBC (pyodbc) con el dialecto sqlalchemy-access;
     # en Windows hace falta además el Access Database Engine de
-    # Microsoft. Desde 0.10.83 va incluido en todas-bd para que
+    # Microsoft. Desde 0.10.84 va incluido en todas-bd para que
     # iniciar.bat lo instale sin pedir ayuda (testeo 6, punto 13).
     "pyodbc>=5.0",
     "sqlalchemy-access>=2.0; sys_platform == 'win32'",

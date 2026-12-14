@@ -160,7 +160,9 @@ Orden sugerido para una primera prueba:
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
 
-## Estado (0.10.83)
+## Estado (0.10.84)
+
+Accesibilidad a 320 px: la cabecera se apilaba en vertical y ocupaba toda la primera pantalla. Ahora las etapas van en una fila desplazable de lado con objetivos de 44 px, proyecto y tema comparten fila y «Sin avisos» queda fijo a la izquierda de la fila. Capturas 407-408.
 
 Exportar/importar con datos: la foto viajaba pero apuntaba al id de salida del equipo de origen y el histórico importado salía vacío. Ahora viaja por clave de salida y se reengancha al importar; los archivos antiguos se rescatan por el nombre de salida. El diálogo declara que programaciones e historial no viajan. Capturas 405-406.
 

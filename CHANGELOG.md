@@ -5,6 +5,13 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.10.84] - 2026-12-14
+
+### Añadido
+
+- **Cabecera compacta en móvil estrecho (nocturna ciclo 11)**:
+Accesibilidad a 320 px: la cabecera se apilaba en vertical y ocupaba toda la primera pantalla. Ahora las etapas van en una fila desplazable de lado con objetivos de 44 px, proyecto y tema comparten fila y «Sin avisos» queda fijo a la izquierda de la fila. Capturas 407-408.
+
 ## [0.10.83] - 2026-12-14
 
 ### Añadido
