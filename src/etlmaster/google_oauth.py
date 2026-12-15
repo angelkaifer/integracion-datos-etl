@@ -121,6 +121,8 @@ class GoogleOAuth:
         client_secret: str | None,
         ruta_token: Path,
         transporte: httpx.BaseTransport | None = None,
+        redirect_uri: str | None = None,
+        exigir_redireccion: bool = False,
     ) -> None:
         """Prepara la conexión con Google (sin conectar todavía).
 
@@ -137,6 +139,8 @@ class GoogleOAuth:
         self._client_secret = (client_secret or "").strip()
         self._ruta_token = Path(ruta_token)
         self._transporte = transporte
+        self._redirect_uri = (redirect_uri or REDIRECT_URI).strip()
+        self._exigir_redireccion = exigir_redireccion and not redirect_uri
         # Inicio de sesión en curso: state + verificador PKCE, en memoria.
         self._pendiente: dict | None = None
 
@@ -147,7 +151,27 @@ class GoogleOAuth:
         Returns:
             True si hay identificador y secreto del cliente OAuth.
         """
-        return bool(self._client_id and self._client_secret)
+        return bool(
+            self._client_id
+            and self._client_secret
+            and not self._exigir_redireccion
+            and self._redireccion_valida()
+        )
+
+    def _redireccion_valida(self) -> bool:
+        from urllib.parse import urlparse
+
+        partes = urlparse(self._redirect_uri)
+        local = partes.hostname in ("127.0.0.1", "localhost", "::1")
+        return bool(
+            partes.hostname
+            and partes.path == "/auth/google/callback"
+            and (partes.scheme == "https" or (local and partes.scheme == "http"))
+            and not partes.username
+            and not partes.password
+            and not partes.query
+            and not partes.fragment
+        )
 
     def _exigir_configurado(self) -> None:
         """Falla en lenguaje llano si falta la configuración de Google.
@@ -223,7 +247,7 @@ class GoogleOAuth:
         }
         parametros = {
             "client_id": self._client_id,
-            "redirect_uri": REDIRECT_URI,
+            "redirect_uri": self._redirect_uri,
             "response_type": "code",
             "scope": AMBITOS,
             "state": estado,
@@ -279,7 +303,7 @@ class GoogleOAuth:
             return ValueError(
                 "Google rechaza la conexión porque la dirección de vuelta no "
                 f"está registrada: en el cliente OAuth de Google Cloud debe "
-                f"figurar exactamente {REDIRECT_URI}. Revísalo y vuelve a "
+                f"figurar exactamente {self._redirect_uri}. Revísalo y vuelve a "
                 "pulsar «Conectar con Google»."
             )
         if codigo == "access_denied" or "access_denied" in detalle:
@@ -381,6 +405,11 @@ class GoogleOAuth:
                 "No se ha podido conectar con Google. Comprueba la conexión "
                 "a internet e inténtalo de nuevo."
             ) from exc
+        if len(respuesta.content) > 32 * 1024 * 1024:
+            raise ValueError(
+                "Google ha devuelto demasiados datos de una vez. Reduce la hoja "
+                "o la pestaña y vuelve a intentarlo; no se ha cargado nada."
+            )
         if respuesta.status_code != 200:
             raise self._error_google(respuesta, que)
         try:
@@ -467,7 +496,7 @@ class GoogleOAuth:
                 "code": code,
                 "client_id": self._client_id,
                 "client_secret": self._client_secret,
-                "redirect_uri": REDIRECT_URI,
+                "redirect_uri": self._redirect_uri,
                 "grant_type": "authorization_code",
                 "code_verifier": pendiente["verificador"],
             },
@@ -585,7 +614,7 @@ class GoogleOAuth:
         token = self.token_valido()
         hojas: list[dict] = []
         pagina: str | None = None
-        while True:
+        for _ in range(100):
             parametros: dict[str, Any] = {
                 "q": "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false",
                 "fields": "nextPageToken,files(id,name,modifiedTime)",
@@ -610,6 +639,10 @@ class GoogleOAuth:
             pagina = datos.get("nextPageToken") or None
             if not pagina:
                 return hojas
+        raise ValueError(
+            "Tu cuenta de Google tiene demasiadas hojas para listarlas de una "
+            "vez. Pega la dirección de la hoja que quieres cargar."
+        )
 
     def pestanas(self, hoja_id: str) -> dict:
         """Título y pestañas de una hoja de Google Sheets.
@@ -684,6 +717,11 @@ class GoogleOAuth:
             token=token,
         )
         valores = datos.get("values") or []
+        if sum(len(f) for f in valores if isinstance(f, list)) > 2_000_000:
+            raise ValueError(
+                "Esa pestaña tiene demasiadas celdas para traerla de una vez. "
+                "Divide la hoja o carga una pestaña más pequeña; no se ha cargado nada."
+            )
         if not valores or not isinstance(valores[0], list):
             raise ValueError(f"La pestaña «{nombre_pestana}» está vacía: no tiene ni cabecera.")
         ancho = max(len(fila) for fila in valores if isinstance(fila, list))

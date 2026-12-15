@@ -1342,9 +1342,7 @@ class RepositorioSql:
                 columnas = json.loads(propias)
             except ValueError:
                 columnas = None
-            if isinstance(columnas, list) and all(
-                isinstance(nombre, str) for nombre in columnas
-            ):
+            if isinstance(columnas, list) and all(isinstance(nombre, str) for nombre in columnas):
                 return columnas
         columnas_json = conexion.execute(
             select(tabla_fuentes.c.columnas_json)
@@ -2584,6 +2582,15 @@ class RepositorioSql:
             return shutil.disk_usage(carpeta).free
         except OSError:
             return None
+
+    def compactar(self) -> None:
+        """VACUUM completo tras deshacer una carga por cuota."""
+        if not str(self.motor.url).startswith("sqlite"):
+            return
+        with contextlib.suppress(Exception), self.motor.connect() as conexion:
+            conexion.exec_driver_sql("VACUUM")
+            conexion.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+            conexion.commit()
 
     def _devolver_paginas(self) -> None:
         """Devuelve al disco las páginas libres de SQLite, si se puede.

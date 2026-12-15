@@ -52,6 +52,7 @@ services:
       # contenedor. Si defines estas rutas en el .env, tienen que ser
       # rutas de dentro del contenedor (una ruta de Windows no vale).
       ETLMASTER_GOOGLE_TOKEN_PATH: "${ETLMASTER_GOOGLE_TOKEN_PATH:-/datos/google_token.json}"
+      ETLMASTER_GOOGLE_REDIRECT_URI: ${ETLMASTER_GOOGLE_REDIRECT_URI:-}
       ETLMASTER_DATOS_DIR: "${ETLMASTER_DATOS_DIR:-/datos/datos-app}"
       # Igual: solo vale una ruta de Rscript de dentro del contenedor;
       # vacío = la app busca R sola.

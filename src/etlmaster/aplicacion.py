@@ -1944,6 +1944,7 @@ class Servicio:
         self._zona_programar_inyectada = zona_programar
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else None
         self.modo_servidor = modo_servidor
+        self.comprobar_cuota_carga = None
         if motor_r is None:
             from etlmaster.config import obtener_config
             from etlmaster.r_externo import MotorRscript
@@ -2003,6 +2004,7 @@ class Servicio:
         # Programador: hilo que revisa si toca alguna programación.
         # Solo corre con la aplicación en marcha (lo arranca el CLI);
         # no hay servicio en segundo plano fuera de este proceso.
+        self.suspendido = False
         self._hilo_programador: threading.Thread | None = None
         self._detener_programador = threading.Event()
         self._cerrojo_programador = threading.Lock()
@@ -3653,6 +3655,8 @@ class Servicio:
         Returns:
             Las veces cerradas en esta revisión, en llano.
         """
+        if getattr(self, "suspendido", False):
+            return []
         ahora = ahora or self._ahora()
         if ahora.tzinfo is None:
             ahora = ahora.replace(tzinfo=UTC)
@@ -6747,6 +6751,11 @@ class Servicio:
         """
         self._proyecto_o_error(proyecto_id)
         self._comprobar_no_ejecutando(proyecto_id)
+        if self.comprobar_cuota_carga is not None:
+            # Tamaño real que ocupará la carga, antes de guardarla:
+            # comprobar 1 byte dejaba traer datos sin límite de cuota.
+            estimado = len(json.dumps(filas, ensure_ascii=False, default=str).encode("utf-8"))
+            self.comprobar_cuota_carga(estimado)
         for fuente in self.repo.listar_fuentes(proyecto_id):
             if identidad and fuente.identidad.casefold() == identidad.casefold():
                 raise ValueError(mensaje_duplicado)
@@ -7090,8 +7099,15 @@ class Servicio:
                 ruta = _Ruta(config.google_token_path).expanduser()
             else:
                 ruta = _Ruta.home() / ".etlmaster" / "google_token.json"
+            redireccion = config.google_redirect_uri.strip()
+            if self.modo_servidor and not redireccion:
+                redireccion = ""
             self._google_cliente = GoogleOAuth(
-                config.google_client_id, config.google_client_secret, ruta
+                config.google_client_id,
+                config.google_client_secret,
+                ruta,
+                redirect_uri=redireccion or None,
+                exigir_redireccion=self.modo_servidor,
             )
         return self._google_cliente
 

@@ -1,4 +1,4 @@
-"""Bucle 0.11.24: gráficos R, buscar con cuentas y SSRF sin rebinding."""
+"""Bucle 0.11.25: gráficos R, buscar con cuentas y SSRF sin rebinding."""
 
 import shutil
 import socket

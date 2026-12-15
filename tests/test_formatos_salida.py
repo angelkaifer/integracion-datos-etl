@@ -120,7 +120,7 @@ def test_escribir_ods_ida_y_vuelta_valores_fieles() -> None:
     assert float(filas[1][2][1]) == 120.5
     assert filas[1][3] == ("string", None, "sí")
     assert filas[1][4] == ("string", None, "con\ttabulador")
-    assert filas[1][5] == ("date", None, "2026-01-05")  # fecha real (0.11.24)
+    assert filas[1][5] == ("date", None, "2026-01-05")  # fecha real (0.11.25)
     assert filas[2][1] == ("string", None, "45,99")
     assert filas[2][2][0] == "float"
     assert float(filas[2][2][1]) == 85

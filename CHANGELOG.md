@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.25] - 2026-12-15
+
+### Corregido
+
+- **Restaurar sin pisar trabajo en curso**: restaurar o borrar una
+  cuenta se rechaza en llano si la cuenta está en uso o ejecutando una
+  transformación, y el programador queda suspendido durante la
+  operación; el uso normal también se rechaza mientras se restaura.
+- **Cuota al traer datos**: BD, API, URL y Google Sheets comprueban el
+  tamaño real de la carga antes de guardarla, no 1 byte; duplicar e
+  importar se deshacen si dejan la cuenta sobre su cuota.
+- **Google Sheets en servidor**: la dirección de vuelta se configura
+  con `ETLMASTER_GOOGLE_REDIRECT_URI` (https fuera de local) y es
+  obligatoria en modo servidor; respuestas y pestañas enormes se
+  rechazan en llano sin cargar nada.
+
+### Pendiente para vueltas siguientes
+
+- R en el Windows de Angel y BD reales 7/10.
+
 ## [0.11.24] - 2026-12-15
 
 ### Corregido
@@ -35,8 +55,7 @@ y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
 ### Pendiente para vueltas siguientes
 
-- Restaurar durante ejecución, cuota al traer datos, Google Sheets en
-  servidor, R en el Windows de Angel y BD reales 7/10.
+- R en el Windows de Angel y BD reales 7/10.
 
 ## [0.11.23] - 2026-12-15
 

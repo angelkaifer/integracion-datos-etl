@@ -1,4 +1,4 @@
-"""0.11.24: pérdidas silenciosas en la llegada (formatos) e informes.
+"""0.11.25: pérdidas silenciosas en la llegada (formatos) e informes.
 
 Auditoría de los lectores de llegada: columnas duplicadas en
 Parquet/Feather/ORC y colisión de nombre original en Avro que tapaban
@@ -634,4 +634,4 @@ def test_informe_sumar_grupo_desbordado_total_no_es_parcial():
 
 
 def test_version_01124():
-    assert __version__ == "0.11.24"
+    assert __version__ == "0.11.25"

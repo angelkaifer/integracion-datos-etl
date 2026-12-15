@@ -214,6 +214,7 @@ class GestorServidor:
         self._cerrojo_cuentas = threading.Lock()
         self._copias_activas: dict[str, int] = {}
         self._cuentas_en_exclusiva: set[str] = set()
+        self._cuentas_en_uso: dict[str, int] = {}
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._proteger(self.raiz)
         self._crear_esquema()
@@ -861,6 +862,31 @@ class GestorServidor:
                 413,
             )
 
+    def cuota_superada(self, cuenta: Cuenta) -> bool:
+        actual = self.cuenta_por_correo(cuenta.correo) or cuenta
+        return bool(actual.cuota_mb and self._uso_bytes(actual.id) > actual.cuota_mb * 1024 * 1024)
+
+    @contextlib.contextmanager
+    def cuenta_en_uso(self, cuenta: Cuenta):
+        """Uso normal de la cuenta; incompatible con restaurar/borrar."""
+        with self._cerrojo_cuentas:
+            if cuenta.id in self._cuentas_en_exclusiva:
+                raise ErrorServidor(
+                    "Se está restaurando o borrando tu cuenta: espera a que termine. "
+                    "No se ha tocado nada.",
+                    409,
+                )
+            self._cuentas_en_uso[cuenta.id] = self._cuentas_en_uso.get(cuenta.id, 0) + 1
+        try:
+            yield
+        finally:
+            with self._cerrojo_cuentas:
+                quedan = self._cuentas_en_uso.get(cuenta.id, 1) - 1
+                if quedan:
+                    self._cuentas_en_uso[cuenta.id] = quedan
+                else:
+                    self._cuentas_en_uso.pop(cuenta.id, None)
+
     # -- Límite de intentos ----------------------------------------------------
 
     def _reservar_intentos(self, limites: list[tuple[str, int, int]]) -> list[int]:
@@ -929,6 +955,7 @@ class GestorServidor:
         with self._cerrojo:
             servicio = self._servicios.get(cuenta.id)
             if servicio is not None:
+                servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
                 return servicio
             from etlmaster.aplicacion import Servicio
             from etlmaster.persistencia import crear_repositorio
@@ -941,6 +968,7 @@ class GestorServidor:
             repo = crear_repositorio(f"sqlite:///{carpeta / 'etlmaster.db'}")
             self._proteger(carpeta / "etlmaster.db")
             servicio = Servicio(repo, datos_dir=datos, modo_servidor=True)
+            servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
             self._servicios[cuenta.id] = servicio
             if self.iniciar_programadores:
                 servicio.iniciar_programador()
@@ -1012,10 +1040,28 @@ class GestorServidor:
                     f"termine para {que}la. No se ha tocado nada.",
                     409,
                 )
+            if self._cuentas_en_uso.get(cuenta.id):
+                raise ErrorServidor(
+                    "Tu cuenta está en uso o ejecutando algo: espera a que termine "
+                    f"para {que}la. No se ha tocado nada.",
+                    409,
+                )
+            servicio = self._servicios.get(cuenta.id)
+            if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
+                raise ErrorServidor(
+                    "Se está ejecutando una transformación: espera a que termine "
+                    f"para {que} la cuenta. No se ha tocado nada.",
+                    409,
+                )
             self._cuentas_en_exclusiva.add(cuenta.id)
+        servicio = self._servicios.get(cuenta.id)
+        if servicio is not None:
+            servicio.suspendido = True
         try:
             yield
         finally:
+            if servicio is not None and self._servicios.get(cuenta.id) is servicio:
+                servicio.suspendido = False
             with self._cerrojo_cuentas:
                 self._cuentas_en_exclusiva.discard(cuenta.id)
 

@@ -78,6 +78,7 @@ class Config(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
     google_token_path: str = ""
+    google_redirect_uri: str = ""
     fuente_api_clave: str = ""
     fuente_api_destinos: str = ""
     rscript: str = ""

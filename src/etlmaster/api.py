@@ -904,12 +904,29 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     )
         marca = None
         marca_cuenta = None
+        uso = None
         if gestor is not None and cuenta is not None:
+            if peticion.url.path not in ("/api/cuenta/restaurar", "/api/cuenta/copia"):
+                uso = gestor.cuenta_en_uso(cuenta)
+                try:
+                    uso.__enter__()
+                except Exception as error:
+                    from etlmaster.servidor import ErrorServidor as _ES
+
+                    if isinstance(error, _ES):
+                        return _con_cabeceras(
+                            JSONResponse(status_code=error.codigo, content={"detail": str(error)}),
+                            peticion.url.path,
+                            peticion,
+                        )
+                    raise
             marca = _servicio_contexto.set(gestor.servicio_de(cuenta))
             marca_cuenta = _cuenta_contexto.set(cuenta)
         try:
             respuesta = await siguiente(peticion)
         finally:
+            if uso is not None:
+                uso.__exit__(None, None, None)
             if marca is not None:
                 _servicio_contexto.reset(marca)
             if marca_cuenta is not None:
@@ -1272,6 +1289,39 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         if gestor is not None and cuenta is not None:
             gestor.comprobar_cuota(cuenta, bytes_extra)
 
+    def _con_cuota(operacion, deshacer):
+        """Traer datos no puede dejar la cuenta sobre su cuota.
+
+        El tamaño no se sabe antes de traerlos (BD, API, URL, Sheets):
+        si al guardar se supera, se deshace lo creado y se rechaza.
+        """
+        _comprobar_cuota(1)
+        resultado = operacion()
+        devolver = getattr(getattr(servicio, "repo", None), "_devolver_paginas", None)
+        if devolver:
+            devolver()
+        cuenta = _cuenta_contexto.get()
+        if gestor is not None and cuenta is not None and gestor.cuota_superada(cuenta):
+            with contextlib.suppress(Exception):
+                deshacer(resultado)
+            # Borrar no encoge SQLite solo: sin devolver páginas, la
+            # cuenta seguiría sobre cuota aunque ya no tenga los datos.
+            devolver = getattr(getattr(servicio, "repo", None), "compactar", None)
+            if devolver:
+                for _ in range(2):
+                    devolver()
+                    if not gestor.cuota_superada(cuenta):
+                        break
+            _comprobar_cuota(1)
+        return resultado
+
+    def _deshacer_fuente(proyecto_id):
+        return lambda r: servicio.borrar_fuente(proyecto_id, r["id"])
+
+    def _deshacer_proyecto(resultado):
+        servicio.borrar_proyecto(resultado["id"])
+        servicio.purgar_proyecto(resultado["id"])
+
     @app.get("/api/proyectos")
     def listar_proyectos() -> Any:
         return _a_jsonable(servicio.listar_proyectos())
@@ -1302,7 +1352,9 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         try:
             contenido = await _leer_subida(archivo)
             _comprobar_cuota(len(contenido))
-            return _a_jsonable(servicio.importar_proyecto(contenido))
+            return _a_jsonable(
+                _con_cuota(lambda: servicio.importar_proyecto(contenido), _deshacer_proyecto)
+            )
         except ValueError as error:
             return JSONResponse(
                 status_code=400,
@@ -1346,8 +1398,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/duplicar", status_code=201)
     def duplicar_proyecto(proyecto_id: str, entrada: DuplicarProyectoEntrada) -> Any:
-        _comprobar_cuota(1)
-        return _a_jsonable(servicio.duplicar_proyecto(proyecto_id, entrada.con_datos))
+        return _a_jsonable(
+            _con_cuota(
+                lambda: servicio.duplicar_proyecto(proyecto_id, entrada.con_datos),
+                _deshacer_proyecto,
+            )
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/archivar")
     def archivar_proyecto(proyecto_id: str, entrada: ArchivarProyectoEntrada) -> Any:
@@ -1399,8 +1455,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/base-datos", status_code=201)
     def cargar_base_datos(proyecto_id: str, entrada: BaseDatosEntrada) -> Any:
-        _comprobar_cuota(1)
-        return _a_jsonable(servicio.cargar_base_datos(proyecto_id, entrada.model_dump()))
+        return _a_jsonable(
+            _con_cuota(
+                lambda: servicio.cargar_base_datos(proyecto_id, entrada.model_dump()),
+                _deshacer_fuente(proyecto_id),
+            )
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api/vista-previa")
     def vista_previa_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
@@ -1409,13 +1469,21 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api", status_code=201)
     def cargar_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
-        _comprobar_cuota(1)
-        return _a_jsonable(servicio.cargar_api(proyecto_id, entrada.direccion, entrada.pide_clave))
+        return _a_jsonable(
+            _con_cuota(
+                lambda: servicio.cargar_api(proyecto_id, entrada.direccion, entrada.pide_clave),
+                _deshacer_fuente(proyecto_id),
+            )
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/url", status_code=201)
     def cargar_url(proyecto_id: str, entrada: UrlEntrada) -> Any:
-        _comprobar_cuota(1)
-        return _a_jsonable(servicio.cargar_url(proyecto_id, entrada.direccion))
+        return _a_jsonable(
+            _con_cuota(
+                lambda: servicio.cargar_url(proyecto_id, entrada.direccion),
+                _deshacer_fuente(proyecto_id),
+            )
+        )
 
     @app.get("/auth/google/estado")
     def google_estado() -> Any:
@@ -1461,9 +1529,13 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/sheets", status_code=201)
     def cargar_sheets(proyecto_id: str, entrada: SheetsEntrada) -> Any:
-        _comprobar_cuota(1)
         return _a_jsonable(
-            servicio.cargar_sheets(proyecto_id, entrada.hoja_id, entrada.direccion, entrada.pestana)
+            _con_cuota(
+                lambda: servicio.cargar_sheets(
+                    proyecto_id, entrada.hoja_id, entrada.direccion, entrada.pestana
+                ),
+                _deshacer_fuente(proyecto_id),
+            )
         )
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/{fuente_id}/recargar")
