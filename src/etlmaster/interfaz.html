@@ -744,6 +744,11 @@ details.seccion-proyectos{margin:1rem 0}
 @media (max-width:640px){.filtros-plantillas{grid-template-columns:1fr}}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
+.pregunta-plantillas{border:1px solid var(--linea);border-radius:var(--radio-control);padding:.7rem .8rem;margin:.6rem 0;background:var(--fila-alt)}
+.pregunta-plantillas p{margin:.1rem 0 .5rem;font-weight:600}
+.chips-plantillas{display:flex;flex-wrap:wrap;gap:.45rem}
+.chips-plantillas button{border:1px solid var(--linea);border-radius:999px;background:var(--chip-fondo);color:var(--chip-texto);padding:.45rem .8rem;min-height:44px;font-weight:600;cursor:pointer}
+.ver-mas-plantillas{margin:.4rem 0 .8rem}
 .plantilla .ejemplo-plantilla{color:var(--familia-fuente);font-weight:600}
 .pasos-guia-r{margin:.5rem 0;padding-left:1.4rem}
 .pasos-guia-r li{margin:.45rem 0}
@@ -3536,9 +3541,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <select id="sector-plantilla" hidden aria-hidden="true" tabindex="-1">
         <option value="">Todos</option><option value="General" selected>General</option>
       </select>
+      <div id="pregunta-plantillas" class="pregunta-plantillas" hidden aria-live="polite"></div>
       <div id="plantilla-detalle" hidden aria-live="polite"></div>
       <h3 id="titulo-recomendadas">⭐ General — casi cualquier problema</h3>
       <div class="lista-plantillas" id="plantillas-recomendadas" aria-live="polite"></div>
+      <div class="ver-mas-plantillas" id="ver-mas-plantillas"></div>
       <h3 id="titulo-todas-plantillas">Con el nombre de tu sector</h3>
       <div class="lista-plantillas" id="plantillas-dialogo" aria-live="polite"></div>
     </div>
@@ -4084,7 +4091,11 @@ function tablaHtml(columnas, filas) {
   for (const fila of filas || []) {
     html += "<tr>";
     for (const columna of columnas) {
-      html += "<td>" + escapar(valorCelda(fila[columna.nombre])) + "</td>";
+      const valor = fila[columna.nombre];
+      html += "<td>" + escapar(typeof valor === "number" &&
+        Number.isFinite(valor)
+        ? valor.toLocaleString("es-ES", { maximumFractionDigits: 4 })
+        : valorCelda(valor)) + "</td>";
     }
     html += "</tr>";
   }
@@ -5177,63 +5188,412 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
     '">Usar esta plantilla</button></div></div>';
 }
 /* Búsqueda de plantillas: manda el backend
-   (/api/plantillas/buscar), con el mismo corpus y las mismas reglas
-   para General y sectoriales. Esta puntuación local solo es el
-   repuesto si el backend no responde, y sigue las mismas reglas:
-   normalizar puntuación y espacios, palabras enteras (nada de
-   subcadenas «a»/«de»), nombre exacto primero y la variante solo
-   cambia si la búsqueda dice su frase entera. */
-const PALABRAS_VACIAS_BUSQUEDA = new Set(["a", "al", "con", "de", "del",
-  "e", "el", "en", "es", "la", "las", "lo", "los", "o", "para", "por",
-  "que", "se", "su", "un", "una", "unas", "unos", "y"]);
+   (/api/plantillas/buscar?texto=…&sector=…), con el sector elegido
+   como impulso, no como filtro, y la misma regla para General,
+   sectoriales y contextualizadas: vacías ampliadas fuera, raíces
+   verbales («faltan» encuentra «faltas»), sinónimos de intención
+   («pagado» encuentra «impagos»), campos que suman con rareza,
+   errata de una edición si salen pocos y nombre exacto primero.
+   Esta puntuación local solo es el repuesto si el backend no
+   responde, y sigue la misma regla con el corpus que ya trae el
+   catálogo (las contextualizadas llevan intención, salida y
+   errores en palabras_clave); sin rareza del catálogo completo,
+   que es lo único que el repuesto no puede saber. */
+const PALABRAS_VACIAS_BUSQUEDA = new Set(["a", "ahora", "al", "algo",
+  "alguien", "algun", "alguna", "algunas", "alguno", "algunos", "ante",
+  "antes", "asi", "aun", "aunque", "bajo", "bien", "busca", "buscar",
+  "busco", "cada", "como", "con", "contra", "cual", "cuales", "cuando",
+  "cuanta", "cuantas", "cuanto", "cuantos", "dame", "de", "deberia",
+  "deberian", "del", "demas", "desde", "despues", "dime", "donde",
+  "durante", "e", "el", "ella", "ellas", "ello", "ellos", "en", "ensename",
+  "ensenar", "entre", "es", "esa", "esas", "ese", "eso", "esos", "esta",
+  "estan", "estas", "este", "esto", "estos", "estoy", "fue", "fueron",
+  "gustaria", "ha", "habia", "habian", "hace", "hacen", "han", "hasta",
+  "hay", "he", "hemos", "hola", "hoy", "la", "las", "le", "les", "lo",
+  "los", "mas", "me", "mi", "mis", "mostrar", "mucha", "muchas", "mucho",
+  "muchos", "muestra", "muy", "nadie", "necesito", "ni", "no", "nos",
+  "nosotros", "nuestra", "nuestro", "nunca", "o", "os", "otra", "otras",
+  "otro", "otros", "para", "pero", "poca", "poco", "podria", "podrian",
+  "por", "porque", "puede", "pueden", "puedo", "que", "quien", "quienes",
+  "quieres", "quiero", "quisiera", "saber", "se", "segun", "ser", "si",
+  "siempre", "sin", "sobre", "sola", "solamente", "solo", "son", "su",
+  "sus", "tambien", "te", "tengo", "tiene", "tienen", "toda", "todas",
+  "todavia", "todo", "todos", "tras", "tu", "tus", "ultimamente", "un",
+  "una", "unas", "uno", "unos", "ver", "vosotros", "vs", "y", "ya", "yo"]);
+const GRUPOS_SINONIMOS_BUSQUEDA = [
+  ["pago", "pagan", "pagado", "pagar", "deuda", "debe", "deben", "deber",
+   "deudor", "impago", "impagado", "moroso", "cobro", "cobran", "cobrado",
+   "cobrar", "fiado"],
+  ["falta", "faltan", "faltar", "ausencia", "ausente", "asistencia",
+   "absentismo", "venido", "viene", "vienen", "venir"],
+  ["vencido", "vence", "vencen", "vencimiento", "caducado", "caduca",
+   "caducan", "caducar", "caduque", "caducidad", "expira", "expirado",
+   "atrasado", "plazo"],
+  ["duplicado", "repetido", "repiten", "duplican"],
+  ["stock", "inventario", "existencias", "almacen"],
+  ["factura", "facturacion", "recibo", "emitir", "emite", "emitida",
+   "emitidas", "emitido", "expedir", "facturar", "facturada"],
+  ["nomina", "salario", "sueldo", "paga"],
+  ["alumno", "estudiante", "escolar"],
+  ["profesor", "docente", "maestro"],
+  ["cita", "consulta", "agenda"],
+  ["empleado", "trabajador", "personal", "operario"],
+  ["cliente", "comprador"],
+  ["venta", "vende", "venden", "vendido", "vender"],
+  ["compra", "compran", "comprado", "adquirir"],
+  ["pedido", "encargo"],
+  ["devolucion", "devuelve", "devuelven", "devuelto", "retorno"],
+  ["cancelado", "cancela", "cancelan", "anulado", "anula", "baja", "bajas"],
+  ["respuesta", "responde", "responden", "contestado", "contesta"],
+  ["manda", "mandan", "mandado", "envia", "envian", "enviado", "remite"],
+  ["llegada", "llega", "llegan", "reciben", "recibido", "pendiente",
+   "esperando"],
+  ["contar", "cuentan", "cantidad"],
+  ["suma", "suman", "sumar", "total", "totales"],
+  ["juntar", "junta", "juntan", "unir", "une", "unen", "unido", "fusionar",
+   "cruzar", "cruza", "combinar"],
+  ["limpiar", "limpieza", "depurar", "depuracion"],
+  ["grafico", "diagrama"],
+  ["informe", "listado", "reporte", "resumen"],
+  ["precio", "coste", "costo"],
+  ["hora", "horario", "horas"],
+  ["turno", "guardia", "cuadrante", "horario"],
+  ["vacaciones", "permiso", "ausencia"],
+  ["fichaje", "fichar"],
+  ["produccion", "fabricacion", "fabrica"],
+  ["calidad", "defecto", "defectos", "defectuoso", "defectuosa", "rechazo",
+   "rechazado", "fallo", "fallos", "falla", "fallan", "error", "errores",
+   "reproceso", "retrabajo"],
+  ["lote", "serie", "trazabilidad"],
+  ["ruta", "reparto", "entrega", "repartidor"],
+  ["proveedor", "suministrador"],
+  ["margen", "beneficio", "ganancia", "rentabilidad", "rentable"],
+  ["gasto", "gastos", "coste"],
+  ["presupuesto", "cotizacion", "oferta"],
+  ["contrato", "acuerdo", "firmado", "firma"],
+  ["correo", "email", "mail", "mensaje"],
+  ["telefono", "movil", "contacto", "contactos"],
+  ["direccion", "domicilio", "calle"],
+  ["mes", "mensual", "mensualidad", "recurrente", "recurrentes", "periodico",
+   "periodica", "cuota", "cuotas", "suscripcion", "suscripciones"],
+  ["semana", "semanal"],
+  ["ano", "anual", "anualidad"],
+  ["dia", "diario", "diaria"],
+  ["trimestre", "trimestral"],
+  ["vehiculo", "camion", "furgoneta", "coche", "flota"],
+  ["poliza", "seguro", "aseguradora"],
+  ["vivienda", "piso", "inmueble", "casa"],
+  ["alquiler", "arrendamiento", "renta", "inquilino"],
+  ["reserva", "reservado", "ocupacion", "huesped"],
+  ["averia", "roto", "rotura", "reparacion", "incidencia", "garantia"],
+  ["matricula", "inscripcion", "apuntado"],
+  ["renovacion", "renovar", "renueva", "renovado"],
+  ["examen", "prueba", "convocatoria"],
+  ["energia", "luz", "electricidad", "suministro", "suministros"],
+  ["banco", "bancario", "bancaria", "extracto"],
+  ["vecino", "comunidad", "cuotas", "derrama"],
+  ["sede", "sucursal", "delegacion", "oficina", "centro", "tienda",
+   "tiendas", "local", "locales", "establecimiento"],
+  ["campana", "anuncio", "publicidad", "marketing"],
+  ["cosecha", "cultivo", "campo", "cooperativa"],
+  ["habitacion", "cuarto", "huesped"],
+  ["menu", "plato", "carta", "cocina", "restaurante", "comida", "alimento",
+   "alimentos"],
+  ["mesa", "comensal", "camarero"],
+  ["obra", "construccion", "certificacion", "albaran"],
+  ["impuesto", "tasa", "tributo", "hacienda", "iva"],
+  ["expediente", "tramite", "solicitud", "subvencion", "beca"],
+  ["descuento", "rebaja", "promocion", "oferta"],
+  ["comision", "comisiones", "incentivo"],
+  ["objetivo", "meta", "cumplimiento"],
+  ["abandono", "abandonar", "abandona", "abandonan", "dejar", "deja",
+   "dejan", "dejado", "fuga", "baja", "bajas", "desercion", "renueva",
+   "renuevan"],
+  ["captacion", "captar", "lead", "leads", "interesado"],
+  ["visita", "visitas", "interesado"],
+  ["envio", "envios", "paquete", "transportista", "reparto"],
+  ["queja", "reclamacion", "resena", "opinion", "satisfaccion"],
+  ["encuesta", "cuestionario", "respuestas", "satisfaccion"],
+  ["error", "fallo", "incorrecto", "problema", "incidencia"],
+  ["vacio", "hueco", "incompleto", "incompleta", "falta"],
+  ["ordenar", "ordenado", "ranking", "primeros", "mayores", "menores"],
+  ["agrupar", "grupo", "grupos"],
+  ["apilar", "apila", "exportaciones"],
+  ["girar", "transponer"],
+  ["fecha", "fechas", "calendario", "plazo"],
+  ["edad", "edades", "cumpleanos", "nacimiento", "antiguedad"],
+  ["nombre", "nombres", "apellidos", "denominacion"],
+  ["texto", "cadena", "palabras"],
+  ["numero", "numeros", "cantidad", "importe"],
+  ["porcentaje", "ratio", "proporcion", "tasa"],
+  ["media", "promedio", "mediana"],
+  ["comparar", "comparacion", "diferencia", "diferencias"],
+  ["crecimiento", "crece", "crecen", "variacion", "cambio", "cambios"],
+  ["historico", "historia", "evolucion", "tendencia"],
+  ["prevision", "previsto", "pronostico", "estimacion"],
+  ["ocupacion", "ocupado", "ocupa", "ocupan", "ocupando", "libre",
+   "disponibilidad", "hueco"],
+  ["espera", "esperando", "pendiente", "pendientes", "cola"],
+  ["aprobado", "aprobacion", "autorizado", "autorizacion", "permiso"],
+  ["documento", "documentos", "documentacion", "papel", "papeles", "papeleo",
+   "certificado", "certificados", "archivo", "fichero"],
+  ["registro", "registros", "apunte", "apuntes", "anotado", "anotar"],
+  ["control", "seguimiento", "revisar", "revision", "comprobacion",
+   "comprobar"],
+  ["actualizar", "actualizado", "actualizacion", "refrescar"],
+  ["importar", "importacion", "cargar", "carga", "subir"],
+  ["exportar", "exportacion", "descargar", "descarga"],
+  ["sincronizar", "sincronizacion", "replicar", "migracion", "migrar"],
+  ["clave", "claves", "identificador", "codigo", "referencia", "sku"],
+  ["producto", "articulo", "referencia", "sku", "genero", "mercancia",
+   "mercancias"],
+  ["categoria", "familia", "tipo", "clase", "grupo"],
+  ["zona", "barrio", "region", "territorio", "area"],
+  ["canal", "origen", "fuente", "procedencia"],
+  ["motivo", "causa", "razon"],
+  ["estado", "situacion", "fase", "etapa"],
+  ["nivel", "grado", "escala"],
+  ["puntos", "puntuacion", "nota", "notas", "calificacion", "boletin"],
+  ["asignatura", "materia", "curso", "clase"],
+  ["grupo", "clase", "aula"],
+  ["material", "libro", "libros", "manual"],
+  ["bono", "bonos", "vale", "cupon", "tarjeta"],
+  ["sesion", "sesiones", "clase", "tratamiento", "terapia"],
+  ["diagnostico", "enfermedad", "patologia"],
+  ["receta", "medicacion", "farmaco", "ingrediente", "escandallo"],
+  ["sustituto", "sustitucion", "cobertura", "suplente"],
+  ["formacion", "curso", "capacitacion"],
+  ["contratacion", "contratar", "incorporacion", "alta", "altas"],
+  ["despido", "despidos", "bajas"],
+  ["jubilacion", "pension", "retiro"],
+  ["extra", "extras"],
+  ["dieta", "dietas", "kilometraje", "kilometros", "desplazamiento"],
+  ["gasoil", "combustible", "carburante", "gasolina", "diesel"],
+  ["mantenimiento", "revision", "averia", "preventivo"],
+  ["neumatico", "ruedas", "itv"],
+  ["carga", "mercancia", "palet", "palets", "bultos"],
+  ["almacen", "almacenaje", "ubicacion", "estanteria"],
+  ["preparacion", "picking", "expedicion", "envio"],
+  ["tesoreria", "caja", "liquidez", "saldo", "banco"],
+  ["contabilidad", "contable", "asiento", "asientos"],
+  ["balance", "balances", "cierre", "cerrar", "cerrado"],
+  ["inversion", "inversiones", "activo", "activos", "amortizacion"],
+  ["prestamo", "prestamos", "credito", "deuda", "hipoteca"],
+  ["interes", "intereses"],
+  ["comunidad", "vecinos", "junta", "acta", "actas"],
+  ["derramas", "cuota", "cuotas"],
+  ["agua", "ascensor", "suministros"],
+  ["compraventa", "escritura", "notaria"],
+  ["siniestro", "siniestros", "perito", "indemnizacion"],
+  ["prima", "primas"],
+  ["consumo", "consumos", "consume", "consumen", "gasto", "gastos",
+   "electricidad", "luz", "energia"],
+  ["potencia", "kw", "kwh", "tarifa", "tarifas"],
+  ["panel", "paneles", "solar", "fotovoltaica", "autoconsumo"],
+  ["bateria", "baterias"],
+  ["cargador", "cargadores"],
+  ["socio", "socios", "cooperativa", "aportacion", "aportaciones"],
+  ["almazara", "bodega", "cooperativa"],
+  ["abono", "abonos", "fertilizante", "fitosanitario"],
+  ["riego", "regadio", "agua", "sequia"],
+  ["ganado", "animales", "vacas", "ovejas", "leche"],
+  ["ticket", "tickets"],
+  ["temporada", "estacional", "rebajas"],
+  ["online", "web", "ecommerce", "internet"],
+  ["carrito", "checkout", "conversion"],
+  ["marketplace", "amazon", "plataforma", "canal"],
+  ["comanda", "comandas", "cocina"],
+  ["bebida", "bebidas", "vino", "cerveza", "cafe"],
+  ["merma", "mermas", "desperdicio", "desperdiciar", "tirar", "tira",
+   "tiran", "tirado", "tirada", "desechar", "desecho", "sobra", "sobras",
+   "resto", "restos", "basura"],
+  ["delivery", "reparto", "pedidos"],
+  ["hotel", "alojamiento", "huespedes", "habitaciones"],
+  ["checkin", "checkout", "huesped"],
+  ["tecnico", "tecnicos", "instalador", "instalacion", "montaje"],
+  ["pieza", "piezas", "repuesto", "repuestos", "recambio", "recambios"],
+  ["paciente", "pacientes", "cita", "consulta"],
+  ["roturas", "rotura", "sin stock", "agotado", "agotados"],
+  ["fefo", "fifo", "gastar", "gasta", "gastan", "consumir", "consume",
+   "primero", "prioridad", "prioritario", "retirar", "retira"],
+  ["rota", "rotan", "rotacion", "vende", "venden", "vender", "vendido",
+   "mueve", "mueven", "parado", "parada", "estancado", "estancada"],
+  ["urgencia", "urgencias", "urgente", "urgentes", "emergencia",
+   "emergencias", "inmediata", "inmediato", "prioritaria"],
+  ["horario", "noche", "nocturno", "nocturna", "nocturnos", "madrugada",
+   "festivo", "festivos", "guardia", "guardias", "finde", "domingo",
+   "domingos"],
+  ["publicable", "publicar", "publicado", "publicada", "anunciar", "anuncia",
+   "anuncio", "anunciado", "portal", "portales", "publicidad", "difundir"],
+  ["pareto", "frecuente", "frecuentes", "frecuencia", "repetido",
+   "repetidos", "repite", "repiten", "comun", "comunes", "habitual",
+   "habituales", "recurrente", "recurrentes", "vuelve", "vuelven", "volver",
+   "regresa", "regresan"],
+  ["desvia", "desvian", "desviacion", "desviada", "desviado", "peor",
+   "peores", "mejor", "mejores", "media", "promedio", "comparativa",
+   "comparativo", "debajo", "encima", "rinde", "rinden", "rendimiento",
+   "flojo", "floja", "flojos", "flojas"]];
 function normalizarBusqueda(texto) {
   return sinAcentos(texto).replace(/[^a-z0-9]+/g, " ").trim()
     .replace(/\s+/g, " ");
+}
+function raizPalabra(palabra) {
+  let raiz = palabra;
+  /* Pronombre pegado al infinitivo/gerundio: «dejarlo» busca como
+     el verbo solo; la base ha de parecer infinitivo de verdad. */
+  for (const clitico of ["los", "las", "les", "nos", "lo", "la", "le",
+      "me", "te", "se", "os"]) {
+    if (!raiz.endsWith(clitico)) continue;
+    const base = raiz.slice(0, -clitico.length);
+    if ((base.length >= 4 && (base.endsWith("ar") || base.endsWith("ir"))) ||
+        (base.length >= 5 && base.endsWith("er")) ||
+        (base.length >= 6 && (base.endsWith("ando") ||
+          base.endsWith("iendo"))))
+      raiz = base;
+    break;
+  }
+  if (raiz.length > 4 && raiz.endsWith("ces"))
+    raiz = raiz.slice(0, -3) + "z";
+  const sufijos = ["aciones", "acion", "amientos", "amiento",
+    "imientos", "imiento", "idades", "idad", "ables", "able", "ibles",
+    "ible", "mente", "adores", "adoras", "ador", "adora", "ando",
+    "iendo", "ados", "adas", "ado", "ada", "idos", "idas", "ido", "ida",
+    "aron", "aban", "aste", "ar", "er", "ir", "an", "en"];
+  for (const sufijo of sufijos) {
+    const minimo = ["ables", "able", "ibles", "ible"].includes(sufijo)
+      ? 5 : 3;
+    if (raiz.endsWith(sufijo) && raiz.length - sufijo.length >= minimo) {
+      raiz = raiz.slice(0, -sufijo.length);
+      break;
+    }
+  }
+  if (raiz.length > 4 && raiz.endsWith("es")) raiz = raiz.slice(0, -2);
+  else if (raiz.length > 3 && raiz.endsWith("s")) raiz = raiz.slice(0, -1);
+  if (raiz.length > 3 && "aeo".includes(raiz[raiz.length - 1]))
+    raiz = raiz.slice(0, -1);
+  if (raiz.endsWith("qu")) raiz = raiz.slice(0, -2) + "c";
+  return raiz;
+}
+const CONCEPTOS_BUSQUEDA = (() => {
+  const mapa = new Map();
+  GRUPOS_SINONIMOS_BUSQUEDA.forEach((grupo, indice) => {
+    for (const palabra of grupo) {
+      for (const clave of [palabra, raizPalabra(palabra)]) {
+        if (!mapa.has(clave)) mapa.set(clave, new Set());
+        mapa.get(clave).add(indice);
+      }
+    }
+  });
+  return mapa;
+})();
+function conceptosToken(token) {
+  const salida = new Set();
+  for (const clave of [token, raizPalabra(token)])
+    for (const indice of CONCEPTOS_BUSQUEDA.get(clave) || [])
+      salida.add(indice);
+  return salida;
 }
 function fraseEnTexto(frase, textoNormalizado) {
   return Boolean(frase) && (" " + textoNormalizado + " ")
     .includes(" " + frase + " ");
 }
 function puntuarPlantilla(plantilla, texto, sector, ritmo) {
-  let puntos = 0;
-  const motivos = [];
-  if (sector && plantilla.sector === sector) puntos += 4;
-  if (ritmo && plantilla.ritmo === ritmo) puntos += 2;
-  const bolsa = normalizarBusqueda([plantilla.nombre, plantilla.sector,
-    plantilla.base_nombre || "", ...(plantilla.tipos_negocio || []),
-    ...(plantilla.palabras_clave || []),
-    plantilla.tarea_llano || "", plantilla.para_quien || "", plantilla.necesitas || "",
-    plantilla.obtienes || "", plantilla.descripcion || "",
-    ...(plantilla.variantes || []).flatMap((v) =>
-      [v.nombre, ...(v.palabras || []), v.explicacion || ""])].join(" "));
-  let varianteId = plantilla.variante_preseleccionada || "";
   const frase = normalizarBusqueda(texto);
+  const tokens = [...new Set(frase.split(" ").filter((w) =>
+    w.length >= 2 && !PALABRAS_VACIAS_BUSQUEDA.has(w)))].slice(0, 24);
+  const campos = [
+    ["nombre", 10, [plantilla.nombre]],
+    ["palabras", 9, plantilla.palabras_clave || []],
+    ["sector", 4, [plantilla.sector, ...(plantilla.tipos_negocio || [])]],
+    ["base", 4, [plantilla.base_nombre || ""]],
+    ["descripcion", 3, [plantilla.descripcion || ""]],
+    ["descripcion", 2.5, [plantilla.tarea_llano || "",
+      plantilla.para_quien || "", plantilla.necesitas || "",
+      plantilla.obtienes || ""]],
+    ["variantes", 5, (plantilla.variantes || []).flatMap((v) =>
+      [v.nombre, ...(v.palabras || [])])],
+    ["descripcion", 2, (plantilla.variantes || []).map((v) =>
+      v.explicacion || "")],
+  ].map(([etiqueta, peso, textos]) => {
+    const limpios = textos.filter(Boolean);
+    const bolsa = new Set();
+    const raices = new Set();
+    const conceptos = new Set();
+    for (const t of limpios)
+      for (const w of normalizarBusqueda(t).split(" ")) {
+        if (!w || PALABRAS_VACIAS_BUSQUEDA.has(w)) continue;
+        bolsa.add(w);
+        raices.add(raizPalabra(w));
+        for (const c of conceptosToken(w)) conceptos.add(c);
+      }
+    return { etiqueta, peso, normalizados: limpios.map(normalizarBusqueda),
+      bolsa, raices, conceptos };
+  });
+  let puntos = 0;
+  const acertados = new Set();
+  for (const token of tokens) {
+    const raiz = raizPalabra(token);
+    const conceptos = conceptosToken(token);
+    const contribuciones = [];
+    for (const campo of campos) {
+      let calidad = 0;
+      if (campo.bolsa.has(token)) calidad = 1;
+      else if (campo.raices.has(raiz)) calidad = 0.92;
+      else if ([...conceptos].some((c) => campo.conceptos.has(c)))
+        calidad = 0.68;
+      if (calidad) contribuciones.push([campo.peso * calidad, campo.etiqueta]);
+    }
+    if (!contribuciones.length) continue;
+    acertados.add(token);
+    contribuciones.sort((a, b) => b[0] - a[0]);
+    let suma = contribuciones[0][0] +
+      0.2 * contribuciones.slice(1).reduce((s, c) => s + c[0], 0);
+    if (contribuciones.every((c) => c[1] === "descripcion")) suma *= 0.45;
+    puntos += Math.min(suma, 14) * 2.2;
+  }
+  if (tokens.length && acertados.size)
+    puntos *= 0.55 + 0.45 * (acertados.size / tokens.length);
   const nombreNorm = normalizarBusqueda(plantilla.nombre);
-  const tokens = frase.split(" ").filter((w) => w && !PALABRAS_VACIAS_BUSQUEDA.has(w));
-  if (frase && tokens.length) {
-    if (fraseEnTexto(frase, nombreNorm)) {
-      puntos += 50;
-      motivos.push("su nombre");
-    }
-    const aciertos = tokens.filter((w) => fraseEnTexto(w, bolsa));
-    if (aciertos.length) {
-      puntos += aciertos.length * 3;
-      motivos.push(aciertos.join(", "));
-    }
-    if (frase !== nombreNorm) {
-      for (const variante of plantilla.variantes || []) {
-        if (variante.id === varianteId) continue;
-        const propias = [variante.nombre, ...(variante.palabras || [])]
-          .map((x) => normalizarBusqueda(x));
-        if (propias.some((x) => x && fraseEnTexto(x, frase))) {
-          varianteId = variante.id; puntos += 12;
-          motivos.push("la variante «" + variante.nombre + "»");
-          break;
-        }
+  if (frase && frase === nombreNorm) puntos += 1000;
+  else if (frase) {
+    const una = frase.split(" ").length === 1;
+    let bonus = fraseEnTexto(frase, nombreNorm) ? (una ? 55 : 90) : 0;
+    for (const campo of campos)
+      if (campo.normalizados.some((t) => fraseEnTexto(frase, t)))
+        bonus = Math.max(bonus, campo.etiqueta === "nombre"
+          ? (una ? 55 : 90)
+          : campo.etiqueta === "palabras" ? (una ? 55 : 70) : 15);
+    puntos += bonus;
+    if (tokens.length === 1 &&
+        plantilla.tipo_catalogo !== "sector_contextualizada")
+      puntos += 20;
+  }
+  let varianteId = plantilla.variante_preseleccionada || "";
+  const motivos = acertados.size
+    ? ["Coincide con «" + [...acertados].sort().join(", ") + "»"] : [];
+  if (frase && frase !== nombreNorm) {
+    for (const variante of plantilla.variantes || []) {
+      if (variante.id === varianteId) continue;
+      const propias = [variante.nombre, ...(variante.palabras || [])]
+        .map((x) => normalizarBusqueda(x));
+      if (propias.some((x) => x && fraseEnTexto(x, frase))) {
+        varianteId = variante.id;
+        puntos += 120;
+        motivos.push("la variante «" + variante.nombre + "»");
+        break;
       }
     }
   }
-  return { puntos, motivo: motivos.join(" y "), varianteId };
+  /* Sector impulso, no filtro: lo de tu sector sube y lo demás
+     sigue saliendo si encaja mejor. */
+  if (sector && sector !== "General" && sector !== "Todos" &&
+      (plantilla.categorias || [plantilla.sector]).includes(sector) &&
+      puntos > 0) {
+    puntos = puntos * 1.45 + 18;
+    motivos.push("es de tu sector (" + sector + ")");
+  }
+  if (ritmo && plantilla.ritmo === ritmo) puntos += 2;
+  return { puntos: Math.round(puntos), motivo: motivos.join(" y "), varianteId };
 }
 function marcarCategoriaPlantillas(categoria) {
   document.querySelectorAll("[data-categoria-plantilla]").forEach((boton) => {
@@ -5243,17 +5603,75 @@ function marcarCategoriaPlantillas(categoria) {
   });
 }
 let busquedaPlantillasToken = 0;
-function pintarResultadosBusqueda(resultados) {
-  /* Una sola lista en el orden del backend: el nombre exacto de una
-     sectorial sale primero, no detrás de todas las generales. */
-  $("titulo-recomendadas").hidden = false;
-  $("titulo-recomendadas").textContent = "⭐ Encaja con lo que buscas";
-  $("plantillas-recomendadas").innerHTML = resultados.length
-    ? resultados.map((x) => tarjetaPlantilla(x.plantilla, x.motivo, x.varianteId)).join("")
-    : '<p class="suave">Ninguna plantilla encaja con eso todavía. Prueba con otra palabra.</p>';
-  $("titulo-todas-plantillas").hidden = true;
-  $("plantillas-dialogo").innerHTML = "";
-  conectarTarjetasPlantilla();
+let resultadosBusquedaPlantillas = [];
+let mostrarBusquedaPlantillas = 10;
+function pintarPreguntaPlantillas(texto, resultados) {
+  /* Duda o cero no es un callejón: pregunta guiada con chips.
+     Misma regla que pregunta_busqueda del backend. */
+  const caja = $("pregunta-plantillas");
+  let pregunta = "";
+  let chips = [];
+  if (!resultados.length) {
+    pregunta = "¿Qué quieres conseguir con tus datos?";
+    chips = ["quién no ha pagado", "qué vence pronto",
+      "quitar repetidos", "juntar dos archivos", "resumen por grupo",
+      "qué falta"];
+  } else if (resultados.length >= 2 && resultados[0].puntos > 0 &&
+      resultados[1].puntos >= 0.88 * resultados[0].puntos &&
+      normalizarBusqueda(texto) !==
+        normalizarBusqueda(resultados[0].plantilla.nombre)) {
+    pregunta = "¿Cuál se parece más a lo tuyo?";
+    chips = resultados.slice(0, 3).map((x) => x.plantilla.nombre);
+  }
+  if (!pregunta) {
+    caja.hidden = true;
+    caja.innerHTML = "";
+    return;
+  }
+  caja.hidden = false;
+  caja.innerHTML = "<p>" + escapar(pregunta) + '</p>' +
+    '<div class="chips-plantillas">' + chips.map((chip) =>
+      '<button type="button" data-chip-plantilla="' + escapar(chip) +
+      '">' + escapar(chip) + "</button>").join("") + "</div>";
+  caja.querySelectorAll("[data-chip-plantilla]").forEach((boton) =>
+    boton.addEventListener("click", () => {
+      $("buscar-plantilla").value = boton.dataset.chipPlantilla;
+      pintarAsistentePlantillas();
+    }));
+}
+function pintarResultadosBusqueda(resultados, texto) {
+  /* Una sola lista en el orden del backend, cortada a 10 tarjetas
+     con «ver más»: antes se pintaban hasta 163 de golpe. */
+  resultadosBusquedaPlantillas = resultados;
+  mostrarBusquedaPlantillas = 10;
+  const pintar = () => {
+    $("titulo-recomendadas").hidden = false;
+    $("titulo-recomendadas").textContent =
+      "⭐ Encaja con lo que buscas" +
+      (resultados.length ? " (" + resultados.length + ")" : "");
+    $("plantillas-recomendadas").innerHTML = resultados.length
+      ? resultados.slice(0, mostrarBusquedaPlantillas)
+          .map((x) => tarjetaPlantilla(x.plantilla, x.motivo, x.varianteId))
+          .join("")
+      : '<p class="suave">Ninguna plantilla encaja con eso todavía. ' +
+        "Cuéntame qué quieres conseguir:</p>";
+    const quedan = resultados.length - mostrarBusquedaPlantillas;
+    $("ver-mas-plantillas").innerHTML = quedan > 0
+      ? '<button type="button" class="boton secundario" ' +
+        'id="ver-mas-busqueda-plantillas">Ver más (' + quedan +
+        " más)</button>"
+      : "";
+    const verMas = $("ver-mas-busqueda-plantillas");
+    if (verMas) verMas.addEventListener("click", () => {
+      mostrarBusquedaPlantillas += 10;
+      pintar();
+    });
+    $("titulo-todas-plantillas").hidden = true;
+    $("plantillas-dialogo").innerHTML = "";
+    conectarTarjetasPlantilla();
+  };
+  pintarPreguntaPlantillas(texto || "", resultados);
+  pintar();
 }
 async function pintarAsistentePlantillas() {
   $("plantilla-detalle").hidden = true;
@@ -5263,11 +5681,14 @@ async function pintarAsistentePlantillas() {
   const ritmo = $("ritmo-plantilla").value;
   if (texto) {
     /* Al buscar con tus palabras manda el backend en todo el
-       catálogo: la categoría elegida no esconde la plantilla que
-       encaja y el orden es el mismo que en la API. */
+       catálogo: el sector elegido va como impulso, no como filtro
+       (no esconde la plantilla de otro sector que encaja mejor) y
+       el orden es el mismo que en la API. El ritmo se sigue
+       aplicando aquí, sobre lo que devuelve el backend. */
     try {
       const encontrados = await api(
-        "/api/plantillas/buscar?texto=" + encodeURIComponent(texto));
+        "/api/plantillas/buscar?texto=" + encodeURIComponent(texto) +
+        "&sector=" + encodeURIComponent(sector));
       if (token !== busquedaPlantillasToken) return;
       const porId = new Map(catalogoPlantillas.map((p) => [p.id, p]));
       let resultados = (encontrados || [])
@@ -5275,17 +5696,18 @@ async function pintarAsistentePlantillas() {
         .map((r) => ({
           plantilla: porId.get(r.plantilla_id),
           motivo: r.motivo || "",
+          puntos: r.puntos || 0,
           varianteId: r.variante_id || "",
         }));
       if (ritmo) resultados = resultados.filter((x) => x.plantilla.ritmo === ritmo);
-      pintarResultadosBusqueda(resultados);
+      pintarResultadosBusqueda(resultados, texto);
       return;
     } catch (error) {
       if (token !== busquedaPlantillasToken) return;
       /* Sin backend, repuesto local con las mismas reglas. */
       const frase = normalizarBusqueda(texto);
       let puntuadas = catalogoPlantillas.map((plantilla, orden) => ({
-        plantilla, orden, ...puntuarPlantilla(plantilla, texto, "", ritmo),
+        plantilla, orden, ...puntuarPlantilla(plantilla, texto, sector, ritmo),
       })).filter((x) => x.puntos > 0);
       if (ritmo) puntuadas = puntuadas.filter((x) => x.plantilla.ritmo === ritmo);
       /* Como el backend: exacta, puntos, General desempata. */
@@ -5296,7 +5718,7 @@ async function pintarAsistentePlantillas() {
         (a.plantilla.sector === "General" ? 0 : 1) -
         (b.plantilla.sector === "General" ? 0 : 1) ||
         a.orden - b.orden);
-      pintarResultadosBusqueda(puntuadas);
+      pintarResultadosBusqueda(puntuadas, texto);
       return;
     }
   }
@@ -5317,6 +5739,9 @@ async function pintarAsistentePlantillas() {
   puntuadas.sort((a, b) =>
     (a.plantilla.sector === "General" ? 0 : 1) - (b.plantilla.sector === "General" ? 0 : 1) ||
     b.puntos - a.puntos || a.orden - b.orden);
+  $("pregunta-plantillas").hidden = true;
+  $("pregunta-plantillas").innerHTML = "";
+  $("ver-mas-plantillas").innerHTML = "";
   const generales = puntuadas.filter((x) => x.plantilla.sector === "General");
   const sectoriales = puntuadas.filter((x) => x.plantilla.sector !== "General");
   $("titulo-recomendadas").hidden = !generales.length;
@@ -5347,6 +5772,8 @@ function pintarDetallePlantilla(plantillaId, varianteId) {
   const elegida = varianteId || plantilla.variante_preseleccionada;
   $("plantillas-recomendadas").innerHTML = "";
   $("plantillas-dialogo").innerHTML = "";
+  $("pregunta-plantillas").hidden = true;
+  $("ver-mas-plantillas").innerHTML = "";
   $("titulo-recomendadas").hidden = true;
   $("titulo-todas-plantillas").hidden = true;
   const detalle = $("plantilla-detalle");
@@ -14943,21 +15370,34 @@ function pintarBanco() {
   pintarGruposBanco(banco);
   const buscadoBanco = sinAcentos(
     ($("banco-buscador-piezas").value || "")).trim();
+  /* Palabra completa, como buscar_piezas_banco del servidor: cada
+     palabra buscada tiene que ser una palabra entera del título, la
+     descripción, la familia o las palabras clave. Así «roc»
+     encuentra «Curva ROC y AUC» y no «Control de proceso», y
+     «area» el gráfico de área y no «pareadas». */
+  const palabrasPiezaBanco = (texto) =>
+    sinAcentos(texto || "").match(/[a-z0-9]+/g) || [];
+  const buscadasBanco = palabrasPiezaBanco(buscadoBanco);
   const catalogoBanco = (banco.catalogo || []).filter((pieza) => {
-    if (buscadoBanco) {
-      const texto = sinAcentos(pieza.titulo + " " + pieza.descripcion +
-        " " + (pieza.familia || ""));
-      return buscadoBanco.split(/\s+/).every((palabra) =>
-        texto.includes(palabra));
+    if (buscadoBanco && !buscadasBanco.length) return false;
+    if (buscadasBanco.length) {
+      const bolsa = new Set(palabrasPiezaBanco(
+        pieza.titulo + " " + pieza.descripcion + " " +
+        (pieza.familia || "") + " " + (pieza.palabras_clave || "")));
+      return buscadasBanco.every((palabra) => bolsa.has(palabra));
     }
     return !estado.bancoFamiliaPaleta ||
       pieza.familia === estado.bancoFamiliaPaleta;
   });
-  if (buscadoBanco) {
+  if (buscadasBanco.length) {
     /* El título exacto primero al buscar piezas del banco. */
-    const tituloExacto = (pieza) => sinAcentos(pieza.titulo).trim() === buscadoBanco ? 0
-      : sinAcentos(pieza.titulo).startsWith(buscadoBanco) ? 1
-      : sinAcentos(pieza.titulo).includes(buscadoBanco) ? 2 : 3;
+    const tituloExacto = (pieza) => {
+      const titulo = palabrasPiezaBanco(pieza.titulo);
+      if (titulo.join(" ") === buscadasBanco.join(" ")) return 0;
+      if (buscadasBanco.every((palabra, indice) =>
+          titulo[indice] === palabra)) return 1;
+      return 2;
+    };
     catalogoBanco.sort((a, b) => tituloExacto(a) - tituloExacto(b));
   }
   let familiaActual = "";
@@ -15625,7 +16065,11 @@ async function anadirPiezaBanco(tipo, posicion) {
   }
   if (tipo === "filtrar") parametros.operador = "igual";
   if (tipo === "agrupar_resumir") parametros.medida = "contar";
-  if (tipo === "grafico") parametros.tipo_grafico = "barras";
+  if (tipo === "grafico") {
+    parametros.tipo_grafico = "barras";
+    parametros.piramide_en = "conteo";
+    parametros.orden_tramos = "como_llegan";
+  }
   if (tipo === "texto_huecos") parametros.plantilla = "subió un {x} %";
   if (tipo === "contingencia") { parametros.metodo = "auto"; parametros.semilla = "20261213"; }
   if (tipo === "comparar_grupos") parametros.semilla = "20261213";
@@ -15638,6 +16082,7 @@ async function anadirPiezaBanco(tipo, posicion) {
   if (tipo === "mi_codigo_r") parametros.semilla = "20261213";
   if (tipo === "grafico_investigacion") {
     parametros.tipo_investigacion = "dispersion_recta"; parametros.intervalos = "0";
+    parametros.ancho_violin = "igual";
   }
   const pieza = {
     id: nuevoId(), tipo, nombre, parametros,
@@ -15850,47 +16295,497 @@ function numeroBanco(valor, campo) {
 function graficoBancoHtml(grafico) {
   if (!grafico || !(grafico.puntos || []).length) return "";
   const puntos = grafico.puntos;
-  const valoresY = puntos.map((punto) => Number(punto.y) || 0);
+  const tipo = grafico.tipo;
   const banda = grafico.banda || [];
   const cajas = grafico.cajas || [];
+  const violines = grafico.violines || [];
+  const celdas = grafico.celdas || [];
+  const categorias = grafico.categorias ||
+    [...new Set(puntos.map((punto) => String(punto.x)))];
+  const series = grafico.series || [];
+  const grupos = grafico.grupos || [];
+  const tramos = grafico.tramos || [];
+  const colorSerie = (indice) => "var(--serie-" + (indice % 6) + ")";
+  const textoSvg = (x, y, contenido, extra) =>
+    '<text x="' + x + '" y="' + y + '" font-size="11" fill="var(--tinta)"' +
+    (extra || "") + ">" + escapar(contenido) + "</text>";
+  /* Valores del eje vertical según el tipo: en cascada manda el
+     acumulado (desde/hasta), en apiladas el total apilado por
+     categoría y en violín la curva entera; el mapa de calor no
+     tiene eje vertical numérico (su y es el grupo). */
+  const valoresY = [];
+  if (tipo !== "mapa_calor") {
+    for (const punto of puntos) {
+      const valor = Number(punto.y);
+      if (Number.isFinite(valor)) valoresY.push(valor);
+    }
+  }
+  if (tipo === "cascada")
+    for (const punto of puntos)
+      valoresY.push(Number(punto.desde) || 0, Number(punto.hasta) || 0);
+  if (tipo === "barras_apiladas")
+    for (const categoria of categorias) {
+      let positivo = 0, negativo = 0;
+      for (const punto of puntos)
+        if (String(punto.x) === categoria) {
+          if (Number(punto.y) >= 0) positivo += Number(punto.y) || 0;
+          else negativo += Number(punto.y) || 0;
+        }
+      valoresY.push(positivo, negativo);
+    }
   for (const tramo of banda) valoresY.push(Number(tramo.min) || 0, Number(tramo.max) || 0);
-  for (const caja of cajas) {
+  for (const caja of cajas)
     valoresY.push(caja.minimo, caja.maximo, ...(caja.atipicos || []));
+  for (const violin of violines) {
+    valoresY.push(violin.minimo, violin.maximo);
+    for (const pasoCurva of violin.curva || [])
+      valoresY.push(Number(pasoCurva.valor) || 0);
   }
   if (grafico.recta) valoresY.push(grafico.recta.y_min, grafico.recta.y_max);
-  const minY = Math.min(0, ...valoresY), maxY = Math.max(0, ...valoresY);
+  /* El violín y la curva ROC no fuerzan el cero: el violín enseña
+     su rango real y la ROC va de 0 a 1 en los dos ejes. */
+  const minY = tipo === "curva_roc" ? 0
+    : tipo === "violin" && valoresY.length ? Math.min(...valoresY)
+    : Math.min(0, ...valoresY);
+  const maxY = tipo === "curva_roc" ? 1
+    : tipo === "violin" && valoresY.length ? Math.max(...valoresY)
+    : Math.max(0, ...valoresY);
   const rangoY = (maxY - minY) || 1;
   /* Con muchas categorías el lienzo crece a lo ancho y el contenedor
      se desplaza: antes cada barra medía 4 px y las etiquetas se
-     pisaban en los 320 px fijos. */
-  const porCategoria = ["barras", "histograma", "caja_grupo"].includes(grafico.tipo)
-    ? Math.max(puntos.length, cajas.length) : 0;
-  const ancho = Math.max(320, porCategoria * 38 + 46);
-  const alto = porCategoria > 12 ? 235 : 190, margen = 34;
-  const yDe = (valor) => alto - margen - ((valor - minY) / rangoY) * (alto - 2 * margen);
-  let interior = '<line x1="' + margen + '" y1="' + yDe(0) + '" x2="' + (ancho - 8) +
-    '" y2="' + yDe(0) + '" stroke="var(--eje)" stroke-width="1"/>';
+     pisaban en los 320 px fijos. Los tipos por filas (horizontales,
+     embudo, pirámide, mapa) crecen a lo alto. */
+  let porCategoria = 0;
+  if (["barras", "histograma", "cascada"].includes(tipo))
+    porCategoria = puntos.length;
+  else if (tipo === "caja_grupo")
+    porCategoria = Math.max(puntos.length, cajas.length);
+  else if (tipo === "violin") porCategoria = violines.length;
+  else if (tipo === "barras_apiladas") porCategoria = categorias.length;
+  else if (tipo === "barras_agrupadas")
+    porCategoria = categorias.length * Math.max(1, series.length);
+  else if (tipo === "mapa_calor") porCategoria = categorias.length;
+  const margen = tipo === "violin" ? 56 : 34;
+  let ancho = Math.max(320, porCategoria * 38 + 46);
+  let alto = porCategoria > 12 ? 235 : 190;
+  if (tipo === "tarta" || tipo === "rosquilla") {
+    ancho = 440;
+    alto = Math.max(230, puntos.length * 22 + 44);
+  } else if (tipo === "barras_horizontales") {
+    ancho = 460;
+    alto = Math.max(190, puntos.length * 30 + 44);
+  } else if (tipo === "embudo") {
+    ancho = 460;
+    alto = Math.max(190, puntos.length * 42 + 32);
+  } else if (tipo === "piramide") {
+    ancho = 480;
+    alto = Math.max(190, tramos.length * 34 + 58);
+  } else if (tipo === "mapa_calor") {
+    ancho = Math.max(380, 116 + categorias.length * 54);
+    alto = Math.max(200, 84 + grupos.length * 40);
+  }
+  /* Leyenda de series arriba en apiladas/agrupadas: el techo del
+     área de dibujo baja lo que ocupe la leyenda. */
+  let techo = margen;
+  if (["barras_apiladas", "barras_agrupadas"].includes(tipo) && series.length) {
+    /* La leyenda va en filas de 3: el lienzo ha de caberla entera,
+       no cortar la última serie por la derecha. */
+    ancho = Math.max(ancho, Math.min(series.length, 3) * 138 + 46);
+    const filasLeyenda = Math.ceil(series.length / 3);
+    techo = margen + filasLeyenda * 18;
+    alto += filasLeyenda * 18;
+  }
+  const yDe = (valor) =>
+    alto - margen - ((valor - minY) / rangoY) * (alto - margen - techo);
+  const ejeCero = () => '<line x1="' + margen + '" y1="' + yDe(0) +
+    '" x2="' + (ancho - 8) + '" y2="' + yDe(0) +
+    '" stroke="var(--eje)" stroke-width="1"/>';
+  const etiquetaCategoria = (centro, etiqueta, cuantas) => cuantas > 12
+    ? '<text x="' + centro + '" y="' + (alto - 34) +
+      '" text-anchor="end" font-size="11" fill="var(--tinta)" transform="rotate(-35 ' +
+      centro + " " + (alto - 34) + ')">' +
+      escapar(recortar(String(etiqueta), 14)) + "</text>"
+    : textoSvg(centro, alto - 12, recortar(String(etiqueta), 14),
+        ' text-anchor="middle"');
+  const leyendaSeries = () => series.map((nombre, indice) => {
+    const x = margen + (indice % 3) * 138;
+    const y = 14 + Math.floor(indice / 3) * 18;
+    return '<rect x="' + x + '" y="' + (y - 10) + '" width="12" height="12" ' +
+      'fill="' + colorSerie(indice) + '" rx="2"/>' +
+      textoSvg(x + 17, y, recortar(String(nombre), 16));
+  }).join("");
+  let interior = "";
   const esNumericoX = ["dispersion", "dispersion_recta", "residuos", "histograma",
-    "densidad"].includes(grafico.tipo);
+    "densidad", "curva_roc"].includes(tipo);
   let xDe = null;
   if (esNumericoX) {
     const valoresX = puntos.map((punto) => Number(punto.x) || 0);
     if (grafico.recta) valoresX.push(grafico.recta.x_min, grafico.recta.x_max);
-    const minX = Math.min(...valoresX), maxX = Math.max(...valoresX);
+    const minX = tipo === "curva_roc" ? 0 : Math.min(...valoresX);
+    const maxX = tipo === "curva_roc" ? 1 : Math.max(...valoresX);
     const rangoX = (maxX - minX) || 1;
     xDe = (valor) => margen + 6 + ((Number(valor) - minX) / rangoX) * (ancho - margen - 18);
-    interior += '<text x="' + margen + '" y="' + (alto - 12) +
-      '" font-size="11" fill="var(--tinta)">' + escapar(numeroBanco(minX)) + "</text>" +
-      '<text x="' + (ancho - 8) + '" y="' + (alto - 12) + '" text-anchor="end" ' +
-      'font-size="11" fill="var(--tinta)">' + escapar(numeroBanco(maxX)) + "</text>";
+    interior += textoSvg(margen, alto - 12, numeroBanco(minX)) +
+      textoSvg(ancho - 8, alto - 12, numeroBanco(maxX), ' text-anchor="end"');
   }
-  if (grafico.tipo === "barras" || grafico.tipo === "histograma") {
+  if (tipo === "tarta" || tipo === "rosquilla") {
+    /* Porciones con sus ángulos preparados (desde/hasta en grados,
+       0 arriba y en sentido horario); la rosquilla deja el hueco
+       central que trae el gráfico. Leyenda con etiqueta y valor. */
+    const porciones = grafico.porciones || puntos;
+    const cx = 112, cy = alto / 2;
+    const radio = Math.min(94, alto / 2 - 16);
+    const hueco = Math.max(0, Math.min(0.9, Number(grafico.hueco_central) || 0));
+    const radioInterior = radio * hueco;
+    const enArco = (angulo, r) => {
+      const radianes = (angulo - 90) * Math.PI / 180;
+      return [cx + r * Math.cos(radianes), cy + r * Math.sin(radianes)];
+    };
+    interior += porciones.map((porcion, indice) => {
+      const desde = Number(porcion.angulo_desde) || 0;
+      const hasta = Number(porcion.angulo_hasta) || 0;
+      const amplitud = hasta - desde;
+      if (amplitud <= 0) return "";
+      let d;
+      if (amplitud >= 359.999) {
+        d = "M " + (cx - radio) + " " + cy + " A " + radio + " " + radio +
+          " 0 1 0 " + (cx + radio) + " " + cy + " A " + radio + " " + radio +
+          " 0 1 0 " + (cx - radio) + " " + cy + " Z";
+        if (radioInterior > 0)
+          d += " M " + (cx - radioInterior) + " " + cy + " A " + radioInterior +
+            " " + radioInterior + " 0 1 1 " + (cx + radioInterior) + " " + cy +
+            " A " + radioInterior + " " + radioInterior + " 0 1 1 " +
+            (cx - radioInterior) + " " + cy + " Z";
+      } else {
+        const [x1, y1] = enArco(desde, radio);
+        const [x2, y2] = enArco(hasta, radio);
+        const arcoGrande = amplitud > 180 ? 1 : 0;
+        d = "M " + x1 + " " + y1 + " A " + radio + " " + radio + " 0 " +
+          arcoGrande + " 1 " + x2 + " " + y2;
+        if (radioInterior > 0) {
+          const [x3, y3] = enArco(hasta, radioInterior);
+          const [x4, y4] = enArco(desde, radioInterior);
+          d += " L " + x3 + " " + y3 + " A " + radioInterior + " " +
+            radioInterior + " 0 " + arcoGrande + " 0 " + x4 + " " + y4 + " Z";
+        } else {
+          d += " L " + cx + " " + cy + " Z";
+        }
+      }
+      return '<path d="' + d + '" fill="' + colorSerie(indice) +
+        '" fill-rule="evenodd" stroke="var(--grafico-fondo)" stroke-width="1.5">' +
+        "<title>" + escapar(porcion.etiqueta || porcion.x) + " · " +
+        escapar(numeroBanco(porcion.y)) + "</title></path>";
+    }).join("");
+    if (tipo === "rosquilla" && grafico.total !== undefined)
+      interior += textoSvg(cx, cy + 4, numeroBanco(grafico.total),
+        ' text-anchor="middle" font-weight="600"');
+    const yLeyenda = Math.max(26, alto / 2 - porciones.length * 11 + 8);
+    interior += porciones.map((porcion, indice) => {
+      const y = yLeyenda + indice * 22;
+      return '<rect x="232" y="' + (y - 11) + '" width="12" height="12" fill="' +
+        colorSerie(indice) + '" rx="2"/>' +
+        textoSvg(250, y, recortar(String(porcion.etiqueta || porcion.x), 24) +
+          " (" + numeroBanco(porcion.y) + ")");
+    }).join("");
+  } else if (tipo === "piramide") {
+    /* Dos grupos enfrentados por tramo: el primero a la izquierda
+       (su y llega con signo solo para dibujar) y el segundo a la
+       derecha; la etiqueta enseña el valor, y el porcentaje si la
+       pirámide va en porcentaje. */
+    const centro = ancho / 2, mediaEtiqueta = 48;
+    const anchoUtil = centro - mediaEtiqueta - 62;
+    const maximo = Math.max(1, ...puntos.map((punto) => Math.abs(Number(punto.y) || 0)));
+    interior += textoSvg(centro - mediaEtiqueta, 20,
+        recortar(String(grupos[0] || ""), 20), ' text-anchor="end" font-weight="600"') +
+      textoSvg(centro + mediaEtiqueta, 20,
+        recortar(String(grupos[1] || ""), 20), ' font-weight="600"') +
+      '<line x1="' + (centro - mediaEtiqueta) + '" y1="28" x2="' +
+      (centro - mediaEtiqueta) + '" y2="' + (alto - 14) +
+      '" stroke="var(--eje)" stroke-width="1"/>' +
+      '<line x1="' + (centro + mediaEtiqueta) + '" y1="28" x2="' +
+      (centro + mediaEtiqueta) + '" y2="' + (alto - 14) +
+      '" stroke="var(--eje)" stroke-width="1"/>';
+    interior += tramos.map((tramo, indiceTramo) => {
+      const y = 38 + indiceTramo * 34;
+      let fila = textoSvg(centro, y + 15, recortar(String(tramo), 12),
+        ' text-anchor="middle"');
+      grupos.forEach((grupo, indiceGrupo) => {
+        const punto = puntos.find((item) =>
+          String(item.x) === String(tramo) && String(item.grupo) === String(grupo));
+        if (!punto) return;
+        const longitud = Math.abs(Number(punto.y) || 0) / maximo * anchoUtil;
+        const x = indiceGrupo === 0
+          ? centro - mediaEtiqueta - longitud : centro + mediaEtiqueta;
+        const etiqueta = grafico.en === "porcentaje"
+          ? numeroBanco(Math.abs(Number(punto.y) || 0)) + " %"
+          : numeroBanco(punto.valor);
+        fila += '<rect x="' + x + '" y="' + y + '" width="' +
+          Math.max(1, longitud) + '" height="20" fill="' +
+          colorSerie(indiceGrupo) + '" rx="3"><title>' +
+          escapar(tramo) + " · " + escapar(grupo) + ": " +
+          escapar(numeroBanco(punto.valor)) + " (" +
+          escapar(numeroBanco(punto.porcentaje)) + " %)</title></rect>" +
+          textoSvg(indiceGrupo === 0 ? x - 5 : x + longitud + 5, y + 15,
+            etiqueta, indiceGrupo === 0 ? ' text-anchor="end"' : "");
+      });
+      return fila;
+    }).join("");
+  } else if (tipo === "embudo") {
+    /* Pasos en orden, barra proporcional al valor y etiqueta con
+       el porcentaje del primer paso y la conversión desde el
+       anterior, tal como vienen preparados. */
+    const pasos = grafico.pasos || puntos;
+    const maximo = Math.max(1, ...pasos.map((paso) => Math.abs(Number(paso.y) || 0)));
+    interior += pasos.map((paso, indice) => {
+      const y = 16 + indice * 42;
+      const longitud = Math.abs(Number(paso.y) || 0) / maximo * (ancho - 2 * margen);
+      const conversion = paso.conversion_anterior === null ||
+          paso.conversion_anterior === undefined ? ""
+        : " · conversión " + numeroBanco(paso.conversion_anterior) + " %";
+      return textoSvg(margen, y + 12, recortar(String(paso.x), 22) + " · " +
+          numeroBanco(paso.y) + " (" +
+          numeroBanco(paso.porcentaje_del_primero) + " % del primer paso" +
+          conversion + ")") +
+        '<rect x="' + margen + '" y="' + (y + 17) + '" width="' +
+        Math.max(2, longitud) + '" height="16" fill="' + colorSerie(indice) +
+        '" rx="3"><title>' + escapar(paso.x) + ": " +
+        escapar(numeroBanco(paso.y)) + "</title></rect>";
+    }).join("");
+  } else if (tipo === "mapa_calor") {
+    /* Celdas categoría × grupo con su intensidad preparada; la
+       combinación que no llega sale vacía con guion, no a cero. */
+    const margenIzquierda = 112, techoMapa = 34;
+    const celdaAncho = (ancho - margenIzquierda - 12) / Math.max(1, categorias.length);
+    const celdaAlto = 40;
+    const porCelda = new Map(celdas.map((celda) =>
+      [String(celda.x) + "\u0000" + String(celda.y), celda]));
+    interior += textoSvg(margenIzquierda, 20,
+      "De " + numeroBanco(grafico.minimo) + " (claro) a " +
+      numeroBanco(grafico.maximo) + " (oscuro); — = sin valor");
+    interior += grupos.map((grupo, indiceGrupo) => {
+      const y = techoMapa + indiceGrupo * celdaAlto;
+      let fila = textoSvg(margenIzquierda - 8, y + celdaAlto / 2 + 4,
+        recortar(String(grupo), 16), ' text-anchor="end"');
+      fila += categorias.map((categoria, indiceCategoria) => {
+        const x = margenIzquierda + indiceCategoria * celdaAncho;
+        const celda = porCelda.get(categoria + "\u0000" + grupo);
+        if (!celda)
+          return '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="' +
+            (celdaAncho - 4) + '" height="' + (celdaAlto - 4) +
+            '" fill="none" stroke="var(--eje)" stroke-dasharray="4 3" rx="3">' +
+            "<title>" + escapar(categoria) + " · " + escapar(grupo) +
+            ": sin valor</title></rect>" +
+            textoSvg(x + celdaAncho / 2, y + celdaAlto / 2 + 4, "—",
+              ' text-anchor="middle"');
+        const intensidad = Math.max(0, Math.min(1, Number(celda.intensidad) || 0));
+        return '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="' +
+          (celdaAncho - 4) + '" height="' + (celdaAlto - 4) +
+          '" fill="var(--serie-0)" fill-opacity="' + (0.12 + 0.88 * intensidad) +
+          '" rx="3"><title>' + escapar(categoria) + " · " + escapar(grupo) +
+          ": " + escapar(numeroBanco(celda.valor)) + "</title></rect>" +
+          '<text x="' + (x + celdaAncho / 2) + '" y="' + (y + celdaAlto / 2 + 4) +
+          '" text-anchor="middle" font-size="11" fill="' +
+          (intensidad > 0.55 ? "var(--grafico-fondo)" : "var(--tinta)") + '">' +
+          escapar(numeroBanco(celda.valor)) + "</text>";
+      }).join("");
+      return fila;
+    }).join("");
+    interior += categorias.map((categoria, indiceCategoria) => {
+      const centro = margenIzquierda + indiceCategoria * celdaAncho + celdaAncho / 2;
+      const yEtiqueta = techoMapa + grupos.length * celdaAlto + 18;
+      return categorias.length > 6
+        ? '<text x="' + centro + '" y="' + yEtiqueta +
+          '" text-anchor="end" font-size="11" fill="var(--tinta)" transform="rotate(-35 ' +
+          centro + " " + yEtiqueta + ')">' +
+          escapar(recortar(categoria, 14)) + "</text>"
+        : textoSvg(centro, yEtiqueta, recortar(categoria, 12),
+            ' text-anchor="middle"');
+    }).join("");
+  } else if (tipo === "barras_horizontales") {
+    /* Orientación horizontal: categorías a la izquierda, en el
+       orden que llegan, con el signo si lo hay. */
+    const margenIzquierda = 124, margenDerecha = 58;
+    const xDeH = (valor) => margenIzquierda +
+      ((valor - minY) / rangoY) * (ancho - margenIzquierda - margenDerecha);
+    interior += '<line x1="' + xDeH(0) + '" y1="10" x2="' + xDeH(0) +
+      '" y2="' + (alto - 16) + '" stroke="var(--eje)" stroke-width="1"/>';
+    interior += puntos.map((punto, indice) => {
+      const y = 14 + indice * 30;
+      const valor = Number(punto.y) || 0;
+      const x = xDeH(Math.min(0, valor));
+      const longitud = Math.abs(xDeH(valor) - xDeH(0));
+      return textoSvg(margenIzquierda - 8, y + 14,
+          recortar(String(punto.x), 17), ' text-anchor="end"') +
+        '<rect x="' + x + '" y="' + y + '" width="' + Math.max(1, longitud) +
+        '" height="18" fill="' + colorSerie(indice) + '" rx="3"><title>' +
+        escapar(punto.x) + ": " + escapar(numeroBanco(punto.y)) +
+        "</title></rect>" +
+        textoSvg(valor >= 0 ? x + longitud + 5 : x - 5, y + 14,
+          numeroBanco(punto.y), valor >= 0 ? "" : ' text-anchor="end"');
+    }).join("");
+  } else if (tipo === "barras_apiladas" || tipo === "barras_agrupadas") {
+    /* Una barra por categoría y serie: apiladas suman en la misma
+       barra (positivos hacia arriba, negativos hacia abajo) y
+       agrupadas van lado a lado, con leyenda de series. */
+    interior += leyendaSeries() + ejeCero();
+    const paso = (ancho - margen - 12) / Math.max(1, categorias.length);
+    interior += categorias.map((categoria, indiceCategoria) => {
+      const xBase = margen + 4 + indiceCategoria * paso;
+      const centro = xBase + paso / 2 - 4;
+      let dibujo = etiquetaCategoria(centro, categoria, categorias.length);
+      if (tipo === "barras_apiladas") {
+        let positivo = 0, negativo = 0, total = 0;
+        series.forEach((serie, indiceSerie) => {
+          const punto = puntos.find((item) =>
+            String(item.x) === categoria && String(item.serie) === String(serie));
+          const valor = punto ? Number(punto.y) || 0 : 0;
+          total += valor;
+          const desde = valor >= 0 ? positivo : negativo;
+          const hasta = desde + valor;
+          if (valor >= 0) positivo = hasta; else negativo = hasta;
+          if (valor === 0) return;
+          dibujo += '<rect x="' + (xBase + 3) + '" y="' +
+            yDe(Math.max(desde, hasta)) + '" width="' + Math.max(6, paso - 14) +
+            '" height="' + Math.max(1, Math.abs(yDe(hasta) - yDe(desde))) +
+            '" fill="' + colorSerie(indiceSerie) + '"><title>' +
+            escapar(categoria) + " · " + escapar(serie) + ": " +
+            escapar(numeroBanco(valor)) + "</title></rect>";
+        });
+        dibujo += textoSvg(centro, yDe(Math.max(positivo, 0)) - 5,
+          numeroBanco(total), ' text-anchor="middle"');
+      } else {
+        const subPaso = (paso - 8) / Math.max(1, series.length);
+        series.forEach((serie, indiceSerie) => {
+          const punto = puntos.find((item) =>
+            String(item.x) === categoria && String(item.serie) === String(serie));
+          const valor = punto ? Number(punto.y) || 0 : 0;
+          const x = xBase + indiceSerie * subPaso;
+          const y = yDe(Math.max(0, valor));
+          dibujo += '<rect x="' + x + '" y="' + y + '" width="' +
+            Math.max(3, subPaso - 3) + '" height="' +
+            Math.max(1, Math.abs(yDe(valor) - yDe(0))) + '" fill="' +
+            colorSerie(indiceSerie) + '" rx="2"><title>' +
+            escapar(categoria) + " · " + escapar(serie) + ": " +
+            escapar(numeroBanco(valor)) + "</title></rect>" +
+            (categorias.length * series.length <= 24
+              ? textoSvg(x + subPaso / 2 - 1, y - 4, numeroBanco(valor),
+                  ' text-anchor="middle"')
+              : "");
+        });
+      }
+      return dibujo;
+    }).join("");
+  } else if (tipo === "cascada") {
+    /* Cada paso flota entre su desde y su hasta preparados, con el
+       conector al acumulado siguiente; subidas y bajadas se
+       distinguen también por la etiqueta con signo. */
+    interior += ejeCero();
+    const paso = (ancho - margen - 12) / puntos.length;
+    interior += puntos.map((punto, indice) => {
+      const x = margen + 4 + indice * paso;
+      const anchoBarra = Math.max(6, paso - 14);
+      const desde = Number(punto.desde) || 0;
+      const hasta = Number(punto.hasta) || 0;
+      const y = yDe(Math.max(desde, hasta));
+      const conector = indice < puntos.length - 1
+        ? '<line x1="' + (x + anchoBarra) + '" y1="' + yDe(hasta) +
+          '" x2="' + (x + paso) + '" y2="' + yDe(hasta) +
+          '" stroke="var(--eje)" stroke-width="1" stroke-dasharray="4 3"/>'
+        : "";
+      return conector +
+        '<rect x="' + x + '" y="' + y + '" width="' + anchoBarra +
+        '" height="' + Math.max(2, Math.abs(yDe(hasta) - yDe(desde))) +
+        '" fill="' + (hasta >= desde ? "var(--serie-2)" : "var(--serie-1)") +
+        '" rx="3"><title>' + escapar(punto.x) + ": " +
+        escapar(numeroBanco(punto.y)) + " · acumulado " +
+        escapar(numeroBanco(punto.acumulado)) + "</title></rect>" +
+        textoSvg(x + anchoBarra / 2, y - 5, numeroBanco(punto.y),
+          ' text-anchor="middle"') +
+        etiquetaCategoria(x + anchoBarra / 2, punto.x, puntos.length);
+    }).join("");
+  } else if (tipo === "violin") {
+    /* Curva de densidad preparada (valor/semiancho) a los dos lados
+       del grupo, con la caja dentro: cuartiles, mediana y rango. */
+    const numeroEje = (valor) => Number(valor).toLocaleString("es-ES",
+      { maximumFractionDigits: 2 });
+    interior += textoSvg(margen - 5, yDe(maxY) + 4, numeroEje(maxY),
+        ' text-anchor="end"') +
+      textoSvg(margen - 5, yDe(minY) + 4, numeroEje(minY),
+        ' text-anchor="end"');
+    const paso = (ancho - margen - 12) / Math.max(1, violines.length);
+    interior += violines.map((violin, indice) => {
+      const centro = margen + 4 + indice * paso + paso / 2 - 4;
+      const semianchoMax = Math.max(12, paso / 2 - 14);
+      const curva = violin.curva || [];
+      const derecha = curva.map((pasoCurva) =>
+        (centro + (Number(pasoCurva.semiancho) || 0) * semianchoMax) + "," +
+        yDe(Number(pasoCurva.valor) || 0));
+      const izquierda = curva.slice().reverse().map((pasoCurva) =>
+        (centro - (Number(pasoCurva.semiancho) || 0) * semianchoMax) + "," +
+        yDe(Number(pasoCurva.valor) || 0));
+      return (curva.length > 1
+          ? '<polygon points="' + derecha.concat(izquierda).join(" ") +
+            '" fill="' + colorSerie(indice) + '" fill-opacity="0.45" ' +
+            'stroke="var(--flujo-oscuro)" stroke-width="1.5"><title>' +
+            escapar(violin.grupo) + ": mediana " +
+            escapar(numeroBanco(violin.mediana)) + "</title></polygon>"
+          : "") +
+        '<line x1="' + centro + '" y1="' + yDe(violin.maximo) + '" x2="' +
+        centro + '" y2="' + yDe(violin.minimo) +
+        '" stroke="var(--flujo-oscuro)" stroke-width="2"/>' +
+        '<rect x="' + (centro - 5) + '" y="' + yDe(violin.cuartil_3) +
+        '" width="10" height="' +
+        Math.max(2, yDe(violin.cuartil_1) - yDe(violin.cuartil_3)) +
+        '" fill="var(--grafico-fondo)" fill-opacity="0.85" ' +
+        'stroke="var(--flujo-oscuro)"/>' +
+        '<line x1="' + (centro - 8) + '" y1="' + yDe(violin.mediana) +
+        '" x2="' + (centro + 8) + '" y2="' + yDe(violin.mediana) +
+        '" stroke="var(--serie-1)" stroke-width="2.5"/>' +
+        textoSvg(centro, yDe(violin.mediana) - 7, numeroBanco(violin.mediana),
+          ' text-anchor="middle"') +
+        etiquetaCategoria(centro, violin.grupo, violines.length);
+    }).join("");
+  } else if (tipo === "curva_roc") {
+    /* Curva preparada punto a punto con la diagonal del azar: por
+       encima de ella separa mejor que tirar una moneda. */
+    interior += ejeCero() +
+      textoSvg(margen - 5, yDe(1) + 4, "1", ' text-anchor="end"') +
+      textoSvg(margen - 5, yDe(0) + 4, "0", ' text-anchor="end"');
+    if (grafico.diagonal_azar)
+      interior += '<line x1="' + xDe(0) + '" y1="' + yDe(0) + '" x2="' +
+        xDe(1) + '" y2="' + yDe(1) +
+        '" stroke="var(--eje)" stroke-width="1.5" stroke-dasharray="5 4"/>' +
+        textoSvg(xDe(0.62), yDe(0.55), "azar");
+    interior += '<polyline points="' + puntos.map((punto) =>
+        xDe(punto.x) + "," + yDe(Number(punto.y) || 0)).join(" ") +
+      '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>' +
+      puntos.map((punto) =>
+        '<circle cx="' + xDe(punto.x) + '" cy="' + yDe(Number(punto.y) || 0) +
+        '" r="3" fill="var(--serie-0)"/>').join("");
+    const puntoUmbral = grafico.umbral === undefined ? null
+      : puntos.find((punto) => Number(punto.umbral) === Number(grafico.umbral));
+    if (puntoUmbral) {
+      const xu = xDe(puntoUmbral.x), yu = yDe(Number(puntoUmbral.y) || 0);
+      const aLaDerecha = xu > ancho - 110;
+      interior += '<circle cx="' + xu + '" cy="' + yu +
+        '" r="7" fill="none" stroke="var(--serie-1)" stroke-width="2.5"/>' +
+        textoSvg(aLaDerecha ? xu - 10 : xu + 10,
+          yu < techo + 26 ? yu + 20 : yu - 8,
+          "umbral " + numeroBanco(grafico.umbral),
+          aLaDerecha ? ' text-anchor="end"' : "");
+    }
+    if (grafico.auc !== undefined && grafico.auc !== null)
+      interior += textoSvg(ancho - 8, alto - margen - 8,
+        "AUC " + numeroBanco(grafico.auc),
+        ' text-anchor="end" font-weight="600"');
+  } else if (tipo === "barras" || tipo === "histograma") {
+    interior += ejeCero();
     const paso = (ancho - margen - 12) / puntos.length;
     interior += puntos.map((punto, indice) => {
       const x = margen + 4 + indice * paso;
       const y = yDe(Math.max(0, Number(punto.y) || 0));
       const altoBarra = Math.max(1, Math.abs(yDe(Number(punto.y) || 0) - yDe(0)));
-      const etiqueta = grafico.tipo === "histograma"
+      const etiqueta = tipo === "histograma"
         ? numeroBanco(punto.desde) + "–" + numeroBanco(punto.hasta)
         : recortar(String(punto.x), 14);
       const centro = x + paso / 2 - 4;
@@ -15898,19 +16793,26 @@ function graficoBancoHtml(grafico) {
         ? '<text x="' + centro + '" y="' + (alto - 34) +
           '" text-anchor="end" font-size="11" fill="var(--tinta)" transform="rotate(-35 ' +
           centro + " " + (alto - 34) + ')">' + escapar(etiqueta) + "</text>"
-        : '<text x="' + centro + '" y="' + (alto - 12) +
-          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-          escapar(etiqueta) + "</text>";
+        : textoSvg(centro, alto - 12, etiqueta, ' text-anchor="middle"');
       return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, paso - 8) +
-        '" height="' + altoBarra + '" fill="var(--serie-' + (indice % 6) +
-        ')" rx="3"/>' + etiquetaSvg +
-        '<text x="' + (x + paso / 2 - 4) + '" y="' + (y - 4) +
-        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(numeroBanco(punto.y)) + "</text>";
+        '" height="' + altoBarra + '" fill="' + colorSerie(indice) +
+        '" rx="3"/>' + etiquetaSvg +
+        textoSvg(x + paso / 2 - 4, y - 4, numeroBanco(punto.y),
+          ' text-anchor="middle"');
     }).join("");
-  } else if (grafico.tipo === "linea" || grafico.tipo === "serie_prevision") {
+  } else if (tipo === "linea" || tipo === "area" || tipo === "serie_prevision") {
+    interior += ejeCero();
     const paso = puntos.length > 1 ? (ancho - margen - 16) / (puntos.length - 1) : 0;
     const xIndice = (indice) => margen + 6 + indice * paso;
+    if (tipo === "area" && grafico.relleno && puntos.length > 1) {
+      /* Área: el relleno bajo la línea hasta el cero, con los
+         mismos puntos preparados que la línea. */
+      interior += '<polygon points="' + puntos.map((punto, indice) =>
+          xIndice(indice) + "," + yDe(Number(punto.y) || 0)).join(" ") +
+        " " + xIndice(puntos.length - 1) + "," + yDe(0) +
+        " " + xIndice(0) + "," + yDe(0) +
+        '" fill="var(--serie-0)" fill-opacity="0.25"/>';
+    }
     if (banda.length) {
       const indicesBanda = puntos.map((punto, indice) => [punto, indice])
         .filter(([punto]) => banda.some((tramo) => String(tramo.x) === String(punto.x)));
@@ -15950,26 +16852,26 @@ function graficoBancoHtml(grafico) {
       '" r="3.5" fill="' + (punto.serie === "previsión"
         ? "var(--serie-1)" : "var(--serie-0)") + '"/>' +
       (puntos.length <= 14
-        ? '<text x="' + xIndice(indice) + '" y="' + (yDe(Number(punto.y) || 0) - 7) +
-          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-          escapar(numeroBanco(punto.y)) + "</text>"
+        ? textoSvg(xIndice(indice), yDe(Number(punto.y) || 0) - 7,
+            numeroBanco(punto.y), ' text-anchor="middle"')
         : "") +
       /* Etiquetas x espaciadas: todas se solapan en series largas. */
       (indice % Math.ceil(puntos.length / 5) === 0 || indice === puntos.length - 1
-        ? '<text x="' + xIndice(indice) + '" y="' + (alto - 12) +
-          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-          escapar(recortar(String(punto.x), 7)) + "</text>"
+        ? textoSvg(xIndice(indice), alto - 12,
+            recortar(String(punto.x), 7), ' text-anchor="middle"')
         : "")).join("");
     if (previsiones.length) {
-      interior += '<text x="' + (ancho - 8) + '" y="16" text-anchor="end" ' +
-        'font-size="11" fill="var(--tinta)">- - previsión' +
-        (banda.length ? " · banda: intervalo" : "") + "</text>";
+      interior += textoSvg(ancho - 8, 16,
+        "- - previsión" + (banda.length ? " · banda: intervalo" : ""),
+        ' text-anchor="end"');
     }
-  } else if (grafico.tipo === "densidad") {
-    interior += '<polyline points="' + puntos.map((punto) =>
-      xDe(punto.x) + "," + yDe(Number(punto.y) || 0)).join(" ") +
+  } else if (tipo === "densidad") {
+    interior += ejeCero() +
+      '<polyline points="' + puntos.map((punto) =>
+        xDe(punto.x) + "," + yDe(Number(punto.y) || 0)).join(" ") +
       '" fill="none" stroke="var(--flujo-oscuro)" stroke-width="2.5"/>';
-  } else if (grafico.tipo === "caja_grupo") {
+  } else if (tipo === "caja_grupo") {
+    interior += ejeCero();
     const paso = (ancho - margen - 12) / Math.max(1, cajas.length);
     interior += cajas.map((caja, indice) => {
       const centro = margen + 4 + indice * paso + paso / 2 - 4;
@@ -15979,7 +16881,7 @@ function graficoBancoHtml(grafico) {
         '<rect x="' + (centro - anchoCaja / 2) + '" y="' + yDe(caja.cuartil_3) +
         '" width="' + anchoCaja + '" height="' +
         Math.max(2, yDe(caja.cuartil_1) - yDe(caja.cuartil_3)) +
-        '" fill="var(--serie-' + (indice % 6) + ')" fill-opacity="0.55" ' +
+        '" fill="' + colorSerie(indice) + '" fill-opacity="0.55" ' +
         'stroke="var(--flujo-oscuro)"/>' +
         '<line x1="' + (centro - anchoCaja / 2) + '" y1="' + yDe(caja.mediana) +
         '" x2="' + (centro + anchoCaja / 2) + '" y2="' + yDe(caja.mediana) +
@@ -15987,20 +16889,13 @@ function graficoBancoHtml(grafico) {
         (caja.atipicos || []).map((valor) =>
           '<circle cx="' + centro + '" cy="' + yDe(valor) +
           '" r="3" fill="none" stroke="var(--flujo-oscuro)"/>').join("") +
-        (cajas.length > 12
-          ? '<text x="' + centro + '" y="' + (alto - 34) + '" text-anchor="end" ' +
-            'font-size="11" fill="var(--tinta)" transform="rotate(-35 ' + centro +
-            " " + (alto - 34) + ')">' +
-            escapar(recortar(String(caja.grupo), 14)) + "</text>"
-          : '<text x="' + centro + '" y="' + (alto - 12) + '" text-anchor="middle" ' +
-            'font-size="11" fill="var(--tinta)">' +
-            escapar(recortar(String(caja.grupo), 14)) + "</text>") +
-        '<text x="' + centro + '" y="' + (yDe(caja.mediana) - 6) +
-        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(numeroBanco(caja.mediana)) + "</text>";
+        etiquetaCategoria(centro, caja.grupo, cajas.length) +
+        textoSvg(centro, yDe(caja.mediana) - 6, numeroBanco(caja.mediana),
+          ' text-anchor="middle"');
     }).join("");
   } else {
     /* dispersión, dispersión con recta y residuos */
+    interior += ejeCero();
     if (grafico.recta) {
       interior += '<line x1="' + xDe(grafico.recta.x_min) + '" y1="' +
         yDe(grafico.recta.y_min) + '" x2="' + xDe(grafico.recta.x_max) +
@@ -16016,21 +16911,35 @@ function graficoBancoHtml(grafico) {
       '<circle cx="' + xDe(punto.x) + '" cy="' + yDe(Number(punto.y) || 0) +
       '" r="4" fill="var(--flujo-oscuro)" fill-opacity="0.75"/>').join("");
   }
-  const nombres = { barras: "barras", linea: "línea", dispersion: "dispersión",
+  const nombres = { barras: "barras", barras_horizontales: "barras horizontales",
+    barras_apiladas: "barras apiladas", barras_agrupadas: "barras agrupadas",
+    linea: "línea", area: "área", dispersion: "dispersión",
+    tarta: "tarta", rosquilla: "rosquilla", piramide: "pirámide",
+    embudo: "embudo", cascada: "cascada", mapa_calor: "mapa de calor",
     dispersion_recta: "dispersión con recta", residuos: "residuos",
     histograma: "histograma", densidad: "densidad", caja_grupo: "caja por grupo",
+    violin: "violín por grupo", curva_roc: "curva ROC",
     serie_prevision: "serie con previsión" };
+  const conteo = tipo === "tarta" || tipo === "rosquilla"
+      ? puntos.length + " porciones"
+    : tipo === "mapa_calor" ? celdas.length + " celdas con valor"
+    : tipo === "violin" ? violines.length + " violines"
+    : tipo === "piramide" ? tramos.length + " tramos"
+    : tipo === "embudo" || tipo === "cascada" ? puntos.length + " pasos"
+    : puntos.length + " puntos";
   const notaCategorias = porCategoria > 30
     ? '<p class="nota-categorias">Hay ' + porCategoria +
       ' categorías: desplaza el gráfico a lo ancho para verlas todas; ' +
       'la tabla exacta de al lado las lleva enteras.</p>' : "";
   return '<div class="banco-grafico"><h4>Gráfico de ' +
-    escapar(nombres[grafico.tipo] || grafico.tipo) + " · " +
+    escapar(nombres[tipo] || tipo) + " · " +
     escapar(grafico.columna_y) + " por " + escapar(grafico.columna_x) +
+    (grafico.columna_grupo
+      ? " · grupo: " + escapar(grafico.columna_grupo) : "") +
     '</h4><svg viewBox="0 0 ' + ancho + " " + alto + '" style="min-width:' + ancho +
     'px" role="img" aria-label="Gráfico de ' +
-    escapar(nombres[grafico.tipo] || grafico.tipo) + " con " + puntos.length +
-    ' puntos. Los valores exactos están en la tabla de al lado.">' +
+    escapar(nombres[tipo] || tipo) + " con " + conteo +
+    '. Los valores exactos están en la tabla de al lado.">' +
     interior + "</svg>" + notaCategorias + "</div>";
 }
 function pintarInspeccionBanco(consulta) {
@@ -16158,6 +17067,22 @@ function validarCamposBanco(zona, pieza) {
     if (clave === "campo_base" &&
         !["porcentaje", "media_ponderada"].includes(
           (pieza.parametros || {}).medida)) falta = false;
+    if (clave === "columna_grupo") {
+      /* Solo es obligatoria donde separa de verdad: comparar
+         grupos, caja/violín y los gráficos con grupo. En el resto
+         «Sin separar» es una elección válida. */
+      const parametros = pieza.parametros || {};
+      const obligatoria = pieza.tipo === "comparar_grupos" ||
+        (pieza.tipo === "grafico_investigacion" &&
+          ["caja_grupo", "violin"].includes(parametros.tipo_investigacion)) ||
+        (pieza.tipo === "grafico" &&
+          ["piramide", "mapa_calor", "barras_apiladas",
+            "barras_agrupadas"].includes(parametros.tipo_grafico));
+      if (!obligatoria) falta = false;
+    }
+    if (clave === "columna_x" && pieza.tipo === "grafico_investigacion" &&
+        ["histograma", "densidad", "caja_grupo", "violin"].includes(
+          (pieza.parametros || {}).tipo_investigacion)) falta = false;
     if (clave === "grupo_b" && !falta &&
         control.value.trim() === String((pieza.parametros || {}).grupo_a || "").trim()) {
       falta = true;
@@ -16217,9 +17142,10 @@ const CRITERIO_PIEZA_BANCO = {
     criterio: "Tendencia y previsión suponiendo que sigue igual; patrón estacional solo con dos vueltas completas y datos de sobra. Intervalo con R, sin promesa de acierto.",
   },
   grafico: {
-    columnas: [["columna_x", "Eje horizontal", "categoría, fecha o número; en dispersión, número"],
-      ["columna_y", "Eje vertical", "número"]],
-    criterio: "Gráfico del tipo elegido con su tabla exacta siempre junto a él; en dispersión el eje horizontal debe ser número.",
+    columnas: [["columna_x", "Categoría / eje horizontal / tramo", "categoría, fecha o número; en dispersión, número"],
+      ["columna_y", "Valor (eje vertical)", "número"],
+      ["columna_grupo", "Columna que separa los grupos", "categoría con los grupos (pirámide: exactamente dos)"]],
+    criterio: "Gráfico del tipo elegido (barras, horizontales, apiladas, agrupadas, línea, área, dispersión, tarta, rosquilla, pirámide, embudo, cascada o mapa de calor) con su tabla exacta siempre junto a él; en dispersión el eje horizontal debe ser número y calcula en vivo, también sin R.",
   },
   filtrar: {
     columnas: [["columna", "Columna por la que filtrar", "cualquier tipo; el valor se compara según ese tipo"]],
@@ -16240,8 +17166,8 @@ const CRITERIO_PIEZA_BANCO = {
   grafico_investigacion: {
     columnas: [["columna_x", "Eje horizontal / tiempo / grupo", "número, fecha o categoría según el tipo"],
       ["columna_y", "Eje vertical", "número"],
-      ["columna_grupo", "Separar por grupo", "categoría (caja por grupo)"]],
-    criterio: "Gráfico de investigación elegido, en vivo y también sin R, con su tabla exacta junto a él.",
+      ["columna_grupo", "Separar por grupo", "categoría (caja y violín por grupo)"]],
+    criterio: "Gráfico de investigación elegido (dispersión con recta, residuos, histograma, densidad, caja por grupo, violín por grupo o serie con previsión), en vivo y también sin R, con su tabla exacta junto a él.",
   },
 };
 function criterioPiezaBancoHtml(pieza, catalogoPieza) {
@@ -16285,8 +17211,18 @@ function criterioPiezaBancoHtml(pieza, catalogoPieza) {
       const tipoInv = parametros.tipo_investigacion || "dispersion_recta";
       if (["histograma", "densidad"].includes(tipoInv))
         columnasDef = columnasDef.filter(([clave]) => clave === "columna_y");
-      else if (tipoInv === "caja_grupo")
+      else if (["caja_grupo", "violin"].includes(tipoInv))
         columnasDef = columnasDef.filter(([clave]) => clave !== "columna_x");
+      else
+        columnasDef = columnasDef.filter(([clave]) => clave !== "columna_grupo");
+    }
+    if (pieza.tipo === "grafico") {
+      /* La columna de grupo solo manda en pirámide, mapa de calor y
+         barras apiladas/agrupadas; en el resto no se exige. */
+      const conGrupo = ["piramide", "mapa_calor", "barras_apiladas",
+        "barras_agrupadas"].includes(parametros.tipo_grafico || "barras");
+      if (!conGrupo)
+        columnasDef = columnasDef.filter(([clave]) => clave !== "columna_grupo");
     }
     lineas = columnasDef.map(([clave, etiqueta, formato]) =>
       lineaColumna(etiqueta, parametros[clave], formato)).join("");
@@ -16305,6 +17241,24 @@ function criterioPiezaBancoHtml(pieza, catalogoPieza) {
         (parametros.tipo_investigacion || "") === "serie_prevision")
       criterio += " Previsión: " + (parametros.pasos_prevision ?? "3") +
         " pasos, intervalos: " + (parametros.intervalos ?? "0") + ".";
+    if (pieza.tipo === "grafico_investigacion" &&
+        (parametros.tipo_investigacion || "") === "violin")
+      criterio += " Ancho del violín: " +
+        ((parametros.ancho_violin || "igual") === "proporcional_n"
+          ? "proporcional a cuántas filas tiene cada grupo"
+          : "igual para todos los grupos") + ".";
+    if (pieza.tipo === "grafico" &&
+        ["tarta", "rosquilla"].includes(parametros.tipo_grafico || ""))
+      criterio += " Corte de «Otras»: porciones por debajo del " +
+        (parametros.umbral_otras_pct || "0") +
+        " % se juntan en «Otras» (0 = sin juntar).";
+    if (pieza.tipo === "grafico" &&
+        (parametros.tipo_grafico || "") === "piramide")
+      criterio += " Pirámide en " +
+        ((parametros.piramide_en || "conteo") === "porcentaje"
+          ? "porcentaje del total" : "conteo") + ", tramos " +
+        ((parametros.orden_tramos || "como_llegan") === "de_menor_a_mayor"
+          ? "de menor a mayor" : "como llegan en la tabla") + ".";
   } else if ((catalogoPieza.campos || []).length) {
     const formatoRol = { numerica: "número (porcentaje en puntos y duración en minutos)",
       conteo: "número entero de conteo desde 0",
@@ -16344,9 +17298,14 @@ function criterioPiezaBancoHtml(pieza, catalogoPieza) {
     chi_cuadrado: "chi-cuadrado", fisher: "Fisher", automatico: "automático",
     pearson: "Pearson", spearman: "Spearman", ambos: "ambos",
     barras: "barras", lineas: "líneas", dispersion: "dispersión",
+    barras_horizontales: "barras horizontales",
+    barras_apiladas: "barras apiladas", barras_agrupadas: "barras agrupadas",
+    linea: "línea", area: "área", tarta: "tarta", rosquilla: "rosquilla",
+    piramide: "pirámide", embudo: "embudo", cascada: "cascada",
+    mapa_calor: "mapa de calor",
     dispersion_recta: "dispersión con recta", histograma: "histograma",
     densidad: "densidad", caja_grupo: "caja por grupo",
-    serie_prevision: "serie con previsión",
+    violin: "violín por grupo", serie_prevision: "serie con previsión",
     sumar: "sumar", media: "media", mediana: "mediana", contar: "contar",
     minimo: "mínimo", maximo: "máximo", distintos: "valores distintos",
     primero: "primer valor", ultimo: "último valor",
@@ -16387,10 +17346,14 @@ function pintarConfigBanco() {
      condicional porque el editor también se abre con R ya listo. */
   const catalogoPieza = bancoCatalogo(pieza.tipo);
   html += criterioPiezaBancoHtml(pieza, catalogoPieza);
-  const usaR = ["comparar_grupos", "contingencia", "correlacion",
-      "regresion", "serie_temporal", "mi_codigo_r"].includes(pieza.tipo) ||
-    Boolean((catalogoPieza.campos || []).length) ||
-    pieza.codigo_propio || pieza.codigo_tocado;
+  /* «Palabras más repetidas» guiada calcula en vivo sin R: el aviso
+     de espera solo le toca si su código está tocado. La curva ROC
+     sí contrasta su intervalo con R y conserva el aviso. */
+  const usaR = pieza.codigo_propio || pieza.codigo_tocado ||
+    (pieza.tipo !== "palabras_repetidas" &&
+      (["comparar_grupos", "contingencia", "correlacion",
+        "regresion", "serie_temporal", "mi_codigo_r"].includes(pieza.tipo) ||
+       Boolean((catalogoPieza.campos || []).length)));
   if (usaR) {
     html += '<div class="aviso-caja" role="note">⚠ Si falta R, esta ' +
       "pieza queda en espera en ámbar («En espera: falta R»): lo " +
@@ -16653,6 +17616,7 @@ function pintarConfigBanco() {
       ["histograma", "Histograma"],
       ["densidad", "Densidad (curva suavizada)"],
       ["caja_grupo", "Caja por grupo"],
+      ["violin", "Violín por grupo (forma y caja dentro)"],
       ["serie_prevision", "Serie con previsión (tras «Serie temporal»)"],
     ];
     const tipoInv = parametros.tipo_investigacion || "dispersion_recta";
@@ -16672,10 +17636,20 @@ function pintarConfigBanco() {
         opcionesColumnasBanco(pieza, "columna_y") + "</select>",
         "En histograma y densidad es la columna que quieres mirar; " +
         "en residuos, «residuo».") +
-      campoBanco("Columna que separa los grupos (caja por grupo)",
+      campoBanco("Columna que separa los grupos (caja y violín por grupo)",
         '<select data-banco-param="columna_grupo">' +
         '<option value="">Sin separar</option>' +
         opcionesColumnasBanco(pieza, "columna_grupo") + "</select>") +
+      campoBanco("Ancho del violín (solo violín por grupo)",
+        '<select data-banco-param="ancho_violin">' +
+        [["igual", "Igual para todos los grupos"],
+         ["proporcional_n", "Proporcional a cuántas filas tiene cada grupo"]]
+          .map(([valor, texto]) =>
+            '<option value="' + valor + '"' +
+            ((parametros.ancho_violin || "igual") === valor ? " selected" : "") +
+            ">" + texto + "</option>").join("") + "</select>",
+        "Con ancho igual se comparan las formas; proporcional enseña " +
+        "también qué grupo pesa más en filas.") +
       campoBanco("Columna de previsión (serie con previsión)",
         '<select data-banco-param="columna_prevision">' +
         '<option value="">Sin previsión</option>' +
@@ -16805,19 +17779,67 @@ function pintarConfigBanco() {
     html += campoBanco("Semilla (para tu código R si lo tocas)",
       '<input type="number" data-banco-param="semilla" min="0" max="2147483647" step="1" value="' +
       escapar(parametros.semilla ?? "20261213") + '">',
-      "Visible y reproducible. Se ejecuta con R al pulsar ejecutar; sin R queda en espera, con el enlace oficial de la última versión de R y «Comprobar R».");
+      pieza.tipo === "palabras_repetidas"
+        ? "Visible y reproducible. Esta pieza calcula en vivo sin R; " +
+          "su código R solo se ejecuta si lo tocas."
+        : "Visible y reproducible. Se ejecuta con R al pulsar ejecutar; sin R queda en espera, con el enlace oficial de la última versión de R y «Comprobar R».");
   } else if (pieza.tipo === "grafico") {
-    const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
+    const tipos = [
+      ["barras", "Barras"],
+      ["barras_horizontales", "Barras horizontales"],
+      ["barras_apiladas", "Barras apiladas (con grupo)"],
+      ["barras_agrupadas", "Barras agrupadas (con grupo)"],
+      ["linea", "Línea"],
+      ["area", "Área"],
+      ["dispersion", "Dispersión"],
+      ["tarta", "Tarta (porciones)"],
+      ["rosquilla", "Rosquilla (porciones con hueco)"],
+      ["piramide", "Pirámide (dos grupos por tramo)"],
+      ["embudo", "Embudo (pasos y conversión)"],
+      ["cascada", "Cascada (subidas, bajadas y acumulado)"],
+      ["mapa_calor", "Mapa de calor (categoría × grupo)"],
+    ];
+    const tipoGrafico = parametros.tipo_grafico || "barras";
     html += campoBanco("Tipo de gráfico",
         '<select data-banco-param="tipo_grafico">' + tipos.map(([valor, texto]) =>
           '<option value="' + valor + '"' +
-          ((parametros.tipo_grafico || "barras") === valor ? " selected" : "") + ">" +
-          texto + "</option>").join("") + "</select>") +
-      campoBanco("Eje horizontal",
-        '<select data-banco-param="columna_x">' + opcionesColumnasBanco(pieza, "columna_x") + "</select>") +
-      campoBanco("Eje vertical (número)",
+          (tipoGrafico === valor ? " selected" : "") + ">" +
+          texto + "</option>").join("") + "</select>",
+        "Calcula en vivo, también sin R, y su tabla exacta va siempre " +
+        "junto al gráfico.") +
+      campoBanco("Categoría / eje horizontal / tramo",
+        '<select data-banco-param="columna_x">' + opcionesColumnasBanco(pieza, "columna_x") + "</select>",
+        "En dispersión debe ser número; en pirámide son los tramos " +
+        "(por ejemplo, tramos de edad); en embudo y cascada, los pasos " +
+        "en el orden que llegan.") +
+      campoBanco("Valor (eje vertical, número)",
         '<select data-banco-param="columna_y">' + opcionesColumnasBanco(pieza, "columna_y") + "</select>",
-        "La tabla exacta va siempre junto al gráfico.");
+        "La tabla exacta va siempre junto al gráfico.") +
+      campoBanco("Columna que separa los grupos (pirámide, mapa de calor, apiladas y agrupadas)",
+        '<select data-banco-param="columna_grupo">' +
+        '<option value="">Sin separar</option>' +
+        opcionesColumnasBanco(pieza, "columna_grupo") + "</select>",
+        "La pirámide enfrenta exactamente dos grupos; el mapa de " +
+        "calor y las barras apiladas/agrupadas cruzan categoría con grupo.") +
+      campoBanco("Corte de «Otras» en % (tarta y rosquilla)",
+        '<input type="text" inputmode="decimal" data-banco-param="umbral_otras_pct" value="' +
+        escapar(parametros.umbral_otras_pct ?? "") + '" placeholder="0">',
+        "Las porciones por debajo de este porcentaje se juntan en " +
+        "«Otras». Vacío o 0 = sin juntar ninguna.") +
+      campoBanco("Pirámide en (solo pirámide)",
+        '<select data-banco-param="piramide_en">' +
+        [["conteo", "Conteo (cuántos hay en cada tramo)"],
+         ["porcentaje", "Porcentaje del total"]].map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.piramide_en || "conteo") === valor ? " selected" : "") +
+          ">" + texto + "</option>").join("") + "</select>") +
+      campoBanco("Orden de los tramos (solo pirámide)",
+        '<select data-banco-param="orden_tramos">' +
+        [["como_llegan", "Como llegan en la tabla"],
+         ["de_menor_a_mayor", "De menor a mayor"]].map(([valor, texto]) =>
+          '<option value="' + valor + '"' +
+          ((parametros.orden_tramos || "como_llegan") === valor ? " selected" : "") +
+          ">" + texto + "</option>").join("") + "</select>");
   } else if (pieza.tipo === "texto_huecos") {
     html += campoBanco("Texto con huecos",
       '<textarea data-banco-param="plantilla" rows="3">' +

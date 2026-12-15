@@ -39,7 +39,8 @@ def servicio(tmp_path: Path):
 
 def _segmento(inicio: str, fin: str) -> str:
     """Trozo de la interfaz entre dos marcas, para aserciones finas."""
-    return INTERFAZ[INTERFAZ.index(inicio) : INTERFAZ.index(fin)]
+    desde = INTERFAZ.index(inicio)
+    return INTERFAZ[desde : INTERFAZ.index(fin, desde)]
 
 
 # --- 14 · Salida breve ---------------------------------------------------
@@ -294,8 +295,8 @@ def test_union_es_el_join_de_sql():
 
 
 def test_version_01061_en_todo():
-    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.43"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.44"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.44"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

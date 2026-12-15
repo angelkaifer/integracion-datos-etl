@@ -46,9 +46,9 @@ def test_variante_y_ajuste_columnas_aplicados(tmp_path):
     assert acciones[-1]["accion"] == "seleccionar_renombrar"
 
 
-def test_banco_47_piezas_y_pregunta_crea_pieza_real(tmp_path):
+def test_banco_49_piezas_y_pregunta_crea_pieza_real(tmp_path):
     s = servicio(tmp_path)
-    assert len(CATALOGO_PIEZAS) == 47
+    assert len(CATALOGO_PIEZAS) == 49  # 47 + palabras repetidas + curva ROC
     proyecto = s.crear_proyecto("análisis")
     banco = s.crear_pieza_desde_pregunta(proyecto["id"], "pregunta-09")
     assert [p["tipo"] for p in banco["piezas"]] == ["variante_anova"]

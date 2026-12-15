@@ -228,7 +228,7 @@ def test_sin_salidas_estado_vacio_en_llano(servicio: Servicio) -> None:
     assert "Primero hacen falta salidas" in banco["mensaje_vacio"]
     assert banco["piezas"] == []  # nada precargado
     ids = [pieza["id"] for pieza in banco["catalogo"]]
-    assert len(ids) == 47  # 14 originales + 33 fase 2 (30 cubiertas + 3 comodines)
+    assert len(ids) == 49  # 14 originales + palabras/ROC + 33 fase 2 (30 + 3 comodines)
     for original in (
         "elegir_tabla", "filtrar", "agrupar_resumir", "descriptivos",
         "frecuencias", "comparar_grupos", "contingencia", "correlacion",

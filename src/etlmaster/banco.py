@@ -70,6 +70,7 @@ import json
 import math
 import re
 import statistics
+import unicodedata
 from decimal import Decimal, localcontext
 from typing import Any
 
@@ -115,6 +116,8 @@ TIPOS_CODIGO_R_EDITABLE = (
     "agrupar_resumir",
     "descriptivos",
     "frecuencias",
+    "palabras_repetidas",
+    "curva_roc",
     "comparar_grupos",
     "contingencia",
     "correlacion",
@@ -129,8 +132,132 @@ TIPOS_GRAFICO_INVESTIGACION = (
     "histograma",
     "densidad",
     "caja_grupo",
+    "violin",
     "serie_prevision",
 )
+
+# Palabras vacías en español de «Palabras más repetidas»: visibles en
+# la pieza (campo editable) y en su código R, nunca escondidas. Se
+# comparan sin acentos ni mayúsculas, como las palabras contadas.
+PALABRAS_VACIAS_ES = (
+    "a",
+    "al",
+    "algo",
+    "algunas",
+    "algunos",
+    "ante",
+    "antes",
+    "como",
+    "con",
+    "contra",
+    "cual",
+    "cuando",
+    "de",
+    "del",
+    "desde",
+    "donde",
+    "durante",
+    "e",
+    "el",
+    "ella",
+    "ellas",
+    "ellos",
+    "en",
+    "entre",
+    "era",
+    "es",
+    "esa",
+    "esas",
+    "ese",
+    "eso",
+    "esos",
+    "esta",
+    "estas",
+    "este",
+    "esto",
+    "estos",
+    "está",
+    "están",
+    "fue",
+    "ha",
+    "han",
+    "hasta",
+    "hay",
+    "la",
+    "las",
+    "le",
+    "les",
+    "lo",
+    "los",
+    "más",
+    "me",
+    "mi",
+    "mis",
+    "mucho",
+    "muy",
+    "ni",
+    "no",
+    "nos",
+    "nuestra",
+    "nuestro",
+    "o",
+    "os",
+    "otra",
+    "otras",
+    "otro",
+    "otros",
+    "para",
+    "pero",
+    "poco",
+    "por",
+    "porque",
+    "que",
+    "qué",
+    "quien",
+    "quienes",
+    "se",
+    "si",
+    "sí",
+    "sin",
+    "sobre",
+    "su",
+    "sus",
+    "también",
+    "te",
+    "tiene",
+    "tienen",
+    "tu",
+    "tus",
+    "un",
+    "una",
+    "unas",
+    "uno",
+    "unos",
+    "y",
+    "ya",
+    "yo",
+)
+
+
+def _campo_banco(clave, etiqueta, tipo, defecto, ayuda, **extra):
+    """Campo configurable genérico, la misma forma que la fase 2.
+
+    La interfaz ya pinta estos campos sin saber estadística: columna,
+    seleccion (opciones texto u objeto valor/etiqueta), numero y texto.
+    """
+    campo = {
+        "clave": clave,
+        "etiqueta": etiqueta,
+        "tipo": tipo,
+        "opciones": (),
+        "defecto": defecto,
+        "ayuda": ayuda,
+        "requerido": True,
+        "rol": "cualquiera",
+    }
+    campo.update(extra)
+    return campo
+
 
 # Catálogo de piezas como datos extensibles. «vivo» = resultado barato
 # que se recalcula al cambiar parámetros; la pieza cara (comparar
@@ -201,6 +328,79 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "codigo_r_editable": True,
     },
     {
+        "id": "palabras_repetidas",
+        "titulo": "Palabras más repetidas",
+        "descripcion": (
+            "contar palabras en respuestas de texto: qué se repite y "
+            "en cuántas respuestas sale cada palabra"
+        ),
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+        ],
+        "vivo": True,
+        "resultado_dashboard": "tabla",
+        "familia": "Descriptivos",
+        "codigo_r_editable": True,
+        "palabras_clave": "texto palabras repetidas frecuencia respuestas comentarios",
+        "campos": (
+            _campo_banco(
+                "columna_texto",
+                "Columna de texto",
+                "columna",
+                None,
+                "La columna con las respuestas o comentarios que quieres contar.",
+                rol="cualquiera",
+            ),
+            _campo_banco(
+                "top_n",
+                "Cuántas palabras enseñar",
+                "numero",
+                20,
+                "Las más repetidas primero; la cifra dice cuántas distintas hay en total.",
+                minimo=1,
+                maximo=500,
+                entero=True,
+            ),
+            _campo_banco(
+                "minimo_letras",
+                "Mínimo de letras por palabra",
+                "numero",
+                3,
+                "Las palabras más cortas que esto no se cuentan y quedan contadas aparte.",
+                minimo=1,
+                maximo=30,
+                entero=True,
+            ),
+            _campo_banco(
+                "quitar_vacias",
+                "Quitar palabras vacías (de, la, que…)",
+                "seleccion",
+                "si",
+                "Sin quitarlas, «de» y «la» tapan lo que de verdad se repite.",
+                opciones=(
+                    {"valor": "si", "etiqueta": "Sí, quitarlas"},
+                    {"valor": "no", "etiqueta": "No, contarlas también"},
+                ),
+            ),
+            _campo_banco(
+                "palabras_vacias",
+                "Palabras vacías que se quitan (separadas por comas)",
+                "texto",
+                ", ".join(PALABRAS_VACIAS_ES),
+                "La lista entera, a la vista: añade o quita las tuyas.",
+                requerido=False,
+            ),
+        ),
+        "avisos_interpretacion": (
+            "Cuenta palabras tal cual se escriben (sin mayúsculas ni "
+            "acentos): no lematiza, así que «corre» y «corriendo» son "
+            "palabras distintas, y no entiende negaciones: «no me gusta» "
+            "cuenta «gusta» igual.",
+        ),
+    },
+    {
         "id": "comparar_grupos",
         "titulo": "Comparar grupos",
         "descripcion": "con supuestos comprobados",
@@ -257,6 +457,95 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "codigo_r_editable": True,
     },
     {
+        "id": "curva_roc",
+        "titulo": "Curva ROC y AUC",
+        "descripcion": (
+            "qué tan bien separa una puntuación el sí del no: curva "
+            "roc, auc, umbral, sensibilidad y especificidad"
+        ),
+        "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
+        "salidas": [
+            {"puerto": "tabla", "tipo": "tabla"},
+            {"puerto": "cifra", "tipo": "cifra"},
+            {"puerto": "grafico", "tipo": "grafico"},
+        ],
+        "vivo": False,
+        "resultado_dashboard": "grafico",
+        "familia": "Explicar con otras columnas",
+        "codigo_r_editable": True,
+        "palabras_clave": "roc auc curva umbral sensibilidad especificidad clasificar puntuacion",
+        "campos": (
+            _campo_banco(
+                "columna_realidad",
+                "Columna de la realidad (sí/no)",
+                "columna",
+                None,
+                "Lo que de verdad pasó, con dos valores distintos.",
+                rol="binaria",
+            ),
+            _campo_banco(
+                "valor_si",
+                "Valor que cuenta como «sí»",
+                "texto",
+                "",
+                "Escríbelo tal cual sale en la columna, por ejemplo «sí» o «1».",
+            ),
+            _campo_banco(
+                "columna_puntuacion",
+                "Columna de puntuación",
+                "columna",
+                None,
+                "El número que ordena: probabilidad, nota, riesgo… cualquier puntuación.",
+                rol="numerica",
+            ),
+            _campo_banco(
+                "direccion",
+                "¿Una puntuación mayor apunta al «sí»?",
+                "seleccion",
+                "mayor_es_si",
+                "Si menor puntuación significa más «sí», invierte la dirección aquí.",
+                opciones=(
+                    {"valor": "mayor_es_si", "etiqueta": "Mayor puntuación, más «sí»"},
+                    {"valor": "menor_es_si", "etiqueta": "Menor puntuación, más «sí»"},
+                ),
+            ),
+            _campo_banco(
+                "umbral",
+                "Umbral (vacío = sugerencia de Youden)",
+                "texto",
+                "",
+                "Desde qué puntuación cuentas «sí». Vacío: se sugiere el de Youden, declarado.",
+                requerido=False,
+            ),
+            _campo_banco(
+                "nivel_confianza",
+                "Nivel de confianza del intervalo",
+                "numero",
+                0.95,
+                "0,95 es lo habitual. El intervalo del AUC lo da R (DeLong).",
+                minimo=0.5,
+                maximo=0.999,
+            ),
+            _campo_banco(
+                "mismos_datos",
+                "¿La puntuación viene de un modelo ajustado con estos mismos datos?",
+                "seleccion",
+                "no",
+                "Si es así, el AUC sale optimista: el modelo ya vio estas filas.",
+                opciones=(
+                    {"valor": "no", "etiqueta": "No, viene de otra parte"},
+                    {"valor": "si", "etiqueta": "Sí, de un modelo con estos datos"},
+                ),
+            ),
+        ),
+        "avisos_interpretacion": (
+            "AUC 0,5 es azar y 1 es separación perfecta en estas filas; "
+            "el umbral de Youden es una sugerencia (equilibra "
+            "sensibilidad y especificidad), no una orden: el coste de "
+            "cada error lo pones tú.",
+        ),
+    },
+    {
         "id": "serie_temporal",
         "titulo": "Serie temporal",
         "descripcion": "tendencia, estacionalidad y previsión sencilla",
@@ -275,7 +564,11 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
         "titulo": "Gráfico de investigación",
         "descripcion": (
             "dispersión con recta, residuos, histograma, densidad, "
-            "caja por grupo, serie con previsión"
+            "caja por grupo, violín por grupo, serie con previsión"
+        ),
+        "palabras_clave": (
+            "violin caja histograma densidad residuos dispersion recta "
+            "serie prevision distribucion grupo"
         ),
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [{"puerto": "grafico", "tipo": "grafico"}],
@@ -302,7 +595,15 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
     {
         "id": "grafico",
         "titulo": "Gráfico",
-        "descripcion": "barras, línea, dispersión",
+        "descripcion": (
+            "barras, barras horizontales, barras apiladas, barras "
+            "agrupadas, línea, área, dispersión, tarta, rosquilla, "
+            "pirámide, embudo, cascada y mapa de calor"
+        ),
+        "palabras_clave": (
+            "tarta rosquilla circular piramide area embudo cascada "
+            "mapa calor horizontales apiladas agrupadas barras linea dispersion"
+        ),
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [{"puerto": "grafico", "tipo": "grafico"}],
         "vivo": True,
@@ -352,7 +653,41 @@ OPERADORES_FILTRO = (
 # piezas ya guardadas y se traducen a «sumar» y «contar».
 MEDIDAS_AGRUPAR = MEDIDAS_INFORME
 MEDIDAS_AGRUPAR_VIEJAS = {"total": "sumar", "cuenta": "contar"}
-TIPOS_GRAFICO = ("barras", "linea", "dispersion")
+TIPOS_GRAFICO = (
+    "barras",
+    "barras_horizontales",
+    "barras_apiladas",
+    "barras_agrupadas",
+    "linea",
+    "area",
+    "dispersion",
+    "tarta",
+    "rosquilla",
+    "piramide",
+    "embudo",
+    "cascada",
+    "mapa_calor",
+)
+# Tipos que separan por una tercera columna de grupo («columna_grupo»):
+# sin ella no hay dos series que enfrentar, apilar o cruzar.
+TIPOS_GRAFICO_CON_GRUPO = ("piramide", "mapa_calor", "barras_apiladas", "barras_agrupadas")
+NOMBRES_TIPO_GRAFICO = {
+    "barras": "barras",
+    "barras_horizontales": "barras horizontales",
+    "barras_apiladas": "barras apiladas",
+    "barras_agrupadas": "barras agrupadas",
+    "linea": "línea",
+    "area": "área",
+    "dispersion": "dispersión",
+    "tarta": "tarta",
+    "rosquilla": "rosquilla",
+    "piramide": "pirámide",
+    "embudo": "embudo",
+    "cascada": "cascada",
+    "mapa_calor": "mapa de calor",
+    "violin": "violín por grupo",
+    "curva_roc": "curva ROC",
+}
 
 
 def pieza_catalogo(tipo: str) -> dict[str, Any] | None:
@@ -366,6 +701,56 @@ def pieza_catalogo(tipo: str) -> dict[str, Any] | None:
     """
     entrada = _POR_ID.get(tipo)
     return dict(entrada) if entrada else None
+
+
+def _palabras_busqueda(texto: str) -> list[str]:
+    """Palabras de búsqueda: minúsculas, sin acentos, solo letras/números."""
+    descompuesto = unicodedata.normalize("NFD", str(texto).casefold())
+    sin_acentos = "".join(c for c in descompuesto if not unicodedata.combining(c))
+    return re.findall(r"[a-z0-9]+", sin_acentos)
+
+
+def buscar_piezas_banco(consulta: str) -> list[dict[str, Any]]:
+    """Piezas del banco que casan con la consulta, por palabra completa.
+
+    Cada palabra buscada tiene que ser una palabra entera del título,
+    la descripción, la familia o las palabras clave de la pieza:
+    «roc» encuentra «Curva ROC y AUC» y no «Control de proceso», y
+    «area» encuentra el gráfico de área y no «pareadas». El título
+    exacto va primero, como en la paleta.
+
+    Args:
+        consulta: texto buscado, con o sin acentos.
+
+    Returns:
+        Entradas del catálogo que casan, en orden de catálogo salvo
+        el título exacto o que empieza por la consulta, que va antes.
+    """
+    buscadas = _palabras_busqueda(consulta)
+    if not buscadas:
+        return [dict(pieza) for pieza in CATALOGO_PIEZAS]
+    casan = []
+    for pieza in CATALOGO_PIEZAS:
+        bolsa = set(
+            _palabras_busqueda(
+                " ".join(
+                    str(pieza.get(clave) or "")
+                    for clave in ("titulo", "descripcion", "familia", "palabras_clave")
+                )
+            )
+        )
+        if all(palabra in bolsa for palabra in buscadas):
+            casan.append(pieza)
+
+    def rango(pieza: dict) -> int:
+        titulo = _palabras_busqueda(str(pieza.get("titulo") or ""))
+        if titulo == buscadas:
+            return 0
+        if titulo[: len(buscadas)] == buscadas:
+            return 1
+        return 2
+
+    return [dict(pieza) for pieza in sorted(casan, key=rango)]
 
 
 def semilla_de(pieza: PiezaBanco) -> int:
@@ -823,7 +1208,8 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
         if tipo_inv not in TIPOS_GRAFICO_INVESTIGACION:
             return (
                 "Elige el gráfico: dispersión con recta, residuos, "
-                "histograma, densidad, caja por grupo o serie con previsión."
+                "histograma, densidad, caja por grupo, violín por grupo "
+                "o serie con previsión."
             )
         if tipo_inv in ("dispersion_recta", "residuos", "serie_prevision"):
             if not texto("columna_x"):
@@ -839,18 +1225,101 @@ def configuracion_faltante(pieza: PiezaBanco, cables: list[CableBanco]) -> str |
                     "Los intervalos del histograma deben ser 0 "
                     "(automáticos) o un entero entre 2 y 50."
                 )
-        elif tipo_inv == "caja_grupo":
+        elif tipo_inv in ("caja_grupo", "violin"):
             if not texto("columna_grupo"):
                 return "Elige la columna que separa los grupos."
             if not texto("columna_y"):
-                return "Elige la columna numérica de cada caja."
+                return "Elige la columna numérica de cada grupo."
+            if tipo_inv == "violin" and (texto("ancho_violin") or "igual") not in (
+                "igual",
+                "proporcional_n",
+            ):
+                return (
+                    "Elige el ancho del violín: igual para todos los "
+                    "grupos o proporcional a cuántas filas tiene cada uno."
+                )
     elif pieza.tipo == "grafico":
-        if (texto("tipo_grafico") or "barras") not in TIPOS_GRAFICO:
-            return "Elige el tipo de gráfico: barras, línea o dispersión."
+        tipo_grafico = texto("tipo_grafico") or "barras"
+        if tipo_grafico not in TIPOS_GRAFICO:
+            return (
+                "Elige el tipo de gráfico: barras, barras horizontales, "
+                "barras apiladas, barras agrupadas, línea, área, "
+                "dispersión, tarta, rosquilla, pirámide, embudo, "
+                "cascada o mapa de calor."
+            )
         if not texto("columna_x"):
-            return "Elige qué va en el eje horizontal."
+            return (
+                "Elige la columna de categorías (en la pirámide, los tramos)."
+                if tipo_grafico in ("tarta", "rosquilla", "piramide", "embudo", "cascada")
+                else "Elige qué va en el eje horizontal."
+            )
         if not texto("columna_y"):
-            return "Elige la columna numérica del eje vertical."
+            return "Elige la columna numérica del valor."
+        if tipo_grafico in TIPOS_GRAFICO_CON_GRUPO and not texto("columna_grupo"):
+            return (
+                "Elige la columna que separa los grupos: la pirámide "
+                "enfrenta dos grupos, y las apiladas, agrupadas y el "
+                "mapa de calor cruzan categoría con grupo."
+            )
+        if tipo_grafico in ("tarta", "rosquilla"):
+            umbral = parametros.get("umbral_otras_pct")
+            if umbral not in (None, ""):
+                try:
+                    numero = float(str(umbral).replace(",", "."))
+                except ValueError:
+                    return (
+                        "El corte de «Otras» debe ser un porcentaje entre "
+                        "0 y 100: las porciones por debajo se juntan en «Otras»."
+                    )
+                if not 0 <= numero <= 100:
+                    return (
+                        "El corte de «Otras» debe ser un porcentaje entre "
+                        "0 y 100: las porciones por debajo se juntan en «Otras»."
+                    )
+        if tipo_grafico == "piramide" and (texto("piramide_en") or "conteo") not in (
+            "conteo",
+            "porcentaje",
+        ):
+            return "Elige si la pirámide va en conteo o en porcentaje del total."
+    elif pieza.tipo == "palabras_repetidas":
+        if not texto("columna_texto"):
+            return "Elige la columna de texto de la que contar palabras."
+        top_n = entero_param(pieza, "top_n", 20)
+        if top_n is None or not 1 <= top_n <= 500:
+            return "Cuántas palabras enseñar debe ser un entero entre 1 y 500."
+        minimo = entero_param(pieza, "minimo_letras", 3)
+        if minimo is None or not 1 <= minimo <= 30:
+            return "El mínimo de letras por palabra debe ser un entero entre 1 y 30."
+        if (texto("quitar_vacias") or "si") not in ("si", "no"):
+            return "Di si se quitan las palabras vacías (de, la, que…)."
+    elif pieza.tipo == "curva_roc":
+        if not texto("columna_realidad"):
+            return "Elige la columna de la realidad: lo que de verdad pasó (sí/no)."
+        if not texto("valor_si"):
+            return "Escribe qué valor de esa columna cuenta como «sí», tal cual sale."
+        if not texto("columna_puntuacion"):
+            return "Elige la columna de puntuación: el número que ordena."
+        if texto("columna_realidad") == texto("columna_puntuacion"):
+            return "Elige dos columnas distintas: la realidad y la puntuación."
+        if (texto("direccion") or "mayor_es_si") not in ("mayor_es_si", "menor_es_si"):
+            return "Di si una puntuación mayor apunta al «sí» o al revés."
+        umbral = texto("umbral")
+        if umbral:
+            try:
+                float(umbral.replace(",", "."))
+            except ValueError:
+                return (
+                    "El umbral debe ser un número de la puntuación, o "
+                    "déjalo vacío y se sugiere el de Youden."
+                )
+        nivel = parametros.get("nivel_confianza")
+        if nivel not in (None, ""):
+            try:
+                numero_nivel = float(str(nivel).replace(",", "."))
+            except ValueError:
+                return "El nivel de confianza debe ser un número entre 0,5 y 0,999."
+            if not 0.5 <= numero_nivel <= 0.999:
+                return "El nivel de confianza debe ser un número entre 0,5 y 0,999."
     return None
 
 
@@ -917,7 +1386,7 @@ def aptitud_dashboard(
             return apto()
         if codigo_estado == "error" and con_resultado and resultado.get("sin_contraste_r"):
             return apto(sin_contraste_r=True)
-    if pieza.tipo in ("contingencia", "correlacion", "regresion", "serie_temporal"):
+    if pieza.tipo in ("contingencia", "correlacion", "regresion", "serie_temporal", "curva_roc"):
         # Familia 1 y 2: sin R, lo descriptivo ya calculado (conteos,
         # coeficiente, ajuste con residuos, serie con previsión
         # puntual) sí va al dashboard, marcado sin contraste; el
@@ -948,7 +1417,7 @@ def aptitud_dashboard(
             "error. " + (motivo or "Revisa el aviso de esta pieza.")
         )
     # Al día: falta que el resultado sea presentable, no un vacío.
-    if pieza.tipo in ("grafico", "grafico_investigacion", "serie_temporal"):
+    if pieza.tipo in ("grafico", "grafico_investigacion", "serie_temporal", "curva_roc"):
         grafico = resultado.get("grafico") if isinstance(resultado.get("grafico"), dict) else {}
         if not grafico.get("puntos"):
             return no_apto(
@@ -3704,6 +4173,194 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
         resultado["ausentes"] = ausentes
         return resultado
 
+    if tipo == "violin":
+        columna_grupo = _columna_o_error(tabla, str(parametros.get("columna_grupo") or ""), pieza)
+        columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+        _numeros_de(tabla, columna_y)
+        ancho = str(parametros.get("ancho_violin") or "igual")
+        if ancho not in ("igual", "proporcional_n"):
+            raise ErrorPiezaBanco(
+                "Elige el ancho del violín: igual para todos los grupos "
+                "o proporcional a cuántas filas tiene cada uno."
+            )
+        por_grupo: dict[str, list[float]] = {}
+        ausentes_por_grupo: dict[str, int] = {}
+        registro_violin: dict = {}
+        ausentes = 0
+        for fila in tabla.filas:
+            etiqueta = etiqueta_canonica(
+                fila.get(columna_grupo.nombre), columna_grupo.tipo, registro_violin
+            )
+            valor = fila.get(columna_y.nombre)
+            por_grupo.setdefault(etiqueta, [])
+            if es_vacio(valor):
+                ausentes += 1
+                ausentes_por_grupo[etiqueta] = ausentes_por_grupo.get(etiqueta, 0) + 1
+                continue
+            por_grupo[etiqueta].append(_numero_de(valor, columna_y))
+        usadas = sum(len(valores) for valores in por_grupo.values())
+        if not usadas:
+            raise ErrorPiezaBanco(
+                f"«{columna_y.nombre}» no tiene ningún valor numérico en "
+                "la tabla que llega: no hay violines que dibujar."
+            )
+        maximo_n = max(len(valores) for valores in por_grupo.values())
+        filas = []
+        violines = []
+        avisos = []
+        for etiqueta in sorted(por_grupo, key=lambda e: _clave_orden_grupo(e, columna_grupo.tipo)):
+            valores = por_grupo[etiqueta]
+            if not valores:
+                filas.append(
+                    {
+                        columna_grupo.nombre: etiqueta,
+                        "filas usadas": 0,
+                        "ausentes": ausentes_por_grupo.get(etiqueta, 0),
+                        "mínimo": None,
+                        "cuartil 1": None,
+                        "mediana": None,
+                        "cuartil 3": None,
+                        "máximo": None,
+                        "ancho de banda": None,
+                    }
+                )
+                avisos.append(
+                    f"El grupo «{etiqueta}» no tiene valores de "
+                    f"«{columna_y.nombre}»: sale en la tabla con sus "
+                    "ausentes y sin violín inventado."
+                )
+                continue
+            q1 = _cuantil_tipo7(valores, 0.25)
+            mediana = _cuantil_tipo7(valores, 0.5)
+            q3 = _cuantil_tipo7(valores, 0.75)
+            dibujable = len(valores) >= 2 and statistics.pstdev(valores) > 0
+            ancho_banda = None
+            if dibujable:
+                desviacion = statistics.stdev(valores)
+                iqr = q3 - q1
+                escala = min(desviacion, iqr / 1.34) if iqr > 0 else desviacion
+                ancho_banda = 0.9 * escala * len(valores) ** (-0.2) or desviacion
+            filas.append(
+                {
+                    columna_grupo.nombre: etiqueta,
+                    "filas usadas": len(valores),
+                    "ausentes": ausentes_por_grupo.get(etiqueta, 0),
+                    "mínimo": _normalizar(min(valores)),
+                    "cuartil 1": _normalizar(q1),
+                    "mediana": _normalizar(mediana),
+                    "cuartil 3": _normalizar(q3),
+                    "máximo": _normalizar(max(valores)),
+                    "ancho de banda": (
+                        _normalizar(ancho_banda) if ancho_banda is not None else None
+                    ),
+                }
+            )
+            if not dibujable:
+                avisos.append(
+                    f"«{etiqueta}» tiene {len(valores)} "
+                    f"{'fila usada' if len(valores) == 1 else 'filas usadas'}"
+                    + (" y todos los valores iguales" if len(valores) >= 2 else "")
+                    + ": no hay forma que suavizar, así que sale en la "
+                    "tabla sin violín inventado."
+                )
+                continue
+            assert ancho_banda is not None
+            desde = min(valores) - 3 * ancho_banda
+            hasta = max(valores) + 3 * ancho_banda
+            rejilla = [desde + (hasta - desde) * i / 63 for i in range(64)]
+            densidades = [
+                math.fsum(math.exp(-0.5 * ((x - valor) / ancho_banda) ** 2) for valor in valores)
+                / (len(valores) * ancho_banda * math.sqrt(2 * math.pi))
+                for x in rejilla
+            ]
+            tope = max(densidades) or 1.0
+            escala_ancho = len(valores) / maximo_n if ancho == "proporcional_n" else 1.0
+            violines.append(
+                {
+                    "grupo": etiqueta,
+                    "filas": len(valores),
+                    "minimo": _normalizar(min(valores)),
+                    "cuartil_1": _normalizar(q1),
+                    "mediana": _normalizar(mediana),
+                    "cuartil_3": _normalizar(q3),
+                    "maximo": _normalizar(max(valores)),
+                    "ancho_banda": _normalizar(ancho_banda),
+                    "curva": [
+                        {
+                            "valor": _normalizar(x),
+                            "densidad": _normalizar(d),
+                            # Semiancho 0..1 para dibujar: forma del
+                            # grupo, escalada según el ancho elegido.
+                            "semiancho": _normalizar(d / tope * escala_ancho),
+                        }
+                        for x, d in zip(rejilla, densidades, strict=True)
+                    ],
+                }
+            )
+            if len(valores) < 10:
+                avisos.append(
+                    f"Ojo: «{etiqueta}» solo tiene {len(valores)} filas "
+                    "usadas; su violín es más suavizado que dato y la "
+                    "caja de dentro (cuartiles y mediana) dice más."
+                )
+        if not violines:
+            raise ErrorPiezaBanco(
+                "No hay violín que dibujar: cada grupo necesita al "
+                "menos 2 valores distintos. Mira la caja por grupo o "
+                "los descriptivos; las cuentas van en el aviso."
+            )
+        if ausentes:
+            avisos.insert(
+                0,
+                f"Se han usado {usadas} de {len(tabla.filas)} filas: "
+                f"{ausentes} tienen «{columna_y.nombre}» vacío y quedan "
+                "fuera, contadas en la columna «ausentes» de su grupo.",
+            )
+        resultado = base(f"violín de {columna_y.nombre} por {columna_grupo.nombre}")
+        resultado["tabla"] = _tabla_a_dict(
+            Tabla(
+                (
+                    Columna(columna_grupo.nombre, "texto"),
+                    Columna("filas usadas", "entero"),
+                    Columna("ausentes", "entero"),
+                    Columna("mínimo", "numero"),
+                    Columna("cuartil 1", "numero"),
+                    Columna("mediana", "numero"),
+                    Columna("cuartil 3", "numero"),
+                    Columna("máximo", "numero"),
+                    Columna("ancho de banda", "numero"),
+                ),
+                filas,
+            )
+        )
+        resultado["grafico"] = {
+            "tipo": "violin",
+            "columna_x": columna_grupo.nombre,
+            "columna_y": columna_y.nombre,
+            "puntos": [{"x": violin["grupo"], "y": violin["mediana"]} for violin in violines],
+            "violines": violines,
+            "ancho": ancho,
+        }
+        resultado["supuestos"] = [
+            f"Filas que llegan: {len(tabla.filas)}; usadas: {usadas}; "
+            f"fuera por «{columna_y.nombre}» vacío: {ausentes}.",
+            "Cada violín es la densidad suavizada de su grupo (núcleo "
+            "gaussiano, regla de Silverman, ancho de banda en la "
+            "tabla) con la caja dentro: cuartil 1, mediana y cuartil "
+            "3. El ancho es "
+            + (
+                "proporcional a cuántas filas tiene cada grupo."
+                if ancho == "proporcional_n"
+                else "el mismo para todos los grupos, tengan las filas que tengan."
+            )
+            + " La forma sugiere dónde se juntan los valores; no prueba causa.",
+        ]
+        resultado["avisos"] = avisos
+        resultado["filas_salida"] = len(filas)
+        resultado["filas_usadas"] = usadas
+        resultado["ausentes"] = ausentes
+        return resultado
+
     # serie_prevision: dibuja la tabla que llega (normalmente la de la
     # pieza «Serie temporal») en su orden, con banda si la trae.
     columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
@@ -3948,10 +4605,750 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
     return resultado
 
 
+def _decimal_param(parametros: dict, clave: str, defecto: float) -> float:
+    valor = parametros.get(clave)
+    if valor in (None, ""):
+        return defecto
+    try:
+        return float(str(valor).replace(",", "."))
+    except ValueError:
+        return defecto
+
+
+def _filas_categoria_valor(
+    tabla: Tabla,
+    columna_x: Columna,
+    columna_y: Columna,
+    columna_grupo: Columna | None,
+) -> tuple[list[dict[str, Any]], int, dict[str, int]]:
+    """Filas (categoría, valor, grupo) utilizables, ausentes contados.
+
+    La categoría y el grupo se etiquetan según el tipo de su columna
+    (la misma fecha en dos escrituras es una sola categoría); el
+    vacío queda fuera y contado, como en el gráfico de barras. Un
+    valor no vacío que no es número bloquea sin gráfico, como en el
+    resto del banco.
+    """
+    pares_y, ausentes_y = _numeros_de(tabla, columna_y)
+    registro_x: dict = {}
+    registro_grupo: dict = {}
+    filas: list[dict[str, Any]] = []
+    ausentes_x = 0
+    ausentes_grupo = 0
+    for fila, numero_y in pares_y:
+        if es_vacio(fila.get(columna_x.nombre)):
+            ausentes_x += 1
+            continue
+        grupo = None
+        if columna_grupo is not None:
+            if es_vacio(fila.get(columna_grupo.nombre)):
+                ausentes_grupo += 1
+                continue
+            grupo = etiqueta_canonica(
+                fila.get(columna_grupo.nombre), columna_grupo.tipo, registro_grupo
+            )
+        filas.append(
+            {
+                "categoria": etiqueta_canonica(
+                    fila.get(columna_x.nombre), columna_x.tipo, registro_x
+                ),
+                "valor": numero_y,
+                "grupo": grupo,
+            }
+        )
+    ausentes = ausentes_y + ausentes_x + ausentes_grupo
+    detalle = {"y": ausentes_y, "x": ausentes_x, "grupo": ausentes_grupo}
+    return filas, ausentes, detalle
+
+
+def _sumar_por(filas: list[dict], claves: tuple[str, ...]) -> list[dict[str, Any]]:
+    """Suma el valor por combinación de claves, orden de llegada."""
+    orden: list[tuple] = []
+    sumas: dict[tuple, list[float]] = {}
+    cuentas: dict[tuple, int] = {}
+    for fila in filas:
+        clave = tuple(fila[clave_] for clave_ in claves)
+        if clave not in sumas:
+            orden.append(clave)
+            sumas[clave] = []
+            cuentas[clave] = 0
+        sumas[clave].append(fila["valor"])
+        cuentas[clave] += 1
+    salida = []
+    for clave in orden:
+        entrada = dict(zip(claves, clave, strict=True))
+        entrada["valor"] = math.fsum(sumas[clave])
+        entrada["filas"] = cuentas[clave]
+        salida.append(entrada)
+    return salida
+
+
+def _resultado_grafico_nuevo(
+    pieza: PiezaBanco,
+    tabla: Tabla,
+    tipo: str,
+    columna_x: Columna,
+    columna_y: Columna,
+    columna_grupo: Columna | None,
+    columnas_tabla: tuple[Columna, ...],
+    filas_tabla: list[dict],
+    grafico_extra: dict[str, Any],
+    puntos: list[dict],
+    usadas: int,
+    ausentes: int,
+    detalle_ausentes: dict[str, int],
+    supuestos: list[str],
+    avisos: list[str],
+) -> dict:
+    """Resultado común de los tipos nuevos: gráfico + tabla exacta.
+
+    El gráfico lleva ``tipo`` y ``puntos`` como los de siempre (la
+    aptitud para dashboard y la tabla exacta no cambian) más los
+    datos propios de cada tipo (porciones, series, celdas…) para que
+    el dibujo SVG los pinte sin recalcular nada.
+    """
+    nombre = NOMBRES_TIPO_GRAFICO.get(tipo, tipo)
+    resultado = _resultado_base("grafico", f"gráfico de {nombre} · {len(puntos)} puntos")
+    resultado["tabla"] = _tabla_a_dict(Tabla(columnas_tabla, filas_tabla))
+    grafico = {
+        "tipo": tipo,
+        "columna_x": columna_x.nombre,
+        "columna_y": columna_y.nombre,
+        "puntos": puntos,
+    }
+    if columna_grupo is not None:
+        grafico["columna_grupo"] = columna_grupo.nombre
+    grafico.update(grafico_extra)
+    resultado["grafico"] = grafico
+    resultado["filas_entrada"] = len(tabla.filas)
+    resultado["filas_salida"] = len(filas_tabla)
+    resultado["filas_usadas"] = usadas
+    resultado["ausentes"] = ausentes
+    if ausentes:
+        partes = []
+        if detalle_ausentes.get("y"):
+            partes.append(f"{detalle_ausentes['y']} sin «{columna_y.nombre}»")
+        if detalle_ausentes.get("x"):
+            partes.append(f"{detalle_ausentes['x']} sin «{columna_x.nombre}»")
+        if detalle_ausentes.get("grupo") and columna_grupo is not None:
+            partes.append(f"{detalle_ausentes['grupo']} sin «{columna_grupo.nombre}»")
+        avisos = [
+            f"El gráfico usa {usadas} de {len(tabla.filas)} filas: "
+            f"{ausentes} quedan fuera por valor vacío ({', '.join(partes)}). "
+            "La tabla exacta lleva solo lo dibujado."
+        ] + avisos
+    resultado["avisos"] = avisos
+    resultado["supuestos"] = [
+        f"Filas que llegan: {len(tabla.filas)}; usadas: {usadas}; "
+        f"fuera por valor vacío: {ausentes}."
+    ] + supuestos
+    return resultado
+
+
+def _ejecutar_grafico_presentacion(pieza: PiezaBanco, entradas: list[dict]) -> dict:
+    """Tipos de presentación nuevos de «Gráfico», en vivo y sin R.
+
+    Tarta/rosquilla, pirámide, área, embudo, cascada, mapa de calor,
+    barras horizontales y barras apiladas/agrupadas. Donde una
+    categoría se repite, el valor se suma y se declara (tarta,
+    pirámide, mapa de calor, apiladas/agrupadas); donde manda el
+    orden de llegada (área, embudo, cascada, horizontales) cada fila
+    es un paso, como en línea y barras. Cada tipo lleva su tabla
+    exacta detrás con las cifras dibujadas.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    tipo = str(parametros.get("tipo_grafico") or "barras")
+    if tipo not in TIPOS_GRAFICO:
+        raise ErrorPiezaBanco(
+            f"El tipo de gráfico «{tipo}» no existe. Elige uno de: "
+            + ", ".join(NOMBRES_TIPO_GRAFICO[t] for t in TIPOS_GRAFICO)
+            + "."
+        )
+    columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
+    columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
+    columna_grupo = None
+    if tipo in TIPOS_GRAFICO_CON_GRUPO:
+        columna_grupo = _columna_o_error(tabla, str(parametros.get("columna_grupo") or ""), pieza)
+    filas, ausentes, detalle = _filas_categoria_valor(tabla, columna_x, columna_y, columna_grupo)
+    usadas = len(filas)
+    if not filas:
+        raise ErrorPiezaBanco(
+            "No hay nada que dibujar: ninguna fila trae a la vez "
+            f"«{columna_x.nombre}» y un valor en «{columna_y.nombre}»"
+            + (f" y grupo en «{columna_grupo.nombre}»" if columna_grupo else "")
+            + ". Revisa la pieza anterior o elige otras columnas."
+        )
+    nombre = NOMBRES_TIPO_GRAFICO[tipo]
+
+    if tipo in ("area", "barras_horizontales", "embudo", "cascada"):
+        avisos: list[str] = []
+        supuestos: list[str] = []
+        if tipo == "embudo":
+            negativos = [f for f in filas if f["valor"] < 0]
+            if negativos:
+                raise ErrorPiezaBanco(
+                    "El embudo no admite valores negativos: "
+                    f"{len(negativos)} {'paso vale' if len(negativos) == 1 else 'pasos valen'} "
+                    "menos que cero y un embudo cuenta cuántos quedan en "
+                    "cada paso. Revisa «" + columna_y.nombre + "» o usa barras."
+                )
+            if filas[0]["valor"] == 0:
+                raise ErrorPiezaBanco(
+                    "El primer paso del embudo vale cero, así que no hay "
+                    "conversión que repartir. Revisa el orden de las filas "
+                    "o elige otras columnas."
+                )
+            if any(filas[i]["valor"] > filas[i - 1]["valor"] for i in range(1, len(filas))):
+                avisos.append(
+                    "Ojo: algún paso tiene más que el anterior; en un "
+                    "embudo eso suele ser un orden cambiado o pasos que "
+                    "no son la misma cohorte. Se dibuja tal cual llega."
+                )
+            primero = filas[0]["valor"]
+            filas_tabla = []
+            puntos = []
+            for i, fila in enumerate(filas):
+                anterior = filas[i - 1]["valor"] if i else None
+                conversion = 100.0 * fila["valor"] / anterior if anterior not in (None, 0) else None
+                del_primero = 100.0 * fila["valor"] / primero
+                filas_tabla.append(
+                    {
+                        columna_x.nombre: fila["categoria"],
+                        columna_y.nombre: _normalizar(fila["valor"]),
+                        "porcentaje del primer paso": _normalizar(del_primero),
+                        "conversión desde el paso anterior (%)": (
+                            _normalizar(conversion) if conversion is not None else None
+                        ),
+                    }
+                )
+                puntos.append(
+                    {
+                        "x": fila["categoria"],
+                        "y": _normalizar(fila["valor"]),
+                        "porcentaje_del_primero": _normalizar(del_primero),
+                        "conversion_anterior": (
+                            _normalizar(conversion) if conversion is not None else None
+                        ),
+                    }
+                )
+            supuestos.append(
+                "Cada fila es un paso en el orden que llega; el "
+                "porcentaje reparte el primer paso y la conversión "
+                "compara con el paso anterior."
+            )
+            return _resultado_grafico_nuevo(
+                pieza,
+                tabla,
+                tipo,
+                columna_x,
+                columna_y,
+                None,
+                (
+                    Columna(columna_x.nombre, "texto"),
+                    Columna(columna_y.nombre, "numero"),
+                    Columna("porcentaje del primer paso", "numero"),
+                    Columna("conversión desde el paso anterior (%)", "numero"),
+                ),
+                filas_tabla,
+                {"pasos": puntos},
+                puntos,
+                usadas,
+                ausentes,
+                detalle,
+                supuestos,
+                avisos,
+            )
+        if tipo == "cascada":
+            acumulado = 0.0
+            filas_tabla = []
+            puntos = []
+            for fila in filas:
+                desde = acumulado
+                acumulado += fila["valor"]
+                filas_tabla.append(
+                    {
+                        columna_x.nombre: fila["categoria"],
+                        "cambio": _normalizar(fila["valor"]),
+                        "desde": _normalizar(desde),
+                        "acumulado": _normalizar(acumulado),
+                    }
+                )
+                puntos.append(
+                    {
+                        "x": fila["categoria"],
+                        "y": _normalizar(fila["valor"]),
+                        "desde": _normalizar(desde),
+                        "hasta": _normalizar(acumulado),
+                        "acumulado": _normalizar(acumulado),
+                    }
+                )
+            supuestos.append(
+                "Cada fila es un cambio (+/−) en el orden que llega; "
+                "cada barra va del acumulado anterior al nuevo, y el "
+                "acumulado final es la suma de todos los cambios: "
+                f"{formatear_numero_es(_normalizar(acumulado))}."
+            )
+            return _resultado_grafico_nuevo(
+                pieza,
+                tabla,
+                tipo,
+                columna_x,
+                columna_y,
+                None,
+                (
+                    Columna(columna_x.nombre, "texto"),
+                    Columna("cambio", "numero"),
+                    Columna("desde", "numero"),
+                    Columna("acumulado", "numero"),
+                ),
+                filas_tabla,
+                {"pasos": puntos},
+                puntos,
+                usadas,
+                ausentes,
+                detalle,
+                supuestos,
+                avisos,
+            )
+        # área y barras horizontales: una fila, un punto, orden de llegada.
+        puntos = [{"x": fila["categoria"], "y": _normalizar(fila["valor"])} for fila in filas]
+        filas_tabla = [
+            {columna_x.nombre: punto["x"], columna_y.nombre: punto["y"]} for punto in puntos
+        ]
+        supuestos.append(
+            "Se dibuja en el orden que llega la tabla, sin reordenar "
+            "en silencio; si una categoría se repite, sale repetida "
+            "(agrupa antes con «Agrupar y resumir» si quieres sumarla)."
+            if tipo == "area"
+            else "Barras tumbadas en el orden que llega la tabla: "
+            "cómodas cuando las etiquetas son largas."
+        )
+        extra: dict[str, Any] = (
+            {"relleno": True} if tipo == "area" else {"orientacion": "horizontal"}
+        )
+        return _resultado_grafico_nuevo(
+            pieza,
+            tabla,
+            tipo,
+            columna_x,
+            columna_y,
+            None,
+            (Columna(columna_x.nombre, "texto"), Columna(columna_y.nombre, "numero")),
+            filas_tabla,
+            extra,
+            puntos,
+            usadas,
+            ausentes,
+            detalle,
+            supuestos,
+            avisos,
+        )
+
+    if tipo in ("tarta", "rosquilla"):
+        agregadas = _sumar_por(filas, ("categoria",))
+        negativas = [a for a in agregadas if a["valor"] < 0]
+        if negativas:
+            nombres = ", ".join(f"«{a['categoria']}»" for a in negativas[:5])
+            raise ErrorPiezaBanco(
+                f"La {nombre} no admite valores negativos ({nombres} "
+                "suma menos que cero): una porción no puede ser "
+                "negativa. Revisa «" + columna_y.nombre + "» o usa barras, que sí enseñan el signo."
+            )
+        total = math.fsum(a["valor"] for a in agregadas)
+        if total <= 0:
+            raise ErrorPiezaBanco(
+                f"La {nombre} suma cero: no hay total que repartir en "
+                "porciones. Revisa «" + columna_y.nombre + "» o elige otra columna."
+            )
+        umbral = _decimal_param(parametros, "umbral_otras_pct", 0.0)
+        avisos = []
+        porciones = []
+        otras: list[dict] = []
+        for agregada in agregadas:
+            porcentaje = 100.0 * agregada["valor"] / total
+            if umbral > 0 and porcentaje < umbral and len(agregadas) > 1:
+                otras.append(agregada)
+            else:
+                porciones.append({**agregada, "porcentaje": porcentaje})
+        if otras and porciones:
+            valor_otras = math.fsum(a["valor"] for a in otras)
+            porciones.append(
+                {
+                    "categoria": "Otras",
+                    "valor": valor_otras,
+                    "filas": sum(a["filas"] for a in otras),
+                    "porcentaje": 100.0 * valor_otras / total,
+                }
+            )
+            avisos.append(
+                f"«Otras» junta {len(otras)} "
+                f"{'categoría' if len(otras) == 1 else 'categorías'} por debajo del "
+                f"{formatear_numero_es(_normalizar(umbral))} % ("
+                + ", ".join(f"«{a['categoria']}»" for a in otras)
+                + "); su valor sumado va en la tabla exacta."
+            )
+        elif otras:
+            # Todas bajo el corte: juntarlas en una sola porción del
+            # 100 % no dice nada; se enseñan todas y se declara.
+            porciones = [{**a, "porcentaje": 100.0 * a["valor"] / total} for a in agregadas]
+            avisos.append(
+                "Todas las porciones quedan por debajo del corte de "
+                "«Otras», así que no se junta ninguna: se enseñan todas."
+            )
+        if len(porciones) > 8:
+            avisos.append(
+                f"Ojo: {len(porciones)} porciones se leen mal en una "
+                f"{nombre}; unas barras comparan mejor. Puedes juntar "
+                "las pequeñas con el corte de «Otras»."
+            )
+        if any(a["filas"] > 1 for a in agregadas):
+            avisos.append(
+                "Las categorías repetidas se han sumado antes de "
+                "repartir el total; la tabla exacta lleva la suma."
+            )
+        angulo = 0.0
+        filas_tabla = []
+        puntos = []
+        for porcion in porciones:
+            grados = 360.0 * porcion["valor"] / total
+            filas_tabla.append(
+                {
+                    columna_x.nombre: porcion["categoria"],
+                    columna_y.nombre: _normalizar(porcion["valor"]),
+                    "porcentaje": _normalizar(porcion["porcentaje"]),
+                    "ángulo (grados)": _normalizar(grados),
+                }
+            )
+            puntos.append(
+                {
+                    "x": porcion["categoria"],
+                    "y": _normalizar(porcion["valor"]),
+                    "porcentaje": _normalizar(porcion["porcentaje"]),
+                    "angulo_desde": _normalizar(angulo),
+                    "angulo_hasta": _normalizar(angulo + grados),
+                    "etiqueta": (
+                        f"{porcion['categoria']} · "
+                        f"{formatear_numero_es(_normalizar(porcion['porcentaje']))} %"
+                    ),
+                }
+            )
+            angulo += grados
+        supuestos = [
+            f"Total repartido: {formatear_numero_es(_normalizar(total))} "
+            f"de «{columna_y.nombre}»; los porcentajes suman 100 y cada "
+            "ángulo es su parte de 360°."
+            + (" La rosquilla deja el centro libre para el total." if tipo == "rosquilla" else "")
+        ]
+        return _resultado_grafico_nuevo(
+            pieza,
+            tabla,
+            tipo,
+            columna_x,
+            columna_y,
+            None,
+            (
+                Columna(columna_x.nombre, "texto"),
+                Columna(columna_y.nombre, "numero"),
+                Columna("porcentaje", "numero"),
+                Columna("ángulo (grados)", "numero"),
+            ),
+            filas_tabla,
+            {
+                "porciones": puntos,
+                "total": _normalizar(total),
+                "hueco_central": 0.55 if tipo == "rosquilla" else 0,
+            },
+            puntos,
+            usadas,
+            ausentes,
+            detalle,
+            supuestos,
+            avisos,
+        )
+
+    if tipo == "piramide":
+        assert columna_grupo is not None
+        agregadas = _sumar_por(filas, ("categoria", "grupo"))
+        grupos: list[str] = []
+        for fila in filas:
+            if fila["grupo"] not in grupos:
+                grupos.append(fila["grupo"])
+        if len(grupos) != 2:
+            raise ErrorPiezaBanco(
+                "La pirámide enfrenta exactamente dos grupos y en «"
+                + columna_grupo.nombre
+                + f"» hay {len(grupos)}"
+                + (f" ({', '.join('«' + g + '»' for g in grupos[:6])})" if grupos else "")
+                + ". Filtra antes a los dos que quieres enfrentar o "
+                "usa barras agrupadas."
+            )
+        negativas = [a for a in agregadas if a["valor"] < 0]
+        if negativas:
+            raise ErrorPiezaBanco(
+                "La pirámide no admite valores negativos: cada lado "
+                "cuenta cuántos hay en su tramo. Revisa «"
+                + columna_y.nombre
+                + "» o usa barras agrupadas."
+            )
+        tramos: list[str] = []
+        for fila in filas:
+            if fila["categoria"] not in tramos:
+                tramos.append(fila["categoria"])
+        orden = str(parametros.get("orden_tramos") or "como_llegan")
+        if orden == "de_menor_a_mayor":
+            tramos.sort(key=lambda t: _clave_orden_grupo(t, columna_x.tipo))
+        elif orden != "como_llegan":
+            raise ErrorPiezaBanco(
+                "Elige el orden de los tramos: como llegan en la tabla o de menor a mayor."
+            )
+        por_clave = {(a["categoria"], a["grupo"]): a["valor"] for a in agregadas}
+        total = math.fsum(a["valor"] for a in agregadas)
+        en_porcentaje = str(parametros.get("piramide_en") or "conteo") == "porcentaje"
+        if en_porcentaje and total <= 0:
+            raise ErrorPiezaBanco(
+                "La pirámide en porcentaje suma cero: no hay total que "
+                "repartir. Revisa «" + columna_y.nombre + "»."
+            )
+        filas_tabla = []
+        puntos = []
+        faltan = 0
+        for tramo in tramos:
+            for indice, grupo in enumerate(grupos):
+                valor = por_clave.get((tramo, grupo))
+                if valor is None:
+                    valor = 0.0
+                    faltan += 1
+                porcentaje = 100.0 * valor / total if total > 0 else 0.0
+                dibujado = porcentaje if en_porcentaje else valor
+                filas_tabla.append(
+                    {
+                        columna_x.nombre: tramo,
+                        columna_grupo.nombre: grupo,
+                        columna_y.nombre: _normalizar(valor),
+                        "porcentaje del total": _normalizar(porcentaje),
+                    }
+                )
+                puntos.append(
+                    {
+                        "x": tramo,
+                        # Primer grupo a la izquierda (negativo solo
+                        # para dibujar; la tabla lleva el valor real).
+                        "y": _normalizar(-dibujado if indice == 0 else dibujado),
+                        "grupo": grupo,
+                        "valor": _normalizar(valor),
+                        "porcentaje": _normalizar(porcentaje),
+                    }
+                )
+        avisos = []
+        if faltan:
+            combinaciones = (
+                "combinación tramo × grupo no llega"
+                if faltan == 1
+                else "combinaciones tramo × grupo no llegan"
+            )
+            avisos.append(
+                f"{faltan} {combinaciones} en la tabla y salen a cero "
+                "en la tabla exacta, sin inventar filas."
+            )
+        supuestos = [
+            f"«{grupos[0]}» va a la izquierda y «{grupos[1]}» a la "
+            "derecha; los tramos van "
+            + ("de menor a mayor." if orden == "de_menor_a_mayor" else "en el orden que llegan."),
+            "El porcentaje es sobre el total de los dos grupos, para "
+            "que los dos lados se comparen en la misma escala."
+            if en_porcentaje
+            else "Se dibuja el conteo; la tabla exacta lleva también "
+            "el porcentaje sobre el total de los dos grupos.",
+        ]
+        return _resultado_grafico_nuevo(
+            pieza,
+            tabla,
+            tipo,
+            columna_x,
+            columna_y,
+            columna_grupo,
+            (
+                Columna(columna_x.nombre, "texto"),
+                Columna(columna_grupo.nombre, "texto"),
+                Columna(columna_y.nombre, "numero"),
+                Columna("porcentaje del total", "numero"),
+            ),
+            filas_tabla,
+            {"grupos": grupos, "tramos": tramos, "en": "porcentaje" if en_porcentaje else "conteo"},
+            puntos,
+            usadas,
+            ausentes,
+            detalle,
+            supuestos,
+            avisos,
+        )
+
+    if tipo in ("barras_apiladas", "barras_agrupadas", "mapa_calor"):
+        assert columna_grupo is not None
+        agregadas = _sumar_por(filas, ("categoria", "grupo"))
+        categorias: list[str] = []
+        grupos = []
+        for fila in filas:
+            if fila["categoria"] not in categorias:
+                categorias.append(fila["categoria"])
+            if fila["grupo"] not in grupos:
+                grupos.append(fila["grupo"])
+        por_clave = {(a["categoria"], a["grupo"]): a["valor"] for a in agregadas}
+        filas_tabla = []
+        puntos = []
+        faltan = 0
+        if tipo == "mapa_calor":
+            valores = [a["valor"] for a in agregadas]
+            minimo, maximo = min(valores), max(valores)
+            rango = maximo - minimo
+            for categoria in categorias:
+                for grupo in grupos:
+                    valor = por_clave.get((categoria, grupo))
+                    if valor is None:
+                        faltan += 1
+                        filas_tabla.append(
+                            {
+                                columna_x.nombre: categoria,
+                                columna_grupo.nombre: grupo,
+                                columna_y.nombre: None,
+                            }
+                        )
+                        continue
+                    intensidad = (valor - minimo) / rango if rango > 0 else 0.5
+                    filas_tabla.append(
+                        {
+                            columna_x.nombre: categoria,
+                            columna_grupo.nombre: grupo,
+                            columna_y.nombre: _normalizar(valor),
+                        }
+                    )
+                    puntos.append(
+                        {
+                            "x": categoria,
+                            "y": grupo,
+                            "valor": _normalizar(valor),
+                            "intensidad": _normalizar(intensidad),
+                        }
+                    )
+            avisos = []
+            if faltan:
+                avisos.append(
+                    f"{faltan} {'celda no llega' if faltan == 1 else 'celdas no llegan'} "
+                    "en la tabla: salen vacías en la tabla exacta, no a cero."
+                )
+            supuestos = [
+                f"El color va del mínimo ({formatear_numero_es(_normalizar(minimo))}) "
+                f"al máximo ({formatear_numero_es(_normalizar(maximo))}) de "
+                "las celdas que llegan; la cifra exacta va en la tabla, "
+                "el color solo orienta."
+            ]
+            return _resultado_grafico_nuevo(
+                pieza,
+                tabla,
+                tipo,
+                columna_x,
+                columna_y,
+                columna_grupo,
+                (
+                    Columna(columna_x.nombre, "texto"),
+                    Columna(columna_grupo.nombre, "texto"),
+                    Columna(columna_y.nombre, "numero"),
+                ),
+                filas_tabla,
+                {
+                    "categorias": categorias,
+                    "grupos": grupos,
+                    "celdas": puntos,
+                    "minimo": _normalizar(minimo),
+                    "maximo": _normalizar(maximo),
+                },
+                puntos,
+                usadas,
+                ausentes,
+                detalle,
+                supuestos,
+                avisos,
+            )
+        # Apiladas / agrupadas: serie por grupo, cero declarado si falta.
+        for categoria in categorias:
+            total_categoria = math.fsum(por_clave.get((categoria, grupo), 0.0) for grupo in grupos)
+            for grupo in grupos:
+                valor = por_clave.get((categoria, grupo))
+                if valor is None:
+                    valor = 0.0
+                    faltan += 1
+                fila_tabla = {
+                    columna_x.nombre: categoria,
+                    columna_grupo.nombre: grupo,
+                    columna_y.nombre: _normalizar(valor),
+                }
+                if tipo == "barras_apiladas":
+                    fila_tabla["total de la categoría"] = _normalizar(total_categoria)
+                filas_tabla.append(fila_tabla)
+                puntos.append(
+                    {
+                        "x": categoria,
+                        "y": _normalizar(valor),
+                        "serie": grupo,
+                    }
+                )
+        avisos = []
+        if faltan:
+            combinaciones = (
+                "combinación categoría × grupo no llega"
+                if faltan == 1
+                else "combinaciones categoría × grupo no llegan"
+            )
+            avisos.append(f"{faltan} {combinaciones} y salen a cero en la tabla exacta.")
+        if tipo == "barras_apiladas" and any(a["valor"] < 0 for a in agregadas):
+            avisos.append(
+                "Ojo: hay valores negativos y apilarlos mezcla sumas y "
+                "restas en la misma barra; las agrupadas enseñan cada "
+                "grupo por separado."
+            )
+        supuestos = [
+            "Cada categoría suma sus grupos en una barra; el total de "
+            "cada categoría va en la tabla exacta."
+            if tipo == "barras_apiladas"
+            else "Una barra por grupo dentro de cada categoría, en el "
+            "orden que llegan categorías y grupos."
+        ]
+        columnas_tabla = (
+            Columna(columna_x.nombre, "texto"),
+            Columna(columna_grupo.nombre, "texto"),
+            Columna(columna_y.nombre, "numero"),
+        ) + ((Columna("total de la categoría", "numero"),) if tipo == "barras_apiladas" else ())
+        return _resultado_grafico_nuevo(
+            pieza,
+            tabla,
+            tipo,
+            columna_x,
+            columna_y,
+            columna_grupo,
+            columnas_tabla,
+            filas_tabla,
+            {"categorias": categorias, "series": grupos},
+            puntos,
+            usadas,
+            ausentes,
+            detalle,
+            supuestos,
+            avisos,
+        )
+    raise ErrorPiezaBanco(
+        f"El tipo de gráfico «{tipo}» no existe. Elige uno de: "
+        + ", ".join(NOMBRES_TIPO_GRAFICO[t] for t in TIPOS_GRAFICO)
+        + "."
+    )
+
+
 def _ejecutar_grafico(pieza: PiezaBanco, entradas: list[dict]) -> dict:
     tabla = _entrada_tabla(entradas, pieza)
     parametros = pieza.parametros
     tipo_grafico = str(parametros.get("tipo_grafico") or "barras")
+    if tipo_grafico not in ("barras", "linea", "dispersion"):
+        return _ejecutar_grafico_presentacion(pieza, entradas)
     columna_x = _columna_o_error(tabla, str(parametros.get("columna_x") or ""), pieza)
     columna_y = _columna_o_error(tabla, str(parametros.get("columna_y") or ""), pieza)
     pares_y, ausentes_y = _numeros_de(tabla, columna_y)
@@ -4019,6 +5416,436 @@ def _ejecutar_grafico(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             "vistazo, agrupa antes las categorías pequeñas."
         )
     return resultado
+
+
+def _clave_palabra(palabra: str) -> str:
+    """Palabra para contar: minúsculas y sin acentos, pero la ñ es ñ.
+
+    «Árbol», «árbol» y «ARBOL» cuentan como la misma; «ano» y «año»
+    no se funden, porque en español son palabras distintas.
+    """
+    protegida = palabra.casefold().replace("ñ", "\x00")
+    descompuesta = unicodedata.normalize("NFD", protegida)
+    sin_acentos = "".join(c for c in descompuesta if not unicodedata.combining(c))
+    return sin_acentos.replace("\x00", "ñ")
+
+
+_PATRON_PALABRA = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _ejecutar_palabras(pieza: PiezaBanco, entradas: list[dict]) -> dict:
+    """«Palabras más repetidas»: contar palabras, en vivo y sin R.
+
+    Tokeniza cada respuesta en palabras (letras; los números y la
+    puntuación separan y no cuentan), las cuenta sin mayúsculas ni
+    acentos enseñando la escritura más frecuente, quita las vacías
+    de la lista visible si así se pide y dice en cuántas respuestas
+    sale cada una. No lematiza ni entiende negaciones, y lo declara.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    columna = _columna_o_error(tabla, str(parametros.get("columna_texto") or ""), pieza)
+    top_n = entero_param(pieza, "top_n", 20) or 20
+    minimo_letras = entero_param(pieza, "minimo_letras", 3) or 3
+    quitar_vacias = str(parametros.get("quitar_vacias") or "si") == "si"
+    lista_vacias = parametros.get("palabras_vacias")
+    if isinstance(lista_vacias, str) and lista_vacias.strip():
+        vacias = {
+            _clave_palabra(trozo.strip())
+            for trozo in re.split(r"[,\s]+", lista_vacias)
+            if trozo.strip()
+        }
+    else:
+        vacias = {_clave_palabra(palabra) for palabra in PALABRAS_VACIAS_ES}
+    conteo: dict[str, int] = {}
+    respuestas_con: dict[str, int] = {}
+    escrituras: dict[str, dict[str, int]] = {}
+    usadas = 0
+    ausentes = 0
+    palabras_totales = 0
+    quitadas_vacias = 0
+    quitadas_cortas = 0
+    for fila in tabla.filas:
+        valor = fila.get(columna.nombre)
+        if es_vacio(valor):
+            ausentes += 1
+            continue
+        usadas += 1
+        en_esta: set[str] = set()
+        for palabra in _PATRON_PALABRA.findall(str(valor)):
+            clave = _clave_palabra(palabra)
+            if len(clave) < minimo_letras:
+                quitadas_cortas += 1
+                continue
+            if quitar_vacias and clave in vacias:
+                quitadas_vacias += 1
+                continue
+            palabras_totales += 1
+            conteo[clave] = conteo.get(clave, 0) + 1
+            en_esta.add(clave)
+            forma = palabra.casefold()
+            escrituras.setdefault(clave, {})[forma] = (
+                escrituras.setdefault(clave, {}).get(forma, 0) + 1
+            )
+        for clave in en_esta:
+            respuestas_con[clave] = respuestas_con.get(clave, 0) + 1
+    if not usadas:
+        raise ErrorPiezaBanco(
+            f"«{columna.nombre}» está vacía en todas las filas que "
+            "llegan: no hay respuestas de las que contar palabras."
+        )
+    if not conteo:
+        raise ErrorPiezaBanco(
+            "No queda ninguna palabra que contar en «"
+            + columna.nombre
+            + f"»: {quitadas_vacias} vacías quitadas y {quitadas_cortas} "
+            f"por debajo de {minimo_letras} letras. Baja el mínimo o "
+            "deja de quitar las vacías para verlas."
+        )
+    ordenadas = sorted(conteo.items(), key=lambda par: (-par[1], par[0]))
+    filas_tabla = []
+    for clave, veces in ordenadas[:top_n]:
+        forma = max(escrituras[clave].items(), key=lambda par: (par[1], par[0]))[0]
+        filas_tabla.append(
+            {
+                "palabra": forma,
+                "veces": veces,
+                "en cuántas respuestas": respuestas_con[clave],
+                "porcentaje de las palabras contadas": _normalizar(
+                    100.0 * veces / palabras_totales
+                ),
+            }
+        )
+    resultado = _resultado_base(
+        "tabla",
+        f"palabras más repetidas de {columna.nombre} · "
+        f"{len(conteo)} distintas en {usadas} respuestas",
+    )
+    resultado["tabla"] = _tabla_a_dict(
+        Tabla(
+            (
+                Columna("palabra", "texto"),
+                Columna("veces", "entero"),
+                Columna("en cuántas respuestas", "entero"),
+                Columna("porcentaje de las palabras contadas", "numero"),
+            ),
+            filas_tabla,
+        )
+    )
+    resultado["cifra"] = {
+        "palabras_contadas": palabras_totales,
+        "palabras_distintas": len(conteo),
+        "respuestas_con_texto": usadas,
+        "palabras_vacias_quitadas": quitadas_vacias,
+        "palabras_cortas_quitadas": quitadas_cortas,
+    }
+    if ordenadas:
+        resultado["cifra"]["mas_repetida_veces"] = ordenadas[0][1]
+    resultado["filas_entrada"] = len(tabla.filas)
+    resultado["filas_salida"] = len(filas_tabla)
+    resultado["filas_usadas"] = usadas
+    resultado["ausentes"] = ausentes
+    avisos = []
+    if ausentes:
+        avisos.append(
+            f"Se han contado {usadas} de {len(tabla.filas)} filas: "
+            f"{ausentes} tienen «{columna.nombre}» vacío y quedan fuera, contadas."
+        )
+    if len(conteo) > top_n:
+        avisos.append(
+            f"Se enseñan las {top_n} más repetidas de {len(conteo)} "
+            "palabras distintas; sube «Cuántas palabras enseñar» para ver más."
+        )
+    resultado["avisos"] = avisos
+    resultado["supuestos"] = [
+        f"Filas que llegan: {len(tabla.filas)}; respuestas con texto: "
+        f"{usadas}; vacías fuera: {ausentes}. Palabras contadas: "
+        f"{palabras_totales}; vacías quitadas: {quitadas_vacias}; "
+        f"cortas (menos de {minimo_letras} letras) quitadas: {quitadas_cortas}.",
+        "Se cuenta sin mayúsculas ni acentos (la ñ se respeta) y se "
+        "enseña la escritura más frecuente. No lematiza: «corre» y "
+        "«corriendo» son palabras distintas. No entiende negaciones: "
+        "«no me gusta» cuenta «gusta» igual que «me gusta».",
+        (
+            f"Palabras vacías quitadas: la lista visible de la pieza ({len(vacias)} palabras)."
+            if quitar_vacias
+            else "No se quitan palabras vacías: «de», «la» y «que» salen contadas como las demás."
+        ),
+    ]
+    return resultado
+
+
+def _ejecutar_roc(pieza: PiezaBanco, entradas: list[dict], contexto: dict) -> dict:
+    """«Curva ROC y AUC», híbrida como correlación.
+
+    Curva, AUC (por rangos, empates promediados), tabla de umbrales
+    con sensibilidad/especificidad/VPP/VPN y umbral elegido se
+    calculan en la pieza, también sin R. El intervalo de confianza
+    del AUC (DeLong) lo da R con el código generado de la pieza;
+    sin R queda en espera en ámbar, enviable sin intervalo inventado.
+    """
+    tabla = _entrada_tabla(entradas, pieza)
+    parametros = pieza.parametros
+    columna_realidad = _columna_o_error(tabla, str(parametros.get("columna_realidad") or ""), pieza)
+    columna_puntuacion = _columna_o_error(
+        tabla, str(parametros.get("columna_puntuacion") or ""), pieza
+    )
+    valor_si = str(parametros.get("valor_si") or "").strip()
+    direccion = str(parametros.get("direccion") or "mayor_es_si")
+    signo = 1.0 if direccion == "mayor_es_si" else -1.0
+    nivel = _decimal_param(parametros, "nivel_confianza", 0.95)
+    _numeros_de(tabla, columna_puntuacion)
+    registro: dict = {}
+    casos: list[tuple[bool, float]] = []
+    etiquetas: dict[str, int] = {}
+    ausentes = 0
+    for fila in tabla.filas:
+        realidad = fila.get(columna_realidad.nombre)
+        puntuacion = fila.get(columna_puntuacion.nombre)
+        if es_vacio(realidad) or es_vacio(puntuacion):
+            ausentes += 1
+            continue
+        etiqueta = etiqueta_canonica(realidad, columna_realidad.tipo, registro)
+        etiquetas[etiqueta] = etiquetas.get(etiqueta, 0) + 1
+        casos.append((etiqueta, signo * _numero_de(puntuacion, columna_puntuacion)))
+    if len(etiquetas) > 2:
+        raise ErrorPiezaBanco(
+            "La realidad tiene que tener dos valores y en «"
+            + columna_realidad.nombre
+            + f"» hay {len(etiquetas)} ({', '.join('«' + e + '»' for e in list(etiquetas)[:6])}). "
+            "Agrupa o filtra antes a los dos que quieres separar."
+        )
+    if valor_si not in etiquetas:
+        raise ErrorPiezaBanco(
+            f"El valor «{valor_si}» no sale en «{columna_realidad.nombre}»"
+            + (f" (salen: {', '.join('«' + e + '»' for e in etiquetas)}). " if etiquetas else ". ")
+            + "Escríbelo tal cual sale en la columna."
+        )
+    positivos = [p for etiqueta, p in casos if etiqueta == valor_si]
+    negativos = [p for etiqueta, p in casos if etiqueta != valor_si]
+    n_si, n_no = len(positivos), len(negativos)
+    if not n_si or not n_no:
+        raise ErrorPiezaBanco(
+            "No hay curva que dibujar: hacen falta casos de «sí» y de "
+            f"«no» con puntuación, y hay {n_si} de «sí» y {n_no} de «no» "
+            f"({ausentes} filas fuera por valor vacío)."
+        )
+    # AUC por rangos (Mann-Whitney): empates promediados, como R.
+    rangos = _rangos([p for _, p in casos])
+    suma_rangos_si = math.fsum(
+        rango for (etiqueta, _), rango in zip(casos, rangos, strict=True) if etiqueta == valor_si
+    )
+    auc = (suma_rangos_si - n_si * (n_si + 1) / 2) / (n_si * n_no)
+    # Tabla de umbrales: cada puntuación distinta como corte (>= = «sí»
+    # en la dirección elegida; el umbral se enseña en la puntuación
+    # original, sin el signo de la inversión).
+    umbrales = sorted({p for _, p in casos}, reverse=True)
+    filas_tabla = []
+    puntos_curva = [{"x": 0, "y": 0}]
+    mejor_youden: tuple[float, float, float] | None = None
+    for umbral in umbrales:
+        vp = sum(1 for p in positivos if p >= umbral)
+        fp = sum(1 for p in negativos if p >= umbral)
+        fn, vn = n_si - vp, n_no - fp
+        sensibilidad = vp / n_si
+        especificidad = vn / n_no
+        youden = sensibilidad + especificidad - 1
+        filas_tabla.append(
+            {
+                "umbral": _normalizar(signo * umbral),
+                "verdaderos positivos": vp,
+                "falsos positivos": fp,
+                "verdaderos negativos": vn,
+                "falsos negativos": fn,
+                "sensibilidad": _normalizar(sensibilidad),
+                "especificidad": _normalizar(especificidad),
+                "valor predictivo positivo": (_normalizar(vp / (vp + fp)) if vp + fp else None),
+                "valor predictivo negativo": (_normalizar(vn / (vn + fn)) if vn + fn else None),
+                "índice de Youden": _normalizar(youden),
+            }
+        )
+        puntos_curva.append(
+            {
+                "x": _normalizar(1 - especificidad),
+                "y": _normalizar(sensibilidad),
+                "umbral": _normalizar(signo * umbral),
+            }
+        )
+        clave_youden = (youden, especificidad, umbral)
+        if mejor_youden is None or clave_youden > mejor_youden:
+            mejor_youden = clave_youden
+    if puntos_curva[-1] != {"x": 1, "y": 1} and (
+        puntos_curva[-1]["x"] != 1 or puntos_curva[-1]["y"] != 1
+    ):
+        puntos_curva.append({"x": 1, "y": 1})
+    umbral_texto = str(parametros.get("umbral") or "").strip()
+    if umbral_texto:
+        try:
+            umbral_elegido = signo * float(umbral_texto.replace(",", "."))
+        except ValueError:
+            raise ErrorPiezaBanco(
+                "El umbral debe ser un número de la puntuación, o "
+                "déjalo vacío y se sugiere el de Youden."
+            ) from None
+        origen_umbral = "el que pusiste"
+    else:
+        assert mejor_youden is not None
+        umbral_elegido = mejor_youden[2]
+        origen_umbral = "sugerencia de Youden"
+    vp = sum(1 for p in positivos if p >= umbral_elegido)
+    fp = sum(1 for p in negativos if p >= umbral_elegido)
+    fn, vn = n_si - vp, n_no - fp
+    cifra: dict[str, Any] = {
+        "auc": _normalizar(auc),
+        "casos_si": n_si,
+        "casos_no": n_no,
+        "umbral": _normalizar(signo * umbral_elegido),
+        "sensibilidad": _normalizar(vp / n_si),
+        "especificidad": _normalizar(vn / n_no),
+        "valor_predictivo_positivo": _normalizar(vp / (vp + fp)) if vp + fp else None,
+        "valor_predictivo_negativo": _normalizar(vn / (vn + fn)) if vn + fn else None,
+        "indice_youden": _normalizar(vp / n_si + vn / n_no - 1),
+    }
+    avisos: list[str] = []
+    if ausentes:
+        avisos.append(
+            f"La curva usa {len(casos)} de {len(tabla.filas)} filas: "
+            f"{ausentes} quedan fuera por realidad o puntuación vacía, contadas."
+        )
+    if min(n_si, n_no) < 10:
+        avisos.append(
+            f"Ojo: solo hay {n_si} casos de «sí» y {n_no} de «no»; el "
+            "AUC y su intervalo son muy anchos con tan pocos casos."
+        )
+    if str(parametros.get("mismos_datos") or "no") == "si":
+        avisos.append(
+            "La puntuación viene de un modelo ajustado con estos "
+            "mismos datos: el AUC sale optimista, porque el modelo ya "
+            "vio estas filas. Mídelo en filas que el modelo no haya visto."
+        )
+    if auc < 0.5:
+        avisos.append(
+            "El AUC queda por debajo de 0,5: la puntuación separa al "
+            "revés de la dirección elegida. Revisa si menor puntuación "
+            "apunta al «sí»."
+        )
+    lectura = (
+        "azar (no separa)"
+        if abs(auc - 0.5) < 0.05
+        else "débil"
+        if auc < 0.7
+        else "aceptable"
+        if auc < 0.8
+        else "buena"
+        if auc < 0.9
+        else "excelente en estas filas"
+    )
+    supuestos = [
+        f"Filas que llegan: {len(tabla.filas)}; usadas: {len(casos)} "
+        f"({n_si} de «sí» y {n_no} de «no»); fuera por valor vacío: {ausentes}.",
+        f"AUC = {formatear_numero_es(_normalizar(auc))}: si coges un "
+        "caso de «sí» y uno de «no» al azar, la puntuación ordena "
+        f"bien el {formatear_numero_es(_normalizar(100 * auc))} % de "
+        f"las parejas (lectura orientativa: {lectura}). 0,5 es azar "
+        "y 1 es separación perfecta en estas filas.",
+        f"Umbral {formatear_numero_es(cifra['umbral'])} ({origen_umbral}): "
+        f"sensibilidad {formatear_numero_es(cifra['sensibilidad'])} "
+        f"({vp} de {n_si} «sí» detectados) y especificidad "
+        f"{formatear_numero_es(cifra['especificidad'])} ({vn} de {n_no} "
+        "«no» bien descartados). Youden equilibra las dos; el coste "
+        "de cada error lo pones tú, no la curva.",
+    ]
+
+    def parcial(sin_contraste_r: bool) -> dict:
+        resultado = _resultado_base(
+            "grafico",
+            f"curva ROC de {columna_puntuacion.nombre} · AUC "
+            f"{formatear_numero_es(_normalizar(auc))}",
+        )
+        resultado["tabla"] = _tabla_a_dict(
+            Tabla(
+                (
+                    Columna("umbral", "numero"),
+                    Columna("verdaderos positivos", "entero"),
+                    Columna("falsos positivos", "entero"),
+                    Columna("verdaderos negativos", "entero"),
+                    Columna("falsos negativos", "entero"),
+                    Columna("sensibilidad", "numero"),
+                    Columna("especificidad", "numero"),
+                    Columna("valor predictivo positivo", "numero"),
+                    Columna("valor predictivo negativo", "numero"),
+                    Columna("índice de Youden", "numero"),
+                ),
+                filas_tabla,
+            )
+        )
+        resultado["cifra"] = cifra
+        resultado["grafico"] = {
+            "tipo": "curva_roc",
+            "columna_x": "1 − especificidad",
+            "columna_y": "sensibilidad",
+            "puntos": puntos_curva,
+            "diagonal_azar": True,
+            "auc": _normalizar(auc),
+            "umbral": cifra["umbral"],
+        }
+        resultado["avisos"] = avisos
+        resultado["supuestos"] = supuestos
+        resultado["filas_entrada"] = len(tabla.filas)
+        resultado["filas_salida"] = len(filas_tabla)
+        resultado["filas_usadas"] = len(casos)
+        resultado["ausentes"] = ausentes
+        resultado["sin_contraste_r"] = sin_contraste_r
+        resultado["espera_r"] = sin_contraste_r
+        resultado["semilla"] = semilla_de(pieza)
+        return resultado
+
+    motor_r = contexto.get("motor_r")
+    ejecutar = getattr(motor_r, "ejecutar_codigo_banco", None)
+    if ejecutar is None:
+        raise _espera_r(
+            parcial(sin_contraste_r=True),
+            "Sin intervalo: falta R (R no encontrado en este equipo); "
+            "la curva, el AUC y la tabla de umbrales ya están y el "
+            "resto funciona perfecto sin R. Descarga la última versión "
+            "de R desde el enlace oficial de CRAN de este aviso, "
+            "instálala y pulsa «Comprobar R».",
+        )
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
+    try:
+        salida = ejecutar(tabla, codigo_r_generado(pieza, tipos=tipos), semilla_de(pieza))
+    except ValueError as error:
+        mensaje = str(error)
+        if "Se enseñan" not in mensaje:
+            mensaje += (
+                " Se enseñan la curva, el AUC y la tabla de umbrales ya "
+                "calculados; el resto del banco sigue igual."
+            )
+        raise ErrorPiezaBanco(mensaje, datos=parcial(sin_contraste_r=True)) from None
+    cifra_r = salida.get("cifra") or {}
+    if "ic_min" in cifra_r and "ic_max" in cifra_r:
+        cifra["ic_min"] = _normalizar(float(cifra_r["ic_min"]))
+        cifra["ic_max"] = _normalizar(float(cifra_r["ic_max"]))
+        supuestos.append(
+            f"Intervalo de confianza del {formatear_numero_es(_normalizar(100 * nivel))} % "
+            f"para el AUC (DeLong, calculado por R): de "
+            f"{formatear_numero_es(cifra['ic_min'])} a "
+            f"{formatear_numero_es(cifra['ic_max'])}. Si incluye el "
+            "0,5, los datos también encajan con que la puntuación no separe."
+        )
+        if "auc" in cifra_r and abs(float(cifra_r["auc"]) - auc) > 1e-6:
+            avisos.append(
+                "Ojo: el AUC que devuelve R ("
+                + formatear_numero_es(_normalizar(float(cifra_r["auc"])))
+                + ") no coincide con el de la pieza; revisa la columna "
+                "de realidad y el valor «sí»."
+            )
+    else:
+        avisos.append(
+            "R no ha devuelto el intervalo del AUC; se enseñan la "
+            "curva y el AUC sin intervalo inventado."
+        )
+    return parcial(sin_contraste_r=False)
 
 
 _PATRON_HUECO = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -4117,6 +5944,10 @@ def _ejecutar_pieza_interna(
         return _ejecutar_descriptivos(pieza, entradas)
     if pieza.tipo == "frecuencias":
         return _ejecutar_frecuencias(pieza, entradas)
+    if pieza.tipo == "palabras_repetidas":
+        return _ejecutar_palabras(pieza, entradas)
+    if pieza.tipo == "curva_roc":
+        return _ejecutar_roc(pieza, entradas, contexto)
     if pieza.tipo == "comparar_grupos":
         return _ejecutar_comparar(pieza, entradas, contexto)
     if pieza.tipo == "contingencia":
@@ -5172,6 +7003,142 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
             '  "intervalo máximo" = c(rep(NA, n), prevision[, "upr"]),\n'
             "  check.names = FALSE)\n"
         )
+    elif pieza.tipo == "palabras_repetidas":
+        columna_texto = str(parametros.get("columna_texto") or "texto")
+        top_n = entero_param(pieza, "top_n", 20) or 20
+        minimo_letras = entero_param(pieza, "minimo_letras", 3) or 3
+        quitar_vacias = str(parametros.get("quitar_vacias") or "si") == "si"
+        lista_vacias = parametros.get("palabras_vacias")
+        if isinstance(lista_vacias, str) and lista_vacias.strip():
+            vacias = [
+                _clave_palabra(trozo.strip())
+                for trozo in re.split(r"[,\s]+", lista_vacias)
+                if trozo.strip()
+            ]
+        else:
+            vacias = [_clave_palabra(palabra) for palabra in PALABRAS_VACIAS_ES]
+        vacias_r = ", ".join(_r_texto(palabra) for palabra in dict.fromkeys(vacias))
+        cuerpo = (
+            "# Contar palabras con R base: sin mayúsculas ni acentos\n"
+            "# (la ñ se respeta con chartr explícito, porque tolower\n"
+            "# con locale C no baja las mayúsculas acentuadas). No\n"
+            "# lematiza ni entiende negaciones, como la pieza.\n"
+            f"textos <- as.character(datos[[{_r_texto(columna_texto)}]])\n"
+            'textos[is.na(textos)] <- ""\n'
+            'respuestas <- textos[trimws(textos) != ""]\n'
+            "bajar <- function(x) {\n"
+            '  x <- chartr("ÁÉÍÓÚÜÑ", "áéíóúüñ", x)\n'
+            "  x <- tolower(x)\n"
+            '  chartr("áéíóúü", "aeiouu", x)\n'
+            "}\n"
+            "palabras_por_respuesta <- strsplit(bajar(respuestas),\n"
+            '  "[^a-zñ]+", perl = TRUE)\n'
+            "palabras_por_respuesta <- lapply(palabras_por_respuesta,\n"
+            "  function(x) x[nzchar(x)])\n"
+            f"minimo_letras <- {minimo_letras}\n"
+            "palabras_por_respuesta <- lapply(palabras_por_respuesta,\n"
+            "  function(x) x[nchar(x) >= minimo_letras])\n"
+            + (
+                f"vacias <- c({vacias_r})\n"
+                "palabras_por_respuesta <- lapply(palabras_por_respuesta,\n"
+                "  function(x) x[!x %in% vacias])\n"
+                if quitar_vacias
+                else "# Sin quitar palabras vacías, como elegiste.\n"
+            )
+            + "todas <- unlist(palabras_por_respuesta)\n"
+            "conteos <- sort(table(todas), decreasing = TRUE)\n"
+            "en_respuestas <- table(unlist(lapply(\n"
+            "  palabras_por_respuesta, unique)))\n"
+            f"top <- head(conteos, {top_n})\n"
+            "resultado <- list(\n"
+            "  tabla = data.frame(palabra = names(top),\n"
+            "    veces = as.integer(top),\n"
+            "    en_cuantas_respuestas = as.integer(\n"
+            "      en_respuestas[names(top)]),\n"
+            "    porcentaje = 100 * as.numeric(top) / length(todas),\n"
+            "    stringsAsFactors = FALSE),\n"
+            "  cifra = c(palabras_contadas = length(todas),\n"
+            "    palabras_distintas = length(conteos),\n"
+            "    respuestas_con_texto = length(respuestas)))\n"
+        )
+    elif pieza.tipo == "curva_roc":
+        columna_realidad = str(parametros.get("columna_realidad") or "realidad")
+        columna_puntuacion = str(parametros.get("columna_puntuacion") or "puntuacion")
+        valor_si = str(parametros.get("valor_si") or "sí")
+        direccion = str(parametros.get("direccion") or "mayor_es_si")
+        nivel = _decimal_param(parametros, "nivel_confianza", 0.95)
+        umbral_texto = str(parametros.get("umbral") or "").strip()
+        umbral_numero = _decimal_param(parametros, "umbral", float("nan"))
+        umbral_r = repr(umbral_numero) if math.isfinite(umbral_numero) else "NA_real_"
+        cuerpo = (
+            _R_CANONICO
+            + "# Curva ROC y AUC con R base: AUC por rangos (empates\n"
+            + "# promediados) e intervalo de DeLong en escala logit,\n"
+            + "# truncado a [0, 1]. Sin paquetes nuevos.\n"
+            + f"realidad <- .etiqueta_canonica(datos[[{_r_texto(columna_realidad)}]], "
+            f"{_r_texto(tipo_de(columna_realidad))})\n"
+            + f"puntuacion <- .numero_tipo(datos[[{_r_texto(columna_puntuacion)}]], "
+            f"{_r_texto(tipo_de(columna_puntuacion))})\n"
+            + 'completas <- !is.na(puntuacion) & realidad != "sin valor"\n'
+            + "realidad <- realidad[completas]; puntuacion <- puntuacion[completas]\n"
+            + (
+                "puntuacion <- -puntuacion  # menor puntuación, más «sí»\n"
+                if direccion == "menor_es_si"
+                else ""
+            )
+            + f"es_si <- realidad == {_r_texto(valor_si)}\n"
+            + "positivos <- puntuacion[es_si]; negativos <- puntuacion[!es_si]\n"
+            + "n_si <- length(positivos); n_no <- length(negativos)\n"
+            + 'if (n_si == 0 || n_no == 0) stop(paste0("Hacen falta casos de ",\n'
+            + '  "«sí» y de «no» con puntuación."))\n'
+            + "auc <- (sum(rank(puntuacion)[es_si]) - n_si * (n_si + 1) / 2) /\n"
+            + "  (n_si * n_no)\n"
+            + "# Componentes de DeLong: cuánto ordena bien cada caso.\n"
+            + "comparar <- outer(positivos, negativos,\n"
+            + "  function(a, b) (a > b) + 0.5 * (a == b))\n"
+            + "v_si <- rowMeans(comparar); v_no <- colMeans(comparar)\n"
+            + "varianza <- var(v_si) / n_si + var(v_no) / n_no\n"
+            + f"nivel <- {nivel!r}\n"
+            + "z <- qnorm(1 - (1 - nivel) / 2)\n"
+            + "if (auc <= 0 || auc >= 1 || varianza <= 0) {\n"
+            + "  ic_min <- auc; ic_max <- auc  # sin variación: intervalo puntual\n"
+            + "} else {\n"
+            + "  error_logit <- sqrt(varianza) / (auc * (1 - auc))\n"
+            + "  ic_min <- plogis(qlogis(auc) - z * error_logit)\n"
+            + "  ic_max <- plogis(qlogis(auc) + z * error_logit)\n"
+            + "}\n"
+            + "ic_min <- max(0, min(1, ic_min)); ic_max <- max(0, min(1, ic_max))\n"
+            + "# Tabla de umbrales y curva (1 - especificidad, sensibilidad).\n"
+            + "umbrales <- sort(unique(puntuacion), decreasing = TRUE)\n"
+            + "filas <- lapply(umbrales, function(umbral) {\n"
+            + "  vp <- sum(positivos >= umbral); fp <- sum(negativos >= umbral)\n"
+            + "  fn <- n_si - vp; vn <- n_no - fp\n"
+            + "  data.frame(umbral = "
+            + ("-umbral" if direccion == "menor_es_si" else "umbral")
+            + ", verdaderos_positivos = vp,\n"
+            + "    falsos_positivos = fp, verdaderos_negativos = vn,\n"
+            + "    falsos_negativos = fn, sensibilidad = vp / n_si,\n"
+            + "    especificidad = vn / n_no,\n"
+            + "    indice_youden = vp / n_si + vn / n_no - 1)\n"
+            + "})\n"
+            + "tabla_umbrales <- Reduce(rbind, filas)\n"
+            + (
+                f"umbral_elegido <- {umbral_r}\n"
+                if umbral_texto
+                else "# Umbral sugerido: el de Youden (equilibra\n"
+                "# sensibilidad y especificidad), no una orden.\n"
+                "umbral_elegido <- tabla_umbrales$umbral[\n"
+                "  which.max(tabla_umbrales$indice_youden)]\n"
+            )
+            + "plot(1 - tabla_umbrales$especificidad,\n"
+            + '     tabla_umbrales$sensibilidad, type = "l",\n'
+            + '     xlab = "1 - especificidad", ylab = "sensibilidad")\n'
+            + "abline(0, 1, lty = 2)  # diagonal del azar (AUC 0,5)\n"
+            + "resultado <- list(tabla = tabla_umbrales,\n"
+            + "  cifra = c(auc = auc, ic_min = ic_min, ic_max = ic_max,\n"
+            + "    casos_si = n_si, casos_no = n_no,\n"
+            + "    umbral = umbral_elegido))\n"
+        )
     elif pieza.tipo in ("grafico_investigacion", "grafico"):
         # El número español («1.234,56 €») llega character a R: sin
         # .numero las 9 variantes caían y la pieza sí calculaba.
@@ -5238,6 +7205,46 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
                 + "cajas <- boxplot(y ~ grupo,\n"
                 + f"  xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
             )
+        elif tipo_inv == "violin":
+            ancho = str(parametros.get("ancho_violin") or "igual")
+            cuerpo = (
+                _R_CANONICO + f"y <- .numero_tipo(datos[[{_r_texto(columna_y)}]], "
+                f"{_r_texto(tipo_de(columna_y))})\n"
+                + f"grupo <- .etiqueta_canonica(datos[[{_r_texto(columna_grupo)}]], "
+                f"{_r_texto(tipo_de(columna_grupo))})\n"
+                + "# Violín por grupo con R base: densidad suavizada\n"
+                + "# (density + polygon) y la caja dentro (cuartiles y\n"
+                + "# mediana). Ancho "
+                + (
+                    "proporcional a las filas de cada grupo.\n"
+                    if ancho == "proporcional_n"
+                    else "igual para todos los grupos.\n"
+                )
+                + "grupos <- unique(grupo[!is.na(y)])\n"
+                + "por_grupo <- split(y[!is.na(y)], grupo[!is.na(y)])\n"
+                + "por_grupo <- por_grupo[grupos]\n"
+                + "plot(NULL, xlim = c(0.5, length(grupos) + 0.5),\n"
+                + '     ylim = range(y, na.rm = TRUE), xaxt = "n",\n'
+                + f"     xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
+                + "axis(1, at = seq_along(grupos), labels = grupos)\n"
+                + "maximo_n <- max(lengths(por_grupo))\n"
+                + "for (i in seq_along(por_grupo)) {\n"
+                + "  valores <- por_grupo[[i]]\n"
+                + "  if (length(valores) < 2 || length(unique(valores)) < 2) next\n"
+                + "  densidad <- density(valores, n = 64)\n"
+                + "  escala <- "
+                + ("length(valores) / maximo_n\n" if ancho == "proporcional_n" else "1\n")
+                + "  semiancho <- densidad$y / max(densidad$y) * 0.4 * escala\n"
+                + "  polygon(c(i - semiancho, rev(i + semiancho)),\n"
+                + "          c(densidad$x, rev(densidad$x)),\n"
+                + '          col = grDevices::adjustcolor("grey", 0.4))\n'
+                + "  cuartiles <- quantile(valores, c(0.25, 0.5, 0.75),\n"
+                + "                        names = FALSE)\n"
+                + "  rect(i - 0.08, cuartiles[1], i + 0.08, cuartiles[3])\n"
+                + "  segments(i - 0.08, cuartiles[2], i + 0.08, cuartiles[2],\n"
+                + "           lwd = 2)\n"
+                + "}\n"
+            )
         elif tipo_inv == "serie_prevision":
             nombre_prevision = str(parametros.get("columna_prevision") or "").strip()
             nombre_min = str(parametros.get("columna_intervalo_min") or "").strip()
@@ -5269,11 +7276,170 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
                 f"  names.arg = datos[[{_r_texto(columna_x)}]],\n"
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
             )
-        else:  # linea
+        elif tipo_inv == "linea":
             cuerpo = previo + (
                 'plot(y, type = "l",\n'
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
             )
+        else:
+            # Presentación nueva: categoría (y grupo) como etiqueta
+            # según su tipo y valor numérico, como la pieza. Donde la
+            # categoría se repite se suma; donde manda el orden, no.
+            previo_categoria = (
+                _R_CANONICO + f"categoria <- .etiqueta_canonica(datos[[{_r_texto(columna_x)}]], "
+                f"{_r_texto(tipo_de(columna_x))})\n"
+                + f"valor <- .numero_tipo(datos[[{_r_texto(columna_y)}]], "
+                f"{_r_texto(tipo_de(columna_y))})\n"
+            )
+            if tipo_inv in TIPOS_GRAFICO_CON_GRUPO:
+                previo_categoria += (
+                    f"grupo <- .etiqueta_canonica(datos[[{_r_texto(columna_grupo)}]], "
+                    f"{_r_texto(tipo_de(columna_grupo))})\n"
+                    'completas <- !is.na(valor) & categoria != "sin valor" &\n'
+                    '  grupo != "sin valor"\n'
+                    "categoria <- categoria[completas]; grupo <- grupo[completas]\n"
+                    "valor <- valor[completas]\n"
+                    "# Suma por categoría x grupo, orden de llegada.\n"
+                    "categorias <- unique(categoria); grupos <- unique(grupo)\n"
+                    "matriz <- matrix(0, nrow = length(grupos),\n"
+                    "                 ncol = length(categorias),\n"
+                    "                 dimnames = list(grupos, categorias))\n"
+                    "for (i in seq_along(valor)) {\n"
+                    "  matriz[grupo[i], categoria[i]] <-\n"
+                    "    matriz[grupo[i], categoria[i]] + valor[i]\n"
+                    "}\n"
+                )
+            else:
+                previo_categoria += (
+                    'completas <- !is.na(valor) & categoria != "sin valor"\n'
+                    "categoria <- categoria[completas]; valor <- valor[completas]\n"
+                )
+            if tipo_inv in ("tarta", "rosquilla"):
+                umbral = _decimal_param(parametros, "umbral_otras_pct", 0.0)
+                cuerpo = previo_categoria + (
+                    "# Suma por categoría, orden de llegada; «Otras»\n"
+                    f"# junta lo que quede por debajo del {umbral:g} %.\n"
+                    "porciones <- tapply(valor, factor(categoria,\n"
+                    "  levels = unique(categoria)), sum)\n"
+                    'if (any(porciones < 0)) stop(paste0("La tarta no admite ",\n'
+                    '  "valores negativos."))\n'
+                    "total <- sum(porciones)\n"
+                    'if (total <= 0) stop("La tarta suma cero.")\n'
+                    f"umbral <- {umbral!r}\n"
+                    "pequenas <- 100 * porciones / total < umbral\n"
+                    "if (umbral > 0 && any(pequenas) && !all(pequenas)) {\n"
+                    "  porciones <- c(porciones[!pequenas],\n"
+                    "                 Otras = sum(porciones[pequenas]))\n"
+                    "}\n"
+                    'etiquetas <- paste0(names(porciones), " · ",\n'
+                    '  round(100 * porciones / total, 1), " %")\n'
+                    + (
+                        "# Rosquilla: tarta con el centro tapado.\n"
+                        "pie(porciones, labels = etiquetas)\n"
+                        "symbols(0, 0, circles = 0.55, inches = FALSE,\n"
+                        '        add = TRUE, bg = "white", fg = NA)\n'
+                        if tipo_inv == "rosquilla"
+                        else "pie(porciones, labels = etiquetas)\n"
+                    )
+                )
+            elif tipo_inv == "piramide":
+                en_porcentaje = str(parametros.get("piramide_en") or "conteo") == "porcentaje"
+                cuerpo = previo_categoria + (
+                    "# Pirámide: dos grupos enfrentados por tramo; el\n"
+                    "# primer grupo va a la izquierda (negativo al dibujar).\n"
+                    'if (length(grupos) != 2) stop(paste0("La pirámide enfrenta ",\n'
+                    '  "exactamente dos grupos."))\n'
+                    + (
+                        "matriz <- 100 * matriz / sum(matriz)  # % del total\n"
+                        if en_porcentaje
+                        else ""
+                    )
+                    + "izquierda <- matriz[1, ]\n"
+                    "derecha <- matriz[2, ]\n"
+                    "limite <- max(izquierda, derecha)\n"
+                    "plot(NULL, xlim = c(-limite, limite),\n"
+                    "     ylim = c(0.5, length(categorias) + 0.5),\n"
+                    '     yaxt = "n",\n'
+                    f"     xlab = {_r_texto(columna_y)}, "
+                    f"ylab = {_r_texto(columna_x)})\n"
+                    "axis(2, at = seq_along(categorias), labels = categorias)\n"
+                    "rect(-izquierda, seq_along(categorias) - 0.4, 0,\n"
+                    "     seq_along(categorias) + 0.4)\n"
+                    "rect(0, seq_along(categorias) - 0.4, derecha,\n"
+                    "     seq_along(categorias) + 0.4,\n"
+                    '     col = grDevices::adjustcolor("grey", 0.5))\n'
+                    "abline(v = 0)\n"
+                    'legend("topright", legend = grupos, bty = "n")\n'
+                )
+            elif tipo_inv == "mapa_calor":
+                cuerpo = previo_categoria + (
+                    "# Mapa de calor: color del mínimo al máximo de las\n"
+                    "# celdas; la cifra exacta va en la tabla de la pieza.\n"
+                    "image(x = seq_along(categorias), y = seq_along(grupos),\n"
+                    '      z = t(matriz), xaxt = "n", yaxt = "n",\n'
+                    f"      xlab = {_r_texto(columna_x)}, "
+                    f"ylab = {_r_texto(columna_grupo)})\n"
+                    "axis(1, at = seq_along(categorias), labels = categorias)\n"
+                    "axis(2, at = seq_along(grupos), labels = grupos)\n"
+                )
+            elif tipo_inv in ("barras_apiladas", "barras_agrupadas"):
+                cuerpo = previo_categoria + (
+                    "barplot(matriz, beside = "
+                    + ("TRUE" if tipo_inv == "barras_agrupadas" else "FALSE")
+                    + ", legend.text = grupos,\n"
+                    f"        xlab = {_r_texto(columna_x)}, "
+                    f"ylab = {_r_texto(columna_y)})\n"
+                )
+            elif tipo_inv == "barras_horizontales":
+                cuerpo = previo_categoria + (
+                    "barplot(valor, horiz = TRUE, names.arg = categoria,\n"
+                    f"        xlab = {_r_texto(columna_y)}, "
+                    f"ylab = {_r_texto(columna_x)})\n"
+                )
+            elif tipo_inv == "area":
+                cuerpo = previo_categoria + (
+                    "# Área: línea con relleno hasta el cero, en el\n"
+                    "# orden que llega la tabla.\n"
+                    'plot(valor, type = "l", xaxt = "n",\n'
+                    f"     xlab = {_r_texto(columna_x)}, "
+                    f"ylab = {_r_texto(columna_y)})\n"
+                    "axis(1, at = seq_along(categoria), labels = categoria)\n"
+                    "polygon(c(seq_along(valor), rev(seq_along(valor))),\n"
+                    "        c(valor, rep(0, length(valor))),\n"
+                    '        col = grDevices::adjustcolor("grey", 0.4))\n'
+                    'lines(valor, type = "l")\n'
+                )
+            elif tipo_inv == "embudo":
+                cuerpo = previo_categoria + (
+                    "# Embudo: cada fila un paso, en orden; conversión\n"
+                    "# contra el primer paso y contra el anterior.\n"
+                    'if (any(valor < 0)) stop(paste0("El embudo no admite ",\n'
+                    '  "valores negativos."))\n'
+                    "porcentaje <- 100 * valor / valor[1]\n"
+                    "barplot(valor, horiz = TRUE, names.arg = paste0(\n"
+                    '  categoria, " · ", round(porcentaje, 1), " %"),\n'
+                    f"        xlab = {_r_texto(columna_y)})\n"
+                )
+            elif tipo_inv == "cascada":
+                cuerpo = previo_categoria + (
+                    "# Cascada: cada fila un cambio (+/-); cada barra va\n"
+                    "# del acumulado anterior al nuevo.\n"
+                    "acumulado <- cumsum(valor)\n"
+                    "desde <- c(0, head(acumulado, -1))\n"
+                    "plot(NULL, xlim = c(0.5, length(valor) + 0.5),\n"
+                    '     ylim = range(c(0, desde, acumulado)), xaxt = "n",\n'
+                    f"     xlab = {_r_texto(columna_x)}, "
+                    f"ylab = {_r_texto(columna_y)})\n"
+                    "axis(1, at = seq_along(categoria), labels = categoria)\n"
+                    "rect(seq_along(valor) - 0.4, pmin(desde, acumulado),\n"
+                    "     seq_along(valor) + 0.4, pmax(desde, acumulado))\n"
+                )
+            else:
+                cuerpo = previo_categoria + (
+                    f"# Tipo de gráfico no reconocido: {tipo_inv}. Elige\n"
+                    "# uno de los tipos de la pieza.\n"
+                    'plot(valor, type = "l")\n'
+                )
     else:  # texto_huecos
         plantilla = str(parametros.get("plantilla") or "subió un {x} %")
         # Argumentos en el orden en que los huecos salen en la

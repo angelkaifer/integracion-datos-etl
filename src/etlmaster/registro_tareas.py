@@ -16,11 +16,16 @@ Fábrica, Constructora) y después el resto.
 
 from __future__ import annotations
 
+import unicodedata
+
 __all__ = [
+    "GRUPOS_SINONIMOS_INTENCION",
     "OBJETIVO_PREGUNTA_POR_PATRON",
     "PATRON_BASE",
     "SECTORES_TAREAS",
+    "SINONIMOS_SECTOR",
     "TAREAS_ESTUDIADAS",
+    "frases_intencion_tarea",
     "preguntas_tarea",
     "resumen_cobertura",
     "tarea_por_id",
@@ -2817,11 +2822,641 @@ _TAREAS: tuple[tuple[str, str, str, str, str, str, str], ...] = (
     ),
 )
 
+# --- Intención de búsqueda, generada desde el registro -------------------
+# La persona busca con verbos y sinónimos («quién no ha pagado»,
+# «alumnos que faltan»), no con el nombre exacto de la tarea. Cada
+# contextualizada lleva al menos tres frases de intención generadas
+# solo desde sus datos del registro (nombre, salida, errores típicos,
+# sector) y su patrón de resolución: no se inventa ninguna tarea ni
+# ningún dato, solo se dice la misma tarea como la diría su gente.
+# Es auditable: ``frases_intencion_tarea`` es la única generación y
+# cada frase contiene el nombre, la salida o los errores de su tarea.
+
+# Grupos de palabras que la gente usa para lo mismo (sin acentos).
+# Sirven para sustituir una palabra del nombre por su sinónimo o su
+# forma verbal en las frases, y el buscador los usa como conceptos:
+# «faltan» encuentra «faltas» y «pagado» encuentra «debe»/«impagos».
+GRUPOS_SINONIMOS_INTENCION: tuple[tuple[str, ...], ...] = (
+    (
+        "pago",
+        "pagan",
+        "pagado",
+        "pagar",
+        "deuda",
+        "debe",
+        "deben",
+        "deber",
+        "deudor",
+        "impago",
+        "impagado",
+        "moroso",
+        "cobro",
+        "cobran",
+        "cobrado",
+        "cobrar",
+        "fiado",
+    ),
+    (
+        "falta",
+        "faltan",
+        "faltar",
+        "ausencia",
+        "ausente",
+        "asistencia",
+        "absentismo",
+        "venido",
+        "viene",
+        "vienen",
+        "venir",
+    ),
+    (
+        "vencido",
+        "vence",
+        "vencen",
+        "vencimiento",
+        "caducado",
+        "caduca",
+        "caducan",
+        "caducar",
+        "caduque",
+        "caducidad",
+        "expira",
+        "expirado",
+        "atrasado",
+        "plazo",
+    ),
+    ("duplicado", "repetido", "repiten", "duplican"),
+    ("stock", "inventario", "existencias", "almacen"),
+    (
+        "factura",
+        "facturacion",
+        "recibo",
+        "emitir",
+        "emite",
+        "emitida",
+        "emitidas",
+        "emitido",
+        "expedir",
+        "facturar",
+        "facturada",
+    ),
+    ("nomina", "salario", "sueldo", "paga"),
+    ("alumno", "estudiante", "escolar"),
+    ("profesor", "docente", "maestro"),
+    ("cita", "consulta", "agenda"),
+    ("empleado", "trabajador", "personal", "operario"),
+    ("cliente", "comprador"),
+    ("venta", "vende", "venden", "vendido", "vender"),
+    ("compra", "compran", "comprado", "adquirir"),
+    ("pedido", "encargo"),
+    ("devolucion", "devuelve", "devuelven", "devuelto", "retorno"),
+    ("cancelado", "cancela", "cancelan", "anulado", "anula", "baja", "bajas"),
+    ("respuesta", "responde", "responden", "contestado", "contesta"),
+    ("manda", "mandan", "mandado", "envia", "envian", "enviado", "remite"),
+    ("llegada", "llega", "llegan", "reciben", "recibido", "pendiente", "esperando"),
+    ("contar", "cuentan", "cantidad"),
+    ("suma", "suman", "sumar", "total", "totales"),
+    (
+        "juntar",
+        "junta",
+        "juntan",
+        "unir",
+        "une",
+        "unen",
+        "unido",
+        "fusionar",
+        "cruzar",
+        "cruza",
+        "combinar",
+    ),
+    ("limpiar", "limpieza", "depurar", "depuracion"),
+    ("grafico", "diagrama"),
+    ("informe", "listado", "reporte", "resumen"),
+    ("precio", "coste", "costo"),
+    ("hora", "horario", "horas"),
+    ("turno", "guardia", "cuadrante", "horario"),
+    ("vacaciones", "permiso", "ausencia"),
+    ("fichaje", "fichar"),
+    ("produccion", "fabricacion", "fabrica"),
+    (
+        "calidad",
+        "defecto",
+        "defectos",
+        "defectuoso",
+        "defectuosa",
+        "rechazo",
+        "rechazado",
+        "fallo",
+        "fallos",
+        "falla",
+        "fallan",
+        "error",
+        "errores",
+        "reproceso",
+        "retrabajo",
+    ),
+    ("lote", "serie", "trazabilidad"),
+    ("ruta", "reparto", "entrega", "repartidor"),
+    ("proveedor", "suministrador"),
+    ("margen", "beneficio", "ganancia", "rentabilidad", "rentable"),
+    ("gasto", "gastos", "coste"),
+    ("presupuesto", "cotizacion", "oferta"),
+    ("contrato", "acuerdo", "firmado", "firma"),
+    ("correo", "email", "mail", "mensaje"),
+    ("telefono", "movil", "contacto", "contactos"),
+    ("direccion", "domicilio", "calle"),
+    (
+        "mes",
+        "mensual",
+        "mensualidad",
+        "recurrente",
+        "recurrentes",
+        "periodico",
+        "periodica",
+        "cuota",
+        "cuotas",
+        "suscripcion",
+        "suscripciones",
+    ),
+    ("semana", "semanal"),
+    ("ano", "anual", "anualidad"),
+    ("dia", "diario", "diaria"),
+    ("trimestre", "trimestral"),
+    ("vehiculo", "camion", "furgoneta", "coche", "flota"),
+    ("poliza", "seguro", "aseguradora"),
+    ("vivienda", "piso", "inmueble", "casa"),
+    ("alquiler", "arrendamiento", "renta", "inquilino"),
+    ("reserva", "reservado", "ocupacion", "huesped"),
+    ("averia", "roto", "rotura", "reparacion", "incidencia", "garantia"),
+    ("matricula", "inscripcion", "apuntado"),
+    ("renovacion", "renovar", "renueva", "renovado"),
+    ("examen", "prueba", "convocatoria"),
+    ("energia", "luz", "electricidad", "suministro", "suministros"),
+    ("banco", "bancario", "bancaria", "extracto"),
+    ("vecino", "comunidad", "cuotas", "derrama"),
+    (
+        "sede",
+        "sucursal",
+        "delegacion",
+        "oficina",
+        "centro",
+        "tienda",
+        "tiendas",
+        "local",
+        "locales",
+        "establecimiento",
+    ),
+    ("campana", "anuncio", "publicidad", "marketing"),
+    ("cosecha", "cultivo", "campo", "cooperativa"),
+    ("habitacion", "cuarto", "huesped"),
+    ("menu", "plato", "carta", "cocina", "restaurante", "comida", "alimento", "alimentos"),
+    ("mesa", "comensal", "camarero"),
+    ("obra", "construccion", "certificacion", "albaran"),
+    ("impuesto", "tasa", "tributo", "hacienda", "iva"),
+    ("expediente", "tramite", "solicitud", "subvencion", "beca"),
+    ("descuento", "rebaja", "promocion", "oferta"),
+    ("comision", "comisiones", "incentivo"),
+    ("objetivo", "meta", "cumplimiento"),
+    (
+        "abandono",
+        "abandonar",
+        "abandona",
+        "abandonan",
+        "dejar",
+        "deja",
+        "dejan",
+        "dejado",
+        "fuga",
+        "baja",
+        "bajas",
+        "desercion",
+        "renueva",
+        "renuevan",
+    ),
+    ("captacion", "captar", "lead", "leads", "interesado"),
+    ("visita", "visitas", "interesado"),
+    ("envio", "envios", "paquete", "transportista", "reparto"),
+    ("queja", "reclamacion", "resena", "opinion", "satisfaccion"),
+    ("encuesta", "cuestionario", "respuestas", "satisfaccion"),
+    ("error", "fallo", "incorrecto", "problema", "incidencia"),
+    ("vacio", "hueco", "incompleto", "incompleta", "falta"),
+    ("ordenar", "ordenado", "ranking", "primeros", "mayores", "menores"),
+    ("agrupar", "grupo", "grupos"),
+    ("apilar", "apila", "exportaciones"),
+    ("girar", "transponer"),
+    ("fecha", "fechas", "calendario", "plazo"),
+    ("edad", "edades", "cumpleanos", "nacimiento", "antiguedad"),
+    ("nombre", "nombres", "apellidos", "denominacion"),
+    ("texto", "cadena", "palabras"),
+    ("numero", "numeros", "cantidad", "importe"),
+    ("porcentaje", "ratio", "proporcion", "tasa"),
+    ("media", "promedio", "mediana"),
+    ("comparar", "comparacion", "diferencia", "diferencias"),
+    ("crecimiento", "crece", "crecen", "variacion", "cambio", "cambios"),
+    ("historico", "historia", "evolucion", "tendencia"),
+    ("prevision", "previsto", "pronostico", "estimacion"),
+    ("ocupacion", "ocupado", "ocupa", "ocupan", "ocupando", "libre", "disponibilidad", "hueco"),
+    ("espera", "esperando", "pendiente", "pendientes", "cola"),
+    ("aprobado", "aprobacion", "autorizado", "autorizacion", "permiso"),
+    (
+        "documento",
+        "documentos",
+        "documentacion",
+        "papel",
+        "papeles",
+        "papeleo",
+        "certificado",
+        "certificados",
+        "archivo",
+        "fichero",
+    ),
+    ("registro", "registros", "apunte", "apuntes", "anotado", "anotar"),
+    ("control", "seguimiento", "revisar", "revision", "comprobacion", "comprobar"),
+    ("actualizar", "actualizado", "actualizacion", "refrescar"),
+    ("importar", "importacion", "cargar", "carga", "subir"),
+    ("exportar", "exportacion", "descargar", "descarga"),
+    ("sincronizar", "sincronizacion", "replicar", "migracion", "migrar"),
+    ("clave", "claves", "identificador", "codigo", "referencia", "sku"),
+    ("producto", "articulo", "referencia", "sku", "genero", "mercancia", "mercancias"),
+    ("categoria", "familia", "tipo", "clase", "grupo"),
+    ("zona", "barrio", "region", "territorio", "area"),
+    ("canal", "origen", "fuente", "procedencia"),
+    ("motivo", "causa", "razon"),
+    ("estado", "situacion", "fase", "etapa"),
+    ("nivel", "grado", "escala"),
+    ("puntos", "puntuacion", "nota", "notas", "calificacion", "boletin"),
+    ("asignatura", "materia", "curso", "clase"),
+    ("grupo", "clase", "aula"),
+    ("material", "libro", "libros", "manual"),
+    ("bono", "bonos", "vale", "cupon", "tarjeta"),
+    ("sesion", "sesiones", "clase", "tratamiento", "terapia"),
+    ("diagnostico", "enfermedad", "patologia"),
+    ("receta", "medicacion", "farmaco", "ingrediente", "escandallo"),
+    ("sustituto", "sustitucion", "cobertura", "suplente"),
+    ("formacion", "curso", "capacitacion"),
+    ("contratacion", "contratar", "incorporacion", "alta", "altas"),
+    ("despido", "despidos", "bajas"),
+    ("jubilacion", "pension", "retiro"),
+    ("extra", "extras"),
+    ("dieta", "dietas", "kilometraje", "kilometros", "desplazamiento"),
+    ("gasoil", "combustible", "carburante", "gasolina", "diesel"),
+    ("mantenimiento", "revision", "averia", "preventivo"),
+    ("neumatico", "ruedas", "itv"),
+    ("carga", "mercancia", "palet", "palets", "bultos"),
+    ("almacen", "almacenaje", "ubicacion", "estanteria"),
+    ("preparacion", "picking", "expedicion", "envio"),
+    ("tesoreria", "caja", "liquidez", "saldo", "banco"),
+    ("contabilidad", "contable", "asiento", "asientos"),
+    ("balance", "balances", "cierre", "cerrar", "cerrado"),
+    ("inversion", "inversiones", "activo", "activos", "amortizacion"),
+    ("prestamo", "prestamos", "credito", "deuda", "hipoteca"),
+    ("interes", "intereses"),
+    ("comunidad", "vecinos", "junta", "acta", "actas"),
+    ("derramas", "cuota", "cuotas"),
+    ("agua", "ascensor", "suministros"),
+    ("compraventa", "escritura", "notaria"),
+    ("siniestro", "siniestros", "perito", "indemnizacion"),
+    ("prima", "primas"),
+    (
+        "consumo",
+        "consumos",
+        "consume",
+        "consumen",
+        "gasto",
+        "gastos",
+        "electricidad",
+        "luz",
+        "energia",
+    ),
+    ("potencia", "kw", "kwh", "tarifa", "tarifas"),
+    ("panel", "paneles", "solar", "fotovoltaica", "autoconsumo"),
+    ("bateria", "baterias"),
+    ("cargador", "cargadores"),
+    ("socio", "socios", "cooperativa", "aportacion", "aportaciones"),
+    ("almazara", "bodega", "cooperativa"),
+    ("abono", "abonos", "fertilizante", "fitosanitario"),
+    ("riego", "regadio", "agua", "sequia"),
+    ("ganado", "animales", "vacas", "ovejas", "leche"),
+    ("ticket", "tickets"),
+    ("temporada", "estacional", "rebajas"),
+    ("online", "web", "ecommerce", "internet"),
+    ("carrito", "checkout", "conversion"),
+    ("marketplace", "amazon", "plataforma", "canal"),
+    ("comanda", "comandas", "cocina"),
+    ("bebida", "bebidas", "vino", "cerveza", "cafe"),
+    (
+        "merma",
+        "mermas",
+        "desperdicio",
+        "desperdiciar",
+        "tirar",
+        "tira",
+        "tiran",
+        "tirado",
+        "tirada",
+        "desechar",
+        "desecho",
+        "sobra",
+        "sobras",
+        "resto",
+        "restos",
+        "basura",
+    ),
+    ("delivery", "reparto", "pedidos"),
+    ("hotel", "alojamiento", "huespedes", "habitaciones"),
+    ("checkin", "checkout", "huesped"),
+    ("tecnico", "tecnicos", "instalador", "instalacion", "montaje"),
+    ("pieza", "piezas", "repuesto", "repuestos", "recambio", "recambios"),
+    ("paciente", "pacientes", "cita", "consulta"),
+    ("roturas", "rotura", "sin stock", "agotado", "agotados"),
+    # Gastar/usar primero lo que caduca es FEFO/FIFO, se diga como se diga.
+    (
+        "fefo",
+        "fifo",
+        "gastar",
+        "gasta",
+        "gastan",
+        "consumir",
+        "consume",
+        "primero",
+        "prioridad",
+        "prioritario",
+        "retirar",
+        "retira",
+    ),
+    # Lo que rota es lo que se vende/se mueve; lo parado no rota.
+    (
+        "rota",
+        "rotan",
+        "rotacion",
+        "vende",
+        "venden",
+        "vender",
+        "vendido",
+        "mueve",
+        "mueven",
+        "parado",
+        "parada",
+        "estancado",
+        "estancada",
+    ),
+    # Urgente y emergencia nombran la urgencia.
+    (
+        "urgencia",
+        "urgencias",
+        "urgente",
+        "urgentes",
+        "emergencia",
+        "emergencias",
+        "inmediata",
+        "inmediato",
+        "prioritaria",
+    ),
+    # De noche, de madrugada o en festivo es fuera de horario.
+    (
+        "horario",
+        "noche",
+        "nocturno",
+        "nocturna",
+        "nocturnos",
+        "madrugada",
+        "festivo",
+        "festivos",
+        "guardia",
+        "guardias",
+        "finde",
+        "domingo",
+        "domingos",
+    ),
+    # Anunciar en un portal es publicar; sin papeles no es publicable.
+    (
+        "publicable",
+        "publicar",
+        "publicado",
+        "publicada",
+        "anunciar",
+        "anuncia",
+        "anuncio",
+        "anunciado",
+        "portal",
+        "portales",
+        "publicidad",
+        "difundir",
+    ),
+    # Lo que más se repite es lo frecuente: el Pareto de los fallos.
+    (
+        "pareto",
+        "frecuente",
+        "frecuentes",
+        "frecuencia",
+        "repetido",
+        "repetidos",
+        "repite",
+        "repiten",
+        "comun",
+        "comunes",
+        "habitual",
+        "habituales",
+        "recurrente",
+        "recurrentes",
+        "vuelve",
+        "vuelven",
+        "volver",
+        "regresa",
+        "regresan",
+    ),
+    # Vender peor o rendir por debajo es desviarse de la media.
+    (
+        "desvia",
+        "desvian",
+        "desviacion",
+        "desviada",
+        "desviado",
+        "peor",
+        "peores",
+        "mejor",
+        "mejores",
+        "media",
+        "promedio",
+        "comparativa",
+        "comparativo",
+        "debajo",
+        "encima",
+        "rinde",
+        "rinden",
+        "rendimiento",
+        "flojo",
+        "floja",
+        "flojos",
+        "flojas",
+    ),
+)
+
+# Palabras con las que la gente nombra su sector sin decir el sector:
+# «alumnos» es academia y «pacientes» es clínica. Peso bajo en el
+# buscador: ayudan a desambiguar, no mandan sobre el nombre.
+SINONIMOS_SECTOR: dict[str, tuple[str, ...]] = {
+    "academia": ("alumnos", "estudiantes", "profesores", "clases", "curso", "matriculas"),
+    "municipal": ("vecinos", "ayuntamiento", "impuestos", "expedientes"),
+    "rrhh": ("empleados", "trabajadores", "nominas", "turnos", "vacaciones"),
+    "clinica": ("pacientes", "citas", "consultas"),
+    "fabrica": ("produccion", "lotes", "maquinas", "operarios"),
+    "constructora": ("obras", "certificaciones", "albaranes"),
+    "autonomo": ("autonomo", "facturacion", "clientes"),
+    "gestoria": ("clientes", "impuestos", "nominas", "trimestral"),
+    "empresa-analisis": ("analisis", "informes", "indicadores"),
+    "tienda": ("tienda", "ventas", "stock", "clientes"),
+    "comercio-online": ("pedidos online", "envios", "devoluciones"),
+    "restaurante": ("mesas", "menus", "cocina", "camareros"),
+    "distribuidora": ("almacen", "repartos", "pedidos", "rutas"),
+    "inmobiliaria": ("pisos", "viviendas", "visitas", "alquileres"),
+    "agencia": ("campanas", "clientes", "anuncios"),
+    "correduria": ("polizas", "seguros", "renovaciones", "siniestros"),
+    "energia": ("luz", "electricidad", "suministros"),
+    "cooperativa": ("socios", "cosechas", "campo", "entregas"),
+    "transporte": ("camiones", "rutas", "conductores", "flota"),
+    "alojamiento": ("reservas", "habitaciones", "huespedes", "ocupacion"),
+    "servicios-tecnicos": ("averias", "reparaciones", "tecnicos", "garantias"),
+    "fincas": ("vecinos", "comunidad", "cuotas", "derramas"),
+    "integrador": ("sistemas", "migracion", "clientes", "datos"),
+    "multisede": ("sedes", "tiendas", "franquicia"),
+}
+
+# Cómo se pide cada patrón con palabras de la calle. ``{nombre}`` es
+# siempre el nombre de la tarea del registro, tal cual.
+_INTENCION_POR_PATRON: dict[str, tuple[str, ...]] = {
+    "unir": (
+        "juntar {nombre} con otra lista",
+        "cruzar {nombre} con otro archivo",
+        "completar {nombre} con datos de otra lista",
+        "unir {nombre} por una columna común",
+    ),
+    "agrupar": (
+        "resumen de {nombre} por grupo",
+        "total de {nombre} por grupo",
+        "cuánto suma {nombre}",
+        "agrupar {nombre}",
+    ),
+    "vencimientos": (
+        "{nombre} vencido o por vencer",
+        "avisos de {nombre}",
+        "qué {nombre} está atrasado o caducado",
+        "fechas límite de {nombre}",
+    ),
+    "excepciones": (
+        "revisar {nombre}",
+        "filas con problema en {nombre}",
+        "qué está mal en {nombre}",
+        "apartar lo que no cumple en {nombre}",
+    ),
+    "reglas": (
+        "comprobar {nombre}",
+        "qué no cumple en {nombre}",
+        "revisar {nombre} fila a fila",
+    ),
+    "anti_join": (
+        "qué falta en {nombre}",
+        "los que no están en {nombre}",
+        "sin pareja en {nombre}",
+        "quién falta en {nombre}",
+    ),
+    "ratio": (
+        "coste por unidad de {nombre}",
+        "rentabilidad de {nombre}",
+        "cuánto sale cada uno en {nombre}",
+        "ratio de {nombre}",
+    ),
+    "desdinamizar": (
+        "pasar a filas {nombre}",
+        "mes a mes {nombre}",
+        "columnas a filas {nombre}",
+    ),
+    "apilar": (
+        "apilar archivos de {nombre}",
+        "juntar meses de {nombre}",
+        "unir exportaciones de {nombre}",
+    ),
+    "deduplicar": (
+        "repetidos en {nombre}",
+        "duplicados en {nombre}",
+        "quitar repetidos de {nombre}",
+    ),
+    "conciliar": (
+        "cuadrar {nombre}",
+        "qué no cuadra en {nombre}",
+        "conciliar {nombre} con la otra lista",
+    ),
+    "ranking": (
+        "los primeros de {nombre}",
+        "ranking de {nombre}",
+        "mayores de {nombre}",
+        "ordenar de mayor a menor {nombre}",
+    ),
+}
+
+
+def _sin_acentos_intencion(texto: str) -> str:
+    descompuesto = unicodedata.normalize("NFD", texto.lower())
+    return "".join(c for c in descompuesto if unicodedata.category(c) != "Mn")
+
+
+def frases_intencion_tarea(tarea: dict) -> list[str]:
+    """Frases de intención de una tarea, generadas desde el registro.
+
+    Al menos tres por tarea: las del patrón con su nombre, la salida
+    que se obtiene, los errores típicos si los hay y el nombre con
+    una palabra sustituida por su sinónimo o forma verbal. Ninguna
+    frase inventa datos: todas salen de nombre/salida/errores/patrón.
+    """
+    nombre = tarea["nombre"]
+    frases: list[str] = [
+        plantilla.format(nombre=nombre) for plantilla in _INTENCION_POR_PATRON[tarea["patron"]]
+    ]
+    if tarea.get("salida"):
+        frases.append(f"{tarea['salida']} de {nombre}")
+    if tarea.get("errores_tipicos"):
+        frases.append(f"ojo con {tarea['errores_tipicos']} en {nombre}")
+    # Nombre con sinónimo: «Asistencia/faltas seguidas» también se
+    # pide «asistencia faltan seguidas» o «ausencias seguidas».
+    palabras = ["".join(c if c.isalnum() else " " for c in _sin_acentos_intencion(nombre))]
+    tokens = palabras[0].split()
+    sustituciones = 0
+    for token in tokens:
+        if sustituciones >= 3:
+            break
+        candidatos = [
+            sinonimo
+            for grupo in GRUPOS_SINONIMOS_INTENCION
+            if token in grupo
+            for sinonimo in grupo
+            if sinonimo != token and " " not in sinonimo
+        ]
+        if not candidatos:
+            continue
+        # Se prefiere la forma verbal («faltan», «pagan») y la palabra
+        # que no comparte raíz con la del nombre («ausencias»).
+        candidatos.sort(
+            key=lambda s: (
+                s.endswith(("an", "en", "ando", "iendo")),
+                s[:4] != token[:4],
+                len(s) >= 4,
+            ),
+            reverse=True,
+        )
+        sinonimo = candidatos[0]
+        frases.append(" ".join(sinonimo if t == token else t for t in tokens))
+        sustituciones += 1
+    vistas: list[str] = []
+    for frase in frases:
+        if frase and frase not in vistas:
+            vistas.append(frase)
+    return vistas
+
 
 def _tarea(fila: tuple[str, str, str, str, str, str, str]) -> dict:
     id_, clave, nombre, patron, frecuencia, salida, errores = fila
     base_id, variante_id = PATRON_BASE[patron]
-    return {
+    tarea = {
         "id": id_,
         "clave_sector": clave,
         "sector": SECTORES_TAREAS[clave]["sector"],
@@ -2833,7 +3468,10 @@ def _tarea(fila: tuple[str, str, str, str, str, str, str]) -> dict:
         "errores_tipicos": errores,
         "base_id": base_id,
         "variante_id": variante_id,
+        "sinonimos_sector": list(SINONIMOS_SECTOR.get(clave, ())),
     }
+    tarea["frases_intencion"] = frases_intencion_tarea(tarea)
+    return tarea
 
 
 TAREAS_ESTUDIADAS: tuple[dict, ...] = tuple(_tarea(fila) for fila in _TAREAS)

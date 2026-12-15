@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.44] - 2026-12-15
+
+### Añadido
+
+- Buscar plantillas con tus palabras encuentra la tarea sin saber
+  su nombre: verbos y sinónimos («quién no ha pagado», «alumnos que
+  faltan mucho»), erratas de una letra, el sector elegido como
+  impulso (no esconde lo de otros sectores) y, si hay duda o nada
+  encaja, una pregunta con opciones para afinar. Se enseñan las 10
+  que mejor encajan, con «ver más» para el resto.
+- Gráficos de presentación nuevos en la pieza «Gráfico»: tarta y
+  rosquilla, pirámide, área, embudo, cascada, mapa de calor,
+  barras horizontales, apiladas y agrupadas (13 tipos en total),
+  cada uno con su tabla exacta detrás.
+- Violín por grupo en «Gráfico de investigación» (7 tipos), con
+  mediana y cuartiles dentro de cada violín.
+- Pieza «Palabras más repetidas»: cuenta las palabras de tus
+  respuestas, con las palabras vacías a la vista y editables, y
+  declara lo que no hace (no junta «casa» con «casas»).
+- Pieza «Curva ROC y AUC»: curva, tabla de umbrales con
+  sensibilidad y especificidad, y el intervalo de confianza con R.
+  Sin R, la curva y el AUC se calculan igual y el intervalo queda
+  en espera, sin inventar ninguna cifra.
+
 ## [0.11.43] - 2026-12-15
 
 ### Añadido

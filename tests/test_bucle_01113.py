@@ -138,4 +138,4 @@ def test_buscar_catalogo_sinonimos_de_negocio():
 def test_version_01113():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.43"
+    assert __version__ == "0.11.44"

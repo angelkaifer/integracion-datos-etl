@@ -663,6 +663,81 @@ def _resumen_textual_pares(pares: list[tuple[str, Any]]) -> str:
     return " · ".join(partes)
 
 
+def _pares_resumen_grafico_banco(grafico: dict) -> list[tuple[str, Any]]:
+    """Pares (etiqueta, valor) del resumen textual según el tipo.
+
+    El par genérico (x, y) engaña en los tipos nuevos: en la
+    pirámide la y del grupo izquierdo va con signo solo para
+    dibujar, en el mapa de calor la y es el grupo y el número va en
+    «valor», en apiladas/agrupadas falta la serie y en la curva ROC
+    los puntos son fracciones sin etiqueta. Cada tipo resume con
+    sus datos preparados, sin recalcular nada.
+
+    Args:
+        grafico: gráfico del banco tal como lo prepara la pieza.
+
+    Returns:
+        Pares en el orden del gráfico, listos para
+        ``_resumen_textual_pares``.
+    """
+    tipo = str(grafico.get("tipo") or "")
+    puntos = grafico.get("puntos") or []
+    numero = banco_mod.formatear_numero_es
+    if tipo in ("tarta", "rosquilla"):
+        return [
+            (f"{punto.get('x')} ({numero(punto.get('porcentaje'))} %)", punto.get("y"))
+            for punto in puntos
+        ]
+    if tipo == "piramide":
+        en_porcentaje = grafico.get("en") == "porcentaje"
+        return [
+            (
+                f"{punto.get('x')} · {punto.get('grupo')}"
+                + (f" ({numero(punto.get('porcentaje'))} %)" if en_porcentaje else ""),
+                punto.get("valor"),
+            )
+            for punto in puntos
+        ]
+    if tipo == "mapa_calor":
+        return [
+            (f"{celda.get('x')} · {celda.get('y')}", celda.get("valor"))
+            for celda in (grafico.get("celdas") or puntos)
+        ]
+    if tipo in ("barras_apiladas", "barras_agrupadas"):
+        return [(f"{punto.get('x')} · {punto.get('serie')}", punto.get("y")) for punto in puntos]
+    if tipo == "embudo":
+        return [
+            (
+                f"{punto.get('x')} ({numero(punto.get('porcentaje_del_primero'))} %"
+                " del primer paso)",
+                punto.get("y"),
+            )
+            for punto in puntos
+        ]
+    if tipo == "cascada":
+        return [
+            (
+                f"{punto.get('x')} (acumulado {numero(punto.get('acumulado'))})",
+                punto.get("y"),
+            )
+            for punto in puntos
+        ]
+    if tipo == "violin":
+        violines = grafico.get("violines") or []
+        if violines:
+            return [
+                (f"{violin.get('grupo')} (mediana)", violin.get("mediana")) for violin in violines
+            ]
+    if tipo == "curva_roc":
+        pares_roc: list[tuple[str, Any]] = []
+        if grafico.get("auc") is not None:
+            pares_roc.append(("AUC", grafico.get("auc")))
+        if grafico.get("umbral") is not None:
+            pares_roc.append(("umbral", grafico.get("umbral")))
+        return pares_roc
+    return [(str(punto.get("x")), punto.get("y")) for punto in puntos]
+
+
 def _variacion_texto(actual: float, anterior: float) -> str:
     """Variación frente a la cifra anterior, concretando el porcentaje.
 
@@ -10842,12 +10917,19 @@ class Servicio:
         proyecto = self.repo.obtener_proyecto(proyecto_id)
         nombre_proyecto = proyecto.nombre if proyecto else ""
         grafico_banco = calculo["grafico_banco"] or {}
-        pares = [
-            (str(punto.get("x")), punto.get("y")) for punto in grafico_banco.get("puntos") or []
-        ]
+        pares = _pares_resumen_grafico_banco(grafico_banco)
         resumen_texto = _resumen_textual_pares(pares) if pares else ""
         comparacion = None
-        if pares and grafico_banco.get("tipo") in ("barras", "linea"):
+        # Comparación con el mes anterior solo donde la tabla exacta
+        # es categoría/valor comparable fila a fila: barras (también
+        # horizontales), línea y área. En tarta/embudo/cascada o con
+        # grupo, las filas no son la misma cifra y no se compara.
+        if pares and grafico_banco.get("tipo") in (
+            "barras",
+            "barras_horizontales",
+            "linea",
+            "area",
+        ):
             comparacion = self._comparacion_mes_anterior(
                 informe.id,
                 pares_actuales=pares,

@@ -144,7 +144,7 @@ def test_catalogo_ambos_bancos_avanzado() -> None:
     assert pieza["codigo_r_editable"] is True
     assert pieza["entradas"] == [{"puerto": "tabla", "tipo": "tabla", "multiple": False}]
     assert {s["tipo"] for s in pieza["salidas"]} == {"tabla", "cifra"}
-    assert len(CATALOGO_PIEZAS) == 47  # 14 + 12 piezas + 18 variantes + 3 comodines fase 2
+    assert len(CATALOGO_PIEZAS) == 49  # 14 + palabras/ROC + 12 + 18 variantes + 3 comodines
 
 
 def test_plantillas_validas_y_contrato_visible() -> None:
@@ -634,8 +634,8 @@ def test_interfaz_piezas_avanzadas() -> None:
 
 
 def test_version_01058_en_todo() -> None:
-    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.43"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.44"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.44"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

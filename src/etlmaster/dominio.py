@@ -201,6 +201,8 @@ TIPOS_PIEZA_BANCO = (
     "agrupar_resumir",
     "descriptivos",
     "frecuencias",
+    "palabras_repetidas",
+    "curva_roc",
     "comparar_grupos",
     "contingencia",
     "correlacion",

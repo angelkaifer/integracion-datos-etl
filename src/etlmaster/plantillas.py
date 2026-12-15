@@ -3876,11 +3876,17 @@ def _contextualizada(tarea: dict, base: dict) -> dict:
             "No decide por ti: deja el resultado preparado y editable "
             "para que lo revises antes de usarlo."
         ),
+        # Intención, salida y errores típicos también buscan: la
+        # persona escribe «quién no ha pagado» o «alumnos que
+        # faltan», no el nombre exacto de la tarea.
         palabras_clave=[
             tarea["nombre"],
             tarea["sector"],
             tarea["profesion"],
             tarea["salida"],
+            tarea["errores_tipicos"],
+            *tarea["frases_intencion"],
+            *tarea["sinonimos_sector"],
         ],
         tarea_llano=tarea["nombre"],
         ejemplo_guiado=None,
@@ -4000,47 +4006,38 @@ def _sin_acentos(texto: str) -> str:
     return "".join(c for c in descompuesto if unicodedata.category(c) != "Mn")
 
 
-# Bolsas de búsqueda precalculadas una vez: el catálogo es fijo y
-# normalizar sus textos en cada búsqueda era trabajo repetido.
-_BOLSAS_BUSQUEDA: tuple[str, ...] | None = None
-# Tope de palabras que puntúan: buscar es una frase, no un documento.
-# Sin tope, mil palabras repetidas inflaban los puntos y el motivo, y
-# un texto enorme hacía la búsqueda lenta sin aportar encaje.
-_MAX_PALABRAS_BUSQUEDA = 24
-
-
-def _bolsas_busqueda() -> tuple[str, ...]:
-    """Texto buscable normalizado de cada plantilla, en orden."""
-    global _BOLSAS_BUSQUEDA
-    if _BOLSAS_BUSQUEDA is None:
-        _BOLSAS_BUSQUEDA = tuple(
-            _sin_acentos(
-                " ".join(
-                    [
-                        plantilla["nombre"],
-                        plantilla["sector"],
-                        *plantilla["tipos_negocio"],
-                        *plantilla["palabras_clave"],
-                        plantilla.get("tarea_llano") or "",
-                        plantilla["para_quien"],
-                        plantilla["necesitas"],
-                        plantilla["obtienes"],
-                        plantilla["descripcion"],
-                    ]
-                )
-            )
-            for plantilla in _CATALOGO
-        )
-    return _BOLSAS_BUSQUEDA
+# Una sola regla de búsqueda para todo el catálogo: la de
+# ``catalogo_fase2.buscar_catalogo`` (vacías ampliadas, raíces
+# verbales, sinónimos de intención, suma de campos con rareza).
+# Antes este buscador puntuaba por subcadena y sin plural ni
+# sinónimos, y daba otro orden que el de la interfaz.
+def _campos_busqueda_plantilla(plantilla: dict) -> list[tuple[str, float, tuple]]:
+    return [
+        ("nombre", 10.0, (plantilla["nombre"],)),
+        ("palabras", 9.0, tuple(plantilla["palabras_clave"])),
+        ("sector", 4.0, (plantilla["sector"], *plantilla["tipos_negocio"])),
+        ("descripcion", 3.0, (plantilla["descripcion"],)),
+        (
+            "descripcion",
+            2.5,
+            (
+                plantilla.get("tarea_llano") or "",
+                plantilla["para_quien"],
+                plantilla["necesitas"],
+                plantilla["obtienes"],
+            ),
+        ),
+    ]
 
 
 def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> list[dict]:
     """Plantillas ordenadas como en «¿Qué quieres resolver?».
 
-    Mismo criterio que la interfaz: sector y ritmo suman, y cada
-    palabra de más de dos letras que aparece en nombre, sector, tipos
-    de negocio, palabras clave, tarea en llano o textos de la tarjeta
-    suma. Sin criterio, el orden del catálogo. Puntúan como mucho las
+    Misma regla que ``buscar_catalogo``: palabras vacías fuera,
+    raíces verbales y sinónimos de intención («faltan» encuentra
+    «faltas», «pagado» encuentra «impagos»), campos que suman con
+    rareza y nombre exacto primero. El sector es un impulso, no un
+    filtro, y el ritmo suma un poco. Puntúan como mucho las
     primeras 24 palabras distintas: repetir una palabra no suma más
     y un texto desbocado no hace la búsqueda lenta.
 
@@ -4048,32 +4045,25 @@ def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> lis
         Lista de ``{"plantilla": dict, "puntos": int, "motivo": str}``
         ordenada de más a menos encaje (empates: orden del catálogo).
     """
-    palabras: list[str] = []
-    for palabra in _sin_acentos(str(texto or "")[:2000]).split():
-        if len(palabra) > 2 and palabra not in palabras:
-            palabras.append(palabra[:64])
-            if len(palabras) >= _MAX_PALABRAS_BUSQUEDA:
-                break
-    bolsas = _bolsas_busqueda()
+    from etlmaster.catalogo_fase2 import puntuar_busqueda
+
     puntuadas = []
     for orden, plantilla in enumerate(_CATALOGO):
-        puntos = 0
-        motivos = []
+        puntos, motivo = puntuar_busqueda(str(texto or ""), _campos_busqueda_plantilla(plantilla))
+        motivos = [motivo] if motivo else []
         if sector and plantilla["sector"] == sector:
-            puntos += 4
+            # Impulso de sector, como en buscar_catalogo: sube lo de
+            # tu sector sin esconder lo demás.
+            puntos = round(puntos * 1.45 + 18) if puntos else 18
             motivos.append(f"es de tu tipo de negocio ({sector})")
         if ritmo and plantilla["ritmo"] == ritmo:
             puntos += 2
             motivos.append(f"está pensada para hacerlo {ritmo}")
-        aciertos = [w for w in palabras if w in bolsas[orden]]
-        if aciertos:
-            puntos += len(aciertos) * 3
-            motivos.append("encaja con lo que buscas: " + ", ".join(aciertos))
         puntuadas.append(
             {
                 "plantilla": copy.deepcopy(plantilla),
                 "puntos": puntos,
-                "motivo": " y ".join(motivos),
+                "motivo": " y ".join(motivos)[:190],
                 "_orden": orden,
                 # El nombre exacto manda sobre sector y ritmo: quien
                 # escribe el nombre entero quiere esa plantilla.
