@@ -812,19 +812,35 @@ def _valor_json(valor: Any) -> Valor:
     return _valor_celda(valor)
 
 
-def _texto_duracion(minutos: float) -> str:
+def _lineas_solo_salto(texto: str) -> list[str]:
+    """Líneas partidas solo por ``\\n`` y ``\\r\\n``, como manda el formato.
+
+    ``str.splitlines`` también parte por U+2028, U+2029 y U+0085
+    (y por un ``\\r`` suelto): en JSONL y en ancho fijo esos
+    caracteres pueden ser dato dentro del valor o del campo, y
+    partir por ellos rompía la fila o inventaba otra. Un salto
+    final no crea una línea en blanco extra, igual que splitlines.
+    """
+    if not texto:
+        return []
+    lineas = re.split(r"\r\n|\n", texto)
+    if texto.endswith("\n"):
+        lineas.pop()
+    return lineas
+
+
+def _texto_duracion(minutos: int | float) -> str:
     """Duración en minutos como «7h 30min», que se detecta duración.
 
     «7:30» a secas se detectaría como hora del día y la duración se
     perdería al releer el archivo; con «h/min» (y «s» si hay segundos)
     llega como duración, igual que el porcentaje llega «28,5 %».
+    La descomposición es exacta (``partes_duracion``): una duración
+    enorme sale con sus cifras, no con las que inventaba el float.
     """
-    signo = "-" if minutos < 0 else ""
-    segundos_totales = abs(float(minutos)) * 60
-    horas = int(segundos_totales // 3600)
-    resto = segundos_totales - horas * 3600
-    minutos_resto = int(resto // 60)
-    segundos = resto - minutos_resto * 60
+    from .tipos import partes_duracion
+
+    signo, horas, minutos_resto, segundos = partes_duracion(minutos)
     base = f"{signo}{horas}h {minutos_resto}min"
     if segundos:
         texto_segundos = f"{segundos:.6f}".rstrip("0").rstrip(".")
@@ -1832,7 +1848,7 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
     contador: dict = {}
     crudas: list[dict] = []
     blancas = 0
-    for numero, linea in enumerate(texto.splitlines(), start=1):
+    for numero, linea in enumerate(_lineas_solo_salto(texto), start=1):
         if not linea.strip():
             blancas += 1
             continue
@@ -2912,15 +2928,32 @@ def _texto_celda_ods(celda: ET.Element) -> str:
 _TIEMPO_ODS_RE = re.compile(r"^(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$")
 
 
-def _minutos_tiempo_ods(crudo: str) -> float | None:
-    """Minutos de un ``office:time-value`` («PT07H30M00S»), o None."""
+def _minutos_tiempo_ods(crudo: str) -> int | float | None:
+    """Minutos de un ``office:time-value`` («PT07H30M00S»), o None.
+
+    Entero exacto aunque las horas sean enormes: sumar por float
+    cambiaba las últimas cifras o desbordaba al volver a leer una
+    duración que la propia app escribió.
+    """
     coincidencia = _TIEMPO_ODS_RE.match(crudo.strip())
     if not coincidencia or not any(coincidencia.groups()[1:]):
         return None
     signo, dias, horas, minutos, segundos = coincidencia.groups()
-    total = (
-        int(dias or 0) * 1440 + int(horas or 0) * 60 + int(minutos or 0) + float(segundos or 0) / 60
-    )
+    segundos = segundos or "0"
+    if "." not in segundos:
+        segundos_total = (
+            int(dias or 0) * 86400 + int(horas or 0) * 3600 + int(minutos or 0) * 60 + int(segundos)
+        )
+        if segundos_total % 60 == 0:
+            total = segundos_total // 60
+            return -total if signo else total
+        if segundos_total > 2**53:
+            return None
+        total = segundos_total / 60
+        return -total if signo else total
+    if len((dias or "") + (horas or "")) > 15:
+        return None
+    total = int(dias or 0) * 1440 + int(horas or 0) * 60 + int(minutos or 0) + float(segundos) / 60
     return -total if signo else total
 
 
@@ -4350,7 +4383,7 @@ def _eleccion_ancho_fijo(nombre: str, texto: str) -> EleccionNecesariaError:
             "tipo": "ancho_fijo",
             "titulo": "Define las columnas del archivo de ancho fijo",
             "opciones": [],
-            "lineas": texto.splitlines()[:10],
+            "lineas": _lineas_solo_salto(texto)[:10],
         },
     )
 
@@ -4441,7 +4474,7 @@ def _leer_ancho_fijo(
         cursor = max(cursor, hasta + 1)
     lineas_fuera = 0
     ejemplo_fuera = ""
-    for numero_linea, linea in enumerate(texto.splitlines(), start=1):
+    for numero_linea, linea in enumerate(_lineas_solo_salto(texto), start=1):
         if not linea.strip():
             continue
         fuera = [linea[desde - 1 : hasta] for desde, hasta in huecos]
@@ -6848,6 +6881,18 @@ def _texto_xml_valido(texto: str) -> str:
     return texto
 
 
+def _escape_texto_xml(texto: str) -> str:
+    """Escapa texto para XML conservando el retorno de carro.
+
+    Un ``\\r`` literal (solo o en ``\\r\\n``) lo normaliza cualquier
+    lector XML a ``\\n``: el dato volvía cambiado. Como referencia
+    ``&#xD;`` sí se conserva tal cual al releer.
+    """
+    return (
+        texto.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\r", "&#xD;")
+    )
+
+
 def _texto_seguro_hoja(texto: str) -> str:
     """Neutraliza un texto que Excel/LibreOffice ejecutarían como fórmula.
 
@@ -6900,7 +6945,7 @@ def _valor_visible_tipo(valor: Valor, tipo: str = "") -> str:
         # «7h 30min», no «7:30»: en CSV/TSV/XML/HTML no hay tipo de
         # celda y «7:30» se redetectaba como hora del día al volver a
         # subir el archivo (igual que pasaba en XLSX/ODS en 0.11.18).
-        return _texto_duracion(float(valor))
+        return _texto_duracion(valor)
     return _valor_texto(valor)
 
 
@@ -6947,12 +6992,24 @@ def _escritor_delimitado(salida: io.StringIO, delimitador: str):
     comillas, al volver a subir el archivo se pierde ese espacio.
     Entrecomillar solo las filas afectadas conserva el dato y deja
     el resto del archivo como siempre.
+
+    La cabecera, si la línea entera es «sep=;» (o «sep=,», «sep=|»,
+    «sep=<tabulador>»), también va entrecomillada: sin comillas, al
+    releerla se tomaría por la directiva de Excel que fija el
+    separador y la columna desaparecería. Con más columnas la línea
+    ya no es la directiva y no se entrecomilla de más.
     """
     normal = csv.writer(salida, delimiter=delimitador, lineterminator="\r\n")
     todo = csv.writer(salida, delimiter=delimitador, lineterminator="\r\n", quoting=csv.QUOTE_ALL)
+    primera = True
 
     def escribir_fila(campos: list[str]) -> None:
-        if any(campo.startswith(" ") for campo in campos[1:]):
+        nonlocal primera
+        es_cabecera_sep = primera and bool(
+            re.fullmatch(r"sep=[,;|\t]", delimitador.join(campos), re.IGNORECASE)
+        )
+        primera = False
+        if es_cabecera_sep or any(campo.startswith(" ") for campo in campos[1:]):
             todo.writerow(campos)
         else:
             normal.writerow(campos)
@@ -7051,7 +7108,9 @@ def _numero_tipado(valor: Valor, tipo: str) -> int | float | None:
     if isinstance(valor, bool) or valor is None:
         return None
     if isinstance(valor, int | float):
-        return valor if math.isfinite(valor) else None
+        # Un entero enorme es finito tal cual: math.isfinite lo pasaba
+        # por float y desbordaba con un error técnico en inglés.
+        return valor if isinstance(valor, int) or math.isfinite(valor) else None
     if isinstance(valor, str):
         # Solo el texto con marca española («1.234,56», «28,5 %»,
         # «7:30») se vuelve celda operable: un «20.00» guardado como
@@ -7143,6 +7202,36 @@ def _fecha_excel(valor: Valor, tipo: str) -> tuple[Any, str] | None:
     except (ValueError, TypeError):
         return None
     return None
+
+
+def _xlsx_con_cr_preservado(datos: bytes) -> bytes:
+    """Reescribe el XLSX escapando ``\\r`` como ``&#xD;`` en su XML.
+
+    openpyxl deja el retorno de carro literal en el texto de la
+    celda y cualquier lector XML lo normaliza a ``\\n``: el dato
+    volvía cambiado. Como referencia de carácter se conserva.
+    Sin ningún ``\\r`` en el XML, el libro sale tal cual lo generó
+    openpyxl, sin reempaquetar.
+    """
+    with zipfile.ZipFile(io.BytesIO(datos)) as libro:
+        entradas = [(info, libro.read(info.filename)) for info in libro.infolist()]
+    if not any(
+        info.filename.endswith((".xml", ".rels")) and b"\r" in contenido
+        for info, contenido in entradas
+    ):
+        return datos
+    destino = io.BytesIO()
+    with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as libro:
+        for info, contenido in entradas:
+            if info.filename.endswith((".xml", ".rels")):
+                contenido = contenido.replace(b"\r", b"&#xD;")
+            nueva = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+            nueva.compress_type = info.compress_type
+            nueva.external_attr = info.external_attr
+            nueva.internal_attr = info.internal_attr
+            nueva.create_system = info.create_system
+            libro.writestr(nueva, contenido)
+    return destino.getvalue()
 
 
 def escribir_xlsx(tabla: "Tabla") -> bytes:
@@ -7245,6 +7334,41 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                         "u ODS, donde la fecha sale entera; no se ha "
                         "descargado nada a medias."
                     )
+    # Duración fuera del calendario de Excel: el serial de una
+    # duración es minutos/1440 y el último día que Excel guarda es
+    # el 31/12/9999 (serial 2958465). Más allá (o el simétrico en
+    # negativo) la celda salía con una cifra que Excel no enseña
+    # como esa duración, o desbordaba al convertirla.
+    # Solo si algún texto trae \r hace falta reempaquetar el libro
+    # escapándolo (ver ``_xlsx_con_cr_preservado``); si no, el XLSX
+    # de openpyxl sale tal cual, sin escanearlo entero.
+    hay_cr = any("\r" in columna for columna in columnas) or any(
+        isinstance(valor, str) and "\r" in valor for fila in tabla.filas for valor in fila.values()
+    )
+    limite_minutos_excel = 2958466 * 1440
+    for columna in columnas:
+        if tipos.get(columna) != "duracion":
+            continue
+        for fila in tabla.filas:
+            valor = fila.get(columna)
+            numero = (
+                valor
+                if isinstance(valor, int | float) and not isinstance(valor, bool)
+                else _numero_tipado(valor, "duracion")
+            )
+            if (
+                numero is not None
+                and (isinstance(numero, int) or math.isfinite(numero))
+                and abs(numero) >= limite_minutos_excel
+            ):
+                raise ValueError(
+                    f"La columna «{columna}» trae una duración fuera "
+                    "del rango de Excel (pasa del 31 de diciembre de "
+                    "9999, el último día de su calendario): en XLSX "
+                    "saldría cambiada o no se vería. Descarga la "
+                    "salida en CSV u ODS, donde la duración sale "
+                    "entera; no se ha descargado nada a medias."
+                )
     if len(tabla.filas) > 5000:
         # Modo solo-escritura: la mitad de tiempo y memoria con tablas
         # grandes, a cambio de perder negrita y anchos de columna.
@@ -7311,7 +7435,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             hoja_grande.append(celdas)
         destino_grande = io.BytesIO()
         libro_grande.save(destino_grande)
-        return destino_grande.getvalue()
+        datos_grande = destino_grande.getvalue()
+        return _xlsx_con_cr_preservado(datos_grande) if hay_cr else datos_grande
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Datos"
@@ -7385,7 +7510,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
         )
     destino = io.BytesIO()
     libro.save(destino)
-    return destino.getvalue()
+    datos = destino.getvalue()
+    return _xlsx_con_cr_preservado(datos) if hay_cr else datos
 
 
 def escribir_ods(tabla: "Tabla") -> bytes:
@@ -7404,8 +7530,6 @@ def escribir_ods(tabla: "Tabla") -> bytes:
         Bytes del libro ODS con una hoja «Datos» y la cabecera en la
         primera fila.
     """
-    from xml.sax.saxutils import escape
-
     _exigir_sin_controles(tabla, "ODS", "xml")
     _exigir_entero_cabe_en_doble(tabla, "ODS")
 
@@ -7459,7 +7583,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     for columna in columnas:
         partes.append(
             '<table:table-cell office:value-type="string"><text:p>'
-            + escape(_texto_xml_valido(columna))
+            + _escape_texto_xml(_texto_xml_valido(columna))
             + "</text:p></table:table-cell>"
         )
     partes.append("</table:table-row>")
@@ -7489,11 +7613,16 @@ def escribir_ods(tabla: "Tabla") -> bytes:
                     # Tiempo de Calc de verdad (sumable), no texto:
                     # «PT7H30M00S» con el estilo de duración de arriba.
                     visible = _valor_visible_tipo(valor, "duracion")
-                    segundos_totales = round(abs(float(valor)) * 60)
-                    horas, resto = divmod(segundos_totales, 3600)
-                    minutos_resto, segundos = divmod(resto, 60)
-                    signo = "-" if valor < 0 else ""
-                    tiempo = f"{signo}PT{horas}H{minutos_resto:02d}M{segundos:02d}S"
+                    # Exacto también con duraciones enormes: por
+                    # float se inventaban cifras o desbordaba.
+                    from .tipos import partes_duracion
+
+                    signo, horas, minutos_resto, segundos = partes_duracion(valor)
+                    if segundos == int(segundos):
+                        texto_segundos = f"{int(segundos):02d}"
+                    else:
+                        texto_segundos = f"{segundos:09.6f}".rstrip("0").rstrip(".")
+                    tiempo = f"{signo}PT{horas}H{minutos_resto:02d}M{texto_segundos}S"
                     partes.append(
                         '<table:table-cell table:style-name="celda-duracion-etlmaster"'
                         f' office:value-type="time" office:time-value="{tiempo}">'
@@ -7535,7 +7664,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
             else:
                 partes.append(
                     '<table:table-cell office:value-type="string"><text:p>'
-                    + escape(_texto_xml_valido(_valor_texto(valor)))
+                    + _escape_texto_xml(_texto_xml_valido(_valor_texto(valor)))
                     + "</text:p></table:table-cell>"
                 )
         partes.append("</table:table-row>")
@@ -7596,7 +7725,10 @@ def escribir_xml(tabla: "Tabla") -> bytes:
                 or None
             )
     ET.indent(raiz, space="  ")
-    return ET.tostring(raiz, encoding="utf-8", xml_declaration=True)
+    # Un \r literal en el texto lo normaliza el lector XML a \n; como
+    # referencia &#xD; se conserva (en atributos ElementTree ya lo
+    # escapa). Solo puede venir del dato: la sangría usa \n.
+    return ET.tostring(raiz, encoding="utf-8", xml_declaration=True).replace(b"\r", b"&#xD;")
 
 
 def escribir_tsv(tabla: "Tabla") -> bytes:
@@ -7678,7 +7810,32 @@ def escribir_yaml(tabla: "Tabla") -> bytes:
         {columna: _valor_salida_maquina(fila.get(columna)) for columna in columnas}
         for fila in tabla.filas
     ]
-    return yaml.safe_dump(datos, allow_unicode=True, sort_keys=False).encode("utf-8")
+
+    class _VolcadorYaml(yaml.SafeDumper):
+        """SafeDumper que escapa los saltos Unicode en doble comilla.
+
+        U+0085 (NEL), U+2028 y U+2029 son saltos de línea para YAML:
+        escritos literales, al releer el NEL se pliega a un espacio
+        y el dato cambia. En doble comilla salen escapados
+        (``\\N``, ``\\L``, ``\\P``) y vuelven exactos. El resto de
+        textos sale con el estilo de siempre.
+        """
+
+        def represent_str(self, data: str):  # type: ignore[override]
+            if any(caracter in data for caracter in "\x85\u2028\u2029"):
+                return self.represent_scalar("tag:yaml.org,2002:str", data, style='"')
+            return super().represent_str(data)
+
+    # La tabla de representers de PyYAML guarda la función, no el
+    # método: sin registrarla, el override no se usa.
+    _VolcadorYaml.add_representer(str, _VolcadorYaml.represent_str)
+
+    return yaml.dump(
+        datos,
+        Dumper=_VolcadorYaml,
+        allow_unicode=True,
+        sort_keys=False,
+    ).encode("utf-8")
 
 
 def escribir_html(tabla: "Tabla") -> bytes:
@@ -8076,7 +8233,7 @@ def _numero_visible(valor: Valor, tipo: str = "") -> str:
         return ""
     if isinstance(valor, bool):
         return "sí" if valor else "no"
-    if isinstance(valor, int | float) and math.isfinite(float(valor)):
+    if isinstance(valor, int | float) and (isinstance(valor, int) or math.isfinite(valor)):
         if tipo == "duracion":
             # Minutos guardados, h:mm en papel, igual que en el CSV
             # y en pantalla (2265 se lee 37:45, no 2.265).

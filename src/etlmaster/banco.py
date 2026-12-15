@@ -4578,7 +4578,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
             f"# Tabla de partida: la salida «{nombre}» ya ejecutada.\n"
             "# Exporta esa salida a CSV y cárgala así:\n"
             f"datos <- read.csv({_r_texto(nombre + '.csv')}, stringsAsFactors = FALSE, "
-            'check.names = FALSE, colClasses = "character", encoding = "UTF-8")\n'
+            'check.names = FALSE, colClasses = "character", encoding = "UTF-8", '
+            "blank.lines.skip = FALSE)  # filas vacías de 1 columna no se saltan\n"
             "resultado <- datos\n"
         )
     elif pieza.tipo == "mi_codigo_r":
@@ -4733,9 +4734,14 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
         grupo_r = "list(" + ", ".join(f"grupo_{i}" for i in range(1, len(campos) + 1)) + ")"
         if medida == "contar":
             cuerpo = (
-                "# Contar filas por grupo.\n"
+                "# Contar filas por grupo. Con dos o más campos, table()\n"
+                "# cruza todos los valores y crea combinaciones que no\n"
+                "# existen en los datos con Freq = 0 (grupo fantasma):\n"
+                "# fuera, como en la pieza, solo grupos observados.\n"
                 + previo_grupos
                 + f"resultado <- as.data.frame(table({grupo_r}))\n"
+                "resultado <- resultado[resultado$Freq > 0, , drop = FALSE]\n"
+                "rownames(resultado) <- NULL\n"
             )
         elif medida in ("porcentaje", "porcentaje_total", "media_ponderada"):
             # El denominador del porcentaje del total es el de TODA la
@@ -4774,7 +4780,9 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
                 + previo
                 + "por_grupo <- split(datos, "
                 + grupo_r
-                + ")\n"
+                # drop = TRUE: sin él, con dos campos split cruza los
+                # valores y crea grupos fantasma sin filas (NA).
+                + ", drop = TRUE)\n"
                 "resultado <- data.frame(grupo = names(por_grupo),\n"
                 "  valor = sapply(por_grupo, function(grupo) {\n" + lineas + "  }),\n"
                 "  stringsAsFactors = FALSE)\n"
@@ -4826,15 +4834,34 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | 
             f".clave_canonica({_r_texto(_valor_grupo_r(grupo_b))}, "
             f"{_r_texto(tipo_de(grupo))})]\n"
             "a <- a[!is.na(a)]; b <- b[!is.na(b)]  # ausentes fuera, contados\n"
+            # Grupo pequeño o constante: error en llano, no el de R en
+            # inglés («not enough observations», «essentially constant»).
+            "if (length(a) < 2 || length(b) < 2) {\n"
+            '  stop(paste0("No se puede contrastar: un grupo tiene menos de ",\n'
+            '              "2 filas usadas (", length(a), " y ", length(b),\n'
+            '              "). Añade filas o elige otros grupos."))\n'
+            "}\n"
+            "if (length(unique(a)) < 2 && length(unique(b)) < 2) {\n"
+            '  stop(paste0("No se puede contrastar: en los dos grupos todos ",\n'
+            '              "los valores son iguales, así que no hay variación ",\n'
+            '              "que comparar."))\n'
+            "}\n"
             "# Supuestos: tamaños, medias, medianas y forma de cada grupo.\n"
             "c(filas_a = length(a), filas_b = length(b),\n"
             "  media_a = mean(a), media_b = mean(b),\n"
             "  mediana_a = median(a), mediana_b = median(b))\n"
-            "shapiro.test(a); shapiro.test(b)  # ¿forma de campana?\n"
+            # Shapiro solo con 3..5000 valores y variación: con un grupo\n"
+            # de 2 o constante explotaba y tumbaba todo el resultado.\n"
+            "shapiro_o_na <- function(x) {\n"
+            "  if (length(x) < 3 || length(x) > 5000 ||\n"
+            "      length(unique(x)) < 2) return(NA)\n"
+            "  shapiro.test(x)$p.value\n"
+            "}\n"
+            "c(shapiro_a = shapiro_o_na(a), shapiro_b = shapiro_o_na(b))\n"
             "# Contraste principal (Welch, no exige varianzas iguales) y\n"
             "# alternativa sin suponer campana. El valor p no es un veredicto.\n"
             "contraste <- t.test(b, a, var.equal = FALSE)\n"
-            "mann <- wilcox.test(b, a)\n"
+            "mann <- suppressWarnings(wilcox.test(b, a))  # empates: p aproximado\n"
             "# Tamaño del efecto: d de Cohen y g de Hedges.\n"
             "combinada <- sqrt(((length(a) - 1) * var(a) +\n"
             "  (length(b) - 1) * var(b)) / (length(a) + length(b) - 2))\n"

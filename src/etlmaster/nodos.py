@@ -10011,14 +10011,369 @@ def _comparable_rango(columna: Columna, valor: object) -> object:
     return convertido
 
 
+# Descriptor de un átomo de un carácter para el análisis ReDoS:
+# (negado, rangos, categorías, ignorar_caso, solo_ascii). «negado» es
+# [^...], [^a] o el punto sin DOTALL (todo menos el salto de línea).
+_Descriptor = tuple[bool, tuple, tuple, bool, bool]
+
+# Representantes de cada combinación de propiedades que distingue
+# ``re`` (cifra/palabra/espacio/salto, ASCII o no): con ellos se decide
+# si dos categorías se solapan y si una cubre a otra.
+_REPRESENTANTES = tuple(ord(caracter) for caracter in "05aAzZ_éÉ \t\n\r\xa0!€٥")
+
+
+def _categoria_coincide(nombre: str, codigo: int, solo_ascii: bool) -> bool:
+    """Si un carácter cae en una categoría de ``re`` (``\\d``, ``\\W``…)."""
+    negada = nombre.startswith("NOT_")
+    base = nombre[4:] if negada else nombre
+    caracter = chr(codigo)
+    if base == "DIGIT":
+        dentro = 48 <= codigo <= 57 if solo_ascii else caracter.isdecimal()
+    elif base == "WORD":
+        dentro = (
+            codigo < 128 and (caracter.isalnum() or caracter == "_")
+            if solo_ascii
+            else caracter == "_" or caracter.isalnum()
+        )
+    elif base == "SPACE":
+        dentro = caracter in " \t\n\r\f\v" if solo_ascii else caracter.isspace()
+    else:  # LINEBREAK
+        dentro = codigo == 10
+    return not dentro if negada else dentro
+
+
+# Equivalencias especiales de IGNORECASE que lower/upper no dan.
+_VARIANTES_CASO = {
+    0x130: (0x69, 0x49, 0x131),
+    0x131: (0x69, 0x49, 0x130),
+    0x69: (0x130, 0x131),
+    0x49: (0x130, 0x131),
+    0x17F: (0x73, 0x53),
+    0x73: (0x17F,),
+    0x53: (0x17F,),
+    0x212A: (0x6B, 0x4B),
+    0x6B: (0x212A,),
+    0x4B: (0x212A,),
+}
+
+
+def _descriptor_coincide(descriptor: _Descriptor, codigo: int) -> bool:
+    """Si el átomo descrito acepta ese carácter."""
+    negado, rangos, categorias, ignorar_caso, solo_ascii = descriptor
+    variantes = {codigo}
+    if ignorar_caso:
+        caracter = chr(codigo)
+        for variante in (caracter.lower(), caracter.upper(), caracter.casefold()):
+            if len(variante) == 1:
+                variantes.add(ord(variante))
+        variantes.update(_VARIANTES_CASO.get(codigo, ()))
+    dentro = any(
+        any(inicio <= variante <= fin for inicio, fin in rangos)
+        or any(_categoria_coincide(nombre, variante, solo_ascii) for nombre in categorias)
+        for variante in variantes
+    )
+    return not dentro if negado else dentro
+
+
+def _solapan_descriptores(uno: _Descriptor, otro: _Descriptor) -> bool:
+    """Si dos átomos de un carácter pueden aceptar el mismo carácter.
+
+    Ante la duda se dice que sí (se rechaza el patrón): solo se afirma
+    que no se solapan cuando queda demostrado, para no romper patrones
+    legítimos como ``[A-Z]+[a-z]+``, ``\\w+\\s+`` o ``[^a]+a+``.
+    """
+    candidatos = set(_REPRESENTANTES)
+    for descriptor in (uno, otro):
+        for inicio, fin in descriptor[1]:
+            for codigo in (inicio - 1, inicio, inicio + 1, fin - 1, fin, fin + 1):
+                if 0 <= codigo <= 0x10FFFF:
+                    candidatos.add(codigo)
+            # Fronteras ASCII dentro del rango (cifras, letras, espacio).
+            for codigo in (9, 10, 32, 48, 57, 65, 90, 95, 97, 122):
+                if inicio <= codigo <= fin:
+                    candidatos.add(codigo)
+    if any(
+        _descriptor_coincide(uno, codigo) and _descriptor_coincide(otro, codigo)
+        for codigo in candidatos
+    ):
+        return True
+    # Sin candidato común: demostrar que no puede haberlo.
+    if not uno[0] and not otro[0]:
+        # Se recorren los rangos de cada uno contra el otro (las
+        # categorías entre sí ya las decidieron los representantes).
+        # Un rango enorme no se recorre entero: ante la duda, solapan.
+        recorridos = 0
+        for descriptor, contrario in ((uno, otro), (otro, uno)):
+            for inicio, fin in descriptor[1]:
+                recorridos += fin - inicio + 1
+                if recorridos > 60_000:
+                    return True
+                if any(
+                    _descriptor_coincide(contrario, codigo) for codigo in range(inicio, fin + 1)
+                ):
+                    return True
+        return False
+    if uno[0] and otro[0]:
+        # [^A] y [^B] solo son disjuntos si A ∪ B es todo carácter.
+        # Las categorías se deciden con los representantes; los rangos
+        # solo pueden tapar el hueco del salto de línea (un carácter).
+        positivo_uno = (False, (), uno[2], uno[3], uno[4])
+        positivo_otro = (False, (), otro[2], otro[3], otro[4])
+        for codigo in _REPRESENTANTES:
+            if _descriptor_coincide(positivo_uno, codigo) or _descriptor_coincide(
+                positivo_otro, codigo
+            ):
+                continue
+            if codigo == 10 and (
+                _descriptor_coincide((False, uno[1], (), uno[3], uno[4]), codigo)
+                or _descriptor_coincide((False, otro[1], (), otro[3], otro[4]), codigo)
+            ):
+                continue
+            return True
+        return False
+    # Uno negado y otro no: disjuntos solo si el positivo entero cabe
+    # en lo que el negado excluye.
+    negado, positivo = (uno, otro) if uno[0] else (otro, uno)
+    excluido = (False, negado[1], negado[2], negado[3], negado[4])
+    recorridos = 0
+    for inicio, fin in positivo[1]:
+        if any(
+            inicio_negado <= inicio and fin <= fin_negado for inicio_negado, fin_negado in negado[1]
+        ):
+            continue
+        recorridos += fin - inicio + 1
+        if recorridos > 60_000:
+            return True
+        if any(not _descriptor_coincide(excluido, codigo) for codigo in range(inicio, fin + 1)):
+            return True
+    solo_categorias = (False, (), negado[2], negado[3], negado[4])
+    for nombre in positivo[2]:
+        if positivo[4] and not nombre.startswith("NOT_"):
+            # Categoría ASCII positiva: conjunto finito, se enumera.
+            if any(
+                _categoria_coincide(nombre, codigo, True)
+                and not _descriptor_coincide(excluido, codigo)
+                for codigo in range(128)
+            ):
+                return True
+            continue
+        # La categoría entera debe caber en las categorías excluidas
+        # (los rangos finitos no tapan una categoría infinita).
+        if any(
+            _categoria_coincide(nombre, codigo, positivo[4])
+            and not _descriptor_coincide(solo_categorias, codigo)
+            for codigo in _REPRESENTANTES
+        ):
+            return True
+    return False
+
+
+def _nombre_op(op: object) -> str:
+    return getattr(op, "name", "") or ""
+
+
+def _descriptor_atomo(op: object, arg: object, flags: int) -> _Descriptor | None:
+    """Descriptor de un átomo de un carácter, o None si no lo es."""
+    ignorar_caso = bool(flags & re.IGNORECASE)
+    solo_ascii = bool(flags & re.ASCII)
+    nombre = _nombre_op(op)
+    if nombre == "LITERAL":
+        return (False, ((arg, arg),), (), ignorar_caso, solo_ascii)  # type: ignore[arg-type]
+    if nombre == "NOT_LITERAL":
+        return (True, ((arg, arg),), (), ignorar_caso, solo_ascii)  # type: ignore[arg-type]
+    if nombre in ("ANY", "ANY_ALL"):
+        if nombre == "ANY_ALL" or flags & re.DOTALL:
+            return (True, (), (), ignorar_caso, solo_ascii)
+        return (True, ((10, 10),), (), ignorar_caso, solo_ascii)
+    if nombre == "IN":
+        negado = False
+        rangos: list[tuple[int, int]] = []
+        categorias: list[str] = []
+        for op_item, arg_item in arg:  # type: ignore[union-attr]
+            item = _nombre_op(op_item)
+            if item == "NEGATE":
+                negado = True
+            elif item == "LITERAL":
+                rangos.append((arg_item, arg_item))
+            elif item in ("RANGE", "RANGE_UNI_IGNORE"):
+                rangos.append((arg_item[0], arg_item[1]))
+            elif item == "CATEGORY":
+                categoria = _nombre_op(arg_item).removeprefix("CATEGORY_")
+                categoria = categoria.removeprefix("UNI_").removeprefix("LOC_")
+                categorias.append(categoria)
+            else:  # átomo que no se sabe describir: alfabeto universal
+                return (True, (), (), ignorar_caso, solo_ascii)
+        return (negado, tuple(rangos), tuple(categorias), ignorar_caso, solo_ascii)
+    return None
+
+
+def _flags_subpatron(flags: int, arg: tuple) -> int:
+    return (flags | (arg[1] or 0)) & ~(arg[2] or 0)
+
+
+def _puede_vacio(elementos: object, flags: int) -> bool:
+    """Si la secuencia puede casar sin consumir ningún carácter."""
+    return all(_elemento_puede_vacio(op, arg, flags) for op, arg in elementos)  # type: ignore[union-attr]
+
+
+def _elemento_puede_vacio(op: object, arg: object, flags: int) -> bool:
+    nombre = _nombre_op(op)
+    if nombre in ("AT", "ASSERT", "ASSERT_NOT"):
+        return True
+    if nombre in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+        return arg[0] == 0 or _puede_vacio(arg[2], flags)  # type: ignore[index]
+    if nombre == "SUBPATTERN":
+        return _puede_vacio(arg[3], _flags_subpatron(flags, arg))  # type: ignore[index,arg-type]
+    if nombre == "BRANCH":
+        return any(_puede_vacio(alternativa, flags) for alternativa in arg[1])  # type: ignore[index]
+    if nombre == "ATOMIC_GROUP":
+        return _puede_vacio(arg, flags)
+    return False
+
+
+def _alfabetos_primero(elementos: object, flags: int) -> list:
+    """Alfabetos del primer carácter que la secuencia puede consumir.
+
+    ``None`` en la lista es alfabeto desconocido: se trata como si
+    solapara con todo. Una secuencia que no consume nada da ``[None]``.
+    """
+    alfabetos: list = []
+    for op, arg in elementos:  # type: ignore[union-attr]
+        nombre = _nombre_op(op)
+        descriptor = _descriptor_atomo(op, arg, flags)
+        if descriptor is not None:
+            alfabetos.append(descriptor)
+        elif nombre in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            alfabetos.extend(_alfabetos_primero(arg[2], flags))  # type: ignore[index]
+        elif nombre == "SUBPATTERN":
+            alfabetos.extend(_alfabetos_primero(arg[3], _flags_subpatron(flags, arg)))  # type: ignore[index,arg-type]
+        elif nombre == "BRANCH":
+            for alternativa in arg[1]:  # type: ignore[index]
+                alfabetos.extend(_alfabetos_primero(alternativa, flags))
+        elif nombre == "ATOMIC_GROUP":
+            alfabetos.extend(_alfabetos_primero(arg, flags))
+        elif nombre in ("AT", "ASSERT", "ASSERT_NOT"):
+            pass
+        else:
+            alfabetos.append(None)
+        if not _elemento_puede_vacio(op, arg, flags):
+            break
+    return alfabetos or [None]
+
+
+# Información de una repetición en un borde de secuencia:
+# (variable, comprometida, alfabetos). Variable es que puede consumir
+# distinto número de caracteres (``a+``, ``a?``, ``a{2,3}``); la exacta
+# (``a{3}``) fija la frontera y no crea ambigüedad. Comprometida es la
+# posesiva o la de un grupo atómico: no devuelve caracteres.
+_InfoRepeticion = tuple[bool, bool, tuple]
+
+
+def _info_repeticion(op: object, arg: tuple, flags: int) -> _InfoRepeticion:
+    minimo, maximo, hijo = arg
+    return (
+        maximo != minimo,
+        _nombre_op(op) == "POSSESSIVE_REPEAT",
+        tuple(_alfabetos_primero(hijo, flags)),
+    )
+
+
+def _repeticiones_borde_secuencia(elementos: object, flags: int, desde_final: bool) -> list:
+    """Repeticiones que pueden quedar pegadas al borde de la secuencia."""
+    infos: list = []
+    orden = list(reversed(list(elementos))) if desde_final else list(elementos)  # type: ignore[arg-type]
+    for op, arg in orden:
+        infos.extend(_repeticiones_borde(op, arg, flags, desde_final))
+        if not _elemento_puede_vacio(op, arg, flags):
+            break
+    return infos
+
+
+def _repeticiones_borde(op: object, arg: object, flags: int, desde_final: bool) -> list:
+    nombre = _nombre_op(op)
+    if nombre in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+        return [_info_repeticion(op, arg, flags)]  # type: ignore[arg-type]
+    if nombre == "SUBPATTERN":
+        return _repeticiones_borde_secuencia(
+            arg[3],
+            _flags_subpatron(flags, arg),
+            desde_final,  # type: ignore[index,arg-type]
+        )
+    if nombre == "BRANCH":
+        infos: list = []
+        for alternativa in arg[1]:  # type: ignore[index]
+            infos.extend(_repeticiones_borde_secuencia(alternativa, flags, desde_final))
+        return infos
+    if nombre == "ATOMIC_GROUP":
+        infos = _repeticiones_borde_secuencia(arg, flags, desde_final)
+        if desde_final:
+            # El grupo atómico entero se compromete: su repetición del
+            # final no devuelve caracteres a la siguiente.
+            infos = [(variable, True, alfabetos) for variable, _c, alfabetos in infos]
+        return infos
+    return []
+
+
+def _adyacentes_ambiguas(elementos: object, flags: int) -> bool:
+    """Repeticiones seguidas que pueden repartirse los mismos caracteres.
+
+    ``a+a+``, ``.*.*``, ``\\d+\\d+``, ``(a+)(a+)`` o ``\\w+\\s*\\w+``
+    (con un separador que puede faltar en medio) hacen que un valor
+    que no casa pruebe todos los repartos: con tres o más seguidas el
+    tiempo se dispara. La primera posesiva o atómica no devuelve
+    caracteres y rompe el reparto, y dos alfabetos que no se tocan
+    (``[A-Z]+[a-z]+``) tampoco se reparten nada.
+    """
+    lista = list(elementos)  # type: ignore[arg-type]
+    for op, arg in lista:
+        nombre = _nombre_op(op)
+        if nombre in ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT"):
+            if _adyacentes_ambiguas(arg[2], flags):  # type: ignore[index]
+                return True
+        elif nombre == "SUBPATTERN":
+            if _adyacentes_ambiguas(arg[3], _flags_subpatron(flags, arg)):  # type: ignore[index,arg-type]
+                return True
+        elif nombre == "BRANCH":
+            if any(_adyacentes_ambiguas(alternativa, flags) for alternativa in arg[1]):  # type: ignore[index]
+                return True
+        elif nombre == "ATOMIC_GROUP":
+            if _adyacentes_ambiguas(arg, flags):
+                return True
+        elif nombre in ("ASSERT", "ASSERT_NOT") and _adyacentes_ambiguas(arg[1], flags):  # type: ignore[index]
+            return True
+    for indice, (op, arg) in enumerate(lista):
+        primeras = _repeticiones_borde(op, arg, flags, desde_final=True)
+        if not primeras:
+            continue
+        for op_siguiente, arg_siguiente in lista[indice + 1 :]:
+            segundas = _repeticiones_borde(op_siguiente, arg_siguiente, flags, desde_final=False)
+            for variable, comprometida, alfabetos in primeras:
+                if not variable or comprometida:
+                    continue
+                for variable2, _comprometida2, alfabetos2 in segundas:
+                    if not variable2:
+                        continue
+                    if any(
+                        uno is None or otro is None or _solapan_descriptores(uno, otro)
+                        for uno in alfabetos
+                        for otro in alfabetos2
+                    ):
+                        return True
+            if not _elemento_puede_vacio(op_siguiente, arg_siguiente, flags):
+                break
+    return False
+
+
 def _patron_peligroso(patron: str) -> bool:
     """Si un patrón puede tardar una eternidad con un valor hostil.
 
     El motor ``re`` no tiene límite de tiempo: ``(a+)+`` con 34 letras
-    y una distinta cuelga la ejecución. Se rechazan cuantificadores
-    anidados, alternancias dentro de una repetición y
-    retro-referencias; los patrones de formato habituales
-    (``\\d{5}``, ``[A-Z]{3}-\\d+``) no se ven afectados.
+    y una distinta cuelga la ejecución, y ``a+a+a+`` con un valor que
+    no casa prueba todos los repartos entre repeticiones seguidas. Se
+    rechazan cuantificadores anidados, alternancias dentro de una
+    repetición, retro-referencias y repeticiones adyacentes ambiguas;
+    los patrones de formato habituales (``\\d{5}``, ``[A-Z]{3}-\\d+``)
+    no se ven afectados.
     """
     try:
         from re import _parser as analizador
@@ -10042,7 +10397,9 @@ def _patron_peligroso(patron: str) -> bool:
     for op, arg in _ops(arbol):
         if getattr(op, "name", "") in ("GROUPREF", "GROUPREF_EXISTS"):
             return True
-        if _es_repeticion(op, arg):
+        if _es_repeticion(op, arg) or (
+            getattr(op, "name", "") == "POSSESSIVE_REPEAT" and isinstance(arg, tuple)
+        ):
             minimo, maximo, hijo = arg  # type: ignore[misc]
             if maximo == 1:
                 continue
@@ -10051,7 +10408,8 @@ def _patron_peligroso(patron: str) -> bool:
                     return True
                 if _es_repeticion(op_hijo, arg_hijo) and arg_hijo[1] != 1:  # type: ignore[index]
                     return True
-    return False
+    flags = getattr(getattr(arbol, "state", None), "flags", 0) or 0
+    return _adyacentes_ambiguas(arbol, flags)
 
 
 def _limite_decimales(cruda: dict, columna: Columna) -> int:
@@ -10169,7 +10527,8 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
         if _patron_peligroso(patron):
             raise ValueError(
                 f"El patrón de «{columna.nombre}» puede tardar demasiado "
-                "con algunos valores (repeticiones dentro de repeticiones). "
+                "con algunos valores (repeticiones dentro de repeticiones "
+                "o seguidas que pueden repartirse los mismos caracteres). "
                 "Simplifícalo, por ejemplo «\\d{5}» para cinco cifras."
             )
         try:

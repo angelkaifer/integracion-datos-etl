@@ -1,4 +1,4 @@
-"""Bucle 0.11.34: código R por tipo canónico, columnas vacías y servidor."""
+"""Bucle 0.11.35: código R por tipo canónico, columnas vacías y servidor."""
 
 import io
 import re
@@ -16,7 +16,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version():
-    assert __version__ == "0.11.34"
+    assert __version__ == "0.11.35"
 
 
 def _pieza(tipo, parametros):

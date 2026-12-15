@@ -379,4 +379,4 @@ def test_sepa_segundo_cuerpo_avisado_y_esenciales_ausentes():
 
 
 def test_version_01123():
-    assert __version__ == "0.11.34"
+    assert __version__ == "0.11.35"

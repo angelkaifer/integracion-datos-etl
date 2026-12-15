@@ -56,8 +56,8 @@ def test_llegada_banco_detecta_numero_y_conserva_bruto(servicio):
 
 def test_version_01081():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.34"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.34"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.35"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.35"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

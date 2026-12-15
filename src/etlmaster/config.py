@@ -67,6 +67,9 @@ class Config(BaseSettings):
             máquina (loopback), como siempre.
         servidor_max_servicios: cota de servicios de cuenta en
             caché (``ETLMASTER_SERVIDOR_MAX_SERVICIOS``).
+        servidor_max_sesiones: cota de sesiones vivas por cuenta
+            (``ETLMASTER_SERVIDOR_MAX_SESIONES``); al entrar de nuevo
+            se cierran las más antiguas.
     """
 
     # El archivo .env junto a la aplicación sí se lee (fase 10: antes los
@@ -106,6 +109,7 @@ class Config(BaseSettings):
     sesion_horas: int = Field(default=24, ge=1, le=24 * 30)
     proxies_confiables: str = ""
     servidor_max_servicios: int = Field(default=64, ge=1)
+    servidor_max_sesiones: int = Field(default=10, ge=1)
 
     @field_validator("red_local", "modo_servidor", mode="before")
     @classmethod
@@ -125,6 +129,7 @@ class Config(BaseSettings):
         "max_subida_mb",
         "sesion_horas",
         "servidor_max_servicios",
+        "servidor_max_sesiones",
         mode="before",
     )
     @classmethod

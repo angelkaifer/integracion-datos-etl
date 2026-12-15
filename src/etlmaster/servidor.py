@@ -215,6 +215,8 @@ class GestorServidor:
             al crear su servicio (en copia/restauración por CLI, no).
         max_intentos: fallos de acceso por ventana antes del 429.
         ventana_intentos_segundos: ventana del límite de intentos.
+        max_sesiones_por_cuenta: sesiones vivas a la vez por cuenta;
+            al entrar de nuevo se cierran las más antiguas.
     """
 
     def __init__(
@@ -227,6 +229,7 @@ class GestorServidor:
         max_intentos: int = 10,
         ventana_intentos_segundos: int = 15 * 60,
         max_servicios_cache: int = 64,
+        max_sesiones_por_cuenta: int = 10,
     ) -> None:
         self.raiz = Path(raiz).expanduser()
         self.registro_abierto = registro_abierto
@@ -238,6 +241,10 @@ class GestorServidor:
         # entra deja su servicio (base abierta e hilo programador)
         # para siempre y un servidor con muchas cuentas crece sin fin.
         self.max_servicios_cache = max(1, max_servicios_cache)
+        # Cota de sesiones por cuenta: sin ella, cada acceso dejaba
+        # una sesión viva hasta su expiración y entrar en bucle
+        # hacía crecer la tabla (y los tokens válidos) sin fin.
+        self.max_sesiones_por_cuenta = max(1, max_sesiones_por_cuenta)
         self._cerrojo = threading.RLock()
         self._servicios: dict[str, Any] = {}
         # Copia/restauración/borrado por cuenta: las copias pueden ir
@@ -480,6 +487,9 @@ class GestorServidor:
         token = secrets.token_urlsafe(32)
         ahora = datetime.now(UTC)
         with self._cerrojo, self._conectar() as conexion:
+            # Transacción inmediata: la cota se aplica entera aunque
+            # dos accesos a la vez vengan de procesos distintos.
+            conexion.execute("BEGIN IMMEDIATE")
             conexion.execute("DELETE FROM sesiones WHERE expira_en <= ?", (ahora.isoformat(),))
             conexion.execute(
                 "INSERT INTO sesiones (huella_token, cuenta_id, creada_en, expira_en) "
@@ -491,7 +501,32 @@ class GestorServidor:
                     (ahora + timedelta(hours=self.sesion_horas)).isoformat(),
                 ),
             )
+            # Cota por cuenta: se quedan las más recientes y se
+            # cierran las antiguas (entrar en un equipo nuevo no
+            # rechaza el acceso, cierra la sesión más vieja). El
+            # rowid desempata sesiones creadas en el mismo instante.
+            conexion.execute(
+                "DELETE FROM sesiones WHERE cuenta_id = ? AND huella_token NOT IN ("
+                "SELECT huella_token FROM sesiones WHERE cuenta_id = ? "
+                "ORDER BY creada_en DESC, rowid DESC LIMIT ?)",
+                (cuenta_id, cuenta_id, self.max_sesiones_por_cuenta),
+            )
         return token
+
+    def cuenta_activa_por_id(self, cuenta_id: str) -> bool:
+        """Si esa cuenta (por id, no por correo) sigue activa en la BD.
+
+        Lo consulta el programador de la cuenta antes de ejecutar:
+        desactivarla desde la CLI (otro proceso) no puede parar el
+        hilo del servidor, pero sí deja ``activa = 0`` aquí. Por id y
+        no por correo: si la cuenta se borró y se recreó con el mismo
+        correo, el servicio viejo no debe ejecutar para la nueva.
+        """
+        with self._conectar() as conexion:
+            fila = conexion.execute(
+                "SELECT activa FROM cuentas WHERE id = ?", (cuenta_id,)
+            ).fetchone()
+        return bool(fila and fila["activa"])
 
     def cuenta_de_sesion(self, token: str) -> Cuenta | None:
         """Cuenta de una sesión vigente, o None si no vale o expiró."""
@@ -1184,6 +1219,9 @@ class GestorServidor:
             if servicio is not None:
                 self._servicios[cuenta.id] = servicio  # LRU: al final
                 servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
+                servicio.comprobar_cuenta_activa = lambda cuenta_id=cuenta.id: (
+                    self.cuenta_activa_por_id(cuenta_id)
+                )
                 if cuenta_activa and self.iniciar_programadores:
                     servicio.iniciar_programador()
                 return servicio
@@ -1208,6 +1246,9 @@ class GestorServidor:
                 ) from None
             self._proteger(carpeta / "etlmaster.db")
             servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
+            servicio.comprobar_cuenta_activa = lambda cuenta_id=cuenta.id: (
+                self.cuenta_activa_por_id(cuenta_id)
+            )
             self._servicios[cuenta.id] = servicio
             if cuenta_activa and self.iniciar_programadores:
                 servicio.iniciar_programador()
@@ -1877,6 +1918,7 @@ def gestor_desde_config() -> GestorServidor:
         registro_abierto=config.registro_abierto,
         sesion_horas=config.sesion_horas,
         max_servicios_cache=config.servidor_max_servicios,
+        max_sesiones_por_cuenta=config.servidor_max_sesiones,
     )
 
 

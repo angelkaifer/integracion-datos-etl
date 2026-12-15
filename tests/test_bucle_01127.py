@@ -28,7 +28,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def test_version():
-    assert __version__ == "0.11.34"
+    assert __version__ == "0.11.35"
 
 
 @pytest.mark.parametrize("escritor", [escribir_xml, escribir_ods, escribir_xlsx, escribir_html])
@@ -42,7 +42,7 @@ def test_salida_control_no_se_pierde_en_silencio(escritor, control):
 def test_salida_control_json_preserva_y_csv_neutraliza_formula_tras_control():
     tabla = Tabla((Columna("a", "texto"),), [{"a": "x\x00y"}, {"a": "\x01=HYPERLINK(1)"}])
     assert b"\\u0000" in escribir_json(tabla)
-    # 0.11.34: CSV rechaza controles al escribir en vez de soltarlos.
+    # 0.11.35: CSV rechaza controles al escribir en vez de soltarlos.
     with pytest.raises(ValueError, match="carácter de control"):
         escribir_csv(tabla)
 

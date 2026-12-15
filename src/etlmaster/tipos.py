@@ -10,7 +10,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -489,17 +489,30 @@ def minutos_desde_texto(texto: str) -> int | float | None:
     coincidencia = _DURACION_RE.match(limpio)
     if coincidencia:
         signo, horas, minutos, segundos, fraccion = coincidencia.groups()
-        segundos_total = int(segundos or 0) + (float(f"0.{fraccion}") if fraccion else 0)
+        if not fraccion:
+            # Entero exacto aunque las horas sean enormes: pasar por
+            # float cambiaba las últimas cifras o desbordaba.
+            segundos_total = int(horas) * 3600 + int(minutos) * 60 + int(segundos or 0)
+            return _minutos_desde_segundos(segundos_total, signo)
+        if len(horas.lstrip("0")) > 15:
+            return None
+        segundos_total = int(segundos or 0) + float(f"0.{fraccion}")
         total = int(horas) * 60 + int(minutos) + segundos_total / 60
+        if not math.isfinite(total):
+            return None
         total = -total if signo == "-" else total
         return int(total) if float(total).is_integer() else total
     coincidencia = _DURACION_HM_RE.match(limpio)
     if coincidencia and (coincidencia.group(2) or coincidencia.group(3) or coincidencia.group(4)):
         signo, horas, minutos, segundos = coincidencia.groups()
+        partes = (horas or "0", minutos or "0", segundos or "0")
+        if all(parte.isdigit() for parte in partes):
+            segundos_total = int(partes[0]) * 3600 + int(partes[1]) * 60 + int(partes[2])
+            return _minutos_desde_segundos(segundos_total, signo)
         total = (
-            float((horas or "0").replace(",", ".")) * 60
-            + float((minutos or "0").replace(",", "."))
-            + float((segundos or "0").replace(",", ".")) / 60
+            float(partes[0].replace(",", ".")) * 60
+            + float(partes[1].replace(",", "."))
+            + float(partes[2].replace(",", ".")) / 60
         )
         if not math.isfinite(total):
             return None
@@ -508,19 +521,65 @@ def minutos_desde_texto(texto: str) -> int | float | None:
     return None
 
 
+def _minutos_desde_segundos(segundos_total: int, signo: str) -> int | float | None:
+    """Minutos exactos desde segundos enteros, sin inventar cifras.
+
+    Si los segundos no dan minutos enteros y el total es tan grande
+    que un float ya no distingue el segundo, no se finge un valor:
+    ``None`` (no encaja como duración guardable) antes que una cifra
+    cambiada en silencio.
+    """
+    if segundos_total % 60 == 0:
+        total = segundos_total // 60
+        return -total if signo == "-" else total
+    if segundos_total > 2**53:
+        return None
+    total = segundos_total / 60
+    return -total if signo == "-" else total
+
+
+def partes_duracion(minutos: int | float) -> tuple[str, int, int, Decimal]:
+    """Descompone minutos en (signo, horas, minutos, segundos) exactos.
+
+    Con Decimal, no con float: una duración enorme (1e20 minutos)
+    salía con las últimas cifras inventadas por el redondeo binario
+    («1666666666666666752h») y una de 1e308 desbordaba a infinito.
+    ``Decimal`` del entero y del float es su valor exacto, sin tope
+    de float; los segundos se escriben con 6 decimales como siempre.
+    """
+    if isinstance(minutos, float) and not math.isfinite(minutos):
+        raise ValueError("La duración no es un número finito y no se puede escribir tal cual.")
+    valor = Decimal(minutos)
+    signo = "-" if valor < 0 else ""
+    digitos = len(valor.as_tuple().digits)
+    precision = max(60, digitos + 20, (valor.adjusted() + 20) if valor else 60)
+    with localcontext() as contexto:
+        contexto.prec = precision
+        segundos_totales = abs(valor) * 60
+        horas = int(segundos_totales // 3600)
+        resto = segundos_totales - horas * 3600
+        minutos_resto = int(resto // 60)
+        segundos = resto - minutos_resto * 60
+        # Si los segundos redondean a 60 al escribirlos con 6
+        # decimales, se lleva el minuto en vez de enseñar «60s».
+        if segundos.quantize(Decimal("0.000001"), rounding=ROUND_HALF_EVEN) == 60:
+            segundos = Decimal(0)
+            minutos_resto += 1
+            if minutos_resto == 60:
+                minutos_resto = 0
+                horas += 1
+    return signo, horas, minutos_resto, segundos
+
+
 def formatear_duracion(minutos: int | float) -> str:
     """Duración en minutos como «7:30» (con segundos si hacen falta)."""
-    signo = "-" if minutos < 0 else ""
     # La fracción de segundo se conserva: redondear a segundos enteros
-    # convertía 0,06 s en «0:00» sin decir nada.
-    segundos_totales = abs(float(minutos)) * 60
-    horas = int(segundos_totales // 3600)
-    resto = segundos_totales - horas * 3600
-    minutos_resto = int(resto // 60)
-    segundos = resto - minutos_resto * 60
+    # convertía 0,06 s en «0:00» sin decir nada. La descomposición es
+    # exacta (ver ``partes_duracion``) también con duraciones enormes.
+    signo, horas, minutos_resto, segundos = partes_duracion(minutos)
     base = f"{signo}{horas}:{minutos_resto:02d}"
     if segundos:
-        if float(segundos).is_integer():
+        if segundos == int(segundos):
             base += f":{int(segundos):02d}"
         else:
             texto = f"{segundos:09.6f}".rstrip("0").rstrip(".")

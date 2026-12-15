@@ -26,7 +26,7 @@ def test_filtro_todos_general_segunda():
     assert selector.index('value="General"') < selector.index('value=""')
 
 def test_version():
-    assert 'version = "0.11.34"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.35"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():

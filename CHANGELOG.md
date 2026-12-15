@@ -5,6 +5,14 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.35] - 2026-12-15
+
+### Corregido
+
+- **Formatos**: JSONL y ancho fijo ya no parten por separadores Unicode dentro del valor; YAML conserva NEL; cabecera CSV/TSV `sep=` vuelve como columna; duración enorme exacta o rechazo llano sin cifras inventadas; `\r` se conserva en XML/XLSX/ODS.
+- **Banco**: ARIMA con fecha sin hora ejecuta en R real; filas vacías de una columna llegan a R; agrupar contar sin grupos fantasma; sí/no fase 2 canonicaliza escrituras; comparar grupos pequeño o constante en llano.
+- **Servidor**: patrón de calidad sin ReDoS por repeticiones adyacentes; desactivar cuenta por CLI para su programador; cota de sesiones por cuenta.
+
 ## [0.11.34] - 2026-12-15
 
 ### Corregido

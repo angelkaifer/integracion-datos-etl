@@ -1451,6 +1451,23 @@ def _texto_r(parametros: dict, clave: str) -> str:
     return _r_texto(parametros.get(clave) or "")
 
 
+# Escrituras del sí/no que son el mismo valor (las de tipos._SI/_NO):
+# «Sí», «SI», «si» y «true» cuentan como un solo «sí» en la validación
+# y en el R generado; sin canonicalizar, una columna sí/no con varias
+# escrituras parecía tener 4+ valores y el éxito «sí» no aparecía.
+_SI_NO_CANONICO = {"sí": "sí", "si": "sí", "true": "sí", "no": "no", "false": "no"}
+
+
+def _canon_si_no(texto: str) -> str:
+    return _SI_NO_CANONICO.get(texto.strip().casefold(), texto.strip())
+
+
+def _exito_r(parametros: dict, clave: str) -> str:
+    # El valor de éxito también se canonicaliza: si la persona escribe
+    # «SI» y los datos traen «sí», en R deben encontrarse.
+    return _r_texto(_canon_si_no(str(parametros.get(clave) or "")))
+
+
 # Número en R con la misma gramática que la pieza (ver tipos.py):
 # lo comparten el preludio de la fase 2 y el código generado del
 # banco, para que «123 €» no cuente usado en Python y NA en R.
@@ -1520,7 +1537,16 @@ $AVISOS
 set.seed($SEMILLA)  # semilla visible: lo aleatorio se repite igual
 $NUMERO.texto <- function(x) {
   x <- trimws(as.character(x)); x[is.na(x)] <- ""
-  x[x %in% c("TRUE", "True")] <- "sí"; x[x %in% c("FALSE", "False")] <- "no"
+  # Escrituras del sí/no: «Sí»/«SI»/«si»/«true» son un solo «sí» y
+  # «No»/«NO»/«false» un solo «no», como en la validación de la pieza.
+  bajo <- tolower(x)
+  bajo <- gsub("á", "a", bajo, fixed = TRUE)
+  bajo <- gsub("é", "e", bajo, fixed = TRUE)
+  bajo <- gsub("í", "i", bajo, fixed = TRUE)
+  bajo <- gsub("ó", "o", bajo, fixed = TRUE)
+  bajo <- gsub("ú", "u", bajo, fixed = TRUE)
+  x[bajo %in% c("si", "true")] <- "sí"
+  x[bajo %in% c("no", "false")] <- "no"
   x
 }
 .col_num <- function(nombre) .numero(datos[[nombre]])
@@ -1739,7 +1765,7 @@ resultado <- list(
 """,
         RESPUESTA=_columna_r(p, "columna_respuesta"),
         PREDICTORAS=_columnas_r(p, "columnas_predictoras"),
-        EXITO=_texto_r(p, "valor_exito"),
+        EXITO=_exito_r(p, "valor_exito"),
     ),
     "poisson": lambda p, semilla: _cuerpo(
         """
@@ -1938,7 +1964,7 @@ resultado <- list(
             intervalo_max = contraste$conf.int[2], p_valor = contraste$p.value))
 """,
         COLUMNA=_columna_r(p, "columna"),
-        EXITO=_texto_r(p, "valor_exito"),
+        EXITO=_exito_r(p, "valor_exito"),
         ESPERADA=_numero_r(p, "proporcion_esperada"),
         NIVEL=_numero_r(p, "nivel_confianza"),
     ),
@@ -1981,7 +2007,7 @@ resultado <- list(
 """,
         GRUPO=_columna_r(p, "columna_grupo"),
         RESULTADO=_columna_r(p, "columna_resultado"),
-        EXITO=_texto_r(p, "valor_exito"),
+        EXITO=_exito_r(p, "valor_exito"),
         NIVEL=_numero_r(p, "nivel_confianza"),
     ),
     "mcnemar": lambda p, semilla: _cuerpo(
@@ -2007,7 +2033,7 @@ resultado <- list(
 """,
         ANTES=_columna_r(p, "columna_antes"),
         DESPUES=_columna_r(p, "columna_despues"),
-        EXITO=_texto_r(p, "valor_exito"),
+        EXITO=_exito_r(p, "valor_exito"),
     ),
     "intervalo_proporcion": lambda p, semilla: _cuerpo(
         """
@@ -2023,7 +2049,7 @@ resultado <- list(
             intervalo_max = contraste$conf.int[2]))
 """,
         COLUMNA=_columna_r(p, "columna"),
-        EXITO=_texto_r(p, "valor_exito"),
+        EXITO=_exito_r(p, "valor_exito"),
         NIVEL=_numero_r(p, "nivel_confianza"),
     ),
     "arima": lambda p, semilla: _cuerpo(
@@ -2033,12 +2059,23 @@ if (nzchar(tiempo)) {
   textos_tiempo <- .col_txt(tiempo)
   fechas <- suppressWarnings(as.Date(textos_tiempo,
     tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")))
-  momentos <- suppressWarnings(as.POSIXct(textos_tiempo, tz = "UTC",
-    tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S",
-                   "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
-                   "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M",
-                   "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z")))
-  clave_tiempo <- ifelse(!is.na(fechas), as.numeric(fechas), as.numeric(momentos) / 86400)
+  # as.POSIXct con tryFormats explota (no da NA) ante una fecha sin
+  # hora: se prueba formato a formato, que sí devuelve NA si no encaja.
+  momentos <- rep(NA_real_, length(textos_tiempo))
+  for (formato in c("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
+                    "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+                    "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
+                    "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M",
+                    "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z")) {
+    falta <- is.na(momentos)
+    if (any(falta)) {
+      momentos[falta] <- as.numeric(suppressWarnings(
+        as.POSIXct(textos_tiempo[falta], tz = "UTC", format = formato)))
+    }
+  }
+  # Con hora manda el momento (varias filas el mismo día se ordenan
+  # por su hora); sin hora, la fecha.
+  clave_tiempo <- ifelse(!is.na(momentos), momentos / 86400, as.numeric(fechas))
   ok <- !is.na(valores) & !is.na(clave_tiempo)
   orden <- order(clave_tiempo[ok])
   valores <- valores[ok][orden]
@@ -2343,7 +2380,7 @@ resultado <- list(
 """,
             TIEMPO=_columna_r(p, "columna_tiempo"),
             EVENTO=_columna_r(p, "columna_evento"),
-            EXITO=_texto_r(p, "valor_evento"),
+            EXITO=_exito_r(p, "valor_evento"),
             GRUPO=_r_texto(p.get("columna_grupo") or ""),
             PREDICTORAS=_columnas_r(p, "columnas_predictoras", 0)
             if p.get("columnas_predictoras")
@@ -2683,7 +2720,8 @@ def _etiqueta(valor: Any) -> str:
         return "sí" if valor else "no"
     if isinstance(valor, float) and valor == int(valor):
         return str(int(valor))
-    return str(valor).strip()
+    # Misma canonicalización sí/no que el .texto del R generado.
+    return _canon_si_no(str(valor))
 
 
 def _columnas_elegidas(entrada: dict, parametros: dict) -> list[tuple[dict, str]]:
@@ -2957,7 +2995,7 @@ def _validar_cuentas(
 
     def exito_presente(clave_columna, clave_valor="valor_exito"):
         _exigir(
-            p[clave_valor] in set(_txts(filas, p[clave_columna])),
+            _etiqueta(p[clave_valor]) in set(_txts(filas, p[clave_columna])),
             f"El valor «{p[clave_valor]}» no aparece en «{p[clave_columna]}»: "
             "revisa cómo se escribe en tus datos.",
         )
@@ -2987,8 +3025,8 @@ def _validar_cuentas(
         exito_presente("columna_respuesta" if hueco == "logistica" else "columna")
     elif hueco == "mcnemar":
         _exigir(
-            p["valor_exito"] in set(_txts(filas, p["columna_antes"]))
-            or p["valor_exito"] in set(_txts(filas, p["columna_despues"])),
+            _etiqueta(p["valor_exito"]) in set(_txts(filas, p["columna_antes"]))
+            or _etiqueta(p["valor_exito"]) in set(_txts(filas, p["columna_despues"])),
             f"El valor «{p['valor_exito']}» no aparece ni en "
             f"«{p['columna_antes']}» ni en «{p['columna_despues']}»: "
             "revisa cómo se escribe en tus datos.",

@@ -22,6 +22,9 @@ ETLMASTER_HOSTS_PERMITIDOS=datos.example.com
 ETLMASTER_REGISTRO_ABIERTO=0
 # Duración máxima de la sesión en horas (por defecto 24)
 ETLMASTER_SESION_HORAS=24
+# Sesiones vivas a la vez por cuenta (por defecto 10); al entrar de
+# nuevo se cierran las más antiguas
+ETLMASTER_SERVIDOR_MAX_SESIONES=10
 # Clave global para APIs web y destinos a los que se puede enviar.
 # En modo servidor la lista es obligatoria: sin ella la clave no se
 # envía a ningún destino (una cuenta no puede exfiltrarla a su
@@ -53,7 +56,15 @@ puede crearla si el registro está abierto.
   dependencias nuevas); nunca se guardan en claro.
 - Sesiones con token aleatorio en cookie `HttpOnly` y `SameSite=Lax`
   (`Secure` cuando la petición llega por HTTPS), guardado en el
-  servidor solo como huella SHA-256 y con expiración.
+  servidor solo como huella SHA-256 y con expiración. Cada cuenta
+  tiene una cota de sesiones vivas a la vez
+  (`ETLMASTER_SERVIDOR_MAX_SESIONES`, 10 por defecto): entrar de
+  nuevo cierra las más antiguas en vez de acumular tokens válidos.
+- Desactivar una cuenta la para de verdad también en el programador:
+  antes de ejecutar cada programación se revalida en la base de
+  cuentas que la cuenta sigue activa, así que desactivarla por CLI
+  con el servidor en marcha impide las siguientes ejecuciones (y al
+  reactivarla, la revisión siguiente vuelve a ejecutar lo que toque).
 - Token CSRF exigido en cada cambio (crear, guardar, ejecutar,
   borrar…), además de la guardia de origen de siempre.
 - Límite de intentos de acceso atómico (se cuenta antes de

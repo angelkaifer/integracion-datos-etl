@@ -2041,6 +2041,12 @@ class Servicio:
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else None
         self.modo_servidor = modo_servidor
         self.comprobar_cuota_carga = None
+        # En modo servidor, el gestor deja aquí cómo revalidar en la
+        # base de cuentas que la cuenta sigue activa. El programador
+        # lo consulta antes de ejecutar: desactivar la cuenta desde
+        # otro proceso (la CLI) no puede parar este hilo, así que sin
+        # revalidar seguiría ejecutando sus programaciones.
+        self.comprobar_cuenta_activa = None
         if motor_r is None:
             from etlmaster.config import obtener_config
             from etlmaster.r_externo import MotorRscript
@@ -3768,6 +3774,22 @@ class Servicio:
             veces += 1
         return veces
 
+    def _cuenta_activa_para_programador(self) -> bool:
+        """Si la cuenta sigue activa en la base de cuentas (servidor).
+
+        En local no hay cuenta y siempre vale. Si la comprobación
+        falla (base de cuentas ilegible), no se ejecuta nada en esta
+        revisión y la siguiente lo reintenta: ejecutar a ciegas una
+        cuenta quizá desactivada es peor que esperar unos segundos.
+        """
+        comprobar = getattr(self, "comprobar_cuenta_activa", None)
+        if comprobar is None:
+            return True
+        try:
+            return bool(comprobar())
+        except Exception:
+            return False
+
     def revisar_programaciones(
         self, ahora: datetime | None = None, *, al_arrancar: bool = False
     ) -> list[dict]:
@@ -3806,6 +3828,8 @@ class Servicio:
         """
         if getattr(self, "suspendido", False):
             return []
+        if not self._cuenta_activa_para_programador():
+            return []
         ahora = ahora or self._ahora()
         if ahora.tzinfo is None:
             ahora = ahora.replace(tzinfo=UTC)
@@ -3835,6 +3859,13 @@ class Servicio:
                 programacion.proxima_en,
             ):
                 continue
+            # Revalidar también entre programaciones: desactivar la
+            # cuenta (panel o CLI en otro proceso) mientras se
+            # ejecutaba la anterior para las siguientes, sin tocar su
+            # próxima vez ni inventar historial. Al reactivarla, la
+            # revisión siguiente vuelve a ejecutar lo que toque.
+            if not self._cuenta_activa_para_programador():
+                break
             programacion = vigente
             prevista = programacion.proxima_en
             vez_cerrada = False

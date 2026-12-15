@@ -112,6 +112,10 @@ MAX_SALIDA_PROCESO_R_BYTES = 1_000_000
 _PATRON_PAQUETE_R = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$|^[A-Za-z]$")
 _PATRON_VERSION_R = re.compile(r"^[0-9]+(?:[.-][0-9]+)*$")
 
+# Todas las plantillas leen el CSV de entrada con
+# blank.lines.skip = FALSE: en una tabla de una sola columna una fila
+# vacía viaja como línea «""» y read.csv la saltaba por defecto, así
+# que R veía menos filas de las que llegan y las cuentas no cuadraban.
 # Plantilla cerrada del análisis. Lee grupo/valor de un CSV temporal y
 # escribe grupo/mediana/filas/atipicos en otro. Sin red, sin paquetes.
 _PLANTILLA_ANALISIS = """
@@ -119,7 +123,8 @@ args <- commandArgs(trailingOnly = TRUE)
 entrada <- args[1]
 salida <- args[2]
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 datos$valor <- suppressWarnings(as.numeric(datos$valor))
 datos <- datos[!is.na(datos$valor), , drop = FALSE]
 datos$grupo[is.na(datos$grupo)] <- "\u0001sin valor"
@@ -150,7 +155,8 @@ salida <- args[2]
 grupo_a <- args[3]
 grupo_b <- args[4]
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 datos$valor <- suppressWarnings(as.numeric(datos$valor))
 datos <- datos[!is.na(datos$valor) & !is.na(datos$grupo), , drop = FALSE]
 a <- datos$valor[datos$grupo == grupo_a]
@@ -757,7 +763,8 @@ fallar <- function(mensaje) {
 }
 datos <- tryCatch(
   read.csv(entrada, colClasses = "character", check.names = FALSE,
-           na.strings = c(""), encoding = "UTF-8"),
+           na.strings = c(""), encoding = "UTF-8",
+           blank.lines.skip = FALSE),
   error = function(error) fallar("No se ha podido preparar la tabla de entrada."))
 for (columna in names(datos)) {
   valores <- datos[[columna]]
@@ -850,7 +857,8 @@ simular <- identical(args[4], "1")
 semilla <- suppressWarnings(as.integer(args[5]))
 if (is.na(semilla)) semilla <- 20261213L
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 datos <- datos[!is.na(datos$en_filas) & !is.na(datos$en_columnas), , drop = FALSE]
 cruce <- table(datos$en_filas, datos$en_columnas)
 set.seed(semilla)
@@ -873,7 +881,8 @@ _PLANTILLA_CORRELACION = """
 args <- commandArgs(trailingOnly = TRUE)
 entrada <- args[1]; salida <- args[2]; metodo <- args[3]
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 datos$x <- suppressWarnings(as.numeric(datos$x))
 datos$y <- suppressWarnings(as.numeric(datos$y))
 datos <- datos[!is.na(datos$x) & !is.na(datos$y), , drop = FALSE]
@@ -897,7 +906,8 @@ _PLANTILLA_REGRESION = """
 args <- commandArgs(trailingOnly = TRUE)
 entrada <- args[1]; salida <- args[2]
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 for (columna in names(datos)) {
   datos[[columna]] <- suppressWarnings(as.numeric(datos[[columna]]))
 }
@@ -931,7 +941,8 @@ pasos <- suppressWarnings(as.integer(args[4]))
 if (is.na(periodo)) periodo <- 0L
 if (is.na(pasos) || pasos < 1L) pasos <- 1L
 datos <- read.csv(entrada, colClasses = "character", check.names = FALSE,
-                  na.strings = c(""), encoding = "UTF-8")
+                  na.strings = c(""), encoding = "UTF-8",
+                  blank.lines.skip = FALSE)
 valores <- suppressWarnings(as.numeric(datos$valor))
 valores <- valores[!is.na(valores)]
 n <- length(valores); t <- seq_len(n)
@@ -2044,6 +2055,30 @@ class MotorRscript:
         if malos:
             raise error_valores_que_no_encajan(
                 columna_valor, malos, _tipo_numerico_r(tabla, columna_valor)
+            )
+        # Grupo pequeño o constante en los dos: error en llano aquí,
+        # no el fallo genérico de R («essentially constant» en inglés
+        # tras el proceso). Un solo grupo constante sí se contrasta.
+        if grupo_a == grupo_b:
+            raise ValueError(
+                f"Elige dos grupos distintos para comparar: «{grupo_a}» "
+                "contra sí mismo no es una comparación."
+            )
+        valores_por_grupo = {
+            grupo: [float(fila["valor"]) for fila in filas_csv if fila["grupo"] == grupo]
+            for grupo in (grupo_a, grupo_b)
+        }
+        if any(len(valores) < 2 for valores in valores_por_grupo.values()):
+            raise ValueError(
+                "No se puede contrastar: un grupo tiene menos de 2 filas "
+                f"usadas («{grupo_a}»: {len(valores_por_grupo[grupo_a])}, "
+                f"«{grupo_b}»: {len(valores_por_grupo[grupo_b])}). "
+                "Añade filas o elige otros grupos."
+            )
+        if all(len(set(valores)) < 2 for valores in valores_por_grupo.values()):
+            raise ValueError(
+                "No se puede contrastar: en los dos grupos todos los "
+                "valores son iguales, así que no hay variación que comparar."
             )
         candidatos = self.candidatos_rscript()
         if not candidatos:
