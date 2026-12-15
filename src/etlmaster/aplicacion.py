@@ -3385,7 +3385,41 @@ class Servicio:
         aun así quedara en el pasado (app cerrada varios días), se
         salta a la primera futura y las veces intermedias no se
         ejecutan de golpe: la omitida ya consta en el historial.
+
+        Si durante la ejecución la persona pausó, editó o borró la
+        programación, manda lo que hizo ella: guardar con los datos
+        de antes la resucitaba activa, pisaba la edición o recreaba
+        la borrada. Solo se anota la última vez sobre lo que haya.
         """
+        actual = next(
+            (
+                guardada
+                for guardada in self.repo.listar_programaciones(programacion.proyecto_id)
+                if guardada.id == programacion.id
+            ),
+            None,
+        )
+        if actual is None:
+            return
+        if (actual.nombre, actual.horario, actual.activa, actual.proxima_en) != (
+            programacion.nombre,
+            programacion.horario,
+            programacion.activa,
+            programacion.proxima_en,
+        ):
+            self.repo.guardar_programacion(
+                Programacion(
+                    id=actual.id,
+                    proyecto_id=actual.proyecto_id,
+                    nombre=actual.nombre,
+                    horario=actual.horario,
+                    activa=actual.activa,
+                    creada_en=actual.creada_en,
+                    proxima_en=actual.proxima_en,
+                    ultima_en=prevista,
+                )
+            )
+            return
         proxima = proxima_ejecucion(programacion.horario, prevista, self._zona_programar())
         if proxima <= ahora:
             proxima = proxima_ejecucion(programacion.horario, ahora, self._zona_programar())

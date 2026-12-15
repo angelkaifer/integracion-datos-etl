@@ -508,17 +508,47 @@ def _valor_json(valor: Any) -> Valor:
     return json.dumps(valor, ensure_ascii=False)
 
 
+def _texto_duracion(minutos: float) -> str:
+    """Duración en minutos como «7h 30min», que se detecta duración.
+
+    «7:30» a secas se detectaría como hora del día y la duración se
+    perdería al releer el archivo; con «h/min» (y «s» si hay segundos)
+    llega como duración, igual que el porcentaje llega «28,5 %».
+    """
+    signo = "-" if minutos < 0 else ""
+    segundos_totales = round(abs(float(minutos)) * 60)
+    horas, resto = divmod(segundos_totales, 3600)
+    minutos_resto, segundos = divmod(resto, 60)
+    base = f"{signo}{horas}h {minutos_resto}min"
+    return base + (f" {segundos}s" if segundos else "")
+
+
 def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     """Deja un valor de celda XLSX como valor en bruto.
 
     Args:
         valor: valor leído con openpyxl.
         formato: formato numérico de la celda; distingue una fecha sin hora
-            (que Excel guarda como medianoche) de una fecha con hora.
+            (que Excel guarda como medianoche) de una fecha con hora, y
+            una duración («[h]:mm», que openpyxl entrega como
+            ``timedelta``) de una hora del día.
 
     Returns:
-        Fechas y horas como texto ISO; el resto, tal cual.
+        Fechas y horas como texto ISO, duraciones como «7h 30min»; el
+        resto, tal cual.
     """
+    if isinstance(valor, timedelta):
+        # Duración de Excel: str(timedelta) daba «1 day, 1:00:00» y se
+        # detectaba como texto, perdiendo las horas.
+        return _texto_duracion(valor.total_seconds() / 60)
+    if (
+        isinstance(valor, int | float)
+        and not isinstance(valor, bool)
+        and re.search(r"\[[hms]\]", (formato or "").lower())
+    ):
+        # Formato transcurrido [h]/[m]/[s] con el valor como fracción
+        # de día, sin convertir a timedelta por openpyxl.
+        return _texto_duracion(float(valor) * 1440)
     if isinstance(valor, datetime):
         formato_limpio = re.sub(r'"[^"]*"|\[[^\]]*\]', "", formato or "").lower()
         sin_hora = valor.time() == time(0, 0) and not re.search(r"[hs]", formato_limpio)
@@ -984,19 +1014,13 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
     return columnas, filas, avisos
 
 
-def _contar_formulas_xlsx(contenido: bytes) -> int:
-    """Cuenta las celdas con fórmula de la primera hoja de un XLSX.
+def _xml_primera_hoja_xlsx(contenido: bytes) -> bytes | None:
+    """XML de la primera hoja dentro del zip, o ``None`` si no se sabe.
 
-    Se lee el XML de la hoja dentro del zip en vez de reabrir el libro
-    entero con openpyxl: en un libro de 50.000 filas la segunda pasada
-    costaba casi tanto como la lectura. Ante cualquier duda devuelve 0
-    (sin aviso), como hacía la pasada anterior si fallaba.
-
-    Args:
-        contenido: bytes del XLSX tal cual se subió.
-
-    Returns:
-        Número de celdas con fórmula en la primera hoja.
+    Se lee el XML directamente en vez de reabrir el libro entero con
+    openpyxl: en un libro de 50.000 filas la segunda pasada costaba
+    casi tanto como la lectura, y en modo solo-lectura openpyxl no
+    expone las celdas fusionadas.
     """
     try:
         with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
@@ -1004,7 +1028,7 @@ def _contar_formulas_xlsx(contenido: bytes) -> int:
             espacio = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
             hoja = libro.find(".//m:sheets/m:sheet", espacio)
             if hoja is None:
-                return 0
+                return None
             relacion = hoja.get(
                 "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
             )
@@ -1015,14 +1039,82 @@ def _contar_formulas_xlsx(contenido: bytes) -> int:
                     destino = entrada.get("Target") or ""
                     break
             if not destino:
-                return 0
+                return None
             ruta = destino.lstrip("/")
             if not ruta.startswith("xl/"):
                 ruta = "xl/" + ruta
-            xml_hoja = paquete.read(ruta)
+            return paquete.read(ruta)
     except Exception:
+        return None
+
+
+def _contar_formulas_xlsx(contenido: bytes) -> int:
+    """Cuenta las celdas con fórmula de la primera hoja de un XLSX.
+
+    Ante cualquier duda devuelve 0 (sin aviso), como hacía la pasada
+    anterior si fallaba.
+
+    Args:
+        contenido: bytes del XLSX tal cual se subió.
+
+    Returns:
+        Número de celdas con fórmula en la primera hoja.
+    """
+    xml_hoja = _xml_primera_hoja_xlsx(contenido)
+    if xml_hoja is None:
         return 0
     return xml_hoja.count(b"<f>") + xml_hoja.count(b"<f ")
+
+
+def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list]) -> bool:
+    """Repite el valor de cada celda fusionada en las que cubre.
+
+    Como en el HTML con colspan/rowspan: el valor solo viene en la
+    esquina superior izquierda y las cubiertas llegan vacías, así que
+    sin esto «Sevilla» fusionada sobre dos filas dejaba la segunda sin
+    ciudad en silencio. Solo se rellenan celdas vacías dentro de la
+    rejilla ya leída; un valor artesanal en una cubierta no se pisa.
+
+    Returns:
+        True si la hoja traía alguna fusión que abarca más de una celda.
+    """
+    xml_hoja = _xml_primera_hoja_xlsx(contenido)
+    if xml_hoja is None or not filas_crudas:
+        return False
+    ancho = max(len(fila) for fila in filas_crudas)
+    abarca = False
+    for coincidencia in re.finditer(
+        rb'<mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
+    ):
+        letras_desde, fila_desde, letras_hasta, fila_hasta = coincidencia.groups()
+
+        def columna(letras: bytes) -> int:
+            indice = 0
+            for letra in letras:
+                indice = indice * 26 + (letra - ord("A") + 1)
+            return indice - 1
+
+        col_desde, col_hasta = columna(letras_desde), columna(letras_hasta)
+        fil_desde, fil_hasta = int(fila_desde) - 1, int(fila_hasta) - 1
+        if col_hasta < col_desde or fil_hasta < fil_desde:
+            continue
+        if col_hasta == col_desde and fil_hasta == fil_desde:
+            continue
+        abarca = True
+        if fil_desde >= len(filas_crudas) or col_desde >= ancho:
+            continue
+        origen = filas_crudas[fil_desde]
+        valor = origen[col_desde] if col_desde < len(origen) else None
+        if valor is None:
+            continue
+        for indice_fila in range(fil_desde, min(fil_hasta, len(filas_crudas) - 1) + 1):
+            fila = filas_crudas[indice_fila]
+            if len(fila) < min(col_hasta, ancho - 1) + 1:
+                fila.extend([None] * (min(col_hasta, ancho - 1) + 1 - len(fila)))
+            for indice_columna in range(col_desde, min(col_hasta, ancho - 1) + 1):
+                if fila[indice_columna] is None:
+                    fila[indice_columna] = valor
+    return abarca
 
 
 def _leer_xlsx(
@@ -1096,6 +1188,11 @@ def _leer_xlsx(
             "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
             "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
         ) from None
+    if _repetir_fusionadas_xlsx(contenido, filas_crudas):
+        avisos.append(
+            "Hay celdas que abarcan varias columnas o filas: su valor se "
+            "ha repetido en las celdas que cubren."
+        )
     # Las filas vacías del final son formato de la hoja, no datos, y se
     # avisa; una fila vacía entre datos se conserva tal cual.
     vacias_finales = 0
@@ -1290,6 +1387,8 @@ _NS_ODS = {
     "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
     "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
     "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+    "number": "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0",
 }
 
 
@@ -1324,11 +1423,30 @@ def _texto_celda_ods(celda: ET.Element) -> str:
     return "\n".join(parrafos)
 
 
-def _valor_celda_ods(celda: ET.Element) -> Valor:
+_TIEMPO_ODS_RE = re.compile(r"^(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$")
+
+
+def _minutos_tiempo_ods(crudo: str) -> float | None:
+    """Minutos de un ``office:time-value`` («PT07H30M00S»), o None."""
+    coincidencia = _TIEMPO_ODS_RE.match(crudo.strip())
+    if not coincidencia or not any(coincidencia.groups()[1:]):
+        return None
+    signo, dias, horas, minutos, segundos = coincidencia.groups()
+    total = (
+        int(dias or 0) * 1440 + int(horas or 0) * 60 + int(minutos or 0) + float(segundos or 0) / 60
+    )
+    return -total if signo else total
+
+
+def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
     """Valor en bruto de una celda ODS según su tipo declarado.
 
-    Número como número, fecha/hora como texto ISO, sí/no como booleano y
+    Número como número, fecha como texto ISO, sí/no como booleano y
     texto tal cual (un «NO ES NUMERO» en celda de texto llega intacto).
+    Una celda de tiempo llega como hora («7:30») o como duración
+    («7h 30min») si su estilo es de duración o si no puede ser hora
+    del día (30 h, negativa): antes llegaba el «PT07H30M00S» crudo y
+    se detectaba como texto.
     """
     oficina = f"{{{_NS_ODS['office']}}}"
     tipo = celda.get(f"{oficina}value-type", "")
@@ -1353,7 +1471,17 @@ def _valor_celda_ods(celda: ET.Element) -> Valor:
     if tipo == "date":
         return celda.get(f"{oficina}date-value", "") or _texto_celda_ods(celda)
     if tipo == "time":
-        return celda.get(f"{oficina}time-value", "") or _texto_celda_ods(celda)
+        crudo = celda.get(f"{oficina}time-value", "")
+        minutos = _minutos_tiempo_ods(crudo) if crudo else None
+        if minutos is None:
+            return _texto_celda_ods(celda) or crudo
+        if es_duracion or minutos < 0 or minutos >= 24 * 60:
+            return _texto_duracion(minutos)
+        segundos_totales = round(minutos * 60)
+        horas, resto = divmod(segundos_totales, 3600)
+        minutos_resto, segundos = divmod(resto, 60)
+        base = f"{horas}:{minutos_resto:02d}"
+        return base + (f":{segundos:02d}" if segundos else "")
     if tipo == "boolean":
         return celda.get(f"{oficina}boolean-value", "") == "true"
     texto = _texto_celda_ods(celda)
@@ -1411,9 +1539,28 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             f"Las demás ({otras}) no se han cargado: sube cada hoja por "
             "separado si las necesitas."
         )
+    # Estilos de celda cuyo formato de tiempo es duración (sin recortar
+    # a 24 h): distinguen «7h 30min» de la hora del día «7:30».
+    estilo_ns = f"{{{_NS_ODS['style']}}}"
+    numero_ns = f"{{{_NS_ODS['number']}}}"
+    formatos_duracion = {
+        elemento.get(f"{estilo_ns}name")
+        for elemento in raiz.iter(f"{numero_ns}time-style")
+        if elemento.get(f"{numero_ns}truncate-on-overflow") == "false"
+    }
+    estilos_duracion = {
+        elemento.get(f"{estilo_ns}name")
+        for elemento in raiz.iter(f"{estilo_ns}style")
+        if elemento.get(f"{estilo_ns}data-style-name") in formatos_duracion
+    }
     formulas = 0
     filas_crudas: list[list] = []
     vacias_pendientes = 0
+    # Celdas cubiertas por una fusión: posición lógica -> valor que se
+    # repite, como en XLSX y en el HTML con colspan/rowspan.
+    pendientes_fusion: dict[tuple[int, int], Valor] = {}
+    abarca_fusion = False
+    fila_logica = 0
     for fila_xml in tablas[0].iter(f"{tabla_ns}table-row"):
         # iter() también entra en tablas anidadas; las filas directas e
         # indirectas de la primera hoja se tratan igual, sin perder datos.
@@ -1426,6 +1573,8 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 "entienden. Ábrelo en tu hoja de cálculo, guárdalo de nuevo "
                 "y vuelve a subirlo. No se ha cargado nada.",
             ) from None
+        fila_actual = fila_logica
+        fila_logica += repeticiones
         celdas: list[Valor] = []
         for celda in fila_xml:
             if _nombre_local(celda.tag) not in ("table-cell", "covered-table-cell"):
@@ -1434,6 +1583,8 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 formulas += 1
             try:
                 repite = max(1, int(celda.get(f"{tabla_ns}number-columns-repeated", "1")))
+                abarca_filas = max(1, int(celda.get(f"{tabla_ns}number-rows-spanned", "1")))
+                abarca_columnas = max(1, int(celda.get(f"{tabla_ns}number-columns-spanned", "1")))
             except ValueError:
                 raise _error_lectura(
                     nombre,
@@ -1441,9 +1592,10 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                     "no se entienden. Ábrelo en tu hoja de cálculo, guárdalo "
                     "de nuevo y vuelve a subirlo. No se ha cargado nada.",
                 ) from None
+            valor = _valor_celda_ods(celda, celda.get(f"{tabla_ns}style-name") in estilos_duracion)
             if len(celdas) + repite > MAX_COLUMNAS + 1:
                 # Una celda perdida muy lejos no debe materializar la hoja.
-                if _valor_celda_ods(celda) is not None:
+                if valor is not None:
                     raise _error_lectura(
                         nombre,
                         "la primera hoja llega más allá de la columna 1000, "
@@ -1451,7 +1603,23 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                         "bórrala, guarda y vuelve a subirlo.",
                     )
                 repite = max(0, MAX_COLUMNAS + 1 - len(celdas))
-            celdas.extend([_valor_celda_ods(celda)] * repite)
+            cubierta = _nombre_local(celda.tag) == "covered-table-cell"
+            for _desplazamiento in range(repite):
+                columna_actual = len(celdas)
+                if cubierta:
+                    # La cubierta llega vacía: vale lo que la fusión
+                    # repite sobre ella, si lo hay.
+                    celdas.append(pendientes_fusion.pop((fila_actual, columna_actual), valor))
+                else:
+                    celdas.append(valor)
+                    if abarca_filas > 1 or abarca_columnas > 1:
+                        abarca_fusion = True
+                        for abajo in range(abarca_filas):
+                            for derecha in range(abarca_columnas):
+                                if abajo or derecha:
+                                    pendientes_fusion[
+                                        (fila_actual + abajo, columna_actual + derecha)
+                                    ] = valor
         while celdas and celdas[-1] is None:
             celdas.pop()
         if not celdas:
@@ -1486,6 +1654,11 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             f"Hay {formulas} {'celda' if formulas == 1 else 'celdas'} con "
             "fórmula: ha llegado su último valor calculado, o vacío si el "
             "archivo no se había calculado. La fórmula en sí no se carga."
+        )
+    if abarca_fusion:
+        avisos.append(
+            "Hay celdas que abarcan varias columnas o filas: su valor se "
+            "ha repetido en las celdas que cubren."
         )
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
         nombre, filas_crudas, "la primera hoja"
@@ -4019,7 +4192,21 @@ def escribir_ods(tabla: "Tabla") -> bytes:
         ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
         ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
         ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
-        ' office:version="1.2"><office:body><office:spreadsheet>'
+        ' xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"'
+        ' xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0"'
+        ' office:version="1.2">'
+        # Estilo de duración: sin recortar a 24 h, para que Calc la
+        # sume como tiempo y al releerla siga siendo duración y no
+        # hora del día ni texto.
+        "<office:automatic-styles>"
+        '<number:time-style style:name="duracion-etlmaster"'
+        ' number:truncate-on-overflow="false">'
+        '<number:hours number:style="long"/><number:text>:</number:text>'
+        '<number:minutes number:style="long"/></number:time-style>'
+        '<style:style style:name="celda-duracion-etlmaster"'
+        ' style:family="table-cell" style:data-style-name="duracion-etlmaster"/>'
+        "</office:automatic-styles>"
+        "<office:body><office:spreadsheet>"
         '<table:table table:name="Datos">',
         "<table:table-row>",
     ]
@@ -4050,9 +4237,17 @@ def escribir_ods(tabla: "Tabla") -> bytes:
                 # de Calc y se lee «28,5 %».
                 limpio = _numero_limpio(valor)
                 if tipos.get(columna) == "duracion":
+                    # Tiempo de Calc de verdad (sumable), no texto:
+                    # «PT7H30M00S» con el estilo de duración de arriba.
                     visible = _valor_visible_tipo(valor, "duracion")
+                    segundos_totales = round(abs(float(valor)) * 60)
+                    horas, resto = divmod(segundos_totales, 3600)
+                    minutos_resto, segundos = divmod(resto, 60)
+                    signo = "-" if valor < 0 else ""
+                    tiempo = f"{signo}PT{horas}H{minutos_resto:02d}M{segundos:02d}S"
                     partes.append(
-                        '<table:table-cell office:value-type="string">'
+                        '<table:table-cell table:style-name="celda-duracion-etlmaster"'
+                        f' office:value-type="time" office:time-value="{tiempo}">'
                         f"<text:p>{visible}</text:p></table:table-cell>"
                     )
                 elif tipos.get(columna) == "porcentaje":

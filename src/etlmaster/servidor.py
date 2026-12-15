@@ -206,6 +206,9 @@ class GestorServidor:
         self.ventana_intentos_segundos = ventana_intentos_segundos
         self._cerrojo = threading.RLock()
         self._servicios: dict[str, Any] = {}
+        # Restauraciones en curso por cuenta: dos a la vez sobre la
+        # misma cuenta compartían carpeta de staging y se pisaban.
+        self._restaurando: dict[str, threading.Lock] = {}
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._proteger(self.raiz)
         self._crear_esquema()
@@ -998,6 +1001,30 @@ class GestorServidor:
         return bufer.getvalue()
 
     def restaurar_cuenta(self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int) -> dict:
+        """Restaura una copia de la cuenta, una cada vez por cuenta.
+
+        Dos restauraciones a la vez sobre la misma cuenta compartían
+        la carpeta de staging (``.restaurando``) y la base anterior:
+        una borraba el staging de la otra y el resultado podía ser
+        una mezcla o un error. La segunda se rechaza en llano sin
+        tocar nada; otra cuenta restaura en paralelo sin esperar.
+        """
+        with self._cerrojo:
+            cerrojo = self._restaurando.setdefault(cuenta.id, threading.Lock())
+        if not cerrojo.acquire(blocking=False):
+            raise ErrorServidor(
+                "Ya se está restaurando una copia de tu cuenta: espera a "
+                "que termine y vuelve a intentarlo. No se ha tocado nada.",
+                409,
+            )
+        try:
+            return self._restaurar_cuenta_validada(cuenta, contenido, max_bytes=max_bytes)
+        finally:
+            cerrojo.release()
+
+    def _restaurar_cuenta_validada(
+        self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int
+    ) -> dict:
         """Restaura una copia validada, solo de la propia cuenta.
 
         Valida manifiesto, cuenta dueña, entradas del ZIP (sin rutas

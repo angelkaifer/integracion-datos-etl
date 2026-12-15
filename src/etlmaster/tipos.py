@@ -125,7 +125,8 @@ _HORA_RE = re.compile(
 _DURACION_RE = re.compile(r"^([+-]?)(\d+):([0-5]\d)(?::([0-5]\d))?$")
 _DURACION_HM_RE = re.compile(
     r"^([+-]?)\s*(?:(\d+(?:[.,]\d+)?)\s*h(?:oras?)?)?\s*"
-    r"(?:(\d+)\s*(?:min(?:utos?)?|m))?$",
+    r"(?:(\d+)\s*(?:min(?:utos?)?|m))?\s*"
+    r"(?:(\d+(?:[.,]\d+)?)\s*s(?:eg(?:undos?)?)?)?$",
     re.IGNORECASE,
 )
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
@@ -479,8 +480,9 @@ def _hora_valida(texto: str) -> time | None:
 def minutos_desde_texto(texto: str) -> int | float | None:
     """Minutos de una duración escrita, o ``None`` si no lo es.
 
-    Acepta «7:30», «30:15», «-1:30», «7:30:30», «7h 30min», «7,5 h»
-    y «90 min». Los minutos y segundos de la forma con dos puntos
+    Acepta «7:30», «30:15», «-1:30», «7:30:30», «7h 30min»,
+    «7h 30min 15s», «7,5 h» y «90 min». Los minutos y segundos de la
+    forma con dos puntos
     deben ser 00–59: «7:75» no es una duración.
     """
     limpio = texto.strip()
@@ -491,9 +493,13 @@ def minutos_desde_texto(texto: str) -> int | float | None:
         total = -total if signo == "-" else total
         return int(total) if float(total).is_integer() else total
     coincidencia = _DURACION_HM_RE.match(limpio)
-    if coincidencia and (coincidencia.group(2) or coincidencia.group(3)):
-        signo, horas, minutos = coincidencia.groups()
-        total = float((horas or "0").replace(",", ".")) * 60 + int(minutos or 0)
+    if coincidencia and (coincidencia.group(2) or coincidencia.group(3) or coincidencia.group(4)):
+        signo, horas, minutos, segundos = coincidencia.groups()
+        total = (
+            float((horas or "0").replace(",", ".")) * 60
+            + int(minutos or 0)
+            + float((segundos or "0").replace(",", ".")) / 60
+        )
         if not math.isfinite(total):
             return None
         total = -total if signo == "-" else total

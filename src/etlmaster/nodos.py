@@ -7402,6 +7402,35 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     )
     lista_avisos: list[str] = []
     for medida in medidas:
+        if (
+            medida["medida"]
+            not in (
+                "contar",
+                "distintos",
+                "porcentaje",
+                "porcentaje_total",
+                "media_ponderada",
+            )
+            and medida["campo"]
+        ):
+            # Grupo sin valores: la medida queda vacía (nunca un cero
+            # inventado) y se avisa, como en los informes; un grupo
+            # que suma cero de verdad trae valores y no avisa. Contar
+            # y distintos dan su cifra real (0) y porcentaje/ponderada
+            # ya avisan abajo por su denominador/peso.
+            sin_valores = sum(
+                1
+                for clave in orden
+                if all(es_vacio(fila.get(medida["campo"])) for fila in grupos[clave])
+            )
+            if sin_valores:
+                lista_avisos.append(
+                    f"En {sin_valores} "
+                    f"{'grupo' if sin_valores == 1 else 'grupos'} "
+                    f"«{medida['campo']}» no tiene valores, así que "
+                    f"«{medida['nombre']}» queda vacío en vez de enseñar "
+                    "un cero que no es un resultado."
+                )
         if medida["medida"] == "media_ponderada":
             vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
             if vacios:

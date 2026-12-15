@@ -1103,10 +1103,20 @@ def _numeros_de(tabla: Tabla, columna: Columna) -> tuple[list[tuple[dict, float]
 
 
 def etiqueta_grupo(valor: Any) -> str:
+    """Etiqueta visible de un grupo; el vacío es «sin valor».
+
+    Una categoría que en los datos dice literalmente «sin valor» no
+    puede llevar la misma etiqueta que el hueco vacío: se fundían en
+    un solo grupo y las cifras mezclaban dos cosas distintas. Sale
+    como «sin valor (escrito así en los datos)», también con otra
+    capitalización, conservando cómo venía escrita.
+    """
     if es_vacio(valor):
         return "sin valor"
     if isinstance(valor, bool):
         return "sí" if valor else "no"
+    if isinstance(valor, str) and valor.strip().casefold() == "sin valor":
+        return f"{valor} (escrito así en los datos)"
     return str(valor)
 
 
@@ -3954,6 +3964,34 @@ def codigo_r_pieza(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     return codigo_r_generado(pieza, nombre_salida)
 
 
+# Etiqueta de grupo en R, la misma que en la pieza: el vacío forma su
+# grupo «sin valor» (aggregate/table/split tiran los NA y el grupo
+# vacío desaparecía) y una categoría que dice «sin valor» en los datos
+# se distingue como «sin valor (escrito así en los datos)».
+_R_ETIQUETAR_GRUPO = (
+    "etiquetar_grupo <- function(x) {\n"
+    "  x <- as.character(x)\n"
+    '  escrito <- !is.na(x) & tolower(trimws(x)) == "sin valor"\n'
+    '  x[escrito] <- paste0(x[escrito], " (escrito así en los datos)")\n'
+    '  x[is.na(x) | trimws(x) == ""] <- "sin valor"\n'
+    "  x\n"
+    "}\n"
+)
+
+
+def _valor_grupo_r(etiqueta: str) -> str:
+    """Valor en los datos de una etiqueta de grupo elegida en la pieza.
+
+    «sin valor (escrito así en los datos)» es la etiqueta visible; en
+    la columna el valor es «sin valor» (con su capitalización), y eso
+    es lo que el código R debe comparar.
+    """
+    sufijo = " (escrito así en los datos)"
+    if etiqueta.endswith(sufijo) and etiqueta[: -len(sufijo)].strip().casefold() == "sin valor":
+        return etiqueta[: -len(sufijo)]
+    return etiqueta
+
+
 def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     """Código R generado desde la configuración de la pieza.
 
@@ -4063,11 +4101,20 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         medida = medida_agrupar(pieza)
         campo = str(parametros.get("campo_medida") or "valor")
         base = str(parametros.get("campo_base") or "base")
-        grupo_r = (
-            "list(" + ", ".join(f"datos[[{_r_texto(campo_grupo)}]]" for campo_grupo in campos) + ")"
+        # El grupo vacío forma su grupo «sin valor», como en la pieza:
+        # sin etiquetar, aggregate/table/split tiran los NA y ese
+        # grupo desaparecía del código R.
+        previo_grupos = _R_ETIQUETAR_GRUPO + "".join(
+            f"grupo_{indice} <- etiquetar_grupo(datos[[{_r_texto(campo_grupo)}]])\n"
+            for indice, campo_grupo in enumerate(campos, start=1)
         )
+        grupo_r = "list(" + ", ".join(f"grupo_{i}" for i in range(1, len(campos) + 1)) + ")"
         if medida == "contar":
-            cuerpo = f"# Contar filas por grupo.\nresultado <- as.data.frame(table({grupo_r}))\n"
+            cuerpo = (
+                "# Contar filas por grupo.\n"
+                + previo_grupos
+                + f"resultado <- as.data.frame(table({grupo_r}))\n"
+            )
         elif medida in ("porcentaje", "porcentaje_total", "media_ponderada"):
             # El denominador del porcentaje del total es el de TODA la
             # tabla: se calcula antes de partir por grupos (dentro del
@@ -4101,6 +4148,7 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             cuerpo = (
                 f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
                 "vacíos quedan fuera y se cuentan en la pieza.\n"
+                + previo_grupos
                 + previo
                 + "por_grupo <- split(datos, "
                 + grupo_r
@@ -4135,7 +4183,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             cuerpo = (
                 f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
                 "vacíos quedan fuera y se cuentan en la pieza.\n"
-                f"resultado <- aggregate(datos[[{_r_texto(campo)}]],\n"
+                + previo_grupos
+                + f"resultado <- aggregate(datos[[{_r_texto(campo)}]],\n"
                 f"  by = {grupo_r},\n"
                 f"  FUN = {funcion})\n"
             )
@@ -4145,8 +4194,10 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         grupo_a = str(parametros.get("grupo_a") or "grupo A")
         grupo_b = str(parametros.get("grupo_b") or "grupo B")
         cuerpo = (
-            f"a <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == {_r_texto(grupo_a)}]\n"
-            f"b <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == {_r_texto(grupo_b)}]\n"
+            f"a <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == "
+            f"{_r_texto(_valor_grupo_r(grupo_a))}]\n"
+            f"b <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == "
+            f"{_r_texto(_valor_grupo_r(grupo_b))}]\n"
             "a <- a[!is.na(a)]; b <- b[!is.na(b)]  # ausentes fuera, contados\n"
             "# Supuestos: tamaños, medias, medianas y forma de cada grupo.\n"
             "c(filas_a = length(a), filas_b = length(b),\n"
@@ -4175,9 +4226,9 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         grupo = str(parametros.get("columna_grupo") or "").strip()
         if grupo:
             cuerpo = (
-                f"valores <- datos[[{_r_texto(valor)}]]\n"
-                f"grupos <- datos[[{_r_texto(grupo)}]]\n"
-                'grupos[is.na(grupos) | grupos == ""] <- "sin valor"\n'
+                _R_ETIQUETAR_GRUPO
+                + f"valores <- datos[[{_r_texto(valor)}]]\n"
+                + f"grupos <- etiquetar_grupo(datos[[{_r_texto(grupo)}]])\n"
             )
         else:
             cuerpo = (
@@ -4209,29 +4260,48 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     elif pieza.tipo == "frecuencias":
         columna = str(parametros.get("columna") or "columna")
         cuerpo = (
-            f"valores <- datos[[{_r_texto(columna)}]]\n"
-            'ausentes <- sum(is.na(valores) | valores == "")\n'
-            'con_valor <- valores[!is.na(valores) & valores != ""]\n'
-            "# «porcentaje» reparte solo las filas con valor; el del total\n"
-            "# incluye los ausentes, que salen contados como «sin valor».\n"
-            "conteos <- sort(table(con_valor), decreasing = TRUE)\n"
-            "resultado <- data.frame(valor = names(conteos),\n"
-            "  filas = as.integer(conteos),\n"
-            "  porcentaje = 100 * as.numeric(conteos) / length(con_valor),\n"
-            "  porcentaje_del_total = 100 * as.numeric(conteos) / length(valores),\n"
-            "  porcentaje_acumulado = cumsum(100 * as.numeric(conteos) / length(con_valor)),\n"
-            "  stringsAsFactors = FALSE)\n"
+            _R_ETIQUETAR_GRUPO
+            + f"valores <- as.character(datos[[{_r_texto(columna)}]])\n"
+            + 'ausentes <- sum(is.na(valores) | trimws(valores) == "")\n'
+            + 'con_valor <- valores[!is.na(valores) & trimws(valores) != ""]\n'
+            + "if (!length(con_valor)) stop("
+            + _r_texto(
+                f"«{columna}» está vacía en todas las filas que llegan, "
+                "así que no hay frecuencias que contar."
+            )
+            + ")\n"
+            # La categoría escrita «sin valor» se distingue del hueco;
+            # los ausentes salen en su fila, como en la pieza.
+            + "con_valor <- etiquetar_grupo(con_valor)\n"
+            + "# «porcentaje» reparte solo las filas con valor; el del total\n"
+            + "# incluye los ausentes, que salen contados como «sin valor».\n"
+            + "conteos <- sort(table(con_valor), decreasing = TRUE)\n"
+            + "resultado <- data.frame(valor = names(conteos),\n"
+            + "  filas = as.integer(conteos),\n"
+            + "  porcentaje = 100 * as.numeric(conteos) / length(con_valor),\n"
+            + "  porcentaje_del_total = 100 * as.numeric(conteos) / length(valores),\n"
+            + "  porcentaje_acumulado = cumsum(100 * as.numeric(conteos) / length(con_valor)),\n"
+            + "  stringsAsFactors = FALSE)\n"
+            + "if (ausentes > 0) resultado <- rbind(resultado, data.frame(\n"
+            + '  valor = "sin valor", filas = ausentes, porcentaje = NA_real_,\n'
+            + "  porcentaje_del_total = 100 * ausentes / length(valores),\n"
+            + "  porcentaje_acumulado = NA_real_, stringsAsFactors = FALSE))\n"
         )
     elif pieza.tipo == "contingencia":
         filas_c = str(parametros.get("columna_filas") or "filas")
         columnas_c = str(parametros.get("columna_columnas") or "columnas")
         metodo = str(parametros.get("metodo") or "auto")
         cuerpo = (
-            f"en_filas <- datos[[{_r_texto(filas_c)}]]\n"
-            f"en_columnas <- datos[[{_r_texto(columnas_c)}]]\n"
-            'completas <- !is.na(en_filas) & en_filas != "" &\n'
-            '  !is.na(en_columnas) & en_columnas != ""  # ausentes fuera, contados\n'
-            "cruce <- table(en_filas[completas], en_columnas[completas])\n"
+            _R_ETIQUETAR_GRUPO
+            + f"en_filas <- datos[[{_r_texto(filas_c)}]]\n"
+            + f"en_columnas <- datos[[{_r_texto(columnas_c)}]]\n"
+            + 'completas <- !is.na(en_filas) & en_filas != "" &\n'
+            + '  !is.na(en_columnas) & en_columnas != ""  # ausentes fuera, contados\n'
+            # La categoría escrita «sin valor» se distingue, como en
+            # la pieza; los ausentes ya quedaron fuera con completas.
+            + "en_filas <- etiquetar_grupo(en_filas)\n"
+            + "en_columnas <- etiquetar_grupo(en_columnas)\n"
+            + "cruce <- table(en_filas[completas], en_columnas[completas])\n"
             "# Supuestos: cada fila una observación independiente; esperados\n"
             "# si no hubiera asociación (la regla de 5 avisa, no decide sola).\n"
             "esperados <- outer(rowSums(cruce), colSums(cruce)) / sum(cruce)\n"

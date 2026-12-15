@@ -2471,10 +2471,21 @@ class RepositorioSql:
     def guardar_ejecucion_programada(self, ejecucion: EjecucionProgramada) -> None:
         """Guarda una vez del historial, creándola o cerrándola en sitio.
 
+        Si la programación se borró durante la ejecución, su historial
+        se borró con ella a propósito: no se resucita una vez huérfana
+        ni revienta la clave foránea en el hilo programador.
+
         Args:
             ejecucion: la vez que tocaba o se probó, con su resultado.
         """
         with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            sigue = conexion.execute(
+                select(tabla_programaciones.c.id).where(
+                    tabla_programaciones.c.id == ejecucion.programacion_id
+                )
+            ).first()
+            if sigue is None:
+                return
             existe = conexion.execute(
                 select(tabla_ejecuciones_programadas.c.orden).where(
                     tabla_ejecuciones_programadas.c.id == ejecucion.id

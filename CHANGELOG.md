@@ -5,6 +5,52 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.18] - 2026-12-15
+
+### Corregido
+
+- **Pausar, editar o borrar una programación durante su ejecución
+  manda**: al terminar, la programación pausada resucitaba activa, la
+  edición se pisaba con el horario anterior y la borrada reaparecía
+  (y su historial podía reventar en el hilo programador). Ahora se
+  respeta lo que hiciste mientras corría.
+- **Restaurar la misma cuenta dos veces a la vez ya no se pisa**:
+  las dos restauraciones compartían carpeta temporal y podían
+  mezclarse; la segunda se rechaza en llano hasta que termine la
+  primera. Otra cuenta restaura en paralelo sin esperar.
+- **La duración sobrevive a XLSX y ODS**: en Excel volvía como
+  «1 day, 1:00:00» y se detectaba como texto; en ODS salía como
+  texto (Calc no podía sumarla) y un ODS externo llegaba como
+  «PT07H30M00S» crudo. Ahora ida y vuelta como duración («7h
+  30min», también 25 h y negativas), en ODS como tiempo de Calc de
+  verdad, y la hora del día sigue siendo hora.
+- **Celdas fusionadas en XLSX y ODS**: el valor solo venía en la
+  esquina y las celdas cubiertas llegaban vacías en silencio
+  («Sevilla» fusionada sobre dos filas dejaba la segunda sin
+  ciudad). Ahora se repite en las que cubre, con aviso, como ya
+  hacía el HTML.
+- **«Sin valor» escrito en los datos no se funde con el vacío**:
+  una categoría que dice literalmente «sin valor» se mezclaba con
+  el grupo de huecos en frecuencias, descriptivos y demás piezas
+  del banco. Ahora sale como «sin valor (escrito así en los
+  datos)» y el vacío sigue siendo «sin valor».
+- **El nodo de agrupar avisa del grupo sin valores**: sumar o
+  promediar un grupo donde la columna medida está vacía quedaba
+  vacío sin decir nada; ahora avisa de cuántos grupos y qué medida
+  queda vacía, sin avisar de un cero que sí es resultado.
+- **El código R del banco no pierde el grupo vacío**: agrupar,
+  contar y descriptivos tiraban las filas sin grupo (los NA de R)
+  y frecuencias no enseñaba la fila «sin valor» ni fallaba si la
+  columna estaba toda vacía. Ahora el R reproduce la pieza,
+  incluida la categoría escrita «sin valor» distinguida del hueco.
+  Verificado ejecutando el código en R.
+
+### Pendiente para vueltas siguientes
+
+- Duración y celdas fusionadas en el Excel antiguo (.xls); copia de
+  cuenta a la vez que una restauración de la misma cuenta; grupo
+  vacío en el código R de las piezas de la fase 2 del banco.
+
 ## [0.11.17] - 2026-12-15
 
 ### Corregido
