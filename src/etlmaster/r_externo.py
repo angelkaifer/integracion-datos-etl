@@ -127,16 +127,14 @@ def verificacion_descarga_r() -> dict:
             "Si algo no coincide, no se ejecuta nada y la descarga se borra.",
         ],
         "opciones_guiadas": [
-            "Instalación automática de R (Windows, con tu permiso): "
-            "descarga de CRAN y se instala en la carpeta de datos de "
-            "ETLMaster, sin permisos de administrador.",
-            "Descargarlo tú desde CRAN (sitio oficial) e instalarlo a "
-            "mano: ETLMaster lo detecta sola al comprobar de nuevo.",
+            "Descargar la última versión de R desde el enlace oficial "
+            "de CRAN e instalarla tú con doble clic y «Siguiente»; "
+            "después pulsa «Comprobar R».",
             "En Linux o macOS, los pasos para instalarlo con tu "
             "sistema, sin pedirte la contraseña.",
-            "En Docker no se puede instalar en tu Windows desde el "
-            "contenedor: arranca la copia de iniciar.bat y pulsa ahí "
-            "«Instalación automática de R».",
+            "En Docker, R debe estar en el contenedor o usar la copia "
+            "local de iniciar.bat; en ambos casos se descarga desde el "
+            "enlace oficial de CRAN y se pulsa «Comprobar R».",
             "Paquetes de R: solo versiones fijadas descargadas por "
             "HTTPS desde CRAN y con su huella SHA-256 fijada "
             "comprobada antes de instalar; sin huella fijada no se "
@@ -1030,7 +1028,7 @@ def en_contenedor() -> bool:
 
     Dentro de un contenedor la app no puede instalar nada en el sistema
     del usuario que abre el navegador: el aviso permanente de que
-    falta R lleva «Instalación automática de R», pero al pulsarlo en
+    falta R lleva el enlace oficial de CRAN y «Comprobar R», y en
     Docker se explica el camino bueno (iniciar.bat) en vez de
     prometer lo imposible o devolver pasos de apt que el usuario sin
     privilegios del contenedor ni siquiera puede seguir.
@@ -1060,9 +1058,8 @@ MENSAJE_R_EN_DOCKER = (
     "funciona perfecto sin R y el resto también; solo esperan en ámbar "
     "las piezas que contrastan o ejecutan código R. Si quieres que "
     "calculen con R, arranca ETLMaster con iniciar.bat en tu Windows "
-    "y pulsa ahí «Instalación automática de R» en el aviso: ahí sí se "
-    "descarga de CRAN y se instala en la carpeta de datos de la app, "
-    "sin permisos de administrador."
+    "descarga ahí la última versión de R desde el enlace oficial "
+    "de CRAN, instálala y pulsa «Comprobar R»."
 )
 
 # Significado llano de los códigos de salida del instalador de R
@@ -1696,8 +1693,8 @@ class MotorRscript:
             **estado,
             "entorno": self.entorno,
             "modo_servidor": self.modo_servidor,
-            "instalacion_automatica": not self.modo_servidor,
-            "instalacion_guiada_posible": self.instalacion_guiada_posible,
+            "instalacion_automatica": False,
+            "instalacion_guiada_posible": False,
             "instalacion": self.progreso_instalacion_r(),
             "verificacion_descarga": verificacion_descarga_r(),
         }
@@ -1757,8 +1754,9 @@ class MotorRscript:
                 "dashboard funciona perfecto sin R; solo las piezas del "
                 "banco que contrastan o llevan código R tocado lo "
                 "necesitan, y quedan en espera en ámbar con sus "
-                "descriptivos. Pulsa «Instalación automática de R» en "
-                "este aviso para instalarlo con tu permiso."
+                "descriptivos. Descarga la última versión de R desde el "
+                "enlace oficial de CRAN de este aviso, instálala y "
+                "pulsa «Comprobar R»."
             )
             pasos: list[str] = []
             if self.rscript_path:
@@ -1767,8 +1765,9 @@ class MotorRscript:
                     f"existe o no se puede ejecutar: «{self.rscript_path}». "
                     "Corrígela en el .env o quita la variable para que la "
                     "app busque R sola. El dashboard funciona perfecto sin R. "
-                    "Si prefieres la instalación guiada, pulsa "
-                    "«Instalación automática de R» en este aviso."
+                    "Si prefieres instalarlo, descarga la última versión de R "
+                    "desde el enlace oficial de CRAN, instálala y pulsa "
+                    "«Comprobar R»."
                 )
             if self.en_contenedor:
                 # En Docker el botón del aviso no promete lo
@@ -1788,7 +1787,7 @@ class MotorRscript:
                     "origen": None,
                     "paquetes_faltantes": [],
                     "paquetes_detalle": [],
-                    "arreglo": None if (self.en_contenedor or self.modo_servidor) else "instalar_r",
+                    "arreglo": "descargar_r",
                     "enlace_oficial": ENLACE_OFICIAL_R,
                     "pasos": pasos,
                 }
@@ -1891,7 +1890,7 @@ class MotorRscript:
                 "origen": None,
                 "paquetes_faltantes": [],
                 "paquetes_detalle": [],
-                "arreglo": None if (self.en_contenedor or self.modo_servidor) else "instalar_r",
+                "arreglo": "descargar_r",
                 "enlace_oficial": ENLACE_OFICIAL_R,
                 "pasos": [],
             }
@@ -1959,8 +1958,8 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que este elemento no "
                 "se puede calcular. El resto del dashboard sigue igual. "
-                "Pulsa «Instalación automática de R» en este aviso para "
-                "instalarlo con tu permiso."
+                "Descarga la última versión de R desde el enlace oficial de "
+                "CRAN de este aviso, instálala y pulsa «Comprobar R»."
             )
         avisos: list[str] = []
         if vacios:
@@ -2543,9 +2542,9 @@ class MotorRscript:
             raise ValueError(
                 "R no encontrado en este equipo, así que el código tocado "
                 "de esta pieza no se puede ejecutar. El resto del banco y "
-                "el dashboard funcionan perfectos sin R. Pulsa "
-                "«Instalación automática de R» en este aviso para "
-                "instalarlo con tu permiso, o vuelve al código "
+                "el dashboard funcionan perfectos sin R. Descarga la última "
+                "versión de R desde el enlace oficial de CRAN de este "
+                "aviso, instálala y pulsa «Comprobar R», o vuelve al código "
                 "generado."
             )
         nombres = [columna.nombre for columna in tabla.columnas]
@@ -2729,9 +2728,9 @@ class MotorRscript:
         self._sin_instalacion_en_servidor()
         if not consentimiento:
             raise ValueError(
-                "Instalar R necesita tu permiso expreso: pulsa "
-                "«Instalación automática de R» en el aviso cuando "
-                "quieras hacerlo."
+                "ETLMaster no instala R automáticamente: descarga la última "
+                "versión de R desde el enlace oficial de CRAN, instálala "
+                "y pulsa «Comprobar R»."
             )
         if self.progreso_instalacion_r()["en_curso"]:
             return self.progreso_instalacion_r()
@@ -2803,9 +2802,9 @@ class MotorRscript:
         self._sin_instalacion_en_servidor()
         if not consentimiento:
             raise ValueError(
-                "Instalar R necesita tu permiso expreso: pulsa "
-                "«Instalación automática de R» en el aviso cuando "
-                "quieras hacerlo."
+                "ETLMaster no instala R automáticamente: descarga la última "
+                "versión de R desde el enlace oficial de CRAN, instálala "
+                "y pulsa «Comprobar R»."
             )
         if not self._bloqueo_instalacion.acquire(blocking=False):
             raise ValueError(
@@ -3348,9 +3347,9 @@ class MotorRscript:
         estado = self.estado()
         if not estado["disponible"]:
             raise ValueError(
-                "R no encontrado en este equipo: primero pulsa "
-                "«Instalación automática de R» en este aviso para "
-                "instalarlo con tu permiso."
+                "R no encontrado en este equipo: primero descarga la última "
+                "versión de R desde el enlace oficial de CRAN, instálala "
+                "y pulsa «Comprobar R»."
             )
         faltantes = estado["paquetes_faltantes"]
         if not faltantes:
@@ -3388,7 +3387,7 @@ class MotorRscript:
                         f"La huella SHA-256 del paquete «{paquete}» de R no "
                         "coincide con la fijada en esta versión y no se ha "
                         "instalado nada. Comprueba tu conexión y pulsa "
-                        "«Instalación automática de R» en este aviso para "
+                        "«Instalar los paquetes que faltan» en este aviso para "
                         "intentarlo de nuevo."
                     )
                 script = (
@@ -3405,8 +3404,8 @@ class MotorRscript:
             if proceso.returncode != 0:
                 raise ValueError(
                     f"No se ha podido instalar el paquete «{paquete}» de R. "
-                    "Comprueba tu conexión y pulsa «Instalación "
-                    "automática de R» en este aviso para intentarlo "
+                    "Comprueba tu conexión y pulsa «Instalar los paquetes "
+                    "que faltan» en este aviso para intentarlo "
                     "de nuevo."
                 )
         estado_final = self.estado()
@@ -3415,8 +3414,7 @@ class MotorRscript:
             raise ValueError(
                 f"El paquete {lista} de R no ha quedado en su versión "
                 "fijada tras instalarlo. Comprueba tu conexión y pulsa "
-                "«Instalación automática de R» en este aviso para "
-                "intentarlo de nuevo."
+                "«Comprobar R» en este aviso para intentarlo de nuevo."
             )
         return estado_final
 

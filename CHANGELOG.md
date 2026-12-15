@@ -5,6 +5,15 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.40] - 2026-12-15
+
+### Cambiado
+
+- R ya no se instala automáticamente desde ETLMaster: cada aviso de
+  que falta R lleva el enlace oficial de CRAN para descargar la
+  última versión de R y el botón «Comprobar R». La guía manual de
+  Ajustes se queda como camino único para R.
+
 ## [0.11.39] - 2026-12-15
 
 ### Cambiado

@@ -226,7 +226,10 @@ def test_r_en_servidor_sin_instalacion_y_aislado(app, gestor):
     for ruta in ("/api/r/instalar", "/api/r/paquetes", "/api/parquet/instalar"):
         respuesta = cliente.post(ruta, json={"consentimiento": True}, headers=cabeceras)
         assert respuesta.status_code == 400, ruta
-        assert "administra el servidor" in respuesta.json()["detail"]
+        if ruta == "/api/r/instalar":
+            assert "no instala R automáticamente" in respuesta.json()["detail"]
+        else:
+            assert "administra el servidor" in respuesta.json()["detail"]
     cuenta = gestor.cuenta_por_correo("ana@empresa.es")
     motor = gestor.servicio_de(cuenta).motor_r
     assert motor.modo_servidor is True

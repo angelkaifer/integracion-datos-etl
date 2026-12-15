@@ -3265,7 +3265,8 @@ def ejecutar_fase2(
     aviso_sin_r = (
         "Sin contraste: falta R en este equipo. Las cuentas de filas ya están "
         "comprobadas y el código R de la pieza está generado; pulsa "
-        "«Instalación automática de R» en este aviso para calcularlo."
+        "el enlace oficial de CRAN de este aviso para descargar la "
+        "última versión de R, instálala y pulsa «Comprobar R» para calcularlo."
     )
     if motor_r is None:
         return _resultado(

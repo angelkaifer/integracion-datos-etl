@@ -1693,8 +1693,8 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
         raise ErrorPiezaBanco(
             "Sin contraste: falta R (R no encontrado en este equipo); "
             "las medias ya están y el resto funciona perfecto sin R. "
-            "Pulsa «Instalación automática de R» en este aviso para "
-            "instalarlo con tu permiso.",
+            "Descarga la última versión de R desde el enlace oficial de "
+            "CRAN de este aviso, instálala y pulsa «Comprobar R».",
             datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
@@ -2242,8 +2242,8 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
         raise ErrorPiezaBanco(
             "Sin contraste: falta R (R no encontrado en este equipo); "
             "los conteos ya están y el resto funciona perfecto sin R. "
-            "Pulsa «Instalación automática de R» en este aviso para "
-            "instalarlo con tu permiso.",
+            "Descarga la última versión de R desde el enlace oficial de "
+            "CRAN de este aviso, instálala y pulsa «Comprobar R».",
             datos=parcial(avisos, cifra_base, sin_contraste_r=True),
         )
     try:
@@ -2567,8 +2567,8 @@ def _ejecutar_correlacion(pieza: PiezaBanco, entradas: list[dict], contexto: dic
             parcial(avisos, cifra, sin_contraste_r=True),
             "Sin contraste: falta R (R no encontrado en este equipo); "
             "el coeficiente ya está y el resto funciona perfecto sin R. "
-            "Pulsa «Instalación automática de R» en este aviso para "
-            "instalarlo con tu permiso.",
+            "Descarga la última versión de R desde el enlace oficial de "
+            "CRAN de este aviso, instálala y pulsa «Comprobar R».",
         )
     try:
         contraste_r.update(correlacion_r(tabla, columna_x.nombre, columna_y.nombre, metodo))
@@ -2874,8 +2874,9 @@ def _ejecutar_regresion(pieza: PiezaBanco, entradas: list[dict], contexto: dict)
             resultado,
             "Sin contraste: falta R (R no encontrado en este equipo); "
             "el ajuste y los residuos ya están y el resto funciona "
-            "perfecto sin R. Pulsa «Instalación automática de R» en "
-            "este aviso para instalarlo con tu permiso.",
+            "perfecto sin R. Descarga la última versión de R desde el "
+            "enlace oficial de CRAN de este aviso, instálala y pulsa "
+            "«Comprobar R».",
         )
     try:
         contraste_r.update(regresion_r(tabla, respuesta.nombre, [c.nombre for c in predictoras]))
@@ -3857,17 +3858,17 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
                 "el resto funciona perfecto sin R."
                 if propio
                 else "Esta pieza lleva código R tocado por ti y sin R no se puede "
-                "ejecutar. Puedes volver al código generado o pulsar "
-                "«Instalación automática de R» en este aviso para "
-                "instalarlo con tu permiso; el resto funciona perfecto "
+                "ejecutar. Puedes volver al código generado o descargar la "
+                "última versión de R desde el enlace oficial de CRAN de "
+                "este aviso, instalarla y pulsar «Comprobar R»; el resto funciona perfecto "
                 "sin R."
             )
         ]
         raise ErrorPiezaBanco(
             f"En espera: falta R para ejecutar {etiqueta} de esta "
-            "pieza; el resto funciona perfecto sin R. Pulsa "
-            "«Instalación automática de R» en este aviso para "
-            "instalarlo con tu permiso.",
+            "pieza; el resto funciona perfecto sin R. Descarga la "
+            "última versión de R desde el enlace oficial de CRAN de "
+            "este aviso, instálala y pulsa «Comprobar R».",
             datos=parcial,
         )
     try:

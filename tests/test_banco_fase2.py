@@ -241,7 +241,7 @@ def test_sin_r_espera_sin_contraste_y_cuentas():
     assert resultado["ausentes"] == 1
     assert resultado["filas_entrada"] == resultado["filas_usadas"] + resultado["ausentes"]
     assert "aov(" in resultado["codigo_r"]
-    assert any("Instalación automática de R" in aviso for aviso in resultado["avisos"])
+    assert any("Comprobar R" in aviso for aviso in resultado["avisos"])
 
 
 def test_con_motor_falso_al_dia():

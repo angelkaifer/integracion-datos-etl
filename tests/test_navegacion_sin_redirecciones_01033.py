@@ -137,12 +137,7 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
-        # «Instalación automática de R» (0.10.90): solo tras pulsar
-        # instalar en un aviso se va a Ajustes a ver el progreso, a
-        # seguir una instalación en curso o a leer el camino Docker.
-        'mostrarEtapa("herramientas");',
-        'mostrarEtapa("herramientas");',
-        'if (estado.etapa !== "herramientas") mostrarEtapa("herramientas");',
+        # R manual (0.11.40): enlace oficial + Comprobar R, sin llevar a Ajustes.
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',

@@ -1,4 +1,4 @@
-"""Testeo 0.11.39: plantillas a petición, criterios visibles y huella R.
+"""Testeo 0.11.40: plantillas a petición, criterios visibles y huella R.
 
 1. El catálogo no se abre solo al entrar en Proyectos.
 2. Validación/calidad y piezas estadísticas enseñan tipo, formato
@@ -107,7 +107,7 @@ def test_estado_r_declara_que_se_comprueba_y_opciones_guiadas(tmp_path):
     assert verificacion["sha256"] == r_externo.SHA256_INSTALADOR_R_GUIADA
     assert verificacion["firmantes_aceptados"] == list(r_externo.FIRMANTES_R_ACEPTADOS)
     opciones = " ".join(verificacion["opciones_guiadas"]).lower()
-    for texto in ("automática", "cran", "sin r", "sha-256"):
+    for texto in ("última versión", "cran", "comprobar r", "sha-256"):
         assert texto in opciones, texto
 
 
@@ -118,10 +118,10 @@ def test_ajustes_ensena_la_verificacion_r_sin_ayuda_oculta():
     antes = tarjeta.split('id="verificacion-r"', 1)[0]
     assert antes.count("<details") == antes.count("</details>")
     pintar = HTML.split("function pintarEstadoR(estadoR) {", 1)[1].split(
-        "function pintarProgresoR", 1
+        "async function cargarEstadoR()", 1
     )[0]
     assert "verificacion_descarga" in pintar
-    for texto in ("MD5", "SHA-256", "Firmante", "Opciones guiadas"):
+    for texto in ("Descarga oficial de R", "última versión", "Comprobar R", "Opciones guiadas"):
         assert texto in pintar, texto
 
 
@@ -258,8 +258,8 @@ def test_hacer_un_grafico_crea_proyecto_que_funciona(cliente, servicio):
 
 
 def test_version_01137_en_testeo():
-    assert 'version = "0.11.39"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.39"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.40"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.40"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## [0.11.39]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [0.11.40]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

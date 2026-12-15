@@ -11221,8 +11221,8 @@ class Servicio:
                         "sin intervalo ni valores p. R es una "
                         "dependencia externa guiada, no incluida: en "
                         "la aplicación, cada aviso de que falta R "
-                        "lleva «Instalación automática de R» en un "
-                        "clic."
+                        "lleva el enlace oficial de CRAN para descargar "
+                        "la última versión de R y el botón «Comprobar R»."
                     )
                 origen.extend(calculo["supuestos"])
                 origen.extend(f"Aviso: {aviso}" for aviso in calculo.get("avisos", []))
@@ -11547,8 +11547,8 @@ class Servicio:
     _FRASE_ESPERA_R = (
         "En espera: falta R (R no encontrado en este equipo); los "
         "descriptivos ya están y el resto funciona perfecto sin R; "
-        "pulsa «Instalación automática de R» en este aviso para "
-        "instalarlo con tu permiso."
+        "descarga la última versión de R desde el enlace oficial de "
+        "CRAN de este aviso, instálala y pulsa «Comprobar R»."
     )
 
     @classmethod
@@ -13141,7 +13141,11 @@ class Servicio:
             Dict del puerto ``MotorR`` (listo / no encontrado / faltan
             paquetes), para la tarjeta de Ajustes y ayuda.
         """
-        estado = self.motor_r.estado()
+        estado = {
+            **self.motor_r.estado(),
+            "instalacion_automatica": False,
+            "instalacion_guiada_posible": False,
+        }
         if self.modo_servidor:
             estado = {
                 **estado,
@@ -13175,8 +13179,11 @@ class Servicio:
             ValueError: si no hay consentimiento o la instalación falla,
                 en lenguaje llano.
         """
-        self._sin_instalacion_automatica("R")
-        return self.motor_r.instalar_r(consentimiento)
+        raise ValueError(
+            "ETLMaster no instala R automáticamente: descarga la "
+            "última versión de R desde el enlace oficial de CRAN, "
+            "instálala y pulsa «Comprobar R»."
+        )
 
     def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
         """Arranca la instalación guiada de R y devuelve su progreso.
@@ -13192,7 +13199,11 @@ class Servicio:
             ValueError: sin consentimiento o en Docker, donde desde el
                 contenedor no se puede instalar en el Windows del usuario.
         """
-        return self.motor_r.iniciar_instalacion_r(consentimiento)
+        raise ValueError(
+            "ETLMaster no instala R automáticamente: descarga la "
+            "última versión de R desde el enlace oficial de CRAN, "
+            "instálala y pulsa «Comprobar R»."
+        )
 
     def progreso_instalacion_r(self) -> dict:
         """Progreso vivo de la instalación guiada de R, al instante."""
@@ -13215,8 +13226,7 @@ class Servicio:
         if not consentimiento:
             raise ValueError(
                 "Instalar paquetes de R descarga y ejecuta código de CRAN "
-                "en este equipo: confírmalo con «Instalación automática "
-                "de R» en el aviso para seguir."
+                "en este equipo: confírmalo en el aviso para seguir."
             )
         return self.motor_r.instalar_paquetes()
 

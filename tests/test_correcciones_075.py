@@ -145,7 +145,7 @@ def test_r_estado_nunca_lanza_y_responde_llano(monkeypatch, tmp_path):
     estado = motor.estado()
     assert estado["disponible"] is False
     assert "no existe" in estado["mensaje"]
-    assert estado["arreglo"] == "instalar_r"
+    assert estado["arreglo"] == "descargar_r"
 
 
 def test_interfaz_aviso_resumido_y_boton_r_con_respuesta(cliente):

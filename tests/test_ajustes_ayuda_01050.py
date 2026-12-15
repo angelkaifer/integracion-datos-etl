@@ -3,7 +3,7 @@
 La antigua pantalla Herramientas pasa a «Ajustes y ayuda» sin duplicar
 pantallas: apariencia claro/oscuro y letra A−/A+ (los mismos ajustes
 de cabecera y Trabajo/Salida) y densidad cómoda o compacta,
-persistentes; R en espera en ámbar con «Instalación automática de R» o listo
+persistentes; R en espera en ámbar con enlace oficial y «Comprobar R» o listo
 con versión y origen reales; ayuda ⓘ bajo demanda (ejemplo etiquetado,
 qué significa cada aviso, atajos reales), sin párrafos permanentes.
 Cierre transversal: oscuro legible, móvil una columna, objetivos de al
@@ -40,7 +40,7 @@ def test_pantalla_unica_ajustes_y_ayuda_sin_duplicar():
     assert "Todavía no se puede usar" not in INTERFAZ
     # Los mensajes del servidor ya no apuntan a la pantalla antigua
     # ni mandan a buscar el botón a Ajustes: cada aviso de falta de
-    # R lleva «Instalación automática de R» en el propio aviso.
+    # R lleva enlace oficial y «Comprobar R» en el propio aviso.
     assert "Herramientas" not in R_EXTERNO
     assert "desde Ajustes y ayuda" not in R_EXTERNO
     assert "en este aviso" in R_EXTERNO
@@ -86,21 +86,16 @@ def test_r_en_espera_ambar_o_listo_con_version_y_origen_reales():
     assert "⏳ En espera: falta R. El resto funciona perfecto sin él. " in INTERFAZ
     assert 'caja.className = "estado-espera"' in INTERFAZ
     assert ".estado-espera{background:var(--aviso-fondo)" in INTERFAZ
-    assert '"Instalación automática de R"' in INTERFAZ
-    assert "Instalación automática de R</button>" in INTERFAZ
-    # Consentimiento explícito en Windows y en Linux/macOS, huella y
-    # firma intactas (0.10.41) y progreso/errores en llano.
-    assert "huella fijada y su firma" in INTERFAZ
-    assert "sin pedirte la contraseña" in INTERFAZ
-    assert "if (!confirm(consentimiento)) {" in INTERFAZ
-    assert "{ consentimiento: true }" in INTERFAZ
-    assert "pintarProgresoR" in INTERFAZ and "seguirInstalacionR" in INTERFAZ
+    assert "Descargar la última versión de R desde CRAN (sitio oficial)" in INTERFAZ
+    assert "Comprobar R</button>" in INTERFAZ
+    assert "Instalación automática de R" not in INTERFAZ
+    assert "ETLMaster no lo instala automáticamente" in INTERFAZ
     # Listo: versión y origen que devuelve el servidor, sin inventar.
     assert '"✓ R listo" + version' in INTERFAZ
     assert '" · origen: " + estadoR.origen' in INTERFAZ
     assert 'estadoR.estado === "listo"' in INTERFAZ
     # El detalle largo de instalación espera bajo demanda, no permanente.
-    assert "<summary>ⓘ Cómo se instala, con tu permiso</summary>" in INTERFAZ
+    assert "<summary>ⓘ Cómo se instala R</summary>" in INTERFAZ
 
 
 def test_ayuda_bajo_demanda_ejemplo_avisos_y_atajos_reales():
@@ -168,8 +163,8 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.39"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.39"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.40"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.40"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

@@ -161,21 +161,21 @@ def test_motor_sin_r_estado_y_fallo_limitado(tmp_path):
     estado = motor.estado()
     assert estado["disponible"] is False
     assert estado["estado"] == "no_encontrado"
-    assert estado["arreglo"] == "instalar_r"
+    assert estado["arreglo"] == "descargar_r"
     assert "funciona perfecto sin R" in estado["mensaje"]
     with pytest.raises(ValueError, match="R no encontrado"):
         motor.analizar(_tabla_ventas_limpia(), "canal", "importe")
     # Con un valor que no encaja bloquea por tipado, haya R o no.
     with pytest.raises(ValorQueNoEncajaError, match="ninguna cifra"):
         motor.analizar(_tabla_ventas(), "canal", "importe")
-    with pytest.raises(ValueError, match="primero pulsa «Instalación automática de R» en este aviso"):
+    with pytest.raises(ValueError, match="descarga la última versión de R"):
         motor.instalar_paquetes()
 
 
 def test_instalar_r_exige_consentimiento(tmp_path):
-    """Sin permiso expreso no se instala nada."""
+    """Sin permiso expreso no se instala nada; la vía es manual."""
     motor = _motor_sin_r(tmp_path)
-    with pytest.raises(ValueError, match="permiso expreso"):
+    with pytest.raises(ValueError, match="no instala R automáticamente"):
         motor.instalar_r(False)
 
 
@@ -372,10 +372,10 @@ def test_dashboard_perfecto_sin_r_y_copia_congelada(tmp_path):
     # Estado de R por API y copia congelada del resumen estadístico.
     estado = cliente.get("/api/r/estado").json()
     assert estado["estado"] == "no_encontrado"
-    assert estado["arreglo"] == "instalar_r"
+    assert estado["arreglo"] == "descargar_r"
     sin_permiso = cliente.post("/api/r/instalar", json={"consentimiento": False})
     assert sin_permiso.status_code == 400
-    assert "permiso expreso" in sin_permiso.json()["detail"]
+    assert "no instala R automáticamente" in sin_permiso.json()["detail"]
 
     base = f"/api/proyectos/{proyecto['id']}/informes/{estadistica.json()['id']}"
     copia = cliente.post(f"{base}/exportar-copia", json={"formato": "csv"})

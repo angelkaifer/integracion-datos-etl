@@ -12,7 +12,6 @@ import hashlib
 import stat
 import subprocess
 import sys
-import time
 import types
 from pathlib import Path
 
@@ -116,9 +115,9 @@ def _simular_instalador(monkeypatch, codigo=0, crea_rscript=True, registro=None)
 
 def test_sin_consentimiento_no_se_instala_nada(tmp_path, monkeypatch):
     motor = _motor_windows(tmp_path, monkeypatch)
-    with pytest.raises(ValueError, match="permiso expreso"):
+    with pytest.raises(ValueError, match="no instala R automáticamente"):
         motor.instalar_r(False)
-    with pytest.raises(ValueError, match="permiso expreso"):
+    with pytest.raises(ValueError, match="no instala R automáticamente"):
         motor.iniciar_instalacion_r(False)
 
 
@@ -128,7 +127,7 @@ def test_en_docker_no_hay_boton_que_prometa_lo_imposible(tmp_path, monkeypatch):
     estado = motor.estado()
     assert estado["entorno"] == "docker"
     assert estado["instalacion_guiada_posible"] is False
-    assert estado["arreglo"] is None
+    assert estado["arreglo"] == "descargar_r"
     assert "Docker" in estado["mensaje"]
     assert "iniciar.bat" in estado["mensaje"]
     assert "funciona perfecto sin R" in estado["mensaje"]
@@ -262,30 +261,21 @@ def test_segundo_clic_no_lanza_otra_instalacion_encima(tmp_path, monkeypatch):
         motor._bloqueo_instalacion.release()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Rscript falso con guion sh")
-def test_iniciar_en_segundo_plano_y_progreso_por_api(tmp_path, monkeypatch):
+def test_api_no_instala_r_automaticamente(tmp_path, monkeypatch):
     motor = _motor_windows(tmp_path, monkeypatch)
-    _simular_descarga(monkeypatch)
-    _simular_firma(monkeypatch, motor)
-    _simular_instalador(monkeypatch)
     repo = crear_repositorio(f"sqlite:///{tmp_path}/etlmaster.db")
     cliente = TestClient(crear_app(Servicio(repo, motor_r=motor)))
-    sin_permiso = cliente.post("/api/r/instalar", json={"consentimiento": False})
-    assert sin_permiso.status_code == 400
-    arranque = cliente.post("/api/r/instalar", json={"consentimiento": True})
-    assert arranque.status_code == 200, arranque.text
-    limite = time.monotonic() + 30
-    progreso = arranque.json()
-    while progreso["en_curso"] and time.monotonic() < limite:
-        time.sleep(0.05)
-        progreso = cliente.get("/api/r/instalacion").json()
-    assert progreso["fase"] == "listo"
-    assert progreso["resultado"]["disponible"] is True
-    assert progreso["resultado"]["origen"] == "portable de ETLMaster"
+    for consentimiento in (False, True):
+        respuesta = cliente.post(
+            "/api/r/instalar", json={"consentimiento": consentimiento}
+        )
+        assert respuesta.status_code == 400
+        assert "última versión" in respuesta.json()["detail"]
+        assert "enlace oficial de CRAN" in respuesta.json()["detail"]
+        assert "Comprobar R" in respuesta.json()["detail"]
     estado = cliente.get("/api/r/estado").json()
-    assert estado["estado"] == "listo"
-    assert estado["entorno"] == "windows"
-    assert estado["instalacion_guiada_posible"] is True
+    assert estado["instalacion_automatica"] is False
+    assert estado["arreglo"] == "descargar_r"
 
 
 def test_estado_docker_por_api_sin_arreglo(tmp_path, monkeypatch):
@@ -295,10 +285,10 @@ def test_estado_docker_por_api_sin_arreglo(tmp_path, monkeypatch):
     cliente = TestClient(crear_app(Servicio(repo, motor_r=motor)))
     estado = cliente.get("/api/r/estado").json()
     assert estado["entorno"] == "docker"
-    assert estado["arreglo"] is None
+    assert estado["arreglo"] == "descargar_r"
     respuesta = cliente.post("/api/r/instalar", json={"consentimiento": True})
     assert respuesta.status_code == 400
-    assert "Docker" in respuesta.json()["detail"]
+    assert "Comprobar R" in respuesta.json()["detail"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="winreg falso")
@@ -369,14 +359,11 @@ def test_carpeta_habitual_windows_sin_registro(tmp_path, monkeypatch):
     assert estado["origen"] == "instalado en Windows"
 
 
-def test_interfaz_cuenta_progreso_y_reintento(tmp_path):
+def test_interfaz_enlace_oficial_y_comprobar_r(tmp_path):
     repo = crear_repositorio(f"sqlite:///{tmp_path}/etlmaster.db")
     cliente = TestClient(crear_app(Servicio(repo)))
     html = cliente.get("/").text
-    assert 'id="progreso-r"' in html
-    assert 'id="barra-r"' in html
-    assert "/api/r/instalacion" in html
-    # 0.10.90: el reintento dice la acción tal cual, en el aviso.
-    assert "Reintentar: instalación automática de R" in html
+    assert "Descargar la última versión de R desde CRAN (sitio oficial)" in html
+    assert "Comprobar R</button>" in html
+    assert "Instalación automática de R" not in html
     assert "instalar R con ayuda" not in html
-    assert "desde el contenedor no se puede instalar R en tu Windows" in html

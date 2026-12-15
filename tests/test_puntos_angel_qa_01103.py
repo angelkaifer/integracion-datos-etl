@@ -85,9 +85,10 @@ def test_aviso_r_cabecera_franja_derecha_ambar_hover():
     assert "programa estadístico gratuito" in HTML
     assert "bloque" in HTML and "estadístico (banco de construcción)" in HTML
     assert "#f59e0b" in HTML  # ámbar
-    assert "data-instalar-r-automatico" in HTML
+    assert "data-comprobar-r" in HTML
+    assert "Descargar la última versión de R" in HTML
     assert "comprobarAvisoPermanenteR();  // aviso R en cabecera" in HTML
-    # Aviso del banco sigue presente con instalación en un clic.
+    # Aviso del banco sigue presente con enlace oficial y Comprobar R.
     assert 'id="descubrimiento-r"' in HTML
 
 
@@ -291,7 +292,7 @@ def test_validador_r_no_bloquea_codigo_generado():
 
 
 def test_primera_pantalla_catalogo_y_atajo_general():
-    # Desde 0.11.39 el catálogo no se abre solo al entrar en Proyectos.
+    # Desde 0.11.40 el catálogo no se abre solo al entrar en Proyectos.
     assert "catalogoVisto" not in HTML
     assert "Ver las plantillas: General y por sector" in HTML
     assert 'data-camino="gen-juntar-dos-archivos"' in HTML
