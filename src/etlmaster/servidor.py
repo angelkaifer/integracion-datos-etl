@@ -657,7 +657,12 @@ class GestorServidor:
         if objetivo is None:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         with self._cerrojo, self._conectar() as conexion:
-            if objetivo.es_admin and objetivo.activa and rol != "admin" and self._admins_activos(conexion) <= 1:
+            if (
+                objetivo.es_admin
+                and objetivo.activa
+                and rol != "admin"
+                and self._admins_activos(conexion) <= 1
+            ):
                 raise ErrorServidor(
                     "Es la única cuenta administradora activa: nombra otra "
                     "antes de quitarle el rol.",
@@ -674,7 +679,12 @@ class GestorServidor:
         if not activa and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
         with self._cerrojo, self._conectar() as conexion:
-            if not activa and objetivo.es_admin and objetivo.activa and self._admins_activos(conexion) <= 1:
+            if (
+                not activa
+                and objetivo.es_admin
+                and objetivo.activa
+                and self._admins_activos(conexion) <= 1
+            ):
                 raise ErrorServidor(
                     "Es la única cuenta administradora activa y no se puede desactivar.", 409
                 )
@@ -1084,6 +1094,50 @@ class GestorServidor:
             )
         carpeta = self.carpeta_cuenta(cuenta.id)
         carpeta.mkdir(parents=True, exist_ok=True)
+        # La cuota es de espacio, no del ZIP comprimido: una copia de
+        # ceros comprime a casi nada y al restaurar ocuparía megas.
+        # Cuenta lo que de verdad se restaura (base y datos admitidos,
+        # sin lo excluido) más lo que se conserva de la cuenta (R,
+        # token y demás no incluido en la copia).
+        actual = self.cuenta_por_correo(cuenta.correo) or cuenta
+        if actual.cuota_mb:
+            admitido = sum(
+                info.file_size
+                for info in archivo.infolist()
+                if info.filename == "etlmaster.db"
+                or (
+                    info.filename.startswith("datos/")
+                    and not info.filename.endswith("/")
+                    and not _excluido_de_copia(
+                        Path(*info.filename.removeprefix("datos/").split("/"))
+                    )
+                )
+            )
+            conservado = 0
+            if carpeta.is_dir() and not carpeta.is_symlink():
+                for ruta in carpeta.rglob("*"):
+                    if not ruta.is_file() or ruta.is_symlink():
+                        continue
+                    relativa = ruta.relative_to(carpeta)
+                    if relativa.name.startswith("etlmaster.db"):
+                        continue
+                    if relativa.parts[0] == "datos" and not _excluido_de_copia(
+                        Path(*relativa.parts[1:])
+                    ):
+                        continue
+                    if relativa.parts[0] == ".restaurando":
+                        continue
+                    with contextlib.suppress(OSError):
+                        conservado += ruta.stat().st_size
+            if admitido + conservado > actual.cuota_mb * 1024 * 1024:
+                raise ErrorServidor(
+                    f"Restaurar esta copia dejaría tu cuenta por encima "
+                    f"de su cuota de {actual.cuota_mb} MB (la copia "
+                    "descomprimida ocupa más que el archivo comprimido). "
+                    "Pide a quien administra el servidor que amplíe la "
+                    "cuota; no se ha tocado nada.",
+                    413,
+                )
         staging = carpeta / ".restaurando"
         if staging.exists():
             shutil.rmtree(staging)

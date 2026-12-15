@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.13] - 2026-12-15
+
+### Corregido
+
+- **Llegada sin pérdida silenciosa**: una clave repetida en un objeto
+  JSON, JSONL o YAML ya no se queda con el último valor tapando al
+  otro: se rechaza en llano sin cargar nada, igual que una columna
+  repetida en el XML propio y dos claves YAML que colisionan como
+  columna (1 y «1»). Las cabeceras repetidas o vacías se siguen
+  renombrando para no perder ninguna columna («nombre (2)»,
+  «columna 2»), pero ahora se avisa de cada renombre en CSV/TSV,
+  Excel, HTML, JSON/YAML, SQLite, Avro y Parquet. En HTML, las
+  celdas con espacios al principio o al final que se recortan al
+  leer se cuentan y se avisan.
+- **Cuota al restaurar**: la cuota de espacio manda sobre la copia
+  descomprimida, no sobre el ZIP comprimido; una copia de ceros que
+  comprime a casi nada ya no deja la cuenta por encima de su cuota.
+  Cuenta lo que se restaura más lo que se conserva (R, token).
+- **Catálogo**: buscar «impagados», «morosos», «conciliación
+  bancaria», «salarios», «beneficio», «teléfonos», «fusionar»,
+  «tildes», «cumpleaños», «edades» o «proveedores» ya no devuelve
+  cero resultados; el nombre exacto sigue mandando.
+
 ## [0.11.12] - 2026-12-15
 
 ### Corregido

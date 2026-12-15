@@ -269,14 +269,27 @@ def _filas_desde_objetos(
                         "máximo. Quita las que no necesites y vuelve a "
                         "subirlo. No se ha cargado nada."
                     )
-    columnas = _nombres_unicos(list(claves))
+    avisos_renombre: list[str] = []
+    columnas = _nombres_unicos(list(claves), avisos_renombre)
+    if avisos_renombre and avisos_contador is not None:
+        avisos_contador.setdefault("renombres", []).extend(avisos_renombre)
     renombre = dict(zip(claves, columnas, strict=True))
     filas = []
     for fila in datos:
-        por_clave = {
-            (clave if isinstance(clave, str) else str(clave)): valor
-            for clave, valor in fila.items()
-        }
+        por_clave: dict[str, Any] = {}
+        for clave, valor in fila.items():
+            texto_clave = clave if isinstance(clave, str) else str(clave)
+            if texto_clave in por_clave:
+                # 1 y «1» en YAML son claves distintas pero la misma
+                # columna: quedarse con una perdería la otra en silencio.
+                raise ValueError(
+                    f"Hay una clave repetida al pasar a columna "
+                    f"(«{texto_clave}»): dos claves del archivo se llaman "
+                    "igual como columna y una taparía a la otra. "
+                    "Renombra una en el archivo y vuelve a subirlo. "
+                    "No se ha cargado nada."
+                )
+            por_clave[texto_clave] = valor
         filas.append(
             {
                 renombre[clave]: _valor_celda(por_clave.get(clave), avisos_contador)
@@ -293,6 +306,9 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
             f"Hay {avisos_contador['anidado']} valores con objetos o listas "
             "dentro: han llegado como texto JSON en su celda, sin perder nada."
         )
+    for aviso in avisos_contador.get("renombres") or []:
+        if aviso not in avisos:
+            avisos.append(aviso)
     if avisos_contador.get("binario"):
         avisos.append(
             f"Hay {avisos_contador['binario']} valores binarios que no son "
@@ -334,7 +350,8 @@ def _tabla_desde_filas_crudas(
         raise _error_lectura(nombre, f"{que} está vacío, no tiene ni cabecera.")
     ancho = max(len(fila) for fila in filas_crudas)
     cabecera = list(filas_crudas[0]) + [None] * (ancho - len(filas_crudas[0]))
-    columnas = _nombres_unicos(cabecera)
+    avisos_renombre: list[str] = []
+    columnas = _nombres_unicos(cabecera, avisos_renombre)
     filas = [
         {
             columna: campos[indice] if indice < len(campos) else None
@@ -343,7 +360,7 @@ def _tabla_desde_filas_crudas(
         for campos in filas_crudas[1:]
     ]
     avisos = [_aviso_filas_vacias_finales(vacias_finales)] if vacias_finales and filas else []
-    return columnas, filas, avisos
+    return columnas, filas, avisos_renombre + avisos
 
 
 def _comprobar_topes(nombre: str, columnas: list[str], filas: list[dict]) -> None:
@@ -424,21 +441,25 @@ def _leer_entrada_zip(nombre: str, paquete: zipfile.ZipFile, entrada: zipfile.Zi
     return datos
 
 
-def _nombres_unicos(cabeceras: list[Any]) -> list[str]:
+def _nombres_unicos(cabeceras: list[Any], avisos: list[str] | None = None) -> list[str]:
     """Normaliza solo los nombres de columna, sin tocar los datos.
 
     Un nombre vacío pasa a «columna N» (su posición, desde 1) y un nombre
     repetido pasa a «nombre (2)», «nombre (3)»… para no perder ninguna
-    columna. El resto de nombres se conserva tal cual.
+    columna. El resto de nombres se conserva tal cual. Cada renombre se
+    avisa en llano si quien llama pasa ``avisos``: cambiar el nombre de
+    una columna sin decirlo es perder información en silencio.
 
     Args:
         cabeceras: valores de la fila de cabecera, tal cual llegaron.
+        avisos: lista donde anotar los renombres, si se quiere aviso.
 
     Returns:
         Lista de nombres únicos, en el mismo orden.
     """
     nombres: list[str] = []
     usados: set[str] = set()
+    renombres: list[str] = []
     for posicion, cabecera in enumerate(cabeceras, start=1):
         if isinstance(cabecera, (datetime, date, time)):
             nombre = cabecera.isoformat()
@@ -448,6 +469,7 @@ def _nombres_unicos(cabeceras: list[Any]) -> list[str]:
             nombre = cabecera
         else:
             nombre = str(cabecera)
+        original = nombre
         if not nombre.strip():
             nombre = f"columna {posicion}"
         if nombre in usados:
@@ -455,8 +477,19 @@ def _nombres_unicos(cabeceras: list[Any]) -> list[str]:
             while f"{nombre} ({sufijo})" in usados:
                 sufijo += 1
             nombre = f"{nombre} ({sufijo})"
+        if nombre != original:
+            renombres.append(
+                f"la columna {posicion} sin nombre ahora es «{nombre}»"
+                if not original.strip()
+                else f"«{original}» repetida ahora es «{nombre}»"
+            )
         usados.add(nombre)
         nombres.append(nombre)
+    if renombres and avisos is not None:
+        avisos.append(
+            "Hay nombres de columna repetidos o vacíos y se han "
+            "renombrado para no perder ninguna columna: " + "; ".join(renombres) + "."
+        )
     return nombres
 
 
@@ -649,7 +682,7 @@ def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str
 
 def _leer_delimitado(
     nombre: str, contenido: bytes, delimitador: str | None = None, que: str = "CSV"
-) -> tuple[list[str], list[dict]]:
+) -> tuple[list[str], list[dict], list[str]]:
     """Lee texto delimitado en bruto: valores tal cual, sin limpiar nada.
 
     Sirve para CSV (separador detectado entre coma, punto y coma,
@@ -662,8 +695,9 @@ def _leer_delimitado(
         que: nombre llano del formato para los errores.
 
     Returns:
-        Par (columnas, filas); cada fila es un dict con todas las columnas
-        (None en los campos que faltan).
+        Terna (columnas, filas, avisos); cada fila es un dict con todas
+        las columnas (None en los campos que faltan) y los avisos dicen
+        los renombres de cabecera repetida o vacía.
 
     Raises:
         ValueError: si el archivo está vacío, no es texto UTF-8, está mal
@@ -681,7 +715,8 @@ def _leer_delimitado(
     ]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
-    columnas = _nombres_unicos(list(filas_crudas[0]))
+    avisos: list[str] = []
+    columnas = _nombres_unicos(list(filas_crudas[0]), avisos)
     filas: list[dict] = []
     for numero, campos in enumerate(filas_crudas[1:], start=2):
         if len(campos) > len(columnas):
@@ -692,7 +727,7 @@ def _leer_delimitado(
             )
         completos: list[Valor] = list(campos) + [None] * (len(columnas) - len(campos))
         filas.append(dict(zip(columnas, completos, strict=True)))
-    return columnas, filas
+    return columnas, filas, avisos
 
 
 def _lista_de_objetos_elegida(
@@ -764,6 +799,33 @@ def _lista_de_objetos_elegida(
     )
 
 
+class _ClaveDuplicadaError(ValueError):
+    """Clave repetida en un objeto JSON: una taparía a la otra."""
+
+    def __init__(self, clave: str) -> None:
+        super().__init__(clave)
+        self.clave = clave
+
+
+def _objeto_json_sin_duplicadas(pares: list) -> dict:
+    """Objeto JSON rechazando claves repetidas en vez de perder una."""
+    objeto: dict = {}
+    for clave, valor in pares:
+        if clave in objeto:
+            raise _ClaveDuplicadaError(clave)
+        objeto[clave] = valor
+    return objeto
+
+
+def _error_clave_duplicada(nombre: str, clave: str, que: str) -> ValueError:
+    return _error_lectura(
+        nombre,
+        f"trae la clave «{clave}» repetida en un objeto {que} y un "
+        "valor taparía al otro. Deja una sola en el archivo y vuelve "
+        "a subirlo. No se ha cargado nada.",
+    )
+
+
 def _leer_json(
     nombre: str, contenido: bytes, opciones: dict | None = None
 ) -> tuple[list[str], list[dict], list[str]]:
@@ -792,7 +854,10 @@ def _leer_json(
         datos = json.loads(
             _decodificar_texto(nombre, contenido, "JSON"),
             parse_constant=_constante_no_valida,
+            object_pairs_hook=_objeto_json_sin_duplicadas,
         )
+    except _ClaveDuplicadaError as fallo:
+        raise _error_clave_duplicada(nombre, fallo.clave, "JSON") from None
     except RecursionError:
         raise _error_lectura(
             nombre,
@@ -835,7 +900,13 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
         if not linea.strip():
             continue
         try:
-            fila = json.loads(linea, parse_constant=_constante_no_valida)
+            fila = json.loads(
+                linea,
+                parse_constant=_constante_no_valida,
+                object_pairs_hook=_objeto_json_sin_duplicadas,
+            )
+        except _ClaveDuplicadaError as fallo:
+            raise _error_clave_duplicada(nombre, fallo.clave, "JSONL") from None
         except (ValueError, RecursionError):
             raise _error_lectura(
                 nombre,
@@ -985,7 +1056,7 @@ def _leer_xlsx(
         avisos.append(_aviso_filas_vacias_finales(vacias_finales))
     if not filas_crudas:
         raise _error_lectura(nombre, "la primera hoja está vacía, no tiene ni cabecera.")
-    columnas = _nombres_unicos(filas_crudas[0])
+    columnas = _nombres_unicos(filas_crudas[0], avisos)
     filas = [
         {
             columna: campos[indice] if indice < len(campos) else None
@@ -1088,11 +1159,21 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             registro: dict[str, Valor] = {}
             for celda in fila:
                 if _nombre_local(celda.tag) == "columna" and "nombre" in celda.attrib:
+                    if celda.attrib["nombre"] in registro:
+                        raise _error_lectura(
+                            nombre,
+                            f"una fila trae la columna "
+                            f"«{celda.attrib['nombre']}» repetida y una "
+                            "taparía a la otra. Renombra una y vuelve a "
+                            "subirlo. No se ha cargado nada.",
+                        )
                     registro[celda.attrib["nombre"]] = celda.text or ""
             crudas.append(registro)
         if not crudas:
             raise _error_lectura(nombre, "la tabla XML viene sin filas.")
-        columnas, filas = _filas_desde_objetos(crudas)
+        contador: dict = {}
+        columnas, filas = _filas_desde_objetos(crudas, contador)
+        _avisos_contador(contador, avisos)
         return columnas, filas, avisos
     if not hijos_raiz and not raiz.attrib:
         raise _error_lectura(nombre, "el XML viene vacío: no trae ninguna fila.")
@@ -1149,7 +1230,7 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             raise _error_lectura(
                 nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
             )
-    columnas, filas = _filas_desde_objetos(crudas)
+    columnas, filas = _filas_desde_objetos(crudas, contador)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -1480,6 +1561,35 @@ def _leer_yaml(
         tamanos[id(actual)] = total
         return total
 
+    # Claves repetidas en un mapa YAML: safe_load se quedaría con la
+    # última y la otra se perdería en silencio. Se rechaza en llano.
+    visitados: set[int] = set()
+
+    def _sin_claves_repetidas(actual: Any) -> None:
+        if id(actual) in visitados:
+            return
+        visitados.add(id(actual))
+        if isinstance(actual, yaml.MappingNode):
+            vistas: set[tuple[str, str]] = set()
+            for clave, valor in actual.value:
+                if isinstance(clave, yaml.ScalarNode):
+                    marca = (clave.tag, clave.value)
+                    if marca in vistas:
+                        raise _error_lectura(
+                            nombre,
+                            f"trae la clave «{clave.value}» repetida en "
+                            "un objeto YAML y un valor taparía al otro. "
+                            "Deja una sola en el archivo y vuelve a "
+                            "subirlo. No se ha cargado nada.",
+                        )
+                    vistas.add(marca)
+                _sin_claves_repetidas(clave)
+                _sin_claves_repetidas(valor)
+        elif isinstance(actual, yaml.SequenceNode):
+            for valor in actual.value:
+                _sin_claves_repetidas(valor)
+
+    _sin_claves_repetidas(nodo)
     if _expandido(nodo) > 10_000_000:
         raise _error_lectura(
             nombre,
@@ -1615,6 +1725,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     rejilla: list[list[Valor]] = []
     pendientes: dict[tuple[int, int], Valor] = {}
     abarca = False
+    recortadas = 0
     for indice_fila, fila in enumerate(elegida):
         if indice_fila > MAX_FILAS:
             raise _error_lectura(
@@ -1626,7 +1737,10 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             while (indice_fila, columna) in pendientes:
                 salida.append(pendientes.pop((indice_fila, columna)))
                 columna += 1
-            valor = "".join(partes).strip()
+            crudo = "".join(partes)
+            valor = crudo.strip()
+            if crudo != valor and "\n" not in crudo and "\r" not in crudo:
+                recortadas += 1
             if colspan > 1 or rowspan > 1:
                 abarca = True
             for desplazamiento in range(colspan):
@@ -1647,6 +1761,13 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         avisos.append(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
+        )
+    if recortadas:
+        avisos.append(
+            f"Hay {recortadas} {'celda' if recortadas == 1 else 'celdas'} "
+            "con espacios al principio o al final que se han recortado "
+            "al leer el HTML. Si esos espacios eran parte del dato, "
+            "sube el archivo en CSV o Excel, donde llegan tal cual."
         )
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, rejilla, "la tabla HTML")
     return columnas, filas, avisos + avisos_tabla
@@ -1822,13 +1943,14 @@ def _leer_gz(
             ],
         )
     if _delimitador_claro(texto):
-        columnas, filas = _leer_delimitado(nombre, datos, que="texto")
+        columnas, filas, avisos = _leer_delimitado(nombre, datos, que="texto")
         return (
             columnas,
             filas,
             [
                 "Venía comprimido en .gz sin decir el formato y se ha detectado "
-                "como texto delimitado."
+                "como texto delimitado.",
+                *avisos,
             ],
         )
     raise _error_lectura(
@@ -2028,7 +2150,7 @@ def _leer_sqlite(
             f"La base de datos trae {vistas} vistas que no se han cargado: solo se cargan tablas."
         )
     _avisos_contador(contador, avisos)
-    columnas = _nombres_unicos(nombres)
+    columnas = _nombres_unicos(nombres, avisos)
     renombre = dict(zip(nombres, columnas, strict=True))
     filas = [{renombre[clave]: fila[clave] for clave in nombres} for fila in crudas]
     return columnas, filas, avisos
@@ -2420,7 +2542,7 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "EIAC cargado como una sola fila aplanada por ruta: el fichero "
             "no trae registros repetidos. No se ha validado el esquema EIAC."
         ]
-    columnas, filas = _filas_desde_objetos(crudas)
+    columnas, filas = _filas_desde_objetos(crudas, contador)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -3059,13 +3181,15 @@ def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             nombre, "no es un Avro válido o está dañado. No se ha cargado nada."
         ) from None
     if not crudas:
+        avisos: list[str] = []
         columnas = _nombres_unicos(
-            [originales.get(campo["name"], campo["name"]) for campo in campos]
+            [originales.get(campo["name"], campo["name"]) for campo in campos],
+            avisos,
         )
         if not columnas:
             raise _error_lectura(nombre, "el Avro viene sin filas ni columnas.")
-        return columnas, [], []
-    columnas, filas = _filas_desde_objetos(crudas)
+        return columnas, [], avisos
+    columnas, filas = _filas_desde_objetos(crudas, contador)
     avisos: list[str] = []
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
@@ -3180,10 +3304,10 @@ def _leer_pyarrow(
         {clave: _valor_celda(valor, contador) for clave, valor in fila.items()}
         for fila in tabla.to_pylist()
     ]
-    columnas, filas = _filas_desde_objetos(crudas)
-    if not columnas:
-        columnas = _nombres_unicos(list(tabla.column_names))
+    columnas, filas = _filas_desde_objetos(crudas, contador)
     avisos: list[str] = []
+    if not columnas:
+        columnas = _nombres_unicos(list(tabla.column_names), avisos)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -3252,11 +3376,9 @@ def _leer_archivo_con_avisos_sin_red(
         )
     extension = Path(nombre).suffix.lower()
     if extension == ".csv":
-        columnas, filas = _leer_delimitado(nombre, contenido)
-        avisos: list[str] = []
+        columnas, filas, avisos = _leer_delimitado(nombre, contenido)
     elif extension == ".tsv":
-        columnas, filas = _leer_delimitado(nombre, contenido, "\t", "TSV")
-        avisos = []
+        columnas, filas, avisos = _leer_delimitado(nombre, contenido, "\t", "TSV")
     elif extension == ".txt":
         if (opciones or {}).get("columnas_ancho_fijo"):
             columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
@@ -3265,8 +3387,7 @@ def _leer_archivo_con_avisos_sin_red(
             delimitador = _delimitador_claro(texto)
             if delimitador is None:
                 raise _eleccion_ancho_fijo(nombre, texto)
-            columnas, filas = _leer_delimitado(nombre, contenido, delimitador, "texto")
-            avisos = []
+            columnas, filas, avisos = _leer_delimitado(nombre, contenido, delimitador, "texto")
     elif extension == ".dat":
         columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
     elif extension == ".json":

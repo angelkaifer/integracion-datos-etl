@@ -1052,11 +1052,65 @@ def metadatos_plantilla(plantilla_id: str) -> dict:
 
 # Palabras que no buscan nada por sí solas: «a» o «de» no pueden
 # devolver medio catálogo por subcadena.
+# Sinónimos de negocio que la gente escribe y el catálogo no nombra:
+# «impagados», «conciliación bancaria» o «salarios» devolvían cero
+# resultados. Van por id de plantilla o de base y solo buscan; no
+# cambian la variante preseleccionada ni el nombre exacto.
+_PALABRAS_EXTRA_BUSQUEDA: dict[str, tuple[str, ...]] = {
+    "cobros-impagos": ("impagados", "morosos", "deudores", "sin pagar"),
+    "sec-vencimientos-proximos": (
+        "impagados",
+        "morosos",
+        "proveedores",
+        "pagos a proveedores",
+        "sin pagar",
+    ),
+    "conciliar-banco-facturas": (
+        "conciliación bancaria",
+        "conciliar banco",
+        "extracto bancario",
+        "movimientos del banco",
+    ),
+    "horas-rrhh": ("salarios", "sueldos", "nómina", "personal", "plantilla"),
+    "sec-ratio-rendimiento": ("beneficio", "ganancia", "rentabilidad"),
+    "sec-duplicados-calidad": (
+        "teléfonos",
+        "correos electrónicos",
+        "datos de contacto",
+        "limpiar la lista",
+    ),
+    "gen-juntar-dos-archivos": ("fusionar", "fusionar archivos", "unir tablas"),
+    "sec-variantes-limpieza": ("tildes", "acentos", "mayúsculas y minúsculas"),
+    "gen-calcular-fechas": ("cumpleaños", "edades", "edad", "antigüedad"),
+    "sec-arqueo-parcial": ("proveedores", "pagos parciales a proveedores"),
+}
+
 _PALABRAS_VACIAS_BUSQUEDA = frozenset(
     {
-        "a", "al", "con", "de", "del", "e", "el", "en", "es", "la",
-        "las", "lo", "los", "o", "para", "por", "que", "se", "su",
-        "un", "una", "unas", "unos", "y",
+        "a",
+        "al",
+        "con",
+        "de",
+        "del",
+        "e",
+        "el",
+        "en",
+        "es",
+        "la",
+        "las",
+        "lo",
+        "los",
+        "o",
+        "para",
+        "por",
+        "que",
+        "se",
+        "su",
+        "un",
+        "una",
+        "unas",
+        "unos",
+        "y",
     }
 )
 
@@ -1129,9 +1183,7 @@ def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
                 mejor, motivo = puntos, texto
         else:
             palabras_campo = normalizado.split()
-            aciertos = sum(
-                1 for t in tokens if any(_misma_palabra(t, p) for p in palabras_campo)
-            )
+            aciertos = sum(1 for t in tokens if any(_misma_palabra(t, p) for p in palabras_campo))
             if aciertos:
                 parcial = round(puntos * aciertos / len(tokens) * 0.6)
                 if parcial > mejor:
@@ -1184,9 +1236,7 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
     if not isinstance(texto, str) or not isinstance(sector, str):
         raise TypeError("texto y sector deben ser texto")
     frase = _normalizar_busqueda(texto)
-    if frase and all(
-        token in _PALABRAS_VACIAS_BUSQUEDA for token in frase.split()
-    ):
+    if frase and all(token in _PALABRAS_VACIAS_BUSQUEDA for token in frase.split()):
         # «a», «de», «y»… no buscan nada: sin resultados, no medio
         # catálogo por subcadena.
         return []
@@ -1260,6 +1310,8 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 [(entrada["nombre"], 70 if entrada["tipo"] == "sector" else 65)]
                 + [(p, 70) for p in entrada["palabras_propias"]]
                 + [(p, 60) for p in real.get("palabras_clave") or []]
+                + [(p, 60) for p in _PALABRAS_EXTRA_BUSQUEDA.get(entrada["plantilla_id"], ())]
+                + [(p, 55) for p in _PALABRAS_EXTRA_BUSQUEDA.get(base["id"], ())]
                 + [
                     (base["nombre"], 50),
                     (entrada["sector"], 45),
@@ -1292,9 +1344,7 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 for variante in base["variantes"]:
                     if variante["id"] == variante_id:
                         continue
-                    a_v = _coincide_frase_propia(
-                        frase, variante["nombre"], variante["palabras"]
-                    )
+                    a_v = _coincide_frase_propia(frase, variante["nombre"], variante["palabras"])
                     if a_v:
                         variante_id = variante["id"]
                         puntos = max(puntos, 100)

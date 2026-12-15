@@ -96,7 +96,8 @@ puede crearla si el registro está abierto.
   cuentas aunque el registro esté cerrado, cambiar roles,
   desactivar/reactivar, fijar cuota de espacio en MB (0 = sin
   límite; se aplica a subidas de llegada, importar proyecto,
-  restaurar copia y traer datos de API/URL/base de datos/Sheets) y borrar cuentas con confirmación. Nunca se
+  restaurar copia —por el tamaño descomprimido, no por el del ZIP—
+  y traer datos de API/URL/base de datos/Sheets) y borrar cuentas con confirmación. Nunca se
   puede dejar el servidor sin una cuenta administradora activa, ni
   desactivar o borrar la propia. Una cuenta usuaria que llame a la
   API de administración recibe un 403 en llano.
