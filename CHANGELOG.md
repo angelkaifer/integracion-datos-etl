@@ -5,6 +5,39 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.24] - 2026-12-15
+
+### Corregido
+
+- **Llegada sin pérdidas silenciosas**: Parquet/Feather/ORC con
+  columnas duplicadas las traen todas renombradas y avisadas (también
+  Feather en flujo y V1, y todo error de pyarrow en llano); en Avro el
+  nombre original en colisión ya no tapa a otra columna; si el
+  separador CSV empata entre dos candidatos se pide elegir en vez de
+  partir mal; las conversiones de YAML se avisan también en formato
+  flow, en claves y en valores anidados; un JSON con `1e400`/`1e-400`
+  llega como texto avisado, no como infinito/cero ni como `Infinity`
+  inválido anidado; el resto de claves de la raíz JSON/YAML no
+  cargadas se nombra en un aviso; una tabla HTML dentro de una celda
+  llega como texto sin romper la fila, los bloques no se pegan y
+  select/input/imagen llegan con su valor; el binario anidado ya no
+  llega como representación de Python, el binario que es texto se
+  avisa y el conjunto `!!set` llega como lista ordenada avisada; el
+  texto fuera de la definición de ancho fijo se avisa con un ejemplo;
+  y en CSV las líneas en blanco y el texto tras la comilla de cierre
+  se avisan.
+- **Informes sin desbordar**: el porcentaje del total y el total en
+  porcentaje se calculan sin desbordar a infinito (dos grupos de
+  1e308 dan 50 % y total 100 %, no 0 % y total vacío sin aviso); la
+  media, la mediana, los percentiles y la media ponderada tampoco
+  desbordan, y un total que no cabe queda vacío con aviso en vez de
+  ser parcial o desaparecer en silencio.
+
+### Pendiente para vueltas siguientes
+
+- Restaurar durante ejecución, cuota al traer datos, Google Sheets en
+  servidor, R en el Windows de Angel y BD reales 7/10.
+
 ## [0.11.23] - 2026-12-15
 
 ### Corregido

@@ -131,7 +131,8 @@ class EleccionNecesariaError(ValueError):
 
     No es un archivo corrupto: la interfaz enseña las opciones y vuelve a
     subir el mismo archivo con ``opciones`` (``archivo_zip``,
-    ``tabla_sqlite``, ``clave_json`` o ``columnas_ancho_fijo``). El
+    ``tabla_sqlite``, ``clave_json``, ``separador_csv`` o
+    ``columnas_ancho_fijo``). El
     atributo ``eleccion`` lleva el contrato con la interfaz:
     ``{"tipo": ..., "titulo": str, "opciones": [str, ...]}`` y, para
     ancho fijo, además ``"lineas"`` con las primeras líneas del archivo.
@@ -250,19 +251,130 @@ def _texto_guardable(valor: object) -> bool:
     return True
 
 
+def _contar(avisos_contador: dict | None, clave: str) -> None:
+    """Suma uno a un contador de avisos, si quien llama lo lleva."""
+    if avisos_contador is not None:
+        avisos_contador[clave] = avisos_contador.get(clave, 0) + 1
+
+
+def _binario_texto(crudo: bytes, avisos_contador: dict | None = None) -> str:
+    """Binario como texto UTF-8 si lo es y si no en hexadecimal «0x…».
+
+    Las dos salidas se cuentan: un binario que resulta ser texto llega
+    como texto y hay que decirlo, porque en el archivo era binario y
+    quien lo mire en la tabla no puede saberlo.
+    """
+    try:
+        texto = crudo.decode("utf-8")
+    except UnicodeDecodeError:
+        _contar(avisos_contador, "binario")
+        return "0x" + crudo.hex()
+    _contar(avisos_contador, "binario_texto")
+    return texto
+
+
+def _es_vacio_centinela(valor: Any) -> bool:
+    """True si es el vacío centinela de pandas (NaT/NA), no un dato.
+
+    Pyarrow convierte el mínimo de un timestamp en NaT de pandas, que es
+    subclase de ``datetime`` y llegaba como el texto «NaT» en la celda:
+    un vacío disfrazado de fecha. Llega vacío y avisado.
+    """
+    return type(valor).__name__ in ("NaTType", "NAType")
+
+
+def _texto_clave(clave: Any, avisos_contador: dict | None = None) -> str:
+    """Nombre de columna desde una clave que no es texto, sin repr.
+
+    ``str(b'hola')`` es «b'hola'», la representación de Python, no el
+    dato: una clave binaria llega como su texto (o hexadecimal), una
+    fecha como ISO y un conjunto/lista como texto JSON, igual que los
+    valores anidados.
+    """
+    if isinstance(clave, str):
+        return clave
+    if isinstance(clave, (bytes, bytearray, memoryview)):
+        return _binario_texto(bytes(clave), avisos_contador)
+    if isinstance(clave, (datetime, date, time)) and not _es_vacio_centinela(clave):
+        return clave.isoformat()
+    if isinstance(clave, float) and not math.isfinite(clave):
+        return "Infinity" if clave > 0 else "-Infinity" if clave < 0 else "NaN"
+    if isinstance(clave, (list, tuple, set, frozenset, dict)):
+        return json.dumps(
+            _normalizar_anidado(clave, avisos_contador), ensure_ascii=False, allow_nan=False
+        )
+    return str(clave)
+
+
+def _normalizar_anidado(valor: Any, avisos_contador: dict | None = None) -> Any:
+    """Deja un valor anidado listo para JSON válido, sin perder nada.
+
+    ``json.dumps(..., default=str)`` metía la representación de Python
+    de un binario (``"b'\\\\xff'"``), entrecomillaba fechas y decimales
+    y escribía ``Infinity``/``NaN``, que no es JSON válido. Aquí el
+    binario llega como texto o hexadecimal «0x…» (contado), fecha,
+    decimal y UUID como su texto, un conjunto como lista ordenada
+    (contado: un conjunto no tiene orden ni repetidos), el infinito y
+    el no-número como texto «Infinity»/«NaN» y las claves que no son
+    texto como su texto, renombrando con «(2)» si dos claves se llaman
+    igual al pasar a texto para que ninguna tape a la otra.
+    """
+    if valor is None or isinstance(valor, (str, bool, int)):
+        return valor
+    if isinstance(valor, float):
+        if math.isfinite(valor):
+            return valor
+        _contar(avisos_contador, "no_finito")
+        return "Infinity" if valor > 0 else "-Infinity" if valor < 0 else "NaN"
+    if _es_vacio_centinela(valor):
+        _contar(avisos_contador, "vacio_centinela")
+        return None
+    if isinstance(valor, (bytes, bytearray, memoryview)):
+        return _binario_texto(bytes(valor), avisos_contador)
+    if isinstance(valor, dict):
+        claves = [_texto_clave(clave, avisos_contador) for clave in valor]
+        avisos_renombre: list[str] = []
+        unicas = _nombres_unicos(claves, avisos_renombre)
+        if avisos_renombre and avisos_contador is not None:
+            avisos_contador.setdefault("renombres", []).extend(avisos_renombre)
+        return {
+            unica: _normalizar_anidado(subvalor, avisos_contador)
+            for unica, subvalor in zip(unicas, valor.values(), strict=True)
+        }
+    if isinstance(valor, (list, tuple)):
+        return [_normalizar_anidado(subvalor, avisos_contador) for subvalor in valor]
+    if isinstance(valor, (set, frozenset)):
+        _contar(avisos_contador, "conjunto")
+        normalizados = [_normalizar_anidado(subvalor, avisos_contador) for subvalor in valor]
+        return sorted(normalizados, key=lambda v: (type(v).__name__, str(v)))
+    # Fecha, duración, Decimal, UUID y cualquier otro escalar con texto
+    # propio: el mismo criterio que una celda suelta.
+    return _valor_celda(valor, avisos_contador)
+
+
 def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
     """Deja un valor de cualquier formato como valor de celda en bruto.
 
-    Escalar (texto, entero, decimal, sí/no, vacío) tal cual. Fecha, hora y
+    Escalar (texto, entero, decimal, sí/no, vacío) tal cual; infinito y
+    no-número tal cual pero contados para avisar, porque en la tabla no
+    se distinguen de una cifra. Fecha, hora y
     fecha-hora como texto ISO; una duración (``timedelta``, tipo duration
     de Arrow) como «H:MM» —«30:15» si pasa de un día, «-1:30» si es
     negativa y con segundos si los hay—, que es como la lee el tipo
     duración; un decimal exacto (``Decimal``) como texto sin perder
     precisión; un UUID como su texto, sin comillas; binario como texto si
     es UTF-8 válido y si no en
-    hexadecimal con prefijo ``0x`` (se cuenta en ``avisos_contador`` para
-    avisar); objeto o lista anidados como texto JSON (también contado).
+    hexadecimal con prefijo ``0x`` (las dos salidas se cuentan en
+    ``avisos_contador`` para avisar); objeto, lista o conjunto anidados
+    como texto JSON válido (también contado), sin representaciones de
+    Python dentro.
     """
+    if _es_vacio_centinela(valor):
+        _contar(avisos_contador, "vacio_centinela")
+        return None
+    if isinstance(valor, float) and not math.isfinite(valor):
+        _contar(avisos_contador, "no_finito")
+        return valor
     if valor is None or isinstance(valor, (str, int, float, bool)):
         return valor
     if isinstance(valor, (datetime, date, time)):
@@ -284,16 +396,11 @@ def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
     if isinstance(valor, (Decimal, UUID)):
         return str(valor)
     if isinstance(valor, (bytes, bytearray, memoryview)):
-        crudo = bytes(valor)
-        try:
-            return crudo.decode("utf-8")
-        except UnicodeDecodeError:
-            if avisos_contador is not None:
-                avisos_contador["binario"] = avisos_contador.get("binario", 0) + 1
-            return "0x" + crudo.hex()
-    if avisos_contador is not None:
-        avisos_contador["anidado"] = avisos_contador.get("anidado", 0) + 1
-    return json.dumps(valor, ensure_ascii=False, default=str)
+        return _binario_texto(bytes(valor), avisos_contador)
+    _contar(avisos_contador, "anidado")
+    return json.dumps(
+        _normalizar_anidado(valor, avisos_contador), ensure_ascii=False, allow_nan=False
+    )
 
 
 def _filas_desde_objetos(
@@ -307,9 +414,23 @@ def _filas_desde_objetos(
         )
     claves = []
     vistas: set[str] = set()
+    # Una clave binaria se cuenta una vez por clave distinta, no por
+    # fila: el aviso habla de columnas, no de celdas.
+    textos_clave: dict[tuple[str, Any], str] = {}
+
+    def texto_de(clave: Any) -> str:
+        try:
+            marca = (type(clave).__name__, clave)
+            hash(marca)
+        except TypeError:
+            return _texto_clave(clave, avisos_contador)
+        if marca not in textos_clave:
+            textos_clave[marca] = _texto_clave(clave, avisos_contador)
+        return textos_clave[marca]
+
     for fila in datos:
         for clave in fila:
-            texto_clave = clave if isinstance(clave, str) else str(clave)
+            texto_clave = texto_de(clave)
             if texto_clave not in vistas:
                 vistas.add(texto_clave)
                 claves.append(texto_clave)
@@ -328,7 +449,7 @@ def _filas_desde_objetos(
     for fila in datos:
         por_clave: dict[str, Any] = {}
         for clave, valor in fila.items():
-            texto_clave = clave if isinstance(clave, str) else str(clave)
+            texto_clave = texto_de(clave)
             if texto_clave in por_clave:
                 # 1 y «1» en YAML son claves distintas pero la misma
                 # columna: quedarse con una perdería la otra en silencio.
@@ -363,10 +484,58 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
     if avisos_contador.get("binario"):
         cantidad = avisos_contador["binario"]
         avisos.append(
+            "Hay 1 valor binario que no es texto: ha llegado en "
+            "hexadecimal (empieza por «0x») para no perderlo."
+            if cantidad == 1
+            else f"Hay {cantidad} valores binarios que no son texto: han "
+            "llegado en hexadecimal (empiezan por «0x») para no perderlos."
+        )
+    if avisos_contador.get("binario_texto"):
+        cantidad = avisos_contador["binario_texto"]
+        avisos.append(
+            "Hay 1 valor binario que era texto: ha llegado como texto, tal cual se leía."
+            if cantidad == 1
+            else f"Hay {cantidad} valores binarios que eran texto: han "
+            "llegado como texto, tal cual se leían."
+        )
+    if avisos_contador.get("conjunto"):
+        cantidad = avisos_contador["conjunto"]
+        avisos.append(
+            "Hay 1 valor que era un conjunto (sin orden ni repetidos, "
+            "como el «!!set» de YAML): ha llegado como lista JSON "
+            "ordenada en su celda."
+            if cantidad == 1
+            else f"Hay {cantidad} valores que eran conjuntos (sin orden "
+            "ni repetidos, como el «!!set» de YAML): han llegado como "
+            "lista JSON ordenada en su celda."
+        )
+    if avisos_contador.get("no_finito"):
+        cantidad = avisos_contador["no_finito"]
+        avisos.append(
             f"Hay {cantidad} "
-            f"{'valor binario que no es' if cantidad == 1 else 'valores binarios que no son'} "
-            "texto: han llegado en hexadecimal (empiezan por «0x») para no "
-            "perderlos."
+            f"{'valor que es' if cantidad == 1 else 'valores que son'} "
+            "infinito o no-número: no son cifras con las que se pueda "
+            "calcular, así que revísalos en el lienzo."
+        )
+    if avisos_contador.get("fuera_rango"):
+        cantidad = avisos_contador["fuera_rango"]
+        avisos.append(
+            "Hay 1 número demasiado grande o demasiado pequeño para "
+            "guardarlo como número (como «1e400» o «1e-400»): ha "
+            "llegado como texto, tal cual venía, para no convertirlo "
+            "en infinito ni en cero."
+            if cantidad == 1
+            else f"Hay {cantidad} números demasiado grandes o demasiado "
+            "pequeños para guardarlos como número (como «1e400» o "
+            "«1e-400»): han llegado como texto, tal cual venían, para "
+            "no convertirlos en infinito ni en cero."
+        )
+    if avisos_contador.get("vacio_centinela"):
+        cantidad = avisos_contador["vacio_centinela"]
+        avisos.append(
+            "Hay 1 fecha vacía («NaT» en el archivo): ha llegado vacía."
+            if cantidad == 1
+            else f"Hay {cantidad} fechas vacías («NaT» en el archivo): han llegado vacías."
         )
 
 
@@ -412,7 +581,9 @@ def _tabla_desde_filas_crudas(
         }
         for campos in filas_crudas[1:]
     ]
-    avisos = [_aviso_filas_vacias_finales(vacias_finales)] if vacias_finales and filas else []
+    # También si la única fila de datos venía vacía: sin aviso, la
+    # tabla llegaba sin filas y nadie sabía que había una fila.
+    avisos = [_aviso_filas_vacias_finales(vacias_finales)] if vacias_finales else []
     return columnas, filas, avisos_renombre + avisos
 
 
@@ -514,14 +685,9 @@ def _nombres_unicos(cabeceras: list[Any], avisos: list[str] | None = None) -> li
     usados: set[str] = set()
     renombres: list[str] = []
     for posicion, cabecera in enumerate(cabeceras, start=1):
-        if isinstance(cabecera, (datetime, date, time)):
-            nombre = cabecera.isoformat()
-        elif cabecera is None:
-            nombre = ""
-        elif isinstance(cabecera, str):
-            nombre = cabecera
-        else:
-            nombre = str(cabecera)
+        # Sin representación de Python: una cabecera binaria llega
+        # como su texto, no como «b'…'».
+        nombre = "" if cabecera is None or _es_vacio_centinela(cabecera) else _texto_clave(cabecera)
         original = nombre
         if not nombre.strip():
             nombre = f"columna {posicion}"
@@ -556,9 +722,7 @@ def _valor_json(valor: Any) -> Valor:
         El valor tal cual si es escalar; un objeto o lista anidados se
         conservan como texto JSON para no perder la información.
     """
-    if valor is None or isinstance(valor, (str, int, float, bool)):
-        return valor
-    return json.dumps(valor, ensure_ascii=False)
+    return _valor_celda(valor)
 
 
 def _texto_duracion(minutos: float) -> str:
@@ -637,8 +801,18 @@ def _conteo_separadores(linea: str) -> dict[str, int]:
     return conteo
 
 
-def _delimitador_csv(texto: str) -> str:
-    """Detecta el separador de campos mirando cabecera y filas de datos.
+# Nombre llano de cada separador candidato, para pedir elección sin
+# enseñar un tabulador invisible como opción.
+_NOMBRE_SEPARADOR = {
+    ",": "coma (,)",
+    ";": "punto y coma (;)",
+    "\t": "tabulador",
+    "|": "barra vertical (|)",
+}
+
+
+def _candidatos_separador(texto: str) -> list[str]:
+    """Separadores que empatan a mejor candidato, en orden de siempre.
 
     Excel en español guarda el CSV con punto y coma (la coma es el decimal),
     así que contar solo comas rechazaría el archivo más común; los ERP y la
@@ -647,28 +821,39 @@ def _delimitador_csv(texto: str) -> str:
     cabecera empatan coma y punto y coma, pero en los datos el punto y
     coma se repite igual en cada fila y la coma varía (decimal, apellidos).
     Gana el candidato cuyo conteo por fila es más constante en las
-    primeras filas; a igualdad, el de más campos y luego el orden de
-    siempre (primero la coma, para no romper el CSV con coma real).
+    primeras filas y, a igualdad de constancia, el de más campos.
+
+    Si dos candidatos empatan en todo («a;b,c» con «1;2,3»: el punto y
+    coma separa y la coma es decimal, o al revés), no hay heurística que
+    lo resuelva sin adivinar: se devuelven los empatados para que quien
+    llama pida elección en vez de partir mal en silencio.
 
     Args:
         texto: contenido CSV ya decodificado.
 
     Returns:
-        El separador detectado: ",", ";", tabulador o "|".
+        Lista con el separador detectado, o con los empatados si hay
+        empate exacto entre varios.
     """
     lineas = [linea for linea in texto.splitlines() if linea.strip()][:21]
     if not lineas:
-        return ","
+        return [","]
     conteos = [_conteo_separadores(linea) for linea in lineas]
     if not any(conteos[0].values()):
         # Cabecera de una sola columna: sin separador a la vista
         # manda el punto y coma español, o la coma decimal de los
         # datos («28,5 %») se partiría en dos campos al releer el
         # CSV que la propia app exporta.
-        return ";"
-    mejor = ","
-    mejor_puntos: tuple[int, int, int, int] | None = None
-    for prioridad, candidato in enumerate((",", ";", "\t", "|")):
+        return [";"]
+    # El separador tiene que estar en la cabecera: si solo hay un
+    # candidato en ella, es ese aunque otro aparezca en los datos
+    # («a,b» con «1;2» es coma y el punto y coma es dato). Con varios
+    # en la cabecera, deciden los datos entre esos.
+    presentes = [candidato for candidato in (",", ";", "\t", "|") if conteos[0][candidato]]
+    if len(presentes) == 1:
+        return presentes
+    puntos_por_candidato: dict[str, tuple[int, int, int]] = {}
+    for candidato in presentes:
         por_fila = [conteo[candidato] for conteo in conteos]
         # Conteo típico (moda; a igualdad, el mayor): las filas que lo
         # repiten y cuánto se desvían las demás dicen si es separador
@@ -676,15 +861,46 @@ def _delimitador_csv(texto: str) -> str:
         moda = max(set(por_fila), key=lambda valor: (por_fila.count(valor), valor))
         if moda == 0:
             continue
-        puntos = (
+        puntos_por_candidato[candidato] = (
             por_fila.count(moda),
             -sum(abs(valor - moda) for valor in por_fila),
             moda,
-            -prioridad,
         )
-        if mejor_puntos is None or puntos > mejor_puntos:
-            mejor, mejor_puntos = candidato, puntos
-    return mejor
+    if not puntos_por_candidato:
+        return [","]
+    mejores = max(puntos_por_candidato.values())
+    return [candidato for candidato in presentes if puntos_por_candidato.get(candidato) == mejores]
+
+
+def _delimitador_csv(texto: str) -> str:
+    """Separador detectado; si hay empate, el primero de siempre.
+
+    Solo para quien no puede pedir elección (detectar si un .txt lleva
+    separador claro); la lectura de verdad usa
+    ``_candidatos_separador`` y pide elección si hay empate.
+    """
+    return _candidatos_separador(texto)[0]
+
+
+def _separador_elegido(nombre: str, opciones: dict | None) -> str | None:
+    """Separador ya elegido por la persona (``opciones["separador_csv"]``).
+
+    Acepta el separador tal cual (``";"``) o su nombre llano
+    (``"punto y coma (;)"``), que es lo que enseña el diálogo de
+    elección. Una elección que no es ningún candidato es error llano,
+    no una detección a escondidas.
+    """
+    elegido = (opciones or {}).get("separador_csv")
+    if elegido is None:
+        return None
+    for separador, nombre_llano in _NOMBRE_SEPARADOR.items():
+        if elegido in (separador, nombre_llano):
+            return separador
+    raise _error_lectura(
+        nombre,
+        "el separador elegido no vale: debe ser coma, punto y coma, "
+        "tabulador o barra vertical. No se ha cargado nada.",
+    )
 
 
 def _delimitador_claro(texto: str) -> str | None:
@@ -707,7 +923,9 @@ def _delimitador_claro(texto: str) -> str | None:
     return None
 
 
-def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str]]:
+def _filas_csv(
+    nombre: str, texto: str, delimitador: str = ",", contador: dict | None = None
+) -> list[list[str]]:
     """Parte el texto CSV en filas de campos tal cual vienen.
 
     Solo se quita un espacio tras cada coma, que es formato; el resto de
@@ -715,11 +933,16 @@ def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str
     de comillas) se conserva tal cual, porque la llegada es en bruto y
     recortarlos es trabajo del lienzo. No se usa ``skipinitialspace`` del
     módulo csv porque también recorta el espacio inicial de la primera
-    columna, que sí es dato.
+    columna, que sí es dato. Texto tras la comilla de cierre de un campo
+    («"x"basura») se conserva pegado al valor y se cuenta en
+    ``contador["tras_comilla"]`` para avisarlo: es un CSV mal formado y
+    pegarlo en silencio esconde el defecto.
 
     Args:
         nombre: nombre del archivo, para los mensajes de error.
         texto: contenido CSV ya decodificado.
+        delimitador: separador de campos ya decidido.
+        contador: donde contar el texto tras comilla de cierre.
 
     Returns:
         Filas de campos; una línea en blanco sale como lista vacía.
@@ -761,10 +984,14 @@ def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str
                         partes.append(texto[indice])
                         indice += 1
                 campo = "".join(partes)
-                # Lo que siga tras la comilla de cierre se conserva tal cual.
+                # Lo que siga tras la comilla de cierre se conserva tal
+                # cual, pero contado: «"x"basura» no es un campo válido
+                # y pegarlo sin decirlo esconde un CSV mal formado.
                 inicio = indice
                 while indice < total and texto[indice] not in delimitador + "\r\n":
                     indice += 1
+                if indice > inicio:
+                    _contar(contador, "tras_comilla")
                 campo += texto[inicio:indice]
             else:
                 inicio = indice
@@ -788,18 +1015,29 @@ def _filas_csv(nombre: str, texto: str, delimitador: str = ",") -> list[list[str
 
 
 def _leer_delimitado(
-    nombre: str, contenido: bytes, delimitador: str | None = None, que: str = "CSV"
+    nombre: str,
+    contenido: bytes,
+    delimitador: str | None = None,
+    que: str = "CSV",
+    opciones: dict | None = None,
 ) -> tuple[list[str], list[dict], list[str]]:
     """Lee texto delimitado en bruto: valores tal cual, sin limpiar nada.
 
     Sirve para CSV (separador detectado entre coma, punto y coma,
-    tabulador y «|»), TSV (tabulador fijo) y .txt delimitado.
+    tabulador y «|»), TSV (tabulador fijo) y .txt delimitado. Si dos
+    separadores empatan como candidatos se pide elegir
+    (``EleccionNecesariaError`` tipo ``separador_csv``; la respuesta
+    llega en ``opciones["separador_csv"]``) en vez de partir mal en
+    silencio. Las líneas en blanco no se cargan como filas y se avisa
+    de cuántas había; una fila de campos vacíos (,,,,,,) sí se
+    conserva tal cual.
 
     Args:
         nombre: nombre del archivo, para los mensajes de error.
         contenido: bytes del archivo.
         delimitador: separador fijo, o None para detectarlo.
         que: nombre llano del formato para los errores.
+        opciones: puede llevar ``separador_csv`` ya elegido.
 
     Returns:
         Terna (columnas, filas, avisos); cada fila es un dict con todas
@@ -809,6 +1047,7 @@ def _leer_delimitado(
     Raises:
         ValueError: si el archivo está vacío, no es texto UTF-8, está mal
             formado o una fila tiene más campos que la cabecera.
+        EleccionNecesariaError: si el separador empata entre varios.
     """
     # Excel guarda «Texto Unicode» en UTF-16 con tabuladores: se acepta
     # por su marca de orden de bytes, sin tocar los valores. Y el CSV
@@ -828,16 +1067,59 @@ def _leer_delimitado(
             + "» para fijar el separador: se ha usado ese separador y "
             "la directiva no se ha cargado como fila."
         )
+    if delimitador is None:
+        delimitador = _separador_elegido(nombre, opciones)
+    if delimitador is None:
+        candidatos = _candidatos_separador(texto)
+        if len(candidatos) > 1:
+            nombres = [_NOMBRE_SEPARADOR[candidato] for candidato in candidatos]
+            raise EleccionNecesariaError(
+                f"No se ha podido leer el archivo «{nombre}»: no se sabe "
+                f"qué separa las columnas, porque {' y '.join(nombres)} "
+                "aparecen igual de seguido en cada fila (por ejemplo, el "
+                "punto y coma separa y la coma es el decimal, o al "
+                "revés). Elige el separador y vuelve a intentarlo. "
+                "No se ha cargado nada.",
+                {
+                    "tipo": "separador_csv",
+                    "titulo": "Elige qué separa las columnas",
+                    "opciones": nombres,
+                },
+            )
+        delimitador = candidatos[0]
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
-    # (,,,,,,) sí se conserva tal cual.
-    filas_crudas = [
-        fila
-        for fila in _filas_csv(nombre, texto, delimitador or _delimitador_csv(texto))
-        if fila != []
-    ]
+    # (,,,,,,) sí se conserva tal cual. Las blancas se cuentan y se
+    # avisan: una línea en blanco entre datos podía ser una fila vacía
+    # y desaparecer sin señal es perderla en silencio.
+    contador: dict = {}
+    todas = _filas_csv(nombre, texto, delimitador, contador)
+    lineas_blanco = sum(1 for fila in todas if fila == [])
+    filas_crudas = [fila for fila in todas if fila != []]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
     avisos: list[str] = [a for a in (aviso_codificacion, aviso_sep) if a]
+    if lineas_blanco:
+        avisos.append(
+            "El archivo trae 1 línea en blanco que no se ha cargado "
+            "como fila. Si era una fila vacía de verdad, escríbela con "
+            "sus separadores (por ejemplo «,,») y vuelve a subirlo."
+            if lineas_blanco == 1
+            else f"El archivo trae {lineas_blanco} líneas en blanco que "
+            "no se han cargado como filas. Si alguna era una fila vacía "
+            "de verdad, escríbela con sus separadores (por ejemplo "
+            "«,,») y vuelve a subirlo."
+        )
+    if contador.get("tras_comilla"):
+        cantidad = contador["tras_comilla"]
+        avisos.append(
+            "Hay 1 campo con texto tras la comilla de cierre (como "
+            '«"x"basura»): ese texto se ha conservado pegado al '
+            "valor. Revisa el archivo si no era parte del dato."
+            if cantidad == 1
+            else f"Hay {cantidad} campos con texto tras la comilla de "
+            'cierre (como «"x"basura»): ese texto se ha conservado '
+            "pegado al valor. Revisa el archivo si no era parte del dato."
+        )
     columnas = _nombres_unicos(list(filas_crudas[0]), avisos)
     filas: list[dict] = []
     for numero, campos in enumerate(filas_crudas[1:], start=2):
@@ -854,16 +1136,22 @@ def _leer_delimitado(
 
 def _lista_de_objetos_elegida(
     nombre: str, datos: Any, opciones: dict | None, que: str
-) -> tuple[list[dict], list[str]]:
+) -> tuple[list[dict], list[str], Any]:
     """Saca la lista de filas de una raíz lista u objeto con listas dentro.
 
     Lista de objetos tal cual. Objeto (``{"datos": [...]}``): si lleva una
     sola lista de objetos se carga avisando de la clave; si lleva varias
     se pide elegir con ``EleccionNecesariaError`` tipo ``clave_json`` (la
-    respuesta llega en ``opciones["clave_json"]``).
+    respuesta llega en ``opciones["clave_json"]``). El resto de claves
+    de la raíz (un total, una moneda, otra lista no elegida) no se carga
+    y se avisa nombrándolas: desaparecer en silencio es perder datos.
+    La clave puede no ser texto en YAML («yes: [...]»): se busca por su
+    valor original, no por su texto, o la lectura explotaba con un
+    KeyError sin traducir.
 
     Returns:
-        Par (filas crudas, avisos).
+        Terna (filas crudas, avisos, clave original elegida o None si la
+        raíz ya era la lista).
     """
     avisos: list[str] = []
     if isinstance(datos, list):
@@ -875,45 +1163,68 @@ def _lista_de_objetos_elegida(
             )
         if not datos:
             raise _error_lectura(nombre, "la lista viene vacía: no trae ninguna fila.")
-        return datos, avisos
+        return datos, avisos, None
     if isinstance(datos, dict):
         candidatas = [
-            str(clave)
+            (clave, _texto_clave(clave))
             for clave, valor in datos.items()
             if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor)
         ]
+        textos = [texto for _clave, texto in candidatas]
         elegida = (opciones or {}).get("clave_json")
+        clave_elegida: Any = None
         if elegida is not None:
-            if elegida not in candidatas:
+            coincidencias = [clave for clave, texto in candidatas if texto == elegida]
+            if not coincidencias:
                 raise _error_lectura(
                     nombre,
                     f"no trae una lista de filas llamada «{elegida}»"
                     + (
-                        f"; las que trae son: {', '.join('«' + c + '»' for c in candidatas)}."
-                        if candidatas
+                        f"; las que trae son: {', '.join('«' + c + '»' for c in textos)}."
+                        if textos
                         else "."
                     )
                     + " No se ha cargado nada.",
                 )
+            if len(coincidencias) > 1:
+                raise _error_lectura(
+                    nombre,
+                    f"trae dos listas de filas que se llaman igual como "
+                    f"texto («{elegida}») y no se sabe cuál cargar. "
+                    "Renombra una en el archivo y vuelve a subirlo. "
+                    "No se ha cargado nada.",
+                )
+            clave_elegida = coincidencias[0]
             avisos.append(f"Se ha cargado la lista «{elegida}» del archivo {que}.")
-            return datos[elegida], avisos
-        if len(candidatas) == 1:
-            clave = candidatas[0]
+        elif len(candidatas) == 1:
+            clave_elegida, texto_elegida = candidatas[0]
             avisos.append(
-                f"El archivo {que} traía las filas dentro de «{clave}» y se ha cargado esa lista."
+                f"El archivo {que} traía las filas dentro de «{texto_elegida}» "
+                "y se ha cargado esa lista."
             )
-            return datos[clave], avisos
-        if len(candidatas) > 1:
+        elif len(candidatas) > 1:
             raise EleccionNecesariaError(
                 f"No se ha podido leer el archivo «{nombre}»: trae varias "
-                f"listas de filas ({', '.join('«' + c + '»' for c in candidatas)}) "
+                f"listas de filas ({', '.join('«' + c + '»' for c in textos)}) "
                 "y hay que elegir cuál cargar. No se ha cargado nada.",
                 {
                     "tipo": "clave_json",
                     "titulo": "El archivo trae varias listas: elige cuál cargar",
-                    "opciones": candidatas,
+                    "opciones": textos,
                 },
             )
+        if clave_elegida is not None or candidatas:
+            # Por identidad, no por igualdad: en YAML «true» y «1» son
+            # claves distintas aunque True == 1, y una no debe tapar a
+            # la otra en el aviso del resto.
+            resto = [_texto_clave(clave) for clave in datos if clave is not clave_elegida]
+            if resto:
+                avisos.append(
+                    "El resto de claves de la raíz ("
+                    + ", ".join(f"«{clave}»" for clave in resto)
+                    + ") no se ha cargado: solo se carga la lista de filas."
+                )
+            return datos[clave_elegida], avisos, clave_elegida
     raise _error_lectura(
         nombre,
         'debe ser una lista de objetos, por ejemplo [{"nombre": "Ana", '
@@ -939,6 +1250,28 @@ def _objeto_json_sin_duplicadas(pares: list) -> dict:
     return objeto
 
 
+def _float_json(texto: str, contador: dict | None = None, rechazar: bool = False) -> Any:
+    """Decimal JSON sin desbordar a infinito ni hundirse a cero en silencio.
+
+    ``1e400`` es JSON válido pero no cabe en un número usable: con
+    ``json.loads`` a secas llegaba ``inf`` y, anidado, se reescribía
+    como ``Infinity``, que ya no es JSON válido; ``1e-400`` llegaba
+    ``0.0`` y el valor se perdía. En la llegada se conserva el literal
+    tal cual como texto y se cuenta para avisar; en el JSON de control
+    (opciones, manifiestos) se rechaza, porque ahí un número fuera de
+    rango no es un dato en bruto que conservar.
+    """
+    valor = float(texto)
+    mantisa = texto.lower().split("e")[0]
+    fuera = math.isinf(valor) or (valor == 0.0 and any(digito in "123456789" for digito in mantisa))
+    if not fuera:
+        return valor
+    if rechazar:
+        raise ValueError(texto)
+    _contar(contador, "fuera_rango")
+    return texto
+
+
 def cargar_json_sin_duplicadas(texto: str) -> Any:
     """Lee un JSON de entrada externa sin perder claves repetidas.
 
@@ -948,7 +1281,8 @@ def cargar_json_sin_duplicadas(texto: str) -> Any:
     subida y los parámetros estructurados de un nodo. Con
     ``json.loads`` a secas, ``{"a": 1, "a": 2}`` se quedaba con el
     último valor y el otro se perdía sin aviso. Las constantes
-    ``NaN``/``Infinity`` tampoco son JSON y se rechazan igual.
+    ``NaN``/``Infinity`` tampoco son JSON y se rechazan igual, y un
+    decimal fuera de rango (``1e400``) también: llegaría infinito.
 
     Args:
         texto: JSON tal cual llegó.
@@ -968,6 +1302,7 @@ def cargar_json_sin_duplicadas(texto: str) -> Any:
     return json.loads(
         texto,
         parse_constant=_constante_no_valida,
+        parse_float=lambda literal: _float_json(literal, rechazar=True),
         object_pairs_hook=_objeto_json_sin_duplicadas,
     )
 
@@ -1005,10 +1340,12 @@ def _leer_json(
     def _constante_no_valida(constante: str) -> None:
         raise ValueError(constante)
 
+    contador: dict = {}
     try:
         datos = json.loads(
             _decodificar_texto(nombre, contenido, "JSON"),
             parse_constant=_constante_no_valida,
+            parse_float=lambda literal: _float_json(literal, contador),
             object_pairs_hook=_objeto_json_sin_duplicadas,
         )
     except ClaveJsonDuplicadaError as fallo:
@@ -1031,8 +1368,7 @@ def _leer_json(
             "lleva caracteres que no se pueden guardar como texto. "
             "Revisa el archivo y vuelve a subirlo.",
         )
-    crudas, avisos = _lista_de_objetos_elegida(nombre, datos, opciones, "JSON")
-    contador: dict = {}
+    crudas, avisos, _clave = _lista_de_objetos_elegida(nombre, datos, opciones, "JSON")
     columnas, filas = _filas_desde_objetos(crudas, contador)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
@@ -1050,6 +1386,7 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
         raise ValueError(constante)
 
     texto = _decodificar_texto(nombre, contenido, "JSONL")
+    contador: dict = {}
     crudas: list[dict] = []
     for numero, linea in enumerate(texto.splitlines(), start=1):
         if not linea.strip():
@@ -1058,6 +1395,7 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
             fila = json.loads(
                 linea,
                 parse_constant=_constante_no_valida,
+                parse_float=lambda literal: _float_json(literal, contador),
                 object_pairs_hook=_objeto_json_sin_duplicadas,
             )
         except ClaveJsonDuplicadaError as fallo:
@@ -1082,7 +1420,6 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
             )
     if not crudas:
         raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
-    contador: dict = {}
     columnas, filas = _filas_desde_objetos(crudas, contador)
     avisos: list[str] = []
     _avisos_contador(contador, avisos)
@@ -2176,7 +2513,15 @@ def _leer_yaml(
         )
     try:
         datos = yaml.safe_load(texto)
-    except yaml.constructor.ConstructorError:
+    except yaml.constructor.ConstructorError as fallo:
+        if "unhashable" in str(fallo):
+            raise _error_lectura(
+                nombre,
+                "trae una clave que no se puede usar como nombre de "
+                "columna (por ejemplo un conjunto «!!set» como clave). "
+                "Cámbiala por un texto y vuelve a subirlo. "
+                "No se ha cargado nada.",
+            ) from None
         raise _error_lectura(
             nombre,
             "lleva etiquetas especiales que podrían ejecutar código y se "
@@ -2193,66 +2538,249 @@ def _leer_yaml(
             "lleva caracteres que no se pueden guardar como texto. "
             "Revisa el archivo y vuelve a subirlo.",
         )
-    crudas, avisos = _lista_de_objetos_elegida(nombre, datos, opciones, "YAML")
-    # Conversiones propias de YAML: se avisan, no se esconden.
-    convierte = bool(
-        re.search(r"(?im)(?::\s*|-\s+)(?:yes|no|on|off)\s*(?:#.*)?$", texto)
-        or re.search(r"(?m)(?::\s*|-\s+)0[0-7]+\s*(?:#.*)?$", texto)
-        or re.search(r"(?im)(?::\s*|-\s+)[+-]?\d+(?::[0-5]?\d)+\s*(?:#.*)?$", texto)
-        or re.search(r"(?im)(?::\s*|-\s+)\.(?:inf|nan)\s*(?:#.*)?$", texto)
-        or any(isinstance(valor, (date, datetime)) for fila in crudas for valor in fila.values())
+    crudas, avisos, clave_elegida = _lista_de_objetos_elegida(nombre, datos, opciones, "YAML")
+    # Conversiones propias de YAML: se avisan, no se esconden. Se miran
+    # los nodos de lo cargado (claves incluidas, también en formato
+    # «flow» {a: yes} y dentro de valores anidados), no el texto con
+    # expresiones regulares: la regex solo veía «clave: valor» al final
+    # de línea y se le escapaban flow, claves y anidados.
+    subarbol = nodo
+    clave_raiz_nodo = None
+    if clave_elegida is not None and isinstance(nodo, yaml.MappingNode):
+        if isinstance(clave_elegida, bool | int | float):
+            marca_elegida: tuple[str, Any] = (
+                "numero",
+                Decimal(int(clave_elegida))
+                if isinstance(clave_elegida, bool)
+                else Decimal(str(clave_elegida)),
+            )
+        else:
+            marca_elegida = (type(clave_elegida).__name__, clave_elegida)
+        for clave_nodo, valor_nodo in nodo.value:
+            if (
+                isinstance(clave_nodo, yaml.ScalarNode)
+                and _marca_clave(clave_nodo) == marca_elegida
+            ):
+                subarbol = valor_nodo
+                clave_raiz_nodo = clave_nodo
+                break
+
+    def _convierte(actual: Any, vistos: set[int]) -> bool:
+        if id(actual) in vistos:
+            return False
+        vistos.add(id(actual))
+        if isinstance(actual, yaml.MappingNode):
+            return any(
+                (isinstance(clave, yaml.ScalarNode) and clave.tag.endswith(":merge"))
+                or _convierte(clave, vistos)
+                or _convierte(valor, vistos)
+                for clave, valor in actual.value
+            )
+        if isinstance(actual, yaml.SequenceNode):
+            return any(_convierte(valor, vistos) for valor in actual.value)
+        if not isinstance(actual, yaml.ScalarNode):
+            return False
+        valor = actual.value
+        if actual.tag == "tag:yaml.org,2002:bool":
+            return valor.lower() in ("yes", "no", "on", "off")
+        if actual.tag == "tag:yaml.org,2002:int":
+            return bool(
+                re.fullmatch(r"[-+]?0[0-7]+", valor)
+                or re.fullmatch(r"[-+]?0[xX][0-9a-fA-F_]+", valor)
+                or re.fullmatch(r"[-+]?0[bB][01_]+", valor)
+                or re.fullmatch(r"[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+", valor)
+                or "_" in valor
+            )
+        if actual.tag == "tag:yaml.org,2002:float":
+            if re.fullmatch(r"[-+]?\.(inf|Inf|INF|nan|NaN|NAN)", valor) or "_" in valor:
+                return True
+            if re.fullmatch(r"[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*", valor):
+                return True
+            try:
+                numero = float(valor.replace("_", ""))
+            except ValueError:
+                return False
+            # 1.0e+400 desborda a infinito y 1.0e-400 se hunde a cero:
+            # el literal no llega tal cual y hay que decirlo.
+            return math.isinf(numero) or (
+                numero == 0.0 and any(digito in "123456789" for digito in valor)
+            )
+        if actual.tag == "tag:yaml.org,2002:timestamp":
+            return True
+        if actual.tag == "tag:yaml.org,2002:null":
+            return valor == "~"
+        return False
+
+    convierte = _convierte(subarbol, set()) or (
+        clave_raiz_nodo is not None and _convierte(clave_raiz_nodo, set())
     )
     if convierte:
         avisos.append(
             "YAML convierte algunos valores al leerlos (yes/no/on/off pasan "
-            "a sí/no, las fechas llegan como fecha, un número como 0123 "
-            "se lee en octal, una hora como 7:30 llega como 450 minutos "
-            "y .inf/.nan como infinito/no-número): han llegado ya "
-            "convertidos. Si en el "
-            "archivo eran texto, ponlos entre comillas y vuelve a subirlo."
+            "a sí/no, también como clave; las fechas llegan como fecha; "
+            "un número como 0123 se lee en octal y 0x10/0b101 en "
+            "hexadecimal/binario; una hora como 7:30 llega como 450 "
+            "minutos; .inf/.nan como infinito/no-número; un número fuera "
+            "de rango como 1.0e+400 llega infinito; «~» llega vacío y "
+            "«<<» mezcla las claves de otro objeto): han llegado ya "
+            "convertidos. Si en el archivo eran texto, ponlos entre "
+            "comillas y vuelve a subirlo."
         )
     contador: dict = {}
     columnas, filas = _filas_desde_objetos(crudas, contador)
+    if convierte:
+        # El aviso de conversión ya dice que .inf/.nan llegan como
+        # infinito/no-número: no repetirlo con el aviso genérico.
+        contador.pop("no_finito", None)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
 
 class _AnalizadorTablasHtml(HTMLParser):
-    """Recoge las tablas de un HTML sin ejecutar nada (scripts fuera)."""
+    """Recoge las tablas de un HTML sin ejecutar nada (scripts fuera).
+
+    Cada tabla lleva su contexto en una pila (fila, celda, pie, título),
+    así una tabla dentro de una celda no rompe la fila que la contiene:
+    su contenido llega como texto en esa celda (filas separadas por
+    saltos de línea y celdas por « | ») y se cuenta para avisar. Los
+    bloques (párrafos, divisiones, elementos de lista…) se separan con
+    un salto de línea en vez de pegarse («uno» y «dos» no son
+    «unodos»); un ``select`` llega con su opción elegida, un ``input``
+    con su valor y una imagen con su texto alternativo, contados para
+    avisar de que eran controles, no texto de la celda.
+    """
+
+    _BLOQUES = frozenset(
+        {
+            "p",
+            "div",
+            "li",
+            "ul",
+            "ol",
+            "dl",
+            "dt",
+            "dd",
+            "blockquote",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "section",
+            "article",
+            "header",
+            "footer",
+            "main",
+            "aside",
+            "nav",
+            "figure",
+            "figcaption",
+            "fieldset",
+            "form",
+            "address",
+            "pre",
+            "details",
+            "summary",
+        }
+    )
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.tablas: list[list[list[tuple[str, int, int]]]] = []
-        self.filas_pie: list[int] = []
-        self._pila_tablas: list[list] = []
-        self._en_pie = 0
-        self._fila: list | None = None
-        self._celda: list | None = None
+        # Tablas de primer nivel: {filas, pie, titulo}. Las anidadas en
+        # una celda no entran aquí: su texto va a la celda que las lleva.
+        self.tablas: list[dict] = []
+        self._pila: list[dict] = []
         self._ignorando = 0
+        self._select: dict | None = None
+
+    def _contexto(self) -> dict | None:
+        return self._pila[-1] if self._pila else None
+
+    def _celda(self) -> list | None:
+        contexto = self._contexto()
+        return contexto["celda"] if contexto else None
+
+    def _escribir(self, celda: list, texto: str) -> None:
+        """Añade texto a una celda, con el salto de bloque pendiente."""
+        if celda[4] and texto.strip():
+            celda[0].append("\n")
+            celda[4] = False
+        elif celda[4] and not texto.strip():
+            return  # sangría entre bloques: es formato, no dato
+        celda[0].append(texto)
+
+    def _separar_bloque(self) -> None:
+        celda = self._celda()
+        if celda is not None and any(parte.strip() for parte in celda[0]):
+            celda[4] = True
+
+    def _cerrar_opcion(self) -> None:
+        if self._select is not None and self._select["opcion"] is not None:
+            self._select["opciones"].append(self._select["opcion"])
+            self._select["opcion"] = None
+
+    def cerrar(self) -> None:
+        """Cierra tablas sin cerrar al final del archivo, sin perderlas."""
+        while self._pila:
+            self.handle_endtag("table")
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         if tag in ("script", "style"):
             self._ignorando += 1
             return
+        if self._ignorando:
+            return
         atributos = dict(attrs)
+        contexto = self._contexto()
         if tag == "table":
-            tabla: list = []
-            self.tablas.append(tabla)
-            self.filas_pie.append(0)
-            self._pila_tablas.append(tabla)
-        elif tag == "tfoot":
-            self._en_pie += 1
-        elif tag == "tr" and self._pila_tablas:
-            if self._en_pie:
-                # El pie (tfoot) es total/resumen, no una fila de datos:
-                # cargarlo duplicaba el total al sumar sin señal.
-                indice = self.tablas.index(self._pila_tablas[-1])
-                self.filas_pie[indice] += 1
-                self._fila = None
+            celda_padre = self._celda()
+            # Los contadores van a la tabla de primer nivel que la
+            # contiene: avisar de controles de una tabla no cargada
+            # sería decir que llegaron cuando no llegaron.
+            contadores = (
+                self._pila[-1]["contadores"]
+                if celda_padre is not None
+                else {"anidadas": 0, "controles": 0, "imagenes_alt": 0}
+            )
+            nuevo = {
+                "filas": [],
+                "filas_pie": [],
+                "titulo": "",
+                "fila": None,
+                "celda": None,
+                "en_pie": 0,
+                "en_titulo": False,
+                "titulo_partes": [],
+                "celda_padre": celda_padre,
+                "contadores": contadores,
+            }
+            if celda_padre is not None:
+                contadores["anidadas"] += 1
             else:
-                self._fila = []
-                self._pila_tablas[-1].append(self._fila)
-        elif tag in ("td", "th") and self._fila is not None:
+                self.tablas.append(nuevo)
+            self._pila.append(nuevo)
+        elif contexto is None:
+            return
+        elif tag == "caption":
+            contexto["en_titulo"] = True
+            contexto["titulo_partes"] = []
+        elif tag == "tfoot":
+            contexto["en_pie"] += 1
+        elif tag == "tr":
+            if contexto["en_pie"]:
+                # El pie (tfoot) es total/resumen, no una fila de datos:
+                # cargarlo duplicaba el total al sumar sin señal. Se
+                # guarda aparte para avisarlo y, si la tabla va dentro
+                # de una celda, para que su texto llegue a esa celda.
+                contexto["fila"] = []
+                contexto["filas_pie"].append(contexto["fila"])
+                contexto["celda"] = None
+            else:
+                contexto["fila"] = []
+                contexto["filas"].append(contexto["fila"])
+                contexto["celda"] = None
+        elif tag in ("td", "th"):
 
             def _entero(clave: str) -> int:
                 try:
@@ -2260,53 +2788,164 @@ class _AnalizadorTablasHtml(HTMLParser):
                 except ValueError:
                     return 1
 
+            if contexto["fila"] is None:
+                # Celda sin fila explícita: el navegador la pondría en
+                # una fila implícita; perderla sería perder el dato.
+                contexto["fila"] = []
+                destino = contexto["filas_pie"] if contexto["en_pie"] else contexto["filas"]
+                destino.append(contexto["fila"])
             estilo = (atributos.get("style") or "").replace(" ", "").lower()
             conserva = "white-space:pre" in estilo
-            self._celda = [[], _entero("colspan"), _entero("rowspan"), conserva]
-            self._fila.append(self._celda)
-        elif tag == "br" and self._celda is not None:
-            self._celda[0].append("\n")
+            contexto["celda"] = [[], _entero("colspan"), _entero("rowspan"), conserva, False]
+            contexto["fila"].append(contexto["celda"])
+        elif tag == "br":
+            celda = self._celda()
+            if celda is not None:
+                celda[4] = False
+                celda[0].append("\n")
+        elif tag == "hr":
+            self._separar_bloque()
+        elif tag == "select":
+            if self._celda() is not None and self._select is None:
+                contexto["contadores"]["controles"] += 1
+                self._select = {
+                    "opciones": [],
+                    "opcion": None,
+                    "multiple": "multiple" in atributos,
+                }
+        elif tag == "option":
+            if self._select is not None:
+                self._cerrar_opcion()
+                self._select["opcion"] = {
+                    "partes": [],
+                    "elegida": "selected" in atributos,
+                    "valor": atributos.get("value"),
+                }
+        elif tag == "input":
+            celda = self._celda()
+            if celda is not None:
+                contexto["contadores"]["controles"] += 1
+                tipo = (atributos.get("type") or "text").lower()
+                if tipo in ("checkbox", "radio"):
+                    if "checked" in atributos:
+                        self._escribir(celda, atributos.get("value") or "sí")
+                elif atributos.get("value"):
+                    self._escribir(celda, atributos["value"])
+        elif tag == "img":
+            celda = self._celda()
+            alternativo = (atributos.get("alt") or "").strip()
+            if celda is not None and alternativo:
+                contexto["contadores"]["imagenes_alt"] += 1
+                self._escribir(celda, alternativo)
+        elif tag == "textarea":
+            if self._celda() is not None:
+                contexto["contadores"]["controles"] += 1
+            self._separar_bloque()
+        elif tag in self._BLOQUES:
+            if tag == "pre":
+                celda = self._celda()
+                if celda is not None:
+                    celda[3] = True
+            self._separar_bloque()
 
     def handle_endtag(self, tag: str) -> None:
         if tag in ("script", "style"):
             self._ignorando = max(0, self._ignorando - 1)
+            return
+        if self._ignorando:
+            return
+        contexto = self._contexto()
+        if tag == "table":
+            if not self._pila:
+                return
+            cerrado = self._pila.pop()
+            padre = cerrado["celda_padre"]
+            if padre is not None:
+                lineas = []
+                if cerrado["titulo"]:
+                    lineas.append(cerrado["titulo"])
+                for fila in cerrado["filas"] + cerrado["filas_pie"]:
+                    lineas.append(" | ".join("".join(celda[0]).strip() for celda in fila))
+                texto = "\n".join(linea for linea in lineas if linea.strip())
+                if texto:
+                    if any(parte.strip() for parte in padre[0]):
+                        padre[4] = True
+                    self._escribir(padre, texto)
+                    padre[4] = True
+            return
+        if contexto is None:
+            return
+        if tag == "caption":
+            contexto["titulo"] = "".join(contexto["titulo_partes"]).strip()
+            contexto["en_titulo"] = False
         elif tag == "tfoot":
-            self._en_pie = max(0, self._en_pie - 1)
-        elif tag == "table" and self._pila_tablas:
-            self._pila_tablas.pop()
-            self._fila = None
-            self._celda = None
+            contexto["en_pie"] = max(0, contexto["en_pie"] - 1)
         elif tag == "tr":
-            self._fila = None
-            self._celda = None
+            contexto["fila"] = None
+            contexto["celda"] = None
         elif tag in ("td", "th"):
-            self._celda = None
+            contexto["celda"] = None
+        elif tag == "option":
+            self._cerrar_opcion()
+        elif tag == "select":
+            if self._select is not None:
+                self._cerrar_opcion()
+                opciones = self._select["opciones"]
+                elegidas = [opcion for opcion in opciones if opcion["elegida"]]
+                if not elegidas and opciones and not self._select["multiple"]:
+                    # Sin opción marcada, el navegador enseña la primera.
+                    elegidas = opciones[:1]
+                textos = [
+                    "".join(opcion["partes"]).strip() or (opcion["valor"] or "")
+                    for opcion in elegidas
+                ]
+                celda = self._celda()
+                if celda is not None and any(textos):
+                    self._escribir(celda, ", ".join(texto for texto in textos if texto))
+                self._select = None
+        elif tag == "textarea" or tag in self._BLOQUES:
+            self._separar_bloque()
 
     def handle_data(self, data: str) -> None:
-        if self._celda is not None and not self._ignorando:
-            self._celda[0].append(data)
+        if self._ignorando:
+            return
+        if self._select is not None:
+            if self._select["opcion"] is not None:
+                self._select["opcion"]["partes"].append(data)
+            return
+        contexto = self._contexto()
+        if contexto is not None and contexto["en_titulo"]:
+            contexto["titulo_partes"].append(data)
+            return
+        celda = self._celda()
+        if celda is not None:
+            self._escribir(celda, data)
 
 
 def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
     """Lee la tabla mayor de un HTML en bruto, sin ejecutar scripts.
 
     Si hay varias tablas se carga la mayor (más filas) y se avisa de las
-    demás. Una celda que abarca varias columnas o filas (colspan/
-    rowspan) repite su valor en las celdas que cubre, avisado. El texto
-    de cada celda se recorta por los extremos salvo que la celda pida
-    conservar espacios (``white-space: pre-wrap``, como escribe
-    ETLMaster al descargar); el interior llega tal cual.
+    demás. Una tabla dentro de una celda llega como texto en esa celda,
+    avisado, sin romper la fila. Una celda que abarca varias columnas o
+    filas (colspan/rowspan) repite su valor en las celdas que cubre,
+    avisado. El texto de cada celda se recorta por los extremos salvo
+    que la celda pida conservar espacios (``white-space: pre-wrap``,
+    como escribe ETLMaster al descargar), y el recorte se avisa también
+    en celdas de varias líneas; el interior llega tal cual, con los
+    bloques separados por saltos de línea.
     """
     texto, aviso_codificacion = _decodificar_texto_heredado(nombre, contenido, "HTML")
     analizador = _AnalizadorTablasHtml()
     try:
         analizador.feed(texto)
         analizador.close()
+        analizador.cerrar()
     except Exception:
         raise _error_lectura(
             nombre, "no se ha podido leer como HTML. Revisa el archivo y vuelve a subirlo."
         ) from None
-    tablas = [tabla for tabla in analizador.tablas if tabla]
+    tablas = [tabla for tabla in analizador.tablas if tabla["filas"]]
     if not tablas:
         raise _error_lectura(
             nombre,
@@ -2314,16 +2953,18 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "exporta los datos a CSV o Excel y sube ese archivo.",
         )
     avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
-    indice_elegida = max(
-        range(len(tablas)),
-        key=lambda i: (len(tablas[i]), sum(len(f) for f in tablas[i])),
+    elegida = max(
+        tablas,
+        key=lambda tabla: (len(tabla["filas"]), sum(len(f) for f in tabla["filas"])),
     )
-    elegida = tablas[indice_elegida]
-    # filas_pie va en paralelo a analizador.tablas, que puede traer
-    # tablas vacías filtradas arriba: se recalcula el índice real.
-    reales = [i for i, tabla in enumerate(analizador.tablas) if tabla]
-    pie = analizador.filas_pie[reales[indice_elegida]] if reales else 0
-    if pie:
+    filas_elegida = elegida["filas"]
+    if elegida["titulo"]:
+        avisos.append(
+            f"La tabla trae el título «{elegida['titulo']}» (caption), "
+            "que no es una fila y no se ha cargado como dato."
+        )
+    if elegida["filas_pie"]:
+        pie = len(elegida["filas_pie"])
         avisos.append(
             f"La tabla trae {pie} {'fila' if pie == 1 else 'filas'} de "
             "pie (tfoot, normalmente el total) que no se han cargado "
@@ -2332,14 +2973,50 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     if len(tablas) > 1:
         avisos.append(
             f"El HTML trae {len(tablas)} tablas y se ha cargado la mayor "
-            f"({len(elegida)} filas). Las demás no se han cargado."
+            f"({len(filas_elegida)} filas). Las demás no se han cargado."
+        )
+    if elegida["contadores"]["anidadas"]:
+        cantidad = elegida["contadores"]["anidadas"]
+        avisos.append(
+            f"Hay {cantidad} "
+            f"{'tabla dentro de una celda' if cantidad == 1 else 'tablas dentro de celdas'}: "
+            "su contenido ha llegado como texto en la celda que la "
+            "contiene (filas separadas por saltos de línea y celdas "
+            "por « | »), sin romper la fila."
+            if cantidad == 1
+            else f"Hay {cantidad} tablas dentro de celdas: su contenido "
+            "ha llegado como texto en la celda que las contiene (filas "
+            "separadas por saltos de línea y celdas por « | »), sin "
+            "romper las filas."
+        )
+    if elegida["contadores"]["controles"]:
+        cantidad = elegida["contadores"]["controles"]
+        avisos.append(
+            f"Hay {cantidad} "
+            f"{'control de formulario' if cantidad == 1 else 'controles de formulario'} "
+            "(lista desplegable, campo de texto o área de texto) en las "
+            "celdas: ha llegado el valor elegido o escrito como texto "
+            "de la celda."
+            if cantidad == 1
+            else f"Hay {cantidad} controles de formulario (listas "
+            "desplegables, campos de texto o áreas de texto) en las "
+            "celdas: han llegado los valores elegidos o escritos como "
+            "texto de la celda."
+        )
+    if elegida["contadores"]["imagenes_alt"]:
+        cantidad = elegida["contadores"]["imagenes_alt"]
+        avisos.append(
+            "Hay 1 imagen con texto alternativo en las celdas: ha llegado ese texto en la celda."
+            if cantidad == 1
+            else f"Hay {cantidad} imágenes con texto alternativo en "
+            "las celdas: ha llegado ese texto en la celda."
         )
     # Rejilla con colspan/rowspan: el valor se repite en lo que cubre.
     rejilla: list[list[Valor]] = []
     pendientes: dict[tuple[int, int], Valor] = {}
     abarca = False
     recortadas = 0
-    for indice_fila, fila in enumerate(elegida):
+    for indice_fila, fila in enumerate(filas_elegida):
         if indice_fila > MAX_FILAS:
             raise _error_lectura(
                 nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
@@ -2353,7 +3030,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                 columna += 1
             crudo = "".join(partes)
             valor = crudo if conserva else crudo.strip()
-            if not conserva and crudo != valor and "\n" not in crudo and "\r" not in crudo:
+            if not conserva and crudo != valor:
                 recortadas += 1
             if colspan > 1 or rowspan > 1:
                 abarca = True
@@ -2379,9 +3056,10 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     if recortadas:
         avisos.append(
             f"Hay {recortadas} {'celda' if recortadas == 1 else 'celdas'} "
-            "con espacios al principio o al final que se han recortado "
-            "al leer el HTML. Si esos espacios eran parte del dato, "
-            "sube el archivo en CSV o Excel, donde llegan tal cual."
+            "con espacios o saltos de línea al principio o al final que "
+            "se han recortado al leer el HTML. Si esos espacios eran "
+            "parte del dato, sube el archivo en CSV o Excel, donde "
+            "llegan tal cual."
         )
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, rejilla, "la tabla HTML")
     return columnas, filas, avisos + avisos_tabla
@@ -2477,9 +3155,28 @@ def _leer_ancho_fijo(
                 "ajusta las posiciones. No se ha cargado nada.",
             )
     filas: list[dict] = []
-    for linea in texto.splitlines():
+    # Texto fuera de la definición (antes de la primera columna, en un
+    # hueco entre columnas o tras la última) no se carga: si lleva algo
+    # más que espacios se cuenta y se avisa con un ejemplo, porque
+    # podía ser una columna que la definición no cubre.
+    huecos: list[tuple[int, int]] = []
+    cursor = 1
+    for _nombre_c, desde, hasta in ordenadas:
+        if desde > cursor:
+            huecos.append((cursor, desde - 1))
+        cursor = max(cursor, hasta + 1)
+    lineas_fuera = 0
+    ejemplo_fuera = ""
+    for numero_linea, linea in enumerate(texto.splitlines(), start=1):
         if not linea.strip():
             continue
+        fuera = [linea[desde - 1 : hasta] for desde, hasta in huecos]
+        fuera.append(linea[cursor - 1 :])
+        texto_fuera = " ".join(trozo.strip() for trozo in fuera if trozo.strip())
+        if texto_fuera:
+            lineas_fuera += 1
+            if not ejemplo_fuera:
+                ejemplo_fuera = f"«{texto_fuera[:40]}» en la línea {numero_linea}"
         filas.append(
             {nombre_c: linea[desde - 1 : hasta] for nombre_c, desde, hasta in columnas_def}
         )
@@ -2489,7 +3186,15 @@ def _leer_ancho_fijo(
             )
     if not filas:
         raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
-    return [c[0] for c in columnas_def], filas, [aviso_codificacion] if aviso_codificacion else []
+    avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
+    if lineas_fuera:
+        avisos.append(
+            f"Hay texto fuera de las columnas definidas en {lineas_fuera} "
+            f"{'línea' if lineas_fuera == 1 else 'líneas'} "
+            f"(por ejemplo {ejemplo_fuera}) que no se ha cargado. Si era "
+            "un dato, amplía la definición de columnas para cubrirlo."
+        )
+    return [c[0] for c in columnas_def], filas, avisos
 
 
 def bytes_para_cuota(nombre: str, contenido: bytes) -> int:
@@ -2590,7 +3295,7 @@ def _leer_gz(
             ],
         )
     if _delimitador_claro(texto):
-        columnas, filas, avisos = _leer_delimitado(nombre, datos, que="texto")
+        columnas, filas, avisos = _leer_delimitado(nombre, datos, que="texto", opciones=opciones)
         return (
             columnas,
             filas,
@@ -4061,38 +4766,75 @@ def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     """Lee un Avro en bruto con fastavro: esquema incrustado, filas tal cual.
 
     Registros anidados y listas llegan como texto JSON en su celda
-    (avisado), binario como texto UTF-8 o hexadecimal «0x…», fechas y
-    decimales como texto ISO/sin perder precisión. Si el archivo lo
-    escribió ETLMaster, los nombres de columna originales se restauran
-    desde la documentación del campo (Avro no admite espacios ni acentos
-    en nombres de campo).
+    (avisado), binario como texto UTF-8 o hexadecimal «0x…» (avisado
+    en los dos casos), fechas y decimales como texto ISO/sin perder
+    precisión. Si el archivo lo escribió ETLMaster, los nombres de
+    columna originales se restauran desde la documentación del campo
+    (Avro no admite espacios ni acentos en nombres de campo). Las
+    columnas se construyen por posición del campo, no por nombre en un
+    diccionario: si el nombre original de un campo coincide con el de
+    otro («a» restaurado a «b» junto a un campo «b»), renombrar con
+    «(2)» y avisar, como en el resto de formatos, en vez de que una
+    columna tape a la otra y se pierda.
     """
     import fastavro
 
+    avisos: list[str] = []
+    contador: dict = {}
     try:
         lector = fastavro.reader(io.BytesIO(contenido))
         esquema = lector.writer_schema or {}
         campos = esquema.get("fields", []) if isinstance(esquema, dict) else []
-        originales: dict[str, str] = {}
+        nombres_campos: list[str] = []
+        nombres_columnas: list[str] = []
+        documentos_invalidos = 0
         for campo in campos:
-            doc = campo.get("doc", "") if isinstance(campo, dict) else ""
+            if not isinstance(campo, dict) or not isinstance(campo.get("name"), str):
+                continue
+            nombre_campo = campo["name"]
+            nombres_campos.append(nombre_campo)
+            original = nombre_campo
+            doc = campo.get("doc", "")
             if isinstance(doc, str) and doc.startswith("etlmaster:nombre-original:"):
                 try:
-                    originales[campo["name"]] = json.loads(doc.split(":", 2)[2])
-                except (ValueError, KeyError):
-                    continue  # doc ajeno o dañado: se usa el nombre del campo
-        contador: dict = {}
-        crudas: list[dict] = []
+                    restaurado = json.loads(doc.split(":", 2)[2])
+                except ValueError:
+                    restaurado = None
+                if isinstance(restaurado, str):
+                    original = restaurado
+                else:
+                    # Doc ajeno o dañado (no es un texto): se usa el
+                    # nombre del campo y se avisa, no se inventa.
+                    documentos_invalidos += 1
+            nombres_columnas.append(original)
+        if documentos_invalidos:
+            avisos.append(
+                "La documentación de nombre original de "
+                f"{documentos_invalidos} "
+                f"{'campo' if documentos_invalidos == 1 else 'campos'} "
+                "no era un texto válido: se ha usado el nombre del "
+                "campo tal cual viene en el Avro."
+            )
+        columnas = _nombres_unicos(nombres_columnas, avisos)
+        filas: list[dict] = []
         for registro in lector:
             if not isinstance(registro, dict):
                 raise _error_lectura(nombre, "el Avro no trae registros que cargar como filas.")
-            crudas.append(
-                {
-                    originales.get(clave, clave): _valor_celda(valor, contador)
-                    for clave, valor in registro.items()
-                }
-            )
-            if len(crudas) > MAX_FILAS:
+            if nombres_campos:
+                filas.append(
+                    {
+                        columna: _valor_celda(registro.get(campo), contador)
+                        for columna, campo in zip(columnas, nombres_campos, strict=True)
+                    }
+                )
+            else:
+                filas.append(
+                    {
+                        _texto_clave(clave, contador): _valor_celda(valor, contador)
+                        for clave, valor in registro.items()
+                    }
+                )
+            if len(filas) > MAX_FILAS:
                 raise _error_lectura(
                     nombre,
                     "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada.",
@@ -4107,17 +4849,14 @@ def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         raise _error_lectura(
             nombre, "no es un Avro válido o está dañado. No se ha cargado nada."
         ) from None
-    if not crudas:
-        avisos: list[str] = []
-        columnas = _nombres_unicos(
-            [originales.get(campo["name"], campo["name"]) for campo in campos],
-            avisos,
-        )
-        if not columnas:
+    if not nombres_campos:
+        # Esquema sin campos (no es un registro): columnas desde las
+        # filas, si las hay, con el mismo criterio que el resto.
+        if not filas:
             raise _error_lectura(nombre, "el Avro viene sin filas ni columnas.")
-        return columnas, [], avisos
-    columnas, filas = _filas_desde_objetos(crudas, contador)
-    avisos: list[str] = []
+        columnas, filas = _filas_desde_objetos(filas, contador)
+    elif not columnas:
+        raise _error_lectura(nombre, "el Avro viene sin filas ni columnas.")
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -4151,6 +4890,18 @@ def _pyarrow(nombre: str) -> Any:
     return pyarrow
 
 
+_NOMBRE_FORMATO_PYARROW = {"parquet": "Parquet", "feather": "Feather", "orc": "ORC"}
+
+
+def _feather_v1(feather: Any, contenido: bytes) -> Any:
+    """Lee un Feather V1 antiguo sin el aviso de deprecación de pyarrow."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        return feather.read_table(io.BytesIO(contenido))
+
+
 def _leer_pyarrow(
     nombre: str, contenido: bytes, formato: str
 ) -> tuple[list[str], list[dict], list[str]]:
@@ -4159,10 +4910,30 @@ def _leer_pyarrow(
     Mapeo de tipos: entero y decimal con precisión tal cual (el decimal
     exacto llega como texto sin perder dígitos), fecha/hora/timestamp
     como texto ISO, sí/no como booleano, binario como texto UTF-8 o
-    hexadecimal «0x…», y listas/objetos anidados como texto JSON en su
-    celda, avisado. Nulos como vacío (None).
+    hexadecimal «0x…» (avisado en los dos casos), y listas/objetos
+    anidados como texto JSON válido en su celda, avisado. Nulos como
+    vacío (None). Las columnas se construyen por posición, no por
+    nombre en un diccionario: dos columnas con el mismo nombre llegan
+    las dos, renombrada la repetida con «(2)» y avisado, como en el
+    resto de formatos. Todo fallo de pyarrow —al leer o al convertir
+    valores fuera de rango— sale en lenguaje llano, nunca como traza.
     """
     _pyarrow(nombre)
+    nombre_formato = _NOMBRE_FORMATO_PYARROW[formato]
+
+    def _error_formato() -> ValueError:
+        return _error_lectura(
+            nombre,
+            f"no es un {nombre_formato} válido o está dañado. No se ha cargado nada.",
+        )
+
+    def _error_topes() -> ValueError:
+        return _error_lectura(
+            nombre,
+            "supera el máximo de 2.000.000 de filas o 1000 columnas. "
+            "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
+        )
+
     try:
         if formato == "parquet":
             import pyarrow.parquet as pq
@@ -4174,67 +4945,88 @@ def _leer_pyarrow(
                 archivo_pq.metadata.num_rows > MAX_FILAS
                 or len(archivo_pq.schema_arrow.names) > MAX_COLUMNAS
             ):
-                raise _error_lectura(
-                    nombre,
-                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
-                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
-                )
+                raise _error_topes()
             tabla = archivo_pq.read()
         elif formato == "feather":
             import pyarrow.feather as feather
             import pyarrow.ipc as ipc
 
-            lector_ipc = ipc.open_file(io.BytesIO(contenido))
-            if (
-                len(lector_ipc.schema.names) > MAX_COLUMNAS
-                or sum(
-                    lector_ipc.get_batch(i).num_rows for i in range(lector_ipc.num_record_batches)
-                )
-                > MAX_FILAS
-            ):
-                raise _error_lectura(
-                    nombre,
-                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
-                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
-                )
-            tabla = feather.read_table(io.BytesIO(contenido))
+            try:
+                lector_ipc = ipc.open_file(io.BytesIO(contenido))
+            except Exception:
+                lector_ipc = None
+            if lector_ipc is not None:
+                if (
+                    len(lector_ipc.schema.names) > MAX_COLUMNAS
+                    or sum(
+                        lector_ipc.get_batch(i).num_rows
+                        for i in range(lector_ipc.num_record_batches)
+                    )
+                    > MAX_FILAS
+                ):
+                    raise _error_topes()
+                tabla = lector_ipc.read_all()
+            else:
+                # Feather en flujo (IPC stream) o Feather V1 antiguo:
+                # son Feather válidos y rechazarlos como dañados era
+                # mentir. El flujo se cuenta por lotes antes de juntar.
+                try:
+                    lector_flujo = ipc.open_stream(io.BytesIO(contenido))
+                    if len(lector_flujo.schema.names) > MAX_COLUMNAS:
+                        raise _error_topes()
+                    lotes = []
+                    total_filas = 0
+                    for lote in lector_flujo:
+                        total_filas += lote.num_rows
+                        if total_filas > MAX_FILAS:
+                            raise _error_topes()
+                        lotes.append(lote)
+                    import pyarrow as pa
+
+                    tabla = pa.Table.from_batches(lotes, schema=lector_flujo.schema)
+                except ValueError as fallo:
+                    if str(fallo).startswith("No se ha podido leer"):
+                        raise
+                    tabla = _feather_v1(feather, contenido)
+                except Exception:
+                    tabla = _feather_v1(feather, contenido)
         else:
             import pyarrow.orc as orc
 
             archivo_orc = orc.ORCFile(io.BytesIO(contenido))
             if archivo_orc.nrows > MAX_FILAS or len(archivo_orc.schema.names) > MAX_COLUMNAS:
-                raise _error_lectura(
-                    nombre,
-                    "supera el máximo de 2.000.000 de filas o 1000 columnas. "
-                    "Divídelo en partes y vuelve a subirlo. No se ha cargado nada.",
-                )
+                raise _error_topes()
             tabla = archivo_orc.read()
     except ValueError as fallo:
         if str(fallo).startswith("No se ha podido leer"):
             raise
-        raise _error_lectura(
-            nombre,
-            f"no es un {formato.capitalize()} válido o está dañado. No se ha cargado nada.",
-        ) from None
+        raise _error_formato() from None
+    except Exception:
+        raise _error_formato() from None
+    if tabla.num_rows > MAX_FILAS or tabla.num_columns > MAX_COLUMNAS:
+        raise _error_topes()
+    avisos: list[str] = []
+    columnas = _nombres_unicos(list(tabla.column_names), avisos)
+    contador: dict = {}
+    try:
+        # Por posición: tabla.to_pylist() es una lista de diccionarios
+        # y dos columnas homónimas se tapaban la una a la otra.
+        valores_por_columna = [columna.to_pylist() for columna in tabla.columns]
     except Exception:
         raise _error_lectura(
             nombre,
-            f"no es un {formato.capitalize()} válido o está dañado. No se ha cargado nada.",
+            "trae valores que no se pueden convertir a datos legibles "
+            "(por ejemplo, fechas fuera del rango que se puede "
+            "representar o campos repetidos dentro de un objeto). "
+            "Revisa el archivo y vuelve a subirlo. No se ha cargado nada.",
         ) from None
-    if tabla.num_rows > MAX_FILAS or tabla.num_columns > MAX_COLUMNAS:
-        raise _error_lectura(
-            nombre,
-            "pasa del máximo (2.000.000 de filas y 1000 columnas). No se ha cargado nada.",
-        )
-    contador: dict = {}
-    crudas = [
-        {clave: _valor_celda(valor, contador) for clave, valor in fila.items()}
-        for fila in tabla.to_pylist()
+    filas = [
+        {
+            columna: _valor_celda(valores[indice], contador)
+            for columna, valores in zip(columnas, valores_por_columna, strict=True)
+        }
+        for indice in range(tabla.num_rows)
     ]
-    columnas, filas = _filas_desde_objetos(crudas, contador)
-    avisos: list[str] = []
-    if not columnas:
-        columnas = _nombres_unicos(list(tabla.column_names), avisos)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -4248,8 +5040,8 @@ def leer_archivo(
         nombre: nombre del archivo; su extensión decide el formato.
         contenido: bytes del archivo tal cual se subió.
         opciones: elección previa si el archivo trae varias tablas
-            posibles (``archivo_zip``, ``tabla_sqlite``, ``clave_json``
-            o ``columnas_ancho_fijo``).
+            posibles (``archivo_zip``, ``tabla_sqlite``, ``clave_json``,
+            ``separador_csv`` o ``columnas_ancho_fijo``).
 
     Returns:
         Par (columnas, filas): nombres de columna únicos y filas como
@@ -4281,8 +5073,9 @@ def _leer_archivo_con_avisos_sin_red(
         contenido: bytes del archivo tal cual se subió.
         opciones: dict opcional con la elección ya hecha:
             ``{"archivo_zip": "ruta/dentro.zip"}``,
-            ``{"tabla_sqlite": "ventas"}``, ``{"clave_json": "datos"}``
-            o ``{"columnas_ancho_fijo": [{"nombre", "desde", "hasta"}]}``
+            ``{"tabla_sqlite": "ventas"}``, ``{"clave_json": "datos"}``,
+            ``{"separador_csv": "punto y coma (;)"}`` o
+            ``{"columnas_ancho_fijo": [{"nombre", "desde", "hasta"}]}``
             con posiciones desde 1 e inclusivas.
 
     Returns:
@@ -4303,7 +5096,7 @@ def _leer_archivo_con_avisos_sin_red(
         )
     extension = Path(nombre).suffix.lower()
     if extension == ".csv":
-        columnas, filas, avisos = _leer_delimitado(nombre, contenido)
+        columnas, filas, avisos = _leer_delimitado(nombre, contenido, opciones=opciones)
     elif extension == ".tsv":
         columnas, filas, avisos = _leer_delimitado(nombre, contenido, "\t", "TSV")
     elif extension == ".txt":
@@ -4311,10 +5104,13 @@ def _leer_archivo_con_avisos_sin_red(
             columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
         else:
             texto, _aviso = _decodificar_texto_heredado(nombre, contenido, "texto")
-            delimitador = _delimitador_claro(texto)
-            if delimitador is None:
+            if _delimitador_claro(texto) is None and not (opciones or {}).get("separador_csv"):
                 raise _eleccion_ancho_fijo(nombre, texto)
-            columnas, filas, avisos = _leer_delimitado(nombre, contenido, delimitador, "texto")
+            # Sin separador fijo: si dos candidatos empatan se pide
+            # elegir, igual que en CSV.
+            columnas, filas, avisos = _leer_delimitado(
+                nombre, contenido, que="texto", opciones=opciones
+            )
     elif extension == ".dat":
         columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
     elif extension == ".json":

@@ -1,4 +1,4 @@
-"""0.11.23: CSV ANSI de Windows, .xls con duración/porcentaje/hora/
+"""0.11.24: CSV ANSI de Windows, .xls con duración/porcentaje/hora/
 fusionadas, XML genérico que perdía texto, duración en salidas de
 texto, NaN en SQLite, entero grande en ODS/XLSX, número español en el
 código R del banco, copia/restaurar/borrar la misma cuenta a la vez,
@@ -37,7 +37,7 @@ def _tabla(columnas, filas):
 
 
 def test_version():
-    assert __version__ == "0.11.23"
+    assert __version__ == "0.11.24"
 
 
 # -- 1. CSV ANSI (cp1252) de Excel en español ---------------------------------

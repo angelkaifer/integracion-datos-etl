@@ -491,8 +491,8 @@ def _opciones_lectura(opciones: str | None) -> dict | None:
     """Interpreta el campo de formulario ``opciones`` (JSON) de una subida.
 
     Lleva la elección ya hecha cuando el archivo trae varias tablas
-    posibles: ``archivo_zip``, ``tabla_sqlite``, ``clave_json`` o
-    ``columnas_ancho_fijo``. Sin campo, None.
+    posibles: ``archivo_zip``, ``tabla_sqlite``, ``clave_json``,
+    ``separador_csv`` o ``columnas_ancho_fijo``. Sin campo, None.
     """
     if opciones is None or not opciones.strip():
         return None

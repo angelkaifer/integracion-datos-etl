@@ -11,7 +11,7 @@ que no es el total. Contar filas y contar distintos no bloquean.
 """
 
 import math
-from statistics import median
+from decimal import Decimal
 from typing import Any
 
 from .tipos import (
@@ -237,24 +237,39 @@ def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) 
     return valores[textos.index(elegido_texto)]
 
 
-def _porcentaje(numerador: float, denominador: float) -> int | float | None:
+def _decimal(numero: int | float) -> Decimal:
+    """Decimal exacto desde el texto del número, sin desbordar a infinito."""
+    return Decimal(str(numero))
+
+
+def _suma_decimal(numeros: list[int | float]) -> Decimal:
+    """Suma que no desborda: 1e308 + 1e308 no es infinito en Decimal."""
+    return sum((_decimal(numero) for numero in numeros), Decimal(0))
+
+
+def _porcentaje(numerador: Decimal, denominador: Decimal) -> int | float | None:
     """Puntos porcentuales numerador/denominador; vacío si no se puede.
 
-    Denominador cero o sin valores: ``None``, nunca un 0 % ni un
-    infinito disfrazado de cifra. Los negativos se calculan tal cual
-    (un coste con ventas negativas da un porcentaje negativo, que es
-    lo que dicen los datos).
+    Denominador cero, infinito o no-número: ``None``, nunca un 0 % ni
+    un infinito disfrazado de cifra. Las sumas llegan en Decimal para
+    que un total que desborda un float (dos grupos de 1e308) dé su
+    porcentaje de verdad (50 % cada uno, 100 % el total) en vez de
+    0 % por grupo y total vacío sin aviso. Los negativos se calculan
+    tal cual (un coste con ventas negativas da un porcentaje
+    negativo, que es lo que dicen los datos).
     """
-    if not denominador:
+    if not denominador or not denominador.is_finite():
         return None
-    return _normalizar_numero(numerador / denominador * 100)
+    return _normalizar_numero(float(numerador / denominador * 100))
 
 
 def percentil(numeros: list[int | float], porcentaje: int) -> int | float | None:
     """Percentil con interpolación lineal (como Excel PERCENTILE.INC).
 
     El percentil 50 coincide con la mediana. Sin valores devuelve
-    ``None``: vacío, nunca un cero inventado.
+    ``None``: vacío, nunca un cero inventado. La interpolación va en
+    Decimal: entre -1e308 y 1e308 la diferencia desborda un float y
+    el percentil salía infinito.
     """
     if not numeros:
         return None
@@ -266,8 +281,12 @@ def percentil(numeros: list[int | float], porcentaje: int) -> int | float | None
     alto = math.ceil(rango)
     if bajo == alto:
         return _normalizar_numero(ordenados[int(rango)])
-    fraccion = rango - bajo
-    return _normalizar_numero(ordenados[bajo] + (ordenados[alto] - ordenados[bajo]) * fraccion)
+    fraccion = _decimal(rango - bajo)
+    valor = (
+        _decimal(ordenados[bajo])
+        + (_decimal(ordenados[alto]) - _decimal(ordenados[bajo])) * fraccion
+    )
+    return _normalizar_numero(float(valor))
 
 
 def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float | None:
@@ -275,7 +294,8 @@ def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float
 
     Los pares con peso cero no aportan. Un peso negativo no tiene
     sentido como peso (unidades, metros, horas) y bloquea en llano
-    en vez de dar una media rara en silencio.
+    en vez de dar una media rara en silencio. La suma va en Decimal
+    para que valores enormes no desborden a infinito.
 
     Raises:
         ValueError: si algún peso es negativo.
@@ -286,10 +306,11 @@ def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float
             "hacer de peso en la media ponderada. Revisa esa columna "
             "o elige otra."
         )
-    peso_total = sum(peso for _valor, peso in pares)
+    peso_total = _suma_decimal([peso for _valor, peso in pares])
     if not peso_total:
         return None
-    return _normalizar_numero(sum(valor * peso for valor, peso in pares) / peso_total)
+    suma = sum((_decimal(valor) * _decimal(peso) for valor, peso in pares), Decimal(0))
+    return _normalizar_numero(float(suma / peso_total))
 
 
 def _pares_ponderados(
@@ -317,7 +338,7 @@ def _calcular_grupo(
     campo_medida: str | None,
     tipo_campo: str,
     campo_base: str | None = None,
-    denominador_total: float | None = None,
+    denominador_total: Decimal | None = None,
 ) -> Any:
     """Calcula una medida en un grupo; lo que no encaja bloquea antes."""
     if medida == "contar":
@@ -347,11 +368,11 @@ def _calcular_grupo(
         base = _numeros(filas, campo_base)
         if not numeros or not base:
             return None
-        return _porcentaje(sum(numeros), sum(base))
+        return _porcentaje(_suma_decimal(numeros), _suma_decimal(base))
     if medida == "porcentaje_total":
         if not numeros or denominador_total is None:
             return None
-        return _porcentaje(sum(numeros), denominador_total)
+        return _porcentaje(_suma_decimal(numeros), denominador_total)
     if medida == "sumar":
         # Sin valores no hay total: vacío, nunca un 0 inventado que
         # parece una suma real (un grupo que suma cero de verdad sí
@@ -362,10 +383,13 @@ def _calcular_grupo(
     if not numeros:
         return None
     if medida == "media":
-        return _normalizar_numero(sum(numeros) / len(numeros))
+        # En Decimal: la media de dos 1e308 es 1e308, no infinito.
+        return _normalizar_numero(float(_suma_decimal(numeros) / len(numeros)))
     if medida in PERCENTILES:
         return percentil(numeros, PERCENTILES[medida])
-    return _normalizar_numero(float(median(numeros)))
+    # Mediana = percentil 50, también en Decimal (statistics.median
+    # sumaba los dos centrales en float y desbordaba).
+    return percentil(numeros, 50)
 
 
 def _validar_valores_medida(
@@ -531,9 +555,9 @@ def calcular_informe(
 
     _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo, campo_base)
 
-    denominador_total: float | None = None
+    denominador_total: Decimal | None = None
     if medida == "porcentaje_total" and campo_medida is not None:
-        denominador_total = sum(_numeros(list(tabla.filas), campo_medida, tipo_campo))
+        denominador_total = _suma_decimal(_numeros(list(tabla.filas), campo_medida, tipo_campo))
     filas: list[dict] = []
     desbordados = 0
     sin_denominador = 0
@@ -572,8 +596,9 @@ def calcular_informe(
         base_nombre = campo_base if medida == "porcentaje" else campo_medida
         lista_avisos.append(
             f"En {sin_denominador} {'grupo' if sin_denominador == 1 else 'grupos'} "
-            f"«{base_nombre}» suma cero o no tiene valores, así que el "
-            "porcentaje no se puede calcular y queda vacío."
+            f"«{base_nombre}» suma cero, no tiene valores o no es una "
+            "cifra usable, así que el porcentaje no se puede calcular "
+            "y queda vacío."
         )
     if sin_peso:
         lista_avisos.append(
@@ -588,28 +613,42 @@ def calcular_informe(
             f"«{campo_medida}» no tiene valores, así que la suma queda "
             "vacía en vez de enseñar un cero que no es un total."
         )
-    avisos = tuple(lista_avisos)
     total: int | float | None = None
     if medida == "contar":
         total = _normalizar_numero(sum(fila[nombre_medida] or 0 for fila in filas))
     elif medida == "sumar":
         # Solo suman los grupos con valores; si ninguno trae, el total
-        # general también queda vacío, no un cero inventado.
+        # general también queda vacío, no un cero inventado. Y si un
+        # grupo desbordó, el total no es la suma de los demás: sería
+        # un total parcial disfrazado de total general.
         sumados = [fila[nombre_medida] for fila in filas if fila[nombre_medida] is not None]
-        total = _normalizar_numero(sum(sumados)) if sumados else None
+        if desbordados:
+            total = None
+            lista_avisos.append(
+                "El total general queda vacío porque algún grupo "
+                "desborda: sumar solo los demás daría un total parcial."
+            )
+        else:
+            total = _normalizar_numero(sum(sumados)) if sumados else None
     elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
         # El total es el porcentaje general, nunca la suma de los
         # porcentajes de cada grupo.
-        numerador = sum(_numeros(list(tabla.filas), campo_medida, tipo_campo))
-        denominador = sum(_numeros(list(tabla.filas), campo_base))
+        numerador = _suma_decimal(_numeros(list(tabla.filas), campo_medida, tipo_campo))
+        denominador = _suma_decimal(_numeros(list(tabla.filas), campo_base))
         total = _porcentaje(numerador, denominador) if numerador or denominador else None
     elif medida == "porcentaje_total":
-        total = _porcentaje(denominador_total or 0, denominador_total or 0)
+        total = _porcentaje(denominador_total or Decimal(0), denominador_total or Decimal(0))
     elif medida in ("media", "mediana", "media_ponderada") or medida in PERCENTILES:
         # El total general se recalcula sobre todas las filas, nunca
         # promediando los grupos (un grupo grande pesa más que uno
         # pequeño, y la mediana general no es la media de medianas).
         total = _calcular_grupo(list(tabla.filas), medida, campo_medida, tipo_campo, campo_base)
     if isinstance(total, float) and not math.isfinite(total):
+        # El total desborda aunque los grupos quepan (o al revés):
+        # vacío con aviso, nunca un hueco silencioso ni un infinito.
         total = None
-    return Tabla(columnas, filas), avisos, total
+        lista_avisos.append(
+            "El total general da un resultado tan grande que no cabe "
+            "en un número usable; el total queda vacío."
+        )
+    return Tabla(columnas, filas), tuple(lista_avisos), total

@@ -6640,8 +6640,9 @@ class Servicio:
             nombre_archivo: nombre del archivo subido.
             contenido: bytes del archivo tal cual.
             opciones: elección ya hecha si el archivo trae varias tablas
-                posibles (archivo_zip, tabla_sqlite, clave_json o
-                columnas_ancho_fijo); ver formatos.leer_archivo_con_avisos.
+                posibles (archivo_zip, tabla_sqlite, clave_json,
+                separador_csv o columnas_ancho_fijo); ver
+                formatos.leer_archivo_con_avisos.
 
         Returns:
             Detalle de la fuente creada.
