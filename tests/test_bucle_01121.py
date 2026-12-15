@@ -18,7 +18,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version() -> None:
-    assert __version__ == "0.11.40"
+    assert __version__ == "0.11.41"
 
 
 def test_plantillas_parametros_que_el_nodo_lee() -> None:

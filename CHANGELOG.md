@@ -5,6 +5,16 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.41] - 2026-12-15
+
+### Corregido
+
+- La muestra del editor «Comprobar datos y calidad» juzga con la
+  misma vara que la ejecución: un teléfono con espacios
+  («654 987 321») ya no cuenta como incumplido en la muestra
+  mientras la vista previa del impacto lo dejaba pasar. Igualadas
+  también matrícula, CIF, NIF/NIE, IBAN, ISBN-13, IP, URL y correo.
+
 ## [0.11.40] - 2026-12-15
 
 ### Cambiado

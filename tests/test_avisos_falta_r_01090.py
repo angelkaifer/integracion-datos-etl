@@ -1,4 +1,4 @@
-"""Avisos de falta de R con enlace oficial y Comprobar R (0.11.40).
+"""Avisos de falta de R con enlace oficial y Comprobar R (0.11.41).
 
 Decisión de Angel (2026-12-14): R es una dependencia externa guiada,
 no viene incluido en ETLMaster. Mientras falte, el aviso es
@@ -176,8 +176,8 @@ def test_ningun_texto_viejo_manda_a_buscar_el_boton():
 
 
 def test_version_01090():
-    assert 'version = "0.11.40"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.40"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.41"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.41"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.90]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

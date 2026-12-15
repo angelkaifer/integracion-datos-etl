@@ -137,7 +137,7 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
-        # R manual (0.11.40): enlace oficial + Comprobar R, sin llevar a Ajustes.
+        # R manual (0.11.41): enlace oficial + Comprobar R, sin llevar a Ajustes.
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',

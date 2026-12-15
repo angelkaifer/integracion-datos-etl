@@ -37,7 +37,7 @@ def _tabla(columnas, filas):
 
 
 def test_version():
-    assert __version__ == "0.11.40"
+    assert __version__ == "0.11.41"
 
 
 # -- 1. CSV ANSI (cp1252) de Excel en español ---------------------------------

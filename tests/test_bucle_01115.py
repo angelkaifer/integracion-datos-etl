@@ -78,9 +78,9 @@ def test_api_cuerpo_json_limpio_sigue_funcionando(tmp_path):
 def test_catalogo_excel_encuentra_general(texto):
     resultados = buscar_catalogo(texto)
     assert resultados
-    # Desde 0.11.40 «Limpiar un Excel» es la general de Excel.
+    # Desde 0.11.41 «Limpiar un Excel» es la general de Excel.
     assert resultados[0]["plantilla_id"] == "gen-limpiar-excel"
 
 
 def test_version_01115():
-    assert __version__ == "0.11.40"
+    assert __version__ == "0.11.41"
