@@ -388,7 +388,7 @@ def test_migracion_0005_a_0006_sin_inventar_resultados(tmp_path):
         fila[0] for fila in conexion_bd.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     conexion_bd.close()
-    assert version == "0013"
+    assert version == "0014"
     assert {"ejecuciones", "resultados_paso", "filas_resultado"} <= tablas
 
 

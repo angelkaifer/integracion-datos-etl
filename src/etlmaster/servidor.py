@@ -540,9 +540,14 @@ class GestorServidor:
         with self._cerrojo, self._conectar() as conexion:
             if not activa:
                 fila = conexion.execute(
-                    "SELECT rol FROM cuentas WHERE id = ?", (cuenta.id,)
+                    "SELECT rol, activa FROM cuentas WHERE id = ?", (cuenta.id,)
                 ).fetchone()
-                if fila and fila["rol"] == "admin" and self._admins_activos(conexion) <= 1:
+                if (
+                    fila
+                    and fila["rol"] == "admin"
+                    and fila["activa"]
+                    and self._admins_activos(conexion) <= 1
+                ):
                     raise ErrorServidor(
                         "Es la única cuenta administradora activa y no "
                         "se puede desactivar. Nombra otra antes.",
@@ -578,6 +583,13 @@ class GestorServidor:
     def listar_cuentas_admin(self, actor: Cuenta) -> list[dict]:
         """Cuentas con rol, estado, cuota y uso, solo para admin."""
         self._exigir_admin(actor)
+        return self._listar_cuentas(actor.correo)
+
+    def listar_cuentas_local(self) -> list[dict]:
+        """Cuentas para la CLI local (rescate: también sin admin activo)."""
+        return self._listar_cuentas("")
+
+    def _listar_cuentas(self, correo_actor: str) -> list[dict]:
         with self._conectar() as conexion:
             filas = conexion.execute(
                 "SELECT id, correo, rol, activa, cuota_mb, creado_en "
@@ -591,7 +603,7 @@ class GestorServidor:
                 "cuota_mb": fila["cuota_mb"],
                 "creado_en": fila["creado_en"],
                 "uso_mb": round(self._uso_bytes(fila["id"]) / (1024 * 1024), 2),
-                "es_tu_cuenta": fila["correo"] == actor.correo,
+                "es_tu_cuenta": fila["correo"] == correo_actor,
             }
             for fila in filas
         ]
@@ -645,7 +657,7 @@ class GestorServidor:
         if objetivo is None:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         with self._cerrojo, self._conectar() as conexion:
-            if objetivo.es_admin and rol != "admin" and self._admins_activos(conexion) <= 1:
+            if objetivo.es_admin and objetivo.activa and rol != "admin" and self._admins_activos(conexion) <= 1:
                 raise ErrorServidor(
                     "Es la única cuenta administradora activa: nombra otra "
                     "antes de quitarle el rol.",
@@ -662,7 +674,7 @@ class GestorServidor:
         if not activa and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
         with self._cerrojo, self._conectar() as conexion:
-            if not activa and objetivo.es_admin and self._admins_activos(conexion) <= 1:
+            if not activa and objetivo.es_admin and objetivo.activa and self._admins_activos(conexion) <= 1:
                 raise ErrorServidor(
                     "Es la única cuenta administradora activa y no se puede desactivar.", 409
                 )
@@ -695,7 +707,7 @@ class GestorServidor:
             raise ErrorServidor("No puedes borrar tu propia cuenta.", 409)
         with self._cerrojo:
             with self._conectar() as conexion:
-                if objetivo.es_admin and self._admins_activos(conexion) <= 1:
+                if objetivo.es_admin and objetivo.activa and self._admins_activos(conexion) <= 1:
                     raise ErrorServidor(
                         "Es la única cuenta administradora activa y no se puede borrar.", 409
                     )
@@ -705,6 +717,105 @@ class GestorServidor:
             carpeta = self.carpeta_cuenta(objetivo.id)
             if carpeta.is_dir() and not carpeta.is_symlink():
                 shutil.rmtree(carpeta)
+
+    def accion_admin(
+        self,
+        actor: Cuenta,
+        correo: str,
+        rol: str = "",
+        activa: bool | None = None,
+        cuota_mb: int | None = None,
+    ) -> dict:
+        """Acción combinada del panel, validada entera antes de tocar nada.
+
+        Rol, activa y cuota se comprueban todos primero y se aplican
+        en una sola transacción: si una parte no vale (p. ej.
+        desactivarse a uno mismo), ninguna se aplica a medias.
+        «borrar» es excluyente: combinado con otra cosa se rechaza.
+        """
+        self._exigir_admin(actor)
+        if not rol and activa is None and cuota_mb is None:
+            raise ErrorServidor("Elige qué quieres cambiar de esa cuenta.", 422)
+        if rol == "borrar":
+            if activa is not None or cuota_mb is not None:
+                raise ErrorServidor(
+                    "Borrar una cuenta no se combina con cambiar su rol, "
+                    "estado o cuota: hazlo en dos pasos o deja solo borrar.",
+                    422,
+                )
+            self.borrar_cuenta_admin(actor, correo)
+            return {"borrada": True, "correo": correo}
+        if rol and rol not in ROLES:
+            raise ErrorServidor("El rol debe ser «usuario» o «admin».", 422)
+        if cuota_mb is not None and (
+            not isinstance(cuota_mb, int)
+            or isinstance(cuota_mb, bool)
+            or not 0 <= cuota_mb <= 1_000_000
+        ):
+            raise ErrorServidor("La cuota debe ser un número de MB entre 0 y 1000000.", 422)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        if activa is False and objetivo.correo == actor.correo:
+            raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
+        # Estado resultante: el servidor nunca queda sin admin activo,
+        # mirando rol y activa ya combinados (demotarse y desactivarse
+        # a la vez cuenta como las dos cosas).
+        rol_final = rol or objetivo.rol
+        activa_final = objetivo.activa if activa is None else activa
+        with self._cerrojo, self._conectar() as conexion:
+            if (
+                objetivo.es_admin
+                and objetivo.activa
+                and not (rol_final == "admin" and activa_final)
+                and self._admins_activos(conexion) <= 1
+            ):
+                raise ErrorServidor(
+                    "Es la única cuenta administradora activa: nombra otra "
+                    "antes de quitarle el rol o desactivarla.",
+                    409,
+                )
+            conexion.execute(
+                "UPDATE cuentas SET rol = ?, activa = ?, cuota_mb = ? WHERE id = ?",
+                (
+                    rol_final,
+                    1 if activa_final else 0,
+                    objetivo.cuota_mb if cuota_mb is None else cuota_mb,
+                    objetivo.id,
+                ),
+            )
+            if activa is False:
+                conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+        if activa is False:
+            self._descartar_servicio(objetivo.id)
+        return {"hecho": True, "correo": correo}
+
+    def fijar_rol_local(self, correo: str, rol: str) -> None:
+        """Rol desde la CLI local: vía de rescate, también sin admin.
+
+        Quien tiene acceso al equipo del servidor ya manda sobre la
+        carpeta de cuentas; la CLI debe poder nombrar un admin aunque
+        no quede ninguno activo, o el panel queda inaccesible para
+        siempre. Quitar el rol al último admin activo sigue prohibido.
+        """
+        if rol not in ROLES:
+            raise ErrorServidor("El rol debe ser «usuario» o «admin».", 422)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        with self._cerrojo, self._conectar() as conexion:
+            if (
+                objetivo.es_admin
+                and objetivo.activa
+                and rol != "admin"
+                and self._admins_activos(conexion) <= 1
+            ):
+                raise ErrorServidor(
+                    "Es la única cuenta administradora activa: nombra otra "
+                    "antes de quitarle el rol.",
+                    409,
+                )
+            conexion.execute("UPDATE cuentas SET rol = ? WHERE id = ?", (rol, objetivo.id))
 
     def comprobar_cuota(self, cuenta: Cuenta, bytes_extra: int) -> None:
         """Rechaza en llano si la subida supera la cuota de la cuenta."""

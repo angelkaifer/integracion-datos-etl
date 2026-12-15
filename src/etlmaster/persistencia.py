@@ -188,6 +188,11 @@ tabla_cargas = TablaSql(
     # Orden de llegada: el historial se conserva y la última carga es la de
     # mayor orden, aunque dos cargas compartan fecha.
     Column("orden", Integer, nullable=False),
+    # Nombres de columna con los que llegó esta carga (0.11.12): el
+    # historial se lee con su propio orden aunque la fuente se recargue
+    # reordenada, y las filas se guardan como lista sin repetir nombres.
+    # NULL en cargas anteriores a la migración 0014.
+    Column("columnas_json", String, nullable=True),
 )
 
 tabla_filas_cargadas = TablaSql(
@@ -1224,6 +1229,16 @@ class RepositorioSql:
                 se sustituyen.
             filas: filas tal cual llegaron, en orden.
         """
+        # Columnas de esta carga, en el orden en que llegaron: se
+        # guardan una vez con la carga y cada fila va como lista de
+        # valores (sin repetir nombres), sin reinterpretar el
+        # historial con el esquema nuevo al recargar reordenado.
+        columnas: list[str] = []
+        for fila in filas:
+            for nombre in fila:
+                if nombre not in columnas:
+                    columnas.append(nombre)
+        columnas_json = json.dumps(columnas, ensure_ascii=False)
         with _sin_espacio_en_llano(), self.motor.begin() as conexion:
             existe = conexion.execute(
                 select(tabla_cargas.c.orden).where(tabla_cargas.c.id == carga.id)
@@ -1238,6 +1253,7 @@ class RepositorioSql:
                         fecha=_fecha_a_texto(carga.fecha),
                         num_filas=carga.num_filas,
                         aviso_total=carga.aviso_total,
+                        columnas_json=columnas_json,
                     )
                 )
                 conexion.execute(
@@ -1258,6 +1274,7 @@ class RepositorioSql:
                         num_filas=carga.num_filas,
                         aviso_total=carga.aviso_total,
                         orden=orden,
+                        columnas_json=columnas_json,
                     )
                 )
             # En trozos y sin repetir nombres de columna por fila.
@@ -1268,9 +1285,7 @@ class RepositorioSql:
                         {
                             "carga_id": carga.id,
                             "orden": inicio + indice,
-                            # Dict con nombres: el historial no se reinterpreta
-                            # con el esquema nuevo al recargar reordenado.
-                            "datos_json": _fila_a_json(fila),
+                            "datos_json": _fila_a_json(fila, columnas),
                         }
                         for indice, fila in enumerate(filas[inicio : inicio + 5000])
                     ],
@@ -1313,7 +1328,24 @@ class RepositorioSql:
 
     @staticmethod
     def _columnas_de_carga(conexion: Any, carga_id: str) -> list[str] | None:
-        """Nombres de columna de la fuente de una carga, si existe."""
+        """Nombres de columna de una carga: los suyos, o los de la fuente.
+
+        Las cargas desde 0.11.12 guardan sus columnas; las anteriores
+        (NULL) se leen con las columnas actuales de la fuente, como
+        hasta ahora.
+        """
+        propias = conexion.execute(
+            select(tabla_cargas.c.columnas_json).where(tabla_cargas.c.id == carga_id)
+        ).scalar()
+        if propias:
+            try:
+                columnas = json.loads(propias)
+            except ValueError:
+                columnas = None
+            if isinstance(columnas, list) and all(
+                isinstance(nombre, str) for nombre in columnas
+            ):
+                return columnas
         columnas_json = conexion.execute(
             select(tabla_fuentes.c.columnas_json)
             .join(tabla_cargas, tabla_cargas.c.fuente_id == tabla_fuentes.c.id)

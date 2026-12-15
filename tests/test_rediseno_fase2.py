@@ -254,4 +254,4 @@ def test_migracion_desde_080_conserva_datos(tmp_path):
     conexion = sqlite3.connect(ruta)
     version = conexion.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     conexion.close()
-    assert version == "0013"
+    assert version == "0014"

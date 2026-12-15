@@ -427,7 +427,7 @@ def test_migracion_0012_compatible_e_idempotente(tmp_path: Path) -> None:
     assert "pieza_id" in columnas
     with motor.connect() as conexion:
         version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0013"
+    assert version == "0014"
     motor.dispose()
 
 

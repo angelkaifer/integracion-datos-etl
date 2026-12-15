@@ -5,6 +5,49 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.12] - 2026-12-15
+
+### Corregido
+
+- **Administración servidor**: la acción combinada del panel (rol,
+  activa y cuota) se valida entera y se aplica en una transacción;
+  antes una parte prohibida dejaba las anteriores aplicadas (demotarse
+  y desactivarse a la vez demotaba y luego fallaba). Borrar combinado
+  con cuota/activa se rechaza en vez de ignorarlo. La protección del
+  último admin solo cuenta admins activos: una cuenta admin inactiva
+  ya se puede demotar o borrar. La CLI local rescata de verdad:
+  `hacer-admin` y `cuentas` funcionan aunque no quede ningún admin
+  activo, y desactivar al único admin responde en llano sin traceback.
+  La cuota también se comprueba al traer Google Sheets, como en
+  API/URL/base de datos.
+- **Código en servidor**: «Mi código Python» detecta el modo servidor
+  como el resto (`1`/`true`/`sí` o configuración); con `=true` antes
+  caía a proceso separado sin aislamiento del sistema. Si bubblewrap
+  no arranca en servidor, falla cerrado con el motivo en llano.
+- **Paquetes R**: sin huella SHA-256 fijada en código no se descarga
+  ni se instala ningún paquete de CRAN; con huella, se descarga el
+  tarball, se verifica y se instala el archivo local verificado, no
+  la URL. Hoy no hace falta ningún paquete (R base), así que ninguna
+  huella está fijada todavía.
+- **Catálogo**: buscar en singular encuentra el plural («cobro»,
+  «impago», «duplicado», «factura vencida»); antes devolvía cero
+  resultados. El nombre exacto sigue mandando.
+- **Comprobar calidad**: «único» y «lista» tratan -0 y 0 como el
+  mismo número; los decimales cuentan la notación científica
+  (1e-05 son 5); los límites rechazan «2_0»; un valor permitido de
+  lista que no encaja con el tipo de la columna se rechaza al
+  preparar la regla en vez de hacerla imposible en silencio.
+- **Modificar valor**: un resultado que no cabe en un número finito
+  (1e308 × 1e308) es error llano atómico, no un entero de 616 cifras
+  en una columna de número; el aviso ya no escribe cifras enormes.
+- **Llegada y plantillas**: cada carga guarda sus columnas
+  (migración 0014) y las filas vuelven al formato compacto sin
+  repetir nombres, sin reinterpretar el historial al recargar
+  reordenado; subir un archivo respeta el bloqueo
+  durante una ejecución y el cerrojo de mutaciones; recargar es
+  atómico (carga y fuente, o nada) y crear desde plantilla retira el
+  proyecto entero si guardar falla a mitad.
+
 ## [0.11.11] - 2026-12-15
 
 ### Añadido

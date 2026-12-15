@@ -901,8 +901,14 @@ def ejecutar_codigo_python(
         if con_bwrap is not None:
             intentos.append(("bubblewrap", con_bwrap))
         # En modo servidor, sin aislamiento del sistema no se ejecuta
-        # (igual que R): una cuenta no corre código solo con AST.
-        if os.environ.get("ETLMASTER_MODO_SERVIDOR") == "1":
+        # (igual que R): una cuenta no corre código solo con AST. El
+        # modo se detecta como en el resto (1/true/sí o config), no
+        # solo «=1»: con «=true» el servidor arrancaba con cuentas y
+        # aquí se caía a proceso separado sin aislamiento.
+        from etlmaster.servidor import modo_servidor_activado
+
+        en_servidor = modo_servidor_activado()
+        if en_servidor:
             if not intentos:
                 raise ValueError(
                     "En el servicio web, «Mi código Python» necesita "
@@ -959,6 +965,15 @@ def ejecutar_codigo_python(
             if (carpeta / "resultado.json").is_file() or (carpeta / "error.json").is_file():
                 break
             if nombre_aislamiento == "bubblewrap" and errores_hijo.strip().startswith("bwrap:"):
+                if en_servidor:
+                    # Fallar cerrado y en llano: en servidor no se
+                    # repite sin aislamiento.
+                    raise ValueError(
+                        "En el servicio web, «Mi código Python» necesita "
+                        "aislamiento del sistema (bubblewrap) y aquí no ha "
+                        "podido arrancar, así que no se ha ejecutado nada. "
+                        "Pide a quien administra el servidor que lo revise."
+                    )
                 # bubblewrap no puede en este equipo: se repite sin esa
                 # capa, con el resto de la frontera intacta, y el
                 # resultado declara el aislamiento real.

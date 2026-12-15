@@ -1073,9 +1073,40 @@ def _normalizar_busqueda(texto: str) -> str:
     return " ".join(limpio.split())
 
 
+def _formas_palabra(palabra: str) -> set[str]:
+    """Formas singular/plural de una palabra: cobro~cobros, mes~meses.
+
+    Quien busca escribe en singular («cobro», «impago», «duplicado»)
+    y el catálogo nombra en plural; sin esto la búsqueda devolvía cero
+    resultados. Se generan las formas posibles y se cruzan, sin
+    recortar a subcadena («archivo» no casa con «archivado»).
+    """
+    formas = {palabra}
+    if len(palabra) > 3 and palabra.endswith("s"):
+        formas.add(palabra[:-1])
+    if len(palabra) > 4 and palabra.endswith("es"):
+        formas.add(palabra[:-2])
+    return formas
+
+
+def _misma_palabra(a: str, b: str) -> bool:
+    return bool(_formas_palabra(a) & _formas_palabra(b))
+
+
 def _frase_en_texto(frase: str, texto_normalizado: str) -> bool:
-    """La frase aparece como palabras enteras, no como subcadena."""
-    return bool(frase) and f" {frase} " in f" {texto_normalizado} "
+    """La frase aparece como palabras enteras, no como subcadena.
+
+    Cada palabra casa también en singular/plural («factura vencida»
+    encuentra «facturas vencidas»).
+    """
+    buscadas = frase.split()
+    palabras = texto_normalizado.split()
+    if not buscadas or len(buscadas) > len(palabras):
+        return False
+    return any(
+        all(_misma_palabra(b, palabras[i + j]) for j, b in enumerate(buscadas))
+        for i in range(len(palabras) - len(buscadas) + 1)
+    )
 
 
 def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
@@ -1097,8 +1128,10 @@ def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
             if puntos > mejor:
                 mejor, motivo = puntos, texto
         else:
-            palabras_campo = set(normalizado.split())
-            aciertos = sum(1 for t in tokens if t in palabras_campo)
+            palabras_campo = normalizado.split()
+            aciertos = sum(
+                1 for t in tokens if any(_misma_palabra(t, p) for p in palabras_campo)
+            )
             if aciertos:
                 parcial = round(puntos * aciertos / len(tokens) * 0.6)
                 if parcial > mejor:

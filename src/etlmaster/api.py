@@ -1158,19 +1158,10 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Panel: rol, activar/desactivar, cuota o borrar (confirmado en UI)."""
         if gestor is None:
             return _sin_modo_servidor()
-        actor = _actor_admin()
-        if not entrada.rol and entrada.activa is None and entrada.cuota_mb is None:
-            raise ErrorServidor("Elige qué quieres cambiar de esa cuenta.", 422)
-        if entrada.rol == "borrar":
-            gestor.borrar_cuenta_admin(actor, entrada.correo)
-            return {"borrada": True, "correo": entrada.correo}
-        if entrada.rol:
-            gestor.fijar_rol_admin(actor, entrada.correo, entrada.rol)
-        if entrada.activa is not None:
-            gestor.fijar_activa_admin(actor, entrada.correo, entrada.activa)
-        if entrada.cuota_mb is not None:
-            gestor.fijar_cuota_admin(actor, entrada.correo, entrada.cuota_mb)
-        return {"hecho": True, "correo": entrada.correo}
+        # Atómica: si una parte no vale, ninguna se aplica a medias.
+        return gestor.accion_admin(
+            _actor_admin(), entrada.correo, entrada.rol, entrada.activa, entrada.cuota_mb
+        )
 
     @app.get("/api/configuracion")
     def configuracion() -> dict[str, Any]:
@@ -1412,6 +1403,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/sheets", status_code=201)
     def cargar_sheets(proyecto_id: str, entrada: SheetsEntrada) -> Any:
+        _comprobar_cuota(1)
         return _a_jsonable(
             servicio.cargar_sheets(proyecto_id, entrada.hoja_id, entrada.direccion, entrada.pestana)
         )

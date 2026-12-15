@@ -101,15 +101,14 @@ def _comando_copia(argumentos: list[str]) -> bool:
     from etlmaster.servidor import ErrorServidor, gestor_desde_config
 
     if argumentos[0] == "cuentas":
+        if len(argumentos) != 1:
+            print("Uso: etlmaster cuentas")
+            raise SystemExit(2)
         gestor = gestor_desde_config()
         gestor.iniciar_programadores = False
-        # Listar exige una cuenta admin como actor: se usa la primera.
-        cuentas = gestor.todas_las_cuentas()
-        admin = next((c for c in cuentas if c.es_admin), None)
-        if admin is None:
-            print("No hay ninguna cuenta administradora activa.")
-            return True
-        for fila in gestor.listar_cuentas_admin(admin):
+        # CLI local de rescate: lista también sin admin activo, para
+        # poder diagnosticar y nombrar uno con «hacer-admin».
+        for fila in gestor.listar_cuentas_local():
             print(
                 f"{fila['correo']}  rol={fila['rol']}  "
                 f"{'activa' if fila['activa'] else 'desactivada'}  "
@@ -126,16 +125,12 @@ def _comando_copia(argumentos: list[str]) -> bool:
         if cuenta is None:
             print(f"No hay ninguna cuenta con el correo {argumentos[1]} en este servidor.")
             raise SystemExit(1)
-        # La CLI local es la vía de rescate: actúa como la propia
-        # cuenta si ya es admin, o como cualquier admin existente.
-        actor = (
-            cuenta
-            if cuenta.es_admin
-            else next((c for c in gestor.todas_las_cuentas() if c.es_admin), cuenta)
-        )
+        # La CLI local es la vía de rescate: nombra admin aunque no
+        # quede ninguno activo (antes exigía un actor admin y justo
+        # en ese caso no había ninguno).
         try:
-            gestor.fijar_rol_admin(
-                actor, argumentos[1], "admin" if argumentos[0] == "hacer-admin" else "usuario"
+            gestor.fijar_rol_local(
+                argumentos[1], "admin" if argumentos[0] == "hacer-admin" else "usuario"
             )
         except ErrorServidor as error:
             print(str(error))
@@ -156,7 +151,11 @@ def _comando_copia(argumentos: list[str]) -> bool:
             print(f"No hay ninguna cuenta con el correo {argumentos[1]} en este servidor.")
             raise SystemExit(1)
         activa = argumentos[0] == "activar-cuenta"
-        gestor.fijar_cuenta_activa(cuenta, activa)
+        try:
+            gestor.fijar_cuenta_activa(cuenta, activa)
+        except ErrorServidor as error:
+            print(str(error))
+            raise SystemExit(1) from None
         print(
             f"Cuenta {argumentos[1]} {'reactivada' if activa else 'desactivada'}: "
             + (

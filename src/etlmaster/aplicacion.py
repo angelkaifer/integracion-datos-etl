@@ -6465,28 +6465,36 @@ class Servicio:
             nombre_propio=True,
             esquema=(),
         )
-        self.repo.guardar_proyecto(proyecto)
-        for fuente in fuentes:
-            self.repo.guardar_fuente(fuente)
-        self.repo.guardar_flujo(proyecto.id, nodos, conexiones)
-        self.repo.guardar_salidas(proyecto.id, [salida])
-        if plantilla.get("informe"):
-            definicion_informe = plantilla["informe"]
-            self.repo.guardar_informe(
-                Informe(
-                    id=_nuevo_id(),
-                    proyecto_id=proyecto.id,
-                    salida_id=salida.id,
-                    nombre=definicion_informe["nombre"],
-                    agrupar=tuple(definicion_informe["agrupar"]),
-                    medida=definicion_informe["medida"],
-                    campo_medida=definicion_informe["campo_medida"],
-                    creado_en=ahora,
+        # Atómico: si guardar falla a mitad (disco lleno), el proyecto
+        # recién creado se retira entero; no queda una tarjeta a
+        # medias sin flujo ni salida en la lista.
+        try:
+            self.repo.guardar_proyecto(proyecto)
+            for fuente in fuentes:
+                self.repo.guardar_fuente(fuente)
+            self.repo.guardar_flujo(proyecto.id, nodos, conexiones)
+            self.repo.guardar_salidas(proyecto.id, [salida])
+            if plantilla.get("informe"):
+                definicion_informe = plantilla["informe"]
+                self.repo.guardar_informe(
+                    Informe(
+                        id=_nuevo_id(),
+                        proyecto_id=proyecto.id,
+                        salida_id=salida.id,
+                        nombre=definicion_informe["nombre"],
+                        agrupar=tuple(definicion_informe["agrupar"]),
+                        medida=definicion_informe["medida"],
+                        campo_medida=definicion_informe["campo_medida"],
+                        creado_en=ahora,
+                    )
                 )
-            )
-        _crear_banco_plantilla(self, proyecto.id, salida, plantilla, variante_elegida)
+            _crear_banco_plantilla(self, proyecto.id, salida, plantilla, variante_elegida)
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.repo.borrar_proyecto(proyecto.id)
+            raise
         huecos = [fuente.detalle["hueco"] for fuente in fuentes]
-        self.repo.registrar_actividad(
+        self._actividad_segura(
             proyecto.id,
             f"Proyecto creado desde la plantilla «{plantilla['nombre']}» "
             f"(base «{meta['base_nombre']}», variante «{variante_elegida}»). "
@@ -6553,6 +6561,7 @@ class Servicio:
             raise
         self._actividad_segura(proyecto_id, texto_actividad, fuente.creado_en)
 
+    @_con_cerrojo
     def subir_fuente(
         self,
         proyecto_id: str,
@@ -6583,6 +6592,10 @@ class Servicio:
             EleccionNecesariaError: si hay que elegir tabla/archivo/columnas.
         """
         self._proyecto_o_error(proyecto_id)
+        # Como recargar y registrar: ni durante una ejecución (el
+        # lienzo cambiaría bajo el cálculo) ni en paralelo con otra
+        # subida (el control de duplicados se leía sin cerrojo).
+        self._comprobar_no_ejecutando(proyecto_id)
         nombre = Path(nombre_archivo or "archivo").name.strip() or "archivo"
         huella = hashlib.sha256(contenido).hexdigest()
         existentes = self.repo.listar_fuentes(proyecto_id)
@@ -7233,10 +7246,18 @@ class Servicio:
             num_filas=len(filas),
             aviso_total=int(aviso["total"]),
         )
-        self.repo.guardar_fuente(actualizada)
+        # Atómica: primero la carga y después la fuente; si algo
+        # falla, ni la fuente queda actualizada sin su carga ni la
+        # carga queda en el historial sin la fuente que la describe.
         self.repo.guardar_carga(carga, filas)
+        try:
+            self.repo.guardar_fuente(actualizada)
+        except Exception:
+            with contextlib.suppress(Exception):
+                self.repo.borrar_carga(carga.id)
+            raise
         self._purgar_cargas_antiguas(fuente.id)
-        self.repo.registrar_actividad(
+        self._actividad_segura(
             proyecto_id,
             f"Fuente «{fuente.nombre}» vuelta a cargar con {len(filas)} "
             f"{_plural(len(filas), 'fila', 'filas')}; el historial se conserva.",

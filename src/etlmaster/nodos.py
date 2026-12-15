@@ -8313,9 +8313,13 @@ def _texto_valor_modificar_valor(valor: Valor) -> str:
     if isinstance(valor, bool):
         return "sí" if valor else "no"
     if isinstance(valor, float):
-        if valor.is_integer():
+        if valor.is_integer() and abs(valor) < 1e16:
             return str(int(valor))
         return str(valor).replace(".", ",")
+    if isinstance(valor, int) and abs(valor) >= 10**16:
+        # Un entero de 300 cifras en el aviso no se lee: notación
+        # científica, como el número guardado del que viene.
+        return f"{float(valor):.6g}".replace(".", ",")
     return str(valor)
 
 
@@ -8423,6 +8427,23 @@ def _calcular_modificar_valor(
         else:  # maximo
             cantidad = max(cantidades)
         tipos = {operando["columna"].tipo for operando in operandos}
+        # Un resultado que no cabe en un número finito (1e308 x 1e308)
+        # no se guarda como entero de 616 cifras en una columna de
+        # número: error llano y atómico, como dividir entre cero. En
+        # porcentaje el resultado vuelve a puntos (x100), así que el
+        # tope se mira sobre el valor ya en puntos.
+        valor_final = (
+            cantidad * 100
+            if operacion in ("multiplicar", "dividir") and resultado_porcentaje
+            else cantidad
+        )
+        if tipos != {"entero"} and abs(valor_final) > Decimal("1.7976931348623157e308"):
+            raise _fallo_modificar_valor(
+                f"«{etiqueta}» da un resultado demasiado grande para "
+                "guardarlo como número. Revisa los valores elegidos; "
+                "para cantidades así trabaja en otra unidad (miles, "
+                "millones) antes de operar."
+            )
         if operacion in ("multiplicar", "dividir") and resultado_porcentaje:
             # 10 % × 20 % = 2 % y 10 % ÷ 2 = 5 %: vuelve a puntos.
             return _numero_desde_decimal_modificar_valor(cantidad * 100), "porcentaje"
@@ -9668,13 +9689,12 @@ def _limite_decimales(cruda: dict, columna: Columna) -> int:
             f"En los decimales de «{columna.nombre}» escribe cuántos "
             "decimales se admiten como máximo."
         )
-    try:
-        numero = int(str(crudo).strip())
-    except ValueError:
+    if isinstance(crudo, bool) or not re.fullmatch(r"[+-]?\d+", str(crudo).strip()):
         raise ValueError(
             f"El máximo de decimales de «{columna.nombre}» debe ser un "
             "número sin decimales, como 2."
-        ) from None
+        )
+    numero = int(str(crudo).strip())
     if numero < 0:
         raise ValueError(f"El máximo de decimales de «{columna.nombre}» no puede ser negativo.")
     return numero
@@ -9689,7 +9709,11 @@ def _clave_calidad(columna: Columna, valor: object) -> str:
     if isinstance(convertido, bool):
         return "si_no:" + ("sí" if convertido else "no")
     if isinstance(convertido, int | float):
-        return "numero:" + format(Decimal(str(convertido)).normalize(), "f")
+        # -0 y 0 son el mismo número: normalize() conserva el signo.
+        numero = Decimal(str(convertido))
+        if numero == 0:
+            numero = abs(numero)
+        return "numero:" + format(numero.normalize(), "f")
     return "valor:" + str(convertido).strip().casefold()
 
 
@@ -9744,6 +9768,21 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                 f"En la lista de «{columna.nombre}» escribe los valores "
                 "permitidos separados con «;»."
             )
+        if columna.tipo != "texto":
+            # Un permitido que no encaja con el tipo («uno» en una
+            # columna de número) hacía la regla imposible en silencio:
+            # ninguna fila podía cumplirla y nadie decía por qué.
+            for permitido in valores:
+                try:
+                    convertir(permitido, columna.tipo)
+                except (ValueError, TypeError):
+                    raise ValueError(
+                        f"En la lista de «{columna.nombre}» el valor "
+                        f"permitido «{permitido}» no encaja con el tipo "
+                        f"«{nombre_visible_tipo(columna.tipo)}» de la "
+                        "columna: ninguna fila podría cumplir la regla. "
+                        "Escríbelo como un valor de ese tipo."
+                    ) from None
         preparada["valores"] = valores
     elif regla == "patron":
         patron = str(cruda.get("valor") or "").strip()
@@ -9787,13 +9826,12 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
             crudo = cruda.get(clave)
             if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
                 return None
-            try:
-                numero = int(str(crudo).strip())
-            except ValueError:
+            if isinstance(crudo, bool) or not re.fullmatch(r"[+-]?\d+", str(crudo).strip()):
                 raise ValueError(
                     f"El {papel} de «{columna.nombre}» debe ser un número "
                     "sin decimales, como 3."
-                ) from None
+                )
+            numero = int(str(crudo).strip())
             if numero < 0:
                 raise ValueError(f"El {papel} de «{columna.nombre}» no puede ser negativo.")
             return numero
@@ -9844,8 +9882,16 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
 
 
 def _decimales_de_texto(texto: str) -> int:
-    """Decimales escritos, con miles español o inglés: 1.234,56 son 2."""
+    """Decimales escritos, con miles español o inglés: 1.234,56 son 2.
+
+    La notación científica cuenta lo que vale: 1e-05 tiene 5
+    decimales (antes contaba 0 y pasaba cualquier máximo) y 1,5e3
+    ninguno.
+    """
     limpio = texto.replace(" ", "").lstrip("+-")
+    cientifico = re.fullmatch(r"(.+)[eE]([+-]?\d+)", limpio)
+    if cientifico:
+        return max(0, _decimales_de_texto(cientifico.group(1)) - int(cientifico.group(2)))
     if "," in limpio and "." in limpio:
         separador = "," if limpio.rfind(",") > limpio.rfind(".") else "."
         parte = limpio.rsplit(separador, 1)[1]

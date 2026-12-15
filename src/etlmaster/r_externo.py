@@ -79,6 +79,12 @@ FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
 # Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
 # mediana por grupo y los atípicos salen de R base (median, quantile).
 PAQUETES_R: dict[str, str] = {}
+# SHA-256 fijado de cada paquete de PAQUETES_R (tarball de CRAN de la
+# versión fijada). Sin huella fijada no se descarga ni se instala:
+# install.packages(url) a secas ejecutaba código de red sin verificar.
+# Hoy ningún paquete, así que ninguna huella; al añadir uno hay que
+# fijar versión y huella a la vez o la instalación falla cerrada.
+PAQUETES_R_SHA256: dict[str, str] = {}
 TIEMPO_LIMITE_SEGUNDOS = 60
 # Comprobar el estado debe responder pronto: si Rscript no contesta en
 # este tiempo, Ajustes y ayuda lo dice en vez de quedarse esperando.
@@ -971,6 +977,7 @@ class MotorRscript:
         rscript_path: str = "",
         datos_dir: str | Path | None = None,
         paquetes: dict[str, str] | None = None,
+        huellas_paquetes: dict[str, str] | None = None,
         tiempo_limite: int = TIEMPO_LIMITE_SEGUNDOS,
         plataforma: str | None = None,
         contenedor: bool | None = None,
@@ -986,6 +993,8 @@ class MotorRscript:
                 de paquetes gestionada.
             paquetes: paquetes necesarios con versión fijada; por defecto
                 ``PAQUETES_R`` (hoy ninguno, R base basta).
+            huellas_paquetes: SHA-256 fijado del tarball de cada paquete;
+                por defecto ``PAQUETES_R_SHA256``. Sin huella no se instala.
             tiempo_limite: segundos máximos por análisis.
             plataforma: sistema donde corre la app (``win32`` habilita la
                 instalación guiada); por defecto el real. Inyectable
@@ -1019,9 +1028,15 @@ class MotorRscript:
         }
         self._progreso_iniciado_en: float | None = None
         self.paquetes = dict(PAQUETES_R if paquetes is None else paquetes)
+        self.huellas_paquetes = dict(
+            PAQUETES_R_SHA256 if huellas_paquetes is None else huellas_paquetes
+        )
         for paquete, version in self.paquetes.items():
             if not _PATRON_PAQUETE_R.fullmatch(paquete) or not _PATRON_VERSION_R.fullmatch(version):
                 raise ValueError(f"Paquete de R no válido: «{paquete}» {version}.")
+        for paquete, huella in self.huellas_paquetes.items():
+            if not re.fullmatch(r"[0-9a-f]{64}", huella or ""):
+                raise ValueError(f"Huella SHA-256 no válida para el paquete «{paquete}».")
         if not 1 <= tiempo_limite <= TIEMPO_LIMITE_INSTALACION_SEGUNDOS:
             raise ValueError("El tiempo límite de R debe estar entre 1 y 900 segundos.")
         self.tiempo_limite = tiempo_limite
@@ -3035,20 +3050,51 @@ class MotorRscript:
         faltantes = estado["paquetes_faltantes"]
         if not faltantes:
             return estado
+        # Fallar cerrado antes de tocar la red: sin huella SHA-256
+        # fijada en código no se descarga código de CRAN para
+        # ejecutarlo en la instalación.
+        sin_huella = [p for p in faltantes if p not in self.huellas_paquetes]
+        if sin_huella:
+            lista = ", ".join(f"«{paquete}»" for paquete in sin_huella)
+            raise ValueError(
+                f"El paquete {lista} de R no tiene huella SHA-256 fijada "
+                "en esta versión y no se ha descargado ni instalado nada: "
+                "sin huella verificada no se ejecuta código de red. "
+                "El resto del banco funciona con R base."
+            )
         self.carpeta_paquetes.mkdir(parents=True, exist_ok=True)
         for paquete in faltantes:
             version = self.paquetes[paquete]
-            script = (
-                "install.packages(commandArgs(trailingOnly = TRUE)[1], "
-                'repos = NULL, type = "source", '
-                "lib = commandArgs(trailingOnly = TRUE)[2])\n"
-            )
-            proceso = self._ejecutar(
-                estado.get("ruta") or self.buscar_rscript() or "",
-                script,
-                [url_paquete_cran(paquete, version), str(self.carpeta_paquetes)],
-                TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
-            )
+            with tempfile.TemporaryDirectory(prefix="etlmaster-r-paquete-") as carpeta:
+                tarball = Path(carpeta) / f"{paquete}_{version}.tar.gz"
+                try:
+                    self._descargar_paquete(url_paquete_cran(paquete, version), tarball)
+                except Exception:
+                    raise ValueError(
+                        f"No se ha podido descargar el paquete «{paquete}» de R "
+                        "desde CRAN. Comprueba tu conexión y pulsa «Instalación "
+                        "automática de R» en este aviso para intentarlo de nuevo."
+                    ) from None
+                huellas = self._huellas_archivo(tarball)
+                if huellas is None or huellas[1] != self.huellas_paquetes[paquete]:
+                    raise ValueError(
+                        f"La huella SHA-256 del paquete «{paquete}» de R no "
+                        "coincide con la fijada en esta versión y no se ha "
+                        "instalado nada. Comprueba tu conexión y pulsa "
+                        "«Instalación automática de R» en este aviso para "
+                        "intentarlo de nuevo."
+                    )
+                script = (
+                    "install.packages(commandArgs(trailingOnly = TRUE)[1], "
+                    'repos = NULL, type = "source", '
+                    "lib = commandArgs(trailingOnly = TRUE)[2])\n"
+                )
+                proceso = self._ejecutar(
+                    estado.get("ruta") or self.buscar_rscript() or "",
+                    script,
+                    [str(tarball), str(self.carpeta_paquetes)],
+                    TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
+                )
             if proceso.returncode != 0:
                 raise ValueError(
                     f"No se ha podido instalar el paquete «{paquete}» de R. "
@@ -3067,6 +3113,19 @@ class MotorRscript:
             )
         return estado_final
 
+    @staticmethod
+    def _descargar_paquete(url: str, destino: Path) -> None:
+        """Descarga el tarball de CRAN (HTTPS) a un archivo temporal.
+
+        La verificación de huella la hace quien llama, antes de
+        instalar; aquí solo viaja el archivo, con tiempo límite.
+        """
+        import urllib.request
+
+        peticion = urllib.request.Request(url, headers={"User-Agent": "ETLMaster"})
+        with urllib.request.urlopen(peticion, timeout=120) as respuesta:
+            with destino.open("wb") as archivo:
+                shutil.copyfileobj(respuesta, archivo, length=1024 * 256)
 
 def _numero(texto: str) -> int | float:
     """Convierte un número escrito por R a int o float sin ruido binario.

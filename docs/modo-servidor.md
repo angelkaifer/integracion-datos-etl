@@ -95,8 +95,8 @@ puede crearla si el registro está abierto.
   ve en Ajustes el panel «Administración del servidor»: crear
   cuentas aunque el registro esté cerrado, cambiar roles,
   desactivar/reactivar, fijar cuota de espacio en MB (0 = sin
-  límite; se aplica a subidas de llegada, importar proyecto y
-  restaurar copia) y borrar cuentas con confirmación. Nunca se
+  límite; se aplica a subidas de llegada, importar proyecto,
+  restaurar copia y traer datos de API/URL/base de datos/Sheets) y borrar cuentas con confirmación. Nunca se
   puede dejar el servidor sin una cuenta administradora activa, ni
   desactivar o borrar la propia. Una cuenta usuaria que llame a la
   API de administración recibe un 403 en llano.
@@ -122,6 +122,9 @@ etlmaster quitar-admin nombre@empresa.es
 
 La restauración por CLI se hace con el servidor parado, para que no
 quede ningún servicio de la cuenta trabajando sobre la base anterior.
+La CLI local es la vía de rescate: `cuentas` lista y `hacer-admin`
+nombra una cuenta administradora aunque no quede ninguna activa, para
+que el panel nunca quede inaccesible.
 
 ## Límites honestos (todavía no es producción pública)
 
