@@ -48,7 +48,9 @@ def _clave_fila(fila: dict, nombres: list[str]) -> tuple[tuple[str, object], ...
         if isinstance(valor, bool):
             clave.append(("si_no", valor))
         elif isinstance(valor, int | float):
-            clave.append(("numero", str(valor)))
+            # 1 y 1.0 son el mismo número: la fila está repetida
+            # aunque un valor llegara entero y otro decimal.
+            clave.append(("numero", valor))
         elif valor is None:
             clave.append(("vacio", None))
         else:
@@ -77,11 +79,13 @@ def _analizar(tabla: Tabla, filas_error: tuple) -> dict:
             valor = fila.get(columna.nombre)
             if es_vacio(valor):
                 vacios[columna.nombre] += 1
-            elif isinstance(valor, str) and (" " in valor or "\t" in valor):
+            elif isinstance(valor, str) and any(c.isspace() for c in valor):
+                # Cualquier espacio Unicode (duro, eme…), no solo el
+                # normal y el tabulador: el nodo los limpia igual.
                 limpio = valor.strip()
                 if valor != limpio:
                     espacios[columna.nombre] += 1
-                if "  " in limpio or re.search(r"\s{2,}", limpio):
+                if re.sub(r"\s+", " ", limpio) != limpio:
                     dobles[columna.nombre] += 1
         # Vacío no coincide con vacío: una fila con alguna celda vacía
         # no se cuenta como repetida de otra.
@@ -318,6 +322,8 @@ def _texto(valor: object) -> str | None:
 
 def _sin_acentos(texto: str) -> str:
     """Texto sin acentos ni diéresis, conservando la ñ."""
+    # NFC: la ñ descompuesta también es ñ, no una n con acento.
+    texto = unicodedata.normalize("NFC", texto)
     protegido = texto.replace("ñ", "\ue000").replace("Ñ", "\ue001")
     descompuesto = unicodedata.normalize("NFD", protegido)
     limpio = "".join(c for c in descompuesto if not unicodedata.combining(c))

@@ -129,9 +129,17 @@ def validar_decimal(valor: object, campo: str) -> float:
     """
     if isinstance(valor, bool) or not isinstance(valor, int | float):
         raise TypeError(f"«{campo}» debe ser un número; se ha recibido {type(valor).__name__}.")
-    if not math.isfinite(valor):
+    try:
+        numero = float(valor)
+    except OverflowError:
+        # Un entero de cientos de dígitos no cabe en un decimal:
+        # error en llano, no un OverflowError técnico.
+        raise ValueError(
+            f"«{campo}» debe ser un número finito y usable; el recibido es demasiado grande."
+        ) from None
+    if not math.isfinite(numero):
         raise ValueError(f"«{campo}» debe ser un número finito; se ha recibido {valor}.")
-    return float(valor)
+    return numero
 
 
 def validar_booleano(valor: object, campo: str) -> bool:

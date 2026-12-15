@@ -24,16 +24,56 @@ from etlmaster.aplicacion import Servicio
 from etlmaster.config import obtener_config
 from etlmaster.persistencia import crear_repositorio
 
+_USO = """Uso: etlmaster                  arranca la aplicación
+     etlmaster migrar           migra el esquema y termina
+En modo servidor (ETLMASTER_MODO_SERVIDOR=1), además:
+     etlmaster cuentas
+     etlmaster copia <correo> <destino.zip>
+     etlmaster restaurar <correo> <copia.zip>
+     etlmaster desactivar-cuenta <correo>
+     etlmaster activar-cuenta <correo>
+     etlmaster hacer-admin <correo>
+     etlmaster quitar-admin <correo>"""
+
+_COMANDOS_SERVIDOR = (
+    "copia",
+    "restaurar",
+    "desactivar-cuenta",
+    "activar-cuenta",
+    "cuentas",
+    "hacer-admin",
+    "quitar-admin",
+)
+
 
 def main() -> None:
     """Arranca el servidor web, o migra el esquema con ``etlmaster migrar``."""
+    argumentos = sys.argv[1:]
+    if argumentos in (["--help"], ["-h"], ["ayuda"]):
+        print(_USO)
+        return
     config = obtener_config()
-    if sys.argv[1:] == ["migrar"]:
+    if argumentos == ["migrar"]:
         crear_repositorio(config.database_url).cerrar()
         print("Esquema migrado a la última versión. Tus datos se conservan.")
         return
-    if config.modo_servidor and _comando_copia(sys.argv[1:]):
+    if argumentos and argumentos[0] in _COMANDOS_SERVIDOR and not config.modo_servidor:
+        # Sin modo servidor no hay cuentas que copiar: explicarlo en
+        # vez de arrancar el servidor como si nada se hubiera pedido.
+        print(
+            f"«etlmaster {argumentos[0]}» es de administración del modo "
+            "servidor multi-cliente y no está activado "
+            "(ETLMASTER_MODO_SERVIDOR=1)."
+        )
+        print(_USO)
+        raise SystemExit(2)
+    if config.modo_servidor and _comando_copia(argumentos):
         return
+    if argumentos:
+        # Un comando mal escrito no arranca el servidor en silencio.
+        print(f"No se reconoce el comando «{' '.join(argumentos)}».")
+        print(_USO)
+        raise SystemExit(2)
     if config.modo_servidor:
         _arrancar_servidor(config)
         return
@@ -58,8 +98,14 @@ def main() -> None:
         print(f"Código de sesión: {codigo}")
         print("Quien tenga el código y esté en tu wifi puede usar la app:")
         print("apágalo quitando ETLMASTER_RED_LOCAL y reiniciando.")
-    print(f"ETLMaster en http://{config.host}:{config.puerto}/")
+    print(f"ETLMaster en {_url(host, config.puerto)}")
     uvicorn.run(crear_app(servicio), host=host, port=config.puerto, access_log=False)
+
+
+def _url(host: str, puerto: int) -> str:
+    """Dirección visible de escucha; una IPv6 va entre corchetes."""
+    visible = f"[{host}]" if ":" in host and not host.startswith("[") else host
+    return f"http://{visible}:{puerto}/"
 
 
 def _direcciones_red_local() -> list[str]:
@@ -88,15 +134,7 @@ def _comando_copia(argumentos: list[str]) -> bool:
         True si era un comando de copia/restauración (hecho o con
         error explicado), False si hay que arrancar el servidor.
     """
-    if not argumentos or argumentos[0] not in (
-        "copia",
-        "restaurar",
-        "desactivar-cuenta",
-        "activar-cuenta",
-        "cuentas",
-        "hacer-admin",
-        "quitar-admin",
-    ):
+    if not argumentos or argumentos[0] not in _COMANDOS_SERVIDOR:
         return False
     from etlmaster.servidor import ErrorServidor, gestor_desde_config
 
@@ -211,7 +249,7 @@ def _arrancar_servidor(config) -> None:
             "añade el dominio a ETLMASTER_HOSTS_PERMITIDOS; sin HTTPS "
             "las contraseñas viajan en claro por la red."
         )
-    print(f"ETLMaster en http://{config.host}:{config.puerto}/")
+    print(f"ETLMaster en {_url(config.host, config.puerto)}")
     uvicorn.run(
         crear_app(servidor=gestor),
         host=config.host,

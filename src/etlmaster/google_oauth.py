@@ -66,14 +66,25 @@ def extraer_id_hoja(texto: str) -> str:
         ValueError: en lenguaje llano si no se reconoce ninguna hoja.
     """
     limpio = (texto or "").strip()
-    coincidencia = re.search(r"/spreadsheets/d/([A-Za-z0-9-_]+)", limpio)
-    if coincidencia:
-        return coincidencia.group(1)
-    coincidencia = re.search(r"/d/([A-Za-z0-9-_]+)", limpio)
-    if coincidencia:
-        return coincidencia.group(1)
     if re.fullmatch(r"[A-Za-z0-9-_]{20,}", limpio):
         return limpio
+    # Solo una dirección de Google de verdad: un documento de Docs o
+    # un /spreadsheets/d/ en cualquier otro sitio no es una hoja y
+    # aceptarlo llevaba el identificador a pedir otra cosa.
+    from urllib.parse import urlparse
+
+    partes = urlparse(limpio)
+    anfitrion = (partes.hostname or "").casefold()
+    if partes.scheme in ("http", "https") and (
+        anfitrion == "google.com" or anfitrion.endswith(".google.com")
+    ):
+        coincidencia = re.search(r"/spreadsheets/d/([A-Za-z0-9-_]+)", partes.path)
+        if coincidencia:
+            return coincidencia.group(1)
+        if anfitrion == "drive.google.com":
+            coincidencia = re.search(r"/file/d/([A-Za-z0-9-_]+)", partes.path)
+            if coincidencia:
+                return coincidencia.group(1)
     raise ValueError(
         "No se reconoce la hoja de Google en ese texto. Pega la dirección "
         "completa de la hoja, por ejemplo "

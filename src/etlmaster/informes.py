@@ -129,10 +129,17 @@ def nombre_columna_medida(
 
 
 def _normalizar_numero(valor: int | float) -> int | float:
-    """Quita ruido binario y devuelve entero cuando el valor es entero."""
+    """Quita ruido binario y devuelve entero cuando el valor es entero.
+
+    El ruido se quita por cifras significativas, no por decimales:
+    redondear a 10 decimales convertía un valor diminuto (1e-12) en
+    un cero inventado.
+    """
     if isinstance(valor, float):
-        redondeado = round(valor, 10)
-        return int(redondeado) if redondeado.is_integer() else redondeado
+        if not math.isfinite(valor):
+            return valor
+        limpio = float(f"{valor:.12g}")
+        return int(limpio) if limpio.is_integer() and abs(limpio) < 1e15 else limpio
     return valor
 
 
@@ -147,15 +154,21 @@ def _clave_distinto(valor: Any, tipo_campo: str = "texto") -> tuple[str, Any]:
     return clave
 
 
-def _clave_orden(valor: Any) -> tuple[int, float, str]:
-    """Clave estable para ordenar grupos sin mezclar tipos incompatibles."""
+def _clave_orden(valor: Any) -> tuple[int, Decimal, str]:
+    """Clave estable para ordenar grupos sin mezclar tipos incompatibles.
+
+    El número va en Decimal: un entero de más de 308 dígitos no cabe
+    en un float y ordenar grupos desbordaba con un error técnico.
+    """
     if valor is None:
-        return (2, 0.0, "")
+        return (2, Decimal(0), "")
     if isinstance(valor, bool):
-        return (0, float(valor), "")
-    if isinstance(valor, int | float):
-        return (0, float(valor), "")
-    return (1, 0.0, str(valor).casefold())
+        return (0, Decimal(int(valor)), "")
+    if isinstance(valor, int):
+        return (0, Decimal(valor), "")
+    if isinstance(valor, float):
+        return (0, Decimal(str(valor)) if math.isfinite(valor) else Decimal(0), "")
+    return (1, Decimal(0), str(valor).casefold())
 
 
 def _valores_campo(filas: list[dict], campo: str) -> list[Any]:
@@ -227,6 +240,24 @@ def _minimo_maximo(filas: list[dict], campo: str, tipo_campo: str, medida: str) 
         if tipo_campo == "si_no":
             booleanos = [valor for valor in convertidos if isinstance(valor, bool)]
             return min(booleanos) if medida == "minimo" else max(booleanos)
+        if tipo_campo == "fecha_hora":
+            # Por instante real, no por texto: 02:00+02:00 es antes
+            # que 01:00+00:00 aunque su texto sea mayor. Sin zona se
+            # compara tal cual se escribió.
+            from datetime import UTC, datetime
+
+            def instante(valor: Any) -> datetime:
+                momento = datetime.fromisoformat(str(valor))
+                if momento.tzinfo is not None:
+                    momento = momento.astimezone(UTC).replace(tzinfo=None)
+                return momento
+
+            elegido_momento = (
+                min(convertidos, key=instante)
+                if medida == "minimo"
+                else max(convertidos, key=instante)
+            )
+            return elegido_momento
         textos_iso = [str(valor) for valor in convertidos]
         elegido = min(textos_iso) if medida == "minimo" else max(textos_iso)
         return convertidos[textos_iso.index(elegido)]

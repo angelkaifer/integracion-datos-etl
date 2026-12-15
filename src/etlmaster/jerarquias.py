@@ -14,12 +14,26 @@ solo si un caso real la pide.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 # Tope de trabajo del motor: relaciones recorridas o nodos visitados.
 # Como en unión/parecidos, se para con error en llano antes de colgar.
 TOPE_TRABAJO = 2_000_000
 PROFUNDIDAD_POR_DEFECTO = 20
+
+
+def _precision(decimales) -> int:
+    """Precisión Decimal que no redondea operandos de más de 28 dígitos.
+
+    Con el contexto por defecto (28 cifras), multiplicar cantidades o
+    precios largos redondeaba el coste y la necesidad en silencio.
+    """
+    digitos = sum(
+        len(d.as_tuple().digits) + abs(d.as_tuple().exponent)
+        for d in decimales
+        if isinstance(d, Decimal)
+    )
+    return max(60, min(100_000, digitos + 30))
 
 
 @dataclass(frozen=True)
@@ -49,7 +63,9 @@ class Relacion:
         """Cantidad a tener contando la merma declarada."""
         if not self.merma:
             return self.cantidad
-        return self.cantidad / (Decimal(1) - self.merma / Decimal(100))
+        with localcontext() as contexto:
+            contexto.prec = _precision([self.cantidad, self.merma])
+            return self.cantidad / (Decimal(1) - self.merma / Decimal(100))
 
 
 @dataclass(frozen=True)
@@ -205,6 +221,7 @@ class MotorCoste:
             profundidad_maxima_: tope de niveles.
         """
         self._hijos = hijos_por_padre(relaciones)
+        self._relaciones = relaciones
         self._articulos = articulos
         self._manda = manda
         self._convertir = convertir
@@ -220,7 +237,15 @@ class MotorCoste:
 
     def coste(self, producto: str) -> ResultadoCoste:
         """Coste unitario de un producto, con su desglose directo."""
-        return self._coste(producto, [])
+        decimales = [r.cantidad for r in self._relaciones] + [
+            valor
+            for articulo in self._articulos.values()
+            for valor in (articulo.precio, articulo.coste_propio)
+            if valor is not None
+        ]
+        with localcontext() as contexto:
+            contexto.prec = _precision(decimales) * 2
+            return self._coste(producto, [])
 
     def _coste(self, nodo: str, camino: list[str]) -> ResultadoCoste:
         if nodo in self._memoria:
@@ -344,6 +369,37 @@ class MotorCoste:
 
 
 def explotar(
+    relaciones: list[Relacion],
+    articulos: dict[str, Articulo],
+    *,
+    producto: str,
+    cantidad_pedida: Decimal,
+    unidad_pedida: str | None,
+    descontar_almacen: bool,
+    convertir: ConversorUnidades,
+    profundidad_maxima_: int = PROFUNDIDAD_POR_DEFECTO,
+) -> tuple[list[ResultadoExplosion], dict[int, str]]:
+    """Explota un pedido (ver ``_explotar``) con Decimal exacto."""
+    decimales = (
+        [cantidad_pedida]
+        + [r.cantidad for r in relaciones]
+        + [articulo.almacen for articulo in articulos.values() if articulo.almacen is not None]
+    )
+    with localcontext() as contexto:
+        contexto.prec = _precision(decimales) * 2
+        return _explotar(
+            relaciones,
+            articulos,
+            producto=producto,
+            cantidad_pedida=cantidad_pedida,
+            unidad_pedida=unidad_pedida,
+            descontar_almacen=descontar_almacen,
+            convertir=convertir,
+            profundidad_maxima_=profundidad_maxima_,
+        )
+
+
+def _explotar(
     relaciones: list[Relacion],
     articulos: dict[str, Articulo],
     *,

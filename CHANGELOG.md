@@ -5,6 +5,41 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.30] - 2026-12-15
+
+### Corregido
+
+- **Resumen estadístico exacto**: el resumen de una columna se
+  calcula en Decimal; los valores diminutos ya no salen cero, los
+  enteros de más de 53 bits no se redondean y la media de dos valores
+  enormes no desborda a infinito ni marca atípicos falsos.
+- **Informes y panel**: el mínimo y el máximo de fecha y hora
+  comparan el instante real con su zona, no el texto; los grupos con
+  enteros enormes ordenan sin desbordar; el panel ordena la hora por
+  su fracción de segundo, busca la ñ descompuesta como ñ y la fecha
+  visible de un instante con zona, y sus totales no enseñan una
+  cifra redondeada cuando el total exacto no cabe en un número JSON.
+- **Asistencia**: una fila repetida con 1 y 1.0 se detecta como
+  repetida, los espacios Unicode (duro, eme…) se sugieren limpiar y
+  quitar acentos conserva la ñ descompuesta.
+- **Arranque**: una variable de entorno vacía es «sin definir» también
+  en los números, el puerto fuera de rango y el host o la base
+  vacíos se rechazan al arrancar, y un comando mal escrito en la
+  línea de comandos ya no arranca el servidor en silencio (con
+  `--help` se enseña el uso y los comandos de cuentas sin modo
+  servidor se explican).
+- **API web y Sheets**: el JSON de una API se lee con el mismo
+  control estricto de la llegada (clave repetida, Infinity/NaN y
+  números que no caben se rechazan en llano; el de más precisión
+  llega como texto exacto), un objeto con enlaces y datos trae los
+  datos y con varias listas desconocidas no elige a ciegas, una
+  página HTML tras un comentario se reconoce como HTML, y el
+  identificador de hoja solo se acepta de una dirección de Google
+  de Sheets o Drive.
+- **Recetas y jerarquías**: coste, explosión de necesidades y
+  cantidad con merma se calculan con precisión según los operandos,
+  sin redondear a 28 dígitos.
+
 ## [0.11.29] - 2026-12-15
 
 ### Corregido

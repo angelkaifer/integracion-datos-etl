@@ -20,7 +20,11 @@ from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
 
-from etlmaster.formatos import leer_archivo
+from etlmaster.formatos import (
+    ClaveJsonDuplicadaError,
+    cargar_json_sin_duplicadas,
+    leer_archivo,
+)
 
 # Espera máxima de una petición web, en segundos.
 _ESPERA_SEGUNDOS = 15.0
@@ -561,9 +565,39 @@ def _filas_desde_json(datos: Any) -> list[dict]:
         ValueError: en lenguaje llano si no hay filas que traer.
     """
     if isinstance(datos, dict):
-        for valor in datos.values():
-            if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor):
-                return valor
+        listas = [
+            (clave, valor)
+            for clave, valor in datos.items()
+            if isinstance(valor, list) and valor and all(isinstance(fila, dict) for fila in valor)
+        ]
+        if listas:
+            # La clave que dice «aquí van las filas» manda sobre una
+            # lista de enlaces que venga antes; con varias listas y
+            # ninguna reconocible no se elige a ciegas la primera,
+            # que puede ser justo la que no es.
+            conocidas = (
+                "datos",
+                "data",
+                "resultados",
+                "results",
+                "items",
+                "filas",
+                "rows",
+                "registros",
+                "records",
+                "elementos",
+            )
+            for clave, valor in listas:
+                if clave.casefold() in conocidas:
+                    return valor
+            if len(listas) == 1:
+                return listas[0][1]
+            nombres = ", ".join(f"«{clave}»" for clave, _ in listas)
+            raise ValueError(
+                f"Ese servicio devuelve varias listas de filas ({nombres}) "
+                "y no se sabe cuál traer. Pide la dirección de una sola "
+                "lista o descarga el archivo y súbelo para elegir."
+            )
         if any(isinstance(valor, list) for valor in datos.values()):
             raise ValueError("Ese servicio ha respondido sin filas: no hay datos que traer.")
         raise ValueError(
@@ -627,7 +661,15 @@ def leer_api(
         direccion_valida, cabeceras, transporte, "la API", bloquear_internas=bloquear_internas
     )
     try:
-        datos = respuesta.json()
+        # El mismo JSON estricto de la llegada: una clave repetida
+        # taparía un valor, Infinity/NaN no son JSON y un número que
+        # no cabe llegaría infinito o redondeado sin decir nada.
+        datos = cargar_json_sin_duplicadas(respuesta.text)
+    except ClaveJsonDuplicadaError as fallo:
+        raise ValueError(
+            f"Ese servicio devuelve la clave «{fallo.clave}» repetida en "
+            "un objeto y un valor taparía al otro. No se ha traído nada."
+        ) from None
     except ValueError:
         raise ValueError(
             "Esa dirección no ha devuelto datos que se puedan leer. Comprueba "
@@ -716,7 +758,16 @@ def _detectar_formato(direccion: str, tipo_contenido: str, contenido: bytes) -> 
                 return "jsonl"
         else:
             return "json"
-    bajo = texto[:200].lower()
+    # Un comentario o la declaración XML delante no convierten una
+    # página HTML en XML: se saltan antes de mirar la raíz.
+    raiz = texto
+    while raiz.startswith("<!--") and "-->" in raiz:
+        raiz = raiz.split("-->", 1)[1].lstrip()
+    if raiz.startswith("<?xml") and "?>" in raiz:
+        raiz = raiz.split("?>", 1)[1].lstrip()
+        while raiz.startswith("<!--") and "-->" in raiz:
+            raiz = raiz.split("-->", 1)[1].lstrip()
+    bajo = raiz[:200].lower()
     if bajo.startswith("<!doctype html") or bajo.startswith("<html"):
         return "html"
     if texto[:1] == "<":

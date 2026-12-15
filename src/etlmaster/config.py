@@ -72,7 +72,7 @@ class Config(BaseSettings):
     )
 
     database_url: str = "sqlite:///etlmaster.db"
-    puerto: int = 8103
+    puerto: int = Field(default=8103, ge=1, le=65535)
     host: str = "127.0.0.1"
     retencion_cargas: int = Field(default=0, ge=0)
     google_client_id: str = ""
@@ -103,12 +103,33 @@ class Config(BaseSettings):
     def _vacio_es_apagado(cls, valor: Any) -> Any:
         # docker-compose pasa las variables vacías cuando no se
         # definen: vacío es apagado, no un error de arranque.
-        return False if valor == "" else valor
+        return False if isinstance(valor, str) and not valor.strip() else valor
 
     @field_validator("registro_abierto", mode="before")
     @classmethod
     def _vacio_es_abierto(cls, valor: Any) -> Any:
-        return True if valor == "" else valor
+        return True if isinstance(valor, str) and not valor.strip() else valor
+
+    @field_validator("puerto", "retencion_cargas", "max_subida_mb", "sesion_horas", mode="before")
+    @classmethod
+    def _vacio_es_defecto(cls, valor: Any, info: Any) -> Any:
+        # Igual que los sí/no: una variable vacía (compose sin
+        # definir) es «sin definir», no un error de arranque.
+        if isinstance(valor, str) and not valor.strip():
+            return cls.model_fields[info.field_name].default
+        return valor
+
+    @field_validator("host", "database_url", mode="before")
+    @classmethod
+    def _obligatorio_no_vacio(cls, valor: Any, info: Any) -> Any:
+        if isinstance(valor, str):
+            valor = valor.strip()
+            if not valor:
+                raise ValueError(
+                    f"ETLMASTER_{info.field_name.upper()} no puede estar vacío: "
+                    "quita la variable para usar el valor por defecto."
+                )
+        return valor
 
 
 def obtener_config() -> Config:

@@ -124,6 +124,10 @@ def normalizar_texto(texto: str) -> str:
         # Camino rápido: sin acentos que quitar, solo minúsculas. Es el
         # caso de correos, fechas y números, que son la mayoría de celdas.
         return texto.casefold()
+    # NFC primero: una ñ descompuesta (n + tilde combinante) es la
+    # misma letra que la ñ compuesta; sin componer, la tilde se
+    # quitaba como acento y «niño» se buscaba como «nino».
+    texto = unicodedata.normalize("NFC", texto)
     protegido = texto.casefold().replace("ñ", "\ue000")
     descompuesto = unicodedata.normalize("NFD", protegido)
     limpio = "".join(c for c in descompuesto if not unicodedata.combining(c))
@@ -203,6 +207,13 @@ def _texto_busqueda(
             formas.append(momento.strftime("%d/%m/%Y"))
             formas.append(momento.strftime("%d/%m/%Y %H:%M"))
             formas.append(momento.isoformat())
+        # Y la fecha tal cual se escribió: con zona, la visible
+        # (01/01 00:30+02:00) no es la de UTC (31/12) y buscar la
+        # que se ve tiene que encontrarla.
+        crudo = interpretar_momento(texto)
+        if crudo is not None:
+            formas.append(crudo.strftime("%d/%m/%Y"))
+            formas.append(crudo.strftime("%d/%m/%Y %H:%M"))
     elif clasificacion in ("entero", "numero", "porcentaje", "duracion"):
         if "." in texto:
             formas.append(texto.replace(".", ","))
@@ -238,7 +249,13 @@ def _clave_tipada(
     if clasificacion == "hora" and isinstance(valor, str):
         hora = _hora_desde_texto(valor)
         if hora is not None:
-            return (3, hora.hour * 3600 + hora.minute * 60 + hora.second)
+            # Con fracción de segundo: 12:00:00.250 va antes que
+            # 12:00:00.500, no empatados en orden de llegada.
+            return (
+                3,
+                Decimal(hora.hour * 3600 + hora.minute * 60 + hora.second)
+                + Decimal(hora.microsecond) / Decimal(1_000_000),
+            )
     return None
 
 
@@ -578,7 +595,18 @@ def _numero_json(decimal: Decimal) -> int | float | None:
         numero = float(decimal)
     except OverflowError:
         return None
-    return numero if math.isfinite(numero) else None
+    if not math.isfinite(numero) or numero == 0:
+        return None
+    # Si el float no representa el Decimal (2e60+3 salía 2e60), la
+    # cifra enseñada sería otra: vacío con aviso, no redondeo mudo.
+    # La comparación por repr deja pasar los decimales normales
+    # (1306.49) cuyo float se lee de vuelta igual.
+    if abs(decimal) >= 2**53:
+        with localcontext() as contexto:
+            contexto.prec = len(decimal.as_tuple().digits) + 10
+            if Decimal(repr(numero)) != decimal.normalize():
+                return None
+    return numero
 
 
 def _plural_panel(numero: int, singular: str, plural: str) -> str:
@@ -622,7 +650,21 @@ def _totales(
     suma = Decimal(0)
     try:
         with localcontext() as contexto:
-            contexto.prec = 50
+            # Precisión según los dígitos que llegan: con 50 fijos,
+            # sumar enteros de 60 dígitos redondeaba en silencio.
+            contexto.prec = max(
+                50,
+                min(
+                    100_000,
+                    sum(
+                        len(fila.decimales[indice].as_tuple().digits)
+                        + abs(fila.decimales[indice].as_tuple().exponent)
+                        for fila in filas
+                        if isinstance(fila.decimales[indice], Decimal)
+                    )
+                    + 20,
+                ),
+            )
             for fila in filas:
                 decimal = fila.decimales[indice]
                 if decimal is False:

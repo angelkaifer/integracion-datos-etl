@@ -1,4 +1,4 @@
-"""0.11.29: llegada, cuentas, banco/R, servidor y programación."""
+"""0.11.30: llegada, cuentas, banco/R, servidor y programación."""
 
 import io
 import zipfile
@@ -19,7 +19,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def test_version():
-    assert __version__ == "0.11.29"
+    assert __version__ == "0.11.30"
 
 
 # -- XLSX fuera de la rejilla, precisión YAML/ODS, BC3, HTML, cuentas ------
