@@ -1,6 +1,6 @@
 {
   "nombre": "Uniones de dos tablas y volcar en otra tabla",
-  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, con el aviso de cuentas reconciliadas de 0.10.53 y el de unión guardada antes de poder elegir columnas (filas y columnas, las de siempre). Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la fila sin coincidencia. Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. «Volcar en otra tabla» (id mapear, semántica de 0.10.59): la plantilla destino conserva su fila «Ejemplo» y se le añaden debajo los 3 pedidos importados; nombre sin asignar queda vacío en las importadas, canal es fijo y el aviso de cuentas dice 1 + 3 = 4 y que id_pedido se descarta por no especificada. Actualizado en 0.10.1: al apilar, las apartadas de cada entrada quedan en la salida de error del paso (antes contaban como errores previos) para poder rescatarlas limpiando sobre la junta.",
+  "descripcion": "Unir por correo en modo izquierda: P-2 coincide con dos clientes y se multiplica en dos filas, P-3 no coincide y queda con nombre y teléfono vacíos, con el aviso de cuentas reconciliadas de 0.10.53 y el de unión guardada antes de poder elegir columnas (filas y columnas, las de siempre). Buscar en otra trae solo el teléfono de la primera coincidencia (P-2: 654987321) y avisa de la clave repetida en clientes y de la fila sin coincidencia (0.11.17). Apilar une columnas (canal vacío en enero) y arrastra errores_previos=1 porque P-5 ya apartó su fuente. «Volcar en otra tabla» (id mapear, semántica de 0.10.59): la plantilla destino conserva su fila «Ejemplo» y se le añaden debajo los 3 pedidos importados; nombre sin asignar queda vacío en las importadas, canal es fijo y el aviso de cuentas dice 1 + 3 = 4 y que id_pedido se descarta por no especificada. Actualizado en 0.10.1: al apilar, las apartadas de cada entrada quedan en la salida de error del paso (antes contaban como errores previos) para poder rescatarlas limpiando sobre la junta.",
   "proyecto_id": "proyecto-red-seguridad",
   "fuentes": {
     "fuente-pedidos": {
@@ -473,6 +473,7 @@
       ],
       "filas_error": [],
       "avisos": [
+        "En la otra tabla hay 1 clave repetida en «email» (2 filas con la misma clave): se ha traído la primera fila de cada clave. Si no es la que querías, deja una sola fila por clave en la otra tabla.",
         "1 fila no ha encontrado coincidencia en la otra tabla; las columnas traídas quedan vacías."
       ],
       "descartadas": 0,

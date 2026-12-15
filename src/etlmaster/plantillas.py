@@ -3674,19 +3674,61 @@ def _sin_acentos(texto: str) -> str:
     return "".join(c for c in descompuesto if unicodedata.category(c) != "Mn")
 
 
+# Bolsas de búsqueda precalculadas una vez: el catálogo es fijo y
+# normalizar sus textos en cada búsqueda era trabajo repetido.
+_BOLSAS_BUSQUEDA: tuple[str, ...] | None = None
+# Tope de palabras que puntúan: buscar es una frase, no un documento.
+# Sin tope, mil palabras repetidas inflaban los puntos y el motivo, y
+# un texto enorme hacía la búsqueda lenta sin aportar encaje.
+_MAX_PALABRAS_BUSQUEDA = 24
+
+
+def _bolsas_busqueda() -> tuple[str, ...]:
+    """Texto buscable normalizado de cada plantilla, en orden."""
+    global _BOLSAS_BUSQUEDA
+    if _BOLSAS_BUSQUEDA is None:
+        _BOLSAS_BUSQUEDA = tuple(
+            _sin_acentos(
+                " ".join(
+                    [
+                        plantilla["nombre"],
+                        plantilla["sector"],
+                        *plantilla["tipos_negocio"],
+                        *plantilla["palabras_clave"],
+                        plantilla.get("tarea_llano") or "",
+                        plantilla["para_quien"],
+                        plantilla["necesitas"],
+                        plantilla["obtienes"],
+                        plantilla["descripcion"],
+                    ]
+                )
+            )
+            for plantilla in _CATALOGO
+        )
+    return _BOLSAS_BUSQUEDA
+
+
 def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> list[dict]:
     """Plantillas ordenadas como en «¿Qué quieres resolver?».
 
     Mismo criterio que la interfaz: sector y ritmo suman, y cada
     palabra de más de dos letras que aparece en nombre, sector, tipos
     de negocio, palabras clave, tarea en llano o textos de la tarjeta
-    suma. Sin criterio, el orden del catálogo.
+    suma. Sin criterio, el orden del catálogo. Puntúan como mucho las
+    primeras 24 palabras distintas: repetir una palabra no suma más
+    y un texto desbocado no hace la búsqueda lenta.
 
     Returns:
         Lista de ``{"plantilla": dict, "puntos": int, "motivo": str}``
         ordenada de más a menos encaje (empates: orden del catálogo).
     """
-    palabras = [w for w in _sin_acentos(texto).split() if len(w) > 2]
+    palabras: list[str] = []
+    for palabra in _sin_acentos(str(texto or "")[:2000]).split():
+        if len(palabra) > 2 and palabra not in palabras:
+            palabras.append(palabra[:64])
+            if len(palabras) >= _MAX_PALABRAS_BUSQUEDA:
+                break
+    bolsas = _bolsas_busqueda()
     puntuadas = []
     for orden, plantilla in enumerate(_CATALOGO):
         puntos = 0
@@ -3697,22 +3739,7 @@ def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> lis
         if ritmo and plantilla["ritmo"] == ritmo:
             puntos += 2
             motivos.append(f"está pensada para hacerlo {ritmo}")
-        bolsa = _sin_acentos(
-            " ".join(
-                [
-                    plantilla["nombre"],
-                    plantilla["sector"],
-                    *plantilla["tipos_negocio"],
-                    *plantilla["palabras_clave"],
-                    plantilla.get("tarea_llano") or "",
-                    plantilla["para_quien"],
-                    plantilla["necesitas"],
-                    plantilla["obtienes"],
-                    plantilla["descripcion"],
-                ]
-            )
-        )
-        aciertos = [w for w in palabras if w in bolsa]
+        aciertos = [w for w in palabras if w in bolsas[orden]]
         if aciertos:
             puntos += len(aciertos) * 3
             motivos.append("encaja con lo que buscas: " + ", ".join(aciertos))

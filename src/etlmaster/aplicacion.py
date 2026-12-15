@@ -390,6 +390,8 @@ _TRAMOS_SENSIBLES = {
     "contrasena",
     "contraseña",
     "password",
+    "passwd",
+    "pwd",
     "token",
     "secret",
     "secreto",
@@ -402,7 +404,13 @@ _TRAMOS_SENSIBLES = {
     "session",
     "sesion",
     "auth",
+    "bearer",
+    "authorization",
+    "autorizacion",
 }
+# Pares de tramos que juntos son credencial aunque sueltos no lo sean:
+# «claveApi» es la clave de la API, pero «clave_principal» no.
+_PARES_SENSIBLES = {("clave", "api"), ("api", "clave"), ("clave", "privada")}
 
 
 def _es_clave_sensible(clave: Any) -> bool:
@@ -417,11 +425,19 @@ def _es_clave_sensible(clave: Any) -> bool:
     """
     if not isinstance(clave, str):
         return False
-    normalizada = clave.strip().casefold()
-    if normalizada in _CLAVES_SENSIBLES:
+    limpia = clave.strip()
+    normalizada = limpia.casefold()
+    if normalizada in _CLAVES_SENSIBLES or normalizada == "pwd":
         return True
-    tramos = re.split(r"[^0-9a-záéíóúñ]+", normalizada)
-    return any(tramo in _TRAMOS_SENSIBLES for tramo in tramos)
+    # camelCase y siglas: «accessToken» → access+token, «claveAPI» →
+    # clave+API, «APIKey» → API+Key. Sin separar, esas claves viajaban
+    # en el archivo exportado con su secreto dentro.
+    separada = re.sub(r"(?<=[a-záéíóúñ0-9])(?=[A-ZÁÉÍÓÚÑ])", "_", limpia)
+    separada = re.sub(r"(?<=[A-ZÁÉÍÓÚÑ])(?=[A-ZÁÉÍÓÚÑ][a-záéíóúñ])", "_", separada)
+    tramos = [t for t in re.split(r"[^0-9a-záéíóúñ]+", separada.casefold()) if t]
+    if any(tramo in _TRAMOS_SENSIBLES for tramo in tramos):
+        return True
+    return any(par in _PARES_SENSIBLES for par in zip(tramos, tramos[1:], strict=False))
 
 
 def _limpiar_direccion(texto: str) -> str:
@@ -438,6 +454,17 @@ def _limpiar_direccion(texto: str) -> str:
     from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
     if not texto.lower().startswith(("http://", "https://")):
+        # Cadena de conexión («Server=x;accessToken=…;Database=y»): se
+        # retiran los pares sensibles y se conserva el resto tal cual.
+        if "=" in texto and ";" in texto:
+            pares = texto.split(";")
+            limpios = [
+                par
+                for par in pares
+                if not ("=" in par and _es_clave_sensible(par.split("=", 1)[0].strip()))
+            ]
+            if len(limpios) != len(pares):
+                return ";".join(limpios)
         return texto
     partes = urlparse(texto)
     servidor = partes.hostname or ""

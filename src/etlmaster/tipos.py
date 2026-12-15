@@ -408,6 +408,22 @@ _FECHA_HORA_TEXTO_RE = re.compile(
 )
 
 
+def _desplazamiento_zona(zona: str) -> timedelta | None:
+    """Desplazamiento de una zona «+01:00», o ``None`` si no existe.
+
+    Un desplazamiento real va de -14:00 a +14:00 y sus minutos son
+    00-59: «+99:99» y «+01:99» no son zonas, son texto que no encaja
+    (antes el segundo inventaba una zona de +02:39 y el primero, en
+    fechas escritas en llano, rompía con un error en inglés).
+    """
+    digitos = zona[1:].replace(":", "")
+    horas, minutos = int(digitos[:2]), int(digitos[2:])
+    if minutos > 59 or horas > 14 or (horas == 14 and minutos):
+        return None
+    desplazamiento = timedelta(hours=horas, minutes=minutos)
+    return -desplazamiento if zona[0] == "-" else desplazamiento
+
+
 def interpretar_momento(texto: str) -> datetime | None:
     """Fecha con hora desde cualquier estilo habitual, o ``None``.
 
@@ -423,6 +439,9 @@ def interpretar_momento(texto: str) -> datetime | None:
     """
     limpio = texto.strip()
     if _FECHA_HORA_RE.match(limpio):
+        zona_iso = re.search(r"([+-]\d{2}:?\d{2})$", limpio)
+        if zona_iso and _desplazamiento_zona(zona_iso.group(1)) is None:
+            return None
         normalizado = limpio.replace(" ", "T", 1)
         if normalizado.endswith(("Z", "z")):
             normalizado = normalizado[:-1] + "+00:00"
@@ -442,10 +461,9 @@ def interpretar_momento(texto: str) -> datetime | None:
     if zona:
         if zona in ("Z", "z"):
             return momento.replace(tzinfo=UTC)
-        digitos = zona[1:].replace(":", "")
-        desplazamiento = timedelta(hours=int(digitos[:2]), minutes=int(digitos[2:]))
-        if zona[0] == "-":
-            desplazamiento = -desplazamiento
+        desplazamiento = _desplazamiento_zona(zona)
+        if desplazamiento is None:
+            return None
         return momento.replace(tzinfo=timezone(desplazamiento))
     return momento
 
@@ -1118,3 +1136,61 @@ def _convertir_fecha(valor: Valor, tipo: str) -> str:
     if momento is not None:
         return _hora_iso(momento.time())
     raise ValueError(f"«{valor}» no es una hora válida (por ejemplo, 09:30).")
+
+
+def clave_canonica(valor: Valor, tipo: str) -> tuple[str, object] | None:
+    """Clave de igualdad de un valor según el tipo de su columna.
+
+    Dos representaciones del mismo valor dan la misma clave: en una
+    columna número «1», «1.0» y «01» son el mismo; en fecha
+    «05/02/2026» y «2026-02-05» también; en fecha y hora el mismo
+    instante con otra zona («10:00+01:00» y «09:00Z») también; en
+    correo las mayúsculas no distinguen. En texto manda el texto tal
+    cual: «001» y «1» son códigos distintos y no se funden, y un
+    número guardado se distingue de su texto. Un valor que no encaja
+    en el tipo conserva su texto como clave (solo coincide consigo
+    mismo escrito igual), para no inventar igualdades ni perderlo.
+
+    Args:
+        valor: valor de celda en bruto.
+        tipo: tipo declarado de la columna.
+
+    Returns:
+        Clave comparable y hashable, o ``None`` si el valor está vacío.
+    """
+    if es_vacio(valor):
+        return None
+    if tipo == "texto":
+        if isinstance(valor, bool):
+            return ("si_no", valor)
+        if isinstance(valor, int | float):
+            if isinstance(valor, float) and not math.isfinite(valor):
+                return ("texto", str(valor))
+            return ("numero", Decimal(str(valor)))
+        return ("texto", valor)
+    if isinstance(valor, bool) and tipo != "si_no":
+        return ("si_no", valor)
+    try:
+        convertido = convertir(valor, tipo)
+    except ValueError:
+        return ("texto", valor.strip() if isinstance(valor, str) else str(valor))
+    if tipo in ("entero", "numero", "porcentaje", "duracion"):
+        assert isinstance(convertido, int | float)
+        return ("numero", Decimal(str(convertido)))
+    if tipo == "si_no":
+        return ("si_no", bool(convertido))
+    if tipo == "email":
+        return ("email", str(convertido).casefold())
+    if tipo == "url":
+        texto_url = str(convertido)
+        esquema, separador, resto = texto_url.partition("://")
+        anfitrion, barra, ruta = resto.partition("/")
+        return ("url", f"{esquema.casefold()}{separador}{anfitrion.casefold()}{barra}{ruta}")
+    if tipo == "fecha_hora":
+        momento = datetime.fromisoformat(str(convertido))
+        if momento.tzinfo is not None:
+            # El mismo instante con otra zona es el mismo valor.
+            return ("momento", momento.astimezone(UTC).replace(tzinfo=None).isoformat())
+        return ("momento_sin_zona", momento.isoformat())
+    # fecha y hora ya salen en ISO canónico de convertir().
+    return (tipo, str(convertido))

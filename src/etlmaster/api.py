@@ -35,6 +35,7 @@ from etlmaster import __version__
 from etlmaster.formatos import (
     ClaveJsonDuplicadaError,
     EleccionNecesariaError,
+    bytes_para_cuota,
     cargar_json_sin_duplicadas,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
@@ -1357,7 +1358,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
         contenido = await _leer_subida(archivo)
-        _comprobar_cuota(len(contenido))
+        _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
         return _a_jsonable(
             servicio.subir_fuente(
                 proyecto_id,
@@ -1453,7 +1454,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
         contenido = await _leer_subida(archivo)
-        _comprobar_cuota(len(contenido))
+        _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
         return _a_jsonable(
             servicio.recargar_fuente(
                 proyecto_id,

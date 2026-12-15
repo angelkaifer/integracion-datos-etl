@@ -240,7 +240,7 @@ def test_tabla_sin_filas_solo_cabecera_en_los_seis_formatos() -> None:
 
     _columnas, filas_csv = leer_archivo("salida.csv", escribir_csv(tabla))
     assert filas_csv == []
-    # 0.11.16: JSON/XML sin filas perderían las columnas; se rechaza
+    # 0.11.17: JSON/XML sin filas perderían las columnas; se rechaza
     # en llano en vez de salir [] vacío imposible de releer.
     with pytest.raises(ValueError, match="sin filas"):
         escribir_json(tabla)

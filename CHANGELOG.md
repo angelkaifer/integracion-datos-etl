@@ -5,6 +5,59 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.17] - 2026-12-15
+
+### Corregido
+
+- **En servidor, una base de datos IPv6 interna entre corchetes ya no
+  cuela**: «[::1]», «[::ffff:127.0.0.1]» o «[fe80::1]» no se
+  reconocían como red interna y una cuenta podía conectar ahí.
+- **Los secretos en camelCase no viajan en el archivo exportado**:
+  `accessToken`, `clientSecret`, `refreshToken`, `claveApi` y `pwd`
+  se retiran igual que sus formas con guion bajo, también dentro de
+  una cadena de conexión (`;accessToken=…`).
+- **CSV español con coma en el nombre de columna**: «Apellidos,
+  nombre;Importe» con importes «100,50» se rechazaba porque el
+  separador se decidía solo con la cabecera; ahora se miran también
+  las filas de datos. Igual en texto con «|», y el CSV con coma real
+  sigue como siempre.
+- **YAML con claves que colisionan al leerlas**: `yes` y `true`, o
+  `true` y `1`, son la misma clave y un valor tapaba al otro en
+  silencio; ahora se rechaza en llano pidiendo dejar una sola.
+- **Fecha y hora con zona imposible**: «+99:99» rompía la detección
+  de tipos con un error en inglés y «+01:99» inventaba una zona;
+  ahora ese valor es texto que no encaja, sin romper nada.
+- **Excel grande con cabecera que empieza por «=»**: con más de
+  5.000 filas salía como fórmula ejecutable; ahora es texto, como en
+  las descargas pequeñas.
+- **El código R generado del banco reproduce la pieza**: el
+  porcentaje del total dividía por el grupo (y un comentario rompía
+  el código), distintos/primero/último/percentiles fallaban en R
+  por un argumento de más, y filtrar un número comparaba como texto
+  («9» mayor que «100»). Verificado ejecutando el código en R.
+- **Unir tablas compara según el tipo de la clave**: el mismo
+  instante con otra zona, la misma fecha en otro formato y el mismo
+  correo con otras mayúsculas emparejan; en texto, «001» y «1»
+  siguen siendo códigos distintos.
+- **Contar distintos cuenta valores, no escrituras**: en una columna
+  número «1», «1.0» y «01» son un solo valor, en el nodo de agrupar
+  y en los informes.
+- **Buscar en otra tabla avisa si la clave está repetida** en la otra
+  tabla, con cuántas claves y filas, en vez de traer la primera en
+  silencio.
+- **La cuota de cuenta cuenta el `.csv.gz` descomprimido**, no solo
+  el archivo comprimido que se sube.
+- **Buscar plantillas tiene tope**: puntúan como mucho 24 palabras
+  distintas y los textos buscables se preparan una vez; mil palabras
+  ya no inflan los puntos ni hacen la búsqueda lenta.
+
+### Pendiente para vueltas siguientes
+
+- Programación: pausar, editar o borrar durante una ejecución;
+  restauraciones concurrentes; duración en XLSX/ODS; celdas
+  fusionadas; colisión de la categoría «sin valor»; aviso de grupo
+  sin valores en el nodo; grupo vacío y frecuencias sin valor en R.
+
 ## [0.11.16] - 2026-12-15
 
 ### Corregido

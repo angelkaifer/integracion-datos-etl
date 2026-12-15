@@ -538,14 +538,30 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     return str(valor)
 
 
+def _conteo_separadores(linea: str) -> dict[str, int]:
+    """Cuántos separadores candidatos lleva una línea fuera de comillas."""
+    conteo = {",": 0, ";": 0, "\t": 0, "|": 0}
+    en_comillas = False
+    for caracter in linea:
+        if caracter == '"':
+            en_comillas = not en_comillas
+        elif not en_comillas and caracter in conteo:
+            conteo[caracter] += 1
+    return conteo
+
+
 def _delimitador_csv(texto: str) -> str:
-    """Detecta el separador de campos mirando la primera línea con contenido.
+    """Detecta el separador de campos mirando cabecera y filas de datos.
 
     Excel en español guarda el CSV con punto y coma (la coma es el decimal),
     así que contar solo comas rechazaría el archivo más común; los ERP y la
-    banca exportan .txt con «|». Se cuentan coma, punto y coma, tabulador
-    y «|» fuera de comillas en la cabecera y gana el más frecuente; en
-    empate manda ese orden (primero la coma).
+    banca exportan .txt con «|». Mirar solo la cabecera fallaba cuando un
+    nombre de columna lleva coma («Apellidos, nombre;Importe»): en la
+    cabecera empatan coma y punto y coma, pero en los datos el punto y
+    coma se repite igual en cada fila y la coma varía (decimal, apellidos).
+    Gana el candidato cuyo conteo por fila es más constante en las
+    primeras filas; a igualdad, el de más campos y luego el orden de
+    siempre (primero la coma, para no romper el CSV con coma real).
 
     Args:
         texto: contenido CSV ya decodificado.
@@ -553,28 +569,35 @@ def _delimitador_csv(texto: str) -> str:
     Returns:
         El separador detectado: ",", ";", tabulador o "|".
     """
-    for linea in texto.splitlines():
-        if not linea.strip():
+    lineas = [linea for linea in texto.splitlines() if linea.strip()][:21]
+    if not lineas:
+        return ","
+    conteos = [_conteo_separadores(linea) for linea in lineas]
+    if not any(conteos[0].values()):
+        # Cabecera de una sola columna: sin separador a la vista
+        # manda el punto y coma español, o la coma decimal de los
+        # datos («28,5 %») se partiría en dos campos al releer el
+        # CSV que la propia app exporta.
+        return ";"
+    mejor = ","
+    mejor_puntos: tuple[int, int, int, int] | None = None
+    for prioridad, candidato in enumerate((",", ";", "\t", "|")):
+        por_fila = [conteo[candidato] for conteo in conteos]
+        # Conteo típico (moda; a igualdad, el mayor): las filas que lo
+        # repiten y cuánto se desvían las demás dicen si es separador
+        # de verdad o un carácter que aparece dentro de los datos.
+        moda = max(set(por_fila), key=lambda valor: (por_fila.count(valor), valor))
+        if moda == 0:
             continue
-        conteo = {",": 0, ";": 0, "\t": 0, "|": 0}
-        en_comillas = False
-        for caracter in linea:
-            if caracter == '"':
-                en_comillas = not en_comillas
-            elif not en_comillas and caracter in conteo:
-                conteo[caracter] += 1
-        if not any(conteo.values()):
-            # Cabecera de una sola columna: sin separador a la vista
-            # manda el punto y coma español, o la coma decimal de los
-            # datos («28,5 %») se partiría en dos campos al releer el
-            # CSV que la propia app exporta.
-            return ";"
-        mejor = ","
-        for candidato in (";", "\t", "|"):
-            if conteo[candidato] > conteo[mejor]:
-                mejor = candidato
-        return mejor
-    return ","
+        puntos = (
+            por_fila.count(moda),
+            -sum(abs(valor - moda) for valor in por_fila),
+            moda,
+            -prioridad,
+        )
+        if mejor_puntos is None or puntos > mejor_puntos:
+            mejor, mejor_puntos = candidato, puntos
+    return mejor
 
 
 def _delimitador_claro(texto: str) -> str | None:
@@ -582,19 +605,13 @@ def _delimitador_claro(texto: str) -> str | None:
 
     Para un .txt: si la cabecera no lleva coma, punto y coma, tabulador
     ni «|» fuera de comillas, no se adivina: puede ser ancho fijo y se
-    pide definir las columnas.
+    pide definir las columnas. Si lleva alguno, cuál es se decide
+    mirando también las filas de datos (ver ``_delimitador_csv``).
     """
     for linea in texto.splitlines():
         if not linea.strip():
             continue
-        conteo = {",": 0, ";": 0, "\t": 0, "|": 0}
-        en_comillas = False
-        for caracter in linea:
-            if caracter == '"':
-                en_comillas = not en_comillas
-            elif not en_comillas and caracter in conteo:
-                conteo[caracter] += 1
-        if not any(conteo.values()):
+        if not any(_conteo_separadores(linea).values()):
             return None
         return _delimitador_csv(texto)
     return None
@@ -1596,26 +1613,63 @@ def _leer_yaml(
 
     # Claves repetidas en un mapa YAML: safe_load se quedaría con la
     # última y la otra se perdería en silencio. Se rechaza en llano.
+    # La comparación es sobre la clave ya convertida, no sobre su
+    # escritura: «yes» y «true» son la misma clave, y «true» y «1»
+    # también (en Python True == 1), igual que «1» y «1.0».
     visitados: set[int] = set()
+    constructor = yaml.SafeLoader("")
+    constructores = {
+        "tag:yaml.org,2002:bool": constructor.construct_yaml_bool,
+        "tag:yaml.org,2002:int": constructor.construct_yaml_int,
+        "tag:yaml.org,2002:float": constructor.construct_yaml_float,
+        "tag:yaml.org,2002:null": constructor.construct_yaml_null,
+        "tag:yaml.org,2002:str": constructor.construct_yaml_str,
+        "tag:yaml.org,2002:timestamp": constructor.construct_yaml_timestamp,
+    }
+
+    def _marca_clave(clave: Any) -> tuple[str, Any]:
+        construir = constructores.get(clave.tag)
+        if construir is None:
+            return (clave.tag, clave.value)
+        try:
+            convertida = construir(clave)
+        except Exception:
+            return (clave.tag, clave.value)
+        if isinstance(convertida, bool | int | float):
+            if isinstance(convertida, float) and math.isnan(convertida):
+                return ("numero", "nan")
+            return (
+                "numero",
+                Decimal(int(convertida))
+                if isinstance(convertida, bool)
+                else Decimal(str(convertida)),
+            )
+        return (type(convertida).__name__, convertida)
 
     def _sin_claves_repetidas(actual: Any) -> None:
         if id(actual) in visitados:
             return
         visitados.add(id(actual))
         if isinstance(actual, yaml.MappingNode):
-            vistas: set[tuple[str, str]] = set()
+            vistas: dict[tuple[str, Any], str] = {}
             for clave, valor in actual.value:
                 if isinstance(clave, yaml.ScalarNode):
-                    marca = (clave.tag, clave.value)
+                    marca = _marca_clave(clave)
                     if marca in vistas:
+                        antes = vistas[marca]
+                        como = (
+                            f"«{clave.value}» repetida"
+                            if antes == clave.value
+                            else f"las claves «{antes}» y «{clave.value}», "
+                            "que al leerlas son la misma clave"
+                        )
                         raise _error_lectura(
                             nombre,
-                            f"trae la clave «{clave.value}» repetida en "
-                            "un objeto YAML y un valor taparía al otro. "
-                            "Deja una sola en el archivo y vuelve a "
-                            "subirlo. No se ha cargado nada.",
+                            f"trae {como} en un objeto YAML y un valor "
+                            "taparía al otro. Deja una sola en el archivo "
+                            "y vuelve a subirlo. No se ha cargado nada.",
                         )
-                    vistas.add(marca)
+                    vistas[marca] = clave.value
                 _sin_claves_repetidas(clave)
                 _sin_claves_repetidas(valor)
         elif isinstance(actual, yaml.SequenceNode):
@@ -1913,6 +1967,39 @@ def _leer_ancho_fijo(
     if not filas:
         raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
     return [c[0] for c in columnas_def], filas, []
+
+
+def bytes_para_cuota(nombre: str, contenido: bytes) -> int:
+    """Bytes que una subida ocupará de verdad, para la cuota de cuenta.
+
+    Un ``.csv.gz`` de pocos KB puede guardar megas de filas: contar
+    solo el comprimido dejaba burlar la cuota. Se cuenta el tamaño
+    descomprimido en flujo, sin guardarlo, hasta el tope de lectura;
+    si el .gz no vale, manda su tamaño tal cual y la lectura dará su
+    error llano después (nada se guarda de un archivo inválido).
+
+    Args:
+        nombre: nombre del archivo subido.
+        contenido: bytes tal cual llegaron.
+
+    Returns:
+        Tamaño descomprimido si es .gz válido; si no, ``len(contenido)``.
+    """
+    if not nombre.lower().endswith(".gz"):
+        return len(contenido)
+    total = 0
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(contenido)) as flujo:
+            while True:
+                trozo = flujo.read(1024 * 1024)
+                if not trozo:
+                    break
+                total += len(trozo)
+                if total > MAX_BYTES_DESCOMPRIMIDOS:
+                    return total
+    except Exception:
+        return len(contenido)
+    return total
 
 
 def _descomprimir_gz(nombre: str, contenido: bytes) -> bytes:
@@ -3804,7 +3891,18 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
 
         libro_grande = Workbook(write_only=True)
         hoja_grande = libro_grande.create_sheet("Datos")
-        hoja_grande.append([_texto_xml_valido(columna) for columna in columnas])
+        cabecera: list[Any] = []
+        for columna in columnas:
+            nombre_columna = _texto_xml_valido(columna)
+            if nombre_columna.startswith("="):
+                # Igual que en el camino pequeño: una cabecera que
+                # empieza por «=» es texto, no fórmula ejecutable.
+                celda_cabecera = WriteOnlyCell(hoja_grande, value=nombre_columna)
+                celda_cabecera.data_type = "s"
+                cabecera.append(celda_cabecera)
+            else:
+                cabecera.append(nombre_columna)
+        hoja_grande.append(cabecera)
         for fila in tabla.filas:
             celdas = []
             for columna in columnas:

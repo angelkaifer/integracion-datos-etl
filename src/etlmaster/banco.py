@@ -84,10 +84,12 @@ from .informes import MEDIDAS_INFORME, NOMBRES_MEDIDA, calcular_informe
 from .tipos import (
     Columna,
     Tabla,
+    clave_canonica,
     convertir,
     error_valores_que_no_encajan,
     es_vacio,
     interpretar_fecha,
+    interpretar_numero,
 )
 
 VERSION_PLANTILLAS_R = 2
@@ -1266,21 +1268,31 @@ def _ejecutar_agrupar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             return campo_base is not None and not es_vacio(fila.get(campo_base))
         return True
 
+    def clave_grupo(fila: dict) -> tuple:
+        # La misma clave de grupo que calcular_informe (según tipo).
+        return tuple(
+            clave_canonica(
+                fila.get(campo),
+                (tabla.columna(campo).tipo if tabla.columna(campo) else "texto"),
+            )
+            or ("vacio", None)
+            for campo in campos
+        )
+
     usadas_por_grupo: dict[tuple, int] = {}
     usadas = 0
     for fila in tabla.filas:
         if not usada(fila):
             continue
         usadas += 1
-        clave = tuple(fila.get(campo) for campo in campos)
+        clave = clave_grupo(fila)
         usadas_por_grupo[clave] = usadas_por_grupo.get(clave, 0) + 1
     ausentes = len(tabla.filas) - usadas
     nombres = [columna.nombre for columna in tabla_resultado.columnas]
     nombre_filas = "filas" if "filas" not in nombres else "filas del grupo"
     filas_salida = []
     for fila in tabla_resultado.filas:
-        clave = tuple(fila.get(campo) for campo in campos)
-        filas_salida.append({**fila, nombre_filas: usadas_por_grupo.get(clave, 0)})
+        filas_salida.append({**fila, nombre_filas: usadas_por_grupo.get(clave_grupo(fila), 0)})
     columnas = tabla_resultado.columnas + (Columna(nombre_filas, "entero"),)
     nombre_medida = nombres[-1] if nombres else medida
     resumen = (
@@ -4029,7 +4041,18 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         elif operador == "contiene":
             condicion = f"grepl({_r_texto(valor)}, {referencia}, fixed = TRUE, ignore.case = TRUE)"
         else:
-            condicion = f"datos[[{_r_texto(columna)}]] {simbolo} {_r_texto(valor)}"
+            numero = interpretar_numero(valor.strip())
+            if numero is not None:
+                # Comparar un número con el texto «100» en R compara
+                # como texto («9» > «100»): si la columna es numérica
+                # se compara como número; si es texto (códigos «001»),
+                # se sigue comparando como texto.
+                condicion = (
+                    f"if (is.numeric({referencia})) {referencia} {simbolo} {numero!r} "
+                    f"else {referencia} {simbolo} {_r_texto(valor)}"
+                )
+            else:
+                condicion = f"{referencia} {simbolo} {_r_texto(valor)}"
         cuerpo = (
             f"quedan <- {condicion}\n"
             "quedan[is.na(quedan)] <- FALSE  # los vacíos quedan fuera y se cuentan\n"
@@ -4046,52 +4069,75 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         if medida == "contar":
             cuerpo = f"# Contar filas por grupo.\nresultado <- as.data.frame(table({grupo_r}))\n"
         elif medida in ("porcentaje", "porcentaje_total", "media_ponderada"):
+            # El denominador del porcentaje del total es el de TODA la
+            # tabla: se calcula antes de partir por grupos (dentro del
+            # grupo daría siempre 100) y sin comentarios en mitad de la
+            # llamada, que rompían el sapply al ejecutar en R.
+            campo_r = f"grupo[[{_r_texto(campo)}]]"
+            base_r = f"grupo[[{_r_texto(base)}]]"
+            previo = ""
             if medida == "porcentaje":
-                calculo = (
-                    f"100 * sum(datos[[{_r_texto(campo)}]], na.rm = TRUE) / "
-                    f"sum(datos[[{_r_texto(base)}]], na.rm = TRUE)"
+                lineas = (
+                    f"    numerador <- sum({campo_r}, na.rm = TRUE)\n"
+                    f"    denominador <- sum({base_r}, na.rm = TRUE)\n"
+                    f"    if (!any(!is.na({campo_r})) || !any(!is.na({base_r})) || "
+                    "denominador == 0) NA_real_ else 100 * numerador / denominador\n"
                 )
             elif medida == "porcentaje_total":
-                calculo = (
-                    f"100 * sum(datos[[{_r_texto(campo)}]], na.rm = TRUE) / "
-                    f"sum(datos[[{_r_texto(campo)}]], na.rm = TRUE)  "
-                    "# denominador: total de toda la tabla"
+                previo = (
+                    f"total_tabla <- sum(datos[[{_r_texto(campo)}]], na.rm = TRUE)"
+                    "  # denominador: total de toda la tabla\n"
+                )
+                lineas = (
+                    f"    if (!any(!is.na({campo_r})) || total_tabla == 0) NA_real_ "
+                    f"else 100 * sum({campo_r}, na.rm = TRUE) / total_tabla\n"
                 )
             else:
-                calculo = (
-                    f"weighted.mean(datos[[{_r_texto(campo)}]], "
-                    f"datos[[{_r_texto(base)}]], na.rm = TRUE)"
+                lineas = (
+                    f"    quedan <- !is.na({campo_r}) & !is.na({base_r})\n"
+                    f"    if (!any(quedan) || sum({base_r}[quedan]) == 0) NA_real_ "
+                    f"else weighted.mean({campo_r}[quedan], {base_r}[quedan])\n"
                 )
             cuerpo = (
                 f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
                 "vacíos quedan fuera y se cuentan en la pieza.\n"
-                "# Grupo a grupo con split(): el cálculo de cada grupo es\n"
-                f"# {calculo}\n"
-                "por_grupo <- split(datos, " + grupo_r + ")\n"
+                + previo
+                + "por_grupo <- split(datos, "
+                + grupo_r
+                + ")\n"
                 "resultado <- data.frame(grupo = names(por_grupo),\n"
-                "  valor = sapply(por_grupo, function(datos) " + calculo + "),\n"
+                "  valor = sapply(por_grupo, function(grupo) {\n" + lineas + "  }),\n"
                 "  stringsAsFactors = FALSE)\n"
             )
         else:
+            # Cada función lleva sus vacíos dentro: pasar na.rm = TRUE
+            # a una función propia sin ese argumento rompía en R
+            # («unused argument») en distintos, primero, último y
+            # percentiles. Sin valores el grupo queda NA, como en la
+            # pieza, no un 0 o un infinito inventados.
+            con_valores = 'function(x) { x <- x[!is.na(x) & x != ""]; '
             funcion = {
-                "sumar": "sum",
-                "media": "mean",
-                "mediana": "median",
-                "minimo": "min",
-                "maximo": "max",
-                "distintos": "function(x) length(unique(x[!is.na(x)]))",
-                "primero": "function(x) x[!is.na(x)][1]",
-                "ultimo": "function(x) tail(x[!is.na(x)], 1)",
-                "percentil_25": "function(x) quantile(x, 0.25, na.rm = TRUE)",
-                "percentil_75": "function(x) quantile(x, 0.75, na.rm = TRUE)",
-                "percentil_90": "function(x) quantile(x, 0.90, na.rm = TRUE)",
-            }.get(medida, "mean")
+                "sumar": con_valores + "if (!length(x)) NA_real_ else sum(x) }",
+                "media": con_valores + "if (!length(x)) NA_real_ else mean(x) }",
+                "mediana": con_valores + "if (!length(x)) NA_real_ else median(x) }",
+                "minimo": con_valores + "if (!length(x)) NA else min(x) }",
+                "maximo": con_valores + "if (!length(x)) NA else max(x) }",
+                "distintos": con_valores + "length(unique(x)) }",
+                "primero": con_valores + "if (!length(x)) NA else x[1] }",
+                "ultimo": con_valores + "if (!length(x)) NA else tail(x, 1) }",
+                "percentil_25": con_valores
+                + "if (!length(x)) NA_real_ else quantile(x, 0.25, names = FALSE) }",
+                "percentil_75": con_valores
+                + "if (!length(x)) NA_real_ else quantile(x, 0.75, names = FALSE) }",
+                "percentil_90": con_valores
+                + "if (!length(x)) NA_real_ else quantile(x, 0.90, names = FALSE) }",
+            }.get(medida, con_valores + "if (!length(x)) NA_real_ else mean(x) }")
             cuerpo = (
                 f"# {NOMBRES_MEDIDA.get(medida, medida)} por grupo; los "
                 "vacíos quedan fuera y se cuentan en la pieza.\n"
                 f"resultado <- aggregate(datos[[{_r_texto(campo)}]],\n"
                 f"  by = {grupo_r},\n"
-                f"  FUN = function(x) ({funcion})(x, na.rm = TRUE))\n"
+                f"  FUN = {funcion})\n"
             )
     elif pieza.tipo == "comparar_grupos":
         grupo = str(parametros.get("columna_grupo") or "grupo")

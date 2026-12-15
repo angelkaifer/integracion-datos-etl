@@ -109,7 +109,14 @@ def _redireccion_interna(anfitrion: str, resolver: bool) -> bool:
     forma, nombres de metadatos y, en peticiones reales, nombres que
     resuelven a IP interna.
     """
-    nombre = anfitrion.rstrip(".").lower()
+    nombre = anfitrion.strip().rstrip(".").lower()
+    # Un servidor IPv6 se escribe entre corchetes («[::1]», también con
+    # puerto «[::1]:5432»): sin quitarlos no se reconocía como IP y
+    # una cuenta en servidor conectaba a la red interna.
+    if nombre.startswith("["):
+        cierre = nombre.find("]")
+        if cierre > 0:
+            nombre = nombre[1:cierre]
     if nombre in ("localhost", "metadata", "metadata.google.internal"):
         return True
     ip = _ip_de_anfitrion(nombre)

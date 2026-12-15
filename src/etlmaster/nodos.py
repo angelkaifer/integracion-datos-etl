@@ -48,6 +48,7 @@ from .tipos import (
     Columna,
     Tabla,
     Valor,
+    clave_canonica,
     convertir,
     encaja,
     error_valores_que_no_encajan,
@@ -4318,6 +4319,49 @@ def _clave_union(valor: Valor) -> tuple[str, object] | None:
     return ("numero", Decimal(str(numero)))
 
 
+def _tipo_efectivo_union(tipo_principal: str, tipo_secundaria: str) -> str:
+    """Tipo con el que se comparan dos claves de unión.
+
+    Manda el tipo declarado: si un lado es texto y el otro fecha, se
+    compara como fecha («05/02/2026» empareja con «2026-02-05»); las
+    familias numéricas y de momento se funden en su tipo general.
+    """
+    if tipo_principal == tipo_secundaria:
+        return tipo_principal
+    numericos = {"entero", "numero", "porcentaje"}
+    if tipo_principal in numericos and tipo_secundaria in numericos:
+        return "numero"
+    if {tipo_principal, tipo_secundaria} == {"fecha", "fecha_hora"}:
+        return "fecha_hora"
+    if tipo_principal == "texto":
+        return tipo_secundaria
+    if tipo_secundaria == "texto":
+        return tipo_principal
+    return tipo_principal
+
+
+def _clave_union_tipo(valor: Valor, tipo: str) -> tuple[str, object] | None:
+    """Clave de unión según el tipo de la columna; vacío no empareja.
+
+    En texto manda el texto («001» y «1» son códigos distintos, aunque
+    123 guardado como número sí empareja con «123»); en el resto manda
+    el valor convertido (mismo instante con otra zona, misma fecha en
+    otro formato, correo sin importar mayúsculas).
+    """
+    if es_vacio(valor):
+        return None
+    if tipo == "texto":
+        if isinstance(valor, bool):
+            return ("si_no", valor)
+        if isinstance(valor, int | float):
+            texto_numero = (
+                str(int(valor)) if isinstance(valor, float) and valor.is_integer() else str(valor)
+            )
+            return ("texto", texto_numero)
+        return ("texto", str(valor).strip())
+    return clave_canonica(valor, tipo)
+
+
 def clave_grupo_repetir(valor: Valor) -> tuple[str, object]:
     """Clave de reparto de la caja «Repetir por cada…».
 
@@ -4937,11 +4981,21 @@ def _rellenar_vacios(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
 # --- Unir tablas ---
 
 
-def _indice_secundaria(tabla: Tabla, clave: str) -> dict[tuple[str, object], list[dict]]:
-    """Índice de la tabla secundaria por su clave de unión."""
+def _indice_secundaria(
+    tabla: Tabla, clave: str, tipo: str | None = None
+) -> dict[tuple[str, object], list[dict]]:
+    """Índice de la tabla secundaria por su clave de unión.
+
+    Con ``tipo`` la clave se compara según ese tipo (ver
+    ``_clave_union_tipo``); sin él, la regla antigua sin tipo.
+    """
     indice: dict[tuple[str, object], list[dict]] = {}
     for fila in tabla.filas:
-        clave_union = _clave_union(fila.get(clave))
+        clave_union = (
+            _clave_union_tipo(fila.get(clave), tipo)
+            if tipo is not None
+            else _clave_union(fila.get(clave))
+        )
         if clave_union is not None:
             indice.setdefault(clave_union, []).append(fila)
     return indice
@@ -5107,7 +5161,8 @@ def _valor_comparable_union(valor: Valor, condicion: dict) -> object:
         return None
     operador = condicion["operador"]
     if operador in ("igual", "distinto"):
-        return _clave_union(valor)
+        tipo = _tipo_efectivo_union(condicion["principal"].tipo, condicion["secundaria"].tipo)
+        return _clave_union_tipo(valor, tipo)
     familia = _familia_tipo(condicion["principal"].tipo)
     try:
         if familia == "numero":
@@ -6379,12 +6434,15 @@ def apilar_con_apartadas(
 
 def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     principal, secundaria = entradas[0], entradas[1]
-    clave_principal = _columna_existente(
+    columna_principal = _columna_existente(
         principal, parametros.get("clave_principal"), "clave principal"
-    ).nombre
-    clave_secundaria = _columna_existente(
+    )
+    columna_secundaria = _columna_existente(
         secundaria, parametros.get("clave_secundaria"), "clave de la otra tabla"
-    ).nombre
+    )
+    clave_principal = columna_principal.nombre
+    clave_secundaria = columna_secundaria.nombre
+    tipo_clave = _tipo_efectivo_union(columna_principal.tipo, columna_secundaria.tipo)
     a_traer = _lista_columnas(secundaria, parametros.get("columnas_a_traer"), "columnas a traer")
     if not a_traer:
         raise ValueError("Elige al menos una columna a traer de la otra tabla.")
@@ -6405,12 +6463,12 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     columnas = principal.columnas + tuple(
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
-    indice = _indice_secundaria(secundaria, clave_secundaria)
+    indice = _indice_secundaria(secundaria, clave_secundaria, tipo_clave)
     filas: list[dict] = []
     errores: list[FilaError] = []
     sin_coincidencia = 0
     for fila in principal.filas:
-        clave_union = _clave_union(fila.get(clave_principal))
+        clave_union = _clave_union_tipo(fila.get(clave_principal), tipo_clave)
         encontradas = indice.get(clave_union, []) if clave_union else []
         nueva = dict(fila)
         if encontradas:
@@ -6442,22 +6500,33 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
                     else None
                 )
             filas.append(nueva)
-    avisos: tuple[str, ...] = ()
+    lista_avisos: list[str] = []
+    # Clave repetida en la otra tabla: se trae la primera, pero no en
+    # silencio; la cuenta dice cuántas claves y filas están afectadas.
+    duplicadas = [encontradas for encontradas in indice.values() if len(encontradas) > 1]
+    if duplicadas:
+        filas_duplicadas = sum(len(encontradas) for encontradas in duplicadas)
+        lista_avisos.append(
+            f"En la otra tabla hay {len(duplicadas)} "
+            f"{'clave repetida' if len(duplicadas) == 1 else 'claves repetidas'} "
+            f"en «{clave_secundaria}» ({filas_duplicadas} filas con la misma "
+            "clave): se ha traído la primera fila de cada clave. Si no es "
+            "la que querías, deja una sola fila por clave en la otra tabla."
+        )
     if sin_coincidencia and si_no_encuentra != "error":
         que = (
             "las columnas traídas de número quedan a 0 y las demás vacías"
             if si_no_encuentra == "cero"
             else "las columnas traídas quedan vacías"
         )
-        avisos = (
-            (
-                f"{sin_coincidencia} fila no ha encontrado coincidencia en la otra tabla; {que}."
-                if sin_coincidencia == 1
-                else f"{sin_coincidencia} filas no han encontrado coincidencia en la "
-                f"otra tabla; {que}."
-            ),
+        lista_avisos.append(
+            f"{sin_coincidencia} fila no ha encontrado coincidencia en la otra tabla; {que}."
+            if sin_coincidencia == 1
+            else f"{sin_coincidencia} filas no han encontrado coincidencia en la otra tabla; {que}."
         )
-    return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
+    return particionar(
+        Tabla(columnas, filas), errores_previos=tuple(errores), avisos=tuple(lista_avisos)
+    )
 
 
 # Abreviaturas comunes que no deben bajar el parecido: se expanden a la
@@ -7293,7 +7362,16 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             sin_clave += 1
             clave = (("sin_clave", indice),)
         else:
-            clave = tuple(_clave_valor(fila.get(nombre)) for nombre in agrupar)
+            # Grupo según el tipo de cada columna: en número «1» y
+            # «1.0» son el mismo grupo; en texto «001» y «1» no.
+            clave = tuple(
+                clave_canonica(
+                    fila.get(nombre),
+                    (tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto"),
+                )
+                or ("vacio", None)
+                for nombre in agrupar
+            )
         if clave not in grupos:
             grupos[clave] = []
             orden.append(clave)
@@ -7515,7 +7593,9 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         return sum(1 for fila in filas if not es_vacio(fila.get(campo)))
     valores = [fila.get(campo) for fila in filas if not es_vacio(fila.get(campo))]
     if tipo_medida == "distintos":
-        return len({_clave_valor(valor) for valor in valores})
+        columna_distintos = tabla.columna(campo) if campo else None
+        tipo_distintos = columna_distintos.tipo if columna_distintos else "texto"
+        return len({clave_canonica(valor, tipo_distintos) for valor in valores})
     if tipo_medida == "juntar_textos":
         # Todos los textos en orden, separados por coma; los vacíos no
         # dejan huecos en la lista.

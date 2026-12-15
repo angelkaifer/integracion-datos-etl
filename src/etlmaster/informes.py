@@ -11,11 +11,18 @@ que no es el total. Contar filas y contar distintos no bloquean.
 """
 
 import math
-from decimal import Decimal
 from statistics import median
 from typing import Any
 
-from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
+from .tipos import (
+    Columna,
+    Tabla,
+    Valor,
+    clave_canonica,
+    convertir,
+    error_valores_que_no_encajan,
+    es_vacio,
+)
 
 MEDIDAS_INFORME = (
     "contar",
@@ -129,13 +136,15 @@ def _normalizar_numero(valor: int | float) -> int | float:
     return valor
 
 
-def _clave_distinto(valor: Any) -> tuple[str, Any]:
-    """Clave que distingue texto, número y sí/no al contar distintos."""
-    if isinstance(valor, bool):
-        return ("si_no", valor)
-    if isinstance(valor, int | float):
-        return ("numero", Decimal(str(valor)))
-    return ("texto", valor)
+def _clave_distinto(valor: Any, tipo_campo: str = "texto") -> tuple[str, Any]:
+    """Clave de distinto según el tipo de la columna medida.
+
+    En una columna número «1», «1.0» y «01» son un solo valor; en
+    texto «001» y «1» siguen siendo dos códigos distintos.
+    """
+    clave = clave_canonica(valor, tipo_campo)
+    assert clave is not None  # los vacíos ya quedaron fuera
+    return clave
 
 
 def _clave_orden(valor: Any) -> tuple[int, float, str]:
@@ -316,7 +325,7 @@ def _calcular_grupo(
     assert campo_medida is not None
     if medida == "distintos":
         valores = _valores_campo(filas, campo_medida)
-        return len({_clave_distinto(valor) for valor in valores})
+        return len({_clave_distinto(valor, tipo_campo) for valor in valores})
     if medida in ("primero", "ultimo"):
         valores = _valores_campo(filas, campo_medida)
         if not valores:
@@ -501,10 +510,24 @@ def calcular_informe(
     if nombre_medida in agrupar:
         nombre_medida = f"{nombre_medida} (medida)"
 
+    # Grupo según el tipo de cada campo: en número «1» y «1.0» son el
+    # mismo grupo; en texto «001» y «1» no. Se enseña el primer valor
+    # tal cual llegó.
     grupos: dict[tuple[Any, ...], list[dict]] = {}
+    clave_visible: dict[tuple[Any, ...], tuple[Any, ...]] = {}
     for fila in tabla.filas:
-        clave = tuple(fila.get(campo) for campo in agrupar)
-        grupos.setdefault(clave, []).append(fila)
+        clave = tuple(
+            clave_canonica(
+                fila.get(campo),
+                (tabla.columna(campo).tipo if tabla.columna(campo) else "texto"),
+            )
+            or ("vacio", None)
+            for campo in agrupar
+        )
+        if clave not in grupos:
+            grupos[clave] = []
+            clave_visible[clave] = tuple(fila.get(campo) for campo in agrupar)
+        grupos[clave].append(fila)
 
     _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo, campo_base)
 
@@ -516,7 +539,9 @@ def calcular_informe(
     sin_denominador = 0
     sin_peso = 0
     sin_valores_suma = 0
-    for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
+    for clave in sorted(
+        grupos, key=lambda item: tuple(_clave_orden(v) for v in clave_visible[item])
+    ):
         valor = _calcular_grupo(
             grupos[clave], medida, campo_medida, tipo_campo, campo_base, denominador_total
         )
@@ -530,7 +555,7 @@ def calcular_informe(
             # Desborda a infinito: vacío con aviso, no un hueco silencioso.
             valor = None
             desbordados += 1
-        fila = dict(zip(agrupar, clave, strict=True))
+        fila = dict(zip(agrupar, clave_visible[clave], strict=True))
         fila[nombre_medida] = valor
         filas.append(fila)
 
