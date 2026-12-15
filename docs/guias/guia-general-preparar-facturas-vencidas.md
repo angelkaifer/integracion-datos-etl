@@ -36,7 +36,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Facturas vencidas»**:
+4. En **4 · Salida e informes**, recoge **«Facturas vencidas»**:
    Facturas vencidas ordenadas por vencimiento. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -55,7 +55,7 @@ La plantilla deja preparado el informe **«Importe vencido por cliente»** en **
 
 1. **No sabes qué facturas han vencido sin pagar entre todas las emitidas.** «Columna según condición» marca la situación de cada factura y «Filtrar filas» se queda con las vencidas desde `numero, cliente, fecha_vencimiento, importe, estado`.
 2. **Quieres revisar primero la que venció antes.** «Ordenar» por `fecha_vencimiento` deja «Facturas vencidas» de la más antigua a la más reciente. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
-3. **Un cliente debe varias facturas y quieres el total que te debe.** En Salida, «Agrupar y resumir» por `cliente` suma el importe vencido por cliente. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
+3. **Un cliente debe varias facturas y quieres el total que te debe.** En Salida e informes, «Agrupar y resumir» por `cliente` suma el importe vencido por cliente. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
 4. **Hay facturas pagadas mezcladas con las pendientes.** Filtrando por `estado`, con «pagada» para las cobradas, las pagadas quedan fuera y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas se apartaron. Plantilla secundaria: «Excepciones que rompen la regla, apartadas con motivo» (`sec-excepciones-reglas`), en «¿Qué quieres resolver?».
 5. **El estado viene escrito de varias maneras.** «Limpiar espacios» y «Cambiar valores» lo unifican antes de marcar la situación, para que ninguna pagada se cuele como vencida. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
 6. **Algunas filas vienen vacías o sin fecha de vencimiento.** «Quitar filas vacías» y «Quitar filas incompletas» las apartan, y «Ver filas con errores» enseña cuáles corregir. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».

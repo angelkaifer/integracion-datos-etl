@@ -22,7 +22,7 @@ INTERFAZ = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version():
-    assert __version__ == "0.11.44"
+    assert __version__ == "0.11.45"
 
 
 # -- XLSX: la dimensión declarada no manda sobre las celdas reales ----------

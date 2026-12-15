@@ -138,7 +138,7 @@ def test_edicion_campos_primero_y_quitar_separado(html):
 
 def test_jerga_estados_y_ejecutar_todo_en_llano(html):
     """Qué significa cada estado y qué pasa si no ejecutas."""
-    assert "Cambios sin ejecutar: lo que ves en Salida es" in html
+    assert "Cambios sin ejecutar: lo que ves en Salida e informes es" in html
     assert "si " in html and "no ejecutas, nada se rompe" in html
     assert "Sin ejecutar todavía: aún no hay resultado completo" in html
     assert "Al día: el resultado guardado corresponde" in html
@@ -227,8 +227,8 @@ def test_cuentas_reconciliadas_con_flujo_real(cliente):
 
 def test_version_01047():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.44"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.44"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.45"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.45"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

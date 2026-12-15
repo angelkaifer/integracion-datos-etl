@@ -34,7 +34,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Leads sin repetidos»**:
+4. En **4 · Salida e informes**, recoge **«Leads sin repetidos»**:
    Un lead por correo, ordenado por fecha, y conteo por portal. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -59,7 +59,7 @@ La plantilla deja preparado el informe **«Leads por portal»** en **5 · Inform
 6. **Dos leads parecen la misma persona pero el correo no es idéntico, por una letra cambiada.** «Buscar parecidos en otra tabla» propone las parejas parecidas para que decidas tú; no fusiona nada por su cuenta. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
 7. **Los leads viejos sin atender se quedan al fondo de la lista.** «Calcular con fechas» saca los días desde que llegó cada lead y «Ordenar» pone arriba los que llevan más tiempo esperando. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
 8. **Cada agente o zona necesita su propia lista sin ver la de los demás.** «Repetir pasos por cada…» repite el flujo por agente o zona y cada salida se descarga por separado. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
-9. **Dirección pide la evolución de la demanda mes a mes para decidir dónde anunciar.** La foto congelada de cada cierre y el histórico mes a mes comparan leads por portal, y en Salida «Gráfico» y «Enviar a dashboard» lo dejan listo para enseñar. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+9. **Dirección pide la evolución de la demanda mes a mes para decidir dónde anunciar.** La foto congelada de cada cierre y el histórico mes a mes comparan leads por portal, y en Salida e informes «Gráfico» y «Enviar a dashboard» lo dejan listo para enseñar. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 10. **Las visitas concertadas se solapan en la agenda del mismo agente.** Si traes tu archivo de visitas, «Detectar solapes» señala las citas que pisan la misma hora para moverlas antes de que el cliente aparezca. Plantilla secundaria: «Fechas que se pisan: pólizas, reservas o turnos solapados» (`sec-solapes`), en «¿Qué quieres resolver?».
 11. **Quieres que entre en los portales, descargue los leads y escriba a cada interesado.** Eso no lo hace: no se conecta a los portales ni contacta con nadie. Lo que sí prepara es la lista limpia sin repetidos, ordenada por fecha, para que el contacto lo hagáis vosotros.
 

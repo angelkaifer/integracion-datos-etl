@@ -36,7 +36,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Clientes sin repetidos»**:
+4. En **4 · Salida e informes**, recoge **«Clientes sin repetidos»**:
    Un cliente por correo, ordenado por nombre. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -49,7 +49,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-Esta plantilla no deja informe preparado: el resultado queda en **4 · Salida**, listo para descargar o para construir encima en el banco de construcción y enviar al dashboard solo lo que decidas.
+Esta plantilla no deja informe preparado: el resultado queda en **4 · Salida e informes**, listo para descargar o para construir encima en el banco de construcción y enviar al dashboard solo lo que decidas.
 
 ## Problemas que resuelve
 

@@ -37,7 +37,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Control económico por capítulo»**:
+4. En **4 · Salida e informes**, recoge **«Control económico por capítulo»**:
    Presupuesto, certificado, pendiente y porcentaje ejecutado por capítulo. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -63,7 +63,7 @@ La plantilla deja preparado el informe **«Presupuesto por capítulo»** en **5 
 7. **Las certificaciones se cobran a plazo y pierdes de vista qué vence y cuándo.** Si traes la fecha de vencimiento de cada certificación, «Vencimientos y caducidades» las ordena por urgencia y «Calcular con fechas» saca los días de retraso de las vencidas sin cobrar. Plantilla secundaria: «Vencimientos por urgencia: vencido, esta semana, próximo» (`sec-vencimientos-proximos`), en «¿Qué quieres resolver?».
 8. **Los importes vienen como texto, hay partidas repetidas y presupuestos a cero que rompen el porcentaje.** Con «Cambiar el tipo», «Quitar repetidos» y «Comprobar calidad» dejas la tabla limpia, y lo apartado queda contado en las cuentas reconciliadas y visible en «Ver filas con errores». Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 9. **Los gastos generales de la obra no están repartidos y cada capítulo parece más rentable de lo que es.** Con «Repartir un total» distribuyes esos gastos entre capítulos según el criterio que traigas, para ver el pendiente real de cada uno. Plantilla secundaria: «Repartir un gasto entre socios, obras o platos» (`sec-prorrateo-reparto`), en «¿Qué quieres resolver?».
-10. **Tienes que enseñar el estado de la obra a dirección o al cliente sin pasarle todas las partidas.** En Salida montas el informe «Presupuesto por capítulo» con «Gráfico» de presupuesto frente a certificado y «Texto con huecos», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+10. **Tienes que enseñar el estado de la obra a dirección o al cliente sin pasarle todas las partidas.** En Salida e informes montas el informe «Presupuesto por capítulo» con «Gráfico» de presupuesto frente a certificado y «Texto con huecos», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 11. **Esperas que certifique, facture o planifique los plazos de la obra.** Eso no lo hace: trabaja con las partidas, presupuestos y certificados que tú traigas, y lo que sí prepara es el control por capítulo y obra, con lo pendiente, lo pasado de presupuesto y lo vencido sin cobrar.
 
 ## La próxima vez

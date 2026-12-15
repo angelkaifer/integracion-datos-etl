@@ -36,7 +36,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Consumo por suministro y mes»**:
+4. En **4 · Salida e informes**, recoge **«Consumo por suministro y mes»**:
    kWh por suministro y mes. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -58,11 +58,11 @@ La plantilla deja preparado el informe **«Consumo por suministro»** en **5 · 
 3. **Faltan horas en la curva o la misma hora viene dos veces y el total sale mal.** «Quitar repetidos» elimina la hora duplicada y «Comprobar calidad» señala los huecos, con cuentas reconciliadas (entraron · usadas · apartadas · salieron) para saber qué entró y qué se usó. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
 4. **Los kWh llegan como texto, con coma decimal o con huecos.** «Cambiar el tipo» los pasa a número, «Quitar filas vacías» retira las filas sin dato y «Ver filas con errores» enseña las que no encajan. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
 5. **Cada mes llega el archivo nuevo y se rehace el resumen desde cero.** «Repetir con archivo nuevo» ejecuta el flujo guardado; si aparece un suministro nuevo o desaparece uno, te lo cuenta en llano sin romper lo guardado. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
-6. **No se ve si un suministro gasta más que el mes pasado ni cuál se dispara.** La foto congelada de cada cierre y el histórico mes a mes comparan suministros, y «Serie temporal» con «Gráfico» en Salida lo muestra de un vistazo. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
+6. **No se ve si un suministro gasta más que el mes pasado ni cuál se dispara.** La foto congelada de cada cierre y el histórico mes a mes comparan suministros, y «Serie temporal» con «Gráfico» en Salida e informes lo muestra de un vistazo. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 7. **Un consumo raro un día concreto pasa desapercibido entre miles de filas.** «Descriptivos» y «Filtrar filas» señalan los días que se salen de lo habitual de ese suministro para mirarlos antes de dar el mes por bueno. Plantilla secundaria: «Excepciones que rompen la regla, apartadas con motivo» (`sec-excepciones-reglas`), en «¿Qué quieres resolver?».
 8. **El cliente quiere saber cuánto le cuesta ese consumo, no solo los kWh.** «Calculadora» multiplica los kWh por el precio que tú le pongas y «Texto con huecos» prepara el texto del informe con sus cifras; el precio lo pones tú, no sale de ninguna tarifa oficial. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 9. **Llevas muchos clientes y cada uno necesita su resumen mensual.** «Repetir pasos por cada…» repite el flujo por cliente o suministro y cada salida se descarga o se exporta a tu base de datos por separado. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
-10. **Quieres relacionar el consumo con el frío o el calor del mes.** Cruzando tu archivo de temperaturas con «Buscar en otra tabla» y usando «Correlación» en Salida, ves si el gasto sube cuando baja la temperatura. Plantilla secundaria: «Cruzar tu consumo con clima, precios u otra serie» (`sec-relacionar-externa`), en «¿Qué quieres resolver?».
+10. **Quieres relacionar el consumo con el frío o el calor del mes.** Cruzando tu archivo de temperaturas con «Buscar en otra tabla» y usando «Correlación» en Salida e informes, ves si el gasto sube cuando baja la temperatura. Plantilla secundaria: «Cruzar tu consumo con clima, precios u otra serie» (`sec-relacionar-externa`), en «¿Qué quieres resolver?».
 11. **Quieres que se conecte a la distribuidora, descargue la curva y facture con la tarifa oficial.** Eso no lo hace: no se conecta a ninguna plataforma ni factura. Lo que sí prepara es el consumo por suministro y mes y el informe congelado con título y fecha en PDF a partir de los archivos que sueltes.
 
 ## La próxima vez

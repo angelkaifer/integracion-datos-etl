@@ -410,7 +410,7 @@ section.etapa.visible{display:block}
 #formulario-programacion input,#formulario-programacion select{
   min-height:44px;width:min(100%,26rem)}
 
-/* Exportar resumido e Informes en Salida (0.10.40) */
+/* Exportar resumido e Informes en Salida e informes (0.10.40) */
 .menu-exportar{position:relative;display:inline-block}
 .menu-exportar-lista{position:absolute;left:0;top:calc(100% + .35rem);z-index:40;
   min-width:230px;background:var(--superficie);border:1px solid var(--linea);
@@ -1682,7 +1682,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" data-etapa="proyectos">1 · Proyectos</button>
     <button type="button" data-etapa="llegada">2 · Llegada de datos</button>
     <button type="button" data-etapa="trabajo">3 · Trabajo con los datos</button>
-    <button type="button" data-etapa="salida">4 · Salida de datos</button>
+    <button type="button" data-etapa="salida">4 · Salida e informes</button>
     <button type="button" data-etapa="informes">5 · Informes de datos</button>
     <button type="button" data-etapa="programar">6 · Programar</button>
     <button type="button" data-etapa="herramientas">Ajustes y ayuda</button>
@@ -2253,8 +2253,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
-    <p class="pastilla-etapa">4 · Salida de datos + banco de construcción</p>
-    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida de datos" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas: todo el bloque es el lienzo, con las opciones arriba como en Trabajo (buscador y grupos de piezas, Ejecutar todo, zoom, volver al centro, modo enfoque, lista de pasos alternativa y letra A−/A+) y el panel «Datos que pasan aquí» debajo, recogido hasta que eliges una pieza. Debajo del banco no hay nada más: tus informes viven en «5 · Informes» y programar, en «6 · Programar». Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida de datos">ⓘ</button></div>
+    <p class="pastilla-etapa">4 · Salida e informes</p>
+    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida e informes" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas: todo el bloque es el lienzo, con las opciones arriba como en Trabajo (buscador y grupos de piezas, Ejecutar todo, zoom, volver al centro, modo enfoque, lista de pasos alternativa y letra A−/A+) y el panel «Datos que pasan aquí» debajo, recogido hasta que eliges una pieza. Debajo del banco no hay nada más: tus informes viven en «5 · Informes» y programar, en «6 · Programar». Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida e informes">ⓘ</button></div>
     <p class="suave">Guárdalos donde quieras o construye informes,
       gráficos y resultados justo debajo.</p>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
@@ -2723,7 +2723,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </div>
     <!-- Compatibilidad (0.10.54, punto 12): los informes guardados
          de antes siguen legibles y editables aquí; los nuevos se
-         construyen como piezas del banco en Salida y llegan con
+         construyen como piezas del banco en Salida e informes y llegan con
          «Enviar a dashboard». Este formulario solo se abre al
          editar un informe ya guardado. -->
     <div class="tarjeta" id="tarjeta-formulario-informe" hidden>
@@ -4353,7 +4353,7 @@ actualizarCamposProgramacion();
 /* ---------- Navegación y armazón ---------- */
 const NOMBRES_ETAPA = {
   proyectos: "1 · Proyectos", llegada: "2 · Llegada de datos",
-  trabajo: "3 · Trabajo con los datos", salida: "4 · Salida de datos",
+  trabajo: "3 · Trabajo con los datos", salida: "4 · Salida e informes",
   informes: "5 · Informes de datos", programar: "6 · Programar",
   herramientas: "Ajustes y ayuda",
 };
@@ -8420,7 +8420,7 @@ pintarBotonesLetra();
    no ejecutas. Sin renombrar el dominio interno. */
 const EXPLICACION_ESTADO = {
   actual: "Al día: el resultado guardado corresponde a tus pasos actuales.",
-  cambios_sin_ejecutar: "Cambios sin ejecutar: lo que ves en Salida es " +
+  cambios_sin_ejecutar: "Cambios sin ejecutar: lo que ves en Salida e informes es " +
     "de la ejecución anterior. Pulsa «Ejecutar» para actualizarlo; si " +
     "no ejecutas, nada se rompe y tus pasos quedan guardados.",
   sin_ejecutar: "Sin ejecutar todavía: aún no hay resultado completo " +
@@ -13720,7 +13720,7 @@ function htmlBotonesAccion(lista, clase, titulo) {
 }
 /* ---------- Panel inferior único de datos (rediseño fase 3) ----------
    Un solo sitio para mirar filas: fuente en Llegada, nodo en Trabajo y
-   salida en Salida. Fijo abajo de la ventana, imposible de perder de vista
+   salida en Salida e informes. Fijo abajo de la ventana, imposible de perder de vista
    sin maximizar. Tres estados: recogido (barra con el resumen de lo
    elegido), vistazo (15 filas, sin tapar el flujo) y amplio (buscar,
    paginar, ordenar y totales). Sin edición de celda en esta fase. */
@@ -18631,7 +18631,7 @@ document.addEventListener("keydown", (evento) => {
   }
 });
 /* Debajo del banco no queda nada (0.10.64): Informes vive en su
-   pestaña 5 y Programar en su pestaña 6, sin duplicar en Salida. */
+   pestaña 5 y Programar en su pestaña 6, sin duplicar en Salida e informes. */
 function verSalida(salida, modo, focoOrigen) {
   estado.salidaElegida = salida.id;
   $("exportar-archivo-nombre").textContent = salida.nombre;
@@ -19178,7 +19178,7 @@ function pintarDashboard() {
       (listos === 1 ? "1 informe listo" : listos + " informes listos") +
       " para enseñar. El dashboard solo recibe lo que tú envías."
     : "Todavía no hay informes para enseñar. El dashboard solo recibe " +
-      "lo que tú envías: añade uno o envía un resultado desde el banco en Salida.";
+      "lo que tú envías: añade uno o envía un resultado desde el banco en Salida e informes.";
   const proyectoNombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
   $("cabecera-impresion-informes").innerHTML =
     "<h1>Informes de «" + escapar(proyectoNombre) + "»</h1>" +

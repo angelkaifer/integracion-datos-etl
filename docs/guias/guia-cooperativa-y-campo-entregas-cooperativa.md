@@ -34,7 +34,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Entregas por socio y parcela»**:
+4. En **4 · Salida e informes**, recoge **«Entregas por socio y parcela»**:
    Kilos, importe y precio medio por kilo por socio y parcela. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -56,7 +56,7 @@ La plantilla deja preparado el informe **«Kilos por socio»** en **5 · Informe
 3. **El mismo socio o la misma parcela vienen escritos de varias maneras según quién apuntó.** «Limpiar espacios» y «Cambiar valores» dejan un solo nombre por socio y parcela, y «Buscar parecidos en otra tabla» propone las parejas dudosas para confirmarlas. Plantilla secundaria: «Unificar nombres y estados escritos de varias formas» (`sec-variantes-limpieza`), en «¿Qué quieres resolver?».
 4. **Hay entregas sin kilos, sin importe o con cantidades imposibles.** «Quitar filas incompletas» y «Comprobar datos» las apartan y quedan a la vista con «Ver filas con errores» para corregirlas con el socio antes de cerrar. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 5. **Cada mes llegan entregas nuevas y el resumen de campaña se rehace.** «Repetir con archivo nuevo» aplica el flujo guardado al archivo del mes; si entra un socio nuevo, te lo cuenta en llano sin romper lo guardado. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
-6. **La junta pide kilos por socio y la evolución de la campaña, no la tabla entera.** El informe «Kilos por socio» agrupa por socio, y «Gráfico» con «Enviar a dashboard» en Salida lo deja listo para enseñar en la reunión. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+6. **La junta pide kilos por socio y la evolución de la campaña, no la tabla entera.** El informe «Kilos por socio» agrupa por socio, y «Gráfico» con «Enviar a dashboard» en Salida e informes lo deja listo para enseñar en la reunión. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 7. **Hay que repartir un gasto o un anticipo entre los socios según los kilos entregados.** «Repartir un total» distribuye la cantidad que marques en proporción a los kilos de cada socio, sin hacer las cuentas uno a uno. Plantilla secundaria: «Repartir un gasto entre socios, obras o platos» (`sec-prorrateo-reparto`), en «¿Qué quieres resolver?».
 8. **Cada socio quiere su resumen de entregas sin ver el de los demás.** «Repetir pasos por cada…» repite el flujo por socio y «Texto con huecos» prepara el texto de su resumen con sus kilos, su importe y su precio medio. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 9. **No se sabe qué parcela rinde más por superficie.** Cruzando tu archivo de parcelas con «Buscar en otra tabla» y dividiendo con «Calculadora», los kilos por hectárea de cada parcela salen junto a los kilos totales. Plantilla secundaria: «Rendimiento por unidad: coste, margen o conversión» (`sec-ratio-rendimiento`), en «¿Qué quieres resolver?».

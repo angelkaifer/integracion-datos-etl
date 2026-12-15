@@ -49,7 +49,7 @@ def test_renumeracion_1_a_5_en_la_interfaz(cliente):
         "1 · Proyectos",
         "2 · Llegada de datos",
         "3 · Trabajo con los datos",
-        "4 · Salida de datos",
+        "4 · Salida e informes",
         "5 · Informes de datos",
     ):
         assert texto in raiz

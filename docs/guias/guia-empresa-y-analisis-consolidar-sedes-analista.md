@@ -34,7 +34,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Ventas por sede y mes»**:
+4. En **4 · Salida e informes**, recoge **«Ventas por sede y mes»**:
    Pedidos e importe por sede y mes. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -57,7 +57,7 @@ La plantilla deja preparado el informe **«Importe por sede»** en **5 · Inform
 4. **Al recargar el mes se solapan días con la exportación anterior y algunos pedidos se cuentan dos veces.** «Quitar repetidos» elimina los pedidos duplicados antes de resumir, y «Repetir con archivo nuevo» reutiliza el flujo guardado sin rehacerlo. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 5. **Aparece una sede nueva o una columna cambiada en el archivo del mes.** Al repetir la carga te lo cuenta en llano sin romper lo guardado, y decides si esa sede entra en el resumen o queda apartada con «Filtrar filas». Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
 6. **Hay pedidos sin sede o sin fecha que descuadran el total.** «Quitar filas incompletas» y «Comprobar datos» los separan del resumen y los dejan a la vista para pedir la corrección a la sede que los envió. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
-7. **Dirección pide ver qué sede crece y cuál cae, no solo la tabla.** En Salida, el banco de construcción añade «Gráfico» y «Serie temporal» sobre el resumen por sede y mes, y «Enviar a dashboard» deja la foto para enseñarla. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+7. **Dirección pide ver qué sede crece y cuál cae, no solo la tabla.** En Salida e informes, el banco de construcción añade «Gráfico» y «Serie temporal» sobre el resumen por sede y mes, y «Enviar a dashboard» deja la foto para enseñarla. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 8. **El total consolidado no cuadra con el que da contabilidad.** «Comparar dos cantidades (arqueo)» enfrenta tu suma de pedidos con la cifra de contabilidad y señala la diferencia por sede para buscar dónde está. Plantilla secundaria: «Pagos parciales: cuánto falta de verdad» (`sec-arqueo-parcial`), en «¿Qué quieres resolver?».
 9. **Cada mes hay que repetir el mismo análisis sede a sede para enviarlo a cada responsable.** «Repetir pasos por cada…» ejecuta el mismo flujo por cada sede y «Texto con huecos» prepara el texto del informe con las cifras de cada una. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 10. **Comparar con meses anteriores obliga a rescatar hojas viejas.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara sedes sin rehacer nada; «Programar» puede ejecutar el cierre solo a su hora. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».

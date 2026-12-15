@@ -60,7 +60,7 @@ def _banco_sin_r(servicio: Servicio) -> tuple[str, dict]:
 
 def test_salida_tus_resultados_limpios_como_estaban():
     """Pastilla 4, título, Exportar desplegable y «Ver datos» (0.10.61)."""
-    assert "4 · Salida de datos + banco de construcción" in INTERFAZ
+    assert "4 · Salida e informes" in INTERFAZ
     assert "<h1>Tus resultados limpios</h1>" in INTERFAZ
     assert "Guárdalos donde quieras o construye informes" in INTERFAZ
     assert 'data-exportar-opcion="archivo"' in INTERFAZ
@@ -190,8 +190,8 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.44"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.44"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.45"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.45"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")

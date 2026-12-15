@@ -37,7 +37,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Ejecución por capítulo»**:
+4. En **4 · Salida e informes**, recoge **«Ejecución por capítulo»**:
    Crédito, obligaciones, pendiente y porcentaje ejecutado por capítulo. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 

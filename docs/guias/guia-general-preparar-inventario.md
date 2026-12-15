@@ -36,7 +36,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Inventario para revisar»**:
+4. En **4 · Salida e informes**, recoge **«Inventario para revisar»**:
    Productos señalados y valor en almacén. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -61,7 +61,7 @@ La plantilla deja preparado el informe **«Valor en almacén por situación»** 
 6. **El mismo producto aparece en dos almacenes con filas separadas.** «Agrupar y resumir» por `producto` junta su stock total antes de compararlo con el mínimo. Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
 7. **Cruzas el inventario con tu lista de proveedores para saber a quién pedir.** «Buscar en otra tabla» trae el proveedor de cada producto, y «Filas sin pareja en la otra tabla» señala productos sin proveedor asignado. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
 8. **Cada recuento repites la misma revisión.** «Repetir con archivo nuevo» rehace la revisión con el inventario actualizado, y si trae productos nuevos te lo cuenta en llano sin romper lo guardado. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
-9. **Te piden enseñar el valor en almacén por situación.** El informe «Valor en almacén por situación» se congela con título y fecha en PDF, y un «Gráfico» en Salida puede ir a «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+9. **Te piden enseñar el valor en almacén por situación.** El informe «Valor en almacén por situación» se congela con título y fecha en PDF, y un «Gráfico» en Salida e informes puede ir a «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 10. **Quieres ver si el valor en almacén crece mes a mes.** Guardas la foto congelada de cada recuento y el histórico mes a mes compara valor y productos bajo el mínimo. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 11. **Esperas que haga los pedidos o actualice tu almacén.** Eso no lo hace: no pide ni cambia tu almacén, pero sí señala qué conviene revisar y cuánto vale lo que hay.
 

@@ -34,7 +34,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Resumen trimestral»**:
+4. En **4 · Salida e informes**, recoge **«Resumen trimestral»**:
    Base, IVA y total por trimestre y tipo de factura. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -58,7 +58,7 @@ La plantilla deja preparado el informe **«Total por tipo de factura»** en **5 
 5. **La misma factura entra dos veces porque exportaste dos veces o juntaste dos archivos.** «Quitar repetidos» por número de factura evita que una emitida se sume dos veces y te infle el trimestre. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 6. **Hay facturas con base más IVA distinto del total, por redondeo o por un error al emitirla.** Con «Calculadora» calculas la diferencia y con «Comprobar datos» señalas las que no cuadran; «Ver filas con errores» te las enseña para corregirlas en origen antes de cerrar. Plantilla secundaria: «Excepciones que rompen la regla, apartadas con motivo» (`sec-excepciones-reglas`), en «¿Qué quieres resolver?».
 7. **Faltan facturas incompletas: sin fecha, sin base o sin tipo.** «Quitar filas incompletas» las aparta y las cuentas (entraron · usadas · apartadas · salieron) te dicen cuántas son, para que ninguna desaparezca de la suma sin que lo sepas. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
-8. **Quieres saber si este trimestre vendes más o gastas más que el anterior.** Guardas la foto congelada de cada trimestre y el histórico compara trimestre a trimestre; en Salida, «Serie temporal» y «Comparar grupos» muestran la evolución de emitidas frente a recibidas. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
+8. **Quieres saber si este trimestre vendes más o gastas más que el anterior.** Guardas la foto congelada de cada trimestre y el histórico compara trimestre a trimestre; en Salida e informes, «Serie temporal» y «Comparar grupos» muestran la evolución de emitidas frente a recibidas. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 9. **Una gestoría prepara el trimestre de muchos autónomos con el mismo criterio.** Si el archivo trae la columna de cliente, «Repetir pasos por cada…» repite el resumen para cada uno sin rehacer el lienzo, y cada salida se descarga o se exporta a base de datos por separado. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 10. **Tienes que pasar las cifras a tu gestoría en un documento claro, no en una hoja suelta.** Con «Texto con huecos» y «Gráfico» montas el informe «Total por tipo de factura» y lo exportas congelado en PDF con título y fecha, para que quede constancia de qué cifras entregaste y cuándo. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 11. **Esperas que presente el modelo trimestral o que decida qué gasto es deducible.** Eso no lo hace ni calcula el modelo oficial: prepara base, IVA y total por tipo y trimestre, señala las facturas que no cuadran y deja las cifras listas para que tú o tu gestoría las presentéis.

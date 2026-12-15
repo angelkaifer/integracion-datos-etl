@@ -35,7 +35,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Producción por orden»**:
+4. En **4 · Salida e informes**, recoge **«Producción por orden»**:
    Piezas buenas, malas, total y porcentaje bueno por orden. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -53,11 +53,11 @@ La plantilla deja preparado el informe **«Piezas buenas por orden»** en **5 ·
 ## Problemas que resuelve
 
 1. **Los partes de turno se suman a mano para saber cómo fue cada orden.** «Agrupar y resumir» junta los partes por orden y «Calculadora» saca el total de piezas y el porcentaje de piezas buenas de la salida «Producción por orden». Plantilla secundaria: «Total por cliente, comunidad, sede o producto» (`sec-agrupar-total`), en «¿Qué quieres resolver?».
-2. **Un turno rinde peor que otro y nadie lo ve hasta fin de mes.** Agrupando también por turno y usando «Comparar grupos» en Salida, el porcentaje de piezas buenas de cada turno queda uno junto a otro. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
+2. **Un turno rinde peor que otro y nadie lo ve hasta fin de mes.** Agrupando también por turno y usando «Comparar grupos» en Salida e informes, el porcentaje de piezas buenas de cada turno queda uno junto a otro. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 3. **El mismo parte se entrega dos veces y la orden sale inflada.** «Quitar repetidos» elimina el parte duplicado antes de resumir, y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) confirman cuántas filas entraron y cuántas salieron. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 4. **Faltan partes de algún turno o vienen con casillas en blanco.** «Quitar filas incompletas» y «Comprobar calidad» apartan esos partes y los dejan a la vista para reclamarlos al turno que no los entregó. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
 5. **Las piezas vienen como texto o con cantidades imposibles, como más malas que fabricadas.** «Cambiar el tipo» pasa las cantidades a número y «Comprobar datos» señala las filas que no pueden ser, sin que desaparezcan en silencio. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
-6. **La calidad de una orden empeora poco a poco y se nota tarde.** «Serie temporal» y «Acumulado y media móvil» en Salida muestran la tendencia del porcentaje bueno semana a semana sobre la foto congelada de cada cierre. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
+6. **La calidad de una orden empeora poco a poco y se nota tarde.** «Serie temporal» y «Acumulado y media móvil» en Salida e informes muestran la tendencia del porcentaje bueno semana a semana sobre la foto congelada de cada cierre. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 7. **Cada semana se repite el mismo resumen y se rehace la hoja.** «Repetir con archivo nuevo» ejecuta el flujo guardado con los partes de la semana y «Programar» puede lanzarlo solo a su hora. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 8. **Hay varias líneas o plantas y cada responsable quiere solo lo suyo.** «Repetir pasos por cada…» repite el resumen por línea o planta y cada salida se descarga por separado. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 9. **Saber las piezas buenas no basta: hace falta el coste de lo desechado.** Cruzando con tu archivo de costes con «Buscar en otra tabla» o con «Coste de una receta o producto», el desperdicio de cada orden sale también en euros. Plantilla secundaria: «Rendimiento por unidad: coste, margen o conversión» (`sec-ratio-rendimiento`), en «¿Qué quieres resolver?».

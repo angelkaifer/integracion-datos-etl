@@ -34,7 +34,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Conciliación banco y facturas»**:
+4. En **4 · Salida e informes**, recoge **«Conciliación banco y facturas»**:
    Cobros y pagos conciliados y descuadres por revisar. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -60,7 +60,7 @@ La plantilla deja preparado el informe **«Resultado de la conciliación»** en 
 7. **Una factura de diciembre se cobra en enero y parece impagada en el cierre.** Con «Calcular con fechas» sacas los días entre fecha de factura y fecha de cobro, y con «Vencimientos y caducidades» ordenas lo pendiente por antigüedad para saber qué reclamar primero. Plantilla secundaria: «Vencimientos por urgencia: vencido, esta semana, próximo» (`sec-vencimientos-proximos`), en «¿Qué quieres resolver?».
 8. **El banco exporta importes como texto, con coma decimal o con el signo al revés.** «Cambiar el tipo» y «Comprobar datos» dejan los importes como números comparables, y las filas que no encajan quedan apartadas con su cuenta, no borradas en silencio. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
 9. **Una gestoría repite el mismo cierre para cada cliente.** Con «Repetir pasos por cada…» ejecutas la misma conciliación cliente a cliente sin montar un lienzo nuevo para cada uno, y «Programar» puede dejar la ejecución a su hora cuando los archivos ya están cargados. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
-10. **Tienes que enseñar el cierre al cliente o a tu socio sin pasarle tus archivos de trabajo.** En Salida, con «Agrupar y resumir», «Gráfico» y «Texto con huecos» montas el informe «Resultado de la conciliación», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha; la foto de cada cierre alimenta el histórico mes a mes. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+10. **Tienes que enseñar el cierre al cliente o a tu socio sin pasarle tus archivos de trabajo.** En Salida e informes, con «Agrupar y resumir», «Gráfico» y «Texto con huecos» montas el informe «Resultado de la conciliación», lo envías a dashboard con «Enviar a dashboard» y lo exportas congelado en PDF con título y fecha; la foto de cada cierre alimenta el histórico mes a mes. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 11. **Esperas que reclame al cliente que no paga o que se conecte solo a tu banco.** Eso no lo hace: trabaja con el extracto y las facturas que tú exportas, y lo que sí prepara es la lista exacta de qué cuadra, qué falta por cobrar y qué cargo no tiene factura detrás.
 
 ## La próxima vez

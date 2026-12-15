@@ -38,7 +38,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Food cost por plato»**:
+4. En **4 · Salida e informes**, recoge **«Food cost por plato»**:
    Ingreso, coste y porcentaje de coste por plato. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -62,9 +62,9 @@ La plantilla deja preparado el informe **«Coste total por plato»** en **5 · I
 5. **Hay género que caduca en la cámara y se tira sin que nadie lo vea venir.** Si tu inventario trae fechas, «Vencimientos y caducidades» ordena lo que caduca antes, y con «Qué necesito fabricar o comprar» ajustas la compra a lo que de verdad se vende. Plantilla secundaria: «Vencimientos por urgencia: vencido, esta semana, próximo» (`sec-vencimientos-proximos`), en «¿Qué quieres resolver?».
 6. **El menú del día se vende a un precio único y no sabes cuánto coste lleva cada parte.** Con «Repartir un total» distribuyes el precio o el coste del menú entre sus platos, para que el porcentaje de coste del menú no esconda un primero o un segundo ruinoso. Plantilla secundaria: «Repartir un gasto entre socios, obras o platos» (`sec-prorrateo-reparto`), en «¿Qué quieres resolver?».
 7. **Un plato estrella deja de vender o su coste sube mes a mes y te enteras tarde.** La foto congelada de cada mes alimenta el histórico, y «Serie temporal», «Acumulado y media móvil» y «Comparar grupos» muestran unidades y porcentaje de coste por plato en el tiempo. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
-8. **Tienes varios locales y cada uno vende y compra por su lado.** Con «Apilar tablas» juntas las ventas de todos, «Repetir pasos por cada…» repite el food cost local a local y en Salida comparas el mismo plato entre locales. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
+8. **Tienes varios locales y cada uno vende y compra por su lado.** Con «Apilar tablas» juntas las ventas de todos, «Repetir pasos por cada…» repite el food cost local a local y en Salida e informes comparas el mismo plato entre locales. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 9. **Las unidades vienen vacías, el precio como texto o hay devoluciones mezcladas con ventas.** Con «Cambiar el tipo», «Quitar filas incompletas» y «Comprobar calidad» dejas la tabla limpia, y las filas apartadas quedan contadas en las cuentas reconciliadas y visibles en «Ver filas con errores». Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
-10. **Tienes que enseñar a tu socio o a cocina dónde se va el margen, sin pasar la hoja entera.** En Salida, «Gráfico» enfrenta unidades vendidas y porcentaje de coste por plato, «Descriptivos» resume la carta y el informe «Coste total por plato» se exporta congelado en PDF con título y fecha o se envía a dashboard. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+10. **Tienes que enseñar a tu socio o a cocina dónde se va el margen, sin pasar la hoja entera.** En Salida e informes, «Gráfico» enfrenta unidades vendidas y porcentaje de coste por plato, «Descriptivos» resume la carta y el informe «Coste total por plato» se exporta congelado en PDF con título y fecha o se envía a dashboard. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 11. **Esperas que ponga los precios de la carta, haga el pedido al proveedor o se conecte a tu caja.** Eso no lo hace: trabaja con las ventas y costes que tú exportes, y lo que sí prepara es el coste y el margen por plato para que decidas precios, carta y compras tú.
 
 ## La próxima vez

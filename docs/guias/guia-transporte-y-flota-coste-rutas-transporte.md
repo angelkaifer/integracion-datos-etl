@@ -37,7 +37,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Coste por vehículo»**:
+4. En **4 · Salida e informes**, recoge **«Coste por vehículo»**:
    Viajes, kilómetros, litros, coste por kilómetro y consumo a los 100. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -61,7 +61,7 @@ La plantilla deja preparado el informe **«Kilómetros por vehículo»** en **5 
 5. **Quieres cruzar los viajes con tu lista de vehículos y su tipo.** «Buscar en otra tabla» trae el dato del vehículo a cada viaje por matrícula, y «Filas sin pareja en la otra tabla» señala matrículas que no están en tu lista. Plantilla secundaria: «Filas que no tienen pareja en la otra lista» (`sec-sin-pareja`), en «¿Qué quieres resolver?».
 6. **El mes nuevo trae un conductor o un vehículo nuevo.** «Repetir con archivo nuevo» te lo cuenta en llano sin romper lo guardado, y el resumen incluye lo nuevo si tú lo aceptas. Plantilla secundaria: «Repetir el cierre con el archivo del mes nuevo» (`sec-mes-nuevo-repetir`), en «¿Qué quieres resolver?».
 7. **Necesitas ver si el consumo de un camión empeora con los meses.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara coste por kilómetro y litros a los 100 por matrícula. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
-8. **Te piden un informe de kilómetros por vehículo para enseñar.** El informe «Kilómetros por vehículo» se congela con título y fecha en PDF, y en Salida puedes añadir un «Gráfico» y «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+8. **Te piden un informe de kilómetros por vehículo para enseñar.** El informe «Kilómetros por vehículo» se congela con título y fecha en PDF, y en Salida e informes puedes añadir un «Gráfico» y «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 9. **Quieres el coste separado por conductor, no solo por camión.** «Repetir pasos por cada…» repite el resumen por conductor sin montar un flujo nuevo para cada uno. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 10. **Los importes vienen con coma decimal y como texto.** «Cambiar el tipo» los pasa a número; lo que no encaje queda apartado y contado, no sumado como cero. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
 11. **Esperas que planifique rutas o controle los tacógrafos.** Eso no lo hace: no decide rutas ni lee tacógrafos, pero sí resume tus partes en coste por vehículo para decidir con datos.

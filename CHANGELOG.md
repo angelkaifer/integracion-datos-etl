@@ -5,6 +5,16 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.45] - 2026-12-15
+
+### Cambiado
+
+- La etapa 4 pasa a llamarse «Salida e informes» en la navegación,
+  la cabecera, la ayuda, el README, la presentación y las guías de
+  sector. Su nombre ya no menciona el banco de construcción: ahí
+  están tus resultados limpios y, debajo, construyes informes,
+  gráficos y resultados pieza a pieza.
+
 ## [0.11.44] - 2026-12-15
 
 ### Añadido

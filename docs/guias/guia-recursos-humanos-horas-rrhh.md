@@ -35,7 +35,7 @@ esta plantilla» y el proyecto queda creado con el flujo montado.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron): ninguna fila
    desaparece en silencio.
-4. En **4 · Salida**, recoge **«Horas por empleado y centro»**:
+4. En **4 · Salida e informes**, recoge **«Horas por empleado y centro»**:
    Jornadas y horas por empleado y centro. Descárgalo en el formato que necesites o
    expórtalo a tu base de datos.
 
@@ -58,7 +58,7 @@ La plantilla deja preparado el informe **«Horas por centro»** en **5 · Inform
 4. **Hay fichajes repetidos porque el archivo se exportó dos veces.** «Quitar repetidos» deja una fila por fichaje antes de sumar, y las cuentas reconciliadas (entraron · usadas · apartadas · salieron) muestran cuántas se apartaron. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 5. **Algunas filas vienen sin horas o sin centro.** «Quitar filas incompletas» las aparta y «Ver filas con errores» te enseña cuáles son, para corregirlas en origen en vez de sumar un cero en silencio. Plantilla secundaria: «Quitar repetidos y filas imposibles» (`sec-duplicados-calidad`), en «¿Qué quieres resolver?».
 6. **Las horas vienen como texto y no suman.** «Cambiar el tipo» las pasa a número en el lienzo; lo que no encaje queda apartado y contado, no perdido. Plantilla secundaria: «Importes y cantidades que vienen como texto» (`sec-texto-a-numeros`), en «¿Qué quieres resolver?».
-7. **Quieres saber si un centro hace más horas extra que otro.** En el banco de construcción de Salida, «Agrupar y resumir» y «Gráfico» por `centro` dejan la comparación lista para «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
+7. **Quieres saber si un centro hace más horas extra que otro.** En el banco de construcción de Salida e informes, «Agrupar y resumir» y «Gráfico» por `centro` dejan la comparación lista para «Enviar a dashboard». Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».
 8. **Necesitas el mismo resumen separado por cada centro para enviarlo a cada responsable.** «Repetir pasos por cada…» repite el flujo por centro y descargas cada salida en el formato que necesites. Plantilla secundaria: «El mismo resumen separado por sede, cliente o responsable» (`sec-repetir-por-grupo`), en «¿Qué quieres resolver?».
 9. **Te piden comparar este mes con el anterior.** Guardas la foto congelada de cada cierre y el histórico mes a mes compara jornadas y horas por centro sin volver a cargar archivos viejos. Plantilla secundaria: «Evolución mes a mes: sube, baja o se dispara» (`sec-serie-temporal`), en «¿Qué quieres resolver?».
 10. **La gestoría te pide el cierre en un formato concreto y a una hora fija.** Descargas «Horas por empleado y centro» en el formato que necesites o lo exportas a tu base de datos, y con «Programar» se ejecuta solo a su hora. Plantilla secundaria: «Informe para enseñar, sin pasar la tabla entera» (`sec-informe-direccion`), en «¿Qué quieres resolver?».

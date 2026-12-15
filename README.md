@@ -83,7 +83,7 @@ una con sus archivos, sus palabras y su informe.
    buenas de las que no encajan, con cuentas reconciliadas
    (entraron · usadas · apartadas · salieron) para que ninguna fila
    desaparezca en silencio.
-4. **Salida de datos + banco de construcción.** Tus resultados
+4. **Salida e informes.** Tus resultados
    limpios, exportables a archivo, foto congelada o base de datos.
    Justo debajo construyes tu resultado pieza a pieza —resúmenes,
    gráficos, comparaciones— y envías al dashboard solo lo que tú
@@ -166,7 +166,7 @@ Orden sugerido para una primera prueba:
    (recortar espacios, cambiar tipo…) y termina en un nodo de salida. Mira
    la vista previa y las filas con errores de cada nodo.
 5. En la etapa de salida, revisa la tabla resultado y descárgala en CSV.
-6. En el banco de construcción de Salida, construye tu resultado pieza a
+6. En el banco de construcción de Salida e informes, construye tu resultado pieza a
    pieza (por ejemplo, «Agrupar y resumir» ventas por canal sumando el
    importe), envíalo al dashboard y en Informes exporta una copia
    congelada a CSV o a una base de datos.
