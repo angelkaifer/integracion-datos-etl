@@ -1050,9 +1050,51 @@ def _tipo_sql(tipo_id: str, tipo_columna: str) -> str:
     ajustes = _TIPOS_SQL_POR_BD.get(tipo_id, {})
     # Porcentaje se guarda como número en puntos porcentuales (28,5),
     # con el mismo tipo SQL que «numero» en cada motor.
-    if tipo_columna == "porcentaje":
+    if tipo_columna in ("porcentaje", "duracion"):
+        # Porcentaje en puntos y duración en minutos: números.
         tipo_columna = "numero"
     return ajustes.get(tipo_columna, _TIPOS_SQL_BASE.get(tipo_columna, "TEXT"))
+
+
+def _clave_canonica_bd(valor: Any, tipo_columna: str) -> tuple | None:
+    """Clave de igualdad de un valor de clave, venga de destino o del lote.
+
+    La misma clave escrita de otra manera es la misma fila: destino
+    guarda 1 y el lote trae 1.0, el correo cambia de capitalización,
+    la fecha vuelve como objeto fecha y el lote la trae en texto ISO,
+    el sí/no vuelve como 1. Comparar con ``str()`` no lo veía y la
+    actualización insertaba un duplicado en vez de actualizar.
+    """
+    from etlmaster.tipos import clave_canonica
+
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, datetime):
+        valor = (
+            valor.date().isoformat()
+            if tipo_columna == "fecha" and valor.time() == time(0, 0)
+            else valor.isoformat(sep=" ")
+        )
+    elif isinstance(valor, date | time):
+        valor = valor.isoformat()
+    elif isinstance(valor, Decimal):
+        valor = str(valor)
+    elif isinstance(valor, bool) and tipo_columna in (
+        "entero",
+        "numero",
+        "porcentaje",
+        "duracion",
+    ):
+        valor = int(valor)
+    elif tipo_columna == "texto" and not isinstance(valor, str):
+        valor = str(valor)
+    return clave_canonica(valor, tipo_columna)
+
+
+def _clave_fila_bd(fila: dict, clave: list[str], tipos: dict[str, str]) -> tuple:
+    return tuple(
+        _clave_canonica_bd(fila.get(nombre), tipos.get(nombre, "texto")) for nombre in clave
+    )
 
 
 # Identificador simple: letra o guión bajo y después letras, números o
@@ -1496,22 +1538,36 @@ def _escribir_con(
         # están una sola vez, las nuevas se insertan por lotes y las
         # existentes se actualizan con UPDATE ... CASE por lotes.
         claves_sql = ", ".join(citados[nombre] for nombre in clave)
-        existentes = {
-            tuple(None if valor is None else str(valor) for valor in fila_clave)
-            for fila_clave in ejecutar_filas(f"SELECT {claves_sql} FROM {tabla_sql}", [])
-        }
+        tipos_clave = {columna["nombre"]: columna["tipo"] for columna in columnas}
+        # Clave canónica → filas de destino con esa clave (crudas, para
+        # que el WHERE case con lo que hay guardado tal cual). Si en
+        # destino la clave está duplicada, el UPDATE toca todas esas
+        # filas: se cuentan todas y se avisa, no se cuenta una.
+        existentes: dict[tuple, list[tuple]] = {}
+        for fila_clave in ejecutar_filas(f"SELECT {claves_sql} FROM {tabla_sql}", []):
+            clave_destino = tuple(
+                _clave_canonica_bd(valor, tipos_clave.get(nombre, "texto"))
+                for nombre, valor in zip(clave, fila_clave, strict=True)
+            )
+            existentes.setdefault(clave_destino, []).append(tuple(fila_clave))
         resto = [nombre for nombre in nombres if nombre not in clave]
-        a_actualizar = []
+        a_actualizar: list[tuple[dict, list[tuple]]] = []
         a_insertar = []
         for fila in filas:
-            clave_fila = tuple(
-                None if fila.get(nombre) is None else str(fila.get(nombre)) for nombre in clave
-            )
-            (a_actualizar if clave_fila in existentes else a_insertar).append(fila)
+            destinos = existentes.get(_clave_fila_bd(fila, clave, tipos_clave))
+            if destinos:
+                a_actualizar.append((fila, destinos))
+            else:
+                a_insertar.append(fila)
         if resto:
+            # Un par (fila, clave cruda de destino) por fila destino:
+            # duplicada en destino = varios pares con el mismo valor.
+            pares_destino = [
+                (fila, destino) for fila, destinos in a_actualizar for destino in destinos
+            ]
             por_lote = max(10, 1900 // max(1, len(clave) * 2 + len(resto)))
-            for inicio in range(0, len(a_actualizar), por_lote):
-                lote = a_actualizar[inicio : inicio + por_lote]
+            for inicio in range(0, len(pares_destino), por_lote):
+                lote = pares_destino[inicio : inicio + por_lote]
                 valores: list = []
 
                 def marca(valor: Any, _valores: list = valores) -> str:
@@ -1532,11 +1588,15 @@ def _escribir_con(
                         "entero",
                         "numero",
                         "porcentaje",
+                        "duracion",
                     )
                     casos = []
-                    for fila in lote:
+                    for fila, destino in lote:
                         condicion = " AND ".join(
-                            f"{citados[c]} = {marca(fila.get(c))}" for c in clave
+                            f"{citados[c]} = {marca(valor_destino)}"
+                            if valor_destino is not None
+                            else f"{citados[c]} IS NULL"
+                            for c, valor_destino in zip(clave, destino, strict=True)
                         )
                         valor = marca(fila.get(nombre))
                         if texto_oracle:
@@ -1549,11 +1609,18 @@ def _escribir_con(
                         f"{citados[nombre]} = CASE {' '.join(casos)} ELSE {else_sql} END"
                     )
                 donde = " OR ".join(
-                    "(" + " AND ".join(f"{citados[c]} = {marca(fila.get(c))}" for c in clave) + ")"
-                    for fila in lote
+                    "("
+                    + " AND ".join(
+                        f"{citados[c]} = {marca(valor_destino)}"
+                        if valor_destino is not None
+                        else f"{citados[c]} IS NULL"
+                        for c, valor_destino in zip(clave, destino, strict=True)
+                    )
+                    + ")"
+                    for _fila, destino in lote
                 )
                 ejecutar(f"UPDATE {tabla_sql} SET {', '.join(cambios)} WHERE {donde}", valores)
-        actualizadas = len(a_actualizar)
+        actualizadas = sum(len(destinos) for _fila, destinos in a_actualizar)
         if a_insertar:
             if tipo_id in ("oracle", "firebird"):
                 for fila in a_insertar:
@@ -1581,7 +1648,17 @@ def _escribir_con(
                         valores,
                     )
             insertadas = len(a_insertar)
-        return {"insertadas": insertadas, "actualizadas": actualizadas}
+        resultado_lote: dict = {"insertadas": insertadas, "actualizadas": actualizadas}
+        duplicadas = sum(1 for _fila, destinos in a_actualizar if len(destinos) > 1)
+        if duplicadas:
+            resultado_lote["avisos"] = [
+                f"En destino hay {duplicadas} "
+                f"{'clave duplicada' if duplicadas == 1 else 'claves duplicadas'}: "
+                f"se han actualizado {actualizadas} filas de destino en "
+                "total, todas las que comparten esas claves. Revisa la "
+                "tabla destino si no esperabas duplicadas."
+            ]
+        return resultado_lote
     for fila in filas:
         if modo == "actualizar":
             condiciones = []
@@ -1617,7 +1694,7 @@ def _escribir_con(
                         f"UPDATE {tabla_sql} SET {cambios} WHERE {' AND '.join(condiciones)}",
                         [fila.get(nombre) for nombre in resto] + valores_clave,
                     )
-                actualizadas += 1
+                actualizadas += int(guardadas)
                 continue
         nombres_sql = ", ".join(citados[nombre] for nombre in nombres)
         marcas = ", ".join(marcador(indice) for indice in range(len(nombres)))
@@ -1831,7 +1908,8 @@ def escribir_tabla_bd(
                     "fila de destino actualizar. Completa la clave en el "
                     "lienzo o quita esas filas; no se ha escrito nada."
                 )
-            if valores_clave in vistas:
+            clave_canonica_lote = _clave_fila_bd(fila, clave, tipos_columna)
+            if clave_canonica_lote in vistas:
                 raise ValueError(
                     "La clave se repite en las filas a exportar: al "
                     "actualizar, una fila pisaría a la otra en destino. "
@@ -1839,7 +1917,7 @@ def escribir_tabla_bd(
                     "«Quitar repetidos») o elige otra clave; no se ha "
                     "escrito nada."
                 )
-            vistas.add(valores_clave)
+            vistas.add(clave_canonica_lote)
     servidor = datos_conexion.get("servidor")
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")
@@ -1923,7 +2001,10 @@ def escribir_tabla_bd(
 
 
 def _clasificar_lote_previa(
-    filas_preparadas: list[dict], modo: str, clave: list[str]
+    filas_preparadas: list[dict],
+    modo: str,
+    clave: list[str],
+    tipos: dict[str, str] | None = None,
 ) -> tuple[list[dict], int, str]:
     """Separa las filas que se rechazarían al actualizar por clave.
 
@@ -1953,12 +2034,13 @@ def _clasificar_lote_previa(
             if "clave vacía" not in motivos:
                 motivos.append("clave vacía")
             continue
-        if valores_clave in vistas:
+        clave_canonica_lote = _clave_fila_bd(fila, clave, tipos or {})
+        if clave_canonica_lote in vistas:
             rechazadas += 1
             if "clave repetida" not in motivos:
                 motivos.append("clave repetida")
             continue
-        vistas.add(valores_clave)
+        vistas.add(clave_canonica_lote)
         validas.append(fila)
     return validas, rechazadas, " y ".join(motivos)
 
@@ -1969,8 +2051,9 @@ def _conteo_previa(
     motivo_rechazo: str,
     modo: str,
     clave: list[str],
-    claves_existentes: set[tuple] | None,
+    claves_existentes: dict[tuple, int] | None,
     tabla_existe: bool,
+    tipos: dict[str, str] | None = None,
 ) -> dict:
     """Conteo de la vista previa a partir de las claves ya en destino.
 
@@ -1988,26 +2071,37 @@ def _conteo_previa(
         Dict {insertarian, actualizarian, rechazadas, motivo_rechazo,
         tabla_existe}.
     """
+    avisos: list[str] = []
     if modo == "actualizar" and claves_existentes is not None:
-        actualizarian = sum(
-            1
-            for fila in validas
-            if tuple(
-                None if fila.get(nombre) is None else str(fila.get(nombre)) for nombre in clave
+        # Cuenta real de filas de destino: una clave duplicada en
+        # destino actualiza todas sus filas, y se avisa.
+        tipos = tipos or {}
+        multiplicidades = [
+            claves_existentes.get(_clave_fila_bd(fila, clave, tipos), 0) for fila in validas
+        ]
+        actualizarian = sum(multiplicidades)
+        insertarian = sum(1 for cuantas in multiplicidades if not cuantas)
+        duplicadas = sum(1 for cuantas in multiplicidades if cuantas > 1)
+        if duplicadas:
+            avisos.append(
+                f"En destino hay {duplicadas} "
+                f"{'clave duplicada' if duplicadas == 1 else 'claves duplicadas'}: "
+                f"se actualizarían {actualizarian} filas de destino en "
+                "total, todas las que comparten esas claves."
             )
-            in claves_existentes
-        )
-        insertarian = len(validas) - actualizarian
     else:
         insertarian = len(validas)
         actualizarian = 0
-    return {
+    conteo = {
         "insertarian": insertarian,
         "actualizarian": actualizarian,
         "rechazadas": rechazadas,
         "motivo_rechazo": motivo_rechazo,
         "tabla_existe": tabla_existe,
     }
+    if avisos:
+        conteo["avisos"] = avisos
+    return conteo
 
 
 def _validar_columnas_en_destino(
@@ -2107,7 +2201,9 @@ def previsualizar_tabla_bd(
             )
         except ValueError:
             rechazadas_valor += 1
-    validas, rechazadas, motivo_rechazo = _clasificar_lote_previa(filas_preparadas, modo, clave)
+    validas, rechazadas, motivo_rechazo = _clasificar_lote_previa(
+        filas_preparadas, modo, clave, tipos_columna
+    )
     if rechazadas_valor:
         rechazadas += rechazadas_valor
         motivo_valor = "valores que no encajan en el tipo de su columna"
@@ -2153,12 +2249,24 @@ def previsualizar_tabla_bd(
                         cursor.execute(
                             f"SELECT {claves_sql} FROM {_citar_tabla(tipo_id, tabla, exacto=True)}"
                         )
-                        claves_existentes = {
-                            tuple(None if valor is None else str(valor) for valor in fila_clave)
-                            for fila_clave in cursor.fetchall()
-                        }
+                        claves_existentes = {}
+                        for fila_clave in cursor.fetchall():
+                            clave_destino = tuple(
+                                _clave_canonica_bd(valor, tipos_columna.get(nombre, "texto"))
+                                for nombre, valor in zip(clave, fila_clave, strict=True)
+                            )
+                            claves_existentes[clave_destino] = (
+                                claves_existentes.get(clave_destino, 0) + 1
+                            )
                     conteo = _conteo_previa(
-                        validas, rechazadas, motivo_rechazo, modo, clave, claves_existentes, True
+                        validas,
+                        rechazadas,
+                        motivo_rechazo,
+                        modo,
+                        clave,
+                        claves_existentes,
+                        True,
+                        tipos_columna,
                     )
             finally:
                 conexion.close()
@@ -2185,14 +2293,26 @@ def previsualizar_tabla_bd(
                     )
                     tabla_sql = _citar_tabla(tipo_id, tabla_real or tabla, exacto=True)
                     with motor.connect() as conexion:
-                        claves_existentes = {
-                            tuple(None if valor is None else str(valor) for valor in fila_clave)
-                            for fila_clave in conexion.execute(
-                                text(f"SELECT {claves_sql} FROM {tabla_sql}")
+                        claves_existentes = {}
+                        for fila_clave in conexion.execute(
+                            text(f"SELECT {claves_sql} FROM {tabla_sql}")
+                        ):
+                            clave_destino = tuple(
+                                _clave_canonica_bd(valor, tipos_columna.get(nombre, "texto"))
+                                for nombre, valor in zip(clave, fila_clave, strict=True)
                             )
-                        }
+                            claves_existentes[clave_destino] = (
+                                claves_existentes.get(clave_destino, 0) + 1
+                            )
                 conteo = _conteo_previa(
-                    validas, rechazadas, motivo_rechazo, modo, clave, claves_existentes, True
+                    validas,
+                    rechazadas,
+                    motivo_rechazo,
+                    modo,
+                    clave,
+                    claves_existentes,
+                    True,
+                    tipos_columna,
                 )
             return {**conteo, "tabla": tabla}
         finally:

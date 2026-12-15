@@ -328,8 +328,15 @@ class GestorServidor:
     # -- Cuentas y sesiones --------------------------------------------------
 
     @staticmethod
-    def _normalizar_correo(correo: str) -> str:
-        limpio = (correo or "").strip().lower()
+    def _limpiar_correo(correo: str) -> str:
+        # NFC: «niño@…» compuesto y descompuesto son el mismo correo;
+        # sin normalizar eran dos cuentas y el acceso fallaba según
+        # cómo tecleara el acento el teclado.
+        return unicodedata.normalize("NFC", correo or "").strip().lower()
+
+    @classmethod
+    def _normalizar_correo(cls, correo: str) -> str:
+        limpio = cls._limpiar_correo(correo)
         if len(limpio) > 320 or not _PATRON_CORREO.match(limpio):
             raise ErrorServidor("Escribe un correo válido, por ejemplo nombre@empresa.es.", 422)
         return limpio
@@ -344,6 +351,17 @@ class GestorServidor:
             )
         if len(contrasena) > 256:
             raise ErrorServidor("La contraseña es demasiado larga.", 422)
+        if contrasena != contrasena.strip():
+            # Diez espacios pasaban como contraseña, y un espacio al
+            # principio o al final se teclea sin querer y luego no
+            # hay manera de reproducirlo al entrar. Dentro sí valen
+            # (frases). No se recorta en silencio: se dice.
+            raise ErrorServidor(
+                "La contraseña no puede empezar ni terminar con "
+                "espacios: se teclean sin querer y luego no se puede "
+                "entrar. Quítalos de los extremos; dentro sí valen.",
+                422,
+            )
 
     def registrar(self, correo: str, contrasena: str, ip: str = "") -> tuple[Cuenta, str]:
         """Crea una cuenta y su primera sesión.
@@ -402,7 +420,7 @@ class GestorServidor:
 
     def iniciar_sesion(self, correo: str, contrasena: str, ip: str = "") -> tuple[Cuenta, str]:
         """Comprueba credenciales y crea sesión, sin filtrar existencia."""
-        correo_limpio = (correo or "").strip().lower()
+        correo_limpio = self._limpiar_correo(correo)
         huella_correo = hashlib.sha256(correo_limpio.encode()).hexdigest()[:16]
         clave = f"acceso:{ip}:{huella_correo}"
         # También por cuenta a secas: adivinar desde muchas IP a la
@@ -440,7 +458,12 @@ class GestorServidor:
             id=fila["id"], correo=fila["correo"], rol=fila["rol"], cuota_mb=fila["cuota_mb"]
         )
         with self.cuenta_en_uso(cuenta):
-            self.servicio_de(cuenta)
+            # Credenciales buenas pero la base de la cuenta no
+            # arranca (dañada): la sesión se crea igual para que la
+            # interfaz pueda enseñar el estado y restaurar una
+            # copia. Sin esto ni entrar se podía.
+            with contextlib.suppress(Exception):
+                self.servicio_de(cuenta)
             return cuenta, self._crear_sesion(cuenta.id)
 
     def _crear_sesion(self, cuenta_id: str) -> str:
@@ -499,7 +522,7 @@ class GestorServidor:
         with self._conectar() as conexion:
             fila = conexion.execute(
                 "SELECT id, correo, rol, activa, cuota_mb FROM cuentas WHERE correo = ?",
-                ((correo or "").strip().lower(),),
+                (self._limpiar_correo(correo),),
             ).fetchone()
         return (
             Cuenta(
@@ -560,14 +583,26 @@ class GestorServidor:
             )
         huella_sesion = hashlib.sha256(token_sesion.encode()).hexdigest() if token_sesion else ""
         with self._cerrojo, self._conectar() as conexion:
-            conexion.execute(
-                "UPDATE cuentas SET huella = ? WHERE id = ?",
-                (_huella_contrasena(nueva), cuenta.id),
+            conexion.execute("BEGIN IMMEDIATE")
+            # Atómico: solo se cambia si la huella sigue siendo la
+            # comprobada. Dos cambios a la vez con la misma actual (o
+            # un reseteo en medio) ya no se pisan: gana el primero y
+            # el segundo se entera de que su actual ya no vale. El
+            # cierre de las demás sesiones va en la misma transacción.
+            cursor = conexion.execute(
+                "UPDATE cuentas SET huella = ? WHERE id = ? AND huella = ? AND activa = 1",
+                (_huella_contrasena(nueva), cuenta.id, fila["huella"]),
             )
+            if cursor.rowcount != 1:
+                conexion.rollback()
+                raise ErrorServidor(
+                    "La contraseña actual no es correcta y no se ha cambiado nada.", 401
+                )
             conexion.execute(
                 "DELETE FROM sesiones WHERE cuenta_id = ? AND huella_token != ?",
                 (cuenta.id, huella_sesion),
             )
+            conexion.commit()
         self._liberar_reservas(reservas)
 
     def _exigir_sin_ejecucion(self, cuenta_id: str) -> None:
@@ -1098,9 +1133,18 @@ class GestorServidor:
             datos.mkdir(parents=True, exist_ok=True)
             self._proteger(carpeta)
             self._proteger(datos)
-            repo = crear_repositorio(f"sqlite:///{carpeta / 'etlmaster.db'}")
+            try:
+                repo = crear_repositorio(f"sqlite:///{carpeta / 'etlmaster.db'}")
+                servicio = Servicio(repo, datos_dir=datos, modo_servidor=True)
+            except Exception:
+                raise ErrorServidor(
+                    "La base de datos de tu cuenta está dañada y no se "
+                    "puede abrir. Puedes restaurar una copia de tu "
+                    "cuenta desde la pantalla de la cuenta; el resto "
+                    "de cuentas sigue igual.",
+                    500,
+                ) from None
             self._proteger(carpeta / "etlmaster.db")
-            servicio = Servicio(repo, datos_dir=datos, modo_servidor=True)
             servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
             self._servicios[cuenta.id] = servicio
             if self.iniciar_programadores:
@@ -1481,14 +1525,24 @@ class GestorServidor:
             with self._cerrojo:
                 self._descartar_servicio(cuenta.id)
                 tenia_base = (carpeta / "etlmaster.db").exists()
-                if tenia_base:
-                    shutil.copy2(carpeta / "etlmaster.db", anterior)
-                # Lo que no viaja en la copia se aparta y se devuelve:
-                # token de Google, R, paquetes, temporales y Parquet
-                # de la cuenta no se borran al restaurar.
+                # Banderas de qué se ha tocado de verdad: el rollback
+                # solo deshace eso. Antes borraba «datos» entero
+                # (con el token y los paquetes ya devueltos dentro)
+                # y luego intentaba devolverlos de un «preservados»
+                # ya vacío: restaurar fallando perdía el token.
+                copia_anterior_completa = False
+                datos_apartados = False
+                datos_nuevos_puestos = False
+                base_reemplazada = False
                 preservados = staging / "preservados"
                 preservados.mkdir()
                 try:
+                    if tenia_base:
+                        shutil.copy2(carpeta / "etlmaster.db", anterior)
+                        copia_anterior_completa = True
+                    # Lo que no viaja en la copia se aparta y se devuelve:
+                    # token de Google, R, paquetes, temporales y Parquet
+                    # de la cuenta no se borran al restaurar.
                     if datos.exists() and not datos.is_symlink():
                         for nombre_preservado in (
                             "google_token.json",
@@ -1498,11 +1552,14 @@ class GestorServidor:
                             if origen.exists() or origen.is_symlink():
                                 shutil.move(str(origen), str(preservados / nombre_preservado))
                         shutil.move(str(datos), str(datos_anteriores))
+                        datos_apartados = True
                     os.replace(staging / "etlmaster.db", carpeta / "etlmaster.db")
+                    base_reemplazada = True
                     for sufijo in ("-wal", "-shm"):
                         Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(missing_ok=True)
                     shutil.move(str(datos_nuevos), str(datos))
-                    for preservado in preservados.iterdir():
+                    datos_nuevos_puestos = True
+                    for preservado in list(preservados.iterdir()):
                         shutil.move(str(preservado), str(datos / preservado.name))
                     if (datos / "google_token.json").is_file():
                         self._proteger(datos / "google_token.json")
@@ -1515,20 +1572,38 @@ class GestorServidor:
                 except Exception:
                     self._descartar_servicio(cuenta.id)
                     try:
-                        if datos.exists():
+                        # Rescatar primero lo preservado que ya esté
+                        # dentro del «datos» nuevo, antes de borrarlo.
+                        if datos_nuevos_puestos and datos.exists():
+                            for nombre_preservado in (
+                                "google_token.json",
+                                *_PRESERVADOS_RESTAURAR,
+                            ):
+                                origen = datos / nombre_preservado
+                                destino = preservados / nombre_preservado
+                                if (origen.exists() or origen.is_symlink()) and not (
+                                    destino.exists() or destino.is_symlink()
+                                ):
+                                    shutil.move(str(origen), str(destino))
+                        if datos_nuevos_puestos and datos.exists():
                             shutil.rmtree(datos)
-                        if datos_anteriores.exists():
+                        if datos_apartados and datos_anteriores.exists():
                             shutil.move(str(datos_anteriores), str(datos))
-                            for preservado in preservados.iterdir():
+                        if datos.exists() and not datos.is_symlink():
+                            for preservado in list(preservados.iterdir()):
                                 destino = datos / preservado.name
-                                if destino.exists():
+                                if destino.exists() or destino.is_symlink():
                                     if destino.is_dir() and not destino.is_symlink():
                                         shutil.rmtree(destino)
                                     else:
                                         destino.unlink()
                                 shutil.move(str(preservado), str(destino))
-                        if tenia_base and anterior.exists():
+                        if base_reemplazada and copia_anterior_completa and anterior.exists():
                             shutil.copy2(anterior, carpeta / "etlmaster.db")
+                            for sufijo in ("-wal", "-shm"):
+                                Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(missing_ok=True)
+                        elif base_reemplazada and not tenia_base:
+                            (carpeta / "etlmaster.db").unlink(missing_ok=True)
                             for sufijo in ("-wal", "-shm"):
                                 Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(missing_ok=True)
                     except OSError:
@@ -1620,7 +1695,48 @@ class GestorServidor:
         repo = None
         try:
             repo = crear_repositorio(f"sqlite:///{ruta}")
-            repo.listar_proyectos()
+            # Validación profunda: listar proyectos no ve un JSON
+            # roto en nodos/fuentes/informes, y restaurar eso dejaba
+            # el proyecto inutilizable al abrirlo. Todo JSON guardado
+            # debe ser JSON válido y todo se lee de verdad por el
+            # repositorio (fuentes, flujo, salidas, informes y copias,
+            # ejecuciones, banco, componentes y programaciones).
+            conexion_json = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True)
+            try:
+                for (tabla,) in conexion_json.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall():
+                    for fila_columna in conexion_json.execute(
+                        f'PRAGMA table_info("{tabla}")'
+                    ).fetchall():
+                        columna = fila_columna[1]
+                        if columna.endswith("_json"):
+                            rotos = conexion_json.execute(
+                                f'SELECT COUNT(*) FROM "{tabla}" '
+                                f'WHERE "{columna}" IS NOT NULL '
+                                f'AND NOT json_valid("{columna}")'
+                            ).fetchone()[0]
+                            if rotos:
+                                raise ErrorServidor(mensaje, 422)
+            finally:
+                conexion_json.close()
+            for proyecto in repo.listar_proyectos():
+                for fuente in repo.listar_fuentes(proyecto.id):
+                    for carga in repo.listar_cargas(fuente.id):
+                        repo.filas_de_carga(carga.id)
+                repo.cargar_flujo(proyecto.id)
+                repo.listar_salidas(proyecto.id)
+                for informe in repo.listar_informes(proyecto.id):
+                    repo.listar_copias_con_datos(informe.id)
+                repo.listar_copias_conservadas(proyecto.id)
+                repo.listar_ejecuciones(proyecto.id, limite=100000)
+                repo.listar_resultados_paso(proyecto.id, incluir_filas=True)
+                repo.cargar_banco(proyecto.id)
+                repo.listar_resultados_banco(proyecto.id)
+                repo.listar_componentes_banco(proyecto.id)
+                for programacion in repo.listar_programaciones(proyecto.id):
+                    repo.listar_ejecuciones_programadas(programacion.id, limite=100000)
+                repo.listar_actividad(proyecto.id, limite=100000)
             conexion = sqlite3.connect(f"file:{ruta}?mode=ro", uri=True)
             try:
                 tablas_despues = {

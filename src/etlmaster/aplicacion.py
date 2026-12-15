@@ -44,6 +44,7 @@ import unicodedata
 import uuid
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
@@ -3710,7 +3711,6 @@ class Servicio:
             estado="en_curso",
             iniciada_en=ahora,
         )
-        self.repo.guardar_ejecucion_programada(vez)
 
         def trabajar() -> None:
             try:
@@ -3731,7 +3731,28 @@ class Servicio:
         hilo = threading.Thread(
             target=trabajar, name=f"programacion-{programacion_id}", daemon=True
         )
-        hilo.start()
+        try:
+            self.repo.guardar_ejecucion_programada(vez)
+            hilo.start()
+        except Exception:
+            # Si guardar la vez o arrancar el hilo falla, el proyecto
+            # no queda bloqueado como «en curso» para siempre ni la
+            # vez abierta: se libera y se cierra con error.
+            with self._cerrojo_ejecucion:
+                if self._ejecuciones_en_curso.get(proyecto_id) is registro_en_curso:
+                    self._ejecuciones_en_curso.pop(proyecto_id, None)
+            vez_cerrada = replace(
+                vez,
+                estado="con_error",
+                terminada_en=self._ahora(),
+                error="No se ha podido arrancar la prueba de la programación.",
+            )
+            with contextlib.suppress(Exception):
+                self.repo.guardar_ejecucion_programada(vez_cerrada)
+            raise ValueError(
+                "No se ha podido arrancar la prueba de la programación; "
+                "el proyecto no queda bloqueado. Inténtalo de nuevo."
+            ) from None
         return self._programacion_dict(programacion)
 
     def _veces_que_tocaba(
@@ -11115,6 +11136,7 @@ class Servicio:
                         "clic."
                     )
                 origen.extend(calculo["supuestos"])
+                origen.extend(f"Aviso: {aviso}" for aviso in calculo.get("avisos", []))
                 contenido = escribir_pdf(
                     tabla, titulo=informe.nombre, origen=tuple(origen), total=None
                 )
@@ -11237,6 +11259,10 @@ class Servicio:
                     )
                 if diferencia:
                     origen.append(diferencia)
+                # Los avisos del cálculo viajan en la copia: quien la
+                # recibe ve también lo que la app avisó (grupo sin
+                # denominador, ausentes…), no solo las cifras.
+                origen.extend(f"Aviso: {aviso}" for aviso in calculo.get("avisos", []))
                 contenido = escribir_pdf(
                     tabla, titulo=informe.nombre, origen=tuple(origen), total=calculo["total"]
                 )

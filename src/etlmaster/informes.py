@@ -129,17 +129,18 @@ def nombre_columna_medida(
 
 
 def _normalizar_numero(valor: int | float) -> int | float:
-    """Quita ruido binario y devuelve entero cuando el valor es entero.
+    """Devuelve entero cuando el valor es entero, sin tocar cifras.
 
-    El ruido se quita por cifras significativas, no por decimales:
-    redondear a 10 decimales convertía un valor diminuto (1e-12) en
-    un cero inventado.
+    Antes se redondeaba a 12 cifras significativas («ruido binario»)
+    y un importe de 1.234.567.890.123,45 salía cambiado, con los
+    céntimos perdidos; los cuartiles colapsaban y el resumen marcaba
+    atípicos falsos. Los cálculos llegan en Decimal y el float ya
+    trae su representación corta exacta: no hay nada que limpiar.
     """
     if isinstance(valor, float):
         if not math.isfinite(valor):
             return valor
-        limpio = float(f"{valor:.12g}")
-        return int(limpio) if limpio.is_integer() and abs(limpio) < 1e15 else limpio
+        return int(valor) if valor.is_integer() and abs(valor) < 1e15 else valor
     return valor
 
 
@@ -366,7 +367,11 @@ def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float
 
 
 def _pares_ponderados(
-    filas: list[dict], campo: str, campo_peso: str, tipo_campo: str
+    filas: list[dict],
+    campo: str,
+    campo_peso: str,
+    tipo_campo: str,
+    tipo_peso: str = "numero",
 ) -> list[tuple[int | float, int | float]]:
     """Pares (valor, peso) con ambos presentes; vacío no entra.
 
@@ -378,7 +383,9 @@ def _pares_ponderados(
         if es_vacio(fila.get(campo)) or es_vacio(fila.get(campo_peso)):
             continue
         valor = convertir(fila.get(campo), "duracion" if tipo_campo == "duracion" else "porcentaje")
-        peso = convertir(fila.get(campo_peso), "porcentaje")
+        peso = convertir(
+            fila.get(campo_peso), "duracion" if tipo_peso == "duracion" else "porcentaje"
+        )
         assert isinstance(valor, int | float) and isinstance(peso, int | float)
         pares.append((valor, peso))
     return pares
@@ -391,6 +398,7 @@ def _calcular_grupo(
     tipo_campo: str,
     campo_base: str | None = None,
     denominador_total: Decimal | None = None,
+    tipo_base: str = "numero",
 ) -> Any:
     """Calcula una medida en un grupo; lo que no encaja bloquea antes."""
     if medida == "contar":
@@ -413,14 +421,22 @@ def _calcular_grupo(
 
     if medida == "media_ponderada":
         assert campo_base is not None
-        return media_ponderada(_pares_ponderados(filas, campo_medida, campo_base, tipo_campo))
+        return media_ponderada(
+            _pares_ponderados(filas, campo_medida, campo_base, tipo_campo, tipo_base)
+        )
     numeros = _numeros(filas, campo_medida, tipo_campo)
     if medida == "porcentaje":
         assert campo_base is not None
-        base = _numeros(filas, campo_base)
-        if not numeros or not base:
+        # Solo pares completos: una fila con coste pero sin ventas
+        # no puede aportar al numerador un coste sin su denominador
+        # (era un ratio de dos conjuntos distintos).
+        pares = _pares_ponderados(filas, campo_medida, campo_base, tipo_campo, tipo_base)
+        if not pares:
             return None
-        return _porcentaje(_suma_decimal(numeros), _suma_decimal(base))
+        return _porcentaje(
+            _suma_decimal([valor for valor, _base in pares]),
+            _suma_decimal([base for _valor, base in pares]),
+        )
     if medida == "porcentaje_total":
         if not numeros or denominador_total is None:
             return None
@@ -464,6 +480,7 @@ def _validar_valores_medida(
     campo_medida: str | None,
     tipo_campo: str,
     campo_base: str | None = None,
+    tipo_base: str = "numero",
 ) -> None:
     """Bloquea si algún valor medido no encaja, contando sobre todo.
 
@@ -512,11 +529,13 @@ def _validar_valores_medida(
         if medida in ("porcentaje", "media_ponderada") and campo_base is not None:
             # La columna denominador/peso también bloquea si trae un
             # valor que no es número: sin obviarlo en el cálculo.
-            _numeros(list(tabla.filas), campo_base)
+            _numeros(list(tabla.filas), campo_base, tipo_base)
             if medida == "media_ponderada":
                 # Peso negativo: error en llano antes de calcular nada.
                 media_ponderada(
-                    _pares_ponderados(list(tabla.filas), campo_medida, campo_base, tipo_campo)
+                    _pares_ponderados(
+                        list(tabla.filas), campo_medida, campo_base, tipo_campo, tipo_base
+                    )
                 )
 
 
@@ -592,12 +611,21 @@ def calcular_informe(
         if columna_campo is None:
             raise ValueError(f"El campo «{campo_medida}» no está en la salida.")
         tipo_campo = columna_campo.tipo
+    tipo_base = "numero"
     if medida in ("porcentaje", "media_ponderada"):
         assert campo_base is not None  # lo exige nombre_columna_medida
-        if tabla.columna(campo_base) is None:
+        columna_base = tabla.columna(campo_base)
+        if columna_base is None:
             raise ValueError(f"El campo «{campo_base}» no está en la salida.")
+        tipo_base = columna_base.tipo
     if nombre_medida in agrupar:
-        nombre_medida = f"{nombre_medida} (medida)"
+        # Hasta que sea único: «(medida)» también puede estar ocupado.
+        candidato = f"{nombre_medida} (medida)"
+        contador = 2
+        while candidato in agrupar:
+            candidato = f"{nombre_medida} (medida {contador})"
+            contador += 1
+        nombre_medida = candidato
 
     # Grupo según el tipo de cada campo: en número «1» y «1.0» son el
     # mismo grupo; en texto «001» y «1» no. Se enseña el primer valor
@@ -618,7 +646,7 @@ def calcular_informe(
             clave_visible[clave] = tuple(fila.get(campo) for campo in agrupar)
         grupos[clave].append(fila)
 
-    _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo, campo_base)
+    _validar_valores_medida(tabla, grupos, medida, campo_medida, tipo_campo, campo_base, tipo_base)
 
     denominador_total: Decimal | None = None
     if medida == "porcentaje_total" and campo_medida is not None:
@@ -632,7 +660,13 @@ def calcular_informe(
         grupos, key=lambda item: tuple(_clave_orden(v) for v in clave_visible[item])
     ):
         valor = _calcular_grupo(
-            grupos[clave], medida, campo_medida, tipo_campo, campo_base, denominador_total
+            grupos[clave],
+            medida,
+            campo_medida,
+            tipo_campo,
+            campo_base,
+            denominador_total,
+            tipo_base,
         )
         if medida in MEDIDAS_PORCENTAJE and valor is None:
             sin_denominador += 1
@@ -709,16 +743,26 @@ def calcular_informe(
     elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
         # El total es el porcentaje general, nunca la suma de los
         # porcentajes de cada grupo.
-        numerador = _suma_decimal(_numeros(list(tabla.filas), campo_medida, tipo_campo))
-        denominador = _suma_decimal(_numeros(list(tabla.filas), campo_base))
-        total = _porcentaje(numerador, denominador) if numerador or denominador else None
+        pares = _pares_ponderados(
+            list(tabla.filas), campo_medida, campo_base, tipo_campo, tipo_base
+        )
+        numerador = _suma_decimal([valor for valor, _base in pares])
+        denominador = _suma_decimal([base for _valor, base in pares])
+        total = _porcentaje(numerador, denominador) if pares else None
     elif medida == "porcentaje_total":
         total = _porcentaje(denominador_total or Decimal(0), denominador_total or Decimal(0))
     elif medida in ("media", "mediana", "media_ponderada") or medida in PERCENTILES:
         # El total general se recalcula sobre todas las filas, nunca
         # promediando los grupos (un grupo grande pesa más que uno
         # pequeño, y la mediana general no es la media de medianas).
-        total = _calcular_grupo(list(tabla.filas), medida, campo_medida, tipo_campo, campo_base)
+        total = _calcular_grupo(
+            list(tabla.filas),
+            medida,
+            campo_medida,
+            tipo_campo,
+            campo_base,
+            tipo_base=tipo_base,
+        )
     if isinstance(total, float) and not math.isfinite(total):
         # El total desborda aunque los grupos quepan (o al revés):
         # vacío con aviso, nunca un hueco silencioso ni un infinito.

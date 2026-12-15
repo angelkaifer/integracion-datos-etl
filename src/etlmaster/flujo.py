@@ -514,13 +514,16 @@ def _ejecutar_caja(
     parametros = caja.parametros
     columna = str(parametros.get("columna") or "").strip()
     filas_entrada = sum(len(entrada.filas) for entrada in entradas)
+    # Descartadas de dentro acumuladas: también cuentan si la caja
+    # luego falla (columnas que no juntan, ningún valor completa).
+    descartadas_acumuladas = [0]
 
     def fallo(motivo: str) -> ResultadoNodo:
         return ResultadoNodo(
             Tabla(),
             (),
             (motivo,),
-            0,
+            descartadas_acumuladas[0],
             caja.id,
             errores_previos,
             estado="error",
@@ -650,7 +653,6 @@ def _ejecutar_caja(
     avisos: list[str] = []
     fallidos: list[tuple[str, str]] = []
     completados = 0
-    descartadas = 0
     detenido = False
     for clave in valores:
         etiqueta = etiquetas.get(clave, "(sin valores)")
@@ -699,6 +701,14 @@ def _ejecutar_caja(
             {},
             _directas=directas,
         )
+        # Descartadas de TODOS los pasos de dentro, no solo del que
+        # da la salida: un «quitar duplicados» intermedio descarta
+        # filas de verdad y la cuenta de la caja debe decirlo,
+        # también si este valor luego no completa.
+        for hijo in hijos:
+            resultado_hijo = resultados.get(hijo.id)
+            if resultado_hijo is not None:
+                descartadas_acumuladas[0] += resultado_hijo.descartadas
         # Apartadas de dentro con procedencia, también si el valor falla.
         for hijo in hijos:
             resultado_hijo = resultados.get(hijo.id)
@@ -761,7 +771,6 @@ def _ejecutar_caja(
                 "y tipos; no se junta a medias."
             )
         juntadas.extend(filas_valor)
-        descartadas += resultado_salida.descartadas
         completados += 1
 
     total_valores = len(orden_valores)
@@ -814,7 +823,7 @@ def _ejecutar_caja(
         Tabla(columnas_junta or (), juntadas),
         tuple(apartadas),
         tuple(avisos),
-        descartadas,
+        descartadas_acumuladas[0],
         caja.id,
         errores_previos,
         estado=estado,

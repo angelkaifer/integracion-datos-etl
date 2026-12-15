@@ -951,6 +951,19 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         marca_cuenta = None
         uso = None
         if gestor is not None and cuenta is not None:
+            # Rutas de la propia cuenta que no necesitan el servicio:
+            # con la base de la cuenta dañada tienen que seguir
+            # funcionando para poder restaurar una copia. Pedir el
+            # servicio antes de llegar a ellas lo impedía.
+            sin_servicio = peticion.url.path in (
+                "/api/servidor/estado",
+                "/api/cuenta/login",
+                "/api/cuenta/registro",
+                "/api/cuenta/logout",
+                "/api/cuenta/contrasena",
+                "/api/cuenta/copia",
+                "/api/cuenta/restaurar",
+            )
             if peticion.url.path not in ("/api/cuenta/restaurar", "/api/cuenta/copia"):
                 uso = gestor.cuenta_en_uso(cuenta)
                 try:
@@ -965,7 +978,21 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                             peticion,
                         )
                     raise
-            marca = _servicio_contexto.set(gestor.servicio_de(cuenta))
+            if not sin_servicio:
+                try:
+                    marca = _servicio_contexto.set(gestor.servicio_de(cuenta))
+                except Exception as error:
+                    from etlmaster.servidor import ErrorServidor as _ES
+
+                    if uso is not None:
+                        uso.__exit__(None, None, None)
+                    if isinstance(error, _ES):
+                        return _con_cabeceras(
+                            JSONResponse(status_code=error.codigo, content={"detail": str(error)}),
+                            peticion.url.path,
+                            peticion,
+                        )
+                    raise
             marca_cuenta = _cuenta_contexto.set(cuenta)
         try:
             respuesta = await siguiente(peticion)

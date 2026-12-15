@@ -1445,6 +1445,9 @@ CODIGO_R_NUMERO = r""".numero <- function(x) {
   # El mismo número que entiende la pieza: «1.234,56», «1,234.56»,
   # «123 €», «€ 123», «1.234,56 EUR», contable «(250,00 €)» negativo,
   # miles «1.250.000» (un solo signo es decimal: «1.234» es 1,234).
+  # Como la pieza en Python, «28,5 %» y «7:30» no son un número a
+  # secas: en columnas porcentaje/duración viajan ya convertidos a
+  # puntos/minutos según su tipo antes de llegar a R.
   # Sin esto, R tiraba esas
   # filas como NA (o fallaba en inglés) y la pieza las contaba usadas.
   if (is.numeric(x)) return(as.numeric(x))
@@ -2683,7 +2686,7 @@ def _validar_tabla(
                     malos += 1
                     continue
                 try:
-                    numero = float(convertir(valor, "numero"))  # type: ignore[arg-type]
+                    numero = _num_de(valor, columna.tipo)
                 except (TypeError, ValueError):
                     malos += 1
                     continue
@@ -2703,17 +2706,10 @@ def _validar_tabla(
     hueco = _hueco(entrada)
     if hueco == "benford":
         nombre = parametros["columna_valor"]
-        no_positivos = sum(
-            1
-            for fila in completas
-            if float(convertir(fila[nombre], "numero")) <= 0  # type: ignore[arg-type]
-        )
+        tipo_benford = tabla.columna(nombre).tipo if tabla.columna(nombre) else "numero"
+        no_positivos = sum(1 for fila in completas if _num_de(fila[nombre], tipo_benford) <= 0)
         vacios = len(tabla.filas) - len(completas)
-        completas = [
-            fila
-            for fila in completas
-            if float(convertir(fila[nombre], "numero")) > 0  # type: ignore[arg-type]
-        ]
+        completas = [fila for fila in completas if _num_de(fila[nombre], tipo_benford) > 0]
         if no_positivos or vacios:
             partes = []
             if no_positivos:
@@ -2747,12 +2743,26 @@ def _validar_tabla(
                 "cuentan en la cifra «autobucles» y no en la densidad, que "
                 "mide relaciones entre nodos distintos."
             )
-    _validar_cuentas(entrada, parametros, completas, len(tabla.filas))
+    _validar_cuentas(
+        entrada,
+        parametros,
+        completas,
+        len(tabla.filas),
+        {c.nombre: c.tipo for c in tabla.columnas},
+    )
     return len(completas), len(tabla.filas) - len(completas), completas, tuple(avisos)
 
 
-def _nums(filas: list[dict], nombre: str) -> list[float]:
-    return [float(convertir(fila[nombre], "numero")) for fila in filas]  # type: ignore[arg-type]
+def _tipo_numerico_fase2(tipo: str | None) -> str:
+    return tipo if tipo in ("entero", "numero", "porcentaje", "duracion") else "numero"
+
+
+def _num_de(valor: Any, tipo: str | None) -> float:
+    return float(convertir(valor, _tipo_numerico_fase2(tipo)))  # type: ignore[arg-type]
+
+
+def _nums(filas: list[dict], nombre: str, tipo: str | None = None) -> list[float]:
+    return [_num_de(fila[nombre], tipo) for fila in filas]
 
 
 def _txts(filas: list[dict], nombre: str) -> list[str]:
@@ -2811,7 +2821,14 @@ def _avisos_huecos_arima(filas: list[dict], nombre_tiempo: str) -> list[str]:
     ]
 
 
-def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: int) -> None:
+def _validar_cuentas(
+    entrada: dict,
+    p: dict,
+    filas: list[dict],
+    filas_entrada: int,
+    tipos: dict[str, str] | None = None,
+) -> None:
+    tipos = tipos or {}
     hueco, n, titulo = _hueco(entrada), len(filas), entrada["titulo"]
     # Roles binarios: como mucho dos valores entre las filas completas.
     for campo, nombre in _columnas_elegidas(entrada, p):
@@ -2862,7 +2879,7 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
         por_grupo: dict[str, set[float]] = {}
         for fila in filas:
             por_grupo.setdefault(_etiqueta(fila[p["columna_grupo"]]), set()).add(
-                float(convertir(fila[p["columna_covariable"]], "numero"))  # type: ignore[arg-type]
+                _num_de(fila[p["columna_covariable"]], tipos.get(p["columna_covariable"]))
             )
         if len(por_grupo) >= 2 and all(len(v) == 1 for v in por_grupo.values()):
             raise ValueError(
@@ -2912,12 +2929,20 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
     elif hueco == "poisson":
         if p.get("columna_exposicion"):
             _exigir(
-                all(v > 0 for v in _nums(filas, p["columna_exposicion"])),
+                all(
+                    v > 0
+                    for v in _nums(
+                        filas, p["columna_exposicion"], tipos.get(p["columna_exposicion"])
+                    )
+                ),
                 "La exposición debe ser mayor que 0 en todas las filas usadas.",
             )
     elif hueco == "moderacion":
         _exigir(n >= 5, "La moderación necesita al menos 5 filas completas.")
-        _exigir(len(set(_nums(filas, p["columna_x"]))) >= 2, "La columna X no varía.")
+        _exigir(
+            len(set(_nums(filas, p["columna_x"], tipos.get(p["columna_x"])))) >= 2,
+            "La columna X no varía.",
+        )
         _exigir(len(set(_txts(filas, p["columna_moderadora"]))) >= 2, "La moderadora no varía.")
     elif hueco in ("arbol_decision", "random_forest"):
         _exigir(n >= 10, f"«{titulo}» necesita al menos 10 filas completas para guardar prueba.")
@@ -2935,7 +2960,10 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
             )
         if hueco in ("clustering", "pca"):
             for nombre in p["columnas"]:
-                _exigir(len(set(_nums(filas, nombre))) >= 2, f"La columna «{nombre}» no varía.")
+                _exigir(
+                    len(set(_nums(filas, nombre, tipos.get(nombre)))) >= 2,
+                    f"La columna «{nombre}» no varía.",
+                )
     elif hueco == "bland_altman":
         _exigir(n >= 3, "Bland-Altman necesita al menos 3 parejas completas.")
     elif hueco == "arima":
@@ -2946,7 +2974,7 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
             )
     elif hueco == "supervivencia":
         _exigir(
-            all(v >= 0 for v in _nums(filas, p["columna_tiempo"])),
+            all(v >= 0 for v in _nums(filas, p["columna_tiempo"], tipos.get(p["columna_tiempo"]))),
             "El tiempo no puede ser negativo.",
         )
         exito_presente("columna_evento", "valor_evento")
@@ -2964,12 +2992,18 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
         _exigir(n >= 5, "Benford necesita al menos 5 importes positivos.")
     elif hueco == "meta_analisis":
         _exigir(
-            all(v > 0 for v in _nums(filas, p["columna_error_estandar"])),
+            all(
+                v > 0
+                for v in _nums(
+                    filas, p["columna_error_estandar"], tipos.get(p["columna_error_estandar"])
+                )
+            ),
             "El error estándar debe ser mayor que 0 en cada estudio.",
         )
     elif hueco == "red_relaciones" and p.get("columna_peso"):
         _exigir(
-            all(v >= 0 for v in _nums(filas, p["columna_peso"])), "El peso no puede ser negativo."
+            all(v >= 0 for v in _nums(filas, p["columna_peso"], tipos.get(p["columna_peso"]))),
+            "El peso no puede ser negativo.",
         )
 
 

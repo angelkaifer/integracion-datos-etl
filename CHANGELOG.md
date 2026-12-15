@@ -5,6 +5,51 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.31] - 2026-12-15
+
+### Corregido
+
+- **«Mi código Python»**: las columnas llegan convertidas con el
+  mismo lector que el resto de la app: «1.234,56 €», «28,5 %»,
+  «7:30» y «05/02/2026» (5 de febrero) ya no se leen mal ni se
+  pierden; lo que no encaja llega vacío y contado.
+- **Banco de construcción**: descriptivos, comparar grupos,
+  correlación, regresión, serie temporal, gráficos y las piezas de
+  fase 2 (también su código R) leen porcentaje y duración según su
+  tipo; frecuencias, descriptivos por grupo y filtrar agrupan y
+  comparan por el valor según el tipo (la misma fecha en dos
+  formatos es un grupo, el correo no distingue mayúsculas y la ruta
+  de una dirección web sí); comparar grupos con R encuentra el grupo
+  que en los datos dice literalmente «sin valor».
+- **Caja «Repetir por cada…»**: las filas descartadas por pasos
+  intermedios cuentan en la caja, también si un valor no completa.
+- **Informes**: ningún redondeo cambia importes grandes ni crea
+  atípicos falsos en el resumen; el porcentaje usa solo filas con
+  numerador y denominador; el resumen respeta porcentaje y duración;
+  el nombre de la medida no choca con un campo de agrupación.
+- **PDF**: un carácter que la fuente no puede escribir se rechaza en
+  llano nombrando la columna y ofreciendo CSV o JSON, en vez de salir
+  «?»; las cifras salen exactas (porcentajes sin redondear, valores
+  diminutos sin convertirse en cero) y la copia lleva los avisos del
+  cálculo.
+- **XLSX, ODS y Avro**: una fecha y hora con zona horaria sale como
+  texto entero con su zona, sin descartarla en silencio; una fecha
+  anterior a 1900 en XLSX y un entero demasiado grande en Avro se
+  rechazan en llano ofreciendo otro formato.
+- **Bases de datos**: actualizar reconoce la misma clave escrita de
+  otra manera (1 y 1.0, correo con otra capitalización, fecha como
+  objeto o texto); si la clave está duplicada en destino se cuentan
+  las filas reales actualizadas y se avisa; la duración se guarda
+  como número (minutos) en cada motor.
+- **Servidor**: si restaurar falla, el token de Google y los
+  paquetes se conservan; la copia se valida en profundidad (todo el
+  JSON y la lectura completa) antes de tocar la cuenta; con la base
+  de la cuenta dañada se puede entrar y restaurar por la interfaz;
+  el cambio de contraseña es atómico y no se pisa con otro; probar
+  una programación no bloquea el proyecto si falla al arrancar; el
+  correo con la ñ descompuesta es el mismo correo y la contraseña
+  no puede empezar ni terminar con espacios.
+
 ## [0.11.30] - 2026-12-15
 
 ### Corregido

@@ -90,6 +90,7 @@ from .tipos import (
     convertir,
     error_valores_que_no_encajan,
     es_vacio,
+    etiqueta_grupo,
     interpretar_fecha,
     interpretar_numero,
 )
@@ -1036,6 +1037,10 @@ def _normalizar(numero: float) -> int | float:
     if isinstance(numero, int) and not isinstance(numero, bool):
         return numero
     redondeado = round(float(numero), 10)
+    if redondeado == 0 and abs(numero) >= 1e-12:
+        return float(numero)  # un diminuto real no se presenta como cero
+    if redondeado == 0:
+        return 0  # ruido binario de un cálculo (residuo 3e-15), no un dato
     return int(redondeado) if redondeado == int(redondeado) else redondeado
 
 
@@ -1101,6 +1106,23 @@ def _columna_o_error(tabla: Tabla, nombre: str, pieza: PiezaBanco) -> Columna:
     return columna
 
 
+TIPOS_NUMERICOS_BANCO = ("entero", "numero", "porcentaje", "duracion")
+
+
+def _tipo_numerico(columna: Columna) -> str:
+    """Tipo con el que leer un número: el declarado si es numérico.
+
+    Un porcentaje «28,5 %» y una duración «7:30» son números en su
+    columna (puntos porcentuales y minutos); leerlos siempre como
+    «numero» los rechazaba como si no encajaran.
+    """
+    return columna.tipo if columna.tipo in TIPOS_NUMERICOS_BANCO else "numero"
+
+
+def _numero_de(valor: Any, columna: Columna) -> float:
+    return float(convertir(valor, _tipo_numerico(columna)))  # type: ignore[arg-type]
+
+
 def _numeros_de(tabla: Tabla, columna: Columna) -> tuple[list[tuple[dict, float]], int]:
     """Valores numéricos de una columna, con ausentes contados.
 
@@ -1116,32 +1138,16 @@ def _numeros_de(tabla: Tabla, columna: Columna) -> tuple[list[tuple[dict, float]
             ausentes += 1
             continue
         try:
-            convertido = convertir(valor, "numero")
+            convertido = _numero_de(valor, columna)
         except ValueError:
             malos.append(valor)
             continue
-        pares.append((fila, float(convertido)))  # type: ignore[arg-type]
+        pares.append((fila, convertido))
     if malos:
-        raise ErrorPiezaBanco(str(error_valores_que_no_encajan(columna.nombre, malos, "numero")))
+        raise ErrorPiezaBanco(
+            str(error_valores_que_no_encajan(columna.nombre, malos, _tipo_numerico(columna)))
+        )
     return pares, ausentes
-
-
-def etiqueta_grupo(valor: Any) -> str:
-    """Etiqueta visible de un grupo; el vacío es «sin valor».
-
-    Una categoría que en los datos dice literalmente «sin valor» no
-    puede llevar la misma etiqueta que el hueco vacío: se fundían en
-    un solo grupo y las cifras mezclaban dos cosas distintas. Sale
-    como «sin valor (escrito así en los datos)», también con otra
-    capitalización, conservando cómo venía escrita.
-    """
-    if es_vacio(valor):
-        return "sin valor"
-    if isinstance(valor, bool):
-        return "sí" if valor else "no"
-    if isinstance(valor, str) and valor.strip().casefold() == "sin valor":
-        return f"{valor} (escrito así en los datos)"
-    return str(valor)
 
 
 def _clave_orden_grupo(etiqueta: str) -> tuple[int, float, str]:
@@ -1224,12 +1230,18 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             except ValueError:
                 no_encajan.append(valor)
                 continue
-            if operador == "igual":
-                cumple = actual == esperado or str(actual).casefold() == str(esperado).casefold()
-            elif operador == "distinto":
-                cumple = not (
-                    actual == esperado or str(actual).casefold() == str(esperado).casefold()
-                )
+            if operador in ("igual", "distinto"):
+                # La misma igualdad que agrupa: según el tipo (correo
+                # sin capitalización, fecha en cualquier formato,
+                # URL con la ruta exacta). En texto se sigue buscando
+                # sin distinguir mayúsculas, como hasta ahora.
+                if columna.tipo == "texto":
+                    iguales = str(actual).casefold() == str(esperado).casefold()
+                else:
+                    iguales = clave_canonica(valor, columna.tipo) == clave_canonica(
+                        valor_texto, columna.tipo
+                    )
+                cumple = iguales if operador == "igual" else not iguales
             elif operador == "mayor":
                 cumple = actual > esperado
             elif operador == "mayor_igual":
@@ -1335,7 +1347,13 @@ def _ejecutar_agrupar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
         usadas_por_grupo[clave] = usadas_por_grupo.get(clave, 0) + 1
     ausentes = len(tabla.filas) - usadas
     nombres = [columna.nombre for columna in tabla_resultado.columnas]
-    nombre_filas = "filas" if "filas" not in nombres else "filas del grupo"
+    nombre_filas = "filas"
+    if nombre_filas in nombres:
+        nombre_filas = "filas del grupo"
+    contador_filas = 2
+    while nombre_filas in nombres:
+        nombre_filas = f"filas del grupo {contador_filas}"
+        contador_filas += 1
     filas_salida = []
     for fila in tabla_resultado.filas:
         filas_salida.append({**fila, nombre_filas: usadas_por_grupo.get(clave_grupo(fila), 0)})
@@ -1693,17 +1711,23 @@ def _ejecutar_descriptivos(pieza: PiezaBanco, entradas: list[dict]) -> dict:
     por_grupo: dict[str, list[float]] = {}
     ausentes_por_grupo: dict[str, int] = {}
     ausentes = 0
+    etiqueta_de_clave: dict[Any, str] = {}
     for fila in tabla.filas:
-        etiqueta = (
-            etiqueta_grupo(fila.get(columna_grupo.nombre)) if columna_grupo else "todas las filas"
-        )
+        if columna_grupo:
+            crudo_grupo = fila.get(columna_grupo.nombre)
+            # Grupo por clave canónica: «05/02/2026» y «2026-02-05»
+            # son el mismo grupo, no dos.
+            clave_grupo = clave_canonica(crudo_grupo, columna_grupo.tipo) or ("vacio", None)
+            etiqueta = etiqueta_de_clave.setdefault(clave_grupo, etiqueta_grupo(crudo_grupo))
+        else:
+            etiqueta = "todas las filas"
         valor = fila.get(columna_valor.nombre)
         if es_vacio(valor):
             ausentes += 1
             ausentes_por_grupo[etiqueta] = ausentes_por_grupo.get(etiqueta, 0) + 1
             por_grupo.setdefault(etiqueta, [])
             continue
-        por_grupo.setdefault(etiqueta, []).append(float(convertir(valor, "numero")))  # type: ignore[arg-type]
+        por_grupo.setdefault(etiqueta, []).append(_numero_de(valor, columna_valor))
     usadas = sum(len(valores) for valores in por_grupo.values())
     if not usadas:
         raise ErrorPiezaBanco(
@@ -1850,13 +1874,18 @@ def _ejecutar_frecuencias(pieza: PiezaBanco, entradas: list[dict]) -> dict:
     tabla = _entrada_tabla(entradas, pieza)
     columna = _columna_o_error(tabla, str(pieza.parametros.get("columna") or ""), pieza)
     conteos: dict[str, int] = {}
+    etiqueta_de_clave: dict[Any, str] = {}
     ausentes = 0
     for fila in tabla.filas:
         valor = fila.get(columna.nombre)
         if es_vacio(valor):
             ausentes += 1
             continue
-        etiqueta = etiqueta_grupo(valor)
+        # Mismo valor según el tipo, misma frecuencia: 1, «1.0» y
+        # «01» en número; dos formatos de la misma fecha; el correo
+        # con otra capitalización.
+        clave = clave_canonica(valor, columna.tipo) or ("vacio", None)
+        etiqueta = etiqueta_de_clave.setdefault(clave, etiqueta_grupo(valor))
         conteos[etiqueta] = conteos.get(etiqueta, 0) + 1
     usadas = sum(conteos.values())
     if not usadas:
@@ -2183,12 +2212,12 @@ def _pares_dos_columnas(
         numero_x = numero_y = None
         if not es_vacio(valor_x):
             try:
-                numero_x = float(convertir(valor_x, "numero"))  # type: ignore[arg-type]
+                numero_x = _numero_de(valor_x, columna_x)
             except ValueError:
                 malos_x.append(valor_x)
         if not es_vacio(valor_y):
             try:
-                numero_y = float(convertir(valor_y, "numero"))  # type: ignore[arg-type]
+                numero_y = _numero_de(valor_y, columna_y)
             except ValueError:
                 malos_y.append(valor_y)
         if es_vacio(valor_x) and es_vacio(valor_y):
@@ -2201,11 +2230,11 @@ def _pares_dos_columnas(
             pares.append((fila, numero_x, numero_y))
     if malos_x:
         raise ErrorPiezaBanco(
-            str(error_valores_que_no_encajan(columna_x.nombre, malos_x, "numero"))
+            str(error_valores_que_no_encajan(columna_x.nombre, malos_x, _tipo_numerico(columna_x)))
         )
     if malos_y:
         raise ErrorPiezaBanco(
-            str(error_valores_que_no_encajan(columna_y.nombre, malos_y, "numero"))
+            str(error_valores_que_no_encajan(columna_y.nombre, malos_y, _tipo_numerico(columna_y)))
         )
     return pares, ausentes_x, ausentes_y, ausentes_ambas
 
@@ -2514,7 +2543,7 @@ def _ejecutar_regresion(pieza: PiezaBanco, entradas: list[dict], contexto: dict)
                 ausentes_por_columna[columna.nombre] += 1
                 completa = False
             else:
-                valores.append(float(convertir(valor, "numero")))  # type: ignore[arg-type]
+                valores.append(_numero_de(valor, columna))
         if completa:
             usadas_filas.append((indice, valores))
     n = len(usadas_filas)
@@ -2843,7 +2872,7 @@ def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: 
         clave: float | None = None
         fecha = None
         try:
-            clave = float(convertir(tiempo_crudo, "numero"))  # type: ignore[arg-type]
+            clave = _numero_de(tiempo_crudo, columna_tiempo)
         except ValueError:
             fecha = interpretar_fecha(str(tiempo_crudo).strip())
             if fecha is not None:
@@ -2855,7 +2884,7 @@ def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: 
             (
                 clave,
                 etiqueta_grupo(tiempo_crudo),
-                float(convertir(valor_crudo, "numero")),  # type: ignore[arg-type]
+                _numero_de(valor_crudo, columna_valor),
                 fecha,
             )
         )
@@ -3458,9 +3487,7 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
                 ausentes_por_grupo[etiqueta] = ausentes_por_grupo.get(etiqueta, 0) + 1
                 por_grupo.setdefault(etiqueta, [])
                 continue
-            por_grupo.setdefault(etiqueta, []).append(
-                float(convertir(valor, "numero"))  # type: ignore[arg-type]
-            )
+            por_grupo.setdefault(etiqueta, []).append(_numero_de(valor, columna_y))
         usadas = sum(len(valores) for valores in por_grupo.values())
         if not usadas:
             raise ErrorPiezaBanco(
@@ -3813,7 +3840,7 @@ def _ejecutar_grafico(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             continue
         if tipo_grafico == "dispersion":
             try:
-                numero_x = float(convertir(valor_x, "numero"))  # type: ignore[arg-type]
+                numero_x = _numero_de(valor_x, columna_x)
             except ValueError:
                 malos_x.append(valor_x)
                 continue
@@ -3822,7 +3849,7 @@ def _ejecutar_grafico(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             puntos.append({"x": etiqueta_grupo(valor_x), "y": _normalizar(numero_y)})
     if malos_x:
         raise ErrorPiezaBanco(
-            str(error_valores_que_no_encajan(columna_x.nombre, malos_x, "numero"))
+            str(error_valores_que_no_encajan(columna_x.nombre, malos_x, _tipo_numerico(columna_x)))
         )
     ausentes = ausentes_y + ausentes_x
     filas_exactas = [

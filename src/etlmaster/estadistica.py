@@ -77,8 +77,12 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
         ValueError: si el campo no está en la salida o algún valor no
             vacío no es número (sin cifra).
     """
-    if tabla.columna(campo) is None:
+    columna = tabla.columna(campo)
+    if columna is None:
         raise ValueError(f"El campo «{campo}» no está en la salida.")
+    # El resumen respeta el tipo: «28,5 %» en porcentaje y «7:30» en
+    # duración (minutos) son valores, no errores.
+    tipo = columna.tipo if columna.tipo in ("porcentaje", "duracion") else "numero"
     numeros: list[int | float] = []
     vacios = 0
     malos: list[Valor] = []
@@ -88,7 +92,7 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
             vacios += 1
             continue
         try:
-            convertido = convertir(valor, "numero")
+            convertido = convertir(valor, tipo)
         except ValueError:
             malos.append(valor)
         else:
@@ -98,7 +102,7 @@ def resumen_columna(tabla: Tabla, campo: str) -> tuple[Tabla, tuple[str, ...]]:
             else:
                 numeros.append(convertido)
     if malos:
-        raise error_valores_que_no_encajan(campo, malos, "numero")
+        raise error_valores_que_no_encajan(campo, malos, tipo)
 
     avisos: list[str] = []
     if vacios:

@@ -45,7 +45,24 @@ import threading
 import time
 from pathlib import Path
 
-from .tipos import Columna, Tabla, Valor, convertir, error_valores_que_no_encajan, es_vacio
+from .tipos import (
+    Columna,
+    Tabla,
+    Valor,
+    convertir,
+    error_valores_que_no_encajan,
+    es_vacio,
+    etiqueta_grupo,
+)
+
+
+def _tipo_numerico_r(tabla: Tabla, campo: str) -> str:
+    """Tipo con el que leer un número para R: el declarado si es numérico."""
+    columna = tabla.columna(campo)
+    if columna is not None and columna.tipo in ("entero", "numero", "porcentaje", "duracion"):
+        return columna.tipo
+    return "numero"
+
 
 ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
 VERSION_R_GUIADA = "4.6.2"
@@ -72,9 +89,7 @@ MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
 # de CRAN cuyo MD5 coincide con el publicado (2026-12-14). Se exigen
 # ambas huellas: MD5 ata con lo publicado por CRAN y SHA-256 es la
 # garantía fuerte aunque el certificado sea ilegible en Windows.
-SHA256_INSTALADOR_R_GUIADA = (
-    "b0b0053baa1963b6d8a28c9642d50107ef9ce2f41c8b9a90e952846c8918b38a"
-)
+SHA256_INSTALADOR_R_GUIADA = "b0b0053baa1963b6d8a28c9642d50107ef9ce2f41c8b9a90e952846c8918b38a"
 FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
 # Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
 # mediana por grupo y los atípicos salen de R base (median, quantile).
@@ -621,9 +636,7 @@ def validar_codigo_r_editado(codigo: str, paquetes_permitidos=()) -> None:
     referencias = set()
     for coincidencia in re.finditer(r"[A-Za-z.][A-Za-z0-9._]*", limpio):
         nombre = coincidencia.group(0)
-        if nombre not in _FUNCIONES_R_PROHIBIDAS and not nombre.startswith(
-            _PREFIJOS_R_PROHIBIDOS
-        ):
+        if nombre not in _FUNCIONES_R_PROHIBIDAS and not nombre.startswith(_PREFIJOS_R_PROHIBIDOS):
             continue
         antes = limpio[: coincidencia.start()].rstrip()
         despues = limpio[coincidencia.end() :].lstrip()
@@ -1370,8 +1383,13 @@ class MotorRscript:
             elif ruta.is_dir():
                 argumentos += ["--ro-bind", str(ruta), str(ruta)]
         argumentos += ["--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/etc"]
-        for ruta_etc in ("/etc/R", "/etc/alternatives", "/etc/ld.so.cache",
-                         "/etc/localtime", "/etc/timezone"):
+        for ruta_etc in (
+            "/etc/R",
+            "/etc/alternatives",
+            "/etc/ld.so.cache",
+            "/etc/localtime",
+            "/etc/timezone",
+        ):
             if Path(ruta_etc).exists():
                 argumentos += ["--ro-bind", ruta_etc, ruta_etc]
         # Rscript fuera de /usr (R portable de la cuenta, /opt…): se
@@ -1768,19 +1786,21 @@ class MotorRscript:
                 vacios += 1
                 continue
             try:
-                convertido = convertir(valor, "numero")
+                convertido = convertir(valor, _tipo_numerico_r(tabla, campo_medida))
             except ValueError:
                 malos.append(valor)
                 continue
             grupo = fila.get(campo_grupo)
             filas_csv.append(
                 {
-                    "grupo": "" if es_vacio(grupo) else str(grupo),
+                    "grupo": "" if es_vacio(grupo) else etiqueta_grupo(grupo),
                     "valor": repr(float(convertido)),  # type: ignore[arg-type]
                 }
             )
         if malos:
-            raise error_valores_que_no_encajan(campo_medida, malos, "numero")
+            raise error_valores_que_no_encajan(
+                campo_medida, malos, _tipo_numerico_r(tabla, campo_medida)
+            )
         candidatos = self.candidatos_rscript()
         if not candidatos:
             raise ValueError(
@@ -1906,18 +1926,23 @@ class MotorRscript:
             if es_vacio(grupo) or es_vacio(valor):
                 continue
             try:
-                convertido = convertir(valor, "numero")
+                convertido = convertir(valor, _tipo_numerico_r(tabla, columna_valor))
             except ValueError:
                 malos.append(valor)
                 continue
-            etiqueta = "sí" if grupo is True else "no" if grupo is False else str(grupo)
+            # La misma etiqueta que enseña la pieza: un grupo que en
+            # los datos dice «sin valor» llega como «sin valor
+            # (escrito así en los datos)» y así se busca aquí.
+            etiqueta = etiqueta_grupo(grupo)
             if etiqueta not in (grupo_a, grupo_b):
                 continue
             filas_csv.append(
                 {"grupo": etiqueta, "valor": repr(float(convertido))}  # type: ignore[arg-type]
             )
         if malos:
-            raise error_valores_que_no_encajan(columna_valor, malos, "numero")
+            raise error_valores_que_no_encajan(
+                columna_valor, malos, _tipo_numerico_r(tabla, columna_valor)
+            )
         candidatos = self.candidatos_rscript()
         if not candidatos:
             raise ValueError(
@@ -2180,7 +2205,7 @@ class MotorRscript:
                     completa = False
                     continue
                 try:
-                    convertido = convertir(valor, "numero")
+                    convertido = convertir(valor, _tipo_numerico_r(tabla, campo))
                 except ValueError:
                     malos[campo].append(valor)
                     completa = False
@@ -2190,7 +2215,9 @@ class MotorRscript:
                 filas_csv.append(registro)
         for _renombrada, campo in columnas:
             if malos[campo]:
-                raise error_valores_que_no_encajan(campo, malos[campo], "numero")
+                raise error_valores_que_no_encajan(
+                    campo, malos[campo], _tipo_numerico_r(tabla, campo)
+                )
         return filas_csv
 
     def correlacion(self, tabla: Tabla, columna_x: str, columna_y: str, metodo: str) -> dict:
@@ -2339,13 +2366,27 @@ class MotorRscript:
             with entrada.open("w", newline="", encoding="utf-8") as archivo:
                 escritor = csv.DictWriter(archivo, fieldnames=nombres)
                 escritor.writeheader()
+                tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
                 for fila in tabla.filas:
-                    escritor.writerow(
-                        {
-                            nombre: "" if es_vacio(fila.get(nombre)) else fila.get(nombre)
-                            for nombre in nombres
-                        }
-                    )
+                    registro = {}
+                    for nombre in nombres:
+                        valor = fila.get(nombre)
+                        if es_vacio(valor):
+                            registro[nombre] = ""
+                        elif tipos.get(nombre) in ("porcentaje", "duracion"):
+                            # Según su tipo: puntos porcentuales y
+                            # minutos, como los lee la pieza en Python.
+                            # El .numero de R es estricto como «numero»
+                            # («28,5 %» no es un número a secas).
+                            try:
+                                registro[nombre] = repr(
+                                    float(convertir(valor, tipos[nombre]))  # type: ignore[arg-type]
+                                )
+                            except ValueError:
+                                registro[nombre] = valor
+                        else:
+                            registro[nombre] = valor
+                    escritor.writerow(registro)
             argumentos = [
                 str(entrada),
                 str(salida_tabla),
@@ -2627,7 +2668,9 @@ class MotorRscript:
         self.datos_dir.mkdir(parents=True, exist_ok=True)
         self._limpiar_parciales(destino, parcial)
         if instalador.is_file() and self._huellas_archivo(instalador) == (
-            MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA):
+            MD5_INSTALADOR_R_GUIADA,
+            SHA256_INSTALADOR_R_GUIADA,
+        ):
             # Reintento tras un fallo del instalador: el archivo ya
             # descargado y verificado no se vuelve a bajar (91 MB).
             self._fijar_progreso(
@@ -2762,7 +2805,8 @@ class MotorRscript:
         try:
             with ruta.open("rb") as archivo:
                 for trozo in iter(lambda: archivo.read(1024 * 1024), b""):
-                    md5.update(trozo); sha256.update(trozo)
+                    md5.update(trozo)
+                    sha256.update(trozo)
         except OSError:
             return None
         return md5.hexdigest(), sha256.hexdigest()
@@ -2821,7 +2865,8 @@ class MotorRscript:
                                 "ser el instalador oficial, así que se ha "
                                 "detenido y no se ha ejecutado nada."
                             )
-                        huella.update(trozo); huella_sha256.update(trozo)
+                        huella.update(trozo)
+                        huella_sha256.update(trozo)
                         os.write(descriptor, trozo)
                         porcentaje = (
                             min(100, round(total * 100 / bytes_totales)) if bytes_totales else None
@@ -2873,8 +2918,11 @@ class MotorRscript:
             "Descarga completa. Comprobando que su huella coincide con la publicada por CRAN…",
             porcentaje=100,
         )
-        if (total < 10 * 1024 * 1024 or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA
-                or huella_sha256.hexdigest() != SHA256_INSTALADOR_R_GUIADA):
+        if (
+            total < 10 * 1024 * 1024
+            or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA
+            or huella_sha256.hexdigest() != SHA256_INSTALADOR_R_GUIADA
+        ):
             parcial.unlink(missing_ok=True)
             raise ValueError(
                 "Lo descargado no coincide con el instalador oficial de "
@@ -2983,7 +3031,9 @@ class MotorRscript:
             "'|' + $firma.StatusMessage)"
         )
         huella_coincide = self._huellas_archivo(instalador) == (
-            MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA)
+            MD5_INSTALADOR_R_GUIADA,
+            SHA256_INSTALADOR_R_GUIADA,
+        )
         ultimo: tuple[bool, str] = (False, "Windows no ha devuelto el estado de la firma")
         # UnknownError puede ser un tropiezo transitorio de red al
         # bajar la cadena/revocación: un reintento antes de rendirse.
@@ -3126,6 +3176,7 @@ class MotorRscript:
         with urllib.request.urlopen(peticion, timeout=120) as respuesta:
             with destino.open("wb") as archivo:
                 shutil.copyfileobj(respuesta, archivo, length=1024 * 256)
+
 
 def _numero(texto: str) -> int | float:
     """Convierte un número escrito por R a int o float sin ruido binario.

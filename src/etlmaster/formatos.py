@@ -6608,10 +6608,15 @@ def _fecha_excel(valor: Valor, tipo: str) -> tuple[Any, str] | None:
                 else datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
             )
             if momento.tzinfo is not None:
-                momento = momento.replace(tzinfo=None)
+                # Excel/Calc no guardan zona en la celda: quitarla
+                # cambiaba el instante en silencio. Sale como texto
+                # ISO entero, con su zona, y al releerlo se reconoce.
+                return None
             return momento, "yyyy-mm-dd hh:mm:ss"
         if tipo == "hora":
             hora = valor if isinstance(valor, time) else time.fromisoformat(str(valor))
+            if hora.tzinfo is not None:
+                return None
             return hora, "hh:mm:ss"
     except (ValueError, TypeError):
         return None
@@ -6696,6 +6701,19 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             "entero; no se ha descargado nada a medias."
         )
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
+    for columna in columnas:
+        if tipos.get(columna) in ("fecha", "fecha_hora"):
+            for fila in tabla.filas:
+                fecha_excel = _fecha_excel(fila.get(columna), tipos[columna])
+                if fecha_excel is not None and fecha_excel[0].year < 1900:
+                    raise ValueError(
+                        f"La columna «{columna}» trae una fecha anterior a "
+                        "1900 y Excel no puede guardarla como fecha (su "
+                        "calendario empieza en 1900): saldría cambiada o "
+                        "el libro no abriría. Descarga la salida en CSV "
+                        "u ODS, donde la fecha sale entera; no se ha "
+                        "descargado nada a medias."
+                    )
     if len(tabla.filas) > 5000:
         # Modo solo-escritura: la mitad de tiempo y memoria con tablas
         # grandes, a cambio de perder negrita y anchos de columna.
@@ -7345,6 +7363,23 @@ def escribir_avro(tabla: "Tabla") -> bytes:
             }
         )
         plan.append((nombre, campo, tipo_avro, encaja))
+    for nombre, _campo, _tipo_avro, _encaja in plan:
+        # Aunque la columna saldría como texto por no encajar, un
+        # entero declarado que no cabe en el long de Avro se rechaza
+        # en llano: cambiarle el tipo en silencio es perder el dato.
+        if (tabla.columna(nombre) and tabla.columna(nombre).tipo == "entero") and any(
+            isinstance(fila.get(nombre), int)
+            and not isinstance(fila.get(nombre), bool)
+            and not (-(2**63) <= fila.get(nombre) <= 2**63 - 1)  # type: ignore[operator]
+            for fila in tabla.filas
+        ):
+            raise ValueError(
+                f"La columna «{nombre}» trae un entero demasiado grande "
+                "para Avro (su entero llega hasta 9.223.372.036.854.775.807) "
+                "y no se puede guardar sin cambiarlo. Descarga la salida "
+                "en CSV o JSON, donde sale entero, o pasa la columna a "
+                "texto si es un código; no se ha descargado nada a medias."
+            )
     esquema = {"type": "record", "name": "Datos", "fields": campos}
     registros = []
     for fila in tabla.filas:
@@ -7379,9 +7414,25 @@ def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
     tipos_arrow: dict[str, Any] = {}
     for nombre, tipo, encaja in _tipos_salida(tabla):
         valores = [fila.get(nombre) for fila in tabla.filas]
-        if encaja and tipo == "entero":
-            datos[nombre] = valores
-            tipos_arrow[nombre] = pa.int64()
+        if tipo == "entero":
+            if any(
+                isinstance(v, int) and not isinstance(v, bool) and not (-(2**63) <= v <= 2**63 - 1)
+                for v in valores
+            ):
+                raise ValueError(
+                    f"La columna «{nombre}» trae un entero demasiado grande "
+                    f"para {formato.upper()} (su entero llega hasta "
+                    "9.223.372.036.854.775.807) y no se puede guardar sin "
+                    "cambiarlo. Descarga la salida en CSV o JSON, donde "
+                    "sale entero, o pasa la columna a texto si es un "
+                    "código; no se ha descargado nada a medias."
+                )
+            if encaja:
+                datos[nombre] = valores
+                tipos_arrow[nombre] = pa.int64()
+            else:
+                datos[nombre] = [None if v is None else _valor_texto(v) for v in valores]
+                tipos_arrow[nombre] = pa.string()
         elif encaja and tipo in ("numero", "porcentaje", "duracion"):
             datos[nombre] = [
                 None if v is None else float(_numero_limpio(float(v))) for v in valores
@@ -7460,23 +7511,28 @@ def _numero_visible(valor: Valor, tipo: str = "") -> str:
             from etlmaster.tipos import formatear_duracion
 
             return formatear_duracion(valor)
-        valor = _numero_limpio(valor)
-        if tipo == "porcentaje":
-            # En papel: dos decimales como mucho, sin ceros de relleno
-            # (28,5 %; 76,92 %; 30 %), igual que en pantalla.
-            texto = (
-                f"{float(valor):,.2f}".replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-            )
-            if "," in texto:
-                texto = texto.rstrip("0").rstrip(",")
-            return texto + " %"
-        decimales = 2 if tipo == "numero" else 0
-        if isinstance(valor, float) and not float(valor).is_integer():
-            texto = repr(float(valor))
-            decimales = max(decimales, len(texto.split(".")[1]) if "." in texto else 0)
-            decimales = min(decimales, 10)
-        formato = f"{{:,.{decimales}f}}".format(float(valor))
-        return formato.replace(",", "\0").replace(".", ",").replace("\0", ".")
+        # Cifras exactas en Decimal: pasar por float con formato de
+        # 2/10 decimales cambiaba importes grandes (perdía céntimos),
+        # redondeaba porcentajes (28,567 % salía 28,57 %) y un
+        # diminuto (1e-12) salía 0,00.
+        decimal = Decimal(valor) if isinstance(valor, int) else Decimal(str(valor))
+        texto = format(decimal, "f")
+        signo = ""
+        if texto.startswith("-"):
+            signo, texto = "-", texto[1:]
+        entero, _, fraccion = texto.partition(".")
+        fraccion = fraccion.rstrip("0")
+        if tipo == "numero":
+            fraccion = fraccion.ljust(2, "0")
+        grupos = []
+        while len(entero) > 3:
+            grupos.append(entero[-3:])
+            entero = entero[:-3]
+        grupos.append(entero)
+        visible = signo + ".".join(reversed(grupos))
+        if fraccion:
+            visible += "," + fraccion
+        return visible + " %" if tipo == "porcentaje" else visible
     return str(valor)
 
 
@@ -7582,6 +7638,46 @@ def escribir_pdf(
     if not titulo.strip():
         raise ValueError("Pon un título a la copia en PDF.")
     _exigir_sin_controles(tabla, "PDF", "pdf", (titulo, *origen))
+
+    # La fuente base del PDF es WinAnsi (cp1252): un carácter fuera
+    # (chino, emoji…) salía «?» en silencio. Mejor rechazar en llano
+    # nombrando dónde está y ofrecer un formato UTF-8.
+    def _no_cabe(texto: str) -> str | None:
+        for caracter in texto:
+            try:
+                caracter.encode("cp1252")
+            except UnicodeEncodeError:
+                return caracter
+        return None
+
+    for texto, donde in [(titulo, "el título")] + [
+        (str(linea), "el origen de las cifras") for linea in origen
+    ]:
+        caracter = _no_cabe(texto)
+        if caracter is not None:
+            raise ValueError(
+                f"En {donde} hay un carácter («{caracter}») que la "
+                "fuente del PDF no puede escribir y saldría como «?»: "
+                "no se genera una copia cambiada. Descarga la copia "
+                "en CSV o JSON, que guardan todo el texto, o cambia "
+                "ese carácter y vuelve a intentarlo."
+            )
+    for columna in tabla.columnas:
+        caracter = _no_cabe(columna.nombre)
+        if caracter is None:
+            for fila in tabla.filas:
+                caracter = _no_cabe(_texto_pdf(fila.get(columna.nombre), columna.tipo))
+                if caracter is not None:
+                    break
+        if caracter is not None:
+            raise ValueError(
+                f"La columna «{columna.nombre}» trae un carácter "
+                f"(«{caracter}») que la fuente del PDF no puede "
+                "escribir y saldría como «?»: no se genera una copia "
+                "cambiada. Descarga la copia en CSV o JSON, que "
+                "guardan todo el texto, o cambia ese carácter y "
+                "vuelve a intentarlo."
+            )
     columnas = list(tabla.columnas)
     nombres = [columna.nombre for columna in columnas]
     tipos = {columna.nombre: columna.tipo for columna in columnas}

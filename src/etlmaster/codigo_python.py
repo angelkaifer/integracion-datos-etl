@@ -64,7 +64,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .tipos import Columna, Tabla
+from .tipos import TIPOS, Columna, Tabla, convertir, es_vacio
 
 MAX_CODIGO_PYTHON = 20_000
 MAX_FILAS_CODIGO_PYTHON = 500_000
@@ -424,17 +424,27 @@ nombres = [columna["nombre"] for columna in entrada["columnas"]]
 datos = pd.DataFrame(entrada["filas"], columns=nombres)
 # Conversión según el tipo declarado de cada columna, contando lo
 # que no encaja (llega vacío y el aviso del paso lo dice).
-no_encajan = 0
+no_encajan = int(entrada.get("no_encajan") or 0)
 for columna in entrada["columnas"]:
     nombre, tipo = columna["nombre"], columna["tipo"]
     serie = datos[nombre]
     con_valor = serie.notna() & (serie.astype(str).str.strip() != "")
-    if tipo in ("numero", "entero", "porcentaje"):
+    if tipo in ("numero", "entero", "porcentaje", "duracion"):
         convertida = pd.to_numeric(serie, errors="coerce")
         no_encajan += int((con_valor & convertida.isna()).sum())
         datos[nombre] = convertida
     elif tipo in ("fecha", "fecha_hora"):
-        convertida = pd.to_datetime(serie, errors="coerce", format="mixed")
+        # Ya llegan en ISO desde el padre (formatos españoles leídos
+        # con tipos.convertir). Con zonas mezcladas, pandas da
+        # objetos y .dt no va: se pasa a hora de Madrid conservando
+        # el instante; sin zona, tal cual, sin desplazar nada.
+        textos = serie.astype(str)
+        con_zona = bool(textos.str.contains(r"(?:[+-][0-9]{2}:[0-9]{2}|Z)$", regex=True).any())
+        if con_zona:
+            convertida = pd.to_datetime(serie, errors="coerce", format="mixed", utc=True)
+            convertida = convertida.dt.tz_convert("Europe/Madrid").dt.tz_localize(None)
+        else:
+            convertida = pd.to_datetime(serie, errors="coerce", format="mixed")
         no_encajan += int((con_valor & convertida.isna()).sum())
         datos[nombre] = convertida
     elif tipo == "si_no":
@@ -870,6 +880,25 @@ def ejecutar_codigo_python(
         "max_filas": MAX_FILAS_CODIGO_PYTHON,
         "max_columnas": MAX_COLUMNAS_CODIGO_PYTHON,
     }
+    # Conversión en el padre con el mismo lector que el resto de la
+    # app: «1.234,56 €», «28,5 %», «7:30», «05/02/2026» (5 de
+    # febrero) llegan ya canónicos al hijo. Lo que no encaja llega
+    # vacío y se cuenta; el texto viaja tal cual.
+    filas_entrada: list[dict] = []
+    no_encajan = 0
+    for fila in tabla.filas:
+        convertida: dict = {}
+        for columna in tabla.columnas:
+            valor = fila.get(columna.nombre)
+            if columna.tipo == "texto" or columna.tipo not in TIPOS or es_vacio(valor):
+                convertida[columna.nombre] = valor
+                continue
+            try:
+                convertida[columna.nombre] = convertir(valor, columna.tipo)
+            except ValueError:
+                convertida[columna.nombre] = None
+                no_encajan += 1
+        filas_entrada.append(convertida)
     with tempfile.TemporaryDirectory(prefix="etlmaster-python-") as carpeta_texto:
         carpeta = Path(carpeta_texto)
         (carpeta / "entrada.json").write_text(
@@ -879,7 +908,8 @@ def ejecutar_codigo_python(
                         {"nombre": columna.nombre, "tipo": columna.tipo}
                         for columna in tabla.columnas
                     ],
-                    "filas": tabla.filas,
+                    "filas": filas_entrada,
+                    "no_encajan": no_encajan,
                 },
                 ensure_ascii=False,
             ),

@@ -1202,6 +1202,26 @@ def _convertir_fecha(valor: Valor, tipo: str) -> str:
     raise ValueError(f"«{valor}» no es una hora válida (por ejemplo, 09:30).")
 
 
+def etiqueta_grupo(valor: Valor) -> str:
+    """Etiqueta visible de un grupo; el vacío es «sin valor».
+
+    Una categoría que en los datos dice literalmente «sin valor» no
+    puede llevar la misma etiqueta que el hueco vacío: se fundían en
+    un solo grupo y las cifras mezclaban dos cosas distintas. Sale
+    como «sin valor (escrito así en los datos)», también con otra
+    capitalización, conservando cómo venía escrita. Es la misma
+    etiqueta en la pieza y en el contraste con R: si cada uno
+    etiquetara a su manera, R comparaba otro grupo (o ninguno).
+    """
+    if es_vacio(valor):
+        return "sin valor"
+    if isinstance(valor, bool):
+        return "sí" if valor else "no"
+    if isinstance(valor, str) and valor.strip().casefold() == "sin valor":
+        return f"{valor} (escrito así en los datos)"
+    return str(valor)
+
+
 def clave_canonica(valor: Valor, tipo: str) -> tuple[str, object] | None:
     """Clave de igualdad de un valor según el tipo de su columna.
 
@@ -1240,6 +1260,15 @@ def clave_canonica(valor: Valor, tipo: str) -> tuple[str, object] | None:
         return ("texto", valor.strip() if isinstance(valor, str) else str(valor))
     if tipo in ("entero", "numero", "porcentaje", "duracion"):
         assert isinstance(convertido, int | float)
+        if isinstance(valor, str) and tipo != "duracion":
+            # Decimal exacto desde el texto: pasar por float fundía
+            # importes que solo difieren más allá de 15-16 cifras.
+            texto = valor.strip()
+            if tipo == "porcentaje" and texto.endswith("%"):
+                texto = texto[:-1].strip()
+            exacto = decimal_desde_texto(texto)
+            if exacto is not None:
+                return ("numero", exacto)
         return ("numero", Decimal(str(convertido)))
     if tipo == "si_no":
         return ("si_no", bool(convertido))

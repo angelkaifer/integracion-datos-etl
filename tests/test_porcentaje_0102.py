@@ -151,7 +151,8 @@ def test_formatos_presentan_porcentaje_y_releen():
     assert "28,5 %" in formatos.escribir_html(tabla).decode("utf-8")
     assert "28,5 %" in formatos.escribir_xml(tabla).decode("utf-8")
     assert '"food cost": 28.5' in formatos.escribir_json(tabla).decode("utf-8")
-    assert formatos._numero_visible(76.9230769231, "porcentaje") == "76,92 %"
+    # En papel el porcentaje sale exacto, sin redondear a dos decimales.
+    assert formatos._numero_visible(76.9230769231, "porcentaje") == "76,9230769231 %"
     assert formatos._numero_visible(30, "porcentaje") == "30 %"
     # Excel/Calc: porcentaje de verdad, al releer vuelve «28,5 %».
     for extension, escritor in (("xlsx", formatos.escribir_xlsx), ("ods", formatos.escribir_ods)):
