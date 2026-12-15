@@ -206,9 +206,14 @@ class GestorServidor:
         self.ventana_intentos_segundos = ventana_intentos_segundos
         self._cerrojo = threading.RLock()
         self._servicios: dict[str, Any] = {}
-        # Restauraciones en curso por cuenta: dos a la vez sobre la
-        # misma cuenta compartían carpeta de staging y se pisaban.
-        self._restaurando: dict[str, threading.Lock] = {}
+        # Copia/restauración/borrado por cuenta: las copias pueden ir
+        # en paralelo entre sí, pero restaurar o borrar es exclusivo.
+        # Sin esto, una copia hecha mientras se restauraba podía
+        # mezclar la base nueva con los datos viejos (o al revés), y
+        # borrar a mitad dejaba una cuenta zombi recreada por la copia.
+        self._cerrojo_cuentas = threading.Lock()
+        self._copias_activas: dict[str, int] = {}
+        self._cuentas_en_exclusiva: set[str] = set()
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._proteger(self.raiz)
         self._crear_esquema()
@@ -719,18 +724,29 @@ class GestorServidor:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         if objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes borrar tu propia cuenta.", 409)
-        with self._cerrojo:
-            with self._conectar() as conexion:
-                if objetivo.es_admin and objetivo.activa and self._admins_activos(conexion) <= 1:
-                    raise ErrorServidor(
-                        "Es la única cuenta administradora activa y no se puede borrar.", 409
-                    )
-                conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
-                conexion.execute("DELETE FROM cuentas WHERE id = ?", (objetivo.id,))
-            self._descartar_servicio(objetivo.id)
-            carpeta = self.carpeta_cuenta(objetivo.id)
-            if carpeta.is_dir() and not carpeta.is_symlink():
-                shutil.rmtree(carpeta)
+        # Exclusiva frente a copia/restauración de esa cuenta: borrar
+        # a mitad de una copia dejaba la carpeta recreada zombi.
+        with self._cuenta_en_exclusiva(objetivo, "borrar"):
+            objetivo = self.cuenta_por_correo(correo)
+            if objetivo is None:
+                raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+            with self._cerrojo:
+                with self._conectar() as conexion:
+                    if (
+                        objetivo.es_admin
+                        and objetivo.activa
+                        and self._admins_activos(conexion) <= 1
+                    ):
+                        raise ErrorServidor(
+                            "Es la única cuenta administradora activa y no se puede borrar.",
+                            409,
+                        )
+                    conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+                    conexion.execute("DELETE FROM cuentas WHERE id = ?", (objetivo.id,))
+                self._descartar_servicio(objetivo.id)
+                carpeta = self.carpeta_cuenta(objetivo.id)
+                if carpeta.is_dir() and not carpeta.is_symlink():
+                    shutil.rmtree(carpeta)
 
     def accion_admin(
         self,
@@ -945,9 +961,67 @@ class GestorServidor:
             servicio.detener_programador()
             servicio.repo.cerrar()
 
+    @contextlib.contextmanager
+    def _cuenta_para_copia(self, cuenta: Cuenta):
+        """Reserva la cuenta para copiarla (varias copias a la vez valen)."""
+        with self._cerrojo_cuentas:
+            if cuenta.id in self._cuentas_en_exclusiva:
+                raise ErrorServidor(
+                    "Se está restaurando o borrando tu cuenta: espera a que "
+                    "termine y vuelve a pedir la copia. No se ha tocado nada.",
+                    409,
+                )
+            self._copias_activas[cuenta.id] = self._copias_activas.get(cuenta.id, 0) + 1
+        try:
+            actual = self.cuenta_por_correo(cuenta.correo)
+            if actual is None or actual.id != cuenta.id:
+                # Copiar una cuenta ya borrada la recreaba zombi con
+                # una base vacía (servicio_de crea carpeta y base).
+                raise ErrorServidor(MENSAJE_ACCESO, 401)
+            yield
+        finally:
+            with self._cerrojo_cuentas:
+                quedan = self._copias_activas.get(cuenta.id, 1) - 1
+                if quedan:
+                    self._copias_activas[cuenta.id] = quedan
+                else:
+                    self._copias_activas.pop(cuenta.id, None)
+
+    @contextlib.contextmanager
+    def _cuenta_en_exclusiva(self, cuenta: Cuenta, que: str):
+        """Reserva la cuenta en exclusiva para restaurar o borrarla.
+
+        ``que`` es «restaurar» o «borrar», para el mensaje en llano si
+        ya hay una copia, una restauración o un borrado en curso.
+        """
+        with self._cerrojo_cuentas:
+            if cuenta.id in self._cuentas_en_exclusiva:
+                raise ErrorServidor(
+                    "Ya se está restaurando o borrando esa cuenta: espera a "
+                    "que termine y vuelve a intentarlo. No se ha tocado nada.",
+                    409,
+                )
+            if self._copias_activas.get(cuenta.id):
+                raise ErrorServidor(
+                    "Se está haciendo una copia de esa cuenta: espera a que "
+                    f"termine para {que}la. No se ha tocado nada.",
+                    409,
+                )
+            self._cuentas_en_exclusiva.add(cuenta.id)
+        try:
+            yield
+        finally:
+            with self._cerrojo_cuentas:
+                self._cuentas_en_exclusiva.discard(cuenta.id)
+
     # -- Copia de seguridad por cuenta -----------------------------------------
 
     def copia_cuenta(self, cuenta: Cuenta) -> bytes:
+        """Copia de la cuenta, sin mezclarse con restaurar/borrarla."""
+        with self._cuenta_para_copia(cuenta):
+            return self._copia_cuenta_reservada(cuenta)
+
+    def _copia_cuenta_reservada(self, cuenta: Cuenta) -> bytes:
         """ZIP consistente de la cuenta: base SQLite y datos propios.
 
         La base se copia con la API de copia de SQLite (consistente
@@ -1009,18 +1083,12 @@ class GestorServidor:
         una mezcla o un error. La segunda se rechaza en llano sin
         tocar nada; otra cuenta restaura en paralelo sin esperar.
         """
-        with self._cerrojo:
-            cerrojo = self._restaurando.setdefault(cuenta.id, threading.Lock())
-        if not cerrojo.acquire(blocking=False):
-            raise ErrorServidor(
-                "Ya se está restaurando una copia de tu cuenta: espera a "
-                "que termine y vuelve a intentarlo. No se ha tocado nada.",
-                409,
-            )
-        try:
+        with self._cuenta_en_exclusiva(cuenta, "restaurar"):
+            actual = self.cuenta_por_correo(cuenta.correo)
+            if actual is None or actual.id != cuenta.id:
+                # Restaurar sobre una cuenta borrada la recreaba zombi.
+                raise ErrorServidor(MENSAJE_ACCESO, 401)
             return self._restaurar_cuenta_validada(cuenta, contenido, max_bytes=max_bytes)
-        finally:
-            cerrojo.release()
 
     def _restaurar_cuenta_validada(
         self, cuenta: Cuenta, contenido: bytes, *, max_bytes: int

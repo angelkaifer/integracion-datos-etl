@@ -74,6 +74,7 @@ from typing import Any
 
 from .banco_fase2 import (
     CATALOGO_PIEZAS_FASE2,
+    CODIGO_R_NUMERO,
     COMODINES_FASE2,
     VARIANTES_FASE2,
     codigo_r_fase2,
@@ -92,7 +93,7 @@ from .tipos import (
     interpretar_numero,
 )
 
-VERSION_PLANTILLAS_R = 2
+VERSION_PLANTILLAS_R = 3
 # Semilla visible por defecto donde hay aleatoriedad (p simulado en
 # contingencia y código tocado): la misma semilla y los mismos datos
 # dan el mismo resultado; se puede cambiar en la pieza.
@@ -3915,9 +3916,7 @@ def ejecutar_pieza(pieza: PiezaBanco, entradas: list[dict], contexto: dict | Non
         if motor is not None and hasattr(motor, "ejecutar_codigo_generado_banco"):
             paquetes = [
                 trozo.strip().split()[0]
-                for trozo in str(entrada.get("paquete") or "")
-                .replace("+", ",")
-                .split(",")
+                for trozo in str(entrada.get("paquete") or "").replace("+", ",").split(",")
                 if trozo.strip()
             ]
 
@@ -4108,6 +4107,26 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             f"grupo_{indice} <- etiquetar_grupo(datos[[{_r_texto(campo_grupo)}]])\n"
             for indice, campo_grupo in enumerate(campos, start=1)
         )
+        if medida in (
+            "sumar",
+            "media",
+            "mediana",
+            "percentil_25",
+            "percentil_75",
+            "percentil_90",
+            "porcentaje",
+            "porcentaje_total",
+            "media_ponderada",
+        ):
+            # La medida puede venir como texto español («1.234,56 €»):
+            # la pieza lo entiende y el R debe dar la misma cifra.
+            columnas_numero = [campo] + (
+                [base] if medida in ("porcentaje", "media_ponderada") else []
+            )
+            previo_grupos += CODIGO_R_NUMERO + "".join(
+                f"datos[[{_r_texto(nombre)}]] <- .numero(datos[[{_r_texto(nombre)}]])\n"
+                for nombre in dict.fromkeys(columnas_numero)
+            )
         grupo_r = "list(" + ", ".join(f"grupo_{i}" for i in range(1, len(campos) + 1)) + ")"
         if medida == "contar":
             cuerpo = (
@@ -4194,9 +4213,11 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         grupo_a = str(parametros.get("grupo_a") or "grupo A")
         grupo_b = str(parametros.get("grupo_b") or "grupo B")
         cuerpo = (
-            f"a <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == "
+            CODIGO_R_NUMERO
+            + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
+            + f"a <- valores[datos[[{_r_texto(grupo)}]] == "
             f"{_r_texto(_valor_grupo_r(grupo_a))}]\n"
-            f"b <- datos[[{_r_texto(valor)}]][datos[[{_r_texto(grupo)}]] == "
+            f"b <- valores[datos[[{_r_texto(grupo)}]] == "
             f"{_r_texto(_valor_grupo_r(grupo_b))}]\n"
             "a <- a[!is.na(a)]; b <- b[!is.na(b)]  # ausentes fuera, contados\n"
             "# Supuestos: tamaños, medias, medianas y forma de cada grupo.\n"
@@ -4227,12 +4248,13 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         if grupo:
             cuerpo = (
                 _R_ETIQUETAR_GRUPO
-                + f"valores <- datos[[{_r_texto(valor)}]]\n"
+                + CODIGO_R_NUMERO
+                + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
                 + f"grupos <- etiquetar_grupo(datos[[{_r_texto(grupo)}]])\n"
             )
         else:
             cuerpo = (
-                f"valores <- datos[[{_r_texto(valor)}]]\n"
+                CODIGO_R_NUMERO + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
                 'grupos <- rep("todas las filas", length(valores))\n'
             )
         cuerpo += (
@@ -4339,8 +4361,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         columna_y = str(parametros.get("columna_y") or "y")
         metodo = str(parametros.get("metodo") or "ambos")
         cuerpo = (
-            f"x <- datos[[{_r_texto(columna_x)}]]\n"
-            f"y <- datos[[{_r_texto(columna_y)}]]\n"
+            CODIGO_R_NUMERO + f"x <- .numero(datos[[{_r_texto(columna_x)}]])\n"
+            f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
             "completas <- !is.na(x) & !is.na(y)  # ausentes fuera, contados\n"
             "x <- x[completas]; y <- y[completas]\n"
             "# Supuestos: filas independientes; Pearson supone relación\n"
@@ -4375,8 +4397,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     elif pieza.tipo == "regresion":
         respuesta = str(parametros.get("columna_respuesta") or "respuesta")
         predictoras = columnas_predictoras(pieza) or ["predictora"]
-        asignaciones = "".join(
-            f"datos[[{_r_texto(nombre)}]] <- as.numeric(datos[[{_r_texto(nombre)}]])\n"
+        asignaciones = CODIGO_R_NUMERO + "".join(
+            f"datos[[{_r_texto(nombre)}]] <- .numero(datos[[{_r_texto(nombre)}]])\n"
             for nombre in [respuesta, *predictoras]
         )
         # Nombres internos y/x1/x2: la fórmula no necesita comillas
@@ -4424,7 +4446,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         cuerpo = (
             f"orden <- order(datos[[{_r_texto(columna_tiempo)}]])\n"
             "serie <- datos[orden, , drop = FALSE]\n"
-            f"valores <- as.numeric(serie[[{_r_texto(columna_valor)}]])\n"
+            + CODIGO_R_NUMERO
+            + f"valores <- .numero(serie[[{_r_texto(columna_valor)}]])\n"
             "completas <- !is.na(valores)  # ausentes fuera, contados\n"
             "valores <- valores[completas]\n"
             "n <- length(valores); t <- seq_len(n)\n"

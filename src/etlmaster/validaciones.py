@@ -3,6 +3,7 @@
 Una sola vez aquí; las propiedades de las clases delegan en estas funciones.
 """
 
+import math
 from collections.abc import Callable, Iterable
 from datetime import datetime
 
@@ -123,9 +124,13 @@ def validar_decimal(valor: object, campo: str) -> float:
 
     Raises:
         TypeError: si el valor no es un número.
+        ValueError: si es infinito o NaN (una coordenada así se
+            guardaba como NULL o salía como JSON inválido al navegador).
     """
     if isinstance(valor, bool) or not isinstance(valor, int | float):
         raise TypeError(f"«{campo}» debe ser un número; se ha recibido {type(valor).__name__}.")
+    if not math.isfinite(valor):
+        raise ValueError(f"«{campo}» debe ser un número finito; se ha recibido {valor}.")
     return float(valor)
 
 

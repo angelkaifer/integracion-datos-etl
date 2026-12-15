@@ -5,6 +5,66 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.19] - 2026-12-15
+
+### Corregido
+
+- **El CSV «ANSI» de Excel en español ya entra**: un CSV/TSV/HTML o
+  ancho fijo guardado en Windows-1252 («Lucía;1.234,56 €») se
+  rechazaba entero por no ser UTF-8. Ahora se lee con sus acentos,
+  eñes y euros, con aviso de la codificación usada. Un binario
+  renombrado sigue rechazado (controles NUL incluidos) y JSON/YAML
+  siguen exigiendo UTF-8, como manda su formato.
+- **Excel antiguo (.xls) con duración, porcentaje, hora y
+  fusionadas**: la duración «[h]:mm» llegaba como número crudo, el
+  porcentaje sin su «%», la hora del día como fecha de 1899 y las
+  celdas fusionadas dejaban huecos en silencio. Ahora llegan como
+  en XLSX/ODS («25h 30min», «28,5 %», «7:30», valor repetido con
+  aviso); si los formatos no se pueden leer, se avisa en llano.
+- **XML ajeno con forma de tabla ya no pierde columnas ni texto**:
+  «<tabla><fila><ciudad>…» se confundía con el XML propio y
+  «no traía ninguna columna»; «<item id="1">Ana</item>» perdía
+  «Ana», el texto tras un hijo («cola») se perdía y el aviso de
+  valores anidados contaba el doble. Todo llega, con el aviso en
+  singular/plural correcto.
+- **La duración en CSV/TSV/XML/HTML ya no vuelve como hora**: salía
+  «7:30» (se re-detectaba hora del día) y la negativa con apóstrofo
+  anti-fórmula («'-1:30»). Ahora viaja escrita como duración
+  («7h 30min», «-1h 30min») y se re-detecta duración; un texto que
+  sí parece fórmula sigue neutralizado.
+- **NaN en SQLite no se funde con el vacío** (viaja como texto
+  «nan», igual que «inf»), **el entero grande en ODS llega exacto**
+  (9007199254740993 perdía el último dígito al leerlo) y **XLSX
+  rechaza en llano** el entero de más de 15 dígitos que Excel
+  cambiaría en silencio, ofreciendo CSV u ODS.
+- **El código R del banco entiende el número español**: «10 €»,
+  «€ 123», contable «(250,00 €)», «1.234,56», «1,234.56» y miles
+  «1.250.000» se tiraban como NA en R (la pieza los contaba usados
+  y ANOVA/una muestra fallaban en inglés). Ahora el R generado
+  —fase 1 y fase 2— convierte igual que la pieza, con la misma
+  regla ambigua («1.234» es 1,234) y «28,5 %» sin ser número.
+  Verificado ejecutando el código en R. El código generado pasa a
+  v3: las piezas guardadas se marcan desactualizadas.
+- **Copia, restauración y borrado de la misma cuenta no se mezclan
+  en servidor**: copiar mientras se restauraba podía mezclar base
+  nueva con datos viejos, y copiar/restaurar una cuenta ya borrada
+  la recreaba zombi con base vacía. Las copias van en paralelo
+  entre sí; restaurar o borrar es exclusivo y lo que choca se
+  rechaza en llano (409) sin tocar nada. Otra cuenta no espera.
+- **Coordenadas NaN/inf rechazadas en llano**: una posición así se
+  guardaba como NULL o salía como JSON inválido al navegador.
+- **El catálogo encuentra tareas nombradas como la gente**:
+  «caducidades», «citas», «garantías», «incidencias»,
+  «descuentos», «devoluciones», «menús» o «encuestas» devolvían
+  cero resultados.
+
+### Pendiente para vueltas siguientes
+
+- Código R de las piezas de gráfico del banco sin barrer en esta
+  vuelta (número español y grupo vacío sí en las numéricas y en la
+  fase 2); Parquet/Feather/ORC sin probar en esta máquina por
+  falta de pyarrow.
+
 ## [0.11.18] - 2026-12-15
 
 ### Corregido

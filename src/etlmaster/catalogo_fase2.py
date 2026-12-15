@@ -1064,6 +1064,9 @@ _PALABRAS_EXTRA_BUSQUEDA: dict[str, tuple[str, ...]] = {
         "proveedores",
         "pagos a proveedores",
         "sin pagar",
+        "caducidades",
+        "caducidad",
+        "fechas de caducidad",
     ),
     "conciliar-banco-facturas": (
         "conciliación bancaria",
@@ -1072,7 +1075,7 @@ _PALABRAS_EXTRA_BUSQUEDA: dict[str, tuple[str, ...]] = {
         "movimientos del banco",
     ),
     "horas-rrhh": ("salarios", "sueldos", "nómina", "personal", "plantilla"),
-    "sec-ratio-rendimiento": ("beneficio", "ganancia", "rentabilidad"),
+    "sec-ratio-rendimiento": ("beneficio", "ganancia", "rentabilidad", "objetivos"),
     "sec-duplicados-calidad": (
         "teléfonos",
         "correos electrónicos",
@@ -1092,6 +1095,18 @@ _PALABRAS_EXTRA_BUSQUEDA: dict[str, tuple[str, ...]] = {
     "sec-variantes-limpieza": ("tildes", "acentos", "mayúsculas y minúsculas"),
     "gen-calcular-fechas": ("cumpleaños", "edades", "edad", "antigüedad"),
     "sec-arqueo-parcial": ("proveedores", "pagos parciales a proveedores"),
+    # Tareas que la gente nombra así y devolvían cero resultados.
+    "sec-solapes": ("citas", "agenda", "turnos que se pisan"),
+    "avisos-servicios-tecnicos": (
+        "garantías",
+        "incidencias",
+        "tickets",
+        "soporte técnico",
+    ),
+    "gen-columna-calculada": ("descuentos", "comisiones", "precio con descuento"),
+    "ventas-stock-tienda": ("devoluciones",),
+    "food-cost-restaurante": ("menús", "escandallos"),
+    "gen-descriptivos-frecuencias": ("encuestas", "satisfacción"),
 }
 
 _PALABRAS_VACIAS_BUSQUEDA = frozenset(

@@ -186,6 +186,56 @@ def _decodificar_texto(nombre: str, contenido: bytes, que: str = "texto") -> str
         ) from None
 
 
+def _decodificar_texto_heredado(
+    nombre: str, contenido: bytes, que: str = "texto"
+) -> tuple[str, str | None]:
+    """Decodifica texto delimitado/HTML admitiendo el ANSI de Windows.
+
+    Excel en español y muchos ERP guardan el CSV en Windows-1252
+    («ANSI»): «Lucía;1.234,56 €» no es UTF-8 y se rechazaba entero,
+    obligando a re-guardar a mano el archivo más común. Aquí se lee
+    como cp1252 y se avisa; JSON/YAML siguen exigiendo UTF-8, que es
+    lo que manda su formato. Un binario renombrado no cuela: si trae
+    caracteres de control (NUL y demás) se rechaza como antes.
+
+    Returns:
+        Par (texto, aviso o None si ya venía en UTF-8/UTF-16).
+    """
+    # NUL y demás controles son UTF-8 «válido»: sin este corte, un
+    # binario renombrado a .csv cargaba como texto con basura dentro.
+    # UTF-16 con marca sí lleva NUL legítimos y queda fuera del corte.
+    if contenido[:2] not in (b"\xff\xfe", b"\xfe\xff") and any(
+        byte < 0x20 and byte not in (0x09, 0x0A, 0x0C, 0x0D) for byte in contenido
+    ):
+        raise _error_lectura(
+            nombre,
+            f"no es un archivo de {que} en UTF-8. Guárdalo en UTF-8 y vuelve a subirlo.",
+        )
+    try:
+        return _decodificar_texto(nombre, contenido, que), None
+    except ValueError:
+        if contenido[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            raise
+    if any(byte < 0x20 and byte not in (0x09, 0x0A, 0x0C, 0x0D) for byte in contenido):
+        raise _error_lectura(
+            nombre,
+            f"no es un archivo de {que} en UTF-8. Guárdalo en UTF-8 y vuelve a subirlo.",
+        )
+    try:
+        texto = contenido.decode("cp1252")
+    except UnicodeDecodeError:
+        raise _error_lectura(
+            nombre,
+            f"no es un archivo de {que} en UTF-8. Guárdalo en UTF-8 y vuelve a subirlo.",
+        ) from None
+    return texto, (
+        "El archivo venía en la codificación antigua de Windows (ANSI, "
+        "como guarda Excel en español sin pedir UTF-8) y se ha leído así, "
+        "con sus acentos, eñes y euros. Si algún carácter sale raro, "
+        "guárdalo en UTF-8 y vuelve a subirlo."
+    )
+
+
 def _texto_guardable(valor: object) -> bool:
     """True si ningún texto del valor lleva surrogates sueltos sin guardar."""
     if isinstance(valor, str):
@@ -302,16 +352,20 @@ def _filas_desde_objetos(
 def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
     """Pasa los contadores de binarios/anidados a avisos en llano."""
     if avisos_contador.get("anidado"):
+        cantidad = avisos_contador["anidado"]
         avisos.append(
-            f"Hay {avisos_contador['anidado']} valores con objetos o listas "
-            "dentro: han llegado como texto JSON en su celda, sin perder nada."
+            f"Hay {cantidad} {'valor' if cantidad == 1 else 'valores'} con objetos "
+            "o listas dentro: han llegado como texto JSON en su celda, "
+            "sin perder nada."
         )
     for aviso in avisos_contador.get("renombres") or []:
         if aviso not in avisos:
             avisos.append(aviso)
     if avisos_contador.get("binario"):
+        cantidad = avisos_contador["binario"]
         avisos.append(
-            f"Hay {avisos_contador['binario']} valores binarios que no son "
+            f"Hay {cantidad} "
+            f"{'valor binario que no es' if cantidad == 1 else 'valores binarios que no son'} "
             "texto: han llegado en hexadecimal (empiezan por «0x») para no "
             "perderlos."
         )
@@ -751,8 +805,9 @@ def _leer_delimitado(
             formado o una fila tiene más campos que la cabecera.
     """
     # Excel guarda «Texto Unicode» en UTF-16 con tabuladores: se acepta
-    # por su marca de orden de bytes, sin tocar los valores.
-    texto = _decodificar_texto(nombre, contenido, que)
+    # por su marca de orden de bytes, sin tocar los valores. Y el CSV
+    # ANSI de Excel en español (cp1252) se lee avisando, no se rechaza.
+    texto, aviso_codificacion = _decodificar_texto_heredado(nombre, contenido, que)
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
     # (,,,,,,) sí se conserva tal cual.
     filas_crudas = [
@@ -762,7 +817,7 @@ def _leer_delimitado(
     ]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
-    avisos: list[str] = []
+    avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
     columnas = _nombres_unicos(list(filas_crudas[0]), avisos)
     filas: list[dict] = []
     for numero, campos in enumerate(filas_crudas[1:], start=2):
@@ -1246,6 +1301,7 @@ def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
     datos: dict[str, Any] = {}
     for clave, valor in elemento.attrib.items():
         datos[_nombre_local(clave)] = valor
+    colas: list[str] = []
     for hijo in hijos:
         clave = _nombre_local(hijo.tag)
         valor = _dict_xml(hijo, contador)
@@ -1254,7 +1310,13 @@ def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
             datos[clave] = anterior + [valor] if isinstance(anterior, list) else [anterior, valor]
         else:
             datos[clave] = valor
+        # Contenido mixto: lo que sigue a un hijo («<a>1</a>cola») es
+        # dato y se perdía en silencio; va con el texto del elemento.
+        if hijo.tail and hijo.tail.strip():
+            colas.append(hijo.tail.strip())
     texto = _texto_xml(elemento)
+    if colas:
+        texto = " ".join([texto.strip(), *colas]).strip()
     if texto.strip():
         datos["texto"] = texto
     return datos
@@ -1298,8 +1360,19 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     avisos: list[str] = []
     hijos_raiz = list(raiz)
     # Formato propio: ida y vuelta exacta de nombres de columna.
-    if _nombre_local(raiz.tag) == "tabla" and all(
-        _nombre_local(hijo.tag) == "fila" for hijo in hijos_raiz
+    # Solo es el formato propio si cada celda es «columna» con nombre;
+    # un XML ajeno <tabla><fila><ciudad>… también se llama así y debe
+    # leerse como XML genérico, no quedarse sin columnas.
+    if (
+        _nombre_local(raiz.tag) == "tabla"
+        and hijos_raiz
+        and all(_nombre_local(hijo.tag) == "fila" for hijo in hijos_raiz)
+        and all(
+            _nombre_local(celda.tag) == "columna" and "nombre" in celda.attrib
+            for fila in hijos_raiz
+            for celda in fila
+        )
+        and any(len(fila) for fila in hijos_raiz)
     ):
         crudas: list[dict] = []
         for fila in hijos_raiz:
@@ -1357,18 +1430,25 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 registro[clave] = (
                     anterior + [valor] if isinstance(anterior, list) else [anterior, valor]
                 )
-                contador["anidado"] = contador.get("anidado", 0) + 1
             else:
                 registro[clave] = valor
-                if isinstance(valor, (dict, list)):
-                    contador["anidado"] = contador.get("anidado", 0) + 1
+            # El aviso de anidados lo cuenta _valor_celda al pasar la
+            # celda a texto JSON; contarlo aquí también lo duplicaba
+            # («Hay 2 valores…» por una sola celda).
         for clave_cruda, valor in elemento.attrib.items():
             clave = _nombre_local(clave_cruda)
             if clave in registro:
                 clave = f"{clave} (atributo)"
             registro[clave] = valor
         texto = _texto_xml(elemento)
+        colas = [hijo.tail.strip() for hijo in elemento if hijo.tail and hijo.tail.strip()]
+        if colas:
+            texto = " ".join([texto.strip(), *colas]).strip()
         if texto.strip() and list(elemento):
+            registro.setdefault("texto", texto)
+        elif texto.strip() and registro:
+            # Fila hoja con atributos («<item id=\"1\">Ana</item>»): el
+            # texto es el dato principal y se perdía, quedaba solo el id.
             registro.setdefault("texto", texto)
         elif not registro:
             registro["valor"] = texto
@@ -1463,11 +1543,12 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
             if isinstance(puntos, float) and puntos.is_integer():
                 puntos = int(puntos)
             return repr(puntos).replace(".", ",") + " %"
-        return (
-            int(numero)
-            if numero.is_integer() and "." not in crudo and "e" not in crudo.lower()
-            else numero
-        )
+        if re.fullmatch(r"[+-]?\d+", crudo.strip()):
+            # Entero tal cual viene en el XML: pasarlo por float
+            # cambiaba la última cifra de los de más de 15 dígitos
+            # (9007199254740993 llegaba …992) sin decir nada.
+            return int(crudo)
+        return numero
     if tipo == "date":
         return celda.get(f"{oficina}date-value", "") or _texto_celda_ods(celda)
     if tipo == "time":
@@ -1669,24 +1750,40 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
 def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
     """Lee la primera hoja de un Excel antiguo (.xls) en bruto con xlrd.
 
-    Fechas como texto ISO y sí/no como booleano, igual que en XLSX; una
-    celda de error llega como su texto («#DIV/0!»). Nunca se escribe
-    .xls: es formato heredado, solo entrada.
+    Fechas como texto ISO, hora del día como hora, duración («[h]:mm»)
+    como «7h 30min», porcentaje como «28,5 %» y sí/no como booleano,
+    igual que en XLSX; una celda de error llega como su texto
+    («#DIV/0!») y las celdas fusionadas repiten su valor en las que
+    cubren, avisado. Sin leer los formatos, la duración llegaba como
+    fecha de 1900, la hora como «1899-12-31T07:30:00», el porcentaje
+    como la fracción 0,285 y la fusionada dejaba huecos en silencio.
+    Nunca se escribe .xls: es formato heredado, solo entrada.
     """
     import xlrd
 
-    try:
-        libro = xlrd.open_workbook(file_contents=contenido)
-    except Exception:
-        raise _error_lectura(
-            nombre,
-            "no parece un Excel antiguo (.xls) válido. Ábrelo en tu hoja de "
-            "cálculo, guárdalo como .xlsx y vuelve a subirlo.",
-        ) from None
     avisos = [
         "Es un Excel antiguo (.xls): se ha leído la primera hoja y las "
         "fórmulas, si las hay, llegan con su último valor calculado."
     ]
+    try:
+        # formatting_info: sin él xlrd no expone ni el formato de cada
+        # celda ni las celdas fusionadas.
+        libro = xlrd.open_workbook(file_contents=contenido, formatting_info=True)
+    except Exception:
+        try:
+            libro = xlrd.open_workbook(file_contents=contenido)
+        except Exception:
+            raise _error_lectura(
+                nombre,
+                "no parece un Excel antiguo (.xls) válido. Ábrelo en tu hoja de "
+                "cálculo, guárdalo como .xlsx y vuelve a subirlo.",
+            ) from None
+        avisos.append(
+            "No se han podido leer los formatos ni las celdas fusionadas de "
+            "este .xls: los valores llegan, pero una duración, un porcentaje "
+            "o una celda que abarca varias puede venir sin su forma. Si algo "
+            "sale raro, guárdalo como .xlsx y vuelve a subirlo."
+        )
     if libro.nsheets > 1:
         otras = ", ".join(f"«{libro.sheet_by_index(i).name}»" for i in range(1, libro.nsheets))
         avisos.append(
@@ -1696,36 +1793,83 @@ def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "las necesitas."
         )
     hoja = libro.sheet_by_index(0)
-    if hoja.nrows > MAX_FILAS + 1 or hoja.ncols > MAX_COLUMNAS:
+    fusionadas = list(getattr(hoja, "merged_cells", []) or [])
+    nfilas = max([hoja.nrows] + [rhi for _rlo, rhi, _clo, _chi in fusionadas])
+    ncolumnas = max([hoja.ncols] + [chi for _rlo, _rhi, _clo, chi in fusionadas])
+    if nfilas > MAX_FILAS + 1 or ncolumnas > MAX_COLUMNAS:
         raise _error_lectura(
             nombre,
             "la primera hoja pasa del máximo (2.000.000 de filas y 1000 "
             "columnas). No se ha cargado nada.",
         )
+
+    def formato_de(fila: int, columna: int) -> str:
+        try:
+            xf = libro.xf_list[hoja.cell_xf_index(fila, columna)]
+            formato = libro.format_map.get(xf.format_key)
+            return formato.format_str if formato is not None else ""
+        except Exception:
+            return ""
+
     filas_crudas: list[list] = []
-    for indice_fila in range(hoja.nrows):
+    for indice_fila in range(nfilas):
         celdas: list[Valor] = []
-        for indice_columna in range(hoja.ncols):
+        for indice_columna in range(ncolumnas):
+            if indice_fila >= hoja.nrows or indice_columna >= hoja.ncols:
+                celdas.append(None)
+                continue
             tipo = hoja.cell_type(indice_fila, indice_columna)
             valor = hoja.cell_value(indice_fila, indice_columna)
+            formato = formato_de(indice_fila, indice_columna)
             if tipo == xlrd.XL_CELL_EMPTY or tipo == xlrd.XL_CELL_BLANK:
                 celdas.append(None)
-            elif tipo == xlrd.XL_CELL_DATE:
-                try:
-                    momento = xlrd.xldate_as_datetime(valor, libro.datemode)
-                except Exception:
-                    celdas.append(str(valor))
+            elif tipo == xlrd.XL_CELL_DATE and isinstance(valor, int | float):
+                if re.search(r"\[[hms]\]", formato.lower()):
+                    # Duración transcurrida: fracción de día, también
+                    # más de 24 h o negativa; no es una fecha de 1900.
+                    celdas.append(_texto_duracion(float(valor) * 1440))
+                elif 0 <= float(valor) < 1:
+                    # Solo hora del día: xldate lo da como 1899-12-31
+                    # con esa hora y se detectaba fecha-hora.
+                    segundos = round(float(valor) * 86400)
+                    horas, resto = divmod(segundos, 3600)
+                    minutos, segundos_resto = divmod(resto, 60)
+                    base = f"{horas}:{minutos:02d}"
+                    celdas.append(base + (f":{segundos_resto:02d}" if segundos_resto else ""))
                 else:
-                    celdas.append(_valor_xlsx(momento))
+                    try:
+                        momento = xlrd.xldate_as_datetime(valor, libro.datemode)
+                    except Exception:
+                        celdas.append(str(valor))
+                    else:
+                        celdas.append(_valor_xlsx(momento, formato))
             elif tipo == xlrd.XL_CELL_BOOLEAN:
                 celdas.append(bool(valor))
             elif tipo == xlrd.XL_CELL_ERROR:
                 celdas.append(xlrd.error_text_from_code.get(valor, "#ERROR"))
+            elif isinstance(valor, float) and "%" in formato:
+                # Porcentaje de Excel: guarda la fracción (0,285).
+                celdas.append(_valor_xlsx(valor, formato))
             elif isinstance(valor, float) and valor.is_integer():
                 celdas.append(int(valor))
             else:
                 celdas.append(valor)
         filas_crudas.append(celdas)
+    abarca_fusion = False
+    for rlo, rhi, clo, chi in fusionadas:
+        if rhi - rlo <= 1 and chi - clo <= 1:
+            continue
+        abarca_fusion = True
+        valor = filas_crudas[rlo][clo]
+        for fila in range(rlo, rhi):
+            for columna in range(clo, chi):
+                if filas_crudas[fila][columna] is None:
+                    filas_crudas[fila][columna] = valor
+    if abarca_fusion:
+        avisos.append(
+            "Hay celdas que abarcan varias columnas o filas: su valor se "
+            "ha repetido en las celdas que cubren."
+        )
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
         nombre, filas_crudas, "la primera hoja"
     )
@@ -1961,7 +2105,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     conservar espacios (``white-space: pre-wrap``, como escribe
     ETLMaster al descargar); el interior llega tal cual.
     """
-    texto = _decodificar_texto(nombre, contenido, "HTML")
+    texto, aviso_codificacion = _decodificar_texto_heredado(nombre, contenido, "HTML")
     analizador = _AnalizadorTablasHtml()
     try:
         analizador.feed(texto)
@@ -1977,7 +2121,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "no lleva ninguna tabla que cargar. Si es una página web, "
             "exporta los datos a CSV o Excel y sube ese archivo.",
         )
-    avisos: list[str] = []
+    avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
     elegida = max(tablas, key=lambda tabla: (len(tabla), sum(len(f) for f in tabla)))
     if len(tablas) > 1:
         avisos.append(
@@ -2068,7 +2212,7 @@ def _leer_ancho_fijo(
     hay cabecera: los nombres los pone quien define las columnas); una
     línea más corta deja el trozo corto o vacío.
     """
-    texto = _decodificar_texto(nombre, contenido, "texto")
+    texto, aviso_codificacion = _decodificar_texto_heredado(nombre, contenido, "texto")
     definicion = (opciones or {}).get("columnas_ancho_fijo")
     if not definicion:
         raise _eleccion_ancho_fijo(nombre, texto)
@@ -2139,7 +2283,7 @@ def _leer_ancho_fijo(
             )
     if not filas:
         raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
-    return [c[0] for c in columnas_def], filas, []
+    return [c[0] for c in columnas_def], filas, [aviso_codificacion] if aviso_codificacion else []
 
 
 def bytes_para_cuota(nombre: str, contenido: bytes) -> int:
@@ -2226,7 +2370,7 @@ def _leer_gz(
             f"«{extension_interior}». Descomprímelo y sube el archivo de "
             "dentro. No se ha cargado nada.",
         )
-    texto = _decodificar_texto(nombre, datos, "texto")
+    texto, _aviso = _decodificar_texto_heredado(nombre, datos, "texto")
     primera = next((linea for linea in texto.splitlines() if linea.strip()), "")
     if primera.lstrip().startswith("{"):
         columnas, filas, avisos = _leer_jsonl(nombre, datos)
@@ -3680,7 +3824,7 @@ def _leer_archivo_con_avisos_sin_red(
         if (opciones or {}).get("columnas_ancho_fijo"):
             columnas, filas, avisos = _leer_ancho_fijo(nombre, contenido, opciones)
         else:
-            texto = _decodificar_texto(nombre, contenido, "texto")
+            texto, _aviso = _decodificar_texto_heredado(nombre, contenido, "texto")
             delimitador = _delimitador_claro(texto)
             if delimitador is None:
                 raise _eleccion_ancho_fijo(nombre, texto)
@@ -3844,6 +3988,10 @@ def _texto_seguro_hoja(texto: str) -> str:
     # neutralizando igual.
     if re.fullmatch(r"-?\d+([.,]\d+)?(\s*%)?", despojado):
         return texto
+    # Una duración negativa («-1h 30min», «-1:30») tampoco es una
+    # fórmula: con apóstrofo dejaba de encajar como duración al releer.
+    if re.fullmatch(r"-\d+h \d+min( \d+s)?|-\d+:\d{2}(:\d{2})?", despojado):
+        return texto
     if despojado[:1] in ("=", "+", "-", "@", "|", "%"):
         return "'" + texto
     return texto
@@ -3863,9 +4011,10 @@ def _valor_visible_tipo(valor: Valor, tipo: str = "") -> str:
     if tipo == "duracion" and isinstance(valor, int | float) and not isinstance(valor, bool):
         if isinstance(valor, float) and not math.isfinite(valor):
             return _valor_texto(valor)
-        from etlmaster.tipos import formatear_duracion
-
-        return formatear_duracion(valor)
+        # «7h 30min», no «7:30»: en CSV/TSV/XML/HTML no hay tipo de
+        # celda y «7:30» se redetectaba como hora del día al volver a
+        # subir el archivo (igual que pasaba en XLSX/ODS en 0.11.18).
+        return _texto_duracion(float(valor))
     return _valor_texto(valor)
 
 
@@ -4055,6 +4204,27 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             "descargarlo en XLSX se recortaría y se perdería el resto. "
             "Descarga la salida en CSV, donde el texto sale entero; no "
             "se ha descargado nada a medias."
+        )
+    grandes = [
+        columna
+        for columna in columnas
+        if any(
+            isinstance(fila.get(columna), int)
+            and not isinstance(fila.get(columna), bool)
+            and abs(fila.get(columna)) > 2**53 - 1  # type: ignore[arg-type]
+            for fila in tabla.filas
+        )
+    ]
+    if grandes:
+        # Excel guarda los números en doble precisión: un entero de
+        # más de 15-16 dígitos (9007199254740993) se abre cambiado
+        # (…992) sin decir nada. Mejor decirlo y ofrecer CSV/ODS,
+        # donde sale entero, que descargar una cifra distinta.
+        raise ValueError(
+            f"La columna «{grandes[0]}» trae un número entero de más de "
+            "15 dígitos y Excel lo guardaría cambiado en la última cifra "
+            "sin avisar. Descarga la salida en CSV u ODS, donde sale "
+            "entero; no se ha descargado nada a medias."
         )
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     if len(tabla.filas) > 5000:
@@ -4548,6 +4718,11 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
                 elif isinstance(valor, int) and not -(2**63) <= valor < 2**63:
                     # Fuera del INTEGER de SQLite: texto fiel en la
                     # misma columna, sin OverflowError ni perderlo.
+                    valores.append(str(valor))
+                elif isinstance(valor, float) and not math.isfinite(valor):
+                    # SQLite guarda NaN como NULL: el valor se fundía
+                    # con el vacío en silencio. Como texto fiel
+                    # («nan»/«inf»), igual que en JSON o XLSX.
                     valores.append(str(valor))
                 else:
                     # Encaje o no: tal cual (float sin ruido binario).

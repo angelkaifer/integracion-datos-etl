@@ -429,7 +429,7 @@ def test_codigo_r_visible_por_pieza(servicio: Servicio) -> None:
     ):
         datos = servicio.codigo_r_banco(proyecto_id, pieza_id)
         assert fragmento in datos["codigo"]
-        assert "código generado v2" in datos["codigo"]
+        assert "código generado v3" in datos["codigo"]
         assert "library(" not in datos["codigo"]  # R base, sin paquetes
     # También directo desde el catálogo, sin servicio.
     assert "wilcox.test" in codigo_r_pieza(

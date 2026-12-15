@@ -484,7 +484,7 @@ def test_sqlite_arrastrado_eleccion_y_blob() -> None:
     conexion.close()
     _c, filas, avisos = leer_archivo_con_avisos("datos.sqlite3", con_blob)
     assert filas == [{"nombre": "Ana", "adjunto": "0x00fffe"}]
-    assert any("binarios" in aviso for aviso in avisos)
+    assert any("binario" in aviso for aviso in avisos)
 
     with pytest.raises(ValueError, match="No se ha podido leer"):
         leer_archivo("roto.sqlite", b"esto no es sqlite")

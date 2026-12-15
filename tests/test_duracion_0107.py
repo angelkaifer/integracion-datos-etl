@@ -93,10 +93,13 @@ def test_suma_agrupar_e_informe_en_duracion():
     assert total == 660
 
 
-def test_csv_presenta_h_mm():
+def test_csv_presenta_duracion_como_duracion():
+    # «7:30» se re-detectaba como hora del día al volver a cargar el
+    # CSV (y «-1:30» salía con apóstrofo anti-fórmula): la duración
+    # viaja escrita como duración, «7h 30min».
     tabla = Tabla([Columna("horas", "duracion")], [{"horas": 450}, {"horas": -90}])
     texto = escribir_csv(tabla).decode("utf-8-sig")
-    assert "7:30" in texto and "-1:30" in texto
+    assert "7h 30min" in texto and "-1h 30min" in texto and "'-" not in texto
 
 
 def test_aviso_separa_calidad_de_tipado_nie():
