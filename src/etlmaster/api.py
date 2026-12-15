@@ -633,20 +633,36 @@ def _proxy_de_confianza(cliente: str) -> bool:
 def _ip_cliente(peticion: Request) -> str:
     """IP real del cliente para los límites de intentos.
 
-    Tras un proxy de confianza manda el primer ``X-Forwarded-For``
-    (el cliente original); sin proxy de confianza, la IP inmediata:
-    creer el encabezado de cualquiera dejaría saltarse el límite
-    cambiando un texto.
+    Tras un proxy de confianza se recorre ``X-Forwarded-For`` desde
+    el último salto hacia atrás saltando los proxies de confianza:
+    manda el primer salto que no es de confianza. El primero de la
+    cadena lo pudo inventar quien hizo la petición (fingir otra IP
+    para saltarse el límite); el último salto real lo escribió el
+    proxy de confianza. Sin proxy de confianza, la IP inmediata.
     """
     cliente = peticion.client.host if peticion.client else ""
     if cliente and _proxy_de_confianza(cliente):
         import ipaddress
 
-        primero = (peticion.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-        try:
-            return str(ipaddress.ip_address(primero))
-        except ValueError:
-            return cliente
+        cadena = [
+            trozo.strip()
+            for trozo in (peticion.headers.get("x-forwarded-for") or "").split(",")
+            if trozo.strip()
+        ]
+        for salto in reversed(cadena):
+            try:
+                direccion = str(ipaddress.ip_address(salto))
+            except ValueError:
+                continue  # salto basura: no tapa al anterior real
+            if not _proxy_de_confianza(direccion):
+                return direccion
+        # Toda la cadena es de confianza: el origen es el primero.
+        for salto in cadena:
+            try:
+                return str(ipaddress.ip_address(salto))
+            except ValueError:
+                continue
+        return cliente
     return cliente
 
 
@@ -975,6 +991,21 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                                     f"La petición trae la clave «{fallo.clave}» "
                                     "repetida y una taparía a la otra. No se ha "
                                     "guardado nada: deja una sola y reinténtalo."
+                                )
+                            },
+                        ),
+                        peticion.url.path,
+                    )
+                except RecursionError:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=422,
+                            content={
+                                "detail": (
+                                    "La petición trae un JSON anidado "
+                                    "demasiado profundo para leerlo. No se "
+                                    "ha guardado nada: simplifícalo y "
+                                    "reinténtalo."
                                 )
                             },
                         ),

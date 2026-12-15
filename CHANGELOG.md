@@ -5,6 +5,44 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.33] - 2026-12-15
+
+### Corregido
+
+- **Formatos**: un importe XLSX con código de moneda sin comillas
+  (USD, CHF, JPY, SEK) ya no llega como fecha de 1903; las filas
+  vacías finales que solo existen en la dimensión o como filas sin
+  celdas avisan con sus cuentas, y una dimensión desbocada se
+  declara sin cargarla ni rechazar la hoja; un entero de más de
+  15 dígitos en columna número, porcentaje o duración se rechaza
+  en llano al descargar en Avro u ODS en vez de guardarse cambiado;
+  en BC3 el importe redondea mitad hacia arriba y las referencias a
+  conceptos no definidos y las mediciones sin fila que las reciba
+  avisan con sus códigos; un infinito SQLite llega como texto
+  avisado; CSV y TSV rechazan al escribir caracteres de control; y
+  lo oculto en HTML por grupo de filas (thead, tbody, tfoot) o por
+  columna (col) avisa con sus cuentas.
+- **Banco**: filtrar fecha y hora compara por instante con su zona;
+  comparar grupos, contingencia y caja agrupan por el valor según
+  su tipo (la misma fecha o el mismo número escrito de otra manera
+  es un grupo, también en el contraste con R y al elegir el grupo);
+  la serie y su previsión conservan el tipo duración o porcentaje
+  y el gráfico de serie con previsión los lee según su tipo; el
+  código R de texto con huecos escapa el «%» literal y pone las
+  cifras en el orden de la plantilla; la tabla de McNemar ya no
+  cruza los que cambian en cada sentido; y los parámetros enteros
+  de la fase 2 rechazan fracciones en vez de truncarlas.
+- **Servidor**: desactivar desde la acción combinada del panel
+  respeta que la cuenta esté en uso o copiándose (409, sin aplicar
+  rol ni cuota a medias); la IP tras proxy de confianza es el
+  último salto no confiable de `X-Forwarded-For`, no el primero
+  falsificable; un JSON anidado demasiado profundo se rechaza con
+  422 en llano; el control de seguridad R cierra dispositivos
+  gráficos y archivos comprimidos (`capture.output`, `bitmap`,
+  `cairo_pdf`, `tar`, `zip`, `savePlot`…); y la zona `TZ` POSIX
+  respeta el salto de primavera (las 02:30 caen a las 03:30) y la
+  hora repetida de otoño.
+
 ## [0.11.32] - 2026-12-15
 
 ### Corregido

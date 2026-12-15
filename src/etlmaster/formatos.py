@@ -37,7 +37,7 @@ import sqlite3
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -1127,6 +1127,23 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
         # detectaba como texto, perdiendo las horas.
         return _texto_duracion(valor.total_seconds() / 60)
     if (
+        isinstance(valor, datetime | time)
+        and (moneda := _moneda_de_formato(formato or "")) is not None
+    ):
+        # Moneda con código sin comillas («#,##0.00 USD»): las letras
+        # del código (d, h, y, s) hacen que openpyxl crea que es una
+        # fecha y entregue un datetime de 1903. El importe es el
+        # número de serie de Excel de ese momento, no una fecha.
+        if isinstance(valor, datetime):
+            from openpyxl.utils.datetime import to_excel
+
+            numero = float(to_excel(valor))
+        else:
+            numero = (
+                valor.hour * 3600 + valor.minute * 60 + valor.second + valor.microsecond / 1e6
+            ) / 86400
+        return _texto_importe_moneda(numero, moneda[0], moneda[1], moneda[2])
+    if (
         isinstance(valor, int | float)
         and not isinstance(valor, bool)
         and re.search(r"\[[hms]\]", re.sub(r'"[^"]*"|\\.[^\\]]', "", formato or "").lower())
@@ -2110,8 +2127,8 @@ def _repetir_fusionadas_xlsx(
     return abarca, rellenos
 
 
-def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] | None:
-    """Filas y columnas reales de la hoja según sus celdas, o None.
+def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int, int] | None:
+    """Filas/columnas reales según celdas y última fila declarada, o None.
 
     La etiqueta ``dimension`` del XML miente a veces (generadores que
     escriben A1:A1 con datos detrás, o el rango entero de Excel con
@@ -2123,6 +2140,7 @@ def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] |
     if xml_hoja is None:
         return None
     max_fila = max_columna = 0
+    fila_declarada = 0
 
     def anotar(letras: bytes, fila: bytes) -> None:
         nonlocal max_fila, max_columna
@@ -2138,9 +2156,20 @@ def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] |
         rb'<(?:[\w.-]+:)?mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
     ):
         anotar(letras, fila)
+    # Filas finales vacías que solo existen como <row> sin celdas o en
+    # la dimensión declarada: desaparecían mudas. Se anota hasta dónde
+    # declara la hoja para avisar de las que no se cargan, sin cargar
+    # una dimensión mentirosa enorme.
+    for fila in re.findall(rb'<(?:[\w.-]+:)?row\s[^>]*\br="(\d+)"', xml_hoja):
+        fila_declarada = max(fila_declarada, int(fila))
+    dimension = re.search(
+        rb'<(?:[\w.-]+:)?dimension[^>]*\bref="(?:[A-Z]+\d+:)?[A-Z]+(\d+)"', xml_hoja
+    )
+    if dimension:
+        fila_declarada = max(fila_declarada, int(dimension.group(1)))
     if not max_fila or not max_columna:
         return None
-    return max_fila, max_columna
+    return max_fila, max_columna, fila_declarada
 
 
 def _ocultas_xlsx(
@@ -2242,8 +2271,11 @@ def _leer_xlsx(
         # rechazaba por llegar a XFD1048576 con tres filas de datos.
         # Una celda de verdad en la esquina sí se rechaza en llano.
         extension = _extension_real_xlsx(contenido, indice_hoja)
+        fila_declarada = 0
+        max_fila_celdas = 0
         if extension is not None:
-            max_fila, max_columna = extension
+            max_fila, max_columna, fila_declarada = extension
+            max_fila_celdas = max_fila
             if max_fila > 2_000_001 or max_columna > 1000:
                 libro.close()
                 raise _error_lectura(
@@ -2272,8 +2304,13 @@ def _leer_xlsx(
         for indice_fila, fila in enumerate(iterador):
             valores = []
             for indice_columna, celda in enumerate(fila):
-                if isinstance(celda.value, int | float) and not isinstance(celda.value, bool):
-                    moneda = _moneda_de_formato(celda.number_format or "", celda.value)
+                if isinstance(celda.value, int | float | datetime | time) and not isinstance(
+                    celda.value, bool
+                ):
+                    moneda = _moneda_de_formato(
+                        celda.number_format or "",
+                        celda.value if isinstance(celda.value, int | float) else None,
+                    )
                     if moneda is not None:
                         clave = _clave_moneda(moneda[0])
                         monedas[clave] = monedas.get(clave, 0) + 1
@@ -2343,6 +2380,22 @@ def _leer_xlsx(
     while filas_crudas and all(valor is None for valor in filas_crudas[-1]):
         filas_crudas.pop()
         vacias_finales += 1
+    # Vacías finales declaradas más allá de la última celda (solo en
+    # <row> sin celdas o en la dimensión): cuentan igual en el aviso.
+    # Una dimensión desbocada (XFD1048576 con dos filas) no se carga
+    # ni se rechaza, pero se declara en el aviso, no se calla.
+    declaradas_extra = max(0, fila_declarada - max_fila_celdas)
+    if declaradas_extra > 10_000:
+        hasta = f"{fila_declarada:,}".replace(",", ".")
+        avisos.append(
+            f"La hoja declara una dimensión hasta la fila {hasta}, muy "
+            "más allá de sus celdas con contenido: se han cargado las "
+            "celdas reales y las filas vacías declaradas no se han "
+            "cargado. Si alguna importaba, ponle un valor en alguna "
+            "columna y vuelve a subirlo."
+        )
+        declaradas_extra = 0
+    vacias_finales += declaradas_extra
     if vacias_finales and filas_crudas:
         # También si solo queda la cabecera: la fila vacía existía.
         avisos.append(_aviso_filas_vacias_finales(vacias_finales))
@@ -3215,7 +3268,13 @@ def _leer_xls(
             if tipo == xlrd.XL_CELL_EMPTY or tipo == xlrd.XL_CELL_BLANK:
                 celdas.append(None)
             elif tipo == xlrd.XL_CELL_DATE and isinstance(valor, int | float):
-                if re.search(r"\[[hms]\]", formato.lower()):
+                if (moneda := _moneda_de_formato(formato, valor)) is not None:
+                    # Código de moneda sin comillas: xlrd también lo
+                    # clasifica fecha por las letras del código.
+                    clave_moneda = _clave_moneda(moneda[0])
+                    monedas_xls[clave_moneda] = monedas_xls.get(clave_moneda, 0) + 1
+                    celdas.append(_valor_xlsx(valor, formato))
+                elif re.search(r"\[[hms]\]", formato.lower()):
                     # Duración transcurrida: fracción de día, también
                     # más de 24 h o negativa; no es una fecha de 1900.
                     celdas.append(_texto_duracion(float(valor) * 1440))
@@ -3695,6 +3754,8 @@ class _AnalizadorTablasHtml(HTMLParser):
                     "comentarios": 0,
                     "filas_ocultas": 0,
                     "celdas_ocultas": 0,
+                    "columnas_ocultas": 0,
+                    "filas_pie_ocultas": 0,
                     "tabla_oculta": 0,
                 }
             )
@@ -3713,6 +3774,8 @@ class _AnalizadorTablasHtml(HTMLParser):
                 "titulo_partes": [],
                 "celda_padre": celda_padre,
                 "contadores": contadores,
+                "grupos_ocultos": [],
+                "colgroup_oculto": 0,
             }
             if celda_padre is not None:
                 if not self._pila[-1].get("en_pie"):
@@ -3727,16 +3790,37 @@ class _AnalizadorTablasHtml(HTMLParser):
         elif tag == "caption":
             contexto["en_titulo"] = True
             contexto["titulo_partes"] = []
+        elif tag == "colgroup":
+            if oculto:
+                contexto["colgroup_oculto"] += 1
+        elif tag == "col":
+            if oculto or contexto.get("colgroup_oculto"):
+                try:
+                    span = max(1, min(1000, int(atributos.get("span") or 1)))
+                except ValueError:
+                    span = 1
+                contexto["contadores"]["columnas_ocultas"] = (
+                    contexto["contadores"].get("columnas_ocultas", 0) + span
+                )
         elif tag == "tfoot":
             contexto["en_pie"] += 1
             contexto["grupo_actual"] += 1
+            contexto["grupos_ocultos"].append(oculto)
         elif tag in ("thead", "tbody"):
             # Cada grupo de filas es suyo: un rowspan="0" abarca
             # hasta el final de SU grupo, no de la tabla entera.
             contexto["grupo_actual"] += 1
+            contexto["grupos_ocultos"].append(oculto)
         elif tag == "tr":
-            if oculto:
-                self._contar(contexto, "filas_ocultas")
+            # Fila oculta ella o por su grupo (thead/tbody/tfoot
+            # hidden): llega igual, pero contada.
+            if oculto or any(contexto.get("grupos_ocultos") or []):
+                if contexto["en_pie"]:
+                    contexto["contadores"]["filas_pie_ocultas"] = (
+                        contexto["contadores"].get("filas_pie_ocultas", 0) + 1
+                    )
+                else:
+                    self._contar(contexto, "filas_ocultas")
             if contexto["en_pie"]:
                 # El pie (tfoot) es total/resumen, no una fila de datos:
                 # cargarlo duplicaba el total al sumar sin señal. Se
@@ -3882,8 +3966,15 @@ class _AnalizadorTablasHtml(HTMLParser):
         if tag == "caption":
             contexto["titulo"] = "".join(contexto["titulo_partes"]).strip()
             contexto["en_titulo"] = False
+        elif tag == "colgroup":
+            contexto["colgroup_oculto"] = max(0, contexto.get("colgroup_oculto", 0) - 1)
         elif tag == "tfoot":
             contexto["en_pie"] = max(0, contexto["en_pie"] - 1)
+            if contexto.get("grupos_ocultos"):
+                contexto["grupos_ocultos"].pop()
+        elif tag in ("thead", "tbody"):
+            if contexto.get("grupos_ocultos"):
+                contexto["grupos_ocultos"].pop()
         elif tag == "tr":
             self._cerrar_celda_titulo(contexto)
             contexto["fila"] = None
@@ -3984,9 +4075,17 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         )
     if elegida["filas_pie"]:
         pie = len(elegida["filas_pie"])
+        pie_ocultas = elegida["contadores"].get("filas_pie_ocultas", 0)
+        detalle_oculta = ""
+        if pie_ocultas:
+            detalle_oculta = (
+                f" ({pie_ocultas} de " + ("ella oculta" if pie == 1 else "ellas ocultas") + ")"
+                if pie_ocultas == pie
+                else f" ({pie_ocultas} oculta{'s' if pie_ocultas != 1 else ''})"
+            )
         avisos.append(
             f"La tabla trae {pie} {'fila' if pie == 1 else 'filas'} de "
-            "pie (tfoot, normalmente el total) que "
+            f"pie (tfoot, normalmente el total){detalle_oculta} que "
             + ("no se ha cargado" if pie == 1 else "no se han cargado")
             + " como datos, para no duplicar el total al sumar."
         )
@@ -3999,6 +4098,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         )
     aviso_ocultas = _aviso_ocultas(
         elegida["contadores"].get("filas_ocultas", 0),
+        columnas=elegida["contadores"].get("columnas_ocultas", 0),
         celdas=elegida["contadores"].get("celdas_ocultas", 0),
         hoja=bool(elegida["contadores"].get("tabla_oculta")),
     )
@@ -4615,6 +4715,12 @@ def _leer_sqlite(
                             registro[clave] = "0x" + valor.hex()
                     elif isinstance(valor, bytes):
                         registro[clave] = _valor_celda(valor, contador)
+                    elif isinstance(valor, float) and not math.isfinite(valor):
+                        # Infinito REAL: como texto «inf» y avisado,
+                        # igual que en el resto de llegadas; como
+                        # float se fundía con un número calculable.
+                        _contar(contador, "no_finito")
+                        registro[clave] = str(valor)
                     else:
                         registro[clave] = valor
                 crudas.append(registro)
@@ -4623,9 +4729,13 @@ def _leer_sqlite(
             for fila in cursor:
                 registro = {}
                 for clave, valor in zip(nombres, fila, strict=True):
-                    registro[clave] = (
-                        _valor_celda(valor, contador) if isinstance(valor, bytes) else valor
-                    )
+                    if isinstance(valor, bytes):
+                        registro[clave] = _valor_celda(valor, contador)
+                    elif isinstance(valor, float) and not math.isfinite(valor):
+                        _contar(contador, "no_finito")
+                        registro[clave] = str(valor)
+                    else:
+                        registro[clave] = valor
                 crudas.append(registro)
     except EleccionNecesariaError:
         raise
@@ -4726,6 +4836,7 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     codigos_repetidos: list[str] = []
     incompletos: list[str] = []
     no_numericos: list[str] = []
+    codigos_con_texto: list[str] = []
 
     def _repetido(que: str, codigo: str) -> None:
         repetidos[que] = repetidos.get(que, 0) + 1
@@ -4787,6 +4898,7 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             if len(campos) <= 1 or not "|".join(campos[1:]).strip():
                 incompletos.append(f"~T {campos[0] if campos else ''}".strip())
                 continue
+            codigos_con_texto.append(campos[0])
             destino = conceptos.setdefault(clave(campos[0]), {"codigo": campos[0]})
             descripcion = "|".join(campos[1:]).strip()
             if destino.get("descripcion") and destino["descripcion"] != descripcion:
@@ -4868,7 +4980,10 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         importe = ""
         if cantidad is not None and precio is not None and "%" not in codigo and "&" not in codigo:
             try:
-                importe = format((cantidad * precio).quantize(Decimal("0.01")), "f")
+                importe = format(
+                    (cantidad * precio).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "f",
+                )
             except Exception:
                 no_numericos.append(f"importe de {codigo} (demasiado grande)")
         return {
@@ -4887,17 +5002,41 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "fecha_precio": concepto.get("fecha_precio", ""),
         }
 
+    # Alias también en padre y medición: referenciar por el sinónimo
+    # dejaba la medición sin casa y el padre como fantasma.
+    mediciones = {
+        (alias.get(padre_m, padre_m), alias.get(hijo_m, hijo_m)): valor_m
+        for (padre_m, hijo_m), valor_m in mediciones.items()
+    }
     filas: list[dict] = []
     factores_invalidos: list[str] = []
     con_padre: set[str] = set()
-    for padre, lineas in hijos.items():
+    casas_medicion: set[tuple[str, str]] = set()
+    fantasmas: list[str] = []
+
+    def _fantasma(codigo: str) -> None:
+        if codigo and codigo not in fantasmas:
+            fantasmas.append(codigo)
+
+    for padre_crudo, lineas in hijos.items():
+        padre = alias.get(padre_crudo, padre_crudo)
+        if padre not in conceptos_vistos:
+            _fantasma(conceptos.get(padre, {}).get("codigo", padre_crudo))
         for codigo_hijo, factor, rendimiento in lineas:
             clave_hijo = alias.get(clave(codigo_hijo), clave(codigo_hijo))
+            if clave_hijo not in conceptos_vistos:
+                _fantasma(codigo_hijo)
             con_padre.add(clave_hijo)
+            casas_medicion.add((padre, clave_hijo))
             filas.append(fila(clave_hijo, padre, factor, rendimiento))
     for clave_concepto in conceptos:
         if clave_concepto not in con_padre:
+            casas_medicion.add(("", clave_concepto))
             filas.append(fila(clave_concepto, "", "", ""))
+    for codigo_texto in codigos_con_texto:
+        if alias.get(clave(codigo_texto), clave(codigo_texto)) not in conceptos_vistos:
+            _fantasma(codigo_texto)
+    mediciones_sin_casa = [clave_m for clave_m in mediciones if clave_m not in casas_medicion]
     if len(filas) > MAX_FILAS:
         raise _error_lectura(
             nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
@@ -4952,6 +5091,27 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "mediciones repetidos se ha cargado el último valor de cada "
             f"campo.{codigos_texto} Revisa el archivo si no esperabas "
             "repetidos."
+        )
+    if fantasmas:
+        avisos.append(
+            f"Hay {len(fantasmas)} referencias BC3 a conceptos que el "
+            f"archivo no define con ~C ({', '.join(fantasmas[:10])}): "
+            "llegan como filas con lo que se sabe de ellas (código y "
+            "cantidad o descripción) y el resto en blanco, sin "
+            "inventar precio ni resumen. Revisa el archivo en tu "
+            "programa de presupuestos."
+        )
+    if mediciones_sin_casa:
+        detalle_mediciones = ", ".join(
+            "\\".join(parte for parte in clave_m if parte) or "sin código"
+            for clave_m in mediciones_sin_casa[:10]
+        )
+        avisos.append(
+            f"Hay {len(mediciones_sin_casa)} mediciones BC3 que no "
+            f"encajan en ninguna fila cargada ({detalle_mediciones}): "
+            "no se han cargado, porque su concepto no cuelga de ese "
+            "padre en la descomposición. Revisa el archivo en tu "
+            "programa de presupuestos."
         )
     if ignorados:
         detalle = ", ".join(f"~{letra} ({cuenta})" for letra, cuenta in sorted(ignorados.items()))
@@ -6468,10 +6628,16 @@ def _es_control_no_guardable(caracter: str, modo: str) -> bool:
     DEL y los controles C1, que el navegador descarta o cambia.
     ``surrogado``: solo surrogados sueltos, que ningún archivo de
     texto UTF-8 puede guardar. ``pdf``: controles salvo saltos.
+    ``delimitado`` (CSV/TSV): controles salvo tabulador y saltos,
+    que al releer se rechazan o rompen el campo.
     """
     codigo = ord(caracter)
     if modo == "surrogado":
         return 0xD800 <= codigo <= 0xDFFF
+    if modo == "delimitado":
+        return caracter not in "\t\n\r" and (
+            codigo < 0x20 or codigo == 0x7F or 0xD800 <= codigo <= 0xDFFF
+        )
     if caracter in "\t\n\r":
         return False
     if modo == "pdf":
@@ -6667,7 +6833,7 @@ def escribir_csv(tabla: "Tabla") -> bytes:
     Returns:
         Bytes del CSV con cabecera y una fila por registro.
     """
-    _exigir_sin_controles(tabla, "CSV", "surrogado")
+    _exigir_sin_controles(tabla, "CSV", "delimitado")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
@@ -6769,6 +6935,32 @@ def _numero_tipado(valor: Valor, tipo: str) -> int | float | None:
     except ValueError:
         return None
     return convertido if isinstance(convertido, int | float) else None
+
+
+def _exigir_entero_cabe_en_doble(tabla: "Tabla", formato: str) -> None:
+    """Rechaza un entero >2^53 en numero/porcentaje/duracion.
+
+    Esas columnas salen como número de doble precisión (double en
+    Avro, celda numérica en ODS): 9007199254740993 se guardaría
+    cambiado en la última cifra (…992) sin decir nada. En columna
+    entero sí cabe exacto (long en Avro, entero escrito en ODS).
+    """
+    for columna in tabla.columnas:
+        if columna.tipo not in ("numero", "porcentaje", "duracion"):
+            continue
+        for fila in tabla.filas:
+            valor = fila.get(columna.nombre)
+            numero = _numero_tipado(valor, columna.tipo)
+            if isinstance(numero, int) and abs(numero) > 2**53:
+                raise ValueError(
+                    f"La columna «{columna.nombre}» trae un número entero "
+                    f"demasiado grande para {formato} (más de 15 dígitos): "
+                    "en una columna de número, porcentaje o duración se "
+                    "guardaría cambiado en la última cifra sin avisar. "
+                    "Descarga la salida en CSV o JSON, donde sale entero, "
+                    "o pasa la columna a entero si es un conteo o un "
+                    "código; no se ha descargado nada a medias."
+                )
 
 
 def _fecha_excel(valor: Valor, tipo: str) -> tuple[Any, str] | None:
@@ -7074,6 +7266,7 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     from xml.sax.saxutils import escape
 
     _exigir_sin_controles(tabla, "ODS", "xml")
+    _exigir_entero_cabe_en_doble(tabla, "ODS")
 
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
@@ -7283,7 +7476,7 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
     """
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
-    _exigir_sin_controles(tabla, "TSV", "surrogado")
+    _exigir_sin_controles(tabla, "TSV", "delimitado")
     salida = io.StringIO(newline="")
     escribir_fila = _escritor_delimitado(salida, "\t")
     escribir_fila([_texto_seguro_hoja(columna) for columna in columnas])
@@ -7575,6 +7768,7 @@ def escribir_avro(tabla: "Tabla") -> bytes:
     import fastavro
 
     _exigir_sin_controles(tabla, "Avro", "surrogado")
+    _exigir_entero_cabe_en_doble(tabla, "Avro")
     usados: set[str] = set()
     campos = []
     plan: list[tuple[str, str, str, bool]] = []

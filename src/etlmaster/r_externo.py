@@ -49,9 +49,11 @@ from .tipos import (
     Columna,
     Tabla,
     Valor,
+    clave_canonica,
     convertir,
     error_valores_que_no_encajan,
     es_vacio,
+    etiqueta_canonica,
     etiqueta_grupo,
 )
 
@@ -512,6 +514,25 @@ _FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS | frozenset(
         "help.search",
         "RShowDoc",
         "news",
+        # Dispositivos gráficos y archivos comprimidos: escriben en
+        # disco igual que pdf/png (ya prohibidos) y tar/zip empaquetan.
+        "capture.output",
+        "bitmap",
+        "dev2bitmap",
+        "cairo_pdf",
+        "cairo_ps",
+        "savePlot",
+        "recordPlot",
+        "replayPlot",
+        "X11",
+        "win.metafile",
+        "pictex",
+        "setEPS",
+        "tar",
+        "untar",
+        "zip",
+        "unzip",
+        "zstdfile",
     }
 )
 # stop/message/cat/print no se prohíben al escribir: son inofensivos
@@ -1945,6 +1966,13 @@ class MotorRscript:
                 raise ValueError(f"El campo «{campo}» no está en la tabla que llega.")
         filas_csv: list[dict[str, str]] = []
         malos: list[Valor] = []
+        tipo_grupo = tabla.columna(columna_grupo).tipo  # type: ignore[union-attr]
+        registro_grupos: dict = {}
+        # Grupo elegido con otra escritura = mismo grupo según tipo.
+        claves_elegidas = {
+            clave_canonica(grupo_a, tipo_grupo),
+            clave_canonica(grupo_b, tipo_grupo),
+        }
         for fila in tabla.filas:
             grupo = fila.get(columna_grupo)
             valor = fila.get(columna_valor)
@@ -1955,12 +1983,21 @@ class MotorRscript:
             except ValueError:
                 malos.append(valor)
                 continue
-            # La misma etiqueta que enseña la pieza: un grupo que en
-            # los datos dice «sin valor» llega como «sin valor
-            # (escrito así en los datos)» y así se busca aquí.
-            etiqueta = etiqueta_grupo(grupo)
-            if etiqueta not in (grupo_a, grupo_b):
+            # La misma etiqueta canónica que enseña la pieza: la
+            # misma fecha/número escrito de otra manera es un grupo,
+            # y «sin valor» escrito se distingue del hueco vacío.
+            etiqueta = etiqueta_canonica(grupo, tipo_grupo, registro_grupos)
+            if (
+                etiqueta not in (grupo_a, grupo_b)
+                and clave_canonica(grupo, tipo_grupo) not in claves_elegidas
+            ):
                 continue
+            # A R viaja la etiqueta elegida, para que su a/b sean los
+            # de la pieza aunque la primera escritura fuera otra.
+            if clave_canonica(grupo, tipo_grupo) == clave_canonica(grupo_a, tipo_grupo):
+                etiqueta = grupo_a
+            elif clave_canonica(grupo, tipo_grupo) == clave_canonica(grupo_b, tipo_grupo):
+                etiqueta = grupo_b
             filas_csv.append(
                 {"grupo": etiqueta, "valor": repr(float(convertido))}  # type: ignore[arg-type]
             )
@@ -2064,23 +2101,24 @@ class MotorRscript:
             if tabla.columna(campo) is None:
                 raise ValueError(f"El campo «{campo}» no está en la tabla que llega.")
         filas_csv: list[dict[str, str]] = []
+        registro_filas: dict = {}
+        registro_columnas: dict = {}
+        tipo_filas = tabla.columna(columna_filas).tipo  # type: ignore[union-attr]
+        tipo_columnas = tabla.columna(columna_columnas).tipo  # type: ignore[union-attr]
         for fila in tabla.filas:
             valor_fila = fila.get(columna_filas)
             valor_columna = fila.get(columna_columnas)
             if es_vacio(valor_fila) or es_vacio(valor_columna):
                 continue
+            # Misma categoría escrita de otra manera según su tipo
+            # (fecha, número): un solo nivel en el cruce de R, como
+            # en los conteos de la pieza.
             filas_csv.append(
                 {
-                    "en_filas": "sí"
-                    if valor_fila is True
-                    else "no"
-                    if valor_fila is False
-                    else str(valor_fila),
-                    "en_columnas": "sí"
-                    if valor_columna is True
-                    else "no"
-                    if valor_columna is False
-                    else str(valor_columna),
+                    "en_filas": etiqueta_canonica(valor_fila, tipo_filas, registro_filas),
+                    "en_columnas": etiqueta_canonica(
+                        valor_columna, tipo_columnas, registro_columnas
+                    ),
                 }
             )
         candidatos = self.candidatos_rscript()

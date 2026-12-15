@@ -151,31 +151,68 @@ class _ZonaPosix(tzinfo):
             fecha = date(anio, 1, 1) + timedelta(days=datos)
         return datetime(fecha.year, fecha.month, fecha.day) + hora
 
-    def _es_verano(self, momento: datetime) -> bool:
+    def _es_verano_utc(self, instante_utc: datetime) -> bool:
+        """True si en ese instante UTC rige el horario de verano.
+
+        Las transiciones POSIX se declaran en hora de pared anterior
+        al cambio: la de primavera en hora estándar y la de otoño en
+        hora de verano. Pasadas a UTC, el estado es el del último
+        cambio, en cualquier hemisferio.
+        """
         if self._dst is None or self._inicio is None or self._fin is None:
             return False
-        pared = momento.replace(tzinfo=None)
-        inicio = self._transicion(pared.year, self._inicio)
-        fin = self._transicion(pared.year, self._fin)
-        if inicio < fin:  # hemisferio norte
-            return inicio <= pared < fin
-        return pared >= inicio or pared < fin  # hemisferio sur
+        cambios: list[tuple[datetime, bool]] = []
+        for anio in (instante_utc.year - 1, instante_utc.year, instante_utc.year + 1):
+            cambios.append((self._transicion(anio, self._inicio) - self._std, True))
+            cambios.append((self._transicion(anio, self._fin) - self._dst, False))
+        verano = False
+        for cuando, es_inicio in sorted(cambios):
+            if cuando <= instante_utc:
+                verano = es_inicio
+        return verano
+
+    def _es_verano(self, momento: datetime) -> bool:
+        return self.utcoffset(momento) == self._dst and self._dst is not None
 
     def utcoffset(self, momento: datetime | None) -> timedelta:
-        if momento is None or not self._es_verano(momento):
+        if momento is None or self._dst is None:
             return self._std
-        assert self._dst is not None
-        return self._dst
+        pared = momento.replace(tzinfo=None)
+        # Candidatos: la pared leída en estándar y en verano. En el
+        # hueco de primavera (02:30 no existe) ninguno vale y manda
+        # fold como zoneinfo: fold=0 estándar, con lo que al pasar a
+        # UTC y volver cae 03:30; en la repetida de otoño valen los
+        # dos y fold=0 es la primera (verano).
+        vale_std = not self._es_verano_utc(pared - self._std)
+        vale_dst = self._es_verano_utc(pared - self._dst)
+        if vale_std and vale_dst:
+            return self._std if momento.fold else self._dst
+        if not vale_std and not vale_dst:
+            return self._dst if momento.fold else self._std
+        return self._dst if vale_dst else self._std
 
     def dst(self, momento: datetime | None) -> timedelta:
-        if momento is None or not self._es_verano(momento) or self._dst is None:
+        if momento is None or self._dst is None:
             return timedelta(0)
-        return self._dst - self._std
+        return self.utcoffset(momento) - self._std
 
     def tzname(self, momento: datetime | None) -> str:
         if momento is not None and self._es_verano(momento) and self._nombre_dst:
             return self._nombre_dst
         return self._nombre_std
+
+    def fromutc(self, momento: datetime) -> datetime:
+        if momento.tzinfo is not self:
+            raise ValueError("fromutc() necesita un datetime en esta zona")
+        instante_utc = momento.replace(tzinfo=None)
+        desplazamiento = self._dst if self._es_verano_utc(instante_utc) else self._std
+        assert desplazamiento is not None
+        pared = instante_utc + desplazamiento
+        resultado = pared.replace(tzinfo=self)
+        # Segunda vuelta de la hora repetida de otoño: fold=1.
+        if desplazamiento == self._std and self.utcoffset(resultado) != desplazamiento:
+            resultado = resultado.replace(fold=1)
+        return resultado
 
 
 def _desplazamiento_posix(texto: str) -> timedelta | None:

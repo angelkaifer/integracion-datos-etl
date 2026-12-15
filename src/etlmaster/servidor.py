@@ -664,6 +664,33 @@ class GestorServidor:
                 with cerrojo:
                     servicio.suspendido = False
 
+    def _reservar_desactivacion(self, cuenta_id: str) -> None:
+        """Reserva desactivar o 409 si la cuenta está en uso/copia.
+
+        La misma reserva para la CLI y para la acción combinada del
+        panel: desactivar a mitad dejaba la operación trabajando
+        sobre una cuenta ya desactivada (y la copia resucitaba su
+        programador).
+        """
+        with self._cerrojo_cuentas:
+            if (
+                self._cuentas_en_uso.get(cuenta_id)
+                or self._copias_activas.get(cuenta_id)
+                or cuenta_id in self._cuentas_en_exclusiva
+                or cuenta_id in self._cuentas_desactivando
+            ):
+                raise ErrorServidor(
+                    "Esa cuenta está en uso o se está haciendo una copia "
+                    "de ella: espera a que termine para desactivarla. "
+                    "No se ha tocado nada.",
+                    409,
+                )
+            self._cuentas_desactivando.add(cuenta_id)
+
+    def _liberar_desactivacion(self, cuenta_id: str) -> None:
+        with self._cerrojo_cuentas:
+            self._cuentas_desactivando.discard(cuenta_id)
+
     def fijar_cuenta_activa(self, cuenta: Cuenta, activa: bool) -> None:
         """Desactiva o reactiva una cuenta (administración por CLI).
 
@@ -672,22 +699,7 @@ class GestorServidor:
         la CLI local y el panel de administración (rol admin).
         """
         if not activa:
-            # En uso, copiándose o en exclusiva: desactivar a mitad
-            # dejaba la operación trabajando sobre una cuenta ya
-            # desactivada (y la copia resucitaba su programador).
-            with self._cerrojo_cuentas:
-                if (
-                    self._cuentas_en_uso.get(cuenta.id)
-                    or self._copias_activas.get(cuenta.id)
-                    or cuenta.id in self._cuentas_en_exclusiva
-                ):
-                    raise ErrorServidor(
-                        "Esa cuenta está en uso o se está haciendo una copia "
-                        "de ella: espera a que termine para desactivarla. "
-                        "No se ha tocado nada.",
-                        409,
-                    )
-                self._cuentas_desactivando.add(cuenta.id)
+            self._reservar_desactivacion(cuenta.id)
         servicio_suspendido = None
         try:
             servicio_suspendido = self._suspender_para_desactivar(cuenta.id) if not activa else None
@@ -697,8 +709,7 @@ class GestorServidor:
             raise
         finally:
             if not activa:
-                with self._cerrojo_cuentas:
-                    self._cuentas_desactivando.discard(cuenta.id)
+                self._liberar_desactivacion(cuenta.id)
 
     def _fijar_cuenta_activa_reservada(self, cuenta: Cuenta, activa: bool) -> None:
         with self._cerrojo, self._conectar() as conexion:
@@ -971,9 +982,18 @@ class GestorServidor:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         if activa is False and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
-        servicio_suspendido = None
+        # Desactivar respeta en uso/copia igual que la CLI, y antes
+        # de tocar rol/cuota: si es 409, nada se aplica a medias.
         if activa is False:
-            servicio_suspendido = self._suspender_para_desactivar(objetivo.id)
+            self._reservar_desactivacion(objetivo.id)
+        servicio_suspendido = None
+        try:
+            if activa is False:
+                servicio_suspendido = self._suspender_para_desactivar(objetivo.id)
+        except Exception:
+            if activa is False:
+                self._liberar_desactivacion(objetivo.id)
+            raise
         # Estado resultante: el servidor nunca queda sin admin activo,
         # mirando rol y activa ya combinados (demotarse y desactivarse
         # a la vez cuenta como las dos cosas).
@@ -1013,6 +1033,9 @@ class GestorServidor:
         except Exception:
             self._desuspender(servicio_suspendido)
             raise
+        finally:
+            if activa is False:
+                self._liberar_desactivacion(objetivo.id)
         if activa is False:
             self._descartar_servicio(objetivo.id)
         return {"hecho": True, "correo": correo}

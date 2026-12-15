@@ -1287,3 +1287,15 @@ def clave_canonica(valor: Valor, tipo: str) -> tuple[str, object] | None:
         return ("momento_sin_zona", momento.isoformat())
     # fecha y hora ya salen en ISO canónico de convertir().
     return (tipo, str(convertido))
+
+
+def etiqueta_canonica(valor: Valor, tipo: str, registro: dict) -> str:
+    """Etiqueta de grupo según el tipo: misma clave, mismo grupo.
+
+    «05/02/2026» y «2026-02-05» en fecha, o «1» y «1.0» en número,
+    son un solo grupo con la etiqueta de la primera escritura que
+    llegó (``registro`` la recuerda entre filas). El vacío forma su
+    grupo «sin valor».
+    """
+    clave = clave_canonica(valor, tipo) or ("vacio", None)
+    return registro.setdefault(clave, etiqueta_grupo(valor))

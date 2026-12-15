@@ -219,6 +219,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 "Más repeticiones, intervalo más estable; la semilla lo repite igual.",
                 minimo=200,
                 maximo=20000,
+                entero=True,
             ),
         ],
         [
@@ -251,6 +252,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 "Pruébalo con la silueta: cerca de 1 separa bien, cerca de 0 mezcla.",
                 minimo=2,
                 maximo=50,
+                entero=True,
             ),
             _sel(
                 "metodo",
@@ -426,6 +428,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 "1 = medidas sueltas; más = subgrupos seguidos de ese tamaño.",
                 minimo=1,
                 maximo=10,
+                entero=True,
             ),
             _num(
                 "limite_inferior",
@@ -488,6 +491,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 "Vacío = las filas de la tabla que llega.",
                 minimo=1,
                 requerido=False,
+                entero=True,
             ),
             _num(
                 "error_tolerable",
@@ -511,6 +515,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 0,
                 "0 para planificar; después, los que salgan en la muestra.",
                 minimo=0,
+                entero=True,
             ),
             _num(
                 "tamano_muestra",
@@ -519,6 +524,7 @@ CATALOGO_PIEZAS_FASE2: tuple[dict[str, Any], ...] = (
                 "Si ya revisaste, cuántos fueron; vacío = la calculada.",
                 minimo=1,
                 requerido=False,
+                entero=True,
             ),
         ],
         [
@@ -910,6 +916,7 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
                 "Más árboles, voto más estable.",
                 minimo=50,
                 maximo=5000,
+                entero=True,
             ),
             _num(
                 "proporcion_prueba",
@@ -1107,6 +1114,7 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
                 "12 mensual, 7 semanal, 0 sin estacionalidad.",
                 minimo=0,
                 maximo=366,
+                entero=True,
             ),
             _num(
                 "pasos_prevision",
@@ -1115,6 +1123,7 @@ VARIANTES_FASE2: tuple[dict[str, Any], ...] = (
                 "Cuántos pasos hacia adelante.",
                 minimo=1,
                 maximo=120,
+                entero=True,
             ),
         ],
         [
@@ -1308,6 +1317,10 @@ def _numero_de(valor: Any, campo: dict) -> float:
     numero = float(valor)
     if not math.isfinite(numero):
         raise ValueError(f"«{campo['etiqueta']}» debe ser un número finito.")
+    if campo.get("entero") and numero != int(numero):
+        raise ValueError(
+            f"«{campo['etiqueta']}» debe ser un número entero; se ha recibido {numero:g}."
+        )
     minimo, maximo = campo.get("minimo"), campo.get("maximo")
     if minimo is not None and (
         numero < minimo or (campo.get("minimo_exclusivo") and numero == minimo)
@@ -1979,11 +1992,14 @@ antes_si <- antes == $EXITO; despues_si <- despues == $EXITO
 cruce <- table(factor(antes_si, levels = c(FALSE, TRUE)),
                factor(despues_si, levels = c(FALSE, TRUE)))
 discordantes <- cruce[1, 2] + cruce[2, 1]
+# t(cruce): as.integer lee por columnas y la tabla se etiqueta por
+# filas (antes, despues); sin transponer, los discordantes salían
+# cruzados (no->sí contado como sí->no).
 p_valor <- if (discordantes > 0) mcnemar.test(cruce, correct = FALSE)$p.value else 1
 resultado <- list(
   tabla = data.frame(antes = c("no", "no", "sí", "sí"),
                      despues = c("no", "sí", "no", "sí"),
-                     filas = as.integer(cruce), stringsAsFactors = FALSE),
+                     filas = as.integer(t(cruce)), stringsAsFactors = FALSE),
   cifra = c(filas_usadas = length(antes), proporcion_antes = mean(antes_si),
             proporcion_despues = mean(despues_si),
             cambio = mean(despues_si) - mean(antes_si),

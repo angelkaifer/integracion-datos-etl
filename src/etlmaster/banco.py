@@ -90,6 +90,7 @@ from .tipos import (
     convertir,
     error_valores_que_no_encajan,
     es_vacio,
+    etiqueta_canonica,
     etiqueta_grupo,
     interpretar_fecha,
     interpretar_numero,
@@ -1210,6 +1211,18 @@ def _ejecutar_elegir(pieza: PiezaBanco, contexto: dict) -> dict:
     return resultado
 
 
+def _instante_comparable(convertido: Any, tipo: str) -> Any:
+    """Valor comparable: fecha_hora con zona, como instante UTC."""
+    if tipo != "fecha_hora" or not isinstance(convertido, str):
+        return convertido
+    from datetime import UTC, datetime
+
+    momento = datetime.fromisoformat(convertido)
+    if momento.tzinfo is not None:
+        return momento.astimezone(UTC).replace(tzinfo=None)
+    return momento
+
+
 def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
     tabla = _entrada_tabla(entradas, pieza)
     parametros = pieza.parametros
@@ -1259,14 +1272,20 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
                         valor_texto, columna.tipo
                     )
                 cumple = iguales if operador == "igual" else not iguales
-            elif operador == "mayor":
-                cumple = actual > esperado
-            elif operador == "mayor_igual":
-                cumple = actual >= esperado
-            elif operador == "menor":
-                cumple = actual < esperado
-            else:  # menor_igual
-                cumple = actual <= esperado
+            else:
+                # Fecha y hora se compara por instante, no como texto
+                # ISO: «10:00+01:00» es antes que «09:30Z» aunque el
+                # texto diga lo contrario.
+                actual_cmp = _instante_comparable(actual, columna.tipo)
+                esperado_cmp = _instante_comparable(esperado, columna.tipo)
+                if operador == "mayor":
+                    cumple = actual_cmp > esperado_cmp
+                elif operador == "mayor_igual":
+                    cumple = actual_cmp >= esperado_cmp
+                elif operador == "menor":
+                    cumple = actual_cmp < esperado_cmp
+                else:  # menor_igual
+                    cumple = actual_cmp <= esperado_cmp
         if cumple:
             quedan.append(fila)
         else:
@@ -1445,15 +1464,32 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
     columna_valor = _columna_o_error(tabla, str(parametros.get("columna_valor") or ""), pieza)
     pares, ausentes_valor = _numeros_de(tabla, columna_valor)
     por_grupo: dict[str, list[float]] = {}
+    registro_grupos: dict = {}
     ausentes_grupo = 0
     for fila, numero in pares:
         if es_vacio(fila.get(columna_grupo.nombre)):
             ausentes_grupo += 1
             continue
-        por_grupo.setdefault(etiqueta_grupo(fila.get(columna_grupo.nombre)), []).append(numero)
+        etiqueta = etiqueta_canonica(
+            fila.get(columna_grupo.nombre), columna_grupo.tipo, registro_grupos
+        )
+        por_grupo.setdefault(etiqueta, []).append(numero)
     ausentes = ausentes_valor + ausentes_grupo
     grupo_a = str(parametros.get("grupo_a") or "").strip()
     grupo_b = str(parametros.get("grupo_b") or "").strip()
+
+    def _resolver_grupo(nombre: str) -> str:
+        # El grupo elegido con otra escritura («2026-02-05» frente a
+        # la etiqueta «05/02/2026») es el mismo grupo según su tipo.
+        if not nombre or nombre in por_grupo:
+            return nombre
+        clave = clave_canonica(nombre, columna_grupo.tipo)
+        for etiqueta in por_grupo:
+            if clave_canonica(etiqueta, columna_grupo.tipo) == clave:
+                return etiqueta
+        return nombre
+
+    grupo_a, grupo_b = _resolver_grupo(grupo_a), _resolver_grupo(grupo_b)
     disponibles = sorted(por_grupo, key=lambda e: _clave_orden_grupo(e, columna_grupo.tipo))
     if not grupo_a and not grupo_b and len(disponibles) == 2:
         grupo_a, grupo_b = disponibles
@@ -2006,6 +2042,8 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
     metodo = str(parametros.get("metodo") or "auto")
     semilla = semilla_de(pieza)
     conteos: dict[tuple[str, str], int] = {}
+    registro_filas: dict = {}
+    registro_columnas: dict = {}
     ausentes_filas = 0
     ausentes_columnas = 0
     ausentes_ambas = 0
@@ -2021,7 +2059,10 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
         if es_vacio(valor_columna):
             ausentes_columnas += 1
             continue
-        clave = (etiqueta_grupo(valor_fila), etiqueta_grupo(valor_columna))
+        clave = (
+            etiqueta_canonica(valor_fila, columna_filas.tipo, registro_filas),
+            etiqueta_canonica(valor_columna, columna_columnas.tipo, registro_columnas),
+        )
         conteos[clave] = conteos.get(clave, 0) + 1
     ausentes = ausentes_filas + ausentes_columnas + ausentes_ambas
     usadas = sum(conteos.values())
@@ -3142,17 +3183,23 @@ def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: 
                         "max": _normalizar(intervalo_max),
                     }
                 )
+        # Duración (minutos) y porcentaje (puntos) conservan su tipo:
+        # como «numero» a secas, la previsión de 570 dejaba de leerse
+        # 9h 30min y el gráfico siguiente la trataba como cantidad.
+        tipo_valor = (
+            columna_valor.tipo if columna_valor.tipo in ("duracion", "porcentaje") else "numero"
+        )
         columnas = (
             Columna(columna_tiempo.nombre, "texto"),
-            Columna(columna_valor.nombre, "numero"),
-            Columna("tendencia", "numero"),
-            Columna("media móvil", "numero"),
-            Columna("estacional", "numero"),
-            Columna("ajustado", "numero"),
-            Columna("resto", "numero"),
-            Columna("previsión", "numero"),
-            Columna("intervalo mínimo", "numero"),
-            Columna("intervalo máximo", "numero"),
+            Columna(columna_valor.nombre, tipo_valor),
+            Columna("tendencia", tipo_valor),
+            Columna("media móvil", tipo_valor),
+            Columna("estacional", tipo_valor),
+            Columna("ajustado", tipo_valor),
+            Columna("resto", tipo_valor),
+            Columna("previsión", tipo_valor),
+            Columna("intervalo mínimo", tipo_valor),
+            Columna("intervalo máximo", tipo_valor),
         )
         estado_modelo["tabla"] = _tabla_a_dict(Tabla(columnas, filas))
         estado_modelo["grafico"] = {
@@ -3506,9 +3553,12 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
         _numeros_de(tabla, columna_y)
         por_grupo: dict[str, list[float]] = {}
         ausentes_por_grupo: dict[str, int] = {}
+        registro_cajas: dict = {}
         ausentes = 0
         for fila in tabla.filas:
-            etiqueta = etiqueta_grupo(fila.get(columna_grupo.nombre))
+            etiqueta = etiqueta_canonica(
+                fila.get(columna_grupo.nombre), columna_grupo.tipo, registro_cajas
+            )
             valor = fila.get(columna_y.nombre)
             if es_vacio(valor):
                 ausentes += 1
@@ -3654,13 +3704,13 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
         prevision = fila.get(columna_prevision.nombre) if columna_prevision else None
         fila_exacta: dict[str, Any] = {columna_x.nombre: etiqueta}
         fila_exacta[columna_y.nombre] = (
-            _normalizar(float(convertir(valor, "numero")))  # type: ignore[arg-type]
+            _normalizar(_numero_de(valor, columna_y))  # type: ignore[arg-type]
             if not es_vacio(valor)
             else None
         )
         if columna_prevision:
             fila_exacta[columna_prevision.nombre] = (
-                _normalizar(float(convertir(prevision, "numero")))  # type: ignore[arg-type]
+                _normalizar(_numero_de(prevision, columna_prevision))  # type: ignore[arg-type]
                 if not es_vacio(prevision)
                 else None
             )
@@ -3668,13 +3718,13 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
         intervalo_max = fila.get(columna_max.nombre) if columna_max else None
         if columna_min:
             fila_exacta[columna_min.nombre] = (
-                _normalizar(float(convertir(intervalo_min, "numero")))  # type: ignore[arg-type]
+                _normalizar(_numero_de(intervalo_min, columna_min))  # type: ignore[arg-type]
                 if not es_vacio(intervalo_min)
                 else None
             )
         if columna_max:
             fila_exacta[columna_max.nombre] = (
-                _normalizar(float(convertir(intervalo_max, "numero")))  # type: ignore[arg-type]
+                _normalizar(_numero_de(intervalo_max, columna_max))  # type: ignore[arg-type]
                 if not es_vacio(intervalo_max)
                 else None
             )
@@ -3686,7 +3736,7 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
             puntos.append(
                 {
                     "x": etiqueta,
-                    "y": _normalizar(float(convertir(valor, "numero"))),  # type: ignore[arg-type]
+                    "y": _normalizar(_numero_de(valor, columna_y)),  # type: ignore[arg-type]
                     "serie": "valor",
                 }
             )
@@ -3694,7 +3744,7 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
             puntos.append(
                 {
                     "x": etiqueta,
-                    "y": _normalizar(float(convertir(prevision, "numero"))),  # type: ignore[arg-type]
+                    "y": _normalizar(_numero_de(prevision, columna_prevision)),  # type: ignore[arg-type]
                     "serie": "previsión",
                 }
             )
@@ -3702,8 +3752,8 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
                 banda.append(
                     {
                         "x": etiqueta,
-                        "min": _normalizar(float(convertir(intervalo_min, "numero"))),  # type: ignore[arg-type]
-                        "max": _normalizar(float(convertir(intervalo_max, "numero"))),  # type: ignore[arg-type]
+                        "min": _normalizar(_numero_de(intervalo_min, columna_min)),  # type: ignore[arg-type]
+                        "max": _normalizar(_numero_de(intervalo_max, columna_max)),  # type: ignore[arg-type]
                     }
                 )
     ausentes = len(tabla.filas) - usadas
@@ -3712,13 +3762,20 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
             "No hay serie que dibujar: ninguna fila trae valor ni "
             "previsión. Conecta la pieza «Serie temporal» o elige otras columnas."
         )
-    columnas_exactas = [Columna(columna_x.nombre, "texto"), Columna(columna_y.nombre, "numero")]
+
+    def _tipo_exacta(columna: Columna) -> str:
+        return columna.tipo if columna.tipo in ("duracion", "porcentaje") else "numero"
+
+    columnas_exactas = [
+        Columna(columna_x.nombre, "texto"),
+        Columna(columna_y.nombre, _tipo_exacta(columna_y)),
+    ]
     if columna_prevision:
-        columnas_exactas.append(Columna(columna_prevision.nombre, "numero"))
+        columnas_exactas.append(Columna(columna_prevision.nombre, _tipo_exacta(columna_prevision)))
     if columna_min:
-        columnas_exactas.append(Columna(columna_min.nombre, "numero"))
+        columnas_exactas.append(Columna(columna_min.nombre, _tipo_exacta(columna_min)))
     if columna_max:
-        columnas_exactas.append(Columna(columna_max.nombre, "numero"))
+        columnas_exactas.append(Columna(columna_max.nombre, _tipo_exacta(columna_max)))
     resultado = base(f"serie con previsión · {len(puntos)} puntos")
     resultado["tabla"] = _tabla_a_dict(Tabla(tuple(columnas_exactas), filas_exactas))
     resultado["grafico"] = {
@@ -4769,13 +4826,12 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             )
     else:  # texto_huecos
         plantilla = str(parametros.get("plantilla") or "subió un {x} %")
-        huecos = parametros.get("huecos") or []
-        nombres = [
-            str(hueco.get("nombre"))
-            for hueco in huecos
-            if isinstance(hueco, dict) and hueco.get("nombre")
-        ] or _PATRON_HUECO.findall(plantilla)
-        formato = _PATRON_HUECO.sub("%s", plantilla)
+        # Argumentos en el orden en que los huecos salen en la
+        # plantilla (repetidos incluidos), no en el de la lista de
+        # huecos; y el «%» literal se escapa «%%» para sprintf, que
+        # si no lo tomaba como formato y rompía o comía la cifra.
+        nombres = _PATRON_HUECO.findall(plantilla)
+        formato = _PATRON_HUECO.sub("%s", plantilla.replace("%", "%%"))
         argumentos = ", ".join(f"cifra_{nombre}" for nombre in nombres) or "cifra_x"
         cuerpo = (
             "# Cada cifra viene de la pieza conectada a su hueco.\n"

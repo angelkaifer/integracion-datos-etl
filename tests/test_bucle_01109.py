@@ -179,7 +179,7 @@ def test_pdf_pocas_columnas_sigue_vertical():
 
 
 def test_version_0119():
-    assert 'version = "0.11.32"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.32"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.33"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.33"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
