@@ -1,4 +1,4 @@
-"""0.11.25: restaurar en uso, cuota al traer datos y Sheets servidor."""
+"""0.11.26: restaurar en uso, cuota al traer datos y Sheets servidor."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +18,7 @@ def gestor(tmp_path):
 
 
 def test_version():
-    assert __version__ == "0.11.25"
+    assert __version__ == "0.11.26"
 
 
 def test_restaurar_rechaza_cuenta_en_uso_y_ejecutando(gestor):

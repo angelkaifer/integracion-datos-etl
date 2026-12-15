@@ -7473,6 +7473,19 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
                     "valores, así que la media ponderada no se puede "
                     "calcular y queda vacía."
                 )
+        if medida["medida"] == "sumar":
+            vacios = sum(
+                1
+                for clave, fila in zip(orden, filas, strict=True)
+                if fila.get(medida["nombre"]) is None
+                and any(not es_vacio(f.get(medida["campo"])) for f in grupos[clave])
+            )
+            if vacios:
+                lista_avisos.append(
+                    f"En {vacios} {'grupo' if vacios == 1 else 'grupos'} "
+                    "la suma es demasiado grande para representarla y "
+                    f"«{medida['nombre']}» queda vacío, no infinito."
+                )
         if medida["medida"] in ("porcentaje", "porcentaje_total"):
             vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
             if vacios:
@@ -7694,7 +7707,7 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         return valores[textos.index(elegido_texto)]
 
     # sumar, media y porcentaje («28,5 %» vale sus puntos)
-    def _suma(filas_suma: list[dict], campo_suma: str) -> float | None:
+    def _suma(filas_suma: list[dict], campo_suma: str) -> Decimal | None:
         numeros: list[int | float] = []
         for fila_suma in filas_suma:
             valor_suma = fila_suma.get(campo_suma)
@@ -7709,7 +7722,7 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             )
             assert isinstance(convertido_suma, int | float)
             numeros.append(convertido_suma)
-        return sum(numeros) if numeros else None
+        return sum((Decimal(str(n)) for n in numeros), Decimal(0)) if numeros else None
 
     if tipo_medida == "media_ponderada":
         return media_ponderada(_pares_ponderados_resumir(medida, filas, tabla))
@@ -7733,15 +7746,17 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         denominador = _suma(filas, medida["campo_base"])
         if not denominador:
             return None
-        return _normalizar_numero(total / denominador * 100)
+        return _normalizar_numero(float(total / denominador * 100))
     if tipo_medida == "porcentaje_total":
         denominador_total = _suma(list(tabla.filas), campo)
         if not denominador_total:
             return None
-        return _normalizar_numero(total / denominador_total * 100)
+        return _normalizar_numero(float(total / denominador_total * 100))
     if tipo_medida == "sumar":
-        return _normalizar_numero(total)
-    return _normalizar_numero(total / len(valores))
+        if abs(total) > Decimal("1.7976931348623157e308"):
+            return None
+        return _normalizar_numero(float(total))
+    return _normalizar_numero(float(total / len(valores)))
 
 
 def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:

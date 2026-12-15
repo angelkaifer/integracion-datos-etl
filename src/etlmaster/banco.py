@@ -418,6 +418,13 @@ def es_vivo(pieza: PiezaBanco) -> bool:
     return bool(entrada.get("vivo")) and not es_codigo_tocado(pieza)
 
 
+def _suma_segura(valores: list) -> int | float | None:
+    try:
+        return _normalizar(math.fsum(float(v) for v in valores))
+    except OverflowError:
+        return None
+
+
 class ErrorPiezaBanco(ValueError):
     """Fallo de una pieza, aislado a esa pieza, con texto llano.
 
@@ -1323,9 +1330,7 @@ def _ejecutar_agrupar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
         "resultado": _normalizar(valores[0]) if len(valores) == 1 else None,
         "total_general": total,
         "suma_resultados": (
-            _normalizar(math.fsum(float(valor) for valor in valores))
-            if valores and medida in ("contar", "sumar")
-            else None
+            _suma_segura(valores) if valores and medida in ("contar", "sumar") else None
         ),
         "grupos": len(filas_salida),
         "filas_usadas": usadas,
@@ -3868,6 +3873,20 @@ def _ejecutar_texto(pieza: PiezaBanco, entradas: list[dict]) -> dict:
 
 
 def ejecutar_pieza(pieza: PiezaBanco, entradas: list[dict], contexto: dict | None = None) -> dict:
+    """Calcula una pieza aislando también los desbordes numéricos."""
+    try:
+        return _ejecutar_pieza_interna(pieza, entradas, contexto)
+    except OverflowError:
+        raise ErrorPiezaBanco(
+            "El resultado es demasiado grande para calcularlo con "
+            "precisión en esta pieza. Revisa los valores extremos o "
+            "divide el cálculo; el resto del banco no se ha tocado."
+        ) from None
+
+
+def _ejecutar_pieza_interna(
+    pieza: PiezaBanco, entradas: list[dict], contexto: dict | None = None
+) -> dict:
     """Calcula una pieza en el servidor desde sus entradas ya calculadas.
 
     Args:

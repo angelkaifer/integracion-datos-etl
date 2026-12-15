@@ -1,4 +1,4 @@
-"""0.11.25: parámetros de plantilla, BC3, XLSX, duplicados y servidor."""
+"""0.11.26: parámetros de plantilla, BC3, XLSX, duplicados y servidor."""
 
 import io
 import re
@@ -18,7 +18,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version() -> None:
-    assert __version__ == "0.11.25"
+    assert __version__ == "0.11.26"
 
 
 def test_plantillas_parametros_que_el_nodo_lee() -> None:

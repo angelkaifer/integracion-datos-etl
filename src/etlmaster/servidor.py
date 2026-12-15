@@ -410,8 +410,9 @@ class GestorServidor:
         cuenta = Cuenta(
             id=fila["id"], correo=fila["correo"], rol=fila["rol"], cuota_mb=fila["cuota_mb"]
         )
-        self.servicio_de(cuenta)
-        return cuenta, self._crear_sesion(cuenta.id)
+        with self.cuenta_en_uso(cuenta):
+            self.servicio_de(cuenta)
+            return cuenta, self._crear_sesion(cuenta.id)
 
     def _crear_sesion(self, cuenta_id: str) -> str:
         token = secrets.token_urlsafe(32)
@@ -547,6 +548,14 @@ class GestorServidor:
         sus datos intactos; reactivar la devuelve tal cual. Lo usa
         la CLI local y el panel de administración (rol admin).
         """
+        if not activa:
+            servicio = self._servicios.get(cuenta.id)
+            if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
+                raise ErrorServidor(
+                    "Se está ejecutando una transformación en esa cuenta: "
+                    "espera a que termine para desactivarla. No se ha tocado nada.",
+                    409,
+                )
         with self._cerrojo, self._conectar() as conexion:
             if not activa:
                 fila = conexion.execute(
@@ -953,6 +962,10 @@ class GestorServidor:
             if actual is None or not actual.activa:
                 raise ErrorServidor(MENSAJE_ACCESO, 401)
         with self._cerrojo:
+            if not permitir_inactiva:
+                actual = self.cuenta_por_correo(cuenta.correo)
+                if actual is None or actual.id != cuenta.id or not actual.activa:
+                    raise ErrorServidor(MENSAJE_ACCESO, 401)
             servicio = self._servicios.get(cuenta.id)
             if servicio is not None:
                 servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)

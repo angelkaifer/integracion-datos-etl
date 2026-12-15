@@ -3213,6 +3213,15 @@ def bytes_para_cuota(nombre: str, contenido: bytes) -> int:
     Returns:
         Tamaño descomprimido si es .gz válido; si no, ``len(contenido)``.
     """
+    if nombre.lower().endswith((".zip", ".xlsx", ".xlsm", ".ods")):
+        try:
+            with zipfile.ZipFile(io.BytesIO(contenido)) as z:
+                return min(
+                    sum(max(0, i.file_size) for i in z.infolist()),
+                    MAX_BYTES_DESCOMPRIMIDOS + 1,
+                )
+        except Exception:
+            return len(contenido)
     if not nombre.lower().endswith(".gz"):
         return len(contenido)
     total = 0
@@ -5214,7 +5223,12 @@ def _numero_limpio(valor: int | float) -> int | float:
     a 10.
     """
     if isinstance(valor, float) and math.isfinite(valor):
-        return round(valor, 10)
+        redondeado = round(valor, 10)
+        # Un valor diminuto legítimo no se convierte en cero ni pierde
+        # sus cifras significativas por la presentación.
+        if redondeado == 0 or abs(redondeado - valor) > abs(valor) * 1e-12:
+            return valor
+        return redondeado
     return valor
 
 
@@ -6057,6 +6071,21 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
                 # Un entero que no cabe en INTEGER: la columna sale
                 # TEXT o la afinidad lo convertiría en REAL aproximado.
                 definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}" TEXT')
+                continue
+            valores_columna = [fila.get(nombre) for fila in tabla.filas]
+            if tipo in ("entero", "numero", "porcentaje", "duracion") and any(
+                isinstance(v, str)
+                or (
+                    tipo != "entero"
+                    and isinstance(v, int)
+                    and not isinstance(v, bool)
+                    and abs(v) > 2**53
+                )
+                for v in valores_columna
+            ):
+                # Sin tipo declarado (afinidad BLOB): cada valor conserva
+                # su clase de almacenamiento, número o texto fiel.
+                definiciones.append(f'"{nombre.replace(chr(34), chr(34) * 2)}"')
                 continue
             fisico = {
                 "entero": "INTEGER",

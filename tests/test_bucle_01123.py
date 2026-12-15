@@ -1,4 +1,4 @@
-"""0.11.25: pérdidas silenciosas en XML, EIAC y SEPA.
+"""0.11.26: pérdidas silenciosas en XML, EIAC y SEPA.
 
 Auditorías de los tres lectores XML: colisiones de nombres que
 sobrescribían valores, textos y colas que se perdían, codificaciones
@@ -379,4 +379,4 @@ def test_sepa_segundo_cuerpo_avisado_y_esenciales_ausentes():
 
 
 def test_version_01123():
-    assert __version__ == "0.11.25"
+    assert __version__ == "0.11.26"

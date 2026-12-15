@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.26] - 2026-12-15
+
+### Corregido
+
+- **Cuota con contenedores comprimidos**: ZIP, XLSX, XLSM y ODS
+  cuentan su tamaño descomprimido para la cuota de cuenta.
+- **Salida fiel**: los valores diminutos ya no salen como cero y
+  SQLite no convierte texto numérico ni enteros enormes por afinidad.
+- **Desbordes sin infinito**: agrupar/resumir calcula en Decimal,
+  la suma que no cabe queda vacía con aviso y el banco aísla el
+  desborde a la pieza en llano.
+- **Plantillas**: el informe y el banco preparados apuntan a las
+  columnas que la salida de la variante sí trae.
+- **Servidor**: el login toma la cuenta en uso y el servicio se
+  reverifica dentro del cerrojo; desactivar con ejecución en curso
+  se rechaza y el programador se detiene entre programaciones si
+  la cuenta se suspende.
+
+### Pendiente para vueltas siguientes
+
+- R en el Windows de Angel y BD reales 7/10.
+
 ## [0.11.25] - 2026-12-15
 
 ### Corregido

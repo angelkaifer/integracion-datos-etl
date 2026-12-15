@@ -1735,6 +1735,83 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             else:
                 p["agrupar"] = [grupo]
                 p["medidas"] = [{"campo": numero, "medida": "media", "nombre": "media"}]
+    # El informe preparado sigue a la variante: apunta a columnas que
+    # la salida de esa variante sí trae, no a las de la preseleccionada.
+    _informe_variante = {
+        ("sec-apilar-archivos", "apilar-sin-origen"): (
+            "Importe por entidad",
+            ["entidad"],
+            "sumar",
+            "importe",
+        ),
+        ("sec-serie-temporal", "evolucion-por-trimestre"): (
+            "Importe por trimestre",
+            ["trimestre"],
+            "sumar",
+            "importe_total",
+        ),
+        ("gen-columna-calculada", "segun-condicion"): (
+            "Total según condición por entidad",
+            ["entidad"],
+            "sumar",
+            "segun_condicion",
+        ),
+        ("gen-columna-calculada", "redondear-o-unidades"): (
+            "Importe por entidad",
+            ["entidad"],
+            "sumar",
+            "importe",
+        ),
+        ("sec-solapes", "solo-parejas-que-se-pisan"): (
+            "Solapes por entidad",
+            ["entidad"],
+            "contar",
+            None,
+        ),
+        ("gen-girar-tabla", "filas-a-columnas"): ("Filas por entidad", ["entidad"], "contar", None),
+        ("gen-partir-unir-texto", "unir-columnas"): (
+            "Importe por entidad completa",
+            ["entidad_completa"],
+            "sumar",
+            "importe",
+        ),
+        ("gen-partir-unir-texto", "quedarse-con-parte"): (
+            "Importe por parte",
+            ["parte_de_entidad"],
+            "sumar",
+            "importe",
+        ),
+        ("gen-descriptivos-frecuencias", "cuantos-de-cada-valor"): (
+            "Cuántos por grupo",
+            ["grupo"],
+            "sumar",
+            "cuantos",
+        ),
+        ("gen-estadistica-comparada", "dependen-dos-categorias"): (
+            "Cuántos por grupo",
+            ["grupo"],
+            "sumar",
+            "cuantos",
+        ),
+        ("consolidar-sedes-analista", "apilar-sin-origen"): (
+            "Importe por mes",
+            ["mes"],
+            "sumar",
+            "importe_total",
+        ),
+    }.get((plantilla["id"], v)) or {
+        ("sec-apilar-archivos", "apilar-sin-origen"): (
+            "Importe por entidad",
+            ["entidad"],
+            "sumar",
+            "importe",
+        ),
+    }.get((base_id, v))
+    if _informe_variante and plantilla.get("informe"):
+        nombre_i, agrupar_i, medida_i, campo_i = _informe_variante
+        plantilla["informe"].update(
+            nombre=nombre_i, agrupar=agrupar_i, medida=medida_i, campo_medida=campo_i
+        )
     # Ajuste aparte: columnas finales (compatible con cualquier variante).
     columnas: list[str] = []
     if isinstance(ajuste, (list, tuple)):
@@ -1810,6 +1887,20 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             }
         )
         plantilla["salida"]["entrada"] = clave
+        if plantilla.get("informe"):
+            informe = plantilla["informe"]
+            agrupar = [c for c in informe["agrupar"] if c in columnas] or columnas[:1]
+            campo = informe.get("campo_medida")
+            if campo not in columnas:
+                resto = [c for c in columnas if c not in agrupar]
+                if resto:
+                    informe["medida"] = "sumar"
+                    campo = resto[0]
+                else:
+                    informe["medida"] = "contar"
+                    campo = None
+            informe["agrupar"] = agrupar
+            informe["campo_medida"] = campo
         nota = (
             (nota + " " if nota else "") + "Columnas finales elegidas: " + ", ".join(columnas) + "."
         )
@@ -1831,7 +1922,7 @@ def _crear_banco_plantilla(
     if base == "gen-descriptivos-frecuencias":
         pieza_tipo = "frecuencias" if variante_id == "cuantos-de-cada-valor" else "descriptivos"
         parametros = (
-            {"columna_valor": "importe"} if pieza_tipo == "descriptivos" else {"columna": "grupo"}
+            {"columna_valor": "media"} if pieza_tipo == "descriptivos" else {"columna": "grupo"}
         )
     elif base == "gen-estadistica-comparada":
         pieza_tipo = {
@@ -1841,14 +1932,18 @@ def _crear_banco_plantilla(
             "cuanto-influye-una-en-otra": "regresion",
         }[variante_id]
         parametros = {
-            "comparar_grupos": {"columna_valor": "importe", "columna_grupo": "grupo"},
-            "contingencia": {"columna_filas": "grupo", "columna_columnas": "entidad"},
-            "correlacion": {"columna_x": "importe", "columna_y": "base"},
-            "regresion": {"columna_respuesta": "importe", "columnas_predictoras": ["base"]},
+            "comparar_grupos": {"columna_valor": "media", "columna_grupo": "grupo"},
+            "contingencia": {"columna_filas": "grupo", "columna_columnas": "cuantos"},
+            "correlacion": {"columna_x": "total", "columna_y": "media"},
+            "regresion": {"columna_respuesta": "media", "columnas_predictoras": ["total"]},
         }[pieza_tipo]
     elif base in {"sec-informe-direccion", "sec-serie-temporal"}:
         pieza_tipo = "agrupar_resumir"
-        parametros = {"agrupar_campos": ["entidad"], "medida": "sumar", "campo_medida": "importe"}
+        parametros = {
+            "agrupar_campos": ["entidad"],
+            "medida": "sumar",
+            "campo_medida": "importe_total",
+        }
     if pieza_tipo is None:
         return
     elegir = PiezaBanco(
@@ -3664,6 +3759,8 @@ class Servicio:
         if not hasattr(self.repo, "listar_programaciones_activas"):
             return cerradas
         for programacion in self.repo.listar_programaciones_activas():
+            if getattr(self, "suspendido", False):
+                break
             prevista = programacion.proxima_en
             if prevista is None:
                 # Activa sin próxima (dato antiguo o editado a mano):
