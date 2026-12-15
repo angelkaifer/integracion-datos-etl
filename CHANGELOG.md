@@ -5,6 +5,45 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.29] - 2026-12-15
+
+### Corregido
+
+- **Llegada sin pérdidas mudas**: en XLSX, enlaces y comentarios que
+  apuntan fuera de la rejilla de celdas se avisan; en YAML y ODS, los
+  números con más precisión de la que cabe y los infinitos/no-números
+  llegan como texto avisado, sin redondear; en BC3, los registros
+  incompletos y los valores que no son un número se avisan con su
+  código; en HTML, los contadores del pie de tabla ya no cuentan como
+  cargados y las imágenes sin texto alternativo se avisan; las
+  cuentas de enlaces, comentarios y moneda cuentan lo repetido por
+  fusión o repetición en ODS y XLSX; el contador JSON solo cuenta lo
+  que de verdad se carga; y en XML, hijos con el mismo nombre en
+  espacios de nombres distintos salen en columnas separadas.
+- **Cifras exactas y errores en llano**: la duración conserva su
+  fracción de segundo; los enteros de más de 28 dígitos suman exactos
+  en modificar valor, agrupar/resumir, banco y acumulado, y repartir
+  un total demasiado grande se rechaza en llano en vez de filtrar un
+  error técnico; filtrar en el banco con valores que no encajan
+  bloquea en llano; y la regla de longitud de calidad mide «sí»/«no»
+  visibles.
+- **Banco de construcción**: ARIMA ordena por fecha real y avisa de
+  los huecos de tiempo; el árbol con la muestra mínima puede dividir
+  y, si no divide, se avisa; ANCOVA con covariable colineal con el
+  grupo y las columnas constantes se rechazan en llano antes de R; la
+  separación perfecta en logística se avisa; la densidad de la red
+  excluye los autobucles, que van en su propia cifra y aviso; y
+  Benford dice el motivo de cada importe excluido.
+- **Servidor y programación**: el programador y restaurar/desactivar
+  una cuenta se excluyen sin hueco; las acciones de administración
+  reverifican al actor dentro de la transacción que aplica; las
+  claves JSON repetidas se detectan también con Content-Type en otra
+  caja o «+json»; X-Forwarded-Proto solo se cree desde un proxy en la
+  misma máquina y el host de pruebas ya no vale en producción; crear
+  el proyecto de ejemplo o desde plantilla respeta la cuota; y un
+  fallo al avanzar una programación ya ejecutada no inventa una vez
+  falsa en su historial.
+
 ## [0.11.28] - 2026-12-15
 
 ### Corregido

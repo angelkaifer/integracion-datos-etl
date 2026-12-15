@@ -528,7 +528,9 @@ def _hosts_permitidos() -> set[str]:
         la sirva con otro nombre en su red.
     """
 
-    permitidos = {"127.0.0.1", "localhost", "::1", "testserver"}
+    # «testserver» es el host del cliente de pruebas, no un host de
+    # producción: se admite solo si quien llama es ese cliente.
+    permitidos = {"127.0.0.1", "localhost", "::1"}
     from etlmaster.config import obtener_config
 
     extra = obtener_config().hosts_permitidos
@@ -580,12 +582,41 @@ def _es_ip_privada(direccion: str) -> bool:
     return ip.is_private or ip.is_loopback
 
 
+def _es_loopback(direccion: str) -> bool:
+    import ipaddress
+
+    if direccion in ("localhost", "testclient"):
+        return True
+    try:
+        return ipaddress.ip_address(direccion).is_loopback
+    except ValueError:
+        return False
+
+
 def _es_https(peticion: Request) -> bool:
-    """True si la petición llegó por HTTPS (directo o tras proxy)."""
+    """True si llegó por HTTPS directo o tras proxy en esta máquina.
+
+    X-Forwarded-Proto solo se cree si el cliente inmediato es
+    loopback (el proxy de la misma máquina): un cliente remoto
+    fingiendo el proxy no puede forzar HSTS ni cookie Secure.
+    """
     if peticion.url.scheme == "https":
         return True
+    cliente = peticion.client.host if peticion.client else ""
+    if not _es_loopback(cliente):
+        return False
     reenviado = (peticion.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
     return reenviado == "https"
+
+
+def _tipo_contenido(peticion: Request) -> str:
+    """Content-Type normalizado: minúsculas y sin parámetros."""
+    return (peticion.headers.get("content-type") or "").split(";")[0].strip().lower()
+
+
+def _es_json(peticion: Request) -> bool:
+    tipo = _tipo_contenido(peticion)
+    return tipo == "application/json" or tipo.endswith("+json")
 
 
 def _host_y_puerto(cabecera: str, esquema: str = "http") -> tuple[str, int]:
@@ -669,7 +700,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         esquema = "https" if _es_https(peticion) else peticion.url.scheme
         host, puerto_host = _host_y_puerto(cabecera_host, esquema)
         cliente = peticion.client.host if peticion.client else ""
-        es_local = host in _hosts_permitidos()
+        es_local = host in _hosts_permitidos() or (host == "testserver" and cliente == "testclient")
         cuenta = None
         # Red local (probar en el móvil): solo si se activó a
         # propósito, solo desde IP privada de casa y solo con el
@@ -809,7 +840,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         # grande; multipart según el tope de subida configurado.
         longitud = peticion.headers.get("content-length")
         if longitud and longitud.isdigit():
-            tipo = peticion.headers.get("content-type", "")
+            tipo = _tipo_contenido(peticion)
             if tipo.startswith("multipart/"):
                 tope_mb = _tope_subida_mb()
                 tope = (tope_mb + 1) * 1024 * 1024
@@ -828,7 +859,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     peticion.url.path,
                 )
         if not longitud and peticion.method not in ("GET", "HEAD", "OPTIONS"):
-            tipo = peticion.headers.get("content-type", "")
+            tipo = _tipo_contenido(peticion)
             tope = ((_tope_subida_mb() + 1) if tipo.startswith("multipart/") else 16) * 1024 * 1024
             trozos = []
             total = 0
@@ -854,9 +885,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         # con la última y la otra se pierde sin aviso (mismo patrón
         # cerrado en la llegada y en importar). Se comprueba aquí, en
         # el transporte, antes de que ninguna ruta cree nada.
-        if peticion.method not in ("GET", "HEAD", "OPTIONS") and (
-            peticion.headers.get("content-type", "").startswith("application/json")
-        ):
+        if peticion.method not in ("GET", "HEAD", "OPTIONS") and _es_json(peticion):
             cuerpo = await peticion.body()
             if cuerpo.strip():
                 try:
@@ -1386,7 +1415,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/ejemplo", status_code=201)
     def crear_proyecto_ejemplo() -> Any:
-        return _a_jsonable(servicio.crear_proyecto_ejemplo())
+        return _a_jsonable(_con_cuota(servicio.crear_proyecto_ejemplo, _deshacer_proyecto))
 
     @app.post("/api/proyectos/importar/revisar")
     async def revisar_importacion(archivo: Annotated[UploadFile, File()]) -> Any:
@@ -1430,8 +1459,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.post("/api/proyectos/desde-plantilla", status_code=201)
     def crear_desde_plantilla(entrada: PlantillaEntrada) -> Any:
         return _a_jsonable(
-            servicio.crear_proyecto_desde_plantilla(
-                entrada.plantilla_id, entrada.variante_id, entrada.ajuste_columnas
+            _con_cuota(
+                lambda: servicio.crear_proyecto_desde_plantilla(
+                    entrada.plantilla_id, entrada.variante_id, entrada.ajuste_columnas
+                ),
+                _deshacer_proyecto,
             )
         )
 

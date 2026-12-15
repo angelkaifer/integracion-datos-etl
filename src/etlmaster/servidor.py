@@ -573,12 +573,51 @@ class GestorServidor:
     def _exigir_sin_ejecucion(self, cuenta_id: str) -> None:
         """Desactivar a mitad de ejecución deja el trabajo huérfano."""
         servicio = self._servicios.get(cuenta_id)
-        if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
+        if servicio is not None and (
+            getattr(servicio, "_ejecuciones_en_curso", None)
+            or getattr(servicio, "_programador_revisando", False)
+        ):
             raise ErrorServidor(
                 "Se está ejecutando una transformación en esa cuenta: "
                 "espera a que termine para desactivarla. No se ha tocado nada.",
                 409,
             )
+
+    def _suspender_para_desactivar(self, cuenta_id: str):
+        """Suspende el programador atómicamente o rechaza con 409.
+
+        Sin esto había hueco: se comprobaba «sin ejecución», el
+        programador arrancaba una y la desactivación seguía.
+        """
+        servicio = self._servicios.get(cuenta_id)
+        if servicio is None:
+            return None
+        cerrojo = getattr(servicio, "_cerrojo_estado_programador", None)
+        if cerrojo is None:
+            self._exigir_sin_ejecucion(cuenta_id)
+            servicio.suspendido = True
+            return servicio
+        with cerrojo:
+            if getattr(servicio, "_ejecuciones_en_curso", None) or getattr(
+                servicio, "_programador_revisando", False
+            ):
+                raise ErrorServidor(
+                    "Se está ejecutando una transformación en esa cuenta: "
+                    "espera a que termine para desactivarla. No se ha tocado nada.",
+                    409,
+                )
+            servicio.suspendido = True
+        return servicio
+
+    @staticmethod
+    def _desuspender(servicio) -> None:
+        if servicio is not None:
+            cerrojo = getattr(servicio, "_cerrojo_estado_programador", None)
+            if cerrojo is None:
+                servicio.suspendido = False
+            else:
+                with cerrojo:
+                    servicio.suspendido = False
 
     def fijar_cuenta_activa(self, cuenta: Cuenta, activa: bool) -> None:
         """Desactiva o reactiva una cuenta (administración por CLI).
@@ -587,8 +626,14 @@ class GestorServidor:
         sus datos intactos; reactivar la devuelve tal cual. Lo usa
         la CLI local y el panel de administración (rol admin).
         """
-        if not activa:
-            self._exigir_sin_ejecucion(cuenta.id)
+        servicio_suspendido = self._suspender_para_desactivar(cuenta.id) if not activa else None
+        try:
+            self._fijar_cuenta_activa_reservada(cuenta, activa)
+        except Exception:
+            self._desuspender(servicio_suspendido)
+            raise
+
+    def _fijar_cuenta_activa_reservada(self, cuenta: Cuenta, activa: bool) -> None:
         with self._cerrojo, self._conectar() as conexion:
             if not activa:
                 fila = conexion.execute(
@@ -620,6 +665,19 @@ class GestorServidor:
         """Solo una cuenta admin activa administra; el resto, 403 llano."""
         actual = self.cuenta_por_correo(actor.correo) if actor else None
         if actual is None or not actual.es_admin or not actual.activa:
+            raise ErrorServidor("Esta parte es solo para quien administra el servidor.", 403)
+
+    def _reverificar_admin_en(self, conexion, actor: Cuenta) -> None:
+        """Reverifica al actor dentro de la transacción que aplica.
+
+        TOCTOU: otro admin puede degradar/desactivar al actor entre
+        la comprobación inicial y aplicar el cambio; sin reverificar
+        dentro del cerrojo, un ex-admin seguía administrando.
+        """
+        fila = conexion.execute(
+            "SELECT rol, activa FROM cuentas WHERE id = ?", (actor.id,)
+        ).fetchone()
+        if fila is None or fila["rol"] != "admin" or not fila["activa"]:
             raise ErrorServidor("Esta parte es solo para quien administra el servidor.", 403)
 
     def _uso_bytes(self, cuenta_id: str) -> int:
@@ -673,6 +731,7 @@ class GestorServidor:
         with self._cerrojo:
             try:
                 with self._conectar() as conexion:
+                    self._reverificar_admin_en(conexion, actor)
                     conexion.execute(
                         "INSERT INTO cuentas (id, correo, huella, creado_en, rol) "
                         "VALUES (?, ?, ?, ?, ?)",
@@ -709,9 +768,15 @@ class GestorServidor:
         if objetivo is None:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         with self._cerrojo, self._conectar() as conexion:
+            self._reverificar_admin_en(conexion, actor)
+            fila = conexion.execute(
+                "SELECT rol, activa FROM cuentas WHERE id = ?", (objetivo.id,)
+            ).fetchone()
+            if fila is None:
+                raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
             if (
-                objetivo.es_admin
-                and objetivo.activa
+                fila["rol"] == "admin"
+                and fila["activa"]
                 and rol != "admin"
                 and self._admins_activos(conexion) <= 1
             ):
@@ -731,10 +796,16 @@ class GestorServidor:
         if not activa and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
         with self._cerrojo, self._conectar() as conexion:
+            self._reverificar_admin_en(conexion, actor)
+            fila = conexion.execute(
+                "SELECT rol, activa FROM cuentas WHERE id = ?", (objetivo.id,)
+            ).fetchone()
+            if fila is None:
+                raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
             if (
                 not activa
-                and objetivo.es_admin
-                and objetivo.activa
+                and fila["rol"] == "admin"
+                and fila["activa"]
                 and self._admins_activos(conexion) <= 1
             ):
                 raise ErrorServidor(
@@ -755,6 +826,7 @@ class GestorServidor:
         if objetivo is None:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         with self._cerrojo, self._conectar() as conexion:
+            self._reverificar_admin_en(conexion, actor)
             conexion.execute(
                 "UPDATE cuentas SET cuota_mb = ? WHERE id = ?", (cuota_mb, objetivo.id)
             )
@@ -775,6 +847,7 @@ class GestorServidor:
                 raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
             with self._cerrojo:
                 with self._conectar() as conexion:
+                    self._reverificar_admin_en(conexion, actor)
                     if (
                         objetivo.es_admin
                         and objetivo.activa
@@ -831,38 +904,48 @@ class GestorServidor:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         if activa is False and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
+        servicio_suspendido = None
         if activa is False:
-            # La acción combinada del panel no puede saltarse la
-            # guarda que sí tiene fijar_cuenta_activa.
-            self._exigir_sin_ejecucion(objetivo.id)
+            servicio_suspendido = self._suspender_para_desactivar(objetivo.id)
         # Estado resultante: el servidor nunca queda sin admin activo,
         # mirando rol y activa ya combinados (demotarse y desactivarse
         # a la vez cuenta como las dos cosas).
-        rol_final = rol or objetivo.rol
-        activa_final = objetivo.activa if activa is None else activa
-        with self._cerrojo, self._conectar() as conexion:
-            if (
-                objetivo.es_admin
-                and objetivo.activa
-                and not (rol_final == "admin" and activa_final)
-                and self._admins_activos(conexion) <= 1
-            ):
-                raise ErrorServidor(
-                    "Es la única cuenta administradora activa: nombra otra "
-                    "antes de quitarle el rol o desactivarla.",
-                    409,
+        try:
+            with self._cerrojo, self._conectar() as conexion:
+                self._reverificar_admin_en(conexion, actor)
+                fila = conexion.execute(
+                    "SELECT rol, activa, cuota_mb FROM cuentas WHERE id = ?",
+                    (objetivo.id,),
+                ).fetchone()
+                if fila is None:
+                    raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+                rol_final = rol or fila["rol"]
+                activa_final = bool(fila["activa"]) if activa is None else activa
+                if (
+                    fila["rol"] == "admin"
+                    and fila["activa"]
+                    and not (rol_final == "admin" and activa_final)
+                    and self._admins_activos(conexion) <= 1
+                ):
+                    raise ErrorServidor(
+                        "Es la única cuenta administradora activa: nombra otra "
+                        "antes de quitarle el rol o desactivarla.",
+                        409,
+                    )
+                conexion.execute(
+                    "UPDATE cuentas SET rol = ?, activa = ?, cuota_mb = ? WHERE id = ?",
+                    (
+                        rol_final,
+                        1 if activa_final else 0,
+                        fila["cuota_mb"] if cuota_mb is None else cuota_mb,
+                        objetivo.id,
+                    ),
                 )
-            conexion.execute(
-                "UPDATE cuentas SET rol = ?, activa = ?, cuota_mb = ? WHERE id = ?",
-                (
-                    rol_final,
-                    1 if activa_final else 0,
-                    objetivo.cuota_mb if cuota_mb is None else cuota_mb,
-                    objetivo.id,
-                ),
-            )
-            if activa is False:
-                conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+                if activa is False:
+                    conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+        except Exception:
+            self._desuspender(servicio_suspendido)
+            raise
         if activa is False:
             self._descartar_servicio(objetivo.id)
         return {"hecho": True, "correo": correo}
@@ -1097,21 +1180,34 @@ class GestorServidor:
                     409,
                 )
             servicio = self._servicios.get(cuenta.id)
-            if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
+            if servicio is not None and (
+                getattr(servicio, "_ejecuciones_en_curso", None)
+                or getattr(servicio, "_programador_revisando", False)
+            ):
                 raise ErrorServidor(
                     "Se está ejecutando una transformación: espera a que termine "
                     f"para {que} la cuenta. No se ha tocado nada.",
                     409,
                 )
+            if servicio is not None:
+                cerrojo = getattr(servicio, "_cerrojo_estado_programador", None)
+                if cerrojo is None:
+                    servicio.suspendido = True
+                else:
+                    with cerrojo:
+                        if getattr(servicio, "_programador_revisando", False):
+                            raise ErrorServidor(
+                                "Se está ejecutando una transformación: espera a "
+                                f"que termine para {que} la cuenta. No se ha tocado nada.",
+                                409,
+                            )
+                        servicio.suspendido = True
             self._cuentas_en_exclusiva.add(cuenta.id)
-        servicio = self._servicios.get(cuenta.id)
-        if servicio is not None:
-            servicio.suspendido = True
         try:
             yield
         finally:
             if servicio is not None and self._servicios.get(cuenta.id) is servicio:
-                servicio.suspendido = False
+                self._desuspender(servicio)
             with self._cerrojo_cuentas:
                 self._cuentas_en_exclusiva.discard(cuenta.id)
 

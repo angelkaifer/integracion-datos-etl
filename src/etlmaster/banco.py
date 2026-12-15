@@ -70,6 +70,7 @@ import json
 import math
 import re
 import statistics
+from decimal import Decimal, localcontext
 from typing import Any
 
 from .banco_fase2 import (
@@ -420,8 +421,21 @@ def es_vivo(pieza: PiezaBanco) -> bool:
 
 def _suma_segura(valores: list) -> int | float | None:
     try:
-        return _normalizar(math.fsum(float(v) for v in valores))
-    except OverflowError:
+        decimales = [Decimal(str(v)) for v in valores]
+        with localcontext() as contexto:
+            contexto.prec = max(
+                60,
+                sum(len(d.as_tuple().digits) + abs(d.as_tuple().exponent) for d in decimales) + 20,
+            )
+            total = sum(decimales, Decimal(0))
+        if total == total.to_integral_value() and all(
+            isinstance(v, int) and not isinstance(v, bool) for v in valores
+        ):
+            return int(total)
+        if abs(total) > Decimal("1.7976931348623157e308"):
+            return None
+        return _normalizar(float(total))
+    except (OverflowError, ValueError):
         return None
 
 
@@ -1019,6 +1033,8 @@ def formatear_p(valor: Any) -> str:
 
 
 def _normalizar(numero: float) -> int | float:
+    if isinstance(numero, int) and not isinstance(numero, bool):
+        return numero
     redondeado = round(float(numero), 10)
     return int(redondeado) if redondeado == int(redondeado) else redondeado
 
@@ -1190,6 +1206,7 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
     quedan: list[dict] = []
     fuera = 0
     ausentes = 0
+    no_encajan: list = []
     for fila in tabla.filas:
         valor = fila.get(columna.nombre)
         if operador == "vacio":
@@ -1205,7 +1222,8 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             try:
                 actual = convertir(valor, columna.tipo)
             except ValueError:
-                actual = valor
+                no_encajan.append(valor)
+                continue
             if operador == "igual":
                 cumple = actual == esperado or str(actual).casefold() == str(esperado).casefold()
             elif operador == "distinto":
@@ -1224,6 +1242,16 @@ def _ejecutar_filtrar(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             quedan.append(fila)
         else:
             fuera += 1
+    if no_encajan:
+        raise ErrorPiezaBanco(
+            f"Hay {len(no_encajan)} "
+            f"{'valor' if len(no_encajan) == 1 else 'valores'} en "
+            f"«{columna.nombre}» que no encaja"
+            f"{'' if len(no_encajan) == 1 else 'n'} con su tipo "
+            f"(por ejemplo «{no_encajan[0]}»): no se puede comparar sin "
+            "inventar si entra o sale. Corrige esos valores o el tipo "
+            "de la columna y vuelve a filtrar."
+        )
     resultado = _resultado_base("tabla", f"quedan {len(quedan)} de {len(tabla.filas)} filas")
     resultado["tabla"] = _tabla_a_dict(Tabla(tabla.columnas, quedan))
     resultado["filas_entrada"] = len(tabla.filas)

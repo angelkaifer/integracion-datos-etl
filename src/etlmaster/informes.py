@@ -11,7 +11,7 @@ que no es el total. Contar filas y contar distintos no bloquean.
 """
 
 import math
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Any
 
 from .tipos import (
@@ -242,9 +242,18 @@ def _decimal(numero: int | float) -> Decimal:
     return Decimal(str(numero))
 
 
+def _precision_para(decimales: list[Decimal]) -> int:
+    """Precisión que no redondea enteros de más de 28 dígitos."""
+    digitos = sum(len(d.as_tuple().digits) + abs(d.as_tuple().exponent) for d in decimales)
+    return max(50, min(100_000, digitos + 20))
+
+
 def _suma_decimal(numeros: list[int | float]) -> Decimal:
-    """Suma que no desborda: 1e308 + 1e308 no es infinito en Decimal."""
-    return sum((_decimal(numero) for numero in numeros), Decimal(0))
+    """Suma que no desborda ni redondea: 1e308+1e308 y enteros largos."""
+    decimales = [_decimal(numero) for numero in numeros]
+    with localcontext() as contexto:
+        contexto.prec = _precision_para(decimales)
+        return sum(decimales, Decimal(0))
 
 
 def _porcentaje(numerador: Decimal, denominador: Decimal) -> int | float | None:
@@ -260,7 +269,9 @@ def _porcentaje(numerador: Decimal, denominador: Decimal) -> int | float | None:
     """
     if not denominador or not denominador.is_finite():
         return None
-    return _normalizar_numero(float(numerador / denominador * 100))
+    with localcontext() as contexto:
+        contexto.prec = _precision_para([numerador, denominador])
+        return _normalizar_numero(float(numerador / denominador * 100))
 
 
 def percentil(numeros: list[int | float], porcentaje: int) -> int | float | None:
@@ -282,11 +293,15 @@ def percentil(numeros: list[int | float], porcentaje: int) -> int | float | None
     if bajo == alto:
         return _normalizar_numero(ordenados[int(rango)])
     fraccion = _decimal(rango - bajo)
-    valor = (
-        _decimal(ordenados[bajo])
-        + (_decimal(ordenados[alto]) - _decimal(ordenados[bajo])) * fraccion
-    )
-    return _normalizar_numero(float(valor))
+    with localcontext() as contexto:
+        contexto.prec = _precision_para([_decimal(ordenados[bajo]), _decimal(ordenados[alto])])
+        valor = (
+            _decimal(ordenados[bajo])
+            + (_decimal(ordenados[alto]) - _decimal(ordenados[bajo])) * fraccion
+        )
+        if valor == valor.to_integral_value():
+            return int(valor)
+        return _normalizar_numero(float(valor))
 
 
 def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float | None:
@@ -309,8 +324,14 @@ def media_ponderada(pares: list[tuple[int | float, int | float]]) -> int | float
     peso_total = _suma_decimal([peso for _valor, peso in pares])
     if not peso_total:
         return None
-    suma = sum((_decimal(valor) * _decimal(peso) for valor, peso in pares), Decimal(0))
-    return _normalizar_numero(float(suma / peso_total))
+    decimales = [_decimal(valor) for valor, _ in pares] + [_decimal(peso) for _, peso in pares]
+    with localcontext() as contexto:
+        contexto.prec = _precision_para(decimales) * 2
+        suma = sum((_decimal(valor) * _decimal(peso) for valor, peso in pares), Decimal(0))
+        resultado = suma / peso_total
+        if resultado == resultado.to_integral_value():
+            return int(resultado)
+        return _normalizar_numero(float(resultado))
 
 
 def _pares_ponderados(
@@ -379,12 +400,25 @@ def _calcular_grupo(
         # sale 0, porque trae valores).
         if not numeros:
             return None
-        return _normalizar_numero(sum(numeros))
+        total = _suma_decimal(numeros)
+        if total == total.to_integral_value() and all(
+            isinstance(n, int) and not isinstance(n, bool) for n in numeros
+        ):
+            return int(total)
+        if abs(total) > Decimal("1.7976931348623157e308"):
+            return math.inf if total > 0 else -math.inf
+        return _normalizar_numero(float(total))
     if not numeros:
         return None
     if medida == "media":
         # En Decimal: la media de dos 1e308 es 1e308, no infinito.
-        return _normalizar_numero(float(_suma_decimal(numeros) / len(numeros)))
+        total = _suma_decimal(numeros)
+        with localcontext() as contexto:
+            contexto.prec = _precision_para([total])
+            media = total / len(numeros)
+        return (
+            int(media) if media == media.to_integral_value() else _normalizar_numero(float(media))
+        )
     if medida in PERCENTILES:
         return percentil(numeros, PERCENTILES[medida])
     # Mediana = percentil 50, también en Decimal (statistics.median
@@ -629,7 +663,18 @@ def calcular_informe(
                 "desborda: sumar solo los demás daría un total parcial."
             )
         else:
-            total = _normalizar_numero(sum(sumados)) if sumados else None
+            if sumados:
+                suma_total = _suma_decimal(sumados)
+                total = (
+                    int(suma_total)
+                    if suma_total == suma_total.to_integral_value()
+                    and all(isinstance(n, int) for n in sumados)
+                    else None
+                    if abs(suma_total) > Decimal("1.7976931348623157e308")
+                    else _normalizar_numero(float(suma_total))
+                )
+            else:
+                total = None
     elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
         # El total es el porcentaje general, nunca la suma de los
         # porcentajes de cada grupo.

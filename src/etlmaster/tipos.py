@@ -122,10 +122,10 @@ _HORA_RE = re.compile(
 # Duración: puede pasar de 24 h y ser negativa; «7:30» a secas es
 # ambiguo con la hora del día y se clasifica como hora, pero encaja
 # también como duración si la persona elige ese tipo a propósito.
-_DURACION_RE = re.compile(r"^([+-]?)(\d+):([0-5]\d)(?::([0-5]\d))?$")
+_DURACION_RE = re.compile(r"^([+-]?)(\d+):([0-5]\d)(?::([0-5]\d)(?:[.,](\d+))?)?$")
 _DURACION_HM_RE = re.compile(
     r"^([+-]?)\s*(?:(\d+(?:[.,]\d+)?)\s*h(?:oras?)?)?\s*"
-    r"(?:(\d+)\s*(?:min(?:utos?)?|m))?\s*"
+    r"(?:(\d+(?:[.,]\d+)?)\s*(?:min(?:utos?)?|m))?\s*"
     r"(?:(\d+(?:[.,]\d+)?)\s*s(?:eg(?:undos?)?)?)?$",
     re.IGNORECASE,
 )
@@ -488,8 +488,9 @@ def minutos_desde_texto(texto: str) -> int | float | None:
     limpio = texto.strip()
     coincidencia = _DURACION_RE.match(limpio)
     if coincidencia:
-        signo, horas, minutos, segundos = coincidencia.groups()
-        total = int(horas) * 60 + int(minutos) + int(segundos or 0) / 60
+        signo, horas, minutos, segundos, fraccion = coincidencia.groups()
+        segundos_total = int(segundos or 0) + (float(f"0.{fraccion}") if fraccion else 0)
+        total = int(horas) * 60 + int(minutos) + segundos_total / 60
         total = -total if signo == "-" else total
         return int(total) if float(total).is_integer() else total
     coincidencia = _DURACION_HM_RE.match(limpio)
@@ -497,7 +498,7 @@ def minutos_desde_texto(texto: str) -> int | float | None:
         signo, horas, minutos, segundos = coincidencia.groups()
         total = (
             float((horas or "0").replace(",", ".")) * 60
-            + int(minutos or 0)
+            + float((minutos or "0").replace(",", "."))
             + float((segundos or "0").replace(",", ".")) / 60
         )
         if not math.isfinite(total):
@@ -510,11 +511,21 @@ def minutos_desde_texto(texto: str) -> int | float | None:
 def formatear_duracion(minutos: int | float) -> str:
     """Duración en minutos como «7:30» (con segundos si hacen falta)."""
     signo = "-" if minutos < 0 else ""
-    segundos_totales = round(abs(float(minutos)) * 60)
-    horas, resto = divmod(segundos_totales, 3600)
-    minutos_resto, segundos = divmod(resto, 60)
+    # La fracción de segundo se conserva: redondear a segundos enteros
+    # convertía 0,06 s en «0:00» sin decir nada.
+    segundos_totales = abs(float(minutos)) * 60
+    horas = int(segundos_totales // 3600)
+    resto = segundos_totales - horas * 3600
+    minutos_resto = int(resto // 60)
+    segundos = resto - minutos_resto * 60
     base = f"{signo}{horas}:{minutos_resto:02d}"
-    return base + (f":{segundos:02d}" if segundos else "")
+    if segundos:
+        if float(segundos).is_integer():
+            base += f":{int(segundos):02d}"
+        else:
+            texto = f"{segundos:09.6f}".rstrip("0").rstrip(".")
+            base += f":{texto}"
+    return base
 
 
 @lru_cache(maxsize=65536)

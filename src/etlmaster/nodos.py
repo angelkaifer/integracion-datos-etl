@@ -7804,7 +7804,15 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
             )
             assert isinstance(convertido_suma, int | float)
             numeros.append(convertido_suma)
-        return sum((Decimal(str(n)) for n in numeros), Decimal(0)) if numeros else None
+        if not numeros:
+            return None
+        decimales = [Decimal(str(n)) for n in numeros]
+        with localcontext() as contexto:
+            contexto.prec = max(
+                50,
+                sum(len(d.as_tuple().digits) + abs(d.as_tuple().exponent) for d in decimales) + 20,
+            )
+            return sum(decimales, Decimal(0))
 
     if tipo_medida == "media_ponderada":
         return media_ponderada(_pares_ponderados_resumir(medida, filas, tabla))
@@ -7838,7 +7846,9 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         if total_pares is None or not denominador:
             return None
         try:
-            return _normalizar_numero(float(total_pares / denominador * 100))
+            with localcontext() as contexto:
+                contexto.prec = 80
+                return _normalizar_numero(float(total_pares / denominador * 100))
         except OverflowError:
             return None
     if tipo_medida == "porcentaje_total":
@@ -7846,14 +7856,23 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
         if not denominador_total:
             return None
         try:
-            return _normalizar_numero(float(total / denominador_total * 100))
+            with localcontext() as contexto:
+                contexto.prec = 80
+                return _normalizar_numero(float(total / denominador_total * 100))
         except OverflowError:
             return None
     if tipo_medida == "sumar":
+        if total == total.to_integral_value() and all(
+            isinstance(v, int) and not isinstance(v, bool) for v in valores
+        ):
+            return int(total)
         if abs(total) > Decimal("1.7976931348623157e308"):
             return None
         return _normalizar_numero(float(total))
-    return _normalizar_numero(float(total / len(valores)))
+    with localcontext() as contexto:
+        contexto.prec = max(50, len(total.as_tuple().digits) + 20)
+        media = total / len(valores)
+    return int(media) if media == media.to_integral_value() else _normalizar_numero(float(media))
 
 
 def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
@@ -8617,7 +8636,7 @@ def _numero_desde_decimal_modificar_valor(cantidad: Decimal) -> int | float:
 
 
 def _calcular_modificar_valor(
-    operacion: str, operandos: list[dict], separador: str
+    operacion: str, operandos: list[dict], separador: str, _preciso: bool = False
 ) -> tuple[Valor, str]:
     """Resultado y tipo del resultado, validando tipos y operación.
 
@@ -8657,6 +8676,18 @@ def _calcular_modificar_valor(
                 "porcentaje a una cantidad usa «multiplicar»."
             )
         cantidades = [Decimal(str(operando["convertido"])) for operando in operandos]
+        if not _preciso:
+            # Enteros de más de 28 dígitos: la precisión por defecto
+            # de Decimal los redondeaba en silencio al operar.
+            digitos = sum(len(c.as_tuple().digits) + abs(c.as_tuple().exponent) for c in cantidades)
+            if digitos > 100_000:
+                raise _fallo_modificar_valor(
+                    f"«{etiqueta}» da un resultado demasiado grande para "
+                    "guardarlo como número. Revisa los valores elegidos."
+                )
+            with localcontext() as contexto:
+                contexto.prec = max(50, digitos * 2 + 20)
+                return _calcular_modificar_valor(operacion, operandos, separador, True)
         # Un porcentaje guarda puntos (28,5 = 28,5 %): al sumar o
         # promediar manda el punto, pero al multiplicar o dividir es
         # una fracción (10 % de 200 son 20, no 2.000).
@@ -10337,15 +10368,32 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             return f"«{nombre}» vale «{valor}» y debe ser {_FORMATOS_BOOL[regla['formato']]}."
         return None
     if regla["regla"] == "longitud":
-        largo = len(str(valor))
+        # Lo que se ve: sí/no (2 caracteres), no True/False.
+        if isinstance(valor, bool) or columna.tipo == "si_no":
+            texto_visible = "sí" if valor in (True, "sí", "si", "s", 1) else "no"
+            if isinstance(valor, str) and valor.strip().casefold() not in (
+                "sí",
+                "si",
+                "no",
+                "s",
+                "n",
+                "true",
+                "false",
+                "1",
+                "0",
+            ):
+                texto_visible = valor
+        else:
+            texto_visible = str(valor)
+        largo = len(texto_visible)
         if regla["minimo"] is not None and largo < regla["minimo"]:
             return (
-                f"«{nombre}» vale «{valor}» ({largo} caracteres) y debe "
+                f"«{nombre}» vale «{texto_visible}» ({largo} caracteres) y debe "
                 f"tener al menos {regla['minimo']}."
             )
         if regla["maximo"] is not None and largo > regla["maximo"]:
             return (
-                f"«{nombre}» vale «{valor}» ({largo} caracteres) y debe "
+                f"«{nombre}» vale «{texto_visible}» ({largo} caracteres) y debe "
                 f"tener como máximo {regla['maximo']}."
             )
         return None
@@ -12198,7 +12246,15 @@ def _repartir_total(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         else:
             assert total_fijo is not None
             total = total_fijo
-        total_centimos = int((abs(total) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+        if total and total.adjusted() > 17:
+            raise ValueError(
+                "El total a repartir es demasiado grande para repartirlo "
+                "al céntimo sin perder exactitud: no cabe como importe. "
+                "Trabaja en otra unidad (miles o millones) antes de repartir."
+            )
+        with localcontext() as contexto:
+            contexto.prec = 60
+            total_centimos = int((abs(total) * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
         total_redondeado = Decimal(total_centimos) / 100
         if total < 0:
             total_redondeado = -total_redondeado
@@ -12327,7 +12383,9 @@ def _decimal_serie(valor: object, tipo: str) -> Decimal:
 def _salida_serie(cantidad: Decimal, *, redondear: bool = False) -> int | float:
     """Decimal como número de celda, sin ruido binario de más."""
     if redondear:
-        cantidad = cantidad.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        with localcontext() as contexto:
+            contexto.prec = max(60, len(cantidad.as_tuple().digits) + 20)
+            cantidad = cantidad.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
     if cantidad == cantidad.to_integral_value():
         return int(cantidad)
     return float(cantidad.normalize())
@@ -12539,30 +12597,57 @@ def _acumulado_media_movil(parametros: dict, entradas: list[Tabla]) -> Resultado
         acumulado = Decimal(0)
         anterior: Decimal | None = None
         for posicion, (_numero, fila, momento, valor) in enumerate(ordenados):
-            acumulado += valor
+            with localcontext() as contexto:
+                contexto.prec = max(
+                    60,
+                    len(acumulado.as_tuple().digits)
+                    + len(valor.as_tuple().digits)
+                    + abs(acumulado.as_tuple().exponent)
+                    + abs(valor.as_tuple().exponent)
+                    + 20,
+                )
+                acumulado += valor
             if ventana_tipo == "filas":
                 ventana = ordenados[max(0, posicion - ventana_n + 1) : posicion + 1]
             else:
                 desde = inicio_ventana(momento)
                 ventana = [item for item in ordenados[: posicion + 1] if item[2] >= desde]
-            suma_ventana = sum((item[3] for item in ventana), Decimal(0))
+            with localcontext() as contexto:
+                contexto.prec = max(
+                    60,
+                    sum(
+                        len(item[3].as_tuple().digits) + abs(item[3].as_tuple().exponent)
+                        for item in ventana
+                    )
+                    + 20,
+                )
+                suma_ventana = sum((item[3] for item in ventana), Decimal(0))
+                media_ventana = suma_ventana / len(ventana)
             nueva = dict(fila)
             nueva[nombre_acumulado] = _salida_serie(acumulado)
             nueva[nombre_suma] = _salida_serie(suma_ventana)
-            nueva[nombre_media] = _salida_serie(suma_ventana / len(ventana), redondear=True)
+            nueva[nombre_media] = _salida_serie(media_ventana, redondear=True)
             if anterior is None:
                 nueva[nombre_variacion] = None
                 nueva[nombre_variacion_pct] = None
             else:
-                variacion = valor - anterior
+                with localcontext() as contexto:
+                    contexto.prec = max(
+                        60,
+                        len(valor.as_tuple().digits)
+                        + len(anterior.as_tuple().digits)
+                        + abs(valor.as_tuple().exponent)
+                        + abs(anterior.as_tuple().exponent)
+                        + 20,
+                    )
+                    variacion = valor - anterior
+                    variacion_pct = variacion / abs(anterior) * 100 if anterior else None
                 nueva[nombre_variacion] = _salida_serie(variacion)
                 if anterior == 0:
                     nueva[nombre_variacion_pct] = None
                     sin_porcentaje += 1
                 else:
-                    nueva[nombre_variacion_pct] = _salida_serie(
-                        variacion / abs(anterior) * 100, redondear=True
-                    )
+                    nueva[nombre_variacion_pct] = _salida_serie(variacion_pct, redondear=True)
             nueva[nombre_en_ventana] = len(ventana)
             filas.append(nueva)
             anterior = valor

@@ -35,7 +35,7 @@ def _tabla(columnas, filas):
 
 
 def test_version():
-    assert __version__ == "0.11.28"
+    assert __version__ == "0.11.29"
 
 
 # -- 1. SSRF: servidor IPv6 entre corchetes -----------------------------------

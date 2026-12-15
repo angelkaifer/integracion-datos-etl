@@ -1981,8 +1981,15 @@ resultado <- list(
         """
 valores <- .col_num($VALOR); tiempo <- $TIEMPO
 if (nzchar(tiempo)) {
-  orden <- order(.col_txt(tiempo)); valores <- valores[orden]
-  valores <- valores[!is.na(valores)]
+  textos_tiempo <- .col_txt(tiempo)
+  fechas <- suppressWarnings(as.Date(textos_tiempo,
+    tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y")))
+  momentos <- suppressWarnings(as.POSIXct(textos_tiempo,
+    tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S")))
+  clave_tiempo <- ifelse(!is.na(fechas), as.numeric(fechas), as.numeric(momentos) / 86400)
+  ok <- !is.na(valores) & !is.na(clave_tiempo)
+  orden <- order(clave_tiempo[ok])
+  valores <- valores[ok][orden]
 } else {
   valores <- valores[!is.na(valores)]
 }
@@ -2158,9 +2165,13 @@ if (tarea == "clasificacion") marco$y <- factor(as.character(marco$y))
 indices <- sample(seq_len(nrow(marco)),
                   size = max(1, floor(nrow(marco) * (1 - $PROPORCION))))
 entrena <- marco[indices, , drop = FALSE]; prueba <- marco[-indices, , drop = FALSE]
+minsplit_real <- max(2, min(10, floor(nrow(entrena) / 2)))
 modelo <- rpart::rpart(y ~ ., data = entrena,
                        method = if (tarea == "clasificacion") "class" else "anova",
-                       control = rpart::rpart.control(minsplit = 10, cp = 0.001))
+                       control = rpart::rpart.control(
+                         minsplit = minsplit_real,
+                         minbucket = max(1, floor(minsplit_real / 2)),
+                         cp = 0.001, xval = min(10, nrow(entrena))))
 tabla_cp <- as.data.frame(modelo$cptable)
 cp_optimo <- tabla_cp$CP[which.min(tabla_cp$xerror)]  # poda por validación cruzada
 podado <- rpart::prune(modelo, cp = cp_optimo)
@@ -2172,6 +2183,8 @@ resultado <- list(
                      error_validacion = tabla_cp$xerror),
   cifra = c(filas_usadas = nrow(marco), filas_prueba = nrow(prueba),
             cp_optimo = cp_optimo,
+            divisiones = max(tabla_cp$nsplit),
+            divisiones_podado = sum(podado$frame$var != "<leaf>"),
             acierto_fuera_muestra = if (tarea == "clasificacion")
               mean(as.character(predicho) == as.character(prueba$y)) else NA,
             rmse_fuera_muestra = if (tarea == "regresion")
@@ -2460,7 +2473,7 @@ grado <- rowSums(adyacencia != 0) + colSums(adyacencia != 0) -
   ifelse(diag(adyacencia) != 0, 1, 0)
 # Brandes sin pesos: caminos más cortos por BFS desde cada nodo.
 intermediacion <- setNames(rep(0, n), nodos)
-vecinos_de <- function(v) which(adyacencia[v, ] != 0)
+vecinos_de <- function(v) setdiff(which(adyacencia[v, ] != 0), v)
 for (fuente in seq_len(n)) {
   pila <- c(); predecesores <- vector("list", n)
   sigma <- rep(0, n); sigma[fuente] <- 1
@@ -2495,8 +2508,10 @@ for (v in seq_len(n)) if (!vistos[v]) {
     vistos[nuevos] <- TRUE; cola <- c(cola, nuevos)
   }
 }
-relaciones <- sum(adyacencia != 0)
-if (!dirigido) relaciones <- (relaciones + sum(diag(adyacencia) != 0)) / 2
+autobucles <- sum(diag(adyacencia) != 0)
+sin_diagonal <- adyacencia; diag(sin_diagonal) <- 0
+relaciones <- sum(sin_diagonal != 0)
+if (!dirigido) relaciones <- relaciones / 2
 densidad <- if (n > 1) relaciones / (if (dirigido) n * (n - 1) else n * (n - 1) / 2) else 0
 resultado <- list(
   tabla = data.frame(nodo = nodos, grado = as.numeric(grado),
@@ -2504,6 +2519,7 @@ resultado <- list(
                      stringsAsFactors = FALSE),
   cifra = c(filas_usadas = sum(ok), nodos = n,
             relaciones = relaciones, densidad = densidad,
+            autobucles = autobucles,
             componentes = componentes))
 """,
             ORIGEN=_columna_r(p, "columna_origen"),
@@ -2629,11 +2645,13 @@ def _columnas_elegidas(entrada: dict, parametros: dict) -> list[tuple[dict, str]
     return elegidas
 
 
-def _validar_tabla(tabla: Tabla, entrada: dict, parametros: dict) -> tuple[int, int, list[dict]]:
+def _validar_tabla(
+    tabla: Tabla, entrada: dict, parametros: dict
+) -> tuple[int, int, list[dict], tuple[str, ...]]:
     """Valida columnas/tipos y reconcilia filas.
 
     Returns:
-        ``(filas_usadas, ausentes, filas_completas)``: completa es la
+        ``(filas_usadas, ausentes, filas_completas, avisos)``: completa es la
         fila con valor en todas las columnas elegidas (en Benford,
         además importe positivo, que es lo que el método usa).
 
@@ -2681,15 +2699,56 @@ def _validar_tabla(tabla: Tabla, entrada: dict, parametros: dict) -> tuple[int, 
     completas = [
         fila for fila in tabla.filas if all(not es_vacio(fila.get(nombre)) for nombre in nombres)
     ]
-    if _hueco(entrada) == "benford":
+    avisos: list[str] = []
+    hueco = _hueco(entrada)
+    if hueco == "benford":
         nombre = parametros["columna_valor"]
+        no_positivos = sum(
+            1
+            for fila in completas
+            if float(convertir(fila[nombre], "numero")) <= 0  # type: ignore[arg-type]
+        )
+        vacios = len(tabla.filas) - len(completas)
         completas = [
             fila
             for fila in completas
             if float(convertir(fila[nombre], "numero")) > 0  # type: ignore[arg-type]
         ]
+        if no_positivos or vacios:
+            partes = []
+            if no_positivos:
+                partes.append(
+                    f"{no_positivos} con importe cero o negativo (no positivo: "
+                    "Benford solo usa importes positivos)"
+                )
+            if vacios:
+                partes.append(f"{vacios} con el importe vacío")
+            avisos.append(
+                f"De {len(tabla.filas)} filas se usan {len(completas)}: "
+                + " y ".join(partes)
+                + " quedan fuera."
+            )
+    if hueco == "arima" and parametros.get("columna_tiempo"):
+        avisos.extend(_avisos_huecos_arima(completas, parametros["columna_tiempo"]))
+    if hueco == "red_relaciones":
+        origen, destino = parametros["columna_origen"], parametros["columna_destino"]
+        autobucles = sum(
+            1 for fila in completas if _etiqueta(fila[origen]) == _etiqueta(fila[destino])
+        )
+        if autobucles:
+            avisos.append(
+                f"Hay {autobucles} "
+                + (
+                    "relación de un nodo consigo mismo (autobucle)"
+                    if autobucles == 1
+                    else "relaciones de un nodo consigo mismo (autobucles)"
+                )
+                + ": "
+                "cuentan en la cifra «autobucles» y no en la densidad, que "
+                "mide relaciones entre nodos distintos."
+            )
     _validar_cuentas(entrada, parametros, completas, len(tabla.filas))
-    return len(completas), len(tabla.filas) - len(completas), completas
+    return len(completas), len(tabla.filas) - len(completas), completas, tuple(avisos)
 
 
 def _nums(filas: list[dict], nombre: str) -> list[float]:
@@ -2703,6 +2762,53 @@ def _txts(filas: list[dict], nombre: str) -> list[str]:
 def _exigir(condicion: bool, mensaje: str) -> None:
     if not condicion:
         raise ValueError(mensaje)
+
+
+def _avisos_huecos_arima(filas: list[dict], nombre_tiempo: str) -> list[str]:
+    """Huecos temporales: sin aviso, ARIMA los comprime como pasos seguidos."""
+    from datetime import datetime
+
+    momentos = []
+    for fila in filas:
+        texto = str(fila.get(nombre_tiempo) or "").strip()
+        momento = None
+        for formato in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                momento = datetime.strptime(texto, formato).date()
+                break
+            except ValueError:
+                continue
+        if momento is None:
+            try:
+                momento = datetime.fromisoformat(texto).date()
+            except ValueError:
+                return [
+                    "La columna de tiempo trae valores que no se leen como "
+                    "fecha: revisa que sean fechas para que la serie se "
+                    "ordene de verdad."
+                ]
+        momentos.append(momento)
+    unicos = sorted(set(momentos))
+    if len(unicos) < 3:
+        return []
+    pasos = [(b - a).days for a, b in zip(unicos, unicos[1:], strict=False) if (b - a).days > 0]
+    if not pasos:
+        return []
+    paso = min(pasos)
+    huecos = [
+        f"entre {a.isoformat()} y {b.isoformat()}"
+        for a, b in zip(unicos, unicos[1:], strict=False)
+        if (b - a).days > paso
+    ]
+    if not huecos:
+        return []
+    return [
+        f"La serie tiene huecos de tiempo ({'; '.join(huecos[:5])}): "
+        f"el paso habitual es de {paso} "
+        f"{'día' if paso == 1 else 'días'} y ahí falta más. ARIMA trata "
+        "cada fila como el paso siguiente, así que el hueco se comprime: "
+        "rellena los periodos que faltan o tenlo en cuenta al leer la previsión."
+    ]
 
 
 def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: int) -> None:
@@ -2739,6 +2845,33 @@ def _validar_cuentas(entrada: dict, p: dict, filas: list[dict], filas_entrada: i
                 )
         return
     _exigir(n >= 2, f"«{titulo}» necesita al menos 2 filas completas y hay {n}.")
+
+    if hueco not in ("benford", "red_relaciones", "control_proceso", "arima"):
+        for campo, nombre in _columnas_elegidas(entrada, p):
+            if campo["clave"] in ("columna_grupo", "columna_origen", "columna_destino"):
+                continue
+            valores = {_etiqueta(fila[nombre]) for fila in filas}
+            if len(valores) <= 1:
+                raise ValueError(
+                    f"La columna «{nombre}» es constante en las filas usadas "
+                    f"(siempre «{next(iter(valores), '')}»): no varía y así "
+                    f"«{titulo}» no se puede calcular. Elige otra columna o "
+                    "revisa los datos."
+                )
+    if hueco == "ancova":
+        por_grupo: dict[str, set[float]] = {}
+        for fila in filas:
+            por_grupo.setdefault(_etiqueta(fila[p["columna_grupo"]]), set()).add(
+                float(convertir(fila[p["columna_covariable"]], "numero"))  # type: ignore[arg-type]
+            )
+        if len(por_grupo) >= 2 and all(len(v) == 1 for v in por_grupo.values()):
+            raise ValueError(
+                f"La covariable «{p['columna_covariable']}» es colineal con "
+                "el grupo: dentro de cada grupo vale siempre lo mismo, así "
+                "que ajustar por ella es lo mismo que ajustar por el grupo "
+                "y no se pueden separar los dos efectos. Elige otra "
+                "covariable que varíe dentro de los grupos."
+            )
 
     def grupos(clave="columna_grupo"):
         return sorted(set(_txts(filas, p[clave])))
@@ -2852,10 +2985,11 @@ def _resultado(
     tabla: dict | None = None,
     cifra: dict | None = None,
     avisos_extra: tuple[str, ...] = (),
+    aviso_ausentes: bool = True,
 ) -> dict[str, Any]:
     """Dict de resultado compatible con el banco (ver ``_resultado_base``)."""
     avisos = list(avisos_extra)
-    if ausentes:
+    if ausentes and aviso_ausentes:
         avisos.append(
             f"{ausentes} de {filas_entrada} filas quedaron fuera por valores "
             "ausentes en las columnas elegidas; el resultado usa solo las completas."
@@ -2961,7 +3095,10 @@ def ejecutar_fase2(
         )
 
     resueltos = _resolver_parametros(entrada, parametros, estricto=True)
-    filas_usadas, ausentes, _completas = _validar_tabla(tabla, entrada, resueltos)
+    filas_usadas, ausentes, _completas, avisos_validacion = _validar_tabla(
+        tabla, entrada, resueltos
+    )
+    aviso_ausentes = _hueco(entrada) != "benford"
     codigo = codigo_r_fase2(entrada["id"], resueltos, semilla)
 
     fijado = bool(entrada["version_paquete"] and entrada["sha256_paquete"])
@@ -2975,7 +3112,9 @@ def ejecutar_fase2(
             filas_entrada,
             filas_usadas,
             ausentes,
-            avisos_extra=(
+            aviso_ausentes=aviso_ausentes,
+            avisos_extra=avisos_validacion
+            + (
                 f"«{entrada['titulo']}» necesita el paquete {entrada['paquete']} de "
                 "CRAN y aún no está fijado con versión y huella en el catálogo "
                 "cerrado: se declara no disponible en vez de compilar o fingir "
@@ -2998,7 +3137,8 @@ def ejecutar_fase2(
             filas_entrada,
             filas_usadas,
             ausentes,
-            avisos_extra=(aviso_sin_r,),
+            aviso_ausentes=aviso_ausentes,
+            avisos_extra=avisos_validacion + (aviso_sin_r,),
         )
     ejecutar = getattr(motor_r, "ejecutar_codigo_banco", None)
     if not callable(ejecutar):
@@ -3025,7 +3165,8 @@ def ejecutar_fase2(
                 filas_entrada,
                 filas_usadas,
                 ausentes,
-                avisos_extra=(aviso_sin_r, str(error)),
+                aviso_ausentes=aviso_ausentes,
+                avisos_extra=avisos_validacion + (aviso_sin_r, str(error)),
             )
         raise
     if not isinstance(salida, dict) or not isinstance(salida.get("tabla"), dict):
@@ -3036,6 +3177,24 @@ def ejecutar_fase2(
     cifra = salida.get("cifra")
     if cifra is not None and not isinstance(cifra, dict):
         raise ValueError(f"La cifra que ha devuelto R para «{entrada['titulo']}» no se entiende.")
+    avisos_cifra: list[str] = []
+    if isinstance(cifra, dict):
+        if cifra.get("separacion_perfecta_1_si"):
+            avisos_cifra.append(
+                "Hay separación perfecta: una columna (o la combinación) "
+                "separa el sí del no sin fallos en tus datos, así que la "
+                "razón de probabilidades no es finita y las probabilidades "
+                "ajustadas salen pegadas a 0 y 1. Léelo como «separa en "
+                "esta muestra», no como certeza para casos nuevos."
+            )
+        if _hueco(entrada) == "arbol_decision" and not cifra.get(
+            "divisiones_podado", cifra.get("divisiones")
+        ):
+            avisos_cifra.append(
+                "El árbol no ha dividido: con estas filas y predictoras no "
+                "hay un corte que mejore lo bastante (muestra mínima o "
+                "predictoras sin señal). Prueba con más filas u otras columnas."
+            )
     return _resultado(
         entrada,
         resueltos,
@@ -3047,4 +3206,6 @@ def ejecutar_fase2(
         ausentes,
         tabla=salida["tabla"],
         cifra=cifra,
+        avisos_extra=avisos_validacion + tuple(avisos_cifra),
+        aviso_ausentes=aviso_ausentes,
     )

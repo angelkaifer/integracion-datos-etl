@@ -251,6 +251,19 @@ def _texto_guardable(valor: object) -> bool:
     return True
 
 
+class _NumeroTexto(str):
+    """Literal numérico que llega como texto (precisión/infinito/no-número).
+
+    Lleva el motivo para contarlo solo si de verdad entra en lo cargado:
+    contar al parsear contaba también las listas JSON/YAML no elegidas.
+    """
+
+    def __new__(cls, literal: str, motivo: str):
+        objeto = super().__new__(cls, literal)
+        objeto.motivo = motivo
+        return objeto
+
+
 def _contar(avisos_contador: dict | None, clave: str) -> None:
     """Suma uno a un contador de avisos, si quien llama lo lleva."""
     if avisos_contador is not None:
@@ -291,6 +304,9 @@ def _texto_clave(clave: Any, avisos_contador: dict | None = None) -> str:
     fecha como ISO y un conjunto/lista como texto JSON, igual que los
     valores anidados.
     """
+    if isinstance(clave, _NumeroTexto):
+        _contar(avisos_contador, clave.motivo)
+        return str(clave)
     if isinstance(clave, str):
         return clave
     if isinstance(clave, (bytes, bytearray, memoryview)):
@@ -319,6 +335,9 @@ def _normalizar_anidado(valor: Any, avisos_contador: dict | None = None) -> Any:
     texto como su texto, renombrando con «(2)» si dos claves se llaman
     igual al pasar a texto para que ninguna tape a la otra.
     """
+    if isinstance(valor, _NumeroTexto):
+        _contar(avisos_contador, valor.motivo)
+        return str(valor)
     if valor is None or isinstance(valor, (str, bool, int)):
         return valor
     if isinstance(valor, float):
@@ -372,9 +391,12 @@ def _valor_celda(valor: Any, avisos_contador: dict | None = None) -> Valor:
     if _es_vacio_centinela(valor):
         _contar(avisos_contador, "vacio_centinela")
         return None
+    if isinstance(valor, _NumeroTexto):
+        _contar(avisos_contador, valor.motivo)
+        return str(valor)
     if isinstance(valor, float) and not math.isfinite(valor):
         _contar(avisos_contador, "no_finito")
-        return valor
+        return "Infinity" if valor > 0 else "-Infinity" if valor < 0 else "NaN"
     if valor is None or isinstance(valor, (str, int, float, bool)):
         return valor
     if isinstance(valor, (datetime, date, time)):
@@ -524,8 +546,8 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
         avisos.append(
             f"Hay {cantidad} "
             f"{'valor que es' if cantidad == 1 else 'valores que son'} "
-            "infinito o no-número: no son cifras con las que se pueda "
-            "calcular, así que revísalos en el lienzo."
+            "infinito o no-número: han llegado como texto, porque no "
+            "son cifras con las que se pueda calcular; revísalos en el lienzo."
         )
     if avisos_contador.get("fuera_rango"):
         cantidad = avisos_contador["fuera_rango"]
@@ -754,11 +776,16 @@ def _texto_duracion(minutos: float) -> str:
     llega como duración, igual que el porcentaje llega «28,5 %».
     """
     signo = "-" if minutos < 0 else ""
-    segundos_totales = round(abs(float(minutos)) * 60)
-    horas, resto = divmod(segundos_totales, 3600)
-    minutos_resto, segundos = divmod(resto, 60)
+    segundos_totales = abs(float(minutos)) * 60
+    horas = int(segundos_totales // 3600)
+    resto = segundos_totales - horas * 3600
+    minutos_resto = int(resto // 60)
+    segundos = resto - minutos_resto * 60
     base = f"{signo}{horas}h {minutos_resto}min"
-    return base + (f" {segundos}s" if segundos else "")
+    if segundos:
+        texto_segundos = f"{segundos:.6f}".rstrip("0").rstrip(".")
+        base += f" {texto_segundos}s"
+    return base
 
 
 _SIMBOLOS_MONEDA_LLEGADA = {"€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB"}
@@ -1585,17 +1612,17 @@ def _float_json(texto: str, contador: dict | None = None, rechazar: bool = False
     mantisa = texto.lower().split("e")[0]
     fuera = math.isinf(valor) or (valor == 0.0 and any(digito in "123456789" for digito in mantisa))
     if not fuera:
-        if contador is not None and Decimal(texto) != Decimal(repr(valor)):
+        if Decimal(texto) != Decimal(repr(valor)):
             # 1.123456789012345678 no cabe en un float: llegaba
             # redondeado a …457 sin decir nada. Llega el literal
             # tal cual como texto, avisado, como el fuera de rango.
-            _contar(contador, "precision")
-            return texto
+            # El contador se suma al cargar, no al parsear: lo de una
+            # lista no elegida no ha llegado y no se cuenta.
+            return _NumeroTexto(texto, "precision")
         return valor
     if rechazar:
         raise ValueError(texto)
-    _contar(contador, "fuera_rango")
-    return texto
+    return _NumeroTexto(texto, "fuera_rango")
 
 
 def cargar_json_sin_duplicadas(texto: str) -> Any:
@@ -1990,7 +2017,9 @@ def _contar_formulas_xlsx(contenido: bytes, indice: int = 0) -> int:
     return len(re.findall(rb"<(?:[\w.-]+:)?f(?:>|\s)", xml_hoja))
 
 
-def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice: int = 0) -> bool:
+def _repetir_fusionadas_xlsx(
+    contenido: bytes, filas_crudas: list[list], indice: int = 0
+) -> tuple[bool, list[tuple[int, int]]]:
     """Repite el valor de cada celda fusionada en las que cubre.
 
     Como en el HTML con colspan/rowspan: el valor solo viene en la
@@ -2000,13 +2029,16 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice:
     rejilla ya leída; un valor artesanal en una cubierta no se pisa.
 
     Returns:
-        True si la hoja traía alguna fusión que abarca más de una celda.
+        Si había fusión y el origen de cada celda rellenada, para que
+        las cuentas (moneda, enlace, comentario) cuenten lo que de
+        verdad llega repetido en la salida, no solo la esquina.
     """
     xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
     if xml_hoja is None or not filas_crudas:
-        return False
+        return False, []
     ancho = max(len(fila) for fila in filas_crudas)
     abarca = False
+    rellenos: list[tuple[int, int]] = []
     for coincidencia in re.finditer(
         rb'<(?:[\w.-]+:)?mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
     ):
@@ -2038,7 +2070,8 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice:
             for indice_columna in range(col_desde, min(col_hasta, ancho - 1) + 1):
                 if fila[indice_columna] is None:
                     fila[indice_columna] = valor
-    return abarca
+                    rellenos.append((fil_desde, col_desde))
+    return abarca, rellenos
 
 
 def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] | None:
@@ -2152,14 +2185,16 @@ def _leer_xlsx(
             iterador = hoja.iter_rows()
         filas_crudas = []
         monedas: dict[str, int] = {}
-        for fila in iterador:
+        monedas_pos: dict[tuple[int, int], str] = {}
+        for indice_fila, fila in enumerate(iterador):
             valores = []
-            for celda in fila:
+            for indice_columna, celda in enumerate(fila):
                 if isinstance(celda.value, int | float) and not isinstance(celda.value, bool):
                     moneda = _moneda_de_formato(celda.number_format or "", celda.value)
                     if moneda is not None:
                         clave = _clave_moneda(moneda[0])
                         monedas[clave] = monedas.get(clave, 0) + 1
+                        monedas_pos[(indice_fila, indice_columna)] = clave
                 valores.append(_valor_xlsx(celda.value, celda.number_format))
             filas_crudas.append(valores)
         libro.close()
@@ -2173,8 +2208,13 @@ def _leer_xlsx(
         ) from None
     extras = _extras_xlsx(contenido, indice_hoja)
     enlaces = comentarios = 0
+    enlaces_fuera = comentarios_fuera = 0
     for (indice_fila, indice_columna), extra in extras.items():
-        if indice_fila >= len(filas_crudas):
+        if indice_fila >= len(filas_crudas) or indice_columna >= MAX_COLUMNAS:
+            # Enlace/comentario apuntando fuera de la rejilla de
+            # celdas: no hay celda que lo reciba y desaparecía.
+            enlaces_fuera += len(extra["enlaces"])
+            comentarios_fuera += len(extra["comentarios"])
             continue
         fila = filas_crudas[indice_fila]
         if indice_columna >= len(fila):
@@ -2184,8 +2224,32 @@ def _leer_xlsx(
         )
         enlaces += len(extra["enlaces"])
         comentarios += len(extra["comentarios"])
+    abarca_fusion, rellenos = _repetir_fusionadas_xlsx(contenido, filas_crudas, indice_hoja)
+    for origen in rellenos:
+        # Lo repetido por la fusión también llega: cuenta igual.
+        if origen in monedas_pos:
+            clave = monedas_pos[origen]
+            monedas[clave] = monedas.get(clave, 0) + 1
+        extra_origen = extras.get(origen)
+        if extra_origen:
+            enlaces += len(extra_origen["enlaces"])
+            comentarios += len(extra_origen["comentarios"])
     _avisos_enlace_comentario_moneda(avisos, enlaces, comentarios, monedas)
-    if _repetir_fusionadas_xlsx(contenido, filas_crudas, indice_hoja):
+    if enlaces_fuera or comentarios_fuera:
+        partes_fuera = []
+        if enlaces_fuera:
+            partes_fuera.append(f"{enlaces_fuera} {'enlace' if enlaces_fuera == 1 else 'enlaces'}")
+        if comentarios_fuera:
+            partes_fuera.append(
+                f"{comentarios_fuera} {'comentario' if comentarios_fuera == 1 else 'comentarios'}"
+            )
+        avisos.append(
+            f"Hay {' y '.join(partes_fuera)} fuera de la tabla de celdas "
+            "de la hoja: no se han cargado porque no hay celda que los "
+            "reciba. Muévelos a una celda de la tabla y vuelve a subirlo "
+            "si los necesitas."
+        )
+    if abarca_fusion:
         avisos.append(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
@@ -2308,6 +2372,29 @@ def _texto_xml(elemento: ET.Element) -> str:
     return texto.strip() if "\n" in texto or "\r" in texto else texto
 
 
+def _claves_hijos_xml(elemento: ET.Element) -> dict[str, str]:
+    """Clave por etiqueta completa: mismo nombre local en namespaces
+    distintos son datos distintos y no se funden en una lista. El
+    primero conserva el nombre local; los demás llevan su namespace."""
+    claves: dict[str, str] = {}
+    usadas: set[str] = set()
+    for hijo in elemento:
+        etiqueta = hijo.tag if isinstance(hijo.tag, str) else ""
+        if etiqueta in claves:
+            continue
+        local = _nombre_local(etiqueta)
+        if local not in usadas:
+            claves[etiqueta] = local
+            usadas.add(local)
+            continue
+        namespace = etiqueta[1:].split("}", 1)[0] if etiqueta.startswith("{") else ""
+        base = f"{local} ({namespace or 'sin espacio de nombres'})"
+        clave = _clave_libre(dict.fromkeys(usadas), base)
+        claves[etiqueta] = clave
+        usadas.add(clave)
+    return claves
+
+
 def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
     """Elemento XML anidado como dict/texto para conservarlo en una celda."""
     hijos = list(elemento)
@@ -2317,12 +2404,13 @@ def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
     # Los nombres de los hijos están reservados: un atributo que se
     # llama igual que un hijo (o que otro atributo de otro namespace)
     # sale con nombre propio en vez de tapar o fundirse con él.
-    reservadas = frozenset(_nombre_local(hijo.tag) for hijo in hijos)
+    claves_hijos = _claves_hijos_xml(elemento)
+    reservadas = frozenset(claves_hijos.values())
     for clave, valor in elemento.attrib.items():
         datos[_clave_atributo(datos, _nombre_local(clave), reservadas)] = valor
     colas: list[str] = []
     for hijo in hijos:
-        clave = _nombre_local(hijo.tag)
+        clave = claves_hijos[hijo.tag]
         valor = _dict_xml(hijo, contador)
         if clave in datos:
             anterior = datos[clave]
@@ -2439,18 +2527,20 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     # Colección repetida mayor = filas; el resto se avisa, no se carga.
     grupos: dict[str, list[ET.Element]] = {}
     for hijo in hijos_raiz:
-        grupos.setdefault(_nombre_local(hijo.tag), []).append(hijo)
+        grupos.setdefault(hijo.tag, []).append(hijo)
     repetidos = {tag: grupo for tag, grupo in grupos.items() if len(grupo) > 1}
     if repetidos:
         tag_filas = max(repetidos, key=lambda tag: len(repetidos[tag]))
         elementos_fila = repetidos[tag_filas]
         no_cargados = [
-            f"«{tag}» ({len(grupo)})" for tag, grupo in grupos.items() if tag != tag_filas
+            f"«{_nombre_local(tag)}» ({len(grupo)})"
+            for tag, grupo in grupos.items()
+            if tag != tag_filas
         ]
         if no_cargados:
             avisos.append(
                 f"Se han cargado los {len(elementos_fila)} elementos "
-                f"«{tag_filas}» como filas. Lo demás que trae el XML "
+                f"«{_nombre_local(tag_filas)}» como filas. Lo demás que trae el XML "
                 f"({', '.join(no_cargados)}) no se ha cargado."
             )
     elif (
@@ -2471,8 +2561,9 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     crudas = []
     for elemento in elementos_fila:
         registro: dict[str, Any] = {}
+        claves_hijos = _claves_hijos_xml(elemento)
         for hijo in elemento:
-            clave = _nombre_local(hijo.tag)
+            clave = claves_hijos[hijo.tag]
             valor: Any = (
                 _dict_xml(hijo, contador) if list(hijo) or hijo.attrib else _texto_xml(hijo)
             )
@@ -2628,10 +2719,22 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
     tipo = celda.get(f"{oficina}value-type", "")
     if tipo in ("float", "percentage", "currency"):
         crudo = celda.get(f"{oficina}value", "")
+        limpio = crudo.strip()
+        if limpio.casefold() in ("inf", "+inf", "-inf", "infinity", "-infinity", "nan"):
+            # Infinito/no-número como texto avisado, no como cifra.
+            return _NumeroTexto(limpio, "no_finito")
         try:
             numero = float(crudo)
         except ValueError:
             return _texto_celda_ods(celda)
+        if not math.isfinite(numero) or (numero == 0.0 and any(d in "123456789" for d in limpio)):
+            return _NumeroTexto(limpio, "fuera_rango")
+        if tipo == "float" and not re.fullmatch(r"[+-]?\d+", limpio):
+            try:
+                if Decimal(limpio) != Decimal(repr(numero)):
+                    return _NumeroTexto(limpio, "precision")
+            except Exception:
+                pass
         if tipo == "percentage":
             # Calc guarda la fracción (0,285) y enseña 28,5 %: llega
             # como texto «28,5 %», igual que desde Excel.
@@ -2661,11 +2764,20 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
             return _texto_celda_ods(celda) or crudo
         if es_duracion or minutos < 0 or minutos >= 24 * 60:
             return _texto_duracion(minutos)
-        segundos_totales = round(minutos * 60)
-        horas, resto = divmod(segundos_totales, 3600)
-        minutos_resto, segundos = divmod(resto, 60)
+        segundos_totales = minutos * 60
+        horas = int(segundos_totales // 3600)
+        resto = segundos_totales - horas * 3600
+        minutos_resto = int(resto // 60)
+        segundos = resto - minutos_resto * 60
         base = f"{horas}:{minutos_resto:02d}"
-        return base + (f":{segundos:02d}" if segundos else "")
+        if segundos:
+            texto_seg = (
+                f"{int(segundos):02d}"
+                if float(segundos).is_integer()
+                else f"{segundos:09.6f}".rstrip("0").rstrip(".")
+            )
+            base += f":{texto_seg}"
+        return base
     if tipo == "boolean":
         return celda.get(f"{oficina}boolean-value", "") == "true"
     texto = _texto_celda_ods(celda)
@@ -2768,6 +2880,7 @@ def _leer_ods(
     formulas = 0
     enlaces_ods = comentarios_ods = 0
     monedas_ods: dict[str, int] = {}
+    contador_ods: dict = {}
     filas_crudas: list[list] = []
     vacias_pendientes = 0
     # Celdas cubiertas por una fusión: posición lógica -> valor que se
@@ -2790,11 +2903,16 @@ def _leer_ods(
         fila_actual = fila_logica
         fila_logica += repeticiones
         celdas: list[Valor] = []
+        # Cuentas de esta fila: solo se suman si la fila se carga, y
+        # multiplicadas por repeticiones/columnas repetidas/fusión,
+        # que es lo que de verdad llega a la salida.
+        fila_formulas = fila_enlaces = fila_comentarios = 0
+        fila_monedas: dict[str, int] = {}
+        fila_contador: dict = {}
         for celda in fila_xml:
             if _nombre_local(celda.tag) not in ("table-cell", "covered-table-cell"):
                 continue
-            if celda.get(f"{tabla_ns}formula"):
-                formulas += 1
+            con_formula = bool(celda.get(f"{tabla_ns}formula"))
             try:
                 repite = max(1, int(celda.get(f"{tabla_ns}number-columns-repeated", "1")))
                 abarca_filas = max(1, int(celda.get(f"{tabla_ns}number-rows-spanned", "1")))
@@ -2807,17 +2925,9 @@ def _leer_ods(
                     "de nuevo y vuelve a subirlo. No se ha cargado nada.",
                 ) from None
             valor = _valor_celda_ods(celda, celda.get(f"{tabla_ns}style-name") in estilos_duracion)
-            if celda.get(f"{{{_NS_ODS['office']}}}value-type") == "currency":
-                codigo_moneda = (
-                    (celda.get(f"{{{_NS_ODS['office']}}}currency", "") or "").strip().upper()
-                )
-                if codigo_moneda:
-                    monedas_ods[codigo_moneda] = monedas_ods.get(codigo_moneda, 0) + 1
             enlaces_celda, comentarios_celda = _extras_celda_ods(celda)
             if enlaces_celda or comentarios_celda:
                 valor = _con_enlace_y_comentario(valor, enlaces_celda, comentarios_celda)
-                enlaces_ods += len(enlaces_celda)
-                comentarios_ods += len(comentarios_celda)
             if len(celdas) + repite > MAX_COLUMNAS + 1:
                 # Una celda perdida muy lejos no debe materializar la hoja.
                 if valor is not None:
@@ -2829,6 +2939,23 @@ def _leer_ods(
                     )
                 repite = max(0, MAX_COLUMNAS + 1 - len(celdas))
             cubierta = _nombre_local(celda.tag) == "covered-table-cell"
+            if not cubierta and repite:
+                factor = repite * repeticiones
+                if abarca_filas > 1 or abarca_columnas > 1:
+                    factor *= abarca_filas * abarca_columnas
+                if con_formula:
+                    fila_formulas += factor
+                fila_enlaces += len(enlaces_celda) * factor
+                fila_comentarios += len(comentarios_celda) * factor
+                if isinstance(valor, _NumeroTexto):
+                    fila_contador[valor.motivo] = fila_contador.get(valor.motivo, 0) + factor
+                    valor = str(valor)
+                if celda.get(f"{{{_NS_ODS['office']}}}value-type") == "currency":
+                    codigo_moneda = (
+                        (celda.get(f"{{{_NS_ODS['office']}}}currency", "") or "").strip().upper()
+                    )
+                    if codigo_moneda:
+                        fila_monedas[codigo_moneda] = fila_monedas.get(codigo_moneda, 0) + factor
             for _desplazamiento in range(repite):
                 columna_actual = len(celdas)
                 if cubierta:
@@ -2860,6 +2987,13 @@ def _leer_ods(
             # solo cuentan si después viene una fila con datos.
             vacias_pendientes += repeticiones
             continue
+        formulas += fila_formulas
+        enlaces_ods += fila_enlaces
+        comentarios_ods += fila_comentarios
+        for clave_moneda, cuenta_moneda in fila_monedas.items():
+            monedas_ods[clave_moneda] = monedas_ods.get(clave_moneda, 0) + cuenta_moneda
+        for clave_contador, cuenta_contador in fila_contador.items():
+            contador_ods[clave_contador] = contador_ods.get(clave_contador, 0) + cuenta_contador
         if vacias_pendientes:
             if len(filas_crudas) + vacias_pendientes > MAX_FILAS + 1:
                 raise _error_lectura(
@@ -2886,6 +3020,7 @@ def _leer_ods(
             "ha repetido en las celdas que cubren."
         )
     _avisos_enlace_comentario_moneda(avisos, enlaces_ods, comentarios_ods, monedas_ods)
+    _avisos_contador(contador_ods, avisos)
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, filas_crudas, "la hoja")
     return columnas, filas, avisos + avisos_tabla
 
@@ -3153,8 +3288,33 @@ def _leer_yaml(
             "al expandir sus referencias internas crece demasiado y se ha "
             "rechazado por seguridad. No se ha cargado nada.",
         )
+
+    class _CargadorYaml(yaml.SafeLoader):
+        """SafeLoader que no redondea ni convierte .inf/.nan en silencio."""
+
+    def _flotante_yaml(cargador, nodo):
+        literal = nodo.value.replace("_", "")
+        limpio = literal.strip().lower()
+        if limpio in (".inf", "+.inf", "-.inf", ".nan"):
+            return _NumeroTexto(nodo.value, "no_finito")
+        if ":" in literal:  # sexagesimal (1:30.0): lo de siempre, avisado
+            return yaml.SafeLoader.construct_yaml_float(cargador, nodo)
+        try:
+            numero = float(literal)
+        except ValueError:
+            return yaml.SafeLoader.construct_yaml_float(cargador, nodo)
+        if not math.isfinite(numero) or (numero == 0.0 and any(d in "123456789" for d in literal)):
+            return _NumeroTexto(nodo.value, "fuera_rango")
+        try:
+            if Decimal(literal) != Decimal(repr(numero)):
+                return _NumeroTexto(nodo.value, "precision")
+        except Exception:
+            pass
+        return numero
+
+    _CargadorYaml.add_constructor("tag:yaml.org,2002:float", _flotante_yaml)
     try:
-        datos = yaml.safe_load(texto)
+        datos = yaml.load(texto, Loader=_CargadorYaml)
     except yaml.constructor.ConstructorError as fallo:
         if "unhashable" in str(fallo):
             raise _error_lectura(
@@ -3262,7 +3422,7 @@ def _leer_yaml(
             "a sí/no, también como clave; las fechas llegan como fecha; "
             "un número como 0123 se lee en octal y 0x10/0b101 en "
             "hexadecimal/binario; una hora como 7:30 llega como 450 "
-            "minutos; .inf/.nan como infinito/no-número; un número fuera "
+            "minutos; .inf/.nan llegan como texto; un número fuera "
             "de rango como 1.0e+400 llega infinito; «~» llega vacío y "
             "«<<» mezcla las claves de otro objeto): han llegado ya "
             "convertidos. Si en el archivo eran texto, ponlos entre "
@@ -3270,10 +3430,6 @@ def _leer_yaml(
         )
     contador: dict = {}
     columnas, filas = _filas_desde_objetos(crudas, contador)
-    if convierte:
-        # El aviso de conversión ya dice que .inf/.nan llegan como
-        # infinito/no-número: no repetirlo con el aviso genérico.
-        contador.pop("no_finito", None)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -3358,6 +3514,11 @@ class _AnalizadorTablasHtml(HTMLParser):
         if celda is not None and any(parte.strip() for parte in celda[0]):
             celda[4] = True
 
+    def _contar(self, contexto: dict, clave: str) -> None:
+        """Cuenta solo lo que llega a la salida: el pie (tfoot) no se carga."""
+        if not contexto.get("en_pie"):
+            contexto["contadores"][clave] = contexto["contadores"].get(clave, 0) + 1
+
     def _cerrar_opcion(self) -> None:
         if self._select is not None and self._select["opcion"] is not None:
             self._select["opciones"].append(self._select["opcion"])
@@ -3369,7 +3530,7 @@ class _AnalizadorTablasHtml(HTMLParser):
         if celda is not None and len(celda) > 5 and celda[5]:
             visible = "".join(celda[0]).strip()
             if celda[5] != visible:
-                contexto["contadores"]["comentarios"] += 1
+                self._contar(contexto, "comentarios")
                 self._escribir(celda, f" [Comentario: {celda[5]}]")
             celda[5] = ""
 
@@ -3381,7 +3542,7 @@ class _AnalizadorTablasHtml(HTMLParser):
         celda = self._celda()
         texto = data.strip()
         if contexto is not None and celda is not None and texto:
-            contexto["contadores"]["comentarios"] += 1
+            self._contar(contexto, "comentarios")
             self._escribir(celda, f" [Comentario: {texto}]")
 
     def cerrar(self) -> None:
@@ -3409,6 +3570,7 @@ class _AnalizadorTablasHtml(HTMLParser):
                     "anidadas": 0,
                     "controles": 0,
                     "imagenes_alt": 0,
+                    "imagenes_sin_alt": 0,
                     "enlaces": 0,
                     "comentarios": 0,
                 }
@@ -3421,14 +3583,17 @@ class _AnalizadorTablasHtml(HTMLParser):
                 "titulo": "",
                 "fila": None,
                 "celda": None,
-                "en_pie": 0,
+                "en_pie": 1
+                if celda_padre is not None and len(celda_padre) > 6 and celda_padre[6]
+                else 0,
                 "en_titulo": False,
                 "titulo_partes": [],
                 "celda_padre": celda_padre,
                 "contadores": contadores,
             }
             if celda_padre is not None:
-                contadores["anidadas"] += 1
+                if not self._pila[-1].get("en_pie"):
+                    contadores["anidadas"] += 1
             else:
                 self.tablas.append(nuevo)
             self._pila.append(nuevo)
@@ -3492,6 +3657,7 @@ class _AnalizadorTablasHtml(HTMLParser):
                 conserva,
                 False,
                 (atributos.get("title") or "").strip(),
+                bool(contexto["en_pie"]),
             ]
             contexto["fila"].append(contexto["celda"])
         elif tag == "a":
@@ -3514,7 +3680,7 @@ class _AnalizadorTablasHtml(HTMLParser):
             self._separar_bloque()
         elif tag == "select":
             if self._celda() is not None and self._select is None:
-                contexto["contadores"]["controles"] += 1
+                self._contar(contexto, "controles")
                 self._select = {
                     "opciones": [],
                     "opcion": None,
@@ -3531,7 +3697,7 @@ class _AnalizadorTablasHtml(HTMLParser):
         elif tag == "input":
             celda = self._celda()
             if celda is not None:
-                contexto["contadores"]["controles"] += 1
+                self._contar(contexto, "controles")
                 tipo = (atributos.get("type") or "text").lower()
                 if tipo in ("checkbox", "radio"):
                     if "checked" in atributos:
@@ -3542,11 +3708,13 @@ class _AnalizadorTablasHtml(HTMLParser):
             celda = self._celda()
             alternativo = (atributos.get("alt") or "").strip()
             if celda is not None and alternativo:
-                contexto["contadores"]["imagenes_alt"] += 1
+                self._contar(contexto, "imagenes_alt")
                 self._escribir(celda, alternativo)
+            elif celda is not None:
+                self._contar(contexto, "imagenes_sin_alt")
         elif tag == "textarea":
             if self._celda() is not None:
-                contexto["contadores"]["controles"] += 1
+                self._contar(contexto, "controles")
             self._separar_bloque()
         elif tag in self._BLOQUES:
             if tag == "pre":
@@ -3601,11 +3769,11 @@ class _AnalizadorTablasHtml(HTMLParser):
                 visible = "".join(celda[0][enlace["desde"] :]).strip()
                 href = enlace["href"]
                 if href:
-                    contexto["contadores"]["enlaces"] += 1
+                    self._contar(contexto, "enlaces")
                     if href != visible and href not in visible:
                         self._escribir(celda, f" ({href})" if visible else href)
                 if enlace["titulo"] and enlace["titulo"] != visible:
-                    contexto["contadores"]["comentarios"] += 1
+                    self._contar(contexto, "comentarios")
                     self._escribir(celda, f" [Comentario: {enlace['titulo']}]")
         elif tag == "option":
             self._cerrar_opcion()
@@ -3732,6 +3900,17 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             if cantidad == 1
             else f"Hay {cantidad} imágenes con texto alternativo en "
             "las celdas: ha llegado ese texto en la celda."
+        )
+    if elegida["contadores"].get("imagenes_sin_alt"):
+        cantidad = elegida["contadores"]["imagenes_sin_alt"]
+        avisos.append(
+            "Hay 1 imagen sin texto alternativo en las celdas: no ha "
+            "llegado nada de ella. Si esa imagen era un dato, ponle texto "
+            "alternativo en el HTML o sube los datos en CSV o Excel."
+            if cantidad == 1
+            else f"Hay {cantidad} imágenes sin texto alternativo en las "
+            "celdas: no ha llegado nada de ellas. Si eran un dato, ponles "
+            "texto alternativo en el HTML o sube los datos en CSV o Excel."
         )
     _avisos_enlace_comentario_moneda(
         avisos,
@@ -4404,6 +4583,8 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     conceptos_vistos: set[str] = set()
     repetidos: dict[str, int] = {}
     codigos_repetidos: list[str] = []
+    incompletos: list[str] = []
+    no_numericos: list[str] = []
 
     def _repetido(que: str, codigo: str) -> None:
         repetidos[que] = repetidos.get(que, 0) + 1
@@ -4448,37 +4629,54 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 concepto["unidad"] = campos[1]
             if len(campos) > 2 and campos[2]:
                 concepto["resumen"] = campos[2]
+            if len(campos) < 4:
+                incompletos.append(f"~C {codigo}")
             if len(campos) > 3 and campos[3]:
                 precios = [p.strip() for p in campos[3].split("\\") if p.strip()]
                 if precios:
                     concepto["precio"] = precios[0]
+                    if _decimal_bc3(precios[0]) is None:
+                        no_numericos.append(f"precio de {codigo} («{precios[0]}»)")
                     precios_alternativos += max(0, len(precios) - 1)
             if len(campos) > 4 and campos[4]:
                 concepto["fecha_precio"] = campos[4].split("\\")[0].strip()
             if len(campos) > 5 and campos[5]:
                 concepto["tipo_codigo"] = campos[5].split("\\")[0].strip()
-        elif tipo_registro == "T" and len(campos) > 1:
+        elif tipo_registro == "T":
+            if len(campos) <= 1 or not "|".join(campos[1:]).strip():
+                incompletos.append(f"~T {campos[0] if campos else ''}".strip())
+                continue
             destino = conceptos.setdefault(clave(campos[0]), {"codigo": campos[0]})
             descripcion = "|".join(campos[1:]).strip()
             if destino.get("descripcion") and destino["descripcion"] != descripcion:
                 _repetido("textos", campos[0])
             destino["descripcion"] = descripcion
-        elif tipo_registro in ("D", "Y") and len(campos) > 1:
+        elif tipo_registro in ("D", "Y"):
+            if len(campos) <= 1 or not campos[1]:
+                incompletos.append(f"~{tipo_registro} {campos[0] if campos else ''}".strip())
+                continue
             padre = clave(campos[0])
             partes = [parte.strip() for parte in campos[1].split("\\")]
-            lineas = [
-                (
-                    partes[i],
-                    partes[i + 1] if i + 1 < len(partes) else "",
-                    partes[i + 2] if i + 2 < len(partes) else "",
-                )
-                for i in range(0, len(partes) - 2, 3)
-                if partes[i]
-            ]
+            while partes and partes[-1] == "":
+                partes.pop()
+            lineas = []
+            for i in range(0, len(partes), 3):
+                trozo = partes[i : i + 3]
+                if not trozo or not trozo[0]:
+                    continue
+                if len(trozo) < 3 or not trozo[2]:
+                    incompletos.append(f"~{tipo_registro} {campos[0]}→{trozo[0]}")
+                    trozo = [*trozo, "", ""][:3]
+                lineas.append((trozo[0], trozo[1], trozo[2]))
             if tipo_registro == "D" and padre in hijos:
                 _repetido("descomposiciones", campos[0])
             hijos.setdefault(padre, []).extend(lineas)
-        elif tipo_registro in ("M", "N") and len(campos) > 2:
+        elif tipo_registro in ("M", "N"):
+            if len(campos) <= 2 or not campos[2]:
+                incompletos.append(f"~{tipo_registro} {campos[0] if campos else ''}".strip())
+                continue
+            if _decimal_bc3(campos[2]) is None:
+                no_numericos.append(f"medición de {campos[0]} («{campos[2]}»)")
             codigos = [c.strip() for c in campos[0].split("\\") if c.strip()]
             if len(codigos) >= 2:
                 clave_medicion = (clave(codigos[0]), clave(codigos[1]))
@@ -4490,6 +4688,8 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 if clave_medicion in mediciones and mediciones[clave_medicion] != campos[2]:
                     _repetido("mediciones", codigos[-1])
                 mediciones[clave_medicion] = campos[2]
+        elif tipo_registro in ("C", "V", "K"):
+            incompletos.append(f"~{tipo_registro}")
         elif tipo_registro:
             ignorados[tipo_registro] = ignorados.get(tipo_registro, 0) + 1
     if not conceptos:
@@ -4519,17 +4719,17 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             rendimiento_decimal = _decimal_bc3(rendimiento)
             if factor and factor_decimal is None:
                 factores_invalidos.append(factor)
-            elif rendimiento_decimal is not None:
+            elif rendimiento_decimal is None:
+                no_numericos.append(f"rendimiento de {codigo} («{rendimiento}»)")
+            else:
                 cantidad = factor_decimal * rendimiento_decimal
         precio = _decimal_bc3(concepto.get("precio", ""))
-        importe = (
-            format((cantidad * precio).quantize(Decimal("0.01")), "f")
-            if cantidad is not None
-            and precio is not None
-            and "%" not in codigo
-            and "&" not in codigo
-            else ""
-        )
+        importe = ""
+        if cantidad is not None and precio is not None and "%" not in codigo and "&" not in codigo:
+            try:
+                importe = format((cantidad * precio).quantize(Decimal("0.01")), "f")
+            except Exception:
+                no_numericos.append(f"importe de {codigo} (demasiado grande)")
         return {
             "codigo": codigo,
             "codigo_padre": conceptos.get(padre, {}).get("codigo", padre),
@@ -4571,6 +4771,19 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "El importe es cantidad × precio, sin aplicar los coeficientes "
             "del archivo (costes indirectos, gastos generales, beneficio "
             "ni IVA)."
+        )
+    if incompletos:
+        avisos.append(
+            f"Hay {len(incompletos)} registros BC3 incompletos "
+            f"({', '.join(incompletos[:10])}): les faltan campos y lo que "
+            "falta queda en blanco, sin inventarlo. Revisa el archivo en "
+            "tu programa de presupuestos."
+        )
+    if no_numericos:
+        avisos.append(
+            f"Hay {len(no_numericos)} valores BC3 que no son un número "
+            f"({'; '.join(no_numericos[:10])}): su cantidad, medición o "
+            "importe queda en blanco o tal cual venía, sin convertirlo a cero."
         )
     if factores_invalidos:
         avisos.append(
@@ -4637,8 +4850,9 @@ def _aplanar_xml(elemento: Any, prefijo: str, salida: dict, contador: dict) -> N
     texto_propio = (elemento.text or "").strip()
     if texto_propio:
         _poner_lista(salida, f"{prefijo}.#texto" if prefijo else "#texto", texto_propio)
+    claves_hijos = _claves_hijos_xml(elemento)
     for hijo in hijos:
-        nombre_hijo = _nombre_local(hijo.tag)
+        nombre_hijo = claves_hijos[hijo.tag]
         ruta_hijo = f"{prefijo}.{nombre_hijo}" if prefijo else nombre_hijo
         _aplanar_xml(hijo, ruta_hijo, salida, contador)
         if hijo.tail and hijo.tail.strip():
@@ -4678,7 +4892,7 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         for hijo in padre:
             padres[id(hijo)] = padre
             profundidad[id(hijo)] = profundidad[id(padre)] + 1
-            grupos.setdefault(_nombre_local(hijo.tag), []).append(hijo)
+            grupos.setdefault(hijo.tag, []).append(hijo)
         for etiqueta, grupo in grupos.items():
             if len(grupo) < 2:
                 continue
@@ -4691,14 +4905,15 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                 not elemento.attrib
                 and not (elemento.text or "").strip()
                 and len(elemento) > 1
-                and len({_nombre_local(hijo.tag) for hijo in elemento}) == 1
+                and len({hijo.tag for hijo in elemento}) == 1
                 for elemento in grupo
             )
             if not envoltorio:
                 candidatos.append((profundidad[id(grupo[0])], -len(grupo), etiqueta, grupo))
     candidatos.sort(key=lambda candidato: (candidato[0], candidato[1]))
     mejor: list[Any] = candidatos[0][3] if candidatos else []
-    mejor_etiqueta = candidatos[0][2] if candidatos else ""
+    mejor_tag = candidatos[0][2] if candidatos else ""
+    mejor_etiqueta = _nombre_local(mejor_tag) if mejor_tag else ""
     ids_registros = {id(elemento) for elemento in mejor}
     # Precalcular qué nodos contienen un registro (los registros y sus
     # ancestros): preguntarlo recorriendo cada hermano por cada fila
@@ -4760,8 +4975,7 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                     hermanos = [
                         hermano
                         for hermano in ancestro
-                        if _nombre_local(hermano.tag) != mejor_etiqueta
-                        and id(hermano) not in ids_contienen_registro
+                        if hermano.tag != mejor_tag and id(hermano) not in ids_contienen_registro
                     ]
                     cache_hermanos[id(ancestro)] = hermanos
                 for hermano in hermanos:

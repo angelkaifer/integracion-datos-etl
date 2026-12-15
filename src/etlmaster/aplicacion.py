@@ -2100,6 +2100,8 @@ class Servicio:
         # Solo corre con la aplicación en marcha (lo arranca el CLI);
         # no hay servicio en segundo plano fuera de este proceso.
         self.suspendido = False
+        self._programador_revisando = False
+        self._cerrojo_estado_programador = threading.Lock()
         self._hilo_programador: threading.Thread | None = None
         self._detener_programador = threading.Event()
         self._cerrojo_programador = threading.Lock()
@@ -3748,6 +3750,23 @@ class Servicio:
     def revisar_programaciones(
         self, ahora: datetime | None = None, *, al_arrancar: bool = False
     ) -> list[dict]:
+        # Exclusión con restaurar/desactivar: marcar «revisando» y
+        # mirar «suspendido» es atómico; quien restaura/desactiva
+        # comprueba «revisando» y suspende con el mismo cerrojo, así
+        # no hay hueco entre comprobar y arrancar una ejecución.
+        with self._cerrojo_estado_programador:
+            if getattr(self, "suspendido", False) or self._programador_revisando:
+                return []
+            self._programador_revisando = True
+        try:
+            return self._revisar_programaciones(ahora, al_arrancar=al_arrancar)
+        finally:
+            with self._cerrojo_estado_programador:
+                self._programador_revisando = False
+
+    def _revisar_programaciones(
+        self, ahora: datetime | None = None, *, al_arrancar: bool = False
+    ) -> list[dict]:
         """Ejecuta lo que toca ahora; al arrancar, apunta lo omitido.
 
         Con la aplicación en marcha el programador llama aquí cada
@@ -3776,6 +3795,7 @@ class Servicio:
             if getattr(self, "suspendido", False):
                 break
             prevista = programacion.proxima_en
+            vez_cerrada = False
             try:
                 if prevista is None:
                     # Activa sin próxima (dato antiguo o editado a mano):
@@ -3819,6 +3839,7 @@ class Servicio:
                         ),
                     )
                     self.repo.guardar_ejecucion_programada(vez)
+                    vez_cerrada = True
                     cerradas.append(self._ejecucion_programada_dict(vez))
                 else:
                     vez = self._ejecutar_programacion(programacion, prevista, "programada")
@@ -3842,6 +3863,7 @@ class Servicio:
                             error=vez.error,
                         )
                         self.repo.guardar_ejecucion_programada(vez)
+                    vez_cerrada = True
                     cerradas.append(self._ejecucion_programada_dict(vez))
                 self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
             except Exception:
@@ -3849,7 +3871,10 @@ class Servicio:
                 # tumbar la revisión ni dejar sin ejecutar a las demás
                 # en cada pasada: consta con error, avanza su próxima
                 # vez y se sigue con la siguiente.
-                if prevista is not None and prevista <= ahora:
+                # Si la vez ya se cerró y guardó, un fallo después
+                # (p. ej. al avanzar la próxima) no inventa otra vez
+                # «con_error» falsa para la misma prevista.
+                if prevista is not None and prevista <= ahora and not vez_cerrada:
                     with contextlib.suppress(Exception):
                         vez = EjecucionProgramada(
                             id=_nuevo_id(),
