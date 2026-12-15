@@ -10588,10 +10588,10 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                 )
             preparada["maximo"] = maximo
     elif regla in ("positivo", "no_negativo", "distinto_cero", "decimales"):
-        if columna.tipo not in ("entero", "numero", "porcentaje"):
+        if columna.tipo not in ("entero", "numero", "porcentaje", "duracion"):
             raise ValueError(
                 f"La regla de «{columna.nombre}» solo vale en columnas de "
-                f"número y esa columna es de tipo "
+                f"número o duración y esa columna es de tipo "
                 f"«{nombre_visible_tipo(columna.tipo)}»: elige otra regla "
                 "para esa columna."
             )

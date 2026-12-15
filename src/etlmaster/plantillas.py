@@ -2003,6 +2003,7 @@ def _secundaria(
     salida,
     informe,
     ejemplo,
+    para_quien="Para quien tiene este problema concreto, sea cual sea su sector.",
 ):
     """Plantilla secundaria con metadatos comunes de descubrimiento."""
     return _plantilla(
@@ -2011,7 +2012,7 @@ def _secundaria(
         sector="General",
         tipos_negocio=["pyme", "autónomo", "gestoría", "administración"],
         ritmo="cuando lo necesites",
-        para_quien="Para quien tiene este problema concreto, sea cual sea su sector.",
+        para_quien=para_quien,
         necesitas=necesitas,
         obtienes=obtienes,
         descripcion=descripcion,
@@ -3514,11 +3515,21 @@ _CATALOGO = _CATALOGO + (
         "gen-partir-unir-texto",
         "Partir o unir columnas de texto",
         ["partir texto", "unir columnas", "separar nombre", "concatenar"],
-        "Tu tabla con texto compuesto.",
-        "Texto partido en columnas o unido, según variante.",
-        "Parte entidad por espacio como ejemplo editable. Espera entidad/importe.",
-        "No inventa el corte sin separador: el corte.",
-        [_hueco("principal", "principal.csv", [("entidad", "texto"), ("importe", "numero")])],
+        "Tu tabla con una columna de texto compuesto, otra de texto y un importe.",
+        "Texto partido en nombre y apellidos, unido con la ciudad o "
+        "reducido a su primera parte, según la variante.",
+        "Parte «entidad» por el primer espacio en nombre y apellidos; "
+        "la variante de unir junta entidad y ciudad. Espera "
+        "entidad/ciudad/importe.",
+        "No inventa un corte donde no hay espacio: apellidos queda "
+        "vacío y se cuenta.",
+        [
+            _hueco(
+                "principal",
+                "principal.csv",
+                [("entidad", "texto"), ("ciudad", "texto"), ("importe", "numero")],
+            )
+        ],
         [
             _paso(
                 "partir",
@@ -3535,7 +3546,7 @@ _CATALOGO = _CATALOGO + (
         ],
         "Texto partido",
         {
-            "nombre": "Importe por parte",
+            "nombre": "Importe por nombre",
             "agrupar": ["nombre"],
             "medida": "sumar",
             "campo_medida": "importe",
@@ -3667,8 +3678,8 @@ _CATALOGO = _CATALOGO + (
         "El archivo limpio: espacios recortados, importe como número, "
         "incompletas apartadas y repetidos fuera, con sus cuentas.",
         "Recorta espacios, pasa el importe de texto a número, aparta las "
-        "filas sin entidad o sin importe y quita repetidos exactos por "
-        "entidad, fecha e importe. Espera columnas: entidad, fecha, importe.",
+        "filas sin entidad o sin importe y quita repetidos exactos en "
+        "todas las columnas. Espera columnas: entidad, fecha, importe.",
         "No decide qué repetido es el bueno si difieren en algo más: "
         "esos quedan para que los mires, y lo apartado nunca desaparece "
         "en silencio.",
@@ -3705,7 +3716,7 @@ _CATALOGO = _CATALOGO + (
                 "sin_repetidos",
                 "quitar_duplicados",
                 "Quitar repetidos exactos",
-                {"columnas": ["entidad", "fecha", "importe"]},
+                {"columnas": []},  # repetido exacto: todas las columnas
                 ["completas"],
             ),
         ],
@@ -3719,9 +3730,11 @@ _CATALOGO = _CATALOGO + (
         (
             "Excel ficticio con « Ana García » repetida, importe «1.234,56 €» "
             "como texto y una fila sin importe.",
-            "Queda Ana García una vez con 1234.56 como número; la fila sin "
-            "importe queda apartada y contada.",
+            "Queda Ana García una vez con 1.234,56 como número; la fila "
+            "sin importe queda apartada y contada.",
         ),
+        para_quien="Para quien recibe cada mes un Excel o CSV sucio con "
+        "espacios, importes como texto, repetidos y filas incompletas.",
     ),
     _secundaria(
         "gen-hacer-grafico",
@@ -3777,6 +3790,8 @@ _CATALOGO = _CATALOGO + (
             "Datos ficticios: Tienda 100, Online 50 y Tienda 25.",
             "El gráfico enseña Tienda 125 primero y Online 50 después, con su tabla exacta detrás.",
         ),
+        para_quien="Para quien tiene una tabla por grupos y quiere "
+        "enseñar el total de cada grupo en un gráfico con su tabla exacta.",
     ),
 )
 

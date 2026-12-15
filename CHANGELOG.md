@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.37] - 2026-12-15
+
+### Corregido
+
+- **Reauditoría puntos 2-5 del testeo**: el criterio visible de
+  calidad y del banco ya dice lo que la ejecución hace (obligatoria
+  sin formato inventado, documentos sin control declarados, regla
+  incompatible al cambiar de columna, repintado al escribir, todas
+  las piezas con caja y código editado que manda). Duración admite
+  «mayor que cero».
+- **Plantillas**: «Partir o unir» une entidad y ciudad, no el
+  importe; «Limpiar un Excel» solo quita repetidos exactos en todas
+  las columnas; la variante «Informe en texto» de «Hacer un gráfico»
+  ya no deja una pieza Gráfico ni cuenta totales ya sumados.
+
 ## [0.11.36] - 2026-12-15
 
 ### Corregido

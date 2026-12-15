@@ -745,7 +745,7 @@ details.seccion-proyectos{margin:1rem 0}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
 .plantilla .ejemplo-plantilla{color:var(--familia-fuente);font-weight:600}
-.criterio-visible{border:1px solid var(--linea);border-left:3px solid var(--flujo);border-radius:var(--radio-control);padding:.55rem .7rem;margin:.5rem 0;background:var(--fila-alt);font-size:.9rem}
+.criterio-visible{scroll-margin-top:9.5rem;border:1px solid var(--linea);border-left:3px solid var(--flujo);border-radius:var(--radio-control);padding:.55rem .7rem;margin:.5rem 0;background:var(--fila-alt);font-size:.9rem}
 .criterio-visible p{margin:.15rem 0}
 [data-criterio-calidad]{grid-column:1/-1}
 .plantilla-cabecera{display:flex;gap:.6rem;align-items:flex-start;justify-content:space-between}
@@ -10367,15 +10367,15 @@ const EXPLICACION_REGLA = {
   obligatorio: "Una celda vacía incumple; el resto de reglas no juzgan vacías.",
   tipo_correcto: "Cada valor debe encajar con el tipo declarado de la columna.",
   rango: "Escribe el mínimo, el máximo o los dos; fuera de ahí, incumple.",
-  lista: "Solo valen los valores escritos, separados con «;».",
-  patron: "Patrón completo del valor, por ejemplo \\d{5} para cinco cifras.",
-  formato_fecha: "La fecha debe venir exactamente en ese formato y ser real.",
-  formato_numero: "El número debe venir escrito exactamente así.",
-  formato_texto: "El texto debe venir exactamente así.",
-  formato_bool: "Solo se admiten esas dos formas de decir sí/no.",
+  lista: "Solo valen los valores escritos, separados con «;»; se comparan por su valor (en texto sin importar mayúsculas ni espacios extremos; 01 y 1 son el mismo número).",
+  patron: "Patrón completo del valor sin espacios extremos, por ejemplo \\d{5} para cinco cifras.",
+  formato_fecha: "Fecha real en ese orden de día, mes y año; se aceptan una o dos cifras y espacios extremos.",
+  formato_numero: "El número debe venir escrito así, sin contar espacios extremos.",
+  formato_texto: "El texto debe venir escrito así.",
+  formato_bool: "Esas dos formas de decir sí/no; también se aceptan sin tilde y en cualquier capitalización.",
   longitud: "Caracteres del valor entre el mínimo y el máximo que pongas.",
   decimales: "Decimales tras la coma o el punto, como máximo los indicados.",
-  unico: "Ningún valor puede repetirse en la columna (sin contar vacías).",
+  unico: "Ningún valor puede repetirse en la columna (sin contar vacías; se compara por su valor, no por cómo está escrito).",
   positivo: "Mayor que cero; cero y negativos incumplen.",
   no_negativo: "Cero o más; los negativos incumplen.",
   distinto_cero: "Cualquier número menos cero.",
@@ -10395,15 +10395,25 @@ function reglasCalidadParaColumna(nombreColumna, reglaActual) {
 }
 /* Criterio visible de una regla de calidad, donde se elige: tipo de
    la columna, formato exigido y criterio aplicado, sin abrir ayuda. */
+const DOCUMENTOS_CON_CONTROL = ["nif", "nie", "cif", "iban", "ean13", "isbn13"];
 function criterioCalidadTexto(regla) {
-  const columna = (estado.columnasEntrada[0] || [])
-    .find((c) => c.nombre === regla.columna);
+  const columnas = estado.columnasEntrada[0] || [];
+  const columna = columnas.find((c) => c.nombre === regla.columna);
   const tipoColumna = columna ? nombreTipo(columna.tipo)
-    : "sin conectar todavía";
+    : (regla.columna && columnas.length ? "ya no llega: estaba guardada"
+      : "sin conectar todavía");
   const entrada = REGLAS_CALIDAD.find(([v]) => v === regla.regla);
   const etiqueta = entrada ? entrada[1] : (regla.regla || "obligatorio");
+  const permitidas = columna && REGLAS_POR_TIPO[columna.tipo];
+  if (permitidas && !permitidas.includes(regla.regla))
+    return "Tipo de columna: " + (regla.columna || "sin elegir") +
+      " (" + tipoColumna + "). Formato exigido: no aplica. " +
+      "Criterio aplicado: esta regla no vale para columnas de tipo " +
+      tipoColumna + "; elige otra regla para esta columna.";
   let formato;
-  if (regla.regla in FORMATOS_CALIDAD) {
+  if (regla.regla === "obligatorio") {
+    formato = "sin formato: solo que no esté vacía";
+  } else if (regla.regla in FORMATOS_CALIDAD) {
     const opcion = (FORMATOS_CALIDAD[regla.regla] || [])
       .find(([v]) => v === regla.valor) || (FORMATOS_CALIDAD[regla.regla] || [])[0];
     formato = opcion ? opcion[1] : "el elegido en «Formato»";
@@ -10418,8 +10428,11 @@ function criterioCalidadTexto(regla) {
   } else if (regla.regla === "decimales") {
     formato = "como máximo " + (regla.valor || "?") + " decimales";
   } else if (DOCUMENTOS_CALIDAD.includes(regla.regla)) {
-    formato = "formato y dígito/letra de control de " + etiqueta +
-      ", sin consultar ningún registro oficial";
+    formato = DOCUMENTOS_CON_CONTROL.includes(regla.regla)
+      ? "formato y dígito/letra de control de " + etiqueta +
+        ", sin consultar ningún registro oficial"
+      : "forma de " + etiqueta +
+        ", sin dígito ni letra de control y sin consultar ningún registro";
   } else {
     formato = "el propio del tipo " + tipoColumna;
   }
@@ -10428,7 +10441,8 @@ function criterioCalidadTexto(regla) {
   return "Tipo de columna: " + (regla.columna || "sin elegir") +
     " (" + tipoColumna + "). Formato exigido: " + formato +
     ". Criterio aplicado: debe cumplir «" + etiqueta + "». " + criterio +
-    " Una celda vacía solo incumple la regla de obligatoria.";
+    (regla.regla === "obligatorio" ? ""
+      : " Una celda vacía solo incumple la regla de obligatoria.");
 }
 function filaCalidadHtml(parametro, indice, regla) {
   const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
@@ -10826,10 +10840,27 @@ function actualizarCamposCondicion(fila) {
 function actualizarCamposCalidad(fila) {
   const selectorRegla = fila.querySelector("[data-calidad-regla]");
   const columna = fila.querySelector("[data-columna-editor]").value;
+  const columnaDatos = (estado.columnasEntrada[0] || [])
+    .find((c) => c.nombre === columna);
+  const permitidasTipo = columnaDatos && REGLAS_POR_TIPO[columnaDatos.tipo];
+  if (permitidasTipo && !permitidasTipo.includes(selectorRegla.value))
+    selectorRegla.value = "obligatorio";
   const opciones = reglasCalidadParaColumna(columna, selectorRegla.value);
   const permitidas = opciones.map(([valor]) => valor);
   if (!permitidas.includes(selectorRegla.value))
     selectorRegla.value = permitidas[0] || "obligatorio";
+  /* Al cambiar de regla, el valor de la anterior no se hereda en
+     silencio (una lista no nace como mínimo de un rango). */
+  const anterior = fila.dataset.calidadReglaAnterior;
+  if (anterior && anterior !== selectorRegla.value) {
+    const mismaFamilia = ["rango", "longitud"].includes(anterior) &&
+      ["rango", "longitud"].includes(selectorRegla.value);
+    if (!mismaFamilia) {
+      fila.querySelectorAll("[data-calidad-valor], [data-calidad-valor2]")
+        .forEach((campo) => { campo.value = ""; });
+    }
+  }
+  fila.dataset.calidadReglaAnterior = selectorRegla.value;
   selectorRegla.innerHTML = opciones.map(([valor, etiqueta]) =>
     '<option value="' + valor + '"' +
     (valor === selectorRegla.value ? " selected" : "") + ">" +
@@ -12402,6 +12433,10 @@ $("nodo-parametros").addEventListener("input", (evento) => {
     if (error) { error.hidden = true; error.textContent = ""; }
     evento.target.removeAttribute("aria-invalid");
   }
+  const filaCalidad = evento.target.closest("[data-fila-editor]");
+  if (filaCalidad && filaCalidad.querySelector("[data-calidad-regla]") &&
+      evento.target.matches("[data-calidad-valor], [data-calidad-valor2]"))
+    actualizarCamposCalidad(filaCalidad);
   programarPreviaImpacto();
 });
 $("nodo-parametros").addEventListener("change", (evento) => {
@@ -15456,8 +15491,8 @@ function validarCamposBanco(zona, pieza) {
    aplicado (método, medida, semilla), sin abrir ayuda oculta. */
 const CRITERIO_PIEZA_BANCO = {
   agrupar_resumir: {
-    columnas: [["agrupar_campos", "Agrupar por", "categoría o fecha que separa los grupos"],
-      ["campo_medida", "Columna que quieres medir", "número para sumar/media/mediana/percentiles; cualquiera para contar"],
+    columnas: [["agrupar_campos", "Agrupar por", "cualquier tipo que separe los grupos"],
+      ["campo_medida", "Columna que quieres medir", "número para sumar/media/mediana/percentiles/porcentaje; cualquiera para contar, mínimo, máximo, distintos, primero y último"],
       ["campo_base", "Columna de referencia o peso", "número (solo porcentaje o media ponderada)"]],
     criterio: "Una fila por grupo con la medida elegida; el resultado declara filas usadas y ausentes.",
   },
@@ -15473,12 +15508,12 @@ const CRITERIO_PIEZA_BANCO = {
   comparar_grupos: {
     columnas: [["columna_grupo", "Columna que separa los grupos", "categoría con los dos grupos"],
       ["columna_valor", "Columna numérica a comparar", "número"]],
-    criterio: "Diferencia del segundo grupo menos el primero, con tamaño del efecto; supuestos comprobados antes y el valor p nunca es un veredicto. Contrasta con R al ejecutar.",
+    criterio: "Diferencia del segundo grupo menos el primero (Welch, con Mann-Whitney y Shapiro-Wilk de supuestos), con tamaño del efecto; el valor p nunca es un veredicto. Contrasta con R al ejecutar; los demás grupos quedan fuera.",
   },
   contingencia: {
     columnas: [["columna_filas", "Columna de las filas", "categoría"],
       ["columna_columnas", "Columna de las columnas", "categoría"]],
-    criterio: "Cruce de conteos; en automático, Fisher en cruces 2x2 con esperado pequeño y si no chi-cuadrado. Supuestos antes y p nunca veredicto.",
+    criterio: "Cruce de conteos; en automático, Fisher en cruces 2x2 con esperado menor que 5 y si no chi-cuadrado (con simulación y semilla si hay esperados pequeños). Supuestos antes y p nunca veredicto.",
   },
   correlacion: {
     columnas: [["columna_x", "Primera columna", "número"],
@@ -15487,18 +15522,34 @@ const CRITERIO_PIEZA_BANCO = {
   },
   regresion: {
     columnas: [["columna_respuesta", "Columna que quieres explicar", "número"],
-      ["columnas_predictoras", "Columnas que explican", "número o categoría"]],
+      ["columnas_predictoras", "Columnas que explican", "número (una categoría de texto bloquea la ejecución)"]],
     criterio: "Coeficientes, R² y residuos fila a fila; errores estándar y p con R. Regresión no es causa.",
   },
   serie_temporal: {
     columnas: [["columna_tiempo", "Columna del tiempo", "fecha o número que ordena, un valor por paso"],
       ["columna_valor", "Columna de la serie", "número"]],
-    criterio: "Tendencia, patrón estacional si hay dos vueltas completas y previsión suponiendo que sigue igual; intervalo con R, sin promesa de acierto.",
+    criterio: "Tendencia y previsión suponiendo que sigue igual; patrón estacional solo con dos vueltas completas y datos de sobra. Intervalo con R, sin promesa de acierto.",
   },
   grafico: {
-    columnas: [["columna_x", "Eje horizontal", "categoría, fecha o número"],
+    columnas: [["columna_x", "Eje horizontal", "categoría, fecha o número; en dispersión, número"],
       ["columna_y", "Eje vertical", "número"]],
-    criterio: "Gráfico del tipo elegido con su tabla exacta siempre junto a él.",
+    criterio: "Gráfico del tipo elegido con su tabla exacta siempre junto a él; en dispersión el eje horizontal debe ser número.",
+  },
+  filtrar: {
+    columnas: [["columna", "Columna por la que filtrar", "cualquier tipo; el valor se compara según ese tipo"]],
+    criterio: "Se quedan las filas que cumplen la comparación elegida; las demás quedan fuera y contadas.",
+  },
+  elegir_tabla: {
+    columnas: [],
+    criterio: "Parte de la tabla limpia ya ejecutada de la salida elegida; nunca de una muestra.",
+  },
+  texto_huecos: {
+    columnas: [],
+    criterio: "Texto con huecos entre llaves que se rellenan con los valores calculados por las piezas anteriores.",
+  },
+  mi_codigo_r: {
+    columnas: [],
+    criterio: "Tu código R manda: entra una tabla en «datos» y debe salir «resultado», sin archivos, red ni sistema; sin R queda en espera.",
   },
   grafico_investigacion: {
     columnas: [["columna_x", "Eje horizontal / tiempo / grupo", "número, fecha o categoría según el tipo"],
@@ -15508,11 +15559,18 @@ const CRITERIO_PIEZA_BANCO = {
   },
 };
 function criterioPiezaBancoHtml(pieza, catalogoPieza) {
-  const parametros = pieza.parametros || {};
+  const parametros = { ...(pieza.parametros || {}) };
+  if (pieza.tipo === "agrupar_resumir") {
+    if (!parametros.agrupar_campos && parametros.agrupar)
+      parametros.agrupar_campos = [parametros.agrupar];
+    if (parametros.medida === "total") parametros.medida = "sumar";
+  }
   const columnas = pieza.columnas_entrada || [];
   const tipoDe = (nombre) => {
     const columna = columnas.find((c) => c.nombre === nombre);
-    return columna ? nombreTipo(columna.tipo) : "sin conectar todavía";
+    return columna ? nombreTipo(columna.tipo)
+      : (columnas.length ? "ya no llega: estaba guardada"
+        : "sin conectar todavía");
   };
   const lineaColumna = (etiqueta, valor, formato) => {
     const nombres = (Array.isArray(valor) ? valor : [valor]).filter(Boolean);
@@ -15522,34 +15580,100 @@ function criterioPiezaBancoHtml(pieza, catalogoPieza) {
     return "<p>Tipo de columna: " + escapar(etiqueta) + " = " +
       escapar(elegida) + ". Formato exigido: " + escapar(formato) + ".</p>";
   };
+  if (pieza.codigo_tocado || pieza.codigo_propio ||
+      parametros.codigo_r_editado) {
+    return '<div class="criterio-visible" data-criterio-pieza role="status">' +
+      "<p><strong>Qué se exige y con qué criterio</strong></p>" +
+      "<p>Tipo de columna: la tabla que llega a la pieza. " +
+      "Formato exigido: el que tu código espera.</p>" +
+      "<p>Criterio aplicado: el código editado manda; el criterio " +
+      "guiado de la pieza ya no se aplica. Vuelve al código generado " +
+      "para recuperar el criterio guiado.</p></div>";
+  }
   let lineas = "";
   let criterio = "";
   const definicion = CRITERIO_PIEZA_BANCO[pieza.tipo];
   if (definicion) {
-    lineas = definicion.columnas.map(([clave, etiqueta, formato]) =>
+    let columnasDef = definicion.columnas;
+    if (pieza.tipo === "grafico_investigacion") {
+      const tipoInv = parametros.tipo_investigacion || "dispersion_recta";
+      if (["histograma", "densidad"].includes(tipoInv))
+        columnasDef = columnasDef.filter(([clave]) => clave === "columna_y");
+      else if (tipoInv === "caja_grupo")
+        columnasDef = columnasDef.filter(([clave]) => clave !== "columna_x");
+    }
+    lineas = columnasDef.map(([clave, etiqueta, formato]) =>
       lineaColumna(etiqueta, parametros[clave], formato)).join("");
     criterio = definicion.criterio;
+    if (pieza.tipo === "comparar_grupos")
+      criterio += " Grupos elegidos: primero «" +
+        (parametros.grupo_a || "sin elegir") + "», segundo «" +
+        (parametros.grupo_b || "sin elegir") + "».";
+    if (pieza.tipo === "serie_temporal")
+      criterio += " Periodo estacional: " +
+        (parametros.periodo_estacional ?? "12") +
+        "; pasos de previsión: " + (parametros.pasos_prevision ?? "3") +
+        "; ventana de media móvil: " +
+        (parametros.ventana_media_movil ?? "0") + ".";
+    if (pieza.tipo === "grafico_investigacion" &&
+        (parametros.tipo_investigacion || "") === "serie_prevision")
+      criterio += " Previsión: " + (parametros.pasos_prevision ?? "3") +
+        " pasos, intervalos: " + (parametros.intervalos ?? "0") + ".";
   } else if ((catalogoPieza.campos || []).length) {
-    const formatoRol = { numerica: "número", conteo: "número entero de conteo",
-      categorica: "categoría", binaria: "sí/no o dos valores",
+    const formatoRol = { numerica: "número (porcentaje en puntos y duración en minutos)",
+      conteo: "número entero de conteo desde 0",
+      categorica: "categoría (cualquier tipo agrupable)",
+      binaria: "dos valores distintos; una constante se rechaza",
       cualquiera: "cualquiera, según la pieza" };
     lineas = catalogoPieza.campos.map((campo) => {
-      if (campo.tipo === "columna" || campo.tipo === "columnas")
+      if (campo.tipo === "columna" || campo.tipo === "columnas") {
+        const minimo = campo.minimo !== undefined && campo.minimo !== null
+          ? "; mínimo " + campo.minimo + " columnas" : "";
         return lineaColumna(campo.etiqueta, parametros[campo.clave],
-          formatoRol[campo.rol] || "cualquiera, según la pieza");
+          (formatoRol[campo.rol] || "cualquiera, según la pieza") + minimo);
+      }
       const valor = parametros[campo.clave] ?? campo.defecto ?? "";
+      const limites = [
+        campo.entero ? "número entero" : campo.tipo,
+        campo.minimo !== undefined && campo.minimo !== null
+          ? "mínimo " + campo.minimo : "",
+        campo.maximo !== undefined && campo.maximo !== null
+          ? "máximo " + campo.maximo : "",
+        (campo.opciones || []).length
+          ? "una de: " + campo.opciones.join(", ") : "",
+        campo.requerido ? "obligatorio" : "opcional",
+      ].filter(Boolean).join("; ");
       return "<p>Tipo de columna: no aplica a «" + escapar(campo.etiqueta) +
-        "». Formato exigido: " + escapar(campo.tipo) + " (ahora: " +
+        "». Formato exigido: " + escapar(limites) + " (ahora: " +
         escapar(valor === "" ? "sin elegir" : valor) + ").</p>";
     }).join("");
     criterio = (catalogoPieza.descripcion || "Pieza estadística") +
       ". " + ((catalogoPieza.avisos_interpretacion || []).join(" "));
+    if (catalogoPieza.no_disponible_hasta_fijar)
+      criterio += " Esta pieza aún no se puede ejecutar hasta fijar su paquete: no se aplica ningún cálculo.";
   } else {
     return "";
   }
-  const metodo = parametros.metodo || parametros.medida ||
+  const etiquetasMetodo = {
+    chi_cuadrado: "chi-cuadrado", fisher: "Fisher", automatico: "automático",
+    pearson: "Pearson", spearman: "Spearman", ambos: "ambos",
+    barras: "barras", lineas: "líneas", dispersion: "dispersión",
+    dispersion_recta: "dispersión con recta", histograma: "histograma",
+    densidad: "densidad", caja_grupo: "caja por grupo",
+    serie_prevision: "serie con previsión",
+    sumar: "sumar", media: "media", mediana: "mediana", contar: "contar",
+    minimo: "mínimo", maximo: "máximo", distintos: "valores distintos",
+    primero: "primer valor", ultimo: "último valor",
+    percentil_25: "percentil 25", percentil_75: "percentil 75",
+    percentil_90: "percentil 90",
+    porcentaje_total: "porcentaje del total",
+    media_ponderada: "media ponderada", porcentaje: "porcentaje",
+  };
+  const metodoCrudo = parametros.metodo || parametros.medida ||
     parametros.tipo_grafico || parametros.tipo_investigacion || "";
-  const semilla = parametros.semilla;
+  const metodo = etiquetasMetodo[metodoCrudo] || metodoCrudo;
+  const semilla = parametros.semilla ??
+    ((catalogoPieza.campos || []).length ? "20261213" : undefined);
   return '<div class="criterio-visible" data-criterio-pieza role="status">' +
     "<p><strong>Qué se exige y con qué criterio</strong></p>" + lineas +
     "<p>Criterio aplicado: " + escapar(criterio) +
@@ -16090,6 +16214,13 @@ function pintarConfigBanco() {
       }
     });
   }
+  zona.querySelectorAll("[data-banco-param]").forEach((control) =>
+    control.addEventListener("input", () => {
+      const clave = control.dataset.bancoParam;
+      if (clave !== "__nombre" && clave !== "codigo_r_editado")
+        pieza.parametros = { ...(pieza.parametros || {}), [clave]: control.value };
+      actualizarCriterioPiezaBanco(zona, pieza);
+    }));
   zona.querySelectorAll("[data-banco-param]").forEach((control) =>
     control.addEventListener("change", () => {
       control.dataset.tocado = "1";

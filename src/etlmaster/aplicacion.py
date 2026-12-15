@@ -1782,6 +1782,18 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             "sumar",
             "importe",
         ),
+        ("gen-hacer-grafico", "informe-en-texto"): (
+            "Informe en texto con cifras",
+            ["grupo"],
+            "sumar",
+            "importe_total",
+        ),
+        ("gen-hacer-grafico", "dashboard-que-se-refresca"): (
+            "Dashboard que se refresca",
+            ["grupo"],
+            "sumar",
+            "importe_total",
+        ),
         ("gen-descriptivos-frecuencias", "cuantos-de-cada-valor"): (
             "Cuántos por grupo",
             ["grupo"],
@@ -1938,6 +1950,14 @@ def _crear_banco_plantilla(
             "correlacion": {"columna_x": "total", "columna_y": "media"},
             "regresion": {"columna_respuesta": "media", "columnas_predictoras": ["total"]},
         }[pieza_tipo]
+    elif base == "gen-hacer-grafico" and variante_id == "informe-en-texto":
+        # «En texto» no deja una pieza Gráfico preparada: resume cifras.
+        pieza_tipo = "agrupar_resumir"
+        parametros = {
+            "agrupar_campos": ["grupo"],
+            "medida": "sumar",
+            "campo_medida": "importe_total",
+        }
     elif base == "gen-hacer-grafico":
         pieza_tipo = "grafico"
         parametros = {
