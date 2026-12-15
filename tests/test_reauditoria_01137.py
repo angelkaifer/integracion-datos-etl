@@ -133,4 +133,64 @@ def test_limpiar_repetido_que_difiere_en_otra_columna_se_queda(servicio):
 
 
 def test_version_01137():
-    assert 'version = "0.11.37"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.38"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_limpiar_fecha_imposible_apartada_y_formato_unificado(servicio):
+    datos = {
+        "excel-sucio.csv": (
+            b"entidad;fecha;importe\n"
+            b"Ana;05/01/2026;10\nLuis;32/13/2026;20\nMarta;;30\n"
+        )
+    }
+    _, filas = _ejecutar(servicio, "gen-limpiar-excel", "repetidos-e-imposibles", datos)
+    assert [(f["entidad"], f["fecha"]) for f in filas] == [("Ana", "2026-01-05")]
+
+
+def test_grafico_orden_informe_filas_y_grupo_sucio(servicio):
+    datos = {
+        "datos.csv": (
+            b"grupo;importe\nTienda;100\nOnline;50\n Tienda ;25\nOnline;\n;999\n"
+        )
+    }
+    proyecto_id, filas = _ejecutar(
+        servicio, "gen-hacer-grafico", "informe-con-grafico", datos
+    )
+    assert [(f["grupo"], f["importe_total"], f["filas"]) for f in filas] == [
+        ("Tienda", "125", "2"),
+        ("Online", "50", "2"),
+    ]
+    informe = servicio.dashboard(proyecto_id)["informes"][0]
+    assert informe["resumen_texto"].index("Tienda") < informe["resumen_texto"].index("Online")
+
+
+def test_partir_espacios_sucios(servicio):
+    datos = {
+        "principal.csv": "entidad;ciudad;importe\n Ana  García ; Sevilla ;100\n".encode()
+    }
+    _, filas = _ejecutar(servicio, "gen-partir-unir-texto", "partir-columna", datos)
+    assert filas[0]["nombre"] == "Ana"
+    assert filas[0]["apellidos"].strip() == "García"
+
+
+def test_r_firmante_duplicado_o_distinto_bloquea():
+    from etlmaster.r_externo import MotorRscript as MotorR
+
+    for sujeto in (
+        "CN=Martyn Plummer, O=Otra Empresa",
+        "CN=Martyn Plummer, CN=Otra Persona",
+        "CN=, O=Martyn Plummer",
+    ):
+        ok, _ = MotorR._decision_firma("Valid", sujeto, True)
+        assert not ok, sujeto
+    ok, _ = MotorR._decision_firma(
+        "Valid", "CN=Martyn Plummer, O=Martyn Plummer", True
+    )
+    assert ok
+
+
+def test_limpiar_buscable_por_xlsx(servicio):
+    from etlmaster.catalogo_fase2 import buscar_catalogo
+
+    ids = [p["plantilla_id"] for p in buscar_catalogo("xlsx")]
+    assert "gen-limpiar-excel" in ids

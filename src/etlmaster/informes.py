@@ -583,6 +583,7 @@ def calcular_informe(
     medida: str,
     campo_medida: str | None,
     campo_base: str | None = None,
+    orden: str = "grupo",
 ) -> tuple[Tabla, tuple[str, ...], int | float | None]:
     """Agrupa una tabla y calcula la medida elegida en cada grupo.
 
@@ -701,6 +702,17 @@ def calcular_informe(
         fila[nombre_medida] = valor
         filas.append(fila)
 
+    if orden == "medida_desc":
+        # De mayor a menor por la medida; vacío al final, desempate
+        # por grupo para que el orden sea estable y explicable.
+        filas.sort(
+            key=lambda fila: (
+                fila[nombre_medida] is None,
+                -Decimal(str(fila[nombre_medida]))
+                if isinstance(fila[nombre_medida], int | float)
+                else Decimal(0),
+            )
+        )
     columnas = tuple(tabla.columna(campo) or Columna(campo, "texto") for campo in agrupar) + (
         Columna(nombre_medida, _tipo_columna_medida(medida, tipo_campo)),
     )

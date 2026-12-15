@@ -1565,7 +1565,11 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
         if paso is not None:
             if v == "unir-columnas":
                 otra = next(
-                    (nombre for nombre, _tipo in columnas_huecos if nombre != texto),
+                    (
+                        nombre
+                        for nombre, tipo in columnas_huecos
+                        if nombre != texto and tipo in ("texto", "email")
+                    ),
                     texto,
                 )
                 reemplazar(
@@ -6838,6 +6842,11 @@ class Servicio:
                         medida=definicion_informe["medida"],
                         campo_medida=definicion_informe["campo_medida"],
                         creado_en=ahora,
+                        parametros=(
+                            {"orden": definicion_informe["orden"]}
+                            if definicion_informe.get("orden")
+                            else None
+                        ),
                     )
                 )
             _crear_banco_plantilla(self, proyecto.id, salida, plantilla, variante_elegida)
@@ -10150,6 +10159,7 @@ class Servicio:
                 informe.medida,
                 informe.campo_medida,
                 campo_base,
+                orden=(informe.parametros or {}).get("orden", "grupo"),
             )
         avisos = list(avisos_calculo)
         if vigencia["codigo"] == "cambios_sin_ejecutar":

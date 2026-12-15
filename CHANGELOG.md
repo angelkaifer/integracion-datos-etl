@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.38] - 2026-12-15
+
+### Corregido
+
+- **Reauditoría, segunda pasada**: Limpiar convierte la fecha y
+  aparta imposibles/sin fecha y se encuentra por «xlsx»; el informe
+  de Gráfico va de mayor a menor, `filas` cuenta también importes
+  vacíos y el grupo se recorta y sin grupo se aparta; Partir recorta
+  espacios antes de cortar; las redirecciones de descarga R se
+  validan antes de pedirlas, el parcial de paquete se borra siempre
+  y su motivo de seguridad no se traga, y un firmante con CN
+  duplicado o organización distinta bloquea.
+
 ## [0.11.37] - 2026-12-15
 
 ### Corregido

@@ -3005,6 +3005,57 @@ class MotorRscript:
             return None
         return md5.hexdigest(), sha256.hexdigest()
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _flujo_https_cran(url: str, que: str):
+        """GET a CRAN siguiendo redirecciones a mano, validadas antes.
+
+        Con ``follow_redirects=True`` el GET al destino desviado ya se
+        había hecho cuando se comprobaba el camino: un espejo
+        comprometido podía hacer golpear un servicio interno. Aquí
+        cada ``Location`` se valida (HTTPS y host de CRAN) antes de
+        pedirla; si se desvía, no se hace esa petición.
+        """
+        import httpx
+
+        def valida(destino: str) -> None:
+            url_destino = httpx.URL(destino)
+            if url_destino.scheme != "https" or not (
+                url_destino.host == "cran.r-project.org"
+                or url_destino.host.endswith(".r-project.org")
+            ):
+                raise ValueError(
+                    f"La descarga de {que} se ha desviado fuera de CRAN "
+                    f"(«{url_destino.host}»), así que se ha detenido por "
+                    "seguridad y no se ha ejecutado ni instalado nada. "
+                    "Vuelve a intentarlo o descárgalo tú desde el enlace "
+                    "oficial."
+                )
+
+        actual = url
+        for _ in range(6):
+            valida(actual)
+            with httpx.stream(
+                "GET",
+                actual,
+                follow_redirects=False,
+                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
+                headers={"User-Agent": "ETLMaster"},
+            ) as respuesta:
+                if respuesta.status_code in (301, 302, 303, 307, 308):
+                    destino = respuesta.headers.get("location", "")
+                    if not destino:
+                        respuesta.raise_for_status()
+                    actual = str(httpx.URL(actual).join(destino))
+                    continue
+                respuesta.raise_for_status()
+                yield respuesta
+                return
+        raise ValueError(
+            f"La descarga de {que} ha redirigido demasiadas veces y se "
+            "ha detenido por seguridad; no se ha ejecutado nada."
+        )
+
     def _descargar_instalador(self, parcial: Path) -> None:
         """Descarga el instalador de CRAN a un .part, con progreso.
 
@@ -3026,30 +3077,7 @@ class MotorRscript:
             bytes_totales=None,
         )
         try:
-            with httpx.stream(
-                "GET",
-                url_instalador_r(),
-                follow_redirects=True,
-                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
-            ) as respuesta:
-                respuesta.raise_for_status()
-                # Todo el camino, no solo el destino: una redirección
-                # intermedia fuera de CRAN o sin HTTPS también detiene.
-                camino = [*(getattr(respuesta, "history", None) or []), respuesta]
-                if any(
-                    paso.url.scheme != "https"
-                    or not (
-                        paso.url.host == "cran.r-project.org"
-                        or paso.url.host.endswith(".r-project.org")
-                    )
-                    for paso in camino
-                ):
-                    raise ValueError(
-                        "La descarga de R se ha desviado fuera de CRAN "
-                        f"(«{respuesta.url.host}»), así que se ha detenido "
-                        "por seguridad y no se ha ejecutado nada. Vuelve a "
-                        "intentarlo o descárgalo tú desde el enlace oficial."
-                    )
+            with self._flujo_https_cran(url_instalador_r(), "R") as respuesta:
                 cabecera_total = respuesta.headers.get("content-length", "")
                 bytes_totales = int(cabecera_total) if cabecera_total.isdigit() else None
                 parcial.unlink(missing_ok=True)
@@ -3176,15 +3204,29 @@ class MotorRscript:
         """
         # Firmante exacto por componentes del sujeto (CN=… / O=…):
         # por subcadena, «CN=Martyn Plummer Falso» también pasaba.
-        componentes = {}
+        componentes: dict[str, set[str]] = {}
         for parte in firmante.split(","):
             if "=" in parte:
                 clave, valor = parte.split("=", 1)
-                componentes.setdefault(clave.strip().upper(), valor.strip())
-        # Manda el CN exacto; sin CN, el O exacto. Un O que nombra a
-        # otro no rescata un CN distinto.
-        nombre_firmante = componentes.get("CN") or componentes.get("O") or ""
-        firmante_aceptado = nombre_firmante in FIRMANTES_R_ACEPTADOS
+                componentes.setdefault(clave.strip().upper(), set()).add(
+                    valor.strip().strip('"')
+                )
+        # Firmante exacto de verdad: un solo CN aceptado, sin CN
+        # vacío ni duplicado distinto, y la organización, si viene,
+        # también aceptada. Sin CN, manda el O exacto único.
+        cns = componentes.get("CN", set())
+        organizaciones = componentes.get("O", set())
+        if cns:
+            firmante_aceptado = (
+                len(cns) == 1
+                and next(iter(cns)) in FIRMANTES_R_ACEPTADOS
+                and organizaciones <= set(FIRMANTES_R_ACEPTADOS)
+            )
+        else:
+            firmante_aceptado = (
+                len(organizaciones) == 1
+                and next(iter(organizaciones)) in FIRMANTES_R_ACEPTADOS
+            )
         if firmante and not firmante_aceptado:
             return False, f"firmante no esperado: «{firmante}»"
         if not huella_coincide:
@@ -3332,6 +3374,8 @@ class MotorRscript:
                 tarball = Path(carpeta) / f"{paquete}_{version}.tar.gz"
                 try:
                     self._descargar_paquete(url_paquete_cran(paquete, version), tarball)
+                except ValueError:
+                    raise
                 except Exception:
                     raise ValueError(
                         f"No se ha podido descargar el paquete «{paquete}» de R "
@@ -3389,31 +3433,8 @@ class MotorRscript:
         Raises:
             ValueError: si se desvía fuera de CRAN o es demasiado grande.
         """
-        import httpx
-
         try:
-            with httpx.stream(
-                "GET",
-                url,
-                follow_redirects=True,
-                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
-                headers={"User-Agent": "ETLMaster"},
-            ) as respuesta:
-                respuesta.raise_for_status()
-                camino = [*(getattr(respuesta, "history", None) or []), respuesta]
-                if any(
-                    paso.url.scheme != "https"
-                    or not (
-                        paso.url.host == "cran.r-project.org"
-                        or paso.url.host.endswith(".r-project.org")
-                    )
-                    for paso in camino
-                ):
-                    raise ValueError(
-                        "La descarga del paquete de R se ha desviado fuera "
-                        f"de CRAN («{respuesta.url.host}»), así que se ha "
-                        "detenido por seguridad y no se ha instalado nada."
-                    )
+            with MotorRscript._flujo_https_cran(url, "el paquete de R") as respuesta:
                 destino.unlink(missing_ok=True)
                 descriptor = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 total = 0
@@ -3430,7 +3451,7 @@ class MotorRscript:
                         os.write(descriptor, trozo)
                 finally:
                     os.close(descriptor)
-        except ValueError:
+        except BaseException:
             destino.unlink(missing_ok=True)
             raise
 

@@ -1,4 +1,4 @@
-"""Testeo 0.11.37: plantillas a petición, criterios visibles y huella R.
+"""Testeo 0.11.38: plantillas a petición, criterios visibles y huella R.
 
 1. El catálogo no se abre solo al entrar en Proyectos.
 2. Validación/calidad y piezas estadísticas enseñan tipo, formato
@@ -147,14 +147,16 @@ def test_descarga_paquete_r_solo_https_cran_con_tope(tmp_path, monkeypatch):
     import httpx
 
     respuesta = SimpleNamespace(
-        history=[],
-        url=SimpleNamespace(scheme="https", host="ejemplo.invalid"),
+        status_code=302,
+        headers={"location": "https://ejemplo.invalid/paquete.tar.gz"},
         raise_for_status=lambda: None,
         iter_bytes=lambda chunk_size: iter([b"x"]),
     )
+    pedidos = []
 
     @contextlib.contextmanager
     def falso_stream(metodo, url, **kwargs):
+        pedidos.append(url)
         yield respuesta
 
     monkeypatch.setattr(httpx, "stream", falso_stream)
@@ -162,6 +164,9 @@ def test_descarga_paquete_r_solo_https_cran_con_tope(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="CRAN"):
         MotorRscript._descargar_paquete(r_externo.url_paquete_cran("ejemplo", "1.0"), destino)
     assert not destino.exists()
+    # La redirección fuera de CRAN se valida antes de pedirla:
+    # solo se hizo el primer GET, nunca el del destino desviado.
+    assert len(pedidos) == 1
 
 
 # -- 4. Ejemplo en azul en la tarjeta ------------------------------------
@@ -253,8 +258,8 @@ def test_hacer_un_grafico_crea_proyecto_que_funciona(cliente, servicio):
 
 
 def test_version_01137_en_testeo():
-    assert 'version = "0.11.37"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.37"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.38"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.38"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## [0.11.37]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [0.11.38]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

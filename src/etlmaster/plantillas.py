@@ -2268,10 +2268,10 @@ _CATALOGO = _CATALOGO + (
                     "agrupar": ["entidad"],
                     "medidas": [
                         {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
-                        {"campo": "importe", "medida": "contar", "nombre": "filas"},
+                        {"campo": "grupo", "medida": "contar", "nombre": "filas"},
                     ],
                 },
-                ["principal"],
+                ["con_grupo"],
             ),
             _paso(
                 "orden",
@@ -3532,6 +3532,13 @@ _CATALOGO = _CATALOGO + (
         ],
         [
             _paso(
+                "espacios",
+                "recortar_espacios",
+                "Recortar espacios",
+                {"columna": "todas"},
+                ["principal"],
+            ),
+            _paso(
                 "partir",
                 "dividir_columna",
                 "Partir el texto",
@@ -3541,7 +3548,7 @@ _CATALOGO = _CATALOGO + (
                     "nueva_columna_1": "nombre",
                     "nueva_columna_2": "apellidos",
                 },
-                ["principal"],
+                ["espacios"],
             )
         ],
         "Texto partido",
@@ -3673,12 +3680,14 @@ _CATALOGO = _CATALOGO + (
             "arreglar excel",
             "limpiar hoja",
             "excel de cada mes",
+            "xlsx",
+            "limpiar xlsx",
         ],
         "Tu Excel o CSV tal cual llega, con entidad, fecha e importe como texto.",
         "El archivo limpio: espacios recortados, importe como número, "
         "incompletas apartadas y repetidos fuera, con sus cuentas.",
-        "Recorta espacios, pasa el importe de texto a número, aparta las "
-        "filas sin entidad o sin importe y quita repetidos exactos en "
+        "Recorta espacios, pasa el importe a número y la fecha a fecha, "
+        "aparta las filas sin entidad, fecha o importe y quita repetidos exactos en "
         "todas las columnas. Espera columnas: entidad, fecha, importe.",
         "No decide qué repetido es el bueno si difieren en algo más: "
         "esos quedan para que los mires, y lo apartado nunca desaparece "
@@ -3706,11 +3715,18 @@ _CATALOGO = _CATALOGO + (
                 ["espacios"],
             ),
             _paso(
+                "fecha",
+                "cambiar_tipo",
+                "Fecha a fecha",
+                {"columna": "fecha", "tipo_nuevo": "fecha"},
+                ["numero"],
+            ),
+            _paso(
                 "completas",
                 "quitar_filas_con_celdas_vacias",
                 "Apartar filas incompletas",
-                {"columnas": ["entidad", "importe"]},
-                ["numero"],
+                {"columnas": ["entidad", "fecha", "importe"]},
+                ["fecha"],
             ),
             _paso(
                 "sin_repetidos",
@@ -3759,6 +3775,20 @@ _CATALOGO = _CATALOGO + (
         [_hueco("principal", "datos.csv", [("grupo", "texto"), ("importe", "numero")])],
         [
             _paso(
+                "espacios",
+                "recortar_espacios",
+                "Recortar espacios del grupo",
+                {"columna": "grupo"},
+                ["principal"],
+            ),
+            _paso(
+                "con_grupo",
+                "quitar_filas_con_celdas_vacias",
+                "Apartar filas sin grupo",
+                {"columnas": ["grupo"]},
+                ["espacios"],
+            ),
+            _paso(
                 "totales",
                 "agrupar_resumir",
                 "Total por grupo",
@@ -3766,10 +3796,10 @@ _CATALOGO = _CATALOGO + (
                     "agrupar": ["grupo"],
                     "medidas": [
                         {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
-                        {"campo": "importe", "medida": "contar", "nombre": "filas"},
+                        {"campo": "grupo", "medida": "contar", "nombre": "filas"},
                     ],
                 },
-                ["principal"],
+                ["con_grupo"],
             ),
             _paso(
                 "orden",
@@ -3785,6 +3815,7 @@ _CATALOGO = _CATALOGO + (
             "agrupar": ["grupo"],
             "medida": "sumar",
             "campo_medida": "importe_total",
+            "orden": "medida_desc",
         },
         (
             "Datos ficticios: Tienda 100, Online 50 y Tienda 25.",
