@@ -109,6 +109,8 @@ from etlmaster.flujo import (
     validar_flujo,
 )
 from etlmaster.formatos import (
+    ClaveJsonDuplicadaError,
+    cargar_json_sin_duplicadas,
     escribir_avro,
     escribir_csv,
     escribir_feather,
@@ -914,7 +916,8 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 # variantes filtran por ese estado tras conciliar.
                 anadir_paso(
                     "filtrar",
-                    "Solo las que no tienen pareja" if v == "lo-que-no-tiene-pareja"
+                    "Solo las que no tienen pareja"
+                    if v == "lo-que-no-tiene-pareja"
                     else "Todo lo del primer archivo",
                     {
                         "columna": p.get("columna_esta_en") or "está en",
@@ -1057,9 +1060,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                     "Apartar filas imposibles",
                     {"columnas": [clave]},
                 )
-        elif v == "repetidos-e-imposibles" and paso_de(
-            "quitar_filas_con_celdas_vacias"
-        ) is None:
+        elif v == "repetidos-e-imposibles" and paso_de("quitar_filas_con_celdas_vacias") is None:
             clave = columna_de(("email", "texto"))
             # Antes de quitar repetidos: se inserta al principio
             # de la cadena si el primer paso es el de repetidos.
@@ -1145,9 +1146,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             # Marcar y conservar: fuera el filtro que apartaba, entra
             # la columna que marca con el motivo.
             filtrar = paso_de("filtrar")
-            columna = (filtrar or {}).get("parametros", {}).get("columna") or columna_de(
-                ("texto",)
-            )
+            columna = (filtrar or {}).get("parametros", {}).get("columna") or columna_de(("texto",))
             valor = (filtrar or {}).get("parametros", {}).get("valor") or ""
             quitar("filtrar")
             anadir_paso(
@@ -1227,8 +1226,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 parte["nueva_columna"] = "trimestre"
             if agrupar is not None and agrupar.get("agrupar"):
                 agrupar["agrupar"] = [
-                    "trimestre" if c in ("mes", "trimestre") else c
-                    for c in agrupar["agrupar"]
+                    "trimestre" if c in ("mes", "trimestre") else c for c in agrupar["agrupar"]
                 ]
         elif v in {"evolucion-mes-a-mes", "comparar-mes-anterior"}:
             if parte is not None:
@@ -1243,9 +1241,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 # medida propia de la plantilla.
                 medidas = agrupar.get("medidas") or []
                 campo = medidas[0]["nombre"] if medidas else columna_de(("numero", "entero"))
-                grupo = [
-                    c for c in (agrupar.get("agrupar") or []) if c != "mes"
-                ]
+                grupo = [c for c in (agrupar.get("agrupar") or []) if c != "mes"]
                 anadir_paso(
                     "acumulado_media_movil",
                     "Comparar con el mes anterior",
@@ -1389,9 +1385,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 },
             )
         elif v == "diferencia-esperado-real":
-            numeros = [
-                nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")
-            ]
+            numeros = [nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")]
             if len(numeros) >= 2:
                 anadir_paso(
                     "calculadora",
@@ -1402,9 +1396,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                     },
                 )
         elif v == "cuanto-falta":
-            numeros = [
-                nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")
-            ]
+            numeros = [nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")]
             if len(numeros) >= 2:
                 anadir_paso(
                     "calculadora",
@@ -1474,9 +1466,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 {"nueva_columna": "decision", "valor": "fabricar o comprar"},
             )
         elif v == "coste-de-receta":
-            numeros = [
-                nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")
-            ]
+            numeros = [nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")]
             if len(numeros) >= 2:
                 anadir_paso(
                     "calculadora",
@@ -1496,10 +1486,9 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                     "nueva_columna": "revisar",
                     "reglas": [
                         {
-                            "columna": (
-                                (params("agrupar_resumir") or {}).get("medidas")
-                                or [{}]
-                            )[0].get("nombre")
+                            "columna": ((params("agrupar_resumir") or {}).get("medidas") or [{}])[
+                                0
+                            ].get("nombre")
                             or columna_de(("numero", "entero")),
                             "operador": "mayor",
                             "valor": "0",
@@ -1515,9 +1504,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             if v == "filas-a-columnas":
                 texto = columna_de(("texto",))
                 numeros = [
-                    nombre
-                    for nombre, tipo in columnas_huecos
-                    if tipo in ("numero", "entero")
+                    nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")
                 ]
                 reemplazar(
                     paso,
@@ -1532,9 +1519,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                 )
             else:
                 numeros = [
-                    nombre
-                    for nombre, tipo in columnas_huecos
-                    if tipo in ("numero", "entero")
+                    nombre for nombre, tipo in columnas_huecos if tipo in ("numero", "entero")
                 ]
                 reemplazar(
                     paso,
@@ -1728,36 +1713,33 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
     if isinstance(ajuste, (list, tuple)):
         if not all(isinstance(c, str) for c in ajuste):
             raise ValueError(
-                "Las columnas finales deben ser nombres de columna escritos, "
-                "separados por comas."
+                "Las columnas finales deben ser nombres de columna escritos, separados por comas."
             )
         columnas = [c.strip() for c in ajuste if c.strip()]
     elif isinstance(ajuste, str) and ajuste.strip():
         columnas = [c.strip() for c in ajuste.split(",") if c.strip()]
     elif isinstance(ajuste, dict):
         crudas = ajuste.get("columnas", [])
-        if not isinstance(crudas, (list, tuple)) or not all(
-            isinstance(c, str) for c in crudas
-        ):
+        if not isinstance(crudas, (list, tuple)) or not all(isinstance(c, str) for c in crudas):
             raise ValueError(
-                "Las columnas finales deben ser nombres de columna escritos, "
-                "separados por comas."
+                "Las columnas finales deben ser nombres de columna escritos, separados por comas."
             )
         columnas = [c.strip() for c in crudas if c.strip()]
     elif ajuste is not None:
         raise ValueError(
-            "Las columnas finales deben ser nombres de columna escritos, "
-            "separados por comas."
+            "Las columnas finales deben ser nombres de columna escritos, separados por comas."
         )
     nota = nota_declarada
     if ajuste not in (None, "", [], {}) and not columnas:
         raise ValueError(
             "Has pedido elegir columnas finales pero no has escrito "
-            "ninguna. Escribe al menos una; no se ha creado nada.")
+            "ninguna. Escribe al menos una; no se ha creado nada."
+        )
     if len(set(columnas)) != len(columnas):
         raise ValueError(
             "Las columnas finales están repetidas. Deja cada una una "
-            "sola vez; no se ha creado nada.")
+            "sola vez; no se ha creado nada."
+        )
     if columnas:
         # Validar contra lo que el flujo produce: huecos, medidas y
         # columnas nuevas de los pasos. Una columna inventada no
@@ -1765,8 +1747,14 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
         conocidas = {nombre for nombre, _tipo in columnas_huecos}
         for paso in plantilla["pasos"]:
             parametros = paso.get("parametros") or {}
-            for clave in ("nueva_columna", "nombre_nueva", "nueva_columna_1",
-                          "nueva_columna_2", "nombre_concepto", "nombre_valor"):
+            for clave in (
+                "nueva_columna",
+                "nombre_nueva",
+                "nueva_columna_1",
+                "nueva_columna_2",
+                "nombre_concepto",
+                "nombre_valor",
+            ):
                 if isinstance(parametros.get(clave), str):
                     conocidas.add(parametros[clave])
             for medida in parametros.get("medidas") or []:
@@ -1796,10 +1784,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
         )
         plantilla["salida"]["entrada"] = clave
         nota = (
-            (nota + " " if nota else "")
-            + "Columnas finales elegidas: "
-            + ", ".join(columnas)
-            + "."
+            (nota + " " if nota else "") + "Columnas finales elegidas: " + ", ".join(columnas) + "."
         )
     return nota
 
@@ -5388,8 +5373,22 @@ class Servicio:
         """
         try:
             texto = contenido.decode("utf-8-sig")
-            datos = json.loads(texto)
-        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+            # Sin claves repetidas: con json.loads a secas, un archivo
+            # artesanal con «nombre» dos veces se quedaba con el último
+            # y el otro valor se perdía sin aviso (mismo control que la
+            # llegada de datos, 0.11.13).
+            datos = cargar_json_sin_duplicadas(texto)
+        except ClaveJsonDuplicadaError as fallo:
+            raise ValueError(
+                f"Ese archivo trae la clave «{fallo.clave}» repetida y un "
+                "valor taparía al otro. Deja una sola en el archivo y "
+                "vuelve a subirlo. No se ha importado nada."
+            ) from None
+        except RecursionError:
+            raise ValueError(
+                "Ese archivo está anidado demasiado profundo para leerlo. No se ha importado nada."
+            ) from None
+        except (UnicodeDecodeError, ValueError, AttributeError):
             raise ValueError(
                 "Ese archivo no es un proyecto de ETLMaster (.etlmaster): "
                 "exporta un proyecto y sube ese archivo. No se ha importado nada."
@@ -6732,7 +6731,6 @@ class Servicio:
             Dict {"tipos": [...]} con id, nombre, puerto, servidor, archivo.
         """
         return {"tipos": [dict(tipo) for tipo in bases_datos.TIPOS_BD]}
-
 
     def _validar_bd_en_servidor(self, datos: dict) -> None:
         """En servidor, una cuenta no toca archivos ni BD internas.

@@ -344,6 +344,11 @@ def _calcular_grupo(
             return None
         return _porcentaje(sum(numeros), denominador_total)
     if medida == "sumar":
+        # Sin valores no hay total: vacío, nunca un 0 inventado que
+        # parece una suma real (un grupo que suma cero de verdad sí
+        # sale 0, porque trae valores).
+        if not numeros:
+            return None
         return _normalizar_numero(sum(numeros))
     if not numeros:
         return None
@@ -510,6 +515,7 @@ def calcular_informe(
     desbordados = 0
     sin_denominador = 0
     sin_peso = 0
+    sin_valores_suma = 0
     for clave in sorted(grupos, key=lambda item: tuple(_clave_orden(v) for v in item)):
         valor = _calcular_grupo(
             grupos[clave], medida, campo_medida, tipo_campo, campo_base, denominador_total
@@ -518,6 +524,8 @@ def calcular_informe(
             sin_denominador += 1
         if medida == "media_ponderada" and valor is None:
             sin_peso += 1
+        if medida == "sumar" and valor is None:
+            sin_valores_suma += 1
         if isinstance(valor, float) and not math.isfinite(valor):
             # Desborda a infinito: vacío con aviso, no un hueco silencioso.
             valor = None
@@ -548,10 +556,22 @@ def calcular_informe(
             f"«{campo_base}» suma cero o no tiene valores, así que la "
             "media ponderada no se puede calcular y queda vacía."
         )
+    if sin_valores_suma:
+        lista_avisos.append(
+            f"En {sin_valores_suma} "
+            f"{'grupo' if sin_valores_suma == 1 else 'grupos'} "
+            f"«{campo_medida}» no tiene valores, así que la suma queda "
+            "vacía en vez de enseñar un cero que no es un total."
+        )
     avisos = tuple(lista_avisos)
     total: int | float | None = None
-    if medida in ("contar", "sumar"):
+    if medida == "contar":
         total = _normalizar_numero(sum(fila[nombre_medida] or 0 for fila in filas))
+    elif medida == "sumar":
+        # Solo suman los grupos con valores; si ninguno trae, el total
+        # general también queda vacío, no un cero inventado.
+        sumados = [fila[nombre_medida] for fila in filas if fila[nombre_medida] is not None]
+        total = _normalizar_numero(sum(sumados)) if sumados else None
     elif medida == "porcentaje" and campo_medida is not None and campo_base is not None:
         # El total es el porcentaje general, nunca la suma de los
         # porcentajes de cada grupo.

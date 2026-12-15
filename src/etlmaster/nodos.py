@@ -11,7 +11,6 @@ import bisect
 import calendar
 import copy
 import hashlib
-import json
 import math
 import re
 import unicodedata
@@ -31,6 +30,7 @@ from .calendarios import (
     estructura_por_clave,
 )
 from .codigo_python import PLANTILLA_CODIGO_PYTHON, ejecutar_codigo_python
+from .formatos import ClaveJsonDuplicadaError, cargar_json_sin_duplicadas
 from .informes import PERCENTILES, media_ponderada, percentil
 from .jerarquias import (
     Articulo,
@@ -8238,8 +8238,15 @@ def _json_o_valor_modificar(crudo: object, papel: str, ejemplo: str) -> object:
     if not crudo.strip():
         return None
     try:
-        return json.loads(crudo)
-    except json.JSONDecodeError as exc:
+        # Sin claves repetidas: dos «columna» en un operando se
+        # quedaban con la última y el cálculo usaba otra columna.
+        return cargar_json_sin_duplicadas(crudo)
+    except ClaveJsonDuplicadaError as exc:
+        raise _fallo_modificar_valor(
+            f"«{papel}» trae la clave «{exc.clave}» repetida y un valor "
+            f"taparía al otro. Ejemplo: {ejemplo}."
+        ) from exc
+    except (ValueError, RecursionError) as exc:
         raise _fallo_modificar_valor(
             f"«{papel}» no se entiende como texto JSON. Ejemplo: {ejemplo}."
         ) from exc
@@ -8359,8 +8366,7 @@ def _calcular_modificar_valor(
                 )
         tipos_elegidos = {operando["columna"].tipo for operando in operandos}
         if (
-            operacion
-            in ("sumar", "restar", "media", "minimo", "maximo", "porcentaje_cambio")
+            operacion in ("sumar", "restar", "media", "minimo", "maximo", "porcentaje_cambio")
             and "porcentaje" in tipos_elegidos
             and tipos_elegidos != {"porcentaje"}
         ):
@@ -9817,19 +9823,17 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
         elegido = str(cruda.get("valor") or "").strip()
         if elegido not in formatos:
             lista = ", ".join(f"«{clave}»" for clave in formatos)
-            raise ValueError(
-                f"En el formato de «{columna.nombre}» elige uno de estos: {lista}."
-            )
+            raise ValueError(f"En el formato de «{columna.nombre}» elige uno de estos: {lista}.")
         preparada["formato"] = elegido
     elif regla == "longitud":
+
         def _limite(clave: str, papel: str) -> int | None:
             crudo = cruda.get(clave)
             if crudo is None or (isinstance(crudo, str) and not crudo.strip()):
                 return None
             if isinstance(crudo, bool) or not re.fullmatch(r"[+-]?\d+", str(crudo).strip()):
                 raise ValueError(
-                    f"El {papel} de «{columna.nombre}» debe ser un número "
-                    "sin decimales, como 3."
+                    f"El {papel} de «{columna.nombre}» debe ser un número sin decimales, como 3."
                 )
             numero = int(str(crudo).strip())
             if numero < 0:
@@ -9841,8 +9845,7 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
             maximo = _limite("valor2", "máximo de caracteres")
             if minimo is None and maximo is None:
                 raise ValueError(
-                    f"En la longitud de «{columna.nombre}» escribe el mínimo, "
-                    "el máximo o los dos."
+                    f"En la longitud de «{columna.nombre}» escribe el mínimo, el máximo o los dos."
                 )
             if minimo is not None and maximo is not None and minimo > maximo:
                 raise ValueError(
@@ -9971,10 +9974,7 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
         try:
             datetime.strptime(str(valor).strip(), patron_fecha)
         except ValueError:
-            return (
-                f"«{nombre}» vale «{valor}» y no es una fecha en formato "
-                f"{descripcion}."
-            )
+            return f"«{nombre}» vale «{valor}» y no es una fecha en formato {descripcion}."
         return None
     if regla["regla"] == "formato_numero":
         texto = str(valor).strip()
@@ -9998,18 +9998,11 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             "minusculas": texto == texto.lower() and any(c.isalpha() for c in texto),
             "titulo": texto.strip() == texto.strip().title(),
             "sin_espacios_extremos": texto == texto.strip(),
-            "solo_letras": re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]+", texto.strip())
-            is not None,
-            "alfanumerico": re.fullmatch(
-                r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ]+", texto.strip()
-            )
-            is not None,
+            "solo_letras": re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]+", texto.strip()) is not None,
+            "alfanumerico": re.fullmatch(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ]+", texto.strip()) is not None,
         }[regla["formato"]]
         if not cumple:
-            return (
-                f"«{nombre}» vale «{valor}» y debe estar "
-                f"{_FORMATOS_TEXTO[regla['formato']]}."
-            )
+            return f"«{nombre}» vale «{valor}» y debe estar {_FORMATOS_TEXTO[regla['formato']]}."
         return None
     if regla["regla"] == "formato_bool":
         texto = str(valor).strip().casefold()
@@ -10028,10 +10021,7 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             elif regla["formato"] == "s_n":
                 texto = "s" if valor else "n"
         if texto not in conjuntos[regla["formato"]]:
-            return (
-                f"«{nombre}» vale «{valor}» y debe ser "
-                f"{_FORMATOS_BOOL[regla['formato']]}."
-            )
+            return f"«{nombre}» vale «{valor}» y debe ser {_FORMATOS_BOOL[regla['formato']]}."
         return None
     if regla["regla"] == "longitud":
         largo = len(str(valor))

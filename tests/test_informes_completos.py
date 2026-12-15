@@ -144,7 +144,7 @@ def test_nueve_medidas_calculadas_a_mano(medida, campo, esperado, total):
 
 def test_agrupar_por_tres_campos_sin_maximo():
     """Agrupar por canal+zona+vendedor: grupos y sumas a mano."""
-    tabla, _avisos, total = calcular_informe(
+    tabla, avisos, total = calcular_informe(
         _tabla_ventas_limpia(),
         ("canal", "zona", "vendedor"),
         "sumar",
@@ -162,12 +162,15 @@ def test_agrupar_por_tres_campos_sin_maximo():
     }
     assert grupos == {
         ("tienda", "norte", "Ana"): 5,
-        ("tienda", "norte", "Luis"): 0,
+        # Luis en tienda/norte solo trae el importe vacío: la suma
+        # queda vacía con aviso, no un cero inventado (0.11.14).
+        ("tienda", "norte", "Luis"): None,
         ("web", "norte", "Ana"): 30,
         ("web", "sur", "Luis"): 30,
     }
+    assert any("no tiene valores" in aviso for aviso in avisos)
     assert total == 65
-    assert sum(grupos.values()) == total
+    assert sum(valor for valor in grupos.values() if valor is not None) == total
 
 
 def test_minimo_de_fecha_y_mediana_par():

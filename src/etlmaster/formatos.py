@@ -799,7 +799,7 @@ def _lista_de_objetos_elegida(
     )
 
 
-class _ClaveDuplicadaError(ValueError):
+class ClaveJsonDuplicadaError(ValueError):
     """Clave repetida en un objeto JSON: una taparía a la otra."""
 
     def __init__(self, clave: str) -> None:
@@ -812,9 +812,42 @@ def _objeto_json_sin_duplicadas(pares: list) -> dict:
     objeto: dict = {}
     for clave, valor in pares:
         if clave in objeto:
-            raise _ClaveDuplicadaError(clave)
+            raise ClaveJsonDuplicadaError(clave)
         objeto[clave] = valor
     return objeto
+
+
+def cargar_json_sin_duplicadas(texto: str) -> Any:
+    """Lee un JSON de entrada externa sin perder claves repetidas.
+
+    Es el mismo control de la llegada (0.11.13) para el resto de JSON
+    que entra de fuera: importar un proyecto ``.etlmaster``, el
+    manifiesto de una copia de cuenta, las opciones de lectura de una
+    subida y los parámetros estructurados de un nodo. Con
+    ``json.loads`` a secas, ``{"a": 1, "a": 2}`` se quedaba con el
+    último valor y el otro se perdía sin aviso. Las constantes
+    ``NaN``/``Infinity`` tampoco son JSON y se rechazan igual.
+
+    Args:
+        texto: JSON tal cual llegó.
+
+    Returns:
+        El valor leído (dict, list, texto, número, bool o None).
+
+    Raises:
+        ClaveJsonDuplicadaError: con la clave repetida en ``.clave``,
+            para que quien llama lo diga en llano sin crear nada.
+        ValueError: si no es JSON válido.
+    """
+
+    def _constante_no_valida(constante: str) -> None:
+        raise ValueError(constante)
+
+    return json.loads(
+        texto,
+        parse_constant=_constante_no_valida,
+        object_pairs_hook=_objeto_json_sin_duplicadas,
+    )
 
 
 def _error_clave_duplicada(nombre: str, clave: str, que: str) -> ValueError:
@@ -856,7 +889,7 @@ def _leer_json(
             parse_constant=_constante_no_valida,
             object_pairs_hook=_objeto_json_sin_duplicadas,
         )
-    except _ClaveDuplicadaError as fallo:
+    except ClaveJsonDuplicadaError as fallo:
         raise _error_clave_duplicada(nombre, fallo.clave, "JSON") from None
     except RecursionError:
         raise _error_lectura(
@@ -905,7 +938,7 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
                 parse_constant=_constante_no_valida,
                 object_pairs_hook=_objeto_json_sin_duplicadas,
             )
-        except _ClaveDuplicadaError as fallo:
+        except ClaveJsonDuplicadaError as fallo:
             raise _error_clave_duplicada(nombre, fallo.clave, "JSONL") from None
         except (ValueError, RecursionError):
             raise _error_lectura(
@@ -3695,11 +3728,52 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
 
     Returns:
         Bytes del libro XLSX con una hoja «Datos».
+
+    Raises:
+        ValueError: en llano si la tabla pasa un límite de Excel
+            (1.048.576 filas con la cabecera, 16.384 columnas o
+            32.767 caracteres por celda): openpyxl recortaba la celda
+            larga a 32.767 sin decir nada y el resto producía un
+            libro que Excel no abre entero. No se descarga nada a
+            medias; el mensaje ofrece CSV, que no tiene ese límite.
     """
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
     columnas = _nombres_tabla(tabla)
+    # Miles con punto, como se leen en español («1.048.576»).
+    filas_texto = f"{len(tabla.filas):,}".replace(",", ".")
+    columnas_texto = f"{len(columnas):,}".replace(",", ".")
+    if len(tabla.filas) + 1 > 1_048_576:
+        raise ValueError(
+            f"Esta salida tiene {filas_texto} filas y Excel admite "
+            "como máximo 1.048.576 filas en una hoja, cabecera incluida. "
+            "Descárgala en CSV, que no tiene ese límite; no se ha "
+            "descargado nada a medias."
+        )
+    if len(columnas) > 16_384:
+        raise ValueError(
+            f"Esta salida tiene {columnas_texto} columnas y Excel admite "
+            "como máximo 16.384 columnas en una hoja. Descárgala en CSV, "
+            "que no tiene ese límite; no se ha descargado nada a medias."
+        )
+    largas = [
+        columna
+        for columna in columnas
+        if len(columna) > 32_767
+        or any(
+            isinstance(fila.get(columna), str) and len(fila.get(columna)) > 32_767  # type: ignore[arg-type]
+            for fila in tabla.filas
+        )
+    ]
+    if largas:
+        raise ValueError(
+            f"La columna «{largas[0]}» trae un texto de más de 32.767 "
+            "caracteres y una celda de Excel no admite más: al "
+            "descargarlo en XLSX se recortaría y se perdería el resto. "
+            "Descarga la salida en CSV, donde el texto sale entero; no "
+            "se ha descargado nada a medias."
+        )
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     if len(tabla.filas) > 5000:
         # Modo solo-escritura: la mitad de tiempo y memoria con tablas
@@ -4515,6 +4589,10 @@ def escribir_pdf(
         nonlocal y
         celdas = [envolver(nombre, anchos[indice]) for indice, nombre in enumerate(nombres)]
         for numero_linea in range(max((len(celda) for celda in celdas), default=1)):
+            if y < margen + 10:
+                # Cabecera más alta que la página (nombres larguísimos):
+                # se parte entre páginas en vez de salirse por abajo.
+                nueva_pagina()
             x = margen
             for indice, celda in enumerate(celdas):
                 if numero_linea < len(celda):
@@ -4526,11 +4604,15 @@ def escribir_pdf(
         y -= alto_linea
 
     for linea_titulo in _partir_linea(titulo.strip(), 82 if apaisado else 58):
+        if y < margen + 10:
+            nueva_pagina()
         texto_en(margen, y, linea_titulo, "F2", 16)
         y -= 21
     y -= 2
     for texto_origen in origen:
         for parte in _partir_linea(str(texto_origen), 148 if apaisado else 104):
+            if y < margen + 10:
+                nueva_pagina()
             texto_en(margen, y, parte, "F1", 9)
             y -= 12.5
     y -= 8
@@ -4539,10 +4621,19 @@ def escribir_pdf(
         for fila in filas_texto:
             celdas = [envolver(valor, anchos[indice]) for indice, valor in enumerate(fila)]
             lineas_fila = max((len(celda) for celda in celdas), default=1)
-            if y - lineas_fila * alto_linea < margen + 10:
+            # Una fila que cabe en una página no se parte: pasa entera a
+            # la siguiente. Una más alta que la página (una celda de
+            # miles de caracteres) se parte línea a línea entre páginas
+            # con la cabecera repetida; antes se dibujaba por debajo
+            # del margen y ese texto no se veía en ninguna página.
+            cabe_en_pagina = lineas_fila * alto_linea <= alto_pagina - 2 * margen - 60
+            if cabe_en_pagina and y - lineas_fila * alto_linea < margen + 10:
                 nueva_pagina()
                 cabecera_tabla()
             for numero_linea in range(lineas_fila):
+                if y < margen + 10:
+                    nueva_pagina()
+                    cabecera_tabla()
                 x = margen
                 for indice, celda in enumerate(celdas):
                     if numero_linea < len(celda):

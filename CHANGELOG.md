@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.14] - 2026-12-15
+
+### Corregido
+
+- **Claves JSON duplicadas fuera de la llegada**: importar un
+  proyecto `.etlmaster`, el manifiesto de una copia de cuenta, las
+  opciones de lectura de una subida y los parámetros estructurados
+  del nodo «Modificar valor» ya no se quedan con el último valor de
+  una clave repetida tapando al otro: se rechazan en llano nombrando
+  la clave, sin crear ni restaurar nada, con el mismo control que la
+  llegada de datos.
+- **«Sumar» sin valores no inventa un cero**: un grupo donde la
+  columna medida no tiene valores queda vacío con aviso, igual que
+  media o porcentaje; un grupo que suma cero de verdad sigue siendo
+  0 y el total general solo suma los grupos con valores.
+- **Límites de Excel al descargar XLSX**: una celda de más de 32.767
+  caracteres ya no se recorta en silencio, y una salida con más de
+  1.048.576 filas o 16.384 columnas ya no produce un libro que Excel
+  no abre entero: se rechaza en llano ofreciendo CSV.
+- **PDF de informe**: una fila más alta que una página (una celda de
+  miles de caracteres) se parte entre páginas con la cabecera
+  repetida; antes se dibujaba por debajo del margen y ese texto no
+  se veía en ninguna página.
+
 ## [0.11.13] - 2026-12-15
 
 ### Corregido

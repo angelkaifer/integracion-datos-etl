@@ -6,9 +6,9 @@ HTTP. Las respuestas del servicio pueden venir como dicts ya listos o como
 objetos del dominio; aquí se serializan a JSON de forma uniforme.
 """
 
+import contextlib
 import contextvars
 import html
-import json
 import logging
 import os
 import secrets
@@ -32,7 +32,11 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from etlmaster import __version__
-from etlmaster.formatos import EleccionNecesariaError
+from etlmaster.formatos import (
+    ClaveJsonDuplicadaError,
+    EleccionNecesariaError,
+    cargar_json_sin_duplicadas,
+)
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
 from etlmaster.servidor import ErrorServidor, token_csrf
 
@@ -493,8 +497,16 @@ def _opciones_lectura(opciones: str | None) -> dict | None:
     if opciones is None or not opciones.strip():
         return None
     try:
-        datos = json.loads(opciones)
-    except ValueError:
+        # Sin claves repetidas: dos «clave_json» se quedaban con la
+        # última elección en silencio y se cargaba otra lista.
+        datos = cargar_json_sin_duplicadas(opciones)
+    except ClaveJsonDuplicadaError as fallo:
+        raise ValueError(
+            f"Las opciones de lectura traen «{fallo.clave}» repetida y "
+            "una elección taparía a la otra. Vuelve a intentarlo. "
+            "No se ha subido nada."
+        ) from None
+    except (ValueError, RecursionError):
         raise ValueError(
             "Las opciones de lectura no tienen la forma esperada. "
             "Vuelve a intentarlo. No se ha subido nada."
@@ -1193,10 +1205,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
         activada = _red_local_activada()
         puerto = 8103
-        try:
+        with contextlib.suppress(Exception):
             puerto = int(obtener_config().puerto or 8103)
-        except Exception:
-            pass
         codigo = _codigo_red_local() if activada else ""
         return {
             "activada": activada,

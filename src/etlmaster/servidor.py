@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from etlmaster import __version__
+from etlmaster.formatos import ClaveJsonDuplicadaError, cargar_json_sin_duplicadas
 
 # scrypt: coste pensado para un servidor modesto (~50-100 ms por
 # comprobación) sin dejar la contraseña barata de adivinar fuera de
@@ -1054,8 +1055,19 @@ class GestorServidor:
         if "manifiesto.json" not in nombres or "etlmaster.db" not in nombres:
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         try:
-            manifiesto = json.loads(archivo.read("manifiesto.json").decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, KeyError):
+            # Sin claves repetidas: un manifiesto artesanal con
+            # «correo» o «cuenta_id» dos veces se quedaba con el último
+            # valor sin aviso, y es justo lo que decide de quién es la
+            # copia (mismo control que la llegada de datos, 0.11.13).
+            manifiesto = cargar_json_sin_duplicadas(archivo.read("manifiesto.json").decode("utf-8"))
+        except ClaveJsonDuplicadaError as fallo:
+            raise ErrorServidor(
+                f"El manifiesto de la copia trae la clave «{fallo.clave}» "
+                "repetida y un valor taparía al otro, así que no se puede "
+                "restaurar; no se ha tocado nada.",
+                422,
+            ) from None
+        except (ValueError, UnicodeDecodeError, KeyError, RecursionError):
             raise ErrorServidor("El manifiesto de la copia no se puede leer.", 422) from None
         if not isinstance(manifiesto, dict):
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
