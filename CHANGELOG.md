@@ -5,6 +5,46 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.32] - 2026-12-15
+
+### Corregido
+
+- **Formatos**: descargar en SQLite con columnas «A» y «a» se
+  rechaza en llano (SQLite las considera la misma); las filas
+  vacías finales de XLSX avisan también si solo queda la cabecera;
+  lo oculto en XLSX, ODS y HTML (filas, columnas, celdas, hoja)
+  llega igual pero avisado con sus cuentas; en columnas tipadas,
+  «05/02/2026», «7:30», «1.234,56» y «28,5 %» salen a XLSX y ODS
+  como celdas operables de fecha, hora, número y porcentaje, no
+  como texto; un XML de un solo registro con los datos en
+  atributos llega con esos atributos como columnas. Avisos con
+  las cuentas y la concordancia correctas en HTML (filas de datos
+  y pie), JSONL (líneas en blanco), vistas SQLite y moneda XLSX.
+- **Banco**: ARIMA ordena por fecha también escrita en español
+  con hora; las constantes que sí se calculan ya no se rechazan
+  (todo éxito en binomial y A/B, conteo fijo en Poisson, efecto o
+  error fijos en meta-análisis, nadie cambia en McNemar y cambio
+  fijo en pareadas, con su intervalo y valor p sin NaN); el código
+  R generado de descriptivos se puede tocar y ejecutar tal cual
+  (sin `do.call` ni variable `q`) y el código tocado de una pieza
+  de fase 2 conserva su paquete del catálogo cerrado; los grupos
+  se ordenan según el tipo de su columna en informes, banco y
+  Trabajo («7:30» antes que «10:00» en duración); el histórico
+  reconoce la misma clave escrita de otra manera según su tipo; y
+  el control de seguridad R cierra `namespaceImportFrom`,
+  `list2env` y las cadenas crudas `r"(...)"` que escondían código.
+- **Servidor**: desactivar una cuenta respeta que esté en uso o
+  copiándose y la copia de una desactivada no resucita su
+  programador; una programación pausada, borrada o editada
+  durante la revisión ya no se ejecuta desde la foto anterior; el
+  límite de intentos de acceso también cuenta por IP; las claves
+  JSON repetidas se rechazan también con BOM o en UTF-16/32; la
+  zona `TZ` en formato POSIX (`CET-1CEST,M3.5.0,M10.5.0/3`) se
+  respeta en Programar; un Host con puerto basura se rechaza; el
+  proxy inverso de confianza se declara con
+  `ETLMASTER_PROXIES_CONFIABLES` y la caché de servicios por
+  cuenta tiene cota (`ETLMASTER_SERVIDOR_MAX_SERVICIOS`).
+
 ## [0.11.31] - 2026-12-15
 
 ### Corregido

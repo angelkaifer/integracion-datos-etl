@@ -1,4 +1,4 @@
-"""Bucle 0.11.31: estadística, informes, panel, asistencia, config/CLI,
+"""Bucle 0.11.32: estadística, informes, panel, asistencia, config/CLI,
 API web, jerarquías y Sheets sin pérdidas mudas."""
 
 import sys
@@ -381,4 +381,4 @@ def test_validar_decimal_entero_enorme_error_en_llano():
 
 
 def test_version_01130():
-    assert __version__ == "0.11.31"
+    assert __version__ == "0.11.32"

@@ -432,7 +432,6 @@ _FUNCIONES_R_PROHIBIDAS = frozenset(
         "untracemem",
         "refcnt",
         "inspect",
-        "capabilities",
     }
 )
 # Escapes que la denylist anterior no veía (sonda 0.11.10):
@@ -469,6 +468,11 @@ _FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS | frozenset(
         "substitute",
         "expression",
         "namespaceExport",
+        "namespaceImport",
+        "namespaceImportFrom",
+        "namespaceImportClasses",
+        "namespaceImportMethods",
+        "list2env",
         "getExportedValue",
         "library.dynam",
         ".dynLibs",
@@ -528,6 +532,27 @@ def _codigo_r_sin_textos(codigo: str) -> str:
     i = 0
     while i < len(codigo):
         caracter = codigo[i]
+        # Cadenas crudas de R: r"(...)", r'---[...]---'. Sin tratarlas,
+        # una comilla dentro cambiaba la paridad del escáner y lo que
+        # venía después (un system(...)) quedaba «dentro de una cadena».
+        if (
+            caracter in ("r", "R")
+            and i + 1 < len(codigo)
+            and codigo[i + 1] in ('"', "'")
+            and (i == 0 or not (codigo[i - 1].isalnum() or codigo[i - 1] in "._"))
+        ):
+            comilla = codigo[i + 1]
+            j = i + 2
+            while j < len(codigo) and codigo[j] == "-":
+                j += 1
+            apertura = codigo[j] if j < len(codigo) else ""
+            cierre = {"(": ")", "[": "]", "{": "}"}.get(apertura)
+            if cierre is not None:
+                terminador = cierre + codigo[i + 2 : j] + comilla
+                fin = codigo.find(terminador, j + 1)
+                i = len(codigo) if fin == -1 else fin + len(terminador)
+                salida.append('""')
+                continue
         if caracter == "#":
             while i < len(codigo) and codigo[i] != "\n":
                 i += 1
@@ -3173,9 +3198,11 @@ class MotorRscript:
         import urllib.request
 
         peticion = urllib.request.Request(url, headers={"User-Agent": "ETLMaster"})
-        with urllib.request.urlopen(peticion, timeout=120) as respuesta:
-            with destino.open("wb") as archivo:
-                shutil.copyfileobj(respuesta, archivo, length=1024 * 256)
+        with (
+            urllib.request.urlopen(peticion, timeout=120) as respuesta,
+            destino.open("wb") as archivo,
+        ):
+            shutil.copyfileobj(respuesta, archivo, length=1024 * 256)
 
 
 def _numero(texto: str) -> int | float:

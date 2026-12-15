@@ -1587,8 +1587,21 @@ resultado <- list(
 antes <- .col_num($ANTES); despues <- .col_num($DESPUES)
 ok <- .completas(antes, despues); antes <- antes[ok]; despues <- despues[ok]
 diferencia <- despues - antes
-contraste <- t.test(despues, antes, paired = TRUE)
 wilcoxon <- suppressWarnings(wilcox.test(despues, antes, paired = TRUE))
+if (sd(diferencia) == 0) {
+  # Cambio fijo en todas las parejas: t.test se niega («data are
+  # essentially constant») pero el cambio es exacto, sin dispersión.
+  intervalo <- c(mean(diferencia), mean(diferencia))
+  p_valor <- if (mean(diferencia) == 0) 1 else wilcoxon$p.value
+  p_wilcoxon <- if (mean(diferencia) == 0) 1 else wilcoxon$p.value
+  dz <- NA_real_  # sin dispersión no hay tamaño de efecto finito
+} else {
+  contraste <- t.test(despues, antes, paired = TRUE)
+  intervalo <- contraste$conf.int
+  p_valor <- contraste$p.value
+  p_wilcoxon <- wilcoxon$p.value
+  dz <- mean(diferencia) / sd(diferencia)
+}
 resultado <- list(
   tabla = data.frame(momento = c("antes", "después", "cambio"),
                      media = c(mean(antes), mean(despues), mean(diferencia)),
@@ -1596,10 +1609,10 @@ resultado <- list(
                      desviacion = c(sd(antes), sd(despues), sd(diferencia)),
                      filas = length(antes), stringsAsFactors = FALSE),
   cifra = c(filas_usadas = length(antes), diferencia_media = mean(diferencia),
-            intervalo_min = contraste$conf.int[1],
-            intervalo_max = contraste$conf.int[2], p_valor = contraste$p.value,
-            p_wilcoxon = wilcoxon$p.value,
-            tamano_efecto_dz = mean(diferencia) / sd(diferencia)))
+            intervalo_min = intervalo[1],
+            intervalo_max = intervalo[2], p_valor = p_valor,
+            p_wilcoxon = p_wilcoxon,
+            tamano_efecto_dz = dz))
 """,
         ANTES=_columna_r(p, "columna_antes"),
         DESPUES=_columna_r(p, "columna_despues"),
@@ -1925,16 +1938,33 @@ niveles <- sort(unique(grupo))
 exitos <- sapply(niveles, function(nivel) sum(grupo == nivel & resultado_col == $EXITO))
 totales <- sapply(niveles, function(nivel) sum(grupo == nivel))
 proporciones <- exitos / totales
-contraste <- prop.test(exitos, totales, correct = FALSE, conf.level = $NIVEL)
 fisher <- fisher.test(matrix(c(exitos, totales - exitos), nrow = 2))
+if (sum(exitos) == 0 || sum(exitos) == sum(totales)) {
+  # Nadie convierte o convierten todos en ambas versiones:
+  # prop.test devuelve NaN; la diferencia es 0 y el intervalo sale
+  # de Wilson por grupo (Newcombe), sin inventar un valor p.
+  wilson <- function(x, n) {
+    z <- qnorm(1 - (1 - $NIVEL) / 2); p <- x / n
+    den <- 1 + z^2 / n
+    centro <- (p + z^2 / (2 * n)) / den
+    semi <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / den
+    c(max(0, centro - semi), min(1, centro + semi))
+  }
+  ia <- wilson(exitos[1], totales[1]); ib <- wilson(exitos[2], totales[2])
+  intervalo <- c(ib[1] - ia[2], ib[2] - ia[1]); p_valor <- 1
+} else {
+  contraste <- prop.test(exitos, totales, correct = FALSE, conf.level = $NIVEL)
+  intervalo <- c(-contraste$conf.int[2], -contraste$conf.int[1])
+  p_valor <- contraste$p.value
+}
 resultado <- list(
   tabla = data.frame(version = niveles, filas = totales, conversiones = exitos,
                      proporcion = proporciones, stringsAsFactors = FALSE),
   cifra = c(filas_usadas = length(grupo),
             diferencia = proporciones[2] - proporciones[1],
-            intervalo_min = -contraste$conf.int[2],
-            intervalo_max = -contraste$conf.int[1],
-            p_valor = contraste$p.value, p_fisher = fisher$p.value))
+            intervalo_min = intervalo[1],
+            intervalo_max = intervalo[2],
+            p_valor = p_valor, p_fisher = fisher$p.value))
 """,
         GRUPO=_columna_r(p, "columna_grupo"),
         RESULTADO=_columna_r(p, "columna_resultado"),
@@ -1986,9 +2016,12 @@ valores <- .col_num($VALOR); tiempo <- $TIEMPO
 if (nzchar(tiempo)) {
   textos_tiempo <- .col_txt(tiempo)
   fechas <- suppressWarnings(as.Date(textos_tiempo,
-    tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y")))
-  momentos <- suppressWarnings(as.POSIXct(textos_tiempo,
-    tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S")))
+    tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")))
+  momentos <- suppressWarnings(as.POSIXct(textos_tiempo, tz = "UTC",
+    tryFormats = c("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S",
+                   "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
+                   "%d-%m-%Y %H:%M:%S", "%d-%m-%Y %H:%M",
+                   "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S%z")))
   clave_tiempo <- ifelse(!is.na(fechas), as.numeric(fechas), as.numeric(momentos) / 86400)
   ok <- !is.na(valores) & !is.na(clave_tiempo)
   orden <- order(clave_tiempo[ok])
@@ -2782,21 +2815,19 @@ def _avisos_huecos_arima(filas: list[dict], nombre_tiempo: str) -> list[str]:
     for fila in filas:
         texto = str(fila.get(nombre_tiempo) or "").strip()
         momento = None
-        for formato in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y"):
+        for tipo in ("fecha_hora", "fecha"):
             try:
-                momento = datetime.strptime(texto, formato).date()
-                break
+                convertido = convertir(texto, tipo)
             except ValueError:
                 continue
+            momento = datetime.fromisoformat(str(convertido)).date()
+            break
         if momento is None:
-            try:
-                momento = datetime.fromisoformat(texto).date()
-            except ValueError:
-                return [
-                    "La columna de tiempo trae valores que no se leen como "
-                    "fecha: revisa que sean fechas para que la serie se "
-                    "ordene de verdad."
-                ]
+            return [
+                "La columna de tiempo trae valores que no se leen como "
+                "fecha: revisa que sean fechas para que la serie se "
+                "ordene de verdad."
+            ]
         momentos.append(momento)
     unicos = sorted(set(momentos))
     if len(unicos) < 3:
@@ -2863,9 +2894,24 @@ def _validar_cuentas(
         return
     _exigir(n >= 2, f"«{titulo}» necesita al menos 2 filas completas y hay {n}.")
 
+    # Constantes que sí se calculan: todo éxito en binomial/A-B, conteo
+    # fijo en Poisson, efecto o error fijos en meta-análisis, nadie
+    # cambia en McNemar y cambio fijo en pareadas. Rechazarlas era
+    # decir «no se puede» de un resultado perfectamente definido.
+    constantes_validas = {
+        "binomial": {"columna"},
+        "intervalo_proporcion": {"columna"},
+        "poisson": {"columna_respuesta", "columna_exposicion"},
+        "meta_analisis": {"columna_efecto", "columna_error_estandar", "columna_estudio"},
+        "mcnemar": {"columna_antes", "columna_despues"},
+        "ab": {"columna_resultado"},
+        "pareadas": {"columna_antes", "columna_despues"},
+    }.get(hueco, set())
     if hueco not in ("benford", "red_relaciones", "control_proceso", "arima"):
         for campo, nombre in _columnas_elegidas(entrada, p):
             if campo["clave"] in ("columna_grupo", "columna_origen", "columna_destino"):
+                continue
+            if campo["clave"] in constantes_validas:
                 continue
             valores = {_etiqueta(fila[nombre]) for fila in filas}
             if len(valores) <= 1:
@@ -2924,7 +2970,13 @@ def _validar_cuentas(
     elif hueco in ("logistica", "binomial", "intervalo_proporcion"):
         exito_presente("columna_respuesta" if hueco == "logistica" else "columna")
     elif hueco == "mcnemar":
-        exito_presente("columna_antes")
+        _exigir(
+            p["valor_exito"] in set(_txts(filas, p["columna_antes"]))
+            or p["valor_exito"] in set(_txts(filas, p["columna_despues"])),
+            f"El valor «{p['valor_exito']}» no aparece ni en "
+            f"«{p['columna_antes']}» ni en «{p['columna_despues']}»: "
+            "revisa cómo se escribe en tus datos.",
+        )
         _exigir(n >= 3, "McNemar necesita al menos 3 parejas completas.")
     elif hueco == "poisson":
         if p.get("columna_exposicion"):

@@ -155,14 +155,27 @@ def _clave_distinto(valor: Any, tipo_campo: str = "texto") -> tuple[str, Any]:
     return clave
 
 
-def _clave_orden(valor: Any) -> tuple[int, Decimal, str]:
+def _clave_orden(valor: Any, tipo: str = "texto") -> tuple[int, Decimal, str]:
     """Clave estable para ordenar grupos sin mezclar tipos incompatibles.
 
     El número va en Decimal: un entero de más de 308 dígitos no cabe
     en un float y ordenar grupos desbordaba con un error técnico.
+    Según el tipo de la columna: en duración «7:30» va antes que
+    «10:00» (como texto era al revés) y en fecha manda el día.
     """
-    if valor is None:
+    if valor is None or es_vacio(valor):
         return (2, Decimal(0), "")
+    if tipo and tipo != "texto":
+        try:
+            convertido = convertir(valor, tipo)
+        except ValueError:
+            convertido = None
+        if isinstance(convertido, bool):
+            return (0, Decimal(int(convertido)), "")
+        if isinstance(convertido, int | float):
+            return (0, Decimal(str(convertido)), "")
+        if convertido is not None:
+            return (0, Decimal(0), str(convertido).casefold())
     if isinstance(valor, bool):
         return (0, Decimal(int(valor)), "")
     if isinstance(valor, int):
@@ -656,8 +669,14 @@ def calcular_informe(
     sin_denominador = 0
     sin_peso = 0
     sin_valores_suma = 0
+    tipos_grupo = [
+        tabla.columna(campo).tipo if tabla.columna(campo) else "texto" for campo in agrupar
+    ]
     for clave in sorted(
-        grupos, key=lambda item: tuple(_clave_orden(v) for v in clave_visible[item])
+        grupos,
+        key=lambda item: tuple(
+            _clave_orden(v, tipo) for v, tipo in zip(clave_visible[item], tipos_grupo, strict=True)
+        ),
     ):
         valor = _calcular_grupo(
             grupos[clave],

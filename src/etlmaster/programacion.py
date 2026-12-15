@@ -35,6 +35,7 @@ siguen en Europe/Madrid: este módulo solo gobierna Programar.
 
 import calendar
 import os
+import re
 import sys
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
@@ -90,10 +91,170 @@ def _zona_por_nombre(nombre: str | None) -> ZoneInfo | None:
     """ZoneInfo por nombre IANA, o None si ese nombre no vale."""
     if not nombre:
         return None
+    limpio = nombre.strip().lstrip(":")
+    if "zoneinfo/" in limpio:
+        limpio = limpio.split("zoneinfo/", 1)[1]
     try:
-        return ZoneInfo(nombre.strip().lstrip(":"))
+        return ZoneInfo(limpio)
     except (ZoneInfoNotFoundError, ValueError):
         return None
+
+
+class _ZonaPosix(tzinfo):
+    """Zona desde una regla POSIX de ``TZ`` (``CET-1CEST,M3.5.0,M10.5.0/3``).
+
+    En contenedores y servidores es habitual fijar ``TZ`` con la
+    regla POSIX en vez del nombre IANA; ignorarla dejaba Programar
+    en la zona de /etc/localtime, no en la declarada. El signo del
+    desplazamiento POSIX va al revés que el UTC (``CET-1`` es UTC+1).
+    """
+
+    def __init__(
+        self,
+        nombre_std: str,
+        desplazamiento_std: timedelta,
+        nombre_dst: str | None = None,
+        desplazamiento_dst: timedelta | None = None,
+        inicio: tuple | None = None,
+        fin: tuple | None = None,
+    ) -> None:
+        self._nombre_std = nombre_std
+        self._std = desplazamiento_std
+        self._nombre_dst = nombre_dst
+        self._dst = desplazamiento_dst
+        self._inicio = inicio
+        self._fin = fin
+
+    @property
+    def key(self) -> str:
+        if self._nombre_dst:
+            return f"{self._nombre_std}/{self._nombre_dst} (regla TZ)"
+        return f"{self._nombre_std} (regla TZ)"
+
+    def _transicion(self, anio: int, regla: tuple) -> datetime:
+        """Instante de pared en que cambia la hora ese año."""
+        tipo, datos, hora = regla
+        if tipo == "mes":
+            mes, semana, dia_semana = datos
+            primero = date(anio, mes, 1)
+            # Día de semana POSIX: 0 domingo; Python: lunes 0.
+            objetivo = (dia_semana + 6) % 7
+            dia = 1 + (objetivo - primero.weekday()) % 7 + (semana - 1) * 7
+            if dia > calendar.monthrange(anio, mes)[1]:
+                dia -= 7
+            fecha = date(anio, mes, dia)
+        elif tipo == "julian_sin_bisiesto":
+            fecha = date(anio, 1, 1) + timedelta(days=datos - 1)
+            if calendar.isleap(anio) and datos > 59:
+                fecha += timedelta(days=1)
+        else:  # julian con bisiesto, desde 0
+            fecha = date(anio, 1, 1) + timedelta(days=datos)
+        return datetime(fecha.year, fecha.month, fecha.day) + hora
+
+    def _es_verano(self, momento: datetime) -> bool:
+        if self._dst is None or self._inicio is None or self._fin is None:
+            return False
+        pared = momento.replace(tzinfo=None)
+        inicio = self._transicion(pared.year, self._inicio)
+        fin = self._transicion(pared.year, self._fin)
+        if inicio < fin:  # hemisferio norte
+            return inicio <= pared < fin
+        return pared >= inicio or pared < fin  # hemisferio sur
+
+    def utcoffset(self, momento: datetime | None) -> timedelta:
+        if momento is None or not self._es_verano(momento):
+            return self._std
+        assert self._dst is not None
+        return self._dst
+
+    def dst(self, momento: datetime | None) -> timedelta:
+        if momento is None or not self._es_verano(momento) or self._dst is None:
+            return timedelta(0)
+        return self._dst - self._std
+
+    def tzname(self, momento: datetime | None) -> str:
+        if momento is not None and self._es_verano(momento) and self._nombre_dst:
+            return self._nombre_dst
+        return self._nombre_std
+
+
+def _desplazamiento_posix(texto: str) -> timedelta | None:
+    """Desplazamiento POSIX «-1», «5», «-05:30» como offset UTC real."""
+    coincidencia = re.fullmatch(r"([+-]?)(\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?", texto)
+    if not coincidencia:
+        return None
+    signo, horas, minutos, segundos = coincidencia.groups()
+    if int(horas) > 24 or int(minutos or 0) > 59 or int(segundos or 0) > 59:
+        return None
+    total = timedelta(hours=int(horas), minutes=int(minutos or 0), seconds=int(segundos or 0))
+    # En POSIX el signo va al revés: «CET-1» suma una hora a UTC.
+    return total if signo == "-" else -total
+
+
+def _regla_posix(texto: str) -> tuple | None:
+    """Regla de cambio «M3.5.0/2», «J96» o «95» con su hora."""
+    regla, _, hora_texto = texto.partition("/")
+    hora = timedelta(hours=2)
+    if hora_texto:
+        desplazamiento = _desplazamiento_posix(hora_texto)
+        if desplazamiento is None:
+            return None
+        hora = -desplazamiento  # aquí es hora de pared, no offset
+    coincidencia = re.fullmatch(r"M(\d{1,2})\.(\d)\.(\d)", regla)
+    if coincidencia:
+        mes, semana, dia = (int(parte) for parte in coincidencia.groups())
+        if not (1 <= mes <= 12 and 1 <= semana <= 5 and 0 <= dia <= 6):
+            return None
+        return ("mes", (mes, semana, dia), hora)
+    coincidencia = re.fullmatch(r"J(\d{1,3})", regla)
+    if coincidencia and 1 <= int(coincidencia.group(1)) <= 365:
+        return ("julian_sin_bisiesto", int(coincidencia.group(1)), hora)
+    if regla.isdigit() and int(regla) <= 365:
+        return ("julian", int(regla), hora)
+    return None
+
+
+def _zona_posix(texto: str | None) -> _ZonaPosix | None:
+    """Zona desde ``TZ`` en formato POSIX, o None si no lo es."""
+    if not texto:
+        return None
+    limpio = texto.strip().lstrip(":")
+    patron = re.compile(
+        r"^(<[^>]+>|[A-Za-z]{3,})([+-]?\d{1,2}(?::\d{1,2}){0,2})"
+        r"(?:(<[^>]+>|[A-Za-z]{3,})([+-]?\d{1,2}(?::\d{1,2}){0,2})?"
+        r"(?:,([^,]+),([^,]+))?)?$"
+    )
+    coincidencia = patron.match(limpio)
+    if not coincidencia:
+        return None
+    nombre_std, offset_std, nombre_dst, offset_dst, inicio, fin = coincidencia.groups()
+    desplazamiento_std = _desplazamiento_posix(offset_std)
+    if desplazamiento_std is None:
+        return None
+    nombre_std = nombre_std.strip("<>")
+    if not nombre_dst:
+        return _ZonaPosix(nombre_std, desplazamiento_std)
+    desplazamiento_dst = (
+        _desplazamiento_posix(offset_dst) if offset_dst else desplazamiento_std + timedelta(hours=1)
+    )
+    if desplazamiento_dst is None:
+        return None
+    if inicio and fin:
+        regla_inicio, regla_fin = _regla_posix(inicio), _regla_posix(fin)
+        if regla_inicio is None or regla_fin is None:
+            return None
+    else:
+        # Sin reglas, la POSIX manda las de EE. UU. por defecto.
+        regla_inicio = _regla_posix("M3.2.0/2")
+        regla_fin = _regla_posix("M11.1.0/2")
+    return _ZonaPosix(
+        nombre_std,
+        desplazamiento_std,
+        nombre_dst.strip("<>"),
+        desplazamiento_dst,
+        regla_inicio,
+        regla_fin,
+    )
 
 
 def _zona_windows() -> ZoneInfo | None:
@@ -148,6 +309,9 @@ def zona_sistema() -> tzinfo:
     zona = _zona_por_nombre(os.environ.get("TZ"))
     if zona is not None:
         return zona
+    zona_posix = _zona_posix(os.environ.get("TZ"))
+    if zona_posix is not None:
+        return zona_posix
     if sys.platform == "win32":
         zona = _zona_windows()
         if zona is not None:

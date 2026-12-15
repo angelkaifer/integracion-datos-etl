@@ -593,17 +593,75 @@ def _es_loopback(direccion: str) -> bool:
         return False
 
 
-def _es_https(peticion: Request) -> bool:
-    """True si llegó por HTTPS directo o tras proxy en esta máquina.
+def _proxy_de_confianza(cliente: str) -> bool:
+    """True si el cliente inmediato es un proxy en el que confiar.
 
-    X-Forwarded-Proto solo se cree si el cliente inmediato es
-    loopback (el proxy de la misma máquina): un cliente remoto
-    fingiendo el proxy no puede forzar HSTS ni cookie Secure.
+    Loopback siempre (el proxy de la misma máquina) y, además, las
+    IP/redes de ``ETLMASTER_PROXIES_CONFIABLES`` para quien sirve
+    tras un proxy en otra máquina o contenedor. Sin declararlas,
+    un cliente cualquiera no puede fingir ser el proxy.
+    """
+    if _es_loopback(cliente):
+        return True
+    import ipaddress
+
+    try:
+        direccion = ipaddress.ip_address(cliente)
+    except ValueError:
+        return False
+    try:
+        from etlmaster.config import obtener_config
+
+        declarados = obtener_config().proxies_confiables
+    except Exception:
+        return False
+    for trozo in declarados.split(","):
+        trozo = trozo.strip()
+        if not trozo:
+            continue
+        try:
+            if "/" in trozo:
+                if direccion in ipaddress.ip_network(trozo, strict=False):
+                    return True
+            elif direccion == ipaddress.ip_address(trozo):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _ip_cliente(peticion: Request) -> str:
+    """IP real del cliente para los límites de intentos.
+
+    Tras un proxy de confianza manda el primer ``X-Forwarded-For``
+    (el cliente original); sin proxy de confianza, la IP inmediata:
+    creer el encabezado de cualquiera dejaría saltarse el límite
+    cambiando un texto.
+    """
+    cliente = peticion.client.host if peticion.client else ""
+    if cliente and _proxy_de_confianza(cliente):
+        import ipaddress
+
+        primero = (peticion.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        try:
+            return str(ipaddress.ip_address(primero))
+        except ValueError:
+            return cliente
+    return cliente
+
+
+def _es_https(peticion: Request) -> bool:
+    """True si llegó por HTTPS directo o tras proxy de confianza.
+
+    X-Forwarded-Proto solo se cree si el cliente inmediato es el
+    proxy de la misma máquina o uno declarado en
+    ``ETLMASTER_PROXIES_CONFIABLES``: un cliente remoto fingiendo
+    el proxy no puede forzar HSTS ni cookie Secure.
     """
     if peticion.url.scheme == "https":
         return True
     cliente = peticion.client.host if peticion.client else ""
-    if not _es_loopback(cliente):
+    if not _proxy_de_confianza(cliente):
         return False
     reenviado = (peticion.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
     return reenviado == "https"
@@ -630,20 +688,27 @@ def _host_y_puerto(cabecera: str, esquema: str = "http") -> tuple[str, int]:
     """
     texto = (cabecera or "").strip().lower()
     defecto = 443 if esquema == "https" else 80
+    # Puerto basura («localhost:basura», «:99999», «[::1]sobra») es
+    # cabecera inválida (puerto -1), no el puerto por defecto: antes
+    # se aceptaba como si no llevara puerto y el Origin casaba.
     if texto.startswith("["):
         cierre = texto.find("]")
         if cierre == -1:
-            return texto.strip("[]"), defecto
+            return texto.strip("[]"), -1
         host = texto[1:cierre]
         resto = texto[cierre + 1 :]
-        if resto.startswith(":") and resto[1:].isdigit():
+        if not resto:
+            return host, defecto
+        if resto.startswith(":") and resto[1:].isdigit() and 1 <= int(resto[1:]) <= 65535:
             return host, int(resto[1:])
-        return host, defecto
+        return host, -1
     if texto.count(":") == 1:
         host, puerto = texto.rsplit(":", 1)
-        if puerto.isdigit():
+        if puerto.isdigit() and 1 <= int(puerto) <= 65535:
             return host, int(puerto)
-        return host, defecto
+        return host, -1
+    if ":" in texto:
+        return texto, -1
     return texto, defecto
 
 
@@ -700,7 +765,9 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         esquema = "https" if _es_https(peticion) else peticion.url.scheme
         host, puerto_host = _host_y_puerto(cabecera_host, esquema)
         cliente = peticion.client.host if peticion.client else ""
-        es_local = host in _hosts_permitidos() or (host == "testserver" and cliente == "testclient")
+        es_local = puerto_host != -1 and (
+            host in _hosts_permitidos() or (host == "testserver" and cliente == "testclient")
+        )
         cuenta = None
         # Red local (probar en el móvil): solo si se activó a
         # propósito, solo desde IP privada de casa y solo con el
@@ -889,7 +956,16 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
             cuerpo = await peticion.body()
             if cuerpo.strip():
                 try:
-                    cargar_json_sin_duplicadas(cuerpo.decode("utf-8"))
+                    # Starlette acepta BOM y UTF-16/32 al parsear el
+                    # JSON: comprobar solo UTF-8 dejaba pasar las
+                    # claves repetidas escritas en esas codificaciones.
+                    if cuerpo[:4] in (b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"):
+                        texto_cuerpo = cuerpo.decode("utf-32")
+                    elif cuerpo[:2] in (b"\xff\xfe", b"\xfe\xff"):
+                        texto_cuerpo = cuerpo.decode("utf-16")
+                    else:
+                        texto_cuerpo = cuerpo.decode("utf-8-sig")
+                    cargar_json_sin_duplicadas(texto_cuerpo)
                 except ClaveJsonDuplicadaError as fallo:
                     return _con_cabeceras(
                         JSONResponse(
@@ -1218,7 +1294,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Crea la cuenta con su espacio aislado y abre sesión."""
         if gestor is None:
             return _sin_modo_servidor()
-        ip = peticion.client.host if peticion.client else ""
+        ip = _ip_cliente(peticion)
         cuenta, token = gestor.registrar(entrada.correo, entrada.contrasena, ip)
         return _respuesta_sesion(peticion, cuenta, token, 201)
 
@@ -1227,7 +1303,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Abre sesión; el fallo no dice si la cuenta existe."""
         if gestor is None:
             return _sin_modo_servidor()
-        ip = peticion.client.host if peticion.client else ""
+        ip = _ip_cliente(peticion)
         cuenta, token = gestor.iniciar_sesion(entrada.correo, entrada.contrasena, ip)
         return _respuesta_sesion(peticion, cuenta, token, 200)
 

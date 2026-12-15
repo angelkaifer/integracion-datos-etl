@@ -1150,9 +1150,26 @@ def _numeros_de(tabla: Tabla, columna: Columna) -> tuple[list[tuple[dict, float]
     return pares, ausentes
 
 
-def _clave_orden_grupo(etiqueta: str) -> tuple[int, float, str]:
+def _clave_orden_grupo(etiqueta: str, tipo: str = "") -> tuple[int, float, str]:
+    """Orden de un grupo según el tipo de su columna.
+
+    Sin tipo, «10:00» iba antes que «7:30» y «05/02/2026» se ordenaba
+    como texto: en duración manda los minutos, en fecha el día y en
+    porcentaje los puntos, como en el resto de la app.
+    """
     if etiqueta == "sin valor":
         return (2, 0.0, "")
+    if tipo and tipo != "texto":
+        try:
+            convertido = convertir(etiqueta, tipo)
+        except ValueError:
+            convertido = None
+        if isinstance(convertido, bool):
+            return (0, float(convertido), "")
+        if isinstance(convertido, int | float):
+            return (0, float(convertido), "")
+        if convertido is not None:
+            return (0, 0.0, str(convertido).casefold())
     try:
         return (0, float(etiqueta.replace(",", ".")), "")
     except ValueError:
@@ -1437,7 +1454,7 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
     ausentes = ausentes_valor + ausentes_grupo
     grupo_a = str(parametros.get("grupo_a") or "").strip()
     grupo_b = str(parametros.get("grupo_b") or "").strip()
-    disponibles = sorted(por_grupo, key=_clave_orden_grupo)
+    disponibles = sorted(por_grupo, key=lambda e: _clave_orden_grupo(e, columna_grupo.tipo))
     if not grupo_a and not grupo_b and len(disponibles) == 2:
         grupo_a, grupo_b = disponibles
     # Usadas son solo las de los dos grupos elegidos: contar todos
@@ -1735,7 +1752,10 @@ def _ejecutar_descriptivos(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             "tabla que llega, así que no hay descriptivos que calcular. "
             "Revisa la pieza anterior o elige otra columna."
         )
-    etiquetas = sorted(por_grupo, key=_clave_orden_grupo)
+    etiquetas = sorted(
+        por_grupo,
+        key=lambda e: _clave_orden_grupo(e, columna_grupo.tipo if columna_grupo else ""),
+    )
     filas: list[dict] = []
     avisos: list[str] = []
     for etiqueta in etiquetas:
@@ -1894,7 +1914,9 @@ def _ejecutar_frecuencias(pieza: PiezaBanco, entradas: list[dict]) -> dict:
             "así que no hay frecuencias que contar. Revisa la pieza "
             "anterior o elige otra columna."
         )
-    ordenadas = sorted(conteos.items(), key=lambda par: (-par[1], _clave_orden_grupo(par[0])))
+    ordenadas = sorted(
+        conteos.items(), key=lambda par: (-par[1], _clave_orden_grupo(par[0], columna.tipo))
+    )
     filas: list[dict] = []
     acumulado = 0.0
     for etiqueta, cuenta in ordenadas:
@@ -2003,8 +2025,14 @@ def _ejecutar_contingencia(pieza: PiezaBanco, entradas: list[dict], contexto: di
         conteos[clave] = conteos.get(clave, 0) + 1
     ausentes = ausentes_filas + ausentes_columnas + ausentes_ambas
     usadas = sum(conteos.values())
-    categorias_fila = sorted({clave[0] for clave in conteos}, key=_clave_orden_grupo)
-    categorias_columna = sorted({clave[1] for clave in conteos}, key=_clave_orden_grupo)
+    categorias_fila = sorted(
+        {clave[0] for clave in conteos},
+        key=lambda e: _clave_orden_grupo(e, columna_filas.tipo),
+    )
+    categorias_columna = sorted(
+        {clave[1] for clave in conteos},
+        key=lambda e: _clave_orden_grupo(e, columna_columnas.tipo),
+    )
     supuestos: list[str] = [
         f"Filas que llegan: {len(tabla.filas)}; usadas en el cruce: "
         f"{usadas}; fuera por valor vacío: {ausentes} "
@@ -3497,7 +3525,7 @@ def _ejecutar_grafico_investigacion(pieza: PiezaBanco, entradas: list[dict]) -> 
         filas = []
         cajas = []
         avisos = []
-        for etiqueta in sorted(por_grupo, key=_clave_orden_grupo):
+        for etiqueta in sorted(por_grupo, key=lambda e: _clave_orden_grupo(e, columna_grupo.tipo)):
             valores = por_grupo[etiqueta]
             if not valores:
                 filas.append(
@@ -3769,7 +3797,21 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
             datos=parcial,
         )
     try:
-        salida = ejecutar(tabla, codigo, semilla)
+        generado = getattr(motor_r, "ejecutar_codigo_generado_banco", None)
+        if pieza.tipo in TIPOS_FASE2 and callable(generado):
+            # El código tocado de una pieza fase 2 puede seguir usando
+            # su paquete del catálogo cerrado (survival, MASS…): sin
+            # esto, tocar una línea lo hacía inejecutable.
+            paquetes = [
+                trozo.strip().split()[0]
+                for trozo in str(_POR_ID[pieza.tipo].get("paquete") or "")
+                .replace("+", ",")
+                .split(",")
+                if trozo.strip()
+            ]
+            salida = generado(tabla, codigo, semilla, paquetes)
+        else:
+            salida = ejecutar(tabla, codigo, semilla)
     except ValueError as error:
         parcial = _resultado_base("tabla", f"{etiqueta} · {pieza.nombre}")
         parcial["codigo_tocado"] = True
@@ -4379,15 +4421,20 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "    desviacion = NA, minimo = NA, cuartil_1 = NA,\n"
             "    cuartil_3 = NA, maximo = NA, rango_intercuartilico = NA,\n"
             "    atipicos = 0))\n"
-            "  q <- quantile(x, probs = c(0.25, 0.75), names = FALSE)\n"
-            "  iqr <- q[2] - q[1]\n"
+            "  cuartiles <- quantile(x, probs = c(0.25, 0.75), names = FALSE)\n"
+            "  iqr <- cuartiles[2] - cuartiles[1]\n"
             "  data.frame(filas_usadas = length(x), ausentes = ausentes,\n"
             "    media = mean(x), mediana = median(x), desviacion = sd(x),\n"
-            "    minimo = min(x), cuartil_1 = q[1], cuartil_3 = q[2],\n"
+            "    minimo = min(x), cuartil_1 = cuartiles[1], cuartil_3 = cuartiles[2],\n"
             "    maximo = max(x), rango_intercuartilico = iqr,\n"
-            "    atipicos = sum(x < q[1] - 1.5 * iqr | x > q[2] + 1.5 * iqr))\n"
+            "    atipicos = sum(x < cuartiles[1] - 1.5 * iqr |\n"
+            "                   x > cuartiles[2] + 1.5 * iqr))\n"
             "}\n"
-            "resultado <- do.call(rbind, lapply(split(valores, grupos), describir))\n"
+            # Sin do.call ni variable «q»: el código generado debe poder
+            # tocarse y ejecutarse tal cual por el control de seguridad.
+            "partes <- lapply(split(valores, grupos), describir)\n"
+            "resultado <- Reduce(rbind, partes)\n"
+            "rownames(resultado) <- names(partes)\n"
             "resultado <- cbind(grupo = rownames(resultado), resultado)\n"
             "rownames(resultado) <- NULL\n"
         )

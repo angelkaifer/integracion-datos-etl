@@ -226,6 +226,7 @@ class GestorServidor:
         iniciar_programadores: bool = True,
         max_intentos: int = 10,
         ventana_intentos_segundos: int = 15 * 60,
+        max_servicios_cache: int = 64,
     ) -> None:
         self.raiz = Path(raiz).expanduser()
         self.registro_abierto = registro_abierto
@@ -233,6 +234,10 @@ class GestorServidor:
         self.iniciar_programadores = iniciar_programadores
         self.max_intentos = max_intentos
         self.ventana_intentos_segundos = ventana_intentos_segundos
+        # Cota de la caché de servicios: sin ella, cada cuenta que
+        # entra deja su servicio (base abierta e hilo programador)
+        # para siempre y un servidor con muchas cuentas crece sin fin.
+        self.max_servicios_cache = max(1, max_servicios_cache)
         self._cerrojo = threading.RLock()
         self._servicios: dict[str, Any] = {}
         # Copia/restauración/borrado por cuenta: las copias pueden ir
@@ -244,6 +249,7 @@ class GestorServidor:
         self._copias_activas: dict[str, int] = {}
         self._cuentas_en_exclusiva: set[str] = set()
         self._cuentas_en_uso: dict[str, int] = {}
+        self._cuentas_desactivando: set[str] = set()
         self.raiz.mkdir(parents=True, exist_ok=True)
         self._proteger(self.raiz)
         self._crear_esquema()
@@ -438,6 +444,10 @@ class GestorServidor:
             [
                 (clave, self.max_intentos, self.ventana_intentos_segundos),
                 (clave_cuenta, self.max_intentos * 3, self.ventana_intentos_segundos),
+                # Y por IP a secas: probar contraseñas contra muchas
+                # cuentas distintas desde la misma IP no debe salir
+                # gratis por cambiar de cuenta en cada intento.
+                (f"acceso-ip:{ip}", self.max_intentos * 3, self.ventana_intentos_segundos),
             ]
         )
         with self._conectar() as conexion:
@@ -661,12 +671,34 @@ class GestorServidor:
         sus datos intactos; reactivar la devuelve tal cual. Lo usa
         la CLI local y el panel de administración (rol admin).
         """
-        servicio_suspendido = self._suspender_para_desactivar(cuenta.id) if not activa else None
+        if not activa:
+            # En uso, copiándose o en exclusiva: desactivar a mitad
+            # dejaba la operación trabajando sobre una cuenta ya
+            # desactivada (y la copia resucitaba su programador).
+            with self._cerrojo_cuentas:
+                if (
+                    self._cuentas_en_uso.get(cuenta.id)
+                    or self._copias_activas.get(cuenta.id)
+                    or cuenta.id in self._cuentas_en_exclusiva
+                ):
+                    raise ErrorServidor(
+                        "Esa cuenta está en uso o se está haciendo una copia "
+                        "de ella: espera a que termine para desactivarla. "
+                        "No se ha tocado nada.",
+                        409,
+                    )
+                self._cuentas_desactivando.add(cuenta.id)
+        servicio_suspendido = None
         try:
+            servicio_suspendido = self._suspender_para_desactivar(cuenta.id) if not activa else None
             self._fijar_cuenta_activa_reservada(cuenta, activa)
         except Exception:
             self._desuspender(servicio_suspendido)
             raise
+        finally:
+            if not activa:
+                with self._cerrojo_cuentas:
+                    self._cuentas_desactivando.discard(cuenta.id)
 
     def _fijar_cuenta_activa_reservada(self, cuenta: Cuenta, activa: bool) -> None:
         with self._cerrojo, self._conectar() as conexion:
@@ -1034,10 +1066,10 @@ class GestorServidor:
     def cuenta_en_uso(self, cuenta: Cuenta):
         """Uso normal de la cuenta; incompatible con restaurar/borrar."""
         with self._cerrojo_cuentas:
-            if cuenta.id in self._cuentas_en_exclusiva:
+            if cuenta.id in self._cuentas_en_exclusiva or cuenta.id in self._cuentas_desactivando:
                 raise ErrorServidor(
-                    "Se está restaurando o borrando tu cuenta: espera a que termine. "
-                    "No se ha tocado nada.",
+                    "Se está restaurando, borrando o desactivando tu cuenta: "
+                    "espera a que termine. No se ha tocado nada.",
                     409,
                 )
             self._cuentas_en_uso[cuenta.id] = self._cuentas_en_uso.get(cuenta.id, 0) + 1
@@ -1112,18 +1144,25 @@ class GestorServidor:
         biblioteca de paquetes de R y temporales de R propios) y su
         programador. Nada se comparte con otra cuenta.
         """
-        if not permitir_inactiva:
-            actual = self.cuenta_por_correo(cuenta.correo)
-            if actual is None or not actual.activa:
-                raise ErrorServidor(MENSAJE_ACCESO, 401)
+        actual = self.cuenta_por_correo(cuenta.correo)
+        if not permitir_inactiva and (actual is None or not actual.activa):
+            raise ErrorServidor(MENSAJE_ACCESO, 401)
+        # Una cuenta desactivada no tiene programador: pedir su
+        # servicio para una copia no debe resucitarlo.
+        cuenta_activa = bool(actual and actual.id == cuenta.id and actual.activa)
+        desalojados: list[Any] = []
         with self._cerrojo:
             if not permitir_inactiva:
                 actual = self.cuenta_por_correo(cuenta.correo)
                 if actual is None or actual.id != cuenta.id or not actual.activa:
                     raise ErrorServidor(MENSAJE_ACCESO, 401)
-            servicio = self._servicios.get(cuenta.id)
+                cuenta_activa = True
+            servicio = self._servicios.pop(cuenta.id, None)
             if servicio is not None:
+                self._servicios[cuenta.id] = servicio  # LRU: al final
                 servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
+                if cuenta_activa and self.iniciar_programadores:
+                    servicio.iniciar_programador()
                 return servicio
             from etlmaster.aplicacion import Servicio
             from etlmaster.persistencia import crear_repositorio
@@ -1147,9 +1186,36 @@ class GestorServidor:
             self._proteger(carpeta / "etlmaster.db")
             servicio.comprobar_cuota_carga = lambda n, c=cuenta: self.comprobar_cuota(c, n)
             self._servicios[cuenta.id] = servicio
-            if self.iniciar_programadores:
+            if cuenta_activa and self.iniciar_programadores:
                 servicio.iniciar_programador()
-            return servicio
+            # Cota de caché: se desaloja el servicio inactivo más
+            # antiguo (sin uso, copia, exclusiva ni ejecución). Su
+            # programador se para; al volver a entrar se recrea. Si
+            # todos están ocupados se supera la cota antes que cortar
+            # trabajo en curso.
+            while len(self._servicios) > self.max_servicios_cache:
+                candidato = None
+                for otro_id, otro in self._servicios.items():
+                    if otro_id == cuenta.id:
+                        continue
+                    if (
+                        self._cuentas_en_uso.get(otro_id)
+                        or self._copias_activas.get(otro_id)
+                        or otro_id in self._cuentas_en_exclusiva
+                        or getattr(otro, "_ejecuciones_en_curso", None)
+                        or getattr(otro, "_programador_revisando", False)
+                    ):
+                        continue
+                    candidato = otro_id
+                    break
+                if candidato is None:
+                    break
+                desalojados.append(self._servicios.pop(candidato))
+        for desalojado in desalojados:
+            with contextlib.suppress(Exception):
+                desalojado.detener_programador()
+                desalojado.repo.cerrar()
+        return servicio
 
     def iniciar_todos_los_programadores(self) -> int:
         """Crea el servicio de cada cuenta para que programe sin login."""
@@ -1175,10 +1241,11 @@ class GestorServidor:
     def _cuenta_para_copia(self, cuenta: Cuenta):
         """Reserva la cuenta para copiarla (varias copias a la vez valen)."""
         with self._cerrojo_cuentas:
-            if cuenta.id in self._cuentas_en_exclusiva:
+            if cuenta.id in self._cuentas_en_exclusiva or cuenta.id in self._cuentas_desactivando:
                 raise ErrorServidor(
-                    "Se está restaurando o borrando tu cuenta: espera a que "
-                    "termine y vuelve a pedir la copia. No se ha tocado nada.",
+                    "Se está restaurando, borrando o desactivando tu cuenta: "
+                    "espera a que termine y vuelve a pedir la copia. "
+                    "No se ha tocado nada.",
                     409,
                 )
             self._copias_activas[cuenta.id] = self._copias_activas.get(cuenta.id, 0) + 1
@@ -1786,6 +1853,7 @@ def gestor_desde_config() -> GestorServidor:
         raiz,
         registro_abierto=config.registro_abierto,
         sesion_horas=config.sesion_horas,
+        max_servicios_cache=config.servidor_max_servicios,
     )
 
 

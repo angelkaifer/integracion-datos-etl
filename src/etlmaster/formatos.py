@@ -1042,6 +1042,29 @@ def _con_enlace_y_comentario(valor: Valor, enlaces: list[str], comentarios: list
     return texto
 
 
+def _aviso_ocultas(
+    filas: int = 0, columnas: int = 0, celdas: int = 0, hoja: bool = False
+) -> str | None:
+    """Aviso en llano de lo oculto que ha llegado igual, con cuentas."""
+    partes = []
+    if hoja:
+        partes.append("la hoja entera oculta")
+    if filas:
+        partes.append(f"{filas} {'fila oculta' if filas == 1 else 'filas ocultas'}")
+    if columnas:
+        partes.append(f"{columnas} {'columna oculta' if columnas == 1 else 'columnas ocultas'}")
+    if celdas:
+        partes.append(f"{celdas} {'celda oculta' if celdas == 1 else 'celdas ocultas'}")
+    if not partes:
+        return None
+    return (
+        "Hay " + ", ".join(partes) + " en el archivo: han llegado igual "
+        "que lo visible, porque en bruto no se descarta nada por estar "
+        "oculto. Si era información que no debía contar, quítala antes "
+        "de sumar."
+    )
+
+
 def _avisos_enlace_comentario_moneda(
     avisos: list[str], enlaces: int, comentarios: int, monedas: dict[str, int]
 ) -> None:
@@ -1068,8 +1091,14 @@ def _avisos_enlace_comentario_moneda(
         if len(monedas) == 1:
             avisos.append(
                 f"Hay {total} {'importe' if total == 1 else 'importes'} con "
-                f"moneda ({etiquetas}): han llegado escritos con su moneda, "
-                "para que no se confundan con un número a secas."
+                f"moneda ({etiquetas}): "
+                + (
+                    "ha llegado escrito con su moneda, para que no se "
+                    "confunda con un número a secas."
+                    if total == 1
+                    else "han llegado escritos con su moneda, para que no se "
+                    "confundan con un número a secas."
+                )
             )
         else:
             avisos.append(
@@ -1741,8 +1770,10 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
     texto = _decodificar_texto(nombre, contenido, "JSONL")
     contador: dict = {}
     crudas: list[dict] = []
+    blancas = 0
     for numero, linea in enumerate(texto.splitlines(), start=1):
         if not linea.strip():
+            blancas += 1
             continue
         try:
             fila = json.loads(
@@ -1775,6 +1806,11 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
         raise _error_lectura(nombre, "está vacío: no trae ninguna línea con datos.")
     columnas, filas = _filas_desde_objetos(crudas, contador)
     avisos: list[str] = []
+    if blancas:
+        avisos.append(
+            f"Había {blancas} {'línea en blanco' if blancas == 1 else 'líneas en blanco'} "
+            "entre los objetos JSON: no son filas y no se han cargado."
+        )
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
 
@@ -2107,6 +2143,53 @@ def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] |
     return max_fila, max_columna
 
 
+def _ocultas_xlsx(
+    contenido: bytes, indice: int, filas_cargadas: int, columnas_cargadas: int
+) -> tuple[int, int, bool]:
+    """Filas/columnas/hoja ocultas de la hoja elegida, dentro de lo cargado.
+
+    openpyxl en solo lectura no lo dice y lo oculto llegaba como si
+    fuera visible: una fila de ajuste escondida entraba en las sumas
+    sin señal. Solo cuentan las que de verdad han llegado (dentro de
+    la rejilla cargada).
+    """
+    filas_ocultas = columnas_ocultas = 0
+    hoja_oculta = False
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
+            libro = ET.fromstring(paquete.read("xl/workbook.xml"))
+            espacio = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            hojas_xml = libro.findall(".//m:sheets/m:sheet", espacio)
+            if indice < len(hojas_xml):
+                hoja_oculta = (hojas_xml[indice].get("state") or "visible") != "visible"
+    except Exception:
+        pass
+    xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
+    if xml_hoja is None:
+        return filas_ocultas, columnas_ocultas, hoja_oculta
+    try:
+        raiz = ET.fromstring(xml_hoja)
+    except Exception:
+        return filas_ocultas, columnas_ocultas, hoja_oculta
+    for elemento in raiz.iter():
+        etiqueta = _nombre_local(elemento.tag)
+        if etiqueta == "row" and elemento.get("hidden") in ("1", "true"):
+            try:
+                numero = int(elemento.get("r") or 0)
+            except ValueError:
+                continue
+            if 1 <= numero <= filas_cargadas:
+                filas_ocultas += 1
+        elif etiqueta == "col" and elemento.get("hidden") in ("1", "true"):
+            try:
+                desde = int(elemento.get("min") or 0)
+                hasta = int(elemento.get("max") or desde)
+            except ValueError:
+                continue
+            columnas_ocultas += max(0, min(hasta, columnas_cargadas) - max(desde, 1) + 1)
+    return filas_ocultas, columnas_ocultas, hoja_oculta
+
+
 def _leer_xlsx(
     nombre: str,
     contenido: bytes,
@@ -2260,7 +2343,8 @@ def _leer_xlsx(
     while filas_crudas and all(valor is None for valor in filas_crudas[-1]):
         filas_crudas.pop()
         vacias_finales += 1
-    if vacias_finales and len(filas_crudas) > 1:
+    if vacias_finales and filas_crudas:
+        # También si solo queda la cabecera: la fila vacía existía.
         avisos.append(_aviso_filas_vacias_finales(vacias_finales))
     if not filas_crudas:
         raise _error_lectura(nombre, "la hoja está vacía, no tiene ni cabecera.")
@@ -2272,6 +2356,15 @@ def _leer_xlsx(
         }
         for campos in filas_crudas[1:]
     ]
+    ocultas = _ocultas_xlsx(
+        contenido,
+        indice_hoja,
+        len(filas_crudas),
+        max((len(fila) for fila in filas_crudas), default=0),
+    )
+    aviso_ocultas = _aviso_ocultas(ocultas[0], ocultas[1], hoja=ocultas[2])
+    if aviso_ocultas:
+        avisos.append(aviso_ocultas)
     # Celdas con fórmula: llega su último valor calculado o vacío si el
     # archivo nunca se calculó. Se avisa para que nada se pierda en silencio.
     formulas = _contar_formulas_xlsx(contenido, indice_hoja)
@@ -2545,15 +2638,16 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             )
     elif (
         len(hijos_raiz) == 1
-        and list(hijos_raiz[0])
-        and not raiz.attrib
+        and (list(hijos_raiz[0]) or hijos_raiz[0].attrib)
         and not _texto_xml(raiz).strip()
-        and not _texto_xml(hijos_raiz[0]).strip()
         and not (hijos_raiz[0].tail and hijos_raiz[0].tail.strip())
         and not any(hijo.tail and hijo.tail.strip() for hijo in hijos_raiz[0])
     ):
-        # Un solo registro envuelto («<datos><fila><nombre>…»): la fila
-        # es el hijo; sin esto llegaba una columna «fila» con JSON.
+        # Un solo registro envuelto («<datos><fila><nombre>…» o con
+        # los datos en atributos «<datos><fila id="1" nombre="Ana"/>»):
+        # la fila es el hijo y sus atributos son columnas; sin esto
+        # llegaba una columna «fila» con JSON. Los atributos de la
+        # raíz se repiten como contexto, igual que en la colección.
         elementos_fila = hijos_raiz
     else:
         elementos_fila = [raiz]
@@ -2597,7 +2691,7 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             raise _error_lectura(
                 nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
             )
-    if repetidos:
+    if repetidos or elementos_fila is hijos_raiz:
         # La raíz que envuelve la colección también trae datos: sus
         # atributos y su texto se repiten como columnas de cabecera y
         # el texto tras cada fila va en su fila. Antes se perdía todo
@@ -2878,6 +2972,17 @@ def _leer_ods(
         if elemento.get(f"{estilo_ns}data-style-name") in formatos_duracion
     }
     formulas = 0
+    filas_ocultas_ods = 0
+    columnas_ocultas_ods = 0
+    hoja_oculta_ods = tablas[indice_hoja].get(f"{tabla_ns}visibility") == "collapse"
+    for columna_xml in tablas[indice_hoja].iter(f"{tabla_ns}table-column"):
+        if columna_xml.get(f"{tabla_ns}visibility") == "collapse":
+            try:
+                columnas_ocultas_ods += max(
+                    1, int(columna_xml.get(f"{tabla_ns}number-columns-repeated", "1"))
+                )
+            except ValueError:
+                columnas_ocultas_ods += 1
     enlaces_ods = comentarios_ods = 0
     monedas_ods: dict[str, int] = {}
     contador_ods: dict = {}
@@ -2987,6 +3092,8 @@ def _leer_ods(
             # solo cuentan si después viene una fila con datos.
             vacias_pendientes += repeticiones
             continue
+        if fila_xml.get(f"{tabla_ns}visibility") == "collapse":
+            filas_ocultas_ods += repeticiones
         formulas += fila_formulas
         enlaces_ods += fila_enlaces
         comentarios_ods += fila_comentarios
@@ -3020,6 +3127,13 @@ def _leer_ods(
             "ha repetido en las celdas que cubren."
         )
     _avisos_enlace_comentario_moneda(avisos, enlaces_ods, comentarios_ods, monedas_ods)
+    aviso_ocultas = _aviso_ocultas(
+        filas_ocultas_ods,
+        min(columnas_ocultas_ods, max((len(f) for f in filas_crudas), default=0)),
+        hoja=hoja_oculta_ods,
+    )
+    if aviso_ocultas:
+        avisos.append(aviso_ocultas)
     _avisos_contador(contador_ods, avisos)
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, filas_crudas, "la hoja")
     return columnas, filas, avisos + avisos_tabla
@@ -3558,6 +3672,12 @@ class _AnalizadorTablasHtml(HTMLParser):
             return
         atributos = dict(attrs)
         contexto = self._contexto()
+        estilo_oculto = (atributos.get("style") or "").replace(" ", "").lower()
+        oculto = (
+            "hidden" in atributos
+            or "display:none" in estilo_oculto
+            or "visibility:hidden" in estilo_oculto
+        )
         if tag == "table":
             celda_padre = self._celda()
             # Los contadores van a la tabla de primer nivel que la
@@ -3573,6 +3693,9 @@ class _AnalizadorTablasHtml(HTMLParser):
                     "imagenes_sin_alt": 0,
                     "enlaces": 0,
                     "comentarios": 0,
+                    "filas_ocultas": 0,
+                    "celdas_ocultas": 0,
+                    "tabla_oculta": 0,
                 }
             )
             nuevo = {
@@ -3595,6 +3718,8 @@ class _AnalizadorTablasHtml(HTMLParser):
                 if not self._pila[-1].get("en_pie"):
                     contadores["anidadas"] += 1
             else:
+                if oculto:
+                    contadores["tabla_oculta"] = 1
                 self.tablas.append(nuevo)
             self._pila.append(nuevo)
         elif contexto is None:
@@ -3610,6 +3735,8 @@ class _AnalizadorTablasHtml(HTMLParser):
             # hasta el final de SU grupo, no de la tabla entera.
             contexto["grupo_actual"] += 1
         elif tag == "tr":
+            if oculto:
+                self._contar(contexto, "filas_ocultas")
             if contexto["en_pie"]:
                 # El pie (tfoot) es total/resumen, no una fila de datos:
                 # cargarlo duplicaba el total al sumar sin señal. Se
@@ -3624,6 +3751,8 @@ class _AnalizadorTablasHtml(HTMLParser):
                 contexto["grupos_fila"].append(contexto["grupo_actual"])
                 contexto["celda"] = None
         elif tag in ("td", "th"):
+            if oculto:
+                self._contar(contexto, "celdas_ocultas")
 
             def _entero(clave: str) -> int:
                 try:
@@ -3857,14 +3986,24 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         pie = len(elegida["filas_pie"])
         avisos.append(
             f"La tabla trae {pie} {'fila' if pie == 1 else 'filas'} de "
-            "pie (tfoot, normalmente el total) que no se han cargado "
-            "como datos, para no duplicar el total al sumar."
+            "pie (tfoot, normalmente el total) que "
+            + ("no se ha cargado" if pie == 1 else "no se han cargado")
+            + " como datos, para no duplicar el total al sumar."
         )
     if len(tablas) > 1:
+        datos_mayor = max(0, len(filas_elegida) - 1)
         avisos.append(
             f"El HTML trae {len(tablas)} tablas y se ha cargado la mayor "
-            f"({len(filas_elegida)} filas). Las demás no se han cargado."
+            f"({datos_mayor} {'fila' if datos_mayor == 1 else 'filas'} de datos). "
+            "Las demás no se han cargado."
         )
+    aviso_ocultas = _aviso_ocultas(
+        elegida["contadores"].get("filas_ocultas", 0),
+        celdas=elegida["contadores"].get("celdas_ocultas", 0),
+        hoja=bool(elegida["contadores"].get("tabla_oculta")),
+    )
+    if aviso_ocultas:
+        avisos.append(aviso_ocultas)
     if elegida["contadores"]["anidadas"]:
         cantidad = elegida["contadores"]["anidadas"]
         avisos.append(
@@ -4502,7 +4641,9 @@ def _leer_sqlite(
     avisos = [f"Se ha cargado la tabla «{tabla}» de la base de datos SQLite."]
     if vistas:
         avisos.append(
-            f"La base de datos trae {vistas} vistas que no se han cargado: solo se cargan tablas."
+            f"La base de datos trae {vistas} "
+            + ("vista que no se ha cargado" if vistas == 1 else "vistas que no se han cargado")
+            + ": solo se cargan tablas."
         )
     _avisos_contador(contador, avisos)
     columnas = _nombres_unicos(nombres, avisos)
@@ -6591,8 +6732,56 @@ def escribir_json(tabla: "Tabla") -> bytes:
     return json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
 
 
+def _numero_tipado(valor: Valor, tipo: str) -> int | float | None:
+    """Número de un valor según el tipo declarado, o None si no encaja.
+
+    En una columna tipada «1.234,56», «28,5 %» o «7:30» (duración)
+    son el valor, no texto: al salir a XLSX/ODS van como celda
+    operable. En columna texto no se toca nada (fiel tal cual).
+    """
+    if tipo not in ("entero", "numero", "porcentaje", "duracion"):
+        return None
+    if isinstance(valor, bool) or valor is None:
+        return None
+    if isinstance(valor, int | float):
+        return valor if math.isfinite(valor) else None
+    if isinstance(valor, str):
+        # Solo el texto con marca española («1.234,56», «28,5 %»,
+        # «7:30») se vuelve celda operable: un «20.00» guardado como
+        # texto se conserva tal cual, con sus ceros, como siempre.
+        texto = valor.strip()
+        if tipo == "duracion":
+            marcado = ":" in texto
+        elif tipo == "porcentaje":
+            marcado = "," in texto or "%" in texto
+        elif tipo == "entero":
+            marcado = texto.lstrip("+-").isdigit() and not (
+                len(texto.lstrip("+-")) > 1 and texto.lstrip("+-").startswith("0")
+            )
+        else:  # numero
+            marcado = "," in texto or texto.count(".") > 1
+        if not marcado:
+            return None
+    from .tipos import convertir
+
+    try:
+        convertido = convertir(valor, tipo)
+    except ValueError:
+        return None
+    return convertido if isinstance(convertido, int | float) else None
+
+
 def _fecha_excel(valor: Valor, tipo: str) -> tuple[Any, str] | None:
     """Valor fecha/hora real para Excel/Calc según tipo, o None si no encaja."""
+    if isinstance(valor, str) and tipo in ("fecha", "fecha_hora", "hora"):
+        # «05/02/2026» o «7:30» en columna tipada son la fecha/hora,
+        # no texto: se interpretan como en el resto de la app.
+        from .tipos import convertir
+
+        try:
+            valor = convertir(valor, tipo)  # type: ignore[assignment]
+        except ValueError:
+            return None
     try:
         if tipo == "fecha":
             fecha = (
@@ -6679,13 +6868,23 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             "Descarga la salida en CSV, donde el texto sale entero; no "
             "se ha descargado nada a medias."
         )
+    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     grandes = [
         columna
         for columna in columnas
         if any(
-            isinstance(fila.get(columna), int)
-            and not isinstance(fila.get(columna), bool)
-            and abs(fila.get(columna)) > 2**53 - 1  # type: ignore[arg-type]
+            (
+                isinstance(fila.get(columna), int)
+                and not isinstance(fila.get(columna), bool)
+                and abs(fila.get(columna)) > 2**53 - 1  # type: ignore[arg-type]
+            )
+            or (
+                isinstance(fila.get(columna), str)
+                and isinstance(
+                    numero := _numero_tipado(fila.get(columna), tipos.get(columna, "")), int
+                )
+                and abs(numero) > 2**53 - 1
+            )
             for fila in tabla.filas
         )
     ]
@@ -6700,7 +6899,6 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
             "sin avisar. Descarga la salida en CSV u ODS, donde sale "
             "entero; no se ha descargado nada a medias."
         )
-    tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     for columna in columnas:
         if tipos.get(columna) in ("fecha", "fecha_hora"):
             for fila in tabla.filas:
@@ -6745,6 +6943,9 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                     valor = _texto_xml_valido(valor)
                 if isinstance(valor, bool):
                     valor = "sí" if valor else "no"
+                numero_tipado = _numero_tipado(valor, tipos.get(columna, ""))
+                if numero_tipado is not None:
+                    valor = numero_tipado
                 fecha_excel = _fecha_excel(valor, tipos.get(columna, ""))
                 if fecha_excel is not None:
                     celda = WriteOnlyCell(hoja_grande, value=fecha_excel[0])
@@ -6813,6 +7014,23 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                     fecha_excel = _fecha_excel(celda.value, tipos[columna])
                     if fecha_excel is not None:
                         celda.value, celda.number_format = fecha_excel
+    # Número/porcentaje/duración escritos en español en columna
+    # tipada: celda numérica operable, no texto.
+    for indice, columna in enumerate(columnas, start=1):
+        if tipos.get(columna) in ("entero", "numero", "porcentaje", "duracion"):
+            for fila_hoja in hoja.iter_rows(min_row=2, min_col=indice, max_col=indice):
+                for celda in fila_hoja:
+                    numero_tipado = _numero_tipado(celda.value, tipos[columna])
+                    if numero_tipado is not None and isinstance(celda.value, str):
+                        celda.value = (
+                            float(numero_tipado) / 1440
+                            if tipos[columna] == "duracion"
+                            else float(numero_tipado) / 100
+                            if tipos[columna] == "porcentaje"
+                            else _numero_limpio(numero_tipado)
+                            if isinstance(numero_tipado, float)
+                            else numero_tipado
+                        )
     # Formato porcentaje en las celdas de columnas porcentaje.
     for indice, columna in enumerate(columnas, start=1):
         if tipos.get(columna) in ("porcentaje", "duracion"):
@@ -6915,6 +7133,9 @@ def escribir_ods(tabla: "Tabla") -> bytes:
         partes.append("<table:table-row>")
         for columna in columnas:
             valor = fila.get(columna)
+            numero_tipado = _numero_tipado(valor, tipos.get(columna, ""))
+            if numero_tipado is not None and isinstance(valor, str):
+                valor = numero_tipado
             if valor is None:
                 partes.append("<table:table-cell/>")
             elif isinstance(valor, bool):
@@ -7229,6 +7450,22 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
     Los nombres de columna van entrecomillados tal cual.
     """
     _exigir_sin_controles(tabla, "SQLite", "surrogado")
+    vistas_ascii: dict[str, str] = {}
+    for columna in _nombres_tabla(tabla):
+        # SQLite no distingue mayúsculas ASCII en nombres de columna:
+        # «A» y «a» chocan al crear la tabla (error técnico crudo).
+        clave_ascii = "".join(
+            chr(ord(letra) + 32) if "A" <= letra <= "Z" else letra for letra in columna
+        )
+        if clave_ascii in vistas_ascii:
+            raise ValueError(
+                f"Las columnas «{vistas_ascii[clave_ascii]}» y «{columna}» se "
+                "distinguen solo por mayúsculas y SQLite las considera la "
+                "misma columna: no puede guardar las dos. Renombra una en "
+                "el lienzo o descarga la salida en CSV o JSON, donde sí "
+                "caben. No se ha descargado nada a medias."
+            )
+        vistas_ascii[clave_ascii] = columna
     for columna in _nombres_tabla(tabla):
         if "\x00" in columna:
             raise ValueError(

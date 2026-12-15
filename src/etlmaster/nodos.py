@@ -7412,6 +7412,31 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     if not agrupar and not orden:
         orden = [()]
         grupos[()] = []
+    if agrupar and any(
+        (tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto") != "texto"
+        for nombre in agrupar
+    ):
+        # Grupos en orden según el tipo de cada columna (duración
+        # «7:30» antes que «10:00», fechas por día), como en informes
+        # y el banco; las filas sin clave quedan al final en su orden.
+        # Agrupando solo por texto se conserva el orden de llegada,
+        # que es el que la persona ve en su tabla.
+        def _orden_grupo(clave: tuple) -> tuple:
+            if clave and isinstance(clave[0], tuple) and clave[0][:1] == ("sin_clave",):
+                return (1, ())
+            primera = grupos[clave][0] if grupos[clave] else {}
+            return (
+                0,
+                tuple(
+                    _clave_orden(
+                        primera.get(nombre),
+                        tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto",
+                    )
+                    for nombre in agrupar
+                ),
+            )
+
+        orden.sort(key=_orden_grupo)
     for medida in medidas:
         _validar_medida_resumir(medida, tabla, [grupos[clave] for clave in orden])
     filas: list[dict] = []
@@ -7878,9 +7903,9 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
 def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
     """Clave de ordenación comparable según el tipo de la columna."""
     cero = Decimal(0)
-    if tipo in ("entero", "numero", "porcentaje"):
+    if tipo in ("entero", "numero", "porcentaje", "duracion"):
         try:
-            convertido = convertir(valor, "porcentaje")
+            convertido = convertir(valor, "duracion" if tipo == "duracion" else "porcentaje")
         except ValueError:
             return (1, cero, str(valor).casefold())
         assert isinstance(convertido, int | float)
@@ -11131,15 +11156,18 @@ def _filas_a_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccio
     return particionar(Tabla(columnas, filas), errores_previos=tuple(errores), avisos=avisos)
 
 
-def _clave_historico(valor: Valor) -> tuple[str, object]:
-    """Identidad de un valor en el histórico: texto recortado, número exacto."""
+def _clave_historico(valor: Valor, tipo: str = "texto") -> tuple[str, object]:
+    """Identidad de un valor en el histórico según el tipo de su columna.
+
+    La misma clave escrita de otra manera es la misma persona: en
+    número 1, «1.0» y «01»; en fecha dos formatos del mismo día; en
+    correo otra capitalización. En texto «001» y «1» siguen siendo
+    códigos distintos.
+    """
     if es_vacio(valor):
         return ("vacio", None)
-    if isinstance(valor, bool):
-        return ("si_no", valor)
-    if isinstance(valor, int | float):
-        return ("numero", Decimal(str(valor)))
-    return ("texto", str(valor).strip())
+    clave = clave_canonica(valor, tipo)
+    return clave if clave is not None else ("vacio", None)
 
 
 def _texto_historico(valor: Valor) -> str:
@@ -11235,7 +11263,12 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
                 )
             )
             continue
-        clave = tuple(_clave_historico(fila.get(nombre)) for nombre in claves)
+        clave = tuple(
+            _clave_historico(
+                fila.get(nombre), tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto"
+            )
+            for nombre in claves
+        )
         if clave not in por_clave:
             por_clave[clave] = []
             orden_claves.append(clave)
@@ -11276,7 +11309,14 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
                 grupo.append(observaciones[indice][1])
                 indice += 1
             huellas = {
-                tuple(_clave_historico(fila.get(nombre)) for nombre in vigilar) for fila in grupo
+                tuple(
+                    _clave_historico(
+                        fila.get(nombre),
+                        tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto",
+                    )
+                    for nombre in vigilar
+                )
+                for fila in grupo
             }
             if len(huellas) > 1:
                 conflictos += 1
@@ -11317,7 +11357,13 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
                     huella_actual = None
                     bajas += 1
                 continue
-            huella = tuple(_clave_historico(fila.get(nombre)) for nombre in vigilar)
+            huella = tuple(
+                _clave_historico(
+                    fila.get(nombre),
+                    tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto",
+                )
+                for nombre in vigilar
+            )
             if actual is not None and huella == huella_actual:
                 continue  # Sin cambios: no duplica.
             if actual is not None:
@@ -11330,7 +11376,14 @@ def _historico_cambios(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
                     f"{nombre}: {_texto_historico(anterior.get(nombre))} → "
                     f"{_texto_historico(fila.get(nombre))}"
                     for nombre in vigilar
-                    if _clave_historico(anterior.get(nombre)) != _clave_historico(fila.get(nombre))
+                    if _clave_historico(
+                        anterior.get(nombre),
+                        tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto",
+                    )
+                    != _clave_historico(
+                        fila.get(nombre),
+                        tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto",
+                    )
                 )
             elif versiones and versiones[-1]["_clave"] == clave:
                 detalle = "vuelve a aparecer"
@@ -11603,7 +11656,9 @@ def _valor_vigente_fecha(parametros: dict, entradas: list[Tabla]) -> ResultadoAc
         # Duplicadas que traen lo mismo no son conflicto; dos valores
         # distintos a la vez sí, y no se elige ninguno.
         huellas = {
-            tuple(_clave_historico(v[2].get(columna.nombre)) for columna, _ in traidas)
+            tuple(
+                _clave_historico(v[2].get(columna.nombre), columna.tipo) for columna, _ in traidas
+            )
             for v in candidatas
         }
         if len(huellas) > 1:
@@ -12800,7 +12855,12 @@ def _ultima_fila_grupo(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
             )
             continue
         validas += 1
-        clave = tuple(_clave_historico(fila.get(nombre)) for nombre in grupos)
+        clave = tuple(
+            _clave_historico(
+                fila.get(nombre), tabla.columna(nombre).tipo if tabla.columna(nombre) else "texto"
+            )
+            for nombre in grupos
+        )
         por_grupo.setdefault(clave, []).append(
             (numero, dict(fila), _clave_orden(crudo, columna_orden.tipo))
         )

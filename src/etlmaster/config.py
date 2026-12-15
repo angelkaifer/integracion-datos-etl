@@ -60,6 +60,13 @@ class Config(BaseSettings):
             tras crear las cuentas previstas.
         sesion_horas: duración máxima de la sesión en modo servidor
             (``ETLMASTER_SESION_HORAS``).
+        proxies_confiables: IP o redes CIDR de proxies inversos de
+            confianza (``ETLMASTER_PROXIES_CONFIABLES``, separadas por
+            comas); solo desde ellos se creen ``X-Forwarded-For`` y
+            ``X-Forwarded-Proto``. Vacío = solo el proxy de la misma
+            máquina (loopback), como siempre.
+        servidor_max_servicios: cota de servicios de cuenta en
+            caché (``ETLMASTER_SERVIDOR_MAX_SERVICIOS``).
     """
 
     # El archivo .env junto a la aplicación sí se lee (fase 10: antes los
@@ -97,6 +104,8 @@ class Config(BaseSettings):
     servidor_dir: str = ""
     registro_abierto: bool = True
     sesion_horas: int = Field(default=24, ge=1, le=24 * 30)
+    proxies_confiables: str = ""
+    servidor_max_servicios: int = Field(default=64, ge=1)
 
     @field_validator("red_local", "modo_servidor", mode="before")
     @classmethod
@@ -110,7 +119,14 @@ class Config(BaseSettings):
     def _vacio_es_abierto(cls, valor: Any) -> Any:
         return True if isinstance(valor, str) and not valor.strip() else valor
 
-    @field_validator("puerto", "retencion_cargas", "max_subida_mb", "sesion_horas", mode="before")
+    @field_validator(
+        "puerto",
+        "retencion_cargas",
+        "max_subida_mb",
+        "sesion_horas",
+        "servidor_max_servicios",
+        mode="before",
+    )
     @classmethod
     def _vacio_es_defecto(cls, valor: Any, info: Any) -> Any:
         # Igual que los sí/no: una variable vacía (compose sin

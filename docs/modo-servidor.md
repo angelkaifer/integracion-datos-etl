@@ -58,11 +58,17 @@ puede crearla si el registro está abierto.
   borrar…), además de la guardia de origen de siempre.
 - Límite de intentos de acceso atómico (se cuenta antes de
   comprobar la contraseña, también con peticiones simultáneas) por
-  cuenta+IP y por cuenta, y mensajes que no dicen si una cuenta
-  existe. Tras un proxy en la misma máquina se respeta
-  `X-Forwarded-For` solo desde `127.0.0.1`; si el proxy está en otra
-  máquina, todas las visitas comparten la IP del proxy y manda el
-  límite por cuenta.
+  cuenta+IP, por cuenta y por IP, y mensajes que no dicen si una
+  cuenta existe. Tras un proxy se respeta `X-Forwarded-For` (y
+  `X-Forwarded-Proto`) solo si el proxy es de la misma máquina o
+  está declarado en `ETLMASTER_PROXIES_CONFIABLES` (IP o redes
+  CIDR separadas por comas); sin declararlo, todas las visitas
+  comparten la IP del proxy y mandan los límites por cuenta e IP.
+- La caché de servicios por cuenta tiene cota
+  (`ETLMASTER_SERVIDOR_MAX_SERVICIOS`, 64 por defecto): el servicio
+  inactivo más antiguo se cierra y se recrea al volver a entrar;
+  mientras está fuera, sus programaciones esperan. Si muchas
+  cuentas programan a la vez, sube la cota.
 - Cabeceras de seguridad (CSP, `X-Frame-Options`, `nosniff`,
   `Referrer-Policy`, HSTS tras HTTPS), hosts permitidos explícitos y
   topes de tamaño de subida.

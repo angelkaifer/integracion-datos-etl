@@ -3815,6 +3815,27 @@ class Servicio:
         for programacion in self.repo.listar_programaciones_activas():
             if getattr(self, "suspendido", False):
                 break
+            # La lista es una foto del principio de la revisión: si
+            # mientras se ejecutaba otra la persona pausó, borró o
+            # editó esta, manda lo que hizo ella y no se ejecuta la
+            # versión de la foto.
+            vigente = next(
+                (
+                    guardada
+                    for guardada in self.repo.listar_programaciones(programacion.proyecto_id)
+                    if guardada.id == programacion.id
+                ),
+                None,
+            )
+            if vigente is None or not vigente.activa:
+                continue
+            if (vigente.nombre, vigente.horario, vigente.proxima_en) != (
+                programacion.nombre,
+                programacion.horario,
+                programacion.proxima_en,
+            ):
+                continue
+            programacion = vigente
             prevista = programacion.proxima_en
             vez_cerrada = False
             try:

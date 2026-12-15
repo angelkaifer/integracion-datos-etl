@@ -1,4 +1,4 @@
-"""Bucle 0.11.31: código Python, banco, caja, informes, PDF, formatos,
+"""Bucle 0.11.32: código Python, banco, caja, informes, PDF, formatos,
 BD y servidor sin pérdidas mudas."""
 
 import io
@@ -27,7 +27,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version():
-    assert __version__ == "0.11.31"
+    assert __version__ == "0.11.32"
 
 
 def _tabla(columnas, filas):
