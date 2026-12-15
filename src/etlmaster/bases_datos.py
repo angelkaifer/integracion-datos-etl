@@ -440,12 +440,17 @@ def _exigir_access_en_windows(tipo_id: str) -> None:
         )
 
 
-def _motor(url: str, tipo_id: str) -> Engine:
+def _motor(url: str, tipo_id: str, direccion_fijada: str | None = None) -> Engine:
     """Motor SQLAlchemy para una URL, con espera acotada donde se puede.
 
     Args:
         url: URL construida por ``construir_url_bd``.
         tipo_id: identificador del tipo, para la espera de conexión.
+        direccion_fijada: IP ya validada a la que conectar sin volver
+            a resolver el nombre (modo servidor, contra DNS
+            rebinding). En PostgreSQL viaja como ``hostaddr`` y el
+            nombre sigue en la URL para el certificado TLS; en el
+            resto la URL ya lleva la IP (ver ``_url_bd``).
 
     Returns:
         Motor listo para conectar (quien llama lo cierra con dispose).
@@ -453,7 +458,37 @@ def _motor(url: str, tipo_id: str) -> Engine:
     argumentos: dict[str, Any] = {}
     if tipo_id == "postgres" or tipo_id in ("mysql", "mariadb"):
         argumentos = {"connect_timeout": 10}
+    if tipo_id == "postgres" and direccion_fijada:
+        argumentos["hostaddr"] = direccion_fijada
     return create_engine(url, connect_args=argumentos)
+
+
+def _url_bd(
+    tipo_id: str,
+    servidor: str | None,
+    puerto: int | None,
+    base_datos: str | None,
+    usuario: str | None,
+    contrasena: str | None,
+    direccion_fijada: str | None = None,
+) -> str:
+    """URL de conexión, con la IP validada fijada si la hay.
+
+    Sin fijar, el controlador vuelve a resolver el nombre al
+    conectar y un DNS con TTL 0 puede dar una IP interna en esa
+    segunda resolución (rebinding) aunque la validación viera una
+    pública. Con la IP fijada se conecta a esa IP y a ninguna otra.
+    PostgreSQL conserva el nombre en la URL (``hostaddr`` en
+    ``_motor``) y SQL Server conserva el nombre para el certificado.
+    """
+    if not direccion_fijada or tipo_id == "postgres":
+        return construir_url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena)
+    fijada = direccion_fijada.strip()
+    servidor_conexion = f"[{fijada}]" if ":" in fijada and not fijada.startswith("[") else fijada
+    url = construir_url_bd(tipo_id, servidor_conexion, puerto, base_datos, usuario, contrasena)
+    if tipo_id == "sqlserver" and servidor and ":" not in servidor:
+        url += f"&HostNameInCertificate={quote(servidor.strip(), safe='')}"
+    return url
 
 
 def _tablas_con_motor(motor: Engine, tipo_id: str) -> list[str]:
@@ -661,6 +696,7 @@ def probar_conexion(
     base_datos: str | None = None,
     usuario: str | None = None,
     contrasena: str | None = None,
+    direccion_fijada: str | None = None,
 ) -> list[str]:
     """Prueba la conexión y devuelve las tablas que se pueden leer.
 
@@ -683,11 +719,11 @@ def probar_conexion(
     """
     tipo_bd(tipo_id)
     _exigir_access_en_windows(tipo_id)
-    url = construir_url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena)
+    url = _url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena, direccion_fijada)
     try:
         if tipo_id == "sybase":
             return _tablas_sybase(url)
-        motor = _motor(url, tipo_id)
+        motor = _motor(url, tipo_id, direccion_fijada)
         try:
             return _tablas_con_motor(motor, tipo_id)
         finally:
@@ -761,6 +797,7 @@ def leer_tabla_bd(
     usuario: str | None = None,
     contrasena: str | None = None,
     tabla: str | None = None,
+    direccion_fijada: str | None = None,
 ) -> tuple[list[str], list[dict]]:
     """Lee una tabla entera en bruto, sin limpiar ni convertir textos.
 
@@ -795,7 +832,7 @@ def leer_tabla_bd(
     if not tabla or not str(tabla).strip():
         raise ValueError("Falta elegir la tabla que quieres traer.")
     nombre_tabla = str(tabla).strip()
-    url = construir_url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena)
+    url = _url_bd(tipo_id, servidor, puerto, base_datos, usuario, contrasena, direccion_fijada)
     try:
         if tipo_id == "sybase":
             existentes = _tablas_sybase(url)
@@ -805,7 +842,7 @@ def leer_tabla_bd(
                     "Elige una de las tablas de la lista."
                 )
             return _leer_tabla_sybase(url, nombre_tabla)
-        motor = _motor(url, tipo_id)
+        motor = _motor(url, tipo_id, direccion_fijada)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
             if tipo_id in _MOTORES_PLEGADO_MAYUSCULAS:
@@ -1806,13 +1843,15 @@ def escribir_tabla_bd(
     servidor = datos_conexion.get("servidor")
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")
-    url = construir_url_bd(
+    direccion_fijada = datos_conexion.get("direccion_fijada")
+    url = _url_bd(
         tipo_id,
         servidor,
         puerto,
         datos_conexion.get("base_datos"),
         datos_conexion.get("usuario"),
         contrasena,
+        direccion_fijada,
     )
     fase = ["conectar"]
     try:
@@ -1820,7 +1859,7 @@ def escribir_tabla_bd(
             return _escribir_pyodbc(
                 tipo_id, url, tabla, columnas, filas_preparadas, modo, clave, fase
             )
-        motor = _motor(url, tipo_id)
+        motor = _motor(url, tipo_id, direccion_fijada)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
             # En los motores que pliegan a mayúsculas, el destino puede
@@ -2076,13 +2115,15 @@ def previsualizar_tabla_bd(
     servidor = datos_conexion.get("servidor")
     puerto = datos_conexion.get("puerto")
     contrasena = datos_conexion.get("contrasena")
-    url = construir_url_bd(
+    direccion_fijada = datos_conexion.get("direccion_fijada")
+    url = _url_bd(
         tipo_id,
         servidor,
         puerto,
         datos_conexion.get("base_datos"),
         datos_conexion.get("usuario"),
         contrasena,
+        direccion_fijada,
     )
     try:
         if tipo_id in ("sybase", "access"):
@@ -2122,7 +2163,7 @@ def previsualizar_tabla_bd(
             finally:
                 conexion.close()
             return {**conteo, "tabla": tabla}
-        motor = _motor(url, tipo_id)
+        motor = _motor(url, tipo_id, direccion_fijada)
         try:
             existentes = _tablas_con_motor(motor, tipo_id)
             existente = tabla if tabla in existentes else None

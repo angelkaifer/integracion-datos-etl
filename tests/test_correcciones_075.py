@@ -308,17 +308,19 @@ def test_union_explosiva_para_en_llano() -> None:
 
 
 def test_control_nul_descarga_en_todos_los_formatos() -> None:
-    """Un NUL en bruto no corrompe XML/ODS/XLSX ni da 500."""
-    import xml.etree.ElementTree as ET
+    """Un NUL en bruto no corrompe XML/ODS/XLSX ni se pierde en silencio.
 
-    from etlmaster.formatos import escribir_ods, escribir_xlsx, escribir_xml
+    Desde 0.11.27 se rechaza en llano (antes salía «�» sin decirlo)
+    y se ofrece JSON, donde el control llega escapado y entero.
+    """
+    from etlmaster.formatos import escribir_json, escribir_ods, escribir_xlsx, escribir_xml
     from etlmaster.tipos import Columna, Tabla
 
     tabla = Tabla((Columna("a", "texto"),), [{"a": "x\x00y"}])
-    raiz = ET.fromstring(escribir_xml(tabla))
-    assert raiz.find(".//columna").text == "x�y"
-    assert escribir_ods(tabla)
-    assert escribir_xlsx(tabla)
+    for escritor in (escribir_xml, escribir_ods, escribir_xlsx):
+        with pytest.raises(ValueError, match="carácter de control"):
+            escritor(tabla)
+    assert b"\\u0000" in escribir_json(tabla)
 
 
 def test_redireccion_a_metadatos_no_se_sigue() -> None:

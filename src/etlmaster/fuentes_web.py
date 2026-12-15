@@ -203,6 +203,61 @@ def _resolver_validado(
     return ips
 
 
+def ips_publicas_fijadas(anfitrion: str, puerto: int) -> list[str]:
+    """IP públicas de un anfitrión, resueltas una sola vez para fijarlas.
+
+    Para conectar a una base de datos externa en modo servidor sin
+    DNS rebinding: se resuelve y valida aquí, y quien conecta usa
+    una de estas IP tal cual, sin volver a resolver el nombre (la
+    segunda resolución, con TTL 0, podría dar una IP interna).
+
+    Raises:
+        ValueError: en llano si apunta a la red interna o no resuelve.
+    """
+    nombre = _nombre_limpio(anfitrion)
+    if nombre in ("localhost", "metadata", "metadata.google.internal"):
+        raise ValueError(
+            "Esa base de datos apunta a la red interna del servidor y "
+            "no se puede conectar desde una cuenta. Usa una base "
+            "externa; no se ha tocado nada."
+        )
+    ip = _ip_de_anfitrion(nombre)
+    if ip is not None:
+        ips = [ip]
+    else:
+        try:
+            infos = socket.getaddrinfo(
+                nombre.encode("idna").decode("ascii"), puerto, type=socket.SOCK_STREAM
+            )
+        except (OSError, UnicodeError):
+            raise ValueError(
+                "No se ha podido resolver el servidor de esa base de "
+                "datos. Comprueba que el nombre es correcto y que hay "
+                "conexión; no se ha tocado nada."
+            ) from None
+        ips = []
+        for info in infos:
+            try:
+                resuelta = ipaddress.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if resuelta not in ips:
+                ips.append(resuelta)
+        if not ips:
+            raise ValueError(
+                "No se ha podido resolver el servidor de esa base de "
+                "datos. Comprueba que el nombre es correcto y que hay "
+                "conexión; no se ha tocado nada."
+            )
+    if any(_es_interna(ip) for ip in ips):
+        raise ValueError(
+            "Esa base de datos apunta a la red interna del servidor y "
+            "no se puede conectar desde una cuenta. Usa una base "
+            "externa; no se ha tocado nada."
+        )
+    return [str(ip) for ip in ips]
+
+
 def destino_autorizado(direccion: str, destinos: str) -> bool:
     """True si la dirección está entre los destinos autorizados.
 

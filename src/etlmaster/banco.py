@@ -3818,6 +3818,16 @@ def _ejecutar_grafico(pieza: PiezaBanco, entradas: list[dict]) -> dict:
         resultado["avisos"].append(
             "No hay puntos que dibujar con estas columnas; revisa la tabla que llega a esta pieza."
         )
+    if tipo_grafico == "barras" and len(puntos) > 30:
+        # Antes las barras se pisaban en 320 px y las etiquetas se
+        # solapaban sin decirlo: ahora el gráfico se desplaza a lo
+        # ancho y la tabla exacta sigue llevando todas.
+        resultado["avisos"].append(
+            f"Hay {len(puntos)} categorías: el gráfico se desplaza a lo "
+            "ancho para que cada barra y su etiqueta se lean, y la tabla "
+            "exacta de al lado lleva todas. Si quieres comparar de un "
+            "vistazo, agrupa antes las categorías pequeñas."
+        )
     return resultado
 
 

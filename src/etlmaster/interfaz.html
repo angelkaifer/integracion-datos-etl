@@ -529,8 +529,9 @@ textarea.banco-codigo,textarea.codigo-paso{width:100%;box-sizing:border-box;font
 .aviso-avanzado{background:var(--aviso-fondo);border:1px solid var(--aviso-borde);color:var(--aviso-texto);border-radius:var(--radio-control);padding:.6rem .8rem;margin:.5rem 0}
 .banco-familia{margin:.7rem 0 .3rem;font-size:.85rem;color:var(--titulo)}
 .banco-grafico{margin:.6rem 0;padding:.7rem;max-width:560px;background:var(--grafico-fondo);
-  border:1px solid var(--linea);border-radius:var(--radio)}
+  border:1px solid var(--linea);border-radius:var(--radio);overflow-x:auto}
 .banco-grafico svg{width:100%;height:auto;display:block}
+.banco-grafico .nota-categorias{margin:.45rem 0 0;color:var(--tinta-suave);font-size:.88rem}
 /* Enviar a dashboard (0.10.43): botón en la pieza apta y en el panel
    con título editable; si no es apta, deshabilitado con el motivo. */
 .banco-en-dashboard{display:inline-block;margin-left:.35rem;border-radius:999px;
@@ -1381,6 +1382,8 @@ table.asignaciones td{display:block;border-top:0;padding:.25rem 0}
 .grafico-barras{margin:.9rem 0;padding:.8rem;background:var(--grafico-fondo);
   border:1px solid var(--linea);border-radius:var(--radio)}
 .grafico-barras h4{margin:0 0 .65rem;color:var(--tinta)}
+.grafico-barras-datos{max-height:430px;overflow-y:auto;padding-right:.35rem}
+.grafico-barras .nota-categorias{margin:.5rem 0 0;color:var(--tinta-suave);font-size:.88rem}
 .fila-barra{display:grid;grid-template-columns:minmax(90px,190px) 1fr 90px;gap:.65rem;
   align-items:center;margin:.45rem 0;font-size:.92rem}
 .fila-barra .etiqueta-barra{overflow-wrap:anywhere}
@@ -15050,7 +15053,13 @@ function graficoBancoHtml(grafico) {
   if (grafico.recta) valoresY.push(grafico.recta.y_min, grafico.recta.y_max);
   const minY = Math.min(0, ...valoresY), maxY = Math.max(0, ...valoresY);
   const rangoY = (maxY - minY) || 1;
-  const ancho = 320, alto = 190, margen = 34;
+  /* Con muchas categorías el lienzo crece a lo ancho y el contenedor
+     se desplaza: antes cada barra medía 4 px y las etiquetas se
+     pisaban en los 320 px fijos. */
+  const porCategoria = ["barras", "histograma", "caja_grupo"].includes(grafico.tipo)
+    ? Math.max(puntos.length, cajas.length) : 0;
+  const ancho = Math.max(320, porCategoria * 38 + 46);
+  const alto = porCategoria > 12 ? 235 : 190, margen = 34;
   const yDe = (valor) => alto - margen - ((valor - minY) / rangoY) * (alto - 2 * margen);
   let interior = '<line x1="' + margen + '" y1="' + yDe(0) + '" x2="' + (ancho - 8) +
     '" y2="' + yDe(0) + '" stroke="var(--eje)" stroke-width="1"/>';
@@ -15077,12 +15086,17 @@ function graficoBancoHtml(grafico) {
       const etiqueta = grafico.tipo === "histograma"
         ? numeroBanco(punto.desde) + "–" + numeroBanco(punto.hasta)
         : recortar(String(punto.x), 14);
+      const centro = x + paso / 2 - 4;
+      const etiquetaSvg = puntos.length > 12
+        ? '<text x="' + centro + '" y="' + (alto - 34) +
+          '" text-anchor="end" font-size="11" fill="var(--tinta)" transform="rotate(-35 ' +
+          centro + " " + (alto - 34) + ')">' + escapar(etiqueta) + "</text>"
+        : '<text x="' + centro + '" y="' + (alto - 12) +
+          '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
+          escapar(etiqueta) + "</text>";
       return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(4, paso - 8) +
         '" height="' + altoBarra + '" fill="var(--serie-' + (indice % 6) +
-        ')" rx="3"/>' +
-        '<text x="' + (x + paso / 2 - 4) + '" y="' + (alto - 12) +
-        '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
-        escapar(etiqueta) + "</text>" +
+        ')" rx="3"/>' + etiquetaSvg +
         '<text x="' + (x + paso / 2 - 4) + '" y="' + (y - 4) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
         escapar(numeroBanco(punto.y)) + "</text>";
@@ -15166,9 +15180,14 @@ function graficoBancoHtml(grafico) {
         (caja.atipicos || []).map((valor) =>
           '<circle cx="' + centro + '" cy="' + yDe(valor) +
           '" r="3" fill="none" stroke="var(--flujo-oscuro)"/>').join("") +
-        '<text x="' + centro + '" y="' + (alto - 12) + '" text-anchor="middle" ' +
-        'font-size="11" fill="var(--tinta)">' +
-        escapar(recortar(String(caja.grupo), 14)) + "</text>" +
+        (cajas.length > 12
+          ? '<text x="' + centro + '" y="' + (alto - 34) + '" text-anchor="end" ' +
+            'font-size="11" fill="var(--tinta)" transform="rotate(-35 ' + centro +
+            " " + (alto - 34) + ')">' +
+            escapar(recortar(String(caja.grupo), 14)) + "</text>"
+          : '<text x="' + centro + '" y="' + (alto - 12) + '" text-anchor="middle" ' +
+            'font-size="11" fill="var(--tinta)">' +
+            escapar(recortar(String(caja.grupo), 14)) + "</text>") +
         '<text x="' + centro + '" y="' + (yDe(caja.mediana) - 6) +
         '" text-anchor="middle" font-size="11" fill="var(--tinta)">' +
         escapar(numeroBanco(caja.mediana)) + "</text>";
@@ -15194,13 +15213,18 @@ function graficoBancoHtml(grafico) {
     dispersion_recta: "dispersión con recta", residuos: "residuos",
     histograma: "histograma", densidad: "densidad", caja_grupo: "caja por grupo",
     serie_prevision: "serie con previsión" };
+  const notaCategorias = porCategoria > 30
+    ? '<p class="nota-categorias">Hay ' + porCategoria +
+      ' categorías: desplaza el gráfico a lo ancho para verlas todas; ' +
+      'la tabla exacta de al lado las lleva enteras.</p>' : "";
   return '<div class="banco-grafico"><h4>Gráfico de ' +
     escapar(nombres[grafico.tipo] || grafico.tipo) + " · " +
     escapar(grafico.columna_y) + " por " + escapar(grafico.columna_x) +
-    '</h4><svg viewBox="0 0 ' + ancho + " " + alto + '" role="img" aria-label="Gráfico de ' +
+    '</h4><svg viewBox="0 0 ' + ancho + " " + alto + '" style="min-width:' + ancho +
+    'px" role="img" aria-label="Gráfico de ' +
     escapar(nombres[grafico.tipo] || grafico.tipo) + " con " + puntos.length +
     ' puntos. Los valores exactos están en la tabla de al lado.">' +
-    interior + "</svg></div>";
+    interior + "</svg>" + notaCategorias + "</div>";
 }
 function pintarInspeccionBanco(consulta) {
   const datos = estado.bancoInspeccion;
@@ -17033,11 +17057,16 @@ function graficoInformeHtml(informe) {
         : formatearNumeroPanel(dato.valor,
             { tipo: grafico.tipo_columna || "numero" })) + "</span></div>";
   }).join("");
+  const notaCategorias = grafico.datos.length > 30
+    ? '<p class="nota-categorias">Hay ' + grafico.datos.length +
+      ' categorías: desplaza la lista para verlas todas; la tabla ' +
+      'exacta las lleva enteras.</p>' : "";
   return '<div class="grafico-barras"><h4>Gráfico de barras · ' +
-    escapar(grafico.columna) + '</h4><div role="img" ' +
+    escapar(grafico.columna) + '</h4><div class="grafico-barras-datos" role="img" ' +
     'aria-label="Gráfico de barras de ' + escapar(grafico.columna) + ". " +
     escapar(informe.resumen_texto || "") +
-    '. Los valores exactos están en la tabla.">' + filas + "</div></div>";
+    '. Los valores exactos están en la tabla.">' + filas + "</div>" +
+    notaCategorias + "</div>";
 }
 function pintarCierreInformes(dashboard) {
   /* Cierre con logro y un solo siguiente paso (0.10.49), con los

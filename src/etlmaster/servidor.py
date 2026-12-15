@@ -30,6 +30,7 @@ import sqlite3
 import stat
 import threading
 import time
+import unicodedata
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -72,16 +73,44 @@ def _excluido_de_copia(relativa: Path) -> bool:
     El token de Google y los instaladores se excluyen a cualquier
     nivel (un token anidado en una subcarpeta sigue siendo una
     credencial); las carpetas reservadas de R/Parquet/temporales se
-    excluyen en el primer nivel, que es donde la app las crea.
+    excluyen en el primer nivel, que es donde la app las crea. Sin
+    distinguir mayúsculas: en Windows y macOS «R», «Parquet» o
+    «TMP-R» son la misma carpeta que la reservada, y al restaurar
+    chocaban con la preservada (se anidaba dentro o la tapaba).
     """
     partes = relativa.parts
     if not partes:
         return True
-    if partes[0] in _EXCLUIDOS_COPIA:
+    if partes[0].casefold() in {nombre.casefold() for nombre in _EXCLUIDOS_COPIA}:
         return True
-    if any(parte.lower() == "google_token.json" for parte in partes):
+    if any(parte.casefold() == "google_token.json" for parte in partes):
         return True
     return _es_instalador(partes[-1])
+
+
+# Nombres que Windows reserva en cualquier carpeta (con o sin
+# extensión): restaurar «datos/CON.txt» allí falla o apunta al
+# dispositivo, no a un archivo.
+_RESERVADOS_WINDOWS = frozenset(
+    {"con", "prn", "aux", "nul", "conin$", "conout$"}
+    | {f"com{numero}" for numero in range(1, 10)}
+    | {f"lpt{numero}" for numero in range(1, 10)}
+)
+
+
+def _componente_no_restaurable(parte: str) -> bool:
+    """True si un componente de ruta no se puede restaurar tal cual.
+
+    Reservado de Windows (CON, NUL, COM1…), caracteres que Windows
+    no admite en nombres (<>:"|?* y controles) o punto/espacio al
+    final, que Windows recorta en silencio y haría chocar dos
+    archivos distintos en uno.
+    """
+    if parte != parte.rstrip(". "):
+        return True
+    if any(caracter in '<>:"|?*' or ord(caracter) < 0x20 for caracter in parte):
+        return True
+    return parte.split(".", 1)[0].casefold() in _RESERVADOS_WINDOWS
 
 
 def _version_tupla(texto: object) -> tuple[int, ...] | None:
@@ -1175,8 +1204,14 @@ class GestorServidor:
             ) from None
         if len(nombres) > 10_000:
             raise ErrorServidor("La copia contiene demasiados archivos.", 422)
-        if len(set(nombres)) != len(nombres):
-            # Entradas repetidas: qué copia vale sería ambiguo.
+        claves_normalizadas = [
+            unicodedata.normalize("NFD", nombre).casefold() for nombre in nombres
+        ]
+        if len(set(claves_normalizadas)) != len(claves_normalizadas):
+            # Entradas repetidas, también las que solo se distinguen
+            # por mayúsculas o por acentos compuestos/descompuestos:
+            # en Windows y macOS son el mismo archivo y una taparía
+            # a la otra al restaurar. Qué copia vale sería ambiguo.
             raise ErrorServidor("Ese archivo no es una copia de cuenta de ETLMaster válida.", 422)
         total_descomprimido = 0
         for info in archivo.infolist():
@@ -1197,7 +1232,10 @@ class GestorServidor:
                 not limpio
                 or "\\" in nombre
                 or "\x00" in nombre
-                or any(parte in ("", ".", "..") or ":" in parte for parte in partes)
+                or any(
+                    parte in ("", ".", "..") or ":" in parte or _componente_no_restaurable(parte)
+                    for parte in partes
+                )
                 or limpio.startswith("/")
                 or (tipo and tipo not in (stat.S_IFREG, stat.S_IFDIR))
                 or (es_carpeta and limpio not in ("datos",) and not limpio.startswith("datos/"))

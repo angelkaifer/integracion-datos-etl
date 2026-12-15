@@ -6900,7 +6900,7 @@ class Servicio:
         """
         return {"tipos": [dict(tipo) for tipo in bases_datos.TIPOS_BD]}
 
-    def _validar_bd_en_servidor(self, datos: dict) -> None:
+    def _validar_bd_en_servidor(self, datos: dict) -> str | None:
         """En servidor, una cuenta no toca archivos ni BD internas.
 
         Sin esto, una cuenta usuaria podía cargar/exportar sobre
@@ -6908,9 +6908,15 @@ class Servicio:
         base de otra cuenta: apropiación total de administración.
         Los archivos SQLite/Access se suben por Llegada; las bases
         de servidor solo a destinos públicos, como las fuentes web.
+
+        Returns:
+            La IP pública validada a la que hay que conectar tal cual
+            (sin volver a resolver el nombre: DNS rebinding con TTL 0
+            daría una IP interna en la segunda resolución), o None
+            fuera del modo servidor / sin servidor que validar.
         """
         if not self.modo_servidor:
-            return
+            return None
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
         if tipo.get("archivo"):
             raise ValueError(
@@ -6918,16 +6924,17 @@ class Servicio:
                 "de datos del servidor. Sube el archivo por Llegada "
                 "como fuente; no se ha tocado nada."
             )
-        servidor = (datos.get("servidor") or "").strip()
-        if servidor:
-            from etlmaster.fuentes_web import _redireccion_interna
+        servidor = str(datos.get("servidor") or "").strip()
+        if not servidor:
+            return None
+        puerto = datos.get("puerto") or tipo.get("puerto")
+        if isinstance(puerto, bool) or not isinstance(puerto, int) or not 1 <= puerto <= 65535:
+            # El puerto lo rechaza en llano construir_url_bd antes de
+            # conectar; aquí no hay nada que fijar todavía.
+            return None
+        from etlmaster.fuentes_web import ips_publicas_fijadas
 
-            if _redireccion_interna(servidor, resolver=True):
-                raise ValueError(
-                    "Esa base de datos apunta a la red interna del "
-                    "servidor y no se puede conectar desde una cuenta. "
-                    "Usa una base externa; no se ha tocado nada."
-                )
+        return ips_publicas_fijadas(servidor, puerto)[0]
 
     def probar_base_datos(self, datos: dict) -> dict:
         """Prueba una conexión y lista sus tablas, sin guardar nada.
@@ -6945,7 +6952,7 @@ class Servicio:
         Raises:
             ValueError: con el motivo llano si no se puede conectar.
         """
-        self._validar_bd_en_servidor(datos)
+        direccion_fijada = self._validar_bd_en_servidor(datos)
         tablas = bases_datos.probar_conexion(
             datos.get("tipo") or "",
             datos.get("servidor"),
@@ -6953,6 +6960,7 @@ class Servicio:
             datos.get("base_datos"),
             datos.get("usuario"),
             datos.get("contrasena"),
+            direccion_fijada=direccion_fijada,
         )
         tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
         return {
@@ -6977,7 +6985,7 @@ class Servicio:
             ValueError: si falta la tabla, la conexión falla o esa misma
                 conexión y tabla ya están en el proyecto.
         """
-        self._validar_bd_en_servidor(datos)
+        direccion_fijada = self._validar_bd_en_servidor(datos)
         tabla = (datos.get("tabla") or "").strip()
         if not tabla:
             raise ValueError("Elige primero una tabla de la lista para cargarla.")
@@ -6994,6 +7002,7 @@ class Servicio:
             datos.get("usuario"),
             datos.get("contrasena"),
             tabla,
+            direccion_fijada=direccion_fijada,
         )
         detalle = {
             "tipo": tipo["id"],
@@ -9604,7 +9613,7 @@ class Servicio:
         return round(total, 10)
 
     @staticmethod
-    def _conexion_exportacion(datos: dict) -> dict:
+    def _conexion_exportacion(datos: dict, direccion_fijada: str | None = None) -> dict:
         """Extrae los campos de conexión de un cuerpo de exportación.
 
         Args:
@@ -9615,10 +9624,14 @@ class Servicio:
             Dict solo con tipo, servidor, puerto, base_datos, usuario y
             contrasena (la contraseña solo viaja para conectar).
         """
-        return {
+        conexion = {
             campo: datos.get(campo)
             for campo in ("tipo", "servidor", "puerto", "base_datos", "usuario", "contrasena")
         }
+        if direccion_fijada:
+            # IP validada en servidor: conectar a ella sin re-resolver.
+            conexion["direccion_fijada"] = direccion_fijada
+        return conexion
 
     def probar_exportacion_bd(self, proyecto_id: str, salida_id: str, datos: dict) -> dict:
         """Prueba la conexión de destino de una salida, sin escribir nada.
@@ -9728,13 +9741,13 @@ class Servicio:
             ValueError: en llano si algo no vale, la salida no está al
                 día o no se puede conectar, sin la contraseña.
         """
-        self._validar_bd_en_servidor(datos)
+        direccion_fijada = self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
         )
         try:
             previa = bases_datos.previsualizar_tabla_bd(
-                self._conexion_exportacion(datos),
+                self._conexion_exportacion(datos, direccion_fijada),
                 tabla_destino,
                 _columnas_a_dicts(esquema),
                 [dict(fila) for fila in tabla.filas],
@@ -9804,13 +9817,13 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con
                 el motivo en lenguaje llano y sin la contraseña.
         """
-        self._validar_bd_en_servidor(datos)
+        direccion_fijada = self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
         )
         nombre_visible = self._nombre_visible_salida(proyecto_id, salida)
         resultado = bases_datos.escribir_tabla_bd(
-            self._conexion_exportacion(datos),
+            self._conexion_exportacion(datos, direccion_fijada),
             tabla_destino,
             _columnas_a_dicts(esquema),
             [dict(fila) for fila in tabla.filas],
@@ -11203,7 +11216,7 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con el
                 motivo en lenguaje llano y sin la contraseña.
         """
-        self._validar_bd_en_servidor(datos)
+        direccion_fijada = self._validar_bd_en_servidor(datos)
         informe = self._informe_o_error(proyecto_id, informe_id)
         modo = datos.get("modo") or ""
         if modo not in ("insertar", "actualizar"):
@@ -11252,7 +11265,7 @@ class Servicio:
                     )
         try:
             resultado = bases_datos.escribir_tabla_bd(
-                self._conexion_exportacion(datos),
+                self._conexion_exportacion(datos, direccion_fijada),
                 tabla_destino,
                 _columnas_a_dicts(tabla.columnas),
                 [dict(fila) for fila in tabla.filas],

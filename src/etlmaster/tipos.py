@@ -839,17 +839,63 @@ def _grupos_miles_validos(parte_entera: str, separador: str) -> str | None:
     return "".join(grupos)
 
 
+_SIMBOLOS_MONEDA = "€$£¥₹₽"
+_CODIGOS_MONEDA = frozenset(
+    [
+        "EUR",
+        "USD",
+        "GBP",
+        "JPY",
+        "CHF",
+        "MXN",
+        "ARS",
+        "COP",
+        "CLP",
+        "PEN",
+        "BRL",
+        "CAD",
+        "AUD",
+        "CNY",
+        "INR",
+        "RUB",
+        "KRW",
+        "TRY",
+        "ZAR",
+        "PLN",
+        "SEK",
+        "NOK",
+        "DKK",
+        "CZK",
+        "HUF",
+        "RON",
+        "BGN",
+        "ILS",
+        "AED",
+        "SAR",
+        "QAR",
+        "KWD",
+    ]
+)
+
+
 def _sin_moneda(texto: str) -> str:
-    """Quita el adorno de moneda (€ o EUR) de un extremo, si lo hay."""
+    """Quita el adorno de moneda de un extremo, si lo hay.
+
+    Símbolo (€, $, £, ¥, ₹, ₽) o código ISO habitual (EUR, USD, GBP…)
+    al principio o al final. La moneda en sí no se pierde en la
+    llegada: viaja escrita en la celda («1.234,56 USD») y la llegada
+    avisa si en la hoja hay monedas distintas, para no sumarlas
+    entre sí sin saberlo.
+    """
     limpio = texto.strip()
-    if limpio.endswith("€"):
-        return limpio[:-1].strip()
-    if limpio.startswith("€"):
+    if limpio[:1] in _SIMBOLOS_MONEDA:
         return limpio[1:].strip()
-    if limpio.upper().endswith("EUR") and (len(limpio) == 3 or limpio[-4] in " \t\u00a0"):
-        return limpio[:-3].strip()
-    if limpio.upper().startswith("EUR") and (len(limpio) == 3 or limpio[3] in " \t\u00a0"):
+    if limpio[-1:] in _SIMBOLOS_MONEDA:
+        return limpio[:-1].strip()
+    if len(limpio) > 3 and limpio[:3].upper() in _CODIGOS_MONEDA and limpio[3] in " \t\u00a0":
         return limpio[3:].strip()
+    if len(limpio) > 3 and limpio[-3:].upper() in _CODIGOS_MONEDA and limpio[-4] in " \t\u00a0":
+        return limpio[:-3].strip()
     return limpio
 
 
@@ -880,8 +926,9 @@ def _numero_canonico(texto: str) -> str | None:
     limpio = texto.strip()
     if not limpio:
         return None
-    # Moneda en euros solo como adorno en un extremo: «1.234,56 €»,
-    # «€ 1.234,56» o dentro del contable «(250,00 €)». Un «€/mes» o
+    # Moneda solo como adorno en un extremo: «1.234,56 €»,
+    # «€ 1.234,56», «$1,234.56» o dentro del contable «(250,00 €)».
+    # Un «€/mes» o
     # cualquier otra letra sigue sin ser un número.
     limpio = _sin_moneda(limpio)
     if not limpio:

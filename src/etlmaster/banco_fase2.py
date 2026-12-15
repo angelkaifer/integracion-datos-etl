@@ -1450,9 +1450,14 @@ CODIGO_R_NUMERO = r""".numero <- function(x) {
   if (is.numeric(x)) return(as.numeric(x))
   x <- trimws(as.character(x)); x[is.na(x)] <- ""
   sin_moneda <- function(v) {
-    v <- trimws(sub("€$", "", sub("^€", "", v)))
-    v <- trimws(sub("(^|[[:space:]])EUR$", "\\1", v, ignore.case = TRUE))
-    trimws(sub("^EUR([[:space:]]|$)", "", v, ignore.case = TRUE))
+    v <- trimws(sub("[$€£¥₹₽]$", "", sub("^[$€£¥₹₽]", "", v)))
+    codigos <- paste0("(EUR|USD|GBP|JPY|CHF|MXN|ARS|COP|CLP|PEN|BRL|",
+                      "CAD|AUD|CNY|INR|RUB|KRW|TRY|ZAR|PLN|SEK|NOK|",
+                      "DKK|CZK|HUF|RON|BGN|ILS|AED|SAR|QAR|KWD)")
+    v <- trimws(sub(paste0("(^|[[:space:]])", codigos, "$"), "\\1", v,
+                    ignore.case = TRUE))
+    trimws(sub(paste0("^", codigos, "([[:space:]]|$)"), "", v,
+               ignore.case = TRUE))
   }
   vapply(x, function(v) {
     v <- sin_moneda(trimws(v))

@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.27] - 2026-12-15
+
+### Corregido
+
+- **Caracteres de control en salida**: XML, ODS, XLSX, HTML y PDF
+  rechazan en llano lo que no pueden guardar tal cual (antes salía
+  «�», «?» o un error técnico) y ofrecen JSON, donde llega escapado
+  y entero; CSV neutraliza la fórmula escondida tras un control.
+- **Enlace, comentario y moneda en la llegada**: XLSX, ODS y HTML
+  conservan la dirección del enlace junto al texto, el comentario
+  al final de su celda y la moneda escrita en el importe, todo
+  avisado; las monedas distintas se avisan para no sumarlas.
+- **SQLite**: el aviso de binario solo cuenta BLOB de verdad
+  (`typeof`), no todo el texto de la tabla.
+- **BD externas en servidor**: la IP pública validada se fija y la
+  conexión no vuelve a resolver el nombre (DNS rebinding).
+- **Copia de cuenta**: las carpetas reservadas se excluyen sin
+  distinguir mayúsculas (Windows/macOS) y restaurar rechaza nombres
+  reservados de Windows y entradas que chocarían por mayúsculas o
+  acentos compuestos/descompuestos.
+- **Gráfico de barras con muchas categorías**: el gráfico del banco
+  crece a lo ancho con desplazamiento y etiquetas giradas, el de
+  informe desplaza su lista, y ambos avisan de cuántas hay; la tabla
+  exacta sigue llevando todas.
+
+### Pendiente para vueltas siguientes
+
+- R en el Windows de Angel y BD reales 7/10.
+
 ## [0.11.26] - 2026-12-15
 
 ### Corregido

@@ -498,6 +498,16 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
             else f"Hay {cantidad} valores binarios que eran texto: han "
             "llegado como texto, tal cual se leían."
         )
+    if avisos_contador.get("texto_no_utf8"):
+        cantidad = avisos_contador["texto_no_utf8"]
+        avisos.append(
+            "Hay 1 valor de texto que no era UTF-8 válido: ha llegado en "
+            "hexadecimal (empieza por «0x») para no perderlo."
+            if cantidad == 1
+            else f"Hay {cantidad} valores de texto que no eran UTF-8 "
+            "válido: han llegado en hexadecimal (empiezan por «0x») "
+            "para no perderlos."
+        )
     if avisos_contador.get("conjunto"):
         cantidad = avisos_contador["conjunto"]
         avisos.append(
@@ -740,6 +750,168 @@ def _texto_duracion(minutos: float) -> str:
     return base + (f" {segundos}s" if segundos else "")
 
 
+_SIMBOLOS_MONEDA_LLEGADA = {"€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB"}
+_CODIGOS_MONEDA_LLEGADA = frozenset(
+    [
+        "EUR",
+        "USD",
+        "GBP",
+        "JPY",
+        "CHF",
+        "MXN",
+        "ARS",
+        "COP",
+        "CLP",
+        "PEN",
+        "BRL",
+        "CAD",
+        "AUD",
+        "CNY",
+        "INR",
+        "RUB",
+        "KRW",
+        "TRY",
+        "ZAR",
+        "PLN",
+        "SEK",
+        "NOK",
+        "DKK",
+        "CZK",
+        "HUF",
+        "RON",
+        "BGN",
+        "ILS",
+        "AED",
+        "SAR",
+        "QAR",
+        "KWD",
+    ]
+)
+
+
+def _clave_moneda(etiqueta: str) -> str:
+    """Clave comparable de una moneda («€» y «EUR» son la misma)."""
+    return _SIMBOLOS_MONEDA_LLEGADA.get(etiqueta, etiqueta.upper())
+
+
+def _texto_importe_moneda(valor: int | float | Decimal, etiqueta: str, decimales: int = 2) -> str:
+    """Importe con su moneda escrita en español («1.234,56 €»).
+
+    Así la moneda no se pierde al llegar (antes un importe en dólares
+    llegaba como número a secas y se sumaba con euros sin señal) y el
+    tipo número lo sigue entendiendo, adorno incluido.
+    """
+    numero = Decimal(str(valor))
+    texto = f"{numero:,.{decimales}f}"
+    texto = texto.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    return f"{texto} {etiqueta}"
+
+
+def _moneda_de_formato(formato: str) -> tuple[str, int] | None:
+    """Moneda y decimales de un formato numérico de Excel, o None.
+
+    Reconoce «#,##0.00 €», «[$$-409]#,##0.00», «[$€-x-euro]»,
+    contable «_($* #,##0.00_)» y códigos («#,##0.00 USD»).
+    """
+    if not formato:
+        return None
+    seccion = formato.split(";")[0]
+    decimales = 2
+    coincidencia_decimales = re.search(r"\.(0+)", seccion)
+    if coincidencia_decimales:
+        decimales = len(coincidencia_decimales.group(1))
+    elif re.search(r"[0#]", seccion):
+        decimales = 0
+    corchete = re.search(r"\[\$([^\]\-]*)?(?:-[^\]]*)?\]", seccion)
+    if corchete:
+        dentro = (corchete.group(1) or "").strip()
+        if dentro in _SIMBOLOS_MONEDA_LLEGADA:
+            return dentro, decimales
+        if dentro.upper() in _CODIGOS_MONEDA_LLEGADA:
+            return ("€" if dentro.upper() == "EUR" else dentro.upper()), decimales
+        if not dentro:
+            return "$", decimales
+    for simbolo in _SIMBOLOS_MONEDA_LLEGADA:
+        if simbolo in seccion:
+            return simbolo, decimales
+    codigo = re.search(
+        r"\b(" + "|".join(sorted(_CODIGOS_MONEDA_LLEGADA)) + r")\b", seccion, re.IGNORECASE
+    )
+    if codigo:
+        etiqueta = codigo.group(1).upper()
+        return ("€" if etiqueta == "EUR" else etiqueta), decimales
+    return None
+
+
+def _con_enlace_y_comentario(valor: Valor, enlaces: list[str], comentarios: list[str]) -> Valor:
+    """Valor con su enlace y su comentario escritos, sin perderlos.
+
+    El enlace llega junto al texto («Ver factura (https://…)») o solo
+    si la celda estaba vacía; el comentario, al final como
+    «[Comentario: Ana: Revisar IVA]». Sin enlace ni comentario, el
+    valor llega tal cual, con su tipo.
+    """
+    if not enlaces and not comentarios:
+        return valor
+    if valor is None:
+        texto = ""
+    elif isinstance(valor, bool):
+        texto = "sí" if valor else "no"
+    else:
+        texto = str(valor)
+    if enlaces and texto.strip():
+        # Sangría del XML alrededor del enlace no es dato.
+        texto = texto.strip()
+    for enlace in enlaces:
+        if enlace and enlace != texto.strip() and enlace not in texto:
+            texto = f"{texto} ({enlace})" if texto.strip() else enlace
+    for comentario in comentarios:
+        if comentario.strip():
+            texto = (
+                f"{texto}\n[Comentario: {comentario.strip()}]"
+                if texto.strip()
+                else (f"[Comentario: {comentario.strip()}]")
+            )
+    return texto
+
+
+def _avisos_enlace_comentario_moneda(
+    avisos: list[str], enlaces: int, comentarios: int, monedas: dict[str, int]
+) -> None:
+    """Avisos en llano de enlace/comentario/moneda que han llegado."""
+    if enlaces:
+        avisos.append(
+            f"Hay {enlaces} {'enlace' if enlaces == 1 else 'enlaces'} en las "
+            "celdas: la dirección ha llegado junto al texto de la celda, "
+            "entre paréntesis, para no perderla."
+        )
+    if comentarios:
+        avisos.append(
+            f"Hay {comentarios} {'comentario' if comentarios == 1 else 'comentarios'} "
+            "en las celdas: ha llegado al final del texto de su celda, "
+            "como «[Comentario: …]», para no perderlo."
+            if comentarios == 1
+            else f"Hay {comentarios} comentarios en las celdas: han llegado "
+            "al final del texto de su celda, como «[Comentario: …]», "
+            "para no perderlos."
+        )
+    if monedas:
+        total = sum(monedas.values())
+        etiquetas = ", ".join(sorted(monedas))
+        if len(monedas) == 1:
+            avisos.append(
+                f"Hay {total} {'importe' if total == 1 else 'importes'} con "
+                f"moneda ({etiquetas}): han llegado escritos con su moneda, "
+                "para que no se confundan con un número a secas."
+            )
+        else:
+            avisos.append(
+                f"Hay {total} importes con monedas distintas ({etiquetas}): "
+                "cada importe lleva su moneda escrita; no los sumes entre "
+                "sí sin convertirlos antes a una misma moneda."
+            )
+
+
 def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     """Deja un valor de celda XLSX como valor en bruto.
 
@@ -784,6 +956,14 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
         if isinstance(puntos, float) and puntos.is_integer():
             puntos = int(puntos)
         return repr(puntos).replace(".", ",") + " %"
+    if (
+        isinstance(valor, int | float)
+        and not isinstance(valor, bool)
+        and (moneda := _moneda_de_formato(formato or "")) is not None
+    ):
+        # Importe con moneda de Excel: llega escrito con su moneda
+        # («1.234,56 €», «20,00 $»), como el porcentaje llega «28,5 %».
+        return _texto_importe_moneda(valor, moneda[0], moneda[1])
     if valor is None or isinstance(valor, (str, int, float, bool)):
         return valor
     return str(valor)
@@ -1460,6 +1640,18 @@ def _xml_primera_hoja_xlsx(contenido: bytes, indice: int = 0) -> bytes | None:
     casi tanto como la lectura, y en modo solo-lectura openpyxl no
     expone las celdas fusionadas.
     """
+    ruta = _ruta_hoja_xlsx(contenido, indice)
+    if ruta is None:
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
+            return paquete.read(ruta)
+    except Exception:
+        return None
+
+
+def _ruta_hoja_xlsx(contenido: bytes, indice: int = 0) -> str | None:
+    """Ruta de la hoja elegida dentro del zip XLSX, o None si no se sabe."""
     try:
         with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
             libro = ET.fromstring(paquete.read("xl/workbook.xml"))
@@ -1482,9 +1674,156 @@ def _xml_primera_hoja_xlsx(contenido: bytes, indice: int = 0) -> bytes | None:
             ruta = destino.lstrip("/")
             if not ruta.startswith("xl/"):
                 ruta = "xl/" + ruta
-            return paquete.read(ruta)
+            return ruta
     except Exception:
         return None
+
+
+def _posicion_ref_xlsx(ref: str) -> list[tuple[int, int]]:
+    """Posiciones (fila, columna) de una referencia «B3» o rango «B3:C4»."""
+    posiciones = []
+    partes = ref.replace("$", "").split(":")
+    celdas = []
+    for parte in partes[:2]:
+        coincidencia = re.fullmatch(r"([A-Z]+)(\d+)", parte.strip().upper())
+        if not coincidencia:
+            return []
+        columna = 0
+        for letra in coincidencia.group(1):
+            columna = columna * 26 + (ord(letra) - ord("A") + 1)
+        celdas.append((int(coincidencia.group(2)) - 1, columna - 1))
+    if len(celdas) == 1:
+        return celdas
+    (fila_desde, col_desde), (fila_hasta, col_hasta) = celdas
+    if fila_hasta < fila_desde or col_hasta < col_desde:
+        return []
+    if (fila_hasta - fila_desde + 1) * (col_hasta - col_desde + 1) > 10_000:
+        return [celdas[0]]
+    for fila in range(fila_desde, fila_hasta + 1):
+        for columna in range(col_desde, col_hasta + 1):
+            posiciones.append((fila, columna))
+    return posiciones
+
+
+def _extras_xlsx(contenido: bytes, indice: int = 0) -> dict[tuple[int, int], dict]:
+    """Enlaces y comentarios por celda de la hoja elegida de un XLSX.
+
+    openpyxl en solo lectura no expone ni el hipervínculo ni el
+    comentario, y sin esto se perdían en silencio: «Ver factura»
+    llegaba sin su dirección y la nota de la celda desaparecía. Se
+    leen del XML de la hoja, sus relaciones y la parte de comentarios
+    (clásicos y de hilo), sin ejecutar nada.
+    """
+    extras: dict[tuple[int, int], dict] = {}
+
+    def anotar(ref: str, clave: str, valor: str) -> None:
+        if not valor.strip():
+            return
+        for posicion in _posicion_ref_xlsx(ref):
+            entrada = extras.setdefault(posicion, {"enlaces": [], "comentarios": []})
+            if valor not in entrada[clave]:
+                entrada[clave].append(valor)
+
+    ruta = _ruta_hoja_xlsx(contenido, indice)
+    if ruta is None:
+        return extras
+    try:
+        with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
+            nombres = set(paquete.namelist())
+            hoja_xml = ET.fromstring(paquete.read(ruta))
+            carpeta = ruta.rsplit("/", 1)[0] if "/" in ruta else ""
+            nombre = ruta.rsplit("/", 1)[-1]
+            ruta_rels = f"{carpeta}/_rels/{nombre}.rels"
+            relaciones: dict[str, tuple[str, str]] = {}
+            if ruta_rels in nombres:
+                for entrada in ET.fromstring(paquete.read(ruta_rels)):
+                    relaciones[entrada.get("Id") or ""] = (
+                        entrada.get("Target") or "",
+                        entrada.get("Type") or "",
+                    )
+
+            def resolver(destino: str) -> str:
+                if destino.startswith("/"):
+                    return destino.lstrip("/")
+                partes: list[str] = []
+                for parte in f"{carpeta}/{destino}".split("/"):
+                    if parte in ("", "."):
+                        continue
+                    if parte == "..":
+                        if partes:
+                            partes.pop()
+                    else:
+                        partes.append(parte)
+                return "/".join(partes)
+
+            for elemento in hoja_xml.iter():
+                etiqueta = _nombre_local(elemento.tag)
+                if etiqueta == "hyperlink":
+                    relacion = elemento.get(
+                        "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+                    )
+                    destino = relaciones.get(relacion or "", ("", ""))[0]
+                    if not destino and elemento.get("location"):
+                        destino = "#" + (elemento.get("location") or "")
+                    anotar(elemento.get("ref") or "", "enlaces", destino)
+                elif etiqueta == "c":
+                    for hijo in elemento:
+                        if _nombre_local(hijo.tag) != "f":
+                            continue
+                        formula = hijo.text or ""
+                        coincidencia = re.match(
+                            r'\s*(?:_xlfn\.)?HYPERLINK\s*\(\s*"((?:[^"]|"")*)"',
+                            formula,
+                            re.IGNORECASE,
+                        )
+                        if coincidencia:
+                            anotar(
+                                elemento.get("r") or "",
+                                "enlaces",
+                                coincidencia.group(1).replace('""', '"'),
+                            )
+            for destino, tipo in relaciones.values():
+                ruta_parte = resolver(destino)
+                if ruta_parte not in nombres:
+                    continue
+                if tipo.endswith("/comments"):
+                    raiz = ET.fromstring(paquete.read(ruta_parte))
+                    autores = [
+                        "".join(autor.itertext())
+                        for autor in raiz.iter()
+                        if _nombre_local(autor.tag) == "author"
+                    ]
+                    for comentario in raiz.iter():
+                        if _nombre_local(comentario.tag) != "comment":
+                            continue
+                        texto = "".join(
+                            "".join(nodo.itertext())
+                            for nodo in comentario.iter()
+                            if _nombre_local(nodo.tag) == "t"
+                        ).strip()
+                        try:
+                            autor = autores[int(comentario.get("authorId") or 0)]
+                        except (ValueError, IndexError):
+                            autor = ""
+                        anotar(
+                            comentario.get("ref") or "",
+                            "comentarios",
+                            f"{autor}: {texto}" if autor and texto else texto,
+                        )
+                elif tipo.endswith("/threadedComments"):
+                    raiz = ET.fromstring(paquete.read(ruta_parte))
+                    for comentario in raiz.iter():
+                        if _nombre_local(comentario.tag) != "threadedComment":
+                            continue
+                        texto = "".join(
+                            "".join(nodo.itertext())
+                            for nodo in comentario.iter()
+                            if _nombre_local(nodo.tag) == "t"
+                        ).strip()
+                        anotar(comentario.get("ref") or "", "comentarios", texto)
+    except Exception:
+        return extras
+    return extras
 
 
 def _contar_formulas_xlsx(contenido: bytes, indice: int = 0) -> int:
@@ -1613,10 +1952,18 @@ def _leer_xlsx(
                 "(2.000.000 de filas y 1000 columnas). Suele ser una celda "
                 "perdida muy lejos: bórrala, guarda y vuelve a subirlo.",
             )
-        filas_crudas = [
-            [_valor_xlsx(celda.value, celda.number_format) for celda in fila]
-            for fila in hoja.iter_rows()
-        ]
+        filas_crudas = []
+        monedas: dict[str, int] = {}
+        for fila in hoja.iter_rows():
+            valores = []
+            for celda in fila:
+                if isinstance(celda.value, int | float) and not isinstance(celda.value, bool):
+                    moneda = _moneda_de_formato(celda.number_format or "")
+                    if moneda is not None:
+                        clave = _clave_moneda(moneda[0])
+                        monedas[clave] = monedas.get(clave, 0) + 1
+                valores.append(_valor_xlsx(celda.value, celda.number_format))
+            filas_crudas.append(valores)
         libro.close()
     except ValueError:
         raise
@@ -1626,6 +1973,20 @@ def _leer_xlsx(
             "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
             "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
         ) from None
+    extras = _extras_xlsx(contenido, indice_hoja)
+    enlaces = comentarios = 0
+    for (indice_fila, indice_columna), extra in extras.items():
+        if indice_fila >= len(filas_crudas):
+            continue
+        fila = filas_crudas[indice_fila]
+        if indice_columna >= len(fila):
+            fila.extend([None] * (indice_columna + 1 - len(fila)))
+        fila[indice_columna] = _con_enlace_y_comentario(
+            fila[indice_columna], extra["enlaces"], extra["comentarios"]
+        )
+        enlaces += len(extra["enlaces"])
+        comentarios += len(extra["comentarios"])
+    _avisos_enlace_comentario_moneda(avisos, enlaces, comentarios, monedas)
     if _repetir_fusionadas_xlsx(contenido, filas_crudas, indice_hoja):
         avisos.append(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
@@ -1984,6 +2345,8 @@ _NS_ODS = {
     "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
     "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
     "number": "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0",
+    "xlink": "http://www.w3.org/1999/xlink",
+    "dc": "http://purl.org/dc/elements/1.1/",
 }
 
 
@@ -2058,6 +2421,13 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
             if isinstance(puntos, float) and puntos.is_integer():
                 puntos = int(puntos)
             return repr(puntos).replace(".", ",") + " %"
+        if tipo == "currency":
+            # La moneda va en office:currency y se perdía: un importe
+            # en dólares llegaba como número a secas. Llega escrita.
+            codigo = (celda.get(f"{oficina}currency", "") or "").strip().upper()
+            etiqueta = "€" if codigo == "EUR" else codigo
+            if etiqueta:
+                return _texto_importe_moneda(Decimal(crudo.strip()), etiqueta)
         if re.fullmatch(r"[+-]?\d+", crudo.strip()):
             # Entero tal cual viene en el XML: pasarlo por float
             # cambiaba la última cifra de los de más de 15 dígitos
@@ -2082,6 +2452,34 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
         return celda.get(f"{oficina}boolean-value", "") == "true"
     texto = _texto_celda_ods(celda)
     return texto if texto != "" or tipo == "string" else None
+
+
+def _extras_celda_ods(celda: ET.Element) -> tuple[list[str], list[str]]:
+    """Enlaces y comentarios de una celda ODS, sin perderlos.
+
+    El enlace (``text:a``) llegaba solo con su texto visible y la
+    anotación (``office:annotation``) desaparecía en silencio.
+    """
+    anotaciones = [elemento for elemento in celda.iter(f"{{{_NS_ODS['office']}}}annotation")]
+    dentro_anotacion = {id(nodo) for anotacion in anotaciones for nodo in anotacion.iter()}
+    enlaces = []
+    for elemento in celda.iter(f"{{{_NS_ODS['text']}}}a"):
+        if id(elemento) in dentro_anotacion:
+            continue
+        destino = elemento.get(f"{{{_NS_ODS['xlink']}}}href", "") or ""
+        if destino and destino not in enlaces:
+            enlaces.append(destino)
+    comentarios = []
+    for anotacion in anotaciones:
+        texto = _texto_celda_ods(anotacion).strip()
+        creador = ""
+        for elemento in anotacion.iter(f"{{{_NS_ODS['dc']}}}creator"):
+            creador = "".join(elemento.itertext()).strip()
+            break
+        comentario = f"{creador}: {texto}" if creador and texto else texto
+        if comentario and comentario not in comentarios:
+            comentarios.append(comentario)
+    return enlaces, comentarios
 
 
 def _leer_ods(
@@ -2150,6 +2548,8 @@ def _leer_ods(
         if elemento.get(f"{estilo_ns}data-style-name") in formatos_duracion
     }
     formulas = 0
+    enlaces_ods = comentarios_ods = 0
+    monedas_ods: dict[str, int] = {}
     filas_crudas: list[list] = []
     vacias_pendientes = 0
     # Celdas cubiertas por una fusión: posición lógica -> valor que se
@@ -2189,6 +2589,17 @@ def _leer_ods(
                     "de nuevo y vuelve a subirlo. No se ha cargado nada.",
                 ) from None
             valor = _valor_celda_ods(celda, celda.get(f"{tabla_ns}style-name") in estilos_duracion)
+            if celda.get(f"{{{_NS_ODS['office']}}}value-type") == "currency":
+                codigo_moneda = (
+                    (celda.get(f"{{{_NS_ODS['office']}}}currency", "") or "").strip().upper()
+                )
+                if codigo_moneda:
+                    monedas_ods[codigo_moneda] = monedas_ods.get(codigo_moneda, 0) + 1
+            enlaces_celda, comentarios_celda = _extras_celda_ods(celda)
+            if enlaces_celda or comentarios_celda:
+                valor = _con_enlace_y_comentario(valor, enlaces_celda, comentarios_celda)
+                enlaces_ods += len(enlaces_celda)
+                comentarios_ods += len(comentarios_celda)
             if len(celdas) + repite > MAX_COLUMNAS + 1:
                 # Una celda perdida muy lejos no debe materializar la hoja.
                 if valor is not None:
@@ -2256,6 +2667,7 @@ def _leer_ods(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
         )
+    _avisos_enlace_comentario_moneda(avisos, enlaces_ods, comentarios_ods, monedas_ods)
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, filas_crudas, "la hoja")
     return columnas, filas, avisos + avisos_tabla
 
@@ -2693,6 +3105,7 @@ class _AnalizadorTablasHtml(HTMLParser):
         self._pila: list[dict] = []
         self._ignorando = 0
         self._select: dict | None = None
+        self._enlaces: list[dict] = []
 
     def _contexto(self) -> dict | None:
         return self._pila[-1] if self._pila else None
@@ -2720,6 +3133,27 @@ class _AnalizadorTablasHtml(HTMLParser):
             self._select["opciones"].append(self._select["opcion"])
             self._select["opcion"] = None
 
+    def _cerrar_celda_titulo(self, contexto: dict) -> None:
+        """Añade el título (tooltip) de la celda como comentario visible."""
+        celda = contexto.get("celda")
+        if celda is not None and len(celda) > 5 and celda[5]:
+            visible = "".join(celda[0]).strip()
+            if celda[5] != visible:
+                contexto["contadores"]["comentarios"] += 1
+                self._escribir(celda, f" [Comentario: {celda[5]}]")
+            celda[5] = ""
+
+    def handle_comment(self, data: str) -> None:
+        """Un comentario HTML en una celda llega escrito, no se pierde."""
+        if self._ignorando:
+            return
+        contexto = self._contexto()
+        celda = self._celda()
+        texto = data.strip()
+        if contexto is not None and celda is not None and texto:
+            contexto["contadores"]["comentarios"] += 1
+            self._escribir(celda, f" [Comentario: {texto}]")
+
     def cerrar(self) -> None:
         """Cierra tablas sin cerrar al final del archivo, sin perderlas."""
         while self._pila:
@@ -2741,7 +3175,13 @@ class _AnalizadorTablasHtml(HTMLParser):
             contadores = (
                 self._pila[-1]["contadores"]
                 if celda_padre is not None
-                else {"anidadas": 0, "controles": 0, "imagenes_alt": 0}
+                else {
+                    "anidadas": 0,
+                    "controles": 0,
+                    "imagenes_alt": 0,
+                    "enlaces": 0,
+                    "comentarios": 0,
+                }
             )
             nuevo = {
                 "filas": [],
@@ -2796,8 +3236,26 @@ class _AnalizadorTablasHtml(HTMLParser):
                 destino.append(contexto["fila"])
             estilo = (atributos.get("style") or "").replace(" ", "").lower()
             conserva = "white-space:pre" in estilo
-            contexto["celda"] = [[], _entero("colspan"), _entero("rowspan"), conserva, False]
+            contexto["celda"] = [
+                [],
+                _entero("colspan"),
+                _entero("rowspan"),
+                conserva,
+                False,
+                (atributos.get("title") or "").strip(),
+            ]
             contexto["fila"].append(contexto["celda"])
+        elif tag == "a":
+            celda = self._celda()
+            if celda is not None:
+                self._enlaces.append(
+                    {
+                        "celda": celda,
+                        "desde": len(celda[0]),
+                        "href": (atributos.get("href") or "").strip(),
+                        "titulo": (atributos.get("title") or "").strip(),
+                    }
+                )
         elif tag == "br":
             celda = self._celda()
             if celda is not None:
@@ -2881,10 +3339,25 @@ class _AnalizadorTablasHtml(HTMLParser):
         elif tag == "tfoot":
             contexto["en_pie"] = max(0, contexto["en_pie"] - 1)
         elif tag == "tr":
+            self._cerrar_celda_titulo(contexto)
             contexto["fila"] = None
             contexto["celda"] = None
         elif tag in ("td", "th"):
+            self._cerrar_celda_titulo(contexto)
             contexto["celda"] = None
+        elif tag == "a":
+            if self._enlaces:
+                enlace = self._enlaces.pop()
+                celda = enlace["celda"]
+                visible = "".join(celda[0][enlace["desde"] :]).strip()
+                href = enlace["href"]
+                if href:
+                    contexto["contadores"]["enlaces"] += 1
+                    if href != visible and href not in visible:
+                        self._escribir(celda, f" ({href})" if visible else href)
+                if enlace["titulo"] and enlace["titulo"] != visible:
+                    contexto["contadores"]["comentarios"] += 1
+                    self._escribir(celda, f" [Comentario: {enlace['titulo']}]")
         elif tag == "option":
             self._cerrar_opcion()
         elif tag == "select":
@@ -3011,6 +3484,12 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             else f"Hay {cantidad} imágenes con texto alternativo en "
             "las celdas: ha llegado ese texto en la celda."
         )
+    _avisos_enlace_comentario_moneda(
+        avisos,
+        elegida["contadores"].get("enlaces", 0),
+        elegida["contadores"].get("comentarios", 0),
+        {},
+    )
     # Rejilla con colspan/rowspan: el valor se repite en lo que cubre.
     rejilla: list[list[Valor]] = []
     pendientes: dict[tuple[int, int], Valor] = {}
@@ -3053,6 +3532,29 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
         )
+    monedas_html: dict[str, int] = {}
+    for fila_rejilla in rejilla:
+        for valor_rejilla in fila_rejilla:
+            if not isinstance(valor_rejilla, str):
+                continue
+            texto_moneda = valor_rejilla.strip().strip("()").strip()
+            etiqueta = None
+            if texto_moneda[:1] in _SIMBOLOS_MONEDA_LLEGADA:
+                etiqueta = texto_moneda[:1]
+            elif texto_moneda[-1:] in _SIMBOLOS_MONEDA_LLEGADA:
+                etiqueta = texto_moneda[-1:]
+            else:
+                codigos = "|".join(sorted(_CODIGOS_MONEDA_LLEGADA))
+                coincidencia = re.match(
+                    rf"(?:{codigos})(?=[ \t])", texto_moneda, re.IGNORECASE
+                ) or re.search(rf"[ \t]({codigos})$", texto_moneda, re.IGNORECASE)
+                if coincidencia:
+                    etiqueta = coincidencia.group(0).strip().upper()
+            if etiqueta and any(c.isdigit() for c in texto_moneda):
+                clave = _clave_moneda(etiqueta)
+                monedas_html[clave] = monedas_html.get(clave, 0) + 1
+    if monedas_html:
+        _avisos_enlace_comentario_moneda(avisos, 0, 0, monedas_html)
     if recortadas:
         avisos.append(
             f"Hay {recortadas} {'celda' if recortadas == 1 else 'celdas'} "
@@ -3475,25 +3977,62 @@ def _leer_sqlite(
                 f"la tabla «{tabla}» tiene más de 2.000.000 de filas, el "
                 "máximo. No se ha cargado nada.",
             )
-        cursor = conexion.execute(f"SELECT * FROM {citada}")
-        nombres = [
-            descripcion[0].decode("utf-8", errors="replace")
-            if isinstance(descripcion[0], bytes)
-            else descripcion[0]
-            for descripcion in cursor.description
+        # typeof() por columna: con text_factory=bytes el texto y el
+        # BLOB llegan los dos como bytes y todo el texto se contaba
+        # como «valor binario que era texto» (aviso falso). Solo el
+        # BLOB de verdad se cuenta como binario.
+        nombres_crudos = [
+            fila_pragma[1]
+            for fila_pragma in conexion.execute(f"PRAGMA table_xinfo({citada})")
+            if len(fila_pragma) < 7 or fila_pragma[6] != 1
         ]
+        nombres: list[str] = []
+        nombres_validos = bool(nombres_crudos)
+        for nombre_crudo in nombres_crudos:
+            if isinstance(nombre_crudo, bytes):
+                try:
+                    nombres.append(nombre_crudo.decode("utf-8"))
+                except UnicodeDecodeError:
+                    nombres_validos = False
+                    nombres.append(nombre_crudo.decode("utf-8", errors="replace"))
+            else:
+                nombres.append(str(nombre_crudo))
         contador: dict = {}
         crudas: list[dict] = []
-        for fila in cursor:
-            registro: dict[str, Valor] = {}
-            for clave, valor in zip(nombres, fila, strict=True):
-                if isinstance(valor, bytes):
-                    # Texto y BLOB llegan como bytes: texto UTF-8 tal cual,
-                    # binario en hexadecimal avisado (ver _valor_celda).
-                    registro[clave] = _valor_celda(valor, contador)
-                else:
-                    registro[clave] = valor
-            crudas.append(registro)
+        if nombres_validos:
+            seleccion = ", ".join(
+                f'"{nombre.replace(chr(34), chr(34) * 2)}", '
+                f'typeof("{nombre.replace(chr(34), chr(34) * 2)}")'
+                for nombre in nombres
+            )
+            cursor = conexion.execute(f"SELECT {seleccion} FROM {citada}")
+            for fila in cursor:
+                registro: dict[str, Valor] = {}
+                for indice, clave in enumerate(nombres):
+                    valor = fila[indice * 2]
+                    tipo_valor = fila[indice * 2 + 1]
+                    if isinstance(tipo_valor, bytes):
+                        tipo_valor = tipo_valor.decode("ascii", errors="replace")
+                    if isinstance(valor, bytes) and tipo_valor == "text":
+                        try:
+                            registro[clave] = valor.decode("utf-8")
+                        except UnicodeDecodeError:
+                            _contar(contador, "texto_no_utf8")
+                            registro[clave] = "0x" + valor.hex()
+                    elif isinstance(valor, bytes):
+                        registro[clave] = _valor_celda(valor, contador)
+                    else:
+                        registro[clave] = valor
+                crudas.append(registro)
+        else:
+            cursor = conexion.execute(f"SELECT * FROM {citada}")
+            for fila in cursor:
+                registro = {}
+                for clave, valor in zip(nombres, fila, strict=True):
+                    registro[clave] = (
+                        _valor_celda(valor, contador) if isinstance(valor, bytes) else valor
+                    )
+                crudas.append(registro)
     except EleccionNecesariaError:
         raise
     except ValueError:
@@ -5250,17 +5789,85 @@ def _valor_texto(valor: Valor) -> str:
     return str(valor)
 
 
-def _texto_xml_valido(texto: str) -> str:
-    """Sustituye caracteres que XML 1.0 no admite (p. ej. NUL) por «�».
+def _es_control_no_guardable(caracter: str, modo: str) -> bool:
+    """True si ``caracter`` no cabe tal cual en el formato de salida.
 
-    Sin esto, descargar XML/ODS/XLSX con un carácter de control produce
-    un archivo corrupto o un error. El dato en bruto no se toca: solo
-    cambia su representación al escribir esos formatos.
+    ``xml``: lo que XML 1.0 no admite (controles salvo tabulador y
+    saltos, surrogados sueltos, U+FFFE y U+FFFF). ``html``: eso más
+    DEL y los controles C1, que el navegador descarta o cambia.
+    ``surrogado``: solo surrogados sueltos, que ningún archivo de
+    texto UTF-8 puede guardar. ``pdf``: controles salvo saltos.
     """
-    return "".join(
-        caracter if caracter in "\t\n\r" or ord(caracter) >= 0x20 else "\ufffd"
-        for caracter in texto
-    )
+    codigo = ord(caracter)
+    if modo == "surrogado":
+        return 0xD800 <= codigo <= 0xDFFF
+    if caracter in "\t\n\r":
+        return False
+    if modo == "pdf":
+        return codigo < 0x20 or 0x7F <= codigo <= 0x9F or 0xD800 <= codigo <= 0xDFFF
+    if codigo < 0x20 or 0xD800 <= codigo <= 0xDFFF or codigo in (0xFFFE, 0xFFFF):
+        return True
+    return modo == "html" and 0x7F <= codigo <= 0x9F
+
+
+def _exigir_sin_controles(
+    tabla: "Tabla", formato: str, modo: str, textos_extra: tuple[str, ...] = ()
+) -> None:
+    """Rechaza en llano una salida con controles que el formato no guarda.
+
+    Antes se sustituían por «�» en XML/ODS/XLSX (pérdida silenciosa),
+    el navegador los cambiaba en HTML, SQLite/Avro reventaban con un
+    error técnico ante un surrogado y el PDF los pintaba «?». Ahora
+    no se descarga nada a medias y se dice dónde sí llega entero.
+    """
+    columnas = _nombres_tabla(tabla)
+    candidatos: list[tuple[str, str]] = [(columna, columna) for columna in columnas]
+    candidatos.extend(("el título o el origen", texto) for texto in textos_extra)
+    for fila in tabla.filas:
+        for columna in columnas:
+            valor = fila.get(columna)
+            if isinstance(valor, str):
+                candidatos.append((columna, valor))
+    for columna, texto in candidatos:
+        for caracter in texto:
+            if _es_control_no_guardable(caracter, modo):
+                if modo == "surrogado" or 0xD800 <= ord(caracter) <= 0xDFFF:
+                    consejo = (
+                        "Corrige ese valor en el lienzo: ningún archivo "
+                        "de texto puede guardarlo tal cual."
+                    )
+                elif formato in ("CSV", "TSV", "JSON", "JSONL", "YAML"):
+                    consejo = "Corrige ese valor en el lienzo."
+                else:
+                    consejo = (
+                        "Descarga la salida en JSON, donde llega escapado "
+                        "y entero, o corrige ese valor en el lienzo."
+                    )
+                raise ValueError(
+                    f"La columna «{columna}» trae un carácter de control "
+                    f"(U+{ord(caracter):04X}) que {formato} no puede guardar "
+                    f"tal cual: descargarlo lo cambiaría o lo perdería. "
+                    f"{consejo} No se ha descargado nada a medias."
+                )
+
+
+def _texto_xml_valido(texto: str) -> str:
+    """Texto tal cual si XML 1.0 lo admite; si no, error en llano.
+
+    Red de seguridad de los escritores XML/ODS/XLSX, que ya revisan
+    la tabla entera con ``_exigir_sin_controles`` para decir la
+    columna: aquí nunca se sustituye por «�» en silencio.
+    """
+    for caracter in texto:
+        if _es_control_no_guardable(caracter, "xml"):
+            raise ValueError(
+                f"Hay un carácter de control (U+{ord(caracter):04X}) que "
+                "este formato no puede guardar tal cual: descargarlo lo "
+                "cambiaría o lo perdería. Descarga la salida en JSON, "
+                "donde llega escapado y entero, o corrige ese valor en "
+                "el lienzo. No se ha descargado nada a medias."
+            )
+    return texto
 
 
 def _texto_seguro_hoja(texto: str) -> str:
@@ -5277,7 +5884,12 @@ def _texto_seguro_hoja(texto: str) -> str:
     Returns:
         El texto tal cual, o con apóstrofo inicial si parecía fórmula.
     """
-    despojado = texto.lstrip(" \t\r\n\v\f\u00a0\ufeff")
+    despojado = texto.lstrip(
+        " \t\r\n\v\f\u00a0\ufeff"
+        + "".join(chr(c) for c in range(0x20))
+        + "".join(chr(c) for c in range(0x7F, 0xA0))
+        + "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+    )
     # Un número negativo legítimo («-123,45») no es una fórmula: sale
     # sin apóstrofo, que era el artefacto visto en los entornos. El
     # texto que sí puede ejecutarse («-2+3», «=HYPERLINK…») se sigue
@@ -5384,6 +5996,7 @@ def escribir_csv(tabla: "Tabla") -> bytes:
     Returns:
         Bytes del CSV con cabecera y una fila por registro.
     """
+    _exigir_sin_controles(tabla, "CSV", "surrogado")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     salida = io.StringIO(newline="")
@@ -5431,6 +6044,7 @@ def escribir_json(tabla: "Tabla") -> bytes:
         Bytes del JSON en UTF-8, con sangría de 2 espacios.
     """
     _exigir_filas_para_descargar(tabla, "JSON")
+    _exigir_sin_controles(tabla, "JSON", "surrogado")
     columnas = _nombres_tabla(tabla)
 
     def _valor_json_salida(valor: Valor) -> Valor:
@@ -5493,6 +6107,8 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
     """
     from openpyxl import Workbook
     from openpyxl.styles import Font
+
+    _exigir_sin_controles(tabla, "XLSX", "xml")
 
     columnas = _nombres_tabla(tabla)
     # Miles con punto, como se leen en español («1.048.576»).
@@ -5691,6 +6307,8 @@ def escribir_ods(tabla: "Tabla") -> bytes:
     """
     from xml.sax.saxutils import escape
 
+    _exigir_sin_controles(tabla, "ODS", "xml")
+
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     partes = [
@@ -5861,6 +6479,7 @@ def escribir_xml(tabla: "Tabla") -> bytes:
         ``<tabla><fila><columna nombre="...">valor</columna>…</fila></tabla>``.
     """
     _exigir_filas_para_descargar(tabla, "XML")
+    _exigir_sin_controles(tabla, "XML", "xml")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     raiz = ET.Element("tabla")
@@ -5895,6 +6514,7 @@ def escribir_tsv(tabla: "Tabla") -> bytes:
     """
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
+    _exigir_sin_controles(tabla, "TSV", "surrogado")
     salida = io.StringIO(newline="")
     escribir_fila = _escritor_delimitado(salida, "\t")
     escribir_fila([_texto_seguro_hoja(columna) for columna in columnas])
@@ -5927,6 +6547,7 @@ def escribir_jsonl(tabla: "Tabla") -> bytes:
     como texto y un número sale como número; None sale ``null``.
     """
     _exigir_filas_para_descargar(tabla, "JSONL")
+    _exigir_sin_controles(tabla, "JSONL", "surrogado")
     columnas = _nombres_tabla(tabla)
     lineas = [
         json.dumps(
@@ -5948,6 +6569,7 @@ def escribir_yaml(tabla: "Tabla") -> bytes:
     import yaml
 
     _exigir_filas_para_descargar(tabla, "YAML")
+    _exigir_sin_controles(tabla, "YAML", "surrogado")
     columnas = _nombres_tabla(tabla)
     datos = [
         {columna: _valor_salida_maquina(fila.get(columna)) for columna in columnas}
@@ -5963,6 +6585,7 @@ def escribir_html(tabla: "Tabla") -> bytes:
     y cualquier ``<``, ``&`` o comilla del dato se escapa: el archivo se
     puede compartir y abrir en el navegador sin ejecutar nada del dato.
     """
+    _exigir_sin_controles(tabla, "HTML", "html")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     partes = [
@@ -6057,6 +6680,16 @@ def escribir_sqlite(tabla: "Tabla") -> bytes:
     lee de vuelta como el número 20.0 (mismo valor, sin los ceros).
     Los nombres de columna van entrecomillados tal cual.
     """
+    _exigir_sin_controles(tabla, "SQLite", "surrogado")
+    for columna in _nombres_tabla(tabla):
+        if "\x00" in columna:
+            raise ValueError(
+                f"La columna «{columna}» trae un carácter de control "
+                "(U+0000) en su nombre y SQLite no puede guardar un "
+                "nombre así. Renombra esa columna en el lienzo o "
+                "descarga la salida en JSON, donde llega escapado y "
+                "entero. No se ha descargado nada a medias."
+            )
     conexion = sqlite3.connect(":memory:")
     try:
         tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
@@ -6156,6 +6789,7 @@ def escribir_avro(tabla: "Tabla") -> bytes:
     """
     import fastavro
 
+    _exigir_sin_controles(tabla, "Avro", "surrogado")
     usados: set[str] = set()
     campos = []
     plan: list[tuple[str, str, str, bool]] = []
@@ -6210,6 +6844,7 @@ def _tabla_pyarrow(tabla: "Tabla", formato: str) -> Any:
     entera sale como string con los valores tal cual.
     """
     pa = _pyarrow(f"salida.{formato}")
+    _exigir_sin_controles(tabla, formato.upper(), "surrogado")
     datos: dict[str, list[Any]] = {}
     tipos_arrow: dict[str, Any] = {}
     for nombre, tipo, encaja in _tipos_salida(tabla):
@@ -6416,6 +7051,7 @@ def escribir_pdf(
         )
     if not titulo.strip():
         raise ValueError("Pon un título a la copia en PDF.")
+    _exigir_sin_controles(tabla, "PDF", "pdf", (titulo, *origen))
     columnas = list(tabla.columnas)
     nombres = [columna.nombre for columna in columnas]
     tipos = {columna.nombre: columna.tipo for columna in columnas}
