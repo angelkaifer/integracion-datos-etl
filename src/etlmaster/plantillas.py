@@ -115,7 +115,7 @@ _CATALOGO = (
                     "signo_importes": "segun_valor",
                     "columna_signo_principal": "tipo",
                     "valor_signo_cambiado": "emitida",
-                    "reparto_agrupado": True,
+                    "reparto": True,
                 },
                 ["facturas", "banco"],
             )
@@ -476,6 +476,13 @@ _CATALOGO = (
         ],
         pasos=[
             _paso(
+                "ingreso_linea",
+                "calculadora",
+                "Ingreso de cada venta",
+                {"nombre_nueva": "ingreso_linea", "expresion": "[unidades] * [precio]"},
+                ["ventas"],
+            ),
+            _paso(
                 "por_plato",
                 "agrupar_resumir",
                 "Ventas por plato",
@@ -483,10 +490,10 @@ _CATALOGO = (
                     "agrupar": ["plato"],
                     "medidas": [
                         {"campo": "unidades", "medida": "sumar", "nombre": "unidades_vendidas"},
-                        {"campo": "precio", "medida": "media", "nombre": "precio_medio"},
+                        {"campo": "ingreso_linea", "medida": "sumar", "nombre": "ingreso"},
                     ],
                 },
-                ["ventas"],
+                ["ingreso_linea"],
             ),
             _paso(
                 "con_coste",
@@ -500,16 +507,6 @@ _CATALOGO = (
                 ["por_plato", "costes"],
             ),
             _paso(
-                "ingreso",
-                "calculadora",
-                "Ingreso por plato",
-                {
-                    "nombre_nueva": "ingreso",
-                    "expresion": "[unidades_vendidas] * [precio_medio]",
-                },
-                ["con_coste"],
-            ),
-            _paso(
                 "coste",
                 "calculadora",
                 "Coste por plato",
@@ -517,7 +514,7 @@ _CATALOGO = (
                     "nombre_nueva": "coste_total",
                     "expresion": "[unidades_vendidas] * [coste_unitario]",
                 },
-                ["ingreso"],
+                ["con_coste"],
             ),
             _paso(
                 "porcentaje",
@@ -2279,7 +2276,7 @@ _CATALOGO = _CATALOGO + (
                 "orden",
                 "ordenar",
                 "De mayor a menor",
-                {"columna": "importe_total", "descendente": True},
+                {"columna": "importe_total", "direccion": "descendente"},
                 ["totales"],
             ),
         ],
@@ -2425,7 +2422,7 @@ _CATALOGO = _CATALOGO + (
                 "orden",
                 "ordenar",
                 "Mayor importe primero",
-                {"columna": "importe", "descendente": True},
+                {"columna": "importe", "direccion": "descendente"},
                 ["excepciones"],
             ),
         ],
@@ -2638,7 +2635,7 @@ _CATALOGO = _CATALOGO + (
                 "orden",
                 "ordenar",
                 "Ordenar por grupo",
-                {"columna": "grupo", "descendente": False},
+                {"columna": "grupo", "direccion": "ascendente"},
                 ["por_grupo"],
             ),
         ],
@@ -2737,7 +2734,7 @@ _CATALOGO = _CATALOGO + (
                 "orden",
                 "ordenar",
                 "Mayor rendimiento primero",
-                {"columna": "ratio", "descendente": True},
+                {"columna": "ratio", "direccion": "descendente"},
                 ["ratio"],
             ),
         ],

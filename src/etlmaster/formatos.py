@@ -598,7 +598,7 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     if (
         isinstance(valor, int | float)
         and not isinstance(valor, bool)
-        and re.search(r"\[[hms]\]", (formato or "").lower())
+        and re.search(r"\[[hms]\]", re.sub(r'"[^"]*"|\\.[^\\]]', "", formato or "").lower())
     ):
         # Formato transcurrido [h]/[m]/[s] con el valor como fracción
         # de día, sin convertir a timedelta por openpyxl.
@@ -609,7 +609,11 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
         return valor.date().isoformat() if sin_hora else valor.isoformat()
     if isinstance(valor, (date, time)):
         return valor.isoformat()
-    if isinstance(valor, int | float) and not isinstance(valor, bool) and "%" in (formato or ""):
+    if (
+        isinstance(valor, int | float)
+        and not isinstance(valor, bool)
+        and "%" in re.sub(r'"[^"]*"|\\.', "", formato or "")
+    ):
         # Celda porcentaje de Excel: guarda la fracción (0,285) y enseña
         # 28,5 %. Llega como texto «28,5 %» para que se detecte como
         # porcentaje y no como el número 0,285.
@@ -1162,7 +1166,7 @@ def _contar_formulas_xlsx(contenido: bytes, indice: int = 0) -> int:
     xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
     if xml_hoja is None:
         return 0
-    return xml_hoja.count(b"<f>") + xml_hoja.count(b"<f ")
+    return len(re.findall(rb"<(?:[\w.-]+:)?f(?:>|\s)", xml_hoja))
 
 
 def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice: int = 0) -> bool:
@@ -1183,7 +1187,7 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice:
     ancho = max(len(fila) for fila in filas_crudas)
     abarca = False
     for coincidencia in re.finditer(
-        rb'<mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
+        rb'<(?:[\w.-]+:)?mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
     ):
         letras_desde, fila_desde, letras_hasta, fila_hasta = coincidencia.groups()
 
@@ -2837,11 +2841,12 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             nivel = "concepto"
         cantidad = None
         if rendimiento:
-            cantidad = (
-                (_decimal_bc3(factor) or Decimal(1)) * (_decimal_bc3(rendimiento) or Decimal(0))
-                if _decimal_bc3(rendimiento) is not None
-                else None
-            )
+            factor_decimal = _decimal_bc3(factor) if factor else Decimal(1)
+            rendimiento_decimal = _decimal_bc3(rendimiento)
+            if factor and factor_decimal is None:
+                factores_invalidos.append(factor)
+            elif rendimiento_decimal is not None:
+                cantidad = factor_decimal * rendimiento_decimal
         precio = _decimal_bc3(concepto.get("precio", ""))
         importe = (
             format((cantidad * precio).quantize(Decimal("0.01")), "f")
@@ -2868,6 +2873,7 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         }
 
     filas: list[dict] = []
+    factores_invalidos: list[str] = []
     con_padre: set[str] = set()
     for padre, lineas in hijos.items():
         for codigo_hijo, factor, rendimiento in lineas:
@@ -2891,6 +2897,12 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "El importe es cantidad × precio, sin aplicar los coeficientes "
             "del archivo (costes indirectos, gastos generales, beneficio "
             "ni IVA)."
+        )
+    if factores_invalidos:
+        avisos.append(
+            f"Hay {len(factores_invalidos)} factores de descomposición BC3 "
+            "que no son un número: su cantidad e importe quedan en blanco, "
+            "no se ha inventado un factor 1."
         )
     if precios_alternativos:
         avisos.append(

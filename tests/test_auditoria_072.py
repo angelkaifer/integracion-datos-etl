@@ -298,7 +298,7 @@ def test_xlsx_segunda_hoja_y_formulas_avisan(tmp_path):
         f"/api/proyectos/{proyecto['id']}/fuentes",
         files={"archivo": ("libro.xlsx", destino.getvalue(), "application/octet-stream")},
     )
-    # Varias hojas: se pide elegir (0.11.20), no se carga la primera.
+    # Varias hojas: se pide elegir (0.11.21), no se carga la primera.
     assert respuesta.status_code == 409, respuesta.text
     assert respuesta.json()["eleccion"]["opciones"] == ["Primera", "Segunda"]
     import json as _json

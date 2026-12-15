@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.21] - 2026-12-15
+
+### Corregido
+
+- **Plantillas que prometían y no hacían**: conciliar activa el reparto
+  agrupado, tres secundarias ordenan descendente y food cost suma el
+  ingreso real por venta, no unidades por precio medio.
+- **BC3 factor cero o ilegible** ya no se convierte en 1 en silencio.
+- **XLSX con prefijo de namespace** repite fusionadas y cuenta
+  fórmulas; «%» literal entre comillas no multiplica por cien.
+- **Quitar duplicados** usa la clave canónica por tipo (correo y
+  número entre representaciones).
+- **Servidor**: hosts y tope de subida leen el .env, el tope de
+  cuerpo también corta envíos chunked y una cuenta corrupta no
+  impide arrancar las demás.
+
+### Pendiente para vueltas siguientes
+
+- Gráficos R del banco, buscar en otra sin aviso de secundaria,
+  SSRF por DNS rebinding, restaurar durante ejecución, R en el
+  Windows de Angel y BD reales 7/10.
+
 ## [0.11.20] - 2026-12-15
 
 ### Corregido

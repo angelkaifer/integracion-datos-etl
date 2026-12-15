@@ -76,8 +76,8 @@ def test_mes_igual_sigue_sin_avisar(servicio):
 
 def test_version_01075():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.20"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.20"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.21"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.21"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

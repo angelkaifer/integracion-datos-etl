@@ -4675,7 +4675,10 @@ def _quitar_duplicados(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
         if any(es_vacio(fila.get(nombre)) for nombre in nombres):
             filas.append(fila)
             continue
-        clave = tuple(_clave_valor(fila.get(nombre)) for nombre in nombres)
+        tipos = {c.nombre: c.tipo for c in tabla.columnas}
+        clave = tuple(
+            _clave_union_tipo(fila.get(nombre), tipos.get(nombre, "texto")) for nombre in nombres
+        )
         if clave in vistas:
             descartadas += 1
         else:

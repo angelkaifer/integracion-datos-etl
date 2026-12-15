@@ -949,9 +949,14 @@ class GestorServidor:
     def iniciar_todos_los_programadores(self) -> int:
         """Crea el servicio de cada cuenta para que programe sin login."""
         cuentas = self.todas_las_cuentas()
+        arrancados = 0
         for cuenta in cuentas:
-            self.servicio_de(cuenta)
-        return len(cuentas)
+            try:
+                self.servicio_de(cuenta)
+                arrancados += 1
+            except Exception:
+                continue
+        return arrancados
 
     def _descartar_servicio(self, cuenta_id: str) -> None:
         """Para el programador y cierra la base de una cuenta."""

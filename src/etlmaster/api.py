@@ -450,10 +450,9 @@ def _servicio_por_defecto() -> Any:
 
 def _tope_subida_mb() -> int:
     """Tope de subida configurado (``ETLMASTER_MAX_SUBIDA_MB``)."""
-    try:
-        return max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
-    except ValueError:
-        return 100
+    from etlmaster.config import obtener_config
+
+    return max(1, obtener_config().max_subida_mb)
 
 
 async def _leer_subida(archivo: UploadFile) -> bytes:
@@ -528,10 +527,11 @@ def _hosts_permitidos() -> set[str]:
         ``ETLMASTER_HOSTS_PERMITIDOS`` (separados por comas) para quien
         la sirva con otro nombre en su red.
     """
-    import os
 
     permitidos = {"127.0.0.1", "localhost", "::1", "testserver"}
-    extra = os.environ.get("ETLMASTER_HOSTS_PERMITIDOS", "")
+    from etlmaster.config import obtener_config
+
+    extra = obtener_config().hosts_permitidos
     permitidos.update(nombre.strip().lower() for nombre in extra.split(",") if nombre.strip())
     return permitidos
 
@@ -795,10 +795,7 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
         if longitud and longitud.isdigit():
             tipo = peticion.headers.get("content-type", "")
             if tipo.startswith("multipart/"):
-                try:
-                    tope_mb = max(1, int(os.environ.get("ETLMASTER_MAX_SUBIDA_MB", "100")))
-                except ValueError:
-                    tope_mb = 100
+                tope_mb = _tope_subida_mb()
                 tope = (tope_mb + 1) * 1024 * 1024
             else:
                 tope = 16 * 1024 * 1024
@@ -814,6 +811,29 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     ),
                     peticion.url.path,
                 )
+        if not longitud and peticion.method not in ("GET", "HEAD", "OPTIONS"):
+            tipo = peticion.headers.get("content-type", "")
+            tope = ((_tope_subida_mb() + 1) if tipo.startswith("multipart/") else 16) * 1024 * 1024
+            trozos = []
+            total = 0
+            async for trozo in peticion.stream():
+                total += len(trozo)
+                if total > tope:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=413,
+                            content={
+                                "detail": (
+                                    "Lo enviado es demasiado grande y no se ha "
+                                    "guardado nada. Reduce el archivo o el lienzo "
+                                    "y vuelve a intentarlo."
+                                )
+                            },
+                        ),
+                        peticion.url.path,
+                    )
+                trozos.append(trozo)
+            peticion._body = b"".join(trozos)
         # Cuerpo JSON sin claves repetidas: FastAPI/pydantic se queda
         # con la última y la otra se pierde sin aviso (mismo patrón
         # cerrado en la llegada y en importar). Se comprueba aquí, en
