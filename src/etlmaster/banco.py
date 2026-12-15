@@ -93,7 +93,9 @@ from .tipos import (
     etiqueta_canonica,
     etiqueta_grupo,
     interpretar_fecha,
+    interpretar_momento,
     interpretar_numero,
+    minutos_desde_texto,
 )
 
 VERSION_PLANTILLAS_R = 3
@@ -391,12 +393,15 @@ def codigo_r_editado_de(pieza: PiezaBanco) -> str:
     return valor if isinstance(valor, str) else ""
 
 
-def es_codigo_tocado(pieza: PiezaBanco, nombre_salida: str = "") -> bool:
+def es_codigo_tocado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | None = None) -> bool:
     """True si la persona tocó el código R de esta pieza.
 
     Tocado es que hay código guardado y no coincide con el generado
     ahora desde su configuración: volver al generado (o guardar el
-    mismo texto) deja de estar tocado sin perder nada.
+    mismo texto) deja de estar tocado sin perder nada. El generado
+    con los tipos de la tabla que llega y el generado sin tipos
+    («auto») son el mismo código a estos efectos: guardar cualquiera
+    de los dos no marca la pieza como tocada.
     """
     if pieza.tipo == "mi_codigo_r":
         # La pieza propia es código de la persona desde que nace,
@@ -407,10 +412,13 @@ def es_codigo_tocado(pieza: PiezaBanco, nombre_salida: str = "") -> bool:
         return False
     if pieza.tipo not in TIPOS_CODIGO_R_EDITABLE:
         return False
-    return editado.strip() != codigo_r_generado(pieza, nombre_salida).strip()
+    if editado.strip() == codigo_r_generado(pieza, nombre_salida).strip():
+        return False
+    con_tipos = codigo_r_generado(pieza, nombre_salida, tipos=tipos) if tipos else ""
+    return not (con_tipos and editado.strip() == con_tipos.strip())
 
 
-def es_vivo(pieza: PiezaBanco) -> bool:
+def es_vivo(pieza: PiezaBanco, tipos: dict | None = None) -> bool:
     """True si la pieza se recalcula en vivo al cambiar su configuración.
 
     Una pieza con código tocado nunca es viva: su código solo se
@@ -418,7 +426,16 @@ def es_vivo(pieza: PiezaBanco) -> bool:
     componente o archivo importado.
     """
     entrada = _POR_ID.get(pieza.tipo) or {}
-    return bool(entrada.get("vivo")) and not es_codigo_tocado(pieza)
+    return bool(entrada.get("vivo")) and not es_codigo_tocado(pieza, tipos=tipos)
+
+
+def tipos_de_entradas(entradas: list[dict]) -> dict:
+    """Tipos de columna de la tabla que llega a la pieza, si llega."""
+    for entrada in entradas or []:
+        tabla = tabla_de_resultado(entrada.get("resultado"))
+        if tabla is not None:
+            return {columna.nombre: columna.tipo for columna in tabla.columnas}
+    return {}
 
 
 def _suma_segura(valores: list) -> int | float | None:
@@ -4079,7 +4096,7 @@ def _ejecutar_pieza_interna(
             aislado a esta pieza.
     """
     contexto = contexto or {}
-    if es_codigo_tocado(pieza):
+    if es_codigo_tocado(pieza, tipos=tipos_de_entradas(entradas)):
         return _ejecutar_codigo_editado(pieza, entradas, contexto)
     if pieza.tipo == "elegir_tabla":
         return _ejecutar_elegir(pieza, contexto)
@@ -4140,20 +4157,21 @@ def _r_texto(valor: Any) -> str:
     return json.dumps(str(valor), ensure_ascii=False)
 
 
-def codigo_r_pieza(pieza: PiezaBanco, nombre_salida: str = "") -> str:
+def codigo_r_pieza(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | None = None) -> str:
     """Código R vigente de una pieza: el tocado si lo hay, si no el generado.
 
     Args:
         pieza: pieza cuyo código se enseña.
         nombre_salida: nombre visible de la salida elegida, si aplica.
+        tipos: tipos de columna de la tabla que llega, si se conocen.
 
     Returns:
         El código que manda en la pieza ahora mismo.
     """
     editado = codigo_r_editado_de(pieza)
-    if editado.strip() and es_codigo_tocado(pieza, nombre_salida):
+    if editado.strip() and es_codigo_tocado(pieza, nombre_salida, tipos=tipos):
         return editado
-    return codigo_r_generado(pieza, nombre_salida)
+    return codigo_r_generado(pieza, nombre_salida, tipos=tipos)
 
 
 # Etiqueta de grupo en R, la misma que en la pieza: el vacío forma su
@@ -4184,7 +4202,317 @@ def _valor_grupo_r(etiqueta: str) -> str:
     return etiqueta
 
 
-def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
+# Bloque canónico del código R generado: agrupar y comparar según
+# el tipo de la columna, como la pieza (ver el comentario en R).
+_R_CANONICO = (
+    CODIGO_R_NUMERO
+    + _R_ETIQUETAR_GRUPO
+    + r"""
+# Agrupar y comparar según el tipo de la columna, como la pieza: la
+# misma fecha escrita de otra manera («05/02/2026» y «2026-02-05»), el
+# mismo número («1», «1.0», «01») o el mismo instante con otra zona
+# («10:00+01:00» y «09:00Z») son un solo grupo, con la etiqueta de la
+# primera escritura. En texto manda el texto tal cual: «001» y «1»
+# son códigos distintos. Sin tipo conocido («auto») solo se funde lo
+# que la forma declara sin ambigüedad: fechas, instantes, porcentajes,
+# duraciones y números con marca decimal o de moneda; los códigos
+# «001»/«1» no se funden.
+.clave_fecha <- function(x) {
+  texto <- trimws(as.character(x)); texto[is.na(texto)] <- ""
+  salida <- rep(NA_character_, length(texto))
+  # La forma manda el formato: probar el ISO sobre «05/02/2026» lo
+  # leía como año 5. Año primero si empieza por cuatro cifras; si no,
+  # día/mes como en español.
+  iso <- grepl("^[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}$", texto)
+  es <- grepl("^[0-9]{1,2}[-/.][0-9]{1,2}[-/.]([0-9]{2}|[0-9]{4})$", texto)
+  for (formato in c("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d")) {
+    falta <- iso & is.na(salida)
+    if (any(falta)) {
+      fecha <- suppressWarnings(as.Date(texto[falta], format = formato))
+      salida[falta] <- format(fecha, "%Y-%m-%d")
+    }
+  }
+  es_corto <- grepl("^[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2}$", texto)
+  for (formato in c("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")) {
+    falta <- es & !es_corto & is.na(salida)
+    if (any(falta)) {
+      fecha <- suppressWarnings(as.Date(texto[falta], format = formato))
+      salida[falta] <- format(fecha, "%Y-%m-%d")
+    }
+  }
+  # Año de dos cifras solo si de verdad trae dos: con %y, «29/02/2026»
+  # se leía 2020 recortando el año.
+  for (formato in c("%d/%m/%y", "%d-%m-%y", "%d.%m.%y")) {
+    falta <- es_corto & is.na(salida)
+    if (any(falta)) {
+      fecha <- suppressWarnings(as.Date(texto[falta], format = formato))
+      salida[falta] <- format(fecha, "%Y-%m-%d")
+    }
+  }
+  # Mes en texto: «5 de febrero de 2026», «febrero 5, 2026», «5-feb-2026».
+  con_letras <- is.na(salida) & grepl("[A-Za-z]", texto)
+  if (any(con_letras)) {
+    meses <- c(enero = 1, febrero = 2, marzo = 3, abril = 4, mayo = 5,
+               junio = 6, julio = 7, agosto = 8, septiembre = 9,
+               setiembre = 9, octubre = 10, noviembre = 11, diciembre = 12,
+               ene = 1, feb = 2, mar = 3, abr = 4, may = 5, jun = 6,
+               jul = 7, ago = 8, sep = 9, sept = 9, oct = 10, nov = 11,
+               dic = 12)
+    limpio <- tolower(texto[con_letras])
+    acentos <- c("á", "é", "í", "ó", "ú")
+    for (i in seq_along(acentos)) {
+      limpio <- gsub(acentos[i], substring("aeiou", i, i), limpio,
+                     fixed = TRUE)
+    }
+    dias <- "^(lunes|martes|miercoles|jueves|viernes|sabado|domingo)"
+    limpio <- gsub(paste0(dias, "[.,]?[[:space:]]+"), "", limpio)
+    for (nombre in names(meses)) {
+      limpio <- gsub(paste0("\\b", nombre, "\\b\\.?"), meses[[nombre]], limpio)
+    }
+    limpio <- gsub("[,/-]", " ", limpio)
+    limpio <- gsub("\\bde\\b", " ", limpio)
+    limpio <- trimws(gsub("[[:space:]]+", " ", limpio))
+    empieza_letra <- grepl("^[A-Za-z]", texto[con_letras])
+    fecha <- rep(as.Date(NA), length(limpio))
+    if (any(!empieza_letra)) {
+      fecha[!empieza_letra] <- suppressWarnings(
+        as.Date(limpio[!empieza_letra], format = "%d %m %Y"))
+      falta <- !empieza_letra & is.na(fecha)
+      if (any(falta)) fecha[falta] <- suppressWarnings(
+        as.Date(limpio[falta], format = "%d %m %y"))
+    }
+    if (any(empieza_letra)) {
+      fecha[empieza_letra] <- suppressWarnings(
+        as.Date(limpio[empieza_letra], format = "%m %d %Y"))
+    }
+    salida[con_letras] <- format(fecha, "%Y-%m-%d")
+  }
+  salida
+}
+.parse_momento <- function(x) {
+  # Instante desde fecha_hora en cualquier escritura: segundos desde
+  # 1970 en UTC (sin zona, la hora de pared como si fuera UTC, como
+  # compara la pieza) y si traía zona, porque «09:00» sin zona y
+  # «09:00Z» no son el mismo valor al comparar igual.
+  texto <- trimws(as.character(x)); texto[is.na(texto)] <- ""
+  segundos <- rep(NA_real_, length(texto))
+  con_zona <- rep(FALSE, length(texto))
+  patron <- paste0(
+    "^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})",
+    "(?:[T ]([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]+))?)?",
+    "[[:space:]]*(a\\.?[[:space:]]?m\\.?|p\\.?[[:space:]]?m\\.?|am|pm)?",
+    "[[:space:]]*(Z|z|[+-][0-9]{2}:?[0-9]{2})?)?$")
+  patron_es <- paste0(
+    "^([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{2}|[0-9]{4})",
+    "(?:[[:space:]]+([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]+))?)?",
+    "[[:space:]]*(a\\.?[[:space:]]?m\\.?|p\\.?[[:space:]]?m\\.?|am|pm)?",
+    "[[:space:]]*(Z|z|[+-][0-9]{2}:?[0-9]{2})?)?$")
+  for (i in seq_along(texto)) {
+    trozos <- regmatches(texto[i], regexec(patron, texto[i]))[[1]]
+    es <- FALSE
+    if (length(trozos) != 10) {
+      trozos <- regmatches(texto[i], regexec(patron_es, texto[i]))[[1]]
+      es <- TRUE
+    }
+    if (length(trozos) != 10) next
+    if (es) {
+      dia <- as.integer(trozos[2]); mes <- as.integer(trozos[3])
+      anio <- as.integer(trozos[4])
+      if (nchar(trozos[4]) == 2) anio <- if (anio <= 49) 2000 + anio else 1900 + anio
+    } else {
+      anio <- as.integer(trozos[2]); mes <- as.integer(trozos[3])
+      dia <- as.integer(trozos[4])
+    }
+    fecha <- suppressWarnings(as.Date(sprintf("%04d-%02d-%02d", anio, mes, dia)))
+    if (is.na(fecha)) next
+    hora <- if (nzchar(trozos[5])) as.integer(trozos[5]) else 0L
+    minuto <- if (nzchar(trozos[6])) as.integer(trozos[6]) else 0L
+    segundo <- if (nzchar(trozos[7])) as.integer(trozos[7]) else 0L
+    fraccion <- if (nzchar(trozos[8])) as.numeric(paste0("0.", trozos[8])) else 0
+    am_pm <- tolower(gsub("[.[:space:]]", "", trozos[9]))
+    if (nzchar(am_pm)) {
+      if (hora < 1 || hora > 12) next
+      hora <- hora %% 12 + if (startsWith(am_pm, "p")) 12L else 0L
+    }
+    if (hora > 23 || minuto > 59 || segundo > 59) next
+    desplazamiento <- 0
+    zona <- trozos[10]
+    if (nzchar(zona)) {
+      con_zona[i] <- TRUE
+      if (!zona %in% c("Z", "z")) {
+        digitos <- gsub(":", "", substring(zona, 2))
+        zh <- as.integer(substring(digitos, 1, 2))
+        zm <- as.integer(substring(digitos, 3, 4))
+        if (zm > 59 || zh > 14 || (zh == 14 && zm > 0)) {
+          con_zona[i] <- FALSE; next
+        }
+        desplazamiento <- (zh * 3600 + zm * 60) *
+          if (startsWith(zona, "-")) -1 else 1
+      }
+    }
+    base <- as.numeric(as.POSIXct(
+      sprintf("%04d-%02d-%02d %02d:%02d:%02d", anio, mes, dia, hora, minuto, segundo),
+      tz = "UTC"))
+    segundos[i] <- base + fraccion - desplazamiento
+  }
+  list(segundos = segundos, con_zona = con_zona)
+}
+.minutos_duracion <- function(x) {
+  # Duración a minutos: «7:30», «30:15», «-1:30», «7h 30min», «90 min».
+  texto <- trimws(as.character(x)); texto[is.na(texto)] <- ""
+  salida <- rep(NA_real_, length(texto))
+  patron <- "^([+-])?([0-9]+):([0-5][0-9])(?::([0-5][0-9])(?:\\.([0-9]+))?)?$"
+  for (i in seq_along(texto)) {
+    trozos <- regmatches(texto[i], regexec(patron, texto[i]))[[1]]
+    if (length(trozos) == 6) {
+      total <- as.numeric(trozos[3]) * 60 + as.numeric(trozos[4]) +
+        (if (nzchar(trozos[5])) as.numeric(trozos[5]) else 0) / 60 +
+        (if (nzchar(trozos[6])) as.numeric(paste0("0.", trozos[6])) else 0) / 60
+      salida[i] <- if (trozos[2] == "-") -total else total
+      next
+    }
+    limpio <- tolower(texto[i])
+    patron_hm <- paste0(
+      "^([+-])?[[:space:]]*",
+      "(?:([0-9]+(?:[.,][0-9]+)?)[[:space:]]*h(?:oras?)?)?[[:space:]]*",
+      "(?:([0-9]+(?:[.,][0-9]+)?)[[:space:]]*min(?:utos?)?)?[[:space:]]*",
+      "(?:([0-9]+(?:[.,][0-9]+)?)[[:space:]]*s(?:egundos?)?)?$")
+    trozos <- regmatches(limpio, regexec(patron_hm, limpio))[[1]]
+    if (length(trozos) == 5 && any(nzchar(trozos[3:5]))) {
+      parte <- function(v) if (nzchar(v)) as.numeric(sub(",", ".", v, fixed = TRUE)) else 0
+      total <- parte(trozos[3]) * 60 + parte(trozos[4]) + parte(trozos[5]) / 60
+      salida[i] <- if (trozos[2] == "-") -total else total
+    }
+  }
+  salida
+}
+.segundos_hora <- function(x) {
+  texto <- trimws(as.character(x)); texto[is.na(texto)] <- ""
+  salida <- rep(NA_real_, length(texto))
+  patron <- paste0(
+    "^([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]+))?)?",
+    "[[:space:]]*(a\\.?[[:space:]]?m\\.?|p\\.?[[:space:]]?m\\.?|am|pm)?$")
+  for (i in seq_along(texto)) {
+    trozos <- regmatches(texto[i], regexec(patron, texto[i],
+                                           ignore.case = TRUE))[[1]]
+    if (length(trozos) != 6) next
+    hora <- as.integer(trozos[2]); minuto <- as.integer(trozos[3])
+    segundo <- if (nzchar(trozos[4])) as.integer(trozos[4]) else 0L
+    fraccion <- if (nzchar(trozos[5])) as.numeric(paste0("0.", trozos[5])) else 0
+    am_pm <- tolower(gsub("[.[:space:]]", "", trozos[6]))
+    if (nzchar(am_pm)) {
+      if (hora < 1 || hora > 12) next
+      hora <- hora %% 12 + if (startsWith(am_pm, "p")) 12L else 0L
+    }
+    if (hora > 23 || minuto > 59 || segundo > 59) next
+    salida[i] <- hora * 3600 + minuto * 60 + segundo + fraccion
+  }
+  salida
+}
+.tipo_auto <- function(x) {
+  texto <- trimws(as.character(x)); texto[is.na(texto)] <- ""
+  con_valor <- texto[nzchar(texto)]
+  if (!length(con_valor)) return("texto")
+  if (all(!is.na(.clave_fecha(con_valor)))) return("fecha")
+  if (all(!is.na(.parse_momento(con_valor)$segundos)) &&
+      any(grepl("[0-9]:[0-9]{2}", con_valor))) return("fecha_hora")
+  if (all(grepl("%[[:space:]]*$", con_valor)) &&
+      all(!is.na(.numero(sub("%[[:space:]]*$", "", con_valor))))) {
+    return("porcentaje")
+  }
+  if (all(grepl("^[+-]?[0-9]+:[0-5][0-9](:[0-5][0-9])?$", con_valor))) {
+    return("duracion")
+  }
+  numeros <- .numero(con_valor)
+  if (all(!is.na(numeros)) &&
+      any(grepl("[.,][0-9]|€|\\$|£|%|[0-9][eE][+-]?[0-9]|^\\(", con_valor))) {
+    return("numero")
+  }
+  "texto"
+}
+.numero_tipo <- function(x, tipo = "auto") {
+  # Número según su tipo: porcentaje en puntos («28,5 %» es 28,5) y
+  # duración en minutos («7:30» es 450), como lo lee la pieza.
+  if (is.numeric(x)) return(as.numeric(x))
+  if (identical(tipo, "auto")) tipo <- .tipo_auto(x)
+  if (identical(tipo, "porcentaje")) {
+    return(.numero(sub("%[[:space:]]*$", "", trimws(as.character(x)))))
+  }
+  if (identical(tipo, "duracion")) return(.minutos_duracion(x))
+  .numero(x)
+}
+.clave_canonica <- function(x, tipo = "auto") {
+  if (is.logical(x) && tipo %in% c("si_no", "auto")) {
+    return(ifelse(is.na(x), NA_character_, ifelse(x, "si_no:si", "si_no:no")))
+  }
+  texto <- as.character(x)
+  limpio <- trimws(texto); limpio[is.na(limpio)] <- ""
+  vacio <- !nzchar(limpio)
+  if (identical(tipo, "auto")) tipo <- .tipo_auto(x)
+  clave <- paste0("texto:", texto)
+  if (tipo == "fecha") {
+    fecha <- .clave_fecha(limpio)
+    clave <- ifelse(is.na(fecha), paste0("texto:", limpio), paste0("fecha:", fecha))
+  } else if (tipo == "fecha_hora") {
+    momento <- .parse_momento(limpio)
+    clave <- ifelse(
+      is.na(momento$segundos), paste0("texto:", limpio),
+      paste0(ifelse(momento$con_zona, "momento:", "momento_sin_zona:"),
+             sprintf("%.6f", momento$segundos)))
+  } else if (tipo == "hora") {
+    segundos <- .segundos_hora(limpio)
+    clave <- ifelse(is.na(segundos), paste0("texto:", limpio),
+                    paste0("hora:", sprintf("%.6f", segundos)))
+  } else if (tipo %in% c("entero", "numero", "porcentaje", "duracion")) {
+    numero <- .numero_tipo(x, tipo)
+    numero[!is.na(numero) & numero == 0] <- 0
+    clave <- ifelse(is.na(numero), paste0("texto:", limpio),
+                    paste0("numero:", sprintf("%.15g", numero)))
+  } else if (tipo == "si_no") {
+    bajo <- tolower(limpio)
+    bajo <- gsub("á", "a", bajo, fixed = TRUE)
+    bajo <- gsub("é", "e", bajo, fixed = TRUE)
+    bajo <- gsub("í", "i", bajo, fixed = TRUE)
+    bajo <- gsub("ó", "o", bajo, fixed = TRUE)
+    bajo <- gsub("ú", "u", bajo, fixed = TRUE)
+    clave <- ifelse(bajo %in% c("si", "true"), "si_no:si",
+             ifelse(bajo %in% c("no", "false"), "si_no:no",
+                    paste0("texto:", limpio)))
+  } else if (tipo == "email") {
+    clave <- paste0("email:", tolower(limpio))
+  } else if (tipo == "url") {
+    clave <- sub("^([A-Za-z][A-Za-z0-9+.-]*://)([^/]*)", "\\1\\2", limpio)
+    trozos <- regmatches(clave, regexec("^([A-Za-z][A-Za-z0-9+.-]*://)([^/]*)(.*)$", clave))
+    clave <- vapply(trozos, function(t) {
+      if (length(t) == 4) paste0("url:", tolower(t[2]), tolower(t[3]), t[4])
+      else paste0("texto:", t[1])
+    }, character(1))
+  }
+  clave[vacio] <- NA_character_
+  clave
+}
+.etiqueta_canonica <- function(x, tipo = "auto") {
+  etiquetas <- etiquetar_grupo(x)
+  claves <- .clave_canonica(x, tipo)
+  claves[is.na(claves)] <- "vacio"
+  etiquetas[match(claves, claves)]
+}
+.comparable <- function(x, tipo = "auto") {
+  # Valor ordenable según su tipo para mayor/menor: instante, fecha,
+  # hora o número; NA si no encaja (queda fuera y se cuenta).
+  if (identical(tipo, "auto")) tipo <- .tipo_auto(x)
+  if (tipo == "fecha_hora") return(.parse_momento(x)$segundos)
+  if (tipo == "fecha") {
+    return(as.numeric(suppressWarnings(as.Date(.clave_fecha(x)))))
+  }
+  if (tipo == "hora") return(.segundos_hora(x))
+  .numero_tipo(x, tipo)
+}
+"""
+)
+
+
+def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "", tipos: dict | None = None) -> str:
     """Código R generado desde la configuración de la pieza.
 
     R es el lenguaje del banco: este código es el de la pieza, para
@@ -4193,14 +4521,29 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     ``resultado`` (un data.frame, un vector numérico con nombres o
     ``list(tabla = ..., cifra = ...)``), sin archivos, red ni sistema.
 
+    Agrupar y comparar va según el tipo de la columna, como la pieza:
+    la misma fecha en dos formatos o el mismo número escrito de otra
+    manera es un solo grupo, y fecha_hora se compara por instante con
+    su zona. Si el tipo no se conoce (``tipos`` sin esa columna), el
+    código lleva «auto» y R solo funde lo que la forma declara sin
+    ambigüedad (fechas, instantes, porcentajes, duraciones y números
+    con marca decimal o de moneda); los códigos «001»/«1» no se
+    funden ni en auto ni en texto.
+
     Args:
         pieza: pieza cuyo código se genera.
         nombre_salida: nombre visible de la salida elegida, si aplica.
+        tipos: tipos de columna de la tabla que llega, si se conocen.
 
     Returns:
         Guion R comentado en llano.
     """
     parametros = pieza.parametros
+    tipos = tipos or {}
+
+    def tipo_de(nombre: str) -> str:
+        return str(tipos.get(nombre) or "auto")
+
     if pieza.tipo in TIPOS_FASE2:
         try:
             return codigo_r_fase2(pieza.tipo, parametros, semilla_de(pieza))
@@ -4265,7 +4608,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "menor_igual": "<=",
         }.get(operador)
         referencia = f"datos[[{_r_texto(columna)}]]"
-        cuerpo_numero = False
+        cuerpo_canonico = False
+        tipo_columna = tipo_de(columna)
         if operador == "vacio":
             condicion = f'is.na({referencia}) | {referencia} == ""'
         elif operador == "no_vacio":
@@ -4278,13 +4622,59 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
                 f"tolower(as.character({referencia})), fixed = TRUE)"
             )
         else:
+            # Tipo con el que comparar: el de la columna si se conoce;
+            # si no, el que declara la forma del valor escrito (una
+            # fecha_hora con zona se compara por instante, no como
+            # texto ISO, que ordenaba «10:00+01:00» después de
+            # «09:30Z» siendo antes).
+            tipo_comparar = tipo_columna
+            if tipo_comparar == "auto":
+                limpio = valor.strip()
+                if interpretar_momento(limpio) is not None and re.search(r"\d{1,2}:\d{2}", limpio):
+                    tipo_comparar = "fecha_hora"
+                elif interpretar_fecha(limpio) is not None:
+                    tipo_comparar = "fecha"
+                elif limpio.endswith("%") and interpretar_numero(limpio[:-1]) is not None:
+                    tipo_comparar = "porcentaje"
+                elif re.fullmatch(r"[+-]?\d+:[0-5]\d(:[0-5]\d)?", limpio) or (
+                    minutos_desde_texto(limpio) is not None
+                    and re.search(r"\d\s*(h|min|s)\b", limpio)
+                ):
+                    tipo_comparar = "duracion"
+            comparables = (
+                "fecha",
+                "fecha_hora",
+                "hora",
+                "entero",
+                "numero",
+                "porcentaje",
+                "duracion",
+            )
             numero = interpretar_numero(valor.strip())
-            if numero is not None and any(c in valor for c in ",€"):
+            if tipo_comparar in comparables and operador not in ("igual", "distinto"):
+                condicion = (
+                    f".comparable({referencia}, {_r_texto(tipo_comparar)}) {simbolo} "
+                    f".comparable({_r_texto(valor)}, {_r_texto(tipo_comparar)})"
+                )
+                cuerpo_canonico = True
+            elif tipo_comparar not in ("auto", "texto") and operador in (
+                "igual",
+                "distinto",
+            ):
+                # Igualdad según el tipo, la misma que agrupa: fecha en
+                # cualquier formato, instante con otra zona, correo
+                # sin capitalización, sí/no con otra escritura.
+                condicion = (
+                    f".clave_canonica({referencia}, {_r_texto(tipo_comparar)}) {simbolo} "
+                    f".clave_canonica({_r_texto(valor)}, {_r_texto(tipo_comparar)})"
+                )
+                cuerpo_canonico = True
+            elif numero is not None and any(c in valor for c in ",€"):
                 # Número escrito en español («1.234,56 €»): la columna
                 # llega character y comparar como texto da 0 filas.
                 # .numero la entiende igual que la pieza.
                 condicion = f".numero({referencia}) {simbolo} {numero!r}"
-                cuerpo_numero = True
+                cuerpo_canonico = True
             elif numero is not None:
                 # Comparar un número con el texto «100» en R compara
                 # como texto («9» > «100»): si la columna es numérica
@@ -4302,7 +4692,7 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             else:
                 condicion = f"{referencia} {simbolo} {_r_texto(valor)}"
         cuerpo = (
-            (CODIGO_R_NUMERO if cuerpo_numero else "") + f"quedan <- {condicion}\n"
+            (_R_CANONICO if cuerpo_canonico else "") + f"quedan <- {condicion}\n"
             "quedan[is.na(quedan)] <- FALSE  # los vacíos quedan fuera y se cuentan\n"
             "resultado <- datos[quedan, , drop = FALSE]\n"
         )
@@ -4314,8 +4704,9 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         # El grupo vacío forma su grupo «sin valor», como en la pieza:
         # sin etiquetar, aggregate/table/split tiran los NA y ese
         # grupo desaparecía del código R.
-        previo_grupos = _R_ETIQUETAR_GRUPO + "".join(
-            f"grupo_{indice} <- etiquetar_grupo(datos[[{_r_texto(campo_grupo)}]])\n"
+        previo_grupos = _R_CANONICO + "".join(
+            f"grupo_{indice} <- .etiqueta_canonica(datos[[{_r_texto(campo_grupo)}]], "
+            f"{_r_texto(tipo_de(campo_grupo))})\n"
             for indice, campo_grupo in enumerate(campos, start=1)
         )
         if medida in (
@@ -4334,8 +4725,9 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             columnas_numero = [campo] + (
                 [base] if medida in ("porcentaje", "media_ponderada") else []
             )
-            previo_grupos += CODIGO_R_NUMERO + "".join(
-                f"datos[[{_r_texto(nombre)}]] <- .numero(datos[[{_r_texto(nombre)}]])\n"
+            previo_grupos += "".join(
+                f"datos[[{_r_texto(nombre)}]] <- .numero_tipo("
+                f"datos[[{_r_texto(nombre)}]], {_r_texto(tipo_de(nombre))})\n"
                 for nombre in dict.fromkeys(columnas_numero)
             )
         grupo_r = "list(" + ", ".join(f"grupo_{i}" for i in range(1, len(campos) + 1)) + ")"
@@ -4424,12 +4816,15 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         grupo_a = str(parametros.get("grupo_a") or "grupo A")
         grupo_b = str(parametros.get("grupo_b") or "grupo B")
         cuerpo = (
-            CODIGO_R_NUMERO
-            + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
-            + f"a <- valores[datos[[{_r_texto(grupo)}]] == "
-            f"{_r_texto(_valor_grupo_r(grupo_a))}]\n"
-            f"b <- valores[datos[[{_r_texto(grupo)}]] == "
-            f"{_r_texto(_valor_grupo_r(grupo_b))}]\n"
+            _R_CANONICO + f"valores <- .numero_tipo(datos[[{_r_texto(valor)}]], "
+            f"{_r_texto(tipo_de(valor))})\n"
+            + f"claves <- .clave_canonica(datos[[{_r_texto(grupo)}]], "
+            f"{_r_texto(tipo_de(grupo))})\n" + f"a <- valores[!is.na(claves) & claves == "
+            f".clave_canonica({_r_texto(_valor_grupo_r(grupo_a))}, "
+            f"{_r_texto(tipo_de(grupo))})]\n"
+            f"b <- valores[!is.na(claves) & claves == "
+            f".clave_canonica({_r_texto(_valor_grupo_r(grupo_b))}, "
+            f"{_r_texto(tipo_de(grupo))})]\n"
             "a <- a[!is.na(a)]; b <- b[!is.na(b)]  # ausentes fuera, contados\n"
             "# Supuestos: tamaños, medias, medianas y forma de cada grupo.\n"
             "c(filas_a = length(a), filas_b = length(b),\n"
@@ -4458,14 +4853,15 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         grupo = str(parametros.get("columna_grupo") or "").strip()
         if grupo:
             cuerpo = (
-                _R_ETIQUETAR_GRUPO
-                + CODIGO_R_NUMERO
-                + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
-                + f"grupos <- etiquetar_grupo(datos[[{_r_texto(grupo)}]])\n"
+                _R_CANONICO + f"valores <- .numero_tipo(datos[[{_r_texto(valor)}]], "
+                f"{_r_texto(tipo_de(valor))})\n"
+                + f"grupos <- .etiqueta_canonica(datos[[{_r_texto(grupo)}]], "
+                f"{_r_texto(tipo_de(grupo))})\n"
             )
         else:
             cuerpo = (
-                CODIGO_R_NUMERO + f"valores <- .numero(datos[[{_r_texto(valor)}]])\n"
+                _R_CANONICO + f"valores <- .numero_tipo(datos[[{_r_texto(valor)}]], "
+                f"{_r_texto(tipo_de(valor))})\n"
                 'grupos <- rep("todas las filas", length(valores))\n'
             )
         cuerpo += (
@@ -4498,7 +4894,7 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     elif pieza.tipo == "frecuencias":
         columna = str(parametros.get("columna") or "columna")
         cuerpo = (
-            _R_ETIQUETAR_GRUPO
+            _R_CANONICO
             + f"valores <- as.character(datos[[{_r_texto(columna)}]])\n"
             + 'ausentes <- sum(is.na(valores) | trimws(valores) == "")\n'
             + 'con_valor <- valores[!is.na(valores) & trimws(valores) != ""]\n'
@@ -4510,7 +4906,7 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             + ")\n"
             # La categoría escrita «sin valor» se distingue del hueco;
             # los ausentes salen en su fila, como en la pieza.
-            + "con_valor <- etiquetar_grupo(con_valor)\n"
+            + f"con_valor <- .etiqueta_canonica(con_valor, {_r_texto(tipo_de(columna))})\n"
             + "# «porcentaje» reparte solo las filas con valor; el del total\n"
             + "# incluye los ausentes, que salen contados como «sin valor».\n"
             + "conteos <- sort(table(con_valor), decreasing = TRUE)\n"
@@ -4530,15 +4926,18 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         columnas_c = str(parametros.get("columna_columnas") or "columnas")
         metodo = str(parametros.get("metodo") or "auto")
         cuerpo = (
-            _R_ETIQUETAR_GRUPO
+            _R_CANONICO
             + f"en_filas <- datos[[{_r_texto(filas_c)}]]\n"
             + f"en_columnas <- datos[[{_r_texto(columnas_c)}]]\n"
             + 'completas <- !is.na(en_filas) & en_filas != "" &\n'
             + '  !is.na(en_columnas) & en_columnas != ""  # ausentes fuera, contados\n'
             # La categoría escrita «sin valor» se distingue, como en
             # la pieza; los ausentes ya quedaron fuera con completas.
-            + "en_filas <- etiquetar_grupo(en_filas)\n"
-            + "en_columnas <- etiquetar_grupo(en_columnas)\n"
+            # Y la misma fecha o el mismo número en dos escrituras es
+            # una sola fila/columna del cruce, según su tipo.
+            + f"en_filas <- .etiqueta_canonica(en_filas, {_r_texto(tipo_de(filas_c))})\n"
+            + f"en_columnas <- .etiqueta_canonica(en_columnas, "
+            f"{_r_texto(tipo_de(columnas_c))})\n"
             + "cruce <- table(en_filas[completas], en_columnas[completas])\n"
             "# Supuestos: cada fila una observación independiente; esperados\n"
             "# si no hubiera asociación (la regla de 5 avisa, no decide sola).\n"
@@ -4577,8 +4976,10 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         columna_y = str(parametros.get("columna_y") or "y")
         metodo = str(parametros.get("metodo") or "ambos")
         cuerpo = (
-            CODIGO_R_NUMERO + f"x <- .numero(datos[[{_r_texto(columna_x)}]])\n"
-            f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
+            _R_CANONICO + f"x <- .numero_tipo(datos[[{_r_texto(columna_x)}]], "
+            f"{_r_texto(tipo_de(columna_x))})\n"
+            f"y <- .numero_tipo(datos[[{_r_texto(columna_y)}]], "
+            f"{_r_texto(tipo_de(columna_y))})\n"
             "completas <- !is.na(x) & !is.na(y)  # ausentes fuera, contados\n"
             "x <- x[completas]; y <- y[completas]\n"
             "# Supuestos: filas independientes; Pearson supone relación\n"
@@ -4613,8 +5014,9 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
     elif pieza.tipo == "regresion":
         respuesta = str(parametros.get("columna_respuesta") or "respuesta")
         predictoras = columnas_predictoras(pieza) or ["predictora"]
-        asignaciones = CODIGO_R_NUMERO + "".join(
-            f"datos[[{_r_texto(nombre)}]] <- .numero(datos[[{_r_texto(nombre)}]])\n"
+        asignaciones = _R_CANONICO + "".join(
+            f"datos[[{_r_texto(nombre)}]] <- .numero_tipo("
+            f"datos[[{_r_texto(nombre)}]], {_r_texto(tipo_de(nombre))})\n"
             for nombre in [respuesta, *predictoras]
         )
         # Nombres internos y/x1/x2: la fórmula no necesita comillas
@@ -4660,7 +5062,7 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         pasos = entero_param(pieza, "pasos_prevision", 3) or 3
         ventana = entero_param(pieza, "ventana_media_movil", 0) or 0
         cuerpo = (
-            CODIGO_R_NUMERO + ".clave_tiempo <- function(x) {\n"
+            _R_CANONICO + ".clave_tiempo <- function(x) {\n"
             "  # La misma clave que ordena la pieza: número, o fecha\n"
             "  # ISO / dd/mm/aaaa; ordenar el texto «01/02/2025»\n"
             "  # lexicográficamente desordenaba la serie.\n"
@@ -4676,7 +5078,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "  rep(NA_real_, length(x))\n"
             "}\n"
             f"clave <- .clave_tiempo(datos[[{_r_texto(columna_tiempo)}]])\n"
-            f"valores_todos <- .numero(datos[[{_r_texto(columna_valor)}]])\n"
+            f"valores_todos <- .numero_tipo(datos[[{_r_texto(columna_valor)}]], "
+            f"{_r_texto(tipo_de(columna_valor))})\n"
             "completas <- !is.na(clave) & !is.na(valores_todos)\n"
             "orden <- order(clave[completas])\n"
             "serie <- datos[completas, , drop = FALSE][orden, , drop = FALSE]\n"
@@ -4740,10 +5143,10 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         columna_y = str(parametros.get("columna_y") or "y")
         columna_grupo = str(parametros.get("columna_grupo") or "grupo")
         previo = (
-            CODIGO_R_NUMERO
-            + f"x <- .numero(datos[[{_r_texto(columna_x)}]])\n"
-            + f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
-            + "completas <- !is.na(x) & !is.na(y)\n"
+            _R_CANONICO + f"x <- .numero_tipo(datos[[{_r_texto(columna_x)}]], "
+            f"{_r_texto(tipo_de(columna_x))})\n"
+            + f"y <- .numero_tipo(datos[[{_r_texto(columna_y)}]], "
+            f"{_r_texto(tipo_de(columna_y))})\n" + "completas <- !is.na(x) & !is.na(y)\n"
         )
         if tipo_inv in ("dispersion", "dispersion_recta"):
             cuerpo = previo + (
@@ -4786,11 +5189,13 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             )
         elif tipo_inv == "caja_grupo":
             cuerpo = (
-                CODIGO_R_NUMERO
-                + _R_ETIQUETAR_GRUPO
-                + f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
-                + f"grupo <- etiquetar_grupo(datos[[{_r_texto(columna_grupo)}]])\n"
-                + "boxplot(y ~ grupo,\n"
+                _R_CANONICO + f"y <- .numero_tipo(datos[[{_r_texto(columna_y)}]], "
+                f"{_r_texto(tipo_de(columna_y))})\n"
+                + f"grupo <- .etiqueta_canonica(datos[[{_r_texto(columna_grupo)}]], "
+                f"{_r_texto(tipo_de(columna_grupo))})\n"
+                + "# «cajas» guarda las cifras de cada caja (cuartiles,\n"
+                + "# mediana, atípicos y filas) para inspeccionarlas.\n"
+                + "cajas <- boxplot(y ~ grupo,\n"
                 + f"  xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
             )
         elif tipo_inv == "serie_prevision":
@@ -4803,8 +5208,10 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             )
             if nombre_min and nombre_max:
                 cuerpo += (
-                    f"minimo <- .numero(datos[[{_r_texto(nombre_min)}]])\n"
-                    f"maximo <- .numero(datos[[{_r_texto(nombre_max)}]])\n"
+                    f"minimo <- .numero_tipo(datos[[{_r_texto(nombre_min)}]], "
+                    f"{_r_texto(tipo_de(nombre_min))})\n"
+                    f"maximo <- .numero_tipo(datos[[{_r_texto(nombre_max)}]], "
+                    f"{_r_texto(tipo_de(nombre_max))})\n"
                     "ok <- !is.na(minimo) & !is.na(maximo)\n"
                     "polygon(c(which(ok), rev(which(ok))),\n"
                     "        c(maximo[ok], rev(minimo[ok])),\n"
@@ -4812,7 +5219,10 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
                     'lines(y, type = "l")\n'
                 )
             if nombre_prevision:
-                cuerpo += f"lines(.numero(datos[[{_r_texto(nombre_prevision)}]]), lty = 2)\n"
+                cuerpo += (
+                    f"lines(.numero_tipo(datos[[{_r_texto(nombre_prevision)}]], "
+                    f"{_r_texto(tipo_de(nombre_prevision))}), lty = 2)\n"
+                )
         elif tipo_inv == "barras":
             cuerpo = previo + (
                 "barplot(y,\n"

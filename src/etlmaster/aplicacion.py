@@ -11665,7 +11665,7 @@ class Servicio:
                 )
                 estados[pieza_id] = estado
                 continue
-            vivo = banco_mod.es_vivo(pieza)
+            vivo = banco_mod.es_vivo(pieza, tipos=banco_mod.tipos_de_entradas(entradas))
             if vivo or (ejecutar_ids is not None and pieza_id in ejecutar_ids):
                 try:
                     resultado = banco_mod.ejecutar_pieza(pieza, entradas, contexto)
@@ -11784,6 +11784,22 @@ class Servicio:
             ),
         }
 
+    def _tipos_entrada_banco(self, evaluacion: dict, pieza_id: str) -> dict:
+        """Tipos de columna de la tabla que llega a una pieza, si llega.
+
+        El código R generado los lleva escritos para agrupar y
+        comparar según el tipo, como la pieza; sin tabla conectada
+        va «auto» y R solo funde lo que la forma declara.
+        """
+        for cable in evaluacion["cables"]:
+            if cable.destino_id != pieza_id or cable.puerto_destino != "tabla":
+                continue
+            origen = evaluacion["estados"].get(cable.origen_id) or {}
+            tabla = banco_mod.tabla_de_resultado(origen.get("resultado"))
+            if tabla is not None:
+                return {columna.nombre: columna.tipo for columna in tabla.columnas}
+        return {}
+
     def _pieza_banco_a_dict(
         self,
         evaluacion: dict,
@@ -11837,8 +11853,14 @@ class Servicio:
             "parametros": pieza.parametros,
             "x": pieza.x,
             "y": pieza.y,
-            "vivo": banco_mod.es_vivo(pieza),
-            "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "vivo": banco_mod.es_vivo(
+                pieza,
+                tipos={c["nombre"]: c["tipo"] for c in columnas_entrada},
+            ),
+            "codigo_tocado": banco_mod.es_codigo_tocado(
+                pieza,
+                tipos={c["nombre"]: c["tipo"] for c in columnas_entrada},
+            ),
             "codigo_propio": pieza.tipo == "mi_codigo_r",
             "cuarentena": estado_cuarentena(
                 banco_mod.codigo_r_editado_de(pieza),
@@ -12344,7 +12366,9 @@ class Servicio:
             "dashboard": self._dashboard_pieza_dict(
                 evaluacion, pieza, self._tarjetas_pieza(proyecto_id)
             ),
-            "codigo_tocado": banco_mod.es_codigo_tocado(pieza),
+            "codigo_tocado": banco_mod.es_codigo_tocado(
+                pieza, tipos=self._tipos_entrada_banco(evaluacion, pieza_id)
+            ),
             "codigo_propio": pieza.tipo == "mi_codigo_r",
             "codigo_r_editable": pieza.tipo in banco_mod.TIPOS_CODIGO_R_EDITABLE,
             "semilla": (
@@ -12384,12 +12408,19 @@ class Servicio:
             if salida is not None and salida.proyecto_id == proyecto_id:
                 nombre_salida = self._nombre_visible_salida(proyecto_id, salida)
         editable = pieza.tipo in banco_mod.TIPOS_CODIGO_R_EDITABLE
+        # Tipos de la tabla que llega, para que el código generado
+        # agrupe y compare según el tipo como la pieza. Si el banco
+        # no se puede evaluar, el código se enseña igual en «auto».
+        try:
+            tipos = self._tipos_entrada_banco(self._evaluar_banco(proyecto_id), pieza_id)
+        except Exception:
+            tipos = {}
         return {
             "pieza_id": pieza.id,
             "nombre": pieza.nombre,
-            "codigo": banco_mod.codigo_r_pieza(pieza, nombre_salida),
-            "codigo_generado": banco_mod.codigo_r_generado(pieza, nombre_salida),
-            "tocado": banco_mod.es_codigo_tocado(pieza, nombre_salida),
+            "codigo": banco_mod.codigo_r_pieza(pieza, nombre_salida, tipos=tipos),
+            "codigo_generado": banco_mod.codigo_r_generado(pieza, nombre_salida, tipos=tipos),
+            "tocado": banco_mod.es_codigo_tocado(pieza, nombre_salida, tipos=tipos),
             "propio": pieza.tipo == "mi_codigo_r",
             "editable": editable,
             "semilla": banco_mod.semilla_de(pieza),

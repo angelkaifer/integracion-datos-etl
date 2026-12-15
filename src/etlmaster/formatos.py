@@ -597,6 +597,47 @@ def _aviso_filas_vacias_finales(cantidad: int) -> str:
     )
 
 
+def _aviso_columnas_vacias_finales(cantidad: int) -> str:
+    """Aviso en llano de columnas vacías del final no cargadas."""
+    if cantidad == 1:
+        return (
+            "La última columna venía vacía y no se ha cargado: en una "
+            "hoja es formato, no un dato. Si esa columna importaba, "
+            "ponle un nombre o un valor y vuelve a subirlo."
+        )
+    return (
+        f"Las últimas {cantidad} columnas venían vacías y no se han "
+        "cargado: en una hoja son formato, no datos. Si alguna "
+        "importaba, ponle un nombre o un valor y vuelve a subirlo."
+    )
+
+
+def _es_celda_vacia(valor: Any) -> bool:
+    return valor is None or (isinstance(valor, str) and not valor.strip())
+
+
+def _recortar_columnas_vacias_finales(filas_crudas: list[list]) -> int:
+    """Quita las columnas finales sin nombre ni datos; devuelve cuántas.
+
+    Una columna con nombre y datos vacíos es una columna de verdad y
+    se queda; una sin cabecera pero con datos también (renombrada).
+    Solo caen las que no traen nada en ninguna fila, cabecera
+    incluida: antes llegaban como «columna N» inventadas o
+    desaparecían sin aviso según el formato.
+    """
+    ancho = max((len(fila) for fila in filas_crudas), default=0)
+    recortadas = 0
+    while ancho > 1 and all(
+        _es_celda_vacia(fila[ancho - 1]) if ancho - 1 < len(fila) else True for fila in filas_crudas
+    ):
+        ancho -= 1
+        recortadas += 1
+    if recortadas:
+        for fila in filas_crudas:
+            del fila[ancho:]
+    return recortadas
+
+
 def _tabla_desde_filas_crudas(
     nombre: str, filas_crudas: list[list], que: str
 ) -> tuple[list[str], list[dict], list[str]]:
@@ -613,6 +654,7 @@ def _tabla_desde_filas_crudas(
         vacias_finales += 1
     if not filas_crudas:
         raise _error_lectura(nombre, f"{que} está vacío, no tiene ni cabecera.")
+    columnas_vacias = _recortar_columnas_vacias_finales(filas_crudas)
     ancho = max(len(fila) for fila in filas_crudas)
     cabecera = list(filas_crudas[0]) + [None] * (ancho - len(filas_crudas[0]))
     avisos_renombre: list[str] = []
@@ -627,6 +669,8 @@ def _tabla_desde_filas_crudas(
     # También si la única fila de datos venía vacía: sin aviso, la
     # tabla llegaba sin filas y nadie sabía que había una fila.
     avisos = [_aviso_filas_vacias_finales(vacias_finales)] if vacias_finales else []
+    if columnas_vacias:
+        avisos.append(_aviso_columnas_vacias_finales(columnas_vacias))
     return columnas, filas, avisos_renombre + avisos
 
 
@@ -2127,8 +2171,8 @@ def _repetir_fusionadas_xlsx(
     return abarca, rellenos
 
 
-def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int, int] | None:
-    """Filas/columnas reales según celdas y última fila declarada, o None.
+def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int, int, int] | None:
+    """Filas/columnas reales según celdas y extensión declarada, o None.
 
     La etiqueta ``dimension`` del XML miente a veces (generadores que
     escriben A1:A1 con datos detrás, o el rango entero de Excel con
@@ -2141,6 +2185,7 @@ def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int, i
         return None
     max_fila = max_columna = 0
     fila_declarada = 0
+    columna_declarada = 0
 
     def anotar(letras: bytes, fila: bytes) -> None:
         nonlocal max_fila, max_columna
@@ -2163,13 +2208,17 @@ def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int, i
     for fila in re.findall(rb'<(?:[\w.-]+:)?row\s[^>]*\br="(\d+)"', xml_hoja):
         fila_declarada = max(fila_declarada, int(fila))
     dimension = re.search(
-        rb'<(?:[\w.-]+:)?dimension[^>]*\bref="(?:[A-Z]+\d+:)?[A-Z]+(\d+)"', xml_hoja
+        rb'<(?:[\w.-]+:)?dimension[^>]*\bref="(?:[A-Z]+\d+:)?([A-Z]+)(\d+)"', xml_hoja
     )
     if dimension:
-        fila_declarada = max(fila_declarada, int(dimension.group(1)))
+        fila_declarada = max(fila_declarada, int(dimension.group(2)))
+        columna = 0
+        for letra in dimension.group(1):
+            columna = columna * 26 + (letra - ord("A") + 1)
+        columna_declarada = max(columna_declarada, columna)
     if not max_fila or not max_columna:
         return None
-    return max_fila, max_columna, fila_declarada
+    return max_fila, max_columna, fila_declarada, columna_declarada
 
 
 def _ocultas_xlsx(
@@ -2272,10 +2321,13 @@ def _leer_xlsx(
         # Una celda de verdad en la esquina sí se rechaza en llano.
         extension = _extension_real_xlsx(contenido, indice_hoja)
         fila_declarada = 0
+        columna_declarada = 0
         max_fila_celdas = 0
+        max_columna_celdas = 0
         if extension is not None:
-            max_fila, max_columna, fila_declarada = extension
+            max_fila, max_columna, fila_declarada, columna_declarada = extension
             max_fila_celdas = max_fila
+            max_columna_celdas = max_columna
             if max_fila > 2_000_001 or max_columna > 1000:
                 libro.close()
                 raise _error_lectura(
@@ -2401,6 +2453,26 @@ def _leer_xlsx(
         avisos.append(_aviso_filas_vacias_finales(vacias_finales))
     if not filas_crudas:
         raise _error_lectura(nombre, "la hoja está vacía, no tiene ni cabecera.")
+    # Columnas vacías finales: las que solo traen formato (celda con
+    # estilo sin valor) no se inventan como «columna N», y las que
+    # solo existen en la dimensión declarada cuentan igual en el
+    # aviso. Una dimensión desbocada en columnas se declara sin
+    # cargarla, como en filas.
+    columnas_vacias = _recortar_columnas_vacias_finales(filas_crudas)
+    declaradas_extra_columna = max(0, columna_declarada - max_columna_celdas)
+    if declaradas_extra_columna > 10_000:
+        hasta = f"{columna_declarada:,}".replace(",", ".")
+        avisos.append(
+            f"La hoja declara una dimensión hasta la columna {hasta}, "
+            "muy más allá de sus celdas con contenido: se han cargado "
+            "las celdas reales y las columnas vacías declaradas no se "
+            "han cargado. Si alguna importaba, ponle un nombre o un "
+            "valor y vuelve a subirlo."
+        )
+        declaradas_extra_columna = 0
+    columnas_vacias += declaradas_extra_columna
+    if columnas_vacias:
+        avisos.append(_aviso_columnas_vacias_finales(columnas_vacias))
     columnas = _nombres_unicos(filas_crudas[0], avisos)
     filas = [
         {
@@ -3041,6 +3113,11 @@ def _leer_ods(
     contador_ods: dict = {}
     filas_crudas: list[list] = []
     vacias_pendientes = 0
+    # Ancho declarado (con celdas repetidas) frente a ancho con algo:
+    # la diferencia son columnas vacías finales, que desaparecían
+    # mudas al recortar cada fila por la derecha.
+    ancho_declarado_ods = 0
+    ancho_con_datos_ods = 0
     # Celdas cubiertas por una fusión: posición lógica -> valor que se
     # repite, como en XLSX y en el HTML con colspan/rowspan.
     pendientes_fusion: dict[tuple[int, int], Valor] = {}
@@ -3061,6 +3138,7 @@ def _leer_ods(
         fila_actual = fila_logica
         fila_logica += repeticiones
         celdas: list[Valor] = []
+        posicion_declarada = 0
         # Cuentas de esta fila: solo se suman si la fila se carga, y
         # multiplicadas por repeticiones/columnas repetidas/fusión,
         # que es lo que de verdad llega a la salida.
@@ -3082,6 +3160,7 @@ def _leer_ods(
                     "no se entienden. Ábrelo en tu hoja de cálculo, guárdalo "
                     "de nuevo y vuelve a subirlo. No se ha cargado nada.",
                 ) from None
+            posicion_declarada += repite
             valor = _valor_celda_ods(celda, celda.get(f"{tabla_ns}style-name") in estilos_duracion)
             enlaces_celda, comentarios_celda = _extras_celda_ods(celda)
             if enlaces_celda or comentarios_celda:
@@ -3130,6 +3209,11 @@ def _leer_ods(
                                     pendientes_fusion[
                                         (fila_actual + abajo, columna_actual + derecha)
                                     ] = valor
+        ancho_declarado_ods = max(ancho_declarado_ods, posicion_declarada)
+        con_algo = len(celdas)
+        while con_algo and _es_celda_vacia(celdas[con_algo - 1]):
+            con_algo -= 1
+        ancho_con_datos_ods = max(ancho_con_datos_ods, con_algo)
         while celdas and celdas[-1] is None:
             celdas.pop()
         if not celdas:
@@ -3188,6 +3272,16 @@ def _leer_ods(
     if aviso_ocultas:
         avisos.append(aviso_ocultas)
     _avisos_contador(contador_ods, avisos)
+    # Filas y columnas vacías finales repetidas: cuentan en el aviso
+    # como las escritas tal cual. El resto de la hoja que LibreOffice
+    # repite siempre (un millón de filas, miles de columnas) es el
+    # formato del ODS, no un aviso en cada archivo: por encima de
+    # 10.000 se entiende resto de hoja y no se avisa.
+    if 0 < vacias_pendientes <= 10_000 and filas_crudas:
+        avisos.append(_aviso_filas_vacias_finales(vacias_pendientes))
+    columnas_vacias_ods = ancho_declarado_ods - ancho_con_datos_ods
+    if 0 < columnas_vacias_ods <= 10_000 and filas_crudas:
+        avisos.append(_aviso_columnas_vacias_finales(columnas_vacias_ods))
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, filas_crudas, "la hoja")
     return columnas, filas, avisos + avisos_tabla
 
@@ -5037,6 +5131,37 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         if alias.get(clave(codigo_texto), clave(codigo_texto)) not in conceptos_vistos:
             _fantasma(codigo_texto)
     mediciones_sin_casa = [clave_m for clave_m in mediciones if clave_m not in casas_medicion]
+    # Ciclos en la descomposición (A contiene a B y B contiene a A, o
+    # un concepto que se contiene a sí mismo): las filas llegan, pero
+    # el presupuesto no tiene fondo y cualquier total por niveles se
+    # muerde la cola; se declara con sus códigos, no se calla.
+    grafo_bc3: dict[str, list[str]] = {}
+    for padre_crudo, lineas in hijos.items():
+        padre_grafo = alias.get(padre_crudo, padre_crudo)
+        for codigo_hijo, _factor, _rendimiento in lineas:
+            grafo_bc3.setdefault(padre_grafo, []).append(
+                alias.get(clave(codigo_hijo), clave(codigo_hijo))
+            )
+    ciclos_bc3: list[list[str]] = []
+    estado_bc3: dict[str, int] = {}
+    pila_bc3: list[str] = []
+
+    def _visitar_bc3(nodo: str) -> None:
+        estado_bc3[nodo] = 1
+        pila_bc3.append(nodo)
+        for siguiente in grafo_bc3.get(nodo, []):
+            if estado_bc3.get(siguiente, 0) == 1:
+                ciclo = pila_bc3[pila_bc3.index(siguiente) :]
+                if ciclo not in ciclos_bc3:
+                    ciclos_bc3.append(ciclo)
+            elif estado_bc3.get(siguiente, 0) == 0:
+                _visitar_bc3(siguiente)
+        pila_bc3.pop()
+        estado_bc3[nodo] = 2
+
+    for nodo_bc3 in list(grafo_bc3):
+        if estado_bc3.get(nodo_bc3, 0) == 0:
+            _visitar_bc3(nodo_bc3)
     if len(filas) > MAX_FILAS:
         raise _error_lectura(
             nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
@@ -5111,6 +5236,22 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             f"encajan en ninguna fila cargada ({detalle_mediciones}): "
             "no se han cargado, porque su concepto no cuelga de ese "
             "padre en la descomposición. Revisa el archivo en tu "
+            "programa de presupuestos."
+        )
+    if ciclos_bc3:
+        detalle_ciclos = "; ".join(
+            " → ".join(
+                conceptos.get(clave_ciclo, {}).get("codigo", clave_ciclo)
+                for clave_ciclo in [*ciclo, ciclo[0]]
+            )
+            for ciclo in ciclos_bc3[:5]
+        )
+        avisos.append(
+            "Hay un ciclo en las descomposiciones BC3 "
+            f"({detalle_ciclos}): un concepto se contiene a sí mismo "
+            "directa o indirectamente, así que el presupuesto no "
+            "tiene fondo y un total por niveles se mordería la cola. "
+            "Las filas han llegado tal cual; revisa el archivo en tu "
             "programa de presupuestos."
         )
     if ignorados:

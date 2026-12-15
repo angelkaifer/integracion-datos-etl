@@ -27,7 +27,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version():
-    assert __version__ == "0.11.33"
+    assert __version__ == "0.11.34"
 
 
 def _tabla(columnas, filas):

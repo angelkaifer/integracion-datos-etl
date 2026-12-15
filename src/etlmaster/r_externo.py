@@ -533,6 +533,46 @@ _FUNCIONES_R_PROHIBIDAS = _FUNCIONES_R_PROHIBIDAS | frozenset(
         "zip",
         "unzip",
         "zstdfile",
+        # Red, disco, namespace y ejecución diferida que la lista no
+        # veía (sonda 0.11.34): curlGetHeaders y make.socket abren
+        # red, dir.exists explora el disco, assignInNamespace toca
+        # otro namespace, Rprof escribe un archivo de perfil, el
+        # portapapeles y los diálogos salen del proceso, y
+        # reg.finalizer/setHook/addTaskCallback dejan código para
+        # después.
+        "curlGetHeaders",
+        "make.socket",
+        "close.socket",
+        "socketSelect",
+        "dir.exists",
+        "assignInNamespace",
+        "assignInMyNamespace",
+        "attachNamespace",
+        "reg.finalizer",
+        "setHook",
+        "getHook",
+        "addTaskCallback",
+        "removeTaskCallback",
+        "getTaskCallbackNames",
+        "Rprof",
+        "Rprofmem",
+        "memory.profile",
+        "readClipboard",
+        "writeClipboard",
+        "getClipboardFormats",
+        "winDialog",
+        "winMenuAdd",
+        "msgWindow",
+        "bringToTop",
+        "history",
+        "fixInNamespace",
+        "debugonce",
+        "undebug",
+        "isdebugged",
+        "debuggingState",
+        "registerS3method",
+        "getS3method",
+        "flush.console",
     }
 )
 # stop/message/cat/print no se prohíben al escribir: son inofensivos

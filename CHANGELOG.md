@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.34] - 2026-12-15
+
+### Corregido
+
+- **Banco**: el código R generado agrupa y compara según el tipo de
+  la columna, como la pieza: comparar grupos, contingencia, caja,
+  agrupar, descriptivos y frecuencias funden la misma fecha o el
+  mismo número escrito de otra manera (con la etiqueta de la primera
+  escritura), filtrar fecha y hora compara por instante con su zona
+  (y fecha, hora, porcentaje, duración, sí/no y correo según su
+  tipo), y el valor porcentaje o duración llega a R en puntos o
+  minutos en vez de perderse como no-número. Sin tipo conocido, el
+  código va en «auto» y solo funde lo que la forma declara sin
+  ambigüedad; los códigos «001»/«1» no se funden ni en auto ni en
+  texto. Guardar el generado con tipos o en auto no marca la pieza
+  como código tocado.
+- **Formatos**: las columnas vacías finales de XLSX (solo en la
+  dimensión declarada o solo con estilo) y de ODS (repetidas o tal
+  cual) avisan con sus cuentas y no se inventan como «columna N»;
+  una dimensión XLSX desbocada en columnas se declara sin cargarla,
+  y el resto de hoja que LibreOffice repite en cada ODS no avisa.
+  Un ciclo en las descomposiciones BC3 (un concepto que se contiene
+  a sí mismo) avisa con sus códigos.
+- **Servidor**: el control de seguridad R cierra la red y el disco
+  que aún pasaban (`curlGetHeaders`, `make.socket`, `dir.exists`,
+  `assignInNamespace`, `Rprof`, portapapeles, diálogos y código
+  diferido con `reg.finalizer`/`setHook`/`addTaskCallback`).
+
 ## [0.11.33] - 2026-12-15
 
 ### Corregido
