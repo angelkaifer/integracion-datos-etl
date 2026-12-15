@@ -813,6 +813,33 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                     ),
                     peticion.url.path,
                 )
+        # Cuerpo JSON sin claves repetidas: FastAPI/pydantic se queda
+        # con la última y la otra se pierde sin aviso (mismo patrón
+        # cerrado en la llegada y en importar). Se comprueba aquí, en
+        # el transporte, antes de que ninguna ruta cree nada.
+        if peticion.method not in ("GET", "HEAD", "OPTIONS") and (
+            peticion.headers.get("content-type", "").startswith("application/json")
+        ):
+            cuerpo = await peticion.body()
+            if cuerpo.strip():
+                try:
+                    cargar_json_sin_duplicadas(cuerpo.decode("utf-8"))
+                except ClaveJsonDuplicadaError as fallo:
+                    return _con_cabeceras(
+                        JSONResponse(
+                            status_code=422,
+                            content={
+                                "detail": (
+                                    f"La petición trae la clave «{fallo.clave}» "
+                                    "repetida y una taparía a la otra. No se ha "
+                                    "guardado nada: deja una sola y reinténtalo."
+                                )
+                            },
+                        ),
+                        peticion.url.path,
+                    )
+                except (ValueError, UnicodeDecodeError):
+                    pass  # JSON inválido: lo rechaza FastAPI como siempre.
         ruta_sensible = peticion.url.path.startswith(
             ("/auth/google/login", "/api/r/", "/api/parquet/", "/api/google/")
         )

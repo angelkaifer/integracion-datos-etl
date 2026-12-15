@@ -1699,7 +1699,9 @@ class _AnalizadorTablasHtml(HTMLParser):
                 except ValueError:
                     return 1
 
-            self._celda = [[], _entero("colspan"), _entero("rowspan")]
+            estilo = (atributos.get("style") or "").replace(" ", "").lower()
+            conserva = "white-space:pre" in estilo
+            self._celda = [[], _entero("colspan"), _entero("rowspan"), conserva]
             self._fila.append(self._celda)
         elif tag == "br" and self._celda is not None:
             self._celda[0].append("\n")
@@ -1728,8 +1730,9 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     Si hay varias tablas se carga la mayor (más filas) y se avisa de las
     demás. Una celda que abarca varias columnas o filas (colspan/
     rowspan) repite su valor en las celdas que cubre, avisado. El texto
-    de cada celda se recorta por los extremos (es formato HTML) y el
-    interior llega tal cual.
+    de cada celda se recorta por los extremos salvo que la celda pida
+    conservar espacios (``white-space: pre-wrap``, como escribe
+    ETLMaster al descargar); el interior llega tal cual.
     """
     texto = _decodificar_texto(nombre, contenido, "HTML")
     analizador = _AnalizadorTablasHtml()
@@ -1766,13 +1769,14 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             )
         salida: list[Valor] = []
         columna = 0
-        for partes, colspan, rowspan in fila:
+        for partes, colspan, rowspan, *resto in fila:
+            conserva = bool(resto and resto[0])
             while (indice_fila, columna) in pendientes:
                 salida.append(pendientes.pop((indice_fila, columna)))
                 columna += 1
             crudo = "".join(partes)
-            valor = crudo.strip()
-            if crudo != valor and "\n" not in crudo and "\r" not in crudo:
+            valor = crudo if conserva else crudo.strip()
+            if not conserva and crudo != valor and "\n" not in crudo and "\r" not in crudo:
                 recortadas += 1
             if colspan > 1 or rowspan > 1:
                 abarca = True
@@ -3690,6 +3694,23 @@ def escribir_csv(tabla: "Tabla") -> bytes:
     return salida.getvalue().encode("utf-8-sig")
 
 
+def _exigir_filas_para_descargar(tabla: "Tabla", formato: str) -> None:
+    """Rechaza descargar sin filas en formatos que perderían columnas.
+
+    JSON/JSONL/YAML/XML sin filas salen ``[]``/vacíos: las columnas se
+    pierden y al releer el archivo se rechaza por no traer filas. Mejor
+    decirlo en llano al descargar y ofrecer formatos que sí conservan
+    la cabecera (CSV, HTML, Excel).
+    """
+    if not tabla.filas:
+        raise ValueError(
+            f"La tabla está sin filas y en {formato} se perderían las "
+            "columnas: el archivo saldría vacío y no se podría volver "
+            "a cargar. Descárgala en CSV, HTML o Excel, que conservan "
+            "la cabecera aunque no haya filas."
+        )
+
+
 def escribir_json(tabla: "Tabla") -> bytes:
     """Escribe una tabla como JSON: lista de objetos, valores tal cual.
 
@@ -3704,6 +3725,7 @@ def escribir_json(tabla: "Tabla") -> bytes:
     Returns:
         Bytes del JSON en UTF-8, con sangría de 2 espacios.
     """
+    _exigir_filas_para_descargar(tabla, "JSON")
     columnas = _nombres_tabla(tabla)
 
     def _valor_json_salida(valor: Valor) -> Valor:
@@ -3997,6 +4019,7 @@ def escribir_xml(tabla: "Tabla") -> bytes:
         Bytes del XML en UTF-8, con declaración y sangría de 2 espacios:
         ``<tabla><fila><columna nombre="...">valor</columna>…</fila></tabla>``.
     """
+    _exigir_filas_para_descargar(tabla, "XML")
     columnas = _nombres_tabla(tabla)
     tipos = {columna.nombre: columna.tipo for columna in tabla.columnas}
     raiz = ET.Element("tabla")
@@ -4062,6 +4085,7 @@ def escribir_jsonl(tabla: "Tabla") -> bytes:
     Mismo criterio que JSON: un importe guardado como texto «20.00» sale
     como texto y un número sale como número; None sale ``null``.
     """
+    _exigir_filas_para_descargar(tabla, "JSONL")
     columnas = _nombres_tabla(tabla)
     lineas = [
         json.dumps(
@@ -4082,6 +4106,7 @@ def escribir_yaml(tabla: "Tabla") -> bytes:
     """
     import yaml
 
+    _exigir_filas_para_descargar(tabla, "YAML")
     columnas = _nombres_tabla(tabla)
     datos = [
         {columna: _valor_salida_maquina(fila.get(columna)) for columna in columnas}
@@ -4106,12 +4131,15 @@ def escribir_html(tabla: "Tabla") -> bytes:
         '<meta charset="utf-8">',
         "<title>Datos</title>",
         "<style>table{border-collapse:collapse;font-family:sans-serif}"
-        "th,td{border:1px solid #999;padding:4px 8px;text-align:left}</style>",
+        "th,td{border:1px solid #999;padding:4px 8px;text-align:left;white-space:pre-wrap}</style>",
         "</head>",
         "<body>",
         "<table>",
         "<thead><tr>"
-        + "".join(f'<th scope="col">{html_modulo.escape(columna)}</th>' for columna in columnas)
+        + "".join(
+            f'<th scope="col" style="white-space:pre-wrap">{html_modulo.escape(columna)}</th>'
+            for columna in columnas
+        )
         + "</tr></thead>",
         "<tbody>",
     ]
@@ -4119,7 +4147,7 @@ def escribir_html(tabla: "Tabla") -> bytes:
         partes.append(
             "<tr>"
             + "".join(
-                "<td>"
+                '<td style="white-space:pre-wrap">'
                 + html_modulo.escape(_valor_visible_tipo(fila.get(columna), tipos.get(columna, "")))
                 + "</td>"
                 for columna in columnas

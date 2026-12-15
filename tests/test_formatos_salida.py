@@ -11,6 +11,8 @@ import io
 import json
 import xml.etree.ElementTree as ET
 
+import pytest
+
 from odf.opendocument import load
 from odf.table import Table, TableCell, TableRow
 from odf.text import P
@@ -238,7 +240,10 @@ def test_tabla_sin_filas_solo_cabecera_en_los_seis_formatos() -> None:
 
     _columnas, filas_csv = leer_archivo("salida.csv", escribir_csv(tabla))
     assert filas_csv == []
-    assert json.loads(escribir_json(tabla).decode("utf-8")) == []
+    # 0.11.15: JSON/XML sin filas perderían las columnas; se rechaza
+    # en llano en vez de salir [] vacío imposible de releer.
+    with pytest.raises(ValueError, match="sin filas"):
+        escribir_json(tabla)
     columnas_xlsx, filas_xlsx = leer_archivo("salida.xlsx", escribir_xlsx(tabla))
     assert columnas_xlsx == ["cliente", "importe"]
     assert filas_xlsx == []
@@ -247,7 +252,8 @@ def test_tabla_sin_filas_solo_cabecera_en_los_seis_formatos() -> None:
     assert nombre_hoja == "Datos"
     assert filas_ods == [[("string", None, "cliente"), ("string", None, "importe")]]
 
-    assert _leer_xml(escribir_xml(tabla)) == []
+    with pytest.raises(ValueError, match="sin filas"):
+        escribir_xml(tabla)
     assert _leer_tsv(escribir_tsv(tabla)) == [["cliente", "importe"]]
 
 
@@ -257,5 +263,6 @@ def test_tabla_vacia_sin_columnas_no_rompe_ods_xml_ni_tsv() -> None:
     nombre_hoja, filas_ods = _leer_ods(escribir_ods(tabla))
     assert nombre_hoja == "Datos"
     assert filas_ods == [[]]  # solo la fila de cabecera, sin celdas
-    assert _leer_xml(escribir_xml(tabla)) == []
+    with pytest.raises(ValueError, match="sin filas"):
+        escribir_xml(tabla)
     assert _leer_tsv(escribir_tsv(tabla)) == [[]]

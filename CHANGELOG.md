@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.15] - 2026-12-15
+
+### Corregido
+
+- **Descargar sin filas no pierde las columnas en silencio**: en
+  JSON, JSONL, YAML y XML una tabla sin filas salía vacía, perdía
+  las columnas y al releerla se rechazaba. Ahora se rechaza en
+  llano al descargar ofreciendo CSV, HTML o Excel, que conservan
+  la cabecera.
+- **HTML conserva los espacios extremos**: al descargar en HTML las
+  celdas piden conservar espacios (`white-space: pre-wrap`) y al
+  releerlo llegan tal cual; un HTML externo sin eso sigue avisando
+  del recorte como antes.
+- **Cuerpos JSON de la API sin claves repetidas**: una clave
+  duplicada en el cuerpo de una petición ya no se queda con el
+  último valor tapando al otro; se rechaza en llano sin guardar nada.
+- **«Excel» encuentra en el catálogo**: buscar «excel», «hoja de
+  cálculo» o «xlsx» lleva primero a «Juntar dos archivos por una
+  columna común» en General.
+
 ## [0.11.14] - 2026-12-15
 
 ### Corregido
