@@ -47,13 +47,22 @@ def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
 
 def test_plantilla_cierra_el_modal_al_elegir_y_se_queda_en_proyectos():
     crear = _trozo(
-        "async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas, conEjemplo)",
+        "async function crearProyectoDesdePlantilla(plantillaId, boton, "
+        "varianteId, ajusteColumnas, conEjemplo, respuestas, desdePreguntas)",
         "let plantillasDialogoToken",
     )
-    # El modal se cierra antes de pedir la creación: no puede quedar
-    # superpuesto mientras se crea ni al cambiar de pestaña después.
-    assert crear.index('$("dialogo-plantillas").close();') < crear.index(
-        'apiJson("/api/proyectos/desde-plantilla"'
+    # Sin preguntas, el modal se cierra antes de pedir la creación:
+    # no puede quedar superpuesto mientras se crea ni al cambiar de
+    # pestaña después. Desde el asistente de preguntas se cierra
+    # solo cuando el proyecto ya existe: si una respuesta falla, el
+    # diálogo y lo escrito se quedan para corregirlo (QA S1).
+    assert (
+        crear.index("if (desdePreguntas) {")
+        < crear.index('$("dialogo-plantillas").close();')
+        < crear.index('apiJson("/api/proyectos/desde-plantilla"')
+    )
+    assert crear.index('apiJson("/api/proyectos/desde-plantilla"') < crear.index(
+        'if (desdePreguntas && $("dialogo-plantillas").open)'
     )
     assert "mostrarEtapa(" not in crear
     assert "ensenarProyectoEnLista(proyecto.id);" in crear

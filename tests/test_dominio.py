@@ -284,6 +284,7 @@ def test_catalogo_40_acciones_en_3_grupos():
                 "reglas_calidad",
                 "cambios",  # editor visual de «Cambiar valores» (0.10.60)
                 "operandos",  # editor visual «Modificar valor»
+                "comprobaciones_datos",  # editor lista «Comprobar datos»
                 "celda_destino",
                 "si_no",
                 "codigo",

@@ -65,7 +65,10 @@ def test_catalogo_emergente_cuadrado_general_destacada():
     assert 'id="dialogo-plantillas"' in HTML
     assert 'class="catalogo-cuadrado"' in HTML
     assert 'id="menu-categorias-plantillas"' in HTML
-    assert 'class="categoria-general">⭐ General</button>' in HTML
+    # General destacada y segunda tras Todos, con su cuenta.
+    assert 'class="categoria-general">⭐ General (' in HTML
+    menu = HTML.split('id="menu-categorias-plantillas"')[1].split("</nav>")[0]
+    assert menu.index("Todos") < menu.index("⭐ General")
     assert "data-categoria-plantilla" in HTML
     assert "marcarCategoriaPlantillas" in HTML
     # Tarjetas derecha con info a detalle y variantes visibles explicadas.

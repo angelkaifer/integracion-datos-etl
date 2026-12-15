@@ -15,7 +15,11 @@ def servicio(tmp_path):
 def test_catalogo_62_general_segunda_y_54_50(tmp_path):
     s = servicio(tmp_path)
     plantillas = s.listar_plantillas()
-    assert len(plantillas) == 64
+    # 64 de siempre (43 General + 21 sectoriales) y 304
+    # contextualizadas de sector, ocultas en Todos sin búsqueda.
+    assert len(plantillas) == 368
+    assert sum(p["tipo_catalogo"] != "sector_contextualizada" for p in plantillas) == 64
+    assert sum(p["tipo_catalogo"] == "sector_contextualizada" for p in plantillas) == 304
     assert plantillas[0]["sector"] == "General"
     assert sum(p["sector"] == "General" for p in plantillas) == 43
     catalogo = s.catalogo_fase2()

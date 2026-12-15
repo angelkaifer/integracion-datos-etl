@@ -22,7 +22,8 @@ def test_readme_presenta_el_producto():
         "1. **Proyectos.**",
         "6. **Programar.**",
         "Deja el cierre hecho sin acordarte de él",
-        "64 plantillas",
+        "64 plantillas en «Todos»",
+        "304 tareas de sector",
         "sin que tus datos salgan de tu equipo",
     ):
         assert texto in README, texto

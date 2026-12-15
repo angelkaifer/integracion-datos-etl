@@ -1587,6 +1587,8 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .descubrimiento-r{border:1px solid var(--linea);border-radius:.6rem;
   padding:.6rem .9rem;margin:.6rem 0;background:var(--fila-alt)}
 .descubrimiento-r p{margin:.25rem 0}
+.estado-comprobar-r{display:inline-block;margin:.35rem 0 .35rem .6rem;font-weight:600}
+#seccion-banco > .estado-comprobar-r{display:block;margin:.5rem 0}
 .aviso-repetir-sede{margin:.6rem 0 0;padding:.65rem .9rem;
   border:1px solid var(--linea);border-radius:.6rem;background:var(--fila-alt)}
 .aviso-repetir-sede p{margin:.15rem 0}
@@ -3125,6 +3127,71 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </ul>
         </details>
         <details>
+          <summary>Cómo se anota un formato libre (expresión regular)</summary>
+          <p>En «Comprobar datos», la opción <strong>formato
+            libre</strong> te deja definir tu propia forma. El patrón
+            se escribe como una <strong>expresión regular</strong>:
+            una anotación corta que describe cómo debe ser el valor
+            <strong>completo</strong>, de principio a fin. No hace
+            falta escribir nada para el principio ni para el final:
+            si el patrón es <code>\d{5}</code>, el valor entero debe
+            ser cinco cifras; «41001» vale y «4100» o «41001A» no.</p>
+          <p><strong>Los símbolos que más se usan:</strong></p>
+          <ul>
+            <li><code>\d</code> — una cifra (0 a 9).</li>
+            <li><code>[A-Z]</code> — una letra mayúscula;
+              <code>[a-z]</code> — una minúscula;
+              <code>[0-9]</code> — una cifra, como <code>\d</code>.</li>
+            <li><code>[AEIOU]</code> — una de las letras entre
+              corchetes; <code>[^0-9]</code> — un carácter que no sea
+              cifra.</li>
+            <li><code>.</code> — cualquier carácter (uno solo). Para
+              un punto de verdad se escribe <code>\.</code></li>
+            <li><code>{5}</code> tras un símbolo — se repite
+              exactamente cinco veces: <code>\d{5}</code> son cinco
+              cifras. <code>{2,4}</code> — entre dos y cuatro veces.</li>
+            <li><code>+</code> — una o más veces
+              (<code>\d+</code>: una cifra o más);
+              <code>*</code> — cero o más veces;
+              <code>?</code> — opcional, cero o una vez.</li>
+            <li>Un guion, una barra o un espacio fuera de los
+              corchetes se escriben tal cual y deben venir en el
+              valor: en <code>[A-Z]{2}-\d{4}</code> el guion es
+              obligatorio.</li>
+            <li><code>(AB|CD)</code> — una de las dos opciones entre
+              paréntesis, separadas por <code>|</code>.</li>
+            <li>Los espacios cuentan: si el valor trae espacios entre
+              grupos, el patrón debe traerlos también
+              (<code>\d{3} \d{3}</code> acepta «612 345»).</li>
+          </ul>
+          <p><strong>Ejemplos completos:</strong></p>
+          <ul>
+            <li><code>\d{5}</code> — cinco cifras, como un código
+              postal: acepta «41001», rechaza «4100» y «41001A».</li>
+            <li><code>[A-Z]{2}-\d{4}</code> — dos mayúsculas, guion y
+              cuatro cifras: acepta «AB-1234», rechaza «ab-1234» y
+              «AB1234».</li>
+            <li><code>\d{2}/\d{2}/\d{4}</code> — la forma de una
+              fecha día/mes/año: acepta «31/12/2026». Ojo: solo
+              mira la forma, no que el día exista; para eso usa la
+              comprobación de fecha.</li>
+            <li><code>[A-Z][a-z]+</code> — una mayúscula seguida de
+              minúsculas: acepta «Sevilla», rechaza «SEVILLA».</li>
+          </ul>
+          <p><strong>Si el patrón no se entiende</strong>, al
+            ejecutar el paso verás un aviso en llano que dice qué
+            patrón es y te pide revisar que los corchetes, las
+            llaves y los paréntesis estén cerrados. Corrige el patrón
+            en la comprobación y vuelve a ejecutar: ningún dato se
+            pierde. Los patrones muy enrevesados que podrían tardar
+            demasiado también se rechazan con su explicación;
+            simplifícalos (casi siempre basta con cifras, letras,
+            corchetes y repeticiones como las de arriba).</p>
+          <p>Una celda vacía no incumple el formato libre, igual que
+            en el resto de comprobaciones: el patrón solo juzga los
+            valores que vienen.</p>
+        </details>
+        <details>
           <summary>Atajos de teclado</summary>
           <ul>
             <li><kbd>Tab</kbd> recorre botones, campos y pasos en orden;
@@ -3443,14 +3510,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" class="boton secundario" id="plantillas-cerrar">Cerrar</button>
   </div>
   <p class="suave">Empieza por la operación en llano (<strong>⭐ General</strong>);
-    si tu negocio tiene nombre para eso, también está en su categoría.</p>
+    si tu negocio tiene nombre para eso, también está en su categoría,
+    con las tareas de tu sector. Al elegir una de tu sector, unas
+    preguntas simples la dejan con tus nombres (puedes saltarlas).</p>
   <div class="catalogo-cuadrado">
     <nav class="menu-categorias" id="menu-categorias-plantillas"
       aria-label="Categorías de plantillas">
       <h3>Tipo de negocio</h3>
+      <button type="button" data-categoria-plantilla="" aria-pressed="false">Todos</button>
       <button type="button" data-categoria-plantilla="General"
         class="categoria-general activa" aria-pressed="true">⭐ General</button>
-      <button type="button" data-categoria-plantilla="" aria-pressed="false">Todos</button>
     </nav>
     <div class="catalogo-derecha">
       <div class="filtros-plantillas">
@@ -3465,7 +3534,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
       </div>
       <select id="sector-plantilla" hidden aria-hidden="true" tabindex="-1">
-        <option value="General" selected>General</option><option value="">Todos</option>
+        <option value="">Todos</option><option value="General" selected>General</option>
       </select>
       <div id="plantilla-detalle" hidden aria-live="polite"></div>
       <h3 id="titulo-recomendadas">⭐ General — casi cualquier problema</h3>
@@ -5098,6 +5167,9 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
     ((plantilla.variantes || []).length > 1
       ? '<p class="suave">Tiene ' + plantilla.variantes.length +
         ' formas de hacerlo: pulsa ⓘ para verlas y elegir.</p>' : "") +
+    ((plantilla.preguntas || []).length
+      ? '<p class="suave">Al usarla, unas preguntas simples para ' +
+        "dejarla con tus nombres (puedes saltarlas).</p>" : "") +
     '<div class="fila-botones"><button type="button" class="boton secundario" ' +
     'data-plantilla="' + escapar(plantilla.id) + '" data-variante="' +
     escapar(variante ? variante.id : "") +
@@ -5231,8 +5303,16 @@ async function pintarAsistentePlantillas() {
   let puntuadas = catalogoPlantillas.map((plantilla, orden) => ({
     plantilla, orden, ...puntuarPlantilla(plantilla, texto, sector, ritmo),
   }));
+  /* Sin búsqueda: «Todos» enseña las 64 de siempre, sin inflar con
+     las contextualizadas; en su sector sí salen, junto a la
+     sectorial antigua de ese sector (categorías ya fusionadas:
+     «Academia y clínica» aparece en Academia y en Clínica). Al
+     buscar con texto, arriba, las contextualizadas también salen. */
   if (sector === "General") puntuadas = puntuadas.filter((x) => x.plantilla.sector === "General");
-  else if (sector) puntuadas = puntuadas.filter((x) => x.plantilla.sector === sector);
+  else if (sector) puntuadas = puntuadas.filter((x) =>
+    (x.plantilla.categorias || [x.plantilla.sector]).includes(sector));
+  else puntuadas = puntuadas.filter((x) =>
+    x.plantilla.tipo_catalogo !== "sector_contextualizada");
   if (ritmo) puntuadas = puntuadas.filter((x) => x.plantilla.ritmo === ritmo);
   puntuadas.sort((a, b) =>
     (a.plantilla.sector === "General" ? 0 : 1) - (b.plantilla.sector === "General" ? 0 : 1) ||
@@ -5240,12 +5320,16 @@ async function pintarAsistentePlantillas() {
   const generales = puntuadas.filter((x) => x.plantilla.sector === "General");
   const sectoriales = puntuadas.filter((x) => x.plantilla.sector !== "General");
   $("titulo-recomendadas").hidden = !generales.length;
-  $("titulo-recomendadas").textContent = "⭐ General — casi cualquier problema";
+  $("titulo-recomendadas").textContent =
+    "⭐ General — casi cualquier problema (" + generales.length + ")";
   $("plantillas-recomendadas").innerHTML = generales.length
     ? generales.map((x) => tarjetaPlantilla(x.plantilla, x.motivo, x.varianteId)).join("")
     : (sector && sector !== "General" ? "" :
       '<p class="suave">Ninguna plantilla general encaja con eso todavía. Prueba con otra palabra.</p>');
   $("titulo-todas-plantillas").hidden = !sectoriales.length;
+  $("titulo-todas-plantillas").textContent = sector && sector !== "General"
+    ? sector + " — con el nombre de tu sector (" + sectoriales.length + ")"
+    : "Con el nombre de tu sector (" + sectoriales.length + ")";
   $("plantillas-dialogo").innerHTML = sectoriales.map((x) =>
     tarjetaPlantilla(x.plantilla, x.motivo, x.varianteId)).join("");
   conectarTarjetasPlantilla();
@@ -5300,26 +5384,43 @@ function pintarDetallePlantilla(plantillaId, varianteId) {
     const columnas = ajuste && ajuste.checked
       ? $("columnas-finales-plantilla").value.split(",").map((x) => x.trim()).filter(Boolean)
       : null;
-    crearProyectoDesdePlantilla(plantilla.id, evento.currentTarget,
-      radio ? radio.value : elegida, columnas);
+    const varianteElegida = radio ? radio.value : elegida;
+    if ((plantilla.preguntas || []).length) {
+      pintarPreguntasPlantilla(plantilla, varianteElegida, columnas);
+    } else {
+      crearProyectoDesdePlantilla(plantilla.id, evento.currentTarget,
+        varianteElegida, columnas);
+    }
   });
   detalle.scrollIntoView({ block: "start" });
 }
 let creandoDesdePlantilla = false;
-async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas, conEjemplo) {
+async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas, conEjemplo, respuestas, desdePreguntas) {
   if (creandoDesdePlantilla) return;
   creandoDesdePlantilla = true;
   if (boton) boton.disabled = true;
-  /* El modal se cierra al elegir, antes de crear: nunca queda
-     superpuesto mientras se crea ni al cambiar de pestaña. La
-     persona se queda en Proyectos y el foco va al aviso. */
-  focoRetornoDialogo = null;
-  if ($("dialogo-plantillas").open) $("dialogo-plantillas").close();
-  mensaje("mensaje-proyecto", "Creando el proyecto desde la plantilla…", "exito");
-  $("mensaje-proyecto").focus();
+  /* Sin preguntas, el modal se cierra al elegir, antes de crear:
+     nunca queda superpuesto mientras se crea ni al cambiar de
+     pestaña. Desde el asistente de preguntas NO se cierra hasta
+     que el proyecto existe: si una respuesta no se puede aplicar,
+     el diálogo y lo escrito se quedan para corregirlo (QA S1). */
+  let proyectoCreado = false;
+  if (desdePreguntas) {
+    mensaje("error-preguntas-plantilla", "", "exito");
+  } else {
+    focoRetornoDialogo = null;
+    if ($("dialogo-plantillas").open) $("dialogo-plantillas").close();
+    mensaje("mensaje-proyecto", "Creando el proyecto desde la plantilla…", "exito");
+    $("mensaje-proyecto").focus();
+  }
   try {
     const proyecto = await apiJson("/api/proyectos/desde-plantilla", "POST",
-      { plantilla_id: plantillaId, variante_id: varianteId || "", ajuste_columnas: ajusteColumnas || null, con_ejemplo: !!conEjemplo });
+      { plantilla_id: plantillaId, variante_id: varianteId || "", ajuste_columnas: ajusteColumnas || null, con_ejemplo: !!conEjemplo, respuestas: respuestas || null });
+    proyectoCreado = true;
+    if (desdePreguntas && $("dialogo-plantillas").open) {
+      focoRetornoDialogo = null;
+      $("dialogo-plantillas").close();
+    }
     estado.guiaPlantilla = {
       proyectoId: proyecto.id, pasos: proyecto.guia_plantilla || [],
     };
@@ -5329,22 +5430,117 @@ async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajust
     mensajeConIrA("mensaje-proyecto",
       "Proyecto «" + proyecto.nombre + "» creado desde la plantilla" +
       (conEjemplo ? " con datos ficticios de ejemplo" : "") + " y activo. " +
+      ((proyecto.respuestas_aplicadas || []).length
+        ? "Respuestas aplicadas: " + proyecto.respuestas_aplicadas.join("; ") + ". "
+        : "") +
       "Su tarjeta y la guía de tres pasos están aquí.",
       "llegada");
     $("mensaje-proyecto").focus();
     $("mensaje-proyecto").scrollIntoView({ block: "nearest" });
   } catch (error) {
-    mensaje("mensaje-proyecto",
-      "No se ha podido crear el proyecto desde la plantilla: " + error.message +
-      " Puedes intentarlo otra vez desde los caminos o las plantillas.", "fallo");
-    $("mensaje-proyecto").focus();
+    if (desdePreguntas && !proyectoCreado &&
+        $("dialogo-plantillas").open && $("error-preguntas-plantilla")) {
+      /* Error de las respuestas: diálogo abierto, campos intactos
+         y error en llano junto a ellos, sin perder lo escrito. */
+      mensaje("error-preguntas-plantilla",
+        "No se ha podido crear con esas respuestas: " + error.message +
+        " Corrige la respuesta y vuelve a intentarlo; " +
+        "tus respuestas siguen aquí, tal como las escribiste.", "fallo");
+      $("error-preguntas-plantilla").focus();
+      $("error-preguntas-plantilla").scrollIntoView({ block: "nearest" });
+    } else {
+      if ($("dialogo-plantillas").open) {
+        focoRetornoDialogo = null;
+        $("dialogo-plantillas").close();
+      }
+      mensaje("mensaje-proyecto",
+        "No se ha podido crear el proyecto desde la plantilla: " + error.message +
+        " Puedes intentarlo otra vez desde los caminos o las plantillas.", "fallo");
+      $("mensaje-proyecto").focus();
+    }
   } finally {
     creandoDesdePlantilla = false;
     if (boton) boton.disabled = false;
   }
 }
 function crearDesdePlantilla(boton) {
+  const plantilla = catalogoPlantillas.find((p) => p.id === boton.dataset.plantilla);
+  if (plantilla && (plantilla.preguntas || []).length) {
+    pintarPreguntasPlantilla(plantilla, boton.dataset.variante, null);
+    return;
+  }
   return crearProyectoDesdePlantilla(boton.dataset.plantilla, boton, boton.dataset.variante, null);
+}
+/* Asistente de preguntas simples de una contextualizada (máx. 5):
+   cada respuesta se aplica al crear (archivo anotado en su hueco,
+   columnas renombradas, número en su paso, periodo anotado, apartar
+   o marcar). Saltarlas crea el proyecto igual, sin castigo. */
+function pintarPreguntasPlantilla(plantilla, varianteId, ajusteColumnas) {
+  $("plantillas-recomendadas").innerHTML = "";
+  $("plantillas-dialogo").innerHTML = "";
+  $("titulo-recomendadas").hidden = true;
+  $("titulo-todas-plantillas").hidden = true;
+  const detalle = $("plantilla-detalle");
+  detalle.hidden = false;
+  const campoPregunta = (pregunta) => {
+    const id = "pregunta-plantilla-" + pregunta.id;
+    let control;
+    if (pregunta.tipo === "opcion") {
+      control = '<select id="' + id + '" data-pregunta-plantilla="' +
+        escapar(pregunta.id) + '"><option value="">Sin responder (saltar)</option>' +
+        (pregunta.opciones || []).map((opcion) =>
+          '<option value="' + escapar(opcion) + '">' + escapar(opcion) +
+          "</option>").join("") + "</select>";
+    } else if (pregunta.tipo === "numero") {
+      control = '<input type="number" min="1" id="' + id +
+        '" data-pregunta-plantilla="' + escapar(pregunta.id) +
+        '" placeholder="Sin responder (saltar)">';
+    } else {
+      const ejemplo = pregunta.tipo === "archivo"
+        ? "Ej.: mis-datos.xlsx"
+        : pregunta.texto.includes("separadas por comas")
+          ? "Ej.: enero, febrero, marzo"
+          : "Nombre de la columna, tal cual viene en tu archivo";
+      control = '<input type="text" id="' + id +
+        '" data-pregunta-plantilla="' + escapar(pregunta.id) +
+        '" placeholder="' + escapar(ejemplo) + '">';
+    }
+    return '<div class="campo"><label for="' + id + '">' +
+      escapar(pregunta.texto) + "</label>" + control + "</div>";
+  };
+  detalle.innerHTML = '<div class="plantilla"><p class="sector-plantilla">' +
+    escapar(plantilla.sector) + '</p><h3>' + escapar(plantilla.nombre) + "</h3>" +
+    (plantilla.declaracion_base ? "<p>" + escapar(plantilla.declaracion_base) + "</p>" : "") +
+    '<p class="suave">Unas preguntas simples para dejarla con tus nombres, ' +
+    "en segundos. Puedes saltarlas todas: el proyecto se crea igual y " +
+    "todo se puede cambiar después en el lienzo.</p>" +
+    (plantilla.preguntas || []).map(campoPregunta).join("") +
+    '<div class="mensaje" id="error-preguntas-plantilla" role="alert" tabindex="-1"></div>' +
+    '<div class="fila-botones">' +
+    '<button type="button" class="boton" id="crear-con-respuestas-plantilla">Crear proyecto con estas respuestas</button>' +
+    '<button type="button" class="boton secundario" id="saltar-preguntas-plantilla">Saltar preguntas y crear igual</button>' +
+    '<button type="button" class="boton secundario" id="volver-plantillas-preguntas">Volver a la lista</button>' +
+    "</div></div>";
+  $("volver-plantillas-preguntas").addEventListener("click", () => {
+    if (!creandoDesdePlantilla) pintarAsistentePlantillas();
+  });
+  $("saltar-preguntas-plantilla").addEventListener("click", (evento) =>
+    crearProyectoDesdePlantilla(plantilla.id, evento.currentTarget,
+      varianteId, ajusteColumnas, false, null, true));
+  $("crear-con-respuestas-plantilla").addEventListener("click", (evento) => {
+    const respuestas = {};
+    detalle.querySelectorAll("[data-pregunta-plantilla]").forEach((control) => {
+      const valor = control.value.trim();
+      if (!valor) return;
+      respuestas[control.dataset.preguntaPlantilla] =
+        control.type === "number" ? Number(valor) : valor;
+    });
+    crearProyectoDesdePlantilla(plantilla.id, evento.currentTarget,
+      varianteId, ajusteColumnas, false, respuestas, true);
+  });
+  detalle.scrollIntoView({ block: "start" });
+  const primero = detalle.querySelector("[data-pregunta-plantilla]");
+  if (primero) primero.focus();
 }
 let plantillasDialogoToken = 0;
 $("boton-plantillas").addEventListener("click", async (evento) => {
@@ -5361,20 +5557,32 @@ $("boton-plantillas").addEventListener("click", async (evento) => {
   try {
     catalogoPlantillas = await api("/api/plantillas");
     if (token !== plantillasDialogoToken || !$("dialogo-plantillas").open) return;
-    const sectores = [...new Set(catalogoPlantillas.map((p) => p.sector))]
+    /* Categorías ya fusionadas desde el backend: Todos (las 64 de
+       siempre), General segunda y cada sector con su cuenta (las
+       contextualizadas de ese sector más su sectorial antigua). */
+    const cuentaCategoria = (categoria) => categoria === ""
+      ? catalogoPlantillas.filter((p) =>
+          p.tipo_catalogo !== "sector_contextualizada").length
+      : catalogoPlantillas.filter((p) =>
+          (p.categorias || [p.sector]).includes(categoria)).length;
+    const sectores = [...new Set(catalogoPlantillas.flatMap((p) =>
+      p.categorias || [p.sector]))]
       .filter((x) => x !== "General").sort((a, b) => a.localeCompare(b, "es"));
     const ritmos = [...new Set(catalogoPlantillas.map((p) => p.ritmo))];
-    $("sector-plantilla").innerHTML = '<option value="General">General</option>' +
-      '<option value="">Todos</option>' +
+    $("sector-plantilla").innerHTML = '<option value="">Todos</option>' +
+      '<option value="General">General</option>' +
       sectores.map((x) => '<option value="' + escapar(x) + '">' +
         escapar(x) + "</option>").join("");
     $("menu-categorias-plantillas").innerHTML =
       "<h3>Tipo de negocio</h3>" +
+      '<button type="button" data-categoria-plantilla="">Todos (' +
+      cuentaCategoria("") + ")</button>" +
       '<button type="button" data-categoria-plantilla="General" ' +
-      'class="categoria-general">⭐ General</button>' +
-      '<button type="button" data-categoria-plantilla="">Todos</button>' +
+      'class="categoria-general">⭐ General (' + cuentaCategoria("General") +
+      ")</button>" +
       sectores.map((x) => '<button type="button" data-categoria-plantilla="' +
-        escapar(x) + '">' + escapar(x) + "</button>").join("");
+        escapar(x) + '">' + escapar(x) + " (" + cuentaCategoria(x) +
+        ")</button>").join("");
     $("sector-plantilla").value = "General";
     marcarCategoriaPlantillas("General");
     $("menu-categorias-plantillas")
@@ -7344,7 +7552,8 @@ function parametrosPorDefecto(accion) {
     if (parametro.por_defecto !== undefined) parametros[parametro.clave] = parametro.por_defecto;
     else if (["columnas", "asignaciones", "seleccion_columnas", "ejemplos",
       "condiciones", "reglas", "claves", "orden", "origenes",
-      "reglas_calidad", "cambios"].includes(parametro.tipo))
+      "reglas_calidad", "cambios", "comprobaciones_datos"]
+        .includes(parametro.tipo))
       parametros[parametro.clave] = [];
     else if (parametro.tipo === "si_no") parametros[parametro.clave] = false;
     else if (parametro.tipo === "seleccion" && parametro.opciones &&
@@ -10150,7 +10359,7 @@ const puertoDeParametro = (clave) => clave.includes("secundaria") ? 1 : 0;
 
 /* ---------- Diálogo de paso (fase 6): previa, editores y errores ---------- */
 const TIPOS_LISTA_EDITOR = ["condiciones", "reglas", "claves", "orden",
-  "reglas_calidad", "cambios", "operandos"];
+  "reglas_calidad", "cambios", "operandos", "comprobaciones_datos"];
 const COMPARAR_CON = [
   ["valor", "un valor que escribo"],
   ["columna", "otra columna"],
@@ -10697,6 +10906,79 @@ function resultadoRealCalidad(regla) {
         ejemplos.map((e) => "«" + e + "»").join(", ") + "."
       : ".");
 }
+/* Guardados con la antigua casilla «elegir formato concreto»: cada
+   valor pasa a su comprobación exacta del cajón de su tipo, que
+   juzga igual que juzgaba la casilla. */
+const MIGRACION_FORMATO_ELEGIDO = {
+  "fecha_dd/mm/aaaa": "fecha_dd_mm_aaaa",
+  "fecha_aaaa-mm-dd": "fecha_aaaa_mm_dd",
+  "fecha_con_hora": "fecha_con_hora",
+  "numero_es": "numero_es", "numero_en": "numero_en",
+  "numero_porcentaje": "numero_porcentaje",
+  "numero_moneda": "numero_moneda",
+  "texto_mayusculas": "texto_mayusculas",
+  "texto_minusculas": "texto_minusculas",
+  "texto_titulo": "texto_titulo",
+  "hora_hh:mm": "hora_hh_mm", "hora_hh:mm:ss": "hora_hh_mm_ss",
+  "bool_si_no": "bool_si_no", "bool_true_false": "bool_true_false",
+  "bool_1_0": "bool_1_0",
+};
+function comprobacionDatosNormalizada(fila) {
+  const normalizada = Object.assign({}, fila || {});
+  if (normalizada.comprobacion === "formato_concreto")
+    normalizada.comprobacion =
+      MIGRACION_FORMATO_ELEGIDO[normalizada.formato_elegido] ||
+      "fecha_dd_mm_aaaa";
+  delete normalizada.formato_elegido;
+  return normalizada;
+}
+function opcionesComprobacionDatos(parametro, columna, actual) {
+  const datos = (estado.columnasEntrada[0] || [])
+    .find((c) => c.nombre === columna);
+  const permitidas = datos ? COMPROBACIONES_POR_TIPO[datos.tipo] : null;
+  return (parametro.opciones || []).filter((opcion) =>
+    !permitidas || permitidas.includes(opcion.valor) ||
+    opcion.valor === actual);
+}
+function filaComprobacionDatosHtml(parametro, indice, cruda) {
+  const fila = comprobacionDatosNormalizada(cruda);
+  const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
+  const actual = fila.comprobacion || "dni";
+  const esLibre = actual === "formato_libre";
+  return '<div class="fila-editor fila-comprobacion-datos" ' +
+    'data-fila-editor="' + indice + '">' +
+    '<div class="subcampo"><label for="' + idBase +
+    '-columna">Columna a comprobar</label>' +
+    controlColumnaEditor(idBase + "-columna", 0, fila.columna) +
+    '</div><div class="subcampo"><label for="' + idBase +
+    '-comprobacion">Qué comprobar</label><select id="' + idBase +
+    '-comprobacion" data-comprobacion-datos>' +
+    opcionesComprobacionDatos(parametro, fila.columna, actual)
+      .map((opcion) => '<option value="' + escapar(opcion.valor) + '"' +
+        (opcion.valor === actual ? " selected" : "") + ">" +
+        escapar(opcion.etiqueta) + "</option>").join("") +
+    "</select></div>" +
+    '<div class="subcampo" data-patron-libre-envoltura' +
+    (esLibre ? "" : " hidden") + '><label for="' + idBase +
+    '-patron">Patrón del formato libre (expresión regular)</label>' +
+    '<input type="text" id="' + idBase + '-patron" data-patron-libre ' +
+    'value="' + escapar(fila.patron_libre || "") + '">' +
+    '<p class="ayuda">Se escribe como expresión regular y debe ' +
+    "describir el valor completo: \\d es una cifra, {5} repite " +
+    "cinco veces y [A-Z] es una letra mayúscula; por ejemplo " +
+    "\\d{5} acepta «41001» y rechaza «4100». En Ajustes y ayuda, " +
+    "«Cómo se anota un formato libre», tienes la guía completa " +
+    "con símbolos y ejemplos.</p></div>" +
+    '<div class="subcampo"><label for="' + idBase +
+    '-marca">Nombre de la columna de marca (solo al marcar)</label>' +
+    '<input type="text" id="' + idBase + '-marca" data-marca-datos ' +
+    'placeholder="Vacío: «' + escapar(fila.columna || "columna") +
+    ' es válido»" value="' + escapar(fila.nueva_columna || "") +
+    '"></div>' +
+    '<button type="button" class="boton secundario boton-icono-editor" ' +
+    'data-quitar-fila="' + indice + '" aria-label="Quitar la ' +
+    "comprobación " + (indice + 1) + '">×</button></div>';
+}
 function filaCalidadHtml(parametro, indice, regla) {
   const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const tipo = regla.regla || "obligatorio";
@@ -10932,6 +11214,8 @@ const FILA_VACIA_EDITOR = {
     valor2: "", motivo: "" }),
   cambios: () => ({ columna: "", fila: "", valor_actual: null, valor_nuevo: "" }),
   operandos: () => ({ valor_clave: "", columna: "" }),
+  comprobaciones_datos: () => ({ columna: "", comprobacion: "dni",
+    patron_libre: "", nueva_columna: "" }),
 };
 const TEXTO_ANADIR_EDITOR = {
   condiciones: "＋ Añadir otra condición",
@@ -10941,6 +11225,7 @@ const TEXTO_ANADIR_EDITOR = {
   reglas_calidad: "＋ Añadir otra regla de calidad",
   cambios: "＋ Añadir otro cambio",
   operandos: "＋ Añadir otro valor",
+  comprobaciones_datos: "＋ Añadir otra comprobación",
 };
 /* ¿El esquema trae fila de defecto para las reglas? Puede venir como
    campo del parámetro («defecto» / «resultado_defecto») o como regla
@@ -10987,6 +11272,8 @@ function filasEditorHtml(parametro, valor) {
       return filaClaveHtml(parametro, indice, fila || {});
     if (parametro.tipo === "reglas_calidad")
       return filaCalidadHtml(parametro, indice, fila || {});
+    if (parametro.tipo === "comprobaciones_datos")
+      return filaComprobacionDatosHtml(parametro, indice, fila || {});
     if (parametro.tipo === "cambios")
       return filaCambioHtml(parametro, indice, fila || {});
     if (parametro.tipo === "operandos")
@@ -11061,6 +11348,20 @@ function leerEditorLista(clave, tipo) {
         severidad: fila.querySelector("[data-calidad-severidad]").value,
         motivo: "" };
     }).filter((r) => r.columna);
+  }
+  if (tipo === "comprobaciones_datos") {
+    return filas.map((fila) => {
+      const comprobacion =
+        fila.querySelector("[data-comprobacion-datos]").value;
+      return {
+        columna: fila.querySelector("[data-columna-editor]").value.trim(),
+        comprobacion,
+        patron_libre: comprobacion === "formato_libre"
+          ? fila.querySelector("[data-patron-libre]").value : "",
+        nueva_columna: fila.querySelector("[data-marca-datos]").value.trim(),
+      };
+    }).filter((c) => c.columna || c.patron_libre.trim() ||
+      c.nueva_columna);
   }
   if (tipo === "operandos") {
     return filas.map((fila) => ({
@@ -11271,6 +11572,19 @@ function valorSemillaEditor(parametro, parametros) {
       columna_referencia: parametros.columna_referencia || "",
       valor_referencia: parametros.valor_referencia || "",
       valor_nuevo: parametros.valor_nuevo || "" }];
+  if (parametro.tipo === "comprobaciones_datos") {
+    if (Array.isArray(valor) && valor.length)
+      return valor.map(comprobacionDatosNormalizada);
+    if (parametros.columna)
+      return [comprobacionDatosNormalizada({
+        columna: parametros.columna,
+        comprobacion: parametros.comprobacion || "dni",
+        formato_elegido: parametros.formato_elegido,
+        patron_libre: parametros.patron_libre || "",
+        nueva_columna: parametros.nueva_columna || "",
+      })];
+    return valor;
+  }
   if (parametro.tipo === "columnas" && parametros.columna &&
       parametros.columna !== "todas")
     return [parametros.columna];
@@ -11280,11 +11594,7 @@ function valorSemillaEditor(parametro, parametros) {
 }
 /* Campos que solo tocan según otro campo: se enseñan solo entonces. */
 const VISIBILIDAD_PARAMETRO = {
-  comprobar_datos: {
-    patron_libre: ["comprobacion", ["formato_libre"]],
-    formato_elegido: ["comprobacion", ["formato_concreto"]],
-    nueva_columna: ["modo", ["marcar"]],
-  },
+  comprobar_datos: {},
   unir_tablas: {
     columnas_secundaria_a_anadir: ["conciliar", false],
     columna_importe_principal: ["conciliar", true],
@@ -11372,30 +11682,52 @@ function actualizarOperacionesModificarValor() {
 /* «Comprobar datos» se ajusta al tipo de la columna elegida: con una
    columna de fecha no se ofrecen DNI ni teléfono; con texto, todo. */
 const COMPROBACIONES_POR_TIPO = {
-  entero: ["entero", "numero", "formato_libre", "formato_concreto"],
-  numero: ["numero", "entero", "porcentaje", "formato_libre", "formato_concreto"],
-  porcentaje: ["porcentaje", "numero", "formato_libre", "formato_concreto"],
-  fecha: ["fecha", "fecha_hora", "formato_libre", "formato_concreto"],
-  fecha_hora: ["fecha_hora", "fecha", "formato_libre", "formato_concreto"],
-  hora: ["hora", "duracion", "formato_libre", "formato_concreto"],
-  duracion: ["duracion", "hora", "formato_libre", "formato_concreto"],
-  si_no: ["si_no", "formato_libre", "formato_concreto"],
-  email: ["correo", "texto", "formato_libre", "formato_concreto"],
-  url: ["url", "texto", "formato_libre", "formato_concreto"],
+  entero: ["entero", "numero", "numero_es", "numero_en", "formato_libre"],
+  numero: ["numero", "entero", "numero_es", "numero_en", "porcentaje",
+    "numero_porcentaje", "numero_moneda", "formato_libre"],
+  porcentaje: ["porcentaje", "numero_porcentaje", "numero",
+    "numero_es", "numero_en", "formato_libre"],
+  fecha: ["fecha", "fecha_dd_mm_aaaa", "fecha_aaaa_mm_dd", "fecha_hora",
+    "fecha_con_hora", "formato_libre"],
+  fecha_hora: ["fecha_hora", "fecha_con_hora", "fecha",
+    "fecha_dd_mm_aaaa", "fecha_aaaa_mm_dd", "formato_libre"],
+  hora: ["hora", "hora_hh_mm", "hora_hh_mm_ss", "duracion",
+    "formato_libre"],
+  duracion: ["duracion", "hora", "hora_hh_mm", "hora_hh_mm_ss",
+    "formato_libre"],
+  si_no: ["si_no", "bool_si_no", "bool_true_false", "bool_1_0",
+    "formato_libre"],
+  email: ["correo", "texto", "texto_mayusculas", "texto_minusculas",
+    "formato_libre"],
+  url: ["url", "texto", "texto_mayusculas", "texto_minusculas",
+    "formato_libre"],
 };
 function actualizarComprobacionesDatos() {
   const accion = estado.accionEditando;
   if (!accion || accion.id !== "comprobar_datos") return;
-  const selector = document.querySelector('[data-param="comprobacion"]');
-  const selectorColumna = document.querySelector('[data-param="columna"]');
-  if (!selector || !selectorColumna) return;
-  const columnas = estado.columnasEntrada[0] || [];
-  const columna = columnas.find((c) => c.nombre === selectorColumna.value);
-  const permitidas = columna ? COMPROBACIONES_POR_TIPO[columna.tipo] : null;
-  for (const opcion of selector.options)
-    opcion.hidden = Boolean(permitidas && !permitidas.includes(opcion.value));
-  if (permitidas && !permitidas.includes(selector.value))
-    selector.value = permitidas[0];
+  const parametro = (accion.parametros || [])
+    .find((p) => p.clave === "comprobaciones") || {};
+  document.querySelectorAll(
+    '[data-editor-clave="comprobaciones"] [data-fila-editor]'
+  ).forEach((fila) => {
+    const selector = fila.querySelector("[data-comprobacion-datos]");
+    const selectorColumna = fila.querySelector("[data-columna-editor]");
+    if (!selector || !selectorColumna) return;
+    const columnas = estado.columnasEntrada[0] || [];
+    const columna = columnas.find((c) => c.nombre === selectorColumna.value);
+    const permitidas = columna
+      ? COMPROBACIONES_POR_TIPO[columna.tipo] : null;
+    if (permitidas && !permitidas.includes(selector.value))
+      selector.value = permitidas[0];
+    const actual = selector.value;
+    selector.innerHTML = opcionesComprobacionDatos(
+      parametro, selectorColumna.value, actual)
+      .map((opcion) => '<option value="' + escapar(opcion.valor) + '"' +
+        (opcion.valor === actual ? " selected" : "") + ">" +
+        escapar(opcion.etiqueta) + "</option>").join("");
+    const envoltura = fila.querySelector("[data-patron-libre-envoltura]");
+    if (envoltura) envoltura.hidden = actual !== "formato_libre";
+  });
 }
 function actualizarVisibilidadParametros() {
   actualizarComprobacionesDatos();
@@ -11520,6 +11852,13 @@ function validarDialogo(nodo, accion, parametros) {
             (!c.fila && !("valor_referencia" in c))))
         falta = "Cada cambio necesita su columna y su fila: pulsa la " +
           "celda en la tabla o elige columna y fila en las listas.";
+      else if (parametro.tipo === "comprobaciones_datos" &&
+          filas.some((c) => !c.columna ||
+            (c.comprobacion === "formato_libre" &&
+              !String(c.patron_libre || "").trim())))
+        falta = "Completa cada comprobación: su columna y, en el " +
+          "formato libre, su patrón como expresión regular " +
+          "(por ejemplo \\d{5} para cinco cifras).";
       else if (parametro.tipo === "operandos" &&
           (filas.length < 2 ||
            filas.some((o) => !o.valor_clave || !o.columna)))
@@ -12611,6 +12950,16 @@ function leerParametros(nodo) {
       parametros.valor_referencia = "";
       parametros.valor_nuevo = "";
     }
+  }
+  if (accion.id === "comprobar_datos" &&
+      Array.isArray(parametros.comprobaciones)) {
+    /* La lista manda: el guardado singular antiguo (y su casilla de
+       formato concreto) no queda conviviendo con ella. */
+    delete parametros.columna;
+    delete parametros.comprobacion;
+    delete parametros.patron_libre;
+    delete parametros.formato_elegido;
+    delete parametros.nueva_columna;
   }
   const destinoClave = document.querySelector("[data-destino-clave]");
   if (destinoClave) {
@@ -14551,7 +14900,7 @@ function pintarPreguntasGuiadas() {
         } else {
           mensaje("mensaje-banco",
             "Piezas creadas desde tu pregunta: configúralas en la lista o en el lienzo " +
-            "y pulsa ejecutar. Sin R, el aviso lleva la instalación en un clic.", "exito");
+            "y pulsa ejecutar. Sin R, el aviso lleva el enlace oficial de la última versión de R y «Comprobar R».", "exito");
           if (estado.banco.pieza_creada_id) seleccionarPiezaBanco(estado.banco.pieza_creada_id);
         }
       } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
@@ -14828,8 +15177,9 @@ function bloqueEsperaRBanco(pieza) {
   if (!pieza.estado || !pieza.estado.espera_r) return "";
   if (estado.bancoEsperaOculta.has(pieza.id)) {
     /* «Seguir sin esta pieza» recoge la explicación, pero el aviso
-       de que falta R es permanente mientras falte: queda la acción
-       de instalar en un clic, nunca solo la etiqueta informativa. */
+       de que falta R es permanente mientras falte: quedan el enlace
+       oficial de la última versión de R y «Comprobar R», nunca solo
+       la etiqueta informativa. */
     return '<span class="banco-espera-r banco-espera-r-compacta">' +
       '<span>En espera: falta R.</span>' + accionesRHtml() + '</span>';
   }
@@ -16031,10 +16381,10 @@ function pintarConfigBanco() {
     campoBanco("Nombre de la pieza",
       '<input type="text" data-banco-param="__nombre" value="' +
       escapar(pieza.nombre) + '" maxlength="200">');
-  /* Piezas que ejecutan R: si falta, el aviso del editor lleva la
-     instalación en un clic en el propio aviso. Se dice en
-     condicional porque el editor también se abre con R ya listo;
-     al pulsar, la comprobación manda y no se instala nada si ya está. */
+  /* Piezas que ejecutan R: si falta, el aviso del editor lleva el
+     enlace oficial de la última versión de R y «Comprobar R» en el
+     propio aviso (sin instalación automática). Se dice en
+     condicional porque el editor también se abre con R ya listo. */
   const catalogoPieza = bancoCatalogo(pieza.tipo);
   html += criterioPiezaBancoHtml(pieza, catalogoPieza);
   const usaR = ["comparar_grupos", "contingencia", "correlacion",
@@ -16455,7 +16805,7 @@ function pintarConfigBanco() {
     html += campoBanco("Semilla (para tu código R si lo tocas)",
       '<input type="number" data-banco-param="semilla" min="0" max="2147483647" step="1" value="' +
       escapar(parametros.semilla ?? "20261213") + '">',
-      "Visible y reproducible. Se ejecuta con R al pulsar ejecutar; sin R queda en espera con instalación en un clic.");
+      "Visible y reproducible. Se ejecuta con R al pulsar ejecutar; sin R queda en espera, con el enlace oficial de la última versión de R y «Comprobar R».");
   } else if (pieza.tipo === "grafico") {
     const tipos = [["barras", "Barras"], ["linea", "Línea"], ["dispersion", "Dispersión"]];
     html += campoBanco("Tipo de gráfico",
@@ -18681,30 +19031,67 @@ async function instalarPaquetesR() {
     deshabilitarBotonesPaquetesR(false);
   }
 }
+/* Feedback de «Comprobar R» junto al botón pulsado: primero
+   «Comprobando…» y después el resultado, sin tener que buscar el
+   mensaje de la etapa ni hacer scroll. Si al estar R listo el aviso
+   que llevaba el botón se recoge (Salida o cabecera), el resultado
+   se deja donde estaba el aviso, visible igual. */
+function feedbackComprobarR(boton, texto) {
+  let aviso = boton && boton.parentElement
+    ? boton.parentElement.querySelector(":scope > .estado-comprobar-r")
+    : null;
+  if (!aviso) {
+    aviso = document.createElement("span");
+    aviso.className = "estado-comprobar-r";
+    aviso.setAttribute("role", "status");
+  }
+  aviso.textContent = texto;
+  const juntoAlBoton = boton && boton.isConnected &&
+    boton.offsetParent !== null;
+  if (juntoAlBoton) {
+    if (aviso.parentElement !== boton.parentElement)
+      boton.after(aviso);
+    return aviso;
+  }
+  const zonaSalida = $("descubrimiento-r");
+  if (estado.etapa === "salida" && zonaSalida) {
+    zonaSalida.after(aviso);
+    return aviso;
+  }
+  const franja = $("franja-estado");
+  if (franja) franja.append(aviso);
+  return aviso;
+}
 async function comprobarRDesdeAviso(boton) {
   if (boton) boton.disabled = true;
+  feedbackComprobarR(boton, "Comprobando si R está en este equipo…");
+  let textoFinal = "";
+  let listo = false;
   try {
     const estadoR = await api("/api/r/estado", { timeout_ms: 25000 });
     ultimoEstadoR = estadoR;
     pintarAvisoPermanenteR(estadoR);
     if (estado.etapa === "herramientas") pintarEstadoR(estadoR);
-    const listo = estadoR.disponible && estadoR.estado === "listo";
+    listo = estadoR.disponible && estadoR.estado === "listo";
+    textoFinal = listo
+      ? "✓ R listo en este equipo: ya puedes ejecutar las piezas " +
+        "del banco con R."
+      : "⏳ Todavía falta R: descarga la última versión desde el " +
+        "enlace oficial de CRAN, instálala y pulsa «Comprobar R». " +
+        "El resto funciona perfecto sin R.";
     mensaje(MENSAJE_DE_ETAPA[estado.etapa] || "mensaje-r",
-      listo
-        ? "R listo en este equipo: ya puedes ejecutar las piezas del banco con R."
-        : "Todavía falta R: descarga la última versión desde el " +
-          "enlace oficial de CRAN, instálala y pulsa «Comprobar R». " +
-          "El resto funciona perfecto sin R.",
-      listo ? "exito" : "fallo");
+      textoFinal, listo ? "exito" : "fallo");
     if (listo) await refrescarTrasComprobarR();
   } catch (error) {
     pintarAvisoPermanenteR(null, error);
-    mensaje(MENSAJE_DE_ETAPA[estado.etapa] || "mensaje-r",
-      "No se ha podido comprobar R: " + error.message +
+    textoFinal = "No se ha podido comprobar R: " + error.message +
       " Descarga la última versión desde el enlace oficial de CRAN " +
-      "y pulsa «Comprobar R».", "fallo");
+      "y pulsa «Comprobar R».";
+    mensaje(MENSAJE_DE_ETAPA[estado.etapa] || "mensaje-r",
+      textoFinal, "fallo");
   } finally {
-    if (boton) boton.disabled = false;
+    if (boton && boton.isConnected) boton.disabled = false;
+    if (textoFinal) feedbackComprobarR(boton, textoFinal);
   }
 }
 document.addEventListener("click", (evento) => {

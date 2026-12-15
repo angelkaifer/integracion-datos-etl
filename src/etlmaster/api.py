@@ -59,6 +59,9 @@ class PlantillaEntrada(BaseModel):
     variante_id: str = ""
     ajuste_columnas: Any = None
     con_ejemplo: bool = False
+    # Respuestas a las preguntas simples de una contextualizada;
+    # vacío o ausente = saltarlas y crear igual.
+    respuestas: dict[str, Any] | None = None
 
 
 class DuplicarProyectoEntrada(BaseModel):
@@ -1600,6 +1603,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     entrada.variante_id,
                     entrada.ajuste_columnas,
                     entrada.con_ejemplo,
+                    entrada.respuestas,
                 ),
                 _deshacer_proyecto,
             )

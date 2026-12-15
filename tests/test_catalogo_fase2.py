@@ -153,10 +153,12 @@ def test_buscar_todos_general_antes_que_sector_y_filtro_sector():
     assert tipos[43:] == ["sector"] * 21
     assert len(buscar_catalogo("", sector="General")) == 43
     comercio = buscar_catalogo("", sector="Comercio")
-    assert {r["plantilla_id"] for r in comercio} == {
-        "ventas-stock-tienda",
-        "pedidos-tienda-online",
-    }
+    # Las 2 sectoriales de siempre más las 13 contextualizadas de
+    # tienda del registro de tareas (S1).
+    ids_comercio = {r["plantilla_id"] for r in comercio}
+    assert {"ventas-stock-tienda", "pedidos-tienda-online"} <= ids_comercio
+    assert sum(r["tipo"] == "sector_contextualizada" for r in comercio) == 13
+    assert len(comercio) == 15
     assert buscar_catalogo("", sector="Problemas frecuentes") == []
     # En Todos, aunque una sectorial puntúe más, General va primero.
     facturas = buscar_catalogo("facturas")

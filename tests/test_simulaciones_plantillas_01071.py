@@ -131,9 +131,10 @@ def test_buscador_encuentra_los_9_perfiles_con_sus_palabras(perfil):
 
 
 def test_catalogo_24_con_tarea_y_ejemplo_en_los_9(cliente):
-    """64 plantillas; los 9 perfiles llevan tarea en llano y ejemplo."""
+    """368 plantillas; los 9 perfiles llevan tarea en llano y ejemplo."""
     plantillas = cliente.get("/api/plantillas").json()
-    assert len(plantillas) == 64
+    assert len(plantillas) == 368
+    assert sum(p["tipo_catalogo"] != "sector_contextualizada" for p in plantillas) == 64
     por_id = {p["id"]: p for p in plantillas}
     for _, plantilla_id in PERFILES.values():
         plantilla = por_id[plantilla_id]
@@ -190,8 +191,8 @@ def test_interfaz_ejemplo_guiado_sin_redireccion():
 
 def test_version_01071():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.42"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.43"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

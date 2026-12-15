@@ -45,6 +45,13 @@ def _plantilla(**datos):
         "ejemplo_guiado": None,
         "informe": None,
         "entornos": [],
+        # Plantillas sectoriales contextualizadas (registro de tareas):
+        # preguntas simples y mapeo de columnas; vacíos en el resto.
+        "preguntas": [],
+        "mapeo_columnas": {},
+        "contextualizada": False,
+        "tarea_id": None,
+        "patron": None,
     }
     base.update(datos)
     return base
@@ -3636,7 +3643,8 @@ _CATALOGO = _CATALOGO + (
         "Salida lista y banco preparado para comparar y relacionar con R.",
         "Resume por grupo y prepara Comparar grupos, Correlación y Regresión. "
         "Espera grupo/importe/otra.",
-        "No inventa ningún p sin R: ámbar con instalación en un clic; ningún p inventado.",
+        "No inventa ningún p sin R: queda en espera en ámbar, con el enlace "
+        "oficial de la última versión de R y «Comprobar R»; ningún p inventado.",
         [
             _hueco(
                 "principal",
@@ -3827,8 +3835,138 @@ _CATALOGO = _CATALOGO + (
 )
 
 
+def _ritmo_de_frecuencia(frecuencia: str) -> str:
+    """Frecuencia de la tarea al ritmo que ya usa el asistente."""
+    for ritmo in ("semanal", "mensual", "trimestral"):
+        if ritmo in frecuencia:
+            return ritmo
+    return "cuando lo necesites"
+
+
+def _contextualizada(tarea: dict, base: dict) -> dict:
+    """Plantilla sectorial generada desde la base general de su patrón.
+
+    Hereda fuentes-hueco, pasos y salida de la base (todo editable en
+    el lienzo) y pone los nombres del sector: la tarea tal como la
+    nombra su gente, qué se obtiene, qué suele venir mal, preguntas
+    simples y mapeo de columnas esperadas a preguntas.
+    """
+    from etlmaster.registro_tareas import OBJETIVO_PREGUNTA_POR_PATRON, preguntas_tarea
+
+    plantilla = copy.deepcopy(base)
+    plantilla.update(
+        id=tarea["id"],
+        nombre=tarea["nombre"],
+        sector=tarea["sector"],
+        tipos_negocio=[tarea["profesion"]],
+        ritmo=_ritmo_de_frecuencia(tarea["frecuencia"]),
+        para_quien=f"Para {tarea['profesion']}: {tarea['nombre'].lower()}.",
+        necesitas=(f"Tu archivo de {tarea['profesion']} para «{tarea['nombre']}» (CSV o Excel)."),
+        obtienes=f"Obtienes: {tarea['salida']}.",
+        descripcion=(
+            f"{tarea['nombre']}, con los nombres de tu sector. "
+            f"Se hace {tarea['frecuencia']} y obtienes: {tarea['salida']}."
+            + (
+                f" Ojo con lo que suele venir mal: {tarea['errores_tipicos']}."
+                if tarea["errores_tipicos"]
+                else ""
+            )
+        ),
+        que_no_hace=(
+            "No decide por ti: deja el resultado preparado y editable "
+            "para que lo revises antes de usarlo."
+        ),
+        palabras_clave=[
+            tarea["nombre"],
+            tarea["sector"],
+            tarea["profesion"],
+            tarea["salida"],
+        ],
+        tarea_llano=tarea["nombre"],
+        ejemplo_guiado=None,
+        preguntas=preguntas_tarea(tarea),
+        contextualizada=True,
+        tarea_id=tarea["id"],
+        patron=tarea["patron"],
+    )
+    # Huecos con el nombre de la tarea y mapeo honesto: solo las
+    # columnas que una pregunta renombra de verdad van mapeadas a
+    # esa pregunta (ver OBJETIVO_PREGUNTA_POR_PATRON); pasar a filas
+    # mapea sus columnas de meses a la pregunta de lista. El resto
+    # de columnas esperadas no las nombra ninguna pregunta.
+    objetivos = OBJETIVO_PREGUNTA_POR_PATRON.get(tarea["patron"], {})
+    mapeo: dict[str, dict[str, str]] = {}
+    for fuente in plantilla["fuentes"]:
+        columnas = ", ".join(nombre for nombre, _tipo in fuente["columnas"])
+        fuente["hueco"] = (
+            f"Suelta aquí tu archivo de {tarea['profesion']} para "
+            f"«{tarea['nombre']}» — CSV o Excel con {columnas}. Aún sin cargar"
+        )
+        mapeo_fuente: dict[str, str] = {}
+        for nombre, _tipo in fuente["columnas"]:
+            for pregunta_id, objetivo in objetivos.items():
+                if nombre == objetivo:
+                    mapeo_fuente[nombre] = pregunta_id
+            if tarea["patron"] == "desdinamizar" and nombre not in mapeo_fuente:
+                # Las columnas que pasan a filas (enero, febrero…)
+                # son la respuesta en lista de la pregunta clave;
+                # la que identifica la fila no se renombra.
+                paso = next(
+                    (p for p in plantilla["pasos"] if p["accion"] == "columnas_a_filas"),
+                    None,
+                )
+                if paso and nombre in (paso["parametros"].get("columnas") or []):
+                    mapeo_fuente[nombre] = "columna-clave"
+        mapeo[fuente["clave"]] = mapeo_fuente
+    plantilla["mapeo_columnas"] = mapeo
+    return plantilla
+
+
+# Categorías del catálogo: las sectoriales antiguas con sector
+# compuesto («Academia y clínica», «Autónomo y gestoría») no crean
+# una categoría duplicada junto a las contextualizadas de Academia,
+# Clínica, Autónomo y Gestoría: aparecen en las dos categorías que
+# nombran. En «Todos» cada plantilla sale una sola vez.
+CATEGORIAS_POR_SECTOR: dict[str, list[str]] = {
+    "Academia y clínica": ["Academia", "Clínica"],
+    "Autónomo y gestoría": ["Autónomo", "Gestoría"],
+}
+
+
+def categorias_de_sector(sector: str) -> list[str]:
+    """Categorías de filtro en las que aparece un sector."""
+    return list(CATEGORIAS_POR_SECTOR.get(sector, [sector]))
+
+
+def categorias_plantilla(plantilla: dict) -> list[str]:
+    """Categorías de filtro de una plantilla, por su sector."""
+    return categorias_de_sector(plantilla["sector"])
+
+
+def catalogo_contextualizadas(sector: str = "") -> list[dict]:
+    """Plantillas sectoriales contextualizadas del registro de tareas.
+
+    Una por tarea estudiada (304 en 24 sectores), generadas desde la
+    base general de su patrón. No entran en ``catalogo_plantillas``
+    para no inflar «Todos»: se llega a ellas por su sector o
+    buscando con las palabras de la tarea.
+    """
+    from etlmaster.registro_tareas import TAREAS_ESTUDIADAS
+
+    bases = {plantilla["id"]: plantilla for plantilla in _CATALOGO}
+    return [
+        _contextualizada(tarea, bases[tarea["base_id"]])
+        for tarea in TAREAS_ESTUDIADAS
+        if not sector or tarea["sector"] == sector
+    ]
+
+
 def catalogo_plantillas() -> list[dict]:
     """Catálogo completo como datos nuevos en cada llamada.
+
+    Son las 64 de siempre (43 General + 21 sectoriales): las
+    contextualizadas del registro de tareas van aparte, en
+    ``catalogo_contextualizadas``, para no inflar «Todos».
 
     Returns:
         Lista de plantillas (copia profunda: mutarla no afecta al
@@ -3838,11 +3976,22 @@ def catalogo_plantillas() -> list[dict]:
 
 
 def plantilla_por_id(plantilla_id: str) -> dict | None:
-    """Una plantilla del catálogo por su id, o ``None`` si no existe."""
+    """Una plantilla por su id, o ``None`` si no existe.
+
+    Resuelve también las sectoriales contextualizadas del registro
+    de tareas (id ``ctx-…``), para que crear un proyecto desde una
+    de ellas funcione igual que desde las 64 del catálogo.
+    """
     for plantilla in _CATALOGO:
         if plantilla["id"] == plantilla_id:
             return copy.deepcopy(plantilla)
-    return None
+    from etlmaster.registro_tareas import tarea_por_id
+
+    tarea = tarea_por_id(plantilla_id)
+    if tarea is None:
+        return None
+    base = next(p for p in _CATALOGO if p["id"] == tarea["base_id"])
+    return _contextualizada(tarea, base)
 
 
 def _sin_acentos(texto: str) -> str:

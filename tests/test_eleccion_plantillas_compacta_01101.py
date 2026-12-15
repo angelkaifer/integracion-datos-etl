@@ -19,14 +19,17 @@ def test_selector_variantes_y_detalle_unico():
     assert "Encaja con tu búsqueda" in HTML
 
 def test_filtro_todos_general_segunda():
-    # 0.11.7: General primera y activa al abrir; Todos queda debajo.
+    # Todos primero y General segunda en la lista de categorías
+    # (General sigue activa al abrir: primera pantalla en llano).
     assert "'<option value=\"\">Todos</option>'" in HTML
     assert "'<option value=\"General\">General</option>'" in HTML
     selector = HTML.split('id="sector-plantilla"')[1].split("</select>")[0]
-    assert selector.index('value="General"') < selector.index('value=""')
+    assert selector.index('value=""') < selector.index('value="General"')
+    menu = HTML.split('id="menu-categorias-plantillas"')[1].split("</nav>")[0]
+    assert menu.index("Todos") < menu.index("⭐ General")
 
 def test_version():
-    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_variantes_visibles_sin_desplegable_e_intro_breve():

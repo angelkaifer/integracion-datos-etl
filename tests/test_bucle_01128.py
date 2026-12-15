@@ -22,7 +22,7 @@ INTERFAZ = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version():
-    assert __version__ == "0.11.42"
+    assert __version__ == "0.11.43"
 
 
 # -- XLSX: la dimensión declarada no manda sobre las celdas reales ----------
@@ -373,7 +373,11 @@ def test_comparar_grupos_usadas_solo_los_elegidos():
         ejecutar_pieza(pieza, [_entrada_banco(filas)])
     datos = fallo.value.datos
     assert datos["filas_usadas"] == 5
-    assert datos["ausentes"] == 2
+    # Cuentas reconciliadas (S2): entran 11 = usadas 5 + ausentes 6
+    # (2 vacíos + 4 de otros grupos no elegidos, desglosados abajo).
+    assert datos["filas_entrada"] == 11
+    assert datos["ausentes"] == 6
+    assert datos["filas_entrada"] == datos["filas_usadas"] + datos["ausentes"]
     supuestos = " ".join(datos["supuestos"])
     assert "usadas en la comparación: 5" in supuestos
     assert "otros grupos" in supuestos and "4" in supuestos

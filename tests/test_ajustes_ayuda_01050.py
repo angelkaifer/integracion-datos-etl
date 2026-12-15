@@ -130,7 +130,10 @@ def test_ayuda_bajo_demanda_ejemplo_avisos_y_atajos_reales():
     assert 'evento.key === "Escape"' in INTERFAZ
     # Sin párrafos permanentes de ayuda en la tarjeta: todo tras summary.
     tarjeta_ayuda = seccion.split("<h2>Ayuda</h2>")[1].split("<h2>Qué es ETLMaster</h2>")[0]
-    assert tarjeta_ayuda.count("<details>") == 3
+    # 4: las 3 de siempre y la guía «Cómo se anota un formato libre
+    # (expresión regular)» de C2.
+    assert tarjeta_ayuda.count("<details>") == 4
+    assert "Cómo se anota un formato libre (expresión regular)" in tarjeta_ayuda
 
 
 def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
@@ -163,8 +166,8 @@ def test_transversal_oscuro_movil_foco_zoom_y_movimiento():
 
 def test_version_01050():
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.42"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.43"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.50]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

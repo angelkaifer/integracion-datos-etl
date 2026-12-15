@@ -273,7 +273,10 @@ CATALOGO_PIEZAS: tuple[dict[str, Any], ...] = (
     {
         "id": "grafico_investigacion",
         "titulo": "Gráfico de investigación",
-        "descripcion": "dispersión con recta, residuos, caja…",
+        "descripcion": (
+            "dispersión con recta, residuos, histograma, densidad, "
+            "caja por grupo, serie con previsión"
+        ),
         "entradas": [{"puerto": "tabla", "tipo": "tabla", "multiple": False}],
         "salidas": [{"puerto": "grafico", "tipo": "grafico"}],
         "vivo": True,
@@ -1561,7 +1564,10 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
         resultado["filas_entrada"] = len(tabla.filas)
         resultado["filas_salida"] = len(filas)
         resultado["filas_usadas"] = usadas
-        resultado["ausentes"] = ausentes
+        # Cuentas reconciliadas: entran = usadas + ausentes, donde
+        # ausentes son los vacíos y los de otros grupos no elegidos
+        # (el desglose va en los supuestos).
+        resultado["ausentes"] = ausentes + otros_grupos
         # Solo el fallo de R (ausente o roto) deja un resultado
         # descriptivo enviable al dashboard, marcado sin contraste.
         # Un freno de supuestos no lleva esta marca: no es un resultado.
@@ -4133,9 +4139,13 @@ def _ejecutar_pieza_interna(
                 if trozo.strip()
             ]
 
+            motor_real = motor
+
             class _MotorGenerado:
                 def ejecutar_codigo_banco(self, tabla_, codigo, semilla):
-                    return motor.ejecutar_codigo_generado_banco(tabla_, codigo, semilla, paquetes)
+                    return motor_real.ejecutar_codigo_generado_banco(
+                        tabla_, codigo, semilla, paquetes
+                    )
 
             motor = _MotorGenerado()
         try:

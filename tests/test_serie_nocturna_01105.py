@@ -38,7 +38,8 @@ def _cliente(tmp_path):
 # 1 -----------------------------------------------------------------
 def test_catalogo_general_primera_activa_y_tarjeta_compacta():
     menu = HTML.split('id="menu-categorias-plantillas"')[1].split("</nav>")[0]
-    assert menu.index("⭐ General") < menu.index("Todos")
+    # Todos primero, General segunda (y activa al abrir).
+    assert menu.index("Todos") < menu.index("⭐ General")
     assert "categoria-general activa" in menu
     tarjeta = HTML.split("function tarjetaPlantilla")[1].split("function puntuarPlantilla")[0]
     assert "data-variante-radio" not in tarjeta

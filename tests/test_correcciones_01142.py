@@ -19,12 +19,16 @@ def test_dos_nodos_diferenciados_sin_referenciarse():
     assert calidad["nombre"] == "Comprobar calidad"
     assert "Comprobar calidad" not in datos["descripcion"]
     assert "Comprobar datos" not in calidad["descripcion"]
+    # C1: 1 o más comprobaciones para 1 o más datos: el parámetro
+    # es la lista «comprobaciones», ya no el singular.
+    assert "comprobacion" not in {p["clave"] for p in datos["parametros"]}
     opciones = {
         o["valor"]: o["etiqueta"]
         for p in datos["parametros"]
-        if p["clave"] == "comprobacion"
+        if p["clave"] == "comprobaciones"
         for o in p["opciones"]
     }
+    assert opciones
     for clave in (
         "texto",
         "entero",

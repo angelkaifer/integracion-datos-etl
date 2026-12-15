@@ -2057,8 +2057,15 @@ resultado <- list(
 valores <- .col_num($VALOR); tiempo <- $TIEMPO
 if (nzchar(tiempo)) {
   textos_tiempo <- .col_txt(tiempo)
-  fechas <- suppressWarnings(as.Date(textos_tiempo,
-    tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")))
+  # Tiempo numérico (año 2015..2026, mes 1..24, índice): es el caso
+  # más común y no es una fecha; se ordena por el número tal cual.
+  numeros_tiempo <- .numero(textos_tiempo)
+  # as.Date con tryFormats explota (no da NA) si ningún valor encaja
+  # —p. ej. un año «2015»—: se captura y queda NA para esos valores.
+  fechas <- tryCatch(
+    suppressWarnings(as.Date(textos_tiempo,
+      tryFormats = c("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y"))),
+    error = function(error) rep(as.Date(NA), length(textos_tiempo)))
   # as.POSIXct con tryFormats explota (no da NA) ante una fecha sin
   # hora: se prueba formato a formato, que sí devuelve NA si no encaja.
   momentos <- rep(NA_real_, length(textos_tiempo))
@@ -2074,8 +2081,18 @@ if (nzchar(tiempo)) {
     }
   }
   # Con hora manda el momento (varias filas el mismo día se ordenan
-  # por su hora); sin hora, la fecha.
+  # por su hora); sin hora, la fecha. Si todo el tiempo es numérico,
+  # manda el número (un año no se lee como fecha).
   clave_tiempo <- ifelse(!is.na(momentos), momentos / 86400, as.numeric(fechas))
+  if (all(textos_tiempo == "" | !is.na(numeros_tiempo)) &&
+      any(!is.na(numeros_tiempo))) {
+    clave_tiempo <- numeros_tiempo
+  }
+  if (all(is.na(clave_tiempo))) {
+    stop("La columna de tiempo no se lee ni como número (año, mes o ",
+         "índice) ni como fecha: revisa esa columna o déjala vacía ",
+         "para usar el orden de las filas.")
+  }
   ok <- !is.na(valores) & !is.na(clave_tiempo)
   orden <- order(clave_tiempo[ok])
   valores <- valores[ok][orden]
@@ -2865,6 +2882,36 @@ def _avisos_huecos_arima(filas: list[dict], nombre_tiempo: str) -> list[str]:
     """Huecos temporales: sin aviso, ARIMA los comprime como pasos seguidos."""
     from datetime import datetime
 
+    # Tiempo numérico (año, mes, índice): huecos en esas unidades.
+    numeros: list[float] = []
+    for fila in filas:
+        try:
+            numeros.append(float(convertir(fila.get(nombre_tiempo), "numero")))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            numeros = []
+            break
+    if numeros:
+        unicos_num = sorted(set(numeros))
+        if len(unicos_num) < 3:
+            return []
+        pasos_num = [b - a for a, b in zip(unicos_num, unicos_num[1:], strict=False) if b > a]
+        if not pasos_num:
+            return []
+        paso_num = min(pasos_num)
+        huecos_num = [
+            f"entre {_etiqueta(a)} y {_etiqueta(b)}"
+            for a, b in zip(unicos_num, unicos_num[1:], strict=False)
+            if b - a > paso_num
+        ]
+        if not huecos_num:
+            return []
+        return [
+            f"La serie tiene huecos de tiempo ({'; '.join(huecos_num[:5])}): "
+            f"el paso habitual es de {_etiqueta(paso_num)} y ahí falta más. "
+            "ARIMA trata cada fila como el paso siguiente, así que el hueco "
+            "se comprime: rellena los periodos que faltan o tenlo en cuenta "
+            "al leer la previsión."
+        ]
     momentos = []
     for fila in filas:
         texto = str(fila.get(nombre_tiempo) or "").strip()
@@ -2878,9 +2925,9 @@ def _avisos_huecos_arima(filas: list[dict], nombre_tiempo: str) -> list[str]:
             break
         if momento is None:
             return [
-                "La columna de tiempo trae valores que no se leen como "
-                "fecha: revisa que sean fechas para que la serie se "
-                "ordene de verdad."
+                "La columna de tiempo trae valores que no se leen ni como "
+                "número (año, mes o índice) ni como fecha: revisa esa "
+                "columna para que la serie se ordene de verdad."
             ]
         momentos.append(momento)
     unicos = sorted(set(momentos))

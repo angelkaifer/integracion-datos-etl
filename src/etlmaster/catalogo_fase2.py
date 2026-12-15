@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from copy import deepcopy
+from functools import lru_cache
 
 __all__ = [
     "MAPA_SECTORIAL_BASE",
@@ -1032,8 +1033,51 @@ def _preseleccionada(base: dict) -> dict:
     return next(v for v in base["variantes"] if v["preseleccionada"])
 
 
+def _tarea_contextualizada(plantilla_id: str) -> dict | None:
+    """Tarea del registro canónico si el id es contextualizada."""
+    from etlmaster.registro_tareas import tarea_por_id
+
+    return tarea_por_id(plantilla_id)
+
+
 def metadatos_plantilla(plantilla_id: str) -> dict:
-    """Metadatos de una base general, sectorial, secundaria o General actual."""
+    """Metadatos de una base general, sectorial, secundaria o General actual.
+
+    Las sectoriales contextualizadas del registro de tareas (id
+    ``ctx-…``) llevan tipo ``sector_contextualizada``, sus preguntas
+    simples y su mapeo de columnas, sobre la base de su patrón.
+    """
+    tarea = _tarea_contextualizada(plantilla_id)
+    if tarea is not None:
+        from etlmaster.plantillas import plantilla_por_id
+        from etlmaster.registro_tareas import preguntas_tarea
+
+        base = _BASE_POR_ID[tarea["base_id"]]
+        variante = next(v for v in base["variantes"] if v["id"] == tarea["variante_id"])
+        real = plantilla_por_id(plantilla_id) or {}
+        return {
+            "plantilla_id": plantilla_id,
+            "nombre": tarea["nombre"],
+            "tipo": "sector_contextualizada",
+            "sector": tarea["sector"],
+            "base_id": base["id"],
+            "base_nombre": base["nombre"],
+            "descripcion": real.get("descripcion", base["descripcion"]),
+            "necesitas": real.get("necesitas", base["necesitas"]),
+            "obtienes": real.get("obtienes", base["obtienes"]),
+            "palabras": [tarea["nombre"], tarea["sector"], tarea["salida"]],
+            "selector_variantes": "visible",
+            "variantes": deepcopy(base["variantes"]),
+            "ajustes": [deepcopy(base["ajuste_columnas"])] if base["ajuste_columnas"] else [],
+            "ajuste_columnas": deepcopy(base["ajuste_columnas"]),
+            "variante_preseleccionada": tarea["variante_id"],
+            "variante_preseleccionada_nombre": variante["nombre"],
+            "preguntas": preguntas_tarea(tarea),
+            "mapeo_columnas": real.get("mapeo_columnas", {}),
+            "tarea_id": tarea["id"],
+            "frecuencia": tarea["frecuencia"],
+            "errores_tipicos": tarea["errores_tipicos"],
+        }
     if plantilla_id in _BASE_POR_ID:
         base = _BASE_POR_ID[plantilla_id]
         tipo, sector, variante_id = "general", "General", _preseleccionada(base)["id"]
@@ -1068,6 +1112,9 @@ def metadatos_plantilla(plantilla_id: str) -> dict:
         "ajuste_columnas": deepcopy(base["ajuste_columnas"]),
         "variante_preseleccionada": variante_id,
         "variante_preseleccionada_nombre": variante["nombre"],
+        "preguntas": [],
+        "mapeo_columnas": {},
+        "tarea_id": None,
     }
 
 
@@ -1160,6 +1207,7 @@ _PALABRAS_VACIAS_BUSQUEDA = frozenset(
 )
 
 
+@lru_cache(maxsize=8192)
 def _normalizar_busqueda(texto: str) -> str:
     """Sin acentos, puntuación a espacio y espacios colapsados.
 
@@ -1172,7 +1220,8 @@ def _normalizar_busqueda(texto: str) -> str:
     return " ".join(limpio.split())
 
 
-def _formas_palabra(palabra: str) -> set[str]:
+@lru_cache(maxsize=8192)
+def _formas_palabra(palabra: str) -> frozenset[str]:
     """Formas singular/plural de una palabra: cobro~cobros, mes~meses.
 
     Quien busca escribe en singular («cobro», «impago», «duplicado»)
@@ -1185,9 +1234,10 @@ def _formas_palabra(palabra: str) -> set[str]:
         formas.add(palabra[:-1])
     if len(palabra) > 4 and palabra.endswith("es"):
         formas.add(palabra[:-2])
-    return formas
+    return frozenset(formas)
 
 
+@lru_cache(maxsize=32768)
 def _misma_palabra(a: str, b: str) -> bool:
     return bool(_formas_palabra(a) & _formas_palabra(b))
 
@@ -1206,6 +1256,11 @@ def _frase_en_texto(frase: str, texto_normalizado: str) -> bool:
         all(_misma_palabra(b, palabras[i + j]) for j, b in enumerate(buscadas))
         for i in range(len(palabras) - len(buscadas) + 1)
     )
+
+
+@lru_cache(maxsize=8192)
+def _palabras_campo(normalizado: str) -> tuple[str, ...]:
+    return tuple(normalizado.split())
 
 
 def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
@@ -1227,7 +1282,7 @@ def _puntos_frase(frase: str, campos: list[tuple[str, int]]) -> tuple[int, str]:
             if puntos > mejor:
                 mejor, motivo = puntos, texto
         else:
-            palabras_campo = normalizado.split()
+            palabras_campo = _palabras_campo(normalizado)
             aciertos = sum(1 for t in tokens if any(_misma_palabra(t, p) for p in palabras_campo))
             if aciertos:
                 parcial = round(puntos * aciertos / len(tokens) * 0.6)
@@ -1286,6 +1341,8 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
         # catálogo por subcadena.
         return []
     sector_norm = _sin_acentos(sector)
+    from etlmaster.plantillas import categorias_de_sector
+
     entradas: list[dict] = []
     for orden, base in enumerate(PLANTILLAS_GENERALES):
         entradas.append(
@@ -1330,10 +1387,45 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 "palabras_propias": mapa["palabras"],
             }
         )
+    # Sectoriales contextualizadas del registro de tareas (304): se
+    # llega por su sector o buscando con las palabras de la tarea.
+    # Sin búsqueda en «Todos» o «General» no entran, para no inflar
+    # la vista general con cientos de tarjetas.
+    from etlmaster.registro_tareas import TAREAS_ESTUDIADAS, preguntas_tarea
+
+    if frase or sector_norm not in ("", "todos", "general"):
+        for orden, tarea in enumerate(TAREAS_ESTUDIADAS):
+            entradas.append(
+                {
+                    "orden": 2000 + orden,
+                    "tipo": "sector_contextualizada",
+                    "plantilla_id": tarea["id"],
+                    "nombre": tarea["nombre"],
+                    "sector": tarea["sector"],
+                    "base": _BASE_POR_ID[tarea["base_id"]],
+                    "variante_preseleccionada": tarea["variante_id"],
+                    "palabras_propias": [
+                        tarea["nombre"],
+                        tarea["sector"],
+                        tarea["profesion"],
+                        tarea["salida"],
+                    ],
+                    "tarea": tarea,
+                }
+            )
     if sector_norm == "general":
         entradas = [e for e in entradas if e["tipo"] == "general"]
     elif sector_norm not in ("", "todos"):
-        entradas = [e for e in entradas if _sin_acentos(e["sector"]) == sector_norm]
+        # Categorías fusionadas: la sectorial antigua de sector
+        # compuesto («Academia y clínica») aparece en Academia y en
+        # Clínica, sin categoría duplicada; su sector literal
+        # también sigue encontrándola.
+        entradas = [
+            e
+            for e in entradas
+            if _sin_acentos(e["sector"]) == sector_norm
+            or sector_norm in {_sin_acentos(c) for c in categorias_de_sector(e["sector"])}
+        ]
 
     resultados: list[dict] = []
     for entrada in entradas:
@@ -1351,6 +1443,54 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
             )
         else:
             real = _plantilla_real(entrada["plantilla_id"])
+            if entrada["tipo"] == "sector_contextualizada":
+                # Campos justos: nombre de la tarea, sector y salida.
+                # Con 304 contextualizadas, puntuar también variantes
+                # y explicaciones de la base haría lenta cada búsqueda.
+                # Pesos por debajo de la palabra propia general: con
+                # una palabra suelta («proveedores») manda el
+                # sinónimo general; nombrando la tarea entera, el
+                # nombre exacto de abajo la pone primera igual.
+                campos = (
+                    [(entrada["nombre"], 60)]
+                    + [(p, 50) for p in entrada["palabras_propias"]]
+                    + [(entrada["sector"], 45), (base["nombre"], 40)]
+                )
+                puntos, acierto = _puntos_frase(frase, campos)
+                motivo = f"Coincide con «{acierto}»" if acierto else ""
+                if len(frase.split()) >= 2 and _frase_en_texto(
+                    frase, _normalizar_busqueda(entrada["nombre"])
+                ):
+                    puntos += 40
+                    motivo = f"Coincide con su nombre «{entrada['nombre']}»"
+                if _frase_en_texto(_normalizar_busqueda(entrada["sector"]), frase):
+                    # Mismo nombre de tarea en dos sectores: manda el
+                    # sector que la búsqueda nombra.
+                    puntos += 30
+                if puntos <= 0:
+                    continue
+                variante_nombre = next(
+                    v["nombre"] for v in base["variantes"] if v["id"] == variante_id
+                )
+                resultados.append(
+                    {
+                        "plantilla_id": entrada["plantilla_id"],
+                        "nombre": entrada["nombre"],
+                        "tipo": entrada["tipo"],
+                        "sector": entrada["sector"],
+                        "categorias": categorias_de_sector(entrada["sector"]),
+                        "base_id": base["id"],
+                        "base_nombre": base["nombre"],
+                        "variante_id": variante_id,
+                        "variante_nombre": variante_nombre,
+                        "ajuste_id": None,
+                        "motivo": motivo,
+                        "puntos": puntos,
+                        "preguntas": preguntas_tarea(entrada["tarea"]),
+                        "_orden": entrada["orden"],
+                    }
+                )
+                continue
             campos = (
                 [(entrada["nombre"], 70 if entrada["tipo"] == "sector" else 65)]
                 + [(p, 70) for p in entrada["palabras_propias"]]
@@ -1417,6 +1557,7 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 "nombre": entrada["nombre"],
                 "tipo": entrada["tipo"],
                 "sector": entrada["sector"],
+                "categorias": categorias_de_sector(entrada["sector"]),
                 "base_id": base["id"],
                 "base_nombre": base["nombre"],
                 "variante_id": variante_id,
@@ -1424,6 +1565,13 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
                 "ajuste_id": ajuste_id,
                 "motivo": motivo,
                 "puntos": puntos,
+                # Preguntas simples de la contextualizada, para que
+                # la interfaz las pinte sin otra llamada.
+                "preguntas": (
+                    preguntas_tarea(entrada["tarea"])
+                    if entrada["tipo"] == "sector_contextualizada"
+                    else []
+                ),
                 "_orden": entrada["orden"],
             }
         )
@@ -1435,7 +1583,17 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
     # una general que lo menciona de pasada); General solo desempata
     # y, sin búsqueda, sigue primero como siempre.
     def _exacto(r: dict) -> int:
-        return 0 if frase and _normalizar_busqueda(r["nombre"]) == frase else 1
+        if not frase:
+            return 1
+        nombre_norm = _normalizar_busqueda(r["nombre"])
+        # Nombre exacto, o nombre entero dentro de la búsqueda
+        # («Boletín trimestral Academia»): quien nombra la tarea
+        # entera quiere esa plantilla, no una que menciona palabras.
+        if nombre_norm == frase or (
+            len(nombre_norm.split()) >= 2 and _frase_en_texto(nombre_norm, frase)
+        ):
+            return 0
+        return 1
 
     if sector_norm in ("", "todos"):
         resultados.sort(

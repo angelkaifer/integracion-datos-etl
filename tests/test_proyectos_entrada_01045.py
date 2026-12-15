@@ -102,8 +102,11 @@ def test_caminos_crean_proyecto_con_huecos_sin_datos(cliente) -> None:
         assert sorted(proyecto["archivos_que_faltan"]) == sorted(huecos)
         assert proyecto["ultima_ejecucion"] is None
         assert proyecto["es_ejemplo"] is False
-    # El catálogo es de 64 plantillas, General y por sector.
-    assert len(cliente.get("/api/plantillas").json()) == 64
+    # El catálogo: 64 base (Todos) + 304 contextualizadas de sector.
+    catalogo = cliente.get("/api/plantillas").json()
+    assert len(catalogo) == 368
+    assert sum(p["tipo_catalogo"] != "sector_contextualizada" for p in catalogo) == 64
+    assert sum(p["tipo_catalogo"] == "sector_contextualizada" for p in catalogo) == 304
 
 
 def test_plantillas_escaneables_y_cierre_como_estaba() -> None:
@@ -210,8 +213,8 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.42"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.43"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.43"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

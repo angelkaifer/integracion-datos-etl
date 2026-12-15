@@ -5,6 +5,34 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.43] - 2026-12-15
+
+### Añadido
+
+- «Comprobar datos» admite 1 o más comprobaciones para 1 o más
+  datos, con marca y cuentas por comprobación; el formato libre
+  lleva su subtexto de expresión y la guía «Cómo se anota un
+  formato libre (expresión regular)» en Ajustes y Ayuda. Fuera la
+  casilla de formato específico: sus opciones, con presentación
+  mejorada (paréntesis y ejemplo), viven en el cajón de su tipo.
+- Botón «Comprobar R» en Salida con respuesta visible junto al
+  botón, con R y sin R (enlace oficial de la última versión y
+  «Comprobar R», sin instalación automática en ningún texto).
+- Plantillas sectoriales contextualizadas: las 304 tareas de 24
+  sectores en su categoría y al buscar con tus palabras, sin
+  inflar «Todos» (sigue en 64; General segunda tras Todos).
+  Categorías fusionadas sin duplicados: la sectorial de sector
+  compuesto aparece en las dos categorías que nombra. Al elegir
+  una de tu sector, unas preguntas simples (máx. 5, saltables sin
+  castigo) la dejan con tus nombres: archivo anotado en su hueco,
+  columnas renombradas en huecos y pasos, días o cuántos en su
+  paso, ritmo anotado y apartar o marcar donde el flujo lo
+  permite. Su variante preseleccionada se aplica siempre al crear.
+- Banco de R contrastado con 294 ejecuciones por perfiles
+  (descubrimiento, datos limpios, datos sucios y sin R); la serie
+  temporal y ARIMA aceptan tiempo numérico (año o índice) sin
+  error en inglés.
+
 ## [0.11.42] - 2026-12-15
 
 ### Cambiado

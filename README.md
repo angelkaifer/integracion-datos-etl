@@ -46,8 +46,10 @@ sin cuentas y sin registro.
   e impagos o resumen ventas y stock sin un programa de gestión.
 - **Analistas** que consolidan exportaciones de varias sedes y
   necesitan resultados defendibles, con cada paso inspeccionable.
-- **64 plantillas: 43 generales por operación en llano y 21 con el
-  nombre de cada sector**, que se encuentran con las palabras de cada
+- **64 plantillas en «Todos» (43 generales por operación en llano y
+  21 con el nombre de cada sector) y 304 tareas de sector
+  contextualizadas** en su categoría (24 sectores), que se
+  encuentran con las palabras de cada
   trabajo —«juntar dos archivos», «sin pareja», «camiones y gasoil»,
   «vecinos que no pagan», «nóminas y turnos»—: autónomo y gestoría, comercio,
   agencia, hostelería, construcción, academia y clínica,
@@ -55,17 +57,19 @@ sin cuentas y sin registro.
   cooperativa, municipal, RRHH, transporte, alojamiento, servicios
   técnicos y administración de fincas, entre otras. Cada plantilla
   monta el flujo con huecos para tus archivos (sin datos
-  precargados), guía de tres pasos, ejemplo guiado ficticio e
-  informe preparado.
+  precargados), guía de tres pasos e informe preparado; las de
+  sector llevan además unas preguntas simples al elegirlas para
+  dejarlas con tus nombres (puedes saltarlas).
 
 Una guía paso a paso por cada sector en
-[`docs/guias/`](docs/guias/README.md): las 64 plantillas, cada una
-con sus archivos, sus palabras y su informe.
+[`docs/guias/`](docs/guias/README.md): las 64 plantillas base, cada
+una con sus archivos, sus palabras y su informe.
 
 ## El flujo, en 6 etapas
 
 1. **Proyectos.** «¿Qué quieres resolver hoy?»: tres caminos por
-   tarea, las 64 plantillas, General primero y después por sector, proyecto en blanco, ejemplo
+   tarea, las plantillas (Todos con las 64 base, General segunda y
+   después cada sector con sus tareas), proyecto en blanco, ejemplo
    con datos ficticios o importar un proyecto exportado.
 2. **Llegada de datos.** Suelta tus archivos tal cual: Excel, CSV,
    JSON, LibreOffice, texto, XML y muchos más (ver «Formatos de
@@ -198,7 +202,7 @@ tu equipo, cámbiala y pásala por entorno.
 - [Presentación del producto](docs/presentacion.html): página visual
   autocontenida con capturas reales.
 - [Guías por sector](docs/guias/README.md): una guía por cada una
-  de las 64 plantillas, paso a paso en llano.
+  de las 64 plantillas base, paso a paso en llano.
 - [Modelo de datos](docs/modelo-de-datos.md): las tablas internas y cómo se
   relacionan, con un ejemplo.
 - [Formatos y bases de datos](docs/formatos-y-bases-de-datos.md): matriz

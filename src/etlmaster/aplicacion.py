@@ -143,7 +143,12 @@ from etlmaster.panel_datos import (
     preparar_resultado,
 )
 from etlmaster.persistencia import MENSAJE_SIN_ESPACIO, ErrorEspacioDisco, es_error_espacio
-from etlmaster.plantillas import catalogo_plantillas, plantilla_por_id
+from etlmaster.plantillas import (
+    catalogo_contextualizadas,
+    catalogo_plantillas,
+    categorias_plantilla,
+    plantilla_por_id,
+)
 from etlmaster.programacion import (
     Horario,
     etiqueta_hora_sistema,
@@ -1924,6 +1929,236 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
     return nota
 
 
+def _validar_respuestas_contextualizada(plantilla: dict, respuestas) -> dict:
+    """Respuestas del asistente de preguntas, validadas en llano.
+
+    Solo las contextualizadas tienen preguntas; responder a una
+    plantilla sin preguntas o a una pregunta que no existe es un
+    error claro, nunca se ignora en silencio. Vacío = sin responder
+    (saltar preguntas crea el proyecto igual, sin castigo).
+    """
+    if respuestas is None:
+        return {}
+    if not isinstance(respuestas, dict):
+        raise ValueError("Las respuestas a las preguntas deben venir como un diccionario.")
+    limpias: dict = {}
+    for clave, valor in respuestas.items():
+        if valor is None or (isinstance(valor, str) and not valor.strip()):
+            continue
+        limpias[clave] = valor
+    if not limpias:
+        return {}
+    if not plantilla.get("contextualizada"):
+        raise ValueError(
+            "Esta plantilla no tiene preguntas simples: no se pueden "
+            "aplicar respuestas. Créala sin respuestas."
+        )
+    preguntas = {p["id"]: p for p in plantilla.get("preguntas") or []}
+    desconocidas = [c for c in limpias if c not in preguntas]
+    if desconocidas:
+        raise ValueError(
+            "Esas preguntas no son de esta plantilla: "
+            + ", ".join(str(c) for c in desconocidas)
+            + ". No se ha creado nada."
+        )
+    patron = plantilla.get("patron")
+    salida: dict = {}
+    for pregunta_id, valor in limpias.items():
+        pregunta = preguntas[pregunta_id]
+        tipo = pregunta["tipo"]
+        if isinstance(valor, bool):
+            raise ValueError(f"La respuesta a «{pregunta['texto']}» no se entiende.")
+        if tipo == "opcion":
+            texto = str(valor).strip()
+            if texto not in pregunta["opciones"]:
+                raise ValueError(
+                    "Elige una de las opciones de «"
+                    + pregunta["texto"]
+                    + "»: "
+                    + " o ".join(pregunta["opciones"])
+                    + ". No se ha creado nada."
+                )
+            salida[pregunta_id] = texto
+        elif tipo == "numero":
+            try:
+                numero = int(str(valor).strip())
+            except ValueError:
+                raise ValueError(
+                    f"«{pregunta['texto']}» necesita un número entero. No se ha creado nada."
+                ) from None
+            limite = 365 if patron == "vencimientos" else 1000
+            if not 1 <= numero <= limite:
+                raise ValueError(
+                    f"«{pregunta['texto']}» debe estar entre 1 y {limite}. No se ha creado nada."
+                )
+            salida[pregunta_id] = numero
+        elif tipo == "archivo":
+            texto = str(valor).strip()
+            if len(texto) > 120 or any(c in texto for c in "/\\"):
+                raise ValueError(
+                    "Escribe solo el nombre del archivo (sin carpetas), "
+                    "tal como se llama. No se ha creado nada."
+                )
+            salida[pregunta_id] = texto
+        elif patron == "desdinamizar" and pregunta_id == "columna-clave":
+            nombres = [n.strip() for n in str(valor).split(",") if n.strip()]
+            if not nombres:
+                raise ValueError(
+                    "Escribe al menos una columna que pasar a filas, "
+                    "separadas por comas. No se ha creado nada."
+                )
+            if len({n.casefold() for n in nombres}) != len(nombres):
+                raise ValueError(
+                    "Las columnas que pasan a filas están repetidas. "
+                    "Deja cada una una sola vez; no se ha creado nada."
+                )
+            for nombre in nombres:
+                if len(nombre) > 80 or any(c in nombre for c in "[]"):
+                    raise ValueError(
+                        f"«{nombre}» no vale como nombre de columna. No se ha creado nada."
+                    )
+                if nombre.casefold() == "entidad":
+                    raise ValueError(
+                        "La columna que identifica cada fila no pasa a "
+                        "filas: escribe las columnas de valores (por "
+                        "ejemplo, los meses). No se ha creado nada."
+                    )
+            salida[pregunta_id] = nombres
+        else:  # columna
+            texto = str(valor).strip()
+            if len(texto) > 80 or any(c in texto for c in "[],"):
+                raise ValueError(
+                    "Escribe el nombre de una sola columna, tal cual "
+                    "viene en tu archivo. No se ha creado nada."
+                )
+            salida[pregunta_id] = texto
+    return salida
+
+
+def _renombrar_columna_plantilla(plantilla: dict, viejo: str, nuevo: str) -> None:
+    """Renombra una columna esperada en huecos, pasos e informe."""
+    if viejo == nuevo:
+        return
+    existentes = {nombre for fuente in plantilla["fuentes"] for nombre, _tipo in fuente["columnas"]}
+    if nuevo in existentes:
+        raise ValueError(
+            f"Ya hay una columna esperada llamada «{nuevo}» en esta "
+            "plantilla. Elige el nombre tal cual viene en tu archivo; "
+            "no se ha creado nada."
+        )
+
+    def transformar(valor):
+        if isinstance(valor, str):
+            if valor == viejo:
+                return nuevo
+            return valor.replace(f"[{viejo}]", f"[{nuevo}]")
+        if isinstance(valor, list):
+            return [transformar(v) for v in valor]
+        if isinstance(valor, dict):
+            return {c: transformar(v) for c, v in valor.items()}
+        return valor
+
+    for fuente in plantilla["fuentes"]:
+        fuente["columnas"] = [
+            (nuevo if nombre == viejo else nombre, tipo) for nombre, tipo in fuente["columnas"]
+        ]
+    for paso in plantilla["pasos"]:
+        paso["parametros"] = transformar(paso["parametros"])
+    if plantilla.get("informe"):
+        plantilla["informe"] = transformar(plantilla["informe"])
+
+
+def _aplicar_respuestas_contextualizada(plantilla: dict, respuestas: dict) -> list[str]:
+    """Aplica las respuestas sobre el flujo ya montado con su variante.
+
+    Cada respuesta cambia algo real: el archivo queda anotado en su
+    hueco (se suelta después en Llegada), las columnas renombran la
+    columna esperada y los pasos que la usan, el número ajusta su
+    paso (días de aviso o cuántos en la lista) y el periodo queda
+    anotado en la descripción del proyecto. Devuelve notas llanas
+    de lo aplicado, para la actividad y la guía.
+    """
+    from etlmaster.registro_tareas import OBJETIVO_PREGUNTA_POR_PATRON
+
+    patron = plantilla.get("patron")
+    objetivos = OBJETIVO_PREGUNTA_POR_PATRON.get(patron, {})
+    notas: list[str] = []
+    for pregunta_id in ("columna-clave", "columna-medida"):
+        if pregunta_id not in respuestas:
+            continue
+        valor = respuestas[pregunta_id]
+        if patron == "desdinamizar" and pregunta_id == "columna-clave":
+            nombres = list(valor)
+            fuente = plantilla["fuentes"][0]
+            identifica = fuente["columnas"][0]
+            fuente["columnas"] = [identifica, *[(n, "numero") for n in nombres]]
+            paso = _paso_accion(plantilla, "columnas_a_filas")
+            if paso is not None:
+                paso["parametros"]["columnas"] = nombres
+            notas.append("columnas que pasan a filas: " + ", ".join(nombres))
+        elif isinstance(valor, int):
+            if patron == "vencimientos":
+                paso = _paso_accion(plantilla, "vencimientos_caducidades")
+                if paso is not None:
+                    paso["parametros"]["umbral_proximo"] = valor
+                    if int(paso["parametros"].get("umbral_urgente") or 7) > valor:
+                        paso["parametros"]["umbral_urgente"] = valor
+                notas.append(f"aviso de vencimiento desde {valor} días antes")
+            elif patron == "ranking":
+                paso = _paso_accion(plantilla, "tomar_muestra")
+                if paso is not None:
+                    paso["parametros"]["cantidad"] = valor
+                notas.append(f"lista de primeros: {valor}")
+        else:
+            viejo = objetivos[pregunta_id]
+            _renombrar_columna_plantilla(plantilla, viejo, valor)
+            if patron == "apilar" and pregunta_id == "columna-clave":
+                paso = _paso_accion(plantilla, "apilar")
+                if paso is not None:
+                    paso["parametros"]["nombre_columna_origen"] = valor
+                    paso["parametros"]["columna_origen"] = True
+            if patron == "deduplicar" and pregunta_id == "columna-clave":
+                paso = _paso_accion(plantilla, "quitar_duplicados")
+                if paso is not None:
+                    paso["parametros"]["columnas"] = [valor]
+            notas.append(f"columna «{valor}» en vez de «{viejo}»")
+    if "archivo" in respuestas:
+        plantilla["fuentes"][0]["nombre"] = respuestas["archivo"]
+        notas.append(
+            f"archivo anotado en su hueco: «{respuestas['archivo']}» "
+            "(suéltalo en Llegada para cargar sus datos)"
+        )
+    if "periodo" in respuestas:
+        plantilla["descripcion"] = (
+            plantilla["descripcion"].rstrip()
+            + f" Ritmo anotado al crearla: {respuestas['periodo']} "
+            "(no programa nada solo)."
+        )
+        notas.append(f"ritmo anotado: {respuestas['periodo']}")
+    if "apartar-errores" in respuestas:
+        notas.append(
+            "filas que no cumplan: apartadas para revisarlas"
+            if respuestas["apartar-errores"].startswith("sí")
+            else "filas que no cumplan: dentro, marcadas"
+        )
+    # Huecos al día con los nombres ya renombrados.
+    profesion = (plantilla.get("tipos_negocio") or ["tu sector"])[0]
+    for indice, fuente in enumerate(plantilla["fuentes"]):
+        columnas = ", ".join(nombre for nombre, _tipo in fuente["columnas"])
+        if indice == 0 and "archivo" in respuestas:
+            fuente["hueco"] = (
+                f"Suelta aquí «{respuestas['archivo']}» — CSV o Excel "
+                f"con {columnas}. Aún sin cargar"
+            )
+        else:
+            fuente["hueco"] = (
+                f"Suelta aquí tu archivo de {profesion} para "
+                f"«{plantilla['nombre']}» — CSV o Excel con {columnas}. "
+                "Aún sin cargar"
+            )
+    return notas
+
+
 def _filas_ejemplo_plantilla(columnas) -> list[dict]:
     """Filas ficticias coherentes para partir con un ejemplo.
 
@@ -1990,8 +2225,9 @@ def _crear_banco_plantilla(
     """Banco preparado para plantillas de análisis/informe, sin datos.
 
     Elegir tabla (la salida) + pieza según variante; nada se ejecuta al
-    crear y sin R la pieza de contraste queda en espera con instalación
-    en un clic. El resto de plantillas no fuerza banco.
+    crear y sin R la pieza de contraste queda en espera, con el enlace
+    oficial de la última versión de R y «Comprobar R» (sin instalación
+    automática). El resto de plantillas no fuerza banco.
     """
     base = plantilla["id"]
     pieza_tipo = None
@@ -6655,10 +6891,20 @@ class Servicio:
             qué obtiene, palabras clave), nombres visibles de pasos y
             huecos de fuente que espera cada plantilla. El catálogo vive
             en ``plantillas.py`` y crece añadiendo datos, sin tocar UI.
+
+            Son las 64 de siempre (43 General + 21 sectoriales) y las
+            304 sectoriales contextualizadas del registro de tareas,
+            con sus preguntas simples y su mapeo de columnas. La
+            interfaz oculta las contextualizadas en «Todos» sin
+            búsqueda (Todos sigue en 64 tarjetas) y las enseña en su
+            sector y al buscar con texto. Cada entrada lleva sus
+            ``categorias`` de filtro ya fusionadas: la sectorial de
+            sector compuesto aparece en las dos que nombra.
         """
         salida = []
         orden_general = {p["id"]: i for i, p in enumerate(PLANTILLAS_GENERALES)}
-        for orden, plantilla in enumerate(catalogo_plantillas()):
+        catalogo = catalogo_plantillas() + catalogo_contextualizadas()
+        for orden, plantilla in enumerate(catalogo):
             try:
                 meta = metadatos_plantilla(plantilla["id"])
             except KeyError:
@@ -6674,6 +6920,10 @@ class Servicio:
                     if es_base_general
                     else plantilla["nombre"],
                     "sector": plantilla["sector"],
+                    "categorias": categorias_plantilla(plantilla),
+                    "contextualizada": bool(plantilla.get("contextualizada")),
+                    "preguntas": plantilla.get("preguntas") or [],
+                    "mapeo_columnas": plantilla.get("mapeo_columnas") or {},
                     "tipos_negocio": plantilla["tipos_negocio"],
                     "entornos": plantilla["entornos"],
                     "ritmo": plantilla["ritmo"],
@@ -6704,7 +6954,7 @@ class Servicio:
                     "base_nombre": meta.get("base_nombre", plantilla["nombre"]),
                     "declaracion_base": (
                         f"Es {meta.get('base_nombre', '').lower()}, con los nombres de tu sector."
-                        if meta.get("tipo") == "sector"
+                        if meta.get("tipo") in ("sector", "sector_contextualizada")
                         else ""
                     ),
                     "variantes": meta.get("variantes", []),
@@ -6718,17 +6968,29 @@ class Servicio:
                         else (1, orden)
                         if plantilla["sector"] == "General"
                         else (2, orden)
+                        if not plantilla.get("contextualizada")
+                        else (3, orden)
                     ),
                 }
             )
         # General primero en Todos: operaciones en llano por inventario,
-        # después el resto de General y debajo las de sector.
+        # después el resto de General, las sectoriales y al final las
+        # contextualizadas (ocultas en Todos sin búsqueda).
         salida.sort(key=lambda x: x.pop("_orden"))
         return salida
 
     def catalogo_fase2(self) -> dict:
         """54 problemas, 50 preguntas, filtros y paquetes R cerrados."""
-        sectores = sorted({p["sector"] for p in catalogo_plantillas()})
+        # Categorías ya fusionadas (sin «Academia y clínica» junto a
+        # Academia/Clínica): Todos, General segunda y los sectores.
+        sectores = sorted(
+            {
+                categoria
+                for p in catalogo_plantillas() + catalogo_contextualizadas()
+                for categoria in categorias_plantilla(p)
+                if categoria != "General"
+            }
+        )
         return {
             "problemas": [dict(x) for x in PROBLEMAS_FASE2],
             "preguntas_guiadas": [dict(x) for x in PREGUNTAS_GUIADAS],
@@ -6748,6 +7010,7 @@ class Servicio:
         variante_id: str = "",
         ajuste_columnas=None,
         con_ejemplo: bool = False,
+        respuestas=None,
     ) -> dict:
         """Crea un proyecto desde una plantilla, sin datos y sin ejecutar.
 
@@ -6759,6 +7022,14 @@ class Servicio:
 
         Args:
             plantilla_id: id de la plantilla elegida.
+            respuestas: respuestas a las preguntas simples de una
+                contextualizada (dict pregunta_id -> respuesta), o
+                ``None``/vacío si se saltan: el proyecto se crea
+                igual, sin castigo. Cada respuesta se aplica de
+                verdad (archivo anotado en su hueco, columnas
+                renombradas en huecos y pasos, número en su paso,
+                periodo anotado, apartar errores cambia la variante
+                entre apartar y marcar donde el flujo lo permite).
 
         Returns:
             Resumen de tarjeta del proyecto creado, con la guía de tres
@@ -6772,14 +7043,32 @@ class Servicio:
             raise ValueError("Esa plantilla no existe. Elige una de la lista de plantillas.")
         plantilla = deepcopy(plantilla_original)
         meta = metadatos_plantilla(plantilla_id)
+        respuestas_limpias = _validar_respuestas_contextualizada(plantilla, respuestas)
         variante_elegida = variante_id or meta["variante_preseleccionada"]
+        # Apartar errores (solo excepciones/reglas lo preguntan)
+        # decide la variante de verdad: apartar o dejar dentro
+        # marcadas. Manda sobre la preseleccionada, no sobre una
+        # variante elegida a mano en el detalle.
+        if "apartar-errores" in respuestas_limpias and not variante_id:
+            variante_elegida = (
+                "apartar-excepciones"
+                if respuestas_limpias["apartar-errores"].startswith("sí")
+                else "marcar-excepciones"
+            )
         if variante_elegida not in {v["id"] for v in meta["variantes"]}:
             raise ValueError("Esa variante no existe para esta plantilla. Elige una de la lista.")
-        # La sectorial ya viene contextualizada con su variante
-        # preseleccionada: no se reaplica sobre su flujo. Solo se
-        # aplica en la base general o si se elige otra variante.
+        # La sectorial antigua ya viene con su variante
+        # preseleccionada en su flujo: no se reaplica. La
+        # contextualizada hereda el flujo de su base general, así
+        # que su variante preseleccionada se aplica siempre al
+        # crear (también si es la elegida), igual que en la base
+        # general o al elegir otra variante.
         nota_variante = ""
-        if plantilla_id == meta["base_id"] or variante_elegida != meta["variante_preseleccionada"]:
+        if (
+            plantilla.get("contextualizada")
+            or plantilla_id == meta["base_id"]
+            or variante_elegida != meta["variante_preseleccionada"]
+        ):
             nota_variante = _aplicar_variante_plantilla(
                 plantilla, meta["base_id"], variante_elegida, ajuste_columnas
             )
@@ -6787,6 +7076,11 @@ class Servicio:
             nota_variante = _aplicar_variante_plantilla(
                 plantilla, meta["base_id"], "__solo_ajuste__", ajuste_columnas
             )
+        notas_respuestas = (
+            _aplicar_respuestas_contextualizada(plantilla, respuestas_limpias)
+            if respuestas_limpias
+            else []
+        )
         ahora = self._ahora()
         proyecto = Proyecto(
             id=_nuevo_id(),
@@ -6941,6 +7235,11 @@ class Servicio:
             f"Proyecto creado desde la plantilla «{plantilla['nombre']}» "
             f"(base «{meta['base_nombre']}», variante «{variante_elegida}»). "
             + (nota_variante + " " if nota_variante else "")
+            + (
+                "Respuestas aplicadas: " + "; ".join(notas_respuestas) + ". "
+                if notas_respuestas
+                else ""
+            )
             + "Guía: 1) proyecto creado; 2) suelta tus archivos en los huecos "
             f"({'; '.join(huecos)}); 3) ejecuta y mira tu informe. "
             "Sin datos precargados.",
@@ -6961,6 +7260,7 @@ class Servicio:
             "Ejecuta la transformación y mira tu informe en Informes.",
         ]
         resumen["con_ejemplo"] = con_ejemplo
+        resumen["respuestas_aplicadas"] = notas_respuestas
         return resumen
 
     # -- Fuentes: llegada en bruto ----------------------------------------

@@ -744,39 +744,106 @@ _CATALOGO: tuple[dict, ...] = (
         "comprobar_datos",
         "Limpiar",
         "Comprobar datos",
-        "Comprueba que cada valor de una columna sea del tipo o del "
-        "formato que eliges: texto, entero, número, fecha, hora o sí/no, "
-        "o un documento con su forma visible (DNI: 8 cifras y letra de "
-        "control, como 12345678Z; correo: nombre@dominio.es; teléfono "
-        "español: 9 cifras empezando por 6, 7, 8 o 9, como 612 345 678; "
-        "teléfono: con prefijo de país, como +34 612 345 678), o tu "
-        "propio formato libre escrito como patrón. Las comprobaciones "
-        "cambian según el tipo elegido: a un número no se le pide forma "
-        "de correo y a un texto no se le piden decimales. Nunca borra "
-        "nada: marca cada fila en una columna nueva o manda las malas a "
-        "la salida de error con el motivo. Una celda vacía no es un "
-        "error: al marcar queda vacía y al mandar a error se queda en "
-        "la salida buena. Se comprueba la forma y el control, sin "
-        "consultar ningún registro oficial.",
-        "El NIF «12345678Z» es válido y «12345678A» queda marcado como no.",
+        "Comprueba que cada valor sea del tipo o del formato que "
+        "eliges. Puedes definir una o más comprobaciones, cada una "
+        "sobre una columna: por ejemplo el DNI en una columna y el "
+        "correo en otra, o dos comprobaciones sobre la misma columna. "
+        "Cada comprobación elige entre un tipo (texto, entero, número, "
+        "fecha, hora o sí/no), un formato exacto de ese tipo (fecha "
+        "día/mes/año como 31/12/2026, número español como 1.234,56, "
+        "texto en mayúsculas, hora con segundos como 09:30:05 o true "
+        "o false), un documento con su forma visible (DNI: 8 cifras y "
+        "letra de control, como 12345678Z; correo: nombre@dominio.es; "
+        "teléfono español: 9 cifras empezando por 6, 7, 8 o 9, como "
+        "612 345 678; teléfono: con prefijo de país, como "
+        "+34 612 345 678) o tu propio formato libre, escrito como "
+        "expresión regular (por ejemplo \\d{5} para cinco cifras; la "
+        "guía completa está en Ajustes y ayuda). Las opciones cambian "
+        "según el tipo de la columna elegida en cada comprobación: a "
+        "un número no se le pide forma de correo y a un texto no se le "
+        "piden decimales. Nunca borra nada: marca cada comprobación "
+        "en su columna nueva o manda a la salida de error las filas "
+        "que no pasen alguna, con el motivo de cada una. Una celda "
+        "vacía no es un error: al marcar queda vacía y al mandar a "
+        "error no aparta la fila por esa comprobación. Se comprueba "
+        "la forma y el control, sin consultar ningún registro oficial.",
+        "El DNI «12345678Z» es válido y «12345678A» queda marcado como "
+        "no, y a la vez el correo de otra columna se comprueba en su "
+        "propia marca.",
         "✓",
         1,
         [
-            _parametro("columna", "Columna a comprobar", "columna"),
             _parametro(
-                "comprobacion",
-                "Qué comprobar",
-                "seleccion",
+                "comprobaciones",
+                "Comprobaciones (una o más, cada una en su columna)",
+                "comprobaciones_datos",
                 opciones=_opciones(
                     ("texto", "texto (cualquier texto)"),
+                    (
+                        "texto_mayusculas",
+                        "texto en mayúsculas (todo, como «SEVILLA»)",
+                    ),
+                    (
+                        "texto_minusculas",
+                        "texto en minúsculas (todo, como «sevilla»)",
+                    ),
+                    (
+                        "texto_titulo",
+                        "texto con mayúscula inicial (cada palabra, como «Sevilla Norte»)",
+                    ),
                     ("entero", "entero (sin decimales, como 1234)"),
                     ("numero", "número (con decimales, como 1.234,56)"),
+                    (
+                        "numero_es",
+                        "número español (exacto, como 1.234,56)",
+                    ),
+                    (
+                        "numero_en",
+                        "número inglés (exacto, como 1,234.56)",
+                    ),
                     ("porcentaje", "porcentaje (como 12,5 %)"),
+                    (
+                        "numero_porcentaje",
+                        "porcentaje con signo % (exacto, como 28,5 %)",
+                    ),
+                    (
+                        "numero_moneda",
+                        "moneda en euros (exacta, como 1.234,56 €)",
+                    ),
                     ("fecha", "fecha (como 31/12/2026)"),
+                    (
+                        "fecha_dd_mm_aaaa",
+                        "fecha día/mes/año (exacta, como 31/12/2026)",
+                    ),
+                    (
+                        "fecha_aaaa_mm_dd",
+                        "fecha año-mes-día ISO (exacta, como 2026-12-31)",
+                    ),
                     ("fecha_hora", "fecha y hora (como 31/12/2026 09:30)"),
+                    (
+                        "fecha_con_hora",
+                        "fecha y hora día/mes/año (exacta, como 31/12/2026 09:30)",
+                    ),
                     ("hora", "hora (como 09:30)"),
+                    (
+                        "hora_hh_mm",
+                        "hora con dos cifras (exacta, como 09:30)",
+                    ),
+                    (
+                        "hora_hh_mm_ss",
+                        "hora con segundos (exacta, como 09:30:05)",
+                    ),
                     ("duracion", "duración (horas:minutos, como 02:30)"),
                     ("si_no", "sí o no (como sí)"),
+                    (
+                        "bool_si_no",
+                        "sí o no (solo esas dos palabras, como «sí»)",
+                    ),
+                    (
+                        "bool_true_false",
+                        "true o false (solo esas dos palabras, como «true»)",
+                    ),
+                    ("bool_1_0", "1 o 0 (solo esas dos cifras, como «1»)"),
                     ("dni", "DNI (8 cifras y letra, como 12345678Z)"),
                     ("nif", "NIF (DNI o de empresa, como 12345678Z)"),
                     ("nie", "NIE (X, Y o Z, 7 cifras y letra, como X1234567L)"),
@@ -795,66 +862,30 @@ _CATALOGO: tuple[dict, ...] = (
                     ("uuid", "UUID (como 123e4567-e89b-12d3-a456-426614174000)"),
                     ("url", "dirección web (https://ejemplo.es)"),
                     ("ip", "dirección IP (como 192.168.0.15)"),
-                    ("formato_libre", "formato libre (tu propio patrón)"),
                     (
-                        "formato_concreto",
-                        "elegir formato concreto (fecha, número, texto, hora o sí/no)",
+                        "formato_libre",
+                        "formato libre (tu propio patrón, escrito como "
+                        "expresión regular: \\d es una cifra y {5} "
+                        "repite cinco veces, como \\d{5} para «41001»)",
                     ),
                 ),
-                por_defecto="dni",
-                ayuda="Elige el tipo o el formato esperado; cada opción "
-                "enseña la forma que se exige, con un ejemplo.",
-            ),
-            _parametro(
-                "patron_libre",
-                "Patrón del formato libre",
-                "texto",
-                por_defecto="",
-                ayuda="Solo con «formato libre»: el patrón completo del "
-                "valor, por ejemplo \\d{5} para cinco cifras o "
-                "[A-Z]{2}-\\d{4} para «AB-1234».",
-            ),
-            _parametro(
-                "formato_elegido",
-                "Formato concreto elegido",
-                "seleccion",
-                opciones=_opciones(
-                    ("fecha_dd/mm/aaaa", "fecha 31/12/2026 (día/mes/año)"),
-                    ("fecha_aaaa-mm-dd", "fecha 2026-12-31 (ISO)"),
-                    ("fecha_con_hora", "fecha y hora 31/12/2026 09:30"),
-                    ("numero_es", "número español 1.234,56"),
-                    ("numero_en", "número inglés 1,234.56"),
-                    ("numero_porcentaje", "porcentaje 28,5 %"),
-                    ("numero_moneda", "moneda 1.234,56 €"),
-                    ("texto_mayusculas", "texto TODO EN MAYÚSCULAS"),
-                    ("texto_minusculas", "texto todo en minúsculas"),
-                    ("texto_titulo", "texto Cada Palabra Con Mayúscula"),
-                    ("hora_hh:mm", "hora 09:30"),
-                    ("hora_hh:mm:ss", "hora 09:30:05"),
-                    ("bool_si_no", "sí / no"),
-                    ("bool_true_false", "true / false"),
-                    ("bool_1_0", "1 / 0"),
-                ),
-                por_defecto="fecha_dd/mm/aaaa",
-                ayuda="Solo con «elegir formato concreto»: la forma "
-                "exacta que debe traer cada valor, con su ejemplo.",
+                ayuda="Añade una comprobación por cada dato que quieras "
+                "juzgar: columna y qué debe ser cada valor. Las opciones "
+                "se ajustan al tipo de la columna de cada comprobación y "
+                "cada una enseña la forma que se exige, con un ejemplo. "
+                "El formato libre se escribe como expresión regular "
+                "(\\d{5} son cinco cifras); en Ajustes y ayuda tienes "
+                "la guía completa de cómo se anota un formato.",
             ),
             _parametro(
                 "modo",
                 "Qué hacer con los que no valen",
                 "seleccion",
                 opciones=_opciones(
-                    ("marcar", "marcarlos en una columna nueva"),
+                    ("marcar", "marcarlos en una columna nueva por comprobación"),
                     ("error", "mandarlos a la salida de error"),
                 ),
                 por_defecto="marcar",
-            ),
-            _parametro(
-                "nueva_columna",
-                "Nombre de la columna de marca",
-                "texto",
-                por_defecto="",
-                ayuda="Solo al marcar. Vacío: «<columna> es válido».",
             ),
         ],
     ),
@@ -9908,131 +9939,371 @@ _COMPROBACIONES = {
 }
 
 
-def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
-    """«Comprobar datos»: marca o aparta lo que no vale, nunca borra.
+# Formatos exactos de «Comprobar datos»: cada uno vive en el cajón de
+# su tipo, junto a la opción general de ese tipo (la general acepta
+# varias formas; la exacta, solo la suya). Valor interno →
+# (regla de formato, formato, descripción llana para motivos y avisos).
+_FORMATOS_EXACTOS_DATOS = {
+    "texto_mayusculas": (
+        "formato_texto",
+        "mayusculas",
+        "un texto todo en mayúsculas, como «SEVILLA»",
+    ),
+    "texto_minusculas": (
+        "formato_texto",
+        "minusculas",
+        "un texto todo en minúsculas, como «sevilla»",
+    ),
+    "texto_titulo": (
+        "formato_texto",
+        "titulo",
+        "un texto con mayúscula inicial en cada palabra, como «Sevilla Norte»",
+    ),
+    "numero_es": (
+        "formato_numero",
+        "es",
+        "un número español exacto, como 1.234,56",
+    ),
+    "numero_en": (
+        "formato_numero",
+        "en",
+        "un número inglés exacto, como 1,234.56",
+    ),
+    "numero_porcentaje": (
+        "formato_numero",
+        "porcentaje",
+        "un porcentaje exacto con signo %, como 28,5 %",
+    ),
+    "numero_moneda": (
+        "formato_numero",
+        "moneda",
+        "una moneda exacta en euros, como 1.234,56 €",
+    ),
+    "fecha_dd_mm_aaaa": (
+        "formato_fecha",
+        "dd/mm/aaaa",
+        "una fecha exacta día/mes/año, como 31/12/2026",
+    ),
+    "fecha_aaaa_mm_dd": (
+        "formato_fecha",
+        "aaaa-mm-dd",
+        "una fecha exacta año-mes-día ISO, como 2026-12-31",
+    ),
+    "fecha_con_hora": (
+        "formato_fecha",
+        "con_hora",
+        "una fecha y hora exacta día/mes/año, como 31/12/2026 09:30",
+    ),
+    "hora_hh_mm": (
+        "formato_hora",
+        "hh:mm",
+        "una hora exacta con dos cifras, como 09:30",
+    ),
+    "hora_hh_mm_ss": (
+        "formato_hora",
+        "hh:mm:ss",
+        "una hora exacta con segundos, como 09:30:05",
+    ),
+    "bool_si_no": (
+        "formato_bool",
+        "si_no",
+        "un sí o un no exacto (solo esas dos palabras)",
+    ),
+    "bool_true_false": (
+        "formato_bool",
+        "true_false",
+        "un true o un false exacto (solo esas dos palabras)",
+    ),
+    "bool_1_0": ("formato_bool", "1_0", "un 1 o un 0 exacto (solo esas dos cifras)"),
+}
 
-    Una celda vacía no es un error: al marcar, la marca queda vacía; al
-    mandar a error, la fila se queda en la salida buena.
+# Guardados con la antigua casilla «elegir formato concreto»: cada
+# valor de «formato_elegido» pasa a su comprobación exacta, que juzga
+# con la misma vara que juzgaba la casilla.
+_MIGRACION_FORMATO_ELEGIDO = {
+    "fecha_dd/mm/aaaa": "fecha_dd_mm_aaaa",
+    "fecha_aaaa-mm-dd": "fecha_aaaa_mm_dd",
+    "fecha_con_hora": "fecha_con_hora",
+    "numero_es": "numero_es",
+    "numero_en": "numero_en",
+    "numero_porcentaje": "numero_porcentaje",
+    "numero_moneda": "numero_moneda",
+    "texto_mayusculas": "texto_mayusculas",
+    "texto_minusculas": "texto_minusculas",
+    "texto_titulo": "texto_titulo",
+    "hora_hh:mm": "hora_hh_mm",
+    "hora_hh:mm:ss": "hora_hh_mm_ss",
+    "bool_si_no": "bool_si_no",
+    "bool_true_false": "bool_true_false",
+    "bool_1_0": "bool_1_0",
+}
+
+
+def _comprobaciones_datos_crudas(parametros: dict) -> list:
+    """Lista de comprobaciones pedidas, migrando el guardado singular.
+
+    Forma actual: ``comprobaciones=[{columna, comprobacion,
+    patron_libre, nueva_columna}, …]``. Un proyecto guardado con una
+    sola comprobación (``columna``/``comprobacion``/``patron_libre``/
+    ``formato_elegido``/``nueva_columna``) se lee como una lista de
+    una, con la antigua casilla de formato concreto convertida a su
+    comprobación exacta. Si vienen las dos formas, manda la lista.
     """
-    tabla = entradas[0]
-    columna = _columna_existente(tabla, parametros.get("columna"), "columna a comprobar")
+    crudas = parametros.get("comprobaciones")
+    if crudas is not None:
+        if not isinstance(crudas, list | tuple) or not crudas:
+            raise ValueError(
+                "Añade al menos una comprobación: elige una columna y qué debe ser cada valor."
+            )
+        return list(crudas)
     comprobacion = parametros.get("comprobacion") or "dni"
-    if comprobacion not in ("formato_libre", "formato_concreto") and (
-        comprobacion not in _COMPROBACIONES
-    ):
-        raise ValueError(
-            "Elige qué comprobar: un tipo (texto, entero, número, fecha, "
-            "hora o sí/no), un documento o formato (DNI, NIF, NIE, CIF, "
-            "IBAN, correo, teléfono, teléfono español, código postal, "
-            "matrícula, EAN-13, ISBN-13, UUID, dirección web o IP) o tu "
-            "formato libre."
-        )
-    modo = parametros.get("modo") or "marcar"
-    if modo not in ("marcar", "error"):
-        raise ValueError(
-            "Elige qué hacer con los que no valen: marcarlos en una columna "
-            "nueva o mandarlos a la salida de error."
-        )
+    patron = parametros.get("patron_libre") or ""
     if comprobacion == "formato_concreto":
         elegido = str(parametros.get("formato_elegido") or "fecha_dd/mm/aaaa")
-        familia, _, formato = elegido.partition("_")
-        regla_falsa = {
-            "columna": columna,
-            "regla": {
-                "fecha": "formato_fecha",
-                "numero": "formato_numero",
-                "texto": "formato_texto",
-                "hora": "formato_hora",
-                "bool": "formato_bool",
-            }.get(familia, ""),
-            "formato": formato,
+        comprobacion = _MIGRACION_FORMATO_ELEGIDO.get(elegido, "")
+        if not comprobacion:
+            raise ValueError(
+                f"El formato concreto guardado «{elegido}» ya no existe: "
+                "abre el paso y elige el formato exacto en su tipo."
+            )
+    return [
+        {
+            "columna": parametros.get("columna"),
+            "comprobacion": comprobacion,
+            "patron_libre": patron,
+            "nueva_columna": parametros.get("nueva_columna") or "",
         }
-        if not regla_falsa["regla"]:
-            raise ValueError("Elige el formato concreto que debe traer cada valor.")
-        descripcion = f"el formato elegido «{elegido}»"
-        es_valido = lambda texto: _incumple_calidad(  # noqa: E731
-            regla_falsa, texto
-        ) is None
-    elif comprobacion == "formato_libre":
-        patron = parametros.get("patron_libre")
+    ]
+
+
+def _preparar_comprobacion_datos(tabla: Tabla, cruda: object, indice: int) -> dict:
+    """Una comprobación validada y lista para juzgar, o error llano."""
+    papel = f"comprobación {indice + 1}"
+    if not isinstance(cruda, dict):
+        raise ValueError(
+            f"La {papel} debe decir su columna y qué comprobar; ábrela en el paso y complétala."
+        )
+    columna = _columna_existente(tabla, cruda.get("columna"), f"columna de la {papel}")
+    comprobacion = cruda.get("comprobacion") or "dni"
+    if comprobacion == "formato_concreto":
+        # Lista escrita a mano con la antigua casilla: se migra igual
+        # que el guardado singular.
+        elegido = str(cruda.get("formato_elegido") or "fecha_dd/mm/aaaa")
+        comprobacion = _MIGRACION_FORMATO_ELEGIDO.get(elegido, "")
+        if not comprobacion:
+            raise ValueError(
+                f"En la {papel} el formato concreto «{elegido}» ya no "
+                "existe: elige el formato exacto en su tipo."
+            )
+    patron = cruda.get("patron_libre") or ""
+    if comprobacion == "formato_libre":
         if not isinstance(patron, str) or not patron.strip():
             raise ValueError(
-                "Escribe el patrón de tu formato libre, por ejemplo \\d{5} para cinco cifras."
+                f"En la {papel} («{columna.nombre}») escribe el patrón "
+                "de tu formato libre como expresión regular, por "
+                "ejemplo \\d{5} para cinco cifras. La guía completa "
+                "está en Ajustes y ayuda."
+            )
+        patron = patron.strip()
+        if len(patron) > 200:
+            raise ValueError(
+                f"El patrón de la {papel} («{columna.nombre}») es "
+                "demasiado largo: déjalo en 200 caracteres o menos."
+            )
+        if _patron_peligroso(patron):
+            raise ValueError(
+                f"El patrón de la {papel} («{columna.nombre}») puede "
+                "tardar demasiado con algunos valores (repeticiones "
+                "dentro de repeticiones o seguidas que pueden "
+                "repartirse los mismos caracteres). Simplifícalo, por "
+                "ejemplo «\\d{5}» para cinco cifras."
             )
         try:
-            compilado = re.compile(patron.strip())
-        except re.error as exc:
+            compilado = re.compile(patron)
+        except re.error:
+            # Sin el mensaje técnico de Python (en inglés): todo en
+            # llano, con qué revisar y remisión a la guía.
             raise ValueError(
-                f"El patrón «{patron}» no es válido: {exc}. Escríbelo "
-                "como patrón completo, por ejemplo \\d{5}."
-            ) from exc
-        descripcion = f"el formato libre «{patron.strip()}»"
-        es_valido = lambda texto: compilado.fullmatch(texto.strip()) is not None  # noqa: E731
-    else:
+                f"El patrón «{patron}» de la {papel} («{columna.nombre}») "
+                "no se entiende como expresión regular: revisa que los "
+                "corchetes [ ], las llaves { } y los paréntesis ( ) "
+                "estén cerrados y que cada símbolo vaya en su sitio. "
+                "Escríbelo como patrón completo del valor, por ejemplo "
+                "\\d{5} para cinco cifras; en Ajustes y ayuda, «Cómo se "
+                "anota un formato libre», tienes la guía completa."
+            ) from None
+        descripcion = f"el formato libre «{patron}»"
+
+        def es_valido(texto: str) -> bool:
+            return compilado.fullmatch(texto.strip()) is not None
+    elif comprobacion in _FORMATOS_EXACTOS_DATOS:
+        regla, formato, descripcion = _FORMATOS_EXACTOS_DATOS[comprobacion]
+        regla_falsa = {"columna": columna, "regla": regla, "formato": formato}
+
+        def es_valido(texto: str) -> bool:
+            return _incumple_calidad(regla_falsa, texto) is None
+    elif comprobacion in _COMPROBACIONES:
         descripcion, es_valido = _COMPROBACIONES[comprobacion]
         if es_valido is None:  # teléfono con prefijo de país
             es_valido = _es_telefono_amplio
-    nombre_marca = None
+    else:
+        raise ValueError(
+            f"Elige qué comprobar en la {papel} («{columna.nombre}»): "
+            "un tipo (texto, entero, número, fecha, hora o sí/no), un "
+            "formato exacto de ese tipo, un documento o formato (DNI, "
+            "NIF, NIE, CIF, IBAN, correo, teléfono, teléfono español, "
+            "código postal, matrícula, EAN-13, ISBN-13, UUID, "
+            "dirección web o IP) o tu formato libre."
+        )
+    return {
+        "columna": columna,
+        "comprobacion": comprobacion,
+        "patron_libre": patron if comprobacion == "formato_libre" else "",
+        "descripcion": descripcion,
+        "es_valido": es_valido,
+        "nueva_columna": cruda.get("nueva_columna") or "",
+    }
+
+
+def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
+    """«Comprobar datos»: una o más comprobaciones, nunca borra.
+
+    Cada comprobación juzga su columna: al marcar, cada una deja su
+    columna de marca (sí/no, vacía si la celda estaba vacía); al
+    mandar a error, la fila apartada lleva el motivo de cada
+    comprobación que no pasa. Una celda vacía no es un error en
+    ninguna comprobación. Los avisos dan, por comprobación, cuántos
+    valores valen, cuántos no y cuántos están vacíos, sobre el total
+    de filas que llegan: las tres cifras suman ese total.
+    """
+    tabla = entradas[0]
+    modo = parametros.get("modo") or "marcar"
+    if modo not in ("marcar", "error"):
+        raise ValueError(
+            "Elige qué hacer con los que no valen: marcarlos en una "
+            "columna nueva por comprobación o mandarlos a la salida "
+            "de error."
+        )
+    crudas = _comprobaciones_datos_crudas(parametros)
+    preparadas = [
+        _preparar_comprobacion_datos(tabla, cruda, indice) for indice, cruda in enumerate(crudas)
+    ]
+    vistas: set[tuple] = set()
+    for indice, preparada in enumerate(preparadas):
+        clave = (
+            preparada["columna"].nombre,
+            preparada["comprobacion"],
+            preparada["patron_libre"],
+        )
+        if clave in vistas:
+            raise ValueError(
+                f"La comprobación {indice + 1} repite otra igual sobre "
+                f"«{preparada['columna'].nombre}»: quita la repetida."
+            )
+        vistas.add(clave)
     columnas = tabla.columnas
     if modo == "marcar":
-        crudo = parametros.get("nueva_columna")
-        nombre_marca = _nombre_nueva_columna(
-            tabla,
-            crudo.strip()
-            if isinstance(crudo, str) and crudo.strip()
-            else f"{columna.nombre} es válido",
-            "columna de marca",
-        )
-        columnas = tabla.columnas + (Columna(nombre_marca, "si_no"),)
+        # Nombre global antiguo: solo tiene sentido con una sola
+        # comprobación; con varias, cada una lleva el suyo.
+        global_marca = parametros.get("nueva_columna")
+        if (
+            isinstance(global_marca, str)
+            and global_marca.strip()
+            and len(preparadas) > 1
+            and "comprobaciones" in parametros
+        ):
+            raise ValueError(
+                "Con varias comprobaciones pon el nombre de la columna "
+                "de marca en cada comprobación, no uno solo para todas."
+            )
+        ocupados = set(tabla.nombres())
+        nuevas: list[Columna] = []
+        for preparada in preparadas:
+            pedida = preparada["nueva_columna"]
+            if not (isinstance(pedida, str) and pedida.strip()):
+                pedida = global_marca if len(preparadas) == 1 else ""
+            if isinstance(pedida, str) and pedida.strip():
+                nombre_marca = _nombre_nueva_columna(tabla, pedida.strip(), "columna de marca")
+                if nombre_marca in ocupados:
+                    raise ValueError(
+                        f"Dos comprobaciones piden la misma columna de "
+                        f"marca «{nombre_marca}»: ponle un nombre "
+                        "distinto a cada una."
+                    )
+            else:
+                base = f"{preparada['columna'].nombre} es válido"
+                nombre_marca = _nombre_nueva_columna(tabla, base, "columna de marca")
+                contador = 2
+                while nombre_marca in ocupados:
+                    nombre_marca = f"{base} ({contador})"
+                    contador += 1
+            ocupados.add(nombre_marca)
+            preparada["nombre_marca"] = nombre_marca
+            nuevas.append(Columna(nombre_marca, "si_no"))
+        columnas = tabla.columnas + tuple(nuevas)
+    cuentas = [{"buenos": 0, "malos": 0, "vacios": 0} for _ in preparadas]
     filas: list[dict] = []
     errores: list[FilaError] = []
-    malos = 0
-    vacios = 0
     for fila in tabla.filas:
-        valor = fila.get(columna.nombre)
         nueva = dict(fila)
-        if es_vacio(valor):
-            vacios += 1
-            if nombre_marca is not None:
-                nueva[nombre_marca] = None
-            filas.append(nueva)
-        elif es_valido(str(valor)):
-            if nombre_marca is not None:
-                nueva[nombre_marca] = True
-            filas.append(nueva)
-        else:
-            malos += 1
-            if nombre_marca is not None:
-                nueva[nombre_marca] = False
-                filas.append(nueva)
+        motivos: list[str] = []
+        malas: list[str] = []
+        for preparada, cuenta in zip(preparadas, cuentas, strict=True):
+            columna = preparada["columna"]
+            valor = fila.get(columna.nombre)
+            if es_vacio(valor):
+                cuenta["vacios"] += 1
+                if modo == "marcar":
+                    nueva[preparada["nombre_marca"]] = None
+            elif preparada["es_valido"](str(valor)):
+                cuenta["buenos"] += 1
+                if modo == "marcar":
+                    nueva[preparada["nombre_marca"]] = True
             else:
-                errores.append(
-                    FilaError(
-                        nueva,
-                        (columna.nombre,),
-                        f"«{columna.nombre}» vale «{valor}» y no es {descripcion}.",
+                cuenta["malos"] += 1
+                if modo == "marcar":
+                    nueva[preparada["nombre_marca"]] = False
+                else:
+                    motivos.append(
+                        f"«{columna.nombre}» vale «{valor}» y no es {preparada['descripcion']}."
                     )
-                )
+                    if columna.nombre not in malas:
+                        malas.append(columna.nombre)
+        if motivos:
+            errores.append(FilaError(nueva, tuple(malas), " ".join(motivos)))
+        else:
+            filas.append(nueva)
+    total = len(tabla.filas)
     avisos: list[str] = []
-    if malos:
+    for indice, (preparada, cuenta) in enumerate(zip(preparadas, cuentas, strict=True)):
+        if not cuenta["malos"] and not cuenta["vacios"]:
+            continue
         avisos.append(
-            f"{malos} valor no es {descripcion}."
-            if malos == 1
-            else f"{malos} valores no son {descripcion}."
+            f"Comprobación {indice + 1}, «{preparada['columna'].nombre}» "
+            f"como {preparada['descripcion']}: de {total} "
+            f"{'fila' if total == 1 else 'filas'}, {cuenta['buenos']} "
+            f"{'vale' if cuenta['buenos'] == 1 else 'valen'}, "
+            f"{cuenta['malos']} no "
+            f"{'vale' if cuenta['malos'] == 1 else 'valen'} y "
+            f"{cuenta['vacios']} "
+            f"{'está vacía' if cuenta['vacios'] == 1 else 'están vacías'} "
+            "(las vacías no cuentan como error)."
         )
-    if vacios:
+    if modo == "error" and errores:
         avisos.append(
-            f"{vacios} celda vacía no se ha contado como error."
-            if vacios == 1
-            else f"{vacios} celdas vacías no se han contado como error."
+            f"{len(errores)} de {total} "
+            f"{'fila' if total == 1 else 'filas'} "
+            f"{'ha ido' if len(errores) == 1 else 'han ido'} "
+            "a la salida de error por estas comprobaciones."
         )
-    # La columna comprobada no aparta la fila por su tipo: ya la ha
-    # juzgado esta acción (marcar un correo malo no es mandarlo a error).
+    # Las columnas comprobadas no apartan la fila por su tipo: ya las
+    # ha juzgado esta acción (marcar un correo malo no es mandarlo a
+    # error por la puerta de atrás).
     return particionar(
         Tabla(columnas, filas),
         errores_previos=tuple(errores),
         avisos=tuple(avisos),
-        excluir_columnas=(columna.nombre,),
+        excluir_columnas=tuple(dict.fromkeys(p["columna"].nombre for p in preparadas)),
     )
 
 
