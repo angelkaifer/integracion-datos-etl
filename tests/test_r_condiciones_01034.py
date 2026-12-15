@@ -8,13 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from etlmaster.r_externo import (
-    MD5_INSTALADOR_R_GUIADA,
-    VERSION_R_GUIADA,
-    MotorRscript,
-    url_instalador_r,
-    url_paquete_cran,
-)
+from etlmaster.r_externo import MotorRscript, url_paquete_cran
 from etlmaster.tipos import Columna, Tabla
 
 HAY_R = shutil.which("Rscript") is not None
@@ -27,12 +21,8 @@ def _falso_rscript(ruta: Path, cuerpo: str) -> Path:
     return ruta
 
 
-def test_instalador_guiado_fijado_con_huella():
-    assert VERSION_R_GUIADA == "4.6.2"
-    assert url_instalador_r() == (
-        "https://cran.r-project.org/bin/windows/base/old/4.6.2/R-4.6.2-win.exe"
-    )
-    assert MD5_INSTALADOR_R_GUIADA == "d01b7413cce5540a35eaf8295ef32197"
+def test_sin_instalador_guiado_ni_automatico():
+    assert not hasattr(MotorRscript, "instalar_r")
     with pytest.raises(ValueError):
         url_paquete_cran("../malo", "1.0")
     with pytest.raises(ValueError):

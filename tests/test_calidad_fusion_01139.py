@@ -1,4 +1,4 @@
-"""Fusión comprobación/calidad: un solo nodo, todos los tipos, resultado real."""
+"""Calidad: reglas por tipo y resultado real (nodos separados desde 0.11.42)."""
 
 from pathlib import Path
 
@@ -18,11 +18,11 @@ def _calidad(tabla, regla):
     )
 
 
-def test_un_solo_nodo_en_catalogo():
+def test_dos_nodos_en_catalogo():
     acciones = [a for g in catalogo_menu() for a in g["acciones"]]
-    assert "comprobar_datos" not in [a["id"] for a in acciones]
+    assert "comprobar_datos" in [a["id"] for a in acciones]
     calidad = next(a for a in acciones if a["id"] == "comprobar_calidad")
-    assert calidad["nombre"] == "Comprobar datos y calidad"
+    assert calidad["nombre"] == "Comprobar calidad"
 
 
 def test_proyecto_antiguo_comprobar_datos_sigue_ejecutando():
@@ -35,14 +35,16 @@ def test_proyecto_antiguo_comprobar_datos_sigue_ejecutando():
     assert [f["nif es válido"] for f in r.tabla.filas] == [True, False]
 
 
-def test_formato_hora():
-    r = _calidad(
-        _tabla("hora", ["09:30", "9:30", "25:00"]),
-        {"columna": "col", "regla": "formato_hora", "valor": "hh:mm"},
-    )
-    motivos = [f["motivo de calidad"] for f in r.tabla.filas]
-    assert motivos[0] is None and motivos[1] and motivos[2]
 
+def test_formato_hora():
+    """El formato de hora se elige en «Comprobar datos»."""
+    import pytest
+
+    with pytest.raises(ValueError, match="Comprobar datos"):
+        _calidad(
+            _tabla("hora", ["09:30"]),
+            {"columna": "col", "regla": "formato_hora", "valor": "hh:mm"},
+        )
 
 def test_rango_duracion_y_lista_fecha_y_unico_si_no():
     r = _calidad(
@@ -77,7 +79,7 @@ def test_editor_todos_los_tipos_y_resultado_real():
         "url",
     ):
         assert f"  {tipo}: [" in HTML
-    assert "formato_hora" in HTML
+    assert "\"formato_hora\"" not in HTML
     assert "resultadoRealCalidad" in HTML
     assert "En la muestra que llega" in HTML
-    assert "comprobar_datos:" not in HTML
+    assert "comprobar_datos: {" in HTML

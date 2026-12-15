@@ -34,7 +34,8 @@ MENU_ESPERADO = {
         "Quitar acentos",
         "Quitar filas con errores",
         "Ver filas con errores",  # nuevo en 0.10.60 (testeo 4)
-        "Comprobar datos y calidad",
+        "Comprobar datos",
+        "Comprobar calidad",
     ],
     "Unir tablas": [
         "Unir dos tablas",
@@ -107,7 +108,7 @@ def test_menu_exacto_55_con_grupos_y_nombres():
     for grupo in menu:
         assert [accion["nombre"] for accion in grupo["acciones"]] == MENU_ESPERADO[grupo["grupo"]]
         assert all(accion["retirada"] is False for accion in grupo["acciones"])
-    assert sum(len(grupo["acciones"]) for grupo in menu) == 57
+    assert sum(len(grupo["acciones"]) for grupo in menu) == 58
 
 
 def test_subgrupos_coherentes():
@@ -139,7 +140,7 @@ def test_sinonimos_con_jerga_de_excel():
     assert "despivotar" in sinonimos["columnas_a_filas"]
     assert "pivotar" in sinonimos["filas_a_columnas"]
     assert "tabla dinamica" in sinonimos["filas_a_columnas"]
-    assert {"nif", "iban", "correo"} <= set(sinonimos["comprobar_calidad"])
+    assert {"nif", "iban", "correo"} <= set(sinonimos["comprobar_datos"])
     assert "vencimiento" in sinonimos["calcular_fechas"]
 
 
@@ -352,7 +353,7 @@ def test_comprobar_datos_error_y_vacio_no_es_error():
     assert len(resultado.filas_error) == 1
     assert "no es un NIF válido" in resultado.filas_error[0].motivo
     with pytest.raises(ValueError, match="Elige qué comprobar"):
-        ejecutar_accion("comprobar_datos", {"columna": "nif", "comprobacion": "dni"}, [tabla])
+        ejecutar_accion("comprobar_datos", {"columna": "nif", "comprobacion": "inventada"}, [tabla])
 
 
 def test_columna_segun_condicion_reglas_y_defecto():

@@ -22,7 +22,7 @@ from etlmaster.aplicacion import Servicio
 from etlmaster.dominio import Informe
 from etlmaster.estadistica import resumen_columna
 from etlmaster.persistencia import crear_repositorio
-from etlmaster.r_externo import MotorRscript, url_instalador_r, url_paquete_cran
+from etlmaster.r_externo import MotorRscript, url_paquete_cran
 from etlmaster.tipos import Columna, Tabla, ValorQueNoEncajaError
 from fabricas import ejecutar_api
 
@@ -172,30 +172,10 @@ def test_motor_sin_r_estado_y_fallo_limitado(tmp_path):
         motor.instalar_paquetes()
 
 
-def test_instalar_r_exige_consentimiento(tmp_path):
-    """Sin permiso expreso no se instala nada; la vía es manual."""
-    motor = _motor_sin_r(tmp_path)
-    with pytest.raises(ValueError, match="no instala R automáticamente"):
-        motor.instalar_r(False)
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="En Windows sí descarga el instalador")
-def test_instalar_r_fuera_de_windows_da_los_pasos(tmp_path):
-    """Fuera de Windows: pasos y enlace oficial, sin pedir contraseñas."""
-    motor = _motor_sin_r(tmp_path)
-    resultado = motor.instalar_r(True)
-    assert resultado["disponible"] is False
-    assert any("apt install r-base" in paso for paso in resultado["pasos"])
-    assert resultado["enlace_oficial"].startswith("https://cran.r-project.org/")
-
-
 def test_urls_de_cran_con_version_fijada():
-    """Paquete e instalador salen de CRAN con la versión fijada."""
+    """El paquete sale de CRAN con la versión fijada."""
     assert url_paquete_cran("jsonlite", "1.8.8") == (
         "https://cran.r-project.org/src/contrib/Archive/jsonlite/jsonlite_1.8.8.tar.gz"
-    )
-    assert url_instalador_r("4.6.2") == (
-        "https://cran.r-project.org/bin/windows/base/old/4.6.2/R-4.6.2-win.exe"
     )
 
 
@@ -374,8 +354,8 @@ def test_dashboard_perfecto_sin_r_y_copia_congelada(tmp_path):
     assert estado["estado"] == "no_encontrado"
     assert estado["arreglo"] == "descargar_r"
     sin_permiso = cliente.post("/api/r/instalar", json={"consentimiento": False})
-    assert sin_permiso.status_code == 400
-    assert "no instala R automáticamente" in sin_permiso.json()["detail"]
+    assert sin_permiso.status_code == 404
+    assert "detail" in sin_permiso.json()
 
     base = f"/api/proyectos/{proyecto['id']}/informes/{estadistica.json()['id']}"
     copia = cliente.post(f"{base}/exportar-copia", json={"formato": "csv"})

@@ -223,7 +223,7 @@ def test_r_en_servidor_sin_instalacion_y_aislado(app, gestor):
     assert estado["instalacion_automatica"] is False
     assert estado["instalacion_guiada_posible"] is False
     assert estado["arreglo"] is None
-    for ruta in ("/api/r/instalar", "/api/r/paquetes", "/api/parquet/instalar"):
+    for ruta in ("/api/r/paquetes", "/api/parquet/instalar"):
         respuesta = cliente.post(ruta, json={"consentimiento": True}, headers=cabeceras)
         assert respuesta.status_code == 400, ruta
         if ruta == "/api/r/instalar":

@@ -35,9 +35,3 @@ def test_estado_r_no_ofrece_automatica_y_enlace_es_ultima_version(tmp_path, monk
     assert "Comprobar R" in estado["mensaje"]
 
 
-def test_servicio_rechaza_instalar_r_automaticamente(tmp_path):
-    servicio = Servicio(crear_repositorio(f"sqlite:///{tmp_path / 'etlmaster.db'}"))
-    with pytest.raises(ValueError, match="última versión.*enlace oficial.*Comprobar R"):
-        servicio.iniciar_instalacion_r(True)
-    with pytest.raises(ValueError, match="última versión.*enlace oficial.*Comprobar R"):
-        servicio.instalar_r(True)

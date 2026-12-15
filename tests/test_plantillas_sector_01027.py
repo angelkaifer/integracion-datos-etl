@@ -176,9 +176,9 @@ def test_interfaz_tres_tarjetas_y_asistente_c():
     )
     for texto in (
         "Crear proyecto en blanco",
-        "Ejemplo con datos ficticios",
+        "Partir desde una plantilla",
         "Importar un proyecto",
-        'id="boton-plantillas">Ver las plantillas: General y por sector</button>',
+        'id="boton-plantillas">Ver las plantillas</button>',
         "¿Qué quieres resolver?",
         'id="buscar-plantilla"',
         'id="sector-plantilla"',

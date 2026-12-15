@@ -33,11 +33,10 @@ def test_abrir_proyecto_activa_sin_cambiar_de_etapa():
 
 
 def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
-    ejemplo = _trozo('$("puerta-ejemplo").addEventListener', "/* ---------- 1 · Proyectos completo")
+    ejemplo = _trozo('document.querySelectorAll("[data-ejemplo-camino]")',
+                     "/* Soltar un archivo en la entrada")
     assert "mostrarEtapa(" not in ejemplo
-    assert "ensenarProyectoEnLista(ejemplo.id);" in ejemplo
-    assert 'mensajeConIrA("mensaje-proyecto"' in ejemplo
-    assert '"trabajo");' in ejemplo
+    assert "conEjemplo" in ejemplo or "true" in ejemplo
 
     crear = _trozo('$("formulario-proyecto").addEventListener', "async function abrirProyecto(id)")
     assert "mostrarEtapa(" not in crear
@@ -48,7 +47,7 @@ def test_crear_y_ejemplo_se_quedan_en_proyectos_con_ir_opcional():
 
 def test_plantilla_cierra_el_modal_al_elegir_y_se_queda_en_proyectos():
     crear = _trozo(
-        "async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas)",
+        "async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas, conEjemplo)",
         "let plantillasDialogoToken",
     )
     # El modal se cierra antes de pedir la creación: no puede quedar
@@ -137,7 +136,7 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
-        # R manual (0.11.41): enlace oficial + Comprobar R, sin llevar a Ajustes.
+        # R manual (0.11.42): enlace oficial + Comprobar R, sin llevar a Ajustes.
         'mostrarEtapa(["llegada", "trabajo", "salida", "informes", "programar",',
         'mostrarEtapa("proyectos");',
         'mostrarEtapa("proyectos");',

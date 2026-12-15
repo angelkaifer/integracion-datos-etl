@@ -744,12 +744,20 @@ _CATALOGO: tuple[dict, ...] = (
         "comprobar_datos",
         "Limpiar",
         "Comprobar datos",
-        "Comprueba que una columna sea un NIF, NIE, IBAN, correo, teléfono "
-        "o código postal válido, con su letra o dígito de control cuando "
-        "lo tiene. Nunca borra nada: marca cada fila en una columna nueva "
-        "o manda las malas a la salida de error con el motivo. Una celda "
-        "vacía no es un error: al marcar queda vacía y al mandar a error "
-        "se queda en la salida buena.",
+        "Comprueba que cada valor de una columna sea del tipo o del "
+        "formato que eliges: texto, entero, número, fecha, hora o sí/no, "
+        "o un documento con su forma visible (DNI: 8 cifras y letra de "
+        "control, como 12345678Z; correo: nombre@dominio.es; teléfono "
+        "español: 9 cifras empezando por 6, 7, 8 o 9, como 612 345 678; "
+        "teléfono: con prefijo de país, como +34 612 345 678), o tu "
+        "propio formato libre escrito como patrón. Las comprobaciones "
+        "cambian según el tipo elegido: a un número no se le pide forma "
+        "de correo y a un texto no se le piden decimales. Nunca borra "
+        "nada: marca cada fila en una columna nueva o manda las malas a "
+        "la salida de error con el motivo. Una celda vacía no es un "
+        "error: al marcar queda vacía y al mandar a error se queda en "
+        "la salida buena. Se comprueba la forma y el control, sin "
+        "consultar ningún registro oficial.",
         "El NIF «12345678Z» es válido y «12345678A» queda marcado como no.",
         "✓",
         1,
@@ -760,21 +768,76 @@ _CATALOGO: tuple[dict, ...] = (
                 "Qué comprobar",
                 "seleccion",
                 opciones=_opciones(
-                    ("nif", "NIF (DNI o de empresa)"),
-                    ("nie", "NIE"),
-                    ("iban", "IBAN"),
-                    ("correo", "correo"),
-                    ("telefono", "teléfono español"),
-                    ("codigo_postal", "código postal"),
-                    ("cif", "CIF de empresa"),
-                    ("matricula", "matrícula española"),
-                    ("ean13", "código de barras EAN-13"),
-                    ("isbn13", "ISBN-13 de libro"),
-                    ("uuid", "UUID"),
-                    ("url", "dirección web (URL)"),
-                    ("ip", "dirección IP"),
+                    ("texto", "texto (cualquier texto)"),
+                    ("entero", "entero (sin decimales, como 1234)"),
+                    ("numero", "número (con decimales, como 1.234,56)"),
+                    ("porcentaje", "porcentaje (como 12,5 %)"),
+                    ("fecha", "fecha (como 31/12/2026)"),
+                    ("fecha_hora", "fecha y hora (como 31/12/2026 09:30)"),
+                    ("hora", "hora (como 09:30)"),
+                    ("duracion", "duración (horas:minutos, como 02:30)"),
+                    ("si_no", "sí o no (como sí)"),
+                    ("dni", "DNI (8 cifras y letra, como 12345678Z)"),
+                    ("nif", "NIF (DNI o de empresa, como 12345678Z)"),
+                    ("nie", "NIE (X, Y o Z, 7 cifras y letra, como X1234567L)"),
+                    ("cif", "CIF de empresa (letra, 7 cifras y control, como B12345678)"),
+                    ("iban", "IBAN (como ES91 2100 0418 4502 0005 1332)"),
+                    ("correo", "correo (nombre@dominio.es)"),
+                    ("telefono", "teléfono (con prefijo de país, como +34 612 345 678)"),
+                    (
+                        "telefono_es",
+                        "teléfono español (9 cifras desde 6, 7, 8 o 9, como 612 345 678)",
+                    ),
+                    ("codigo_postal", "código postal (5 cifras, como 41001)"),
+                    ("matricula", "matrícula española (4 cifras y 3 letras, como 1234BCD)"),
+                    ("ean13", "código de barras EAN-13 (13 cifras con control)"),
+                    ("isbn13", "ISBN-13 de libro (978 o 979 y 10 cifras más)"),
+                    ("uuid", "UUID (como 123e4567-e89b-12d3-a456-426614174000)"),
+                    ("url", "dirección web (https://ejemplo.es)"),
+                    ("ip", "dirección IP (como 192.168.0.15)"),
+                    ("formato_libre", "formato libre (tu propio patrón)"),
+                    (
+                        "formato_concreto",
+                        "elegir formato concreto (fecha, número, texto, hora o sí/no)",
+                    ),
                 ),
-                por_defecto="nif",
+                por_defecto="dni",
+                ayuda="Elige el tipo o el formato esperado; cada opción "
+                "enseña la forma que se exige, con un ejemplo.",
+            ),
+            _parametro(
+                "patron_libre",
+                "Patrón del formato libre",
+                "texto",
+                por_defecto="",
+                ayuda="Solo con «formato libre»: el patrón completo del "
+                "valor, por ejemplo \\d{5} para cinco cifras o "
+                "[A-Z]{2}-\\d{4} para «AB-1234».",
+            ),
+            _parametro(
+                "formato_elegido",
+                "Formato concreto elegido",
+                "seleccion",
+                opciones=_opciones(
+                    ("fecha_dd/mm/aaaa", "fecha 31/12/2026 (día/mes/año)"),
+                    ("fecha_aaaa-mm-dd", "fecha 2026-12-31 (ISO)"),
+                    ("fecha_con_hora", "fecha y hora 31/12/2026 09:30"),
+                    ("numero_es", "número español 1.234,56"),
+                    ("numero_en", "número inglés 1,234.56"),
+                    ("numero_porcentaje", "porcentaje 28,5 %"),
+                    ("numero_moneda", "moneda 1.234,56 €"),
+                    ("texto_mayusculas", "texto TODO EN MAYÚSCULAS"),
+                    ("texto_minusculas", "texto todo en minúsculas"),
+                    ("texto_titulo", "texto Cada Palabra Con Mayúscula"),
+                    ("hora_hh:mm", "hora 09:30"),
+                    ("hora_hh:mm:ss", "hora 09:30:05"),
+                    ("bool_si_no", "sí / no"),
+                    ("bool_true_false", "true / false"),
+                    ("bool_1_0", "1 / 0"),
+                ),
+                por_defecto="fecha_dd/mm/aaaa",
+                ayuda="Solo con «elegir formato concreto»: la forma "
+                "exacta que debe traer cada valor, con su ejemplo.",
             ),
             _parametro(
                 "modo",
@@ -794,30 +857,28 @@ _CATALOGO: tuple[dict, ...] = (
                 ayuda="Solo al marcar. Vacío: «<columna> es válido».",
             ),
         ],
-        retirada=True,
     ),
     _accion(
         "comprobar_calidad",
         "Limpiar",
-        "Comprobar datos y calidad",
-        "Un solo paso para comprobar datos: varias reglas a la vez, cada "
-        "una en su "
-        "columna, y las opciones cambian según el tipo de la columna: "
-        "que no esté vacía, que encaje con su tipo, rango, valores "
-        "permitidos, patrón, formato de fecha/número/texto/sí-no, "
-        "longitud, decimales, que no se repita, signo o un documento "
-        "(NIF, NIE, CIF, IBAN, correo, teléfono, código postal, "
-        "matrícula, EAN-13, ISBN-13, UUID, web o IP) con su control "
-        "cuando lo tiene. Nunca borra en silencio: "
+        "Comprobar calidad",
+        "Comprueba que los datos sirvan para tu trabajo con reglas de "
+        "negocio que tú defines: varias reglas a la vez, cada una en su "
+        "columna, y las opciones cambian según el tipo de la columna. "
+        "Obligatoria, rango, valores permitidos, patrón, "
+        "longitud, decimales, que no se repita, signo, comparada con "
+        "otra columna (la fecha de fin no antes que la de inicio, el "
+        "importe no mayor que el presupuesto) u obligatoria solo cuando "
+        "otra columna vale algo (si el estado es «pagada», la fecha de "
+        "pago no puede faltar). Cada regla puede apartar la fila o solo "
+        "avisar. Nunca borra en silencio: "
         "las filas buenas siguen y las que incumplen van a la salida de "
         "error con el motivo de cada regla, o quedan marcadas con su "
         "motivo en una columna nueva. Una celda vacía solo incumple la "
-        "regla de obligatoria; las demás no la juzgan. La comprobación "
-        "es por el formato y el control, sin consultar ningún registro "
-        "oficial: un NIF válido puede no existir.",
-        "El NIF es obligatorio y válido, el importe está entre 0 y "
-        "10.000 y el estado es «pendiente» o «pagada»: lo que no, a la "
-        "salida de error con su motivo.",
+        "regla de obligatoria; las demás no la juzgan.",
+        "El importe está entre 0 y 10.000, el estado es «pendiente» o "
+        "«pagada» y la fecha de pago viene si el estado es «pagada»: "
+        "lo que no, a la salida de error con su motivo.",
         "☑",
         1,
         [
@@ -3616,26 +3677,16 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "quitar_acentos": ("tildes", "acentos", "diacriticos"),
     "quitar_filas_con_errores": ("errores", "apartar errores", "no encajan"),
     "comprobar_calidad": (
-        "comprobar datos",
-        "dni",
-        "nie",
-        "cif",
-        "telefono",
-        "codigo postal",
-        "comprobar",
-        "correo",
-        "email",
         "calidad",
+        "reglas de negocio",
         "reglas de calidad",
+        "data validator",
         "obligatorio",
         "rango",
         "valores permitidos",
         "patron",
-        "formato",
         "motivo",
-        "validar",
-        "nif",
-        "iban",
+        "severidad",
     ),
     "unir_tablas": (
         "cruzar",
@@ -3985,9 +4036,16 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "anadir_id": ("identificador", "clave", "id"),
     "anadir_numero_fila": ("numerar", "numero de fila"),
     "comprobar_datos": (
-        "«Comprobar datos» ahora es «Comprobar datos y calidad», que "
-        "comprueba también documentos (NIF, NIE, CIF, IBAN, correo…) "
-        "como una regla más; este paso guardado sigue funcionando tal cual."
+        "dni",
+        "nif",
+        "nie",
+        "cif",
+        "iban",
+        "correo",
+        "telefono",
+        "formato",
+        "tipo de dato",
+        "validar documento",
     ),
     "absoluto": ("signo", "positivo", "valor absoluto"),
     "invertir": ("si no", "invertir", "contrario"),
@@ -9795,20 +9853,58 @@ def _es_url(texto: str) -> bool:
     return re.fullmatch(r"https?://[^\s/$.?#][^\s]*", texto.strip(), re.I) is not None
 
 
+def _es_dni(texto: str) -> bool:
+    """DNI: 8 cifras y su letra de control, como 12345678Z."""
+    limpio = re.sub(r"[\s-]", "", texto).upper()
+    return (
+        re.fullmatch(r"\d{8}[A-Z]", limpio) is not None
+        and limpio[8] == _LETRAS_DNI[int(limpio[:8]) % 23]
+    )
+
+
+def _es_tipo(tipo: str):
+    """Validador de tipo: el valor encaja con el tipo elegido."""
+
+    def validar(texto: str) -> bool:
+        return encaja(texto.strip(), tipo)
+
+    return validar
+
+
 _COMPROBACIONES = {
+    "texto": ("un texto", _es_tipo("texto")),
+    "entero": ("un entero, como 1234", _es_tipo("entero")),
+    "numero": ("un número, como 1.234,56", _es_tipo("numero")),
+    "porcentaje": ("un porcentaje, como 12,5 %", _es_tipo("porcentaje")),
+    "fecha": ("una fecha, como 31/12/2026", _es_tipo("fecha")),
+    "fecha_hora": ("una fecha y hora, como 31/12/2026 09:30", _es_tipo("fecha_hora")),
+    "hora": ("una hora, como 09:30", _es_tipo("hora")),
+    "duracion": ("una duración, como 02:30", _es_tipo("duracion")),
+    "si_no": ("un sí o un no", _es_tipo("si_no")),
+    "dni": ("un DNI válido (8 cifras y letra, como 12345678Z)", _es_dni),
     "nif": ("un NIF válido", _es_nif),
     "nie": ("un NIE válido", _es_nie),
     "cif": ("un CIF válido", _es_cif),
     "iban": ("un IBAN válido", _es_iban),
-    "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
-    "telefono": ("un teléfono español válido", _es_telefono),
-    "codigo_postal": ("un código postal válido", _es_codigo_postal),
-    "matricula": ("una matrícula válida", _es_matricula),
+    "correo": (
+        "un correo válido (nombre@dominio.es)",
+        lambda texto: es_correo_valido(texto.strip()),
+    ),
+    "telefono": (
+        "un teléfono válido con prefijo de país, como +34 612 345 678",
+        None,  # se resuelve abajo: _es_telefono_amplio nace después
+    ),
+    "telefono_es": (
+        "un teléfono español válido (9 cifras desde 6, 7, 8 o 9, como 612 345 678)",
+        _es_telefono,
+    ),
+    "codigo_postal": ("un código postal válido (5 cifras, como 41001)", _es_codigo_postal),
+    "matricula": ("una matrícula válida (como 1234BCD)", _es_matricula),
     "ean13": ("un código de barras EAN-13 válido", _es_ean13),
     "isbn13": ("un ISBN-13 válido", _es_isbn13),
     "uuid": ("un UUID válido", _es_uuid),
-    "url": ("una dirección web válida", _es_url),
-    "ip": ("una dirección IP válida", _es_ip),
+    "url": ("una dirección web válida (https://ejemplo.es)", _es_url),
+    "ip": ("una dirección IP válida (como 192.168.0.15)", _es_ip),
 }
 
 
@@ -9820,12 +9916,16 @@ def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
     """
     tabla = entradas[0]
     columna = _columna_existente(tabla, parametros.get("columna"), "columna a comprobar")
-    comprobacion = parametros.get("comprobacion") or "nif"
-    if comprobacion not in _COMPROBACIONES:
+    comprobacion = parametros.get("comprobacion") or "dni"
+    if comprobacion not in ("formato_libre", "formato_concreto") and (
+        comprobacion not in _COMPROBACIONES
+    ):
         raise ValueError(
-            "Elige qué comprobar: NIF, NIE, CIF, IBAN, correo, teléfono, "
-            "código postal, matrícula, EAN-13, ISBN-13, UUID, dirección "
-            "web o IP."
+            "Elige qué comprobar: un tipo (texto, entero, número, fecha, "
+            "hora o sí/no), un documento o formato (DNI, NIF, NIE, CIF, "
+            "IBAN, correo, teléfono, teléfono español, código postal, "
+            "matrícula, EAN-13, ISBN-13, UUID, dirección web o IP) o tu "
+            "formato libre."
         )
     modo = parametros.get("modo") or "marcar"
     if modo not in ("marcar", "error"):
@@ -9833,7 +9933,45 @@ def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             "Elige qué hacer con los que no valen: marcarlos en una columna "
             "nueva o mandarlos a la salida de error."
         )
-    descripcion, es_valido = _COMPROBACIONES[comprobacion]
+    if comprobacion == "formato_concreto":
+        elegido = str(parametros.get("formato_elegido") or "fecha_dd/mm/aaaa")
+        familia, _, formato = elegido.partition("_")
+        regla_falsa = {
+            "columna": columna,
+            "regla": {
+                "fecha": "formato_fecha",
+                "numero": "formato_numero",
+                "texto": "formato_texto",
+                "hora": "formato_hora",
+                "bool": "formato_bool",
+            }.get(familia, ""),
+            "formato": formato,
+        }
+        if not regla_falsa["regla"]:
+            raise ValueError("Elige el formato concreto que debe traer cada valor.")
+        descripcion = f"el formato elegido «{elegido}»"
+        es_valido = lambda texto: _incumple_calidad(  # noqa: E731
+            regla_falsa, texto
+        ) is None
+    elif comprobacion == "formato_libre":
+        patron = parametros.get("patron_libre")
+        if not isinstance(patron, str) or not patron.strip():
+            raise ValueError(
+                "Escribe el patrón de tu formato libre, por ejemplo \\d{5} para cinco cifras."
+            )
+        try:
+            compilado = re.compile(patron.strip())
+        except re.error as exc:
+            raise ValueError(
+                f"El patrón «{patron}» no es válido: {exc}. Escríbelo "
+                "como patrón completo, por ejemplo \\d{5}."
+            ) from exc
+        descripcion = f"el formato libre «{patron.strip()}»"
+        es_valido = lambda texto: compilado.fullmatch(texto.strip()) is not None  # noqa: E731
+    else:
+        descripcion, es_valido = _COMPROBACIONES[comprobacion]
+        if es_valido is None:  # teléfono con prefijo de país
+            es_valido = _es_telefono_amplio
     nombre_marca = None
     columnas = tabla.columnas
     if modo == "marcar":
@@ -9901,7 +10039,7 @@ def _comprobar_datos(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
 def _es_telefono_amplio(texto: str) -> bool:
     """Teléfono español o internacional con prefijo de país.
 
-    Sin prefijo manda la regla española de «Comprobar datos» (9 cifras
+    Sin prefijo manda la regla española (9 cifras
     empezando por 6, 7, 8 o 9). Con «+» o «00» se acepta la forma
     internacional habitual: prefijo de país y número, de 7 a 15 cifras
     en total y sin empezar por cero. Es una comprobación de forma, no
@@ -9917,12 +10055,14 @@ def _es_telefono_amplio(texto: str) -> bool:
 
 # Formatos de «Comprobar calidad»: etiqueta llana y comprobación real.
 _FORMATOS_CALIDAD = {
+    "dni": ("un DNI válido (8 cifras y letra, como 12345678Z)", _es_dni),
     "nif": ("un NIF válido", _es_nif),
     "nie": ("un NIE válido", _es_nie),
     "cif": ("un CIF válido", _es_cif),
     "iban": ("un IBAN válido", _es_iban),
     "correo": ("un correo válido", lambda texto: es_correo_valido(texto.strip())),
-    "telefono": ("un teléfono válido", _es_telefono_amplio),
+    "telefono": ("un teléfono válido con prefijo, como +34 612 345 678", _es_telefono_amplio),
+    "telefono_es": ("un teléfono español válido, como 612 345 678", _es_telefono),
     "codigo_postal": ("un código postal válido", _es_codigo_postal),
     "matricula": ("una matrícula válida", _es_matricula),
     "ean13": ("un código de barras EAN-13 válido", _es_ean13),
@@ -9938,21 +10078,27 @@ _FORMATOS_CALIDAD = {
 # reglas de formato y el mínimo en longitud; «valor2», el máximo.
 _REGLAS_CALIDAD = (
     "obligatorio",
-    "tipo_correcto",
     "rango",
     "lista",
     "patron",
-    "formato_fecha",
-    "formato_numero",
-    "formato_texto",
-    "formato_bool",
-    "formato_hora",
     "longitud",
     "decimales",
     "unico",
     "positivo",
     "no_negativo",
     "distinto_cero",
+    "comparar_columna",
+    "obligatorio_si",
+)
+# Reglas de la antigua fusión: ya no se aceptan en calidad; el tipo,
+# el formato y los documentos viven en «Comprobar datos».
+_REGLAS_FUSIONADAS = (
+    "tipo_correcto",
+    "formato_fecha",
+    "formato_numero",
+    "formato_texto",
+    "formato_bool",
+    "formato_hora",
     *_FORMATOS_CALIDAD,
 )
 
@@ -10463,19 +10609,26 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
         raise ValueError(f"La regla de calidad {indice + 1} no está bien escrita.")
     columna = _columna_existente(tabla, cruda.get("columna"), "columna de la regla")
     regla = cruda.get("regla") or ""
-    if regla not in _REGLAS_CALIDAD:
+    if regla in _REGLAS_FUSIONADAS or regla not in _REGLAS_CALIDAD:
         raise ValueError(
-            f"En la regla de «{columna.nombre}» elige qué debe cumplir: "
-            "que no esté vacía, que encaje con su tipo, un rango, uno de "
-            "los valores permitidos, un patrón, un formato de fecha, "
-            "número, texto o sí/no, una longitud, que no se repita o un "
-            "documento (NIF, NIE, CIF, IBAN, correo, teléfono, código "
-            "postal, matrícula, EAN-13, ISBN-13, UUID, web o IP)."
+            f"En la regla de «{columna.nombre}» elige una regla de "
+            "negocio: que no esté vacía, un rango, uno de los valores "
+            "permitidos, un patrón, una longitud, unos decimales, que "
+            "no se repita, que sea positiva o compararla con otra "
+            "columna. El tipo, el formato y los documentos se "
+            "comprueban en el paso «Comprobar datos»."
+        )
+    severidad = str(cruda.get("severidad") or "error").strip()
+    if severidad not in ("error", "aviso"):
+        raise ValueError(
+            f"En la regla de «{columna.nombre}» la severidad debe ser "
+            "«error» (aparta la fila) o «aviso» (solo avisa)."
         )
     preparada: dict = {
         "columna": columna,
         "regla": regla,
         "motivo": str(cruda.get("motivo") or "").strip(),
+        "severidad": severidad,
     }
     if regla == "rango":
         if columna.tipo not in (
@@ -10623,6 +10776,31 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
         if regla == "decimales":
             maximo_dec = _limite_decimales(cruda, columna)
             preparada["maximo"] = maximo_dec
+    elif regla in ("comparar_columna", "obligatorio_si"):
+        otra = _columna_existente(tabla, cruda.get("valor"), "otra columna de la regla")
+        if otra.nombre == columna.nombre:
+            raise ValueError(
+                f"En la regla de «{columna.nombre}» elige otra columna distinta para comparar."
+            )
+        preparada["otra_columna"] = otra
+        if regla == "comparar_columna":
+            operador = str(cruda.get("valor2") or "menor_igual").strip()
+            if operador not in (
+                "menor",
+                "menor_igual",
+                "igual",
+                "distinto",
+                "mayor_igual",
+                "mayor",
+            ):
+                raise ValueError(
+                    f"En la comparación de «{columna.nombre}» elige cómo "
+                    "debe quedar frente a la otra columna: menor, menor o "
+                    "igual, igual, distinto, mayor o igual o mayor."
+                )
+            preparada["operador"] = operador
+        else:
+            preparada["valor_disparador"] = str(cruda.get("valor2") or "").strip()
     elif regla == "unico":
         conteos: dict[str, int] = {}
         for fila in tabla.filas:
@@ -10661,7 +10839,7 @@ def _decimales_de_texto(texto: str) -> int:
     return 0
 
 
-def _incumple_calidad(regla: dict, valor: object) -> str | None:
+def _incumple_calidad(regla: dict, valor: object, fila: dict | None = None) -> str | None:
     """Motivo llano si el valor incumple la regla; ``None`` si cumple.
 
     Una celda vacía solo incumple «obligatorio»: las demás reglas no la
@@ -10670,6 +10848,62 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
     """
     columna: Columna = regla["columna"]
     nombre = columna.nombre
+    if regla["regla"] == "obligatorio_si":
+        otra: Columna = regla["otra_columna"]
+        disparador = (fila or {}).get(otra.nombre)
+        esperado = regla.get("valor_disparador") or ""
+        activa = (
+            not es_vacio(disparador)
+            if not esperado
+            else _clave_calidad(otra, disparador) == _clave_calidad(otra, esperado)
+        )
+        if activa and es_vacio(valor):
+            condicion = (
+                f"«{otra.nombre}» vale «{esperado}»"
+                if esperado
+                else f"«{otra.nombre}» viene rellena"
+            )
+            return f"«{nombre}» está vacía y es obligatoria cuando {condicion}."
+        return None
+    if regla["regla"] == "comparar_columna":
+        otra = regla["otra_columna"]
+        otro_valor = (fila or {}).get(otra.nombre)
+        if es_vacio(valor) or es_vacio(otro_valor):
+            return None
+        operador = regla["operador"]
+        llanos = {
+            "menor": "menor que",
+            "menor_igual": "menor o igual que",
+            "igual": "igual que",
+            "distinto": "distinto de",
+            "mayor_igual": "mayor o igual que",
+            "mayor": "mayor que",
+        }
+        izq = _comparable_rango(columna, valor)
+        der = _comparable_rango(otra, otro_valor)
+        if izq is None or der is None:
+            if operador in ("igual", "distinto"):
+                iguales = _clave_calidad(columna, valor) == _clave_calidad(otra, otro_valor)
+                if (operador == "igual") == iguales:
+                    return None
+            return (
+                f"«{nombre}» vale «{valor}» y debe ser {llanos[operador]} "
+                f"«{otra.nombre}» (vale «{otro_valor}»)."
+            )
+        cumple = {
+            "menor": izq < der,
+            "menor_igual": izq <= der,
+            "igual": izq == der,
+            "distinto": izq != der,
+            "mayor_igual": izq >= der,
+            "mayor": izq > der,
+        }[operador]
+        if cumple:
+            return None
+        return (
+            f"«{nombre}» vale «{valor}» y debe ser {llanos[operador]} "
+            f"«{otra.nombre}» (vale «{otro_valor}»)."
+        )
     if es_vacio(valor):
         if regla["regla"] == "obligatorio":
             return f"«{nombre}» está vacía y es obligatoria."
@@ -10868,6 +11102,8 @@ def _etiqueta_regla_calidad(regla: dict) -> str:
         "formato_texto": "con formato de texto",
         "formato_bool": "con formato de sí/no",
         "formato_hora": "con formato de hora",
+        "comparar_columna": "comparada con otra columna",
+        "obligatorio_si": "obligatoria según otra columna",
     }
     if regla["regla"] in llanas:
         return f"«{nombre}» {llanas[regla['regla']]}"
@@ -10910,20 +11146,31 @@ def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     errores: list[FilaError] = []
     conteos = [0] * len(reglas)
     con_problemas = 0
+    filas_con_aviso = 0
     for fila in tabla.filas:
         motivos: list[str] = []
+        motivos_aviso: list[str] = []
         malas: list[str] = []
         for indice, regla in enumerate(reglas):
-            motivo = _incumple_calidad(regla, fila.get(regla["columna"].nombre))
+            motivo = _incumple_calidad(regla, fila.get(regla["columna"].nombre), fila)
             if motivo is None:
                 continue
             conteos[indice] += 1
             if regla["motivo"]:
                 motivo = f"{regla['motivo']} ({motivo})"
+            if regla.get("severidad") == "aviso":
+                motivos_aviso.append(motivo)
+                continue
             motivos.append(motivo)
             if regla["columna"].nombre not in malas:
                 malas.append(regla["columna"].nombre)
         nueva = dict(fila)
+        if motivos_aviso and not motivos:
+            filas_con_aviso += 1
+            if nombre_motivo is not None:
+                nueva[nombre_motivo] = " ".join(motivos_aviso)
+            filas.append(nueva)
+            continue
         if motivos:
             con_problemas += 1
             if nombre_motivo is not None:
@@ -10948,9 +11195,18 @@ def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     ]
     if detalle:
         avisos.append("Por regla: " + "; ".join(detalle) + ".")
+    if filas_con_aviso:
+        avisos.append(
+            f"{filas_con_aviso} "
+            f"{'fila incumple' if filas_con_aviso == 1 else 'filas incumplen'} "
+            "solo reglas de aviso: se quedan, no se apartan."
+        )
     # Las columnas juzgadas no apartan por su tipo por la puerta de
     # atrás: ya las ha juzgado este paso, con su motivo.
-    juzgadas = tuple({regla["columna"].nombre for regla in reglas})
+    juzgadas = tuple(
+        {regla["columna"].nombre for regla in reglas}
+        | {regla["otra_columna"].nombre for regla in reglas if "otra_columna" in regla}
+    )
     resultado = particionar(
         Tabla(columnas, filas),
         errores_previos=tuple(errores),

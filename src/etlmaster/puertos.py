@@ -439,7 +439,7 @@ class MotorR(Protocol):
             Dict con ``disponible``, ``estado`` (``listo``,
             ``no_encontrado`` o ``faltan_paquetes``), ``mensaje``,
             ``version``, ``paquetes_faltantes``, ``arreglo``
-            (``instalar_r``, ``instalar_paquetes`` o ``None``) y
+            (``descargar_r``, ``instalar_paquetes`` o ``None``) y
             ``enlace_oficial``.
         """
         ...
@@ -569,33 +569,6 @@ class MotorR(Protocol):
         Raises:
             ValueError: en llano si usa lo prohibido, falta R o falla.
         """
-        ...
-
-    def instalar_r(self, consentimiento: bool) -> dict:
-        """Instalación guiada de R con consentimiento expreso.
-
-        Args:
-            consentimiento: True solo si el usuario lo ha pedido.
-
-        Returns:
-            Dict con el estado tras el intento y los pasos a seguir.
-
-        Raises:
-            ValueError: si no hay consentimiento o la descarga falla,
-                con el motivo en lenguaje llano.
-        """
-        ...
-
-    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
-        """Arranca la instalación guiada en segundo plano.
-
-        Returns:
-            Progreso (fase, mensaje, porcentaje, resultado o error).
-        """
-        ...
-
-    def progreso_instalacion_r(self) -> dict:
-        """Progreso vivo de la instalación guiada, al instante."""
         ...
 
     def instalar_paquetes(self) -> dict:

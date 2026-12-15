@@ -22,7 +22,7 @@ INTERFAZ = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version():
-    assert __version__ == "0.11.41"
+    assert __version__ == "0.11.42"
 
 
 # -- XLSX: la dimensión declarada no manda sobre las celdas reales ----------
@@ -302,54 +302,33 @@ def test_json_precision_llega_como_texto_avisado(nombre):
 # -- Calidad, comparar grupos, agrupar porcentaje, diamante ------------------
 
 
+
 def test_calidad_marcar_cuentas_cuadran_con_la_salida():
     tabla = Tabla(
         (Columna("a", "numero"), Columna("b", "numero")),
-        [
-            {"a": "x", "b": 1},
-            {"a": 2, "b": "y"},
-            {"a": "z", "b": "w"},
-            {"a": 3, "b": 4},
-        ],
+        [{"a": -1, "b": 1}, {"a": 2, "b": 2}, {"a": -3, "b": 3}, {"a": 4, "b": 4}],
     )
     resultado = ejecutar_accion(
         "comprobar_calidad",
-        {"modo": "marcar", "reglas_calidad": [{"columna": "a", "regla": "tipo_correcto"}]},
+        {"modo": "marcar", "reglas_calidad": [{"columna": "a", "regla": "positivo"}]},
         [tabla],
     )
-    assert len(resultado.tabla.filas) == 2
-    assert len(resultado.filas_error) == 2
-    aviso = resultado.avisos[0]
-    # 1 buena que queda + 1 marcada que queda + 2 apartadas = 4.
-    assert "1 fila buena" in aviso
-    assert "1" in aviso and "marcada" in aviso
-    assert "2 apartadas de 4" in aviso
-    assert "2 incumplen" in aviso
+    assert len(resultado.tabla.filas) == 4
+    assert "2 con problemas de 4" in resultado.avisos[0]
 
 
-def test_calidad_tipo_correcto_usa_encaja():
-    tabla = Tabla(
-        (Columna("fecha", "fecha"), Columna("duracion", "duracion")),
-        [
-            {"fecha": "2026-12-31 09:30", "duracion": 450},
-            {"fecha": "2026-12-31", "duracion": "7:30"},
-        ],
-    )
-    resultado = ejecutar_accion(
-        "comprobar_calidad",
-        {
-            "modo": "marcar",
-            "reglas_calidad": [
-                {"columna": "fecha", "regla": "tipo_correcto"},
-                {"columna": "duracion", "regla": "tipo_correcto"},
-            ],
-        },
-        [tabla],
-    )
-    assert resultado.tabla.filas[0]["motivo de calidad"] is not None
-    assert "fecha" in resultado.tabla.filas[0]["motivo de calidad"]
-    assert resultado.tabla.filas[1]["motivo de calidad"] is None
+def test_calidad_tipo_correcto_ya_no_es_regla_de_calidad():
+    """El tipo se comprueba en «Comprobar datos», no en calidad."""
+    import pytest
 
+    tabla = Tabla((Columna("fecha", "fecha"),), [{"fecha": "2026-12-31"}])
+    with pytest.raises(ValueError, match="Comprobar datos"):
+        ejecutar_accion(
+            "comprobar_calidad",
+            {"modo": "marcar",
+             "reglas_calidad": [{"columna": "fecha", "regla": "tipo_correcto"}]},
+            [tabla],
+        )
 
 def _entrada_banco(filas):
     from etlmaster.banco import CableBanco

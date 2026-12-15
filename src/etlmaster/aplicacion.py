@@ -1216,7 +1216,7 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             # y nombre): solo cambia qué se calcula con cada una. Las
             # de conteo sin campo se quedan contando.
             for medida_actual in p.get("medidas") or []:
-                if medida_actual.get("campo"):
+                if medida_actual.get("campo") and medida_actual.get("medida") != "contar":
                     medida_actual["medida"] = medida
             if not p.get("medidas"):
                 p["medidas"] = [
@@ -1922,6 +1922,66 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             (nota + " " if nota else "") + "Columnas finales elegidas: " + ", ".join(columnas) + "."
         )
     return nota
+
+
+def _filas_ejemplo_plantilla(columnas) -> list[dict]:
+    """Filas ficticias coherentes para partir con un ejemplo.
+
+    El mismo nombre de columna recibe los mismos valores en cada
+    fuente, para que un cruce por esa columna empareje de verdad.
+    """
+    muestras = {
+        "texto": ["Alfa", "Bravo", "Charlie", "Delta", "Eco", "Faro"],
+        "entero": [1, 2, 3, 4, 5, 6],
+        "numero": [120.5, 85.0, 240.75, 60.0, 310.2, 45.9],
+        "porcentaje": [10.0, 20.0, 15.5, 5.0, 30.0, 12.5],
+        "fecha": [
+            "2026-01-05",
+            "2026-01-12",
+            "2026-02-03",
+            "2026-02-18",
+            "2026-03-02",
+            "2026-03-15",
+        ],
+        "fecha_hora": [
+            "2026-01-05T09:30:00",
+            "2026-01-12T10:00:00",
+            "2026-02-03T11:15:00",
+            "2026-02-18T12:00:00",
+            "2026-03-02T09:00:00",
+            "2026-03-15T13:45:00",
+        ],
+        "hora": ["09:30", "10:00", "11:15", "12:00", "13:45", "16:20"],
+        "si_no": [True, False, True, True, False, True],
+        "email": [
+            "ana@ejemplo.es",
+            "luis@ejemplo.es",
+            "marta@ejemplo.es",
+            "pablo@ejemplo.es",
+            "lucia@ejemplo.es",
+            "diego@ejemplo.es",
+        ],
+        "url": ["https://ejemplo.es"] * 6,
+        "duracion": [30, 45, 60, 90, 15, 120],
+    }
+    filas = []
+    for indice in range(6):
+        fila = {}
+        for columna in columnas:
+            nombre = columna.nombre.casefold()
+            if any(clave in nombre for clave in ("cliente", "nombre", "proveedor")):
+                fila[columna.nombre] = muestras["texto"][indice]
+            elif any(clave in nombre for clave in ("importe", "precio", "total", "coste", "venta")):
+                fila[columna.nombre] = muestras["numero"][indice]
+            elif "fecha" in nombre:
+                fila[columna.nombre] = muestras["fecha"][indice]
+            elif any(clave in nombre for clave in ("cantidad", "unidades", "stock")):
+                fila[columna.nombre] = muestras["entero"][indice]
+            else:
+                valores = muestras.get(columna.tipo, muestras["texto"])
+                fila[columna.nombre] = valores[indice]
+        filas.append(fila)
+    return filas
 
 
 def _crear_banco_plantilla(
@@ -6683,7 +6743,11 @@ class Servicio:
 
     @_con_cerrojo
     def crear_proyecto_desde_plantilla(
-        self, plantilla_id: str, variante_id: str = "", ajuste_columnas=None
+        self,
+        plantilla_id: str,
+        variante_id: str = "",
+        ajuste_columnas=None,
+        con_ejemplo: bool = False,
     ) -> dict:
         """Crea un proyecto desde una plantilla, sin datos y sin ejecutar.
 
@@ -6726,9 +6790,14 @@ class Servicio:
         ahora = self._ahora()
         proyecto = Proyecto(
             id=_nuevo_id(),
-            nombre=plantilla["nombre"],
+            nombre=(f"Ejemplo: {plantilla['nombre']}" if con_ejemplo else plantilla["nombre"]),
             creado_en=ahora,
-            descripcion=plantilla["descripcion"],
+            descripcion=(
+                "Datos ficticios de ejemplo sobre la plantilla; "
+                "puedes borrarlo cuando quieras. " + plantilla["descripcion"]
+                if con_ejemplo
+                else plantilla["descripcion"]
+            ),
         )
         fuentes = []
         nodos = []
@@ -6828,6 +6897,18 @@ class Servicio:
             self.repo.guardar_proyecto(proyecto)
             for fuente in fuentes:
                 self.repo.guardar_fuente(fuente)
+                if con_ejemplo:
+                    filas_ejemplo = _filas_ejemplo_plantilla(fuente.columnas)
+                    self.repo.guardar_carga(
+                        Carga(
+                            id=_nuevo_id(),
+                            fuente_id=fuente.id,
+                            fecha=ahora,
+                            num_filas=len(filas_ejemplo),
+                            aviso_total=0,
+                        ),
+                        filas_ejemplo,
+                    )
             self.repo.guardar_flujo(proyecto.id, nodos, conexiones)
             self.repo.guardar_salidas(proyecto.id, [salida])
             if plantilla.get("informe"):
@@ -6870,9 +6951,16 @@ class Servicio:
         resumen["variante_id"] = variante_elegida
         resumen["guia_plantilla"] = [
             "Proyecto creado con el flujo ya montado.",
-            "Suelta tus archivos en los huecos de Llegada: " + "; ".join(huecos),
+            (
+                "Lleva datos ficticios de ejemplo: ejecútalo y mira el "
+                "resultado; luego suelta tus archivos en los huecos de "
+                "Llegada: " + "; ".join(huecos)
+                if con_ejemplo
+                else "Suelta tus archivos en los huecos de Llegada: " + "; ".join(huecos)
+            ),
             "Ejecuta la transformación y mira tu informe en Informes.",
         ]
+        resumen["con_ejemplo"] = con_ejemplo
         return resumen
 
     # -- Fuentes: llegada en bruto ----------------------------------------
@@ -13165,49 +13253,6 @@ class Servicio:
                     "con sus descriptivos."
                 )
         return estado
-
-    def instalar_r(self, consentimiento: bool) -> dict:
-        """Instalación guiada de R con consentimiento expreso.
-
-        Args:
-            consentimiento: True solo si el usuario lo ha pedido.
-
-        Returns:
-            Estado de R tras el intento, con los pasos si quedan.
-
-        Raises:
-            ValueError: si no hay consentimiento o la instalación falla,
-                en lenguaje llano.
-        """
-        raise ValueError(
-            "ETLMaster no instala R automáticamente: descarga la "
-            "última versión de R desde el enlace oficial de CRAN, "
-            "instálala y pulsa «Comprobar R»."
-        )
-
-    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
-        """Arranca la instalación guiada de R y devuelve su progreso.
-
-        Args:
-            consentimiento: True solo si el usuario lo ha pedido.
-
-        Returns:
-            Progreso de la instalación (fase, mensaje, porcentaje y,
-            al terminar, resultado o error en lenguaje llano).
-
-        Raises:
-            ValueError: sin consentimiento o en Docker, donde desde el
-                contenedor no se puede instalar en el Windows del usuario.
-        """
-        raise ValueError(
-            "ETLMaster no instala R automáticamente: descarga la "
-            "última versión de R desde el enlace oficial de CRAN, "
-            "instálala y pulsa «Comprobar R»."
-        )
-
-    def progreso_instalacion_r(self) -> dict:
-        """Progreso vivo de la instalación guiada de R, al instante."""
-        return self.motor_r.progreso_instalacion_r()
 
     def instalar_paquetes_r(self, consentimiento: bool = False) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.

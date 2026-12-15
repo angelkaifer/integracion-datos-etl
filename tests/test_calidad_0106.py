@@ -55,7 +55,6 @@ def _clientes():
 
 REGLAS = [
     {"columna": "nombre", "regla": "obligatorio"},
-    {"columna": "nif", "regla": "nif"},
     {"columna": "importe", "regla": "rango", "valor": "0", "valor2": "10000"},
     {"columna": "estado", "regla": "lista", "valor": "pendiente; pagada"},
     {"columna": "codigo", "regla": "patron", "valor": r"[A-Z]-\d{3}"},
@@ -71,8 +70,7 @@ def test_varias_reglas_motivo_por_fila_y_resumen():
     assert [f["nombre"] for f in resultado.tabla.filas] == ["Ana", "Carmen"]
     assert len(resultado.filas_error) == 2
     bruno, sin_nombre = resultado.filas_error
-    assert bruno.columnas_malas == ("nif", "importe", "estado", "codigo")
-    assert "no es un NIF válido" in bruno.motivo
+    assert bruno.columnas_malas == ("importe", "estado", "codigo")
     assert "como máximo 10000" in bruno.motivo
     assert "debe ser uno de estos valores" in bruno.motivo
     assert "no cumple el patrón" in bruno.motivo
@@ -80,7 +78,6 @@ def test_varias_reglas_motivo_por_fila_y_resumen():
     assert "está vacía y es obligatoria" in sin_nombre.motivo
     assert "como mínimo 0" in sin_nombre.motivo
     assert resultado.avisos[0] == "Calidad: 2 filas buenas y 2 con problemas de 4."
-    assert "«nif» un NIF válido: 1" in resultado.avisos[1]
     assert "«nombre» obligatoria: 1" in resultado.avisos[1]
 
 
@@ -92,7 +89,7 @@ def test_modo_marcar_no_aparta_y_motivo_en_columna():
     assert resultado.filas_error == ()
     motivos = [f["motivo de calidad"] for f in resultado.tabla.filas]
     assert motivos[0] is None
-    assert "no es un NIF válido" in motivos[1]
+    assert motivos[1]
     assert motivos[3] is None
 
 
@@ -112,8 +109,8 @@ def test_modo_marcar_no_aparta_y_motivo_en_columna():
 def test_formatos_con_control_real(regla, bueno, malo):
     tabla = hacer_tabla([("dato", "texto")], [{"dato": bueno}, {"dato": malo}, {"dato": None}])
     resultado = ejecutar_accion(
-        "comprobar_calidad",
-        {"reglas_calidad": [{"columna": "dato", "regla": regla}]},
+        "comprobar_datos",
+        {"columna": "dato", "comprobacion": regla, "modo": "error"},
         [tabla],
     )
     # El bueno y el vacío siguen; el malo va a error con su motivo.

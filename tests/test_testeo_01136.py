@@ -1,4 +1,4 @@
-"""Testeo 0.11.41: plantillas a petición, criterios visibles y huella R.
+"""Testeo 0.11.42: plantillas a petición, criterios visibles y huella R.
 
 1. El catálogo no se abre solo al entrar en Proyectos.
 2. Validación/calidad y piezas estadísticas enseñan tipo, formato
@@ -101,13 +101,10 @@ def test_estado_r_declara_que_se_comprueba_y_opciones_guiadas(tmp_path):
     motor = MotorRscript(datos_dir=tmp_path, rscript_path="/no/existe/Rscript")
     estado = motor.estado()
     verificacion = estado["verificacion_descarga"]
-    assert verificacion["version"] == r_externo.VERSION_R_GUIADA
-    assert verificacion["url_instalador"] == r_externo.url_instalador_r()
-    assert verificacion["md5"] == r_externo.MD5_INSTALADOR_R_GUIADA
-    assert verificacion["sha256"] == r_externo.SHA256_INSTALADOR_R_GUIADA
-    assert verificacion["firmantes_aceptados"] == list(r_externo.FIRMANTES_R_ACEPTADOS)
+    assert verificacion["instalacion_automatica"] is False
+    assert verificacion["enlace_oficial"] == r_externo.ENLACE_OFICIAL_R
     opciones = " ".join(verificacion["opciones_guiadas"]).lower()
-    for texto in ("última versión", "cran", "comprobar r", "sha-256"):
+    for texto in ("última versión", "cran", "comprobar r"):
         assert texto in opciones, texto
 
 
@@ -123,20 +120,6 @@ def test_ajustes_ensena_la_verificacion_r_sin_ayuda_oculta():
     assert "verificacion_descarga" in pintar
     for texto in ("Descarga oficial de R", "última versión", "Comprobar R", "Opciones guiadas"):
         assert texto in pintar, texto
-
-
-def test_firmante_por_subcadena_no_se_acepta():
-    for sujeto in (
-        "CN=Martyn Plummer Falso, O=Martyn Plummer Falso, C=GB",
-        "CN=Otra Persona, O=Martyn Plummer, C=GB",
-        "CN=R Foundation Falsa, O=R Foundation Falsa, C=AT",
-    ):
-        valida, _ = MotorRscript._decision_firma("Valid", sujeto, True)
-        assert valida is False, sujeto
-    valida, _ = MotorRscript._decision_firma(
-        "Valid", "CN=Martyn Plummer, O=Martyn Plummer, ST=West Midlands, C=GB", True
-    )
-    assert valida is True
 
 
 def test_descarga_paquete_r_solo_https_cran_con_tope(tmp_path, monkeypatch):
@@ -258,8 +241,8 @@ def test_hacer_un_grafico_crea_proyecto_que_funciona(cliente, servicio):
 
 
 def test_version_01137_en_testeo():
-    assert 'version = "0.11.41"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.41"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.42"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## [0.11.41]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [0.11.42]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

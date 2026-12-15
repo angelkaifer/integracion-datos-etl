@@ -1,0 +1,2 @@
+#!/bin/sh
+echo 'R version 9.9.9 (prueba)'

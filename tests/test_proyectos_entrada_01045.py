@@ -69,7 +69,7 @@ def test_tres_caminos_directos_sin_clic_extra() -> None:
         # La plantilla general se declara en cada tarjeta.
         "«Limpiar un Excel»",
         "«Hacer un gráfico de tus datos»",
-        "Ver las plantillas: General y por sector",
+        "Partir desde una plantilla",
     ):
         assert texto in seccion, texto
     # Nada de puerta intermedia «Ver estos 3 caminos».
@@ -148,8 +148,8 @@ def test_puertas_blanco_ejemplo_importar(cliente) -> None:
     for texto in (
         "Crear proyecto en blanco",
         'id="formulario-proyecto"',
-        "Ejemplo con datos ficticios",
-        'id="puerta-ejemplo"',
+        "Partir desde una plantilla",
+        'id="boton-plantillas"',
         "Importar un proyecto",
         'id="boton-importar"',
     ):
@@ -210,8 +210,8 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.11.41"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.41"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.42"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

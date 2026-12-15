@@ -1753,7 +1753,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         <p class="plantilla-camino">Empieza con la plantilla general
           «Limpiar un Excel»: ajusta las columnas a las tuyas en Trabajo.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="gen-limpiar-excel">Limpiar mi archivo</button></div>
+          data-camino="gen-limpiar-excel">Limpiar mi archivo</button>
+          <button type="button" class="boton secundario"
+          data-ejemplo-camino="gen-limpiar-excel">Partir con un ejemplo</button></div>
       </article>
       <article class="tarjeta camino">
         <h2 class="encabezado-empezar">Juntar dos archivos</h2>
@@ -1766,7 +1768,9 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           columna común»: dos huecos, uno para cada archivo, y el cruce ya
           montado para que lo veas paso a paso.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="gen-juntar-dos-archivos">Juntar mis archivos</button></div>
+          data-camino="gen-juntar-dos-archivos">Juntar mis archivos</button>
+          <button type="button" class="boton secundario"
+          data-ejemplo-camino="gen-juntar-dos-archivos">Partir con un ejemplo</button></div>
       </article>
       <article class="tarjeta camino">
         <h2 class="encabezado-empezar">Un gráfico para enseñar</h2>
@@ -1779,11 +1783,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           «Hacer un gráfico de tus datos»: total por grupo, informe y
           gráfico ya preparados; cambia las columnas por las tuyas.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="gen-hacer-grafico">Crear mi gráfico</button></div>
+          data-camino="gen-hacer-grafico">Crear mi gráfico</button>
+          <button type="button" class="boton secundario"
+          data-ejemplo-camino="gen-hacer-grafico">Partir con un ejemplo</button></div>
       </article>
     </div>
-    <p class="ver-plantillas"><button type="button" class="enlace-boton"
-      id="boton-plantillas">Ver las plantillas: General y por sector</button></p>
     <div class="tarjeta zona-soltar-entrada" id="zona-soltar-entrada">
       <h2 class="encabezado-empezar">O suelta aquí tu archivo y empezamos por ver qué trae</h2>
       <p class="suave">Se crea un proyecto nuevo con el nombre de tu archivo
@@ -1815,13 +1819,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           </form>
         </div>
         <div class="tarjeta puerta">
-          <h2 class="encabezado-empezar">Ejemplo con datos ficticios</h2>
-          <p class="suave">Un proyecto de <strong>ejemplo</strong>, con datos
-            ficticios de ventas y dos pasos hechos, para ver el funcionamiento
-            sin tocar datos reales. Queda etiquetado como ejemplo y puedes
-            borrarlo cuando quieras.</p>
+          <h2 class="encabezado-empezar">Partir desde una plantilla</h2>
+          <p class="suave">Trabajo ya resuelto para tu tarea: elige entre
+            las plantillas <strong>generales</strong> y las de tu sector,
+            cada una explicada y con su botón de información. Se abre el
+            cuadro de plantillas con las categorías a la izquierda.</p>
           <div class="fila-botones">
-            <button type="button" class="boton secundario" id="puerta-ejemplo">Crear el ejemplo</button>
+            <button type="button" class="boton secundario" id="boton-plantillas">Ver las plantillas</button>
           </div>
         </div>
         <div class="tarjeta puerta">
@@ -4908,24 +4912,16 @@ $("vista-proyectos").addEventListener("change", (evento) => {
   pintarProyectos();
 });
 $("vista-proyectos").value = localStorage.getItem("etlmaster-vista-proyectos") || "tarjetas";
-$("puerta-ejemplo").addEventListener("click", async (evento) => {
-  evento.target.disabled = true;
-  try {
-    const ejemplo = await apiJson("/api/proyectos/ejemplo", "POST", {});
-    await abrirProyecto(ejemplo.id);
-    ensenarProyectoEnLista(ejemplo.id);
-    mensajeConIrA("mensaje-proyecto",
-      "Ejemplo creado y activo; su tarjeta está en la lista.",
-      "trabajo");
-  } catch (error) { mensaje("mensaje-proyecto", error.message, "fallo"); }
-  finally { evento.target.disabled = false; }
-});
 /* Caminos directos de la entrada (0.10.45): un clic crea el proyecto
    desde la plantilla más cercana, con pasos visibles y huecos; la
    persona se queda en Proyectos y el aviso ofrece ir a Llegada. */
 document.querySelectorAll("[data-camino]").forEach((boton) =>
   boton.addEventListener("click", () =>
     crearProyectoDesdePlantilla(boton.dataset.camino, boton)));
+document.querySelectorAll("[data-ejemplo-camino]").forEach((boton) =>
+  boton.addEventListener("click", () =>
+    crearProyectoDesdePlantilla(
+      boton.dataset.ejemploCamino, boton, "", null, true)));
 /* Soltar un archivo en la entrada: crea un proyecto nuevo con el
    nombre del archivo y lo carga tal cual en su Llegada (misma subida
    que la mesa de carga, con elección si el archivo trae varias
@@ -5310,7 +5306,7 @@ function pintarDetallePlantilla(plantillaId, varianteId) {
   detalle.scrollIntoView({ block: "start" });
 }
 let creandoDesdePlantilla = false;
-async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas) {
+async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajusteColumnas, conEjemplo) {
   if (creandoDesdePlantilla) return;
   creandoDesdePlantilla = true;
   if (boton) boton.disabled = true;
@@ -5323,7 +5319,7 @@ async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajust
   $("mensaje-proyecto").focus();
   try {
     const proyecto = await apiJson("/api/proyectos/desde-plantilla", "POST",
-      { plantilla_id: plantillaId, variante_id: varianteId || "", ajuste_columnas: ajusteColumnas || null });
+      { plantilla_id: plantillaId, variante_id: varianteId || "", ajuste_columnas: ajusteColumnas || null, con_ejemplo: !!conEjemplo });
     estado.guiaPlantilla = {
       proyectoId: proyecto.id, pasos: proyecto.guia_plantilla || [],
     };
@@ -5331,7 +5327,8 @@ async function crearProyectoDesdePlantilla(plantillaId, boton, varianteId, ajust
     pintarGuiaPlantilla();
     ensenarProyectoEnLista(proyecto.id);
     mensajeConIrA("mensaje-proyecto",
-      "Proyecto «" + proyecto.nombre + "» creado desde la plantilla y activo. " +
+      "Proyecto «" + proyecto.nombre + "» creado desde la plantilla" +
+      (conEjemplo ? " con datos ficticios de ejemplo" : "") + " y activo. " +
       "Su tarjeta y la guía de tres pasos están aquí.",
       "llegada");
     $("mensaje-proyecto").focus();
@@ -10309,68 +10306,51 @@ function filaOrdenHtml(parametro, indice, orden, total) {
 }
 const REGLAS_CALIDAD = [
   ["obligatorio", "no puede estar vacía"],
-  ["tipo_correcto", "encaja con el tipo de su columna"],
   ["rango", "está en un rango"],
   ["lista", "es uno de los valores permitidos"],
   ["patron", "cumple un patrón"],
-  ["formato_fecha", "fecha en un formato concreto"],
-  ["formato_numero", "número en un formato concreto"],
-  ["formato_texto", "texto en un formato concreto"],
-  ["formato_bool", "sí/no en un formato concreto"],
-  ["formato_hora", "hora en un formato concreto"],
   ["longitud", "longitud entre un mínimo y un máximo"],
   ["decimales", "como máximo tantos decimales"],
   ["unico", "no se repite en la columna"],
   ["positivo", "mayor que cero"],
   ["no_negativo", "no negativo (cero o más)"],
   ["distinto_cero", "distinto de cero"],
-  ["nif", "es un NIF válido"],
-  ["nie", "es un NIE válido"],
-  ["cif", "es un CIF válido"],
-  ["iban", "es un IBAN válido"],
-  ["correo", "es un correo válido"],
-  ["telefono", "es un teléfono válido"],
-  ["codigo_postal", "es un código postal válido"],
-  ["matricula", "es una matrícula válida"],
-  ["ean13", "es un código de barras EAN-13 válido"],
-  ["isbn13", "es un ISBN-13 válido"],
-  ["uuid", "es un UUID válido"],
-  ["url", "es una dirección web válida"],
-  ["ip", "es una dirección IP válida"],
+  ["comparar_columna", "comparada con otra columna"],
+  ["obligatorio_si", "obligatoria según otra columna"],
 ];
-const DOCUMENTOS_CALIDAD = ["nif", "nie", "cif", "iban", "correo",
-  "telefono", "codigo_postal", "matricula", "ean13", "isbn13", "uuid",
-  "url", "ip"];
+const DOCUMENTOS_CALIDAD = ["dni", "nif", "nie", "cif", "iban", "correo",
+  "telefono", "telefono_es", "codigo_postal", "matricula", "ean13",
+  "isbn13", "uuid", "url", "ip"];
 /* Las opciones cambian según el tipo de la columna elegida, como en
    un Data Validator: a una fecha no se le ofrece «positivo» y a un
    número no se le ofrece «formato de texto». */
 const REGLAS_POR_TIPO = {
-  texto: ["obligatorio", "tipo_correcto", "lista", "patron",
-    "formato_texto", "longitud", "unico", ...DOCUMENTOS_CALIDAD],
-  entero: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_numero", "longitud", "unico", "positivo", "no_negativo",
+  texto: ["obligatorio", "lista", "patron",
+    "longitud", "unico"],
+  entero: ["obligatorio", "rango", "lista", "patron",
+    "longitud", "unico", "positivo", "no_negativo",
     "distinto_cero"],
-  numero: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_numero", "decimales", "longitud", "unico", "positivo",
+  numero: ["obligatorio", "rango", "lista", "patron",
+    "decimales", "longitud", "unico", "positivo",
     "no_negativo", "distinto_cero"],
-  porcentaje: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_numero", "decimales", "longitud", "unico", "positivo",
+  porcentaje: ["obligatorio", "rango", "lista", "patron",
+    "decimales", "longitud", "unico", "positivo",
     "no_negativo", "distinto_cero"],
-  fecha: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_fecha", "longitud", "unico"],
-  fecha_hora: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_fecha", "longitud", "unico"],
-  hora: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
-    "formato_hora", "longitud", "unico"],
-  duracion: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+  fecha: ["obligatorio", "rango", "lista", "patron",
+    "longitud", "unico"],
+  fecha_hora: ["obligatorio", "rango", "lista", "patron",
+    "longitud", "unico"],
+  hora: ["obligatorio", "rango", "lista", "patron",
+    "longitud", "unico"],
+  duracion: ["obligatorio", "rango", "lista", "patron",
     "longitud", "unico", "positivo", "no_negativo", "distinto_cero"],
-  si_no: ["obligatorio", "tipo_correcto", "lista", "patron",
-    "formato_bool", "longitud", "unico"],
-  email: ["obligatorio", "tipo_correcto", "correo", "lista", "patron",
-    "formato_texto", "longitud", "unico"],
-  url: ["obligatorio", "tipo_correcto", "url", "lista", "patron",
-    "formato_texto", "longitud", "unico"],
+  si_no: ["obligatorio", "lista", "patron",
+    "longitud", "unico"],
+  email: ["obligatorio", "lista", "patron", "longitud", "unico"],
+  url: ["obligatorio", "lista", "patron", "longitud", "unico"],
 };
+for (const tipoColumna of Object.keys(REGLAS_POR_TIPO))
+  REGLAS_POR_TIPO[tipoColumna].push("comparar_columna", "obligatorio_si");
 const FORMATOS_CALIDAD = {
   formato_fecha: [["dd/mm/aaaa", "31/12/2026 (día/mes/año)"],
     ["dd-mm-aaaa", "31-12-2026"], ["aaaa-mm-dd", "2026-12-31 (ISO)"],
@@ -10408,6 +10388,12 @@ const EXPLICACION_REGLA = {
   no_negativo: "Cero o más; los negativos incumplen.",
   distinto_cero: "Cualquier número menos cero.",
   formato_hora: "Hora real escrita así, con minutos de 00 a 59.",
+  comparar_columna: "Esta columna debe quedar así frente a la otra: por ejemplo, la fecha de fin mayor o igual que la de inicio, o el importe menor o igual que el presupuesto. Si alguna viene vacía, no se juzga.",
+  obligatorio_si: "Solo es obligatoria cuando la otra columna vale lo que escribas (por ejemplo, fecha de pago obligatoria si el estado es «pagada»); sin valor, cuando la otra viene rellena.",
+  dni: "8 cifras y su letra de control, como 12345678Z.",
+  telefono_es: "9 cifras empezando por 6, 7, 8 o 9, como 612 345 678; se admite +34 delante.",
+  telefono: "Con prefijo de país, como +34 612 345 678; sin prefijo, 9 cifras españolas.",
+  correo: "Nombre, arroba y dominio con extensión, como nombre@dominio.es.",
 };
 function reglasCalidadParaColumna(nombreColumna, reglaActual) {
   const columna = (estado.columnasEntrada[0] || [])
@@ -10424,7 +10410,24 @@ function reglasCalidadParaColumna(nombreColumna, reglaActual) {
 }
 /* Criterio visible de una regla de calidad, donde se elige: tipo de
    la columna, formato exigido y criterio aplicado, sin abrir ayuda. */
-const DOCUMENTOS_CON_CONTROL = ["nif", "nie", "cif", "iban", "ean13", "isbn13"];
+const DOCUMENTOS_CON_CONTROL = ["dni", "nif", "nie", "cif", "iban", "ean13", "isbn13"];
+const EJEMPLO_DOCUMENTO = {
+  dni: "12345678Z (8 cifras y letra de control)",
+  nif: "12345678Z o B12345678, con su control",
+  nie: "X1234567L (X, Y o Z, 7 cifras y letra)",
+  cif: "B12345678 (letra, 7 cifras y control)",
+  iban: "ES91 2100 0418 4502 0005 1332",
+  correo: "nombre@dominio.es",
+  telefono: "+34 612 345 678 (con prefijo de país)",
+  telefono_es: "612 345 678 (9 cifras desde 6, 7, 8 o 9)",
+  codigo_postal: "41001 (5 cifras)",
+  matricula: "1234BCD (4 cifras y 3 letras)",
+  ean13: "13 cifras con dígito de control",
+  isbn13: "978… (13 cifras con control)",
+  uuid: "123e4567-e89b-12d3-a456-426614174000",
+  url: "https://ejemplo.es",
+  ip: "192.168.0.15",
+};
 function criterioCalidadTexto(regla) {
   const columnas = estado.columnasEntrada[0] || [];
   const columna = columnas.find((c) => c.nombre === regla.columna);
@@ -10456,12 +10459,15 @@ function criterioCalidadTexto(regla) {
     formato = "patrón completo " + (regla.valor || "escribe el patrón");
   } else if (regla.regla === "decimales") {
     formato = "como máximo " + (regla.valor || "?") + " decimales";
+  } else if (regla.regla === "comparar_columna") {
+    formato = "frente a la otra columna elegida, como se indica abajo";
+  } else if (regla.regla === "obligatorio_si") {
+    formato = "obligatoria solo cuando la otra columna lo dispara";
   } else if (DOCUMENTOS_CALIDAD.includes(regla.regla)) {
-    formato = DOCUMENTOS_CON_CONTROL.includes(regla.regla)
-      ? "formato y dígito/letra de control de " + etiqueta +
-        ", sin consultar ningún registro oficial"
-      : "forma de " + etiqueta +
-        ", sin dígito ni letra de control y sin consultar ningún registro";
+    formato = (EJEMPLO_DOCUMENTO[regla.regla] || etiqueta) +
+      (DOCUMENTOS_CON_CONTROL.includes(regla.regla)
+        ? ", con su dígito/letra de control, sin consultar ningún registro oficial"
+        : ", sin consultar ningún registro oficial");
   } else {
     formato = "el propio del tipo " + tipoColumna;
   }
@@ -10504,6 +10510,16 @@ function documentoValido(regla, texto) {
     if ("ABEH".includes(limpio[0])) return limpio[8] === String(control);
     return limpio[8] === String(control) || limpio[8] === letra;
   };
+  if (regla === "dni") {
+    return /^\d{8}[A-Z]$/.test(limpio) &&
+      "TRWAGMYFPDXBNJZSQVHLCKE"[Number(limpio.slice(0, 8)) % 23] ===
+        limpio[8];
+  }
+  if (regla === "telefono_es") {
+    const sinAdornos = texto.trim().replace(/[\s.()-]/g, "")
+      .replace(/^\+34/, "").replace(/^0034/, "");
+    return /^[6789]\d{8}$/.test(sinAdornos);
+  }
   if (regla === "nif") {
     if (/^\d{8}[A-Z]$/.test(limpio))
       return "TRWAGMYFPDXBNJZSQVHLCKE"[Number(limpio.slice(0, 8)) % 23] ===
@@ -10730,6 +10746,34 @@ function filaCalidadHtml(parametro, indice, regla) {
     '-min" data-calidad-valor value="' +
     escapar(regla.valor === undefined || regla.valor === null
       ? "" : regla.valor) + '"></div>' +
+    '<div class="subcampo" data-calidad-otra-envoltura' +
+    (["comparar_columna", "obligatorio_si"].includes(tipo) ? "" : " hidden") +
+    '><label for="' + idBase + '-otra">Otra columna</label>' +
+    controlColumnaEditor(idBase + "-otra", 0, regla.valor) +
+    '</div><div class="subcampo" data-calidad-operador-envoltura' +
+    (tipo === "comparar_columna" ? "" : " hidden") +
+    '><label for="' + idBase + '-operador">Debe quedar</label>' +
+    '<select id="' + idBase + '-operador" data-calidad-valor2>' +
+    [["menor", "menor que la otra"], ["menor_igual", "menor o igual que la otra"],
+     ["igual", "igual que la otra"], ["distinto", "distinto de la otra"],
+     ["mayor_igual", "mayor o igual que la otra"], ["mayor", "mayor que la otra"]]
+      .map(([valor, etiqueta]) => '<option value="' + valor + '"' +
+        (valor === (regla.valor2 || "menor_igual") ? " selected" : "") +
+        ">" + etiqueta + "</option>").join("") + "</select></div>" +
+    '<div class="subcampo" data-calidad-disparador-envoltura' +
+    (tipo === "obligatorio_si" ? "" : " hidden") +
+    '><label for="' + idBase + '-disparador">Cuando la otra vale ' +
+    '(vacío: cuando viene rellena)</label><input type="text" id="' +
+    idBase + '-disparador" data-calidad-valor2 value="' +
+    escapar(tipo === "obligatorio_si" ? (regla.valor2 || "") : "") +
+    '"></div><div class="subcampo"><label for="' + idBase +
+    '-severidad">Si incumple</label><select id="' + idBase +
+    '-severidad" data-calidad-severidad>' +
+    '<option value="error"' +
+    ((regla.severidad || "error") === "error" ? " selected" : "") +
+    '>apartar la fila</option><option value="aviso"' +
+    (regla.severidad === "aviso" ? " selected" : "") +
+    ">solo avisar</option></select></div>" +
     '<div class="subcampo" data-calidad-max-envoltura' +
     (esRango ? "" : " hidden") + '><label for="' + idBase +
     '-max">' + (tipo === "longitud" ? "Caracteres como máximo" : "Como máximo") + '</label><input type="text" id="' + idBase +
@@ -11002,12 +11046,19 @@ function leerEditorLista(clave, tipo) {
       const regla = fila.querySelector("[data-calidad-regla]").value;
       const valores = fila.querySelectorAll("[data-calidad-valor]");
       const formato = fila.querySelector("[data-calidad-formato]");
+      const otra = fila.querySelector("[data-calidad-otra-envoltura] [data-columna-editor]");
+      const valor2s = fila.querySelectorAll("[data-calidad-valor2]");
+      const esEntreColumnas = ["comparar_columna", "obligatorio_si"].includes(regla);
       return { columna: fila.querySelector("[data-columna-editor]").value.trim(),
         regla,
-        valor: (regla in FORMATOS_CALIDAD) && formato ? formato.value
+        valor: esEntreColumnas && otra ? otra.value
+          : (regla in FORMATOS_CALIDAD) && formato ? formato.value
           : (regla === "rango" || regla === "longitud")
             ? valores[1].value : valores[0].value,
-        valor2: fila.querySelector("[data-calidad-valor2]").value,
+        valor2: esEntreColumnas
+          ? (regla === "comparar_columna" ? valor2s[0].value : valor2s[1].value)
+          : fila.querySelector("[data-calidad-max-envoltura] [data-calidad-valor2]").value,
+        severidad: fila.querySelector("[data-calidad-severidad]").value,
         motivo: "" };
     }).filter((r) => r.columna);
   }
@@ -11120,6 +11171,13 @@ function actualizarCamposCalidad(fila) {
           "</option>").join("");
     }
   }
+  const entreColumnas = ["comparar_columna", "obligatorio_si"].includes(tipo);
+  const envOtra = fila.querySelector("[data-calidad-otra-envoltura]");
+  if (envOtra) envOtra.hidden = !entreColumnas;
+  const envOperador = fila.querySelector("[data-calidad-operador-envoltura]");
+  if (envOperador) envOperador.hidden = tipo !== "comparar_columna";
+  const envDisparador = fila.querySelector("[data-calidad-disparador-envoltura]");
+  if (envDisparador) envDisparador.hidden = tipo !== "obligatorio_si";
   const conMinMax = tipo === "rango" || tipo === "longitud";
   fila.querySelector("[data-calidad-min-envoltura]").hidden = !conMinMax;
   fila.querySelector("[data-calidad-max-envoltura]").hidden = !conMinMax;
@@ -11147,7 +11205,9 @@ function actualizarCamposCalidad(fila) {
     criterio.textContent = criterioCalidadTexto({
       columna,
       regla: tipo,
-      valor: (tipo in FORMATOS_CALIDAD) && selectorFormato
+      valor: ["comparar_columna", "obligatorio_si"].includes(tipo)
+        ? (fila.querySelector("[data-calidad-otra-envoltura] [data-columna-editor]") || {}).value
+        : (tipo in FORMATOS_CALIDAD) && selectorFormato
         ? selectorFormato.value
         : (tipo === "rango" || tipo === "longitud")
           ? valores[1].value : valores[0].value,
@@ -11220,6 +11280,11 @@ function valorSemillaEditor(parametro, parametros) {
 }
 /* Campos que solo tocan según otro campo: se enseñan solo entonces. */
 const VISIBILIDAD_PARAMETRO = {
+  comprobar_datos: {
+    patron_libre: ["comprobacion", ["formato_libre"]],
+    formato_elegido: ["comprobacion", ["formato_concreto"]],
+    nueva_columna: ["modo", ["marcar"]],
+  },
   unir_tablas: {
     columnas_secundaria_a_anadir: ["conciliar", false],
     columna_importe_principal: ["conciliar", true],
@@ -11303,7 +11368,37 @@ function actualizarOperacionesModificarValor() {
   if (permitidas && permitidas.size && !permitidas.has(selector.value))
     selector.value = [...permitidas][0];
 }
+
+/* «Comprobar datos» se ajusta al tipo de la columna elegida: con una
+   columna de fecha no se ofrecen DNI ni teléfono; con texto, todo. */
+const COMPROBACIONES_POR_TIPO = {
+  entero: ["entero", "numero", "formato_libre", "formato_concreto"],
+  numero: ["numero", "entero", "porcentaje", "formato_libre", "formato_concreto"],
+  porcentaje: ["porcentaje", "numero", "formato_libre", "formato_concreto"],
+  fecha: ["fecha", "fecha_hora", "formato_libre", "formato_concreto"],
+  fecha_hora: ["fecha_hora", "fecha", "formato_libre", "formato_concreto"],
+  hora: ["hora", "duracion", "formato_libre", "formato_concreto"],
+  duracion: ["duracion", "hora", "formato_libre", "formato_concreto"],
+  si_no: ["si_no", "formato_libre", "formato_concreto"],
+  email: ["correo", "texto", "formato_libre", "formato_concreto"],
+  url: ["url", "texto", "formato_libre", "formato_concreto"],
+};
+function actualizarComprobacionesDatos() {
+  const accion = estado.accionEditando;
+  if (!accion || accion.id !== "comprobar_datos") return;
+  const selector = document.querySelector('[data-param="comprobacion"]');
+  const selectorColumna = document.querySelector('[data-param="columna"]');
+  if (!selector || !selectorColumna) return;
+  const columnas = estado.columnasEntrada[0] || [];
+  const columna = columnas.find((c) => c.nombre === selectorColumna.value);
+  const permitidas = columna ? COMPROBACIONES_POR_TIPO[columna.tipo] : null;
+  for (const opcion of selector.options)
+    opcion.hidden = Boolean(permitidas && !permitidas.includes(opcion.value));
+  if (permitidas && !permitidas.includes(selector.value))
+    selector.value = permitidas[0];
+}
 function actualizarVisibilidadParametros() {
+  actualizarComprobacionesDatos();
   const accion = estado.accionEditando;
   if (!accion) return;
   const reglas = VISIBILIDAD_PARAMETRO[accion.id] || {};

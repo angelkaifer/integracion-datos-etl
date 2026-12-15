@@ -1,0 +1,3 @@
+#!/bin/sh
+echo roto >&2
+exit 3

@@ -1,0 +1,5 @@
+#!/bin/sh
+if grep -q BUCLE "$7" 2>/dev/null; then
+  sleep 30
+fi
+exit 0

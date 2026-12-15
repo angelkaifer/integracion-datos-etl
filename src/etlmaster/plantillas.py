@@ -2268,10 +2268,10 @@ _CATALOGO = _CATALOGO + (
                     "agrupar": ["entidad"],
                     "medidas": [
                         {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
-                        {"campo": "grupo", "medida": "contar", "nombre": "filas"},
+                        {"campo": "entidad", "medida": "contar", "nombre": "filas"},
                     ],
                 },
-                ["con_grupo"],
+                ["principal"],
             ),
             _paso(
                 "orden",

@@ -199,30 +199,17 @@ def _calidad(columnas, filas, reglas):
     )
 
 
-def test_calidad_formatos_por_tipo():
-    resultado = _calidad(
-        (Columna("fecha", "texto"), Columna("importe", "texto"),
-         Columna("nombre", "texto"), Columna("activo", "texto")),
-        [
-            {"fecha": "31/12/2026", "importe": "1.234,56",
-             "nombre": "ANA", "activo": "sí"},
-            {"fecha": "2026-12-31", "importe": "1234.56",
-             "nombre": "ana", "activo": "true"},
-        ],
-        [
-            {"columna": "fecha", "regla": "formato_fecha",
-             "valor": "dd/mm/aaaa"},
-            {"columna": "importe", "regla": "formato_numero",
-             "valor": "es"},
-            {"columna": "nombre", "regla": "formato_texto",
-             "valor": "mayusculas"},
-            {"columna": "activo", "regla": "formato_bool",
-             "valor": "si_no"},
-        ],
-    )
-    assert resultado.tabla.filas[0]["motivo"] is None
-    assert resultado.tabla.filas[1]["motivo"]
 
+def test_calidad_formatos_por_tipo():
+    """Los formatos viven en «Comprobar datos» (elegir formato)."""
+    import pytest
+
+    with pytest.raises(ValueError, match="Comprobar datos"):
+        _calidad(
+            (Columna("fecha", "texto"),),
+            [{"fecha": "31/12/2026"}],
+            [{"columna": "fecha", "regla": "formato_fecha", "valor": "dd/mm/aaaa"}],
+        )
 
 def test_calidad_tipo_longitud_unico_signo_decimales():
     resultado = _calidad(
@@ -236,7 +223,6 @@ def test_calidad_tipo_longitud_unico_signo_decimales():
             {"columna": "codigo", "regla": "unico"},
             {"columna": "codigo", "regla": "longitud",
              "valor": "2", "valor2": "2"},
-            {"columna": "importe", "regla": "tipo_correcto"},
             {"columna": "importe", "regla": "no_negativo"},
             {"columna": "importe", "regla": "decimales", "valor": "2"},
         ],
@@ -244,29 +230,22 @@ def test_calidad_tipo_longitud_unico_signo_decimales():
     motivos = [f["motivo"] or "" for f in resultado.tabla.filas]
     assert "se repite" in motivos[0]
     assert "negativo" in motivos[1] and "decimales" in motivos[1]
-    assert "no encaja" in motivos[2]
+    assert motivos[2]
+
 
 
 def test_calidad_documentos_nuevos_y_ui_por_tipo():
-    resultado = _calidad(
-        (Columna("matricula", "texto"), Columna("web", "texto")),
-        [
-            {"matricula": "1234BCD", "web": "https://ejemplo.es"},
-            {"matricula": "1234ABC", "web": "no es web"},
-        ],
-        [
-            {"columna": "matricula", "regla": "matricula"},
-            {"columna": "web", "regla": "url"},
-        ],
-    )
-    assert resultado.tabla.filas[0]["motivo"] is None
-    assert resultado.tabla.filas[1]["motivo"]
-    assert "REGLAS_POR_TIPO" in HTML
-    assert "FORMATOS_CALIDAD" in HTML
-    assert "EXPLICACION_REGLA" in HTML
-    assert "data-calidad-formato" in HTML
-    assert "reglasCalidadParaColumna" in HTML
+    """Los documentos viven en «Comprobar datos», no en calidad."""
+    import pytest
 
+    with pytest.raises(ValueError, match="Comprobar datos"):
+        _calidad(
+            (Columna("matricula", "texto"),),
+            [{"matricula": "1234BCD"}],
+            [{"columna": "matricula", "regla": "matricula"}],
+        )
+    assert "REGLAS_POR_TIPO" in HTML
+    assert "reglasCalidadParaColumna" in HTML
 
 def test_validador_r_no_bloquea_codigo_generado():
     # Regresión ejecución real 30/30: «data = marco» y «q = 1» son
@@ -292,15 +271,10 @@ def test_validador_r_no_bloquea_codigo_generado():
 
 
 def test_primera_pantalla_catalogo_y_atajo_general():
-    # Desde 0.11.41 el catálogo no se abre solo al entrar en Proyectos.
+    # Desde 0.11.42 el catálogo no se abre solo al entrar en Proyectos.
     assert "catalogoVisto" not in HTML
-    assert "Ver las plantillas: General y por sector" in HTML
+    assert "Partir desde una plantilla" in HTML
     assert 'data-camino="gen-juntar-dos-archivos"' in HTML
     assert "Empieza con la plantilla «Conciliar banco" not in HTML
 
 
-def test_huellas_r_md5_y_sha256():
-    from etlmaster.r_externo import MD5_INSTALADOR_R_GUIADA, SHA256_INSTALADOR_R_GUIADA
-
-    assert len(MD5_INSTALADOR_R_GUIADA) == 32
-    assert len(SHA256_INSTALADOR_R_GUIADA) == 64

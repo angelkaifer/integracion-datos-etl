@@ -62,7 +62,7 @@ def test_criterio_calidad_no_inventa_formato_ni_control():
     )[0]
     assert "solo que no esté vacía" in criterio
     assert "DOCUMENTOS_CON_CONTROL" in criterio
-    assert "sin dígito ni letra de control" in criterio
+    assert "EJEMPLO_DOCUMENTO" in criterio
     assert "ya no llega" in criterio
     assert "no vale para columnas" in criterio
     # Repinta al escribir, no solo al salir del campo.
@@ -133,7 +133,7 @@ def test_limpiar_repetido_que_difiere_en_otra_columna_se_queda(servicio):
 
 
 def test_version_01137():
-    assert 'version = "0.11.41"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.42"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_limpiar_fecha_imposible_apartada_y_formato_unificado(servicio):
@@ -171,22 +171,6 @@ def test_partir_espacios_sucios(servicio):
     _, filas = _ejecutar(servicio, "gen-partir-unir-texto", "partir-columna", datos)
     assert filas[0]["nombre"] == "Ana"
     assert filas[0]["apellidos"].strip() == "García"
-
-
-def test_r_firmante_duplicado_o_distinto_bloquea():
-    from etlmaster.r_externo import MotorRscript as MotorR
-
-    for sujeto in (
-        "CN=Martyn Plummer, O=Otra Empresa",
-        "CN=Martyn Plummer, CN=Otra Persona",
-        "CN=, O=Martyn Plummer",
-    ):
-        ok, _ = MotorR._decision_firma("Valid", sujeto, True)
-        assert not ok, sujeto
-    ok, _ = MotorR._decision_firma(
-        "Valid", "CN=Martyn Plummer, O=Martyn Plummer", True
-    )
-    assert ok
 
 
 def test_limpiar_buscable_por_xlsx(servicio):

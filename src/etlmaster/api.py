@@ -58,6 +58,7 @@ class PlantillaEntrada(BaseModel):
     plantilla_id: str
     variante_id: str = ""
     ajuste_columnas: Any = None
+    con_ejemplo: bool = False
 
 
 class DuplicarProyectoEntrada(BaseModel):
@@ -1595,7 +1596,10 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(
             _con_cuota(
                 lambda: servicio.crear_proyecto_desde_plantilla(
-                    entrada.plantilla_id, entrada.variante_id, entrada.ajuste_columnas
+                    entrada.plantilla_id,
+                    entrada.variante_id,
+                    entrada.ajuste_columnas,
+                    entrada.con_ejemplo,
                 ),
                 _deshacer_proyecto,
             )
@@ -2259,17 +2263,6 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.get("/api/r/estado")
     def estado_r() -> Any:
         return _a_jsonable(servicio.estado_r())
-
-    @app.post("/api/r/instalar")
-    def instalar_r(entrada: InstalarREntrada) -> Any:
-        # Arranca en segundo plano y responde al instante con el
-        # progreso: la descarga y la instalación tardan minutos y la
-        # interfaz los va contando, sin petición colgada ni silencio.
-        return _a_jsonable(servicio.iniciar_instalacion_r(entrada.consentimiento))
-
-    @app.get("/api/r/instalacion")
-    def progreso_instalacion_r() -> Any:
-        return _a_jsonable(servicio.progreso_instalacion_r())
 
     @app.post("/api/r/paquetes")
     def instalar_paquetes_r(entrada: InstalarREntrada) -> Any:

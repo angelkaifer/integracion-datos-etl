@@ -1,6 +1,6 @@
 """La muestra del editor juzga con la misma vara que la ejecución.
 
-Descuadre de la captura 02 (0.11.41): la muestra decía «incumplen 2»
+Descuadre de la captura 02 (0.11.42): la muestra decía «incumplen 2»
 («654 987 321» y «abc») y la vista previa del impacto, que ejecuta el
 paso, «se quedan 10 de 11 · 1 a error». El teléfono con espacios es
 válido al ejecutar; la vara del navegador no lo aceptaba.

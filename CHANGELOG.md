@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.42] - 2026-12-15
+
+### Cambiado
+
+- «Comprobar datos» y «Comprobar calidad» vuelven a ser dos pasos
+  diferenciados, cada uno con su explicación: el primero comprueba
+  el tipo o formato elegido (texto, entero, número, fecha, hora,
+  sí/no, DNI, correo, teléfono, teléfono español y demás documentos
+  con su forma visible y ejemplo, o tu formato libre); el segundo,
+  reglas de negocio dinámicas según el tipo, incluidas comparar con
+  otra columna, obligatoria según otra columna y severidad por
+  regla (apartar la fila o solo avisar).
+- En Proyectos, la tarjeta «Partir desde una plantilla» abre el
+  cuadro de plantillas (categorías a la izquierda, General
+  resaltada, información en cada plantilla); fuera el enlace azul.
+  Cada una de las tres propuestas lleva botón «Partir con un
+  ejemplo», que crea su plantilla con datos ficticios.
+- Borrado el instalador automático de R del motor y sus textos:
+  solo enlace oficial de CRAN a la última versión y «Comprobar R».
+
 ## [0.11.41] - 2026-12-15
 
 ### Corregido

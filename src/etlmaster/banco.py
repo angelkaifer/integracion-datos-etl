@@ -3243,8 +3243,9 @@ def _ejecutar_serie_temporal(pieza: PiezaBanco, entradas: list[dict], contexto: 
             parcial(avisos, cifra, sin_contraste_r=True),
             "Sin intervalo: falta R (R no encontrado en este equipo); "
             "la serie y la previsión puntual ya están y el resto "
-            "funciona perfecto sin R. Pulsa «Instalación automática "
-            "de R» en este aviso para instalarlo con tu permiso.",
+            "funciona perfecto sin R. Descarga la última versión de R "
+            "desde el enlace oficial de CRAN de este aviso, instálala "
+            "y pulsa «Comprobar R».",
         )
     try:
         contraste_r.update(serie_r(valores, periodo_efectivo, pasos))
@@ -3853,8 +3854,9 @@ def _ejecutar_codigo_editado(pieza: PiezaBanco, entradas: list[dict], contexto: 
         parcial["avisos"] = [
             (
                 "Paso avanzado · Mi código R: sin R no se puede ejecutar. "
-                "R no viene incluido: pulsa «Instalación automática "
-                "de R» en este aviso para instalarlo con tu permiso; "
+                "R no viene incluido: descarga la última versión "
+                "desde el enlace oficial de CRAN de este aviso, "
+                "instálala y pulsa «Comprobar R»; "
                 "el resto funciona perfecto sin R."
                 if propio
                 else "Esta pieza lleva código R tocado por ti y sin R no se puede "

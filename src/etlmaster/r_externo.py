@@ -6,15 +6,14 @@ tenga lo que necesitamos de R sin empaquetarlo en el instalador:
 - Detección al primer uso: ruta configurada (``ETLMASTER_RSCRIPT``), PATH,
   carpeta de datos de la app (R portable de la instalación guiada) y, en
   Windows, el registro (``HKLM\\SOFTWARE\\R-core\\R``).
-- Si falta, instalación guiada con consentimiento: en Windows se descarga
-  el instalador oficial de CRAN y se instala en silencio en la carpeta de
-  datos de la app, sin permisos de administrador; en otros sistemas se
-  dan los pasos y el enlace oficial.
+- Si falta, ETLMaster no lo instala: enseña el enlace oficial de CRAN
+  a la última versión y el botón «Comprobar R» para verificar después
+  la instalación manual.
 - Biblioteca de paquetes propia en la carpeta de datos, con versiones
   fijadas; el análisis actual usa solo R base, así que hoy no hace falta
   ningún paquete y el mecanismo queda listo para cuando haga falta.
 - Estado en lenguaje llano («R listo» / «R no encontrado» / «falta el
-  paquete X») con arreglo en un clic.
+  paquete X») con enlace oficial y «Comprobar R».
 - Si R falla, solo falla ese elemento del dashboard, con aviso claro.
 
 R es el lenguaje del banco de construcción (0.10.56): no hay
@@ -42,7 +41,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 from .tipos import (
@@ -67,78 +65,23 @@ def _tipo_numerico_r(tabla: Tabla, campo: str) -> str:
 
 
 ENLACE_OFICIAL_R = "https://cran.r-project.org/bin/windows/base/"
-VERSION_R_GUIADA = "4.6.2"
-# Huella MD5 publicada por CRAN junto al instalador fijado
-# (md5sum.R-4.6.2.txt). La descarga es HTTPS desde CRAN y esta huella
-# fijada en código es la garantía que decide: si coincide, el archivo
-# es byte a byte el instalador oficial fijado. La firma Authenticode
-# es un refuerzo, no un bloqueo: en el Windows de Angel el certificado
-# ni siquiera se puede leer («la forma especificada para el sujeto no
-# es la compatible…», UnknownError sin firmante también al leer el
-# certificado embebido), y rechazar por eso dejaba la instalación de
-# un clic imposible pese a la huella coincidente. Solo bloquea un
-# firmante legible distinto del esperado o una huella que no coincide.
-# Ojo, causa raíz del fallo anterior
-# en el Windows de Angel (2026-12-14): el instalador oficial de R para
-# Windows NO lo firma la R Foundation, lo firma Martyn Plummer (del
-# equipo de R) con su certificado personal de Sectigo, verificado
-# extrayendo el certificado del instalador 4.6.2 descargado de CRAN
-# (CN=Martyn Plummer, O=Martyn Plummer, emisor Sectigo Public Code
-# Signing CA R36). Exigir «R Foundation» rechazaba siempre el
-# instalador bueno. Se aceptan ambos firmantes exactos.
-MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
-# SHA-256 del mismo instalador, calculado sobre la descarga oficial
-# de CRAN cuyo MD5 coincide con el publicado (2026-12-14). Se exigen
-# ambas huellas: MD5 ata con lo publicado por CRAN y SHA-256 es la
-# garantía fuerte aunque el certificado sea ilegible en Windows.
-SHA256_INSTALADOR_R_GUIADA = "b0b0053baa1963b6d8a28c9642d50107ef9ce2f41c8b9a90e952846c8918b38a"
-FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
 
 
 def verificacion_descarga_r() -> dict:
-    """Qué se comprueba antes de ejecutar la descarga guiada de R.
+    """Cómo se instala R: a mano desde el enlace oficial, sin automática.
 
-    Datos para enseñar en Ajustes y ayuda sin abrir ayuda oculta: la
-    versión fijada, su dirección oficial, las dos huellas exigidas,
-    los firmantes exactos aceptados y las opciones guiadas. La firma
-    refuerza; la garantía que decide es que MD5 y SHA-256 coincidan
-    con los fijados (descarga HTTPS de CRAN). Un firmante legible
-    distinto bloquea; un certificado ilegible en ese Windows
-    (UnknownError sin firmante) no, si las huellas coinciden.
+    ETLMaster no descarga ni ejecuta ningún instalador de R: enseña el
+    enlace oficial de CRAN a la última versión y el botón «Comprobar
+    R» para verificar después que quedó bien instalado.
     """
     return {
-        "version": VERSION_R_GUIADA,
-        "url_instalador": url_instalador_r(),
         "enlace_oficial": ENLACE_OFICIAL_R,
-        "md5": MD5_INSTALADOR_R_GUIADA,
-        "sha256": SHA256_INSTALADOR_R_GUIADA,
-        "firmantes_aceptados": list(FIRMANTES_R_ACEPTADOS),
-        "que_se_comprueba": [
-            "Descarga solo por HTTPS desde CRAN (cran.r-project.org o "
-            "un espejo .r-project.org); si se desvía fuera, se detiene.",
-            "Huella MD5 igual a la publicada por CRAN para esta versión.",
-            "Huella SHA-256 igual a la fijada en ETLMaster para ese mismo instalador oficial.",
-            "Firma Authenticode: se acepta el firmante exacto "
-            "«Martyn Plummer» (quien firma el instalador oficial) o "
-            "«R Foundation»; un firmante legible distinto bloquea y "
-            "borra la descarga. Si Windows no puede leer el "
-            "certificado (UnknownError sin firmante), deciden las "
-            "huellas coincidentes.",
-            "Si algo no coincide, no se ejecuta nada y la descarga se borra.",
-        ],
+        "instalacion_automatica": False,
         "opciones_guiadas": [
             "Descargar la última versión de R desde el enlace oficial "
             "de CRAN e instalarla tú con doble clic y «Siguiente»; "
             "después pulsa «Comprobar R».",
-            "En Linux o macOS, los pasos para instalarlo con tu "
-            "sistema, sin pedirte la contraseña.",
-            "En Docker, R debe estar en el contenedor o usar la copia "
-            "local de iniciar.bat; en ambos casos se descarga desde el "
-            "enlace oficial de CRAN y se pulsa «Comprobar R».",
-            "Paquetes de R: solo versiones fijadas descargadas por "
-            "HTTPS desde CRAN y con su huella SHA-256 fijada "
-            "comprobada antes de instalar; sin huella fijada no se "
-            "descarga ni se instala nada.",
+            "En Linux o macOS, instalarlo con tu sistema y después pulsar «Comprobar R».",
             "Seguir sin R: descriptivos, frecuencias, gráficos y el "
             "dashboard funcionan; solo espera en ámbar lo que "
             "contrasta o ejecuta código R, sin cifras inventadas.",
@@ -160,6 +103,7 @@ TIEMPO_LIMITE_SEGUNDOS = 60
 # este tiempo, Ajustes y ayuda lo dice en vez de quedarse esperando.
 TIEMPO_LIMITE_ESTADO_SEGUNDOS = 15
 TIEMPO_LIMITE_INSTALACION_SEGUNDOS = 900
+MEMORIA_LIMITE_CODIGO_R_MB = 2048
 MAX_FILAS_ANALISIS_R = 500_000
 MAX_SALIDA_PROCESO_R_BYTES = 1_000_000
 _PATRON_PAQUETE_R = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$|^[A-Za-z]$")
@@ -1088,25 +1032,6 @@ def url_paquete_cran(paquete: str, version: str) -> str:
     return f"https://cran.r-project.org/src/contrib/Archive/{paquete}/{paquete}_{version}.tar.gz"
 
 
-def url_instalador_r(version: str = VERSION_R_GUIADA) -> str:
-    """Dirección del instalador oficial de R para Windows en CRAN.
-
-    Args:
-        version: versión de R de la instalación guiada.
-
-    Returns:
-        URL del instalador ``R-<versión>-win.exe``.
-    """
-    if not _PATRON_VERSION_R.fullmatch(version):
-        raise ValueError("Versión de R no válida.")
-    # Ruta de archivo de CRAN: sigue existiendo cuando esa versión deja
-    # de ser la actual (la ruta base solo guarda la última).
-    return f"https://cran.r-project.org/bin/windows/base/old/{version}/R-{version}-win.exe"
-
-
-MEMORIA_LIMITE_CODIGO_R_MB = 2048
-
-
 def _limites_codigo_banco(tiempo_limite: int):
     """Límites memoria/CPU/archivo para el hijo de código del banco.
 
@@ -1174,21 +1099,8 @@ class MotorRscript:
         self.plataforma = plataforma or sys.platform
         self._contenedor_forzado = contenedor
         self.datos_dir = Path(datos_dir).expanduser() if datos_dir else Path.home() / ".etlmaster"
-        # Instalación guiada: un solo intento a la vez y progreso visible.
-        # Sin esto, repetir el clic mientras descargaba lanzaba una
-        # segunda descarga sobre el mismo archivo y ambas se estropeaban.
+        # Instalación de paquetes: un solo intento a la vez.
         self._bloqueo_instalacion = threading.Lock()
-        self._hilo_instalacion: threading.Thread | None = None
-        self._progreso: dict = {
-            "fase": "sin_empezar",
-            "mensaje": "",
-            "porcentaje": None,
-            "bytes_descargados": None,
-            "bytes_totales": None,
-            "error": None,
-            "resultado": None,
-        }
-        self._progreso_iniciado_en: float | None = None
         self.paquetes = dict(PAQUETES_R if paquetes is None else paquetes)
         self.huellas_paquetes = dict(
             PAQUETES_R_SHA256 if huellas_paquetes is None else huellas_paquetes
@@ -1695,45 +1607,8 @@ class MotorRscript:
             "modo_servidor": self.modo_servidor,
             "instalacion_automatica": False,
             "instalacion_guiada_posible": False,
-            "instalacion": self.progreso_instalacion_r(),
             "verificacion_descarga": verificacion_descarga_r(),
         }
-
-    def progreso_instalacion_r(self) -> dict:
-        """Progreso de la instalación guiada, para pintarlo en Ajustes y ayuda.
-
-        La descarga son unos 91 MB y la instalación tarda: sin progreso
-        visible el usuario solo veía un mensaje fijo, repetía el clic o
-        comprobaba y seguía «no encontrado». Esto responde al instante,
-        también tras recargar la página.
-        """
-        progreso = dict(self._progreso)
-        progreso["en_curso"] = progreso["fase"] not in (
-            "sin_empezar",
-            "listo",
-            "error",
-            "pasos",
-        )
-        progreso["segundos"] = (
-            round(time.monotonic() - self._progreso_iniciado_en)
-            if self._progreso_iniciado_en is not None
-            else None
-        )
-        return progreso
-
-    def _fijar_progreso(self, fase: str, mensaje: str, **extra) -> dict:
-        """Actualiza el progreso visible y lo devuelve."""
-        if fase not in ("listo", "error", "pasos") and self._progreso["fase"] in (
-            "sin_empezar",
-            "listo",
-            "error",
-            "pasos",
-        ):
-            self._progreso_iniciado_en = time.monotonic()
-            self._progreso["error"] = None
-            self._progreso["resultado"] = None
-        self._progreso.update({"fase": fase, "mensaje": mensaje, **extra})
-        return self.progreso_instalacion_r()
 
     def estado(self) -> dict:
         """Salud de R en lenguaje llano, con el arreglo si falta algo.
@@ -1875,9 +1750,9 @@ class MotorRscript:
             )
         mensaje = (
             (ultimo_error + " " if ultimo_error else "")
-            + "Revisa su instalación o pulsa «Instalación automática "
-            "de R» en este aviso para instalarlo de nuevo con tu "
-            "permiso. El dashboard funciona perfecto sin R."
+            + "Revisa su instalación o descarga la última versión de "
+            "R desde el enlace oficial de CRAN, instálala y pulsa "
+            "«Comprobar R». El dashboard funciona perfecto sin R."
         )
         if self.en_contenedor:
             mensaje = MENSAJE_R_EN_DOCKER
@@ -2712,623 +2587,6 @@ class MotorRscript:
 
     # -- Instalación guiada -------------------------------------------------
 
-    def iniciar_instalacion_r(self, consentimiento: bool) -> dict:
-        """Arranca la instalación guiada en segundo plano y da el progreso.
-
-        La petición HTTP ya no se queda minutos esperando sin decir
-        nada: responde al instante con la fase y Ajustes y ayuda pregunta
-        el progreso hasta que termina bien o con el error en llano. Si
-        ya hay una instalación en curso, devuelve su progreso en vez de
-        lanzar otra encima.
-
-        Raises:
-            ValueError: sin consentimiento, o en Docker, donde el botón
-                no puede instalar en el Windows del usuario.
-        """
-        self._sin_instalacion_en_servidor()
-        if not consentimiento:
-            raise ValueError(
-                "ETLMaster no instala R automáticamente: descarga la última "
-                "versión de R desde el enlace oficial de CRAN, instálala "
-                "y pulsa «Comprobar R»."
-            )
-        if self.progreso_instalacion_r()["en_curso"]:
-            return self.progreso_instalacion_r()
-        if self.en_contenedor:
-            raise ValueError(MENSAJE_R_EN_DOCKER)
-        estado = self.estado()
-        if estado["disponible"]:
-            return self._fijar_progreso(
-                "listo", estado["mensaje"], error=None, resultado={**estado, "pasos": []}
-            )
-        if self.plataforma != "win32":
-            resultado = self.instalar_r(True)
-            return self._fijar_progreso(
-                "pasos",
-                "Sigue los pasos de arriba para terminar de instalar R.",
-                error=None,
-                resultado=resultado,
-            )
-        self._fijar_progreso(
-            "comprobando",
-            "Preparando la instalación de R…",
-            porcentaje=None,
-            bytes_descargados=None,
-            bytes_totales=None,
-            error=None,
-            resultado=None,
-        )
-        hilo = threading.Thread(
-            target=self._instalar_en_segundo_plano, name="etlmaster-instalar-r", daemon=True
-        )
-        self._hilo_instalacion = hilo
-        hilo.start()
-        return self.progreso_instalacion_r()
-
-    def _instalar_en_segundo_plano(self) -> None:
-        """Hilo de la instalación: el error queda en el progreso, visible."""
-        # instalar_r ya dejó el error en el progreso visible.
-        with contextlib.suppress(ValueError):
-            self.instalar_r(True)
-
-    def instalar_r(self, consentimiento: bool) -> dict:
-        """Instalación guiada de R con consentimiento expreso.
-
-        En Windows descarga el instalador oficial de CRAN y lo instala en
-        silencio para el usuario actual (``/CURRENTUSER``, sin permisos
-        de administrador ni ventana de elevación) en la carpeta de
-        datos de la app. En Docker se niega en llano: desde el
-        contenedor no se puede instalar en el Windows del usuario. En
-        otros sistemas devuelve los pasos y el enlace oficial, porque
-        instalar R ahí pide el gestor de paquetes del sistema y la app
-        no debe pedir la contraseña del equipo.
-
-        Cada fase actualiza el progreso visible y cada fallo dice qué
-        ha fallado (red, huella, firma, código del instalador, Rscript
-        que no aparece) con el siguiente paso; nada se traga en silencio
-        y reintentar limpia los parciales.
-
-        Args:
-            consentimiento: True solo si el usuario lo ha pedido.
-
-        Returns:
-            Dict con el estado tras el intento, el mensaje en lenguaje
-            llano y los pasos a seguir si quedan.
-
-        Raises:
-            ValueError: si no hay consentimiento o la descarga o la
-                instalación fallan, en lenguaje llano y con detalle.
-        """
-        self._sin_instalacion_en_servidor()
-        if not consentimiento:
-            raise ValueError(
-                "ETLMaster no instala R automáticamente: descarga la última "
-                "versión de R desde el enlace oficial de CRAN, instálala "
-                "y pulsa «Comprobar R»."
-            )
-        if not self._bloqueo_instalacion.acquire(blocking=False):
-            raise ValueError(
-                "Ya hay una instalación de R en curso: mira su progreso "
-                "en Ajustes y ayuda y espera a que termine antes de repetir."
-            )
-        try:
-            return self._instalar_r_con_bloqueo()
-        except ValueError as error:
-            self._fijar_progreso("error", str(error), error=str(error), resultado=None)
-            raise
-        finally:
-            self._bloqueo_instalacion.release()
-
-    def _instalar_r_con_bloqueo(self) -> dict:
-        """Cuerpo de la instalación guiada, con el bloqueo ya tomado."""
-        if self.en_contenedor:
-            raise ValueError(MENSAJE_R_EN_DOCKER)
-        self._fijar_progreso(
-            "comprobando",
-            "Comprobando si R ya está en este equipo…",
-            porcentaje=None,
-            bytes_descargados=None,
-            bytes_totales=None,
-            error=None,
-            resultado=None,
-        )
-        estado = self.estado()
-        if estado["disponible"]:
-            resultado = {**estado, "pasos": []}
-            self._fijar_progreso("listo", estado["mensaje"], resultado=resultado)
-            return resultado
-        if self.plataforma != "win32":
-            resultado = {
-                **estado,
-                "pasos": [
-                    "Instala R con el gestor de paquetes de tu sistema "
-                    "(por ejemplo, en Ubuntu o Debian: sudo apt install r-base).",
-                    "O descárgalo desde el enlace oficial de CRAN.",
-                    "Vuelve a Ajustes y ayuda y comprueba el estado: la app "
-                    "detecta R sola, sin reiniciar.",
-                ],
-            }
-            self._fijar_progreso(
-                "pasos",
-                "Sigue los pasos de arriba para terminar de instalar R.",
-                resultado=resultado,
-            )
-            return resultado
-        destino = self.datos_dir / "r"
-        instalador = self.datos_dir / f"R-{VERSION_R_GUIADA}-win.exe"
-        parcial = self.datos_dir / f"R-{VERSION_R_GUIADA}-win.exe.part"
-        registro = self.datos_dir / "r-instalacion.log"
-        self.datos_dir.mkdir(parents=True, exist_ok=True)
-        self._limpiar_parciales(destino, parcial)
-        if instalador.is_file() and self._huellas_archivo(instalador) == (
-            MD5_INSTALADOR_R_GUIADA,
-            SHA256_INSTALADOR_R_GUIADA,
-        ):
-            # Reintento tras un fallo del instalador: el archivo ya
-            # descargado y verificado no se vuelve a bajar (91 MB).
-            self._fijar_progreso(
-                "verificando_firma",
-                "El instalador de R ya estaba descargado y su huella "
-                "coincide con la de CRAN; comprobando su firma…",
-                porcentaje=100,
-            )
-        else:
-            instalador.unlink(missing_ok=True)
-            self._descargar_instalador(parcial)
-            os.replace(parcial, instalador)
-        firma_valida, detalle_firma = self._verificar_firma(instalador)
-        if not firma_valida:
-            instalador.unlink(missing_ok=True)
-            raise ValueError(
-                "La firma del instalador de R no se ha podido verificar "
-                f"como la del instalador oficial de R ({detalle_firma}), así "
-                "que no se ha ejecutado y se ha borrado la descarga. "
-                "Pulsa «Reintentar: instalación automática de R»; si se repite, "
-                "descárgalo tú desde el enlace oficial e instálalo a mano."
-            )
-        self._fijar_progreso(
-            "instalando",
-            "Instalando R en la carpeta de datos de ETLMaster, sin "
-            "permisos de administrador… puede tardar un par de minutos.",
-            porcentaje=None,
-        )
-        registro.unlink(missing_ok=True)
-        try:
-            proceso = subprocess.run(
-                [
-                    str(instalador),
-                    "/VERYSILENT",
-                    "/SUPPRESSMSGBOXES",
-                    "/NOICONS",
-                    "/NORESTART",
-                    "/SP-",
-                    # Sin /CURRENTUSER, con una cuenta con privilegios de
-                    # administrador el instalador entra en modo
-                    # administrativo y pide elevación (UAC) o falla sin
-                    # instalar para el usuario: era un camino de «pide
-                    # permiso pero no instala». Para el usuario actual
-                    # no necesita administrador.
-                    "/CURRENTUSER",
-                    f"/DIR={destino}",
-                    f"/LOG={registro}",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=TIEMPO_LIMITE_INSTALACION_SEGUNDOS,
-                check=False,
-                env=self._entorno_instalador(),
-                stdin=subprocess.DEVNULL,
-            )
-        except subprocess.TimeoutExpired as error:
-            raise ValueError(
-                "El instalador de R ha tardado demasiado y se ha "
-                f"detenido. Su registro está en «{registro}». Vuelve a "
-                "intentarlo con «Reintentar: instalación automática de R» "
-                "(se limpian los parciales) "
-                "o instálalo tú desde el enlace oficial."
-            ) from error
-        except OSError as error:
-            raise ValueError(
-                "No se ha podido arrancar el instalador de R "
-                f"({error}). Puede que un antivirus lo esté bloqueando. "
-                "Pulsa «Reintentar: instalación automática de R» o instálalo tú "
-                "desde el enlace oficial; la app lo detectará sola."
-            ) from error
-        self._fijar_progreso(
-            "comprobando_resultado",
-            "Comprobando que R ha quedado instalado y responde…",
-        )
-        estado = self.estado()
-        if proceso.returncode != 0:
-            significado = _SIGNIFICADO_CODIGO_INSTALADOR.get(
-                proceso.returncode, "el instalador ha terminado con error"
-            )
-            raise ValueError(
-                f"El instalador de R ha terminado con código "
-                f"{proceso.returncode}: {significado}. "
-                + self._cola_registro_instalador(registro)
-                + "Pulsa «Reintentar: instalación automática de R» (se limpian "
-                "los parciales y no se vuelve a descargar) o instálalo "
-                "tú desde el enlace oficial; la app lo detectará sola."
-            )
-        if not estado["disponible"]:
-            raise ValueError(
-                "El instalador de R ha terminado sin error, pero R no "
-                f"aparece donde la app lo busca («{self._rscript_portable()}» "
-                f"ni «{self._rscript_portable_x64()}»). "
-                + self._cola_registro_instalador(registro)
-                + "Pulsa «Reintentar: instalación automática de R» o instálalo tú "
-                "desde el enlace oficial; la app lo detectará sola."
-            )
-        resultado = {**estado, "pasos": []}
-        self._fijar_progreso(
-            "listo",
-            "R instalado correctamente. Ya puedes ejecutar las piezas del banco con R.",
-            porcentaje=100,
-            resultado=resultado,
-        )
-        return resultado
-
-    def _limpiar_parciales(self, destino: Path, parcial: Path) -> None:
-        """Borra descarga a medias e instalación parcial antes de reintentar.
-
-        Solo toca la carpeta ``r`` dentro de la carpeta de datos de la
-        app (su R portable gestionado) y solo cuando R no está
-        disponible: un R que funciona nunca se borra aquí.
-        """
-        parcial.unlink(missing_ok=True)
-        if destino.name != "r" or destino.parent != self.datos_dir:
-            return
-        if destino.exists():
-            try:
-                shutil.rmtree(destino)
-            except OSError as error:
-                raise ValueError(
-                    "Queda una instalación de R a medias en "
-                    f"«{destino}» y no se ha podido limpiar ({error}). "
-                    "Cierra cualquier programa de R que esté abierto y "
-                    "pulsa «Reintentar: instalación automática de R»."
-                ) from error
-
-    @staticmethod
-    def _huellas_archivo(ruta: Path) -> tuple[str, str] | None:
-        """(MD5, SHA-256) de un archivo, o None si no se puede leer."""
-        md5 = hashlib.md5(usedforsecurity=False)
-        sha256 = hashlib.sha256()
-        try:
-            with ruta.open("rb") as archivo:
-                for trozo in iter(lambda: archivo.read(1024 * 1024), b""):
-                    md5.update(trozo)
-                    sha256.update(trozo)
-        except OSError:
-            return None
-        return md5.hexdigest(), sha256.hexdigest()
-
-    @staticmethod
-    @contextlib.contextmanager
-    def _flujo_https_cran(url: str, que: str):
-        """GET a CRAN siguiendo redirecciones a mano, validadas antes.
-
-        Con ``follow_redirects=True`` el GET al destino desviado ya se
-        había hecho cuando se comprobaba el camino: un espejo
-        comprometido podía hacer golpear un servicio interno. Aquí
-        cada ``Location`` se valida (HTTPS y host de CRAN) antes de
-        pedirla; si se desvía, no se hace esa petición.
-        """
-        import httpx
-
-        def valida(destino: str) -> None:
-            url_destino = httpx.URL(destino)
-            if url_destino.scheme != "https" or not (
-                url_destino.host == "cran.r-project.org"
-                or url_destino.host.endswith(".r-project.org")
-            ):
-                raise ValueError(
-                    f"La descarga de {que} se ha desviado fuera de CRAN "
-                    f"(«{url_destino.host}»), así que se ha detenido por "
-                    "seguridad y no se ha ejecutado ni instalado nada. "
-                    "Vuelve a intentarlo o descárgalo tú desde el enlace "
-                    "oficial."
-                )
-
-        actual = url
-        for _ in range(6):
-            valida(actual)
-            with httpx.stream(
-                "GET",
-                actual,
-                follow_redirects=False,
-                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
-                headers={"User-Agent": "ETLMaster"},
-            ) as respuesta:
-                if respuesta.status_code in (301, 302, 303, 307, 308):
-                    destino = respuesta.headers.get("location", "")
-                    if not destino:
-                        respuesta.raise_for_status()
-                    actual = str(httpx.URL(actual).join(destino))
-                    continue
-                respuesta.raise_for_status()
-                yield respuesta
-                return
-        raise ValueError(
-            f"La descarga de {que} ha redirigido demasiadas veces y se "
-            "ha detenido por seguridad; no se ha ejecutado nada."
-        )
-
-    def _descargar_instalador(self, parcial: Path) -> None:
-        """Descarga el instalador de CRAN a un .part, con progreso.
-
-        Solo HTTPS de CRAN (con sus espejos https), con tope de tamaño
-        y escritura exclusiva: un enlace previo en la ruta no debe
-        desviar la descarga a otro archivo. Cada fallo se dice con su
-        motivo (red, respuesta HTTP, huella), no con un genérico.
-
-        Raises:
-            ValueError: en lenguaje llano, con el motivo concreto.
-        """
-        import httpx
-
-        self._fijar_progreso(
-            "descargando",
-            f"Descargando R {VERSION_R_GUIADA} desde CRAN (sitio oficial)…",
-            porcentaje=0,
-            bytes_descargados=0,
-            bytes_totales=None,
-        )
-        try:
-            with self._flujo_https_cran(url_instalador_r(), "R") as respuesta:
-                cabecera_total = respuesta.headers.get("content-length", "")
-                bytes_totales = int(cabecera_total) if cabecera_total.isdigit() else None
-                parcial.unlink(missing_ok=True)
-                descriptor = os.open(parcial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                total = 0
-                huella = hashlib.md5(usedforsecurity=False)
-                huella_sha256 = hashlib.sha256()
-                try:
-                    for trozo in respuesta.iter_bytes(chunk_size=256 * 1024):
-                        total += len(trozo)
-                        if total > 500 * 1024 * 1024:
-                            raise ValueError(
-                                "La descarga de R es demasiado grande para "
-                                "ser el instalador oficial, así que se ha "
-                                "detenido y no se ha ejecutado nada."
-                            )
-                        huella.update(trozo)
-                        huella_sha256.update(trozo)
-                        os.write(descriptor, trozo)
-                        porcentaje = (
-                            min(100, round(total * 100 / bytes_totales)) if bytes_totales else None
-                        )
-                        self._fijar_progreso(
-                            "descargando",
-                            "Descargando R "
-                            f"{VERSION_R_GUIADA} desde CRAN: "
-                            f"{total / 1048576:.0f} MB"
-                            + (
-                                f" de {bytes_totales / 1048576:.0f} MB ({porcentaje} %)."
-                                if bytes_totales
-                                else "."
-                            ),
-                            porcentaje=porcentaje,
-                            bytes_descargados=total,
-                            bytes_totales=bytes_totales,
-                        )
-                finally:
-                    os.close(descriptor)
-        except ValueError:
-            parcial.unlink(missing_ok=True)
-            raise
-        except httpx.HTTPStatusError as error:
-            parcial.unlink(missing_ok=True)
-            raise ValueError(
-                "CRAN ha respondido con un error al descargar R "
-                f"(código HTTP {error.response.status_code}). Vuelve a "
-                "intentarlo dentro de un rato o descárgalo tú desde el "
-                "enlace oficial e instálalo; la app lo detectará sola."
-            ) from error
-        except httpx.HTTPError as error:
-            parcial.unlink(missing_ok=True)
-            raise ValueError(
-                "No se ha podido descargar R desde CRAN por un problema "
-                f"de red ({type(error).__name__}). Comprueba tu conexión "
-                "y pulsa «Reintentar: instalación automática de R», o descárgalo "
-                "tú desde el enlace oficial; la app lo detectará sola."
-            ) from error
-        except OSError as error:
-            parcial.unlink(missing_ok=True)
-            raise ValueError(
-                "No se ha podido guardar la descarga de R en "
-                f"«{parcial.parent}» ({error}). Comprueba que hay "
-                "espacio en disco y vuelve a intentarlo."
-            ) from error
-        self._fijar_progreso(
-            "verificando_huella",
-            "Descarga completa. Comprobando que su huella coincide con la publicada por CRAN…",
-            porcentaje=100,
-        )
-        if (
-            total < 10 * 1024 * 1024
-            or huella.hexdigest() != MD5_INSTALADOR_R_GUIADA
-            or huella_sha256.hexdigest() != SHA256_INSTALADOR_R_GUIADA
-        ):
-            parcial.unlink(missing_ok=True)
-            raise ValueError(
-                "Lo descargado no coincide con el instalador oficial de "
-                f"R {VERSION_R_GUIADA}: su huella MD5 es "
-                f"{huella.hexdigest()} (la publicada por CRAN es "
-                f"{MD5_INSTALADOR_R_GUIADA}) y su SHA-256 es "
-                f"{huella_sha256.hexdigest()} (el fijado es "
-                f"{SHA256_INSTALADOR_R_GUIADA}). No se ha ejecutado nada y se "
-                "ha borrado la descarga. Vuelve a intentarlo desde "
-                "Ajustes y ayuda; si se repite, descárgalo tú desde el "
-                "enlace oficial."
-            )
-
-    @staticmethod
-    def _cola_registro_instalador(registro: Path) -> str:
-        """Últimas líneas del registro del instalador, si existe."""
-        try:
-            lineas = [
-                linea.strip()
-                for linea in registro.read_text(encoding="utf-8", errors="replace").splitlines()
-                if linea.strip()
-            ]
-        except OSError:
-            return ""
-        if not lineas:
-            return ""
-        cola = " | ".join(lineas[-3:])[:400]
-        return f"El registro del instalador («{registro}») termina: «{cola}». "
-
-    @staticmethod
-    def _decision_firma(
-        estado_firma: str, firmante: str, huella_coincide: bool
-    ) -> tuple[bool, str]:
-        """Decide si se puede ejecutar el instalador descargado.
-
-        La garantía que decide es la huella oficial fijada: la
-        descarga llega por HTTPS de CRAN y, si la huella coincide, el
-        archivo es byte a byte el instalador oficial fijado. La firma
-        Authenticode refuerza, no bloquea: en el Windows de Angel
-        devuelve UnknownError sin firmante y el certificado embebido
-        tampoco se puede leer («la forma especificada para el sujeto
-        no es la compatible o la conocida por el proveedor de
-        confianza especificado»), así que exigir un firmante legible
-        rechazaba el instalador bueno y borraba la descarga.
-
-        Bloquea solo lo que sí es señal de peligro: un firmante
-        legible distinto del esperado (Martyn Plummer, que firma el
-        instalador oficial, o R Foundation) o una huella que no
-        coincide con la fijada.
-        """
-        # Firmante exacto por componentes del sujeto (CN=… / O=…):
-        # por subcadena, «CN=Martyn Plummer Falso» también pasaba.
-        componentes: dict[str, set[str]] = {}
-        for parte in firmante.split(","):
-            if "=" in parte:
-                clave, valor = parte.split("=", 1)
-                componentes.setdefault(clave.strip().upper(), set()).add(
-                    valor.strip().strip('"')
-                )
-        # Firmante exacto de verdad: un solo CN aceptado, sin CN
-        # vacío ni duplicado distinto, y la organización, si viene,
-        # también aceptada. Sin CN, manda el O exacto único.
-        cns = componentes.get("CN", set())
-        organizaciones = componentes.get("O", set())
-        if cns:
-            firmante_aceptado = (
-                len(cns) == 1
-                and next(iter(cns)) in FIRMANTES_R_ACEPTADOS
-                and organizaciones <= set(FIRMANTES_R_ACEPTADOS)
-            )
-        else:
-            firmante_aceptado = (
-                len(organizaciones) == 1
-                and next(iter(organizaciones)) in FIRMANTES_R_ACEPTADOS
-            )
-        if firmante and not firmante_aceptado:
-            return False, f"firmante no esperado: «{firmante}»"
-        if not huella_coincide:
-            return False, "la huella no coincide con la oficial fijada de CRAN"
-        if estado_firma == "Valid" and firmante_aceptado:
-            return True, f"firma válida de «{firmante}» y huella oficial de CRAN"
-        if estado_firma == "UnknownError" and firmante_aceptado:
-            return True, (
-                f"firma de «{firmante}»; Windows no pudo completar la "
-                "cadena de certificados (UnknownError), pero la huella "
-                "coincide con la oficial de CRAN"
-            )
-        if estado_firma in ("UnknownError", "") and not firmante:
-            # Caso exacto de Angel: certificado ilegible en ese
-            # Windows. La huella fijada coincidente basta.
-            return True, (
-                "Windows no ha podido leer el certificado del "
-                "instalador (UnknownError, sin firmante), pero la "
-                "huella coincide con la oficial fijada de CRAN y la "
-                "descarga es HTTPS de CRAN"
-            )
-        return False, f"estado de la firma: {estado_firma}" + (
-            f", firmante: «{firmante}»" if firmante else ", sin firmante"
-        )
-
-    def _verificar_firma(self, instalador: Path) -> tuple[bool, str]:
-        """Firma Authenticode del instalador oficial de R, con detalle.
-
-        Returns:
-            ``(True, detalle)`` si la huella fijada de CRAN coincide
-            y no hay un firmante legible distinto del esperado: la
-            firma es refuerzo y un certificado ilegible en ese
-            Windows (UnknownError sin firmante) no bloquea. Si no,
-            ``(False, motivo llano)`` con estado, firmante y mensaje
-            de Windows, para que el fallo no sea un silencio.
-        """
-        if self.plataforma != "win32":
-            return False, "la firma solo se puede comprobar en Windows"
-        entorno = self._entorno_instalador()
-        entorno["ETLMASTER_INSTALADOR_R"] = str(instalador)
-        # La ruta viaja por variable de entorno, nunca interpolada en el
-        # comando, para que un nombre raro no inyecte PowerShell. Si
-        # Get-AuthenticodeSignature no devuelve firmante (UnknownError),
-        # el certificado embebido se lee aparte con CreateFromSignedFile,
-        # que no necesita completar la cadena.
-        comando = (
-            "$firma = Get-AuthenticodeSignature -LiteralPath "
-            "$env:ETLMASTER_INSTALADOR_R; "
-            "$firmante = ''; "
-            "if ($firma.SignerCertificate) "
-            "{ $firmante = $firma.SignerCertificate.Subject }; "
-            "if (-not $firmante) { try { $firmante = "
-            "[System.Security.Cryptography.X509Certificates."
-            "X509Certificate]::CreateFromSignedFile("
-            "$env:ETLMASTER_INSTALADOR_R).Subject } catch { } }; "
-            "Write-Output ($firma.Status.ToString() + '|' + $firmante + "
-            "'|' + $firma.StatusMessage)"
-        )
-        huella_coincide = self._huellas_archivo(instalador) == (
-            MD5_INSTALADOR_R_GUIADA,
-            SHA256_INSTALADOR_R_GUIADA,
-        )
-        ultimo: tuple[bool, str] = (False, "Windows no ha devuelto el estado de la firma")
-        # UnknownError puede ser un tropiezo transitorio de red al
-        # bajar la cadena/revocación: un reintento antes de rendirse.
-        for _intento in range(2):
-            try:
-                proceso = subprocess.run(
-                    ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                    check=False,
-                    env=entorno,
-                    stdin=subprocess.DEVNULL,
-                )
-            except (OSError, subprocess.TimeoutExpired) as error:
-                # Ni siquiera se pudo preguntar por la firma: si la
-                # huella fijada coincide, basta (firma = refuerzo).
-                if huella_coincide:
-                    return True, (
-                        "Windows no ha podido comprobar la firma "
-                        f"({error}), pero la huella coincide con la "
-                        "oficial fijada de CRAN"
-                    )
-                return False, f"Windows no ha podido comprobar la firma ({error})"
-            salida = (proceso.stdout or "").strip().splitlines()
-            detalle = salida[-1] if salida else ""
-            partes = detalle.split("|", 2)
-            estado_firma = partes[0] if partes else ""
-            firmante = partes[1] if len(partes) > 1 else ""
-            mensaje = partes[2].strip() if len(partes) > 2 else ""
-            ultimo = self._decision_firma(estado_firma, firmante, huella_coincide)
-            if ultimo[0] or estado_firma != "UnknownError":
-                return ultimo
-            if mensaje:
-                ultimo = (False, f"{ultimo[1]} ({mensaje})")
-        return ultimo
-
-    def _firma_instalador_valida(self, instalador: Path) -> bool:
-        """Firma Authenticode del instalador oficial de R (solo Windows)."""
-        return self._verificar_firma(instalador)[0]
-
     def instalar_paquetes(self) -> dict:
         """Instala los paquetes de R que falten, con versiones fijadas.
 
@@ -3417,6 +2675,71 @@ class MotorRscript:
                 "«Comprobar R» en este aviso para intentarlo de nuevo."
             )
         return estado_final
+
+    @staticmethod
+    def _huellas_archivo(ruta: Path) -> tuple[str, str] | None:
+        """(MD5, SHA-256) de un archivo, o None si no se puede leer."""
+        md5 = hashlib.md5(usedforsecurity=False)
+        sha256 = hashlib.sha256()
+        try:
+            with ruta.open("rb") as archivo:
+                for trozo in iter(lambda: archivo.read(1024 * 1024), b""):
+                    md5.update(trozo)
+                    sha256.update(trozo)
+        except OSError:
+            return None
+        return md5.hexdigest(), sha256.hexdigest()
+
+    @staticmethod
+    @contextlib.contextmanager
+    def _flujo_https_cran(url: str, que: str):
+        """GET a CRAN siguiendo redirecciones a mano, validadas antes.
+
+        Con ``follow_redirects=True`` el GET al destino desviado ya se
+        había hecho cuando se comprobaba el camino: un espejo
+        comprometido podía hacer golpear un servicio interno. Aquí
+        cada ``Location`` se valida (HTTPS y host de CRAN) antes de
+        pedirla; si se desvía, no se hace esa petición.
+        """
+        import httpx
+
+        def valida(destino: str) -> None:
+            url_destino = httpx.URL(destino)
+            if url_destino.scheme != "https" or not (
+                url_destino.host == "cran.r-project.org"
+                or url_destino.host.endswith(".r-project.org")
+            ):
+                raise ValueError(
+                    f"La descarga de {que} se ha desviado fuera de CRAN "
+                    f"(«{url_destino.host}»), así que se ha detenido por "
+                    "seguridad y no se ha ejecutado ni instalado nada. "
+                    "Vuelve a intentarlo o descárgalo tú desde el enlace "
+                    "oficial."
+                )
+
+        actual = url
+        for _ in range(6):
+            valida(actual)
+            with httpx.stream(
+                "GET",
+                actual,
+                follow_redirects=False,
+                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
+                headers={"User-Agent": "ETLMaster"},
+            ) as respuesta:
+                if respuesta.status_code in (301, 302, 303, 307, 308):
+                    destino = respuesta.headers.get("location", "")
+                    if not destino:
+                        respuesta.raise_for_status()
+                    actual = str(httpx.URL(actual).join(destino))
+                    continue
+                respuesta.raise_for_status()
+                yield respuesta
+                return
+        raise ValueError(
+            f"La descarga de {que} ha redirigido demasiadas veces y se "
+            "ha detenido por seguridad; no se ha ejecutado nada."
+        )
 
     @staticmethod
     def _descargar_paquete(url: str, destino: Path) -> None:
