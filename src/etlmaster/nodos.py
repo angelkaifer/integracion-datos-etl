@@ -15,8 +15,8 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from zoneinfo import ZoneInfo
 
 from .asistencia import aplicar_deduccion, deducir_desde_ejemplos
@@ -4430,6 +4430,24 @@ def _momento_de_valor(valor: Valor) -> tuple[date | datetime, bool]:
     return momento, False
 
 
+def _momento_comparable(valor: Valor) -> datetime:
+    """Instante comparable de una fecha con hora, en UTC sin zona.
+
+    Con zona se pasa a UTC (10:00+02:00 y 08:00Z son el mismo
+    instante); sin zona se queda la hora de pared escrita, igual que
+    en las uniones y en el panel de datos. Comparar el texto ISO tal
+    cual ordenaba por la hora escrita, no por el instante.
+
+    Raises:
+        ValueError: si el valor no es una fecha con hora válida.
+    """
+    convertido = convertir(valor, "fecha_hora")
+    momento = datetime.fromisoformat(str(convertido))
+    if momento.tzinfo is not None:
+        momento = momento.astimezone(UTC).replace(tzinfo=None)
+    return momento
+
+
 def _fecha_de_valor(valor: Valor) -> date:
     """Fecha de un valor de celda, o error llano si no es una fecha.
 
@@ -5104,8 +5122,7 @@ def _valor_comparable_union(valor: Valor, condicion: dict) -> object:
         if familia == "hora":
             texto = convertir(valor, "hora")
             assert isinstance(texto, str)
-            partes = [int(parte) for parte in texto.split(":")]
-            return tuple(partes + [0] * (3 - len(partes)))
+            return time.fromisoformat(texto)
         return str(valor).strip().casefold()
     except (ValueError, AssertionError):
         return None
@@ -7597,6 +7614,14 @@ def _clave_orden(valor: Valor, tipo: str) -> tuple[int, Decimal, str]:
         return (0, Decimal(str(convertido)), "")
     if tipo in ("fecha", "fecha_hora", "hora"):
         try:
+            if tipo == "fecha_hora":
+                # Por instante en UTC, no por la hora escrita con su zona.
+                return (0, cero, _momento_comparable(valor).isoformat(timespec="microseconds"))
+            if tipo == "hora":
+                # Forma completa: «09:30:01» va antes que «09:31» también
+                # como texto, y la fracción de segundo no se pierde.
+                hora = time.fromisoformat(str(convertir(valor, "hora")))
+                return (0, cero, hora.isoformat(timespec="microseconds"))
             convertido_texto = convertir(valor, tipo)
         except ValueError:
             return (1, cero, str(valor).casefold())
@@ -8913,8 +8938,12 @@ def _comparable(valor: Valor, tipo: str) -> object:
     """Valor comparable según el tipo de columna, o ValueError llano."""
     if tipo in ("entero", "numero", "porcentaje"):
         return convertir(valor, "porcentaje")
-    if tipo in ("fecha", "fecha_hora", "hora"):
-        return convertir(valor, tipo)
+    if tipo == "fecha_hora":
+        return _momento_comparable(valor)
+    if tipo == "fecha":
+        return _fecha_de_valor(valor)
+    if tipo == "hora":
+        return time.fromisoformat(str(convertir(valor, "hora")))
     if tipo == "si_no":
         return convertir(valor, "si_no")
     return str(valor).strip().casefold()
@@ -9185,7 +9214,18 @@ def _redondear(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     def redondear(valor: Valor) -> int | float:
         numero = convertir(valor, "numero")
         assert isinstance(numero, int | float)
-        return _normalizar_numero(round(numero, decimales))
+        # Redondeo comercial, como en el reparto: la mitad sube
+        # (2,675 con 2 decimales es 2,68 y 2,5 sin decimales es 3),
+        # no el redondeo bancario de round() sobre el binario.
+        if isinstance(numero, int):
+            return numero
+        cantidad = Decimal(str(numero))
+        with localcontext() as contexto:
+            contexto.prec = (
+                max(28, len(cantidad.as_tuple().digits), cantidad.adjusted() + 1) + decimales + 2
+            )
+            redondeado = cantidad.quantize(Decimal(1).scaleb(-decimales), rounding=ROUND_HALF_UP)
+        return _normalizar_numero(float(redondeado))
 
     return _transformar_columnas(
         _columnas_objetivo(entradas[0], parametros),
@@ -9272,10 +9312,27 @@ def _unir_columnas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     ignorar_vacios = _es_si(parametros.get("ignorar_vacios"), "ignorar las celdas vacías")
     nueva_nombre = _nombre_nueva_columna(tabla, parametros.get("nueva_columna"), "columna nueva")
     columnas = tabla.columnas + (Columna(nueva_nombre, "texto"),)
+
+    def parte_en_llano(nombre: str, fila: dict) -> str:
+        valor = fila.get(nombre)
+        if es_vacio(valor):
+            return ""
+        columna = tabla.columna(nombre)
+        if columna is not None and columna.tipo == "duracion":
+            try:
+                minutos = convertir(valor, "duracion")
+            except ValueError:
+                return str(valor)
+            assert isinstance(minutos, int | float)
+            return formatear_duracion(minutos)
+        # Como se lee en la tabla: «sí», no «True»; 45, no «45.0».
+        texto = convertir(valor, "texto")
+        return "" if texto is None else str(texto)
+
     filas = []
     for fila in tabla.filas:
         nueva = dict(fila)
-        partes = ["" if es_vacio(fila.get(nombre)) else str(fila.get(nombre)) for nombre in nombres]
+        partes = [parte_en_llano(nombre, fila) for nombre in nombres]
         if ignorar_vacios:
             partes = [parte for parte in partes if parte != ""]
         nueva[nueva_nombre] = separador.join(partes) if any(partes) else None
@@ -10318,6 +10375,7 @@ def _parte_texto(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
     columnas = tabla.columnas + (Columna(nombre_nueva, "texto"),)
     filas = []
     sin_separador = 0
+    parte_vacia = 0
     for fila in tabla.filas:
         nueva = dict(fila)
         valor = fila.get(columna.nombre)
@@ -10325,7 +10383,7 @@ def _parte_texto(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
             nueva[nombre_nueva] = None
             filas.append(nueva)
             continue
-        texto = str(valor)
+        texto = str(convertir(valor, "texto"))
         parte: str | None
         if modo == "primeros":
             parte = texto[:cantidad]
@@ -10342,16 +10400,28 @@ def _parte_texto(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
                 parte = None
         if parte is None:
             sin_separador += 1
+        elif parte == "":
+            # El separador está al principio o al final: la parte existe
+            # pero está vacía, y también se cuenta en el aviso.
+            parte_vacia += 1
         nueva[nombre_nueva] = parte if parte else None
         filas.append(nueva)
-    avisos: tuple[str, ...] = ()
+    lista_avisos: list[str] = []
     if sin_separador:
-        avisos = (
+        lista_avisos.append(
             f"En {sin_separador} fila no aparece el separador y la parte queda vacía."
             if sin_separador == 1
-            else f"En {sin_separador} filas no aparece el separador y la parte queda vacía.",
+            else f"En {sin_separador} filas no aparece el separador y la parte queda vacía."
         )
-    return particionar(Tabla(columnas, filas), avisos=avisos)
+    if parte_vacia:
+        lista_avisos.append(
+            f"En {parte_vacia} fila la parte pedida está vacía "
+            "(el separador está al principio o al final) y queda vacía."
+            if parte_vacia == 1
+            else f"En {parte_vacia} filas la parte pedida está vacía "
+            "(el separador está al principio o al final) y queda vacía."
+        )
+    return particionar(Tabla(columnas, filas), avisos=tuple(lista_avisos))
 
 
 _PARTES_FECHA = {
@@ -10500,6 +10570,21 @@ def _calcular_fechas(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
             else:
                 ultimo = calendar.monthrange(fecha.year, fecha.month)[1]
                 resultado = date(fecha.year, fecha.month, ultimo).isoformat()
+        except OverflowError:
+            # 9999-12-31 más un día (o una cantidad enorme) se sale del
+            # calendario: la fila va a error en llano, no revienta el paso.
+            nueva[nombre_nueva] = None
+            errores.append(
+                FilaError(
+                    nueva,
+                    (columna.nombre,),
+                    f"«{columna.nombre}» vale «{valor}» y al "
+                    f"{'sumarle' if operacion == 'sumar_dias' else 'restarle'} "
+                    f"{cantidad} días se sale del calendario "
+                    "(del año 1 al 9999). Revisa la fecha o la cantidad.",
+                )
+            )
+            continue
         except ValueError:
             mala = columna.nombre
             valor_malo = valor
@@ -11275,11 +11360,8 @@ def _momento_solape(valor: Valor) -> tuple[datetime, str]:
     except ValueError:
         pass
     convertido = convertir(valor, "hora")  # ValueError si tampoco es hora
-    partes = str(convertido).split(":")
-    hora = int(partes[0])
-    minuto = int(partes[1]) if len(partes) > 1 else 0
-    segundo = int(partes[2]) if len(partes) > 2 else 0
-    return datetime(2000, 1, 1, hora, minuto, segundo), "hora"
+    hora = time.fromisoformat(str(convertido))
+    return datetime.combine(date(2000, 1, 1), hora), "hora"
 
 
 def _texto_momento_solape(momento: datetime, clase: str) -> str:
@@ -11287,6 +11369,8 @@ def _texto_momento_solape(momento: datetime, clase: str) -> str:
     if clase == "fecha":
         return momento.date().isoformat()
     if clase == "hora":
+        if momento.microsecond:
+            return momento.time().isoformat(timespec="microseconds")
         return momento.time().isoformat(timespec="seconds" if momento.second else "minutes")
     return momento.isoformat()
 

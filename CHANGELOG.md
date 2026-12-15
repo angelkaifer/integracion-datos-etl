@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.16] - 2026-12-15
+
+### Corregido
+
+- **Filtrar y ordenar fecha y hora por instante**: una hora con zona
+  (10:00+02:00, que son las 08:00Z) se comparaba por el texto escrito
+  y quedaba después de las 09:00Z; «es igual a» tampoco reconocía el
+  mismo instante escrito con otra zona. Ahora se compara en UTC, como
+  en las uniones y el panel. La hora con fracción de segundo
+  (09:30:00.5) ya no se recorta a 09:30 al convertirla, y ordenar
+  horas pone 09:30:01 antes que 09:31.
+- **Calcular con fechas fuera del calendario**: sumar un día al
+  31/12/9999, restarlo al 01/01/0001 o pedir una cantidad enorme
+  reventaba el paso; ahora la fila va a la salida de error en llano.
+- **Unir columnas en llano**: un sí/no salía «True», un 45,0 salía
+  «45.0» y una duración de 450 minutos salía «450»; ahora «sí», «45»
+  y «7:30», como se lee en la tabla.
+- **Redondear es comercial**: la mitad sube (2,675 con dos decimales
+  es 2,68 y 2,5 sin decimales es 3), como en el reparto, en vez del
+  redondeo bancario sobre el binario (2,67 y 2).
+- **«Quedarse con una parte» avisa de la parte vacía**: si el
+  separador está al principio o al final la parte quedaba vacía sin
+  contar en el aviso; ahora el aviso cuadra con las celdas vacías.
+
 ## [0.11.15] - 2026-12-15
 
 ### Corregido

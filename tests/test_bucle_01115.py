@@ -1,4 +1,4 @@
-"""0.11.15: tabla sin filas no pierde columnas en silencio al descargar,
+"""0.11.16: tabla sin filas no pierde columnas en silencio al descargar,
 HTML conserva espacios extremos, cuerpos JSON de la API sin claves
 duplicadas y «excel» encuentra en el catálogo."""
 
@@ -82,4 +82,4 @@ def test_catalogo_excel_encuentra_general(texto):
 
 
 def test_version_01115():
-    assert __version__ == "0.11.15"
+    assert __version__ == "0.11.16"

@@ -1079,6 +1079,13 @@ def _convertir_si_no(valor: Valor) -> bool:
     raise ValueError(f"«{valor}» no es un sí ni un no (escribe «sí» o «no»).")
 
 
+def _hora_iso(hora: time) -> str:
+    """Hora ISO sin perder la fracción de segundo si la trae."""
+    if hora.microsecond:
+        return hora.isoformat(timespec="microseconds")
+    return hora.isoformat(timespec="seconds" if hora.second else "minutes")
+
+
 def _convertir_fecha(valor: Valor, tipo: str) -> str:
     """Convierte a fecha, fecha_hora u hora en texto ISO."""
     if not isinstance(valor, str):
@@ -1107,7 +1114,7 @@ def _convertir_fecha(valor: Valor, tipo: str) -> str:
             "05/02/2026 09:30 o 2026-02-05T09:30)."
         )
     if hora is not None:
-        return hora.isoformat(timespec="seconds" if hora.second else "minutes")
+        return _hora_iso(hora)
     if momento is not None:
-        return momento.time().isoformat(timespec="seconds" if momento.second else "minutes")
+        return _hora_iso(momento.time())
     raise ValueError(f"«{valor}» no es una hora válida (por ejemplo, 09:30).")
