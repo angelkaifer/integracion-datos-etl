@@ -88,8 +88,18 @@ puede crearla si el registro está abierto.
   `ETLMASTER_FUENTE_API_DESTINOS`; a cualquier otro destino no se
   envía y se avisa en llano.
 - Cada cuenta puede cambiar su contraseña desde Ajustes (cierra sus
-  demás sesiones). Quien administra puede desactivar y reactivar una
-  cuenta por CLI sin tocar sus datos (ver abajo).
+  demás sesiones).
+- **Roles**: la primera cuenta que se registra es administradora
+  (en instalaciones anteriores a los roles, la cuenta activa más
+  antigua). El resto son usuarias. Solo una cuenta administradora
+  ve en Ajustes el panel «Administración del servidor»: crear
+  cuentas aunque el registro esté cerrado, cambiar roles,
+  desactivar/reactivar, fijar cuota de espacio en MB (0 = sin
+  límite; se aplica a subidas de llegada, importar proyecto y
+  restaurar copia) y borrar cuentas con confirmación. Nunca se
+  puede dejar el servidor sin una cuenta administradora activa, ni
+  desactivar o borrar la propia. Una cuenta usuaria que llame a la
+  API de administración recibe un 403 en llano.
 
 ## Copia de seguridad por cuenta
 
@@ -105,6 +115,9 @@ etlmaster copia nombre@empresa.es copia-nombre.zip
 etlmaster restaurar nombre@empresa.es copia-nombre.zip
 etlmaster desactivar-cuenta nombre@empresa.es
 etlmaster activar-cuenta nombre@empresa.es
+etlmaster cuentas
+etlmaster hacer-admin nombre@empresa.es
+etlmaster quitar-admin nombre@empresa.es
 ```
 
 La restauración por CLI se hace con el servidor parado, para que no
@@ -120,10 +133,11 @@ internet como servicio público falta, como mínimo:
   aplicación avisa al arrancar si escucha fuera del equipo.
 - **Correo de recuperación de contraseña** y verificación de correo:
   hoy, si alguien olvida su contraseña, no hay autoservicio.
-- **Administración**: no hay roles ni panel de administración (crear
-  o borrar cuentas desde la web, cuotas de espacio). Sí hay cambio de
-  contraseña propio y desactivar/reactivar por CLI; el registro se
-  puede cerrar por configuración y las copias se hacen por CLI.
+- **Administración**: hay roles y panel (crear/borrar cuentas,
+  roles, desactivar y cuotas de subida), pero no correo de
+  recuperación ni verificación de correo, y la cuota no acota lo
+  que crece dentro de la aplicación sin subir archivos (salidas e
+  informes generados).
 - **Escala**: un SQLite por cuenta va bien para un servicio modesto;
   con muchos clientes concurrentes tocaría valorar Postgres
   multi-tenant.

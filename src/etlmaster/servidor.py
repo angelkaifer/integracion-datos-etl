@@ -12,11 +12,12 @@ salado, sesiones con token aleatorio guardado solo como huella
 SHA-256, expiración absoluta, límite de intentos de acceso y mensajes
 que no dicen si una cuenta existe. No es todavía un servicio público
 de producción: faltan TLS con dominio propio, correo de recuperación,
-panel de administración y, si el volumen lo pide, Postgres
+correo de recuperación y, si el volumen lo pide, Postgres
 multi-tenant en vez de un SQLite por cuenta.
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import io
@@ -97,12 +98,22 @@ class ErrorServidor(ValueError):
         self.codigo = codigo
 
 
+ROLES = ("usuario", "admin")
+
+
 @dataclass(frozen=True)
 class Cuenta:
     """Cuenta local del modo servidor (sin la contraseña)."""
 
     id: str
     correo: str
+    rol: str = "usuario"
+    activa: bool = True
+    cuota_mb: int = 0
+
+    @property
+    def es_admin(self) -> bool:
+        return self.rol == "admin"
 
 
 def _huella_contrasena(contrasena: str) -> str:
@@ -223,7 +234,9 @@ class GestorServidor:
                     correo TEXT NOT NULL UNIQUE,
                     huella TEXT NOT NULL,
                     creado_en TEXT NOT NULL,
-                    activa INTEGER NOT NULL DEFAULT 1
+                    activa INTEGER NOT NULL DEFAULT 1,
+                    rol TEXT NOT NULL DEFAULT 'usuario',
+                    cuota_mb INTEGER NOT NULL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS sesiones (
                     huella_token TEXT PRIMARY KEY,
@@ -240,12 +253,30 @@ class GestorServidor:
                 """
             )
             # Cuentas creadas antes de existir «activa» (0.11.10).
-            columnas = {
-                fila[1] for fila in conexion.execute("PRAGMA table_info(cuentas)")
-            }
+            columnas = {fila[1] for fila in conexion.execute("PRAGMA table_info(cuentas)")}
             if "activa" not in columnas:
+                conexion.execute("ALTER TABLE cuentas ADD COLUMN activa INTEGER NOT NULL DEFAULT 1")
+            rol_nuevo = "rol" not in columnas
+            if rol_nuevo:
                 conexion.execute(
-                    "ALTER TABLE cuentas ADD COLUMN activa INTEGER NOT NULL DEFAULT 1"
+                    "ALTER TABLE cuentas ADD COLUMN rol TEXT NOT NULL DEFAULT 'usuario'"
+                )
+            if "cuota_mb" not in columnas:
+                conexion.execute(
+                    "ALTER TABLE cuentas ADD COLUMN cuota_mb INTEGER NOT NULL DEFAULT 0"
+                )
+            # Instalaciones anteriores a los roles: la cuenta activa
+            # más antigua pasa a administrar, o nadie podría entrar
+            # al panel. En instalaciones nuevas lo es la primera que
+            # se registra (ver registrar).
+            # Solo en la migración que crea la columna: promover en
+            # cada arranque convertía en admin al usuario más antiguo
+            # si el único admin se desactivaba.
+            if rol_nuevo:
+                conexion.execute(
+                    "UPDATE cuentas SET rol = 'admin' WHERE id = ("
+                    "SELECT id FROM cuentas WHERE activa = 1 "
+                    "ORDER BY creado_en LIMIT 1)"
                 )
         self._proteger(self.raiz / "cuentas.db")
 
@@ -297,19 +328,25 @@ class GestorServidor:
         self._reservar_intentos([(f"registro:{ip}", 20, 3600)])
         correo = self._normalizar_correo(correo)
         self._validar_contrasena(contrasena)
-        cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo)
         with self._cerrojo:
             try:
                 with self._conectar() as conexion:
+                    conexion.execute("BEGIN IMMEDIATE")
+                    total = conexion.execute("SELECT COUNT(*) FROM cuentas").fetchone()[0]
+                    rol = "admin" if total == 0 else "usuario"
+                    cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo, rol=rol)
                     conexion.execute(
-                        "INSERT INTO cuentas (id, correo, huella, creado_en) VALUES (?, ?, ?, ?)",
+                        "INSERT INTO cuentas (id, correo, huella, creado_en, rol) "
+                        "VALUES (?, ?, ?, ?, ?)",
                         (
                             cuenta.id,
                             cuenta.correo,
                             _huella_contrasena(contrasena),
                             datetime.now(UTC).isoformat(),
+                            rol,
                         ),
                     )
+                    conexion.commit()
             except sqlite3.IntegrityError:
                 raise ErrorServidor(
                     "No se ha podido crear la cuenta. Prueba a iniciar sesión o usa otro correo.",
@@ -348,7 +385,7 @@ class GestorServidor:
         )
         with self._conectar() as conexion:
             fila = conexion.execute(
-                "SELECT id, correo, huella, activa FROM cuentas WHERE correo = ?",
+                "SELECT id, correo, huella, activa, rol, cuota_mb FROM cuentas WHERE correo = ?",
                 (correo_limpio,),
             ).fetchone()
         huella = fila["huella"] if fila else _HUELLA_RELLENO
@@ -360,7 +397,9 @@ class GestorServidor:
         ):
             raise ErrorServidor(MENSAJE_ACCESO, 401)
         self._liberar_reservas(reservas)
-        cuenta = Cuenta(id=fila["id"], correo=fila["correo"])
+        cuenta = Cuenta(
+            id=fila["id"], correo=fila["correo"], rol=fila["rol"], cuota_mb=fila["cuota_mb"]
+        )
         self.servicio_de(cuenta)
         return cuenta, self._crear_sesion(cuenta.id)
 
@@ -389,14 +428,21 @@ class GestorServidor:
         ahora = datetime.now(UTC).isoformat()
         with self._conectar() as conexion:
             fila = conexion.execute(
-                "SELECT c.id, c.correo FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id "
+                "SELECT c.id, c.correo, c.rol, c.activa, c.cuota_mb "
+                "FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id "
                 "WHERE s.huella_token = ? AND s.expira_en > ? AND c.activa = 1",
                 (huella, ahora),
             ).fetchone()
             if fila is None:
                 conexion.execute("DELETE FROM sesiones WHERE huella_token = ?", (huella,))
                 return None
-        return Cuenta(id=fila["id"], correo=fila["correo"])
+        return Cuenta(
+            id=fila["id"],
+            correo=fila["correo"],
+            rol=fila["rol"],
+            activa=bool(fila["activa"]),
+            cuota_mb=fila["cuota_mb"],
+        )
 
     def cerrar_sesion(self, token: str) -> None:
         """Invalida la sesión en el servidor, no solo la cookie."""
@@ -412,18 +458,38 @@ class GestorServidor:
         """Cuenta por correo para la CLI de administración local."""
         with self._conectar() as conexion:
             fila = conexion.execute(
-                "SELECT id, correo FROM cuentas WHERE correo = ?",
+                "SELECT id, correo, rol, activa, cuota_mb FROM cuentas WHERE correo = ?",
                 ((correo or "").strip().lower(),),
             ).fetchone()
-        return Cuenta(id=fila["id"], correo=fila["correo"]) if fila else None
+        return (
+            Cuenta(
+                id=fila["id"],
+                correo=fila["correo"],
+                rol=fila["rol"],
+                activa=bool(fila["activa"]),
+                cuota_mb=fila["cuota_mb"],
+            )
+            if fila
+            else None
+        )
 
     def todas_las_cuentas(self) -> list[Cuenta]:
         """Cuentas activas, para arrancar sus programadores."""
         with self._conectar() as conexion:
             filas = conexion.execute(
-                "SELECT id, correo FROM cuentas WHERE activa = 1 ORDER BY creado_en"
+                "SELECT id, correo, rol, activa, cuota_mb FROM cuentas "
+                "WHERE activa = 1 ORDER BY creado_en"
             ).fetchall()
-        return [Cuenta(id=fila["id"], correo=fila["correo"]) for fila in filas]
+        return [
+            Cuenta(
+                id=fila["id"],
+                correo=fila["correo"],
+                rol=fila["rol"],
+                activa=bool(fila["activa"]),
+                cuota_mb=fila["cuota_mb"],
+            )
+            for fila in filas
+        ]
 
     def cambiar_contrasena(
         self, cuenta: Cuenta, actual: str, nueva: str, token_sesion: str = ""
@@ -452,9 +518,7 @@ class GestorServidor:
             raise ErrorServidor(
                 "La contraseña actual no es correcta y no se ha cambiado nada.", 401
             )
-        huella_sesion = (
-            hashlib.sha256(token_sesion.encode()).hexdigest() if token_sesion else ""
-        )
+        huella_sesion = hashlib.sha256(token_sesion.encode()).hexdigest() if token_sesion else ""
         with self._cerrojo, self._conectar() as conexion:
             conexion.execute(
                 "UPDATE cuentas SET huella = ? WHERE id = ?",
@@ -470,11 +534,20 @@ class GestorServidor:
         """Desactiva o reactiva una cuenta (administración por CLI).
 
         Desactivar cierra sus sesiones, para su programador y deja
-        sus datos intactos; reactivar la devuelve tal cual. No hay
-        roles ni panel: solo quien tiene acceso al servidor puede
-        hacerlo, con ``etlmaster desactivar-cuenta <correo>``.
+        sus datos intactos; reactivar la devuelve tal cual. Lo usa
+        la CLI local y el panel de administración (rol admin).
         """
         with self._cerrojo, self._conectar() as conexion:
+            if not activa:
+                fila = conexion.execute(
+                    "SELECT rol FROM cuentas WHERE id = ?", (cuenta.id,)
+                ).fetchone()
+                if fila and fila["rol"] == "admin" and self._admins_activos(conexion) <= 1:
+                    raise ErrorServidor(
+                        "Es la única cuenta administradora activa y no "
+                        "se puede desactivar. Nombra otra antes.",
+                        409,
+                    )
             conexion.execute(
                 "UPDATE cuentas SET activa = ? WHERE id = ?",
                 (1 if activa else 0, cuenta.id),
@@ -484,11 +557,172 @@ class GestorServidor:
         if not activa:
             self._descartar_servicio(cuenta.id)
 
+    # -- Administración (roles) ----------------------------------------------
+
+    def _exigir_admin(self, actor: Cuenta) -> None:
+        """Solo una cuenta admin activa administra; el resto, 403 llano."""
+        actual = self.cuenta_por_correo(actor.correo) if actor else None
+        if actual is None or not actual.es_admin or not actual.activa:
+            raise ErrorServidor("Esta parte es solo para quien administra el servidor.", 403)
+
+    def _uso_bytes(self, cuenta_id: str) -> int:
+        carpeta = self.carpeta_cuenta(cuenta_id)
+        total = 0
+        if carpeta.is_dir() and not carpeta.is_symlink():
+            for ruta in carpeta.rglob("*"):
+                if ruta.is_file() and not ruta.is_symlink():
+                    with contextlib.suppress(OSError):
+                        total += ruta.stat().st_size
+        return total
+
+    def listar_cuentas_admin(self, actor: Cuenta) -> list[dict]:
+        """Cuentas con rol, estado, cuota y uso, solo para admin."""
+        self._exigir_admin(actor)
+        with self._conectar() as conexion:
+            filas = conexion.execute(
+                "SELECT id, correo, rol, activa, cuota_mb, creado_en "
+                "FROM cuentas ORDER BY creado_en"
+            ).fetchall()
+        return [
+            {
+                "correo": fila["correo"],
+                "rol": fila["rol"],
+                "activa": bool(fila["activa"]),
+                "cuota_mb": fila["cuota_mb"],
+                "creado_en": fila["creado_en"],
+                "uso_mb": round(self._uso_bytes(fila["id"]) / (1024 * 1024), 2),
+                "es_tu_cuenta": fila["correo"] == actor.correo,
+            }
+            for fila in filas
+        ]
+
+    def crear_cuenta_admin(
+        self, actor: Cuenta, correo: str, contrasena: str, rol: str = "usuario"
+    ) -> Cuenta:
+        """Crea una cuenta desde el panel, aunque el registro esté cerrado."""
+        self._exigir_admin(actor)
+        if rol not in ROLES:
+            raise ErrorServidor("El rol debe ser «usuario» o «admin».", 422)
+        correo = self._normalizar_correo(correo)
+        self._validar_contrasena(contrasena)
+        cuenta = Cuenta(id=uuid.uuid4().hex, correo=correo, rol=rol)
+        with self._cerrojo:
+            try:
+                with self._conectar() as conexion:
+                    conexion.execute(
+                        "INSERT INTO cuentas (id, correo, huella, creado_en, rol) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            cuenta.id,
+                            correo,
+                            _huella_contrasena(contrasena),
+                            datetime.now(UTC).isoformat(),
+                            rol,
+                        ),
+                    )
+            except sqlite3.IntegrityError:
+                raise ErrorServidor(
+                    "Ya hay una cuenta con ese correo en este servidor.", 409
+                ) from None
+            carpeta = self.carpeta_cuenta(cuenta.id)
+            (carpeta / "datos").mkdir(parents=True, exist_ok=True)
+            self._proteger(carpeta)
+            self._proteger(carpeta / "datos")
+        self.servicio_de(cuenta)
+        return cuenta
+
+    def _admins_activos(self, conexion) -> int:
+        return conexion.execute(
+            "SELECT COUNT(*) FROM cuentas WHERE rol = 'admin' AND activa = 1"
+        ).fetchone()[0]
+
+    def fijar_rol_admin(self, actor: Cuenta, correo: str, rol: str) -> None:
+        """Cambia el rol protegiendo al último admin activo."""
+        self._exigir_admin(actor)
+        if rol not in ROLES:
+            raise ErrorServidor("El rol debe ser «usuario» o «admin».", 422)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        with self._cerrojo, self._conectar() as conexion:
+            if objetivo.es_admin and rol != "admin" and self._admins_activos(conexion) <= 1:
+                raise ErrorServidor(
+                    "Es la única cuenta administradora activa: nombra otra "
+                    "antes de quitarle el rol.",
+                    409,
+                )
+            conexion.execute("UPDATE cuentas SET rol = ? WHERE id = ?", (rol, objetivo.id))
+
+    def fijar_activa_admin(self, actor: Cuenta, correo: str, activa: bool) -> None:
+        """Desactiva/reactiva desde el panel, sin dejar el servidor sin admin."""
+        self._exigir_admin(actor)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        if not activa and objetivo.correo == actor.correo:
+            raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
+        with self._cerrojo, self._conectar() as conexion:
+            if not activa and objetivo.es_admin and self._admins_activos(conexion) <= 1:
+                raise ErrorServidor(
+                    "Es la única cuenta administradora activa y no se puede desactivar.", 409
+                )
+        self.fijar_cuenta_activa(objetivo, activa)
+
+    def fijar_cuota_admin(self, actor: Cuenta, correo: str, cuota_mb: int) -> None:
+        """Cuota de espacio en MB (0 = sin límite) para subidas/restaurar."""
+        self._exigir_admin(actor)
+        if (
+            not isinstance(cuota_mb, int)
+            or isinstance(cuota_mb, bool)
+            or not 0 <= cuota_mb <= 1_000_000
+        ):
+            raise ErrorServidor("La cuota debe ser un número de MB entre 0 y 1000000.", 422)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        with self._cerrojo, self._conectar() as conexion:
+            conexion.execute(
+                "UPDATE cuentas SET cuota_mb = ? WHERE id = ?", (cuota_mb, objetivo.id)
+            )
+
+    def borrar_cuenta_admin(self, actor: Cuenta, correo: str) -> None:
+        """Borra una cuenta y su carpeta; nunca la propia ni el último admin."""
+        self._exigir_admin(actor)
+        objetivo = self.cuenta_por_correo(correo)
+        if objetivo is None:
+            raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
+        if objetivo.correo == actor.correo:
+            raise ErrorServidor("No puedes borrar tu propia cuenta.", 409)
+        with self._cerrojo:
+            with self._conectar() as conexion:
+                if objetivo.es_admin and self._admins_activos(conexion) <= 1:
+                    raise ErrorServidor(
+                        "Es la única cuenta administradora activa y no se puede borrar.", 409
+                    )
+                conexion.execute("DELETE FROM sesiones WHERE cuenta_id = ?", (objetivo.id,))
+                conexion.execute("DELETE FROM cuentas WHERE id = ?", (objetivo.id,))
+            self._descartar_servicio(objetivo.id)
+            carpeta = self.carpeta_cuenta(objetivo.id)
+            if carpeta.is_dir() and not carpeta.is_symlink():
+                shutil.rmtree(carpeta)
+
+    def comprobar_cuota(self, cuenta: Cuenta, bytes_extra: int) -> None:
+        """Rechaza en llano si la subida supera la cuota de la cuenta."""
+        actual = self.cuenta_por_correo(cuenta.correo) or cuenta
+        if (
+            actual.cuota_mb
+            and self._uso_bytes(actual.id) + max(0, bytes_extra) > actual.cuota_mb * 1024 * 1024
+        ):
+            raise ErrorServidor(
+                f"Tu cuenta ha llegado a su cuota de {actual.cuota_mb} MB. "
+                "Borra proyectos o pide a quien administra el servidor "
+                "que la amplíe; no se ha subido nada.",
+                413,
+            )
+
     # -- Límite de intentos ----------------------------------------------------
 
-    def _reservar_intentos(
-        self, limites: list[tuple[str, int, int]]
-    ) -> list[int]:
+    def _reservar_intentos(self, limites: list[tuple[str, int, int]]) -> list[int]:
         """Reserva intentos de forma atómica y devuelve sus rowid.
 
         Comprobar el límite y contar el intento van en la misma
@@ -504,9 +738,7 @@ class GestorServidor:
             conexion = self._conectar()
             try:
                 conexion.execute("BEGIN IMMEDIATE")
-                conexion.execute(
-                    "DELETE FROM intentos WHERE instante < ?", (ahora - 86400,)
-                )
+                conexion.execute("DELETE FROM intentos WHERE instante < ?", (ahora - 86400,))
                 for clave, maximo, ventana in limites:
                     total = conexion.execute(
                         "SELECT COUNT(*) FROM intentos WHERE clave = ? AND instante >= ?",
@@ -542,13 +774,17 @@ class GestorServidor:
 
     # -- Servicio aislado por cuenta ------------------------------------------
 
-    def servicio_de(self, cuenta: Cuenta) -> Any:
+    def servicio_de(self, cuenta: Cuenta, *, permitir_inactiva: bool = False) -> Any:
         """Servicio de aplicación de la cuenta, cacheado con cerrojo.
 
         Cada cuenta: su SQLite, su carpeta de datos (token de Google,
         biblioteca de paquetes de R y temporales de R propios) y su
         programador. Nada se comparte con otra cuenta.
         """
+        if not permitir_inactiva:
+            actual = self.cuenta_por_correo(cuenta.correo)
+            if actual is None or not actual.activa:
+                raise ErrorServidor(MENSAJE_ACCESO, 401)
         with self._cerrojo:
             servicio = self._servicios.get(cuenta.id)
             if servicio is not None:
@@ -594,7 +830,7 @@ class GestorServidor:
         pelo. No viajan el token de Google ni R/paquetes (ver
         ``_EXCLUIDOS_COPIA``).
         """
-        self.servicio_de(cuenta)  # base creada y migrada
+        self.servicio_de(cuenta, permitir_inactiva=True)  # base creada y migrada
         carpeta = self.carpeta_cuenta(cuenta.id)
         manifiesto = {
             "formato": "etlmaster-copia-cuenta",
@@ -817,9 +1053,7 @@ class GestorServidor:
                         if tenia_base and anterior.exists():
                             shutil.copy2(anterior, carpeta / "etlmaster.db")
                             for sufijo in ("-wal", "-shm"):
-                                Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(
-                                    missing_ok=True
-                                )
+                                Path(f"{carpeta / 'etlmaster.db'}{sufijo}").unlink(missing_ok=True)
                     except OSError:
                         pass
                     raise ErrorServidor(
@@ -877,15 +1111,11 @@ class GestorServidor:
                 integridad = conexion.execute("PRAGMA integrity_check").fetchone()[0]
                 foraneas = conexion.execute("PRAGMA foreign_key_check").fetchall()
                 objetos = conexion.execute(
-                    "SELECT type, name FROM sqlite_master "
-                    "WHERE name NOT LIKE 'sqlite_%'"
+                    "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
                 ).fetchall()
                 tablas = {nombre for tipo, nombre in objetos if tipo == "table"}
                 columnas = {
-                    tabla: {
-                        fila[1]
-                        for fila in conexion.execute(f"PRAGMA table_info({tabla})")
-                    }
+                    tabla: {fila[1] for fila in conexion.execute(f"PRAGMA table_info({tabla})")}
                     for tabla in nucleo
                     if tabla in tablas
                 }
@@ -898,8 +1128,10 @@ class GestorServidor:
             or foraneas
             or any(tipo in ("view", "trigger") for tipo, _nombre in objetos)
             or not set(nucleo) <= tablas
-            or any(not columnas_minimas <= columnas.get(tabla, set())
-                   for tabla, columnas_minimas in nucleo.items())
+            or any(
+                not columnas_minimas <= columnas.get(tabla, set())
+                for tabla, columnas_minimas in nucleo.items()
+            )
         ):
             raise ErrorServidor(mensaje, 422)
         # Apertura real en staging: migraciones + esquema completo
@@ -921,8 +1153,7 @@ class GestorServidor:
                 }
                 for tabla in metadatos.tables.values():
                     presentes = {
-                        fila[1]
-                        for fila in conexion.execute(f"PRAGMA table_info({tabla.name})")
+                        fila[1] for fila in conexion.execute(f"PRAGMA table_info({tabla.name})")
                     }
                     if not {columna.name for columna in tabla.columns} <= presentes:
                         raise ErrorServidor(mensaje, 422)

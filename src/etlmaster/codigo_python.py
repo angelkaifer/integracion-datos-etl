@@ -900,7 +900,17 @@ def ejecutar_codigo_python(
         con_bwrap = _comando_bubblewrap(carpeta, comando, entorno)
         if con_bwrap is not None:
             intentos.append(("bubblewrap", con_bwrap))
-        intentos.append(("proceso_separado", comando))
+        # En modo servidor, sin aislamiento del sistema no se ejecuta
+        # (igual que R): una cuenta no corre código solo con AST.
+        if os.environ.get("ETLMASTER_MODO_SERVIDOR") == "1":
+            if not intentos:
+                raise ValueError(
+                    "En el servicio web, «Mi código Python» necesita "
+                    "aislamiento del sistema (bubblewrap) y aquí no "
+                    "está disponible, así que no se ha ejecutado nada."
+                )
+        else:
+            intentos.append(("proceso_separado", comando))
         aislamiento = "proceso_separado"
         codigo_salida: int | None = None
         transcurrido = 0.0

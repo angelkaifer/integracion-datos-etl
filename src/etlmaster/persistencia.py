@@ -1225,14 +1225,6 @@ class RepositorioSql:
             filas: filas tal cual llegaron, en orden.
         """
         with _sin_espacio_en_llano(), self.motor.begin() as conexion:
-            columnas_json = conexion.execute(
-                select(tabla_fuentes.c.columnas_json).where(tabla_fuentes.c.id == carga.fuente_id)
-            ).scalar()
-            columnas = (
-                [columna.nombre for columna in _columnas_de_json(columnas_json)]
-                if columnas_json
-                else None
-            )
             existe = conexion.execute(
                 select(tabla_cargas.c.orden).where(tabla_cargas.c.id == carga.id)
             ).first()
@@ -1276,7 +1268,9 @@ class RepositorioSql:
                         {
                             "carga_id": carga.id,
                             "orden": inicio + indice,
-                            "datos_json": _fila_a_json(fila, columnas),
+                            # Dict con nombres: el historial no se reinterpreta
+                            # con el esquema nuevo al recargar reordenado.
+                            "datos_json": _fila_a_json(fila),
                         }
                         for indice, fila in enumerate(filas[inicio : inicio + 5000])
                     ],

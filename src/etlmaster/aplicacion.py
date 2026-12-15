@@ -899,7 +899,9 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
 
     v = variante_id
     nota_declarada = VARIANTES_IDENTICAS_DECLARADAS.get((base_id, v), "")
-    if base_id == "gen-juntar-dos-archivos":
+    if v == "__solo_ajuste__":
+        pass  # sectorial ya contextualizada: solo ajuste de columnas
+    elif base_id == "gen-juntar-dos-archivos":
         p = params("unir_tablas")
         if p is not None:
             p["modo"] = {
@@ -1748,6 +1750,14 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
             "separados por comas."
         )
     nota = nota_declarada
+    if ajuste not in (None, "", [], {}) and not columnas:
+        raise ValueError(
+            "Has pedido elegir columnas finales pero no has escrito "
+            "ninguna. Escribe al menos una; no se ha creado nada.")
+    if len(set(columnas)) != len(columnas):
+        raise ValueError(
+            "Las columnas finales están repetidas. Deja cada una una "
+            "sola vez; no se ha creado nada.")
     if columnas:
         # Validar contra lo que el flujo produce: huecos, medidas y
         # columnas nuevas de los pasos. Una columna inventada no
@@ -6710,6 +6720,36 @@ class Servicio:
         """
         return {"tipos": [dict(tipo) for tipo in bases_datos.TIPOS_BD]}
 
+
+    def _validar_bd_en_servidor(self, datos: dict) -> None:
+        """En servidor, una cuenta no toca archivos ni BD internas.
+
+        Sin esto, una cuenta usuaria podía cargar/exportar sobre
+        ``cuentas.db`` del servidor (huellas y roles) o sobre la
+        base de otra cuenta: apropiación total de administración.
+        Los archivos SQLite/Access se suben por Llegada; las bases
+        de servidor solo a destinos públicos, como las fuentes web.
+        """
+        if not self.modo_servidor:
+            return
+        tipo = bases_datos.tipo_bd(datos.get("tipo") or "")
+        if tipo.get("archivo"):
+            raise ValueError(
+                "En el servicio web no se conecta a archivos de base "
+                "de datos del servidor. Sube el archivo por Llegada "
+                "como fuente; no se ha tocado nada."
+            )
+        servidor = (datos.get("servidor") or "").strip()
+        if servidor:
+            from etlmaster.fuentes_web import _redireccion_interna
+
+            if _redireccion_interna(servidor, resolver=True):
+                raise ValueError(
+                    "Esa base de datos apunta a la red interna del "
+                    "servidor y no se puede conectar desde una cuenta. "
+                    "Usa una base externa; no se ha tocado nada."
+                )
+
     def probar_base_datos(self, datos: dict) -> dict:
         """Prueba una conexión y lista sus tablas, sin guardar nada.
 
@@ -6726,6 +6766,7 @@ class Servicio:
         Raises:
             ValueError: con el motivo llano si no se puede conectar.
         """
+        self._validar_bd_en_servidor(datos)
         tablas = bases_datos.probar_conexion(
             datos.get("tipo") or "",
             datos.get("servidor"),
@@ -6757,6 +6798,7 @@ class Servicio:
             ValueError: si falta la tabla, la conexión falla o esa misma
                 conexión y tabla ya están en el proyecto.
         """
+        self._validar_bd_en_servidor(datos)
         tabla = (datos.get("tabla") or "").strip()
         if not tabla:
             raise ValueError("Elige primero una tabla de la lista para cargarla.")
@@ -9492,6 +9534,7 @@ class Servicio:
             ValueError: en llano si algo no vale, la salida no está al
                 día o no se puede conectar, sin la contraseña.
         """
+        self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
         )
@@ -9567,6 +9610,7 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con
                 el motivo en lenguaje llano y sin la contraseña.
         """
+        self._validar_bd_en_servidor(datos)
         salida, modo, tabla_destino, clave, esquema, tabla = self._preparar_exportacion_bd(
             proyecto_id, salida_id, datos
         )
@@ -10965,6 +11009,7 @@ class Servicio:
                 valen, falta la tabla destino o la escritura falla, con el
                 motivo en lenguaje llano y sin la contraseña.
         """
+        self._validar_bd_en_servidor(datos)
         informe = self._informe_o_error(proyecto_id, informe_id)
         modo = datos.get("modo") or ""
         if modo not in ("insertar", "actualizar"):

@@ -3009,6 +3009,26 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
         </div>
         <div class="mensaje" id="mensaje-cuenta" role="status"></div>
       </div>
+
+      <div class="tarjeta" id="tarjeta-admin-servidor" hidden>
+        <h2>Administración del servidor</h2>
+        <p>Solo lo ves tú porque tu cuenta es administradora. Aquí
+          creas cuentas aunque el registro esté cerrado, cambias
+          roles, desactivas, fijas cuota de subida (0 = sin límite)
+          o borras cuentas. Nunca puedes dejar el servidor sin una
+          cuenta administradora activa.</p>
+        <div id="admin-cuentas" role="status">Cargando cuentas…</div>
+        <h3>Crear una cuenta</h3>
+        <div class="campo"><label for="admin-nuevo-correo">Correo</label>
+          <input type="email" id="admin-nuevo-correo" autocomplete="off"></div>
+        <div class="campo"><label for="admin-nueva-contrasena">Contraseña inicial (10 caracteres o más)</label>
+          <input type="password" id="admin-nueva-contrasena" autocomplete="new-password"></div>
+        <div class="campo"><label for="admin-nuevo-rol">Rol</label>
+          <select id="admin-nuevo-rol"><option value="usuario">Usuario</option>
+          <option value="admin">Administrador</option></select></div>
+        <div class="fila-botones"><button type="button" class="boton" id="admin-crear-cuenta">Crear cuenta</button></div>
+        <div class="mensaje" id="mensaje-admin" role="status"></div>
+      </div>
       <div class="tarjeta">
         <h2>Probar en el móvil (red local)</h2>
         <p>Por defecto ETLMaster solo responde en este equipo. Si quieres
@@ -6443,6 +6463,26 @@ async function subirArchivo(archivo) {
       " Prueba con otro archivo; no se ha cargado nada.", "fallo");
     return;
   }
+  /* Si la plantilla espera archivos en huecos, preguntar destino:
+     soltar en la mesa no debe crear una fuente desconectada ni
+     emparejar en silencio por nombre. */
+  const huecos = ((estado.proyecto && estado.proyecto.fuentes) || [])
+    .filter((f) => f.sin_cargar);
+  let destinoHueco = null;
+  if (huecos.length) {
+    const opciones = huecos.map((f, i) => (i + 1) + ". " + f.nombre).join("\n");
+    const eleccion = prompt(
+      "Este proyecto espera archivos en estos huecos:\n" + opciones +
+      "\n\nEscribe el número del hueco para «" + archivo.name +
+      "», o 0 para cargarlo como fuente nueva. Cancelar no carga nada.", "1");
+    if (eleccion === null) return;
+    const numero = Number(eleccion);
+    if (numero >= 1 && numero <= huecos.length) destinoHueco = huecos[numero - 1];
+    else if (numero !== 0) {
+      mensaje("mensaje-subida", "Esa elección no vale: no se ha cargado nada.", "fallo");
+      return;
+    }
+  }
   subiendoArchivo = true;
   mostrarEstadoCarga(archivo);
   mensaje("mensaje-subida", "", "exito");
@@ -6451,7 +6491,8 @@ async function subirArchivo(archivo) {
        sin el extra instalado o un ZIP demasiado grande al descomprimir):
        son más precisos que cualquier texto genérico de la interfaz. */
     const subida = await enviarArchivoConEleccion(
-      "/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes",
+      "/api/proyectos/" + encodeURIComponent(estado.proyectoId) + "/fuentes" +
+        (destinoHueco ? "/" + encodeURIComponent(destinoHueco.id) + "/recargar" : ""),
       archivo);
     if (!subida) {
       mensaje("mensaje-subida",
@@ -18266,6 +18307,69 @@ $("cerrar-sesion").addEventListener("click", async () => {
   catch (error) { /* la recarga enseña el acceso igualmente */ }
   location.reload();
 });
+
+async function pintarAdminCuentas() {
+  const zona = $("admin-cuentas");
+  try {
+    const datos = await api("/api/admin/cuentas");
+    zona.innerHTML = "";
+    for (const cuenta of datos.cuentas) {
+      const fila = document.createElement("div");
+      fila.className = "fila-botones";
+      const texto = document.createElement("span");
+      texto.textContent = cuenta.correo + " · " +
+        (cuenta.rol === "admin" ? "administrador" : "usuario") + " · " +
+        (cuenta.activa ? "activa" : "desactivada") + " · uso " +
+        cuenta.uso_mb + " MB" +
+        (cuenta.cuota_mb ? " de " + cuenta.cuota_mb + " MB" : " (sin cuota)") +
+        (cuenta.es_tu_cuenta ? " · eres tú" : "");
+      fila.appendChild(texto);
+      const accion = async (cuerpo, confirmar) => {
+        if (confirmar && !confirm(confirmar)) return;
+        try {
+          await apiJson("/api/admin/cuentas/accion", "POST", cuerpo);
+          mensaje("mensaje-admin", "Hecho.", "exito");
+          pintarAdminCuentas();
+        } catch (error) { mensaje("mensaje-admin", error.message, "fallo"); }
+      };
+      const boton = (etiqueta, fn) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "boton secundario";
+        b.textContent = etiqueta; b.addEventListener("click", fn);
+        fila.appendChild(b);
+      };
+      if (!cuenta.es_tu_cuenta) {
+        boton(cuenta.rol === "admin" ? "Quitar admin" : "Hacer admin", () =>
+          accion({ correo: cuenta.correo,
+            rol: cuenta.rol === "admin" ? "usuario" : "admin" }));
+        boton(cuenta.activa ? "Desactivar" : "Reactivar", () =>
+          accion({ correo: cuenta.correo, activa: !cuenta.activa }));
+        boton("Cuota…", () => {
+          const valor = prompt("Cuota en MB para " + cuenta.correo +
+            " (0 = sin límite)", String(cuenta.cuota_mb || 0));
+          if (valor === null) return;
+          accion({ correo: cuenta.correo, cuota_mb: Number(valor) });
+        });
+        boton("Borrar…", () => accion(
+          { correo: cuenta.correo, rol: "borrar" },
+          "Borrar la cuenta " + cuenta.correo + " y todos sus datos " +
+          "para siempre. ¿Seguir?"));
+      }
+      zona.appendChild(fila);
+    }
+  } catch (error) { zona.textContent = error.message; }
+}
+$("admin-crear-cuenta").addEventListener("click", async () => {
+  try {
+    await apiJson("/api/admin/cuentas", "POST", {
+      correo: $("admin-nuevo-correo").value,
+      contrasena: $("admin-nueva-contrasena").value,
+      rol: $("admin-nuevo-rol").value });
+    $("admin-nueva-contrasena").value = "";
+    mensaje("mensaje-admin", "Cuenta creada.", "exito");
+    pintarAdminCuentas();
+  } catch (error) { mensaje("mensaje-admin", error.message, "fallo"); }
+});
 $("descargar-copia-cuenta").addEventListener("click", () =>
   descargarArchivo("/api/cuenta/copia", $("descargar-copia-cuenta"), "mensaje-cuenta"));
 $("cambiar-contrasena").addEventListener("click", async () => {
@@ -18317,6 +18421,10 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
       $("cuenta-correo").textContent = estadoServidor.correo;
       $("tarjeta-cuenta-servidor").hidden = false;
       $("cuenta-correo-ajustes").textContent = estadoServidor.correo;
+      if (estadoServidor.es_admin) {
+        $("tarjeta-admin-servidor").hidden = false;
+        pintarAdminCuentas();
+      }
       const confianza = document.querySelector(".confianza-entrada");
       if (confianza) confianza.textContent =
         "Tu espacio es solo de tu cuenta: ninguna otra cuenta ve tus proyectos.";

@@ -245,6 +245,23 @@ class CuentaEntrada(BaseModel):
     contrasena: str = Field(max_length=256)
 
 
+class AdminCuentaEntrada(BaseModel):
+    """Alta de cuenta desde el panel de administración."""
+
+    correo: str = Field(max_length=320)
+    contrasena: str = Field(max_length=256)
+    rol: str = Field(default="usuario", max_length=20)
+
+
+class AdminAccionEntrada(BaseModel):
+    """Acción del panel sobre una cuenta (rol, activa, cuota, borrar)."""
+
+    correo: str = Field(max_length=320)
+    rol: str = Field(default="", max_length=20)
+    activa: bool | None = None
+    cuota_mb: int | None = Field(default=None, ge=0, le=1_000_000)
+
+
 class CambioContrasenaEntrada(BaseModel):
     """Cuerpo de cambio de contraseña de la propia cuenta."""
 
@@ -258,6 +275,9 @@ class CambioContrasenaEntrada(BaseModel):
 # local de siempre.
 _servicio_contexto: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "etlmaster_servicio_cuenta", default=None
+)
+_cuenta_contexto: contextvars.ContextVar[Any] = contextvars.ContextVar(
+    "etlmaster_cuenta_actual", default=None
 )
 
 
@@ -823,13 +843,17 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                         peticion.url.path,
                     )
         marca = None
+        marca_cuenta = None
         if gestor is not None and cuenta is not None:
             marca = _servicio_contexto.set(gestor.servicio_de(cuenta))
+            marca_cuenta = _cuenta_contexto.set(cuenta)
         try:
             respuesta = await siguiente(peticion)
         finally:
             if marca is not None:
                 _servicio_contexto.reset(marca)
+            if marca_cuenta is not None:
+                _cuenta_contexto.reset(marca_cuenta)
         return _con_cabeceras(respuesta, peticion.url.path, peticion)
 
 
@@ -1005,7 +1029,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     def _respuesta_sesion(peticion: Request, cuenta: Any, token: str, codigo: int) -> JSONResponse:
         respuesta = JSONResponse(
             status_code=codigo,
-            content={"correo": cuenta.correo, "csrf": token_csrf(token)},
+            content={
+                "correo": cuenta.correo,
+                "rol": cuenta.rol,
+                "es_admin": cuenta.es_admin,
+                "csrf": token_csrf(token),
+            },
         )
         respuesta.set_cookie(
             "etlmaster_sesion",
@@ -1029,6 +1058,8 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             "modo_servidor": True,
             "autenticado": cuenta is not None,
             "correo": cuenta.correo if cuenta else None,
+            "rol": cuenta.rol if cuenta else None,
+            "es_admin": bool(cuenta and cuenta.es_admin),
             "csrf": token_csrf(token) if cuenta else None,
             "registro_abierto": gestor.registro_abierto,
         }
@@ -1068,9 +1099,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return respuesta
 
     @app.post("/api/cuenta/contrasena")
-    def cambiar_contrasena_cuenta(
-        entrada: CambioContrasenaEntrada, peticion: Request
-    ) -> Any:
+    def cambiar_contrasena_cuenta(entrada: CambioContrasenaEntrada, peticion: Request) -> Any:
         """Cambia la contraseña propia; cierra las demás sesiones."""
         if gestor is None:
             return _sin_modo_servidor()
@@ -1099,7 +1128,49 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             return _sin_modo_servidor()
         cuenta = gestor.cuenta_de_sesion(peticion.cookies.get("etlmaster_sesion", ""))
         contenido = await _leer_subida(archivo)
+        gestor.comprobar_cuota(cuenta, len(contenido))
         return gestor.restaurar_cuenta(cuenta, contenido, max_bytes=_tope_subida_mb() * 1024 * 1024)
+
+    def _actor_admin() -> Any:
+        if gestor is None:
+            return None
+        return _cuenta_contexto.get()
+
+    @app.get("/api/admin/cuentas")
+    def listar_cuentas_admin() -> Any:
+        """Panel: cuentas, roles, estado, cuota y uso (solo admin)."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        return {"cuentas": gestor.listar_cuentas_admin(_actor_admin())}
+
+    @app.post("/api/admin/cuentas", status_code=201)
+    def crear_cuenta_admin(entrada: AdminCuentaEntrada) -> Any:
+        """Panel: crear cuenta aunque el registro público esté cerrado."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        cuenta = gestor.crear_cuenta_admin(
+            _actor_admin(), entrada.correo, entrada.contrasena, entrada.rol
+        )
+        return {"correo": cuenta.correo, "rol": cuenta.rol, "creada": True}
+
+    @app.post("/api/admin/cuentas/accion")
+    def accion_cuenta_admin(entrada: AdminAccionEntrada) -> Any:
+        """Panel: rol, activar/desactivar, cuota o borrar (confirmado en UI)."""
+        if gestor is None:
+            return _sin_modo_servidor()
+        actor = _actor_admin()
+        if not entrada.rol and entrada.activa is None and entrada.cuota_mb is None:
+            raise ErrorServidor("Elige qué quieres cambiar de esa cuenta.", 422)
+        if entrada.rol == "borrar":
+            gestor.borrar_cuenta_admin(actor, entrada.correo)
+            return {"borrada": True, "correo": entrada.correo}
+        if entrada.rol:
+            gestor.fijar_rol_admin(actor, entrada.correo, entrada.rol)
+        if entrada.activa is not None:
+            gestor.fijar_activa_admin(actor, entrada.correo, entrada.activa)
+        if entrada.cuota_mb is not None:
+            gestor.fijar_cuota_admin(actor, entrada.correo, entrada.cuota_mb)
+        return {"hecho": True, "correo": entrada.correo}
 
     @app.get("/api/configuracion")
     def configuracion() -> dict[str, Any]:
@@ -1147,6 +1218,11 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             else [],
         }
 
+    def _comprobar_cuota(bytes_extra: int) -> None:
+        cuenta = _cuenta_contexto.get()
+        if gestor is not None and cuenta is not None:
+            gestor.comprobar_cuota(cuenta, bytes_extra)
+
     @app.get("/api/proyectos")
     def listar_proyectos() -> Any:
         return _a_jsonable(servicio.listar_proyectos())
@@ -1176,6 +1252,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Importa un .etlmaster sin sobrescribir ni ejecutar nada."""
         try:
             contenido = await _leer_subida(archivo)
+            _comprobar_cuota(len(contenido))
             return _a_jsonable(servicio.importar_proyecto(contenido))
         except ValueError as error:
             return JSONResponse(
@@ -1220,6 +1297,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/duplicar", status_code=201)
     def duplicar_proyecto(proyecto_id: str, entrada: DuplicarProyectoEntrada) -> Any:
+        _comprobar_cuota(1)
         return _a_jsonable(servicio.duplicar_proyecto(proyecto_id, entrada.con_datos))
 
     @app.post("/api/proyectos/{proyecto_id}/archivar")
@@ -1251,6 +1329,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
         contenido = await _leer_subida(archivo)
+        _comprobar_cuota(len(contenido))
         return _a_jsonable(
             servicio.subir_fuente(
                 proyecto_id,
@@ -1271,6 +1350,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/base-datos", status_code=201)
     def cargar_base_datos(proyecto_id: str, entrada: BaseDatosEntrada) -> Any:
+        _comprobar_cuota(1)
         return _a_jsonable(servicio.cargar_base_datos(proyecto_id, entrada.model_dump()))
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api/vista-previa")
@@ -1280,10 +1360,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/api", status_code=201)
     def cargar_api(proyecto_id: str, entrada: ApiWebEntrada) -> Any:
+        _comprobar_cuota(1)
         return _a_jsonable(servicio.cargar_api(proyecto_id, entrada.direccion, entrada.pide_clave))
 
     @app.post("/api/proyectos/{proyecto_id}/fuentes/url", status_code=201)
     def cargar_url(proyecto_id: str, entrada: UrlEntrada) -> Any:
+        _comprobar_cuota(1)
         return _a_jsonable(servicio.cargar_url(proyecto_id, entrada.direccion))
 
     @app.get("/auth/google/estado")
@@ -1342,6 +1424,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         opciones: Annotated[str | None, Form()] = None,
     ) -> Any:
         contenido = await _leer_subida(archivo)
+        _comprobar_cuota(len(contenido))
         return _a_jsonable(
             servicio.recargar_fuente(
                 proyecto_id,

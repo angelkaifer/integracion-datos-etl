@@ -286,6 +286,8 @@ def test_cambiar_contrasena_cierra_otras_sesiones(gestor):
 
 
 def test_desactivar_y_reactivar_cuenta(gestor):
+    # Primera cuenta administradora; ana es usuaria desactivable.
+    gestor.registrar("admin@empresa.es", CONTRASENA, ip="203.0.113.5")
     cuenta, token = _cuenta(gestor)
     gestor.servicio_de(cuenta).crear_proyecto("Guardado", "")
     gestor.fijar_cuenta_activa(cuenta, False)
@@ -712,9 +714,9 @@ def test_ajuste_columnas_validado(tmp_path):
 
 
 def test_version_01110():
-    assert 'version = "0.11.10"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.11"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert '__version__ = "0.11.10"' in (
+    assert '__version__ = "0.11.11"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")

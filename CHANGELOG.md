@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.11] - 2026-12-15
+
+### Añadido
+
+- **Roles y panel de administración** en modo servidor: primera
+  cuenta administradora (en instalaciones anteriores, la activa más
+  antigua al migrar), panel en Ajustes solo para admin —crear
+  cuentas con registro cerrado, roles, desactivar/reactivar, cuota
+  de subida y borrar con confirmación— y CLI `cuentas`,
+  `hacer-admin` y `quitar-admin`. Nunca se deja el servidor sin
+  admin activo ni se desactiva/borra la propia cuenta.
+
+### Corregido
+
+- **Seguridad servidor**: una cuenta ya no puede conectar a
+  archivos de base de datos del servidor ni a bases de su red
+  interna (antes podía leer/escribir `cuentas.db` y apropiarse de
+  la administración); «Mi código Python» en servidor no se ejecuta
+  sin aislamiento del sistema, igual que R. La promoción a admin
+  solo ocurre en la migración de roles, no en cada arranque.
+- **Plantillas**: el ajuste de columnas finales ya no rompe en
+  sectoriales con variante preseleccionada; columnas duplicadas o
+  ajuste vacío se rechazan en llano. Soltar un archivo con huecos
+  de plantilla sin cargar pregunta destino en vez de crear una
+  fuente desconectada.
+- **Llegada**: el historial guarda cada carga con sus nombres de
+  columna; recargar con columnas reordenadas ya no reinterpreta
+  las cargas antiguas.
+
 ## [0.11.10] - 2026-12-15
 
 ### Corregido

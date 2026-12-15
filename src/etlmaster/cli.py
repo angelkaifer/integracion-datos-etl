@@ -93,10 +93,58 @@ def _comando_copia(argumentos: list[str]) -> bool:
         "restaurar",
         "desactivar-cuenta",
         "activar-cuenta",
+        "cuentas",
+        "hacer-admin",
+        "quitar-admin",
     ):
         return False
     from etlmaster.servidor import ErrorServidor, gestor_desde_config
 
+    if argumentos[0] == "cuentas":
+        gestor = gestor_desde_config()
+        gestor.iniciar_programadores = False
+        # Listar exige una cuenta admin como actor: se usa la primera.
+        cuentas = gestor.todas_las_cuentas()
+        admin = next((c for c in cuentas if c.es_admin), None)
+        if admin is None:
+            print("No hay ninguna cuenta administradora activa.")
+            return True
+        for fila in gestor.listar_cuentas_admin(admin):
+            print(
+                f"{fila['correo']}  rol={fila['rol']}  "
+                f"{'activa' if fila['activa'] else 'desactivada'}  "
+                f"uso={fila['uso_mb']} MB  cuota={fila['cuota_mb'] or 'sin límite'}"
+            )
+        return True
+    if argumentos[0] in ("hacer-admin", "quitar-admin"):
+        if len(argumentos) != 2:
+            print(f"Uso: etlmaster {argumentos[0]} <correo>")
+            raise SystemExit(2)
+        gestor = gestor_desde_config()
+        gestor.iniciar_programadores = False
+        cuenta = gestor.cuenta_por_correo(argumentos[1])
+        if cuenta is None:
+            print(f"No hay ninguna cuenta con el correo {argumentos[1]} en este servidor.")
+            raise SystemExit(1)
+        # La CLI local es la vía de rescate: actúa como la propia
+        # cuenta si ya es admin, o como cualquier admin existente.
+        actor = (
+            cuenta
+            if cuenta.es_admin
+            else next((c for c in gestor.todas_las_cuentas() if c.es_admin), cuenta)
+        )
+        try:
+            gestor.fijar_rol_admin(
+                actor, argumentos[1], "admin" if argumentos[0] == "hacer-admin" else "usuario"
+            )
+        except ErrorServidor as error:
+            print(str(error))
+            raise SystemExit(1) from None
+        print(
+            f"Cuenta {argumentos[1]}: rol "
+            f"{'admin' if argumentos[0] == 'hacer-admin' else 'usuario'}."
+        )
+        return True
     if argumentos[0] in ("desactivar-cuenta", "activar-cuenta"):
         if len(argumentos) != 2:
             print(f"Uso: etlmaster {argumentos[0]} <correo>")
