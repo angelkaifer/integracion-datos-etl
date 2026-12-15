@@ -147,7 +147,7 @@ def test_pdf_duracion_en_horas_y_minutos_como_el_csv():
         ({"sede": "Norte", "tiempo": 2265},),
     )
     # En CSV viaja escrita como duración («37h 45min»): «37:45» se
-    # re-detectaba como hora del día al volver a cargar (0.11.21).
+    # re-detectaba como hora del día al volver a cargar (0.11.22).
     assert b"37h 45min" in escribir_csv(tabla)
     pdf = escribir_pdf(tabla, "Tiempo por sede", total=2265)
     assert b"37:45" in pdf
@@ -179,7 +179,7 @@ def test_pdf_pocas_columnas_sigue_vertical():
 
 
 def test_version_0119():
-    assert 'version = "0.11.21"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.21"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.22"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.22"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )

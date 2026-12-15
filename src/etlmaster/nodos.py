@@ -4330,14 +4330,20 @@ def _tipo_efectivo_union(tipo_principal: str, tipo_secundaria: str) -> str:
         return tipo_principal
     numericos = {"entero", "numero", "porcentaje"}
     if tipo_principal in numericos and tipo_secundaria in numericos:
-        return "numero"
+        # Con porcentaje manda porcentaje: «50 %» no es número para
+        # convertir y fundirlo a numero perdía la pareja con 50.
+        return "porcentaje" if "porcentaje" in (tipo_principal, tipo_secundaria) else "numero"
     if {tipo_principal, tipo_secundaria} == {"fecha", "fecha_hora"}:
         return "fecha_hora"
     if tipo_principal == "texto":
         return tipo_secundaria
     if tipo_secundaria == "texto":
         return tipo_principal
-    return tipo_principal
+    # Familias distintas sin texto (sí/no contra entero, fecha contra
+    # número): mandar el tipo principal hacía el emparejamiento
+    # asimétrico (True encontraba 1, pero 1 no encontraba True).
+    # Como texto no emparejan en ningún sentido.
+    return "texto"
 
 
 def _clave_union_tipo(valor: Valor, tipo: str) -> tuple[str, object] | None:
@@ -6467,11 +6473,14 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
         Columna(nombre_salida, columna.tipo) for columna, nombre_salida in traidas
     )
     indice = _indice_secundaria(secundaria, clave_secundaria, tipo_clave)
+    buscadas: set[tuple[str, object]] = set()
     filas: list[dict] = []
     errores: list[FilaError] = []
     sin_coincidencia = 0
     for fila in principal.filas:
         clave_union = _clave_union_tipo(fila.get(clave_principal), tipo_clave)
+        if clave_union:
+            buscadas.add(clave_union)
         encontradas = indice.get(clave_union, []) if clave_union else []
         nueva = dict(fila)
         if encontradas:
@@ -6504,17 +6513,38 @@ def _buscar_en_otra(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion:
                 )
             filas.append(nueva)
     lista_avisos: list[str] = []
-    # Clave repetida en la otra tabla: se trae la primera, pero no en
-    # silencio; la cuenta dice cuántas claves y filas están afectadas.
-    duplicadas = [encontradas for encontradas in indice.values() if len(encontradas) > 1]
-    if duplicadas:
-        filas_duplicadas = sum(len(encontradas) for encontradas in duplicadas)
+    # Cuentas de la otra tabla que cuadran con su total: usadas (la
+    # primera de cada clave buscada), repetidas no traídas y sin
+    # pareja (incluida la clave vacía). Antes las sin pareja
+    # desaparecían en silencio y el aviso de repetidas contaba
+    # también claves que nadie había buscado.
+    usadas = sum(1 for clave in buscadas if clave in indice)
+    repetidas_no_traidas = sum(len(indice[clave]) - 1 for clave in buscadas if clave in indice)
+    sin_pareja_secundaria = len(secundaria.filas) - usadas - repetidas_no_traidas
+    vacias_secundaria = sum(1 for fila in secundaria.filas if es_vacio(fila.get(clave_secundaria)))
+    if repetidas_no_traidas or sin_pareja_secundaria:
+        partes = [f"{usadas} se ha usado" if usadas == 1 else f"{usadas} se han usado"]
+        if repetidas_no_traidas:
+            partes.append(
+                f"{repetidas_no_traidas} no se ha traído por clave repetida "
+                f"en «{clave_secundaria}» (se trae la primera)"
+                if repetidas_no_traidas == 1
+                else f"{repetidas_no_traidas} no se han traído por clave "
+                f"repetida en «{clave_secundaria}» (se trae la primera)"
+            )
+        if sin_pareja_secundaria:
+            detalle_vacias = (
+                f" ({vacias_secundaria} con la clave vacía)" if vacias_secundaria else ""
+            )
+            partes.append(
+                f"{sin_pareja_secundaria} no tiene pareja en la principal{detalle_vacias}"
+                if sin_pareja_secundaria == 1
+                else f"{sin_pareja_secundaria} no tienen pareja en la principal{detalle_vacias}"
+            )
+        total_secundaria = len(secundaria.filas)
         lista_avisos.append(
-            f"En la otra tabla hay {len(duplicadas)} "
-            f"{'clave repetida' if len(duplicadas) == 1 else 'claves repetidas'} "
-            f"en «{clave_secundaria}» ({filas_duplicadas} filas con la misma "
-            "clave): se ha traído la primera fila de cada clave. Si no es "
-            "la que querías, deja una sola fila por clave en la otra tabla."
+            f"De {'la fila' if total_secundaria == 1 else f'las {total_secundaria} filas'} "
+            f"de la otra tabla: {', '.join(partes)}."
         )
     if sin_coincidencia and si_no_encuentra != "error":
         que = (

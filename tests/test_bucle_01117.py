@@ -35,7 +35,7 @@ def _tabla(columnas, filas):
 
 
 def test_version():
-    assert __version__ == "0.11.21"
+    assert __version__ == "0.11.22"
 
 
 # -- 1. SSRF: servidor IPv6 entre corchetes -----------------------------------
@@ -371,7 +371,7 @@ def test_buscar_en_otra_clave_duplicada_avisa_con_cuenta():
         [principal, secundaria],
     )
     assert resultado.tabla.filas[0]["b"] == "x"
-    assert any("1 clave repetida" in aviso and "2 filas" in aviso for aviso in resultado.avisos)
+    assert any("De las 3 filas" in aviso and "1 no se ha traído por clave repetida" in aviso for aviso in resultado.avisos)
 
 
 # -- 11. Cuota sobre el .gz descomprimido ---------------------------------------

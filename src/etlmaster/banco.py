@@ -4041,7 +4041,8 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         cuerpo = (
             f"# Tabla de partida: la salida «{nombre}» ya ejecutada.\n"
             "# Exporta esa salida a CSV y cárgala así:\n"
-            f"datos <- read.csv({_r_texto(nombre + '.csv')}, stringsAsFactors = FALSE)\n"
+            f"datos <- read.csv({_r_texto(nombre + '.csv')}, stringsAsFactors = FALSE, "
+            'check.names = FALSE, colClasses = "character", encoding = "UTF-8")\n'
             "resultado <- datos\n"
         )
     elif pieza.tipo == "mi_codigo_r":
@@ -4071,15 +4072,27 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
             "menor_igual": "<=",
         }.get(operador)
         referencia = f"datos[[{_r_texto(columna)}]]"
+        cuerpo_numero = False
         if operador == "vacio":
             condicion = f'is.na({referencia}) | {referencia} == ""'
         elif operador == "no_vacio":
             condicion = f'!is.na({referencia}) & {referencia} != ""'
         elif operador == "contiene":
-            condicion = f"grepl({_r_texto(valor)}, {referencia}, fixed = TRUE, ignore.case = TRUE)"
+            # fixed=TRUE ignora ignore.case en R: minúsculas en ambos
+            # lados, como el casefold de la pieza.
+            condicion = (
+                f"grepl(tolower({_r_texto(valor)}), "
+                f"tolower(as.character({referencia})), fixed = TRUE)"
+            )
         else:
             numero = interpretar_numero(valor.strip())
-            if numero is not None:
+            if numero is not None and any(c in valor for c in ",€"):
+                # Número escrito en español («1.234,56 €»): la columna
+                # llega character y comparar como texto da 0 filas.
+                # .numero la entiende igual que la pieza.
+                condicion = f".numero({referencia}) {simbolo} {numero!r}"
+                cuerpo_numero = True
+            elif numero is not None:
                 # Comparar un número con el texto «100» en R compara
                 # como texto («9» > «100»): si la columna es numérica
                 # se compara como número; si es texto (códigos «001»),
@@ -4088,10 +4101,15 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
                     f"if (is.numeric({referencia})) {referencia} {simbolo} {numero!r} "
                     f"else {referencia} {simbolo} {_r_texto(valor)}"
                 )
+            elif operador in ("igual", "distinto"):
+                # La pieza compara texto sin mayúsculas (casefold).
+                condicion = (
+                    f"tolower(as.character({referencia})) {simbolo} tolower({_r_texto(valor)})"
+                )
             else:
                 condicion = f"{referencia} {simbolo} {_r_texto(valor)}"
         cuerpo = (
-            f"quedan <- {condicion}\n"
+            (CODIGO_R_NUMERO if cuerpo_numero else "") + f"quedan <- {condicion}\n"
             "quedan[is.na(quedan)] <- FALSE  # los vacíos quedan fuera y se cuentan\n"
             "resultado <- datos[quedan, , drop = FALSE]\n"
         )
@@ -4444,102 +4462,168 @@ def codigo_r_generado(pieza: PiezaBanco, nombre_salida: str = "") -> str:
         pasos = entero_param(pieza, "pasos_prevision", 3) or 3
         ventana = entero_param(pieza, "ventana_media_movil", 0) or 0
         cuerpo = (
-            f"orden <- order(datos[[{_r_texto(columna_tiempo)}]])\n"
-            "serie <- datos[orden, , drop = FALSE]\n"
-            + CODIGO_R_NUMERO
-            + f"valores <- .numero(serie[[{_r_texto(columna_valor)}]])\n"
-            "completas <- !is.na(valores)  # ausentes fuera, contados\n"
-            "valores <- valores[completas]\n"
+            CODIGO_R_NUMERO + ".clave_tiempo <- function(x) {\n"
+            "  # La misma clave que ordena la pieza: número, o fecha\n"
+            "  # ISO / dd/mm/aaaa; ordenar el texto «01/02/2025»\n"
+            "  # lexicográficamente desordenaba la serie.\n"
+            "  numero <- .numero(x)\n"
+            "  if (!all(is.na(numero))) return(numero)\n"
+            "  texto <- trimws(as.character(x))\n"
+            '  for (formato in c("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y",\n'
+            '                    "%Y/%m/%d", "%d/%m/%y")) {\n'
+            "    fecha <- suppressWarnings(as.Date(substr(texto, 1, 10),\n"
+            "                                      format = formato))\n"
+            "    if (!all(is.na(fecha))) return(as.numeric(fecha))\n"
+            "  }\n"
+            "  rep(NA_real_, length(x))\n"
+            "}\n"
+            f"clave <- .clave_tiempo(datos[[{_r_texto(columna_tiempo)}]])\n"
+            f"valores_todos <- .numero(datos[[{_r_texto(columna_valor)}]])\n"
+            "completas <- !is.na(clave) & !is.na(valores_todos)\n"
+            "orden <- order(clave[completas])\n"
+            "serie <- datos[completas, , drop = FALSE][orden, , drop = FALSE]\n"
+            "clave <- clave[completas][orden]\n"
+            "valores <- valores_todos[completas][orden]\n"
+            'if (anyDuplicated(clave)) stop("Hay tiempos repetidos: junta '
+            'esos pasos antes de la serie.")\n'
             "n <- length(valores); t <- seq_len(n)\n"
             f"periodo <- {periodo}  # 12 mensual, 7 semanal, 0 sin estacionalidad\n"
             f"pasos <- {pasos}\n"
-            f"ventana <- {ventana}  # 0 = automática en la pieza\n"
+            f"ventana <- {ventana}  # 0 = automática: el periodo, o 3\n"
+            "ventana <- if (ventana > 0) ventana else if (periodo >= 2) periodo else 3\n"
+            "ventana <- min(ventana, n)\n"
             "# Media móvil centrada (bordes sin valor, declarado).\n"
             "media_movil <- as.numeric(filter(valores,\n"
-            "  rep(1 / max(ventana, 1), max(ventana, 1)), sides = 2))\n"
+            "  rep(1 / ventana, ventana), sides = 2))\n"
             "# Modelo aditivo declarado: tendencia recta + estacional.\n"
             "# La previsión supone que el patrón sigue: no promete acierto.\n"
-            "if (periodo >= 2 && n >= 2 * periodo) {\n"
+            "estacional <- periodo >= 2 && n >= 2 * periodo && n > periodo + 2\n"
+            "if (estacional) {\n"
             "  posicion <- factor((t - 1) %% periodo + 1)\n"
             "  modelo <- lm(valores ~ t + posicion)\n"
             "  futuro <- data.frame(t = (n + 1):(n + pasos),\n"
             "    posicion = factor(((n + 1):(n + pasos) - 1) %% periodo + 1,\n"
             "                      levels = levels(posicion)))\n"
+            '  indices <- c(0, coef(modelo)[paste0("posicion", 2:periodo)])\n'
+            "  media_indices <- mean(indices)\n"
+            "  estacional_de <- function(tt) indices[(tt - 1) %% periodo + 1] - media_indices\n"
+            "  tendencia_de <- function(tt) coef(modelo)[1] +\n"
+            "    coef(modelo)[2] * tt + media_indices\n"
             "} else {\n"
             "  modelo <- lm(valores ~ t)\n"
             "  futuro <- data.frame(t = (n + 1):(n + pasos))\n"
+            "  estacional_de <- function(tt) rep(0, length(tt))\n"
+            "  tendencia_de <- function(tt) coef(modelo)[1] + coef(modelo)[2] * tt\n"
             "}\n"
             "prevision <- predict(modelo, newdata = futuro,\n"
             '                     interval = "prediction", level = 0.95)\n'
-            "resultado <- data.frame(paso = c(t, (n + 1):(n + pasos)),\n"
-            "  valor = c(valores, rep(NA, pasos)),\n"
+            "resultado <- data.frame(\n"
+            f"  {_r_texto(columna_tiempo)} = c(as.character("
+            f"serie[[{_r_texto(columna_tiempo)}]]), rep(NA, pasos)),\n"
+            f"  {_r_texto(columna_valor)} = c(valores, rep(NA, pasos)),\n"
+            "  tendencia = tendencia_de(c(t, (n + 1):(n + pasos))),\n"
+            '  "media móvil" = c(media_movil, rep(NA, pasos)),\n'
+            "  estacional = estacional_de(c(t, (n + 1):(n + pasos))),\n"
             "  ajustado = c(fitted(modelo), rep(NA, pasos)),\n"
             "  resto = c(residuals(modelo), rep(NA, pasos)),\n"
-            '  prevision = c(rep(NA, n), prevision[, "fit"]),\n'
-            '  intervalo_minimo = c(rep(NA, n), prevision[, "lwr"]),\n'
-            '  intervalo_maximo = c(rep(NA, n), prevision[, "upr"]))\n'
+            '  "previsión" = c(rep(NA, n), prevision[, "fit"]),\n'
+            '  "intervalo mínimo" = c(rep(NA, n), prevision[, "lwr"]),\n'
+            '  "intervalo máximo" = c(rep(NA, n), prevision[, "upr"]),\n'
+            "  check.names = FALSE)\n"
         )
-    elif pieza.tipo == "grafico_investigacion":
-        tipo_inv = str(parametros.get("tipo_investigacion") or "dispersion_recta")
+    elif pieza.tipo in ("grafico_investigacion", "grafico"):
+        # El número español («1.234,56 €») llega character a R: sin
+        # .numero las 9 variantes caían y la pieza sí calculaba.
+        if pieza.tipo == "grafico_investigacion":
+            tipo_inv = str(parametros.get("tipo_investigacion") or "dispersion_recta")
+        else:
+            tipo_inv = str(parametros.get("tipo_grafico") or "barras")
         columna_x = str(parametros.get("columna_x") or "x")
         columna_y = str(parametros.get("columna_y") or "y")
         columna_grupo = str(parametros.get("columna_grupo") or "grupo")
-        if tipo_inv == "dispersion_recta":
-            cuerpo = (
-                f"plot(datos[[{_r_texto(columna_x)}]], datos[[{_r_texto(columna_y)}]],\n"
+        previo = (
+            CODIGO_R_NUMERO
+            + f"x <- .numero(datos[[{_r_texto(columna_x)}]])\n"
+            + f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
+            + "completas <- !is.na(x) & !is.na(y)\n"
+        )
+        if tipo_inv in ("dispersion", "dispersion_recta"):
+            cuerpo = previo + (
+                "plot(x[completas], y[completas],\n"
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
-                f"abline(lm(datos[[{_r_texto(columna_y)}]] ~ datos[[{_r_texto(columna_x)}]]))\n"
+                + (
+                    "abline(lm(y[completas] ~ x[completas]))\n"
+                    if tipo_inv == "dispersion_recta"
+                    else ""
+                )
             )
         elif tipo_inv == "residuos":
-            cuerpo = (
-                f"plot(datos[[{_r_texto(columna_x)}]], datos[[{_r_texto(columna_y)}]],\n"
+            cuerpo = previo + (
+                "plot(x[completas], y[completas],\n"
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
                 "abline(h = 0, lty = 2)  # sin patrón alrededor del cero es lo bueno\n"
             )
         elif tipo_inv == "histograma":
             intervalos = entero_param(pieza, "intervalos", 0) or 0
-            cuerpo = (
-                f"hist(datos[[{_r_texto(columna_y)}]],\n"
-                + (f"  breaks = {intervalos},\n" if intervalos else "")
-                + f'  xlab = {_r_texto(columna_y)}, main = "")\n'
+            cuerpo = previo + (
+                "valores <- y[!is.na(y)]\n"
+                + (
+                    f"intervalos <- {intervalos}\n"
+                    if intervalos
+                    else "# Automático como la pieza: raíz de Sturges acotada.\n"
+                    "intervalos <- min(50, max(1, ceiling(log2(length(valores))) + 1))\n"
+                )
+                + "cortes <- seq(min(valores), max(valores),\n"
+                "              length.out = intervalos + 1)\n"
+                "hist(valores, breaks = cortes, right = FALSE,\n"
+                "     include.lowest = TRUE,\n"
+                f'     xlab = {_r_texto(columna_y)}, main = "")\n'
             )
         elif tipo_inv == "densidad":
-            cuerpo = (
-                f"plot(density(datos[[{_r_texto(columna_y)}]], na.rm = TRUE),\n"
+            cuerpo = previo + (
+                "valores <- y[!is.na(y)]\n"
+                "plot(density(valores, n = 64),\n"
                 f'  xlab = {_r_texto(columna_y)}, main = "")\n'
                 "# Curva suavizada: el área es 1 y la altura no es un conteo.\n"
             )
         elif tipo_inv == "caja_grupo":
             cuerpo = (
-                f"boxplot(datos[[{_r_texto(columna_y)}]] ~ datos[[{_r_texto(columna_grupo)}]],\n"
-                f"  xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
+                CODIGO_R_NUMERO
+                + _R_ETIQUETAR_GRUPO
+                + f"y <- .numero(datos[[{_r_texto(columna_y)}]])\n"
+                + f"grupo <- etiquetar_grupo(datos[[{_r_texto(columna_grupo)}]])\n"
+                + "boxplot(y ~ grupo,\n"
+                + f"  xlab = {_r_texto(columna_grupo)}, ylab = {_r_texto(columna_y)})\n"
             )
-        else:
-            columna_prevision = str(parametros.get("columna_prevision") or "previsión")
-            cuerpo = (
-                f'plot(datos[[{_r_texto(columna_y)}]], type = "l",\n'
+        elif tipo_inv == "serie_prevision":
+            nombre_prevision = str(parametros.get("columna_prevision") or "").strip()
+            nombre_min = str(parametros.get("columna_intervalo_min") or "").strip()
+            nombre_max = str(parametros.get("columna_intervalo_max") or "").strip()
+            cuerpo = previo + (
+                'plot(y, type = "l",\n'
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
-                f"lines(datos[[{_r_texto(columna_prevision)}]], lty = 2)\n"
-                "# La banda de intervalo va en la tabla exacta de la pieza.\n"
             )
-    elif pieza.tipo == "grafico":
-        tipo_grafico = str(parametros.get("tipo_grafico") or "barras")
-        columna_x = str(parametros.get("columna_x") or "x")
-        columna_y = str(parametros.get("columna_y") or "y")
-        if tipo_grafico == "barras":
-            cuerpo = (
-                f"barplot(datos[[{_r_texto(columna_y)}]],\n"
+            if nombre_min and nombre_max:
+                cuerpo += (
+                    f"minimo <- .numero(datos[[{_r_texto(nombre_min)}]])\n"
+                    f"maximo <- .numero(datos[[{_r_texto(nombre_max)}]])\n"
+                    "ok <- !is.na(minimo) & !is.na(maximo)\n"
+                    "polygon(c(which(ok), rev(which(ok))),\n"
+                    "        c(maximo[ok], rev(minimo[ok])),\n"
+                    '        col = grDevices::adjustcolor("grey", 0.3), border = NA)\n'
+                    'lines(y, type = "l")\n'
+                )
+            if nombre_prevision:
+                cuerpo += f"lines(.numero(datos[[{_r_texto(nombre_prevision)}]]), lty = 2)\n"
+        elif tipo_inv == "barras":
+            cuerpo = previo + (
+                "barplot(y,\n"
                 f"  names.arg = datos[[{_r_texto(columna_x)}]],\n"
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
             )
-        elif tipo_grafico == "linea":
-            cuerpo = (
-                f'plot(datos[[{_r_texto(columna_y)}]], type = "l",\n'
-                f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
-            )
-        else:
-            cuerpo = (
-                f"plot(datos[[{_r_texto(columna_x)}]], datos[[{_r_texto(columna_y)}]],\n"
+        else:  # linea
+            cuerpo = previo + (
+                'plot(y, type = "l",\n'
                 f"  xlab = {_r_texto(columna_x)}, ylab = {_r_texto(columna_y)})\n"
             )
     else:  # texto_huecos

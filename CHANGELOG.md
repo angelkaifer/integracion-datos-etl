@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.22] - 2026-12-15
+
+### Corregido
+
+- **Gráficos R del banco con número español**: las 9 variantes caían
+  con «1.234,56 €» character; ahora convierten con .numero, caja con
+  etiquetas de grupo de la pieza, histograma con los intervalos de la
+  pieza y serie con previsión sin inventar columna y con banda.
+- **Filtrar y serie temporal en R cuadran con la pieza**: mayúsculas
+  y acentos en igual/distinto/contiene, número español comparado como
+  número, serie ordenada por fecha real, ventana automática, condición
+  estacional, duplicados rechazados y mismas columnas de salida.
+- **Buscar en otra tabla avisa con cuentas que cuadran**: usadas,
+  repetidas no traídas y sin pareja (clave vacía incluida) suman la
+  otra tabla; porcentaje empareja con número y sí/no ya no iguala a 1.
+- **SSRF sin DNS rebinding**: la conexión se fija a la IP validada
+  con Host y SNI originales, sin proxy en saltos protegidos y con
+  fallo de DNS cerrado.
+
+### Pendiente para vueltas siguientes
+
+- XML/EIAC/SEPA pérdidas silenciosas, restaurar durante ejecución,
+  cuota al traer datos, Google Sheets en servidor, R en el Windows
+  de Angel y BD reales 7/10.
+
 ## [0.11.21] - 2026-12-15
 
 ### Corregido

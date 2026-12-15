@@ -473,7 +473,7 @@
       ],
       "filas_error": [],
       "avisos": [
-        "En la otra tabla hay 1 clave repetida en «email» (2 filas con la misma clave): se ha traído la primera fila de cada clave. Si no es la que querías, deja una sola fila por clave en la otra tabla.",
+        "De las 3 filas de la otra tabla: 2 se han usado, 1 no se ha traído por clave repetida en «email» (se trae la primera).",
         "1 fila no ha encontrado coincidencia en la otra tabla; las columnas traídas quedan vacías."
       ],
       "descartadas": 0,

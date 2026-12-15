@@ -126,7 +126,7 @@ def _redireccion_interna(anfitrion: str, resolver: bool) -> bool:
         try:
             infos = socket.getaddrinfo(nombre, None, proto=socket.IPPROTO_TCP)
         except OSError:
-            return False  # que falle la conexión con su mensaje llano
+            return True  # sin resolver no se puede afirmar que es pública
         for info in infos:
             try:
                 resuelta = ipaddress.ip_address(info[4][0])
@@ -135,6 +135,72 @@ def _redireccion_interna(anfitrion: str, resolver: bool) -> bool:
             if _es_interna(resuelta):
                 return True
     return False
+
+
+def _nombre_limpio(anfitrion: str) -> str:
+    """Nombre de anfitrión sin corchetes IPv6 ni punto final."""
+    nombre = anfitrion.strip().rstrip(".").lower()
+    if nombre.startswith("["):
+        cierre = nombre.find("]")
+        if cierre > 0:
+            nombre = nombre[1:cierre]
+    return nombre
+
+
+def _resolver_validado(
+    anfitrion: str, puerto: int, proteger: bool
+) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Resuelve una vez y devuelve las IP a las que se puede conectar.
+
+    Validar y luego dejar que httpx re-resuelva al conectar es
+    sorteable con DNS rebinding (TTL 0: pública al validar, interna
+    al conectar). Por eso la conexión se fija a una IP de esta lista,
+    con Host y SNI originales. Si ``proteger`` y alguna IP resuelta
+    es interna, se bloquea; un fallo de DNS cierra, no abre.
+
+    Raises:
+        ValueError: en llano si apunta a la red interna o no resuelve.
+    """
+    nombre = _nombre_limpio(anfitrion)
+    if proteger and nombre in ("localhost", "metadata", "metadata.google.internal"):
+        raise ValueError(
+            "Esa dirección apunta a una dirección interna y no se ha seguido. "
+            "Comprueba el enlace y pega la dirección final directamente."
+        )
+    ip = _ip_de_anfitrion(nombre)
+    if ip is not None:
+        ips = [ip]
+    else:
+        try:
+            infos = socket.getaddrinfo(
+                nombre.encode("idna").decode("ascii"),
+                puerto,
+                type=socket.SOCK_STREAM,
+            )
+        except (OSError, UnicodeError):
+            raise ValueError(
+                "No se ha podido resolver el servidor de esa dirección. "
+                "Comprueba que la dirección es correcta y que hay conexión."
+            ) from None
+        ips = []
+        for info in infos:
+            try:
+                resuelta = ipaddress.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if resuelta not in ips:
+                ips.append(resuelta)
+        if not ips:
+            raise ValueError(
+                "No se ha podido resolver el servidor de esa dirección. "
+                "Comprueba que la dirección es correcta y que hay conexión."
+            )
+    if proteger and any(_es_interna(ip) for ip in ips):
+        raise ValueError(
+            "Esa dirección apunta a una dirección interna y no se ha seguido. "
+            "Comprueba el enlace y pega la dirección final directamente."
+        )
+    return ips
 
 
 def destino_autorizado(direccion: str, destinos: str) -> bool:
@@ -270,72 +336,116 @@ def _pedir(
         direccion_actual = direccion
         cabeceras_actuales = dict(cabeceras)
         respuesta = None
-        for _ in range(6):
-            if bloquear_internas:
-                # Modo servidor: ninguna cuenta puede hacer que el
-                # servidor pida a su red interna (loopback, privadas,
-                # metadatos), ni en la dirección escrita ni tras una
-                # redirección, ni por un nombre que resuelva dentro.
-                anfitrion_actual = (urlparse(direccion_actual).hostname or "").lower()
-                if _redireccion_interna(anfitrion_actual, resolver=transporte is None):
+        inicial_interna = _redireccion_interna(
+            (urlparse(direccion).hostname or "").lower(), resolver=False
+        )
+        for _salto in range(6):
+            esquema, anfitrion_actual, puerto_actual = _origen(direccion_actual)
+            # Proteger = no conectar a la red interna en este salto:
+            # siempre en modo servidor; en local, salvo que la propia
+            # persona escribiera una dirección interna (su oficina).
+            # Salto 0 en local: lo escrito manda (puede ser su oficina),
+            # pero se fija la IP resuelta; redirecciones, protegidas
+            # salvo que la inicial ya fuera interna.
+            proteger = bloquear_internas or (_salto > 0 and not inicial_interna)
+            if transporte is not None:
+                # Solo pruebas: sin red real no hay rebinding que fijar,
+                # pero los literales internos siguen bloqueados.
+                if proteger and _redireccion_interna(anfitrion_actual, resolver=False):
                     raise ValueError(
-                        "Esa dirección apunta a la red interna del servidor "
-                        "y en el servicio web no se puede cargar desde ahí. "
-                        "Usa una dirección pública o sube el archivo."
+                        "Esa dirección apunta a una dirección interna y no se ha "
+                        "seguido. Comprueba el enlace y pega la dirección "
+                        "final directamente."
                     )
-            with (
-                _cliente(
-                    direccion_actual,
-                    cabeceras_actuales,
-                    transporte,
-                    sin_proxy=bloquear_internas,
-                ) as cliente,
-                cliente.stream("GET", direccion_actual) as respuesta_stream,
-            ):
-                if respuesta_stream.status_code in (301, 302, 303, 307, 308):
-                    destino = respuesta_stream.headers.get("location", "")
-                    if not destino:
-                        break
-                    siguiente = validar_direccion(urljoin(direccion_actual, destino))
-                    anfitrion = (urlparse(siguiente).hostname or "").lower()
-                    if _redireccion_interna(anfitrion, resolver=transporte is None) and not (
-                        _redireccion_interna(
-                            (urlparse(direccion).hostname or "").lower(), resolver=False
-                        )
+                intentos: list = [None]
+                sin_proxy = True
+            elif not proteger and _proxy_para(direccion_actual):
+                # Red propia con proxy del entorno: quien resuelve es
+                # el proxy de la persona, como hasta ahora.
+                intentos = [None]
+                sin_proxy = False
+            else:
+                # Fijar la IP validada: httpx no re-resuelve el nombre
+                # al conectar (DNS rebinding) y el proxy no puede
+                # re-resolver por su cuenta en saltos protegidos.
+                intentos = list(_resolver_validado(anfitrion_actual, puerto_actual, proteger))
+                if _salto == 0:
+                    inicial_interna = any(_es_interna(ip) for ip in intentos)
+                sin_proxy = True
+            destino_redireccion = None
+            for indice_intento, ip in enumerate(intentos):
+                if ip is None:
+                    url_peticion = direccion_actual
+                    cabeceras_peticion = cabeceras_actuales
+                    extensiones: dict = {}
+                else:
+                    url_peticion = str(httpx.URL(direccion_actual).copy_with(host=str(ip)))
+                    host_original = anfitrion_actual
+                    if ":" in host_original and not host_original.startswith("["):
+                        host_original = f"[{host_original}]"
+                    puerto_defecto = 443 if esquema == "https" else 80
+                    if puerto_actual != puerto_defecto:
+                        host_original = f"{host_original}:{puerto_actual}"
+                    cabeceras_peticion = {**cabeceras_actuales, "Host": host_original}
+                    extensiones = (
+                        {"sni_hostname": _nombre_limpio(anfitrion_actual)}
+                        if esquema == "https"
+                        and _ip_de_anfitrion(_nombre_limpio(anfitrion_actual)) is None
+                        else {}
+                    )
+                try:
+                    with (
+                        _cliente(
+                            direccion_actual,
+                            cabeceras_peticion,
+                            transporte,
+                            sin_proxy=sin_proxy,
+                        ) as cliente,
+                        cliente.stream(
+                            "GET", url_peticion, extensions=extensiones
+                        ) as respuesta_stream,
                     ):
-                        raise ValueError(
-                            "Esa dirección redirige a una dirección interna "
-                            "del sistema y no se ha seguido. Comprueba el "
-                            "enlace y pega la dirección final directamente."
+                        if respuesta_stream.status_code in (301, 302, 303, 307, 308):
+                            destino_redireccion = respuesta_stream.headers.get("location", "")
+                            break
+                        # En trozos y con tope: una respuesta desbocada
+                        # no llena la memoria ni el disco.
+                        trozos: list[bytes] = []
+                        total = 0
+                        for trozo in respuesta_stream.iter_bytes():
+                            total += len(trozo)
+                            if total > tope_mb * 1024 * 1024:
+                                raise ValueError(
+                                    f"Esa dirección devuelve más de {tope_mb} MB, el "
+                                    "máximo que acepta la aplicación. Pide menos "
+                                    "datos o sube el límite con "
+                                    "ETLMASTER_MAX_SUBIDA_MB en el .env."
+                                )
+                            trozos.append(trozo)
+                        respuesta = httpx.Response(
+                            respuesta_stream.status_code,
+                            content=b"".join(trozos),
+                            headers=respuesta_stream.headers,
                         )
-                    if _origen(siguiente) != _origen(direccion_actual):
-                        cabeceras_actuales = {
-                            clave: valor
-                            for clave, valor in cabeceras_actuales.items()
-                            if clave.lower() != "authorization"
-                        }
-                    direccion_actual = siguiente
+                        break
+                except (httpx.ConnectError, httpx.ConnectTimeout):
+                    # Otra IP validada puede responder; nunca una nueva
+                    # resolución sin validar.
+                    if indice_intento == len(intentos) - 1:
+                        raise
                     continue
-                # En trozos y con tope: una respuesta desbocada no llena
-                # la memoria ni el disco antes de poder rechazarla.
-                trozos: list[bytes] = []
-                total = 0
-                for trozo in respuesta_stream.iter_bytes():
-                    total += len(trozo)
-                    if total > tope_mb * 1024 * 1024:
-                        raise ValueError(
-                            f"Esa dirección devuelve más de {tope_mb} MB, el "
-                            "máximo que acepta la aplicación. Pide menos "
-                            "datos o sube el límite con "
-                            "ETLMASTER_MAX_SUBIDA_MB en el .env."
-                        )
-                    trozos.append(trozo)
-                respuesta = httpx.Response(
-                    respuesta_stream.status_code,
-                    content=b"".join(trozos),
-                    headers=respuesta_stream.headers,
-                )
+            if respuesta is not None:
                 break
+            if not destino_redireccion:
+                break
+            siguiente = validar_direccion(urljoin(direccion_actual, destino_redireccion))
+            if _origen(siguiente) != _origen(direccion_actual):
+                cabeceras_actuales = {
+                    clave: valor
+                    for clave, valor in cabeceras_actuales.items()
+                    if clave.lower() != "authorization"
+                }
+            direccion_actual = siguiente
         if respuesta is None:
             raise ValueError(
                 "Esa dirección redirige demasiadas veces sin llegar a "
