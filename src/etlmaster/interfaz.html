@@ -6177,12 +6177,13 @@ async function enviarArchivoConEleccion(ruta, archivo) {
   }
 }
 const OPCION_POR_TIPO_ELECCION = {
-  zip: "archivo_zip", sqlite: "tabla_sqlite", clave_json: "clave_json",
+  zip: "archivo_zip", sqlite: "tabla_sqlite", clave_json: "clave_json", hoja: "hoja_excel",
 };
 const TITULO_POR_TIPO_ELECCION = {
   zip: "Elige el archivo a cargar",
   sqlite: "Elige la tabla a cargar",
   clave_json: "Elige la lista a cargar",
+  hoja: "Elige la hoja a cargar",
   ancho_fijo: "Define las columnas del archivo",
 };
 function pedirEleccion(eleccion, archivo, detalle) {

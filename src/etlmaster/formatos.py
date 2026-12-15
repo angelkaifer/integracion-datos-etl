@@ -695,6 +695,9 @@ def _delimitador_claro(texto: str) -> str | None:
     for linea in texto.splitlines():
         if not linea.strip():
             continue
+        sep = re.fullmatch(r"sep=([^\r\n])", linea.strip(), re.IGNORECASE)
+        if sep and sep.group(1) in ",;|\t":
+            return sep.group(1)
         if not any(_conteo_separadores(linea).values()):
             return None
         return _delimitador_csv(texto)
@@ -808,6 +811,20 @@ def _leer_delimitado(
     # por su marca de orden de bytes, sin tocar los valores. Y el CSV
     # ANSI de Excel en español (cp1252) se lee avisando, no se rechaza.
     texto, aviso_codificacion = _decodificar_texto_heredado(nombre, contenido, que)
+    aviso_sep = None
+    # Excel escribe «sep=;» como primera línea para fijar el separador:
+    # es directiva de formato, no cabecera; sin consumirla la cabecera
+    # real entraba como dato y todo salía desplazado.
+    coincidencia_sep = re.match(r"\ufeff?sep=([^\r\n])\r?\n", texto, re.IGNORECASE)
+    if coincidencia_sep and coincidencia_sep.group(1) in ",;|\t":
+        delimitador = coincidencia_sep.group(1)
+        texto = texto[coincidencia_sep.end() :]
+        aviso_sep = (
+            "El archivo traía la directiva de Excel «sep="
+            + ("tabulador" if delimitador == "\t" else delimitador)
+            + "» para fijar el separador: se ha usado ese separador y "
+            "la directiva no se ha cargado como fila."
+        )
     # Las líneas en blanco no son filas de datos; una fila de campos vacíos
     # (,,,,,,) sí se conserva tal cual.
     filas_crudas = [
@@ -817,7 +834,7 @@ def _leer_delimitado(
     ]
     if not filas_crudas:
         raise _error_lectura(nombre, "está vacío, no tiene ni cabecera.")
-    avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
+    avisos: list[str] = [a for a in (aviso_codificacion, aviso_sep) if a]
     columnas = _nombres_unicos(list(filas_crudas[0]), avisos)
     filas: list[dict] = []
     for numero, campos in enumerate(filas_crudas[1:], start=2):
@@ -1069,7 +1086,33 @@ def _leer_jsonl(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], l
     return columnas, filas, avisos
 
 
-def _xml_primera_hoja_xlsx(contenido: bytes) -> bytes | None:
+def _hoja_elegida(nombre: str, hojas: list[str], opciones: dict | None) -> tuple[int, list[str]]:
+    """Índice de hoja a cargar; varias hojas piden elegir, como promete la ayuda."""
+    elegida = (opciones or {}).get("hoja_excel")
+    if elegida is not None:
+        if elegida not in hojas:
+            raise _error_lectura(
+                nombre,
+                f"el libro no trae una hoja llamada «{elegida}»; las que "
+                f"trae son: {', '.join('«' + h + '»' for h in hojas)}. "
+                "No se ha cargado nada.",
+            )
+        return hojas.index(elegida), [f"Se ha cargado la hoja «{elegida}» del libro."]
+    if len(hojas) > 1:
+        raise EleccionNecesariaError(
+            f"No se ha podido leer el archivo «{nombre}»: el libro trae "
+            f"{len(hojas)} hojas ({', '.join('«' + h + '»' for h in hojas)}) "
+            "y hay que elegir cuál cargar. No se ha cargado nada.",
+            {
+                "tipo": "hoja",
+                "titulo": "El libro trae varias hojas: elige cuál cargar",
+                "opciones": hojas,
+            },
+        )
+    return 0, []
+
+
+def _xml_primera_hoja_xlsx(contenido: bytes, indice: int = 0) -> bytes | None:
     """XML de la primera hoja dentro del zip, o ``None`` si no se sabe.
 
     Se lee el XML directamente en vez de reabrir el libro entero con
@@ -1081,7 +1124,8 @@ def _xml_primera_hoja_xlsx(contenido: bytes) -> bytes | None:
         with zipfile.ZipFile(io.BytesIO(contenido)) as paquete:
             libro = ET.fromstring(paquete.read("xl/workbook.xml"))
             espacio = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-            hoja = libro.find(".//m:sheets/m:sheet", espacio)
+            hojas_xml = libro.findall(".//m:sheets/m:sheet", espacio)
+            hoja = hojas_xml[indice] if indice < len(hojas_xml) else None
             if hoja is None:
                 return None
             relacion = hoja.get(
@@ -1103,7 +1147,7 @@ def _xml_primera_hoja_xlsx(contenido: bytes) -> bytes | None:
         return None
 
 
-def _contar_formulas_xlsx(contenido: bytes) -> int:
+def _contar_formulas_xlsx(contenido: bytes, indice: int = 0) -> int:
     """Cuenta las celdas con fórmula de la primera hoja de un XLSX.
 
     Ante cualquier duda devuelve 0 (sin aviso), como hacía la pasada
@@ -1115,13 +1159,13 @@ def _contar_formulas_xlsx(contenido: bytes) -> int:
     Returns:
         Número de celdas con fórmula en la primera hoja.
     """
-    xml_hoja = _xml_primera_hoja_xlsx(contenido)
+    xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
     if xml_hoja is None:
         return 0
     return xml_hoja.count(b"<f>") + xml_hoja.count(b"<f ")
 
 
-def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list]) -> bool:
+def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice: int = 0) -> bool:
     """Repite el valor de cada celda fusionada en las que cubre.
 
     Como en el HTML con colspan/rowspan: el valor solo viene en la
@@ -1133,7 +1177,7 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list]) -> bool
     Returns:
         True si la hoja traía alguna fusión que abarca más de una celda.
     """
-    xml_hoja = _xml_primera_hoja_xlsx(contenido)
+    xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
     if xml_hoja is None or not filas_crudas:
         return False
     ancho = max(len(fila) for fila in filas_crudas)
@@ -1173,7 +1217,10 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list]) -> bool
 
 
 def _leer_xlsx(
-    nombre: str, contenido: bytes, con_macros: bool = False
+    nombre: str,
+    contenido: bytes,
+    con_macros: bool = False,
+    opciones: dict | None = None,
 ) -> tuple[list[str], list[dict], list[str]]:
     """Lee la primera hoja de un XLSX/XLSM en bruto, valores tal cual.
 
@@ -1210,22 +1257,18 @@ def _leer_xlsx(
         )
     try:
         libro = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
-        if len(libro.worksheets) > 1:
-            otras = ", ".join(f"«{hoja.title}»" for hoja in libro.worksheets[1:])
-            avisos.append(
-                f"El libro tiene {len(libro.worksheets)} hojas y solo se ha "
-                f"leído la primera, «{libro.worksheets[0].title}». Las demás "
-                f"({otras}) no se han cargado: sube cada hoja por separado "
-                "si las necesitas."
-            )
-        hoja = libro.worksheets[0]
+        indice_hoja, avisos_hoja = _hoja_elegida(
+            nombre, [hoja.title for hoja in libro.worksheets], opciones
+        )
+        avisos.extend(avisos_hoja)
+        hoja = libro.worksheets[indice_hoja]
         # Una celda en la esquina (XFD1048576) haría iterar la hoja
         # entera: se rechaza por dimensión antes de leer, en llano.
         if (hoja.max_row or 0) > 2_000_001 or (hoja.max_column or 0) > 1000:
             libro.close()
             raise _error_lectura(
                 nombre,
-                f"la primera hoja llega hasta la fila {hoja.max_row} y la "
+                f"la hoja llega hasta la fila {hoja.max_row} y la "
                 f"columna {hoja.max_column}, más allá del máximo "
                 "(2.000.000 de filas y 1000 columnas). Suele ser una celda "
                 "perdida muy lejos: bórrala, guarda y vuelve a subirlo.",
@@ -1243,7 +1286,7 @@ def _leer_xlsx(
             "no parece un Excel (.xlsx) válido. Ábrelo en tu hoja de cálculo, "
             "guárdalo de nuevo como .xlsx y vuelve a subirlo.",
         ) from None
-    if _repetir_fusionadas_xlsx(contenido, filas_crudas):
+    if _repetir_fusionadas_xlsx(contenido, filas_crudas, indice_hoja):
         avisos.append(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
@@ -1257,7 +1300,7 @@ def _leer_xlsx(
     if vacias_finales and len(filas_crudas) > 1:
         avisos.append(_aviso_filas_vacias_finales(vacias_finales))
     if not filas_crudas:
-        raise _error_lectura(nombre, "la primera hoja está vacía, no tiene ni cabecera.")
+        raise _error_lectura(nombre, "la hoja está vacía, no tiene ni cabecera.")
     columnas = _nombres_unicos(filas_crudas[0], avisos)
     filas = [
         {
@@ -1268,7 +1311,7 @@ def _leer_xlsx(
     ]
     # Celdas con fórmula: llega su último valor calculado o vacío si el
     # archivo nunca se calculó. Se avisa para que nada se pierda en silencio.
-    formulas = _contar_formulas_xlsx(contenido)
+    formulas = _contar_formulas_xlsx(contenido, indice_hoja)
     if formulas:
         avisos.append(
             f"Hay {formulas} {'celda' if formulas == 1 else 'celdas'} con "
@@ -1414,6 +1457,17 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 f"«{tag_filas}» como filas. Lo demás que trae el XML "
                 f"({', '.join(no_cargados)}) no se ha cargado."
             )
+    elif (
+        len(hijos_raiz) == 1
+        and list(hijos_raiz[0])
+        and not raiz.attrib
+        and not _texto_xml(raiz).strip()
+        and not _texto_xml(hijos_raiz[0]).strip()
+        and not any(hijo.tail and hijo.tail.strip() for hijo in hijos_raiz[0])
+    ):
+        # Un solo registro envuelto («<datos><fila><nombre>…»): la fila
+        # es el hijo; sin esto llegaba una columna «fila» con JSON.
+        elementos_fila = hijos_raiz
     else:
         elementos_fila = [raiz]
     contador: dict = {}
@@ -1569,7 +1623,9 @@ def _valor_celda_ods(celda: ET.Element, es_duracion: bool = False) -> Valor:
     return texto if texto != "" or tipo == "string" else None
 
 
-def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+def _leer_ods(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict], list[str]]:
     """Lee la primera hoja de un ODS en bruto, como el XLSX.
 
     Lector propio sobre zip + XML con defusedxml (el escritor ODS ya era
@@ -1612,14 +1668,12 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         raise _error_lectura(nombre, "el ODS no trae ninguna hoja con datos.")
     avisos: list[str] = []
     tabla_ns = f"{{{_NS_ODS['table']}}}"
-    if len(tablas) > 1:
-        otras = ", ".join(f"«{tabla.get(f'{tabla_ns}name', 'sin nombre')}»" for tabla in tablas[1:])
-        avisos.append(
-            f"El libro tiene {len(tablas)} hojas y solo se ha leído la "
-            f"primera, «{tablas[0].get(f'{tabla_ns}name', 'sin nombre')}». "
-            f"Las demás ({otras}) no se han cargado: sube cada hoja por "
-            "separado si las necesitas."
-        )
+    indice_hoja, avisos_hoja = _hoja_elegida(
+        nombre,
+        [tabla.get(f"{tabla_ns}name", "sin nombre") for tabla in tablas],
+        opciones,
+    )
+    avisos.extend(avisos_hoja)
     # Estilos de celda cuyo formato de tiempo es duración (sin recortar
     # a 24 h): distinguen «7h 30min» de la hora del día «7:30».
     estilo_ns = f"{{{_NS_ODS['style']}}}"
@@ -1642,7 +1696,7 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     pendientes_fusion: dict[tuple[int, int], Valor] = {}
     abarca_fusion = False
     fila_logica = 0
-    for fila_xml in tablas[0].iter(f"{tabla_ns}table-row"):
+    for fila_xml in tablas[indice_hoja].iter(f"{tabla_ns}table-row"):
         # iter() también entra en tablas anidadas; las filas directas e
         # indirectas de la primera hoja se tratan igual, sin perder datos.
         try:
@@ -1741,13 +1795,13 @@ def _leer_ods(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
         )
-    columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
-        nombre, filas_crudas, "la primera hoja"
-    )
+    columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(nombre, filas_crudas, "la hoja")
     return columnas, filas, avisos + avisos_tabla
 
 
-def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
+def _leer_xls(
+    nombre: str, contenido: bytes, opciones: dict | None = None
+) -> tuple[list[str], list[dict], list[str]]:
     """Lee la primera hoja de un Excel antiguo (.xls) en bruto con xlrd.
 
     Fechas como texto ISO, hora del día como hora, duración («[h]:mm»)
@@ -1784,15 +1838,11 @@ def _leer_xls(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             "o una celda que abarca varias puede venir sin su forma. Si algo "
             "sale raro, guárdalo como .xlsx y vuelve a subirlo."
         )
-    if libro.nsheets > 1:
-        otras = ", ".join(f"«{libro.sheet_by_index(i).name}»" for i in range(1, libro.nsheets))
-        avisos.append(
-            f"El libro tiene {libro.nsheets} hojas y solo se ha leído la "
-            f"primera, «{libro.sheet_by_index(0).name}». Las demás "
-            f"({otras}) no se han cargado: sube cada hoja por separado si "
-            "las necesitas."
-        )
-    hoja = libro.sheet_by_index(0)
+    indice_hoja, avisos_hoja = _hoja_elegida(
+        nombre, [libro.sheet_by_index(i).name for i in range(libro.nsheets)], opciones
+    )
+    avisos.extend(avisos_hoja)
+    hoja = libro.sheet_by_index(indice_hoja)
     fusionadas = list(getattr(hoja, "merged_cells", []) or [])
     nfilas = max([hoja.nrows] + [rhi for _rlo, rhi, _clo, _chi in fusionadas])
     ncolumnas = max([hoja.ncols] + [chi for _rlo, _rhi, _clo, chi in fusionadas])
@@ -2024,13 +2074,17 @@ def _leer_yaml(
     convierte = bool(
         re.search(r"(?im)(?::\s*|-\s+)(?:yes|no|on|off)\s*(?:#.*)?$", texto)
         or re.search(r"(?m)(?::\s*|-\s+)0[0-7]+\s*(?:#.*)?$", texto)
+        or re.search(r"(?im)(?::\s*|-\s+)[+-]?\d+(?::[0-5]?\d)+\s*(?:#.*)?$", texto)
+        or re.search(r"(?im)(?::\s*|-\s+)\.(?:inf|nan)\s*(?:#.*)?$", texto)
         or any(isinstance(valor, (date, datetime)) for fila in crudas for valor in fila.values())
     )
     if convierte:
         avisos.append(
             "YAML convierte algunos valores al leerlos (yes/no/on/off pasan "
-            "a sí/no, las fechas llegan como fecha y un número como 0123 "
-            "se lee en octal): han llegado ya convertidos. Si en el "
+            "a sí/no, las fechas llegan como fecha, un número como 0123 "
+            "se lee en octal, una hora como 7:30 llega como 450 minutos "
+            "y .inf/.nan como infinito/no-número): han llegado ya "
+            "convertidos. Si en el "
             "archivo eran texto, ponlos entre comillas y vuelve a subirlo."
         )
     contador: dict = {}
@@ -2045,7 +2099,9 @@ class _AnalizadorTablasHtml(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.tablas: list[list[list[tuple[str, int, int]]]] = []
+        self.filas_pie: list[int] = []
         self._pila_tablas: list[list] = []
+        self._en_pie = 0
         self._fila: list | None = None
         self._celda: list | None = None
         self._ignorando = 0
@@ -2058,10 +2114,20 @@ class _AnalizadorTablasHtml(HTMLParser):
         if tag == "table":
             tabla: list = []
             self.tablas.append(tabla)
+            self.filas_pie.append(0)
             self._pila_tablas.append(tabla)
+        elif tag == "tfoot":
+            self._en_pie += 1
         elif tag == "tr" and self._pila_tablas:
-            self._fila = []
-            self._pila_tablas[-1].append(self._fila)
+            if self._en_pie:
+                # El pie (tfoot) es total/resumen, no una fila de datos:
+                # cargarlo duplicaba el total al sumar sin señal.
+                indice = self.tablas.index(self._pila_tablas[-1])
+                self.filas_pie[indice] += 1
+                self._fila = None
+            else:
+                self._fila = []
+                self._pila_tablas[-1].append(self._fila)
         elif tag in ("td", "th") and self._fila is not None:
 
             def _entero(clave: str) -> int:
@@ -2080,6 +2146,8 @@ class _AnalizadorTablasHtml(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag in ("script", "style"):
             self._ignorando = max(0, self._ignorando - 1)
+        elif tag == "tfoot":
+            self._en_pie = max(0, self._en_pie - 1)
         elif tag == "table" and self._pila_tablas:
             self._pila_tablas.pop()
             self._fila = None
@@ -2122,7 +2190,21 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             "exporta los datos a CSV o Excel y sube ese archivo.",
         )
     avisos: list[str] = [aviso_codificacion] if aviso_codificacion else []
-    elegida = max(tablas, key=lambda tabla: (len(tabla), sum(len(f) for f in tabla)))
+    indice_elegida = max(
+        range(len(tablas)),
+        key=lambda i: (len(tablas[i]), sum(len(f) for f in tablas[i])),
+    )
+    elegida = tablas[indice_elegida]
+    # filas_pie va en paralelo a analizador.tablas, que puede traer
+    # tablas vacías filtradas arriba: se recalcula el índice real.
+    reales = [i for i, tabla in enumerate(analizador.tablas) if tabla]
+    pie = analizador.filas_pie[reales[indice_elegida]] if reales else 0
+    if pie:
+        avisos.append(
+            f"La tabla trae {pie} {'fila' if pie == 1 else 'filas'} de "
+            "pie (tfoot, normalmente el total) que no se han cargado "
+            "como datos, para no duplicar el total al sumar."
+        )
     if len(tablas) > 1:
         avisos.append(
             f"El HTML trae {len(tablas)} tablas y se ha cargado la mayor "
@@ -3838,13 +3920,13 @@ def _leer_archivo_con_avisos_sin_red(
     elif extension == ".xml":
         columnas, filas, avisos = _leer_xml(nombre, contenido)
     elif extension == ".xlsx":
-        columnas, filas, avisos = _leer_xlsx(nombre, contenido)
+        columnas, filas, avisos = _leer_xlsx(nombre, contenido, opciones=opciones)
     elif extension == ".xlsm":
-        columnas, filas, avisos = _leer_xlsx(nombre, contenido, con_macros=True)
+        columnas, filas, avisos = _leer_xlsx(nombre, contenido, con_macros=True, opciones=opciones)
     elif extension == ".xls":
-        columnas, filas, avisos = _leer_xls(nombre, contenido)
+        columnas, filas, avisos = _leer_xls(nombre, contenido, opciones)
     elif extension == ".ods":
-        columnas, filas, avisos = _leer_ods(nombre, contenido)
+        columnas, filas, avisos = _leer_ods(nombre, contenido, opciones)
     elif extension in (".yaml", ".yml"):
         columnas, filas, avisos = _leer_yaml(nombre, contenido, opciones)
     elif extension in (".html", ".htm"):
@@ -4151,6 +4233,33 @@ def escribir_json(tabla: "Tabla") -> bytes:
     return json.dumps(datos, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
 
 
+def _fecha_excel(valor: Valor, tipo: str) -> tuple[Any, str] | None:
+    """Valor fecha/hora real para Excel/Calc según tipo, o None si no encaja."""
+    try:
+        if tipo == "fecha":
+            fecha = (
+                valor
+                if isinstance(valor, date) and not isinstance(valor, datetime)
+                else date.fromisoformat(str(valor))
+            )
+            return fecha, "yyyy-mm-dd"
+        if tipo == "fecha_hora":
+            momento = (
+                valor
+                if isinstance(valor, datetime)
+                else datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+            )
+            if momento.tzinfo is not None:
+                momento = momento.replace(tzinfo=None)
+            return momento, "yyyy-mm-dd hh:mm:ss"
+        if tipo == "hora":
+            hora = valor if isinstance(valor, time) else time.fromisoformat(str(valor))
+            return hora, "hh:mm:ss"
+    except (ValueError, TypeError):
+        return None
+    return None
+
+
 def escribir_xlsx(tabla: "Tabla") -> bytes:
     """Escribe una tabla como XLSX con la cabecera en negrita.
 
@@ -4258,7 +4367,12 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                     valor = _texto_xml_valido(valor)
                 if isinstance(valor, bool):
                     valor = "sí" if valor else "no"
-                if (
+                fecha_excel = _fecha_excel(valor, tipos.get(columna, ""))
+                if fecha_excel is not None:
+                    celda = WriteOnlyCell(hoja_grande, value=fecha_excel[0])
+                    celda.number_format = fecha_excel[1]
+                    celdas.append(celda)
+                elif (
                     tipos.get(columna) == "duracion"
                     and isinstance(valor, int | float)
                     and not isinstance(valor, bool)
@@ -4312,6 +4426,15 @@ def escribir_xlsx(tabla: "Tabla") -> bytes:
                 for columna, valor in ((c, fila.get(c)) for c in columnas)
             ]
         )
+    # Fecha/fecha-hora/hora como celda real, no texto: en Excel se
+    # puede filtrar y operar con ellas; el texto ISO no lo permite.
+    for indice, columna in enumerate(columnas, start=1):
+        if tipos.get(columna) in ("fecha", "fecha_hora", "hora"):
+            for fila_hoja in hoja.iter_rows(min_row=2, min_col=indice, max_col=indice):
+                for celda in fila_hoja:
+                    fecha_excel = _fecha_excel(celda.value, tipos[columna])
+                    if fecha_excel is not None:
+                        celda.value, celda.number_format = fecha_excel
     # Formato porcentaje en las celdas de columnas porcentaje.
     for indice, columna in enumerate(columnas, start=1):
         if tipos.get(columna) in ("porcentaje", "duracion"):
@@ -4375,6 +4498,27 @@ def escribir_ods(tabla: "Tabla") -> bytes:
         '<number:minutes number:style="long"/></number:time-style>'
         '<style:style style:name="celda-duracion-etlmaster"'
         ' style:family="table-cell" style:data-style-name="duracion-etlmaster"/>'
+        '<number:date-style style:name="fecha-etlmaster">'
+        '<number:year number:style="long"/><number:text>-</number:text>'
+        '<number:month number:style="long"/><number:text>-</number:text>'
+        '<number:day number:style="long"/></number:date-style>'
+        '<style:style style:name="celda-fecha-etlmaster"'
+        ' style:family="table-cell" style:data-style-name="fecha-etlmaster"/>'
+        '<number:date-style style:name="fecha-hora-etlmaster">'
+        '<number:year number:style="long"/><number:text>-</number:text>'
+        '<number:month number:style="long"/><number:text>-</number:text>'
+        '<number:day number:style="long"/><number:text> </number:text>'
+        '<number:hours number:style="long"/><number:text>:</number:text>'
+        '<number:minutes number:style="long"/><number:text>:</number:text>'
+        '<number:seconds number:style="long"/></number:date-style>'
+        '<style:style style:name="celda-fecha-hora-etlmaster"'
+        ' style:family="table-cell" style:data-style-name="fecha-hora-etlmaster"/>'
+        '<number:time-style style:name="hora-etlmaster">'
+        '<number:hours number:style="long"/><number:text>:</number:text>'
+        '<number:minutes number:style="long"/><number:text>:</number:text>'
+        '<number:seconds number:style="long"/></number:time-style>'
+        '<style:style style:name="celda-hora-etlmaster"'
+        ' style:family="table-cell" style:data-style-name="hora-etlmaster"/>'
         "</office:automatic-styles>"
         "<office:body><office:spreadsheet>"
         '<table:table table:name="Datos">',
@@ -4432,6 +4576,26 @@ def escribir_ods(tabla: "Tabla") -> bytes:
                     partes.append(
                         f'<table:table-cell office:value-type="float" office:value="{limpio}">'
                         f"<text:p>{limpio}</text:p></table:table-cell>"
+                    )
+            elif (fecha_excel := _fecha_excel(valor, tipos.get(columna, ""))) is not None:
+                objeto, _formato = fecha_excel
+                if tipos[columna] == "hora":
+                    tiempo = f"PT{objeto.hour}H{objeto.minute:02d}M{objeto.second:02d}S"
+                    partes.append(
+                        '<table:table-cell table:style-name="celda-hora-etlmaster"'
+                        f' office:value-type="time" office:time-value="{tiempo}">'
+                        f"<text:p>{objeto.isoformat()}</text:p></table:table-cell>"
+                    )
+                else:
+                    estilo = (
+                        "celda-fecha-etlmaster"
+                        if tipos[columna] == "fecha"
+                        else "celda-fecha-hora-etlmaster"
+                    )
+                    partes.append(
+                        f'<table:table-cell table:style-name="{estilo}"'
+                        f' office:value-type="date" office:date-value="{objeto.isoformat()}">'
+                        f"<text:p>{objeto.isoformat()}</text:p></table:table-cell>"
                     )
             else:
                 partes.append(

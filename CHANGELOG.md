@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.20] - 2026-12-15
+
+### Corregido
+
+- **Un libro con varias hojas pide elegir hoja** (XLSX/XLSM/ODS/XLS),
+  como prometía la ayuda: antes se leía la primera y con una portada
+  delante los datos quedaban inaccesibles sin editar el archivo.
+- **CSV de Excel con directiva «sep=;»** ya no entra desplazado: la
+  directiva fija el separador, se avisa y la cabecera real es cabecera.
+- **YAML avisa de la hora sexagesimal y de .inf/.nan**: «7:30» llega
+  como 450 minutos y ahora se dice, igual que yes/no y el octal.
+- **El pie de tabla HTML (tfoot) no es una fila de datos**: el total
+  ya no se suma dos veces; se avisa de las filas de pie no cargadas.
+- **XML de un solo registro envuelto es tabla**: «<datos><fila>…»
+  llega con sus columnas, no como una columna JSON.
+- **Fecha, fecha-hora y hora salen como celda real en XLSX/ODS**, no
+  como texto: en Excel/Calc se pueden filtrar y operar con ellas.
+
+### Pendiente para vueltas siguientes
+
+- Código R de las piezas de gráfico del banco sin barrer; Parquet/
+  Feather/ORC sin probar en esta máquina por falta de pyarrow; R en
+  el Windows de Angel y BD reales 7/10.
+
 ## [0.11.19] - 2026-12-15
 
 ### Corregido
