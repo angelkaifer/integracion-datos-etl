@@ -5189,12 +5189,14 @@ async function pintarAsistentePlantillas() {
         plantilla, orden, ...puntuarPlantilla(plantilla, texto, "", ritmo),
       })).filter((x) => x.puntos > 0);
       if (ritmo) puntuadas = puntuadas.filter((x) => x.plantilla.ritmo === ritmo);
+      /* Como el backend: exacta, puntos, General desempata. */
       puntuadas.sort((a, b) =>
         (normalizarBusqueda(a.plantilla.nombre) === frase ? 0 : 1) -
         (normalizarBusqueda(b.plantilla.nombre) === frase ? 0 : 1) ||
+        b.puntos - a.puntos ||
         (a.plantilla.sector === "General" ? 0 : 1) -
         (b.plantilla.sector === "General" ? 0 : 1) ||
-        b.puntos - a.puntos || a.orden - b.orden);
+        a.orden - b.orden);
       pintarResultadosBusqueda(puntuadas);
       return;
     }
@@ -7127,7 +7129,10 @@ function buscarPasos(texto) {
       if (!palabras.every((palabra) => bolsa.includes(palabra))) continue;
       let rango = 3;
       let motivo = "";
-      if (nombre.startsWith(buscado)) rango = 0;
+      /* El nombre exacto primero: buscar «Filtrar filas» no puede
+         dejar ese paso detrás de otro que empieza igual. */
+      if (nombre === buscado) rango = -1;
+      else if (nombre.startsWith(buscado)) rango = 0;
       else if (nombre.includes(buscado)) rango = 1;
       else {
         const indice = sinonimos.findIndex((s) =>
@@ -14075,6 +14080,13 @@ function pintarPreguntasGuiadas() {
   const preguntas = catalogoFase2.preguntas_guiadas.filter((q) =>
     (!familia || q.familia === familia) &&
     (!texto || sinAcentos(q.pregunta + " " + q.detalle + " " + q.familia).includes(texto)));
+  if (texto) {
+    /* La pregunta exacta primero, luego las que empiezan así. */
+    const preguntaExacta = (q) => sinAcentos(q.pregunta).trim() === texto ? 0
+      : sinAcentos(q.pregunta).startsWith(texto) ? 1
+      : sinAcentos(q.pregunta).includes(texto) ? 2 : 3;
+    preguntas.sort((a, b) => preguntaExacta(a) - preguntaExacta(b));
+  }
   $("preguntas-guiadas-lista").innerHTML = preguntas.length ? preguntas.map((q) =>
     '<button type="button" class="boton secundario pregunta-guiada" data-pregunta-guiada="' +
     escapar(q.id) + '"><strong>' + escapar(q.pregunta) + "</strong><br><span>" +
@@ -14148,13 +14160,20 @@ function pintarBanco() {
     return !estado.bancoFamiliaPaleta ||
       pieza.familia === estado.bancoFamiliaPaleta;
   });
+  if (buscadoBanco) {
+    /* El título exacto primero al buscar piezas del banco. */
+    const tituloExacto = (pieza) => sinAcentos(pieza.titulo).trim() === buscadoBanco ? 0
+      : sinAcentos(pieza.titulo).startsWith(buscadoBanco) ? 1
+      : sinAcentos(pieza.titulo).includes(buscadoBanco) ? 2 : 3;
+    catalogoBanco.sort((a, b) => tituloExacto(a) - tituloExacto(b));
+  }
   let familiaActual = "";
   $("banco-paleta-piezas").innerHTML = (catalogoBanco.length ? "" :
     '<p class="suave">Ninguna pieza coincide con «' +
     escapar($("banco-buscador-piezas").value.trim()) +
     '». Prueba con otra palabra, por ejemplo «media» o «gráfico».</p>') +
     catalogoBanco.map((pieza) => {
-    const encabezado = pieza.familia && pieza.familia !== familiaActual
+    const encabezado = !buscadoBanco && pieza.familia && pieza.familia !== familiaActual
       ? '<h4 class="banco-familia">' + escapar(pieza.familia) + "</h4>" : "";
     familiaActual = pieza.familia || familiaActual;
     return encabezado +

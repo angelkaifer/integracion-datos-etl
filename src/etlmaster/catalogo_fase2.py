@@ -1409,8 +1409,10 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
 
     # El nombre exacto manda sobre todo lo demás: quien busca
     # «Cobros e impagos» quiere esa plantilla, no una general que
-    # menciona cobros. Sin nombre exacto, en Todos General va antes
-    # que sector; dentro de cada grupo, puntos.
+    # menciona cobros. Buscando, mandan los puntos (la relevancia
+    # exacta primero: «banco» es Conciliar banco con facturas, no
+    # una general que lo menciona de pasada); General solo desempata
+    # y, sin búsqueda, sigue primero como siempre.
     def _exacto(r: dict) -> int:
         return 0 if frase and _normalizar_busqueda(r["nombre"]) == frase else 1
 
@@ -1418,8 +1420,8 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
         resultados.sort(
             key=lambda r: (
                 _exacto(r),
-                0 if r["tipo"] == "general" else 1,
                 -r["puntos"],
+                0 if r["tipo"] == "general" else 1,
                 r["_orden"],
             )
         )

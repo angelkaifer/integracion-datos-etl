@@ -170,7 +170,8 @@ def test_base_artesanal_rechazada_y_cuenta_sigue_usable(gestor):
     "cambio",
     [
         {"correo": "otra@empresa.es"},
-        {"cuenta_id": "0" * 32},
+        # cuenta_id distinto con el mismo correo ya no rechaza
+        # (0.11.28): es la cuenta recreada tras borrarla.
         {"version_app": "99.0.0"},
         {"version_app": "no-es-version"},
         {"formato": "otra-cosa"},
@@ -714,9 +715,9 @@ def test_ajuste_columnas_validado(tmp_path):
 
 
 def test_version_01110():
-    assert 'version = "0.11.27"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.28"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert '__version__ = "0.11.27"' in (
+    assert '__version__ = "0.11.28"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")

@@ -7487,14 +7487,96 @@ def _agrupar_resumir(parametros: dict, entradas: list[Tabla]) -> ResultadoAccion
                     f"«{medida['nombre']}» queda vacío, no infinito."
                 )
         if medida["medida"] in ("porcentaje", "porcentaje_total"):
-            vacios = sum(1 for fila in filas if fila.get(medida["nombre"]) is None)
-            if vacios:
-                base = medida.get("campo_base") or medida["campo"]
-                lista_avisos.append(
-                    f"En {vacios} {'grupo' if vacios == 1 else 'grupos'} "
-                    f"«{base}» suma cero o no tiene valores, así que el "
-                    "porcentaje no se puede calcular y queda vacío."
+            # Cada grupo vacío avisa por su motivo real: antes todo
+            # era «la base suma cero» aunque faltara el numerador o
+            # no hubiera ninguna fila con los dos valores.
+            motivos: dict[str, int] = {}
+            for clave, fila in zip(orden, filas, strict=True):
+                if fila.get(medida["nombre"]) is not None:
+                    continue
+                filas_grupo = grupos[clave]
+                con_campo = any(not es_vacio(f.get(medida["campo"])) for f in filas_grupo)
+                if medida["medida"] == "porcentaje_total":
+                    motivo = "sin_campo" if not con_campo else "total_cero"
+                else:
+                    base = medida["campo_base"]
+                    con_base = any(not es_vacio(f.get(base)) for f in filas_grupo)
+                    completas = [
+                        f
+                        for f in filas_grupo
+                        if not es_vacio(f.get(medida["campo"])) and not es_vacio(f.get(base))
+                    ]
+                    if not completas:
+                        if con_campo and con_base:
+                            motivo = "sin_completas"
+                        elif con_campo:
+                            motivo = "sin_base"
+                        else:
+                            motivo = "sin_campo"
+                    else:
+                        motivo = "base_cero"
+                motivos[motivo] = motivos.get(motivo, 0) + 1
+            for motivo, vacios in motivos.items():
+                grupos_texto = f"En {vacios} {'grupo' if vacios == 1 else 'grupos'}"
+                if motivo == "sin_campo":
+                    texto = (
+                        f"{grupos_texto} «{medida['campo']}» no tiene valores, "
+                        "así que el porcentaje no se puede calcular y queda vacío."
+                    )
+                elif motivo == "sin_base":
+                    texto = (
+                        f"{grupos_texto} «{medida['campo_base']}» no tiene valores, "
+                        "así que el porcentaje no se puede calcular y queda vacío."
+                    )
+                elif motivo == "sin_completas":
+                    texto = (
+                        f"{grupos_texto} ninguna fila completa trae "
+                        f"«{medida['campo']}» y «{medida['campo_base']}» a la vez, "
+                        "así que el porcentaje no se puede calcular y queda vacío."
+                    )
+                elif motivo == "total_cero":
+                    texto = (
+                        f"{grupos_texto} «{medida['campo']}» suma cero en el "
+                        "total, así que el porcentaje no se puede calcular "
+                        "y queda vacío."
+                    )
+                else:
+                    texto = (
+                        f"{grupos_texto} «{medida['campo_base']}» suma cero "
+                        "en las filas completas, así que el porcentaje no "
+                        "se puede calcular y queda vacío."
+                    )
+                lista_avisos.append(texto)
+            if medida["medida"] == "porcentaje":
+                incompletas = sum(
+                    1
+                    for fila in tabla.filas
+                    if es_vacio(fila.get(medida["campo"]))
+                    != es_vacio(fila.get(medida["campo_base"]))
                 )
+                if incompletas:
+                    entran = (
+                        "fila incompleta no entra"
+                        if incompletas == 1
+                        else "filas incompletas no entran"
+                    )
+                    lista_avisos.append(
+                        f"{incompletas} {entran} "
+                        f"en el porcentaje «{medida['nombre']}»: solo cuentan "
+                        "las filas con los dos valores, para que numerador "
+                        "y denominador sean de las mismas filas."
+                    )
+            else:
+                sin_valor = sum(1 for fila in tabla.filas if es_vacio(fila.get(medida["campo"])))
+                if sin_valor:
+                    lista_avisos.append(
+                        f"{sin_valor} "
+                        f"{'fila sin' if sin_valor == 1 else 'filas sin'} "
+                        f"«{medida['campo']}» no "
+                        f"{'entra' if sin_valor == 1 else 'entran'} en el "
+                        "total del porcentaje: el reparto es sobre las "
+                        "filas que sí traen valor."
+                    )
     if sin_clave:
         lista_avisos.append(
             f"{sin_clave} fila sin valor en la clave de agrupación no se ha "
@@ -7743,15 +7825,30 @@ def _calcular_medida(medida: dict, filas: list[dict], tabla: Tabla) -> Valor:
     if total is None:
         return None
     if tipo_medida == "porcentaje":
-        denominador = _suma(filas, medida["campo_base"])
-        if not denominador:
+        # Numerador y denominador de las mismas filas: sumar cada
+        # columna por su lado daba un 50 % con coste en una fila y
+        # ventas en otra, sin ninguna fila completa que lo sostenga.
+        completas = [
+            fila
+            for fila in filas
+            if not es_vacio(fila.get(campo)) and not es_vacio(fila.get(medida["campo_base"]))
+        ]
+        total_pares = _suma(completas, campo)
+        denominador = _suma(completas, medida["campo_base"])
+        if total_pares is None or not denominador:
             return None
-        return _normalizar_numero(float(total / denominador * 100))
+        try:
+            return _normalizar_numero(float(total_pares / denominador * 100))
+        except OverflowError:
+            return None
     if tipo_medida == "porcentaje_total":
         denominador_total = _suma(list(tabla.filas), campo)
         if not denominador_total:
             return None
-        return _normalizar_numero(float(total / denominador_total * 100))
+        try:
+            return _normalizar_numero(float(total / denominador_total * 100))
+        except OverflowError:
+            return None
     if tipo_medida == "sumar":
         if abs(total) > Decimal("1.7976931348623157e308"):
             return None
@@ -10157,14 +10254,16 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
             return None
         return f"«{nombre}» vale «{valor}» y no cumple el patrón «{regla['patron_texto']}»."
     if regla["regla"] == "tipo_correcto":
-        try:
-            convertir(valor, columna.tipo)  # type: ignore[arg-type]
-        except (ValueError, TypeError):
-            return (
-                f"«{nombre}» vale «{valor}» y no encaja con el tipo de su "
-                f"columna ({nombre_visible_tipo(columna.tipo)})."
-            )
-        return None
+        # «Encaja» es encaja(), la misma vara que particiona la
+        # salida: convertir() aceptaba una fecha-hora en una columna
+        # de fecha (la recortaba) y rechazaba los minutos 450 en una
+        # duración, así que la regla decía lo contrario que la salida.
+        if encaja(valor, columna.tipo):  # type: ignore[arg-type]
+            return None
+        return (
+            f"«{nombre}» vale «{valor}» y no encaja con el tipo de su "
+            f"columna ({nombre_visible_tipo(columna.tipo)})."
+        )
     if regla["regla"] == "unico":
         if regla["conteos"].get(_clave_calidad(columna, valor), 0) > 1:
             return f"«{nombre}» vale «{valor}» y se repite: debe ser único."
@@ -10390,15 +10489,40 @@ def _comprobar_calidad(parametros: dict, entradas: list[Tabla]) -> ResultadoAcci
     # El aviso de cuentas manda sobre la salida final: otra columna
     # puede apartar filas por su tipo y las cifras deben cuadrar
     # (buenas + apartadas = total), no solo las de las reglas.
-    buenas_finales = len(resultado.tabla.filas)
     apartadas_finales = len(resultado.filas_error)
-    if apartadas_finales == con_problemas:
+    if nombre_motivo is not None:
+        # Marcar: en la salida quedan buenas y marcadas, y otra
+        # columna puede apartar de unas y de otras. Las tres cifras
+        # salen de la salida final y suman el total; antes una
+        # marcada apartada contaba como buena que quedaba.
+        marcadas_quedan = sum(1 for fila in resultado.tabla.filas if fila.get(nombre_motivo))
+        buenas_finales = len(resultado.tabla.filas) - marcadas_quedan
+        if apartadas_finales:
+            aviso_cuentas = (
+                f"Calidad: {buenas_finales} "
+                f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
+                f"{marcadas_quedan} "
+                f"{'marcada' if marcadas_quedan == 1 else 'marcadas'} con "
+                f"problemas quedan, y {apartadas_finales} "
+                f"{'apartada' if apartadas_finales == 1 else 'apartadas'} "
+                f"de {total} ({con_problemas} "
+                f"{'incumple' if con_problemas == 1 else 'incumplen'} alguna regla)."
+            )
+        else:
+            aviso_cuentas = (
+                f"Calidad: {buenas_finales} "
+                f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
+                f"{con_problemas} con problemas de {total}."
+            )
+    elif apartadas_finales == con_problemas:
+        buenas_finales = len(resultado.tabla.filas)
         aviso_cuentas = (
             f"Calidad: {buenas_finales} "
             f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "
             f"{con_problemas} con problemas de {total}."
         )
     else:
+        buenas_finales = len(resultado.tabla.filas)
         aviso_cuentas = (
             f"Calidad: {buenas_finales} "
             f"{'fila buena' if buenas_finales == 1 else 'filas buenas'} y "

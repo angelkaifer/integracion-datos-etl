@@ -3248,6 +3248,7 @@ class Servicio:
         """Una vez del historial lista para la interfaz, en llano."""
         return {
             "id": ejecucion.id,
+            "programacion_id": ejecucion.programacion_id,
             "origen": ejecucion.origen,
             "origen_texto": (
                 "Prueba con «Ejecutar ahora»" if ejecucion.origen == "ahora" else "Por horario"
@@ -3731,6 +3732,19 @@ class Servicio:
         hilo.start()
         return self._programacion_dict(programacion)
 
+    def _veces_que_tocaba(
+        self, programacion: Programacion, prevista: datetime, ahora: datetime
+    ) -> int:
+        """Cuántas veces tocaba entre la prevista y ahora, con tope."""
+        veces = 1
+        siguiente = prevista
+        while veces < 10_000:
+            siguiente = proxima_ejecucion(programacion.horario, siguiente, self._zona_programar())
+            if siguiente > ahora:
+                break
+            veces += 1
+        return veces
+
     def revisar_programaciones(
         self, ahora: datetime | None = None, *, al_arrancar: bool = False
     ) -> list[dict]:
@@ -3762,47 +3776,99 @@ class Servicio:
             if getattr(self, "suspendido", False):
                 break
             prevista = programacion.proxima_en
-            if prevista is None:
-                # Activa sin próxima (dato antiguo o editado a mano):
-                # se le calcula la primera futura, sin ejecutar nada.
-                self.repo.guardar_programacion(
-                    Programacion(
-                        id=programacion.id,
-                        proyecto_id=programacion.proyecto_id,
-                        nombre=programacion.nombre,
-                        horario=programacion.horario,
-                        activa=True,
-                        creada_en=programacion.creada_en,
-                        proxima_en=proxima_ejecucion(
-                            programacion.horario, ahora, self._zona_programar()
-                        ),
-                        ultima_en=programacion.ultima_en,
+            try:
+                if prevista is None:
+                    # Activa sin próxima (dato antiguo o editado a mano):
+                    # se le calcula la primera futura, sin ejecutar nada.
+                    self.repo.guardar_programacion(
+                        Programacion(
+                            id=programacion.id,
+                            proyecto_id=programacion.proyecto_id,
+                            nombre=programacion.nombre,
+                            horario=programacion.horario,
+                            activa=True,
+                            creada_en=programacion.creada_en,
+                            proxima_en=proxima_ejecucion(
+                                programacion.horario, ahora, self._zona_programar()
+                            ),
+                            ultima_en=programacion.ultima_en,
+                        )
                     )
-                )
-                continue
-            if prevista > ahora:
-                continue
-            if al_arrancar and prevista < ahora - timedelta(minutes=2):
-                vez = EjecucionProgramada(
-                    id=_nuevo_id(),
-                    programacion_id=programacion.id,
-                    proyecto_id=programacion.proyecto_id,
-                    origen="programada",
-                    prevista_para=prevista,
-                    estado="omitida",
-                    error=(
-                        "No se ejecutó: tocaba el "
-                        f"{texto_instante(prevista, self._zona_programar())} y ETLMaster "
-                        "no estaba en marcha. Solo se ejecuta con la "
-                        "aplicación abierta en este equipo."
-                    ),
-                )
-                self.repo.guardar_ejecucion_programada(vez)
-                cerradas.append(self._ejecucion_programada_dict(vez))
-            else:
-                vez = self._ejecutar_programacion(programacion, prevista, "programada")
-                cerradas.append(self._ejecucion_programada_dict(vez))
-            self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
+                    continue
+                if prevista > ahora:
+                    continue
+                veces = self._veces_que_tocaba(programacion, prevista, ahora)
+                if al_arrancar and prevista < ahora - timedelta(minutes=2):
+                    nota_veces = (
+                        f" Tocaba {veces} veces en ese tiempo y ninguna se ha ejecutado de golpe."
+                        if veces > 1
+                        else ""
+                    )
+                    vez = EjecucionProgramada(
+                        id=_nuevo_id(),
+                        programacion_id=programacion.id,
+                        proyecto_id=programacion.proyecto_id,
+                        origen="programada",
+                        prevista_para=prevista,
+                        estado="omitida",
+                        error=(
+                            "No se ejecutó: tocaba el "
+                            f"{texto_instante(prevista, self._zona_programar())} y ETLMaster "
+                            "no estaba en marcha. Solo se ejecuta con la "
+                            f"aplicación abierta en este equipo.{nota_veces}"
+                        ),
+                    )
+                    self.repo.guardar_ejecucion_programada(vez)
+                    cerradas.append(self._ejecucion_programada_dict(vez))
+                else:
+                    vez = self._ejecutar_programacion(programacion, prevista, "programada")
+                    if veces > 1 and vez.estado in ("terminada", "terminada_con_errores"):
+                        # Se ejecuta una vez, no N de golpe: las demás
+                        # veces constan como omitidas en el resumen.
+                        vez = EjecucionProgramada(
+                            id=vez.id,
+                            programacion_id=vez.programacion_id,
+                            proyecto_id=vez.proyecto_id,
+                            origen=vez.origen,
+                            prevista_para=vez.prevista_para,
+                            estado=vez.estado,
+                            iniciada_en=vez.iniciada_en,
+                            terminada_en=vez.terminada_en,
+                            resumen=(
+                                f"{vez.resumen} Tocaba {veces} veces desde la "
+                                "última revisión: se ha ejecutado una y las "
+                                "demás han quedado omitidas."
+                            ).strip(),
+                            error=vez.error,
+                        )
+                        self.repo.guardar_ejecucion_programada(vez)
+                    cerradas.append(self._ejecucion_programada_dict(vez))
+                self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
+            except Exception:
+                # Un fallo inesperado en una programación no puede
+                # tumbar la revisión ni dejar sin ejecutar a las demás
+                # en cada pasada: consta con error, avanza su próxima
+                # vez y se sigue con la siguiente.
+                if prevista is not None and prevista <= ahora:
+                    with contextlib.suppress(Exception):
+                        vez = EjecucionProgramada(
+                            id=_nuevo_id(),
+                            programacion_id=programacion.id,
+                            proyecto_id=programacion.proyecto_id,
+                            origen="programada",
+                            prevista_para=prevista,
+                            estado="con_error",
+                            terminada_en=ahora,
+                            error=(
+                                "Algo ha fallado al revisar esta programación "
+                                "y esta vez no se ha ejecutado. La próxima "
+                                "vez por horario sigue en pie."
+                            ),
+                        )
+                        self.repo.guardar_ejecucion_programada(vez)
+                        cerradas.append(self._ejecucion_programada_dict(vez))
+                    with contextlib.suppress(Exception):
+                        self._guardar_programacion_tras_tocar(programacion, prevista, ahora)
         return cerradas
 
     def iniciar_programador(self, intervalo_segundos: float = 20.0) -> None:

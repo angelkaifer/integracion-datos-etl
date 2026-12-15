@@ -789,6 +789,22 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
                             ruta,
                             peticion,
                         )
+        if len(peticion.headers.getlist("content-type")) > 1:
+            # Dos Content-Type: un intermediario puede quedarse con
+            # uno y nosotros con otro (text/plain delante tapaba el
+            # JSON y sus claves repetidas). Ambiguo se rechaza.
+            return _con_cabeceras(
+                JSONResponse(
+                    status_code=400,
+                    content={
+                        "detail": "La petición trae la cabecera Content-Type "
+                        "repetida y no se puede saber qué trae el cuerpo. "
+                        "No se ha guardado nada: déjala una sola vez y "
+                        "reinténtalo."
+                    },
+                ),
+                peticion.url.path,
+            )
         # Tope de cuerpo antes de parsear: JSON holgado para un lienzo
         # grande; multipart según el tope de subida configurado.
         longitud = peticion.headers.get("content-length")
@@ -1312,11 +1328,49 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                     devolver()
                     if not gestor.cuota_superada(cuenta):
                         break
-            _comprobar_cuota(1)
+            # Rechazo en llano: volver a comprobar la cuota aquí ya
+            # pasaría (deshacer liberó el espacio) y la subida se
+            # daría por buena sin haber guardado nada.
+            actual = gestor.cuenta_por_correo(cuenta.correo) or cuenta
+            raise ErrorServidor(
+                f"Tu cuenta ha llegado a su cuota de {actual.cuota_mb} MB. "
+                "Borra proyectos o pide a quien administra el servidor "
+                "que la amplíe; no se ha subido nada.",
+                413,
+            )
         return resultado
 
     def _deshacer_fuente(proyecto_id):
         return lambda r: servicio.borrar_fuente(proyecto_id, r["id"])
+
+    def _deshacer_recarga(fuente_id):
+        """Foto de la fuente y su historial antes de recargar.
+
+        Solo si la cuenta tiene cuota: sin cuota no hay nada que
+        deshacer y cargar todas las filas del historial en cada
+        recarga sería pagar el precio sin necesidad.
+        """
+        cuenta = _cuenta_contexto.get()
+        repo = getattr(servicio, "repo", None)
+        if gestor is None or cuenta is None or not cuenta.cuota_mb or repo is None:
+            return lambda _r: None
+        fuente_original = repo.obtener_fuente(fuente_id)
+        if fuente_original is None:
+            return lambda _r: None
+        cargas_originales = [
+            (carga, repo.filas_de_carga(carga.id)) for carga in repo.listar_cargas(fuente_id)
+        ]
+        ids_originales = {carga.id for carga, _filas in cargas_originales}
+
+        def deshacer(_resultado):
+            for carga in repo.listar_cargas(fuente_id):
+                if carga.id not in ids_originales:
+                    repo.borrar_carga(carga.id)
+            for carga, filas in cargas_originales:
+                repo.guardar_carga(carga, filas)
+            repo.guardar_fuente(fuente_original)
+
+        return deshacer
 
     def _deshacer_proyecto(resultado):
         servicio.borrar_proyecto(resultado["id"])
@@ -1435,12 +1489,19 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     ) -> Any:
         contenido = await _leer_subida(archivo)
         _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
+        # La comprobación previa estima por el archivo; lo guardado
+        # (filas en bruto + índices) puede pesar más y dejar la cuenta
+        # sobre cuota: se vuelve a comprobar después, como en el
+        # resto de llegadas, y se deshace si se pasa.
         return _a_jsonable(
-            servicio.subir_fuente(
-                proyecto_id,
-                archivo.filename or "archivo",
-                contenido,
-                _opciones_lectura(opciones),
+            _con_cuota(
+                lambda: servicio.subir_fuente(
+                    proyecto_id,
+                    archivo.filename or "archivo",
+                    contenido,
+                    _opciones_lectura(opciones),
+                ),
+                _deshacer_fuente(proyecto_id),
             )
         )
 
@@ -1548,12 +1609,15 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         contenido = await _leer_subida(archivo)
         _comprobar_cuota(bytes_para_cuota(archivo.filename or "archivo", contenido))
         return _a_jsonable(
-            servicio.recargar_fuente(
-                proyecto_id,
-                fuente_id,
-                archivo.filename or "archivo",
-                contenido,
-                _opciones_lectura(opciones),
+            _con_cuota(
+                lambda: servicio.recargar_fuente(
+                    proyecto_id,
+                    fuente_id,
+                    archivo.filename or "archivo",
+                    contenido,
+                    _opciones_lectura(opciones),
+                ),
+                _deshacer_recarga(fuente_id),
             )
         )
 

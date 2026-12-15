@@ -3746,9 +3746,14 @@ def buscar_plantillas(texto: str = "", sector: str = "", ritmo: str = "") -> lis
                 "puntos": puntos,
                 "motivo": " y ".join(motivos),
                 "_orden": orden,
+                # El nombre exacto manda sobre sector y ritmo: quien
+                # escribe el nombre entero quiere esa plantilla.
+                "_exacto": bool(texto)
+                and _sin_acentos(plantilla["nombre"]) == _sin_acentos(str(texto).strip()),
             }
         )
-    puntuadas.sort(key=lambda x: (-x["puntos"], x["_orden"]))
+    puntuadas.sort(key=lambda x: (not x["_exacto"], -x["puntos"], x["_orden"]))
     for puntuada in puntuadas:
         del puntuada["_orden"]
+        del puntuada["_exacto"]
     return puntuadas

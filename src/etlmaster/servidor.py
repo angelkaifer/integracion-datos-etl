@@ -570,6 +570,16 @@ class GestorServidor:
             )
         self._liberar_reservas(reservas)
 
+    def _exigir_sin_ejecucion(self, cuenta_id: str) -> None:
+        """Desactivar a mitad de ejecución deja el trabajo huérfano."""
+        servicio = self._servicios.get(cuenta_id)
+        if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
+            raise ErrorServidor(
+                "Se está ejecutando una transformación en esa cuenta: "
+                "espera a que termine para desactivarla. No se ha tocado nada.",
+                409,
+            )
+
     def fijar_cuenta_activa(self, cuenta: Cuenta, activa: bool) -> None:
         """Desactiva o reactiva una cuenta (administración por CLI).
 
@@ -578,13 +588,7 @@ class GestorServidor:
         la CLI local y el panel de administración (rol admin).
         """
         if not activa:
-            servicio = self._servicios.get(cuenta.id)
-            if servicio is not None and getattr(servicio, "_ejecuciones_en_curso", None):
-                raise ErrorServidor(
-                    "Se está ejecutando una transformación en esa cuenta: "
-                    "espera a que termine para desactivarla. No se ha tocado nada.",
-                    409,
-                )
+            self._exigir_sin_ejecucion(cuenta.id)
         with self._cerrojo, self._conectar() as conexion:
             if not activa:
                 fila = conexion.execute(
@@ -827,6 +831,10 @@ class GestorServidor:
             raise ErrorServidor("No hay ninguna cuenta con ese correo.", 404)
         if activa is False and objetivo.correo == actor.correo:
             raise ErrorServidor("No puedes desactivar tu propia cuenta.", 409)
+        if activa is False:
+            # La acción combinada del panel no puede saltarse la
+            # guarda que sí tiene fijar_cuenta_activa.
+            self._exigir_sin_ejecucion(objetivo.id)
         # Estado resultante: el servidor nunca queda sin admin activo,
         # mirando rol y activa ya combinados (demotarse y desactivarse
         # a la vez cuenta como las dos cosas).
@@ -1295,12 +1303,11 @@ class GestorServidor:
                 "Esta copia no pertenece a tu cuenta, así que no se puede restaurar aquí.",
                 403,
             )
-        if manifiesto.get("cuenta_id") != cuenta.id:
-            # Ni se confirma de quién es: solo que no es de esta cuenta.
-            raise ErrorServidor(
-                "Esta copia no pertenece a tu cuenta, así que no se puede restaurar aquí.",
-                403,
-            )
+        # Mismo correo con otro id: la cuenta se borró y se recreó.
+        # El correo es único, así que es la misma persona recuperando
+        # su copia; exigir el id viejo hacía la copia inservible justo
+        # en el caso para el que existe.
+        cuenta_recreada = manifiesto.get("cuenta_id") != cuenta.id
         carpeta = self.carpeta_cuenta(cuenta.id)
         carpeta.mkdir(parents=True, exist_ok=True)
         # La cuota es de espacio, no del ZIP comprimido: una copia de
@@ -1443,6 +1450,7 @@ class GestorServidor:
                 "restaurada": True,
                 "proyectos": proyectos,
                 "creada_en": manifiesto.get("creada_en") or "",
+                "cuenta_recreada": cuenta_recreada,
             }
         finally:
             if staging.exists():

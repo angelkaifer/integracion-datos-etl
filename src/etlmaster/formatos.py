@@ -540,6 +540,17 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
             "«1e-400»): han llegado como texto, tal cual venían, para "
             "no convertirlos en infinito ni en cero."
         )
+    if avisos_contador.get("precision"):
+        cantidad = avisos_contador["precision"]
+        avisos.append(
+            "Hay 1 número con más precisión de la que cabe en un "
+            "número (como «1.123456789012345678»): ha llegado como "
+            "texto, tal cual venía, para no redondearlo en silencio."
+            if cantidad == 1
+            else f"Hay {cantidad} números con más precisión de la que "
+            "cabe en un número: han llegado como texto, tal cual "
+            "venían, para no redondearlos en silencio."
+        )
     if avisos_contador.get("vacio_centinela"):
         cantidad = avisos_contador["vacio_centinela"]
         avisos.append(
@@ -794,53 +805,182 @@ def _clave_moneda(etiqueta: str) -> str:
     return _SIMBOLOS_MONEDA_LLEGADA.get(etiqueta, etiqueta.upper())
 
 
-def _texto_importe_moneda(valor: int | float | Decimal, etiqueta: str, decimales: int = 2) -> str:
+def _texto_importe_moneda(
+    valor: int | float | Decimal,
+    etiqueta: str,
+    decimales: int = 2,
+    decimales_minimos: int | None = None,
+) -> str:
     """Importe con su moneda escrita en español («1.234,56 €»).
 
     Así la moneda no se pierde al llegar (antes un importe en dólares
     llegaba como número a secas y se sumaba con euros sin señal) y el
-    tipo número lo sigue entendiendo, adorno incluido.
+    tipo número lo sigue entendiendo, adorno incluido. Los decimales
+    del formato mandan como mínimo, pero la precisión real del valor
+    no se redondea en silencio: un importe ODS de 1,234 € o un XLSX
+    «#,##0.## €» de 1,234 llega con sus tres decimales, no 1,23.
     """
     numero = Decimal(str(valor))
-    texto = f"{numero:,.{decimales}f}"
+    necesarios = max(0, -numero.as_tuple().exponent) if numero.is_finite() else 0
+    finales = max(decimales, necesarios)
+    minimos = decimales if decimales_minimos is None else decimales_minimos
+    texto = f"{numero:,.{finales}f}"
+    if "." in texto and finales > minimos:
+        entero, fraccion = texto.split(".")
+        fraccion = fraccion.rstrip("0")
+        if len(fraccion) < minimos:
+            fraccion = fraccion.ljust(minimos, "0")
+        texto = entero + ("." + fraccion if fraccion else "")
     texto = texto.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
     return f"{texto} {etiqueta}"
 
 
-def _moneda_de_formato(formato: str) -> tuple[str, int] | None:
-    """Moneda y decimales de un formato numérico de Excel, o None.
+def _secciones_formato(formato: str) -> list[str]:
+    """Secciones de un formato Excel separadas por «;» de verdad.
 
-    Reconoce «#,##0.00 €», «[$$-409]#,##0.00», «[$€-x-euro]»,
-    contable «_($* #,##0.00_)» y códigos («#,##0.00 USD»).
+    Un «;» dentro de comillas, escapado o en un corchete es literal,
+    no separa la sección de positivos de la de negativos.
     """
-    if not formato:
+    secciones: list[str] = []
+    actual: list[str] = []
+    en_comillas = False
+    en_corchete = False
+    indice = 0
+    while indice < len(formato):
+        caracter = formato[indice]
+        if caracter == "\\" and indice + 1 < len(formato):
+            actual.append(formato[indice : indice + 2])
+            indice += 2
+            continue
+        if caracter == '"':
+            en_comillas = not en_comillas
+        elif not en_comillas and caracter == "[":
+            en_corchete = True
+        elif not en_comillas and caracter == "]":
+            en_corchete = False
+        if caracter == ";" and not en_comillas and not en_corchete:
+            secciones.append("".join(actual))
+            actual = []
+        else:
+            actual.append(caracter)
+        indice += 1
+    secciones.append("".join(actual))
+    return secciones
+
+
+def _moneda_en_seccion(seccion: str) -> tuple[str, int, int] | None:
+    """Moneda y decimales (máximo, mínimo) de una sección, o None.
+
+    «#,##0.##» admite hasta dos decimales y ninguno obligatorio;
+    «#,##0.0#», uno obligatorio y otro opcional. Contar solo los
+    ceros tras el punto convertía 1,2 € en «1 €».
+    """
+    sin_corchetes = re.sub(r"\[[^\]]*\]", "", seccion)
+    patron = re.sub(r'"[^"]*"|\\.', "", sin_corchetes)
+    decimales_max = decimales_min = 0
+    coincidencia = re.search(r"\.(0+[#?]*|[#?]+)", patron)
+    if coincidencia:
+        decimales_max = len(coincidencia.group(1))
+        decimales_min = coincidencia.group(1).count("0")
+    elif not re.search(r"[0#?]", patron):
         return None
-    seccion = formato.split(";")[0]
-    decimales = 2
-    coincidencia_decimales = re.search(r"\.(0+)", seccion)
-    if coincidencia_decimales:
-        decimales = len(coincidencia_decimales.group(1))
-    elif re.search(r"[0#]", seccion):
-        decimales = 0
     corchete = re.search(r"\[\$([^\]\-]*)?(?:-[^\]]*)?\]", seccion)
     if corchete:
         dentro = (corchete.group(1) or "").strip()
         if dentro in _SIMBOLOS_MONEDA_LLEGADA:
-            return dentro, decimales
+            return dentro, decimales_max, decimales_min
         if dentro.upper() in _CODIGOS_MONEDA_LLEGADA:
-            return ("€" if dentro.upper() == "EUR" else dentro.upper()), decimales
+            return (
+                ("€" if dentro.upper() == "EUR" else dentro.upper()),
+                decimales_max,
+                decimales_min,
+            )
         if not dentro:
-            return "$", decimales
+            return "$", decimales_max, decimales_min
     for simbolo in _SIMBOLOS_MONEDA_LLEGADA:
         if simbolo in seccion:
-            return simbolo, decimales
+            return simbolo, decimales_max, decimales_min
     codigo = re.search(
         r"\b(" + "|".join(sorted(_CODIGOS_MONEDA_LLEGADA)) + r")\b", seccion, re.IGNORECASE
     )
     if codigo:
         etiqueta = codigo.group(1).upper()
-        return ("€" if etiqueta == "EUR" else etiqueta), decimales
+        return ("€" if etiqueta == "EUR" else etiqueta), decimales_max, decimales_min
     return None
+
+
+def _decimales_seccion(seccion: str) -> tuple[int, int]:
+    """Decimales (máximo, mínimo) que declara una sección numérica."""
+    patron = re.sub(r'"[^"]*"|\\.|\[[^\]]*\]', "", seccion)
+    coincidencia = re.search(r"\.(0+[#?]*|[#?]+)", patron)
+    if not coincidencia:
+        return 0, 0
+    return len(coincidencia.group(1)), coincidencia.group(1).count("0")
+
+
+def _moneda_de_formato(
+    formato: str, valor: int | float | Decimal | None = None
+) -> tuple[str, int, int] | None:
+    """Moneda y decimales de un formato numérico de Excel, o None.
+
+    Reconoce «#,##0.00 €», «#,##0.## €», «[$$-409]#,##0.00»,
+    «[$€-x-euro]», contable «_($* #,##0.00_)» y códigos
+    («#,##0.00 USD»). Con secciones («positivo;negativo;cero») manda
+    la que toca según el signo del valor: antes un negativo con
+    formato «… €;-… $» llegaba en euros y con los decimales del
+    positivo. Si la moneda solo está en otra sección (contable que
+    la escribe solo en negativos), se toma de ahí sin perderla.
+    """
+    if not formato:
+        return None
+    secciones = _secciones_formato(formato)
+    monedas = [_moneda_en_seccion(seccion) for seccion in secciones]
+    if not any(monedas):
+        return None
+    # Secciones con condición («[>=1000]…;[<0]…;resto»): la primera
+    # cuya condición cumple el valor; sin valor, la primera moneda.
+    condiciones = [
+        re.match(r"\s*\[(>=|<=|<>|>|<|=)\s*(-?[\d.,]+)\]", seccion) for seccion in secciones
+    ]
+    elegida: int | None = None
+    if any(condiciones):
+        if valor is not None:
+            numero = float(valor)
+            for indice, condicion in enumerate(condiciones):
+                if condicion is None:
+                    elegida = indice
+                    break
+                operador, limite = condicion.groups()
+                limite_numero = float(limite.replace(",", "."))
+                cumple = {
+                    ">=": numero >= limite_numero,
+                    "<=": numero <= limite_numero,
+                    "<>": numero != limite_numero,
+                    ">": numero > limite_numero,
+                    "<": numero < limite_numero,
+                    "=": numero == limite_numero,
+                }[operador]
+                if cumple:
+                    elegida = indice
+                    break
+        if elegida is None:
+            elegida = next(i for i, moneda in enumerate(monedas) if moneda)
+    elif valor is None or len(secciones) == 1:
+        elegida = 0
+    elif float(valor) < 0:
+        elegida = 1 if len(secciones) > 1 else 0
+    elif float(valor) == 0 and len(secciones) > 2:
+        elegida = 2
+    else:
+        elegida = 0
+    moneda = monedas[elegida]
+    if moneda is not None:
+        return moneda
+    # La sección que toca no nombra moneda, pero otra sí: la moneda
+    # es del formato entero y los decimales, de la sección que toca.
+    otra = next(moneda for moneda in monedas if moneda)
+    decimales_max, decimales_min = _decimales_seccion(secciones[elegida])
+    return otra[0], decimales_max, decimales_min
 
 
 def _con_enlace_y_comentario(valor: Valor, enlaces: list[str], comentarios: list[str]) -> Valor:
@@ -959,11 +1099,11 @@ def _valor_xlsx(valor: Any, formato: str = "") -> Valor:
     if (
         isinstance(valor, int | float)
         and not isinstance(valor, bool)
-        and (moneda := _moneda_de_formato(formato or "")) is not None
+        and (moneda := _moneda_de_formato(formato or "", valor)) is not None
     ):
         # Importe con moneda de Excel: llega escrito con su moneda
         # («1.234,56 €», «20,00 $»), como el porcentaje llega «28,5 %».
-        return _texto_importe_moneda(valor, moneda[0], moneda[1])
+        return _texto_importe_moneda(valor, moneda[0], moneda[1], moneda[2])
     if valor is None or isinstance(valor, (str, int, float, bool)):
         return valor
     return str(valor)
@@ -1445,6 +1585,12 @@ def _float_json(texto: str, contador: dict | None = None, rechazar: bool = False
     mantisa = texto.lower().split("e")[0]
     fuera = math.isinf(valor) or (valor == 0.0 and any(digito in "123456789" for digito in mantisa))
     if not fuera:
+        if contador is not None and Decimal(texto) != Decimal(repr(valor)):
+            # 1.123456789012345678 no cabe en un float: llegaba
+            # redondeado a …457 sin decir nada. Llega el literal
+            # tal cual como texto, avisado, como el fuera de rango.
+            _contar(contador, "precision")
+            return texto
         return valor
     if rechazar:
         raise ValueError(texto)
@@ -1895,6 +2041,39 @@ def _repetir_fusionadas_xlsx(contenido: bytes, filas_crudas: list[list], indice:
     return abarca
 
 
+def _extension_real_xlsx(contenido: bytes, indice: int = 0) -> tuple[int, int] | None:
+    """Filas y columnas reales de la hoja según sus celdas, o None.
+
+    La etiqueta ``dimension`` del XML miente a veces (generadores que
+    escriben A1:A1 con datos detrás, o el rango entero de Excel con
+    tres filas): openpyxl en solo lectura se fía de ella y recortaba
+    la hoja o la rechazaba por enorme. La extensión se mide sobre las
+    referencias de celda y de fusión que de verdad vienen.
+    """
+    xml_hoja = _xml_primera_hoja_xlsx(contenido, indice)
+    if xml_hoja is None:
+        return None
+    max_fila = max_columna = 0
+
+    def anotar(letras: bytes, fila: bytes) -> None:
+        nonlocal max_fila, max_columna
+        columna = 0
+        for letra in letras:
+            columna = columna * 26 + (letra - ord("A") + 1)
+        max_columna = max(max_columna, columna)
+        max_fila = max(max_fila, int(fila))
+
+    for letras, fila in re.findall(rb'<(?:[\w.-]+:)?c\s[^>]*\br="([A-Z]+)(\d+)"', xml_hoja):
+        anotar(letras, fila)
+    for _l1, _f1, letras, fila in re.findall(
+        rb'<(?:[\w.-]+:)?mergeCell[^>]*\bref="([A-Z]+)(\d+):([A-Z]+)(\d+)"', xml_hoja
+    ):
+        anotar(letras, fila)
+    if not max_fila or not max_columna:
+        return None
+    return max_fila, max_columna
+
+
 def _leer_xlsx(
     nombre: str,
     contenido: bytes,
@@ -1941,9 +2120,26 @@ def _leer_xlsx(
         )
         avisos.extend(avisos_hoja)
         hoja = libro.worksheets[indice_hoja]
-        # Una celda en la esquina (XFD1048576) haría iterar la hoja
-        # entera: se rechaza por dimensión antes de leer, en llano.
-        if (hoja.max_row or 0) > 2_000_001 or (hoja.max_column or 0) > 1000:
+        # La dimensión declarada puede mentir en los dos sentidos:
+        # manda la extensión real de las celdas y se resetea la de
+        # openpyxl, que si no recortaba la hoja a A1:A1 o la
+        # rechazaba por llegar a XFD1048576 con tres filas de datos.
+        # Una celda de verdad en la esquina sí se rechaza en llano.
+        extension = _extension_real_xlsx(contenido, indice_hoja)
+        if extension is not None:
+            max_fila, max_columna = extension
+            if max_fila > 2_000_001 or max_columna > 1000:
+                libro.close()
+                raise _error_lectura(
+                    nombre,
+                    f"la hoja llega hasta la fila {max_fila} y la "
+                    f"columna {max_columna}, más allá del máximo "
+                    "(2.000.000 de filas y 1000 columnas). Suele ser una celda "
+                    "perdida muy lejos: bórrala, guarda y vuelve a subirlo.",
+                )
+            hoja.reset_dimensions()
+            iterador = hoja.iter_rows(min_row=1, max_row=max_fila, min_col=1, max_col=max_columna)
+        elif (hoja.max_row or 0) > 2_000_001 or (hoja.max_column or 0) > 1000:
             libro.close()
             raise _error_lectura(
                 nombre,
@@ -1952,13 +2148,15 @@ def _leer_xlsx(
                 "(2.000.000 de filas y 1000 columnas). Suele ser una celda "
                 "perdida muy lejos: bórrala, guarda y vuelve a subirlo.",
             )
+        else:
+            iterador = hoja.iter_rows()
         filas_crudas = []
         monedas: dict[str, int] = {}
-        for fila in hoja.iter_rows():
+        for fila in iterador:
             valores = []
             for celda in fila:
                 if isinstance(celda.value, int | float) and not isinstance(celda.value, bool):
-                    moneda = _moneda_de_formato(celda.number_format or "")
+                    moneda = _moneda_de_formato(celda.number_format or "", celda.value)
                     if moneda is not None:
                         clave = _clave_moneda(moneda[0])
                         monedas[clave] = monedas.get(clave, 0) + 1
@@ -2351,12 +2549,20 @@ _NS_ODS = {
 
 
 def _texto_celda_ods(celda: ET.Element) -> str:
-    """Texto visible de una celda ODS: párrafos unidos con salto de línea."""
+    """Texto visible de una celda ODS: párrafos unidos con salto de línea.
+
+    Los párrafos de una lista (``text:list``) no son hijos directos de
+    la celda y se perdían enteros; se recogen en orden, también los
+    de listas anidadas y títulos. La anotación no es texto de la
+    celda (va como comentario) y una tabla anidada no se aplana aquí.
+    """
     parrafos: list[str] = []
-    for parrafo in celda.findall("text:p", _NS_ODS):
+    es_anotacion = _nombre_local(celda.tag) == "annotation"
+
+    def _texto_parrafo(parrafo: ET.Element) -> str:
         partes: list[str] = []
 
-        def _recoger(elemento: ET.Element, partes: list[str] = partes) -> None:
+        def _recoger(elemento: ET.Element) -> None:
             if elemento.text:
                 partes.append(elemento.text)
             for hijo in elemento:
@@ -2377,7 +2583,19 @@ def _texto_celda_ods(celda: ET.Element) -> str:
                     partes.append(hijo.tail)
 
         _recoger(parrafo)
-        parrafos.append("".join(partes))
+        return "".join(partes)
+
+    def _visitar(elemento: ET.Element) -> None:
+        for hijo in elemento:
+            etiqueta = _nombre_local(hijo.tag)
+            if etiqueta in ("p", "h"):
+                parrafos.append(_texto_parrafo(hijo))
+            elif (etiqueta == "annotation" and not es_anotacion) or etiqueta == "table":
+                continue
+            else:
+                _visitar(hijo)
+
+    _visitar(celda)
     return "\n".join(parrafos)
 
 
@@ -2735,6 +2953,7 @@ def _leer_xls(
             return ""
 
     filas_crudas: list[list] = []
+    monedas_xls: dict[str, int] = {}
     for indice_fila in range(nfilas):
         celdas: list[Valor] = []
         for indice_columna in range(ncolumnas):
@@ -2773,6 +2992,16 @@ def _leer_xls(
             elif isinstance(valor, float) and "%" in formato:
                 # Porcentaje de Excel: guarda la fracción (0,285).
                 celdas.append(_valor_xlsx(valor, formato))
+            elif (
+                isinstance(valor, float)
+                and (moneda := _moneda_de_formato(formato, valor)) is not None
+            ):
+                # Moneda del .xls: como en XLSX, llega escrita y
+                # avisada; antes era un número a secas que se sumaba
+                # con cualquier moneda sin señal.
+                clave_moneda = _clave_moneda(moneda[0])
+                monedas_xls[clave_moneda] = monedas_xls.get(clave_moneda, 0) + 1
+                celdas.append(_valor_xlsx(valor, formato))
             elif isinstance(valor, float) and valor.is_integer():
                 celdas.append(int(valor))
             else:
@@ -2793,6 +3022,7 @@ def _leer_xls(
             "Hay celdas que abarcan varias columnas o filas: su valor se "
             "ha repetido en las celdas que cubren."
         )
+    _avisos_enlace_comentario_moneda(avisos, 0, 0, monedas_xls)
     columnas, filas, avisos_tabla = _tabla_desde_filas_crudas(
         nombre, filas_crudas, "la primera hoja"
     )
@@ -3185,6 +3415,8 @@ class _AnalizadorTablasHtml(HTMLParser):
             )
             nuevo = {
                 "filas": [],
+                "grupos_fila": [],
+                "grupo_actual": 0,
                 "filas_pie": [],
                 "titulo": "",
                 "fila": None,
@@ -3207,6 +3439,11 @@ class _AnalizadorTablasHtml(HTMLParser):
             contexto["titulo_partes"] = []
         elif tag == "tfoot":
             contexto["en_pie"] += 1
+            contexto["grupo_actual"] += 1
+        elif tag in ("thead", "tbody"):
+            # Cada grupo de filas es suyo: un rowspan="0" abarca
+            # hasta el final de SU grupo, no de la tabla entera.
+            contexto["grupo_actual"] += 1
         elif tag == "tr":
             if contexto["en_pie"]:
                 # El pie (tfoot) es total/resumen, no una fila de datos:
@@ -3219,6 +3456,7 @@ class _AnalizadorTablasHtml(HTMLParser):
             else:
                 contexto["fila"] = []
                 contexto["filas"].append(contexto["fila"])
+                contexto["grupos_fila"].append(contexto["grupo_actual"])
                 contexto["celda"] = None
         elif tag in ("td", "th"):
 
@@ -3228,18 +3466,29 @@ class _AnalizadorTablasHtml(HTMLParser):
                 except ValueError:
                     return 1
 
+            def _rowspan() -> int:
+                # rowspan="0" en HTML no es «ninguna fila»: abarca
+                # hasta el final de su grupo (thead/tbody/tfoot).
+                try:
+                    valor = int(atributos.get("rowspan") or 1)
+                except ValueError:
+                    return 1
+                return 0 if valor == 0 else max(1, min(1000, valor))
+
             if contexto["fila"] is None:
                 # Celda sin fila explícita: el navegador la pondría en
                 # una fila implícita; perderla sería perder el dato.
                 contexto["fila"] = []
                 destino = contexto["filas_pie"] if contexto["en_pie"] else contexto["filas"]
                 destino.append(contexto["fila"])
+                if not contexto["en_pie"]:
+                    contexto["grupos_fila"].append(contexto["grupo_actual"])
             estilo = (atributos.get("style") or "").replace(" ", "").lower()
             conserva = "white-space:pre" in estilo
             contexto["celda"] = [
                 [],
                 _entero("colspan"),
-                _entero("rowspan"),
+                _rowspan(),
                 conserva,
                 False,
                 (atributos.get("title") or "").strip(),
@@ -3492,6 +3741,7 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     )
     # Rejilla con colspan/rowspan: el valor se repite en lo que cubre.
     rejilla: list[list[Valor]] = []
+    grupos_fila = elegida.get("grupos_fila") or [0] * len(filas_elegida)
     pendientes: dict[tuple[int, int], Valor] = {}
     abarca = False
     recortadas = 0
@@ -3507,6 +3757,16 @@ def _leer_html(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
             while (indice_fila, columna) in pendientes:
                 salida.append(pendientes.pop((indice_fila, columna)))
                 columna += 1
+            if rowspan == 0:
+                # Hasta el final de su grupo de filas.
+                grupo = grupos_fila[indice_fila] if indice_fila < len(grupos_fila) else 0
+                rowspan = 1
+                while (
+                    indice_fila + rowspan < len(filas_elegida)
+                    and indice_fila + rowspan < len(grupos_fila)
+                    and grupos_fila[indice_fila + rowspan] == grupo
+                ):
+                    rowspan += 1
             crudo = "".join(partes)
             valor = crudo if conserva else crudo.strip()
             if not conserva and crudo != valor:
@@ -3865,6 +4125,22 @@ def _leer_zip(
                 "el ZIP no trae ningún archivo de datos admitido "
                 f"({_FORMATOS_ADMITIDOS}). No se ha cargado nada.",
             )
+        rutas_vistas: dict[str, int] = {}
+        for entrada in datos_entradas:
+            ruta = entrada.filename.replace("\\", "/")
+            rutas_vistas[ruta] = rutas_vistas.get(ruta, 0) + 1
+        repetidas = sorted(ruta for ruta, cuenta in rutas_vistas.items() if cuenta > 1)
+        if repetidas:
+            # Dos entradas con el mismo nombre: elegir entre ellas
+            # era indistinguible y siempre salía la primera, con la
+            # otra perdida en silencio. Se rechaza en llano.
+            raise _error_lectura(
+                nombre,
+                "el ZIP trae archivos de datos repetidos con el mismo "
+                f"nombre ({', '.join('«' + r + '»' for r in repetidas)}) y no "
+                "se puede saber cuál vale. Deja uno solo de cada nombre, "
+                "vuelve a comprimirlo y súbelo de nuevo. No se ha cargado nada.",
+            )
         elegida_ruta = (opciones or {}).get("archivo_zip")
         if elegida_ruta is not None:
             elegida = next(
@@ -4121,6 +4397,18 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     avisos: list[str] = []
     precios_alternativos = 0
     hay_coeficientes = False
+    # Registros repetidos: nada se pisa en silencio. Las
+    # descomposiciones ~D del mismo padre se acumulan (antes la
+    # segunda borraba las partidas de la primera); en conceptos,
+    # textos y mediciones repetidos manda el último valor y se avisa.
+    conceptos_vistos: set[str] = set()
+    repetidos: dict[str, int] = {}
+    codigos_repetidos: list[str] = []
+
+    def _repetido(que: str, codigo: str) -> None:
+        repetidos[que] = repetidos.get(que, 0) + 1
+        if codigo and codigo not in codigos_repetidos:
+            codigos_repetidos.append(codigo)
 
     def clave(codigo: str) -> str:
         return codigo.strip().rstrip("#")
@@ -4147,9 +4435,14 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             if not codigos:
                 continue
             codigo = codigos[0]
+            if clave(codigo) in conceptos_vistos:
+                _repetido("conceptos", codigo)
+            conceptos_vistos.add(clave(codigo))
             concepto = conceptos.setdefault(clave(codigo), {"codigo": codigo})
             concepto["codigo"] = codigo
             for sinonimo in codigos:
+                if alias.get(clave(sinonimo), clave(codigo)) != clave(codigo):
+                    _repetido("alias", sinonimo)
                 alias[clave(sinonimo)] = clave(codigo)
             if len(campos) > 1 and campos[1]:
                 concepto["unidad"] = campos[1]
@@ -4166,7 +4459,10 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 concepto["tipo_codigo"] = campos[5].split("\\")[0].strip()
         elif tipo_registro == "T" and len(campos) > 1:
             destino = conceptos.setdefault(clave(campos[0]), {"codigo": campos[0]})
-            destino["descripcion"] = "|".join(campos[1:]).strip()
+            descripcion = "|".join(campos[1:]).strip()
+            if destino.get("descripcion") and destino["descripcion"] != descripcion:
+                _repetido("textos", campos[0])
+            destino["descripcion"] = descripcion
         elif tipo_registro in ("D", "Y") and len(campos) > 1:
             padre = clave(campos[0])
             partes = [parte.strip() for parte in campos[1].split("\\")]
@@ -4179,16 +4475,21 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
                 for i in range(0, len(partes) - 2, 3)
                 if partes[i]
             ]
-            if tipo_registro == "D":
-                hijos[padre] = lineas
-            else:
-                hijos.setdefault(padre, []).extend(lineas)
+            if tipo_registro == "D" and padre in hijos:
+                _repetido("descomposiciones", campos[0])
+            hijos.setdefault(padre, []).extend(lineas)
         elif tipo_registro in ("M", "N") and len(campos) > 2:
             codigos = [c.strip() for c in campos[0].split("\\") if c.strip()]
             if len(codigos) >= 2:
-                mediciones[(clave(codigos[0]), clave(codigos[1]))] = campos[2]
+                clave_medicion = (clave(codigos[0]), clave(codigos[1]))
             elif codigos:
-                mediciones[("", clave(codigos[0]))] = campos[2]
+                clave_medicion = ("", clave(codigos[0]))
+            else:
+                clave_medicion = None
+            if clave_medicion is not None:
+                if clave_medicion in mediciones and mediciones[clave_medicion] != campos[2]:
+                    _repetido("mediciones", codigos[-1])
+                mediciones[clave_medicion] = campos[2]
         elif tipo_registro:
             ignorados[tipo_registro] = ignorados.get(tipo_registro, 0) + 1
     if not conceptos:
@@ -4282,6 +4583,21 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             f"Hay {precios_alternativos} precios alternativos (otras épocas "
             "o ámbitos) que no se han cargado: se ha cargado el primer "
             "precio de cada concepto."
+        )
+    if repetidos:
+        detalle_repetidos = ", ".join(
+            f"{que} ({cuenta})" for que, cuenta in sorted(repetidos.items())
+        )
+        codigos_texto = (
+            f" Códigos afectados: {', '.join(codigos_repetidos[:10])}." if codigos_repetidos else ""
+        )
+        avisos.append(
+            f"Hay registros BC3 repetidos ({detalle_repetidos}): las "
+            "descomposiciones repetidas del mismo padre se han acumulado "
+            "sin perder partidas, y en conceptos, textos, alias y "
+            "mediciones repetidos se ha cargado el último valor de cada "
+            f"campo.{codigos_texto} Revisa el archivo si no esperabas "
+            "repetidos."
         )
     if ignorados:
         detalle = ", ".join(f"~{letra} ({cuenta})" for letra, cuenta in sorted(ignorados.items()))

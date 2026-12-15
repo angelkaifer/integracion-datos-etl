@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.28] - 2026-12-15
+
+### Corregido
+
+- **Llegada de archivos**: XLSX ya no se fía de las dimensiones que
+  declara la hoja (mide las celdas reales); la moneda respeta los
+  decimales opcionales `#`, las secciones positivo/negativo/cero del
+  formato, los tres decimales de ODS y el formato moneda de XLS;
+  HTML `rowspan="0"` abarca hasta el final de su grupo de filas; un
+  ZIP con nombres repetidos se rechaza en llano; en BC3 las
+  descomposiciones repetidas se acumulan y los registros repetidos
+  se avisan; las listas de ODS llegan enteras; y un número JSON con
+  más precisión de la que cabe llega como texto avisado, sin
+  redondear en silencio.
+- **Cuentas que cuadran**: calidad en modo marcar cuenta buenas,
+  marcadas y apartadas sobre la salida final y «tipo correcto» usa
+  la misma vara que particiona; comparar grupos cuenta solo las
+  filas de los grupos elegidos; el porcentaje por grupo usa filas
+  completas y avisa por su motivo real; y en un diamante la fila
+  apartada común no se cuenta dos veces como error previo.
+- **Servidor**: desactivar una cuenta ejecutando devuelve 409
+  también desde la acción combinada del panel; Content-Type
+  repetida se rechaza; subir y recargar comprueban la cuota después
+  de guardar y deshacen si se pasa; y la copia de una cuenta
+  recreada con el mismo correo se puede restaurar.
+- **Programación y catálogo**: un fallo inesperado en una
+  programación no bloquea a las demás y las veces omitidas se
+  cuentan; al buscar, la relevancia exacta va primero en plantillas,
+  pasos, piezas del banco y preguntas guiadas.
+
 ## [0.11.27] - 2026-12-15
 
 ### Corregido

@@ -823,6 +823,100 @@ def _ejecutar_caja(
     )
 
 
+def _reconciliar_errores_previos(
+    resultados: dict[str, ResultadoNodo],
+    orden: list[Nodo],
+    entradas_de: dict[str, dict[int, Conexion]],
+    por_id: dict[str, Nodo],
+) -> None:
+    """Recuenta las apartadas previas por procedencia, sin duplicar.
+
+    En un diamante (una fuente alimenta dos ramas que luego se unen)
+    la fila apartada en la fuente llegaba a la unión por las dos
+    ramas y se contaba dos veces: el aviso decía 2 filas que no
+    pasaron cuando solo era 1. Cada apartada tiene identidad (nodo
+    que la apartó y su posición) y las previas de un nodo son la
+    unión de las de sus entradas, no la suma.
+    """
+    previos_de: dict[str, set[tuple[str, int]]] = {}
+    propios_de: dict[str, set[tuple[str, int]]] = {}
+
+    def cuenta_errores(resultado: ResultadoNodo) -> int:
+        guardadas = resultado._filas_error_guardadas
+        return guardadas if guardadas is not None else len(resultado.filas_error)
+
+    def calcular(nodo_id: str, en_curso: frozenset[str] = frozenset()) -> None:
+        if nodo_id in previos_de or nodo_id in en_curso:
+            return
+        nodo = por_id.get(nodo_id)
+        resultado = resultados.get(nodo_id)
+        if nodo is None or resultado is None:
+            previos_de[nodo_id] = set()
+            propios_de[nodo_id] = set()
+            return
+        conexiones_entrada = entradas_de.get(nodo_id, {})
+        for conexion in conexiones_entrada.values():
+            if conexion.origen_id in resultados:
+                calcular(conexion.origen_id, en_curso | {nodo_id})
+        propios = {(nodo_id, indice) for indice in range(cuenta_errores(resultado))}
+        if nodo.tipo == "fuente" or resultado.estado in ("omitido", "sin_conectar"):
+            previos_de[nodo_id] = set()
+            propios_de[nodo_id] = propios
+            resultado._errores_previos = 0
+            return
+        if nodo.tipo == "salida" and conexiones_entrada:
+            conexion = conexiones_entrada[sorted(conexiones_entrada)[0]]
+            previos_de[nodo_id] = set(previos_de.get(conexion.origen_id, set()))
+            propios_de[nodo_id] = (
+                set(propios_de.get(conexion.origen_id, set()))
+                if conexion.salida == "correcta"
+                else set()
+            )
+            resultado._errores_previos = len(previos_de[nodo_id])
+            return
+        conexion_unica = conexiones_entrada.get(0)
+        rescata = (
+            nodo.accion == "cambiar_tipo"
+            and conexion_unica is not None
+            and conexion_unica.salida == "correcta"
+        )
+        apila = nodo.accion == "apilar"
+        previos: set[tuple[str, int]] = set()
+        apartadas_entradas: set[tuple[str, int]] = set()
+        for conexion in conexiones_entrada.values():
+            previos |= previos_de.get(conexion.origen_id, set())
+            if conexion.salida == "correcta":
+                apartadas_entradas |= propios_de.get(conexion.origen_id, set())
+                if not rescata and not apila:
+                    previos |= propios_de.get(conexion.origen_id, set())
+        if not conexiones_entrada and resultado.errores_previos:
+            # Reutilizado sin sus entradas en esta pasada: no se sabe
+            # de qué nodos venían; se conservan como propias de él.
+            previos = {(nodo_id, -1 - indice) for indice in range(resultado.errores_previos)}
+        previos_de[nodo_id] = previos
+        if rescata and conexion_unica is not None:
+            # Las que siguen apartadas tras el rescate son las mismas
+            # filas: conservan su identidad para no contarlas dos
+            # veces si otra rama también las trae como previas.
+            heredadas = sorted(propios_de.get(conexion_unica.origen_id, set()))
+            reutilizadas = set(heredadas[: cuenta_errores(resultado)])
+            nuevas = {
+                (nodo_id, indice) for indice in range(cuenta_errores(resultado) - len(reutilizadas))
+            }
+            propios_de[nodo_id] = reutilizadas | nuevas
+        elif apila:
+            nuevas_cuenta = max(0, cuenta_errores(resultado) - len(apartadas_entradas))
+            propios_de[nodo_id] = apartadas_entradas | {
+                (nodo_id, indice) for indice in range(nuevas_cuenta)
+            }
+        else:
+            propios_de[nodo_id] = propios
+        resultado._errores_previos = len(previos)
+
+    for nodo in orden:
+        calcular(nodo.id)
+
+
 def ejecutar_flujo(
     nodos: list[Nodo],
     conexiones: list[Conexion],
@@ -1259,6 +1353,7 @@ def ejecutar_flujo(
         resultados[nodo.id] = resultado
         if al_terminar_paso is not None:
             al_terminar_paso(nodo, resultado, indice, total)
+    _reconciliar_errores_previos(resultados, orden, entradas_de, por_id)
     # Solo el alcance ejecutado: lo reutilizado de fuera no se presenta
     # como ejecutado en esta pasada.
     return {nodo_id: resultados[nodo_id] for nodo_id in necesarios if nodo_id in resultados}

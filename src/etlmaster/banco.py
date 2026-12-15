@@ -1389,17 +1389,27 @@ def _ejecutar_comparar(pieza: PiezaBanco, entradas: list[dict], contexto: dict) 
             continue
         por_grupo.setdefault(etiqueta_grupo(fila.get(columna_grupo.nombre)), []).append(numero)
     ausentes = ausentes_valor + ausentes_grupo
-    usadas = sum(len(valores) for valores in por_grupo.values())
     grupo_a = str(parametros.get("grupo_a") or "").strip()
     grupo_b = str(parametros.get("grupo_b") or "").strip()
     disponibles = sorted(por_grupo, key=_clave_orden_grupo)
     if not grupo_a and not grupo_b and len(disponibles) == 2:
         grupo_a, grupo_b = disponibles
+    # Usadas son solo las de los dos grupos elegidos: contar todos
+    # los grupos decía que la comparación usaba filas que ni miraba,
+    # y las cuentas no cuadraban con las medias enseñadas.
+    elegidos = {grupo_a, grupo_b}
+    usadas = sum(len(por_grupo[g]) for g in elegidos if g in por_grupo)
+    otros_grupos = sum(
+        len(valores) for grupo, valores in por_grupo.items() if grupo not in elegidos
+    )
     supuestos: list[str] = [
         f"Filas que llegan: {len(tabla.filas)}; usadas en la comparación: "
         f"{usadas}; fuera por valor vacío: {ausentes} "
         f"({ausentes_valor} sin «{columna_valor.nombre}» y {ausentes_grupo} "
-        f"sin grupo en «{columna_grupo.nombre}»).",
+        f"sin grupo en «{columna_grupo.nombre}»)"
+        + (
+            f"; fuera por ser de otros grupos no elegidos: {otros_grupos}." if otros_grupos else "."
+        ),
         "Esto compara estos dos grupos en estas filas: no prueba que el "
         "grupo cause la diferencia ni vale para otros periodos o tablas.",
     ]
