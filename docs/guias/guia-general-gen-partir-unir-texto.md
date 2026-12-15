@@ -22,9 +22,9 @@ Al usarla eliges la variante en llano dentro de la plantilla; la más común vie
 
 ## Ejemplo guiado ficticio
 
-Entra: «Ana Ruiz» ficticio.
+Entra: «Ana García» ficticio en una sola columna.
 
-Sale: Salen Ana y Ruiz en columnas.
+Sale: «Ana García» → nombre «Ana» y apellidos «García», en dos columnas.
 
 ## Qué no hace
 

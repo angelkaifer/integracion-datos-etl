@@ -59,17 +59,17 @@ def test_tres_caminos_directos_sin_clic_extra() -> None:
     for texto in (
         "Limpiar el Excel de cada mes",
         "Limpiar mi archivo",
-        'data-camino="preparar-clientes-sin-repetidos"',
+        'data-camino="gen-limpiar-excel"',
         "Juntar dos archivos",
         "Juntar mis archivos",
         'data-camino="gen-juntar-dos-archivos"',
         "Un gráfico para enseñar",
         "Crear mi gráfico",
-        'data-camino="pedidos-tienda-online"',
-        # La plantilla más cercana se declara en cada tarjeta.
-        "la más cercana a limpiar un archivo",
-        "la más cercana a un gráfico mensual",
-        "Ver las 62 plantillas: General y por sector",
+        'data-camino="gen-hacer-grafico"',
+        # La plantilla general se declara en cada tarjeta.
+        "«Limpiar un Excel»",
+        "«Hacer un gráfico de tus datos»",
+        "Ver las plantillas: General y por sector",
     ):
         assert texto in seccion, texto
     # Nada de puerta intermedia «Ver estos 3 caminos».
@@ -102,8 +102,8 @@ def test_caminos_crean_proyecto_con_huecos_sin_datos(cliente) -> None:
         assert sorted(proyecto["archivos_que_faltan"]) == sorted(huecos)
         assert proyecto["ultima_ejecucion"] is None
         assert proyecto["es_ejemplo"] is False
-    # El catálogo es de 62 plantillas, General y por sector.
-    assert len(cliente.get("/api/plantillas").json()) == 62
+    # El catálogo es de 64 plantillas, General y por sector.
+    assert len(cliente.get("/api/plantillas").json()) == 64
 
 
 def test_plantillas_escaneables_y_cierre_como_estaba() -> None:
@@ -210,8 +210,8 @@ def test_arranque_vacio_y_estado_vacio_una_accion(cliente) -> None:
 
 
 def test_version_01045() -> None:
-    assert 'version = "0.11.35"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.35"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.36"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.36"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

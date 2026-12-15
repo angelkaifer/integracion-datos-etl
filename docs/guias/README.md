@@ -32,6 +32,8 @@ rehacerlo.
 - [General — Preparar facturas vencidas](guia-general-preparar-facturas-vencidas.md): Para revisar qué facturas han vencido sin pagar.
 - [General — Preparar la lista de clientes sin repetidos](guia-general-preparar-clientes-sin-repetidos.md): Para dejar tu lista de clientes limpia de repetidos exactos.
 - [General — Preparar el inventario para revisar](guia-general-preparar-inventario.md): Para revisar qué falta en el almacén y cuánto vale.
+- [General — Limpiar un Excel](guia-general-gen-limpiar-excel.md): Para dejar el Excel de cada mes limpio, paso a paso y con lo apartado a la vista.
+- [General — Hacer un gráfico de tus datos](guia-general-gen-hacer-grafico.md): Para enseñar el total por grupo con su gráfico y su tabla exacta.
 
 ## Guías generales por operación
 

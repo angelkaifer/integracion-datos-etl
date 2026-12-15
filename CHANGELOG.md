@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.36] - 2026-12-15
+
+### Corregido
+
+- **Proyectos**: el catálogo de plantillas ya no se abre solo al entrar;
+  se abre cuando la persona pulsa «Ver las plantillas».
+- **Tipos, formatos y estadística**: cada regla de calidad y cada pieza
+  estadística enseña donde se elige el tipo de columna, el formato
+  exigido y el criterio aplicado, sin abrir ayuda oculta.
+- **R**: Ajustes y ayuda enseña qué se comprueba antes de ejecutar la
+  descarga guiada (dirección oficial, huellas MD5 y SHA-256 fijadas,
+  firmante exacto) y las opciones guiadas. El firmante se acepta por
+  nombre exacto, no por subcadena; los paquetes solo bajan por HTTPS
+  desde CRAN con tope de tamaño y su SHA-256 fijado, y todo el camino
+  de redirecciones se comprueba.
+- **Plantillas**: la tarjeta de «Partir o unir columnas de texto»
+  enseña su ejemplo en azul («Ana García» → nombre/apellidos) y el
+  catálogo crece a 64 plantillas (43 generales) con «Limpiar un Excel»
+  y «Hacer un gráfico de tus datos» en General, buscables y con su
+  proyecto funcionando; los caminos de Proyectos empiezan con ellas.
+
 ## [0.11.35] - 2026-12-15
 
 ### Corregido

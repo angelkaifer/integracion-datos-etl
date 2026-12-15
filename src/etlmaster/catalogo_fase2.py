@@ -640,6 +640,27 @@ MAPA_SECUNDARIAS_GENERAL_BASE.update({
         "variante_preseleccionada": "solo-repetidos", "bases_secundarias": [],
         "palabras": ["clientes", "duplicados", "correo", "limpiar"],
     },
+    "gen-limpiar-excel": {
+        "plantilla_id": "gen-limpiar-excel",
+        "nombre": "Limpiar un Excel", "sector": "General",
+        "sector_anterior": "General", "base_id": "sec-duplicados-calidad",
+        "base_nombre": _BASE_POR_ID["sec-duplicados-calidad"]["nombre"],
+        "variante_preseleccionada": "repetidos-e-imposibles",
+        "bases_secundarias": ["sec-variantes-limpieza", "sec-texto-a-numeros"],
+        "palabras": ["limpiar un excel", "limpiar excel", "excel sucio",
+                     "arreglar excel", "limpiar hoja", "hoja de cálculo",
+                     "archivo excel", "excel"],
+    },
+    "gen-hacer-grafico": {
+        "plantilla_id": "gen-hacer-grafico",
+        "nombre": "Hacer un gráfico de tus datos", "sector": "General",
+        "sector_anterior": "General", "base_id": "sec-informe-direccion",
+        "base_nombre": _BASE_POR_ID["sec-informe-direccion"]["nombre"],
+        "variante_preseleccionada": "informe-con-grafico",
+        "bases_secundarias": ["sec-agrupar-total"],
+        "palabras": ["hacer un gráfico", "gráfico de tus datos", "gráfico",
+                     "gráfico de barras", "gráfica", "enseñar un gráfico"],
+    },
     "preparar-inventario": {
         "plantilla_id": "preparar-inventario",
         "nombre": "Preparar el inventario para revisar", "sector": "General",
@@ -1283,7 +1304,7 @@ def buscar_catalogo(texto: str = "", sector: str = "") -> list[dict]:
         if mapa["plantilla_id"] in _BASE_POR_ID:
             continue
         # Heredadas General con nombre propio: también se encuentran
-        # buscando, como en el catálogo completo (62, no 59).
+        # buscando, como en el catálogo completo (64, no 59).
         entradas.append(
             {
                 "orden": 500 + orden,

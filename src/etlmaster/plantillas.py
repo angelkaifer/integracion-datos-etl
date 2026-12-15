@@ -3527,8 +3527,8 @@ _CATALOGO = _CATALOGO + (
                 {
                     "columna": "entidad",
                     "separador": " ",
-                    "nueva_columna_1": "parte_1",
-                    "nueva_columna_2": "parte_2",
+                    "nueva_columna_1": "nombre",
+                    "nueva_columna_2": "apellidos",
                 },
                 ["principal"],
             )
@@ -3536,11 +3536,14 @@ _CATALOGO = _CATALOGO + (
         "Texto partido",
         {
             "nombre": "Importe por parte",
-            "agrupar": ["parte_1"],
+            "agrupar": ["nombre"],
             "medida": "sumar",
             "campo_medida": "importe",
         },
-        ("«Ana Ruiz» ficticio.", "Salen Ana y Ruiz en columnas."),
+        (
+            "«Ana García» ficticio en una sola columna.",
+            "«Ana García» → nombre «Ana» y apellidos «García», en dos columnas.",
+        ),
     ),
     _secundaria(
         "gen-calcular-fechas",
@@ -3643,6 +3646,137 @@ _CATALOGO = _CATALOGO + (
             "campo_medida": "media",
         },
         ("Dos grupos ficticios.", "Medias primero; contraste con R después."),
+    ),
+)
+
+
+_CATALOGO = _CATALOGO + (
+    _secundaria(
+        "gen-limpiar-excel",
+        "Limpiar un Excel",
+        [
+            "limpiar un excel",
+            "limpiar excel",
+            "excel sucio",
+            "hoja de calculo sucia",
+            "arreglar excel",
+            "limpiar hoja",
+            "excel de cada mes",
+        ],
+        "Tu Excel o CSV tal cual llega, con entidad, fecha e importe como texto.",
+        "El archivo limpio: espacios recortados, importe como número, "
+        "incompletas apartadas y repetidos fuera, con sus cuentas.",
+        "Recorta espacios, pasa el importe de texto a número, aparta las "
+        "filas sin entidad o sin importe y quita repetidos exactos por "
+        "entidad, fecha e importe. Espera columnas: entidad, fecha, importe.",
+        "No decide qué repetido es el bueno si difieren en algo más: "
+        "esos quedan para que los mires, y lo apartado nunca desaparece "
+        "en silencio.",
+        [
+            _hueco(
+                "principal",
+                "excel-sucio.csv",
+                [("entidad", "texto"), ("fecha", "fecha"), ("importe", "texto")],
+            )
+        ],
+        [
+            _paso(
+                "espacios",
+                "recortar_espacios",
+                "Recortar espacios",
+                {"columna": "todas"},
+                ["principal"],
+            ),
+            _paso(
+                "numero",
+                "cambiar_tipo",
+                "Importe a número",
+                {"columna": "importe", "tipo_nuevo": "numero"},
+                ["espacios"],
+            ),
+            _paso(
+                "completas",
+                "quitar_filas_con_celdas_vacias",
+                "Apartar filas incompletas",
+                {"columnas": ["entidad", "importe"]},
+                ["numero"],
+            ),
+            _paso(
+                "sin_repetidos",
+                "quitar_duplicados",
+                "Quitar repetidos exactos",
+                {"columnas": ["entidad", "fecha", "importe"]},
+                ["completas"],
+            ),
+        ],
+        "Excel limpio",
+        {
+            "nombre": "Importe limpio por entidad",
+            "agrupar": ["entidad"],
+            "medida": "sumar",
+            "campo_medida": "importe",
+        },
+        (
+            "Excel ficticio con « Ana García » repetida, importe «1.234,56 €» "
+            "como texto y una fila sin importe.",
+            "Queda Ana García una vez con 1234.56 como número; la fila sin "
+            "importe queda apartada y contada.",
+        ),
+    ),
+    _secundaria(
+        "gen-hacer-grafico",
+        "Hacer un gráfico de tus datos",
+        [
+            "hacer un grafico",
+            "grafico de tus datos",
+            "grafico",
+            "grafico de barras",
+            "ensenar un grafico",
+            "dibujar datos",
+            "grafica",
+        ],
+        "Tu tabla con una columna de grupo y una cantidad.",
+        "El total por grupo ordenado, su informe con gráfico y la pieza "
+        "«Gráfico» del banco preparada sobre la salida.",
+        "Agrupa y suma importe por grupo, ordena de mayor a menor y "
+        "prepara el informe y el gráfico de barras. Espera columnas: "
+        "grupo, importe.",
+        "No inventa el gráfico sin datos: sin cargar tu archivo, el "
+        "proyecto queda montado con su hueco y nada calculado.",
+        [_hueco("principal", "datos.csv", [("grupo", "texto"), ("importe", "numero")])],
+        [
+            _paso(
+                "totales",
+                "agrupar_resumir",
+                "Total por grupo",
+                {
+                    "agrupar": ["grupo"],
+                    "medidas": [
+                        {"campo": "importe", "medida": "sumar", "nombre": "importe_total"},
+                        {"campo": "importe", "medida": "contar", "nombre": "filas"},
+                    ],
+                },
+                ["principal"],
+            ),
+            _paso(
+                "orden",
+                "ordenar",
+                "De mayor a menor",
+                {"columna": "importe_total", "direccion": "descendente"},
+                ["totales"],
+            ),
+        ],
+        "Datos para el gráfico",
+        {
+            "nombre": "Gráfico: importe total por grupo",
+            "agrupar": ["grupo"],
+            "medida": "sumar",
+            "campo_medida": "importe_total",
+        },
+        (
+            "Datos ficticios: Tienda 100, Online 50 y Tienda 25.",
+            "El gráfico enseña Tienda 125 primero y Online 50 después, con su tabla exacta detrás.",
+        ),
     ),
 )
 

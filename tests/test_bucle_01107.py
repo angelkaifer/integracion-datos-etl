@@ -34,7 +34,7 @@ def test_fila_final_vacia_avisa_no_se_pierde_en_silencio(escribir, extension):
 
 
 def test_buscar_encuentra_las_62_y_nombre_propio_manda():
-    assert len(buscar_catalogo("", "")) == 62
+    assert len(buscar_catalogo("", "")) == 64
     assert buscar_catalogo("juntar", "")[0]["nombre"].startswith("Juntar dos archivos")
     assert buscar_catalogo("facturas vencidas", "")[0]["nombre"] == (
         "Preparar facturas vencidas"

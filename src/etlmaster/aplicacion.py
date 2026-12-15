@@ -1598,8 +1598,8 @@ def _aplicar_variante_plantilla(plantilla: dict, base_id: str, variante_id: str,
                     {
                         "columna": texto,
                         "separador": " ",
-                        "nueva_columna_1": "parte_1",
-                        "nueva_columna_2": "parte_2",
+                        "nueva_columna_1": "nombre",
+                        "nueva_columna_2": "apellidos",
                     },
                 )
     elif base_id == "gen-calcular-fechas":
@@ -1938,6 +1938,13 @@ def _crear_banco_plantilla(
             "correlacion": {"columna_x": "total", "columna_y": "media"},
             "regresion": {"columna_respuesta": "media", "columnas_predictoras": ["total"]},
         }[pieza_tipo]
+    elif base == "gen-hacer-grafico":
+        pieza_tipo = "grafico"
+        parametros = {
+            "tipo_grafico": "barras",
+            "columna_x": "grupo",
+            "columna_y": "importe_total",
+        }
     elif base in {"sec-informe-direccion", "sec-serie-temporal"}:
         pieza_tipo = "agrupar_resumir"
         parametros = {

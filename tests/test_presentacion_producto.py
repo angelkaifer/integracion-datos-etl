@@ -22,7 +22,7 @@ def test_readme_presenta_el_producto():
         "1. **Proyectos.**",
         "6. **Programar.**",
         "Deja el cierre hecho sin acordarte de él",
-        "62 plantillas",
+        "64 plantillas",
         "sin que tus datos salgan de tu equipo",
     ):
         assert texto in README, texto
@@ -57,11 +57,11 @@ def test_readme_capturas_reales_existen():
 
 
 def test_guias_y_presentacion_en_docs():
-    """21 guías por sector, 41 generales y 62 plantillas, sin nombres; presentación."""
+    """21 guías por sector, 43 generales y 64 plantillas, sin nombres; presentación."""
     guias = sorted(p.name for p in (RAIZ / "docs/guias").glob("guia-*.md"))
     guias_sector = [g for g in guias if not g.startswith("guia-general-")]
     assert len(guias_sector) == 21, guias_sector
-    assert len(guias) == 62, guias
+    assert len(guias) == 64, guias
     indice = (RAIZ / "docs/guias/README.md").read_text(encoding="utf-8")
     for guia in guias_sector:
         assert f"]({guia})" in indice, guia

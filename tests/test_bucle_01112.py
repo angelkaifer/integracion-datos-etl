@@ -344,7 +344,7 @@ def test_crear_desde_plantilla_fallo_no_deja_proyecto_a_medias(tmp_path, monkeyp
 def test_version_01112():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.35"
+    assert __version__ == "0.11.36"
 
 
 def test_historial_reordenado_compacto_y_fiel(tmp_path):

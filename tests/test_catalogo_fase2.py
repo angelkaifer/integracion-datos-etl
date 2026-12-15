@@ -83,7 +83,7 @@ def test_cada_base_variantes_visibles_una_preseleccionada():
 
 def test_mapas_sectoriales_y_secundarias_general():
     assert len(MAPA_SECTORIAL_BASE) == 21
-    assert len(MAPA_SECUNDARIAS_GENERAL_BASE) == 21  # 18 sec + 3 General
+    assert len(MAPA_SECUNDARIAS_GENERAL_BASE) == 23  # 18 sec + 5 General con nombre propio
     bases = {p["id"]: p for p in PLANTILLAS_GENERALES}
     for mapa in list(MAPA_SECTORIAL_BASE.values()) + list(MAPA_SECUNDARIAS_GENERAL_BASE.values()):
         base = bases[mapa["base_id"]]
@@ -146,12 +146,12 @@ def test_columnas_aparte_no_es_variante():
 
 def test_buscar_todos_general_antes_que_sector_y_filtro_sector():
     todos = buscar_catalogo("")
-    # 38 bases generales + 3 heredadas General con nombre propio (0.11.7).
-    assert len(todos) == 41 + 21
+    # 38 bases generales + 5 heredadas General con nombre propio.
+    assert len(todos) == 43 + 21
     tipos = [r["tipo"] for r in todos]
-    assert tipos[:41] == ["general"] * 41
-    assert tipos[41:] == ["sector"] * 21
-    assert len(buscar_catalogo("", sector="General")) == 41
+    assert tipos[:43] == ["general"] * 43
+    assert tipos[43:] == ["sector"] * 21
+    assert len(buscar_catalogo("", sector="General")) == 43
     comercio = buscar_catalogo("", sector="Comercio")
     assert {r["plantilla_id"] for r in comercio} == {
         "ventas-stock-tienda",

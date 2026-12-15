@@ -744,6 +744,10 @@ details.seccion-proyectos{margin:1rem 0}
 @media (max-width:640px){.filtros-plantillas{grid-template-columns:1fr}}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
+.plantilla .ejemplo-plantilla{color:var(--familia-fuente);font-weight:600}
+.criterio-visible{border:1px solid var(--linea);border-left:3px solid var(--flujo);border-radius:var(--radio-control);padding:.55rem .7rem;margin:.5rem 0;background:var(--fila-alt);font-size:.9rem}
+.criterio-visible p{margin:.15rem 0}
+[data-criterio-calidad]{grid-column:1/-1}
 .plantilla-cabecera{display:flex;gap:.6rem;align-items:flex-start;justify-content:space-between}
 .plantilla-cabecera>div{min-width:0;overflow-wrap:anywhere}
 .plantilla-info{flex:0 0 auto;min-width:44px;min-height:44px;border-radius:999px}
@@ -1743,11 +1747,10 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           nunca desaparece en silencio.</p>
         <p class="obtienes"><strong>Obtienes:</strong> el archivo limpio listo
           para exportar y el camino guardado para el mes siguiente.</p>
-        <p class="plantilla-camino">Empieza con la plantilla «Preparar la lista
-          de clientes sin repetidos», la más cercana a limpiar un archivo:
-          ajusta las columnas a las tuyas en Trabajo.</p>
+        <p class="plantilla-camino">Empieza con la plantilla general
+          «Limpiar un Excel»: ajusta las columnas a las tuyas en Trabajo.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="preparar-clientes-sin-repetidos">Limpiar mi archivo</button></div>
+          data-camino="gen-limpiar-excel">Limpiar mi archivo</button></div>
       </article>
       <article class="tarjeta camino">
         <h2 class="encabezado-empezar">Juntar dos archivos</h2>
@@ -1769,15 +1772,15 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
           sin retocar nada.</p>
         <p class="obtienes"><strong>Obtienes:</strong> el informe enseñable y
           la opción de repetirlo con el archivo del mes que viene.</p>
-        <p class="plantilla-camino">Empieza con la plantilla «Pedidos de
-          tienda online», la más cercana a un gráfico mensual: resumen por
-          mes e informe ya preparados; cambia las columnas por las tuyas.</p>
+        <p class="plantilla-camino">Empieza con la plantilla general
+          «Hacer un gráfico de tus datos»: total por grupo, informe y
+          gráfico ya preparados; cambia las columnas por las tuyas.</p>
         <div class="fila-botones"><button type="button" class="boton"
-          data-camino="pedidos-tienda-online">Crear mi gráfico</button></div>
+          data-camino="gen-hacer-grafico">Crear mi gráfico</button></div>
       </article>
     </div>
     <p class="ver-plantillas"><button type="button" class="enlace-boton"
-      id="boton-plantillas">Ver las 62 plantillas: General y por sector</button></p>
+      id="boton-plantillas">Ver las plantillas: General y por sector</button></p>
     <div class="tarjeta zona-soltar-entrada" id="zona-soltar-entrada">
       <h2 class="encabezado-empezar">O suelta aquí tu archivo y empezamos por ver qué trae</h2>
       <p class="suave">Se crea un proyecto nuevo con el nombre de tu archivo
@@ -2932,6 +2935,11 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             target="_blank" rel="noopener">Descargar R desde CRAN (sitio oficial)</a>
         </div>
         <div class="mensaje" id="mensaje-r" role="status"></div>
+        <div class="criterio-visible" id="verificacion-r" role="status">
+          <p><strong>Qué se comprueba antes de ejecutar la descarga de
+            R</strong> y qué opciones guiadas tienes: se carga al
+            comprobar el estado de R.</p>
+        </div>
         <details class="ayuda-ajustes">
           <summary>ⓘ Cómo se instala, con tu permiso</summary>
           <p class="suave">R no viene incluido: es una dependencia externa
@@ -4314,10 +4322,9 @@ function mostrarEtapa(etapa) {
   actualizarPanelPorEtapa(etapa);
   document.title = NOMBRES_ETAPA[etapa] +
     (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
-  if (etapa === "proyectos") { cargarProyectos().catch(() => {});
-    if (!estado.catalogoVisto) { estado.catalogoVisto = true;
-      setTimeout(() => { if (estado.etapa === "proyectos" &&
-        !$("dialogo-plantillas").open) $("boton-plantillas").click(); }, 50); } }
+  /* Las plantillas no se abren solas al entrar: solo cuando la
+     persona pulsa «Ver las plantillas». */
+  if (etapa === "proyectos") cargarProyectos().catch(() => {});
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
@@ -4606,7 +4613,7 @@ function pintarProyectos() {
       : "Todavía no tienes proyectos: " +
         "la app arranca vacía, sin datos precargados.") + "</p>" +
       '<div class="fila-botones"><button type="button" class="boton" ' +
-      'data-camino-vacio="preparar-clientes-sin-repetidos">' +
+      'data-camino-vacio="gen-limpiar-excel">' +
       "Empezar limpiando mi archivo</button></div></div>";
     const sugerida = lista.querySelector("[data-camino-vacio]");
     if (sugerida) sugerida.addEventListener("click", () =>
@@ -5063,6 +5070,10 @@ function tarjetaPlantilla(plantilla, motivo, varianteId) {
     (plantilla.declaracion_base
       ? '<p class="suave">' + escapar(plantilla.declaracion_base) + "</p>" : "") +
     (frase ? '<p class="frase-plantilla">' + escapar(frase) + "</p>" : "") +
+    (plantilla.ejemplo_guiado
+      ? '<p class="ejemplo-plantilla">Ejemplo: ' +
+        escapar(plantilla.ejemplo_guiado.entrada) + " " +
+        escapar(plantilla.ejemplo_guiado.salida) + "</p>" : "") +
     (motivo ? '<p class="motivo">Encaja con tu búsqueda: ' + escapar(motivo) + "</p>" : "") +
     (plantilla.obtienes ? '<p class="dato-plantilla"><strong>Obtienes:</strong> ' +
       escapar(plantilla.obtienes) + "</p>" : "") +
@@ -10382,6 +10393,43 @@ function reglasCalidadParaColumna(nombreColumna, reglaActual) {
     return [valor, entrada ? entrada[1] : valor];
   });
 }
+/* Criterio visible de una regla de calidad, donde se elige: tipo de
+   la columna, formato exigido y criterio aplicado, sin abrir ayuda. */
+function criterioCalidadTexto(regla) {
+  const columna = (estado.columnasEntrada[0] || [])
+    .find((c) => c.nombre === regla.columna);
+  const tipoColumna = columna ? nombreTipo(columna.tipo)
+    : "sin conectar todavía";
+  const entrada = REGLAS_CALIDAD.find(([v]) => v === regla.regla);
+  const etiqueta = entrada ? entrada[1] : (regla.regla || "obligatorio");
+  let formato;
+  if (regla.regla in FORMATOS_CALIDAD) {
+    const opcion = (FORMATOS_CALIDAD[regla.regla] || [])
+      .find(([v]) => v === regla.valor) || (FORMATOS_CALIDAD[regla.regla] || [])[0];
+    formato = opcion ? opcion[1] : "el elegido en «Formato»";
+  } else if (regla.regla === "rango" || regla.regla === "longitud") {
+    formato = "entre " + (regla.valor || "sin mínimo") + " y " +
+      (regla.valor2 || "sin máximo") +
+      (regla.regla === "longitud" ? " caracteres" : "");
+  } else if (regla.regla === "lista") {
+    formato = "uno de: " + (regla.valor || "escribe los valores permitidos");
+  } else if (regla.regla === "patron") {
+    formato = "patrón completo " + (regla.valor || "escribe el patrón");
+  } else if (regla.regla === "decimales") {
+    formato = "como máximo " + (regla.valor || "?") + " decimales";
+  } else if (DOCUMENTOS_CALIDAD.includes(regla.regla)) {
+    formato = "formato y dígito/letra de control de " + etiqueta +
+      ", sin consultar ningún registro oficial";
+  } else {
+    formato = "el propio del tipo " + tipoColumna;
+  }
+  const criterio = EXPLICACION_REGLA[regla.regla] ||
+    "Se comprueba el formato y su dígito/letra de control cuando lo tiene.";
+  return "Tipo de columna: " + (regla.columna || "sin elegir") +
+    " (" + tipoColumna + "). Formato exigido: " + formato +
+    ". Criterio aplicado: debe cumplir «" + etiqueta + "». " + criterio +
+    " Una celda vacía solo incumple la regla de obligatoria.";
+}
 function filaCalidadHtml(parametro, indice, regla) {
   const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const tipo = regla.regla || "obligatorio";
@@ -10415,6 +10463,8 @@ function filaCalidadHtml(parametro, indice, regla) {
     escapar(EXPLICACION_REGLA[tipo] ||
       "Se comprueba el formato y su dígito/letra de control cuando lo tiene; no se consulta ningún registro oficial.") +
     "</p>" +
+    '<p class="criterio-visible" data-criterio-calidad role="status">' +
+    escapar(criterioCalidadTexto(regla)) + "</p>" +
     '<div class="subcampo" data-calidad-valor-envoltura' +
     (conValor ? "" : " hidden") + '><label for="' + idBase + '-valor">' +
     etiquetaValor + '</label><input type="text" id="' + idBase +
@@ -10820,6 +10870,20 @@ function actualizarCamposCalidad(fila) {
   if (explicacion) explicacion.textContent = EXPLICACION_REGLA[tipo] ||
     "Se comprueba el formato y su dígito/letra de control cuando lo " +
     "tiene; no se consulta ningún registro oficial.";
+  const criterio = fila.querySelector("[data-criterio-calidad]");
+  if (criterio) {
+    const valores = fila.querySelectorAll("[data-calidad-valor]");
+    const selectorFormato = fila.querySelector("[data-calidad-formato]");
+    criterio.textContent = criterioCalidadTexto({
+      columna,
+      regla: tipo,
+      valor: (tipo in FORMATOS_CALIDAD) && selectorFormato
+        ? selectorFormato.value
+        : (tipo === "rango" || tipo === "longitud")
+          ? valores[1].value : valores[0].value,
+      valor2: fila.querySelector("[data-calidad-valor2]").value,
+    });
+  }
 }
 
 /* El esquema trae también los parámetros antiguos equivalentes
@@ -12365,6 +12429,9 @@ $("nodo-parametros").addEventListener("change", (evento) => {
       evento.target.matches("[data-cond-comparar]")))
     actualizarCamposCondicion(fila);
   if (fila && (evento.target.matches("[data-calidad-regla]") ||
+      evento.target.matches("[data-calidad-formato]") ||
+      evento.target.matches("[data-calidad-valor]") ||
+      evento.target.matches("[data-calidad-valor2]") ||
       (evento.target.matches("[data-columna-editor]") &&
        fila.querySelector("[data-calidad-regla]"))))
     actualizarCamposCalidad(fila);
@@ -15384,6 +15451,117 @@ function validarCamposBanco(zona, pieza) {
     control.insertAdjacentElement("afterend", error);
   });
 }
+/* Criterio visible de una pieza estadística, donde se elige: tipo de
+   cada columna elegida, formato exigido por su papel y criterio
+   aplicado (método, medida, semilla), sin abrir ayuda oculta. */
+const CRITERIO_PIEZA_BANCO = {
+  agrupar_resumir: {
+    columnas: [["agrupar_campos", "Agrupar por", "categoría o fecha que separa los grupos"],
+      ["campo_medida", "Columna que quieres medir", "número para sumar/media/mediana/percentiles; cualquiera para contar"],
+      ["campo_base", "Columna de referencia o peso", "número (solo porcentaje o media ponderada)"]],
+    criterio: "Una fila por grupo con la medida elegida; el resultado declara filas usadas y ausentes.",
+  },
+  descriptivos: {
+    columnas: [["columna_valor", "Columna a describir", "número"],
+      ["columna_grupo", "Separar por grupo", "categoría (opcional)"]],
+    criterio: "Media, mediana, dispersión, cuartiles y atípicos contados, con ausentes reconciliados. Calcula también sin R.",
+  },
+  frecuencias: {
+    columnas: [["columna", "Columna de la que contar valores", "categoría, texto, sí/no o fecha"]],
+    criterio: "Cuántas veces sale cada valor y qué proporción es; los ausentes cuentan como «sin valor». Calcula también sin R.",
+  },
+  comparar_grupos: {
+    columnas: [["columna_grupo", "Columna que separa los grupos", "categoría con los dos grupos"],
+      ["columna_valor", "Columna numérica a comparar", "número"]],
+    criterio: "Diferencia del segundo grupo menos el primero, con tamaño del efecto; supuestos comprobados antes y el valor p nunca es un veredicto. Contrasta con R al ejecutar.",
+  },
+  contingencia: {
+    columnas: [["columna_filas", "Columna de las filas", "categoría"],
+      ["columna_columnas", "Columna de las columnas", "categoría"]],
+    criterio: "Cruce de conteos; en automático, Fisher en cruces 2x2 con esperado pequeño y si no chi-cuadrado. Supuestos antes y p nunca veredicto.",
+  },
+  correlacion: {
+    columnas: [["columna_x", "Primera columna", "número"],
+      ["columna_y", "Segunda columna", "número"]],
+    criterio: "Coeficiente según el método elegido (Pearson en línea recta, Spearman por rangos); intervalo y p con R. Correlación no es causa.",
+  },
+  regresion: {
+    columnas: [["columna_respuesta", "Columna que quieres explicar", "número"],
+      ["columnas_predictoras", "Columnas que explican", "número o categoría"]],
+    criterio: "Coeficientes, R² y residuos fila a fila; errores estándar y p con R. Regresión no es causa.",
+  },
+  serie_temporal: {
+    columnas: [["columna_tiempo", "Columna del tiempo", "fecha o número que ordena, un valor por paso"],
+      ["columna_valor", "Columna de la serie", "número"]],
+    criterio: "Tendencia, patrón estacional si hay dos vueltas completas y previsión suponiendo que sigue igual; intervalo con R, sin promesa de acierto.",
+  },
+  grafico: {
+    columnas: [["columna_x", "Eje horizontal", "categoría, fecha o número"],
+      ["columna_y", "Eje vertical", "número"]],
+    criterio: "Gráfico del tipo elegido con su tabla exacta siempre junto a él.",
+  },
+  grafico_investigacion: {
+    columnas: [["columna_x", "Eje horizontal / tiempo / grupo", "número, fecha o categoría según el tipo"],
+      ["columna_y", "Eje vertical", "número"],
+      ["columna_grupo", "Separar por grupo", "categoría (caja por grupo)"]],
+    criterio: "Gráfico de investigación elegido, en vivo y también sin R, con su tabla exacta junto a él.",
+  },
+};
+function criterioPiezaBancoHtml(pieza, catalogoPieza) {
+  const parametros = pieza.parametros || {};
+  const columnas = pieza.columnas_entrada || [];
+  const tipoDe = (nombre) => {
+    const columna = columnas.find((c) => c.nombre === nombre);
+    return columna ? nombreTipo(columna.tipo) : "sin conectar todavía";
+  };
+  const lineaColumna = (etiqueta, valor, formato) => {
+    const nombres = (Array.isArray(valor) ? valor : [valor]).filter(Boolean);
+    const elegida = nombres.length
+      ? nombres.map((n) => "«" + n + "» (" + tipoDe(n) + ")").join(", ")
+      : "sin elegir todavía";
+    return "<p>Tipo de columna: " + escapar(etiqueta) + " = " +
+      escapar(elegida) + ". Formato exigido: " + escapar(formato) + ".</p>";
+  };
+  let lineas = "";
+  let criterio = "";
+  const definicion = CRITERIO_PIEZA_BANCO[pieza.tipo];
+  if (definicion) {
+    lineas = definicion.columnas.map(([clave, etiqueta, formato]) =>
+      lineaColumna(etiqueta, parametros[clave], formato)).join("");
+    criterio = definicion.criterio;
+  } else if ((catalogoPieza.campos || []).length) {
+    const formatoRol = { numerica: "número", conteo: "número entero de conteo",
+      categorica: "categoría", binaria: "sí/no o dos valores",
+      cualquiera: "cualquiera, según la pieza" };
+    lineas = catalogoPieza.campos.map((campo) => {
+      if (campo.tipo === "columna" || campo.tipo === "columnas")
+        return lineaColumna(campo.etiqueta, parametros[campo.clave],
+          formatoRol[campo.rol] || "cualquiera, según la pieza");
+      const valor = parametros[campo.clave] ?? campo.defecto ?? "";
+      return "<p>Tipo de columna: no aplica a «" + escapar(campo.etiqueta) +
+        "». Formato exigido: " + escapar(campo.tipo) + " (ahora: " +
+        escapar(valor === "" ? "sin elegir" : valor) + ").</p>";
+    }).join("");
+    criterio = (catalogoPieza.descripcion || "Pieza estadística") +
+      ". " + ((catalogoPieza.avisos_interpretacion || []).join(" "));
+  } else {
+    return "";
+  }
+  const metodo = parametros.metodo || parametros.medida ||
+    parametros.tipo_grafico || parametros.tipo_investigacion || "";
+  const semilla = parametros.semilla;
+  return '<div class="criterio-visible" data-criterio-pieza role="status">' +
+    "<p><strong>Qué se exige y con qué criterio</strong></p>" + lineas +
+    "<p>Criterio aplicado: " + escapar(criterio) +
+    (metodo ? " Método/medida elegido: «" + escapar(metodo) + "»." : "") +
+    (semilla !== undefined && semilla !== ""
+      ? " Semilla visible: " + escapar(semilla) + "." : "") +
+    "</p></div>";
+}
+function actualizarCriterioPiezaBanco(zona, pieza) {
+  const caja = zona.querySelector("[data-criterio-pieza]");
+  if (caja) caja.outerHTML = criterioPiezaBancoHtml(pieza, bancoCatalogo(pieza.tipo));
+}
 function pintarConfigBanco() {
   const zona = $("banco-config");
   const pieza = estado.bancoBorrador;
@@ -15398,6 +15576,7 @@ function pintarConfigBanco() {
      condicional porque el editor también se abre con R ya listo;
      al pulsar, la comprobación manda y no se instala nada si ya está. */
   const catalogoPieza = bancoCatalogo(pieza.tipo);
+  html += criterioPiezaBancoHtml(pieza, catalogoPieza);
   const usaR = ["comparar_grupos", "contingencia", "correlacion",
       "regresion", "serie_temporal", "mi_codigo_r"].includes(pieza.tipo) ||
     Boolean((catalogoPieza.campos || []).length) ||
@@ -15940,6 +16119,7 @@ function pintarConfigBanco() {
         return;
       }
       validarCamposBanco(zona, pieza);
+      actualizarCriterioPiezaBanco(zona, pieza);
     }));
   zona.querySelectorAll("[data-banco-agrupar-campo]").forEach((control) =>
     control.addEventListener("change", () => {
@@ -15948,6 +16128,7 @@ function pintarConfigBanco() {
         .map((casilla) => casilla.value);
       pieza.parametros = { ...(pieza.parametros || {}),
         agrupar_campos: campos, agrupar: campos[0] || "" };
+      actualizarCriterioPiezaBanco(zona, pieza);
     }));
   zona.querySelectorAll("[data-banco-predictora]").forEach((control) =>
     control.addEventListener("change", () => {
@@ -15956,6 +16137,7 @@ function pintarConfigBanco() {
         .map((casilla) => casilla.value);
       pieza.parametros = { ...(pieza.parametros || {}),
         columnas_predictoras: campos };
+      actualizarCriterioPiezaBanco(zona, pieza);
     }));
   zona.querySelectorAll("[data-banco-campo-columnas]").forEach((control) =>
     control.addEventListener("change", () => {
@@ -15964,6 +16146,7 @@ function pintarConfigBanco() {
         '[data-banco-campo-columnas="' + CSS.escape(clave) + '"]:checked'))
         .map((casilla) => casilla.value);
       pieza.parametros = { ...(pieza.parametros || {}), [clave]: campos };
+      actualizarCriterioPiezaBanco(zona, pieza);
     }));
   const botonCuarentena = zona.querySelector("#banco-aprobar-cuarentena");
   if (botonCuarentena) botonCuarentena.addEventListener("click", () => {
@@ -17958,6 +18141,25 @@ function pintarEstadoR(estadoR) {
   $("instalar-r").textContent = "Instalación automática de R";
   if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
+  const verificacion = estadoR.verificacion_descarga;
+  if (verificacion) {
+    $("verificacion-r").innerHTML =
+      "<p><strong>Qué se comprueba antes de ejecutar la descarga de R " +
+      escapar(verificacion.version) + "</strong></p>" +
+      "<p>Dirección oficial: <code>" + escapar(verificacion.url_instalador) +
+      "</code></p>" +
+      "<p>Huella MD5 exigida: <code>" + escapar(verificacion.md5) +
+      "</code></p>" +
+      "<p>Huella SHA-256 exigida: <code>" + escapar(verificacion.sha256) +
+      "</code></p>" +
+      "<p>Firmante aceptado (exacto): " +
+      escapar((verificacion.firmantes_aceptados || []).join(" o ")) + ".</p>" +
+      "<ul>" + (verificacion.que_se_comprueba || []).map((linea) =>
+        "<li>" + escapar(linea) + "</li>").join("") + "</ul>" +
+      "<p><strong>Opciones guiadas</strong></p><ul>" +
+      (verificacion.opciones_guiadas || []).map((linea) =>
+        "<li>" + escapar(linea) + "</li>").join("") + "</ul>";
+  }
   const pasos = estadoR.pasos || [];
   if (pasos.length) {
     caja.textContent += " " + pasos.join(" ");
@@ -18145,7 +18347,9 @@ async function iniciarInstalacionRAutomatica() {
         "externa guiada. Se descargará R desde CRAN (sitio oficial) " +
         "y se instalará en la carpeta de datos de ETLMaster, sin " +
         "permisos de administrador. Antes de ejecutarlo se " +
-        "comprobarán su huella fijada y su firma. " +
+        "comprobarán sus huellas MD5 y SHA-256 fijadas y su firma " +
+        "(firmante exacto Martyn Plummer o R Foundation); el detalle " +
+        "está visible en Ajustes y ayuda. " +
         "¿Quieres hacerlo ahora?"
       : "R no viene incluido en ETLMaster: es una dependencia " +
         "externa guiada. En este sistema ETLMaster no instala R " +

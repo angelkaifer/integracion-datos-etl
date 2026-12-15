@@ -15,9 +15,9 @@ def servicio(tmp_path):
 def test_catalogo_62_general_segunda_y_54_50(tmp_path):
     s = servicio(tmp_path)
     plantillas = s.listar_plantillas()
-    assert len(plantillas) == 62
+    assert len(plantillas) == 64
     assert plantillas[0]["sector"] == "General"
-    assert sum(p["sector"] == "General" for p in plantillas) == 41
+    assert sum(p["sector"] == "General" for p in plantillas) == 43
     catalogo = s.catalogo_fase2()
     assert len(catalogo["problemas"]) == 54
     assert len(catalogo["preguntas_guiadas"]) == 50

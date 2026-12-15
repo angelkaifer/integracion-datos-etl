@@ -291,7 +291,9 @@ def test_validador_r_no_bloquea_codigo_generado():
 
 
 def test_primera_pantalla_catalogo_y_atajo_general():
-    assert "catalogoVisto" in HTML
+    # Desde 0.11.36 el catálogo no se abre solo al entrar en Proyectos.
+    assert "catalogoVisto" not in HTML
+    assert "Ver las plantillas: General y por sector" in HTML
     assert 'data-camino="gen-juntar-dos-archivos"' in HTML
     assert "Empieza con la plantilla «Conciliar banco" not in HTML
 

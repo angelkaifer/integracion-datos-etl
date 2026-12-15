@@ -93,6 +93,61 @@ MD5_INSTALADOR_R_GUIADA = "d01b7413cce5540a35eaf8295ef32197"
 # garantía fuerte aunque el certificado sea ilegible en Windows.
 SHA256_INSTALADOR_R_GUIADA = "b0b0053baa1963b6d8a28c9642d50107ef9ce2f41c8b9a90e952846c8918b38a"
 FIRMANTES_R_ACEPTADOS = ("Martyn Plummer", "R Foundation")
+
+
+def verificacion_descarga_r() -> dict:
+    """Qué se comprueba antes de ejecutar la descarga guiada de R.
+
+    Datos para enseñar en Ajustes y ayuda sin abrir ayuda oculta: la
+    versión fijada, su dirección oficial, las dos huellas exigidas,
+    los firmantes exactos aceptados y las opciones guiadas. La firma
+    refuerza; la garantía que decide es que MD5 y SHA-256 coincidan
+    con los fijados (descarga HTTPS de CRAN). Un firmante legible
+    distinto bloquea; un certificado ilegible en ese Windows
+    (UnknownError sin firmante) no, si las huellas coinciden.
+    """
+    return {
+        "version": VERSION_R_GUIADA,
+        "url_instalador": url_instalador_r(),
+        "enlace_oficial": ENLACE_OFICIAL_R,
+        "md5": MD5_INSTALADOR_R_GUIADA,
+        "sha256": SHA256_INSTALADOR_R_GUIADA,
+        "firmantes_aceptados": list(FIRMANTES_R_ACEPTADOS),
+        "que_se_comprueba": [
+            "Descarga solo por HTTPS desde CRAN (cran.r-project.org o "
+            "un espejo .r-project.org); si se desvía fuera, se detiene.",
+            "Huella MD5 igual a la publicada por CRAN para esta versión.",
+            "Huella SHA-256 igual a la fijada en ETLMaster para ese mismo instalador oficial.",
+            "Firma Authenticode: se acepta el firmante exacto "
+            "«Martyn Plummer» (quien firma el instalador oficial) o "
+            "«R Foundation»; un firmante legible distinto bloquea y "
+            "borra la descarga. Si Windows no puede leer el "
+            "certificado (UnknownError sin firmante), deciden las "
+            "huellas coincidentes.",
+            "Si algo no coincide, no se ejecuta nada y la descarga se borra.",
+        ],
+        "opciones_guiadas": [
+            "Instalación automática de R (Windows, con tu permiso): "
+            "descarga de CRAN y se instala en la carpeta de datos de "
+            "ETLMaster, sin permisos de administrador.",
+            "Descargarlo tú desde CRAN (sitio oficial) e instalarlo a "
+            "mano: ETLMaster lo detecta sola al comprobar de nuevo.",
+            "En Linux o macOS, los pasos para instalarlo con tu "
+            "sistema, sin pedirte la contraseña.",
+            "En Docker no se puede instalar en tu Windows desde el "
+            "contenedor: arranca la copia de iniciar.bat y pulsa ahí "
+            "«Instalación automática de R».",
+            "Paquetes de R: solo versiones fijadas descargadas por "
+            "HTTPS desde CRAN y con su huella SHA-256 fijada "
+            "comprobada antes de instalar; sin huella fijada no se "
+            "descarga ni se instala nada.",
+            "Seguir sin R: descriptivos, frecuencias, gráficos y el "
+            "dashboard funcionan; solo espera en ámbar lo que "
+            "contrasta o ejecuta código R, sin cifras inventadas.",
+        ],
+    }
+
+
 # Paquetes que el análisis necesita, con versión fijada. Hoy ninguno: la
 # mediana por grupo y los atípicos salen de R base (median, quantile).
 PAQUETES_R: dict[str, str] = {}
@@ -1644,6 +1699,7 @@ class MotorRscript:
             "instalacion_automatica": not self.modo_servidor,
             "instalacion_guiada_posible": self.instalacion_guiada_posible,
             "instalacion": self.progreso_instalacion_r(),
+            "verificacion_descarga": verificacion_descarga_r(),
         }
 
     def progreso_instalacion_r(self) -> dict:
@@ -2977,9 +3033,16 @@ class MotorRscript:
                 timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
             ) as respuesta:
                 respuesta.raise_for_status()
-                if respuesta.url.scheme != "https" or not (
-                    respuesta.url.host == "cran.r-project.org"
-                    or respuesta.url.host.endswith(".r-project.org")
+                # Todo el camino, no solo el destino: una redirección
+                # intermedia fuera de CRAN o sin HTTPS también detiene.
+                camino = [*(getattr(respuesta, "history", None) or []), respuesta]
+                if any(
+                    paso.url.scheme != "https"
+                    or not (
+                        paso.url.host == "cran.r-project.org"
+                        or paso.url.host.endswith(".r-project.org")
+                    )
+                    for paso in camino
                 ):
                     raise ValueError(
                         "La descarga de R se ha desviado fuera de CRAN "
@@ -3065,8 +3128,10 @@ class MotorRscript:
             raise ValueError(
                 "Lo descargado no coincide con el instalador oficial de "
                 f"R {VERSION_R_GUIADA}: su huella MD5 es "
-                f"{huella.hexdigest()} y la publicada por CRAN es "
-                f"{MD5_INSTALADOR_R_GUIADA}. No se ha ejecutado nada y se "
+                f"{huella.hexdigest()} (la publicada por CRAN es "
+                f"{MD5_INSTALADOR_R_GUIADA}) y su SHA-256 es "
+                f"{huella_sha256.hexdigest()} (el fijado es "
+                f"{SHA256_INSTALADOR_R_GUIADA}). No se ha ejecutado nada y se "
                 "ha borrado la descarga. Vuelve a intentarlo desde "
                 "Ajustes y ayuda; si se repite, descárgalo tú desde el "
                 "enlace oficial."
@@ -3109,7 +3174,17 @@ class MotorRscript:
         instalador oficial, o R Foundation) o una huella que no
         coincide con la fijada.
         """
-        firmante_aceptado = any(aceptado in firmante for aceptado in FIRMANTES_R_ACEPTADOS)
+        # Firmante exacto por componentes del sujeto (CN=… / O=…):
+        # por subcadena, «CN=Martyn Plummer Falso» también pasaba.
+        componentes = {}
+        for parte in firmante.split(","):
+            if "=" in parte:
+                clave, valor = parte.split("=", 1)
+                componentes.setdefault(clave.strip().upper(), valor.strip())
+        # Manda el CN exacto; sin CN, el O exacto. Un O que nombra a
+        # otro no rescata un CN distinto.
+        nombre_firmante = componentes.get("CN") or componentes.get("O") or ""
+        firmante_aceptado = nombre_firmante in FIRMANTES_R_ACEPTADOS
         if firmante and not firmante_aceptado:
             return False, f"firmante no esperado: «{firmante}»"
         if not huella_coincide:
@@ -3303,19 +3378,61 @@ class MotorRscript:
 
     @staticmethod
     def _descargar_paquete(url: str, destino: Path) -> None:
-        """Descarga el tarball de CRAN (HTTPS) a un archivo temporal.
+        """Descarga el tarball de CRAN a un archivo temporal, con control.
 
-        La verificación de huella la hace quien llama, antes de
-        instalar; aquí solo viaja el archivo, con tiempo límite.
+        Mismo control que el instalador: solo HTTPS de CRAN en todo el
+        camino de redirecciones, tope de tamaño y escritura exclusiva.
+        Antes iba con urllib sin mirar a dónde redirigía ni cuánto
+        bajaba. La huella SHA-256 la verifica quien llama, antes de
+        instalar; si la descarga se desvía, no queda archivo.
+
+        Raises:
+            ValueError: si se desvía fuera de CRAN o es demasiado grande.
         """
-        import urllib.request
+        import httpx
 
-        peticion = urllib.request.Request(url, headers={"User-Agent": "ETLMaster"})
-        with (
-            urllib.request.urlopen(peticion, timeout=120) as respuesta,
-            destino.open("wb") as archivo,
-        ):
-            shutil.copyfileobj(respuesta, archivo, length=1024 * 256)
+        try:
+            with httpx.stream(
+                "GET",
+                url,
+                follow_redirects=True,
+                timeout=httpx.Timeout(connect=30, read=120, write=30, pool=30),
+                headers={"User-Agent": "ETLMaster"},
+            ) as respuesta:
+                respuesta.raise_for_status()
+                camino = [*(getattr(respuesta, "history", None) or []), respuesta]
+                if any(
+                    paso.url.scheme != "https"
+                    or not (
+                        paso.url.host == "cran.r-project.org"
+                        or paso.url.host.endswith(".r-project.org")
+                    )
+                    for paso in camino
+                ):
+                    raise ValueError(
+                        "La descarga del paquete de R se ha desviado fuera "
+                        f"de CRAN («{respuesta.url.host}»), así que se ha "
+                        "detenido por seguridad y no se ha instalado nada."
+                    )
+                destino.unlink(missing_ok=True)
+                descriptor = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                total = 0
+                try:
+                    for trozo in respuesta.iter_bytes(chunk_size=256 * 1024):
+                        total += len(trozo)
+                        if total > 500 * 1024 * 1024:
+                            raise ValueError(
+                                "La descarga del paquete de R es demasiado "
+                                "grande para ser el paquete fijado de CRAN, "
+                                "así que se ha detenido y no se ha "
+                                "instalado nada."
+                            )
+                        os.write(descriptor, trozo)
+                finally:
+                    os.close(descriptor)
+        except ValueError:
+            destino.unlink(missing_ok=True)
+            raise
 
 
 def _numero(texto: str) -> int | float:

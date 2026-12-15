@@ -43,7 +43,7 @@ def test_sin_proyectos_entrada_tal_cual_en_el_html() -> None:
         seccion.index('id="bloque-empezar-nuevo"'),
         seccion.index('<h1 id="titulo-entrada">¿Qué quieres resolver hoy?</h1>'),
         seccion.index("Limpiar el Excel de cada mes"),
-        seccion.index("Ver las 62 plantillas: General y por sector"),
+        seccion.index("Ver las plantillas: General y por sector"),
         seccion.index('id="zona-soltar-entrada"'),
         seccion.index("Crear proyecto en blanco"),
         seccion.index('id="guia-plantilla-proyectos"'),
@@ -130,9 +130,9 @@ def test_objetivos_y_caminos_intactos_debajo() -> None:
     """Debajo siguen caminos, plantillas y crear, con objetivos ≥44 px."""
     seccion = _trozo('id="etapa-proyectos"', 'id="etapa-llegada"')
     for texto in (
-        'data-camino="preparar-clientes-sin-repetidos"',
+        'data-camino="gen-limpiar-excel"',
         'data-camino="gen-juntar-dos-archivos"',
-        'data-camino="pedidos-tienda-online"',
+        'data-camino="gen-hacer-grafico"',
         'id="boton-plantillas"',
         'id="formulario-proyecto"',
         'id="puerta-ejemplo"',
@@ -148,8 +148,8 @@ def test_objetivos_y_caminos_intactos_debajo() -> None:
 
 def test_version_01051() -> None:
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.35"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.35"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.36"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.36"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.51]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
