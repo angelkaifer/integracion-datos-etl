@@ -5,6 +5,38 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.23] - 2026-12-15
+
+### Corregido
+
+- **XML sin pérdidas silenciosas**: atributos de namespaces distintos
+  con el mismo nombre y contra hijos homónimos salen en columnas
+  únicas; en el JSON anidado ni el atributo ni el texto mixto tapan a
+  un hijo «texto»; atributos, texto y colas de la raíz llegan como
+  columnas de cabecera; una codificación inventada en la cabecera es
+  error llano, no un fallo sin traducir; los extras de la tabla XML
+  exportada se avisan, y el aviso de valores anidados ya no promete
+  «sin perder nada».
+- **EIAC sin pérdidas silenciosas**: un registro de un solo campo ya
+  es fila; atributos y textos mixtos repetidos se acumulan como
+  lista; colas y texto del registro se conservan; atributos de la
+  raíz y los envoltorios llegan como cabecera; otros grupos repetidos
+  no cargados como filas se avisan; y la cabecera se precalcula, sin
+  coste cuadrático con miles de registros.
+- **SEPA sin pérdidas silenciosas**: cada detalle camt usa su signo
+  propio, el detalle sin importe entra vacío y avisado, y la suma de
+  detalles se contrasta con el apunte; los totales y saldos no se
+  contrastan sumando monedas distintas; estado «Sts/Cd» y reversión
+  «RvslInd» visibles; el identificador de acreedor de la operación
+  manda sobre el del lote; varios «Strd»/«AddtlRmtInf» no se pierden;
+  fechas «ReqdColltnDt/Dt» y «ValDt/DtTm»; segundo cuerpo del
+  Document avisado y datos esenciales ausentes avisados.
+
+### Pendiente para vueltas siguientes
+
+- Restaurar durante ejecución, cuota al traer datos, Google Sheets en
+  servidor, R en el Windows de Angel y BD reales 7/10.
+
 ## [0.11.22] - 2026-12-15
 
 ### Corregido

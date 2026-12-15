@@ -280,8 +280,8 @@ def test_panel_cuentas_reconciliadas_al_alternar_solo_errores():
 
 
 def test_version_01063_en_todas_partes():
-    assert 'version = "0.11.22"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.22"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.23"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.23"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

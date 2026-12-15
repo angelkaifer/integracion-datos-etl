@@ -1,4 +1,4 @@
-"""0.11.22: elección de hoja, sep= de Excel, YAML sexagesimal, tfoot
+"""0.11.23: elección de hoja, sep= de Excel, YAML sexagesimal, tfoot
 HTML, XML de un registro y fechas reales en XLSX/ODS."""
 
 import io
@@ -17,7 +17,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version() -> None:
-    assert __version__ == "0.11.22"
+    assert __version__ == "0.11.23"
 
 
 def test_xlsx_varias_hojas_pide_elegir_y_carga_la_elegida() -> None:

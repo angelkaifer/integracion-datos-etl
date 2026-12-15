@@ -355,8 +355,7 @@ def _avisos_contador(avisos_contador: dict, avisos: list[str]) -> None:
         cantidad = avisos_contador["anidado"]
         avisos.append(
             f"Hay {cantidad} {'valor' if cantidad == 1 else 'valores'} con objetos "
-            "o listas dentro: han llegado como texto JSON en su celda, "
-            "sin perder nada."
+            "o listas dentro: han llegado como texto JSON en su celda."
         )
     for aviso in avisos_contador.get("renombres") or []:
         if aviso not in avisos:
@@ -1330,6 +1329,79 @@ def _nombre_local(etiqueta: str) -> str:
     return etiqueta.rsplit("}", 1)[-1] if isinstance(etiqueta, str) else ""
 
 
+def _clave_libre(datos: dict, base: str) -> str:
+    """Primera clave libre para ``base``: ella, «base (2)», «base (3)»…
+
+    Sin esto, un hijo «texto» y el texto mixto del padre (o dos
+    atributos de namespaces distintos con el mismo nombre local) se
+    sobrescribían y uno de los valores se perdía en silencio.
+    """
+    if base not in datos:
+        return base
+    numero = 2
+    while f"{base} ({numero})" in datos:
+        numero += 1
+    return f"{base} ({numero})"
+
+
+def _clave_atributo(datos: dict, base: str, reservadas: frozenset = frozenset()) -> str:
+    """Clave libre para un atributo XML sin tapar hijos ni otros atributos.
+
+    El nombre tal cual si está libre; si choca con un hijo o con otro
+    atributo del mismo nombre local (namespaces distintos), «nombre
+    (atributo)», «nombre (atributo 2)»… hasta encontrar hueco.
+    """
+    if base not in datos and base not in reservadas:
+        return base
+    candidata = f"{base} (atributo)"
+    numero = 2
+    while candidata in datos or candidata in reservadas:
+        candidata = f"{base} (atributo {numero})"
+        numero += 1
+    return candidata
+
+
+def _poner_lista(datos: dict, clave: str, valor: Any) -> None:
+    """Guarda ``valor`` en ``clave`` acumulando en lista si ya había algo."""
+    if clave not in datos:
+        datos[clave] = list(valor) if isinstance(valor, list) else valor
+        return
+    anterior = datos[clave]
+    acumulado = list(anterior) if isinstance(anterior, list) else [anterior]
+    acumulado.extend(valor if isinstance(valor, list) else [valor])
+    datos[clave] = acumulado
+
+
+def _raiz_xml(nombre: str, contenido: bytes, mensaje_invalido: str) -> Any:
+    """Parsea XML con defusedxml y errores en llano, codificación incluida.
+
+    Una declaración ``encoding="inventado"`` hacía explotar un
+    ``LookupError`` sin traducir (un 500); ahora es el mismo error
+    llano de lectura que un XML mal formado.
+    """
+    from defusedxml.common import DefusedXmlException
+    from defusedxml.ElementTree import fromstring as _desde_texto
+
+    try:
+        return _desde_texto(contenido)
+    except DefusedXmlException:
+        raise _error_lectura(
+            nombre,
+            "lleva definiciones de entidades que no se aceptan por "
+            "seguridad (podrían leer archivos del equipo o expandirse sin "
+            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
+        ) from None
+    except LookupError:
+        raise _error_lectura(
+            nombre,
+            "declara una codificación de texto que no se reconoce en la "
+            "cabecera XML (el atributo encoding). Corrígela —lo habitual "
+            "es UTF-8— o pide que regeneren el archivo. No se ha cargado nada.",
+        ) from None
+    except ET.ParseError:
+        raise _error_lectura(nombre, mensaje_invalido) from None
+
+
 def _texto_xml(elemento: ET.Element) -> str:
     """Texto de un elemento XML hoja, tal cual salvo sangría de formato.
 
@@ -1346,8 +1418,12 @@ def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
     if not hijos and not elemento.attrib:
         return _texto_xml(elemento)
     datos: dict[str, Any] = {}
+    # Los nombres de los hijos están reservados: un atributo que se
+    # llama igual que un hijo (o que otro atributo de otro namespace)
+    # sale con nombre propio en vez de tapar o fundirse con él.
+    reservadas = frozenset(_nombre_local(hijo.tag) for hijo in hijos)
     for clave, valor in elemento.attrib.items():
-        datos[_nombre_local(clave)] = valor
+        datos[_clave_atributo(datos, _nombre_local(clave), reservadas)] = valor
     colas: list[str] = []
     for hijo in hijos:
         clave = _nombre_local(hijo.tag)
@@ -1365,7 +1441,9 @@ def _dict_xml(elemento: ET.Element, contador: dict) -> Any:
     if colas:
         texto = " ".join([texto.strip(), *colas]).strip()
     if texto.strip():
-        datos["texto"] = texto
+        # Un hijo <texto> o un atributo texto=… ya ocupan «texto»: el
+        # texto mixto va a la siguiente clave libre, no lo sobrescribe.
+        datos[_clave_libre(datos, "texto")] = texto
     return datos
 
 
@@ -1384,22 +1462,9 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
     Entidades externas (XXE) y entidades que se expanden («billion
     laughs») se rechazan en llano: defusedxml no las resuelve nunca.
     """
-    from defusedxml.common import DefusedXmlException
-    from defusedxml.ElementTree import fromstring as _desde_texto
-
-    try:
-        raiz = _desde_texto(contenido)
-    except DefusedXmlException:
-        raise _error_lectura(
-            nombre,
-            "lleva definiciones de entidades que no se aceptan por "
-            "seguridad (podrían leer archivos del equipo o expandirse sin "
-            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
-        ) from None
-    except ET.ParseError:
-        raise _error_lectura(
-            nombre, "no es un XML válido. Revisa el archivo y vuelve a subirlo."
-        ) from None
+    raiz = _raiz_xml(
+        nombre, contenido, "no es un XML válido. Revisa el archivo y vuelve a subirlo."
+    )
     # Un SEPA bancario llega casi siempre como .xml: se reconoce por su
     # cuerpo ISO 20022 y se lee como operaciones, no como XML genérico.
     if _tipo_sepa(raiz) is not None:
@@ -1421,11 +1486,36 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         )
         and any(len(fila) for fila in hijos_raiz)
     ):
+        # Extras fuera del formato propio (atributos o textos sueltos en
+        # tabla/fila/columna, elementos dentro de una celda): se cargan
+        # las celdas y se avisa de lo que no entra, nunca en silencio.
+        extras: list[str] = []
+
+        def _extra(descripcion: str) -> None:
+            if descripcion not in extras:
+                extras.append(descripcion)
+
+        if raiz.attrib:
+            _extra("atributos en la raíz «tabla»")
+        if (raiz.text or "").strip():
+            _extra("texto suelto en la raíz «tabla»")
         crudas: list[dict] = []
         for fila in hijos_raiz:
+            if fila.attrib:
+                _extra("atributos en elementos «fila»")
+            if (fila.text or "").strip():
+                _extra("texto suelto dentro de «fila»")
+            if fila.tail and fila.tail.strip():
+                _extra("texto suelto entre filas")
             registro: dict[str, Valor] = {}
             for celda in fila:
                 if _nombre_local(celda.tag) == "columna" and "nombre" in celda.attrib:
+                    if set(celda.attrib) - {"nombre"}:
+                        _extra("atributos extra en «columna» además de nombre")
+                    if len(celda):
+                        _extra("elementos dentro de una celda «columna»")
+                    if celda.tail and celda.tail.strip():
+                        _extra("texto suelto tras una celda «columna»")
                     if celda.attrib["nombre"] in registro:
                         raise _error_lectura(
                             nombre,
@@ -1438,6 +1528,12 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             crudas.append(registro)
         if not crudas:
             raise _error_lectura(nombre, "la tabla XML viene sin filas.")
+        if extras:
+            avisos.append(
+                "El XML tiene la forma de una tabla exportada, pero trae "
+                f"extras que no se han cargado: {', '.join(extras)}. "
+                "Solo han entrado las celdas «columna» con su nombre."
+            )
         contador: dict = {}
         columnas, filas = _filas_desde_objetos(crudas, contador)
         _avisos_contador(contador, avisos)
@@ -1467,6 +1563,7 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
         and not raiz.attrib
         and not _texto_xml(raiz).strip()
         and not _texto_xml(hijos_raiz[0]).strip()
+        and not (hijos_raiz[0].tail and hijos_raiz[0].tail.strip())
         and not any(hijo.tail and hijo.tail.strip() for hijo in hijos_raiz[0])
     ):
         # Un solo registro envuelto («<datos><fila><nombre>…»): la fila
@@ -1494,20 +1591,18 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             # celda a texto JSON; contarlo aquí también lo duplicaba
             # («Hay 2 valores…» por una sola celda).
         for clave_cruda, valor in elemento.attrib.items():
-            clave = _nombre_local(clave_cruda)
-            if clave in registro:
-                clave = f"{clave} (atributo)"
-            registro[clave] = valor
+            # Tres atributos de namespaces distintos con el mismo nombre
+            # local contra un hijo homónimo: cada uno con su columna.
+            registro[_clave_atributo(registro, _nombre_local(clave_cruda))] = valor
         texto = _texto_xml(elemento)
         colas = [hijo.tail.strip() for hijo in elemento if hijo.tail and hijo.tail.strip()]
         if colas:
             texto = " ".join([texto.strip(), *colas]).strip()
-        if texto.strip() and list(elemento):
-            registro.setdefault("texto", texto)
-        elif texto.strip() and registro:
+        if texto.strip() and (list(elemento) or registro):
             # Fila hoja con atributos («<item id=\"1\">Ana</item>»): el
-            # texto es el dato principal y se perdía, quedaba solo el id.
-            registro.setdefault("texto", texto)
+            # texto es el dato principal. Si un hijo ya se llama
+            # «texto», va a la siguiente clave libre, no se pierde.
+            registro[_clave_libre(registro, "texto")] = texto
         elif not registro:
             registro["valor"] = texto
         crudas.append(registro)
@@ -1515,6 +1610,31 @@ def _leer_xml(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
             raise _error_lectura(
                 nombre, "tiene más de 2.000.000 de filas, el máximo. No se ha cargado nada."
             )
+    if repetidos:
+        # La raíz que envuelve la colección también trae datos: sus
+        # atributos y su texto se repiten como columnas de cabecera y
+        # el texto tras cada fila va en su fila. Antes se perdía todo
+        # en silencio al cargar solo los elementos repetidos.
+        claves_usadas = {clave for registro in crudas for clave in registro}
+        nombre_raiz = _nombre_local(raiz.tag)
+        contexto: dict[str, str] = {}
+        for clave_cruda, valor in raiz.attrib.items():
+            base = f"{nombre_raiz}@{_nombre_local(clave_cruda)}"
+            contexto[_clave_libre({**dict.fromkeys(claves_usadas), **contexto}, base)] = valor
+        if _texto_xml(raiz).strip():
+            base = f"{nombre_raiz}.texto"
+            contexto[_clave_libre({**dict.fromkeys(claves_usadas), **contexto}, base)] = _texto_xml(
+                raiz
+            ).strip()
+        for registro in crudas:
+            registro.update(contexto)
+        if any(elemento.tail and elemento.tail.strip() for elemento in elementos_fila):
+            clave_cola = _clave_libre(
+                {clave for registro in crudas for clave in registro}, "texto tras la fila"
+            )
+            for registro, elemento in zip(crudas, elementos_fila, strict=True):
+                if elemento.tail and elemento.tail.strip():
+                    registro[clave_cola] = elemento.tail.strip()
     columnas, filas = _filas_desde_objetos(crudas, contador)
     _avisos_contador(contador, avisos)
     return columnas, filas, avisos
@@ -2920,32 +3040,40 @@ def _leer_bc3(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], lis
 
 
 def _aplanar_xml(elemento: Any, prefijo: str, salida: dict, contador: dict) -> None:
-    """Aplana un elemento XML a columnas de ruta con puntos (EIAC)."""
+    """Aplana un elemento XML a columnas de ruta con puntos (EIAC).
+
+    Todo lo repetido en la misma ruta —textos, atributos y textos
+    mixtos de elementos repetidos— se acumula como lista (llega como
+    texto JSON en la celda), nunca sobrescribe al anterior. Las colas
+    («<Num>1</Num>cola») y el texto propio del registro también entran.
+    """
     for clave_cruda, valor in elemento.attrib.items():
-        salida[
+        _poner_lista(
+            salida,
             f"{prefijo}@{_nombre_local(clave_cruda)}"
             if prefijo
-            else f"@{_nombre_local(clave_cruda)}"
-        ] = valor
+            else f"@{_nombre_local(clave_cruda)}",
+            valor,
+        )
     hijos = list(elemento)
     if not hijos:
         texto = _texto_xml(elemento).strip()
         if prefijo:
-            if prefijo in salida:
-                anterior = salida[prefijo]
-                salida[prefijo] = (
-                    anterior + [texto] if isinstance(anterior, list) else [anterior, texto]
-                )
-            else:
-                salida[prefijo] = texto
+            _poner_lista(salida, prefijo, texto)
+        elif texto:
+            _poner_lista(salida, "#texto", texto)
         return
-    # Texto mixto («URGENTE<Detalle>x</Detalle>»): no perderlo.
+    # Texto mixto («URGENTE<Detalle>x</Detalle>») y texto del propio
+    # registro (prefijo vacío): no perderlos.
     texto_propio = (elemento.text or "").strip()
-    if texto_propio and prefijo:
-        salida[f"{prefijo}.#texto"] = texto_propio
+    if texto_propio:
+        _poner_lista(salida, f"{prefijo}.#texto" if prefijo else "#texto", texto_propio)
     for hijo in hijos:
         nombre_hijo = _nombre_local(hijo.tag)
-        _aplanar_xml(hijo, f"{prefijo}.{nombre_hijo}" if prefijo else nombre_hijo, salida, contador)
+        ruta_hijo = f"{prefijo}.{nombre_hijo}" if prefijo else nombre_hijo
+        _aplanar_xml(hijo, ruta_hijo, salida, contador)
+        if hijo.tail and hijo.tail.strip():
+            _poner_lista(salida, f"{ruta_hijo}.#cola", hijo.tail.strip())
 
 
 def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
@@ -2962,25 +3090,13 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     llegan tal cual y los grupos repetidos dentro de un registro como
     texto JSON, avisado.
     """
-    from defusedxml.common import DefusedXmlException
-    from defusedxml.ElementTree import fromstring as _desde_texto
-
-    try:
-        raiz = _desde_texto(contenido)
-    except DefusedXmlException:
-        raise _error_lectura(
-            nombre,
-            "lleva definiciones de entidades que no se aceptan por "
-            "seguridad (podrían leer archivos del equipo o expandirse sin "
-            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
-        ) from None
-    except ET.ParseError:
-        raise _error_lectura(
-            nombre,
-            "no es un EIAC válido: los ficheros EIAC son XML y este no se "
-            "puede leer como XML. Revisa el archivo o pide a la compañía "
-            "que lo vuelva a generar. No se ha cargado nada.",
-        ) from None
+    raiz = _raiz_xml(
+        nombre,
+        contenido,
+        "no es un EIAC válido: los ficheros EIAC son XML y este no se "
+        "puede leer como XML. Revisa el archivo o pide a la compañía "
+        "que lo vuelva a generar. No se ha cargado nada.",
+    )
     # Registros = grupo repetido más superficial que no sea un simple
     # envoltorio. Con pocos recibos y muchas coberturas por recibo, el
     # grupo más numeroso sería «Cobertura» y cada fila perdería su
@@ -2997,11 +3113,15 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         for etiqueta, grupo in grupos.items():
             if len(grupo) < 2:
                 continue
-            # Envoltorio: sin atributos ni texto y todos sus hijos con
+            # Envoltorio: sin atributos ni texto y con varios hijos de
             # la misma etiqueta repetida (p. ej. «Seccion» de recibos).
+            # Con un solo hijo es un registro de un solo campo
+            # («<Recibo><Num>1</Num></Recibo>»), no un envoltorio: si
+            # se descartaba, todo el fichero caía a una fila con JSON.
             envoltorio = all(
                 not elemento.attrib
                 and not (elemento.text or "").strip()
+                and len(elemento) > 1
                 and len({_nombre_local(hijo.tag) for hijo in elemento}) == 1
                 for elemento in grupo
             )
@@ -3011,13 +3131,30 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     mejor: list[Any] = candidatos[0][3] if candidatos else []
     mejor_etiqueta = candidatos[0][2] if candidatos else ""
     ids_registros = {id(elemento) for elemento in mejor}
+    # Precalcular qué nodos contienen un registro (los registros y sus
+    # ancestros): preguntarlo recorriendo cada hermano por cada fila
+    # era cuadrático con miles de registros.
+    ids_contienen_registro = set(ids_registros)
+    for elemento in mejor:
+        ancestro = padres.get(id(elemento))
+        while ancestro is not None and id(ancestro) not in ids_contienen_registro:
+            ids_contienen_registro.add(id(ancestro))
+            ancestro = padres.get(id(ancestro))
     contador: dict = {}
     crudas: list[dict] = []
     if len(mejor) > 1:
+        # La cabecera es la misma para casi todas las filas: aplanar
+        # cada hermano una sola vez y reutilizarlo, y precalcular por
+        # ancestro qué hermanos son cabecera (barrer los miles de
+        # registros hermanos por cada fila era el otro cuadrático).
+        cache_contexto: dict[int, dict] = {}
+        cache_hermanos: dict[int, list[Any]] = {}
         for elemento in mejor:
             registro: dict = {}
             _aplanar_xml(elemento, "", registro, contador)
-            # Cabecera: hojas de los ancestros fuera del grupo repetido.
+            if elemento.tail and elemento.tail.strip():
+                _poner_lista(registro, "#cola", elemento.tail.strip())
+            # Cabecera: lo que rodea a los registros en sus ancestros.
             cadena = {id(elemento)}
             ancestro = padres.get(id(elemento))
             while ancestro is not None:
@@ -3025,23 +3162,59 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                 ancestro = padres.get(id(ancestro))
             ancestro = padres.get(id(elemento))
             while ancestro is not None:
-                for hermano in ancestro:
+                # Atributos y texto del propio ancestro (raíz y
+                # envoltorios): también son cabecera, no se pierden.
+                nombre_ancestro = _nombre_local(ancestro.tag)
+                for clave_cruda, valor in ancestro.attrib.items():
+                    _poner_lista(
+                        registro,
+                        f"cabecera.{nombre_ancestro}@{_nombre_local(clave_cruda)}",
+                        valor,
+                    )
+                if (ancestro.text or "").strip():
+                    _poner_lista(
+                        registro,
+                        f"cabecera.{nombre_ancestro}.#texto",
+                        ancestro.text.strip(),
+                    )
+                if ancestro.tail and ancestro.tail.strip():
+                    _poner_lista(
+                        registro,
+                        f"cabecera.{nombre_ancestro}.#cola",
+                        ancestro.tail.strip(),
+                    )
+                hermanos = cache_hermanos.get(id(ancestro))
+                if hermanos is None:
                     # Fuera otros registros: su contenido no es cabecera.
-                    contiene_registro = any(id(nodo) in ids_registros for nodo in hermano.iter())
-                    if (
-                        id(hermano) not in cadena
-                        and _nombre_local(hermano.tag) != mejor_etiqueta
-                        and not contiene_registro
-                    ):
-                        contexto: dict = {}
-                        _aplanar_xml(
-                            hermano,
-                            f"cabecera.{_nombre_local(hermano.tag)}",
-                            contexto,
-                            contador,
-                        )
+                    # Lo que contiene un registro (envoltorios) tampoco;
+                    # eso ya excluye a los ancestros de la cadena.
+                    hermanos = [
+                        hermano
+                        for hermano in ancestro
+                        if _nombre_local(hermano.tag) != mejor_etiqueta
+                        and id(hermano) not in ids_contienen_registro
+                    ]
+                    cache_hermanos[id(ancestro)] = hermanos
+                for hermano in hermanos:
+                    if id(hermano) not in cadena:
+                        contexto = cache_contexto.get(id(hermano))
+                        if contexto is None:
+                            contexto = {}
+                            _aplanar_xml(
+                                hermano,
+                                f"cabecera.{_nombre_local(hermano.tag)}",
+                                contexto,
+                                contador,
+                            )
+                            if hermano.tail and hermano.tail.strip():
+                                _poner_lista(
+                                    contexto,
+                                    f"cabecera.{_nombre_local(hermano.tag)}.#cola",
+                                    hermano.tail.strip(),
+                                )
+                            cache_contexto[id(hermano)] = contexto
                         for clave_ctx, valor_ctx in contexto.items():
-                            registro.setdefault(clave_ctx, valor_ctx)
+                            _poner_lista(registro, clave_ctx, valor_ctx)
                 ancestro = padres.get(id(ancestro))
             crudas.append(
                 {clave: _valor_celda(valor, contador) for clave, valor in registro.items()}
@@ -3066,6 +3239,35 @@ def _leer_eiac(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
                 "Los totales del pie del fichero llegan repetidos en "
                 "columnas «cabecera.…» en cada fila: no los sumes, ya "
                 "son el total del fichero."
+            )
+        # Otros grupos repetidos fuera de los registros (p. ej. recibos
+        # y siniestros en el mismo fichero): no son filas; llegan como
+        # cabecera repetida y hay que decirlo, no esconderlo.
+        otros: list[str] = []
+        for _prof, _neg, etiqueta, grupo in candidatos:
+            if grupo is mejor:
+                continue
+            if any(id(elemento) in ids_contienen_registro for elemento in grupo):
+                continue
+            # Dentro de un registro ya viaja en su fila; fuera, no.
+            dentro_de_registro = False
+            for elemento in grupo:
+                ancestro = padres.get(id(elemento))
+                while ancestro is not None:
+                    if id(ancestro) in ids_registros:
+                        dentro_de_registro = True
+                        break
+                    ancestro = padres.get(id(ancestro))
+                if dentro_de_registro:
+                    break
+            if not dentro_de_registro:
+                otros.append(f"«{etiqueta}» ({len(grupo)})")
+        if otros:
+            avisos.append(
+                "Ojo: el fichero trae otros grupos repetidos "
+                f"({', '.join(otros)}) que no se han cargado como filas; "
+                f"solo «{mejor_etiqueta}» son filas y lo demás llega en "
+                "columnas «cabecera.…» repetidas en cada fila."
             )
     else:
         registro = {}
@@ -3100,6 +3302,7 @@ _COLUMNAS_SEPA = [
     "moneda",
     "sentido",
     "estado",
+    "reversion",
     "mandato",
     "fecha_mandato",
     "tipo_adeudo",
@@ -3113,6 +3316,8 @@ _COLUMNAS_SEPA = [
 
 def _hijos_xml(elemento: Any, nombre: str) -> list[Any]:
     """Hijos directos con ese nombre local, sin importar el espacio."""
+    if elemento is None:
+        return []
     return [hijo for hijo in elemento if _nombre_local(hijo.tag) == nombre]
 
 
@@ -3149,18 +3354,28 @@ def _importe_sepa(elemento: Any | None) -> tuple[str, str]:
 
 
 def _concepto_sepa(elemento: Any | None) -> tuple[str, str]:
-    """Concepto libre y referencia estructurada de RmtInf."""
+    """Concepto libre y referencia estructurada de RmtInf, sin perder nada.
+
+    Puede haber varios «Strd», cada uno con su referencia y varios
+    «AddtlRmtInf»: todas las referencias van a la columna estructurada
+    y los textos adicionales al concepto, unidos con « | ».
+    """
     if elemento is None:
         return "", ""
     libres = [_texto_xml(u).strip() for u in _hijos_xml(elemento, "Ustrd")]
-    estructurada = _primer_texto_xml(
-        elemento,
-        (
-            ("Strd", "CdtrRefInf", "Ref"),
-            ("Strd", "AddtlRmtInf"),
-        ),
-    )
-    return " ".join(texto for texto in libres if texto), estructurada
+    referencias: list[str] = []
+    adicionales: list[str] = []
+    for estructurado in _hijos_xml(elemento, "Strd"):
+        for referencia in _hijos_xml(_hijo_xml(estructurado, "CdtrRefInf"), "Ref"):
+            texto = _texto_xml(referencia).strip()
+            if texto:
+                referencias.append(texto)
+        for adicional in _hijos_xml(estructurado, "AddtlRmtInf"):
+            texto = _texto_xml(adicional).strip()
+            if texto:
+                adicionales.append(texto)
+    concepto = " | ".join([t for t in libres if t] + adicionales)
+    return concepto, " | ".join(referencias)
 
 
 def _fila_sepa(**valores: str) -> dict:
@@ -3176,12 +3391,16 @@ def _contraste_sepa(
     numero: int,
     total: Decimal,
     importes_malos: int,
+    monedas: set[str] | None = None,
 ) -> None:
     """Contrasta NbOfTxs/CtrlSum declarados con lo leído, en el aviso.
 
     Nunca corrige ni esconde: si no cuadra, se dice cuánto declara la
-    cabecera y cuánto suman las operaciones leídas.
+    cabecera y cuánto suman las operaciones leídas. Con varias monedas
+    no se suman entre sí: el total no se contrasta y se dice por qué
+    (el número de operaciones sí se sigue contrastando).
     """
+    varias_monedas = bool(monedas and len(monedas) > 1)
     problemas: list[str] = []
     if declarado_numero:
         try:
@@ -3192,7 +3411,13 @@ def _contraste_sepa(
             if declarado_n != numero:
                 problemas.append(f"declara {declarado_n} operaciones y se han leído {numero}")
     total_declarado = _decimal_bc3(declarado_total) if declarado_total else None
-    if declarado_total and total_declarado is None:
+    if varias_monedas:
+        problemas.append(
+            "trae operaciones en monedas distintas "
+            f"({', '.join(sorted(monedas or []))}) y no se suman entre sí, "
+            "así que el total no se ha contrastado"
+        )
+    elif declarado_total and total_declarado is None:
         problemas.append(f"declara un total no válido («{declarado_total}»)")
     elif total_declarado is not None and not importes_malos and total_declarado != total:
         problemas.append(
@@ -3213,6 +3438,26 @@ def _contraste_sepa(
         )
 
 
+def _aviso_esenciales_sepa(avisos: list[str], filas: list[dict], campos: tuple[str, ...]) -> None:
+    """Avisa de datos esenciales ausentes en las filas SEPA cargadas.
+
+    Las filas entran igual (llegada en bruto), pero una operación sin
+    importe, moneda, fecha o partes no debe pasar por buena en silencio.
+    """
+    faltas = []
+    for campo in campos:
+        cantidad = sum(1 for fila in filas if not str(fila.get(campo, "")).strip())
+        if cantidad:
+            faltas.append(f"{campo} en {cantidad}")
+    if faltas:
+        avisos.append(
+            "Ojo: faltan datos esenciales en operaciones cargadas "
+            f"({', '.join(faltas)} de {len(filas)} filas). Han entrado "
+            "tal cual, con esos huecos vacíos; revisa el archivo o pide "
+            "al banco que lo regenere antes de conciliar."
+        )
+
+
 def _leer_sepa_pain(
     nombre: str, cuerpo: Any, adeudo: bool, version: str
 ) -> tuple[list[str], list[dict], list[str]]:
@@ -3225,12 +3470,15 @@ def _leer_sepa_pain(
     avisos: list[str] = []
     total = Decimal(0)
     importes_malos = 0
+    monedas: set[str] = set()
     for lote in _hijos_xml(cuerpo, "PmtInf"):
         referencia_lote = _texto_ruta_xml(lote, "PmtInfId")
         fecha = _primer_texto_xml(
             lote,
             (
                 ("ReqdColltnDt",),
+                ("ReqdColltnDt", "Dt"),
+                ("ReqdColltnDt", "DtTm"),
                 ("ReqdExctnDt",),
                 ("ReqdExctnDt", "Dt"),
                 ("ReqdExctnDt", "DtTm"),
@@ -3258,6 +3506,7 @@ def _leer_sepa_pain(
             operaciones = _hijos_xml(lote, "CdtTrfTxInf")
         total_lote = Decimal(0)
         malos_lote = 0
+        monedas_lote: set[str] = set()
         for operacion in operaciones:
             if adeudo:
                 importe, moneda = _importe_sepa(_hijo_xml(operacion, "InstdAmt"))
@@ -3267,6 +3516,17 @@ def _leer_sepa_pain(
                 mandato = _texto_ruta_xml(operacion, "DrctDbtTx", "MndtRltdInf", "MndtId")
                 fecha_mandato = _texto_ruta_xml(operacion, "DrctDbtTx", "MndtRltdInf", "DtOfSgntr")
                 tipo_adeudo_op = _texto_ruta_xml(operacion, "PmtTpInf", "SeqTp") or tipo_adeudo
+                # El identificador de acreedor de la operación manda
+                # sobre el del lote cuando trae el suyo.
+                identificador_op = _primer_texto_xml(
+                    operacion,
+                    (
+                        ("DrctDbtTx", "CdtrSchmeId", "Id", "PrvtId", "Othr", "Id"),
+                        ("DrctDbtTx", "CdtrSchmeId", "Id", "OrgId", "Othr", "Id"),
+                        ("CdtrSchmeId", "Id", "PrvtId", "Othr", "Id"),
+                        ("CdtrSchmeId", "Id", "OrgId", "Othr", "Id"),
+                    ),
+                )
             else:
                 importe, moneda = _importe_sepa(
                     _hijo_xml(_hijo_xml(operacion, "Amt"), "InstdAmt")
@@ -3285,6 +3545,7 @@ def _leer_sepa_pain(
                 mandato = ""
                 fecha_mandato = ""
                 tipo_adeudo_op = ""
+                identificador_op = ""
             concepto, estructurada = _concepto_sepa(_hijo_xml(operacion, "RmtInf"))
             filas.append(
                 _fila_sepa(
@@ -3302,13 +3563,16 @@ def _leer_sepa_pain(
                     mandato=mandato,
                     fecha_mandato=fecha_mandato,
                     tipo_adeudo=tipo_adeudo_op,
-                    identificador_acreedor=identificador_acreedor,
+                    identificador_acreedor=identificador_op or identificador_acreedor,
                     referencia=_texto_ruta_xml(operacion, "PmtId", "EndToEndId"),
                     referencia_interna=_texto_ruta_xml(operacion, "PmtId", "InstrId"),
                     concepto=concepto,
                     referencia_estructurada=estructurada,
                 )
             )
+            if moneda:
+                monedas_lote.add(moneda)
+                monedas.add(moneda)
             valor = _decimal_bc3(importe) if importe else None
             if valor is None:
                 malos_lote += 1
@@ -3327,6 +3591,7 @@ def _leer_sepa_pain(
             len(operaciones),
             total_lote,
             malos_lote,
+            monedas_lote,
         )
         total += total_lote
         importes_malos += malos_lote
@@ -3344,6 +3609,21 @@ def _leer_sepa_pain(
         len(filas),
         total,
         importes_malos,
+        monedas,
+    )
+    _aviso_esenciales_sepa(
+        avisos,
+        filas,
+        (
+            "importe",
+            "moneda",
+            "fecha",
+            "deudor",
+            "iban_deudor",
+            "acreedor",
+            "iban_acreedor",
+            *(("mandato", "identificador_acreedor") if adeudo else ()),
+        ),
     )
     avisos.insert(
         0,
@@ -3357,19 +3637,30 @@ def _leer_sepa_pain(
     return list(_COLUMNAS_SEPA), filas, avisos
 
 
-def _saldo_camt(extracto: Any, codigo: str) -> Decimal | None:
-    """Saldo OPBD/CLBD con signo (DBIT negativo) de un extracto camt."""
+def _saldo_camt(extracto: Any, codigo: str) -> tuple[Decimal, str] | None:
+    """Saldo OPBD/CLBD con signo (DBIT negativo) y su moneda."""
     for saldo in _hijos_xml(extracto, "Bal"):
         if _texto_ruta_xml(saldo, "Tp", "CdOrPrtry", "Cd") != codigo:
             continue
-        importe, _moneda = _importe_sepa(_hijo_xml(saldo, "Amt"))
+        importe, moneda = _importe_sepa(_hijo_xml(saldo, "Amt"))
         valor = _decimal_bc3(importe) if importe else None
         if valor is None:
             return None
         if _texto_ruta_xml(saldo, "CdtDbtInd") == "DBIT":
-            return -abs(valor)
-        return abs(valor)
+            return -abs(valor), moneda
+        return abs(valor), moneda
     return None
+
+
+def _importe_detalle_camt(detalle: Any) -> tuple[str, str]:
+    """Importe y moneda propios de un TxDtls, vacío si no trae."""
+    for ruta in (("AmtDtls", "TxAmt", "Amt"), ("AmtDtls", "InstdAmt", "Amt"), ("Amt",)):
+        elemento = detalle
+        for paso in ruta:
+            elemento = _hijo_xml(elemento, paso) if elemento is not None else None
+        if elemento is not None and _texto_xml(elemento).strip():
+            return _importe_sepa(elemento)
+    return "", ""
 
 
 def _leer_sepa_camt(
@@ -3379,14 +3670,20 @@ def _leer_sepa_camt(
 
     Importe con signo desde la cuenta: abono positivo, cargo negativo,
     para conciliar igual que un extracto CSV. Si un apunte agrupa
-    varios detalles con importe propio, sale una fila por detalle y se
-    avisa; los totales se contrastan sobre los apuntes, no detalles.
+    varios detalles, sale una fila por detalle —también el que no trae
+    importe, vacío y avisado— con el signo propio de cada detalle si lo
+    declara; la suma de detalles se contrasta con el apunte. Los
+    totales se contrastan sobre los apuntes, nunca sumando monedas
+    distintas. Estado «Sts» plano o «Sts/Cd» y reversión «RvslInd»
+    visible en su columna.
     """
     cabecera = _hijo_xml(cuerpo, "GrpHdr")
     mensaje = _texto_ruta_xml(cabecera, "MsgId")
     creacion = _texto_ruta_xml(cabecera, "CreDtTm")
     filas: list[dict] = []
     avisos: list[str] = []
+    reversiones = 0
+    detalles_sin_importe = 0
     for extracto in _hijos_xml(cuerpo, "Stmt"):
         cuenta = _texto_ruta_xml(extracto, "Acct", "Id", "IBAN")
         titular = _texto_ruta_xml(extracto, "Acct", "Ownr", "Nm")
@@ -3397,17 +3694,19 @@ def _leer_sepa_camt(
         num_debitos = 0
         importes_malos = 0
         detalles_expandidos = 0
+        monedas: set[str] = set()
+        monedas_creditos: set[str] = set()
+        monedas_debitos: set[str] = set()
         for apunte in apuntes:
             importe_txt, moneda = _importe_sepa(_hijo_xml(apunte, "Amt"))
             valor = _decimal_bc3(importe_txt) if importe_txt else None
             sentido_codigo = _texto_ruta_xml(apunte, "CdtDbtInd")
-            sentido = (
-                "abono"
-                if sentido_codigo == "CRDT"
-                else "cargo"
-                if sentido_codigo == "DBIT"
-                else sentido_codigo
-            )
+            if moneda:
+                monedas.add(moneda)
+                if sentido_codigo == "CRDT":
+                    monedas_creditos.add(moneda)
+                elif sentido_codigo == "DBIT":
+                    monedas_debitos.add(moneda)
             if valor is None:
                 importes_malos += 1
             elif sentido_codigo == "CRDT":
@@ -3417,47 +3716,98 @@ def _leer_sepa_camt(
                 debitos += abs(valor)
                 num_debitos += 1
             fecha = _primer_texto_xml(
-                apunte, (("BookgDt", "Dt"), ("BookgDt", "DtTm"), ("ValDt", "Dt"))
+                apunte,
+                (
+                    ("BookgDt", "Dt"),
+                    ("BookgDt", "DtTm"),
+                    ("ValDt", "Dt"),
+                    ("ValDt", "DtTm"),
+                ),
             )
+            estado = _primer_texto_xml(apunte, (("Sts",), ("Sts", "Cd"), ("Sts", "Prtry")))
+            reversion_txt = _texto_ruta_xml(apunte, "RvslInd").lower()
+            reversion = (
+                "sí"
+                if reversion_txt in ("true", "1")
+                else "no"
+                if reversion_txt in ("false", "0")
+                else reversion_txt
+            )
+            if reversion == "sí":
+                reversiones += 1
             detalles: list[Any] = []
             for grupo in _hijos_xml(apunte, "NtryDtls"):
                 detalles.extend(_hijos_xml(grupo, "TxDtls"))
-            # Solo se expande si cada detalle trae su importe; si no,
-            # el apunte es la operación y el detalle aporta referencias.
-            con_importe = [
-                d
-                for d in detalles
-                if _primer_texto_xml(
-                    d,
-                    (
-                        ("AmtDtls", "TxAmt", "Amt"),
-                        ("AmtDtls", "InstdAmt", "Amt"),
-                        ("Amt",),
-                    ),
-                )
-            ]
-            unidades = con_importe if len(con_importe) > 1 else [detalles[0] if detalles else None]
+            # Varios detalles = una fila por detalle, traiga importe o
+            # no: el que no lo trae no desaparece ni hereda el del
+            # apunte (duplicaría el dinero), sale vacío y avisado.
+            unidades: list[Any] = (
+                detalles if len(detalles) > 1 else [detalles[0] if detalles else None]
+            )
             if len(unidades) > 1:
                 detalles_expandidos += len(unidades)
+            # Contraste suma de detalles contra el apunte, con el signo
+            # propio de cada detalle y sin mezclar monedas.
+            if len(detalles) > 1 and valor is not None:
+                suma_detalles = Decimal(0)
+                monedas_detalle: set[str] = set()
+                contrastable = True
+                for detalle_suma in detalles:
+                    importe_det, moneda_det = _importe_detalle_camt(detalle_suma)
+                    valor_det = _decimal_bc3(importe_det) if importe_det else None
+                    if valor_det is None:
+                        contrastable = False
+                        continue
+                    if moneda_det:
+                        monedas_detalle.add(moneda_det)
+                    codigo_det = _texto_ruta_xml(detalle_suma, "CdtDbtInd") or sentido_codigo
+                    if codigo_det == "DBIT":
+                        suma_detalles -= abs(valor_det)
+                    elif codigo_det == "CRDT":
+                        suma_detalles += abs(valor_det)
+                    else:
+                        contrastable = False
+                if monedas_detalle and moneda and monedas_detalle != {moneda}:
+                    avisos.append(
+                        "Ojo con un apunte agrupado: sus detalles vienen en "
+                        f"moneda distinta ({', '.join(sorted(monedas_detalle))}) "
+                        f"que el apunte ({moneda}); no se ha contrastado la "
+                        "suma de detalles."
+                    )
+                elif contrastable:
+                    apunte_con_signo = -abs(valor) if sentido_codigo == "DBIT" else abs(valor)
+                    if suma_detalles != apunte_con_signo:
+                        avisos.append(
+                            "Ojo con un apunte agrupado: la suma de sus "
+                            f"detalles es {format(suma_detalles, 'f')} y el "
+                            f"apunte declara {format(apunte_con_signo, 'f')} "
+                            "(descuadre de "
+                            f"{format(suma_detalles - apunte_con_signo, 'f')}). "
+                            "Han entrado los detalles tal cual."
+                        )
             for detalle in unidades:
-                importe_fila = importe_txt
-                moneda_fila = moneda
+                # El signo propio del detalle manda sobre el del apunte.
+                codigo_fila = (
+                    _texto_ruta_xml(detalle, "CdtDbtInd") if detalle is not None else ""
+                ) or sentido_codigo
+                sentido = (
+                    "abono"
+                    if codigo_fila == "CRDT"
+                    else "cargo"
+                    if codigo_fila == "DBIT"
+                    else codigo_fila
+                )
                 if detalle is not None and len(unidades) > 1:
-                    for ruta in (
-                        ("AmtDtls", "TxAmt", "Amt"),
-                        ("AmtDtls", "InstdAmt", "Amt"),
-                        ("Amt",),
-                    ):
-                        elemento = detalle
-                        for paso in ruta:
-                            elemento = _hijo_xml(elemento, paso) if elemento is not None else None
-                        if elemento is not None:
-                            importe_fila, moneda_fila = _importe_sepa(elemento)
-                            break
+                    importe_fila, moneda_fila = _importe_detalle_camt(detalle)
+                    if not importe_fila:
+                        detalles_sin_importe += 1
+                        moneda_fila = moneda_fila or moneda
+                else:
+                    importe_fila, moneda_fila = importe_txt, moneda
                 valor_fila = _decimal_bc3(importe_fila) if importe_fila else None
-                if valor_fila is not None and sentido_codigo == "DBIT":
+                if valor_fila is not None and codigo_fila == "DBIT":
                     importe_fila = format(-abs(valor_fila), "f")
-                elif valor_fila is not None and sentido_codigo == "CRDT":
+                elif valor_fila is not None and codigo_fila == "CRDT":
                     importe_fila = format(abs(valor_fila), "f")
                 concepto, estructurada = _concepto_sepa(
                     _hijo_xml(detalle, "RmtInf") if detalle is not None else None
@@ -3476,9 +3826,9 @@ def _leer_sepa_camt(
                 )
                 # En un cargo el deudor es el titular y en un abono el
                 # acreedor, si el detalle no lo repite.
-                if sentido_codigo == "DBIT" and not deudor:
+                if codigo_fila == "DBIT" and not deudor:
                     deudor = titular
-                if sentido_codigo == "CRDT" and not acreedor:
+                if codigo_fila == "CRDT" and not acreedor:
                     acreedor = titular
                 filas.append(
                     _fila_sepa(
@@ -3493,19 +3843,20 @@ def _leer_sepa_camt(
                             if detalle is not None
                             else ""
                         )
-                        or (cuenta if sentido_codigo == "DBIT" else ""),
+                        or (cuenta if codigo_fila == "DBIT" else ""),
                         acreedor=acreedor,
                         iban_acreedor=(
                             _texto_ruta_xml(detalle, "RltdPties", "CdtrAcct", "Id", "IBAN")
                             if detalle is not None
                             else ""
                         )
-                        or (cuenta if sentido_codigo == "CRDT" else ""),
+                        or (cuenta if codigo_fila == "CRDT" else ""),
                         cuenta_extracto=cuenta,
                         importe=importe_fila,
                         moneda=moneda_fila,
                         sentido=sentido,
-                        estado=_texto_ruta_xml(apunte, "Sts"),
+                        estado=estado,
+                        reversion=reversion,
                         mandato=(
                             _texto_ruta_xml(detalle, "Refs", "MndtId")
                             if detalle is not None
@@ -3538,6 +3889,7 @@ def _leer_sepa_camt(
             len(apuntes),
             creditos + debitos,
             importes_malos,
+            monedas,
         )
         _contraste_sepa(
             avisos,
@@ -3547,6 +3899,7 @@ def _leer_sepa_camt(
             num_creditos,
             creditos,
             0,
+            monedas_creditos,
         )
         _contraste_sepa(
             avisos,
@@ -3556,36 +3909,69 @@ def _leer_sepa_camt(
             num_debitos,
             debitos,
             0,
+            monedas_debitos,
         )
-        apertura = _saldo_camt(extracto, "OPBD")
-        cierre = _saldo_camt(extracto, "CLBD")
-        if apertura is not None and cierre is not None and not importes_malos:
-            calculado = apertura + creditos - debitos
-            if calculado == cierre:
+        saldo_apertura = _saldo_camt(extracto, "OPBD")
+        saldo_cierre = _saldo_camt(extracto, "CLBD")
+        if saldo_apertura is not None and saldo_cierre is not None and not importes_malos:
+            apertura, moneda_apertura = saldo_apertura
+            cierre, moneda_cierre = saldo_cierre
+            monedas_saldo = {m for m in (moneda_apertura, moneda_cierre) if m}
+            if len(monedas) > 1 or (monedas_saldo and monedas and monedas_saldo != monedas):
                 avisos.append(
-                    f"Saldos contrastados: apertura {format(apertura, 'f')} "
-                    f"+ abonos {format(creditos, 'f')} − cargos "
-                    f"{format(debitos, 'f')} = cierre {format(cierre, 'f')}."
+                    "Ojo con los saldos: vienen en moneda distinta que los "
+                    "apuntes o entre sí (saldos: "
+                    f"{', '.join(sorted(monedas_saldo)) or 'sin moneda'}; "
+                    f"apuntes: {', '.join(sorted(monedas)) or 'sin moneda'}) "
+                    "y no se han contrastado, porque no se suman monedas "
+                    "distintas."
                 )
+                calculado = cierre
             else:
-                avisos.append(
-                    f"Ojo con los saldos: apertura {format(apertura, 'f')} "
-                    f"+ abonos {format(creditos, 'f')} − cargos "
-                    f"{format(debitos, 'f')} da {format(calculado, 'f')} y "
-                    f"el cierre declarado es {format(cierre, 'f')} "
-                    f"(diferencia {format(calculado - cierre, 'f')})."
-                )
+                calculado = apertura + creditos - debitos
+                if calculado == cierre:
+                    avisos.append(
+                        f"Saldos contrastados: apertura {format(apertura, 'f')} "
+                        f"+ abonos {format(creditos, 'f')} − cargos "
+                        f"{format(debitos, 'f')} = cierre {format(cierre, 'f')}."
+                    )
+                else:
+                    avisos.append(
+                        f"Ojo con los saldos: apertura {format(apertura, 'f')} "
+                        f"+ abonos {format(creditos, 'f')} − cargos "
+                        f"{format(debitos, 'f')} da {format(calculado, 'f')} y "
+                        f"el cierre declarado es {format(cierre, 'f')} "
+                        f"(diferencia {format(calculado - cierre, 'f')})."
+                    )
         if detalles_expandidos:
             avisos.append(
                 f"Hay apuntes agrupados que se han abierto en "
-                f"{detalles_expandidos} filas de detalle con su importe; "
+                f"{detalles_expandidos} filas de detalle; "
                 "los totales se han contrastado sobre los apuntes."
             )
+    if detalles_sin_importe:
+        avisos.append(
+            f"Ojo: {detalles_sin_importe} "
+            f"{'detalle' if detalles_sin_importe == 1 else 'detalles'} de "
+            "apuntes agrupados venían sin importe: han entrado como filas "
+            "con el importe vacío para no desaparecer ni duplicar el del "
+            "apunte."
+        )
+    if reversiones:
+        avisos.append(
+            f"Ojo: hay {reversiones} "
+            f"{'apunte marcado' if reversiones == 1 else 'apuntes marcados'} "
+            "como reversión (columna «reversion» = sí): anulan un apunte "
+            "anterior, tenlo en cuenta al conciliar para no contar dos veces."
+        )
     if not filas:
         raise _error_lectura(
             nombre,
             "es un extracto SEPA pero no trae ningún apunte que cargar. No se ha cargado nada.",
         )
+    _aviso_esenciales_sepa(
+        avisos, filas, ("importe", "moneda", "fecha", "sentido", "cuenta_extracto")
+    )
     avisos.insert(
         0,
         f"SEPA {version} cargado: {len(filas)} apuntes de extracto como "
@@ -3631,26 +4017,14 @@ def _leer_sepa(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
     silencio. Límites declarados: solo lectura, no se valida el
     esquema oficial SEPA ni se envía nada al banco; valores tal cual.
     """
-    from defusedxml.common import DefusedXmlException
-    from defusedxml.ElementTree import fromstring as _desde_texto
-
-    try:
-        raiz = _desde_texto(contenido)
-    except DefusedXmlException:
-        raise _error_lectura(
-            nombre,
-            "lleva definiciones de entidades que no se aceptan por "
-            "seguridad (podrían leer archivos del equipo o expandirse sin "
-            "fin). Quítalas y vuelve a subirlo. No se ha cargado nada.",
-        ) from None
-    except ET.ParseError:
-        raise _error_lectura(
-            nombre,
-            "no es un SEPA válido: los ficheros SEPA son XML "
-            "(pain.001, pain.008 o camt.053) y este no se puede leer "
-            "como XML. Revisa el archivo o pide al banco que lo vuelva "
-            "a generar. No se ha cargado nada.",
-        ) from None
+    raiz = _raiz_xml(
+        nombre,
+        contenido,
+        "no es un SEPA válido: los ficheros SEPA son XML "
+        "(pain.001, pain.008 o camt.053) y este no se puede leer "
+        "como XML. Revisa el archivo o pide al banco que lo vuelva "
+        "a generar. No se ha cargado nada.",
+    )
     detectado = _tipo_sepa(raiz)
     if detectado is None:
         raise _error_lectura(
@@ -3661,8 +4035,26 @@ def _leer_sepa(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], li
         )
     clase, cuerpo, version = detectado
     if clase == "extracto":
-        return _leer_sepa_camt(nombre, cuerpo, version)
-    return _leer_sepa_pain(nombre, cuerpo, adeudo=clase == "adeudo", version=version)
+        columnas, filas, avisos = _leer_sepa_camt(nombre, cuerpo, version)
+    else:
+        columnas, filas, avisos = _leer_sepa_pain(
+            nombre, cuerpo, adeudo=clase == "adeudo", version=version
+        )
+    # Un segundo cuerpo ISO 20022 en el mismo Document no se carga:
+    # se avisa con su nombre en vez de desaparecer en silencio.
+    cuerpos = [
+        _nombre_local(hijo.tag)
+        for hijo in raiz
+        if _nombre_local(hijo.tag) in ("CstmrDrctDbtInitn", "CstmrCdtTrfInitn", "BkToCstmrStmt")
+    ]
+    if len(cuerpos) > 1:
+        avisos.append(
+            "Ojo: el archivo trae más de un cuerpo SEPA "
+            f"({', '.join(cuerpos)}); solo se ha cargado el primero "
+            f"(«{cuerpos[0]}») y el resto no se ha cargado. Divide el "
+            "archivo si necesitas también lo demás."
+        )
+    return columnas, filas, avisos
 
 
 def _leer_avro(nombre: str, contenido: bytes) -> tuple[list[str], list[dict], list[str]]:
