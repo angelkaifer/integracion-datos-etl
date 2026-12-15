@@ -794,12 +794,14 @@ _CATALOGO: tuple[dict, ...] = (
                 ayuda="Solo al marcar. Vacío: «<columna> es válido».",
             ),
         ],
+        retirada=True,
     ),
     _accion(
         "comprobar_calidad",
         "Limpiar",
-        "Comprobar calidad",
-        "Comprueba varias reglas de calidad a la vez, cada una en su "
+        "Comprobar datos y calidad",
+        "Un solo paso para comprobar datos: varias reglas a la vez, cada "
+        "una en su "
         "columna, y las opciones cambian según el tipo de la columna: "
         "que no esté vacía, que encaje con su tipo, rango, valores "
         "permitidos, patrón, formato de fecha/número/texto/sí-no, "
@@ -3613,20 +3615,16 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     ),
     "quitar_acentos": ("tildes", "acentos", "diacriticos"),
     "quitar_filas_con_errores": ("errores", "apartar errores", "no encajan"),
-    "comprobar_datos": (
-        "nif",
-        "nie",
+    "comprobar_calidad": (
+        "comprobar datos",
         "dni",
+        "nie",
         "cif",
-        "iban",
-        "correo",
-        "email",
         "telefono",
         "codigo postal",
-        "validar",
         "comprobar",
-    ),
-    "comprobar_calidad": (
+        "correo",
+        "email",
         "calidad",
         "reglas de calidad",
         "obligatorio",
@@ -3986,6 +3984,11 @@ _SINONIMOS: dict[str, tuple[str, ...]] = {
     "extraer_dia": ("dia", "fecha"),
     "anadir_id": ("identificador", "clave", "id"),
     "anadir_numero_fila": ("numerar", "numero de fila"),
+    "comprobar_datos": (
+        "«Comprobar datos» ahora es «Comprobar datos y calidad», que "
+        "comprueba también documentos (NIF, NIE, CIF, IBAN, correo…) "
+        "como una regla más; este paso guardado sigue funcionando tal cual."
+    ),
     "absoluto": ("signo", "positivo", "valor absoluto"),
     "invertir": ("si no", "invertir", "contrario"),
     "columna_por_ejemplos": ("ejemplos", "deducir"),
@@ -9943,6 +9946,7 @@ _REGLAS_CALIDAD = (
     "formato_numero",
     "formato_texto",
     "formato_bool",
+    "formato_hora",
     "longitud",
     "decimales",
     "unico",
@@ -9975,6 +9979,11 @@ _FORMATOS_TEXTO = {
     "sin_espacios_extremos": "sin espacios al principio ni al final",
     "solo_letras": "solo letras y espacios",
     "alfanumerico": "solo letras, cifras y espacios",
+}
+_FORMATOS_HORA = {
+    "hh:mm": "hora con dos cifras, como 09:30",
+    "h:mm": "hora como 9:30",
+    "hh:mm:ss": "hora con segundos, como 09:30:05",
 }
 _FORMATOS_BOOL = {
     "si_no": "sí o no",
@@ -10469,10 +10478,19 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
         "motivo": str(cruda.get("motivo") or "").strip(),
     }
     if regla == "rango":
-        if columna.tipo not in ("entero", "numero", "porcentaje", "fecha", "fecha_hora", "hora"):
+        if columna.tipo not in (
+            "entero",
+            "numero",
+            "porcentaje",
+            "fecha",
+            "fecha_hora",
+            "hora",
+            "duracion",
+        ):
             raise ValueError(
                 f"El rango de «{columna.nombre}» solo vale en columnas de "
-                "número o de fecha; para texto usa la lista de valores o "
+                "número, fecha, hora o duración; para texto usa la lista de "
+                "valores o "
                 "el patrón."
             )
         minimo = _valor_rango(columna, cruda.get("valor"), "mínimo")
@@ -10539,12 +10557,19 @@ def _preparar_regla_calidad(tabla: Tabla, cruda: object, indice: int) -> dict:
                 "por ejemplo «\\d{5}» para cinco cifras."
             ) from None
         preparada["patron_texto"] = patron
-    elif regla in ("formato_fecha", "formato_numero", "formato_texto", "formato_bool"):
+    elif regla in (
+        "formato_fecha",
+        "formato_numero",
+        "formato_texto",
+        "formato_bool",
+        "formato_hora",
+    ):
         formatos = {
             "formato_fecha": _FORMATOS_FECHA,
             "formato_numero": _FORMATOS_NUMERO,
             "formato_texto": _FORMATOS_TEXTO,
             "formato_bool": _FORMATOS_BOOL,
+            "formato_hora": _FORMATOS_HORA,
         }[regla]
         elegido = str(cruda.get("valor") or "").strip()
         if elegido not in formatos:
@@ -10790,6 +10815,19 @@ def _incumple_calidad(regla: dict, valor: object) -> str | None:
                 f"se admiten como máximo {regla['maximo']}."
             )
         return None
+    if regla["regla"] == "formato_hora":
+        texto = str(valor).strip()
+        patrones_hora = {
+            "hh:mm": r"([01]\d|2[0-3]):[0-5]\d",
+            "h:mm": r"([0-9]|1\d|2[0-3]):[0-5]\d",
+            "hh:mm:ss": r"([01]\d|2[0-3]):[0-5]\d:[0-5]\d",
+        }
+        if re.fullmatch(patrones_hora[regla["formato"]], texto) is None:
+            return (
+                f"«{nombre}» vale «{valor}» y no es una hora en formato "
+                f"{_FORMATOS_HORA[regla['formato']]}."
+            )
+        return None
     # Rango: un valor que ni siquiera es del tipo no puede estar dentro.
     comparable = _comparable_rango(columna, valor)
     minimo, maximo = regla["minimo"], regla["maximo"]
@@ -10829,6 +10867,7 @@ def _etiqueta_regla_calidad(regla: dict) -> str:
         "formato_numero": "con formato de número",
         "formato_texto": "con formato de texto",
         "formato_bool": "con formato de sí/no",
+        "formato_hora": "con formato de hora",
     }
     if regla["regla"] in llanas:
         return f"«{nombre}» {llanas[regla['regla']]}"

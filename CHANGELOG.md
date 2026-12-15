@@ -5,6 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.39] - 2026-12-15
+
+### Cambiado
+
+- «Comprobar datos» y «Comprobar calidad» se fusionan en un solo paso,
+  «Comprobar datos y calidad»: los documentos (NIF, NIE, CIF, IBAN,
+  correo…) son una regla más junto a obligatorio, rango, lista, patrón,
+  formatos y único. El paso antiguo sigue ejecutándose en proyectos
+  guardados. Reglas para todos los tipos (formato de hora, rango de
+  duración, lista y único en fecha, hora, duración y sí/no) y, en el
+  editor, resultado real sobre la muestra que llega: cuántas filas
+  incumplen y ejemplos que no pasan.
+
 ## [0.11.38] - 2026-12-15
 
 ### Corregido

@@ -745,6 +745,9 @@ details.seccion-proyectos{margin:1rem 0}
 .plantilla .sector-plantilla{text-transform:uppercase;letter-spacing:.04em;font-size:.78rem;color:var(--tinta-suave);margin:0}
 .plantilla .motivo{border-left:3px solid var(--flujo);padding-left:.6rem}
 .plantilla .ejemplo-plantilla{color:var(--familia-fuente);font-weight:600}
+.pasos-guia-r{margin:.5rem 0;padding-left:1.4rem}
+.pasos-guia-r li{margin:.45rem 0}
+.pasos-guia-r li.hecho{opacity:.65;text-decoration:line-through}
 .criterio-visible{scroll-margin-top:9.5rem;border:1px solid var(--linea);border-left:3px solid var(--flujo);border-radius:var(--radio-control);padding:.55rem .7rem;margin:.5rem 0;background:var(--fila-alt);font-size:.9rem}
 .criterio-visible p{margin:.15rem 0}
 [data-criterio-calidad]{grid-column:1/-1}
@@ -2935,6 +2938,30 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             target="_blank" rel="noopener">Descargar R desde CRAN (sitio oficial)</a>
         </div>
         <div class="mensaje" id="mensaje-r" role="status"></div>
+        <div class="guia-r" id="guia-r-manual">
+          <h3>Si la automática falla: instalación manual guiada</h3>
+          <p class="suave">La automática puede fallar si la huella de la
+            descarga no coincide con la fijada (descarga cortada o
+            cambiada): en ese caso no se ejecuta nada, por seguridad.
+            La vía manual es igual de válida y ETLMaster detecta R
+            igual:</p>
+          <ol class="pasos-guia-r">
+            <li><label><input type="checkbox" data-paso-r>
+              <strong>Descarga R</strong> desde el sitio oficial:
+              <a href="https://cran.r-project.org/bin/windows/base/"
+                target="_blank" rel="noopener">CRAN, «Download R for
+                Windows»</a> y pulsa «base».</label></li>
+            <li><label><input type="checkbox" data-paso-r>
+              <strong>Instálalo</strong> con doble clic y «Siguiente»
+              en todo; no hace falta cambiar ninguna opción ni ser
+              administrador.</label></li>
+            <li><label><input type="checkbox" data-paso-r>
+              <strong>Vuelve aquí</strong> y pulsa «Comprobar de
+              nuevo»: si R aparece, el banco ya calcula con él.</label></li>
+          </ol>
+          <p class="suave" id="progreso-guia-r" role="status">0 de 3
+            pasos hechos.</p>
+        </div>
         <div class="criterio-visible" id="verificacion-r" role="status">
           <p><strong>Qué se comprueba antes de ejecutar la descarga de
             R</strong> y qué opciones guiadas tienes: se carga al
@@ -10103,7 +10130,8 @@ async function columnasDeEntrada(nodo) {
   estado.totalesEntrada = { 0: null, 1: null };
   /* «Cambiar valores» elige la celda viendo los datos: necesita más
      filas que la muestra de 3 de los demás editores (hasta 100). */
-  const limite = nodo.accion === "modificar_unico_valor" ? 100 : 3;
+  const limite = ["modificar_unico_valor", "comprobar_calidad"]
+    .includes(nodo.accion) ? 100 : 3;
   for (const conexion of estado.flujo.conexiones.filter(
       (c) => c.destino_id === nodo.id && c.salida !== "salida_caja")) {
     try {
@@ -10296,6 +10324,7 @@ const REGLAS_CALIDAD = [
   ["formato_numero", "número en un formato concreto"],
   ["formato_texto", "texto en un formato concreto"],
   ["formato_bool", "sí/no en un formato concreto"],
+  ["formato_hora", "hora en un formato concreto"],
   ["longitud", "longitud entre un mínimo y un máximo"],
   ["decimales", "como máximo tantos decimales"],
   ["unico", "no se repite en la columna"],
@@ -10325,25 +10354,29 @@ const DOCUMENTOS_CALIDAD = ["nif", "nie", "cif", "iban", "correo",
 const REGLAS_POR_TIPO = {
   texto: ["obligatorio", "tipo_correcto", "lista", "patron",
     "formato_texto", "longitud", "unico", ...DOCUMENTOS_CALIDAD],
-  entero: ["obligatorio", "tipo_correcto", "rango", "lista",
-    "formato_numero", "unico", "positivo", "no_negativo",
+  entero: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_numero", "longitud", "unico", "positivo", "no_negativo",
     "distinto_cero"],
-  numero: ["obligatorio", "tipo_correcto", "rango", "lista",
-    "formato_numero", "decimales", "unico", "positivo", "no_negativo",
-    "distinto_cero"],
-  porcentaje: ["obligatorio", "tipo_correcto", "rango", "lista",
-    "formato_numero", "decimales", "positivo", "no_negativo"],
-  fecha: ["obligatorio", "tipo_correcto", "rango", "formato_fecha",
-    "unico"],
-  fecha_hora: ["obligatorio", "tipo_correcto", "rango",
-    "formato_fecha", "unico"],
-  hora: ["obligatorio", "tipo_correcto", "rango", "unico"],
-  duracion: ["obligatorio", "tipo_correcto", "unico", "positivo",
-    "no_negativo"],
-  si_no: ["obligatorio", "tipo_correcto", "formato_bool", "lista"],
-  email: ["obligatorio", "tipo_correcto", "correo", "unico",
-    "formato_texto", "longitud"],
-  url: ["obligatorio", "tipo_correcto", "url", "unico", "longitud"],
+  numero: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_numero", "decimales", "longitud", "unico", "positivo",
+    "no_negativo", "distinto_cero"],
+  porcentaje: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_numero", "decimales", "longitud", "unico", "positivo",
+    "no_negativo", "distinto_cero"],
+  fecha: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_fecha", "longitud", "unico"],
+  fecha_hora: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_fecha", "longitud", "unico"],
+  hora: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "formato_hora", "longitud", "unico"],
+  duracion: ["obligatorio", "tipo_correcto", "rango", "lista", "patron",
+    "longitud", "unico", "positivo", "no_negativo", "distinto_cero"],
+  si_no: ["obligatorio", "tipo_correcto", "lista", "patron",
+    "formato_bool", "longitud", "unico"],
+  email: ["obligatorio", "tipo_correcto", "correo", "lista", "patron",
+    "formato_texto", "longitud", "unico"],
+  url: ["obligatorio", "tipo_correcto", "url", "lista", "patron",
+    "formato_texto", "longitud", "unico"],
 };
 const FORMATOS_CALIDAD = {
   formato_fecha: [["dd/mm/aaaa", "31/12/2026 (día/mes/año)"],
@@ -10362,6 +10395,8 @@ const FORMATOS_CALIDAD = {
     ["alfanumerico", "solo letras, cifras y espacios"]],
   formato_bool: [["si_no", "sí / no"], ["true_false", "true / false"],
     ["1_0", "1 / 0"], ["s_n", "S / N"]],
+  formato_hora: [["hh:mm", "09:30 (dos cifras)"],
+    ["h:mm", "9:30"], ["hh:mm:ss", "09:30:05 (con segundos)"]],
 };
 const EXPLICACION_REGLA = {
   obligatorio: "Una celda vacía incumple; el resto de reglas no juzgan vacías.",
@@ -10379,6 +10414,7 @@ const EXPLICACION_REGLA = {
   positivo: "Mayor que cero; cero y negativos incumplen.",
   no_negativo: "Cero o más; los negativos incumplen.",
   distinto_cero: "Cualquier número menos cero.",
+  formato_hora: "Hora real escrita así, con minutos de 00 a 59.",
 };
 function reglasCalidadParaColumna(nombreColumna, reglaActual) {
   const columna = (estado.columnasEntrada[0] || [])
@@ -10444,6 +10480,174 @@ function criterioCalidadTexto(regla) {
     (regla.regla === "obligatorio" ? ""
       : " Una celda vacía solo incumple la regla de obligatoria.");
 }
+/* Resultado real de la regla sobre la muestra que llega al paso:
+   cuántas filas incumplen y ejemplos de valores que no pasan. Es la
+   misma vara que al ejecutar para las reglas de forma; la muestra
+   puede ser parcial y se dice. */
+function numeroDeValor(valor) {
+  const texto = String(valor).trim().replace(/[%€\s]/g, "");
+  const limpio = texto.includes(",")
+    ? texto.replace(/\./g, "").replace(",", ".") : texto;
+  const numero = Number(limpio);
+  return Number.isFinite(numero) ? numero : null;
+}
+function documentoValido(regla, texto) {
+  const limpio = texto.replace(/[\s.-]/g, "").toUpperCase();
+  if (regla === "nif" || regla === "nie") {
+    const m = limpio.match(/^([XYZ]?\d{7,8})([A-Z])$/);
+    if (!m) return false;
+    const numero = Number(m[1].replace("X", "0").replace("Y", "1")
+      .replace("Z", "2"));
+    return "TRWAGMYFPDXBNJZSQVHLCKE"[numero % 23] === m[2];
+  }
+  if (regla === "iban") {
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(limpio)) return false;
+    const reordenado = limpio.slice(4) + limpio.slice(0, 4);
+    let resto = 0;
+    for (const c of reordenado)
+      resto = (resto * (c >= "A" ? 100 : 10) +
+        (c >= "A" ? c.charCodeAt(0) - 55 : Number(c))) % 97;
+    return resto === 1;
+  }
+  if (regla === "ean13" || regla === "isbn13") {
+    if (!/^\d{13}$/.test(limpio)) return false;
+    let suma = 0;
+    for (let i = 0; i < 12; i++)
+      suma += Number(limpio[i]) * (i % 2 ? 3 : 1);
+    return (10 - suma % 10) % 10 === Number(limpio[12]);
+  }
+  const patrones = {
+    correo: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,
+    telefono: /^(\+\d{7,15}|00\d{7,15}|[6789]\d{8})$/,
+    codigo_postal: /^(0[1-9]|[1-4]\d|5[0-2])\d{3}$/,
+    matricula: /^\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3}$/,
+    uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    url: /^https?:\/\/[^\s]+\.[^\s]+$/i,
+    ip: /^(\d{1,3}\.){3}\d{1,3}$/,
+    cif: /^[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-J]$/,
+  };
+  return patrones[regla] ? patrones[regla].test(texto.trim()) : null;
+}
+function incumpleEnMuestra(regla, valor, conteos) {
+  const vacio = valor === null || valor === undefined ||
+    String(valor).trim() === "";
+  if (vacio) return regla.regla === "obligatorio";
+  if (regla.regla === "obligatorio") return false;
+  const texto = String(valor).trim();
+  if (DOCUMENTOS_CALIDAD.includes(regla.regla)) {
+    const valido = documentoValido(regla.regla, texto);
+    return valido === null ? null : !valido;
+  }
+  if (regla.regla === "unico")
+    return (conteos.get(texto.toLowerCase()) || 0) > 1;
+  if (regla.regla === "lista") {
+    const permitidos = String(regla.valor || "").split(/[;\n]/)
+      .map((v) => v.trim().toLowerCase()).filter(Boolean);
+    return permitidos.length
+      ? !permitidos.includes(texto.toLowerCase()) : null;
+  }
+  if (regla.regla === "patron") {
+    try {
+      return !new RegExp("^(?:" + regla.valor + ")$").test(texto);
+    } catch (e) { return null; }
+  }
+  if (regla.regla === "longitud") {
+    const min = Number(regla.valor), max = Number(regla.valor2);
+    return (regla.valor !== "" && texto.length < min) ||
+      (regla.valor2 !== "" && texto.length > max);
+  }
+  if (["positivo", "no_negativo", "distinto_cero"].includes(regla.regla)) {
+    const n = numeroDeValor(texto);
+    if (n === null) return true;
+    return regla.regla === "positivo" ? n <= 0
+      : regla.regla === "no_negativo" ? n < 0 : n === 0;
+  }
+  if (regla.regla === "rango") {
+    const n = numeroDeValor(texto);
+    const min = numeroDeValor(regla.valor || "");
+    const max = numeroDeValor(regla.valor2 || "");
+    if (n === null) return texto < (regla.valor || "") ||
+      (regla.valor2 && texto > regla.valor2);
+    return (min !== null && n < min) || (max !== null && n > max);
+  }
+  if (regla.regla === "decimales") {
+    const parte = texto.replace(/[%€\s]/g, "").split(/[,.]/).pop();
+    return /^\d+$/.test(parte) && parte.length > Number(regla.valor || 0) &&
+      /[,.]/.test(texto);
+  }
+  if (regla.regla in FORMATOS_CALIDAD) {
+    const opcion = (FORMATOS_CALIDAD[regla.regla] || [])
+      .find(([v]) => v === regla.valor);
+    if (!opcion) return null;
+    const patrones = {
+      "hh:mm": /^([01]\d|2[0-3]):[0-5]\d$/,
+      "h:mm": /^([0-9]|1\d|2[0-3]):[0-5]\d$/,
+      "hh:mm:ss": /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/,
+      "dd/mm/aaaa": /^\d{1,2}\/\d{1,2}\/\d{4}$/,
+      "dd-mm-aaaa": /^\d{1,2}-\d{1,2}-\d{4}$/,
+      "aaaa-mm-dd": /^\d{4}-\d{1,2}-\d{1,2}$/,
+      "dd.mm.aaaa": /^\d{1,2}\.\d{1,2}\.\d{4}$/,
+      "dd/mm/aa": /^\d{1,2}\/\d{1,2}\/\d{2}$/,
+      con_hora: /^\d{1,2}\/\d{1,2}\/\d{4} \d{1,2}:\d{2}$/,
+      iso_hora: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/,
+      es: /^[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d+)?$/,
+      en: /^[+-]?(\d{1,3}(,\d{3})*|\d+)(\.\d+)?$/,
+      entero: /^[+-]?\d+$/,
+      porcentaje: /^[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d+)?\s*%$/,
+      moneda: /^[+-]?(\d{1,3}(\.\d{3})*|\d+)(,\d{1,2})?\s*€$/,
+      mayusculas: null, minusculas: null, titulo: null,
+      sin_espacios_extremos: null, solo_letras: /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ ]+$/,
+      alfanumerico: /^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9 ]+$/,
+      si_no: /^(sí|si|no)$/i, true_false: /^(true|false)$/i,
+      "1_0": /^[10]$/, s_n: /^[sn]$/i,
+    };
+    if (regla.valor === "mayusculas") return texto !== texto.toUpperCase();
+    if (regla.valor === "minusculas") return texto !== texto.toLowerCase();
+    if (regla.valor === "sin_espacios_extremos")
+      return String(valor) !== texto;
+    const patron = patrones[regla.valor];
+    return patron ? !patron.test(texto) : null;
+  }
+  return null;
+}
+function resultadoRealCalidad(regla) {
+  const filas = estado.filasEntrada[0] || [];
+  if (!regla.columna || !filas.length)
+    return "En la muestra que llega: conecta el paso para ver cuántas " +
+      "filas incumplirían esta regla.";
+  const conteos = new Map();
+  for (const fila of filas) {
+    const clave = String(fila[regla.columna] ?? "").trim().toLowerCase();
+    if (clave) conteos.set(clave, (conteos.get(clave) || 0) + 1);
+  }
+  let incumplen = 0, sinJuzgar = 0;
+  const ejemplos = [];
+  for (const fila of filas) {
+    const resultado = incumpleEnMuestra(
+      regla, fila[regla.columna], conteos);
+    if (resultado === null) { sinJuzgar++; continue; }
+    if (resultado) {
+      incumplen++;
+      const valor = fila[regla.columna];
+      if (ejemplos.length < 3 &&
+          !ejemplos.includes(String(valor ?? "(vacía)")))
+        ejemplos.push(String(valor ?? "(vacía)"));
+    }
+  }
+  const total = estado.totalesEntrada[0];
+  const parcial = typeof total === "number" && total > filas.length
+    ? " de " + total + " en total" : "";
+  if (sinJuzgar === filas.length)
+    return "En la muestra que llega (" + filas.length + " filas" +
+      parcial + "): esta regla se juzga al ejecutar el paso.";
+  return "En la muestra que llega (" + filas.length + " filas" + parcial +
+    "): incumplen " + incumplen + " y cumplen " +
+    (filas.length - incumplen - sinJuzgar) +
+    (ejemplos.length
+      ? ". Ejemplos que no pasan: " +
+        ejemplos.map((e) => "«" + e + "»").join(", ") + "."
+      : ".");
+}
 function filaCalidadHtml(parametro, indice, regla) {
   const idBase = "param-" + idSeguro(parametro.clave) + "-" + indice;
   const tipo = regla.regla || "obligatorio";
@@ -10479,6 +10683,8 @@ function filaCalidadHtml(parametro, indice, regla) {
     "</p>" +
     '<p class="criterio-visible" data-criterio-calidad role="status">' +
     escapar(criterioCalidadTexto(regla)) + "</p>" +
+    '<p class="criterio-visible" data-resultado-calidad role="status">' +
+    escapar(resultadoRealCalidad(regla)) + "</p>" +
     '<div class="subcampo" data-calidad-valor-envoltura' +
     (conValor ? "" : " hidden") + '><label for="' + idBase + '-valor">' +
     etiquetaValor + '</label><input type="text" id="' + idBase +
@@ -10914,6 +11120,15 @@ function actualizarCamposCalidad(fila) {
           ? valores[1].value : valores[0].value,
       valor2: fila.querySelector("[data-calidad-valor2]").value,
     });
+    const resultado = fila.querySelector("[data-resultado-calidad]");
+    if (resultado) resultado.textContent = resultadoRealCalidad({
+      columna, regla: tipo,
+      valor: (tipo in FORMATOS_CALIDAD) && selectorFormato
+        ? selectorFormato.value
+        : (tipo === "rango" || tipo === "longitud")
+          ? valores[1].value : valores[0].value,
+      valor2: fila.querySelector("[data-calidad-valor2]").value,
+    });
   }
 }
 
@@ -11002,7 +11217,6 @@ const VISIBILIDAD_PARAMETRO = {
     cantidad: ["modo", ["primeros", "ultimos"]],
   },
   rellenar_vacios: { valor: ["modo", ["valor_fijo"]] },
-  comprobar_datos: { nueva_columna: ["modo", ["marcar"]] },
   comprobar_calidad: { nueva_columna: ["modo", ["marcar"]] },
   modificar_valor: { separador: ["operacion", ["unir"]] },
   apilar: {
@@ -18405,6 +18619,15 @@ async function cargarRedLocal() {
     caja.textContent = "No se ha podido comprobar el acceso desde la red local: " + error.message;
   }
 }
+document.querySelectorAll("[data-paso-r]").forEach((casilla) => {
+  casilla.addEventListener("change", () => {
+    const hechos = document.querySelectorAll("[data-paso-r]:checked").length;
+    const progreso = $("progreso-guia-r");
+    if (progreso) progreso.textContent = hechos + " de 3 pasos hechos" +
+      (hechos === 3 ? ": pulsa «Comprobar de nuevo»." : ".");
+    casilla.closest("li").classList.toggle("hecho", casilla.checked);
+  });
+});
 $("comprobar-r").addEventListener("click", cargarEstadoR);
 /* Un solo flujo para todos los botones «Instalación automática de
    R»: el de Ajustes y el de cada aviso de falta de R. Un clic en

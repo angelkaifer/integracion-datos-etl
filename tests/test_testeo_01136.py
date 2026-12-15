@@ -1,4 +1,4 @@
-"""Testeo 0.11.38: plantillas a petición, criterios visibles y huella R.
+"""Testeo 0.11.39: plantillas a petición, criterios visibles y huella R.
 
 1. El catálogo no se abre solo al entrar en Proyectos.
 2. Validación/calidad y piezas estadísticas enseñan tipo, formato
@@ -258,8 +258,8 @@ def test_hacer_un_grafico_crea_proyecto_que_funciona(cliente, servicio):
 
 
 def test_version_01137_en_testeo():
-    assert 'version = "0.11.38"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.38"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.39"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.39"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
-    assert "## [0.11.38]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## [0.11.39]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

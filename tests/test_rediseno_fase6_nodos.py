@@ -34,8 +34,7 @@ MENU_ESPERADO = {
         "Quitar acentos",
         "Quitar filas con errores",
         "Ver filas con errores",  # nuevo en 0.10.60 (testeo 4)
-        "Comprobar datos",
-        "Comprobar calidad",
+        "Comprobar datos y calidad",
     ],
     "Unir tablas": [
         "Unir dos tablas",
@@ -102,13 +101,13 @@ RETIRADAS = [
 
 
 def test_menu_exacto_55_con_grupos_y_nombres():
-    """El menú es exactamente el aprobado: 14 + 9 + 33, en ese orden."""
+    """El menú es exactamente el aprobado: 13 + 9 + 35, en ese orden."""
     menu = catalogo_menu()
     assert [grupo["grupo"] for grupo in menu] == ["Limpiar", "Unir tablas", "Operaciones"]
     for grupo in menu:
         assert [accion["nombre"] for accion in grupo["acciones"]] == MENU_ESPERADO[grupo["grupo"]]
         assert all(accion["retirada"] is False for accion in grupo["acciones"])
-    assert sum(len(grupo["acciones"]) for grupo in menu) == 58
+    assert sum(len(grupo["acciones"]) for grupo in menu) == 57
 
 
 def test_subgrupos_coherentes():
@@ -140,7 +139,7 @@ def test_sinonimos_con_jerga_de_excel():
     assert "despivotar" in sinonimos["columnas_a_filas"]
     assert "pivotar" in sinonimos["filas_a_columnas"]
     assert "tabla dinamica" in sinonimos["filas_a_columnas"]
-    assert {"nif", "iban", "correo"} <= set(sinonimos["comprobar_datos"])
+    assert {"nif", "iban", "correo"} <= set(sinonimos["comprobar_calidad"])
     assert "vencimiento" in sinonimos["calcular_fechas"]
 
 
