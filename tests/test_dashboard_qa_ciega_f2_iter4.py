@@ -61,8 +61,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01158():
-    assert __version__ == "0.11.82"
-    assert 'version = "0.11.82"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.83"
+    assert 'version = "0.11.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_p4_select_marca_caducado_y_opciones_vivas():

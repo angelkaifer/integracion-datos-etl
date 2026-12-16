@@ -566,6 +566,16 @@ const PanelDashboard = (() => {
     }
     repintarPieza(pieza);
   }
+  function nombreCortoGeo(nombre) {
+    const corto = {
+      "Cataluña/Catalunya": "Cataluña", "País Vasco/Euskadi": "Euskadi",
+      "Comunidad de Madrid": "Madrid", "Comunitat Valenciana": "Valencia",
+      "Castilla-La Mancha": "C-La Mancha", "Castilla y León": "C. y León",
+      "Illes Balears": "Balears", "Principado de Asturias": "Asturias",
+      "Región de Murcia": "Murcia", "Comunidad Foral de Navarra": "Navarra",
+    };
+    return corto[nombre] || nombre;
+  }
   function geoHtml(pieza, nota, cifra) {
     const { geo, nivelDatos, estadoGeo, filasGeo, orden } =
       geoAgregacion(pieza);

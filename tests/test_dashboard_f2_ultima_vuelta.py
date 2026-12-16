@@ -42,9 +42,9 @@ def _columna(perfil, nombre):
 
 
 def test_version_01165():
-    assert __version__ == "0.11.82"
-    assert 'version = "0.11.82"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.82" in INTERFAZ
+    assert __version__ == "0.11.83"
+    assert 'version = "0.11.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.83" in INTERFAZ
 
 
 def test_f2_10_nota_libre_un_valor_no_es_categorica():
