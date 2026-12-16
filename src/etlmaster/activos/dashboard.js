@@ -1905,7 +1905,12 @@ const PanelDashboard = (() => {
     const actual = interaccionActual().cruce;
     const quitar = actual && actual.columna === columna &&
       String(actual.etiqueta || actual.valor) === String(etiqueta || valor);
-    const afectadas = afectadasArranque(piezaId);
+    const piezaCruce = piezaPorId(piezaId);
+    const recetaCruce = (piezaCruce && piezaCruce.opciones &&
+      piezaCruce.opciones.arranque) || {};
+    const afectadas = recetaCruce.rol === "geo" ||
+        recetaCruce.subtipo === "mapa"
+      ? afectadasArranque(null) : afectadasArranque(piezaId);
     aplicarInteraccion((def) => {
       def.arranque = def.arranque || {};
       def.arranque.interaccion = def.arranque.interaccion || {};

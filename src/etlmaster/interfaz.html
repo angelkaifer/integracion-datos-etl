@@ -2788,6 +2788,24 @@ button.desglose-fila:hover,button.anillo-fila:hover{
   .boton-pieza-completa,.boton-salir-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
 }
+/* QA grupo 3 parciales: mapa y avisos legibles en tarjeta. */
+.dashboard-lienzo .nota-mapa{padding-right:0;white-space:normal;
+  overflow:visible;text-overflow:clip;max-width:none;line-height:1.25}
+.dashboard-lienzo .indicador-resumen{display:block;margin-left:0;
+  white-space:normal;overflow:visible;text-overflow:clip}
+.dashboard-lienzo .pieza-alerta{overflow:auto;font-size:.92em;
+  line-height:1.3}
+.dashboard-lienzo .pieza-dashboard>h3{padding-right:9.5rem}
+.dashboard-lienzo .mapa-migas{margin:0;gap:.25rem}
+.dashboard-lienzo .mapa-migas .boton{min-height:30px;padding:.1rem .5rem}
+.dashboard-lienzo .pieza-cuerpo>.mapa-geo{flex:0 0 138px;
+  min-height:138px;height:138px}
+.dashboard-lienzo .mapa-tabla{flex:0 0 74px;max-height:74px;
+  overflow:auto;position:relative;z-index:2}
+.dashboard-lienzo .mapa-fila{min-height:34px}
+.dashboard-lienzo .mapa-fila .boton{min-height:30px;padding:.1rem .45rem}
+.dashboard-lienzo .pieza-cuerpo>p.suave:last-child{font-size:.72em;
+  margin:0;line-height:1.15}
 </style>
 </head>
 <body>
@@ -21546,6 +21564,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.72"></script>
+<script src="/activos/dashboard.js?v=0.11.73"></script>
 </body>
 </html>

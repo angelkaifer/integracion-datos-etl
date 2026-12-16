@@ -1,4 +1,4 @@
-"""Grupo 3 F2: semántica y salud del Dashboard (0.11.72)."""
+"""Grupo 3 F2: semántica y salud del Dashboard (0.11.73)."""
 
 from etlmaster import __version__
 from etlmaster.dashboard_arranque import (
@@ -59,7 +59,7 @@ def test_notas_texto_libre_sin_alerta_roja_y_extremo_avisado_incluido():
     textos = " ".join(m + " " + d for _n, m, d in avisos)
     assert "notas" not in textos
     assert "−999" in textos or "-999" in textos
-    assert "incluido tal cual" in textos
+    assert "incluido tal cual" in textos.lower()
 
 
 def test_negativos_normales_no_son_extremos():
@@ -201,7 +201,7 @@ def test_una_sola_categoria_explicada_por_filtro():
 
 
 def test_version_01171():
-    assert __version__ == "0.11.72"
+    assert __version__ == "0.11.73"
 
 
 def test_mapa_geo_niveles_codigos_ine_y_no_reconocidos():

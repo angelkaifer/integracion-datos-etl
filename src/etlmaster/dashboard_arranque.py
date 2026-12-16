@@ -627,7 +627,7 @@ def _texto_extremos(perfil_columna: dict) -> str | None:
         f"{_plural(cuantos, 'valor', 'valores')} {clase}"
         f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
         + (f" ({ejemplos})" if ejemplos else "")
-        + ": incluido tal cual en las cifras, revísalo en «3 · Trabajo»."
+        + ": incluido tal cual."
     )
 
 
@@ -3325,10 +3325,8 @@ def _avisos_salud(
                     0 if imposible else 1,
                     "rojo" if imposible else "ambar",
                     texto_ext.split(":")[0],
-                    "Está incluido tal cual en indicador, tendencia, "
-                    "desglose y detalle para que las cifras cuadren; "
-                    "no se excluye en silencio. Si es un hueco "
-                    "disfrazado o un error, corrígelo en «3 · Trabajo».",
+                    "Incluido tal cual en todas las cifras para que "
+                    "cuadren; corrígelo en «3 · Trabajo» si es error.",
                 )
             )
     avisos.extend(_avisos_negocio(salida, perfil, seleccion, filtros_extra))
