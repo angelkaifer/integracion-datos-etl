@@ -3872,7 +3872,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                 pieza_actual or "arranque-geo",
                 "grafico",
                 f"Dónde pasa: mapa de {_nombre_llano(geo['nombre'])}",
-                {"x": 0, "y": 8, "ancho": 6, "alto": 3},
+                {"x": 0, "y": 8, "ancho": 6, "alto": 4},
                 {
                     "rol": "geo",
                     "salida_id": perfil["salida_id"],

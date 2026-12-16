@@ -1,4 +1,4 @@
-"""Grupo 3 F2: semántica y salud del Dashboard (0.11.81)."""
+"""Grupo 3 F2: semántica y salud del Dashboard (0.11.82)."""
 
 from etlmaster import __version__
 from etlmaster.dashboard_arranque import (
@@ -201,7 +201,7 @@ def test_una_sola_categoria_explicada_por_filtro():
 
 
 def test_version_01171():
-    assert __version__ == "0.11.81"
+    assert __version__ == "0.11.82"
 
 
 def test_mapa_geo_niveles_codigos_ine_y_no_reconocidos():

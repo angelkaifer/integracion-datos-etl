@@ -583,8 +583,9 @@ const PanelDashboard = (() => {
         escapar(estadoGeo.provinciaNombre) + "</span>");
     }
     const filas = filasGeo.map((fila, indice) =>
-      '<div class="desglose-fila mapa-fila"><span class="desglose-nombre">' +
-      escapar(fila.nombre) + '</span><span class="desglose-valor">' +
+      '<div class="desglose-fila mapa-fila"><span class="desglose-nombre" title="' +
+      escapar(fila.nombre) + '">' +
+      escapar(nombreCortoGeo(fila.nombre)) + '</span><span class="desglose-valor">' +
       escapar(cifra(fila.valor)) + '</span><span class="fila-botones">' +
       (puedeProfundizar
         ? '<button type="button" class="boton secundario" data-geo-ver="' +
