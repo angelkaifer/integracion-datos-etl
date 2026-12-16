@@ -86,7 +86,7 @@ def test_panel_admin_por_api_solo_admin(gestor):
 def test_version_01111():
     from etlmaster import __version__
 
-    assert __version__ == "0.11.77"
+    assert __version__ == "0.11.78"
 
 
 def test_usuario_no_toca_cuentas_db_por_bd(tmp_path):

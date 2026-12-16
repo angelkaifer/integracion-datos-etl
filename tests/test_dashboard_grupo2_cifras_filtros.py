@@ -39,9 +39,9 @@ def _indicadores(arranque, salida, **kwargs):
 
 
 def test_version_01170():
-    assert __version__ == "0.11.77"
-    assert 'version = "0.11.77"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.77" in HTML
+    assert __version__ == "0.11.78"
+    assert 'version = "0.11.78"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.78" in HTML
 
 
 # --- F2-3: filtros que filtran y comparación coherente ---
