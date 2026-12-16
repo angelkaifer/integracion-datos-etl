@@ -229,8 +229,8 @@ def test_volcar_en_otra_tabla_nombre_unificado_y_alias_mapear():
 
 
 def test_version_01064():
-    assert 'version = "0.11.60"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.60"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.61"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in README

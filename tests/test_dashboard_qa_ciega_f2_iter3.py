@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.60"
-    assert 'version = "0.11.60"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.61"
+    assert 'version = "0.11.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -184,7 +184,7 @@ def test_d4_deshacer_visible_en_lectura():
 
 def test_d5_d6_visual_sin_solapes_y_9_piezas_caben():
     for texto in (
-        ".dashboard-lienzo .boton-pieza-completa{top:.35rem",
+        ".dashboard-lienzo .boton-pieza-completa{top:.3rem",
         ".dashboard-lienzo .pieza-alerta{font-size:.9em",
         ".dashboard-lienzo .nota-mapa{overflow-wrap:anywhere;",
         "#dashboard-una-pantalla{white-space:normal",

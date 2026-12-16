@@ -45,9 +45,9 @@ def _pieza(arranque, id_):
 
 
 def test_version_01160():
-    assert __version__ == "0.11.60"
-    assert 'version = "0.11.60"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.60" in INTERFAZ
+    assert __version__ == "0.11.61"
+    assert 'version = "0.11.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.61" in INTERFAZ
 
 
 def test_d1_asa_redimensionar_visible_y_sin_autohide():
@@ -174,7 +174,7 @@ def test_d5_propuestas_con_todo_el_periodo_declarado():
 
 
 def test_d6_compactacion_refluye_y_detalle_con_buscador_y_total():
-    assert "return Math.max(48," in DASHBOARD_JS
+    assert "Math.max(42," in DASHBOARD_JS
     assert "white-space:normal;overflow:visible" in INTERFAZ
     assert "data-buscador-detalle" in DASHBOARD_JS
     assert "Total de lo visible" in DASHBOARD_JS
@@ -183,7 +183,7 @@ def test_d6_compactacion_refluye_y_detalle_con_buscador_y_total():
 
 def test_d7_edicion_con_cifras_visibles():
     assert ".dashboard-lienzo.editando .pieza-dashboard>h3{display:none}" in INTERFAZ
-    assert "PD.editando ? 1.55 : 1" in DASHBOARD_JS
+    assert "PD.editando ? 1.75 : 1" in DASHBOARD_JS
     # Sin botones de pantalla completa en la barra de edición.
     barra = DASHBOARD_JS.split("function barraEdicion")[1].split("function procedenciaHtml")[0]
     assert barra.count("data-completa") == 1  # solo en lectura

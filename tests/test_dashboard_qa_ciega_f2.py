@@ -245,7 +245,7 @@ def test_d6_d7_visual_y_guia_segun_datos():
     assert "disponible / filas" in DASHBOARD_JS
     # Anillo con cifras y detalle con más filas visibles.
     assert "totalAnillo" in DASHBOARD_JS
-    assert "filas.slice(0, 8)" in DASHBOARD_JS
+    assert "FILAS_DETALLE_VISIBLES" in DASHBOARD_JS
     # Guía según datos y acción final siempre.
     assert "function pasosGuia()" in DASHBOARD_JS
     assert "Sin columna temporal no hay periodo anterior" in DASHBOARD_JS

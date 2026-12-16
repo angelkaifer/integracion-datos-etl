@@ -96,6 +96,31 @@ _VOLUMEN = (
     "personas",
     "clientes",
 )
+# Nombre que promete dimensión de reparto: «categoria» con Cat01…
+# Cat25 (una fila por categoría) es la dimensión de alta
+# cardinalidad del bloque 1 —top 10 con «otros»—, no un
+# identificador que contar aunque cada valor aparezca una vez y
+# tenga forma de código (re-QA final2 F2, puntos 7 y 14).
+_DIMENSION_NOMBRES = (
+    "categoria",
+    "producto",
+    "articulo",
+    "canal",
+    "tipo",
+    "grupo",
+    "familia",
+    "marca",
+    "almacen",
+    "tienda",
+    "sucursal",
+    "departamento",
+    "seccion",
+    "estado",
+    "prioridad",
+    "segmento",
+    "linea",
+    "clase",
+)
 
 
 # Nombre que promete fecha: «fecha», «fecha_compra», «momento». Si
@@ -579,7 +604,8 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         )
         if codigos_persona >= len(textos_id) * 0.8:
             return "identificador"
-    if textos_id and presentes:
+    es_dimension_nombrada = bool(set(norm.split("_")) & set(_DIMENSION_NOMBRES))
+    if textos_id and presentes and not es_dimension_nombrada:
         codigos = sum(1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]?\d+", v.strip()))
         con_separador = sum(1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]\d+", v.strip()))
         # «TEC-100», «PED-42»: códigos, se cuentan distintos. Pero un
@@ -587,6 +613,8 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         # es una dimensión de alta cardinalidad —top 10 con «otros»
         # manda la definición para más de 20—, no un identificador:
         # solo es código si casi no se repite o lleva separador.
+        # Y si el nombre promete dimensión («categoria» Cat01…Cat25
+        # sin repetir), manda el nombre: es el desglose top 10.
         if codigos >= len(textos_id) * 0.8 and (
             distintos > presentes * 0.6 or con_separador >= len(textos_id) * 0.8
         ):
@@ -603,10 +631,23 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         and not (distintos == presentes and largo_medio > 25)
     ):
         return "categorica"
-    if distintos > 20 and presentes and largo_medio <= 40 and distintos <= presentes * 0.6:
-        # Más de 20 valores que se repiten (producto con 25 en 50
-        # filas): dimensión de alta cardinalidad, top 10 con
-        # «otros» o tabla; no un identificador que contar.
+    palabras_medias = sum(len(v.split()) for v in textos) / len(textos) if textos else 0
+    if (
+        distintos > 20
+        and presentes
+        and largo_medio <= 40
+        and (
+            distintos <= presentes * 0.6
+            or es_dimension_nombrada
+            # Valor corto tipo palabra, aunque no se repita: etiqueta
+            # de reparto, no nota libre (la nota es frase larga).
+            or (largo_medio <= 25 and palabras_medias <= 3)
+        )
+    ):
+        # Más de 20 valores (producto con 25 en 50 filas, o
+        # categoria con 25 en 25): dimensión de alta cardinalidad,
+        # top 10 con «otros» o tabla; no un identificador que
+        # contar ni texto libre sin desglose.
         return "categorica"
     if distintos == 1:
         return "categorica"
@@ -1254,6 +1295,10 @@ def calcular_pieza_arranque(
         # leer un reparto del último periodo como si fuera de todo.
         if not perfil.get("temporal"):
             periodo_txt = "De toda la salida."
+        elif sin_comparacion and "ya no existe" in sin_comparacion:
+            # Caducado: se enseña todo; decir además «Del periodo
+            # 2099-01-01» se contradice en la misma pieza.
+            periodo_txt = "De todo el periodo."
         elif not seleccion_periodo or seleccion_periodo == "todo":
             periodo_txt = "De todo el periodo."
         elif seleccion_periodo == "ultimo":
@@ -1737,12 +1782,22 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                 )
             )
     elif dimension:
+        # Si la segunda es el top 10 (>20) y el desglose principal
+        # es corto, el ancho manda para las 11 barras: principal
+        # en 4 y top 10 en 8, legible sin truncar etiquetas.
+        cardinalidades = {p["nombre"]: p["cardinalidad"] for p in perfil["columnas"]}
+        segunda_top10 = (
+            perfil["segunda_dimension"]
+            and cardinalidades.get(perfil["segunda_dimension"], 0) > 20
+            and cardinalidades.get(dimension, 0) <= 20
+        )
+        ancho_desglose = 4 if segunda_top10 else 8
         piezas.append(
             _pieza(
                 "arranque-desglose",
                 "grafico",
                 f"Reparto por {dimension}",
-                {"x": 0, "y": 2, "ancho": 8, "alto": 3},
+                {"x": 0, "y": 2, "ancho": ancho_desglose, "alto": 3},
                 {
                     "rol": "desglose",
                     "salida_id": perfil["salida_id"],
@@ -1768,7 +1823,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                     "arranque-segunda",
                     "grafico",
                     f"Reparto por {segunda}",
-                    {"x": 8, "y": 2, "ancho": 4, "alto": 3},
+                    {"x": ancho_desglose, "y": 2, "ancho": 12 - ancho_desglose, "alto": 3},
                     {
                         "rol": "segunda_dimension",
                         "salida_id": perfil["salida_id"],

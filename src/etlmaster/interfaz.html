@@ -2250,6 +2250,71 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
 #atajos-teclado kbd{font-family:ui-monospace,Consolas,monospace;font-weight:700;
   border:1px solid var(--borde-control);border-bottom-width:3px;
   border-radius:.35rem;padding:.05rem .4rem;background:var(--fila-alt)}
+/* Re-QA ciega final2 F2 + testeo (0.11.61): guía clara sin
+   atenuar, botones parejos de 44, detalle con las filas que se
+   pintan y notas enteras, visual sin truncar, compactación en
+   pantalla y edición con las cifras a la vista. */
+.barra-dashboard{flex-wrap:wrap}
+#etapa-informes .barra-dashboard .boton{height:44px;min-height:44px;
+  white-space:nowrap;display:inline-flex;align-items:center}
+.pestana-panel{height:44px;min-height:44px}
+#dashboard-una-pantalla{flex:1 1 100%;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.dashboard-lienzo .boton-pieza-completa{top:.3rem;right:.4rem;
+  width:44px;height:44px;min-width:44px;min-height:44px;padding:0;
+  display:grid;place-items:center;font-size:1.05rem}
+.dashboard-lienzo .pieza-dashboard .procedencia{right:3.9rem}
+.dashboard-guia-fondo{display:none!important}
+.dashboard-guia{left:auto;right:.75rem;bottom:.75rem;transform:none;
+  width:min(380px,94vw);padding:.75rem .9rem;font-size:.93rem;
+  background:color-mix(in srgb,var(--superficie) 90%,transparent);
+  backdrop-filter:blur(10px)}
+.dashboard-guia h3{font-size:1.02rem}
+.dashboard-guia p{margin:0 0 .5rem;line-height:1.4}
+.dashboard-lienzo .pieza-dashboard h3{white-space:normal;
+  overflow:visible;text-overflow:clip;line-height:1.15}
+.dashboard-lienzo .pieza-indicador{display:block;padding-right:3rem}
+.dashboard-lienzo .indicador-comparacion{display:block;margin:.1rem 0 0;
+  white-space:normal;overflow:visible}
+.indicador-resumen{display:block;margin:0}
+.detalle-herramientas{flex-wrap:wrap}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{position:static;
+  margin:0;background:transparent}
+.dashboard-lienzo .pieza-detalle summary{min-height:32px}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas){
+  padding-bottom:.4rem}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{overflow-x:auto;
+  overflow-y:hidden}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td{
+  white-space:normal;overflow-wrap:anywhere}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td:last-child{
+  min-width:9rem}
+.dashboard-lienzo.compacto .pieza-dashboard{padding:.3rem .65rem}
+.dashboard-lienzo.compacto .pieza-dashboard h3{font-size:.86rem;margin:0}
+.dashboard-lienzo.compacto .pieza-arranque .indicador-valor{
+  font-size:calc(clamp(1.05rem,1.4vw,1.25rem) * var(--zoom-panel,1));
+  line-height:1.05}
+.dashboard-lienzo.compacto .indicador-comparacion{font-size:.74em;line-height:1.1}
+.dashboard-lienzo.compacto .indicador-resumen{font-size:.72em;line-height:1.1}
+.dashboard-lienzo.compacto .chip-semaforo{font-size:.74em}
+.dashboard-lienzo.compacto .nota-mapa{font-size:.7em}
+.dashboard-lienzo.compacto .pieza-alerta{font-size:.84em;line-height:1.2}
+.dashboard-lienzo.compacto .detalle-herramientas{margin:0}
+.dashboard-lienzo.compacto .pieza-detalle summary{min-height:26px;font-size:.82em}
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) table.datos{
+  font-size:.7em}
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo.compacto .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:0 .3rem;line-height:1.1}
+.dashboard-lienzo.compacto .buscador-detalle input{min-height:26px}
+.dashboard-lienzo.compacto .total-visible{font-size:.78em}
+.dashboard-lienzo.editando .pieza-barra-edicion{gap:.25rem}
+.dashboard-lienzo.editando .pieza-asa{padding:.2rem .1rem}
+.dashboard-lienzo.editando .pieza-barra-edicion input{flex:1 1 80px;
+  min-width:0;min-height:36px}
+.dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;
+  height:36px;padding:.2rem .45rem;font-size:.88rem;white-space:nowrap}
 @media print{
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,
   .dashboard-guia-fondo,.dashboard-barra-edicion,.pieza-barra-edicion,
@@ -3615,9 +3680,8 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
       <div class="tarjeta tarjeta-r">
         <h2>R, el lenguaje del banco</h2>
         <p><strong>Opcional y gratuito.</strong> R calcula las piezas
-          que contrastan (comparar grupos, correlación, regresión…)
-          y tu código R. Sin R, todo lo demás funciona perfecto y
-          esas piezas esperan en ámbar, sin cifras inventadas.</p>
+          que contrastan y tu código R. Sin R, todo lo demás
+          funciona y esas piezas esperan en ámbar.</p>
         <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
         <p class="suave" id="explicacion-r">Qué significa este aviso: falta R,
           un programa estadístico gratuito y opcional,
@@ -3628,7 +3692,8 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           CRAN (sitio oficial), instálala y pulsa «Comprobar R».
           Tres pasos, dos minutos.
           Mientras falte, este aviso se queda aquí y cada aviso de que
-          falta R lleva el enlace y «Comprobar R». En Docker, la copia
+          falta R lleva el enlace y «Comprobar R». En Docker, R debe
+          estar en el contenedor o usarse la copia
           local de iniciar.bat.</p>
         <div class="fila-botones">
           <button type="button" class="boton" id="instalar-paquetes-r" hidden>
@@ -20408,17 +20473,20 @@ async function refrescarTrasComprobarR() {
 function pintarEstadoR(estadoR) {
   ultimoEstadoR = estadoR;
   const caja = $("estado-r");
-  const version = estadoR.version ? " (" + estadoR.version + ")" : "";
+  /* «R version 4.3.3 (2024-02-29)» se enseña como «(4.3.3)». */
+  const numeroVersion = String(estadoR.version || "").match(/\d+\.\d+\.\d+/);
+  const version = numeroVersion ? " (" + numeroVersion[0] + ")"
+    : estadoR.version ? " (" + estadoR.version + ")" : "";
   if (estadoR.disponible && estadoR.estado === "listo") {
     /* Listo con versión y origen reales, nunca inventados. */
     caja.className = "estado-espera";
     caja.style.background = "var(--ok-fondo)";
     caja.style.color = "var(--ok)";
     caja.style.borderColor = "var(--ok)";
+    /* Breve y coherente: listo es listo, sin el texto de falta. */
     caja.textContent = "✓ R listo" + version +
       (estadoR.origen ? " · origen: " + estadoR.origen : "") +
-      ". R es el lenguaje del banco: las piezas pueden contrastar y ejecutar su código R." +
-      (estadoR.ruta ? " Está en «" + estadoR.ruta + "»." : "");
+      ". Las piezas del banco pueden contrastar y ejecutar tu código R.";
   } else if (estadoR.disponible) {
     caja.className = "estado-espera";
     caja.style.background = ""; caja.style.color = ""; caja.style.borderColor = "";
@@ -20437,6 +20505,9 @@ function pintarEstadoR(estadoR) {
   $("guia-r-manual").hidden = rListo;
   $("verificacion-r").hidden = rListo;
   $("enlace-r").hidden = rListo;
+  /* Con R listo, la explicación de la falta desaparece: la
+     tarjeta no dice «listo» y «falta R» a la vez. */
+  $("explicacion-r").hidden = rListo;
   if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
   const verificacion = estadoR.verificacion_descarga;
@@ -20932,6 +21003,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.60"></script>
+<script src="/activos/dashboard.js?v=0.11.61"></script>
 </body>
 </html>

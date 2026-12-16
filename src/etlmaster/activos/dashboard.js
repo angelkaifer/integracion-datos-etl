@@ -38,6 +38,11 @@ const PanelDashboard = (() => {
     mando: "Centro de mando",
     taller: "Taller (inspector)",
   };
+  /* Filas del detalle que de verdad se pintan en la tarjeta
+     (alto 3 del armazón): el total de lo visible cuenta estas,
+     no 8 recortadas por el borde (re-QA final2, punto 8). El
+     resto vive en «Ver todas las filas». */
+  const FILAS_DETALLE_VISIBLES = 3;
 
   function definicion() { return PD.panel.definicion; }
   function piezas() { return definicion().piezas || []; }
@@ -56,6 +61,24 @@ const PanelDashboard = (() => {
   function marcarGuardado(texto) {
     const zona = $("dashboard-guardado");
     if (zona) zona.textContent = texto;
+  }
+  function cerrarDialogosDashboard() {
+    /* Ningún modal del dashboard sobrevive a salir de edición ni
+       tapa la vista ampliada: el de versiones quedaba abierto
+       tras «Salir sin guardar» (re-QA final2, T5/T6). */
+    document.querySelectorAll(
+      "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
+      "#dialogo-plantillas-panel, #dialogo-modificar-pieza")
+      .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
+  }
+  function limpiarAvisoCopia() {
+    /* El aviso «Copia creada…» muere cuando la copia ya no está
+       (deshacer, salir sin guardar): obsoleto no se queda. */
+    const caja = $("mensaje-informes");
+    if (caja && /Copia creada/i.test(caja.textContent)) {
+      caja.textContent = "";
+      caja.className = "mensaje";
+    }
   }
   function fotoSesion() {
     return JSON.stringify({ nombre: PD.panel.nombre,
@@ -116,6 +139,7 @@ const PanelDashboard = (() => {
     }
     const anterior = PD.historial.pop();
     if (!anterior) return;
+    limpiarAvisoCopia();
     PD.panel.definicion = JSON.parse(anterior);
     pintarContexto();
     pintarPropuestas();
@@ -573,31 +597,33 @@ const PanelDashboard = (() => {
         /^El periodo elegido \(«[^»]*»\) ya no existe en los datos: se enseña todo el periodo, sin comparación\. /,
         "Periodo caducado: todo. ")
         .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
-      let html = '<div class="detalle-herramientas">' +
-        '<label class="buscador-detalle"><span class="solo-lector">' +
-        "Buscar en el detalle</span>" +
-        '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
-        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle"></label>' +
-        '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
-        '">' + escapar(totalVisibleDetalle(pieza, filas.slice(0, 8))) +
-        "</span>" +
-        (datos.resumen && /muestra|caducado/i.test(datos.resumen)
-          ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
-            '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
-        '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
-        escapar(pieza.titulo) + '">' +
-        tablaHtml(datos.columnas, filas.slice(0, 8)) + "</div>";
-      if (filas.length > 8 || esMuestra) {
-        html += '<details class="pieza-detalle"><summary>' +
+      const pintadas = filas.slice(0, FILAS_DETALLE_VISIBLES);
+      const verTodas = (filas.length > FILAS_DETALLE_VISIBLES || esMuestra)
+        ? '<details class="pieza-detalle"><summary>' +
           (esMuestra
             ? "Ver la muestra guardada (" + filas.length + " de " +
               Number(total).toLocaleString("es-ES") + " filas)"
             : "Ver todas las filas (" + filas.length + ")") +
           '</summary><div class="tabla-envoltura" tabindex="0" ' +
           'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
-          '">' + tablaHtml(datos.columnas, filas) + "</div></details>";
-      }
-      return html;
+          '">' + tablaHtml(datos.columnas, filas) + "</div></details>"
+        : "";
+      /* «Ver todas» vive en la fila de herramientas, en el flujo:
+         absoluto abajo tapaba el final de la columna de notas. */
+      return '<div class="detalle-herramientas">' +
+        '<label class="buscador-detalle"><span class="solo-lector">' +
+        "Buscar en el detalle</span>" +
+        '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
+        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle"></label>' +
+        '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
+        '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
+        "</span>" + verTodas +
+        (datos.resumen && /muestra|caducado/i.test(datos.resumen)
+          ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
+            '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
+        '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
+        escapar(pieza.titulo) + '">' +
+        tablaHtml(datos.columnas, pintadas) + "</div>";
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -732,8 +758,8 @@ const PanelDashboard = (() => {
       if (datos.tipo_grafico === "anillo") {
         const totalAnillo = puntos.reduce((suma, p) => suma + (Number(p.y) || 0), 0);
         opcion = { tooltip: {},
-          series: [{ type: "pie", radius: ["28%", "44%"], center: ["50%", "50%"],
-            label: { show: true, fontSize: 10, formatter: (param) =>
+          series: [{ type: "pie", radius: ["24%", "38%"], center: ["50%", "52%"],
+            label: { show: true, fontSize: 12, formatter: (param) =>
               param.name + "\n" + Number(param.value).toLocaleString("es-ES") +
               (totalAnillo ? " (" + (100 * param.value / totalAnillo)
                 .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
@@ -763,13 +789,14 @@ const PanelDashboard = (() => {
             containLabel: true },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
           xAxis: { type: "category", data: categorias, boundaryGap: !esLinea,
-            axisLabel: { fontSize: 9.5, hideOverlap: true,
+            axisLabel: { fontSize: 10.5, hideOverlap: true,
               interval: esLinea
                 ? Math.max(0, Math.ceil(categorias.length / 6) - 1)
                 : categorias.length > 12
                   ? Math.ceil(categorias.length / 12) - 1 : 0,
-              rotate: !esLinea && categorias.length > 6 ? 24 : 0,
-              width: esLinea ? 74 : 64, overflow: "truncate",
+              rotate: !esLinea && categorias.length > 6 ? 28 : 0,
+              /* Sin truncar: «Producto ga…» no dice qué producto
+                 es; la etiqueta entera, inclinada si hace falta. */
               formatter: esLinea
                 ? (valor) => String(valor).replace(/^Sem\. /, "")
                 : undefined } },
@@ -784,7 +811,7 @@ const PanelDashboard = (() => {
               const paso = 10 ** Math.max(0, Math.floor(Math.log10(bruto)) - 1);
               return Math.ceil(bruto / paso) * paso;
             })(),
-            axisLabel: { fontSize: 9.5, hideOverlap: true } },
+            axisLabel: { fontSize: 10.5, hideOverlap: true } },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
@@ -793,7 +820,7 @@ const PanelDashboard = (() => {
             // La cifra encima de la barra, fuera: dentro de una
             // barra corta (top 10 contra «Otros») no se leía.
             label: datos.tipo_grafico === "linea" ? undefined
-              : { show: true, position: "top", fontSize: 9.5,
+              : { show: true, position: "top", fontSize: 10.5,
                   formatter: (param) =>
                   param.value === null || param.value === undefined
                     ? "sin datos"
@@ -961,7 +988,7 @@ const PanelDashboard = (() => {
           // ni recortar su contenido.
           cellHeight: (() => {
             const base = Math.round((modo === "mando" ? 42 : 52) *
-              (definicion().zoom || 1) * (PD.editando ? 1.55 : 1));
+              (definicion().zoom || 1) * (PD.editando ? 1.75 : 1));
             if (PD.editando || modo === "historia") return base;
             // El mapa compacta su celda para caber en la primera
             // pantalla (también con una propuesta aceptada), con
@@ -971,12 +998,16 @@ const PanelDashboard = (() => {
             if (!filas) return base;
             const disponible = window.innerHeight -
               zona.getBoundingClientRect().top - 20;
-            // Compactar refluyendo, no truncando: suelo legible
-            // de 48; si con ese suelo no cabe en una pantalla, el
-            // panel crece y se declara largo en vez de recortar
-            // comparaciones, la alerta o el detalle.
-            return Math.max(48,
+            // Compactar refluyendo, no truncando: con la propuesta
+            // aceptada (10-11 filas) la celda baja a 42 y el lienzo
+            // entra en modo compacto legible (letra menor, nada
+            // recortado) para que nazca en pantalla, no debajo
+            // con aviso de panel largo (punto 20). Si ni con 42
+            // cabe, el panel crece y se declara largo.
+            const celda = Math.max(42,
               Math.min(base, Math.floor(disponible / filas)));
+            zona.classList.toggle("compacto", celda <= 48);
+            return celda;
           })(),
           margin: 8,
           float: true,
@@ -1187,9 +1218,9 @@ const PanelDashboard = (() => {
       fin > window.innerHeight + 4;
     aviso.hidden = !crece;
     if (crece) {
-      aviso.textContent = "Panel largo: crece más de una pantalla y se " +
-        "lee bajando (libertad de composición). El resumen en una " +
-        "pantalla es la plantilla «Resumen para enseñar».";
+      /* Una línea: el aviso no estrecha la barra ni empuja el
+         lienzo hasta declarar largo un panel que sí cabía. */
+      aviso.textContent = "Panel largo: crece más de una pantalla y se lee bajando.";
     }
   }
   const NOMBRES_TIPO = {
@@ -1392,6 +1423,10 @@ const PanelDashboard = (() => {
       anunciar("Has salido de la vista ampliada.");
       return;
     }
+    /* La vista ampliada nace limpia: ningún modal ni menú la tapa
+       y los atajos (Esc) quedan para ella. */
+    cerrarDialogosDashboard();
+    cerrarMenus();
     const abrirDetalle = () => {
       tarjeta.querySelectorAll("details.pieza-detalle, details.procedencia")
         .forEach((detalle) => { detalle.open = true; });
@@ -1503,10 +1538,13 @@ const PanelDashboard = (() => {
         if (!pieza || !pieza.datos) return;
         const texto = entrada.value.trim().toLowerCase();
         const todas = pieza.datos.filas || [];
-        const visibles = texto
+        const coincidencias = texto
           ? todas.filter((fila) => Object.values(fila).some((v) =>
               String(v ?? "").toLowerCase().includes(texto)))
-          : todas.slice(0, 8);
+          : todas;
+        /* Se pintan las que caben; el total cuenta las pintadas
+           y las coincidencias que quedan fuera se declaran. */
+        const visibles = coincidencias.slice(0, FILAS_DETALLE_VISIBLES);
         const tarjeta = entrada.closest(".pieza-dashboard");
         const envoltura = tarjeta &&
           tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
@@ -1517,7 +1555,13 @@ const PanelDashboard = (() => {
           tarjeta.querySelector("[data-total-visible]");
         if (total) {
           total.textContent = totalVisibleDetalle(pieza, visibles) +
-            (texto ? " (buscando «" + entrada.value.trim() + "»)" : "");
+            (texto
+              ? " (buscando «" + entrada.value.trim() + "»: " +
+                coincidencias.length +
+                (coincidencias.length === 1 ? " coincidencia" : " coincidencias") +
+                (coincidencias.length > visibles.length
+                  ? ", se enseñan " + visibles.length : "") + ")"
+              : "");
         }
       }));
   }
@@ -1920,6 +1964,8 @@ const PanelDashboard = (() => {
     PD.sucioSesion = false;
     PD.fotoInicialSesion = null;
     cerrarMenus();
+    cerrarDialogosDashboard();
+    if (!guardar) limpiarAvisoCopia();
     pintarTodo();
     marcarGuardado(guardar ? "Guardado" : "");
     anunciar(guardar
@@ -2379,7 +2425,9 @@ const PanelDashboard = (() => {
     const ultima = PD.guiaPaso === pasos.length - 1;
     const propuesta = propuestasVisibles()[0];
     zona.hidden = false;
-    if (fondo) fondo.hidden = false;
+    /* Overlay claro, sin fondo atenuado: la pantalla compuesta se
+       sigue viendo entera detrás de la tarjeta (puntos 12/T2). */
+    if (fondo) fondo.hidden = true;
     zona.innerHTML =
       '<p class="guia-progreso">Primera visita · Paso ' +
       (PD.guiaPaso + 1) + " de " + pasos.length + " " +

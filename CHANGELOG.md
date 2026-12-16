@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.61] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega final2 F2 + testeo sobre la 0.11.60 (30 puntos =
+  18 cumple + 12 parcial + 0 no). Categoría única con más de 20
+  valores (Cat01…Cat25, una fila por categoría) es dimensión de
+  alta cardinalidad con desglose top 10 y «Otros» en ancho
+  legible, no identificador ni texto sin desglose. El detalle
+  pinta las filas que caben y su total cuenta esas filas
+  pintadas; «Ver todas» vive en la fila de herramientas sin
+  tapar la columna de notas, que se lee entera. La guía de
+  primera visita es una tarjeta clara en la esquina, sin fondo
+  atenuado sobre la pantalla compuesta. Visual sin truncar:
+  etiquetas de barras enteras, anillo con letra legible y la
+  comparación del indicador en su línea. La propuesta aceptada
+  compacta en pantalla (celda menor con letra legible) en vez
+  de nacer debajo con aviso de panel largo, y ese aviso ya no
+  estrecha la barra. Botones parejos de 44 px, incluido el icono
+  de pantalla completa. En edición la barra de cada pieza es
+  compacta y la celda crece: cifra y botones enteros. El modal
+  de versiones se cierra al salir de edición y no tapa la vista
+  ampliada; el aviso de copia creada desaparece al deshacer o
+  salir sin guardar. Con R listo la tarjeta dice solo eso, en
+  breve, sin el texto de falta de R debajo. El desglose con
+  periodo caducado ya no se contradice nombrando ese periodo.
+
 ## [0.11.60] - 2026-12-16
 
 ### Corregido
