@@ -1286,7 +1286,8 @@ const PanelDashboard = (() => {
                 : Number(param.value).toLocaleString("es-ES",
                     { maximumFractionDigits: 2 }) +
                   (formatoY === "moneda" ? " €" : "")) },
-            visualMap: { min: Math.min(0, ...valores),
+            visualMap: { show: nodo.clientWidth >= 420,
+              min: Math.min(0, ...valores),
               max: Math.max(1, ...valores), calculable: true,
               orient: "horizontal", itemWidth: 10, itemHeight: 60,
               text: ["Más", "Menos"], left: 0, bottom: 0 },
