@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.51] - 2026-12-16
+
+### Corregido
+
+- QA ciega del Dashboard F1 (iteración 2): el panel activo queda
+  ligado a su proyecto, así el panel por defecto de un proyecto ya
+  no contamina otro al cambiar en pleno guardado automático. Editar
+  mientras «Duplicar pieza» espera un guardado en curso ya no pierde
+  la edición: el vaciado guarda también lo editado durante la espera
+  y la respuesta del servidor se fusiona con las ediciones hechas
+  mientras tanto. La plantilla historia enseña en lectura sus tres
+  capítulos, también los que no llevan piezas detrás. Un filtro que
+  declara a qué piezas afecta se guarda con su tipo, opciones y
+  selección, validado contra las piezas del panel. El gráfico sigue
+  el cambio de tema de la app sin esperar a repintar el panel. El
+  inspector del taller solo aparece al editar: en lectura no hay
+  controles de composición. Copiar un panel a otro proyecto regenera
+  también los identificadores de piezas y filtros.
+
 ## [0.11.50] - 2026-12-16
 
 ### Corregido

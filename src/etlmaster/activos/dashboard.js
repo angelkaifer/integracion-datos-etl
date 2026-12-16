@@ -10,6 +10,7 @@
 const PanelDashboard = (() => {
   const PD = {
     panel: null,          // panel activo {id,nombre,definicion,guardado}
+    proyectoId: null,     // proyecto al que pertenece el panel activo
     editando: false,
     seleccionada: null,   // id de pieza elegida
     rejilla: null,        // instancia GridStack
@@ -18,6 +19,9 @@ const PanelDashboard = (() => {
     // Guardados pendientes por proyecto+panel: editar otro panel u
     // otro proyecto nunca cancela el guardado pendiente del anterior.
     pendientes: new Map(),
+    // Revisión de la última foto programada por proyecto+panel: una
+    // foto vieja que falla no se reintenta si ya hay una más nueva.
+    revisiones: new Map(),
     colaGuardado: Promise.resolve(),
   };
   const MODOS = {
@@ -72,13 +76,17 @@ const PanelDashboard = (() => {
     /* Foto del panel Y del proyecto al programar, con temporizador
        propio por proyecto+panel: cambiar de panel o de proyecto y
        editar allí no cancela ni desvía este guardado. */
+    const clave = claveGuardado(estado.proyectoId, PD.panel.id);
+    const revision = (PD.revisiones.get(clave) || 0) + 1;
+    PD.revisiones.set(clave, revision);
     const entrada = {
       panel: JSON.parse(JSON.stringify(PD.panel)),
       proyectoId: estado.proyectoId,
       motivo: motivo || "Guardado automático",
       temporizador: null,
+      clave,
+      revision,
     };
-    const clave = claveGuardado(entrada.proyectoId, entrada.panel.id);
     const anterior = PD.pendientes.get(clave);
     if (anterior) clearTimeout(anterior.temporizador);
     entrada.temporizador = setTimeout(() => {
@@ -95,23 +103,85 @@ const PanelDashboard = (() => {
   async function vaciarGuardados() {
     /* Antes de duplicar, copiar, borrar o restaurar: lo pendiente se
        guarda primero, para que la acción del servidor parta de la
-       composición que la persona está viendo. */
-    const entradas = [...PD.pendientes.values()];
-    PD.pendientes.clear();
-    for (const entrada of entradas) {
-      clearTimeout(entrada.temporizador);
-      encolarGuardado(entrada);
+       composición que la persona está viendo. Si mientras un guardado
+       está en curso se sigue editando, esa edición también se vacía:
+       se repite hasta que no queda nada pendiente ni en la cola. */
+    for (let vuelta = 0; vuelta < 100; vuelta += 1) {
+      const entradas = [...PD.pendientes.values()];
+      PD.pendientes.clear();
+      for (const entrada of entradas) {
+        clearTimeout(entrada.temporizador);
+        encolarGuardado(entrada);
+      }
+      const cola = PD.colaGuardado;
+      const ok = await cola;
+      if (ok === false) return false;
+      if (!PD.pendientes.size && PD.colaGuardado === cola) return true;
     }
-    return PD.colaGuardado;
+    return true;
+  }
+  function fusionarEdiciones(base, local, respuesta) {
+    /* Ediciones hechas mientras una acción del servidor (duplicar,
+       restaurar) estaba en curso: se aplican sobre su respuesta en
+       vez de perderse al adoptarla. Lo que la acción añadió y no
+       estaba en la base (la pieza duplicada) se conserva. */
+    const fusionado = JSON.parse(JSON.stringify(respuesta));
+    if (local.nombre !== base.nombre) fusionado.nombre = local.nombre;
+    const defBase = base.definicion || {};
+    const defLocal = local.definicion || {};
+    const defFusion = fusionado.definicion;
+    if (defLocal.modo_vista !== defBase.modo_vista) {
+      defFusion.modo_vista = defLocal.modo_vista;
+    }
+    if (defLocal.zoom !== defBase.zoom) defFusion.zoom = defLocal.zoom;
+    for (const campo of ["piezas", "filtros"]) {
+      const enBase = new Map((defBase[campo] || []).map((p) => [p.id, p]));
+      const enLocal = new Map((defLocal[campo] || []).map((p) => [p.id, p]));
+      const salida = [];
+      for (const pieza of defFusion[campo] || []) {
+        if (enBase.has(pieza.id) && !enLocal.has(pieza.id)) continue;
+        const editada = enLocal.get(pieza.id);
+        salida.push(editada &&
+          JSON.stringify(editada) !== JSON.stringify(enBase.get(pieza.id))
+          ? JSON.parse(JSON.stringify(editada)) : pieza);
+      }
+      for (const pieza of defLocal[campo] || []) {
+        if (!enBase.has(pieza.id) &&
+            !salida.some((p) => p.id === pieza.id)) {
+          salida.push(JSON.parse(JSON.stringify(pieza)));
+        }
+      }
+      defFusion[campo] = salida;
+    }
+    return fusionado;
+  }
+  function adoptarRespuestaServidor(base, clave, revision, respuesta) {
+    if ((PD.revisiones.get(clave) || 0) === revision) {
+      PD.panel = respuesta;
+      return;
+    }
+    // Se editó mientras la acción esperaba: la foto pendiente de esa
+    // edición no conoce la respuesta (p. ej. la pieza duplicada) y la
+    // pisaría; se cancela y se guarda la composición fusionada.
+    const pendiente = PD.pendientes.get(clave);
+    if (pendiente) {
+      clearTimeout(pendiente.temporizador);
+      PD.pendientes.delete(clave);
+    }
+    PD.panel = fusionarEdiciones(base, PD.panel, respuesta);
+    programarGuardado("Conservar ediciones hechas mientras guardaba");
   }
   async function asegurarPanelGuardado() {
     let ok = await vaciarGuardados();
     if (ok && PD.panel && !PD.panel.guardado) {
+      const clave = claveGuardado(estado.proyectoId, PD.panel.id);
       ok = await encolarGuardado({
         panel: JSON.parse(JSON.stringify(PD.panel)),
         proyectoId: estado.proyectoId,
         motivo: "Guardar panel",
         temporizador: null,
+        clave,
+        revision: PD.revisiones.get(clave) || 0,
       });
     }
     return ok;
@@ -142,6 +212,7 @@ const PanelDashboard = (() => {
           }
         }
         if (PD.panel && PD.panel.id === panel.id &&
+            PD.proyectoId === proyectoId &&
             proyectoId === estado.proyectoId) {
           PD.panel.id = guardado.id;
           PD.panel.guardado = true;
@@ -154,7 +225,7 @@ const PanelDashboard = (() => {
       }
       actualizarCachePaneles(guardado, proyectoId);
       const esActivo = PD.panel && PD.panel.id === guardado.id &&
-        proyectoId === estado.proyectoId;
+        PD.proyectoId === proyectoId && proyectoId === estado.proyectoId;
       if (esActivo) {
         const localIgualAFoto =
           PD.panel.nombre === panel.nombre &&
@@ -172,6 +243,13 @@ const PanelDashboard = (() => {
         new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
       return true;
     } catch (error) {
+      // Una foto ya superada por otra más nueva del mismo panel no se
+      // reintenta: la nueva lleva la composición completa y reintentar
+      // la vieja pisaría ediciones posteriores (o una duplicada).
+      if (entrada.clave &&
+          (PD.revisiones.get(entrada.clave) || 0) > entrada.revision) {
+        return true;
+      }
       // El guardado fallido vuelve a pendientes: no se pierde en
       // silencio y la siguiente acción lo reintenta antes de seguir.
       entrada.temporizador = null;
@@ -428,20 +506,24 @@ const PanelDashboard = (() => {
       pieza.tipo === "texto" && /^\d+\s*·/.test(pieza.titulo);
     if (lista.some(esCapitulo)) {
       const capitulos = [];
-      let actual = { titulo: "Resumen", intro: "", piezas: [] };
+      // Un capítulo de texto sin piezas detrás también se lee: su
+      // título y su intro son contenido (plantilla historia). Solo el
+      // «Resumen» inicial vacío, antes del primer capítulo, no sale.
+      let actual = { titulo: "Resumen", intro: "", piezas: [], deCapitulo: false };
       for (const pieza of lista) {
         if (esCapitulo(pieza)) {
-          if (actual.piezas.length) capitulos.push(actual);
+          if (actual.deCapitulo || actual.piezas.length) capitulos.push(actual);
           actual = {
             titulo: pieza.titulo.replace(/^\d+\s*·\s*/, ""),
             intro: (pieza.datos && pieza.datos.texto) || "",
             piezas: [],
+            deCapitulo: true,
           };
         } else {
           actual.piezas.push(pieza);
         }
       }
-      if (actual.piezas.length || actual.intro) capitulos.push(actual);
+      if (actual.deCapitulo || actual.piezas.length) capitulos.push(actual);
       return capitulos;
     }
     const grupos = [
@@ -589,9 +671,10 @@ const PanelDashboard = (() => {
   function pintarInspector() {
     const zona = $("dashboard-inspector");
     if (!zona) return;
-    // El taller enseña su inspector siempre; en lectura informa y en
-    // edición ajusta. Fuera del taller no aparece.
-    const visible = definicion().modo_vista === "taller";
+    // El inspector es un control de composición del taller: solo al
+    // editar. En lectura el panel se lee sin controles de composición,
+    // también en modo taller. Fuera del taller no aparece.
+    const visible = definicion().modo_vista === "taller" && PD.editando;
     zona.hidden = !visible;
     if (!visible) return;
     let pieza = piezaPorId(PD.seleccionada);
@@ -670,9 +753,14 @@ const PanelDashboard = (() => {
     if (!await asegurarPanelGuardado()) return;
     try {
       fotoParaDeshacer();
-      PD.panel = await apiJson(rutaPaneles() + "/" +
+      const base = JSON.parse(JSON.stringify(PD.panel));
+      const clave = claveGuardado(estado.proyectoId, PD.panel.id);
+      const revision = PD.revisiones.get(clave) || 0;
+      const respuesta = await apiJson(rutaPaneles() + "/" +
         encodeURIComponent(PD.panel.id) + "/piezas/" +
         encodeURIComponent(piezaId) + "/duplicar", "POST", {});
+      // Editar mientras duplicar espera no pierde la edición.
+      adoptarRespuestaServidor(base, clave, revision, respuesta);
       pintarLienzo();
       marcarGuardado("Pieza duplicada y guardada.");
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
@@ -1036,9 +1124,13 @@ const PanelDashboard = (() => {
         try {
           if (!await vaciarGuardados()) return;
           fotoParaDeshacer();
-          PD.panel = await apiJson(rutaPaneles() + "/" +
+          const base = JSON.parse(JSON.stringify(PD.panel));
+          const clave = claveGuardado(estado.proyectoId, PD.panel.id);
+          const revision = PD.revisiones.get(clave) || 0;
+          const respuesta = await apiJson(rutaPaneles() + "/" +
             encodeURIComponent(PD.panel.id) + "/versiones/" +
             encodeURIComponent(boton.dataset.restaurar) + "/restaurar", "POST", {});
+          adoptarRespuestaServidor(base, clave, revision, respuesta);
           dialogo.close();
           pintarTodo();
           mensaje("mensaje-informes", "Versión restaurada.", "exito");
@@ -1050,9 +1142,22 @@ const PanelDashboard = (() => {
   /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
   function pintar(dashboard) {
     const paneles = dashboard.paneles || [];
-    if (!PD.panel || !paneles.some((p) => p.id === PD.panel.id)) {
-      PD.panel = paneles.length ? JSON.parse(JSON.stringify(paneles[0])) : null;
+    // El panel activo pertenece a un proyecto: al cambiar de proyecto
+    // nunca se conserva el anterior, aunque ambos tengan panel por
+    // defecto con el mismo id «por-defecto» (contaminaría el destino
+    // con piezas del origen al editar y guardar allí).
+    const cambioProyecto = PD.proyectoId !== estado.proyectoId;
+    if (cambioProyecto || !PD.panel ||
+        !paneles.some((p) => p.id === PD.panel.id)) {
+      const primero = paneles.length ? paneles[0] : null;
+      const pendiente = primero
+        ? PD.pendientes.get(claveGuardado(estado.proyectoId, primero.id))
+        : null;
+      PD.panel = pendiente
+        ? JSON.parse(JSON.stringify(pendiente.panel))
+        : (primero ? JSON.parse(JSON.stringify(primero)) : null);
       PD.historial = [];
+      PD.seleccionada = null;
     } else if (!PD.editando) {
       const pendiente = PD.pendientes.get(
         claveGuardado(estado.proyectoId, PD.panel.id));
@@ -1063,6 +1168,7 @@ const PanelDashboard = (() => {
         if (fresco) PD.panel = JSON.parse(JSON.stringify(fresco));
       }
     }
+    PD.proyectoId = estado.proyectoId;
     const destino = $("dashboard-copiar-destino");
     if (destino && typeof proyectosCache !== "undefined") {
       destino.innerHTML = '<option value="">Copiar a otro proyecto…</option>' +
@@ -1160,6 +1266,17 @@ const PanelDashboard = (() => {
     });
     window.addEventListener("resize", () => {
       for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }
+    });
+    // El gráfico sigue el tema de la app al cambiarlo, sin esperar a
+    // repintar el panel: ECharts nace con tema y no lo cambia solo.
+    let temaPintado = document.documentElement.dataset.temaEfectivo;
+    new MutationObserver(() => {
+      const tema = document.documentElement.dataset.temaEfectivo;
+      if (tema === temaPintado) return;
+      temaPintado = tema;
+      if (PD.graficos.length) pintarGraficos();
+    }).observe(document.documentElement, {
+      attributes: true, attributeFilter: ["data-tema", "data-tema-efectivo"],
     });
   }
   document.addEventListener("DOMContentLoaded", enlazar);

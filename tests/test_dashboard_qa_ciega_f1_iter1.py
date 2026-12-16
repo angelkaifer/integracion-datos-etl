@@ -173,8 +173,9 @@ def test_parcial_historia_capitulos_sobre_piezas_genericas():
 
 
 def test_parcial_inspector_taller_completo():
-    # Visible en taller también en lectura, con título/modificar/duplicar.
-    assert 'definicion().modo_vista === "taller"' in DASHBOARD_JS
+    # Inspector del taller al editar, con título/modificar/duplicar.
+    # En lectura no sale: es un control de composición (QA iter2 D6).
+    assert 'definicion().modo_vista === "taller" && PD.editando' in DASHBOARD_JS
     assert "data-inspector-titulo" in DASHBOARD_JS
     assert "data-inspector-modificar" in DASHBOARD_JS
     assert "data-inspector-duplicar" in DASHBOARD_JS

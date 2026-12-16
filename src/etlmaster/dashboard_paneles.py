@@ -29,10 +29,12 @@ from typing import Any
 
 from .dashboard_contrato import (
     TIPOS_PIEZA,
+    pieza_aviso,
     producir_alerta,
     producir_filtro,
     producir_indicador,
     validar_lote,
+    validar_pieza,
 )
 
 VERSION_PANEL = 1
@@ -193,7 +195,7 @@ def resolver_solapes(piezas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return piezas
 
 
-def _pieza(valor: Any, indice: int) -> dict[str, Any]:
+def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> dict[str, Any]:
     if not isinstance(valor, dict):
         raise _error("Cada pieza del panel tiene que ser una tarjeta con título y posición.")
     sobran = set(valor) - _CLAVES_PIEZA
@@ -250,19 +252,46 @@ def _pieza(valor: Any, indice: int) -> dict[str, Any]:
         datos = _completar_datos(
             tipo, id_pieza, pieza["titulo"], datos, pieza["posicion"], opciones
         )
-        validada = validar_lote(
-            [
-                {
-                    "version": 1,
-                    "id": id_pieza,
-                    "tipo": tipo,
-                    "titulo": pieza["titulo"],
-                    "posicion": pieza["posicion"],
-                    "datos": datos,
-                    "opciones": opciones,
-                }
-            ]
-        )[0]
+        contrato = {
+            "version": 1,
+            "id": id_pieza,
+            "tipo": tipo,
+            "titulo": pieza["titulo"],
+            "posicion": pieza["posicion"],
+            "datos": datos,
+            "opciones": opciones,
+        }
+        if tipo == "filtro" and ids_conocidos is not None:
+            # El filtro declara a qué piezas del panel afecta: se
+            # valida contra los ids del panel, no contra un lote de
+            # una sola pieza (eso lo degradaba a aviso perdiendo tipo,
+            # opciones y selección). Si promete recalcular piezas que
+            # no están, aviso en su hueco, como manda el contrato.
+            try:
+                validada = validar_pieza(contrato)
+            except Exception:
+                validada = validar_lote([contrato])[0]
+            else:
+                faltan = [
+                    afectada
+                    for afectada in validada["datos"]["afectadas"]
+                    if afectada not in ids_conocidos
+                ]
+                if faltan:
+                    validada = pieza_aviso(
+                        validada["id"],
+                        validada["titulo"],
+                        "Este filtro dice recalcular piezas que no están en el "
+                        f"dashboard ({', '.join(faltan)}), así que no se enseña "
+                        "como si funcionara. Revisa a qué piezas afecta; el "
+                        "resto sigue igual.",
+                        motivo="afectada_inexistente",
+                        nivel="rojo",
+                        posicion=validada["posicion"],
+                        opciones=validada["opciones"],
+                    )
+        else:
+            validada = validar_lote([contrato])[0]
         pieza["tipo"] = validada["tipo"]
         pieza["datos"] = validada["datos"]
         pieza["opciones"] = validada["opciones"]
@@ -379,16 +408,23 @@ def validar_definicion(valor: Any) -> dict[str, Any]:
             f"Un panel resumen admite hasta {MAX_PIEZAS_PANEL} piezas en una pantalla; "
             "el detalle vive fuera, en su tabla."
         )
-    piezas = [_pieza(pieza, indice) for indice, pieza in enumerate(piezas_crudas)]
+    ids_crudos = {
+        pieza["id"] if isinstance(pieza.get("id"), str) and pieza["id"] else f"pieza-{indice + 1}"
+        for indice, pieza in enumerate(piezas_crudas)
+        if isinstance(pieza, dict)
+    }
+    piezas = [_pieza(pieza, indice, ids_crudos) for indice, pieza in enumerate(piezas_crudas)]
     ids = [pieza["id"] for pieza in piezas]
     if len(set(ids)) != len(ids):
         raise _error("Dos piezas del panel comparten identificador; duplica la pieza en su lugar.")
-    # Los filtros de arriba son piezas filtro del contrato F0.
+    # Los filtros de arriba son piezas filtro del contrato F0; sus
+    # afectadas se contrastan con las piezas del panel.
     filtros_validados = []
     for indice, filtro in enumerate(filtros):
         pieza_filtro = _pieza(
             {**(filtro if isinstance(filtro, dict) else {}), "tipo": "filtro"},
             indice,
+            set(ids),
         )
         filtros_validados.append(pieza_filtro)
     ids_filtro = [filtro["id"] for filtro in filtros_validados]
@@ -531,6 +567,8 @@ def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
     """
     nueva = copy.deepcopy(definicion)
     for indice, pieza in enumerate(nueva["piezas"]):
+        # Ni el id viaja: un id podría llevar un dato dentro.
+        pieza["id"] = f"pieza-{indice + 1}"
         tipo_original = pieza["tipo"]
         pieza["titulo"] = f"{_TITULOS_GENERICOS.get(tipo_original, 'Pieza')} {indice + 1}"
         pieza["tipo"] = "texto"
@@ -581,7 +619,7 @@ def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
             }
         filtros.append(
             {
-                "id": filtro["id"],
+                "id": f"filtro-{indice + 1}",
                 "tipo": "filtro",
                 "titulo": f"Filtro {indice + 1}",
                 "posicion": filtro["posicion"],
