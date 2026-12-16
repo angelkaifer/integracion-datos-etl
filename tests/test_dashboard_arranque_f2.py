@@ -86,9 +86,9 @@ def _salida_ventas():
     }
 
 
-def test_version_01154():
-    assert __version__ == "0.11.54"
-    assert 'version = "0.11.54"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+def test_version_01155():
+    assert __version__ == "0.11.55"
+    assert 'version = "0.11.55"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -142,8 +142,9 @@ def test_armazon_completo_cifras_reales_y_procedencia():
         "arranque-alertas",
     ):
         assert esperado in ids
-    # Una pantalla: nada pasa de la fila 7.
-    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 7
+    # Una pantalla: 8 filas que el lienzo compacta para caber a
+    # 1366×768 (detalle y alertas con alto para leerse).
+    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 8
     # Filtro de tiempo con comparación y afectadas declaradas.
     filtro = definicion["filtros"][0]
     assert filtro["datos"]["tipo_filtro"] == "periodo"
@@ -160,9 +161,14 @@ def test_armazon_completo_cifras_reales_y_procedencia():
     assert all(p["opciones"]["procedencia"] for p in definicion["piezas"])
     assert "Ventas limpias" in arranque["contexto"]["procedencia"]
     assert arranque["contexto"]["alerta"]["nivel"] == "verde"
-    # Propuestas según los datos: cambiar el desglose como mínimo.
+    # Propuestas según los datos sin duplicar: provincia manda como
+    # desglose y la propuesta geográfica la cambia a mapa; canal es
+    # la segunda dimensión. Cambiar el desglose a canal duplicaría
+    # la segunda y ya no se ofrece.
     claves = [p["clave"] for p in arranque["propuestas"]]
-    assert any(clave.startswith("cambiar-desglose") for clave in claves)
+    assert "segunda-canal" in claves
+    assert "geo-provincia" in claves
+    assert not any(clave.startswith("cambiar-desglose") for clave in claves)
 
 
 def test_sin_temporal_desglose_sustituye_tendencia():
@@ -187,11 +193,14 @@ def test_sin_temporal_desglose_sustituye_tendencia():
     assert "arranque-tendencia" not in ids
     assert "arranque-desglose" in ids
     assert arranque["definicion"]["filtros"] == []
-    # Sin periodo anterior no se finge comparación: se oculta y se dice.
+    # Sin periodo anterior no se inventa: anterior null y la
+    # etiqueta de la comparación declara por qué.
     pieza = next(p for p in arranque["definicion"]["piezas"] if p["id"] == "arranque-medida")
     datos = calcular_pieza_arranque(pieza, salida, arranque["perfil"], None)
     assert datos["valor"] == 20
-    assert "sin periodo anterior" in datos["etiqueta"]
+    assert datos["comparacion"]["valor_anterior"] is None
+    assert datos["comparacion"]["variacion_absoluta"] is None
+    assert "sin columna temporal" in datos["comparacion"]["etiqueta"]
 
 
 def test_sin_datos_ensena_primer_paso_sin_fingir():

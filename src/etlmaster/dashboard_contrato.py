@@ -42,7 +42,10 @@ La comparación del indicador va siempre (puede ocultarse con
 ``opciones.ocultar_comparacion``); su variación porcentual se calcula
 sobre el valor absoluto del anterior, para que el signo diga si la
 cifra sube o baja también cuando el anterior es negativo, y es
-``null`` solo cuando el anterior es cero.
+``null`` solo cuando el anterior es cero. Cuando no hay anterior
+con el que comparar (sin columna temporal, un solo periodo o todo
+el periodo elegido) no se inventa: ``valor_anterior`` y las
+variaciones van a ``null`` y la etiqueta declara por qué.
 
 Las columnas de tabla llevan un tipo cerrado de la casa
 (``tipos.TIPOS``) y cada celda se contrasta contra él con
@@ -308,14 +311,16 @@ def formatear_valor_indicador(
 
 
 class ComparacionIndicador(_Modelo):
-    valor_anterior: Numero
+    # None cuando no hay anterior con el que comparar: no se inventa
+    # un anterior igual al valor ni un cero; la etiqueta lo declara.
+    valor_anterior: Numero | None
     etiqueta: Texto | None
-    variacion_absoluta: Numero
+    variacion_absoluta: Numero | None
     # 100 * variación / |valor anterior|: el signo dice si la cifra
     # sube o baja también con anterior negativo. None solo cuando el
     # valor anterior es cero: no se inventa un porcentaje.
     variacion_porcentual: Numero | None
-    variacion_formateada: Texto
+    variacion_formateada: Texto | None
 
 
 class SemaforoIndicador(_Modelo):
@@ -372,7 +377,37 @@ class DatosIndicador(_DatosBanco):
         esperado = formatear_valor_indicador(self.valor, self.formato, self.moneda, self.decimales)
         if self.valor_formateado != esperado:
             raise ValueError(f"«valor_formateado» debe ser «{esperado}» para este valor y formato.")
+        if self.semaforo is not None:
+            nivel = _nivel_semaforo(
+                self.valor,
+                self.semaforo.umbral_ambar,
+                self.semaforo.umbral_rojo,
+                self.semaforo.direccion,
+            )
+            if nivel != self.semaforo.nivel:
+                raise ValueError(
+                    f"el semáforo debe ser «{nivel}» para este valor y umbrales, "
+                    f"no «{self.semaforo.nivel}»."
+                )
         comp = self.comparacion
+        if comp.valor_anterior is None:
+            if (
+                comp.variacion_absoluta is not None
+                or comp.variacion_porcentual is not None
+                or comp.variacion_formateada is not None
+            ):
+                raise ValueError(
+                    "sin valor anterior no hay variación que enseñar: "
+                    "las variaciones deben ir a null."
+                )
+            if not comp.etiqueta:
+                raise ValueError(
+                    "sin valor anterior la comparación debe declarar por qué "
+                    "en su etiqueta (p. ej. «sin periodo anterior»)."
+                )
+            return self
+        if comp.variacion_absoluta is None or comp.variacion_formateada is None:
+            raise ValueError("con valor anterior la variación absoluta va siempre.")
         variacion = float(self.valor) - float(comp.valor_anterior)
         if not _cerca(comp.variacion_absoluta, variacion):
             raise ValueError(
@@ -398,18 +433,6 @@ class DatosIndicador(_DatosBanco):
         )
         if comp.variacion_formateada != formateada:
             raise ValueError(f"«variacion_formateada» debe ser «{formateada}».")
-        if self.semaforo is not None:
-            nivel = _nivel_semaforo(
-                self.valor,
-                self.semaforo.umbral_ambar,
-                self.semaforo.umbral_rojo,
-                self.semaforo.direccion,
-            )
-            if nivel != self.semaforo.nivel:
-                raise ValueError(
-                    f"el semáforo debe ser «{nivel}» para este valor y umbrales, "
-                    f"no «{self.semaforo.nivel}»."
-                )
         return self
 
 
@@ -1059,7 +1082,7 @@ def producir_indicador(
     moneda: str | None = None,
     decimales: int | None = None,
     etiqueta: str | None = None,
-    valor_anterior: int | float,
+    valor_anterior: int | float | None,
     etiqueta_comparacion: str | None = None,
     ocultar_comparacion: bool = False,
     umbral_ambar: int | float | None = None,
@@ -1079,7 +1102,8 @@ def producir_indicador(
         decimales: decimales a enseñar; por defecto 2 (1 en porcentaje).
         etiqueta: qué mide el valor, si el título no basta.
         valor_anterior: cifra con la que comparar (periodo anterior
-            u objetivo); obligatoria, la comparación va siempre.
+            u objetivo); ``None`` solo cuando no hay anterior, y
+            entonces ``etiqueta_comparacion`` declara por qué.
         etiqueta_comparacion: contra qué se compara, en llano.
         ocultar_comparacion: la comparación sigue en los datos pero
             el lienzo no la pinta (``opciones.ocultar_comparacion``).
@@ -1096,11 +1120,11 @@ def producir_indicador(
         TypeError: si el valor no es un número.
         ValueError: si formato, moneda, decimales o umbrales no valen.
     """
-    if valor_anterior is None:
+    if valor_anterior is None and not etiqueta_comparacion:
         raise ValueError(
-            "un indicador lleva siempre comparación: hace falta «valor_anterior» "
-            "(el periodo anterior o el objetivo); para no enseñarla, "
-            "«ocultar_comparacion»."
+            "sin «valor_anterior» la comparación debe declarar por qué en "
+            "«etiqueta_comparacion» (p. ej. «sin periodo anterior con el "
+            "que comparar»): no se inventa un anterior."
         )
     if not isinstance(ocultar_comparacion, bool):
         raise ValueError("«ocultar_comparacion» debe ser verdadero o falso.")
@@ -1123,21 +1147,30 @@ def producir_indicador(
         "comparacion": None,
         "semaforo": None,
     }
-    _numero_finito(valor_anterior)
-    variacion = float(valor) - float(valor_anterior)
-    datos["comparacion"] = {
-        "valor_anterior": valor_anterior,
-        "etiqueta": etiqueta_comparacion,
-        "variacion_absoluta": variacion,
-        # Sobre |anterior|: el signo dice si sube o baja también
-        # cuando el anterior es negativo; null solo si es cero.
-        "variacion_porcentual": (
-            None if valor_anterior == 0 else 100.0 * variacion / abs(float(valor_anterior))
-        ),
-        "variacion_formateada": formatear_valor_indicador(
-            variacion, formato, moneda, decimales, con_signo=True
-        ),
-    }
+    if valor_anterior is None:
+        datos["comparacion"] = {
+            "valor_anterior": None,
+            "etiqueta": etiqueta_comparacion,
+            "variacion_absoluta": None,
+            "variacion_porcentual": None,
+            "variacion_formateada": None,
+        }
+    else:
+        _numero_finito(valor_anterior)
+        variacion = float(valor) - float(valor_anterior)
+        datos["comparacion"] = {
+            "valor_anterior": valor_anterior,
+            "etiqueta": etiqueta_comparacion,
+            "variacion_absoluta": variacion,
+            # Sobre |anterior|: el signo dice si sube o baja también
+            # cuando el anterior es negativo; null solo si es cero.
+            "variacion_porcentual": (
+                None if valor_anterior == 0 else 100.0 * variacion / abs(float(valor_anterior))
+            ),
+            "variacion_formateada": formatear_valor_indicador(
+                variacion, formato, moneda, decimales, con_signo=True
+            ),
+        }
     if (umbral_ambar is None) != (umbral_rojo is None):
         raise ValueError("el semáforo lleva umbral ámbar y rojo, o ninguno.")
     if umbral_ambar is not None and umbral_rojo is not None:

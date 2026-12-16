@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.54">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.55">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1865,6 +1865,95 @@ main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
 .dashboard-lienzo .pieza-dashboard .pieza-detalle{right:.55rem;top:2.35rem}
 .dashboard-lienzo .pieza-dashboard h3{padding-right:8.5rem;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
+
+/* QA F2 · primera pantalla: menos cabecera, nada se solapa. */
+body:has(#etapa-informes.visible) .barra{padding-top:.3rem;padding-bottom:.3rem}
+body:has(#etapa-informes.visible) .etapas button{padding-top:.3rem;padding-bottom:.3rem}
+body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15rem;
+  font-size:.92em}
+#etapa-informes .pastilla-etapa{display:none}
+#etapa-informes h1{font-size:1.08rem}
+#etapa-informes .titulo-con-ayuda{margin-left:0}
+#etapa-informes .barra-dashboard{margin:.2rem 0}
+#etapa-informes .barra-dashboard .boton{padding-top:.32rem;padding-bottom:.32rem}
+.dashboard-contexto{padding:.22rem .8rem;margin:.15rem 0}
+/* La procedencia vive en el flujo de la pieza, última línea: nunca
+   encima de la comparación ni de la tabla. */
+.pieza-dashboard .procedencia{position:static;margin-top:auto;padding-top:.15rem}
+.pieza-dashboard .procedencia p{position:static;width:auto;box-shadow:none;
+  border:0;padding:.2rem 0;background:transparent}
+.dashboard-lienzo .indicador-comparacion{padding-right:0}
+.dashboard-lienzo .pieza-dashboard h3{padding-right:3.2rem}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{position:static;margin-top:.15rem}
+.resumen-detalle{margin:.1rem 0 .25rem;font-size:.84em}
+.nota-mapa{margin:.05rem 0 .2rem;font-size:.84em}
+.indicador-comparacion.neutra{font-weight:500}
+/* La guía acompaña en el flujo, como una franja: no tapa el mapa. */
+.dashboard-guia{position:static;width:auto;margin:.25rem 0;padding:.55rem .9rem;
+  display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}
+.dashboard-guia[hidden]{display:none}
+.dashboard-guia h3{margin:0;font-size:1rem}
+.dashboard-guia p{margin:0;flex:1 1 340px}
+.dashboard-guia .fila-botones{margin:0}
+/* Calcular cabe en 768: propuestas compactas y menú acotado. */
+.desplegable-flotante{max-height:min(72vh,calc(100dvh - 11rem))}
+.propuesta-arranque{padding:.4rem .6rem}
+.propuesta-arranque .fila-botones{gap:.35rem}
+
+/* El cuerpo de la pieza reparte: gráfico/tabla crecen, el resto no. */
+.dashboard-lienzo .pieza-cuerpo>*{flex:0 0 auto}
+.dashboard-lienzo .pieza-cuerpo>.pieza-grafico{flex:1 1 auto;min-height:64px}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{flex:1 1 auto;min-height:0}
+.dashboard-lienzo .pieza-indicador{grid-template-columns:auto minmax(0,1fr)}
+.dashboard-lienzo .indicador-comparacion{white-space:normal;overflow-wrap:anywhere;
+  min-width:0}
+.dashboard-contexto .chip-alerta{flex:0 0 auto;white-space:nowrap}
+.dashboard-contexto #dashboard-contexto-texto>span{overflow:hidden;
+  text-overflow:ellipsis}
+.dashboard-contexto #dashboard-contexto-texto>.chip-alerta{overflow:visible}
+
+/* Resúmenes densos dentro de la pieza: 24px, no 44. */
+.dashboard-lienzo .pieza-dashboard summary{min-height:24px;display:flex;
+  align-items:center;padding:.05rem 0;line-height:1.2}
+.dashboard-lienzo .pieza-cuerpo>.pieza-alerta{flex:1 1 auto;min-height:0;
+  overflow:auto}
+.dashboard-lienzo .pieza-indicador{padding-right:3rem}
+
+/* Procedencia y «ver filas» en franja inferior reservada: el
+   gráfico y la tabla usan todo el cuerpo sin solapes. */
+.dashboard-lienzo .pieza-dashboard{padding-bottom:1.75rem}
+.dashboard-lienzo .pieza-dashboard .procedencia{position:absolute;
+  left:.75rem;bottom:.2rem;margin:0;z-index:6}
+.dashboard-lienzo .pieza-dashboard .procedencia p{position:absolute;
+  left:0;bottom:1.7rem;width:min(320px,80vw);background:var(--superficie);
+  border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.6rem .75rem;box-shadow:0 14px 34px rgb(0 0 0 / .22);color:var(--tinta)}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{position:absolute;
+  right:.75rem;bottom:.2rem;margin:0;z-index:6;background:var(--superficie)}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle .tabla-envoltura{
+  position:absolute;right:0;bottom:1.7rem;width:min(760px,92vw);
+  max-height:62vh;box-shadow:0 14px 34px rgb(0 0 0 / .22)}
+.dashboard-lienzo .pieza-arranque .indicador-valor{
+  font-size:calc(clamp(1.35rem,1.9vw,1.7rem) * var(--zoom-panel,1))}
+.dashboard-lienzo .indicador-comparacion{font-size:.82em;line-height:1.12}
+
+.dashboard-lienzo .pieza-dashboard .procedencia{top:auto}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{top:auto;left:auto}
+.dashboard-contexto .dashboard-filtros select{max-width:13.5rem}
+
+/* Procedencia en la línea del título, con la comparación
+   reservada para que nunca se solapen. */
+.dashboard-lienzo .pieza-dashboard{padding-bottom:.4rem}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura){padding-bottom:1.75rem}
+.dashboard-lienzo .pieza-dashboard .procedencia{top:.45rem;right:3.6rem;
+  bottom:auto;left:auto}
+.dashboard-lienzo .pieza-dashboard .procedencia p{top:1.7rem;right:0;
+  bottom:auto;left:auto}
+.dashboard-lienzo .indicador-comparacion{padding-right:7.5rem}
+
+.dashboard-lienzo .resumen-detalle{position:absolute;left:.75rem;bottom:.35rem;
+  margin:0;max-width:58%;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
 @media print{
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
@@ -20498,8 +20587,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.54"></script>
-<script src="/activos/gridstack-all.js?v=0.11.54"></script>
-<script src="/activos/dashboard.js?v=0.11.54"></script>
+<script src="/activos/echarts.min.js?v=0.11.55"></script>
+<script src="/activos/gridstack-all.js?v=0.11.55"></script>
+<script src="/activos/dashboard.js?v=0.11.55"></script>
 </body>
 </html>

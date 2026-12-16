@@ -678,15 +678,35 @@ class GestorServidor:
             servicio.suspendido = True
             return servicio
         with cerrojo:
-            if getattr(servicio, "_ejecuciones_en_curso", None) or getattr(
-                servicio, "_programador_revisando", False
-            ):
+            if getattr(servicio, "_ejecuciones_en_curso", None):
                 raise ErrorServidor(
                     "Se está ejecutando una transformación en esa cuenta: "
                     "espera a que termine para desactivarla. No se ha tocado nada.",
                     409,
                 )
+            # Revisando sin ejecución no es ejecutar: se suspende y
+            # se espera a que la revisión acabe (comprueba
+            # «suspendido» entre programaciones y no arranca nada
+            # nuevo). Antes esto era un 409 que dependía de si el
+            # hilo del programador pasaba justo en ese instante.
             servicio.suspendido = True
+            revisando = getattr(servicio, "_programador_revisando", False)
+        if revisando:
+            evento = getattr(servicio, "_revision_terminada", None)
+            if evento is not None:
+                evento.wait(timeout=30)
+            if getattr(servicio, "_ejecuciones_en_curso", None) or getattr(
+                servicio, "_programador_revisando", False
+            ):
+                # Arrancó una ejecución de verdad (o la revisión no
+                # termina): manda el 409 de siempre, sin suspender.
+                with cerrojo:
+                    servicio.suspendido = False
+                raise ErrorServidor(
+                    "Se está ejecutando una transformación en esa cuenta: "
+                    "espera a que termine para desactivarla. No se ha tocado nada.",
+                    409,
+                )
         return servicio
 
     @staticmethod

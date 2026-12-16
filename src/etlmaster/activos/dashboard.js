@@ -354,21 +354,39 @@ const PanelDashboard = (() => {
     }
     if (pieza.tipo === "indicador") {
       const comp = datos.comparacion || {};
-      const sube = (comp.variacion_absoluta || 0) >= 0;
-      const ocultar = (pieza.opciones && pieza.opciones.ocultar_comparacion) ||
-        !comp.etiqueta;
-      return '<div class="pieza-indicador"><span class="indicador-valor">' +
-        escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
-        (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
-        (ocultar ? "" :
-          '<span class="indicador-comparacion">' + (sube ? "▲ " : "▼ ") +
+      const ocultar = pieza.opciones && pieza.opciones.ocultar_comparacion;
+      let comparacion = "";
+      if (!ocultar && (comp.valor_anterior === null || comp.valor_anterior === undefined)) {
+        // Sin anterior no se inventa: se declara por qué, en neutro.
+        const corta = (comp.etiqueta || "").startsWith("todo el periodo")
+          ? "todo el periodo, sin comparación"
+          : (comp.etiqueta || "").startsWith("solo hay un periodo")
+            ? "solo un periodo, sin anterior"
+            : (comp.etiqueta || "").startsWith("es el primer periodo")
+              ? "primer periodo, sin anterior"
+              : "sin periodo anterior";
+        comparacion = '<span class="indicador-comparacion neutra" title="' +
+          escapar(comp.etiqueta || "sin periodo anterior con el que comparar") +
+          '">— ' + corta + "</span>";
+      } else if (!ocultar) {
+        const variacion = comp.variacion_absoluta || 0;
+        const neutra = variacion === 0;
+        const sube = variacion > 0;
+        comparacion = '<span class="indicador-comparacion' +
+          (neutra ? " neutra" : "") + '">' +
+          (neutra ? "● " : sube ? "▲ " : "▼ ") +
           escapar(comp.variacion_formateada || "") +
           (comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
             ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
             : "") + " " + escapar((comp.etiqueta || "vs. periodo anterior").replace("vs. periodo anterior", "vs. anterior")) +
-          " · " + (sube ? "sube" : "baja") + "</span>") + "</div>";
+          " · " + (neutra ? "igual que el anterior" : sube ? "sube" : "baja") + "</span>";
+      }
+      return '<div class="pieza-indicador"><span class="indicador-valor">' +
+        escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
+        (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
+        comparacion + "</div>";
     }
     if (pieza.tipo === "alerta") {
       const icono = datos.nivel === "rojo" ? "⛔" : datos.nivel === "ambar" ? "⚠" : "✓";
@@ -378,23 +396,34 @@ const PanelDashboard = (() => {
         "</strong>" + (datos.detalle ? "<p>" + escapar(datos.detalle) + "</p>" : "") + "</div>";
     }
     if (pieza.tipo === "grafico") {
-      if (datos.tipo_grafico === "mapa") {
-        return '<p class="suave">El mapa necesita un productor geográfico que ' +
-          "todavía no existe; la pieza queda declarada, sin inventar el mapa.</p>";
-      }
-      return '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
+      const notaMapa = datos.tipo_grafico === "mapa"
+        ? '<p class="suave nota-mapa">Mapa pendiente de productor geográfico: ' +
+          "barras ordenadas con cifras dicen dónde pasa, sin fingir el mapa.</p>"
+        : "";
+      const notaTop = datos.extras && datos.extras.top10_otros
+        ? '<p class="suave nota-mapa">' + escapar(datos.resumen || "") + "</p>" : "";
+      return notaMapa + notaTop +
+        '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
-        '». Los valores exactos están en su tabla."></div>' +
-        "";
+        '». Los valores exactos están en su tabla."></div>';
     }
     if (pieza.tipo === "tabla" && datos.columnas) {
       const filas = datos.filas || [];
-      let html = '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
+      const cuentas = datos.cuentas || {};
+      const total = cuentas.filas_entrada;
+      const esMuestra = typeof total === "number" && total > filas.length;
+      let html = (datos.resumen
+        ? '<p class="suave resumen-detalle">' + escapar(datos.resumen) + "</p>" : "") +
+        '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
-        tablaHtml(datos.columnas, filas.slice(0, 5)) + "</div>";
-      if (filas.length > 5) {
-        html += '<details class="pieza-detalle"><summary>Ver todas las filas (' +
-          filas.length + ')</summary><div class="tabla-envoltura" tabindex="0" ' +
+        tablaHtml(datos.columnas, filas.slice(0, 8)) + "</div>";
+      if (filas.length > 8 || esMuestra) {
+        html += '<details class="pieza-detalle"><summary>' +
+          (esMuestra
+            ? "Ver la muestra guardada (" + filas.length + " de " +
+              Number(total).toLocaleString("es-ES") + " filas)"
+            : "Ver todas las filas (" + filas.length + ")") +
+          '</summary><div class="tabla-envoltura" tabindex="0" ' +
           'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
           '">' + tablaHtml(datos.columnas, filas) + "</div></details>";
       }
@@ -482,9 +511,13 @@ const PanelDashboard = (() => {
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
       let opcion;
       if (datos.tipo_grafico === "anillo") {
-        opcion = { tooltip: {}, legend: { bottom: 0 },
-          series: [{ type: "pie", radius: ["34%", "56%"], center: ["50%", "42%"],
-            label: { show: false },
+        const totalAnillo = puntos.reduce((suma, p) => suma + (Number(p.y) || 0), 0);
+        opcion = { tooltip: {},
+          series: [{ type: "pie", radius: ["34%", "54%"], center: ["50%", "50%"],
+            label: { show: true, formatter: (param) =>
+              param.name + ": " + Number(param.value).toLocaleString("es-ES") +
+              (totalAnillo ? " (" + (100 * param.value / totalAnillo)
+                .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
             data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
       } else if (datos.tipo_grafico === "dispersion") {
         opcion = { xAxis: {}, yAxis: {}, tooltip: {},
@@ -498,12 +531,15 @@ const PanelDashboard = (() => {
              (p.extras && p.extras.valor) || 0]) }] };
       } else {
         opcion = {
-          grid: { top: 28, bottom: 28, left: 42, right: 18 },
+          grid: { top: 14, bottom: 24, left: 42, right: 18 },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
           xAxis: { type: "category", data: categorias }, yAxis: { splitNumber: 3 },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
+            label: datos.tipo_grafico === "linea" ? undefined
+              : { show: true, position: "top", formatter: (param) =>
+                  Number(param.value).toLocaleString("es-ES") },
             stack: datos.tipo_grafico === "barras_apiladas" ? "total" : undefined,
             data: categorias.map((categoria) => {
               const punto = puntos.find((p) => String(p.x) === categoria &&
@@ -642,11 +678,20 @@ const PanelDashboard = (() => {
           // y su comparación visibles. Editando, la celda crece: la
           // barra de edición de cada pieza necesita sitio sin tapar
           // ni recortar su contenido.
-          cellHeight: Math.round((modo === "mando" ? 42 : 52) *
-            (definicion().zoom || 1) * (PD.editando ? 1.4 : 1) *
-            // El armazón del arranque (7 filas) cabe en la primera
-            // pantalla a 1366×768 con la celda un punto más densa.
-            (!PD.editando && definicion().arranque ? 0.92 : 1)),
+          cellHeight: (() => {
+            const base = Math.round((modo === "mando" ? 42 : 52) *
+              (definicion().zoom || 1) * (PD.editando ? 1.4 : 1));
+            if (PD.editando || modo === "historia") return base;
+            // El mapa compacta su celda para caber en la primera
+            // pantalla (también con una propuesta aceptada), con
+            // suelo legible: si ni así cabe, se declara largo.
+            const filas = lista.reduce((max, pieza) =>
+              Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
+            if (!filas) return base;
+            const disponible = window.innerHeight -
+              zona.getBoundingClientRect().top - 14;
+            return Math.max(38, Math.min(base, Math.floor(disponible / filas)));
+          })(),
           margin: 8,
           float: true,
           animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -669,6 +714,13 @@ const PanelDashboard = (() => {
     }
     enlazarPiezas(zona);
     pintarGraficos();
+    // ECharts nace antes de que la rejilla asiente su altura: al
+    // siguiente frame cada gráfico se ajusta a su hueco real.
+    requestAnimationFrame(() => {
+      for (const grafico of PD.graficos) {
+        try { grafico.resize(); } catch (e) { /* ya fuera */ }
+      }
+    });
     pintarInspector();
     actualizarDeshacer();
     declararUnaPantalla(zona);
@@ -922,23 +974,39 @@ const PanelDashboard = (() => {
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
   function compactarTrasBorrar(def) {
-    // Lo que duplicar empujó hacia abajo sube al hueco que deja la
-    // pieza quitada: borrar no deja un vacío en mitad del mapa.
-    // Las bloqueadas no se mueven y actúan de suelo.
-    const colocadas = [];
+    // Borrar no deja huecos: gravedad hacia arriba hasta punto
+    // fijo y, si una pieza queda encajada bajo otra, se corre a
+    // la izquierda cuando eso le permite subir. Las bloqueadas
+    // no se mueven y actúan de suelo.
     const solapan = (a, b) => a.x < b.x + b.ancho && b.x < a.x + a.ancho &&
       a.y < b.y + b.alto && b.y < a.y + a.alto;
-    const ordenadas = [...def.piezas].sort((a, b) =>
-      (b.bloqueada ? 1 : 0) - (a.bloqueada ? 1 : 0) ||
-      a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
-    for (const pieza of ordenadas) {
-      if (!pieza.bloqueada) {
-        while (pieza.posicion.y > 0 && !colocadas.some((otra) =>
-          solapan({ ...pieza.posicion, y: pieza.posicion.y - 1 }, otra))) {
+    const choca = (pieza, posicion) => def.piezas.some((otra) =>
+      otra !== pieza && solapan(posicion, otra.posicion));
+    let cambio = true;
+    while (cambio) {
+      cambio = false;
+      const ordenadas = [...def.piezas].sort((a, b) =>
+        a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
+      for (const pieza of ordenadas) {
+        if (pieza.bloqueada) continue;
+        while (pieza.posicion.y > 0 &&
+            !choca(pieza, { ...pieza.posicion, y: pieza.posicion.y - 1 })) {
           pieza.posicion.y -= 1;
+          cambio = true;
+        }
+        // Encajada: probar columnas a la izquierda desde las que
+        // sí pueda subir; solo se mueve si gana altura.
+        for (let x = pieza.posicion.x - 1; x >= 0; x -= 1) {
+          const candidata = { ...pieza.posicion, x };
+          if (!choca(pieza, candidata) &&
+              !choca(pieza, { ...candidata, y: candidata.y - 1 }) &&
+              candidata.y > 0) {
+            pieza.posicion.x = x;
+            cambio = true;
+            break;
+          }
         }
       }
-      colocadas.push(pieza.posicion);
     }
   }
   function quitarPieza(piezaId) {
@@ -1024,9 +1092,18 @@ const PanelDashboard = (() => {
 
   /* ---------- Catálogo emergente por tareas ---------- */
   function huecoLibre(ancho, alto) {
-    const y = piezas().reduce((max, p) =>
-      Math.max(max, p.posicion.y + p.posicion.alto), 0);
-    return { x: 0, y, ancho, alto };
+    // Primer hueco libre de la rejilla (lectura): una propuesta
+    // aceptada nace en pantalla compactando, no debajo del mapa.
+    const ocupadas = piezas().map((p) => p.posicion);
+    const libre = (x, y) => !ocupadas.some((o) =>
+      x < o.x + o.ancho && o.x < x + ancho && y < o.y + o.alto && o.y < y + alto);
+    const fondo = ocupadas.reduce((max, o) => Math.max(max, o.y + o.alto), 0);
+    for (let y = 0; y <= fondo; y += 1) {
+      for (let x = 0; x + ancho <= 12; x += 1) {
+        if (libre(x, y)) return { x, y, ancho, alto };
+      }
+    }
+    return { x: 0, y: fondo, ancho, alto };
   }
   function anadirPieza(pieza) {
     cambiar((def) => { def.piezas.push(pieza); }, "Añadir pieza");
@@ -1380,7 +1457,7 @@ const PanelDashboard = (() => {
     zona.hidden = false;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
       "<span>" + escapar(contexto.periodo || "") + "</span>" +
-      "<span>Frescura: " + escapar(contexto.frescura || "") + "</span>" +
+      "<span>Frescura: " + escapar((contexto.frescura || "").replace("Ejecutado y al día", "al día")) + "</span>" +
       '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
       escapar(alerta.mensaje) + "</span>" +
       (contexto.procedencia
@@ -1392,9 +1469,23 @@ const PanelDashboard = (() => {
     if (!arranque || !arranque.hay_datos) return [];
     const descartadas = new Set(
       (definicion().arranque && definicion().arranque.descartadas) || []);
-    return (arranque.propuestas || []).filter((propuesta) =>
-      !descartadas.has(propuesta.clave) &&
-      (propuesta.cambia || !piezaPorId(propuesta.pieza.id)));
+    const columnaEnPanel = new Map(piezas().map((pieza) => [pieza.id,
+      pieza.opciones && pieza.opciones.arranque &&
+      pieza.opciones.arranque.columna]));
+    const columnasVistas = new Set([...columnaEnPanel.values()].filter(Boolean));
+    return (arranque.propuestas || []).filter((propuesta) => {
+      if (descartadas.has(propuesta.clave)) return false;
+      const columna = propuesta.pieza.opciones &&
+        propuesta.pieza.opciones.arranque &&
+        propuesta.pieza.opciones.arranque.columna;
+      if (propuesta.cambia) {
+        // Cambiar solo si la columna nueva no se ve ya en otra pieza.
+        return !columna || !columnasVistas.has(columna) ||
+          columnaEnPanel.get(propuesta.cambia) === columna;
+      }
+      return !piezaPorId(propuesta.pieza.id) &&
+        (!columna || !columnasVistas.has(columna));
+    });
   }
   function pintarPropuestas() {
     const zona = $("dashboard-propuestas");
@@ -1465,39 +1556,79 @@ const PanelDashboard = (() => {
     }, "Quitar propuesta del arranque");
     pintarPropuestas();
   }
-  const PASOS_GUIA = [
-    ["Esto es lo que importa",
-     "Arriba, las cifras con su comparación contra el periodo anterior. " +
-     "La cabecera dice qué miras, de qué periodo y cuándo se actualizó."],
-    ["El mapa de tu información",
-     "La tendencia enseña cómo va en el tiempo y el desglose, qué parte " +
-     "tira del resultado. Cada cifra dice de dónde sale a un clic, en " +
-     "«De dónde sale»."],
-    ["Comprueba y ajusta",
-     "La tabla de detalle es donde las cifras cuadran. El filtro de " +
-     "periodo recalcula la pantalla; en «Calcular» hay propuestas según " +
-     "tus datos para añadir, quitar o cambiar."],
-    ["Haz tu primer resultado",
-     "Acepta una propuesta, cambia el desglose o quita una pieza: la " +
-     "pantalla pasa a ser tuya. Todo se deshace con Ctrl+Z y también " +
-     "puedes borrarlo todo y empezar en blanco."],
-  ];
+  function pasosGuia() {
+    // La visita habla de esta pantalla, no de una genérica: sin
+    // columna temporal no promete tendencia ni filtro de periodo.
+    const arranque = arranqueActual() || {};
+    const perfil = arranque.perfil || {};
+    const hayTendencia = piezas().some((pieza) =>
+      pieza.opciones && pieza.opciones.arranque &&
+      pieza.opciones.arranque.rol === "tendencia");
+    const hayFiltro = (definicion().filtros || []).length > 0;
+    const desglose = piezas().find((pieza) =>
+      pieza.opciones && pieza.opciones.arranque &&
+      ["desglose", "segunda_dimension", "geo"].includes(
+        pieza.opciones.arranque.rol));
+    const propuestas = propuestasVisibles();
+    return [
+      ["Esto es lo que importa",
+       hayFiltro
+         ? "Arriba, las cifras con su comparación contra el periodo " +
+           "anterior. La cabecera dice qué miras, de qué periodo y " +
+           "cuándo se actualizó."
+         : "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
+           "». Sin columna temporal no hay periodo anterior con el " +
+           "que comparar, y cada indicador lo declara en vez de " +
+           "inventarlo. La cabecera dice qué miras y cuándo se actualizó."],
+      ["El mapa de tu información",
+       (hayTendencia
+         ? "La tendencia enseña cómo va en el tiempo"
+         : "Sin tendencia que enseñar, el desglose manda") +
+       (desglose
+         ? " y «" + desglose.titulo + "» dice qué parte tira del resultado. "
+         : ". ") +
+       "Cada cifra dice de dónde sale a un clic, en «De dónde sale»."],
+      ["Comprueba y ajusta",
+       "La tabla de detalle es donde las cifras cuadran" +
+       (hayFiltro
+         ? ". El filtro de periodo recalcula la pantalla"
+         : "") +
+       (propuestas.length
+         ? "; en «Calcular» hay propuestas según tus datos para " +
+           "añadir, quitar o cambiar."
+         : "; en «Calcular» puedes componer de nuevo desde tus salidas.")],
+      ["Haz tu primer resultado",
+       propuestas.length
+         ? "Acepta una propuesta, cambia el desglose o quita una " +
+           "pieza: la pantalla pasa a ser tuya. Todo se deshace con " +
+           "Ctrl+Z y también puedes borrarlo todo y empezar en blanco."
+         : "Ya no quedan propuestas nuevas: entra en «Editar» y " +
+           "mueve, quita o añade una pieza para hacer la pantalla " +
+           "tuya. Todo se deshace con Ctrl+Z."],
+    ];
+  }
   function pintarGuia() {
     const zona = $("dashboard-guia");
     if (!zona) return;
-    const paso = PASOS_GUIA[PD.guiaPaso];
+    const pasos = pasosGuia();
+    const paso = pasos[PD.guiaPaso];
     if (!paso) { zona.hidden = true; return; }
-    const ultima = PD.guiaPaso === PASOS_GUIA.length - 1;
+    const ultima = PD.guiaPaso === pasos.length - 1;
     const propuesta = propuestasVisibles()[0];
     zona.hidden = false;
     zona.innerHTML = "<h3>Primera visita · " + (PD.guiaPaso + 1) + " de " +
-      PASOS_GUIA.length + ": " + escapar(paso[0]) + "</h3><p>" +
+      pasos.length + ": " + escapar(paso[0]) + "</h3><p>" +
       escapar(paso[1]) + "</p>" +
       '<div class="fila-botones">' +
       (ultima && propuesta
         ? '<button type="button" class="boton" data-guia-aceptar="' +
-          escapar(propuesta.clave) + '">Añadir «' + escapar(propuesta.titulo) +
-          "»</button>" : "") +
+          escapar(propuesta.clave) + '">' +
+          (propuesta.cambia ? "Cambiar a «" : "Añadir «") +
+          escapar(propuesta.titulo) + "»</button>"
+        : ultima
+          ? '<button type="button" class="boton" data-guia-editar="1">' +
+            "Hacerla mía: editar el panel</button>"
+          : "") +
       (ultima
         ? '<button type="button" class="boton" data-guia-fin="1">Terminar</button>'
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
@@ -1512,12 +1643,19 @@ const PanelDashboard = (() => {
       await aceptarPropuesta(aceptar.dataset.guiaAceptar);
       terminarGuia();
     });
+    const editar = zona.querySelector("[data-guia-editar]");
+    if (editar) editar.addEventListener("click", () => {
+      terminarGuia();
+      if (!PD.editando) $("dashboard-editar").click();
+    });
     zona.querySelectorAll("[data-guia-fin],[data-guia-saltar]").forEach((boton) =>
       boton.addEventListener("click", terminarGuia));
   }
   function terminarGuia() {
     const zona = $("dashboard-guia");
     if (zona) zona.hidden = true;
+    // La guía vive en el flujo: al irse, el mapa recupera su celda.
+    pintarLienzo();
     if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
       cambiar((def) => {
         if (def.arranque) def.arranque.primera_visita_hecha = true;
@@ -1527,6 +1665,9 @@ const PanelDashboard = (() => {
   function abrirGuia() {
     PD.guiaPaso = 0;
     pintarGuia();
+    // Con la guía en el flujo el lienzo compacta su celda para
+    // seguir cabiendo en la primera pantalla sin tapar nada.
+    pintarLienzo();
   }
   function quizaPrimeraVisita() {
     const arranque = arranqueActual();
@@ -1629,6 +1770,14 @@ const PanelDashboard = (() => {
         const abrir = menu.hidden;
         cerrarMenus();
         menu.hidden = !abrir;
+        if (abrir) {
+          // Calcular cabe en 768: el desplegable se acota a la
+          // pantalla y desplaza por dentro, sin propuestas bajo
+          // el pliegue inaccesibles.
+          const alto = window.innerHeight -
+            menu.getBoundingClientRect().top - 12;
+          menu.style.maxHeight = Math.max(180, alto) + "px";
+        }
         boton.setAttribute("aria-expanded", String(abrir));
       }));
     document.addEventListener("click", (evento) => {

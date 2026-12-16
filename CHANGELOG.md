@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.55] - 2026-12-16
+
+### Corregido
+
+- QA ciega F2 del Dashboard (D1-D9): el vacío ya no suma 1 en
+  tendencia ni desglose; el detalle de volumen declara muestra y
+  total; los datos rotos alertan (filas descartadas al ejecutar y
+  columnas casi vacías) y el contexto lo dice; la comparación no
+  inventa anterior (sin temporal, un solo periodo o todo el
+  periodo lo declaran, y la variación 0 es neutra); las propuestas
+  no duplican columnas y siguen las reglas (geográfica a mapa,
+  más de 20 valores a top 10 con «otros», identificador a contar
+  distintos), con la aceptada en pantalla compactando; cabeceras
+  más bajas a 1366×768, procedencia sin solapar, detalle con más
+  filas, guía en el flujo con texto según los datos y acción final
+  siempre, menú Calcular acotado a la pantalla y anillo con
+  cifras; compactación completa al borrar; desactivar una cuenta
+  durante una revisión del programador sin ejecución ya no da 409
+  según el instante.
+
 ## [0.11.54] - 2026-12-16
 
 ### Añadido

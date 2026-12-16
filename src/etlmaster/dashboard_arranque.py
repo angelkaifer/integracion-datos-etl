@@ -263,15 +263,30 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
     medida = _medida_principal(perfiles)
     dimensiones = _dimensiones_que_explican(perfiles, filas, medida)
     temporal = next((p for p in perfiles if p["rol"] == "temporal" and p["sana"]), None)
+    periodos: list[dict[str, str]] = []
+    if temporal:
+        vistos: dict[str, str] = {}
+        for fila in filas:
+            momento = _fecha(fila.get(temporal["nombre"]), temporal["tipo"])
+            if momento is None:
+                continue
+            clave, etiqueta_p, _ = _clave_periodo(
+                momento, temporal.get("granularidad_comparacion") or "mes"
+            )
+            vistos.setdefault(clave, etiqueta_p)
+        periodos = [{"valor": clave, "etiqueta": vistos[clave]} for clave in sorted(vistos)]
     return {
         "salida_id": salida.get("id"),
         "nombre": salida.get("nombre") or "Salida",
         "columnas": perfiles,
         "num_filas": total,
+        "filas_entrada": int(salida.get("filas_entrada") or total),
+        "descartadas": int(salida.get("descartadas") or 0),
         "filas_guardadas": len(filas),
         "completo": bool(salida.get("completo", True)),
         "estado_datos": salida.get("estado_datos") or {},
         "temporal": temporal["nombre"] if temporal else None,
+        "periodos": periodos,
         "rango_tiempo": (
             {
                 "desde": temporal.get("desde"),
@@ -327,6 +342,11 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         and not (distintos == presentes and largo_medio > 25)
     ):
         return "categorica"
+    if distintos > 20 and presentes and largo_medio <= 40 and distintos <= presentes * 0.6:
+        # Más de 20 valores que se repiten (producto con 25 en 50
+        # filas): dimensión de alta cardinalidad, top 10 con
+        # «otros» o tabla; no un identificador que contar.
+        return "categorica"
     if distintos == 1:
         return "categorica"
     return "texto"
@@ -359,7 +379,7 @@ def _dimensiones_que_explican(
             continue
         if perfil["rol"] == "booleana" and hay_dimension:
             continue
-        if not perfil["sana"] or not 2 <= perfil["cardinalidad"] <= 50:
+        if not perfil["sana"] or not 2 <= perfil["cardinalidad"] <= 200:
             continue
         reparto: Counter = Counter()
         for fila in filas:
@@ -367,7 +387,9 @@ def _dimensiones_que_explican(
             if es_vacio(valor):
                 continue
             peso = _numero(fila.get(medida), tipo_medida) if medida else None
-            reparto[str(valor)] += abs(peso) if peso is not None else 1.0
+            # Con medida, el hueco no suma: ni 1 ni cero disfrazado
+            # de fila; sin medida, cada fila cuenta 1.
+            reparto[str(valor)] += abs(peso) if peso is not None else (0.0 if medida else 1.0)
         if len(reparto) < 2 or sum(reparto.values()) <= 0:
             continue
         cuotas = [v / sum(reparto.values()) for v in reparto.values()]
@@ -375,7 +397,10 @@ def _dimensiones_que_explican(
         # más explica. Empate: menos categorías, se lee mejor.
         entropia = -sum(c * math.log(c) for c in cuotas if c > 0)
         desigualdad = 1 - entropia / math.log(len(cuotas)) if len(cuotas) > 1 else 0.0
-        puntuadas.append((-(desigualdad + 0.01 / len(cuotas)), perfil["nombre"]))
+        # Más de 20 categorías se lee peor como desglose principal:
+        # queda para la propuesta top 10 con «otros».
+        penalizacion = 0.5 if len(cuotas) > 20 else 0.0
+        puntuadas.append((-(desigualdad + 0.01 / len(cuotas) - penalizacion), perfil["nombre"]))
     return [nombre for _, nombre in sorted(puntuadas)]
 
 
@@ -384,12 +409,21 @@ def _dimensiones_que_explican(
 # ---------------------------------------------------------------------------
 
 
-def _filas_periodo(salida: dict, perfil: dict, seleccion: Any) -> tuple[list[dict], list[dict]]:
-    """Filas del periodo elegido y del anterior, según el filtro."""
+def _filas_periodo(
+    salida: dict, perfil: dict, seleccion: Any
+) -> tuple[list[dict], list[dict], str | None]:
+    """Filas del periodo elegido y del anterior, según el filtro.
+
+    El tercer valor declara por qué no hay comparación cuando no la
+    hay (sin temporal, todo el periodo o un solo periodo): la
+    comparación honesta no inventa un anterior.
+    """
     filas = salida.get("filas") or []
     temporal = perfil.get("temporal")
-    if not temporal or not seleccion or seleccion == "todo":
-        return filas, []
+    if not temporal:
+        return filas, [], "sin columna temporal: no hay periodo anterior con el que comparar"
+    if not seleccion or seleccion == "todo":
+        return filas, [], "todo el periodo elegido: sin comparación con un anterior"
     tipo = next(p["tipo"] for p in perfil["columnas"] if p["nombre"] == temporal)
     granularidad = (perfil.get("rango_tiempo") or {}).get("granularidad_comparacion") or "mes"
     periodos: dict[str, list[dict]] = {}
@@ -402,12 +436,19 @@ def _filas_periodo(salida: dict, perfil: dict, seleccion: Any) -> tuple[list[dic
     claves = sorted(periodos)
     if seleccion == "ultimo" and claves:
         actual = periodos[claves[-1]]
-        anterior = periodos[claves[-2]] if len(claves) > 1 else []
-        return actual, anterior
+        if len(claves) > 1:
+            return actual, periodos[claves[-2]], None
+        return actual, [], "solo hay un periodo en los datos: sin anterior con el que comparar"
     if seleccion in periodos:
         indice = claves.index(seleccion)
-        return periodos[seleccion], periodos[claves[indice - 1]] if indice else []
-    return filas, []
+        if indice:
+            return periodos[seleccion], periodos[claves[indice - 1]], None
+        return (
+            periodos[seleccion],
+            [],
+            "es el primer periodo de los datos: sin anterior con el que comparar",
+        )
+    return filas, [], "todo el periodo elegido: sin comparación con un anterior"
 
 
 def _suma(filas: list[dict], columna: str | None, tipo: str = "numero") -> float:
@@ -471,7 +512,7 @@ def calcular_pieza_arranque(
     """
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     rol = receta.get("rol")
-    filas, anteriores = _filas_periodo(salida, perfil, seleccion_periodo)
+    filas, anteriores, sin_comparacion = _filas_periodo(salida, perfil, seleccion_periodo)
     medida = receta.get("medida") or perfil.get("medida_principal")
     tipo_medida = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == medida), "numero")
     formato = "porcentaje" if tipo_medida == "porcentaje" else "numero"
@@ -491,20 +532,28 @@ def calcular_pieza_arranque(
                 if not perfil.get("completo", True)
                 else float(len(filas))
             )
-            anterior = float(len(anteriores))
+            anterior = float(len(anteriores)) if anteriores else None
             etiqueta, fmt, dec = f"filas de «{perfil['nombre']}»", "numero", 0
         elif rol == "indicador_media":
-            valor = _suma(filas, medida, tipo_medida) / len(filas) if filas else 0.0
-            anterior = (
-                _suma(anteriores, medida, tipo_medida) / len(anteriores) if anteriores else valor
-            )
+            # La media divide entre filas con valor: el hueco no es
+            # un cero que rebaje la media.
+            presentes = [
+                n for n in (_numero(f.get(medida), tipo_medida) for f in filas) if n is not None
+            ]
+            antes_media = [
+                n
+                for n in (_numero(f.get(medida), tipo_medida) for f in anteriores)
+                if n is not None
+            ]
+            valor = sum(presentes) / len(presentes) if presentes else 0.0
+            anterior = sum(antes_media) / len(antes_media) if antes_media else None
             etiqueta, fmt, dec = f"media de {medida} por fila", formato, 2
         elif rol == "indicador_booleana":
             columna = receta.get("columna")
             booleanos = [b for b in (_booleano(f.get(columna)) for f in filas) if b is not None]
             antes = [b for b in (_booleano(f.get(columna)) for f in anteriores) if b is not None]
             valor = 100 * sum(booleanos) / len(booleanos) if booleanos else 0.0
-            anterior = 100 * sum(antes) / len(antes) if antes else valor
+            anterior = 100 * sum(antes) / len(antes) if antes else None
             etiqueta, fmt, dec = f"filas con «{columna}» en sí", "porcentaje", 1
         elif rol == "indicador_distintos":
             columna = receta.get("columna")
@@ -515,15 +564,16 @@ def calcular_pieza_arranque(
                 float(
                     len({repr(f.get(columna)) for f in anteriores if not es_vacio(f.get(columna))})
                 )
-                or valor
+                if anteriores
+                else None
             )
             etiqueta, fmt, dec = f"valores distintos de {columna}", "numero", 0
         else:
             valor = _suma(filas, medida, tipo_medida)
-            anterior = _suma(anteriores, medida, tipo_medida) if anteriores else valor
+            anterior = _suma(anteriores, medida, tipo_medida) if anteriores else None
             etiqueta = f"suma de {medida}" if medida else "filas"
             fmt, dec = formato, decimales
-        hay_comparacion = bool(anteriores)
+        hay_comparacion = anterior is not None
         producida = producir_indicador(
             pieza["id"],
             pieza["titulo"],
@@ -532,15 +582,14 @@ def calcular_pieza_arranque(
             decimales=dec,
             etiqueta=etiqueta,
             valor_anterior=anterior,
-            etiqueta_comparacion="vs. periodo anterior" if hay_comparacion else None,
-            ocultar_comparacion=not hay_comparacion,
+            etiqueta_comparacion=(
+                "vs. periodo anterior"
+                if hay_comparacion
+                else (sin_comparacion or "sin periodo anterior con el que comparar")
+            ),
             posicion=pieza["posicion"],
             opciones=pieza.get("opciones") or {},
         )
-        if not hay_comparacion:
-            producida["datos"]["etiqueta"] = (
-                etiqueta + " · sin periodo anterior con el que comparar en los datos"
-            )
         return producida["datos"]
     if rol == "tendencia":
         temporal = perfil["temporal"]
@@ -554,7 +603,12 @@ def calcular_pieza_arranque(
             clave, etiqueta_p, _ = _clave_periodo(momento, granularidad)
             peso = _numero(fila.get(medida), tipo_medida) if medida else None
             _, acumulado = grupos.get(clave, (etiqueta_p, 0.0))
-            grupos[clave] = (etiqueta_p, acumulado + (peso if peso is not None else 1.0))
+            # Con medida, una fila sin valor no suma nada (nunca 1):
+            # el total de la tendencia cuadra con el indicador.
+            grupos[clave] = (
+                etiqueta_p,
+                acumulado + (peso if peso is not None else (0.0 if medida else 1.0)),
+            )
         ordenados = [grupos[clave] for clave in sorted(grupos)][-36:]
         nombre_y = f"Suma de {medida}" if medida else "Filas"
         return _datos_grafico(
@@ -575,27 +629,41 @@ def calcular_pieza_arranque(
             if es_vacio(valor):
                 continue
             peso = _numero(fila.get(medida), tipo_medida) if medida else None
-            reparto[str(valor)] += peso if peso is not None else 1.0
+            reparto[str(valor)] += peso if peso is not None else (0.0 if medida else 1.0)
         ordenado = reparto.most_common()
         cardinalidad = len(ordenado)
-        if cardinalidad > 20:
+        top10_otros = cardinalidad > 20
+        if top10_otros:
             resto = sum(v for _, v in ordenado[10:])
             ordenado = ordenado[:10] + [("Otros", resto)]
-        tipo_grafico = (
-            "anillo"
-            if 2 <= cardinalidad <= 6
+        if rol == "geo":
+            # Lo geográfico pide mapa (bloque 1): la pieza es de
+            # mapa y el lienzo la pinta en barras ordenadas con
+            # cifras mientras no haya productor geográfico, sin
+            # fingir un mapa que no existe.
+            tipo_grafico = "mapa"
+        elif (
+            2 <= cardinalidad <= 6
             and all(v >= 0 for _, v in ordenado)
             and sum(v for _, v in ordenado) > 0
-            else "barras"
-        )
+        ):
+            tipo_grafico = "anillo"
+        else:
+            tipo_grafico = "barras"
         nombre_y = f"Suma de {medida}" if medida else "Filas"
-        return _datos_grafico(
+        datos = _datos_grafico(
             tipo_grafico,
             str(columna),
             nombre_y,
             [{"x": nombre, "y": valor, "serie": None, "extras": {}} for nombre, valor in ordenado],
             [{str(columna): nombre, nombre_y: valor} for nombre, valor in ordenado],
         )
+        if top10_otros:
+            datos["extras"] = {"top10_otros": True, "categorias": cardinalidad}
+            datos["resumen"] = (
+                f"Top 10 de {columna} y «Otros» con las {cardinalidad - 10} categorías restantes."
+            )
+        return datos
     if rol == "dispersion":
         otra = receta.get("columna")
         tipo_otra = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == otra), "numero")
@@ -615,7 +683,7 @@ def calcular_pieza_arranque(
         )
     if rol == "detalle":
         columnas = [{"nombre": p["nombre"], "tipo": p["tipo"]} for p in perfil["columnas"]]
-        limite = 50
+        limite = 100
         filas_detalle = []
         for fila in filas[:limite]:
             limpia = {}
@@ -634,11 +702,31 @@ def calcular_pieza_arranque(
                     valor = None
                 limpia[columna["nombre"]] = valor
             filas_detalle.append(limpia)
+        total_periodo = len(filas)
+        mostradas = len(filas_detalle)
+        if not perfil.get("completo", True):
+            # Solo se guarda una muestra: el total honesto es el de
+            # la salida, no el de las filas guardadas.
+            total_periodo = max(total_periodo, int(perfil["num_filas"]))
+        es_muestra = mostradas < total_periodo
+        if es_muestra:
+            resumen = f"Muestra de {mostradas} de {total_periodo} filas" + (
+                " de la salida (solo se guarda una muestra): no es el total."
+                if not perfil.get("completo", True)
+                else f" del periodo ({perfil['num_filas']} en la salida): no es el total."
+            )
+        else:
+            resumen = f"{total_periodo} filas del periodo, todas en la tabla."
         return {
-            "avisos": [],
+            "avisos": [resumen] if es_muestra else [],
             "supuestos": [],
-            "resumen": None,
-            "cuentas": None,
+            "resumen": resumen,
+            "cuentas": {
+                "filas_entrada": total_periodo,
+                "filas_salida": mostradas,
+                "filas_usadas": mostradas,
+                "ausentes": total_periodo - mostradas,
+            },
             "cifra": None,
             "columnas": columnas,
             "filas": filas_detalle,
@@ -647,6 +735,8 @@ def calcular_pieza_arranque(
         avisos = _avisos_salud(salida, perfil)
         if avisos:
             nivel, mensaje, detalle = avisos[0]
+            if len(avisos) > 1:
+                detalle += " Además: " + "; ".join(otro[1].lower() for otro in avisos[1:]) + "."
         else:
             nivel, mensaje, detalle = (
                 "verde",
@@ -710,8 +800,32 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                 "se presentan como totales.",
             )
         )
+    descartadas = int(perfil.get("descartadas") or 0)
+    if descartadas:
+        entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + descartadas)
+        avisos.append(
+            (
+                "rojo" if entrada and descartadas * 4 >= entrada else "ambar",
+                f"{descartadas} de {entrada} filas descartadas al ejecutar",
+                "Esas filas no están en ninguna cifra de esta pantalla; "
+                "revisa en «3 · Trabajo» por qué quedaron fuera.",
+            )
+        )
     for columna in perfil["columnas"]:
-        if (
+        if columna["pct_vacios"] >= 50 and columna["vacios"]:
+            # Columna rota por huecos: se avisa aunque no alimente
+            # ninguna pieza; verde con una columna al 80 % vacía
+            # sería salud fingida.
+            avisos.append(
+                (
+                    "rojo" if columna["pct_vacios"] >= 75 else "ambar",
+                    f"«{columna['nombre']}» está vacía en el "
+                    f"{columna['pct_vacios']:.0f} % de las filas",
+                    "No se propone ninguna pieza sobre ella; las cifras "
+                    "suman solo las filas con valor.",
+                )
+            )
+        elif (
             columna["nombre"] in (perfil.get("medida_principal"), perfil.get("dimension_explica"))
             and columna["vacios"]
         ):
@@ -731,7 +845,8 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                     "corrige en el lienzo de Trabajo.",
                 )
             )
-    return avisos
+    orden = {"rojo": 0, "ambar": 1, "verde": 2}
+    return sorted(avisos, key=lambda aviso: orden[aviso[0]])
 
 
 def _texto_contexto(salida: dict, perfil: dict) -> str:
@@ -739,6 +854,12 @@ def _texto_contexto(salida: dict, perfil: dict) -> str:
     periodo = ""
     if rango.get("desde"):
         periodo = f" · {str(rango['desde'])[:10]} a {str(rango.get('hasta'))[:10]}"
+    elif not perfil.get("temporal"):
+        periodo = " · sin columna temporal"
+    descartadas = int(perfil.get("descartadas") or 0)
+    if descartadas:
+        entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + descartadas)
+        periodo += f" · {descartadas} de {entrada} descartadas al ejecutar"
     estado = (perfil.get("estado_datos") or {}).get("etiqueta") or "sin ejecutar"
     return f"{perfil['nombre']} · {perfil['num_filas']} filas{periodo} · {estado}"
 
@@ -849,8 +970,10 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
     if tercera:
         tercera["posicion"] = {"x": 8 if medida else 4, "y": 0, "ancho": 4, "alto": 2}
         piezas.append(tercera)
-    # Tendencia principal; sin columna temporal, el desglose la sustituye.
-    if temporal:
+    # Tendencia principal; sin columna temporal (o con un solo
+    # periodo, donde la tendencia sería un punto inútil), el
+    # desglose la sustituye.
+    if temporal and len(perfil.get("periodos") or []) >= 2:
         piezas.append(
             _pieza(
                 "arranque-tendencia",
@@ -930,13 +1053,15 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                     ),
                 )
             )
-    # Detalle y alertas cierran la pantalla.
+    # Detalle y alertas cierran la pantalla, sin hueco si no hubo
+    # fila de gráficos que los empuje.
+    y_detalle = 5 if any(pieza["tipo"] == "grafico" for pieza in piezas) else 2
     piezas.append(
         _pieza(
             "arranque-detalle",
             "tabla",
             "Detalle para comprobar",
-            {"x": 0, "y": 5, "ancho": 8, "alto": 2},
+            {"x": 0, "y": y_detalle, "ancho": 8, "alto": 3},
             {"rol": "detalle", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "filas de la salida tal cual, para cuadrar las cifras"),
         )
@@ -946,12 +1071,12 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             "arranque-alertas",
             "alerta",
             "Que me avise",
-            {"x": 8, "y": 5, "ancho": 4, "alto": 2},
+            {"x": 8, "y": y_detalle, "ancho": 4, "alto": 3},
             {"rol": "alertas", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "salud mínima y frescura de la salida"),
         )
     )
-    propuestas = _propuestas(salida, perfil, {p["id"] for p in piezas})
+    propuestas = _propuestas(salida, perfil, piezas)
     return _resultado(salida, perfil, piezas, propuestas)
 
 
@@ -1000,78 +1125,134 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
     return None
 
 
-def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str, Any]]:
-    """Piezas extra según los datos: aceptar, quitar o cambiar."""
+def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[dict[str, Any]]:
+    """Piezas extra según los datos: aceptar, quitar o cambiar.
+
+    Ninguna propuesta repite una columna que ya se ve en el panel
+    ni otra propuesta: aceptar la segunda dimensión y cambiar el
+    desglose nunca deja la misma dimensión dos veces.
+    """
     medida = perfil["medida_principal"]
+    en_panel = {pieza["id"] for pieza in piezas_panel}
+    columna_de_pieza = {
+        pieza["id"]: (pieza.get("opciones") or {}).get("arranque", {}).get("columna")
+        for pieza in piezas_panel
+    }
+    columnas_en_panel = {c for c in columna_de_pieza.values() if c}
+    perfiles = {p["nombre"]: p for p in perfil["columnas"]}
     propuestas: list[dict[str, Any]] = []
+    columnas_propuestas: set[str] = set()
+
+    def reparto(columna: str) -> str:
+        return (
+            f"suma de «{medida}» agrupada por «{columna}»"
+            if medida
+            else f"filas agrupadas por «{columna}»"
+        )
+
+    def titulo_reparto(columna: str) -> str:
+        if perfiles[columna]["cardinalidad"] > 20:
+            return f"Top 10 de {columna} y otros"
+        if perfiles[columna]["rol"] == "geografica":
+            return f"Dónde pasa: mapa de {columna}"
+        return f"Reparto por {columna}"
+
     segunda = perfil["segunda_dimension"]
-    if segunda and "arranque-segunda" not in en_panel:
+    if segunda and segunda not in columnas_en_panel and "arranque-segunda" not in en_panel:
+        es_geo = perfiles[segunda]["rol"] == "geografica"
         propuestas.append(
             {
                 "clave": f"segunda-{_normalizar(segunda)}",
-                "titulo": f"Reparto por {segunda}",
-                "motivo": "Segunda dimensión que reparte la medida de forma desigual.",
+                "titulo": titulo_reparto(segunda),
+                "motivo": (
+                    "Columna geográfica: mapa de dónde pasa."
+                    if es_geo
+                    else "Segunda dimensión que reparte la medida de forma desigual."
+                    + (
+                        " Más de 20 valores: top 10 con «otros»."
+                        if perfiles[segunda]["cardinalidad"] > 20
+                        else ""
+                    )
+                ),
                 "pieza": _pieza(
                     "arranque-segunda",
                     "grafico",
-                    f"Reparto por {segunda}",
-                    {"x": 0, "y": 7, "ancho": 6, "alto": 3},
+                    titulo_reparto(segunda),
+                    {"x": 0, "y": 8, "ancho": 6, "alto": 3},
                     {
-                        "rol": "segunda_dimension",
+                        "rol": "geo" if es_geo else "segunda_dimension",
                         "salida_id": perfil["salida_id"],
                         "medida": medida,
                         "columna": segunda,
                     },
-                    _procedencia(
-                        salida,
-                        perfil,
-                        f"suma de «{medida}» agrupada por «{segunda}»"
-                        if medida
-                        else f"filas agrupadas por «{segunda}»",
-                    ),
+                    _procedencia(salida, perfil, reparto(segunda)),
                 ),
             }
         )
+        columnas_propuestas.add(segunda)
     geo = next(
-        (
-            p
-            for p in perfil["columnas"]
-            if p["rol"] == "geografica"
-            and p["sana"]
-            and p["nombre"] not in (perfil["dimension_explica"], segunda)
-        ),
+        (p for p in perfil["columnas"] if p["rol"] == "geografica" and p["sana"]),
         None,
     )
-    if geo:
-        # Sin productor de mapa todavía: el reparto por territorio en
-        # barras ordenadas dice dónde pasa sin inventar un mapa.
-        propuestas.append(
-            {
-                "clave": f"geo-{_normalizar(geo['nombre'])}",
-                "titulo": f"Dónde pasa: {geo['nombre']}",
-                "motivo": "Columna geográfica; barras ordenadas mientras no "
-                "haya productor de mapa.",
-                "pieza": _pieza(
-                    "arranque-geo",
-                    "grafico",
-                    f"Dónde pasa: {geo['nombre']}",
-                    {"x": 0, "y": 7, "ancho": 6, "alto": 3},
-                    {
-                        "rol": "geo",
-                        "salida_id": perfil["salida_id"],
-                        "medida": medida,
-                        "columna": geo["nombre"],
-                    },
-                    _procedencia(
-                        salida,
-                        perfil,
-                        f"suma de «{medida}» agrupada por «{geo['nombre']}»"
-                        if medida
-                        else f"filas agrupadas por «{geo['nombre']}»",
-                    ),
-                ),
-            }
+    if geo and geo["nombre"] not in columnas_propuestas:
+        # Lo geográfico pide mapa también cuando ya se ve en anillo
+        # o barras: la propuesta cambia esa pieza a mapa.
+        pieza_actual = next(
+            (pid for pid, columna in columna_de_pieza.items() if columna == geo["nombre"]),
+            None,
         )
+        propuesta_geo: dict[str, Any] = {
+            "clave": f"geo-{_normalizar(geo['nombre'])}",
+            "titulo": f"Dónde pasa: mapa de {geo['nombre']}",
+            "motivo": "Columna geográfica: mapa de dónde pasa.",
+            "pieza": _pieza(
+                pieza_actual or "arranque-geo",
+                "grafico",
+                f"Dónde pasa: mapa de {geo['nombre']}",
+                {"x": 0, "y": 8, "ancho": 6, "alto": 3},
+                {
+                    "rol": "geo",
+                    "salida_id": perfil["salida_id"],
+                    "medida": medida,
+                    "columna": geo["nombre"],
+                },
+                _procedencia(salida, perfil, reparto(geo["nombre"])),
+            ),
+        }
+        if pieza_actual:
+            propuesta_geo["cambia"] = pieza_actual
+        propuestas.append(propuesta_geo)
+        columnas_propuestas.add(geo["nombre"])
+    # Alta cardinalidad (>20) que no se ve: top 10 con «otros».
+    for dimension in perfil["dimensiones"]:
+        if (
+            perfiles[dimension]["cardinalidad"] > 20
+            and dimension not in columnas_en_panel
+            and dimension not in columnas_propuestas
+        ):
+            propuestas.append(
+                {
+                    "clave": f"top10-{_normalizar(dimension)}",
+                    "titulo": f"Top 10 de {dimension} y otros",
+                    "motivo": f"{perfiles[dimension]['cardinalidad']} valores: "
+                    "los 10 que más pesan y «otros» con el resto.",
+                    "pieza": _pieza(
+                        f"arranque-top10-{_normalizar(dimension)}",
+                        "grafico",
+                        f"Top 10 de {dimension} y otros",
+                        {"x": 0, "y": 8, "ancho": 6, "alto": 3},
+                        {
+                            "rol": "desglose",
+                            "salida_id": perfil["salida_id"],
+                            "medida": medida,
+                            "columna": dimension,
+                        },
+                        _procedencia(salida, perfil, reparto(dimension)),
+                    ),
+                }
+            )
+            columnas_propuestas.add(dimension)
+            break
     booleana = next((p for p in perfil["columnas"] if p["rol"] == "booleana" and p["sana"]), None)
     if booleana and "arranque-proporcion" not in en_panel:
         propuestas.append(
@@ -1083,7 +1264,7 @@ def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str
                     "arranque-proporcion",
                     "indicador",
                     f"% {booleana['nombre']}",
-                    {"x": 0, "y": 7, "ancho": 4, "alto": 2},
+                    {"x": 0, "y": 8, "ancho": 4, "alto": 2},
                     {
                         "rol": "indicador_booleana",
                         "salida_id": perfil["salida_id"],
@@ -1091,6 +1272,33 @@ def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str
                     },
                     _procedencia(
                         salida, perfil, f"porcentaje de filas con «{booleana['nombre']}» en sí"
+                    ),
+                ),
+            }
+        )
+    identificador = next(
+        (p for p in perfil["columnas"] if p["rol"] == "identificador" and p["sana"]), None
+    )
+    if identificador and "arranque-distintos" not in en_panel:
+        propuestas.append(
+            {
+                "clave": f"distintos-{_normalizar(identificador['nombre'])}",
+                "titulo": f"{identificador['nombre']} distintos",
+                "motivo": "Identificador: contar distintos y bajar al detalle.",
+                "pieza": _pieza(
+                    "arranque-distintos",
+                    "indicador",
+                    f"{identificador['nombre']} distintos",
+                    {"x": 0, "y": 8, "ancho": 4, "alto": 2},
+                    {
+                        "rol": "indicador_distintos",
+                        "salida_id": perfil["salida_id"],
+                        "columna": identificador["nombre"],
+                    },
+                    _procedencia(
+                        salida,
+                        perfil,
+                        f"conteo de valores distintos de «{identificador['nombre']}»",
                     ),
                 ),
             }
@@ -1111,7 +1319,7 @@ def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str
                     "arranque-dispersion",
                     "grafico",
                     f"{medida} frente a {otra}",
-                    {"x": 0, "y": 7, "ancho": 6, "alto": 3},
+                    {"x": 0, "y": 8, "ancho": 6, "alto": 3},
                     {
                         "rol": "dispersion",
                         "salida_id": perfil["salida_id"],
@@ -1122,9 +1330,14 @@ def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str
                 ),
             }
         )
-    # Cambiar el desglose por otra dimensión también es una propuesta.
+    # Cambiar el desglose por otra dimensión también es una
+    # propuesta, nunca por una que ya se ve o ya se propone.
     for dimension in perfil["dimensiones"]:
-        if dimension != perfil["dimension_explica"]:
+        if (
+            dimension != perfil["dimension_explica"]
+            and dimension not in columnas_en_panel
+            and dimension not in columnas_propuestas
+        ):
             propuestas.append(
                 {
                     "clave": f"cambiar-desglose-{_normalizar(dimension)}",
@@ -1134,21 +1347,17 @@ def _propuestas(salida: dict, perfil: dict, en_panel: set[str]) -> list[dict[str
                     "pieza": _pieza(
                         "arranque-desglose",
                         "grafico",
-                        f"Reparto por {dimension}",
+                        titulo_reparto(dimension),
                         {"x": 8, "y": 2, "ancho": 4, "alto": 3},
                         {
-                            "rol": "desglose",
+                            "rol": "geo"
+                            if perfiles[dimension]["rol"] == "geografica"
+                            else "desglose",
                             "salida_id": perfil["salida_id"],
                             "medida": medida,
                             "columna": dimension,
                         },
-                        _procedencia(
-                            salida,
-                            perfil,
-                            f"suma de «{medida}» agrupada por «{dimension}»"
-                            if medida
-                            else f"filas agrupadas por «{dimension}»",
-                        ),
+                        _procedencia(salida, perfil, reparto(dimension)),
                     ),
                 }
             )
@@ -1174,7 +1383,11 @@ def _resultado(
                     "seleccion": "ultimo",
                     "opciones": [
                         {"valor": "ultimo", "etiqueta": "Último periodo (vs. anterior)"},
-                        {"valor": "todo", "etiqueta": "Todo el periodo"},
+                        {"valor": "todo", "etiqueta": "Todo el periodo (sin comparación)"},
+                        *[
+                            {"valor": periodo["valor"], "etiqueta": periodo["etiqueta"]}
+                            for periodo in (perfil.get("periodos") or [])
+                        ],
                     ],
                     "afectadas": [
                         p["id"] for p in piezas if p["opciones"]["arranque"]["rol"] != "tendencia"
@@ -1190,6 +1403,11 @@ def _resultado(
     periodo = f"{perfil['num_filas']} filas"
     if rango.get("desde"):
         periodo += f" · {str(rango['desde'])[:10]} a {str(rango.get('hasta'))[:10]}"
+    elif not perfil.get("temporal"):
+        periodo += " · sin columna temporal"
+    if perfil.get("descartadas"):
+        entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + perfil["descartadas"])
+        periodo += f" · {perfil['descartadas']} de {entrada} descartadas"
     contexto = {
         "que_se_mira": perfil["nombre"],
         "periodo": periodo,

@@ -2525,6 +2525,11 @@ class Servicio:
         # no hay servicio en segundo plano fuera de este proceso.
         self.suspendido = False
         self._programador_revisando = False
+        # Señala que no hay revisión en marcha: desactivar espera a
+        # que acabe una revisión sin ejecución en vez de rechazar
+        # con 409 por el mero hecho de estar revisando.
+        self._revision_terminada = threading.Event()
+        self._revision_terminada.set()
         self._cerrojo_estado_programador = threading.Lock()
         self._hilo_programador: threading.Thread | None = None
         self._detener_programador = threading.Event()
@@ -4218,11 +4223,13 @@ class Servicio:
             if getattr(self, "suspendido", False) or self._programador_revisando:
                 return []
             self._programador_revisando = True
+            self._revision_terminada.clear()
         try:
             return self._revisar_programaciones(ahora, al_arrancar=al_arrancar)
         finally:
             with self._cerrojo_estado_programador:
                 self._programador_revisando = False
+            self._revision_terminada.set()
 
     def _revisar_programaciones(
         self, ahora: datetime | None = None, *, al_arrancar: bool = False
@@ -13864,6 +13871,27 @@ class Servicio:
                     "columnas": _columnas_a_dicts(columnas),
                     "filas": [dict(fila) for fila in guardado.filas] if guardado else [],
                     "num_filas": guardado.filas_salida if guardado else 0,
+                    # Entrada y descartadas de verdad: las apartadas
+                    # por error antes de llegar también cuentan, o el
+                    # contexto diría «10 filas» de 20 sin avisar.
+                    "filas_entrada": (
+                        max(
+                            guardado.filas_entrada + guardado.errores_previos,
+                            guardado.filas_salida
+                            + guardado.descartadas
+                            + guardado.total_filas_error
+                            + guardado.errores_previos,
+                        )
+                        if guardado
+                        else 0
+                    ),
+                    "descartadas": (
+                        guardado.descartadas
+                        + guardado.total_filas_error
+                        + guardado.errores_previos
+                        if guardado
+                        else 0
+                    ),
                     "completo": bool(guardado.completo) if guardado else False,
                     "estado_datos": {
                         clave: estado[clave]
