@@ -38,7 +38,7 @@ def _indicadores(arranque, salida, **kwargs):
     }
 
 
-def test_version_01170():
+def test_version_01191():
     assert __version__ == "0.11.91"
     assert 'version = "0.11.91"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
     assert "dashboard.js?v=0.11.91" in HTML
