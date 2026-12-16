@@ -87,8 +87,8 @@ def _salida_ventas():
 
 
 def test_version_01155():
-    assert __version__ == "0.11.87"
-    assert 'version = "0.11.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.88"
+    assert 'version = "0.11.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -394,14 +394,14 @@ def test_visual_mapa_menus_flotantes_y_guia():
     ):
         assert texto in INTERFAZ, texto
     assert "desplegable-flotante" in INTERFAZ
-    assert "backdrop-filter:blur(10px)" in INTERFAZ
+    assert ".desplegable-flotante{background:var(--superficie);backdrop-filter:none" in INTERFAZ
     for texto in (
         "pintarContexto",
         "pintarPropuestas",
         "aceptarPropuesta",
         "quitarPropuesta",
         "quizaPrimeraVisita",
-        "Saltar la visita",
+        "data-guia-siguiente",
         "De dónde sale",
     ):
         assert texto in DASHBOARD_JS, texto

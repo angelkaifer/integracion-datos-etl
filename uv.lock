@@ -268,7 +268,7 @@ wheels = [
 
 [[package]]
 name = "etlmaster"
-version = "0.11.87"
+version = "0.11.88"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

@@ -4169,10 +4169,11 @@ const PanelDashboard = (() => {
     pintarPropuestas();
   }
   function pasosGuia() {
-    // Visita superpuesta típica (testeo 0.11.56): tarjeta flotante
-    // sobre la pantalla ya compuesta, pieza destacada en cada paso,
-    // texto corto y Anterior / Siguiente / Saltar. Habla de esta
-    // pantalla, no de una genérica.
+    // Visita guiada propuesta C (decisión Angel, grupo 4): ventana
+    // flotante opaca sobre la pantalla ya compuesta, pieza destacada
+    // en cada paso, serie breve con Anterior / Siguiente y sin botón
+    // de saltar inmediato: son pocos pasos y así nadie se pierde la
+    // película. Habla de esta pantalla, no de una genérica.
     const arranque = arranqueActual() || {};
     const perfil = arranque.perfil || {};
     const hayTendencia = piezas().some((pieza) =>
@@ -4185,14 +4186,24 @@ const PanelDashboard = (() => {
         pieza.opciones.arranque.rol));
     const propuestas = propuestasVisibles();
     const rota = perfil.temporal_rota;
+    const rango = perfil.rango_tiempo || {};
+    const fechaLlana = (iso) => {
+      const partes = String(iso || "").slice(0, 10).split("-");
+      return partes.length === 3
+        ? partes[2] + "/" + partes[1] + "/" + partes[0] : iso;
+    };
+    const fechas = rango.desde && rango.hasta
+      ? " del " + fechaLlana(rango.desde) + " al " +
+        fechaLlana(rango.hasta) : "";
     const indicador = piezas().find((pieza) => pieza.tipo === "indicador");
     const grafico = piezas().find((pieza) => pieza.tipo === "grafico");
     const tabla = piezas().find((pieza) => pieza.tipo === "tabla");
     return [
       ["Esto es lo que importa",
        hayFiltro
-         ? "Las cifras grandes, con su comparación contra el periodo " +
-           "anterior. Arriba dice qué miras y cuándo se actualizó."
+         ? "Las cifras grandes" + fechas + ", con su comparación " +
+           "contra el periodo anterior. Arriba dice qué miras y " +
+           "cuándo se actualizó."
          : rota
            ? "Las cifras de «" + (perfil.nombre || "tu salida") + "». La " +
              "columna «" + rota.nombre + "» está rota (" +
@@ -4253,41 +4264,64 @@ const PanelDashboard = (() => {
     return tarjeta;
   }
   function posicionarGuia(destacada) {
-    /* Guía junto a la pieza que señala y sin empujar la pantalla
-       (QA 0.11.66, F2-9/T1): tarjeta fija pegada a la pieza
-       destacada —debajo si cabe, encima si no—; en el paso 3 la
-       explicación ya no queda lejos del detalle señalado. */
+    /* Propuesta C: la ventana flotante no vive anclada en una
+       posición; se mueve y adopta la forma que mejor convenga al
+       paso y a lo que señala. Se elige el lado de la pieza
+       destacada con más sitio (debajo, encima, derecha, izquierda)
+       y el ancho según el texto del paso; una flecha señala la
+       pieza. Tapa momentáneamente solo durante la primera visita:
+       excepción decidida, serie breve sin saltar inmediato. */
     const zona = $("dashboard-guia");
     if (!zona || zona.hidden) return;
     zona.style.position = "fixed";
-    zona.style.width = "min(420px, 94vw)";
     zona.style.transform = "none";
     zona.style.margin = "0";
     zona.style.zIndex = "90";
+    const texto = (zona.textContent || "").length;
+    zona.style.width = "min(" + (texto > 420 ? 500 : texto > 300 ? 440 : 380) +
+      "px, 94vw)";
     if (!destacada) {
-      zona.style.left = "auto";
-      zona.style.right = "1rem";
+      zona.dataset.lado = "centro";
+      zona.style.left = "50%";
+      zona.style.right = "auto";
       zona.style.top = "auto";
       zona.style.bottom = "1rem";
+      zona.style.transform = "translateX(-50%)";
       return;
     }
     const rect = destacada.getBoundingClientRect();
-    const altoGuia = zona.offsetHeight || 180;
-    const anchoGuia = zona.offsetWidth || 420;
-    const izquierda = Math.max(8, Math.min(rect.left,
-      window.innerWidth - anchoGuia - 8));
-    zona.style.left = izquierda + "px";
+    const alto = zona.offsetHeight || 180;
+    const ancho = zona.offsetWidth || 420;
+    const huecos = {
+      debajo: window.innerHeight - rect.bottom,
+      encima: rect.top,
+      derecha: window.innerWidth - rect.right,
+      izquierda: rect.left,
+    };
+    let lado = "debajo";
+    if (huecos.debajo < alto + 18 && huecos.encima >= alto + 18) lado = "encima";
+    else if (huecos.debajo < alto + 18 && huecos.derecha >= ancho + 18) lado = "derecha";
+    else if (huecos.debajo < alto + 18 && huecos.izquierda >= ancho + 18) lado = "izquierda";
+    else if (huecos.debajo < alto + 18) {
+      lado = Object.keys(huecos).sort((a, b) => huecos[b] - huecos[a])[0];
+    }
+    zona.dataset.lado = lado;
+    const acotarX = (x) => Math.max(8, Math.min(x, window.innerWidth - ancho - 8));
+    const acotarY = (y) => Math.max(8, Math.min(y, window.innerHeight - alto - 8));
     zona.style.right = "auto";
-    if (rect.bottom + altoGuia + 16 <= window.innerHeight) {
-      zona.style.top = (rect.bottom + 10) + "px";
-      zona.style.bottom = "auto";
-    } else if (rect.top - altoGuia - 10 >= 8) {
-      zona.style.top = (rect.top - altoGuia - 10) + "px";
-      zona.style.bottom = "auto";
+    zona.style.bottom = "auto";
+    if (lado === "debajo") {
+      zona.style.left = acotarX(rect.left) + "px";
+      zona.style.top = acotarY(rect.bottom + 14) + "px";
+    } else if (lado === "encima") {
+      zona.style.left = acotarX(rect.left) + "px";
+      zona.style.top = acotarY(rect.top - alto - 14) + "px";
+    } else if (lado === "derecha") {
+      zona.style.left = acotarX(rect.right + 14) + "px";
+      zona.style.top = acotarY(rect.top) + "px";
     } else {
-      /* Pieza alta: pegada a su borde inferior, dentro de pantalla. */
-      zona.style.top = "auto";
-      zona.style.bottom = "1rem";
+      zona.style.left = acotarX(rect.left - ancho - 14) + "px";
+      zona.style.top = acotarY(rect.top) + "px";
     }
   }
   function pintarGuia() {
@@ -4333,8 +4367,7 @@ const PanelDashboard = (() => {
       (ultima
         ? '<button type="button" class="boton" data-guia-fin="1">Terminar</button>'
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
-      '<button type="button" class="boton secundario" data-guia-saltar="1">' +
-      "Saltar la visita</button></div>";
+      "</div>";
     const destacadaGuia = destacarGuia(paso[2]);
     requestAnimationFrame(() => posicionarGuia(destacadaGuia));
     posicionarGuia(destacadaGuia);
@@ -4360,7 +4393,7 @@ const PanelDashboard = (() => {
       terminarGuia();
       if (!PD.editando) entrarEdicion();
     });
-    zona.querySelectorAll("[data-guia-fin],[data-guia-saltar]").forEach((boton) =>
+    zona.querySelectorAll("[data-guia-fin]").forEach((boton) =>
       boton.addEventListener("click", terminarGuia));
   }
   function terminarGuia() {
@@ -4664,8 +4697,10 @@ const PanelDashboard = (() => {
     $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
     document.addEventListener("keydown", (evento) => {
       if (evento.key === "Escape") {
+        /* La visita guiada no se salta de inmediato, tampoco con
+           Escape: serie breve de Siguiente hasta Terminar. */
         const guia = $("dashboard-guia");
-        if (guia && !guia.hidden) { terminarGuia(); return; }
+        if (guia && !guia.hidden) return;
         if (document.querySelector(".pieza-dashboard.vista-ampliada")) {
           salirPantallaCompleta();
           return;

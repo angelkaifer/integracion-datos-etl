@@ -33,7 +33,7 @@ def test_punto2_guia_superpuesta_tipica():
         "Primera visita · Paso ",
         "data-guia-anterior",
         "data-guia-siguiente",
-        "Saltar la visita",
+        "data-guia-siguiente",
         "destacarGuia(paso[2])",
     ):
         assert texto in DASHBOARD_JS, texto

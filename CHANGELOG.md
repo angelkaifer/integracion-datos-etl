@@ -5,6 +5,18 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.88] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, grupo 4 visual (propuesta C decidida por Angel):
+  visita guiada en ventana flotante opaca que se mueve y adopta
+  forma según el paso y la pieza señalada, serie breve con
+  Siguiente y sin saltar inmediato ni con Escape; texto con las
+  fechas reales o sin periodo inventado; desplegables y ayuda
+  pedida en ventanas flotantes opacas acotadas; títulos,
+  comparación y contexto sin truncar.
+
 ## [0.11.87] - 2026-12-16
 
 ### Corregido
