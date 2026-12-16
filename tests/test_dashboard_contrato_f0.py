@@ -137,9 +137,9 @@ def _piezas_validas():
 
 
 def test_version_del_repositorio():
-    assert __version__ == "0.11.67"
-    assert 'version = "0.11.67"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.67"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert __version__ == "0.11.68"
+    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.68"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
 

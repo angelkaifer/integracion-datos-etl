@@ -3844,7 +3844,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
     </dialog>
     <dialog id="dialogo-historial-panel" aria-labelledby="titulo-historial-panel">
       <h2 id="titulo-historial-panel">Historial de versiones del panel</h2>
-      <p class="suave">Cada guardado automático deja aquí la composición anterior.</p>
+      <p class="suave">Cada vez que guardas, la composición anterior queda aquí para poder volver a ella.</p>
       <ul class="limpia" id="historial-panel-lista"></ul>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
     </dialog>
@@ -7611,6 +7611,8 @@ async function abrirProyecto(id) {
   }
   cerrarAvisoNoEncajan();
   estado.proyectoId = id; estado.guardadoEn = null;
+  estado.dashboard = null;
+  if (window.PanelDashboard) PanelDashboard.limpiarParaProyecto(id);
   /* Abrir un proyecto grande dice que trabaja en el momento, sin
      dejar la pantalla anterior como si fuera la suya (F2-22). */
   if (estado.etapa === "informes") mostrarTrabajandoDashboard();
@@ -7626,8 +7628,11 @@ async function abrirProyecto(id) {
   await refrescarEtapaActual();
 }
 async function refrescarProyecto() {
-  if (!estado.proyectoId) { estado.proyecto = null; pintarFranja(); return; }
-  estado.proyecto = await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId));
+  const proyectoId = estado.proyectoId;
+  if (!proyectoId) { estado.proyecto = null; pintarFranja(); return; }
+  const proyecto = await api("/api/proyectos/" + encodeURIComponent(proyectoId));
+  if (proyectoId !== estado.proyectoId) return;
+  estado.proyecto = proyecto;
   pintarFranja();
 }
 
@@ -20297,19 +20302,36 @@ function quitarTrabajandoDashboard() {
     guardado.textContent = "";
   }
 }
+let secuenciaCargaDashboard = 0;
 async function cargarInformes() {
   /* Dice que trabaja antes de esperar al servidor (F2-22): con
-     100.000 filas la pantalla anterior no se queda en silencio. */
+     100.000 filas la pantalla anterior no se queda en silencio.
+     Foto del proyecto y secuencia: una respuesta vieja nunca
+     pinta piezas del proyecto anterior sobre el nuevo (F2-1). */
+  const proyectoId = estado.proyectoId;
+  const secuencia = ++secuenciaCargaDashboard;
+  if (window.PanelDashboard) PanelDashboard.limpiarParaProyecto(proyectoId);
   mostrarTrabajandoDashboard();
   try {
     await refrescarProyecto();
-    estado.dashboard = await api("/api/proyectos/" +
-      encodeURIComponent(estado.proyectoId) + "/dashboard");
+    if (secuencia !== secuenciaCargaDashboard ||
+        proyectoId !== estado.proyectoId) return;
+    const dashboard = await api("/api/proyectos/" +
+      encodeURIComponent(proyectoId) + "/dashboard");
+    if (secuencia !== secuenciaCargaDashboard ||
+        proyectoId !== estado.proyectoId) return;
+    estado.dashboard = dashboard;
     pintarDashboard();
     pintarFormularioInforme();
     mensaje("mensaje-informes", "", "exito");
-  } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
-  finally { quitarTrabajandoDashboard(); }
+  } catch (error) {
+    if (secuencia === secuenciaCargaDashboard &&
+        proyectoId === estado.proyectoId) {
+      mensaje("mensaje-informes", error.message, "fallo");
+    }
+  } finally {
+    if (secuencia === secuenciaCargaDashboard) quitarTrabajandoDashboard();
+  }
 }
 function tablaInformeHtml(informe, columnas, filas) {
   if (!columnas.length) return tablaHtml(columnas, filas);
@@ -21497,6 +21519,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.67"></script>
+<script src="/activos/dashboard.js?v=0.11.68"></script>
 </body>
 </html>

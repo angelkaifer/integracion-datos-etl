@@ -13537,7 +13537,7 @@ class Servicio:
         panel_id: str,
         nombre: str | None = None,
         definicion: dict | None = None,
-        motivo: str = "Guardado automático",
+        motivo: str = "Guardado",
         permitir_mover_bloqueadas: bool = False,
     ) -> dict:
         """Autosave: guarda composición y foto anterior en el historial."""
@@ -13580,17 +13580,25 @@ class Servicio:
             if not nombre or len(nombre) > 120:
                 raise ValueError("Pon un nombre al panel, de hasta 120 caracteres.")
             panel["nombre"] = nombre
-        if nueva != validar_definicion(panel["definicion"]):
-            self.repo.guardar_version_panel_dashboard(
-                {
-                    "id": uuid.uuid4().hex,
-                    "panel_id": panel_id,
-                    "definicion": validar_definicion(panel["definicion"]),
-                    "motivo": (motivo or "Guardado automático")[:200],
-                    "creada_en": datetime.now(UTC),
-                },
-                MAX_VERSIONES_PANEL,
-            )
+        anterior = validar_definicion(panel["definicion"])
+        if nueva != anterior:
+            versiones = self.repo.listar_versiones_panel_dashboard(panel_id)
+            # Nunca dos versiones seguidas idénticas con motivos
+            # distintos: si la última ya guarda esta composición,
+            # no se duplica en el historial (T4).
+            if not versiones or validar_definicion(
+                versiones[0]["definicion"]
+            ) != anterior:
+                self.repo.guardar_version_panel_dashboard(
+                    {
+                        "id": uuid.uuid4().hex,
+                        "panel_id": panel_id,
+                        "definicion": anterior,
+                        "motivo": (motivo or "Guardado")[:200],
+                        "creada_en": datetime.now(UTC),
+                    },
+                    MAX_VERSIONES_PANEL,
+                )
         panel["definicion"] = nueva
         panel["actualizado_en"] = datetime.now(UTC)
         self.repo.guardar_panel_dashboard(panel)

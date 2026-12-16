@@ -5,6 +5,16 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.68] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, grupo 1 guardado/estado: cambiar de proyecto limpia
+  lienzo, contexto, propuestas y guía y descarta respuestas viejas;
+  aceptar o quitar propuestas entra en sesión de edición sin guardar
+  solo, y el historial no duplica versiones idénticas ni habla de
+  guardado automático.
+
 ## [0.11.67] - 2026-12-16
 
 ### Corregido

@@ -115,7 +115,7 @@ class PanelDashboardEntrada(BaseModel):
     nombre: str | None = Field(default=None, max_length=120)
     plantilla: str | None = None
     definicion: dict[str, Any] | None = None
-    motivo: str = Field(default="Guardado automático", max_length=200)
+    motivo: str = Field(default="Guardado", max_length=200)
 
 
 class ArranqueDashboardEntrada(BaseModel):
@@ -2309,7 +2309,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     def guardar_panel_dashboard(
         proyecto_id: str, panel_id: str, entrada: PanelDashboardEntrada
     ) -> Any:
-        """Guardado automático de la composición del panel."""
+        """Guardado de la composición del panel."""
         return _a_jsonable(
             servicio.guardar_panel_dashboard(
                 proyecto_id, panel_id, entrada.nombre, entrada.definicion, entrada.motivo

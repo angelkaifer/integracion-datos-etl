@@ -217,7 +217,7 @@ const PanelDashboard = (() => {
     const entrada = {
       panel: JSON.parse(JSON.stringify(PD.panel)),
       proyectoId: estado.proyectoId,
-      motivo: motivo || "Guardado automático",
+      motivo: motivo || "Guardado",
       silencioso: Boolean(silencioso),
       temporizador: null,
       clave,
@@ -476,7 +476,7 @@ const PanelDashboard = (() => {
     pintarPropuestas();
     quizaPrimeraVisita();
     pintarLienzo();
-    programarGuardado(motivo || "Guardado automático");
+    programarGuardado(motivo || "Guardado");
   }
 
   /* ---------- Contenido de cada pieza ---------- */
@@ -1284,7 +1284,8 @@ const PanelDashboard = (() => {
   }
   function pintarLienzo() {
     const zona = $("dashboard-lienzo");
-    if (!zona || !PD.panel) return;
+    if (!zona) return;
+    if (!PD.panel) { zona.innerHTML = ""; return; }
     const focoCapturado = capturarFoco(zona);
     const modo = definicion().modo_vista;
     zona.className = "dashboard-lienzo modo-" + modo +
@@ -3013,7 +3014,7 @@ const PanelDashboard = (() => {
     $("historial-panel-lista").innerHTML = versiones.length
       ? versiones.map((version) =>
           "<li>" + escapar(fechaLegible(version.creada_en)) + " · " +
-          escapar(version.motivo || "Guardado automático") + " · " +
+          escapar(version.motivo || "Guardado") + " · " +
           version.num_piezas + " piezas " +
           '<button type="button" class="boton secundario" data-restaurar="' +
           escapar(version.id) + '">Volver a esta versión</button></li>').join("")
@@ -3082,6 +3083,7 @@ const PanelDashboard = (() => {
   function pintarContexto() {
     const zona = $("dashboard-contexto");
     if (!zona) return;
+    if (!PD.panel) { zona.hidden = true; return; }
     const arranque = arranqueActual();
     const esArranque = definicion().arranque ||
       piezas().some((pieza) => pieza.opciones && pieza.opciones.arranque);
@@ -3233,6 +3235,8 @@ const PanelDashboard = (() => {
   async function aceptarPropuesta(clave) {
     const propuesta = propuestasVisibles().find((p) => p.clave === clave);
     if (!propuesta) return;
+    // Aceptar/quitar es editar: entra en sesión y no guarda solo.
+    if (!PD.editando) entrarEdicion();
     const pieza = JSON.parse(JSON.stringify(propuesta.pieza));
     cambiar((def) => {
       def.arranque = def.arranque || {
@@ -3252,17 +3256,13 @@ const PanelDashboard = (() => {
         def.piezas.push(pieza);
       }
     }, propuesta.cambia ? "Cambiar desglose" : "Añadir propuesta del arranque");
-    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel." +
-      (PD.editando
-        ? " Se guarda el panel para recalcular sus cifras y el " +
-          "deshacer de la sesión se cierra."
-        : ""));
+    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel. " +
+      "Cambios sin guardar en esta sesión: pulsa «Guardar» cuando termines.");
     cerrarMenus();
-    // La cifra se recalcula en el servidor desde la salida.
-    if (await asegurarPanelGuardado()) await cargarInformes();
     pintarEstadoSesion();
   }
   function quitarPropuesta(clave) {
+    if (!PD.editando) entrarEdicion();
     cambiar((def) => {
       def.arranque = def.arranque || {
         salida_id: null, primera_visita_hecha: false, descartadas: [],
@@ -3529,6 +3529,25 @@ const PanelDashboard = (() => {
   }
 
   /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
+  function limpiarParaProyecto(proyectoId) {
+    if (PD.proyectoId === proyectoId && PD.panel) return;
+    if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) {} PD.rejilla = null; }
+    for (const grafico of PD.graficos) { try { grafico.dispose(); } catch (e) {} }
+    PD.graficos = []; PD.panel = null; PD.proyectoId = proyectoId;
+    PD.editando = false; PD.historial = []; PD.sucioSesion = false;
+    PD.fotoInicialSesion = null; PD.seleccionada = null;
+    PD.detalleEstado.clear(); PD.guiaPara = null; PD.guiaManual = false;
+    cerrarDialogosDashboard(); cerrarMenus();
+    for (const id of ["dashboard-lienzo", "dashboard-paneles",
+      "dashboard-propuestas", "dashboard-contexto-texto",
+      "dashboard-copias-conservadas"]) {
+      const zona = $(id); if (zona) zona.innerHTML = "";
+    }
+    const contexto = $("dashboard-contexto"); if (contexto) contexto.hidden = true;
+    const guia = $("dashboard-guia"); if (guia) guia.hidden = true;
+    const fondo = $("dashboard-guia-fondo"); if (fondo) fondo.hidden = true;
+    destacarGuia(null); limpiarMensajeHeredado();
+  }
   function pintar(dashboard) {
     const paneles = dashboard.paneles || [];
     // El panel activo pertenece a un proyecto: al cambiar de proyecto
@@ -3836,6 +3855,6 @@ const PanelDashboard = (() => {
   }
   document.addEventListener("DOMContentLoaded", enlazar);
   if (document.readyState !== "loading") enlazar();
-  return { pintar, cargarCalidad, MODOS };
+  return { pintar, cargarCalidad, limpiarParaProyecto, MODOS };
 })();
 window.PanelDashboard = PanelDashboard;
