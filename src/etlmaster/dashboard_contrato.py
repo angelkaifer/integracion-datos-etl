@@ -670,8 +670,10 @@ class LimitesFiltro(_Modelo):
 
     @model_validator(mode="after")
     def _coherente(self) -> "LimitesFiltro":
-        if not self.minimo < self.maximo:
-            raise ValueError("en un rango el mínimo debe ser menor que el máximo.")
+        # Mínimo = máximo es la medida constante, declarada en el
+        # filtro («constante»): presente y explicada, no desaparece.
+        if self.minimo > self.maximo:
+            raise ValueError("en un rango el mínimo no puede pasar del máximo.")
         if self.paso is not None and not self.paso > 0:
             raise ValueError("el paso de un rango debe ser mayor que cero.")
         return self
@@ -696,6 +698,9 @@ class DatosFiltro(_DatosBase):
     # rango: {desde, hasta} dentro de los límites o null.
     seleccion: str | int | list[str | int] | SeleccionRango | None
     limites: LimitesFiltro | None
+    # Rango de una medida constante (mínimo = máximo): se enseña
+    # explicado en vez de desaparecer sin decir por qué.
+    constante: bool = False
     afectadas: list[Identificador] = Field(max_length=1_000)
 
     @model_validator(mode="after")
@@ -709,6 +714,10 @@ class DatosFiltro(_DatosBase):
         if self.tipo_filtro == "rango":
             if self.limites is None:
                 raise ValueError("un filtro de rango lleva «limites» (mínimo y máximo).")
+            if (self.limites.minimo == self.limites.maximo) != self.constante:
+                raise ValueError(
+                    "«constante» declara un rango con mínimo igual al máximo, y solo eso."
+                )
             if self.opciones:
                 raise ValueError("un filtro de rango no lleva opciones: lleva límites.")
             if self.seleccion is not None:
@@ -1271,6 +1280,7 @@ def producir_filtro(
         if minimo is None or maximo is None:
             raise ValueError("un filtro de rango lleva «minimo» y «maximo».")
         datos["limites"] = {"minimo": minimo, "maximo": maximo, "paso": paso}
+        datos["constante"] = minimo == maximo
     elif minimo is not None or maximo is not None or paso is not None:
         raise ValueError("«minimo»/«maximo»/«paso» solo valen en un filtro de rango.")
     return _pieza("filtro", id, titulo, datos, posicion, opciones)

@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.66"
-    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.66" in INTERFAZ
+    assert __version__ == "0.11.67"
+    assert 'version = "0.11.67"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.67" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -65,9 +65,9 @@ def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
     datos = calcular_pieza_arranque(segunda, salida, arranque["perfil"], None)
     assert datos["tipo_grafico"] == "barras"
     assert len(datos["puntos"]) == 11
-    # Otros (1.200) manda y va primero, en su sitio (F2-7).
-    assert datos["puntos"][0]["x"] == "Otros"
-    assert datos["puntos"][0]["y"] == 1200.0
+    # «Otros» (1.200) manda pero va al final (QA 0.11.66, F2-5).
+    assert datos["puntos"][-1]["x"] == "Otros"
+    assert datos["puntos"][-1]["y"] == 1200.0
     assert sum(p["y"] for p in datos["puntos"]) == 3250
     assert "Top 10 de categoria" in datos["resumen"]
 

@@ -241,7 +241,7 @@ def test_d9_total_visible_solo_medidas_sumables():
     assert semantica["nota"]["agregacion"] == "media"
     assert semantica["pct_descuento"]["agregacion"] == "porcentaje"
     assert semantica["id_venta"]["agregacion"] == "ninguna"
-    assert 'sem.agregacion === "suma"' in JS
+    assert 's.agregacion !== "suma"' in JS
     assert "Total de lo visible" in JS
 
 
@@ -318,10 +318,10 @@ def test_f2_7_otros_ordenado_en_su_sitio():
     )
     arranque = componer_arranque(salida)
     datos = _datos(arranque, salida, "arranque-desglose", seleccion=None)
-    valores = [p["y"] for p in datos["puntos"]]
+    valores = [p["y"] for p in datos["puntos"][:-1]]
     assert valores == sorted(valores, reverse=True)
     otros = next(p for p in datos["puntos"] if p["x"] == "Otros")
-    assert datos["puntos"][0]["x"] == "Otros"
+    assert datos["puntos"][-1]["x"] == "Otros"  # QA 0.11.66, F2-5
     assert otros["y"] == 5 * 1000 + 10 * 10
 
 
@@ -360,8 +360,10 @@ def test_d2_objetivo_vacio_no_es_cero_y_se_preserva():
 
 
 def test_t4_filtro_no_autoguardada_y_guardar_conserva_periodo():
+    # Memoria (QA 0.11.66, F2-22): periodo, filtros y objetivo se
+    # recuerdan al ir a Proyectos y volver; en edición, sucio.
     aplicar = JS.split("function aplicarInteraccion")[1].split("function ponerCruce")[0]
-    assert "programarGuardado" not in aplicar
+    assert 'programarGuardado("Recordar periodo, filtros y objetivo")' in aplicar
     assert "soloFiltrosDifieren" in JS
     assert "guardar conserva el periodo" in JS
 

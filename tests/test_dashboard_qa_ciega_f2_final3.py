@@ -54,9 +54,9 @@ def _ventas_con_huecos():
 
 
 def test_version_01162():
-    assert __version__ == "0.11.66"
-    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.66" in INTERFAZ
+    assert __version__ == "0.11.67"
+    assert 'version = "0.11.67"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.67" in INTERFAZ
 
 
 def test_p7_desglose_cubo_sin_valor_suma_cuadra():
@@ -74,8 +74,9 @@ def test_p7_desglose_cubo_sin_valor_suma_cuadra():
         "valor": 590.0,
     }
     assert "Incluye «sin ciudad»: 590." in datos["resumen"]
-    # Anillo con 5 cubos: el % sale ya sobre el total que cuadra.
-    assert datos["tipo_grafico"] == "anillo"
+    # Ciudad geográfica: mapa en barras ordenadas, no anillo
+    # (QA 0.11.66, F2-11); el total cuadra igual.
+    assert datos["tipo_grafico"] == "mapa"
     assert len(datos["puntos"]) == 5
 
 
@@ -123,12 +124,11 @@ def test_p15_top10_pinta_en_todo_horizontal():
 
 
 def test_p8_detalle_visibles_reales_medidos():
+    # Total de lo filtrado entero, no de lo que cabe en pantalla
+    # (QA 0.11.66, F2-6): productor y buscador sobre coincidencias.
     assert "function ajustarTotalesVisibles()" in DASHBOARD_JS
-    assert "rect.bottom <= caja.bottom + 2" in DASHBOARD_JS
-    assert "document.elementFromPoint(x, y)" in DASHBOARD_JS
-    assert "estado.filas.slice(0, visibles)" in DASHBOARD_JS
-    assert 'PD.detalleEstado.set(pieza.id, { filas: pintadas, sufijo: "" });' in DASHBOARD_JS
-    # Final4 D1: el sufijo se compone con visibles reales.
+    assert "totales_filtrado" in DASHBOARD_JS
+    assert "filasCoincidentes" in DASHBOARD_JS
     assert "coincidencias: coincidencias.length" in DASHBOARD_JS
 
 

@@ -45,6 +45,40 @@ const PanelDashboard = (() => {
      detalle entero (última vuelta F2, F2-1/F2-17). */
   const FILAS_DETALLE_VISIBLES = 8;
 
+  /* Foco que no se pierde a BODY al repintar (QA 0.11.66,
+     F2-20): se captura qué control tenía el foco dentro de la
+     zona que se va a reconstruir y se devuelve al equivalente. */
+  function capturarFoco(zona) {
+    const activo = document.activeElement;
+    if (!zona || !activo || activo === document.body ||
+        !zona.contains(activo)) return null;
+    const datos = { ...activo.dataset };
+    return { datos, id: activo.id || "", etiqueta: activo.tagName,
+      valor: activo.value, texto: (activo.textContent || "").trim().slice(0, 80) };
+  }
+  function restaurarFoco(zona, capturado) {
+    if (!zona || !capturado) return;
+    if (document.activeElement && document.activeElement !== document.body &&
+        zona.contains(document.activeElement)) return;
+    let destino = null;
+    if (capturado.id) destino = zona.querySelector("#" + CSS.escape(capturado.id));
+    if (!destino) {
+      const claves = Object.keys(capturado.datos);
+      const candidatos = zona.querySelectorAll(
+        "button,input,select,summary,[tabindex]");
+      destino = [...candidatos].find((nodo) =>
+        nodo.tagName === capturado.etiqueta &&
+        claves.every((clave) => nodo.dataset[clave] === capturado.datos[clave]) &&
+        (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto));
+    }
+    if (destino) {
+      if (capturado.valor !== undefined && destino.value !== undefined &&
+          destino.tagName === "INPUT" && destino.type !== "checkbox") {
+        destino.value = capturado.valor;
+      }
+      destino.focus({ preventScroll: true });
+    }
+  }
   function definicion() { return PD.panel.definicion; }
   function piezas() { return definicion().piezas || []; }
   function piezaPorId(id) { return piezas().find((p) => p.id === id) || null; }
@@ -163,7 +197,7 @@ const PanelDashboard = (() => {
   function claveGuardado(proyectoId, panelId) {
     return String(proyectoId) + "|" + String(panelId);
   }
-  function programarGuardado(motivo) {
+  function programarGuardado(motivo, silencioso) {
     if (!PD.panel) return;
     if (PD.editando) {
       // Sin guardado automático en la sesión: se guarda al pulsar
@@ -171,7 +205,9 @@ const PanelDashboard = (() => {
       marcarSucioSesion();
       return;
     }
-    marcarGuardado("Guardando…");
+    /* Silencioso: memoria de la guía al abrir/saltar, sin
+       «Guardando…/Guardado» encubierto sin acción (Extra QA). */
+    if (!silencioso) marcarGuardado("Guardando…");
     /* Foto del panel Y del proyecto al programar, con temporizador
        propio por proyecto+panel: cambiar de panel o de proyecto y
        editar allí no cancela ni desvía este guardado. */
@@ -182,6 +218,7 @@ const PanelDashboard = (() => {
       panel: JSON.parse(JSON.stringify(PD.panel)),
       proyectoId: estado.proyectoId,
       motivo: motivo || "Guardado automático",
+      silencioso: Boolean(silencioso),
       temporizador: null,
       clave,
       revision,
@@ -408,7 +445,7 @@ const PanelDashboard = (() => {
         // foto vieja encima de una edición posterior.
         pintarPestanas();
       }
-      marcarGuardado("Guardado · " +
+      if (!entrada.silencioso) marcarGuardado("Guardado · " +
         new Date().toLocaleTimeString("es-ES",
           { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }));
       return true;
@@ -511,82 +548,105 @@ const PanelDashboard = (() => {
         : "") + "</details>";
     return html;
   }
+  function tablaHtmlDetalle(columnas, filas, semantica) {
+    /* Detalle con el mismo formato que los indicadores (QA
+       0.11.66, F2-12): nota 7,5, porcentaje 25,0 %, año 2026 sin
+       punto de miles e importe en euros; nunca crudo «7.5». */
+    const sem = semantica || {};
+    const formatear = (columna, valor) => {
+      if (valor === null || valor === undefined || valor === "") return "—";
+      const s = sem[columna.nombre] || {};
+      const numero = typeof valor === "number" ? valor
+        : Number(String(valor).replace(",", "."));
+      const esCifra = Number.isFinite(numero) &&
+        (s.agregacion || ["entero", "numero", "porcentaje"].includes(columna.tipo));
+      if (!esCifra) return valorCelda(valor);
+      if (s.agregacion === "anio" || /(^|_)(anio|ano)(_|$)/.test(columna.nombre.toLowerCase())) {
+        return String(Math.trunc(numero));
+      }
+      if (s.agregacion === "porcentaje" || columna.tipo === "porcentaje") {
+        const escala = s.escala_porcentaje || 1;
+        return (numero * escala).toLocaleString("es-ES", {
+          minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " %";
+      }
+      return numero.toLocaleString("es-ES", {
+        minimumFractionDigits: s.es_dinero ? 2 : 0,
+        maximumFractionDigits: 2, useGrouping: "always" }) +
+        (s.es_dinero ? " €" : "");
+    };
+    let html = '<table class="datos"><thead><tr>';
+    for (const columna of columnas || []) {
+      html += '<th scope="col">' + escapar(columna.nombre) +
+        (columna.tipo ? ' <span class="suave">(' +
+          escapar(nombreTipo(columna.tipo)) + ")</span>" : "") + "</th>";
+    }
+    html += "</tr></thead><tbody>";
+    for (const fila of filas || []) {
+      html += "<tr>" + (columnas || []).map((columna) =>
+        "<td>" + escapar(formatear(columna, fila[columna.nombre])) + "</td>"
+      ).join("") + "</tr>";
+    }
+    return html + "</tbody></table>";
+  }
   function totalVisibleDetalle(pieza, filasVisibles) {
-    /* Total de lo visible (bloque 4): solo medidas que se pueden
-       sumar. Un identificador, una nota, un % o un año no se suman
-       en el total visible (D9): su cifra vive en su indicador. */
+    /* Total de lo filtrado (bloque 4; QA 0.11.66, F2-6): sobre
+       todas las filas que pasan periodo y filtros, calculado por
+       el productor, no sobre las que caben en pantalla. Solo
+       medidas sumables: nota, % o año no se suman. */
     const datos = pieza.datos || {};
     const semantica = (datos.extras && datos.extras.columnas_semantica) || {};
-    const sumables = (datos.columnas || []).filter((c) => {
-      const sem = semantica[c.nombre] || {};
-      if (sem.agregacion) return sem.agregacion === "suma";
-      return ["entero", "numero", "duracion"].includes(c.tipo) &&
-        !/(^|_)(id|cod|codigo|nota|pct|porcentaje|anio|ano)(_|$)/.test(
-          c.nombre.toLowerCase());
-    });
-    const partes = [filasVisibles.length +
-      (filasVisibles.length === 1 ? " fila visible" : " filas visibles")];
-    for (const columna of sumables.slice(0, 3)) {
-      const sem = semantica[columna.nombre] || {};
-      const valores = filasVisibles
-        .map((f) => typeof f[columna.nombre] === "number"
-          ? f[columna.nombre]
-          : Number(String(f[columna.nombre] ?? "").replace(",", ".")))
-        .filter((v) => Number.isFinite(v));
-      if (valores.length) {
-        partes.push((sem.nombre_llano || columna.nombre) + ": " +
-          valores.reduce((a, b) => a + b, 0)
-            .toLocaleString("es-ES", { maximumFractionDigits: 2 }) +
-          (sem.es_dinero ? " €" : ""));
+    const totales = datos.extras && datos.extras.totales_filtrado;
+    const estado = PD.detalleEstado.get(pieza.id);
+    const buscando = estado && estado.buscado;
+    let numFilas;
+    let sumas;
+    if (buscando && estado.filasCoincidentes) {
+      numFilas = estado.filasCoincidentes.length;
+      sumas = {};
+      for (const columna of datos.columnas || []) {
+        const s = semantica[columna.nombre] || {};
+        if (s.agregacion !== "suma") continue;
+        const valores = estado.filasCoincidentes
+          .map((f) => Number(f[columna.nombre]))
+          .filter((v) => Number.isFinite(v));
+        if (valores.length) sumas[columna.nombre] = valores.reduce((a, b) => a + b, 0);
       }
+    } else if (totales && totales.completo) {
+      numFilas = totales.filas;
+      sumas = totales.sumas || {};
+    } else if (totales && !totales.completo) {
+      return "Total de lo visible: muestra guardada de " +
+        (datos.filas || []).length + " filas; el total real no se " +
+        "presenta desde la muestra";
+    } else {
+      numFilas = (filasVisibles || datos.filas || []).length;
+      sumas = {};
+    }
+    const partes = [Number(numFilas).toLocaleString("es-ES") +
+      (numFilas === 1 ? " fila filtrada" : " filas filtradas")];
+    for (const nombre of Object.keys(sumas).slice(0, 3)) {
+      const s = semantica[nombre] || {};
+      partes.push((s.nombre_llano || nombre) + ": " +
+        Number(sumas[nombre]).toLocaleString("es-ES", {
+          minimumFractionDigits: s.es_dinero ? 2 : 0,
+          maximumFractionDigits: 2, useGrouping: "always" }) +
+          (s.es_dinero ? " €" : ""));
     }
     return "Total de lo visible: " + partes.join(" · ");
   }
   function ajustarTotalesVisibles() {
-    /* Visibles reales (re-QA final3, punto 8): el total cuenta
-       las filas que de verdad se ven enteras en la pieza, no las
-       pintadas bajo el recorte. Con una categoría larga que
-       parte en dos líneas, la 3ª fila quedaba oculta y el total
-       decía «3 filas visibles · 900» viendo solo 2. Se mide tras
-       pintar, al buscar y al redimensionar la ventana. */
+    /* El total es de lo filtrado entero; el sufijo del buscador
+       dice cuántas coincidencias hay y cuántas se enseñan. */
     document.querySelectorAll("[data-total-visible]").forEach((total) => {
       const pieza = piezaPorId(total.dataset.totalVisible);
-      const tarjeta = total.closest(".pieza-dashboard");
-      const envoltura = tarjeta &&
-        tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
-      if (!pieza || !envoltura) return;
-      const estado = PD.detalleEstado.get(pieza.id) ||
-        { filas: (pieza.datos.filas || []).slice(0, FILAS_DETALLE_VISIBLES),
-          sufijo: "" };
-      const caja = envoltura.getBoundingClientRect();
-      if (!caja.height || caja.bottom < 0 || caja.top > window.innerHeight) return;
-      const filasDom = envoltura.querySelectorAll("tbody tr");
-      let visibles = 0;
-      filasDom.forEach((filaDom) => {
-        const rect = filaDom.getBoundingClientRect();
-        if (!rect.height || rect.top < caja.top - 1) return;
-        if (rect.bottom <= caja.bottom + 2) { visibles += 1; return; }
-        /* Fila que asoma bajo el borde de la envoltura pero se
-           lee entera en la pieza: cuenta solo si el punto junto
-           a su borde inferior es de verdad esa fila (no está
-           recortada ni tapada). La oculta bajo el scroll, no. */
-        const x = Math.min(caja.left + 12, window.innerWidth - 2);
-        const y = Math.min(rect.bottom - 3, window.innerHeight - 2);
-        const encima = y > 0 ? document.elementFromPoint(x, y) : null;
-        if (encima && encima.closest("tr") === filaDom) visibles += 1;
-      });
-      visibles = Math.min(visibles, estado.filas.length);
-      /* Buscador coherente (re-QA final4, D1): «se enseñan N»
-         cuenta las visibles reales medidas, no las pintadas;
-         antes decía «2 visibles (7 coincidencias, se enseñan 3)». */
+      if (!pieza) return;
+      const estado = PD.detalleEstado.get(pieza.id) || {};
       const sufijo = estado.buscado
-        ? " (buscando «" + estado.buscado + "»: " + estado.coincidencias +
-          (estado.coincidencias === 1 ? " coincidencia" : " coincidencias") +
-          (estado.coincidencias > visibles
-            ? ", se enseñan " + visibles : "") + ")"
-        : (estado.sufijo || "");
-      const texto = totalVisibleDetalle(pieza, estado.filas.slice(0, visibles)) +
-        sufijo;
+        ? " (buscando «" + estado.buscado + "»" +
+          (estado.coincidencias > (estado.filas || []).length
+            ? ", se enseñan " + (estado.filas || []).length : "") + ")"
+        : "";
+      const texto = totalVisibleDetalle(pieza) + sufijo;
       if (total.textContent !== texto) total.textContent = texto;
     });
   }
@@ -627,6 +687,10 @@ const PanelDashboard = (() => {
                 ? "muestra guardada, sin comparación"
                 : etiquetaComp.includes("rota")
                   ? "temporal rota, sin comparación"
+                  : etiquetaComp.includes("no tiene filas")
+                    ? etiquetaComp.replace("el periodo anterior ", "anterior ")
+                        .replace(": sin comparación, no se salta al anterior con datos",
+                          ", sin comparación")
                   : etiquetaComp.includes("no tiene valores")
                     ? "anterior sin valores, sin comparación"
                     : etiquetaComp.startsWith("sin columna temporal")
@@ -640,7 +704,9 @@ const PanelDashboard = (() => {
         const neutra = variacion === 0;
         const sube = variacion > 0;
         comparacion = '<span class="indicador-comparacion' +
-          (neutra ? " neutra" : "") + '">' +
+          (neutra ? " neutra" : "") + '" title="' +
+          escapar((comp.variacion_formateada || "") + " " +
+            (comp.etiqueta || "frente al periodo anterior")) + '">' +
           (neutra ? "● " : sube ? "▲ " : "▼ ") +
           escapar(comp.variacion_formateada || "") +
           (comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
@@ -670,7 +736,8 @@ const PanelDashboard = (() => {
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
         comparacion +
         (datos.resumen
-          ? '<span class="indicador-resumen">' + escapar(datos.resumen) + "</span>"
+          ? '<span class="indicador-resumen" title="' +
+            escapar(datos.resumen) + '">' + escapar(datos.resumen) + "</span>"
           : "") +
         (pieza.opciones && pieza.opciones.arranque &&
             pieza.opciones.arranque.rol
@@ -692,7 +759,7 @@ const PanelDashboard = (() => {
         : "";
       const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
           pieza.opciones.arranque.columna && !PD.editando
-        ? "Pulsa una barra o un tramo para filtrar el resto. " : "";
+        ? "Pulsa una barra para filtrar. " : "";
       const nota = pistaPulsar + notaMapa + (datos.resumen || "");
       const puntos = datos.puntos || [];
       const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
@@ -715,7 +782,8 @@ const PanelDashboard = (() => {
           const valor = Number(punto.y);
           const ancho = mayor && Number.isFinite(valor)
             ? Math.max(1, Math.round(100 * Math.abs(valor) / mayor)) : 0;
-          const interior = '<span class="desglose-nombre">' +
+          const interior = '<span class="desglose-nombre" title="' +
+            escapar(String(punto.x)) + '">' +
             escapar(String(punto.x)) + '</span>' +
             '<span class="desglose-pista"><span class="desglose-barra' +
             (valor < 0 ? " negativa" : "") + '" style="width:' + ancho +
@@ -730,7 +798,8 @@ const PanelDashboard = (() => {
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
         return (nota
-          ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
+          ? '<p class="suave nota-mapa" title="' + escapar(nota) + '">' +
+            escapar(nota) + "</p>" : "") +
           '<div class="desglose-lista" tabindex="0" role="region" ' +
           'aria-label="Reparto «' + escapar(pieza.titulo) + "»: " +
           puntos.length + ' categorías, desplaza para verlas todas">' +
@@ -750,7 +819,8 @@ const PanelDashboard = (() => {
                 .toLocaleString("es-ES", { maximumFractionDigits: 1 })
             : "0";
           const interior = '<span class="anillo-punto serie-' + (indice % 6) +
-            '" aria-hidden="true"></span><span class="desglose-nombre">' +
+            '" aria-hidden="true"></span><span class="desglose-nombre" title="' +
+            escapar(String(punto.x)) + '">' +
             escapar(String(punto.x)) + '</span><span class="desglose-valor">' +
             escapar(cifra(punto.y)) + " (" + pct + " %)</span>";
           return pulsable
@@ -798,7 +868,7 @@ const PanelDashboard = (() => {
             : "Ver todas las filas (" + filas.length + ")") +
           '</summary><div class="tabla-envoltura" tabindex="0" ' +
           'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
-          '">' + tablaHtml(datos.columnas, filas) + "</div></details>"
+          '">' + tablaHtmlDetalle(datos.columnas, filas, (datos.extras && datos.extras.columnas_semantica)) + "</div></details>"
         : "";
       /* «Ver todas» vive en la fila de herramientas, en el flujo:
          absoluto abajo tapaba el final de la columna de notas. */
@@ -815,7 +885,7 @@ const PanelDashboard = (() => {
             '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
-        tablaHtml(datos.columnas, pintadas) + "</div>";
+        tablaHtmlDetalle(datos.columnas, pintadas, (datos.extras && datos.extras.columnas_semantica)) + "</div>";
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -866,7 +936,7 @@ const PanelDashboard = (() => {
         ? '<p><strong>Tabla exacta (' + (exacta.filas || []).length +
           ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
           'role="region" aria-label="Tabla exacta">' +
-          tablaHtml(exacta.columnas, exacta.filas) + "</div>"
+          tablaHtmlDetalle(exacta.columnas, exacta.filas, (pieza.datos && pieza.datos.extras && pieza.datos.extras.columnas_semantica)) + "</div>"
         : "") + "</details>";
   }
   function detalleAmpliadoHtml(pieza) {
@@ -1018,7 +1088,10 @@ const PanelDashboard = (() => {
            fijo el último punto (sem. 14/12) quedaba sin etiqueta. */
         const indicesTendencia = new Set();
         if (esLinea && categorias.length) {
-          const cuantas = Math.min(6, categorias.length);
+          /* Pocos periodos: todas las etiquetas, también la del
+             hueco (abr 2026 faltaba con 7 cubetas, F2-3). */
+          const cuantas = categorias.length <= 12
+            ? categorias.length : 6;
           for (let i = 0; i < cuantas; i += 1) {
             indicesTendencia.add(cuantas === 1 ? 0
               : Math.round(i * (categorias.length - 1) / (cuantas - 1)));
@@ -1212,6 +1285,7 @@ const PanelDashboard = (() => {
   function pintarLienzo() {
     const zona = $("dashboard-lienzo");
     if (!zona || !PD.panel) return;
+    const focoCapturado = capturarFoco(zona);
     const modo = definicion().modo_vista;
     zona.className = "dashboard-lienzo modo-" + modo +
       (PD.editando ? " editando" : "");
@@ -1248,6 +1322,7 @@ const PanelDashboard = (() => {
       // El aviso de panel largo es de este panel, no del anterior:
       // un lienzo en blanco (o corto) nunca lo hereda.
       declararUnaPantalla(zona);
+      restaurarFoco(zona, focoCapturado);
       return;
     }
     if (modo === "historia" && !PD.editando) {
@@ -1420,6 +1495,7 @@ const PanelDashboard = (() => {
     pintarInspector();
     actualizarDeshacer();
     declararUnaPantalla(zona);
+    restaurarFoco(zona, focoCapturado);
   }
   /* ---------- Interacción (F3, Bloque 5) ---------- */
   function interaccionActual() {
@@ -1437,6 +1513,7 @@ const PanelDashboard = (() => {
     const vieja = document.querySelector(
       '[data-pieza="' + CSS.escape(pieza.id) + '"]');
     if (!vieja) return;
+    const focoCapturado = capturarFoco(vieja);
     const plantilla = document.createElement("template");
     plantilla.innerHTML = htmlPieza(pieza).trim();
     const nueva = plantilla.content.firstElementChild;
@@ -1448,6 +1525,7 @@ const PanelDashboard = (() => {
       pintarInspector();
     });
     enlazarPiezas(nueva);
+    restaurarFoco(nueva, focoCapturado);
     pintarGraficos([pieza.id]);
     requestAnimationFrame(ajustarTotalesVisibles);
   }
@@ -1515,12 +1593,14 @@ const PanelDashboard = (() => {
     }
   }
   function aplicarInteraccion(mutacion, afectadas, motivo) {
-    /* Cambiar un filtro no autoguardada el panel entero (T4): la
-       selección vive en la sesión y se guarda al guardar la
-       edición; fuera de edición no pisa el panel guardado. */
+    /* Memoria (bloque 3; QA 0.11.66, F2-22): periodo, filtros y
+       objetivo se recuerdan al ir a Proyectos y volver. Fuera de
+       edición se guarda tras la acción de la persona; editando,
+       queda como cambio de la sesión hasta «Guardar». */
     fotoParaDeshacer();
     mutacion(definicion());
     if (PD.editando) marcarSucioSesion();
+    else programarGuardado("Recordar periodo, filtros y objetivo");
     pintarFiltros();
     return recalcularAfectadas(afectadas, motivo);
   }
@@ -1580,7 +1660,7 @@ const PanelDashboard = (() => {
           " · solo se guarda una muestra de la salida") + "</p>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" ' +
         'aria-label="Filas detrás de la cifra">' +
-        tablaHtml(detalle.columnas, detalle.filas) + "</div>";
+        tablaHtmlDetalle(detalle.columnas, detalle.filas, detalle.columnas_semantica) + "</div>";
       anunciar(detalle.total_filas + " filas detrás de la cifra" +
         (detalle.medida ? "; " + suma + " de " +
           (detalle.medida_llana || detalle.medida) : "") + ".");
@@ -1643,6 +1723,7 @@ const PanelDashboard = (() => {
   function pintarFiltros() {
     const barra = $("dashboard-filtros");
     if (!barra) return;
+    const focoCapturado = capturarFoco(barra);
     const focoPrevio = barra.contains(document.activeElement)
       ? document.activeElement : null;
     const claveFoco = focoPrevio
@@ -1667,6 +1748,13 @@ const PanelDashboard = (() => {
       }
       if (datos.tipo_filtro === "rango") {
         const limites = datos.limites || {};
+        if (datos.constante || limites.minimo === limites.maximo) {
+          /* Constante presente y explicado (F2-15), no desaparece. */
+          return '<span class="filtro-rango filtro-constante"><strong>' +
+            escapar(filtro.titulo) + "</strong> siempre " +
+            escapar(Number(limites.minimo).toLocaleString("es-ES")) +
+            ": sin rango que filtrar</span>" + quitar(filtro);
+        }
         const sel = datos.seleccion || {};
         const paso = limites.paso ? ' step="' + limites.paso + '"' : "";
         return '<span class="filtro-rango" title="Entre ' +
@@ -1907,6 +1995,7 @@ const PanelDashboard = (() => {
         destino.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
+    restaurarFoco(barra, focoCapturado);
   }
   function declararUnaPantalla(zona) {
     // Resumen y plantillas nacen en una pantalla; un panel libre
@@ -2053,7 +2142,7 @@ const PanelDashboard = (() => {
       '[data-pieza="' + CSS.escape(copia.id) + '"]');
     if (tarjeta) {
       tarjeta.classList.add("pieza-recien-duplicada", "seleccionada");
-      tarjeta.scrollIntoView({ block: "center", behavior: "smooth" });
+      tarjeta.scrollIntoView({ block: "center", behavior: "auto" });
       // La barra de edición pegajosa no debe tapar la copia.
       setTimeout(() => window.scrollBy(0, 190), 450);
       tarjeta.focus({ preventScroll: true });
@@ -2108,35 +2197,50 @@ const PanelDashboard = (() => {
       compactarTrasBorrar(def);
     }, "Quitar pieza");
   }
+  let huecoVistaAmpliada = null;
   function salirPantallaCompleta() {
     if (document.fullscreenElement) {
       document.exitFullscreen();
       return;
     }
     document.querySelectorAll(".pieza-dashboard.vista-ampliada")
-      .forEach((tarjeta) => tarjeta.classList.remove("vista-ampliada"));
+      .forEach((tarjeta) => {
+        tarjeta.classList.remove("vista-ampliada");
+        /* La tarjeta vuelve a su hueco de la rejilla. */
+        if (huecoVistaAmpliada && huecoVistaAmpliada.isConnected) {
+          huecoVistaAmpliada.replaceWith(tarjeta);
+        }
+        huecoVistaAmpliada = null;
+        const salir = tarjeta.querySelector("[data-completa]");
+        if (salir) salir.focus({ preventScroll: true });
+      });
     for (const grafico of PD.graficos) {
       try { grafico.resize(); } catch (e) { /* fuera */ }
     }
   }
   function alternarPantallaCompleta(tarjeta) {
-    /* El icono entra y sale (testeo 0.11.56: no salía al clic):
-       en pantalla completa, el mismo icono y el botón «Salir» y
-       Esc salen. Si el navegador no deja pantalla completa, vista
-       ampliada superpuesta con la misma salida. */
+    /* El icono entra y sale: en pantalla completa, el mismo icono,
+       el botón «Salir» y Esc salen. Si el navegador no deja
+       pantalla completa, vista ampliada limpia con la misma
+       salida: la tarjeta sale de la rejilla a un portal en body,
+       porque dentro del item con transform de GridStack el
+       position:fixed quedaba atrapado en la celda y se solapaba
+       con las demás piezas cortando título y cifra (F2-21/T5). */
     if (document.fullscreenElement === tarjeta ||
         tarjeta.classList.contains("vista-ampliada")) {
       salirPantallaCompleta();
       anunciar("Has salido de la vista ampliada.");
       return;
     }
-    /* La vista ampliada nace limpia: ningún modal ni menú la tapa
-       y los atajos (Esc) quedan para ella. */
     cerrarDialogosDashboard();
     cerrarMenus();
-    const abrirDetalle = () => {
-      tarjeta.querySelectorAll("details.pieza-detalle, details.procedencia")
-        .forEach((detalle) => { detalle.open = true; });
+    const preparar = () => {
+      /* Vista detallada sin flotantes: la procedencia no se abre
+         encima; su texto ya vive en «En detalle». */
+      tarjeta.querySelectorAll("details.procedencia")
+        .forEach((detalle) => { detalle.open = false; });
+      const salir = tarjeta.querySelector("[data-salir-completa]");
+      if (salir) salir.focus({ preventScroll: true });
       requestAnimationFrame(() => {
         for (const grafico of PD.graficos) {
           try { grafico.resize(); } catch (e) { /* fuera */ }
@@ -2144,19 +2248,22 @@ const PanelDashboard = (() => {
         ajustarTotalesVisibles();
       });
     };
+    const vistaAmpliada = () => {
+      huecoVistaAmpliada = document.createComment("hueco-vista-ampliada");
+      tarjeta.replaceWith(huecoVistaAmpliada);
+      document.body.appendChild(tarjeta);
+      tarjeta.classList.add("vista-ampliada");
+      preparar();
+    };
     if (tarjeta.requestFullscreen) {
       const promesa = tarjeta.requestFullscreen();
       if (promesa && promesa.catch) {
-        promesa.then(abrirDetalle).catch(() => {
-          tarjeta.classList.add("vista-ampliada");
-          abrirDetalle();
-        });
+        promesa.then(preparar).catch(vistaAmpliada);
       } else {
-        abrirDetalle();
+        preparar();
       }
     } else {
-      tarjeta.classList.add("vista-ampliada");
-      abrirDetalle();
+      vistaAmpliada();
     }
     anunciar("Vista ampliada de «" +
       (tarjeta.getAttribute("aria-label") || "la pieza") +
@@ -2314,12 +2421,13 @@ const PanelDashboard = (() => {
         const envoltura = tarjeta &&
           tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
         if (envoltura) {
-          envoltura.innerHTML = tablaHtml(pieza.datos.columnas, visibles);
+          envoltura.innerHTML = tablaHtmlDetalle(pieza.datos.columnas, visibles, (pieza.datos.extras && pieza.datos.extras.columnas_semantica));
         }
         /* El sufijo lo compone ajustarTotalesVisibles con las
            visibles reales medidas (D1), no con las pintadas. */
         PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo: "",
           buscado: texto ? entrada.value.trim() : "",
+          filasCoincidentes: coincidencias,
           coincidencias: coincidencias.length });
         ajustarTotalesVisibles();
       }));
@@ -3244,19 +3352,48 @@ const PanelDashboard = (() => {
       const rect = tarjeta.getBoundingClientRect();
       const seVe = rect.top >= 0 && rect.bottom <= window.innerHeight;
       if (desplazar !== false && !seVe) {
-        tarjeta.scrollIntoView({ block: "center", behavior: "smooth" });
+        tarjeta.scrollIntoView({ block: "center", behavior: "auto" });
       }
     }
     return tarjeta;
   }
   function posicionarGuia(destacada) {
-    /* La guía vive en el flujo, encima del lienzo: empuja la
-       pantalla en vez de tapar «Que me avise» ni la pieza que
-       explica (F2-14/T1). Sin posiciones flotantes. */
+    /* Guía junto a la pieza que señala y sin empujar la pantalla
+       (QA 0.11.66, F2-9/T1): tarjeta fija pegada a la pieza
+       destacada —debajo si cabe, encima si no—; en el paso 3 la
+       explicación ya no queda lejos del detalle señalado. */
     const zona = $("dashboard-guia");
-    if (!zona) return;
-    zona.style.left = zona.style.right = zona.style.top = "";
-    zona.style.bottom = zona.style.transform = "";
+    if (!zona || zona.hidden) return;
+    zona.style.position = "fixed";
+    zona.style.width = "min(420px, 94vw)";
+    zona.style.transform = "none";
+    zona.style.margin = "0";
+    zona.style.zIndex = "90";
+    if (!destacada) {
+      zona.style.left = "auto";
+      zona.style.right = "1rem";
+      zona.style.top = "auto";
+      zona.style.bottom = "1rem";
+      return;
+    }
+    const rect = destacada.getBoundingClientRect();
+    const altoGuia = zona.offsetHeight || 180;
+    const anchoGuia = zona.offsetWidth || 420;
+    const izquierda = Math.max(8, Math.min(rect.left,
+      window.innerWidth - anchoGuia - 8));
+    zona.style.left = izquierda + "px";
+    zona.style.right = "auto";
+    if (rect.bottom + altoGuia + 16 <= window.innerHeight) {
+      zona.style.top = (rect.bottom + 10) + "px";
+      zona.style.bottom = "auto";
+    } else if (rect.top - altoGuia - 10 >= 8) {
+      zona.style.top = (rect.top - altoGuia - 10) + "px";
+      zona.style.bottom = "auto";
+    } else {
+      /* Pieza alta: pegada a su borde inferior, dentro de pantalla. */
+      zona.style.top = "auto";
+      zona.style.bottom = "1rem";
+    }
   }
   function pintarGuia() {
     const zona = $("dashboard-guia");
@@ -3303,7 +3440,9 @@ const PanelDashboard = (() => {
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
       '<button type="button" class="boton secundario" data-guia-saltar="1">' +
       "Saltar la visita</button></div>";
-    posicionarGuia(destacarGuia(paso[2]));
+    const destacadaGuia = destacarGuia(paso[2]);
+    requestAnimationFrame(() => posicionarGuia(destacadaGuia));
+    posicionarGuia(destacadaGuia);
     /* El foco entra en la guía en cada paso (T1): antes se quedaba
        en el cuerpo de la página y el teclado no llegaba. */
     const tituloGuia = zona.querySelector("[data-guia-titulo]");
@@ -3342,9 +3481,11 @@ const PanelDashboard = (() => {
     PD.guiaPara = null;
     PD.guiaManual = false;
     if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
-      cambiar((def) => {
-        if (def.arranque) def.arranque.primera_visita_hecha = true;
-      }, "Primera visita guiada");
+      /* Se recuerda en silencio: nada de «Guardando…/Guardado»
+         al abrir o saltar la guía sin guardar nada (Extra QA). */
+      definicion().arranque.primera_visita_hecha = true;
+      if (PD.editando) marcarSucioSesion();
+      else programarGuardado("Primera visita guiada", true);
     }
   }
   function claveGuia() {

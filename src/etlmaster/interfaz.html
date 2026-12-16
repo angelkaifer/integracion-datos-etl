@@ -2661,6 +2661,108 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .dashboard-lienzo .pieza-cuerpo{display:flex;flex-direction:column;min-height:0;flex:1}
 .dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{overflow:auto;min-height:0}
 
+/* QA ciega 0.11.66: nada tapa el texto de la pieza. Procedencia
+   arriba a la derecha con su sitio reservado en nota, alerta,
+   detalle e indicador; «Ver filas detrás» abajo a la derecha sin
+   montarse sobre la comparación; desglose compacto de una línea
+   por nombre (completo en title y aria-label) para ver más de 2
+   categorías; pantalla completa limpia y detallada. */
+.dashboard-lienzo .pieza-dashboard .procedencia{top:.15rem;right:4.7rem;
+  bottom:auto;left:auto;z-index:6}
+.dashboard-lienzo .pieza-dashboard .procedencia summary{min-height:44px;
+  display:inline-flex;align-items:center;padding:0 .45rem;
+  background:var(--superficie);border-radius:var(--radio-control)}
+.dashboard-lienzo .pieza-indicador{display:block;position:relative;
+  min-height:100%;padding-right:0}
+.dashboard-lienzo .pieza-dashboard .indicador-valor{font-size:1.4rem;line-height:1.1;
+  max-width:calc(100% - 9.8rem)}
+.dashboard-lienzo .pieza-dashboard .indicador-comparacion,
+.dashboard-lienzo .pieza-dashboard .indicador-resumen{max-width:calc(100% - 9.8rem);
+  display:block;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;font-size:.8rem;line-height:1.25}
+.dashboard-lienzo .detalle-herramientas{flex-wrap:wrap}
+.dashboard-lienzo .detalle-herramientas>*{min-width:0}
+.dashboard-lienzo .pieza-indicador [data-detalle-cifra]{position:absolute;
+  right:0;bottom:0;min-height:44px;max-width:9.2rem;white-space:normal;
+  line-height:1.15;text-align:center;padding:.3rem .55rem}
+.dashboard-lienzo .pieza-dashboard .nota-mapa{padding-right:9.5rem;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-height:none}
+.dashboard-lienzo .pieza-dashboard .pieza-alerta strong,
+.dashboard-lienzo .pieza-dashboard .pieza-alerta p{padding-right:9rem}
+.dashboard-lienzo .pieza-dashboard .detalle-herramientas{padding-right:9.5rem}
+.dashboard-lienzo .desglose-fila{grid-template-columns:minmax(0,1fr) 110px auto;
+  min-height:26px;padding:.12rem .35rem;font-size:.85rem;gap:.5rem}
+.dashboard-lienzo .desglose-nombre{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;line-height:1.2}
+.dashboard-lienzo .desglose-pista{height:10px}
+.dashboard-lienzo .anillo-fila{min-height:26px;padding:.12rem .35rem;
+  font-size:.85rem}
+.dashboard-guia{max-height:62vh;overflow:auto}
+.pieza-dashboard.vista-ampliada{position:fixed;inset:1rem;z-index:120;
+  overflow:auto;padding:1.4rem 1.6rem;background:var(--superficie);
+  border:2px solid var(--flujo);border-radius:var(--radio);
+  box-shadow:0 24px 64px -16px rgb(0 0 0/.6);height:auto}
+.dashboard-lienzo .pieza-dashboard:fullscreen{overflow:auto;
+  padding:1.4rem 1.6rem;background:var(--superficie);
+  width:100%;height:100%;box-sizing:border-box}
+.pieza-dashboard:fullscreen h3,.pieza-dashboard.vista-ampliada h3{
+  font-size:1.5rem;white-space:normal;padding-right:15rem;line-height:1.2}
+.pieza-dashboard:fullscreen .procedencia,
+.pieza-dashboard.vista-ampliada .procedencia{position:static!important;
+  margin-top:1rem}
+.pieza-dashboard:fullscreen .procedencia>p,
+.pieza-dashboard.vista-ampliada .procedencia>p{position:static!important;
+  width:auto;max-height:none;box-shadow:none;border:0;padding:.3rem 0;
+  background:transparent}
+.pieza-dashboard:fullscreen .pieza-indicador,
+.pieza-dashboard.vista-ampliada .pieza-indicador{display:block;padding-right:0}
+.pieza-dashboard:fullscreen .indicador-valor,
+.pieza-dashboard.vista-ampliada .indicador-valor{font-size:2.6rem;
+  max-width:none}
+.pieza-dashboard:fullscreen .indicador-comparacion,
+.pieza-dashboard.vista-ampliada .indicador-comparacion,
+.pieza-dashboard:fullscreen .indicador-resumen,
+.pieza-dashboard.vista-ampliada .indicador-resumen{max-width:none;
+  font-size:1.05rem}
+.pieza-dashboard:fullscreen .pieza-indicador [data-detalle-cifra],
+.pieza-dashboard.vista-ampliada .pieza-indicador [data-detalle-cifra]{
+  position:static;margin-top:.7rem;max-width:none;min-height:44px}
+.pieza-dashboard:fullscreen .nota-mapa,
+.pieza-dashboard.vista-ampliada .nota-mapa{white-space:normal;
+  padding-right:0;overflow:visible}
+.pieza-dashboard:fullscreen .pieza-alerta strong,
+.pieza-dashboard.vista-ampliada .pieza-alerta strong,
+.pieza-dashboard:fullscreen .pieza-alerta p,
+.pieza-dashboard.vista-ampliada .pieza-alerta p{padding-right:0}
+.pieza-dashboard:fullscreen .detalle-herramientas,
+.pieza-dashboard.vista-ampliada .detalle-herramientas{padding-right:0;
+  flex-wrap:wrap}
+.pieza-dashboard:fullscreen .boton-salir-completa,
+.pieza-dashboard.vista-ampliada .boton-salir-completa{display:inline-flex;
+  position:absolute;top:1rem;right:5.2rem;z-index:7;min-height:44px;
+  align-items:center}
+.pieza-dashboard:fullscreen .boton-pieza-completa,
+.pieza-dashboard.vista-ampliada .boton-pieza-completa{top:1rem;right:1rem}
+.pieza-dashboard:fullscreen .pieza-ampliada-detalle,
+.pieza-dashboard.vista-ampliada .pieza-ampliada-detalle{display:block;
+  margin-top:1rem;line-height:1.55;max-width:78ch}
+.pieza-dashboard:fullscreen .pieza-grafico,
+.pieza-dashboard.vista-ampliada .pieza-grafico{height:52vh;min-height:280px}
+.pieza-dashboard:fullscreen .desglose-lista,
+.pieza-dashboard.vista-ampliada .desglose-lista{max-height:56vh}
+.pieza-dashboard:fullscreen .desglose-nombre,
+.pieza-dashboard.vista-ampliada .desglose-nombre{white-space:normal;
+  overflow:visible}
+.pieza-dashboard:fullscreen .tabla-envoltura,
+.pieza-dashboard.vista-ampliada .tabla-envoltura{overflow:auto;
+  max-height:62vh}
+.pieza-dashboard:fullscreen .pieza-detalle,
+.pieza-dashboard.vista-ampliada .pieza-detalle{position:static;margin-top:1rem}
+.pieza-dashboard:fullscreen .pieza-detalle .tabla-envoltura,
+.pieza-dashboard.vista-ampliada .pieza-detalle .tabla-envoltura{
+  position:static;width:auto;max-height:56vh;box-shadow:none}
+
+
 @media print{
 
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,
@@ -20790,6 +20892,12 @@ let ultimoEstadoR = null;
    (la de Ajustes): banner y tarjeta dicen lo mismo siempre. */
 let secuenciaComprobacionR = 0;
 function pintarAvisoPermanenteR(estadoR, error) {
+  /* Un «R listo» ya comprobado no se degrada a «Falta R» en la
+     cabecera por un timeout de fondo mientras Ajustes dice listo
+     (QA 0.11.66, T7): cabecera y tarjeta dicen lo mismo. */
+  const yaListo = ultimoEstadoR && ultimoEstadoR.disponible &&
+    ultimoEstadoR.estado === "listo";
+  if (error && yaListo) { estadoR = ultimoEstadoR; error = null; }
   estadoRCabecera = error
     ? { disponible: false, estado: "sin_comprobar" } : estadoR;
   pintarFranja();
@@ -20823,7 +20931,10 @@ function pintarAvisoPermanenteR(estadoR, error) {
     "el enlace oficial de CRAN, instálala y pulsa «Comprobar R». " +
     "ETLMaster no lo instala automáticamente.";
 }
+let comprobacionREnCurso = null;
 async function comprobarAvisoPermanenteR() {
+  if (comprobacionREnCurso) return comprobacionREnCurso;
+  comprobacionREnCurso = (async () => {
   const turno = ++secuenciaComprobacionR;
   try {
     const estadoR = await api("/api/r/estado", { timeout_ms: 25000 });
@@ -20836,6 +20947,9 @@ async function comprobarAvisoPermanenteR() {
     pintarAvisoPermanenteR(null, error);
     return null;
   }
+  })();
+  try { return await comprobacionREnCurso; }
+  finally { comprobacionREnCurso = null; }
 }
 function deshabilitarBotonesPaquetesR(deshabilitar) {
   const boton = $("instalar-paquetes-r");
@@ -21383,6 +21497,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.66"></script>
+<script src="/activos/dashboard.js?v=0.11.67"></script>
 </body>
 </html>

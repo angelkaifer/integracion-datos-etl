@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.67] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, corrección de la QA ciega sobre 0.11.66
+  (30 = 12 cumple + 15 parcial + 3 no cumple, 18 defectos; F3
+  sin avanzar; cierre pendiente de nueva QA ciega): pantalla
+  completa limpia sin solapes ni procedencia flotante, periodo
+  y objetivo recordados al ir a Proyectos y volver, indicadores
+  sin botones encima del texto, desglose compacto de una línea
+  por nombre, «Otros» siempre al final, total de lo filtrado
+  entero (no de lo que cabe en pantalla), caída fuerte con
+  alerta y «ámbar» con tilde, comparación que no salta el mes
+  vacío, detalle con nota, porcentaje y año en formato español,
+  ciudad geográfica como mapa (barras ordenadas, sin fingir el
+  mapa), propuestas de nota, porcentaje y año junto al importe,
+  guía pegada a la pieza que señala, foco de Tab que no se
+  pierde, sin «Guardando…» encubierto al abrir o saltar la guía
+  y estado de R coherente entre cabecera y Ajustes.
+
 ## [0.11.66] - 2026-12-16
 
 ### Corregido

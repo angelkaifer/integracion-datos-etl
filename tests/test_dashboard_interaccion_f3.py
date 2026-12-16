@@ -58,7 +58,7 @@ def test_armazon_trae_filtros_categoria_y_rango_con_afectadas():
     # El desglose de la columna no se afecta a sí mismo.
     desglose = next(
         p for p in definicion["piezas"]
-        if p["opciones"]["arranque"]["rol"] == "desglose"
+        if p["opciones"]["arranque"]["rol"] in ("desglose", "geo")
     )
     assert desglose["id"] not in tipos["categoria"]["datos"]["afectadas"]
     assert _indicador(definicion)["id"] in tipos["categoria"]["datos"]["afectadas"]

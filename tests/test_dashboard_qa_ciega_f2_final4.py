@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.66"
-    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.66" in INTERFAZ
+    assert __version__ == "0.11.67"
+    assert 'version = "0.11.67"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.67" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():
@@ -159,8 +159,9 @@ def test_d7_alerta_coherente_con_sin_valor():
 def test_d1_d9_detalle_legible_y_alto_util():
     # Celda de lectura que usa el alto disponible (no tope 52).
     assert "Math.round(76 * (definicion().zoom || 1))" in DASHBOARD_JS
-    # Buscador: «se enseñan» cuenta visibles reales medidas.
-    assert '", se enseñan " + visibles' in DASHBOARD_JS
+    # Buscador: total sobre coincidencias enteras y «se enseñan»
+    # las pintadas (QA 0.11.66, F2-6).
+    assert '", se enseñan " + (estado.filas || []).length' in DASHBOARD_JS
     assert "coincidencias: coincidencias.length" in DASHBOARD_JS
     # Filas con aire y letra legible, cabecera sin aplastar.
     assert "line-height:1.35;padding:.38rem .55rem" in INTERFAZ
