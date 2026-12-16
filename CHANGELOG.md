@@ -18,6 +18,17 @@ y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
   validada— y los 3 comodines fuera con aviso explícito), con
   productores nuevos en Python para indicador, alerta y filtro.
   Todavía no se pinta ningún lienzo nuevo: la interfaz no cambia.
+  Cada celda se contrasta contra el tipo cerrado declarado de su
+  columna (también en «Mi código R»); el indicador lleva siempre
+  comparación (ocultable en opciones) con la variación porcentual
+  sobre el valor absoluto del anterior, para que el signo no se dé
+  la vuelta con anteriores negativos; un filtro que afecta a piezas
+  que no están en el lote sale como aviso en su hueco; y el subtipo
+  de gráfico es el catálogo cerrado (línea, barras, barras
+  apiladas, anillo de dos a seis categorías, dispersión, mapa y
+  mapa de calor), con los tipos del banco traducidos a ese catálogo
+  y declarados, y lo de fuera (tarta con muchas porciones, 3D,
+  doble eje, inventado) como aviso.
 
 ## [0.11.45] - 2026-12-15
 

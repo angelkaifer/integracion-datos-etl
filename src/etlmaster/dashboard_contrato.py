@@ -38,6 +38,27 @@ Indicador, alerta y filtro no tienen productor en el banco: los
 producen ``producir_indicador``, ``producir_alerta`` y
 ``producir_filtro`` en Python. En el indicador con formato
 ``porcentaje`` el valor va en puntos porcentuales (12,3 -> «12,3 %»).
+La comparación del indicador va siempre (puede ocultarse con
+``opciones.ocultar_comparacion``); su variación porcentual se calcula
+sobre el valor absoluto del anterior, para que el signo diga si la
+cifra sube o baja también cuando el anterior es negativo, y es
+``null`` solo cuando el anterior es cero.
+
+Las columnas de tabla llevan un tipo cerrado de la casa
+(``tipos.TIPOS``) y cada celda se contrasta contra él con
+``tipos.encaja`` (el valor en bruto que encaja en su tipo; una
+columna de texto exige texto). El subtipo de gráfico es el catálogo
+cerrado del bloque 4 (línea, barras, barras apiladas, anillo de dos
+a seis categorías, dispersión, mapa y mapa de calor): fuera tarta
+con muchas porciones, 3D y doble eje. Los tipos de gráfico del
+banco que no son de ese catálogo se traducen al subtipo que responde
+a la misma pregunta (serie con previsión y curva ROC a línea,
+histograma a barras, tarta o rosquilla a anillo si son de dos a
+seis porciones y a barras si son más…), declarando la traducción en
+un aviso y conservando el tipo original en ``extras.tipo_banco``;
+un tipo desconocido sale como aviso, nunca se pinta inventado. Un
+filtro cuyas afectadas no están en el lote sale como aviso en su
+hueco al validar el lote.
 """
 
 import json
@@ -58,11 +79,29 @@ from pydantic import (
     model_validator,
 )
 
+from .tipos import TIPOS as _TIPOS_COLUMNA_CASA
+from .tipos import encaja as _celda_encaja_en_tipo
+from .tipos import nombre_visible_tipo as _nombre_visible_tipo
+
 VERSION_CONTRATO = 1
 TIPOS_PIEZA = ("indicador", "grafico", "tabla", "texto", "alerta", "filtro")
+# Tipos cerrados de columna de la casa (tipos.TIPOS), en el contrato.
+TIPOS_COLUMNA = _TIPOS_COLUMNA_CASA
+# Catálogo cerrado de subtipos de gráfico (bloque 4 de la definición).
+TIPOS_GRAFICO = (
+    "linea",
+    "barras",
+    "barras_apiladas",
+    "anillo",
+    "dispersion",
+    "mapa",
+    "mapa_calor",
+)
 
 __all__ = [
     "MAPEO_CATALOGO_BANCO",
+    "TIPOS_COLUMNA",
+    "TIPOS_GRAFICO",
     "TIPOS_PIEZA",
     "VERSION_CONTRATO",
     "adaptar_lote_banco",
@@ -272,7 +311,9 @@ class ComparacionIndicador(_Modelo):
     valor_anterior: Numero
     etiqueta: Texto | None
     variacion_absoluta: Numero
-    # None cuando el valor anterior es cero: no se inventa un porcentaje.
+    # 100 * variación / |valor anterior|: el signo dice si la cifra
+    # sube o baja también con anterior negativo. None solo cuando el
+    # valor anterior es cero: no se inventa un porcentaje.
     variacion_porcentual: Numero | None
     variacion_formateada: Texto
 
@@ -320,7 +361,10 @@ class DatosIndicador(_DatosBanco):
     formato: FormatoIndicador
     moneda: str | None
     decimales: int = Field(ge=0, le=6)
-    comparacion: ComparacionIndicador | None
+    # La comparación va siempre (bloques 2 y 4); ocultarla es una
+    # opción de presentación (opciones.ocultar_comparacion), no
+    # quitarla de los datos.
+    comparacion: ComparacionIndicador
     semaforo: SemaforoIndicador | None
 
     @model_validator(mode="after")
@@ -328,33 +372,32 @@ class DatosIndicador(_DatosBanco):
         esperado = formatear_valor_indicador(self.valor, self.formato, self.moneda, self.decimales)
         if self.valor_formateado != esperado:
             raise ValueError(f"«valor_formateado» debe ser «{esperado}» para este valor y formato.")
-        if self.comparacion is not None:
-            comp = self.comparacion
-            variacion = float(self.valor) - float(comp.valor_anterior)
-            if not _cerca(comp.variacion_absoluta, variacion):
-                raise ValueError(
-                    f"«variacion_absoluta» no cuadra: valor menos valor anterior es {variacion}."
-                )
-            if comp.valor_anterior == 0:
-                if comp.variacion_porcentual is not None:
-                    raise ValueError(
-                        "con valor anterior cero la variación porcentual debe ser null."
-                    )
-            else:
-                porcentual = 100.0 * variacion / float(comp.valor_anterior)
-                if comp.variacion_porcentual is None or not _cerca(
-                    comp.variacion_porcentual, porcentual
-                ):
-                    raise ValueError(f"«variacion_porcentual» no cuadra: debe ser {porcentual}.")
-            formateada = formatear_valor_indicador(
-                comp.variacion_absoluta,
-                self.formato,
-                self.moneda,
-                self.decimales,
-                con_signo=True,
+        comp = self.comparacion
+        variacion = float(self.valor) - float(comp.valor_anterior)
+        if not _cerca(comp.variacion_absoluta, variacion):
+            raise ValueError(
+                f"«variacion_absoluta» no cuadra: valor menos valor anterior es {variacion}."
             )
-            if comp.variacion_formateada != formateada:
-                raise ValueError(f"«variacion_formateada» debe ser «{formateada}».")
+        if comp.valor_anterior == 0:
+            if comp.variacion_porcentual is not None:
+                raise ValueError("con valor anterior cero la variación porcentual debe ser null.")
+        else:
+            # Sobre |anterior|: con anterior negativo, Δ/anterior daría
+            # el signo al revés de lo que sube o baja la cifra.
+            porcentual = 100.0 * variacion / abs(float(comp.valor_anterior))
+            if comp.variacion_porcentual is None or not _cerca(
+                comp.variacion_porcentual, porcentual
+            ):
+                raise ValueError(f"«variacion_porcentual» no cuadra: debe ser {porcentual}.")
+        formateada = formatear_valor_indicador(
+            comp.variacion_absoluta,
+            self.formato,
+            self.moneda,
+            self.decimales,
+            con_signo=True,
+        )
+        if comp.variacion_formateada != formateada:
+            raise ValueError(f"«variacion_formateada» debe ser «{formateada}».")
         if self.semaforo is not None:
             nivel = _nivel_semaforo(
                 self.valor,
@@ -375,9 +418,26 @@ class DatosIndicador(_DatosBanco):
 # ---------------------------------------------------------------------------
 
 
+# Tipo cerrado de columna: el mismo catálogo que el resto de la
+# casa (tipos.TIPOS); un test lo cruza para que no se desvíen.
+TipoColumna = Literal[
+    "texto",
+    "entero",
+    "numero",
+    "porcentaje",
+    "fecha",
+    "fecha_hora",
+    "hora",
+    "duracion",
+    "si_no",
+    "email",
+    "url",
+]
+
+
 class ColumnaTabla(_Modelo):
     nombre: Texto
-    tipo: Texto
+    tipo: TipoColumna
 
 
 def _celda_valida(valor: Any) -> Any:
@@ -387,6 +447,31 @@ def _celda_valida(valor: Any) -> Any:
 
 
 Celda = Annotated[Any, BeforeValidator(_celda_valida)]
+
+
+def _celda_contra_tipo(valor: Any, columna: ColumnaTabla, indice: int) -> None:
+    """Contrasta una celda contra el tipo declarado de su columna.
+
+    El contraste es el de la casa (``tipos.encaja``): el valor en
+    bruto que encaja en su tipo vale tal cual («1.250,50» en una
+    columna de número, «12/11/2026» en una de fecha, «sí» en una de
+    sí o no), el vacío encaja siempre y una columna de texto exige
+    texto (un 42 en una columna de texto no es texto). Lo que no
+    encaja hace la pieza mal formada: no se pinta como si encajara.
+    """
+    _celda_valida(valor)
+    if valor is None:
+        return
+    if columna.tipo == "texto":
+        encaja = isinstance(valor, str)
+    else:
+        encaja = _celda_encaja_en_tipo(valor, columna.tipo)
+    if not encaja:
+        raise ValueError(
+            f"la celda de la fila {indice} en «{columna.nombre}» no encaja "
+            f"en el tipo declarado de su columna "
+            f"({_nombre_visible_tipo(columna.tipo)}): {valor!r}."
+        )
 
 
 def _validar_columnas_filas(columnas: list[ColumnaTabla], filas: list[dict[str, Any]]) -> None:
@@ -402,8 +487,8 @@ def _validar_columnas_filas(columnas: list[ColumnaTabla], filas: list[dict[str, 
                 f"la fila {indice} no trae exactamente las columnas de la tabla "
                 f"(esperadas {sorted(esperadas)}, recibidas {sorted(fila)})."
             )
-        for valor in fila.values():
-            _celda_valida(valor)
+        for columna in columnas:
+            _celda_contra_tipo(fila[columna.nombre], columna, indice)
 
 
 class TablaExacta(_Modelo):
@@ -438,8 +523,22 @@ class PuntoGrafico(_Modelo):
     extras: JsonObjeto
 
 
+# Subtipo cerrado de gráfico: el catálogo del bloque 4 y no otro
+# (fuera tarta con muchas porciones, 3D y doble eje, porque engañan
+# más que informan). Un test lo cruza con TIPOS_GRAFICO.
+TipoGrafico = Literal[
+    "linea",
+    "barras",
+    "barras_apiladas",
+    "anillo",
+    "dispersion",
+    "mapa",
+    "mapa_calor",
+]
+
+
 class DatosGrafico(_DatosBanco):
-    tipo_grafico: Texto
+    tipo_grafico: TipoGrafico
     columna_x: Texto | None
     columna_y: Texto | None
     columna_grupo: Texto | None
@@ -448,6 +547,27 @@ class DatosGrafico(_DatosBanco):
     # cajas, porciones, celdas…), tal cual y validado como JSON.
     extras: JsonObjeto
     tabla_exacta: TablaExacta | None
+
+    @model_validator(mode="after")
+    def _anillo_de_dos_a_seis(self) -> "DatosGrafico":
+        if self.tipo_grafico != "anillo":
+            return self
+        categorias = {(type(punto.x).__name__, punto.x) for punto in self.puntos}
+        if not 2 <= len(categorias) <= 6:
+            raise ValueError(
+                "un anillo solo vale con dos a seis categorías "
+                f"(esta pieza trae {len(categorias)}); con más, barras."
+            )
+        total = 0.0
+        for punto in self.puntos:
+            if isinstance(punto.y, bool) or not isinstance(punto.y, int | float):
+                raise ValueError("cada porción del anillo lleva un número en «y».")
+            if punto.y < 0:
+                raise ValueError("una porción del anillo no puede ser negativa.")
+            total += float(punto.y)
+        if total <= 0:
+            raise ValueError("las porciones del anillo deben sumar más que cero.")
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -624,6 +744,16 @@ class _PiezaBase(_Modelo):
 class PiezaIndicador(_PiezaBase):
     tipo: Literal["indicador"]
     datos: DatosIndicador
+
+    @model_validator(mode="after")
+    def _ocultar_comparacion_es_booleano(self) -> "PiezaIndicador":
+        # La comparación va siempre en los datos; ocultarla al pintar
+        # es esta opción, y solo vale verdadero o falso.
+        if "ocultar_comparacion" in self.opciones and not isinstance(
+            self.opciones["ocultar_comparacion"], bool
+        ):
+            raise ValueError("«opciones.ocultar_comparacion» debe ser verdadero o falso.")
+        return self
 
 
 class PiezaGrafico(_PiezaBase):
@@ -873,6 +1003,26 @@ def validar_lote(piezas: Any) -> list[dict[str, Any]]:
             )
         vistos.add(validada["id"])
         salida.append(validada)
+    # Un filtro que promete recalcular piezas que no están en el lote
+    # no se pinta como si funcionara: aviso en su hueco, resto igual.
+    ids_lote = {pieza["id"] for pieza in salida}
+    for indice, pieza in enumerate(salida):
+        if pieza["tipo"] != "filtro":
+            continue
+        faltan = [afectada for afectada in pieza["datos"]["afectadas"] if afectada not in ids_lote]
+        if faltan:
+            salida[indice] = pieza_aviso(
+                pieza["id"],
+                pieza["titulo"],
+                "Este filtro dice recalcular piezas que no están en el "
+                f"dashboard ({', '.join(faltan)}), así que no se enseña "
+                "como si funcionara. Revisa a qué piezas afecta; el "
+                "resto sigue igual.",
+                motivo="afectada_inexistente",
+                nivel="rojo",
+                posicion=pieza["posicion"],
+                opciones=pieza["opciones"],
+            )
     return salida
 
 
@@ -909,8 +1059,9 @@ def producir_indicador(
     moneda: str | None = None,
     decimales: int | None = None,
     etiqueta: str | None = None,
-    valor_anterior: int | float | None = None,
+    valor_anterior: int | float,
     etiqueta_comparacion: str | None = None,
+    ocultar_comparacion: bool = False,
     umbral_ambar: int | float | None = None,
     umbral_rojo: int | float | None = None,
     direccion_semaforo: str = "mayor_mejor",
@@ -927,8 +1078,11 @@ def producir_indicador(
         moneda: código de 3 letras con formato moneda (defecto EUR).
         decimales: decimales a enseñar; por defecto 2 (1 en porcentaje).
         etiqueta: qué mide el valor, si el título no basta.
-        valor_anterior: cifra con la que comparar (periodo anterior…).
+        valor_anterior: cifra con la que comparar (periodo anterior
+            u objetivo); obligatoria, la comparación va siempre.
         etiqueta_comparacion: contra qué se compara, en llano.
+        ocultar_comparacion: la comparación sigue en los datos pero
+            el lienzo no la pinta (``opciones.ocultar_comparacion``).
         umbral_ambar: frontera entre verde y ámbar del semáforo.
         umbral_rojo: frontera entre ámbar y rojo; van los dos o ninguno.
         direccion_semaforo: ``mayor_mejor`` o ``menor_mejor``.
@@ -942,6 +1096,14 @@ def producir_indicador(
         TypeError: si el valor no es un número.
         ValueError: si formato, moneda, decimales o umbrales no valen.
     """
+    if valor_anterior is None:
+        raise ValueError(
+            "un indicador lleva siempre comparación: hace falta «valor_anterior» "
+            "(el periodo anterior o el objetivo); para no enseñarla, "
+            "«ocultar_comparacion»."
+        )
+    if not isinstance(ocultar_comparacion, bool):
+        raise ValueError("«ocultar_comparacion» debe ser verdadero o falso.")
     if formato == "moneda" and moneda is None:
         moneda = "EUR"
     if decimales is None:
@@ -961,22 +1123,21 @@ def producir_indicador(
         "comparacion": None,
         "semaforo": None,
     }
-    if valor_anterior is not None:
-        _numero_finito(valor_anterior)
-        variacion = float(valor) - float(valor_anterior)
-        datos["comparacion"] = {
-            "valor_anterior": valor_anterior,
-            "etiqueta": etiqueta_comparacion,
-            "variacion_absoluta": variacion,
-            "variacion_porcentual": (
-                None if valor_anterior == 0 else 100.0 * variacion / float(valor_anterior)
-            ),
-            "variacion_formateada": formatear_valor_indicador(
-                variacion, formato, moneda, decimales, con_signo=True
-            ),
-        }
-    elif etiqueta_comparacion is not None:
-        raise ValueError("«etiqueta_comparacion» sin «valor_anterior» no compara con nada.")
+    _numero_finito(valor_anterior)
+    variacion = float(valor) - float(valor_anterior)
+    datos["comparacion"] = {
+        "valor_anterior": valor_anterior,
+        "etiqueta": etiqueta_comparacion,
+        "variacion_absoluta": variacion,
+        # Sobre |anterior|: el signo dice si sube o baja también
+        # cuando el anterior es negativo; null solo si es cero.
+        "variacion_porcentual": (
+            None if valor_anterior == 0 else 100.0 * variacion / abs(float(valor_anterior))
+        ),
+        "variacion_formateada": formatear_valor_indicador(
+            variacion, formato, moneda, decimales, con_signo=True
+        ),
+    }
     if (umbral_ambar is None) != (umbral_rojo is None):
         raise ValueError("el semáforo lleva umbral ámbar y rojo, o ninguno.")
     if umbral_ambar is not None and umbral_rojo is not None:
@@ -988,7 +1149,10 @@ def producir_indicador(
             "umbral_rojo": umbral_rojo,
             "direccion": direccion_semaforo,
         }
-    return _pieza("indicador", id, titulo, datos, posicion, opciones)
+    opciones_finales = dict(opciones or {})
+    if ocultar_comparacion:
+        opciones_finales["ocultar_comparacion"] = True
+    return _pieza("indicador", id, titulo, datos, posicion, opciones_finales)
 
 
 def producir_alerta(
@@ -1628,6 +1792,40 @@ def _tabla_de(resultado: dict, *, exigir_filas: bool) -> dict[str, Any]:
     return {"columnas": columnas_json, "filas": filas_json}
 
 
+# Tipos de gráfico del banco -> subtipo del catálogo cerrado que
+# responde a la misma pregunta con los mismos puntos. La tarta y la
+# rosquilla se resuelven según las porciones (anillo de dos a seis,
+# barras con más) y la pirámide pasa a barras con el valor real de
+# cada grupo (su «y» lleva signo solo para dibujar a la izquierda).
+# Lo que no está aquí ni en el catálogo (3D, doble eje, inventado)
+# no se pinta: aviso en su hueco.
+_TIPO_GRAFICO_BANCO_A_CONTRATO = {
+    "linea": "linea",
+    "barras": "barras",
+    "barras_apiladas": "barras_apiladas",
+    "anillo": "anillo",
+    "dispersion": "dispersion",
+    "mapa": "mapa",
+    "mapa_calor": "mapa_calor",
+    "barras_horizontales": "barras",
+    "barras_agrupadas": "barras",
+    "area": "linea",
+    "embudo": "barras",
+    "cascada": "barras",
+    "piramide": "barras",
+    "residuos": "dispersion",
+    "dispersion_recta": "dispersion",
+    "histograma": "barras",
+    "densidad": "linea",
+    "curva_roc": "linea",
+    "serie_prevision": "linea",
+    # La mediana por grupo como barras; la caja/violín completa
+    # queda en los extras y en la tabla exacta.
+    "caja_grupo": "barras",
+    "violin": "barras",
+}
+
+
 def _grafico_de(resultado: dict) -> dict[str, Any]:
     grafico = resultado.get("grafico")
     if not isinstance(grafico, dict):
@@ -1670,17 +1868,63 @@ def _grafico_de(resultado: dict) -> dict[str, Any]:
                 "extras": extras,
             }
         )
+    if tipo in ("tarta", "rosquilla"):
+        categorias = {(type(punto["x"]).__name__, punto["x"]) for punto in puntos_json}
+        porciones_validas = (
+            all(
+                isinstance(punto["y"], int | float)
+                and not isinstance(punto["y"], bool)
+                and punto["y"] >= 0
+                for punto in puntos_json
+            )
+            and sum(
+                float(punto["y"]) for punto in puntos_json if isinstance(punto["y"], int | float)
+            )
+            > 0
+        )
+        tipo_contrato = "anillo" if 2 <= len(categorias) <= 6 and porciones_validas else "barras"
+    elif tipo in _TIPO_GRAFICO_BANCO_A_CONTRATO:
+        tipo_contrato = _TIPO_GRAFICO_BANCO_A_CONTRATO[tipo]
+    else:
+        raise _AvisoAdaptador(
+            "no_encaja",
+            f"El gráfico «{tipo}» no está en el catálogo cerrado del dashboard "
+            "(línea, barras, barras apiladas, anillo de dos a seis categorías, "
+            "dispersión, mapa y mapa de calor; fuera tarta con muchas "
+            "porciones, 3D y doble eje), así que no se pinta inventado. "
+            "El resto del dashboard sigue igual.",
+        )
+    if tipo == "piramide":
+        for punto in puntos_json:
+            # «y» lleva el signo del lado izquierdo solo para dibujar;
+            # en barras va el valor real y el grupo como serie.
+            if isinstance(punto["extras"].get("valor"), int | float):
+                punto["y"] = punto["extras"]["valor"]
+            elif isinstance(punto["y"], int | float):
+                punto["y"] = abs(punto["y"])
+            if punto["serie"] is None and isinstance(punto["extras"].get("grupo"), str):
+                punto["serie"] = punto["extras"]["grupo"]
+    extras_grafico = {
+        clave: _json_de_banco(valor)
+        for clave, valor in grafico.items()
+        if clave not in ("tipo", "columna_x", "columna_y", "columna_grupo", "puntos")
+    }
+    avisos_traduccion: list[str] = []
+    if tipo_contrato != tipo:
+        extras_grafico["tipo_banco"] = tipo
+        avisos_traduccion.append(
+            f"En el dashboard este gráfico se enseña como «{tipo_contrato}» "
+            f"(catálogo cerrado de gráficos); el tipo original «{tipo}» y sus "
+            "cifras completas quedan en los extras y en la tabla exacta."
+        )
     datos: dict[str, Any] = {
-        "tipo_grafico": tipo,
+        "avisos": avisos_traduccion,
+        "tipo_grafico": tipo_contrato,
         "columna_x": grafico.get("columna_x"),
         "columna_y": grafico.get("columna_y"),
         "columna_grupo": grafico.get("columna_grupo"),
         "puntos": puntos_json,
-        "extras": {
-            clave: _json_de_banco(valor)
-            for clave, valor in grafico.items()
-            if clave not in ("tipo", "columna_x", "columna_y", "columna_grupo", "puntos")
-        },
+        "extras": extras_grafico,
         "tabla_exacta": None,
     }
     for clave in ("columna_x", "columna_y", "columna_grupo"):
@@ -1775,7 +2019,9 @@ def _construir_piezas(
             opciones = {**opciones, "codigo_propio": True}
         return [_pieza("tabla", id, titulo, datos, posicion, opciones)]
     if clase == "grafico":
-        datos = {**_grafico_de(resultado), **procedencia}
+        grafico = _grafico_de(resultado)
+        datos = {**grafico, **procedencia}
+        datos["avisos"] = [*grafico["avisos"], *procedencia["avisos"]]
         return [_pieza("grafico", id, titulo, datos, posicion, opciones)]
     if clase == "texto":
         texto = resultado.get("texto")

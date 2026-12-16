@@ -523,7 +523,7 @@ def test_fuzz_mutaciones_pieza_corrupta_no_tumba_el_lote():
             mutada = _mutar(base, ruta, _BORRAR)
         else:
             mutada = _mutar(base, ruta, copy.deepcopy(azar.choice(corrupciones)))
-        buena_a = producir_indicador(f"buena-a-{vuelta}", "Buena A", vuelta)
+        buena_a = producir_indicador(f"buena-a-{vuelta}", "Buena A", vuelta, valor_anterior=0)
         buena_b = producir_alerta(f"buena-b-{vuelta}", "Buena B", "verde", "Todo bien")
         lote = validar_lote([buena_a, mutada, buena_b])
         assert len(lote) == 3
@@ -680,7 +680,11 @@ def test_adaptador_grafico_con_extras_y_tabla_exacta():
     piezas = adaptar_resultado_banco("serie_temporal", _resultado_grafico(), id="g1")
     datos = piezas[0]["datos"]
     assert piezas[0]["tipo"] == "grafico"
-    assert datos["tipo_grafico"] == "serie_prevision"
+    # Catálogo cerrado: la serie con previsión se enseña como línea,
+    # declarando la traducción y conservando el tipo original.
+    assert datos["tipo_grafico"] == "linea"
+    assert datos["extras"]["tipo_banco"] == "serie_prevision"
+    assert any("serie_prevision" in aviso for aviso in datos["avisos"])
     assert datos["extras"]["banda"][0]["max"] == 13
     assert datos["puntos"][1]["extras"] == {"desde": 11, "hasta": 13}
     assert datos["tabla_exacta"]["filas"] == _tabla_datos()["filas"]
@@ -913,9 +917,9 @@ def test_formatear_valor_indicador():
 
 
 def test_productor_indicador_formatos_comparacion_y_semaforo():
-    moneda = producir_indicador("i", "Ventas", 100, formato="moneda")
+    moneda = producir_indicador("i", "Ventas", 100, valor_anterior=80, formato="moneda")
     assert moneda["datos"]["valor_formateado"] == "100,00 €"
-    porcentaje = producir_indicador("i", "Margen", 12.34, formato="porcentaje")
+    porcentaje = producir_indicador("i", "Margen", 12.34, valor_anterior=10, formato="porcentaje")
     assert porcentaje["datos"]["valor_formateado"] == "12,3 %"
     sin_anterior = producir_indicador("i", "Ventas", 100, valor_anterior=0)
     assert sin_anterior["datos"]["comparacion"]["variacion_porcentual"] is None
@@ -927,13 +931,16 @@ def test_productor_indicador_formatos_comparacion_y_semaforo():
         (50, "ambar"),
         (49, "rojo"),
     ]:
-        pieza = producir_indicador("i", "Ventas", valor, umbral_ambar=100, umbral_rojo=50)
+        pieza = producir_indicador(
+            "i", "Ventas", valor, valor_anterior=90, umbral_ambar=100, umbral_rojo=50
+        )
         assert pieza["datos"]["semaforo"]["nivel"] == nivel
     for valor, nivel in [(5, "verde"), (10, "verde"), (20, "ambar"), (30, "ambar"), (31, "rojo")]:
         pieza = producir_indicador(
             "i",
             "Errores",
             valor,
+            valor_anterior=15,
             umbral_ambar=10,
             umbral_rojo=30,
             direccion_semaforo="menor_mejor",
@@ -951,14 +958,16 @@ def test_productor_indicador_formatos_comparacion_y_semaforo():
         {"umbral_ambar": 100},
         {"umbral_rojo": 50},
         {"umbral_ambar": 50, "umbral_rojo": 100},
-        {"etiqueta_comparacion": "frente a ayer"},
+        {"valor_anterior": None},
+        {"ocultar_comparacion": "sí"},
     ],
 )
 def test_productor_indicador_errores(kwargs):
+    kwargs.setdefault("valor_anterior", 90)
     with pytest.raises(ValueError):
         producir_indicador("i", "Ventas", 100, **kwargs)
     with pytest.raises(TypeError):
-        producir_indicador("i", "Ventas", "100")  # type: ignore[arg-type]
+        producir_indicador("i", "Ventas", "100", valor_anterior=90)  # type: ignore[arg-type]
 
 
 def test_productor_alerta_niveles_y_umbral():
@@ -1039,9 +1048,311 @@ def test_productores_posicion_y_opciones():
         "i",
         "Ventas",
         5,
+        valor_anterior=4,
         posicion={"x": 3, "y": 2, "ancho": 3, "alto": 2},
         opciones={"color": "azul"},
     )
     assert pieza["posicion"] == {"x": 3, "y": 2, "ancho": 3, "alto": 2}
     assert pieza["opciones"] == {"color": "azul"}
     assert math.isfinite(pieza["datos"]["valor"])
+
+
+# ---------------------------------------------------------------------------
+# Regresión QA ciega F0: los cinco defectos
+# ---------------------------------------------------------------------------
+
+
+def test_qa1_celda_contra_tipo_declarado_de_su_columna():
+    from etlmaster.dashboard_contrato import TIPOS_COLUMNA
+    from etlmaster.tipos import TIPOS
+
+    assert TIPOS_COLUMNA == TIPOS
+    tabla = _piezas_validas()["tabla"]
+    casos_malos = [
+        ("numero", "diez"),
+        ("texto", 42),
+        ("texto", True),
+        ("fecha", "no-fecha"),
+        ("si_no", "quizas"),
+        ("entero", 1.5),
+        ("numero", True),
+        ("email", "juan@email"),
+        ("hora", "25:99"),
+        ("booleano", True),  # tipo inventado: el de la casa es si_no
+        ("inventado", "x"),
+    ]
+    for tipo, celda in casos_malos:
+        pieza = _mutar(
+            tabla,
+            ("datos",),
+            {
+                **_procedencia(),
+                "columnas": [{"nombre": "c", "tipo": tipo}],
+                "filas": [{"c": celda}],
+            },
+        )
+        with pytest.raises(ValueError):
+            validar_pieza(pieza)
+        lote = validar_lote([pieza])
+        assert lote[0]["datos"]["aviso"] is True, (tipo, celda)
+    # El valor en bruto que encaja en su tipo vale tal cual, y el
+    # vacío encaja siempre.
+    casos_buenos = [
+        ("numero", "1.250,50"),
+        ("numero", 12.5),
+        ("entero", 45),
+        ("porcentaje", 28.5),
+        ("fecha", "2026-11-12"),
+        ("fecha", "12/11/2026"),
+        ("si_no", True),
+        ("si_no", "sí"),
+        ("texto", "42"),
+        ("numero", None),
+        ("texto", None),
+    ]
+    for tipo, celda in casos_buenos:
+        pieza = _mutar(
+            tabla,
+            ("datos",),
+            {
+                **_procedencia(),
+                "columnas": [{"nombre": "c", "tipo": tipo}],
+                "filas": [{"c": celda}],
+            },
+        )
+        assert validar_pieza(pieza)["datos"]["filas"] == [{"c": celda}], (tipo, celda)
+    # También en la tabla exacta de un gráfico.
+    grafico = _mutar(
+        _piezas_validas()["grafico"],
+        ("datos", "tabla_exacta", "filas"),
+        [{"grupo": "Online", "media": "diez"}],
+    )
+    with pytest.raises(ValueError):
+        validar_pieza(grafico)
+
+
+def test_qa1_mi_codigo_r_celda_que_no_encaja_sale_aviso():
+    resultado = _resultado_base(
+        tabla={
+            "columnas": [{"nombre": "media", "tipo": "numero"}],
+            "filas": [{"media": "diez"}],
+        }
+    )
+    piezas = adaptar_resultado_banco("mi_codigo_r", resultado, id="r-malo")
+    assert len(piezas) == 1
+    assert piezas[0]["tipo"] == "texto"
+    assert piezas[0]["datos"]["aviso"] is True
+    resultado["tabla"]["columnas"] = [{"nombre": "media", "tipo": "inventado"}]
+    resultado["tabla"]["filas"] = [{"media": 10}]
+    piezas = adaptar_resultado_banco("mi_codigo_r", resultado, id="r-malo-2")
+    assert piezas[0]["datos"]["aviso"] is True
+
+
+def test_qa2_indicador_sin_comparacion_no_producible_ni_valido():
+    with pytest.raises(TypeError):
+        producir_indicador("i", "Ventas", 100)  # type: ignore[call-arg]
+    with pytest.raises(ValueError):
+        producir_indicador("i", "Ventas", 100, valor_anterior=None)  # type: ignore[arg-type]
+    indicador = _piezas_validas()["indicador"]
+    for mutada in (
+        _mutar(indicador, ("datos", "comparacion"), None),
+        _mutar(indicador, ("datos", "comparacion"), _BORRAR),
+    ):
+        with pytest.raises(ValueError):
+            validar_pieza(mutada)
+        assert validar_lote([mutada])[0]["datos"]["aviso"] is True
+    # Ocultable en opciones, pero la comparación sigue en los datos.
+    oculto = producir_indicador("i", "Ventas", 120, valor_anterior=100, ocultar_comparacion=True)
+    assert oculto["opciones"]["ocultar_comparacion"] is True
+    assert oculto["datos"]["comparacion"]["variacion_absoluta"] == 20
+    assert validar_pieza(oculto) == oculto
+    mentiroso = _mutar(oculto, ("opciones", "ocultar_comparacion"), "sí")
+    with pytest.raises(ValueError):
+        validar_pieza(mentiroso)
+
+
+def test_qa3_variacion_porcentual_con_anterior_negativo_signo_correcto():
+    # A mano: 50 frente a -100 sube 150, y 150 sobre |-100| es +150 %.
+    pieza = producir_indicador("i", "Resultado", 50, valor_anterior=-100)
+    comparacion = pieza["datos"]["comparacion"]
+    assert comparacion["variacion_absoluta"] == 150
+    assert comparacion["variacion_porcentual"] == 150
+    # -50 frente a -100 sube 50: +50 %, no -50 %.
+    pieza = producir_indicador("i", "Resultado", -50, valor_anterior=-100)
+    assert pieza["datos"]["comparacion"]["variacion_porcentual"] == 50
+    # El porcentaje con el signo al revés no valida.
+    mentiroso = _mutar(pieza, ("datos", "comparacion", "variacion_porcentual"), -50)
+    with pytest.raises(ValueError):
+        validar_pieza(mentiroso)
+    # Y en comparar_grupos: media 14 frente a -10, +24 y +240 %.
+    resultado = _resultado_comparar(
+        tabla={
+            "columnas": [
+                {"nombre": "canal", "tipo": "texto"},
+                {"nombre": "media", "tipo": "numero"},
+            ],
+            "filas": [
+                {"canal": "Online", "media": -10},
+                {"canal": "Tienda", "media": 14},
+            ],
+        },
+        cifra={"diferencia": 24},
+    )
+    indicador = adaptar_resultado_banco("comparar_grupos", resultado, id="c-neg")[1]
+    assert indicador["datos"]["comparacion"]["variacion_absoluta"] == 24
+    assert indicador["datos"]["comparacion"]["variacion_porcentual"] == 240
+
+
+def test_qa4_filtro_con_afectada_inexistente_en_el_lote_sale_aviso():
+    validas = _piezas_validas()
+    filtro = _mutar(validas["filtro"], ("datos", "afectadas"), ["ind-1", "fantasma"])
+    lote = validar_lote([validas["indicador"], filtro])
+    assert lote[0] == validas["indicador"]
+    aviso = lote[1]
+    assert aviso["tipo"] == "texto" and aviso["datos"]["aviso"] is True
+    assert aviso["datos"]["motivo"] == "afectada_inexistente"
+    assert "fantasma" in aviso["datos"]["texto"]
+    assert aviso["id"] == filtro["id"]
+    assert aviso["titulo"] == filtro["titulo"]
+    assert aviso["posicion"] == filtro["posicion"]
+    # Con la afectada en el lote, el filtro se queda como está.
+    lote = validar_lote([validas["indicador"], validas["filtro"]])
+    assert lote[1]["tipo"] == "filtro"
+    # Y un filtro solo, cuya afectada no viene, también sale aviso.
+    lote = validar_lote([validas["filtro"]])
+    assert lote[0]["datos"]["motivo"] == "afectada_inexistente"
+
+
+def _pieza_grafico(tipo_grafico, puntos):
+    return _pieza(
+        "grafico",
+        {
+            **_procedencia(),
+            "tipo_grafico": tipo_grafico,
+            "columna_x": "grupo",
+            "columna_y": "media",
+            "columna_grupo": None,
+            "puntos": puntos,
+            "extras": {},
+            "tabla_exacta": None,
+        },
+    )
+
+
+def _resultado_grafico_tipo(tipo, puntos):
+    return _resultado_base(
+        "grafico",
+        grafico={"tipo": tipo, "columna_x": "grupo", "columna_y": "media", "puntos": puntos},
+    )
+
+
+def test_qa5_tipo_grafico_catalogo_cerrado_bloque_4():
+    from etlmaster.dashboard_contrato import TIPOS_GRAFICO
+
+    assert TIPOS_GRAFICO == (
+        "linea",
+        "barras",
+        "barras_apiladas",
+        "anillo",
+        "dispersion",
+        "mapa",
+        "mapa_calor",
+    )
+    puntos = [{"x": "A", "y": 1, "serie": None, "extras": {}}]
+    for tipo in TIPOS_GRAFICO:
+        pieza = _pieza_grafico(
+            tipo,
+            puntos
+            if tipo != "anillo"
+            else [
+                {"x": "A", "y": 1, "serie": None, "extras": {}},
+                {"x": "B", "y": 2, "serie": None, "extras": {}},
+            ],
+        )
+        assert validar_pieza(pieza)["datos"]["tipo_grafico"] == tipo
+    for tipo in ("tarta", "tarta_3d", "doble_eje", "inventado", "serie_prevision", ""):
+        with pytest.raises(ValueError):
+            validar_pieza(_pieza_grafico(tipo, puntos))
+    # Anillo solo con dos a seis categorías y porciones no negativas.
+    siete = [{"x": f"C{i}", "y": 1, "serie": None, "extras": {}} for i in range(7)]
+    with pytest.raises(ValueError):
+        validar_pieza(_pieza_grafico("anillo", siete))
+    with pytest.raises(ValueError):
+        validar_pieza(_pieza_grafico("anillo", puntos))
+    with pytest.raises(ValueError):
+        validar_pieza(
+            _pieza_grafico(
+                "anillo",
+                [
+                    {"x": "A", "y": -1, "serie": None, "extras": {}},
+                    {"x": "B", "y": 2, "serie": None, "extras": {}},
+                ],
+            )
+        )
+
+
+def test_qa5_adaptador_grafico_fuera_de_catalogo_y_traducciones():
+    # Inventado, 3D y doble eje: aviso, no gráfico pintado.
+    for tipo in ("tarta_3d", "doble_eje", "inventado"):
+        piezas = adaptar_resultado_banco(
+            "grafico",
+            _resultado_grafico_tipo(tipo, [{"x": "A", "y": 1}]),
+            id=f"g-{tipo}",
+        )
+        assert piezas[0]["tipo"] == "texto", tipo
+        assert piezas[0]["datos"]["aviso"] is True, tipo
+        assert piezas[0]["datos"]["motivo"] == "no_encaja", tipo
+    # Tarta de pocas porciones -> anillo; de muchas -> barras.
+    tres = [{"x": c, "y": 1} for c in "ABC"]
+    piezas = adaptar_resultado_banco("grafico", _resultado_grafico_tipo("tarta", tres), id="g-t3")
+    assert piezas[0]["datos"]["tipo_grafico"] == "anillo"
+    assert piezas[0]["datos"]["extras"]["tipo_banco"] == "tarta"
+    diez = [{"x": f"C{i}", "y": 1} for i in range(10)]
+    piezas = adaptar_resultado_banco("grafico", _resultado_grafico_tipo("tarta", diez), id="g-t10")
+    assert piezas[0]["datos"]["tipo_grafico"] == "barras"
+    piezas = adaptar_resultado_banco(
+        "grafico", _resultado_grafico_tipo("rosquilla", tres), id="g-r3"
+    )
+    assert piezas[0]["datos"]["tipo_grafico"] == "anillo"
+    # Tipos conocidos del banco -> subtipo del catálogo, declarado.
+    traducciones = {
+        "barras_horizontales": "barras",
+        "barras_agrupadas": "barras",
+        "area": "linea",
+        "embudo": "barras",
+        "cascada": "barras",
+        "residuos": "dispersion",
+        "dispersion_recta": "dispersion",
+        "histograma": "barras",
+        "densidad": "linea",
+        "curva_roc": "linea",
+        "serie_prevision": "linea",
+        "caja_grupo": "barras",
+        "violin": "barras",
+        "mapa_calor": "mapa_calor",
+        "barras_apiladas": "barras_apiladas",
+    }
+    for tipo_banco, tipo_contrato in traducciones.items():
+        piezas = adaptar_resultado_banco(
+            "grafico",
+            _resultado_grafico_tipo(tipo_banco, [{"x": "A", "y": 1}, {"x": "B", "y": 2}]),
+            id=f"g-{tipo_banco}",
+        )
+        datos = piezas[0]["datos"]
+        assert datos["tipo_grafico"] == tipo_contrato, tipo_banco
+        if tipo_banco != tipo_contrato:
+            assert datos["extras"]["tipo_banco"] == tipo_banco
+            assert any(tipo_banco in aviso for aviso in datos["avisos"])
+    # Pirámide: a barras con el valor real, sin el signo de dibujo.
+    piramide = _resultado_grafico_tipo(
+        "piramide",
+        [
+            {"x": "0-10", "y": -5, "grupo": "A", "valor": 5},
+            {"x": "0-10", "y": 7, "grupo": "B", "valor": 7},
+        ],
+    )
+    piezas = adaptar_resultado_banco("grafico", piramide, id="g-piramide")
+    puntos = piezas[0]["datos"]["puntos"]
+    assert piezas[0]["datos"]["tipo_grafico"] == "barras"
+    assert [p["y"] for p in puntos] == [5, 7]
+    assert [p["serie"] for p in puntos] == ["A", "B"]
