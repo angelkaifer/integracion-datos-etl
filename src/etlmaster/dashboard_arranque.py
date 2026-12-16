@@ -26,6 +26,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .dashboard_contrato import formatear_valor_indicador, producir_alerta, producir_indicador
+from .dashboard_geo import emparejar_geo
 from .tipos import convertir, encaja, es_vacio
 
 ROLES_COLUMNA = (
@@ -148,6 +149,27 @@ _DIMENSION_NOMBRES = (
 # temporal rota, no como texto sano (QA final F2: verde con la fecha
 # y el importe rotos).
 _TEMPORAL_NOMBRES = ("fecha", "momento", "timestamp", "dia", "hora", "instante")
+# Nombre que promete texto libre: notas/comentarios no son una
+# categoría aunque cada nota sea corta y única (F2-12); solo si el
+# valor corto se repite mucho puede ser etiqueta de reparto.
+_TEXTO_LIBRE_NOMBRES = (
+    "nota",
+    "notas",
+    "comentario",
+    "comentarios",
+    "observacion",
+    "observaciones",
+    "descripcion",
+    "detalle_texto",
+    "texto_libre",
+    "incidencia_texto",
+    "motivo_texto",
+)
+# Centinelas clásicos de «sin dato» en sistemas de origen: -999 en
+# una medida de importes normales no es una devolución, es un hueco
+# disfrazado. Se avisa y se incluye tal cual; nunca se excluye en
+# silencio ni se marca todo negativo como imposible (F2-5/F2-16).
+_CENTINELAS = {-99999.0, -9999.0, -999.0, 999.0, 9999.0, 99999.0}
 
 
 def _plural(n: int, singular: str, plural: str) -> str:
@@ -536,6 +558,79 @@ def _imposible_rapido(valor: Any, tipo: str) -> bool | None:
     return None
 
 
+def _extremos_columna(norm: str, tipo: str, valores: list[float]) -> dict[str, Any]:
+    """Valores extremos/imposibles de negocio, sin excluir ninguno.
+
+    Imposible seguro por significado (porcentaje fuera de 0-100,
+    nota fuera de 0-10, edad fuera de 0-130) y extremo estadístico
+    aislado (centinela o muy lejos del resto). Un negativo normal
+    —devolución, ajuste, temperatura— dentro de la distribución no
+    se marca: la regla es por significado y aislamiento, no signo.
+    """
+    if not valores:
+        return {"cuantos": 0, "ejemplos": [], "imposibles": 0}
+    imposibles: list[float] = []
+    partes = set(norm.split("_"))
+    for valor in valores:
+        if tipo == "porcentaje" or partes & set(_PORCENTAJE_NOMBRES):
+            # Fracción 0-1 también es porcentaje válido; 150 no.
+            if valor < 0 or valor > 100:
+                imposibles.append(valor)
+        elif partes & set(_NOTA_NOMBRES):
+            if valor < 0 or valor > 10:
+                imposibles.append(valor)
+        elif "edad" in partes and (valor < 0 or valor > 130):
+            imposibles.append(valor)
+    extremos = list(imposibles)
+    if len(valores) >= 8:
+        ordenados = sorted(valores)
+
+        def cuantil(q: float) -> float:
+            pos = q * (len(ordenados) - 1)
+            bajo = int(pos)
+            alto = min(bajo + 1, len(ordenados) - 1)
+            return ordenados[bajo] + (ordenados[alto] - ordenados[bajo]) * (pos - bajo)
+
+        q1, mediana, q3 = cuantil(0.25), cuantil(0.5), cuantil(0.75)
+        iqr = q3 - q1
+        tipico = max(abs(mediana), iqr, 1.0)
+        for valor in valores:
+            if valor in extremos:
+                continue
+            lejos = valor < q1 - 3 * iqr or valor > q3 + 3 * iqr
+            # Con IQR 0 (todo 100 y un -999) lejos ya es verdad;
+            # se exige además distancia grande frente a lo típico
+            # para no marcar la cola normal de una distribución.
+            if (lejos or valor in _CENTINELAS) and abs(valor - mediana) >= 5 * tipico:
+                extremos.append(valor)
+    ejemplos = sorted(set(extremos), key=abs, reverse=True)[:3]
+    return {
+        "cuantos": len(extremos),
+        "ejemplos": ejemplos,
+        "imposibles": len(imposibles),
+    }
+
+
+def _texto_extremos(perfil_columna: dict) -> str | None:
+    extremos = perfil_columna.get("extremos") or {}
+    cuantos = int(extremos.get("cuantos") or 0)
+    if not cuantos:
+        return None
+    ejemplos = ", ".join(
+        f"{valor:,.0f}".replace(",", ".").replace("-", "−")
+        if float(valor).is_integer()
+        else f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        for valor in extremos.get("ejemplos") or []
+    )
+    clase = "imposible" if extremos.get("imposibles") else "extremo"
+    return (
+        f"{_plural(cuantos, 'valor', 'valores')} {clase}"
+        f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
+        + (f" ({ejemplos})" if ejemplos else "")
+        + ": incluido tal cual en las cifras, revísalo en «3 · Trabajo»."
+    )
+
+
 def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
     """Perfila una salida final: forma de columnas, no valores sueltos.
 
@@ -609,13 +704,19 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             # La medida al 50 % sí se propone con su alerta de
             # huecos: sin ella no habría «Sin datos» que declarar
             # cuando el último periodo viene vacío.
+            # Texto libre opcional vacío no es columna rota: va a
+            # detalle y no manda ninguna pieza (F2-8/F2-12).
             "sana": bool(presentes)
             and (
-                vacios * 2 < len(valores)
-                if rol in ("categorica", "geografica")
-                else vacios * 2 <= len(valores)
+                rol == "texto"
+                or (
+                    vacios * 2 < len(valores)
+                    if rol in ("categorica", "geografica")
+                    else vacios * 2 <= len(valores)
+                )
             )
             and imposibles == 0,
+            "extremos": {"cuantos": 0, "ejemplos": [], "imposibles": 0},
             # Dinero/volumen solo si es medida numérica: id_venta
             # es un identificador que se cuenta, no dinero que se
             # suma, aunque el nombre contenga «venta» (F2-10).
@@ -727,6 +828,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                     perfil["escala_porcentaje"] = 100
                 if perfil["es_medida"]:
                     perfil["suma"] = sum(buenos)
+                perfil["extremos"] = _extremos_columna(norm, tipo, buenos)
         if rol == "booleana":
             booleanos = [_booleano(v) for v in valores]
             cache["booleanos"][nombre] = booleanos
@@ -876,6 +978,14 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
             distintos > presentes * 0.6 or con_separador >= len(textos_id) * 0.8
         ):
             return "identificador"
+    textos_libres = [str(v) for v in valores if isinstance(v, str)]
+    if textos_libres and presentes and set(norm.split("_")) & set(_TEXTO_LIBRE_NOMBRES):
+        largo = sum(len(v) for v in textos_libres) / len(textos_libres)
+        palabras = sum(len(v.split()) for v in textos_libres) / len(textos_libres)
+        # Nota corta que se repite mucho («ok», «pendiente») sí
+        # puede repartir; nota única o frase va a detalle.
+        if not (distintos <= presentes * 0.34 and largo <= 25 and palabras <= 3):
+            return "texto"
     if _contiene(norm, _GEO) and 2 <= distintos <= 200:
         return "geografica"
     textos = [str(v) for v in valores if isinstance(v, str)]
@@ -1322,11 +1432,15 @@ def interaccion_de_definicion(definicion: dict) -> dict[str, Any]:
             )
     estado = (definicion.get("arranque") or {}).get("interaccion") or {}
     cruce = estado.get("cruce") if isinstance(estado, dict) else None
-    if isinstance(cruce, dict) and cruce.get("columna") and cruce.get("valor") is not None:
+    if (
+        isinstance(cruce, dict)
+        and cruce.get("columna")
+        and (cruce.get("valor") is not None or cruce.get("valores"))
+    ):
         filtros_extra.append(
             {
                 "columna": cruce["columna"],
-                "valores": [cruce["valor"]],
+                "valores": list(cruce.get("valores") or [cruce["valor"]]),
                 "origen": "cruce",
                 "pieza_origen": cruce.get("pieza_id"),
             }
@@ -1595,6 +1709,20 @@ def calcular_pieza_arranque(
     """
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     rol = receta.get("rol")
+    subtipo_forzado = receta.get("subtipo") if rol == "grafico_manual" else None
+    if rol == "grafico_manual":
+        # Catálogo manual (F2-19): cada subtipo nace de una receta
+        # recalculable desde columnas compatibles, nunca de datos
+        # de ejemplo. El productor es el mismo del arranque.
+        rol = {
+            "linea": "tendencia",
+            "barras": "desglose",
+            "anillo": "desglose",
+            "mapa": "geo",
+            "dispersion": "dispersion",
+            "barras_apiladas": "barras_apiladas",
+            "mapa_calor": "mapa_calor",
+        }.get(str(subtipo_forzado), "desglose")
     filas, anteriores, sin_comparacion, indices, indices_ant = _filas_periodo(
         salida, perfil, seleccion_periodo
     )
@@ -1985,6 +2113,10 @@ def calcular_pieza_arranque(
         if anterior is not None and anterior <= 0 and valor != anterior:
             nota_signo = "Sin % de variación: el valor anterior era cero o negativo."
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
+        texto_ext_ind = _texto_extremos(perfil_medida) if rol != "indicador_registros" else None
+        if texto_ext_ind:
+            denominador = f"{denominador} {texto_ext_ind}" if denominador else texto_ext_ind
+            producida["datos"]["avisos"] = [texto_ext_ind]
         if denominador:
             producida["datos"]["resumen"] = denominador
         if titulo_visible:
@@ -2117,6 +2249,10 @@ def calcular_pieza_arranque(
             )
         datos.setdefault("extras", {})["formato_y"] = formato
         datos["extras"]["puntos"] = len(ordenados)
+        texto_ext_tend = _texto_extremos(perfil_medida) if medida else None
+        if texto_ext_tend:
+            datos["resumen"] += f" {texto_ext_tend}"
+            datos["avisos"] = [texto_ext_tend]
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
         if huecos:
             # Aviso con nombre (D4): qué periodo falta y que la
@@ -2131,6 +2267,137 @@ def calcular_pieza_arranque(
             datos["avisos"] = [datos["resumen"]]
             datos.setdefault("extras", {})["huecos"] = huecos
         return datos
+    if rol in ("barras_apiladas", "mapa_calor"):
+        columna = receta.get("columna")
+        columna2 = receta.get("columna2")
+        valores_col = cache.get("valores", {}).get(columna)
+        valores_col2 = cache.get("valores", {}).get(columna2)
+        celdas: dict[tuple[str, str], tuple[float, bool, int]] = {}
+        for posicion, indice in enumerate(indices):
+            v1 = valores_col[indice] if valores_col is not None else filas[posicion].get(columna)
+            v2 = valores_col2[indice] if valores_col2 is not None else filas[posicion].get(columna2)
+            clave1 = f"sin {_nombre_llano(columna)}" if es_vacio(v1) else str(v1)
+            clave2 = f"sin {_nombre_llano(columna2)}" if es_vacio(v2) else str(v2)
+            peso = (
+                (
+                    numeros_medida[indice]
+                    if numeros_medida is not None
+                    else _numero(filas[posicion].get(medida), tipo_medida)
+                )
+                if medida
+                else 1.0
+            )
+            acumulado, hay, cuantos = celdas.get((clave1, clave2), (0.0, False, 0))
+            celdas[(clave1, clave2)] = (
+                acumulado + (peso if peso is not None else 0.0),
+                hay or peso is not None,
+                cuantos + (1 if peso is not None else 0),
+            )
+
+        def valor_celda(clave: tuple[str, str]) -> float | None:
+            acumulado, hay, cuantos = celdas[clave]
+            if not hay:
+                return None
+            if agregacion in ("media", "porcentaje") and cuantos:
+                return escala * acumulado / cuantos
+            return acumulado
+
+        totales_x: dict[str, float] = {}
+        totales_serie: dict[str, float] = {}
+        for (c1, c2), _v in celdas.items():
+            valor = valor_celda((c1, c2)) or 0.0
+            totales_x[c1] = totales_x.get(c1, 0.0) + abs(valor)
+            totales_serie[c2] = totales_serie.get(c2, 0.0) + abs(valor)
+        xs = [c for c, _ in sorted(totales_x.items(), key=lambda kv: -kv[1])[:20]]
+        series = [c for c, _ in sorted(totales_serie.items(), key=lambda kv: -kv[1])[:12]]
+        recorte = len(totales_x) > len(xs) or len(totales_serie) > len(series)
+        nombre_y = (
+            f"Media de {_nombre_llano(medida)}"
+            if medida and agregacion in ("media", "porcentaje")
+            else f"Suma de {_nombre_llano(medida)}"
+            if medida
+            else "Filas"
+        )
+        if rol == "mapa_calor":
+            puntos_calor = []
+            for c1 in xs:
+                for c2 in series:
+                    if (c1, c2) in celdas:
+                        valor = valor_celda((c1, c2))
+                        puntos_calor.append(
+                            {
+                                "x": c1,
+                                "y": c2,
+                                "serie": None,
+                                "extras": {"valor": valor},
+                            }
+                        )
+            datos_calor = _datos_grafico(
+                "mapa_calor",
+                str(columna),
+                str(columna2),
+                puntos_calor,
+                [
+                    {str(columna): pt["x"], str(columna2): pt["y"], nombre_y: pt["extras"]["valor"]}
+                    for pt in puntos_calor
+                ],
+            )
+            datos_calor["resumen"] = (
+                f"{nombre_y} por {_nombre_llano(columna)} y "
+                f"{_nombre_llano(columna2)}: el color es la cifra."
+                + (
+                    " Solo las 20 categorías y 12 series que más pesan; "
+                    "el resto queda fuera y se declara."
+                    if recorte
+                    else ""
+                )
+            )
+            datos_calor["tabla_exacta"]["columnas"] = [
+                {"nombre": str(columna), "tipo": "texto"},
+                {"nombre": str(columna2), "tipo": "texto"},
+                {"nombre": nombre_y, "tipo": "numero"},
+            ]
+            datos_calor.setdefault("extras", {})["formato_y"] = formato
+            return datos_calor
+        puntos_apiladas = []
+        for c1 in xs:
+            for c2 in series:
+                if (c1, c2) in celdas:
+                    puntos_apiladas.append(
+                        {
+                            "x": c1,
+                            "y": valor_celda((c1, c2)),
+                            "serie": c2,
+                            "extras": {},
+                        }
+                    )
+        datos_apiladas = _datos_grafico(
+            "barras_apiladas",
+            str(columna),
+            nombre_y,
+            puntos_apiladas,
+            [
+                {str(columna): pt["x"], "serie": pt["serie"], nombre_y: pt["y"]}
+                for pt in puntos_apiladas
+            ],
+        )
+        datos_apiladas["resumen"] = (
+            f"Composición de {_nombre_llano(columna)} por "
+            f"{_nombre_llano(columna2)}."
+            + (
+                " Solo las 20 categorías y 12 series que más pesan; "
+                "el resto queda fuera y se declara."
+                if recorte
+                else ""
+            )
+        )
+        datos_apiladas["tabla_exacta"]["columnas"] = [
+            {"nombre": str(columna), "tipo": "texto"},
+            {"nombre": "serie", "tipo": "texto"},
+            {"nombre": nombre_y, "tipo": "numero"},
+        ]
+        datos_apiladas.setdefault("extras", {})["formato_y"] = formato
+        return datos_apiladas
     if rol in ("desglose", "segunda_dimension", "geo", "booleana_grafico"):
         columna = receta.get("columna")
         valores_col = cache.get("valores", {}).get(columna)
@@ -2211,7 +2478,20 @@ def calcular_pieza_arranque(
             # mayor rompía la lectura de barras ordenadas.
             ordenado = principales + ([("Otros", valor_otros)] if hay_otros else [])
         con_valor = [v for _, v in ordenado if v is not None]
-        if rol == "geo" or _perfil_columna(perfil, columna).get("rol") == "geografica":
+        if subtipo_forzado == "barras":
+            tipo_grafico = "barras"
+        elif subtipo_forzado == "anillo" and not (
+            2 <= len(ordenado) <= 6
+            and all(v is not None and v >= 0 for v in con_valor)
+            and len(con_valor) == len(ordenado)
+            and sum(con_valor) > 0
+        ):
+            # Anillo solo 2-6 parte del todo (bloque 4): si el
+            # filtro lo rompe, barras y se dice, no tarta engañosa.
+            tipo_grafico = "barras"
+        elif subtipo_forzado == "anillo":
+            tipo_grafico = "anillo"
+        elif rol == "geo" or _perfil_columna(perfil, columna).get("rol") == "geografica":
             # Lo geográfico pide mapa (bloque 1): la pieza es de
             # mapa y el lienzo la pinta en barras ordenadas con
             # cifras mientras no haya productor geográfico, sin
@@ -2243,6 +2523,20 @@ def calcular_pieza_arranque(
             [{str(columna): nombre, nombre_y: valor} for nombre, valor in ordenado],
         )
         datos.setdefault("extras", {})["formato_y"] = formato
+        if tipo_grafico == "mapa":
+            # Mapa real por niveles (decisión Angel): territorios
+            # emparejados por código INE/nombre y no reconocidos
+            # visibles; el lienzo agrega España→comunidad→
+            # provincia→municipio según el nivel de los datos.
+            reparto_geo = [(nombre, valor) for nombre, valor in nombrados]
+            datos["extras"]["geo"] = emparejar_geo(str(columna), reparto_geo)
+            no_rec = datos["extras"]["geo"]["no_reconocidos"]
+            if no_rec:
+                datos.setdefault("avisos", []).append(
+                    "Sin sitio en el mapa: "
+                    + ", ".join(str(n["nombre"]) for n in no_rec[:5])
+                    + " (quedan en la tabla, no se pierden)."
+                )
         # El periodo de la cifra se declara en la pieza: nadie debe
         # leer un reparto del último periodo como si fuera de todo.
         if not perfil.get("temporal"):
@@ -2326,6 +2620,29 @@ def calcular_pieza_arranque(
                     + ("" if etiqueta_sin in {n for n, _ in ordenado} else " (en «Otros»)")
                     + "."
                 ).strip()
+        if cardinalidad == 1 and ordenado:
+            unica = ordenado[0][0]
+            if cardinalidad_total > 1:
+                motivo_unica = (
+                    f"Solo queda «{unica}» con el filtro puesto "
+                    f"({cardinalidad_total} valores en total): no es "
+                    "que solo exista esa categoría."
+                )
+            elif filas_sin and unica == etiqueta_sin:
+                motivo_unica = (
+                    f"Todo viene sin {_nombre_llano(columna)}: el "
+                    "reparto lo enseña como hueco, no como categoría."
+                )
+            else:
+                motivo_unica = (
+                    f"Solo hay un valor de {_nombre_llano(columna)} "
+                    f"(«{unica}») en los datos: no hay reparto que comparar."
+                )
+            datos["resumen"] = f"{datos.get('resumen') or ''} {motivo_unica}".strip()
+        texto_ext_des = _texto_extremos(perfil_medida) if medida else None
+        if texto_ext_des:
+            datos["resumen"] = f"{datos.get('resumen') or ''} {texto_ext_des}".strip()
+            datos["avisos"] = [texto_ext_des]
         if sin_comparacion and "ya no existe" in sin_comparacion:
             datos["avisos"] = [sin_comparacion]
             # En la pieza, corto y entero; el aviso lleva el texto
@@ -2338,8 +2655,16 @@ def calcular_pieza_arranque(
         otra = receta.get("columna")
         tipo_otra = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == otra), "numero")
         numeros_otra = cache.get("numeros", {}).get(otra)
+        # Muestra representativa repartida por todo el universo,
+        # no las primeras filas (F2-9): hasta 1.000 puntos; con
+        # 241 filas entran todas y no hay muestra que declarar.
+        if len(indices) > 1000:
+            paso = len(indices) / 1000
+            indices_muestra = [indices[int(i * paso)] for i in range(1000)]
+        else:
+            indices_muestra = indices
         puntos = []
-        for posicion, indice in enumerate(indices[:200]):
+        for posicion, indice in enumerate(indices_muestra):
             x = (
                 numeros_otra[indice]
                 if numeros_otra is not None
@@ -2364,8 +2689,8 @@ def calcular_pieza_arranque(
             f"{_plural(len(puntos), 'punto', 'puntos')}, uno por fila con "
             "las dos cifras"
             + (
-                f" (primeras 200 de {_plural(len(indices), 'fila', 'filas')})"
-                if len(indices) > 200
+                f" (muestra repartida de {len(puntos)} de {_plural(len(indices), 'fila', 'filas')})"
+                if len(indices) > 1000
                 else ""
             )
             + ". "
@@ -2869,7 +3194,7 @@ def _avisos_salud(
 
     for columna in perfil["columnas"]:
         manda = es_medida_que_manda(columna) or columna["rol"] == "temporal"
-        if columna["pct_vacios"] >= 50 and columna["vacios"]:
+        if columna["rol"] != "texto" and columna["pct_vacios"] >= 50 and columna["vacios"]:
             # Columna rota por huecos (la mitad exacta ya no es
             # sana, F2-11): se avisa aunque no alimente ninguna
             # pieza; verde con una columna al 50 % vacía sería
@@ -2991,6 +3316,21 @@ def _avisos_salud(
                     "corrige en el lienzo de Trabajo."
                 )
             avisos.append((0 if manda else 1, "rojo", mensaje, detalle))
+    for columna in perfil["columnas"]:
+        texto_ext = _texto_extremos(columna)
+        if texto_ext:
+            imposible = bool((columna.get("extremos") or {}).get("imposibles"))
+            avisos.append(
+                (
+                    0 if imposible else 1,
+                    "rojo" if imposible else "ambar",
+                    texto_ext.split(":")[0],
+                    "Está incluido tal cual en indicador, tendencia, "
+                    "desglose y detalle para que las cifras cuadren; "
+                    "no se excluye en silencio. Si es un hueco "
+                    "disfrazado o un error, corrígelo en «3 · Trabajo».",
+                )
+            )
     avisos.extend(_avisos_negocio(salida, perfil, seleccion, filtros_extra))
     orden = {"rojo": 0, "ambar": 1, "verde": 2}
     avisos.sort(key=lambda aviso: (aviso[0], orden[aviso[1]]))
@@ -3507,7 +3847,13 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         (p for p in perfil["columnas"] if p["rol"] == "geografica" and p["sana"]),
         None,
     )
-    if geo and geo["nombre"] not in columnas_propuestas and geo["nombre"] not in columnas_en_panel:
+    geo_ya_en_panel = any(
+        (pieza.get("opciones") or {}).get("arranque", {}).get("rol") == "geo"
+        and (pieza.get("opciones") or {}).get("arranque", {}).get("columna")
+        == (geo["nombre"] if geo else None)
+        for pieza in piezas_panel
+    )
+    if geo and not geo_ya_en_panel and geo["nombre"] not in columnas_propuestas:
         # Lo geográfico pide mapa solo si no se ve ya: proponer el
         # mapa de la provincia que ya es el desglose duplica la
         # misma cifra con otro nombre (F2-9).
@@ -3549,8 +3895,9 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                 {
                     "clave": f"top10-{_normalizar(dimension)}",
                     "titulo": f"Top 10 de {_nombre_llano(dimension)} y otros",
-                    "motivo": f"{perfiles[dimension]['cardinalidad']} valores: "
-                    "10 que más pesan y «otros».",
+                    "motivo": f"{perfiles[dimension]['cardinalidad']} valores en total: "
+                    "10 que más pesan y «otros» con todo el periodo; "
+                    "si el filtro deja menos, el título dirá cuántos quedan.",
                     "pieza": _pieza(
                         f"arranque-top10-{_normalizar(dimension)}",
                         "grafico",

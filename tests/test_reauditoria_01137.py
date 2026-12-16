@@ -133,7 +133,7 @@ def test_limpiar_repetido_que_difiere_en_otra_columna_se_queda(servicio):
 
 
 def test_version_01137():
-    assert 'version = "0.11.70"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'version = "0.11.71"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_limpiar_fecha_imposible_apartada_y_formato_unificado(servicio):

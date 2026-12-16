@@ -1331,6 +1331,33 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
+    @app.get("/activos/geo-espana/{ruta:path}")
+    def activo_geo_espana(ruta: str) -> FileResponse:
+        """Límites de España versionados (IGN, CC BY 4.0), sin CDN."""
+        partes = ruta.split("/")
+        valida = (
+            ruta in ("indice.json", "espana.geojson", "provincias.geojson",
+                     "manifiesto.json")
+            or (
+                len(partes) == 2
+                and partes[0] == "municipios"
+                and partes[1].endswith(".geojson")
+                and partes[1][:-8].isdigit()
+            )
+        )
+        if not valida:
+            raise StarletteHTTPException(status_code=404)
+        destino = Path(__file__).with_name("activos") / "geo-espana" / ruta
+        if not destino.is_file():
+            raise StarletteHTTPException(status_code=404)
+        return FileResponse(
+            destino,
+            media_type="application/geo+json"
+            if ruta.endswith(".geojson")
+            else "application/json",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/api/salud")
     def salud() -> dict[str, str]:
         return {"estado": "ok", "version": __version__}

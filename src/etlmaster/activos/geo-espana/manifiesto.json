@@ -1,0 +1,448 @@
+{
+  "nombre": "geo-espana",
+  "descripcion": "Límites administrativos de España simplificados para mapas ECharts del Dashboard",
+  "version": "2026-12-16",
+  "fecha_descarga": "2026-12-16",
+  "atribucion": "Obra derivada de AU Unidades administrativas 2026 CC-BY 4.0 ign.es",
+  "fuente": {
+    "organismo": "Instituto Geográfico Nacional de España (IGN)",
+    "conjunto": "AU Unidades administrativas (Base de Datos de Límites Jurisdiccionales de España)",
+    "servicio": "OGC API - Features del IGN",
+    "url_coleccion": "https://api-features.ign.es/collections/administrativeunit",
+    "url_items": "https://api-features.ign.es/collections/administrativeunit/items",
+    "consultas": [
+      "items?f=json&limit=10000&skipGeometry=true (índice y jerarquía, 8294 unidades)",
+      "items?f=json&limit=100&nationallevelname=País",
+      "items?f=json&limit=100&nationallevelname=Comunidad autónoma",
+      "items?f=json&limit=100&nationallevelname=Provincia",
+      "items?f=json&limit=200&offset=<0..8200>&nationallevelname=Municipio (42 páginas)"
+    ],
+    "metadatos": "https://www.idee.es/csw-codsi-idee/srv/spa/catalog.search#/metadata/spaignLLM"
+  },
+  "licencia": {
+    "nombre": "CC BY 4.0 (licencia de uso del IGN, Orden FOM/2807/2015)",
+    "url_licencia_ign": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "url_cc_by_4_0": "https://creativecommons.org/licenses/by/4.0/deed.es",
+    "nota": "Mostrar la atribución visible junto al mapa. Geometrías simplificadas: obra derivada, no apta para medición ni delimitación jurídica."
+  },
+  "sistema_referencia": "CRS84 (longitud, latitud), compatible con WGS84/ETRS89; Canarias, Ceuta y Melilla en su posición real, sin desplazamiento",
+  "proceso": {
+    "simplificacion": "Douglas-Peucker con topología preservada por feature (Shapely simplify, preserve_topology=True); los bordes compartidos pueden diferir ligeramente entre vecinos",
+    "tolerancias_grados": {
+      "pais_validacion": 0.007,
+      "comunidades": 0.004,
+      "provincias": 0.003,
+      "municipios": 0.001
+    },
+    "decimales_coordenadas": 4,
+    "geometria": "MultiPolygon siempre; anillos cerrados; se descartan poligonos secundarios de area menor de 2e-6 grados2 (islotes invisibles a escala de mapa), conservando siempre el poligono mayor de cada unidad",
+    "codigos": "INE como texto con ceros a la izquierda, derivados del nationalcode IGN (34 + comunidad + provincia + municipio); nombres literales nameunit del IGN, formas bilingües unidas con barra, sin campo de alias"
+  },
+  "niveles": {
+    "pais": {
+      "descargados": 1,
+      "incluidos": 0,
+      "nota": "España validada (bbox simplificado lon -18.1612..4.3278, lat 27.6388..43.7924); sin fichero propio, el mapa de España es espana.geojson y padre_codigo de comunidades es ES"
+    },
+    "comunidades": {
+      "descargados": 20,
+      "incluidos": 19,
+      "fichero": "espana.geojson"
+    },
+    "provincias": {
+      "descargados": 53,
+      "incluidos": 52,
+      "fichero": "provincias.geojson",
+      "nota": "50 provincias + Ceuta (51) + Melilla (52)"
+    },
+    "municipios": {
+      "descargados": 8213,
+      "incluidos": 8132,
+      "fichero": "municipios/<codigo provincia>.geojson (52 ficheros)"
+    }
+  },
+  "exclusiones": [
+    {
+      "que": "Comunidad autónoma 20 «Territorios no asociados a ninguna autonomía»",
+      "cuantos": 1
+    },
+    {
+      "que": "Provincia 54 «Territorios no asociados a ninguna provincia»",
+      "cuantos": 1
+    },
+    {
+      "que": "Unidades Municipio con código 53xxx (comunidades/facerías entre municipios, no municipios INE)",
+      "cuantos": 81
+    },
+    {
+      "que": "Nivel Territorio (Isla del Perejil, Peñón de Vélez de la Gomera, Islas Chafarinas, Islas Alhucemas, Peñón de Alhucemas, Gibraltar, Isla de los Faisanes)",
+      "cuantos": 7
+    }
+  ],
+  "esquema": {
+    "indice.json": {
+      "comunidades": [
+        {
+          "codigo": "str 2 dígitos",
+          "nombre": "str",
+          "provincia_codigos": [
+            "str 2 dígitos"
+          ]
+        }
+      ],
+      "provincias": [
+        {
+          "codigo": "str 2 dígitos",
+          "nombre": "str",
+          "comunidad_codigo": "str 2 dígitos"
+        }
+      ],
+      "municipios": [
+        {
+          "codigo": "str 5 dígitos",
+          "nombre": "str",
+          "provincia_codigo": "str 2 dígitos",
+          "comunidad_codigo": "str 2 dígitos"
+        }
+      ]
+    },
+    "geojson": "FeatureCollection; cada feature: properties {codigo, nombre, padre_codigo} y geometry MultiPolygon CRS84. ECharts: registerMap + series map con nameProperty=codigo y data name=codigo INE"
+  },
+  "archivos": [
+    {
+      "ruta": "README.md",
+      "bytes": 4212,
+      "sha256": "ad16b48799b89af3363ad42271654c543ffe60dffb99916a0f8d546a4a90a560"
+    },
+    {
+      "ruta": "espana.geojson",
+      "bytes": 199353,
+      "sha256": "9d5df31ffb572efa0ac33f474494b4d53afa804c4e95c3bfde7f54cdb38b2fd1",
+      "features": 19
+    },
+    {
+      "ruta": "indice.json",
+      "bytes": 830992,
+      "sha256": "eee462906b8c39df8ef5abeb61fdb538e69cd4c1d0e36aa50be1b4bfb09d8c4e"
+    },
+    {
+      "ruta": "municipios/01.geojson",
+      "bytes": 59843,
+      "sha256": "c0a89450c995466dd476bd29f3682133a84f73c9df9b5e2879be058adb2baab0",
+      "features": 51
+    },
+    {
+      "ruta": "municipios/02.geojson",
+      "bytes": 100916,
+      "sha256": "2126902f4dae21a5ac6f011bc5332349bf8e4b7a54ac4a5f3a55c27f98972d93",
+      "features": 87
+    },
+    {
+      "ruta": "municipios/03.geojson",
+      "bytes": 110594,
+      "sha256": "294248e305f33fd541f63d00ec8f7642c93ffb8b9967c036e3c3535836beb99b",
+      "features": 141
+    },
+    {
+      "ruta": "municipios/04.geojson",
+      "bytes": 110082,
+      "sha256": "a7a1c6e29484f2caefafd8885ced64d063d15e8b4fe0ba3b12143d1478288872",
+      "features": 103
+    },
+    {
+      "ruta": "municipios/05.geojson",
+      "bytes": 224966,
+      "sha256": "5458640dbc3f1ab93789d9cf7e067b942c71400776776c155d170464b2f345d2",
+      "features": 248
+    },
+    {
+      "ruta": "municipios/06.geojson",
+      "bytes": 224245,
+      "sha256": "ff021e409a7da511dae65c1c2e342878c8682ac7e1542d4795d44fec694e4fa6",
+      "features": 165
+    },
+    {
+      "ruta": "municipios/07.geojson",
+      "bytes": 103796,
+      "sha256": "a8f3c44a700c396f2b66b59cd0cad9f726cd0f96604dd8d549a4cab0ec1bf4ef",
+      "features": 67
+    },
+    {
+      "ruta": "municipios/08.geojson",
+      "bytes": 264935,
+      "sha256": "af9a39b6a753a0466c572b54dd2f4ebe6265b080e63169c4027b78dfd6ca593f",
+      "features": 311
+    },
+    {
+      "ruta": "municipios/09.geojson",
+      "bytes": 303651,
+      "sha256": "4fbe6de36ff785cb9054494c5c11e8174953b930b17b7f839d70bdff595e328f",
+      "features": 371
+    },
+    {
+      "ruta": "municipios/10.geojson",
+      "bytes": 258073,
+      "sha256": "83463e8bf8518b0d501261ecec79d83c82da178422fbcb4d74f8c523e67cad86",
+      "features": 223
+    },
+    {
+      "ruta": "municipios/11.geojson",
+      "bytes": 69179,
+      "sha256": "9a95c234e49b5aae83d3deaddda5b0047ddf04bfc2ad28172c83293d08160e3c",
+      "features": 45
+    },
+    {
+      "ruta": "municipios/12.geojson",
+      "bytes": 114313,
+      "sha256": "591e4619986c85eef36243e1a351d3d9385caf52c4a4a64b33308681a3a06210",
+      "features": 135
+    },
+    {
+      "ruta": "municipios/13.geojson",
+      "bytes": 143122,
+      "sha256": "69b88100fe7065369418efe75850def25c1c3f67344316bf536e5408e236fe14",
+      "features": 102
+    },
+    {
+      "ruta": "municipios/14.geojson",
+      "bytes": 131234,
+      "sha256": "4296bad70c7848ca2c43ceffa717a1a77866de2a47bf93b4a2f4015e71aac761",
+      "features": 77
+    },
+    {
+      "ruta": "municipios/15.geojson",
+      "bytes": 169177,
+      "sha256": "073e70ffa094c07d5171a1053d1296c181ecafd3cba5ecc8d30b2cc74a4e8918",
+      "features": 93
+    },
+    {
+      "ruta": "municipios/16.geojson",
+      "bytes": 204565,
+      "sha256": "c12050fcd4608a76be3aad9f23590f22b66d654e10bf02173b898428efc02c74",
+      "features": 238
+    },
+    {
+      "ruta": "municipios/17.geojson",
+      "bytes": 184835,
+      "sha256": "208f37c3c4647be5f99174047d8c6a6fdc9158e35c530c9fe44a037323e4c944",
+      "features": 221
+    },
+    {
+      "ruta": "municipios/18.geojson",
+      "bytes": 190363,
+      "sha256": "baeca584df7e176992a65aed07955b97340b5a03d126ef59c7f33f92334dae1a",
+      "features": 174
+    },
+    {
+      "ruta": "municipios/19.geojson",
+      "bytes": 241344,
+      "sha256": "56e60b392788b93514f558764fb509b0ed6bdbe440765c3b30d56be0755844a8",
+      "features": 288
+    },
+    {
+      "ruta": "municipios/20.geojson",
+      "bytes": 71795,
+      "sha256": "b70338eb9284d00df934f1eaf0b1d06dbaec33e59a610c96ea5834ef9de9fa69",
+      "features": 88
+    },
+    {
+      "ruta": "municipios/21.geojson",
+      "bytes": 116979,
+      "sha256": "3046c10f064d9b076c8df7602398ba4310c5aced4ce8bef5a24bf5f44e36e622",
+      "features": 80
+    },
+    {
+      "ruta": "municipios/22.geojson",
+      "bytes": 220683,
+      "sha256": "0025a9ed78abeb47be049ac35e26cc0a6e92e957b580977023baee272c6a0d70",
+      "features": 202
+    },
+    {
+      "ruta": "municipios/23.geojson",
+      "bytes": 152734,
+      "sha256": "f3e1ca78b0693675493d261efe1235a8a0ffa02562c2ef0abdc755d771e619e9",
+      "features": 97
+    },
+    {
+      "ruta": "municipios/24.geojson",
+      "bytes": 225336,
+      "sha256": "8bebd28edad204bcf7795f8f3462212123a50c3ba6c34cbcd2f32a1b85632c6d",
+      "features": 211
+    },
+    {
+      "ruta": "municipios/25.geojson",
+      "bytes": 229118,
+      "sha256": "d56bc1aed6a06223ea2ebbfebbf06034a22ea51fe4f6a076b4838b0b0f7460f8",
+      "features": 231
+    },
+    {
+      "ruta": "municipios/26.geojson",
+      "bytes": 128508,
+      "sha256": "2ea75a5e77b0e51906458af2d49c2835670c9a7a667fe0e4eaec4aabcc425564",
+      "features": 174
+    },
+    {
+      "ruta": "municipios/27.geojson",
+      "bytes": 115872,
+      "sha256": "d22f4a088fd92a6636d8581f70985d705b6f58aab6f621ff541cc9ace22687ef",
+      "features": 67
+    },
+    {
+      "ruta": "municipios/28.geojson",
+      "bytes": 165226,
+      "sha256": "20bddf9f82d0e32b50d3aaf5163e7bfe2bc9f5574e1831a6d7d69fb0f3011476",
+      "features": 179
+    },
+    {
+      "ruta": "municipios/29.geojson",
+      "bytes": 115258,
+      "sha256": "a884e223b6739dae876baaf9d66b2a163e863a1fa897064a18f945622c6334a2",
+      "features": 103
+    },
+    {
+      "ruta": "municipios/30.geojson",
+      "bytes": 64725,
+      "sha256": "de4324a8a0ea5adb8eb1aebf18cbc33e8fc937efa0bfc5d3b5c4267f67492cf2",
+      "features": 45
+    },
+    {
+      "ruta": "municipios/31.geojson",
+      "bytes": 229730,
+      "sha256": "dac9ad590f8aedd6dc50600dcdbd78ccf1b4676f14f777ce07aca881d029bfce",
+      "features": 272
+    },
+    {
+      "ruta": "municipios/32.geojson",
+      "bytes": 111111,
+      "sha256": "b469f155df56147cf4dc87062e2a22b41ca4901ee35e76c1780f5ff20b2d9107",
+      "features": 92
+    },
+    {
+      "ruta": "municipios/33.geojson",
+      "bytes": 133542,
+      "sha256": "a89b2cfed7815de15613d6d36078c87b0b765dea07d33a3b108932616d938ed5",
+      "features": 78
+    },
+    {
+      "ruta": "municipios/34.geojson",
+      "bytes": 169012,
+      "sha256": "b9f6de9a0eee8dcebc54f0b9deec30b9e85a9ff23517f0142ff674f1cfc3629c",
+      "features": 191
+    },
+    {
+      "ruta": "municipios/35.geojson",
+      "bytes": 58885,
+      "sha256": "08b2961c1b687d8b7eb67e30d050b4604a8c355da6673199caf8be9549645d77",
+      "features": 34
+    },
+    {
+      "ruta": "municipios/36.geojson",
+      "bytes": 90753,
+      "sha256": "709b959acd57a60c90050239d3503ec0be145988e8509fd527a2306af58d9a5b",
+      "features": 61
+    },
+    {
+      "ruta": "municipios/37.geojson",
+      "bytes": 338612,
+      "sha256": "89176e81072e468a0f843db0cb2de678da0aa912ec6a90072f3162758948c562",
+      "features": 362
+    },
+    {
+      "ruta": "municipios/38.geojson",
+      "bytes": 71611,
+      "sha256": "cf6f537aa92d6d2c37d3d24185ae3d4664fbc906fd2e4f4678d63fc7c9b25a9c",
+      "features": 54
+    },
+    {
+      "ruta": "municipios/39.geojson",
+      "bytes": 99434,
+      "sha256": "b76a7ce31439d98510d33ab5e7aaaa3815a40c0f53d302e34d82e07e8c6b6ca8",
+      "features": 102
+    },
+    {
+      "ruta": "municipios/40.geojson",
+      "bytes": 166231,
+      "sha256": "6ea9a7e08a2288b3d2f48aa545dc88030a998381822d402a9d447d6f28b675e2",
+      "features": 209
+    },
+    {
+      "ruta": "municipios/41.geojson",
+      "bytes": 141591,
+      "sha256": "ad0231f5b32ddc9a03e24b05325339c07193182f82402e0b04cbfe432b2a6153",
+      "features": 106
+    },
+    {
+      "ruta": "municipios/42.geojson",
+      "bytes": 150171,
+      "sha256": "49b1c483135ae56abfe153427c98225659225753fa82ffa506ceecdd26864b15",
+      "features": 183
+    },
+    {
+      "ruta": "municipios/43.geojson",
+      "bytes": 158653,
+      "sha256": "a09beeb6ad81306851a712d53d05d51f44f5b1970a03304f97327af9b6546ad7",
+      "features": 184
+    },
+    {
+      "ruta": "municipios/44.geojson",
+      "bytes": 201150,
+      "sha256": "086e80dc4451609c9c95047251efb2e827faa898dc04c87629099428d1fa4d7a",
+      "features": 236
+    },
+    {
+      "ruta": "municipios/45.geojson",
+      "bytes": 212186,
+      "sha256": "3dcdc8db837a671477385a8bc592a74f64a4a97be46feb8ab2dd690114e57898",
+      "features": 204
+    },
+    {
+      "ruta": "municipios/46.geojson",
+      "bytes": 201301,
+      "sha256": "0ae2ea98de6e094ab720fef881bc03d5d697e0b3471c97302f07cf4a55dc2cb6",
+      "features": 266
+    },
+    {
+      "ruta": "municipios/47.geojson",
+      "bytes": 183817,
+      "sha256": "db0643536cc435d4d822f9aba725c50c50e2223cb8760c40b75a326eb117c38d",
+      "features": 225
+    },
+    {
+      "ruta": "municipios/48.geojson",
+      "bytes": 89212,
+      "sha256": "2b9f94363dc3d5ef60bd25233dbf8b68324ab2e2a54c96690dd2e29068e43326",
+      "features": 113
+    },
+    {
+      "ruta": "municipios/49.geojson",
+      "bytes": 192331,
+      "sha256": "734a9da36ca791024ff8e8a4d7bb7637223f553e72c0664fb490e726217192b0",
+      "features": 248
+    },
+    {
+      "ruta": "municipios/50.geojson",
+      "bytes": 253631,
+      "sha256": "91e80566ee0c9d68c1eaef247f0e737ef71d8352e61057438058d5668839f6cb",
+      "features": 293
+    },
+    {
+      "ruta": "municipios/51.geojson",
+      "bytes": 1510,
+      "sha256": "299515279114eb0988d26417e34f0739cf4ba9607f4370ee81c82e4223ace678",
+      "features": 1
+    },
+    {
+      "ruta": "municipios/52.geojson",
+      "bytes": 1145,
+      "sha256": "6c51090b1579fbbac9557c20561fc099d37668c82b913aadf96c8974795b2a15",
+      "features": 1
+    },
+    {
+      "ruta": "provincias.geojson",
+      "bytes": 396188,
+      "sha256": "b7a620b1ef60d998bbd668be53342c86ec22787e97bb4a82fda992285d313f6b",
+      "features": 52
+    }
+  ],
+  "nota_huellas": "sha256 y bytes de cada fichero del asset excepto este manifiesto.json, que no se incluye a sí mismo"
+}

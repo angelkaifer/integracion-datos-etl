@@ -32,6 +32,9 @@ const PanelDashboard = (() => {
     guiaPara: null,       // panel cuya guía se está enseñando
     guiaManual: false,    // pedida con «Repetir la visita guiada»
     detalleEstado: new Map(), // filas pintadas + buscador/orden por pieza
+    geoEstado: new Map(), // nivel y territorio elegido por pieza mapa
+    geoFilas: new Map(), // agregación visible del mapa por pieza
+    geoJsonCache: new Map(),
     filtrosAbiertos: new Set(), // desplegables de categoría abiertos
     rangoSinAplicar: new Map(), // texto tecleado en rango sin aplicar
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
@@ -497,6 +500,118 @@ const PanelDashboard = (() => {
     programarGuardado(motivo || "Guardado");
   }
 
+
+  /* ---------- Mapa geográfico España por niveles ---------- */
+  function geoAgregacion(pieza) {
+    const geo = (pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.geo) || {};
+    const territorios = geo.territorios || [];
+    const nivelDatos = geo.nivel_datos || "provincia";
+    let estadoGeo = PD.geoEstado.get(pieza.id);
+    if (!estadoGeo) {
+      estadoGeo = { nivel: "comunidad", comunidad: null,
+        comunidadNombre: null, provincia: null, provinciaNombre: null };
+      PD.geoEstado.set(pieza.id, estadoGeo);
+    }
+    const orden = { pais: 0, comunidad: 1, provincia: 2, municipio: 3 };
+    if (orden[estadoGeo.nivel] > orden[nivelDatos]) {
+      estadoGeo.nivel = nivelDatos;
+    }
+    const grupos = new Map();
+    for (const territorio of territorios) {
+      if (estadoGeo.nivel === "provincia" && estadoGeo.comunidad &&
+          String(territorio.comunidad_codigo) !== String(estadoGeo.comunidad)) continue;
+      if (estadoGeo.nivel === "municipio" && estadoGeo.provincia &&
+          String(territorio.provincia_codigo) !== String(estadoGeo.provincia)) continue;
+      let codigo, nombre;
+      if (estadoGeo.nivel === "comunidad") {
+        codigo = territorio.comunidad_codigo || territorio.codigo;
+        nombre = territorio.comunidad_nombre || territorio.nombre;
+      } else if (estadoGeo.nivel === "provincia") {
+        codigo = territorio.provincia_codigo || territorio.codigo;
+        nombre = territorio.provincia_nombre || territorio.nombre;
+      } else {
+        codigo = territorio.codigo;
+        nombre = territorio.nombre;
+      }
+      if (!codigo) continue;
+      const grupo = grupos.get(String(codigo)) || {
+        codigo: String(codigo), nombre, valor: null,
+        comunidad: territorio.comunidad_codigo,
+        comunidadNombre: territorio.comunidad_nombre,
+        provincia: territorio.provincia_codigo,
+        provinciaNombre: territorio.provincia_nombre,
+        valoresOriginales: [],
+      };
+      if (territorio.valor !== null && territorio.valor !== undefined) {
+        grupo.valor = (grupo.valor || 0) + Number(territorio.valor);
+      }
+      grupo.valoresOriginales.push(...(territorio.valores_originales || []));
+      grupos.set(String(codigo), grupo);
+    }
+    const filasGeo = [...grupos.values()]
+      .sort((a, b) => (b.valor || 0) - (a.valor || 0));
+    PD.geoFilas.set(pieza.id, filasGeo);
+    return { geo, nivelDatos, estadoGeo, filasGeo, orden };
+  }
+  function profundizarGeo(pieza, fila) {
+    const estadoGeo = PD.geoEstado.get(pieza.id) || { nivel: "comunidad" };
+    if (estadoGeo.nivel === "comunidad") {
+      PD.geoEstado.set(pieza.id, { nivel: "provincia",
+        comunidad: fila.codigo, comunidadNombre: fila.nombre,
+        provincia: null, provinciaNombre: null });
+    } else if (estadoGeo.nivel === "provincia") {
+      PD.geoEstado.set(pieza.id, { ...estadoGeo, nivel: "municipio",
+        provincia: fila.codigo, provinciaNombre: fila.nombre });
+    }
+    repintarPieza(pieza);
+  }
+  function geoHtml(pieza, nota, cifra) {
+    const { geo, nivelDatos, estadoGeo, filasGeo, orden } =
+      geoAgregacion(pieza);
+    const puedeProfundizar = orden[estadoGeo.nivel] < orden[nivelDatos];
+    const migas = ['<button type="button" class="boton secundario" ' +
+      'data-geo-nivel="comunidad" data-geo-pieza="' + escapar(pieza.id) +
+      '">España</button>'];
+    if (estadoGeo.comunidadNombre) {
+      migas.push('<button type="button" class="boton secundario" ' +
+        'data-geo-nivel="provincia" data-geo-pieza="' + escapar(pieza.id) +
+        '">' + escapar(estadoGeo.comunidadNombre) + "</button>");
+    }
+    if (estadoGeo.provinciaNombre && nivelDatos === "municipio") {
+      migas.push('<span aria-current="page">' +
+        escapar(estadoGeo.provinciaNombre) + "</span>");
+    }
+    const filas = filasGeo.map((fila, indice) =>
+      '<div class="desglose-fila mapa-fila"><span class="desglose-nombre">' +
+      escapar(fila.nombre) + '</span><span class="desglose-valor">' +
+      escapar(cifra(fila.valor)) + '</span><span class="fila-botones">' +
+      (puedeProfundizar
+        ? '<button type="button" class="boton secundario" data-geo-ver="' +
+          indice + '" data-geo-pieza="' + escapar(pieza.id) +
+          '">Ver dentro</button>' : "") +
+      '<button type="button" class="boton secundario" data-geo-filtrar="' +
+      indice + '" data-geo-pieza="' + escapar(pieza.id) +
+      '">Filtrar por ' + escapar(fila.nombre) + "</button></span></div>"
+    ).join("");
+    const noRec = (geo.no_reconocidos || []).map((n) =>
+      '<div class="desglose-fila mapa-fila"><span class="desglose-nombre">' +
+      escapar(n.nombre) + " (sin sitio en el mapa: " +
+      escapar(n.motivo || "no reconocido") +
+      ')</span><span class="desglose-valor">' + escapar(cifra(n.valor)) +
+      "</span></div>").join("");
+    return (nota ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
+      '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
+      migas.join(" › ") + "</nav>" +
+      '<div class="pieza-grafico mapa-geo" data-grafico-pieza="' +
+      escapar(pieza.id) + '" role="img" aria-label="Mapa «' +
+      escapar(pieza.titulo) +
+      '». Las cifras exactas están en la tabla siguiente."></div>' +
+      '<div class="desglose-lista mapa-tabla" tabindex="0" role="region" ' +
+      'aria-label="Tabla del mapa «' + escapar(pieza.titulo) + '">' +
+      filas + noRec + "</div>" +
+      '<p class="suave">' + escapar(geo.fuente || "") + "</p>";
+  }
   /* ---------- Contenido de cada pieza ---------- */
   function contenidoInforme(pieza) {
     const informe = informeDe(pieza);
@@ -810,12 +925,13 @@ const PanelDashboard = (() => {
         "</strong>" + (datos.detalle ? "<p>" + escapar(datos.detalle) + "</p>" : "") + "</div>";
     }
     if (pieza.tipo === "grafico") {
-      const notaMapa = datos.tipo_grafico === "mapa"
-        ? "Mapa pendiente: barras, sin fingir el mapa. "
-        : "";
+      const notaMapa = "";
       const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
-          pieza.opciones.arranque.columna && !PD.editando
-        ? "Pulsa una barra para filtrar. " : "";
+          pieza.opciones.arranque.columna && !PD.editando &&
+          ["barras", "anillo", "mapa"].includes(datos.tipo_grafico)
+        ? (datos.tipo_grafico === "mapa"
+            ? "Pulsa un territorio para filtrar. "
+            : "Pulsa una barra para filtrar. ") : "";
       const nota = pistaPulsar + notaMapa + (datos.resumen || "");
       const puntos = datos.puntos || [];
       const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
@@ -830,7 +946,10 @@ const PanelDashboard = (() => {
          desplazable dentro de la pieza. En ECharts a 1366×768 las
          etiquetas se solapaban y no se leía qué barra era qué. */
       const nombreLargo = puntos.some((punto) => String(punto.x).length > 24);
-      if (["barras", "mapa"].includes(datos.tipo_grafico) &&
+      if (datos.tipo_grafico === "mapa" && datos.extras && datos.extras.geo) {
+        return geoHtml(pieza, pistaPulsar + (datos.resumen || ""), cifra);
+      }
+      if (datos.tipo_grafico === "barras" &&
           (puntos.length >= 5 || nombreLargo)) {
         const mayor = Math.max(0, ...puntos.map((punto) =>
           Math.abs(Number(punto.y) || 0)));
@@ -1106,6 +1225,76 @@ const PanelDashboard = (() => {
       const categorias = [...new Set(puntos.map((p) => String(p.x)))];
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
       let opcion;
+      if (datos.tipo_grafico === "mapa" && datos.extras && datos.extras.geo) {
+        const { estadoGeo, filasGeo } = geoAgregacion(pieza);
+        const rutaGeo = estadoGeo.nivel === "comunidad"
+          ? "/activos/geo-espana/espana.geojson"
+          : estadoGeo.nivel === "provincia"
+            ? "/activos/geo-espana/provincias.geojson"
+            : "/activos/geo-espana/municipios/" +
+              encodeURIComponent(estadoGeo.provincia) + ".geojson";
+        const nombreMapa = "es-" + estadoGeo.nivel + "-" +
+          (estadoGeo.provincia || estadoGeo.comunidad || "todo");
+        const pintarMapa = (geojson) => {
+          if (!document.body.contains(nodo)) return;
+          window.echarts.registerMap(nombreMapa, geojson);
+          const valores = filasGeo.map((f) => f.valor)
+            .filter((v) => v !== null && v !== undefined);
+          const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
+          grafico.setOption({
+            tooltip: { formatter: (param) => param.name + ": " +
+              (param.value === null || param.value === undefined ||
+                Number.isNaN(param.value)
+                ? "sin datos"
+                : Number(param.value).toLocaleString("es-ES",
+                    { maximumFractionDigits: 2 }) +
+                  (formatoY === "moneda" ? " €" : "")) },
+            visualMap: { min: Math.min(0, ...valores),
+              max: Math.max(1, ...valores), calculable: true,
+              text: ["Más", "Menos"], left: 0, bottom: 0 },
+            series: [{ type: "map", map: nombreMapa, roam: true,
+              nameProperty: "codigo",
+              label: { show: estadoGeo.nivel !== "municipio", fontSize: 9 },
+              emphasis: { label: { show: true } },
+              data: filasGeo.map((f) => ({
+                name: f.codigo, value: f.valor,
+                nombreVisible: f.nombre })) }],
+          });
+          grafico.off("click");
+          grafico.on("click", (param) => {
+            const fila = filasGeo.find((f) =>
+              String(f.codigo) === String(param.name));
+            if (!fila) return;
+            const { nivelDatos, orden } = geoAgregacion(pieza);
+            if (orden[estadoGeo.nivel] < orden[nivelDatos]) {
+              profundizarGeo(pieza, fila);
+            } else {
+              const receta = (pieza.opciones &&
+                pieza.opciones.arranque) || {};
+              if (receta.columna) {
+                ponerCruce(receta.columna, fila.valoresOriginales[0],
+                  pieza.id, fila.valoresOriginales, fila.nombre);
+              }
+            }
+          });
+        };
+        if (PD.geoJsonCache.has(rutaGeo)) {
+          pintarMapa(PD.geoJsonCache.get(rutaGeo));
+        } else {
+          fetch(rutaGeo).then((r) => {
+            if (!r.ok) throw new Error("mapa no disponible");
+            return r.json();
+          }).then((geojson) => {
+            PD.geoJsonCache.set(rutaGeo, geojson);
+            pintarMapa(geojson);
+          }).catch(() => {
+            nodo.textContent = "No se ha podido cargar el mapa; " +
+              "las cifras están en la tabla siguiente.";
+          });
+        }
+        PD.graficos.push(Object.assign(grafico, { __piezaId: pieza.id }));
+        return;
+      }
       if (datos.tipo_grafico === "anillo") {
         /* Sin leyenda ECharts: la lista HTML lleva nombre entero,
            cifra y % sin solapar el anillo (F2-7). */
@@ -1685,19 +1874,20 @@ const PanelDashboard = (() => {
     pintarFiltros();
     return recalcularAfectadas(afectadas, motivo);
   }
-  function ponerCruce(columna, valor, piezaId) {
+  function ponerCruce(columna, valor, piezaId, valores, etiqueta) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
        Pulsar lo mismo otra vez lo quita. */
     const actual = interaccionActual().cruce;
     const quitar = actual && actual.columna === columna &&
-      String(actual.valor) === String(valor);
+      String(actual.etiqueta || actual.valor) === String(etiqueta || valor);
     const afectadas = afectadasArranque(piezaId);
     aplicarInteraccion((def) => {
       def.arranque = def.arranque || {};
       def.arranque.interaccion = def.arranque.interaccion || {};
       if (quitar) delete def.arranque.interaccion.cruce;
       else def.arranque.interaccion.cruce = {
-        columna, valor, pieza_id: piezaId };
+        columna, valor, valores: valores || [valor],
+        etiqueta: etiqueta || valor, pieza_id: piezaId };
     }, afectadas, quitar
       ? "Filtro quitado: todo el dashboard"
       : "Solo " + columna + " = " + valor);
@@ -1785,7 +1975,8 @@ const PanelDashboard = (() => {
       html += '<span class="chip-cruce">Solo ' +
         escapar(String(interaccion.cruce.columna).replaceAll("_", " ")) +
         " = <strong>" +
-        escapar(String(interaccion.cruce.valor)) + "</strong> " +
+        escapar(String(interaccion.cruce.etiqueta ||
+          interaccion.cruce.valor)) + "</strong> " +
         '<button type="button" class="boton secundario" data-quitar-cruce>' +
         "Quitar</button></span>";
     }
@@ -2742,6 +2933,45 @@ const PanelDashboard = (() => {
           ponerCruce(receta.columna, boton.dataset.cruceValor, pieza.id);
         }
       }));
+    zona.querySelectorAll("[data-geo-nivel]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const pieza = piezaPorId(boton.dataset.geoPieza);
+        if (!pieza) return;
+        const estadoGeo = PD.geoEstado.get(pieza.id) || {};
+        if (boton.dataset.geoNivel === "comunidad") {
+          PD.geoEstado.set(pieza.id, { nivel: "comunidad",
+            comunidad: null, comunidadNombre: null,
+            provincia: null, provinciaNombre: null });
+        } else {
+          estadoGeo.nivel = "provincia";
+          estadoGeo.provincia = null;
+          estadoGeo.provinciaNombre = null;
+          PD.geoEstado.set(pieza.id, estadoGeo);
+        }
+        repintarPieza(pieza);
+      }));
+    zona.querySelectorAll("[data-geo-ver]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const pieza = piezaPorId(boton.dataset.geoPieza);
+        const fila = (PD.geoFilas.get(pieza.id) || [])[
+          Number(boton.dataset.geoVer)];
+        if (!pieza || !fila) return;
+        profundizarGeo(pieza, fila);
+      }));
+    zona.querySelectorAll("[data-geo-filtrar]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const pieza = piezaPorId(boton.dataset.geoPieza);
+        const fila = (PD.geoFilas.get(pieza.id) || [])[
+          Number(boton.dataset.geoFiltrar)];
+        const receta = (pieza && pieza.opciones &&
+          pieza.opciones.arranque) || {};
+        if (!pieza || !fila || !receta.columna) return;
+        ponerCruce(receta.columna, fila.valoresOriginales[0], pieza.id,
+          fila.valoresOriginales, fila.nombre);
+      }));
     zona.querySelectorAll("[data-asa-pieza]").forEach((asa) =>
       asa.addEventListener("keydown", (evento) => {
         const flechas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0],
@@ -2977,6 +3207,96 @@ const PanelDashboard = (() => {
         });
         dialogo.close();
       }));
+    /* Catálogo cerrado desde columnas compatibles (F2-19):
+       cada subtipo con su receta recalculable o explicación. */
+    const arranqueCat = arranqueActual() || {};
+    const perfilCat = arranqueCat.perfil || {};
+    const columnasCat = perfilCat.columnas || [];
+    const medidaCat = perfilCat.medida_principal || perfilCat.medida_media;
+    const dimensionesCat = columnasCat.filter((c) => c.sana &&
+      ["categorica", "geografica", "booleana"].includes(c.rol));
+    const geoCat = columnasCat.find((c) => c.sana && c.rol === "geografica");
+    const numericasCat = columnasCat.filter((c) => c.sana &&
+      c.rol === "numerica" && c.agregacion === "suma");
+    const anilloCat = dimensionesCat.find((c) =>
+      c.cardinalidad >= 2 && c.cardinalidad <= 6);
+    const compatCat = {
+      linea: perfilCat.temporal && medidaCat ? null
+        : "Línea necesita una columna de fecha sana y una cifra.",
+      barras: dimensionesCat.length && medidaCat ? null
+        : "Barras necesita una categoría y una cifra.",
+      anillo: anilloCat && medidaCat ? null
+        : "Anillo necesita una categoría de 2 a 6 valores y una cifra.",
+      barras_apiladas: dimensionesCat.length >= 2 && medidaCat ? null
+        : "Apiladas necesita dos categorías y una cifra.",
+      dispersion: numericasCat.length >= 2 ? null
+        : "Dispersión necesita dos cifras distintas.",
+      mapa: geoCat && medidaCat ? null
+        : "Mapa necesita una columna geográfica (provincia, ciudad, municipio…) y una cifra.",
+      mapa_calor: dimensionesCat.length >= 2 && medidaCat ? null
+        : "Mapa de calor necesita dos categorías y una cifra.",
+    };
+    const motivosCat = [];
+    dialogo.querySelectorAll("[data-anadir-grafico]").forEach((boton) => {
+      const subtipo = boton.dataset.anadirGrafico;
+      const motivo = compatCat[subtipo];
+      boton.disabled = Boolean(motivo);
+      boton.title = motivo || "Se calcula desde tu salida final";
+      if (motivo) motivosCat.push(motivo);
+      boton.onclick = () => {
+        if (motivo) return;
+        const dimension = perfilCat.dimension_explica ||
+          (dimensionesCat[0] && dimensionesCat[0].nombre);
+        const segunda = dimensionesCat.find((c) =>
+          c.nombre !== dimension);
+        const receta = {
+          rol: "grafico_manual", subtipo,
+          salida_id: perfilCat.salida_id, medida: medidaCat,
+          agregacion: (columnasCat.find((c) => c.nombre === medidaCat) || {})
+            .agregacion || "suma",
+        };
+        let titulo = "Gráfico";
+        if (subtipo === "linea") {
+          titulo = "Cómo va en el tiempo";
+        } else if (subtipo === "dispersion") {
+          receta.medida = numericasCat[0].nombre;
+          receta.columna = numericasCat[1].nombre;
+          titulo = numericasCat[0].nombre + " frente a " +
+            numericasCat[1].nombre;
+        } else if (subtipo === "mapa") {
+          receta.columna = geoCat.nombre;
+          titulo = "Dónde pasa: mapa de " + geoCat.nombre;
+        } else if (subtipo === "anillo") {
+          receta.columna = anilloCat.nombre;
+          titulo = "Parte del todo por " + anilloCat.nombre;
+        } else {
+          receta.columna = dimension;
+          titulo = "Reparto por " + dimension;
+          if (["barras_apiladas", "mapa_calor"].includes(subtipo)) {
+            receta.columna2 = segunda.nombre;
+            titulo = (subtipo === "mapa_calor" ? "Cuándo pasa: " : "Composición de ") +
+              dimension + " por " + segunda.nombre;
+          }
+        }
+        if (!PD.editando) entrarEdicion();
+        const piezaNueva = {
+          id: idNuevo("grafico-" + subtipo), tipo: "grafico",
+          titulo, posicion: huecoLibre(6, 4), bloqueada: false,
+          informe_id: null, datos: {},
+          opciones: { arranque: receta,
+            procedencia: "Sale de tu salida final. Cálculo: gráfico " +
+              subtipo.replaceAll("_", " ") + " desde las columnas " +
+              [receta.columna, receta.columna2, receta.medida]
+                .filter(Boolean).join(", ") + "." },
+        };
+        anadirPieza(piezaNueva);
+        dialogo.close();
+        recalcularAfectadas([piezaNueva.id],
+          "Gráfico añadido desde tus columnas");
+      };
+    });
+    const zonaMotivos = $("catalogo-dashboard-graficos-motivos");
+    if (zonaMotivos) zonaMotivos.textContent = motivosCat.join(" ");
     abrirDialogoDashboard(dialogo);
   }
   function anadirPropia(clave) {

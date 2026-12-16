@@ -5,10 +5,19 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
-## [0.11.70] - 2026-12-16
+## [0.11.71] - 2026-12-16
 
 ### Corregido
 
+- Dashboard F2, grupo 3 semántica/salud: valores extremos e
+  imposibles de negocio (p. ej. −999) se avisan incluidos tal cual
+  sin marcar negativos normales; notas de texto libre van a detalle
+  sin alerta roja; mapa geográfico real de España por comunidad,
+  provincia y municipio con límites IGN CC BY 4.0 versionados,
+  códigos INE, no reconocidos visibles y tabla accesible; catálogo
+  manual con línea, barras, anillo, apiladas, dispersión, mapa y
+  mapa de calor desde columnas compatibles; top 10 y dispersión
+  dicen la verdad al filtrar.
 - Dashboard F2, grupo 2 (2 parciales de teclado): salir del rango
   de importe con Tab ya no pierde el foco al recalcular —se guarda
   y el foco pasa al siguiente control, y con rango inválido queda
