@@ -173,11 +173,19 @@ def resolver_solapes(piezas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     colocadas: list[dict[str, int]] = []
     # Las bloqueadas se colocan primero y no se mueven: la libre se aparta.
+    # Dos bloqueadas solapadas no se resuelven moviendo una en silencio:
+    # eso rompería el bloqueo; se rechaza en lenguaje llano.
     for pieza in sorted(
         piezas,
         key=lambda p: (not p.get("bloqueada"), p["posicion"]["y"], p["posicion"]["x"], p["id"]),
     ):
         posicion = pieza["posicion"]
+        if pieza.get("bloqueada") and any(_solapan(posicion, otra) for otra in colocadas):
+            raise _error(
+                f"La pieza bloqueada «{pieza['titulo']}» se solapa con otra "
+                "bloqueada: el servidor no mueve piezas bloqueadas. "
+                "Desbloquea una y colócala en un hueco libre."
+            )
         while any(_solapan(posicion, otra) for otra in colocadas):
             posicion = {**posicion, "y": posicion["y"] + 1}
         pieza["posicion"] = posicion
@@ -440,9 +448,9 @@ def definicion_por_defecto(informes: list[dict[str, Any]]) -> dict[str, Any]:
         ancho = 12 if indice == 0 else 6
         x = 0 if indice == 0 or indice % 2 == 1 else 6
         if indice > 0 and indice % 2 == 1:
-            y += 5
+            y += 4
         if indice == 1:
-            y = 5
+            y = 4
         # Id de pieza saneado y único: dos informes cuyos ids solo se
         # diferencien en caracteres raros no pueden compartir pieza.
         base_id = "informe-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(informe["id"]))[:70]
@@ -457,7 +465,7 @@ def definicion_por_defecto(informes: list[dict[str, Any]]) -> dict[str, Any]:
                 "id": id_pieza,
                 "tipo": "tabla",
                 "titulo": str(informe.get("nombre") or "Resultado enviado"),
-                "posicion": {"x": x, "y": y, "ancho": ancho, "alto": 5},
+                "posicion": {"x": x, "y": y, "ancho": ancho, "alto": 4},
                 "informe_id": str(informe["id"]),
             }
         )
@@ -495,13 +503,25 @@ def duplicar_pieza(definicion: dict[str, Any], pieza_id: str) -> dict[str, Any]:
     return validar_definicion(nueva)
 
 
-def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
-    """Copia de la composición para otro proyecto, sin cifras ajenas.
+_TITULOS_GENERICOS = {
+    "indicador": "Cifra importante",
+    "grafico": "Cómo va en el tiempo",
+    "tabla": "Detalle",
+    "texto": "Conclusión",
+    "alerta": "Que me avise",
+    "filtro": "Filtro",
+}
 
-    Solo viaja la composición: ninguna cifra ni conclusión del origen.
-    Indicador, gráfico, tabla, texto y alerta quedan como texto que lo
-    dice, para reenlazarlos o reescribirlos allí; el filtro conserva
-    sus opciones, que no son cifras.
+
+def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
+    """Copia de la composición para otro proyecto, sin contenido ajeno.
+
+    Solo viaja la composición (posiciones, tamaños, modo, zoom y el
+    esqueleto de los filtros): ningún título, cifra, conclusión,
+    opción ni selección del origen. Los títulos se sustituyen por
+    genéricos por tipo —un título puede llevar la cifra o el cliente
+    dentro— y los filtros quedan sin opciones ni selección, para
+    rellenarlos con los datos del destino.
 
     Args:
         definicion: definición validada del panel origen.
@@ -510,21 +530,66 @@ def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
         Definición validada lista para guardar en el destino.
     """
     nueva = copy.deepcopy(definicion)
-    for pieza in nueva["piezas"]:
-        if pieza.get("informe_id") or pieza["tipo"] in {
-            "indicador",
-            "grafico",
-            "tabla",
-            "texto",
-            "alerta",
-        }:
-            pieza["tipo"] = "texto"
-            pieza["datos"] = {
-                "texto": "Pieza copiada de otro proyecto sin sus cifras: "
-                "enlázala aquí con «Añadir una pieza» o escribe su "
-                "contenido para este proyecto."
+    for indice, pieza in enumerate(nueva["piezas"]):
+        tipo_original = pieza["tipo"]
+        pieza["titulo"] = f"{_TITULOS_GENERICOS.get(tipo_original, 'Pieza')} {indice + 1}"
+        pieza["tipo"] = "texto"
+        pieza["datos"] = {
+            "texto": "Pieza copiada de otro proyecto sin su contenido: "
+            "enlázala aquí con «Añadir una pieza» o escribe su "
+            "contenido para este proyecto."
+        }
+        pieza["opciones"] = {}
+        pieza["informe_id"] = None
+        pieza["bloqueada"] = False
+    filtros = []
+    for indice, filtro in enumerate(nueva.get("filtros") or []):
+        datos = filtro.get("datos") or {}
+        tipo_filtro = datos.get("tipo_filtro")
+        if tipo_filtro not in ("periodo", "categoria", "rango"):
+            tipo_filtro = "periodo"
+        # Esqueleto sin datos del origen: se conserva el tipo de
+        # filtro, pero opciones, límites y selección nacen genéricos
+        # o vacíos para rellenarlos con los datos del destino.
+        if tipo_filtro == "periodo":
+            datos_nuevos: dict[str, Any] = {
+                "tipo_filtro": "periodo",
+                "opciones": [
+                    {"valor": "30d", "etiqueta": "Últimos 30 días"},
+                    {"valor": "mes", "etiqueta": "Este mes"},
+                    {"valor": "trimestre", "etiqueta": "Este trimestre"},
+                ],
+                "seleccion": None,
+                "afectadas": [],
             }
-            pieza["opciones"] = {}
-            pieza["informe_id"] = None
-            pieza["bloqueada"] = False
+        elif tipo_filtro == "rango":
+            datos_nuevos = {
+                "tipo_filtro": "rango",
+                "opciones": [],
+                "seleccion": None,
+                "minimo": 0,
+                "maximo": 100,
+                "paso": None,
+                "afectadas": [],
+            }
+        else:
+            datos_nuevos = {
+                "tipo_filtro": "categoria",
+                "opciones": [{"valor": "sin-opciones", "etiqueta": "Sin opciones todavía"}],
+                "seleccion": None,
+                "afectadas": [],
+            }
+        filtros.append(
+            {
+                "id": filtro["id"],
+                "tipo": "filtro",
+                "titulo": f"Filtro {indice + 1}",
+                "posicion": filtro["posicion"],
+                "bloqueada": False,
+                "informe_id": None,
+                "datos": datos_nuevos,
+                "opciones": {},
+            }
+        )
+    nueva["filtros"] = filtros
     return validar_definicion(nueva)

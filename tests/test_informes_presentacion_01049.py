@@ -93,10 +93,12 @@ def test_resumen_textual_reconciliado_y_procedencia_en_llano(servicio: Servicio)
     # Sin copia del mes anterior no hay variación inventada.
     assert informe["comparacion_mes_anterior"] is None
     dashboard = servicio.dashboard(proyecto_id)
-    assert dashboard["calidad_proyecto"]["cierre"]["filas_preparadas"] == 4
-    assert dashboard["calidad_proyecto"]["cierre"]["informes_listos"] == 1
-    assert dashboard["calidad_proyecto"]["cierre"]["mes_siguiente"] == "enero"
-    assert dashboard["calidad_proyecto"]["cierre"]["aviso_mensual_disponible"] is False
+    assert "calidad_proyecto" not in dashboard
+    calidad = servicio.calidad_proyecto_dashboard(proyecto_id)
+    assert calidad["calidad_proyecto"]["cierre"]["filas_preparadas"] == 4
+    assert calidad["calidad_proyecto"]["cierre"]["informes_listos"] == 1
+    assert calidad["calidad_proyecto"]["cierre"]["mes_siguiente"] == "enero"
+    assert calidad["calidad_proyecto"]["cierre"]["aviso_mensual_disponible"] is False
 
 
 def test_comparar_mes_anterior_solo_con_copia_real(servicio: Servicio):
@@ -212,7 +214,8 @@ def test_pieza_r_en_espera_casi_esta_y_dashboard_sin_r(servicio: Servicio):
     servicio.ejecutar_banco(proyecto_id)
     servicio.enviar_pieza_dashboard(proyecto_id, "cmp1", "Comparación")
     dashboard = servicio.dashboard(proyecto_id)
-    assert dashboard["calidad_proyecto"]["cierre"]["pieza_r_en_espera"] is True
+    calidad = servicio.calidad_proyecto_dashboard(proyecto_id)
+    assert calidad["calidad_proyecto"]["cierre"]["pieza_r_en_espera"] is True
     tarjeta = dashboard["informes"][0]
     assert tarjeta["sin_contraste_r"] is True
     assert "pieza" in tarjeta["procedencia_texto"]
@@ -236,8 +239,8 @@ def test_grafico_paleta_trama_valores_y_tabla_exacta():
 def test_version_01049():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.49"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.49"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.50"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.50"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")

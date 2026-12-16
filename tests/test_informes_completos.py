@@ -291,14 +291,16 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
     informe = creado.json()
 
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()
-    assert [elemento["id"] for elemento in dashboard["calidad_proyecto"]["elementos"]] == [
+    assert "calidad_proyecto" not in dashboard
+    calidad = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard/calidad").json()
+    assert [elemento["id"] for elemento in calidad["calidad_proyecto"]["elementos"]] == [
         "filas_salidas",
         "fuentes",
         "salidas",
         "avisos",
         "actividad",
     ]
-    assert all(elemento["por_defecto"] for elemento in dashboard["calidad_proyecto"]["elementos"])
+    assert all(elemento["por_defecto"] for elemento in calidad["calidad_proyecto"]["elementos"])
     detalle = dashboard["informes"][0]
     assert detalle["id"] == informe["id"]
     filas = {fila["canal"]: fila["total de importe"] for fila in detalle["tabla"]["filas"]}

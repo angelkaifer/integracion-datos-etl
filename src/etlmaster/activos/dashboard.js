@@ -15,8 +15,10 @@ const PanelDashboard = (() => {
     rejilla: null,        // instancia GridStack
     graficos: [],         // instancias ECharts vivas
     historial: [],        // definiciones anteriores (deshacer)
-    temporizador: null,
-    guardando: false,
+    // Guardados pendientes por proyecto+panel: editar otro panel u
+    // otro proyecto nunca cancela el guardado pendiente del anterior.
+    pendientes: new Map(),
+    colaGuardado: Promise.resolve(),
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -61,14 +63,58 @@ const PanelDashboard = (() => {
     programarGuardado("Deshacer");
     anunciar("Cambio deshecho.");
   }
+  function claveGuardado(proyectoId, panelId) {
+    return String(proyectoId) + "|" + String(panelId);
+  }
   function programarGuardado(motivo) {
+    if (!PD.panel) return;
     marcarGuardado("Guardando…");
-    clearTimeout(PD.temporizador);
-    /* Foto del panel Y del proyecto al programar: cambiar de panel o de
-       proyecto durante el debounce no desvía ni pierde el guardado. */
-    const panel = PD.panel ? JSON.parse(JSON.stringify(PD.panel)) : null;
-    const proyectoId = estado.proyectoId;
-    PD.temporizador = setTimeout(() => guardar(motivo, panel, proyectoId), 600);
+    /* Foto del panel Y del proyecto al programar, con temporizador
+       propio por proyecto+panel: cambiar de panel o de proyecto y
+       editar allí no cancela ni desvía este guardado. */
+    const entrada = {
+      panel: JSON.parse(JSON.stringify(PD.panel)),
+      proyectoId: estado.proyectoId,
+      motivo: motivo || "Guardado automático",
+      temporizador: null,
+    };
+    const clave = claveGuardado(entrada.proyectoId, entrada.panel.id);
+    const anterior = PD.pendientes.get(clave);
+    if (anterior) clearTimeout(anterior.temporizador);
+    entrada.temporizador = setTimeout(() => {
+      PD.pendientes.delete(clave);
+      encolarGuardado(entrada);
+    }, 600);
+    PD.pendientes.set(clave, entrada);
+  }
+  function encolarGuardado(entrada) {
+    // Cola en serie: dos guardados nunca se pisan en el servidor.
+    PD.colaGuardado = PD.colaGuardado.then(() => guardar(entrada));
+    return PD.colaGuardado;
+  }
+  async function vaciarGuardados() {
+    /* Antes de duplicar, copiar, borrar o restaurar: lo pendiente se
+       guarda primero, para que la acción del servidor parta de la
+       composición que la persona está viendo. */
+    const entradas = [...PD.pendientes.values()];
+    PD.pendientes.clear();
+    for (const entrada of entradas) {
+      clearTimeout(entrada.temporizador);
+      encolarGuardado(entrada);
+    }
+    return PD.colaGuardado;
+  }
+  async function asegurarPanelGuardado() {
+    let ok = await vaciarGuardados();
+    if (ok && PD.panel && !PD.panel.guardado) {
+      ok = await encolarGuardado({
+        panel: JSON.parse(JSON.stringify(PD.panel)),
+        proyectoId: estado.proyectoId,
+        motivo: "Guardar panel",
+        temporizador: null,
+      });
+    }
+    return ok;
   }
   function actualizarCachePaneles(guardado, proyectoId) {
     if (proyectoId !== estado.proyectoId || !estado.dashboard) return;
@@ -77,54 +123,63 @@ const PanelDashboard = (() => {
     const copia = JSON.parse(JSON.stringify(guardado));
     if (indice >= 0) paneles[indice] = copia; else paneles.push(copia);
   }
-  async function guardar(motivo, panelCapturado, proyectoCapturado) {
-    const panel = panelCapturado || PD.panel;
-    const proyectoId = proyectoCapturado || estado.proyectoId;
-    if (!panel || PD.guardando) {
-      if (PD.guardando) PD.temporizador = setTimeout(
-        () => guardar(motivo, panel, proyectoId), 650);
-      return;
-    }
-    PD.guardando = true;
+  async function guardar(entrada) {
+    const panel = entrada.panel;
+    const proyectoId = entrada.proyectoId;
     try {
       let guardado;
       if (!panel.guardado) {
         guardado = await apiJson(rutaPaneles(proyectoId), "POST", {
           nombre: panel.nombre, definicion: panel.definicion,
         });
+        // El panel por defecto nace con id real: las fotos pendientes
+        // del mismo panel apuntan ya a ese id, no crean otro panel.
+        for (const pendiente of PD.pendientes.values()) {
+          if (pendiente.proyectoId === proyectoId &&
+              pendiente.panel.id === panel.id) {
+            pendiente.panel.id = guardado.id;
+            pendiente.panel.guardado = true;
+          }
+        }
+        if (PD.panel && PD.panel.id === panel.id &&
+            proyectoId === estado.proyectoId) {
+          PD.panel.id = guardado.id;
+          PD.panel.guardado = true;
+        }
       } else {
         guardado = await apiJson(
           rutaPaneles(proyectoId) + "/" + encodeURIComponent(panel.id), "PUT",
-          { nombre: panel.nombre, definicion: panel.definicion, motivo });
+          { nombre: panel.nombre, definicion: panel.definicion,
+            motivo: entrada.motivo });
       }
       actualizarCachePaneles(guardado, proyectoId);
-      if (!PD.panel || PD.panel.id !== panel.id ||
-          proyectoId !== estado.proyectoId) {
-        marcarGuardado("Guardado automático · " +
-          new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
+      const esActivo = PD.panel && PD.panel.id === guardado.id &&
+        proyectoId === estado.proyectoId;
+      if (esActivo) {
+        const localIgualAFoto =
+          PD.panel.nombre === panel.nombre &&
+          JSON.stringify(definicion()) === JSON.stringify(panel.definicion);
+        if (localIgualAFoto) {
+          // Sin ediciones nuevas: se adopta lo normalizado por el servidor.
+          PD.panel = guardado;
+        }
+        // Si se siguió editando mientras guardaba, lo local manda y su
+        // propio guardado pendiente lo persiste; nunca se re-guarda una
+        // foto vieja encima de una edición posterior.
         pintarPestanas();
-        return;
-      }
-      const definicionLocal = definicion();
-      const nombreLocal = PD.panel.nombre;
-      PD.panel = guardado;
-      /* Si se siguió editando mientras guardaba, lo local manda y se
-         vuelve a guardar; nunca se pierde un cambio en silencio. */
-      if (nombreLocal !== guardado.nombre ||
-          JSON.stringify(definicionLocal) !== JSON.stringify(guardado.definicion)) {
-        PD.panel.nombre = nombreLocal;
-        PD.panel.definicion = definicionLocal;
-        PD.guardando = false;
-        programarGuardado(motivo);
-        return;
       }
       marcarGuardado("Guardado automático · " +
         new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
-      pintarPestanas();
+      return true;
     } catch (error) {
+      // El guardado fallido vuelve a pendientes: no se pierde en
+      // silencio y la siguiente acción lo reintenta antes de seguir.
+      entrada.temporizador = null;
+      PD.pendientes.set(claveGuardado(proyectoId, panel.id), entrada);
       marcarGuardado("No se ha podido guardar: " + error.message);
       mensaje("mensaje-informes", error.message, "fallo");
-    } finally { PD.guardando = false; }
+      return false;
+    }
   }
   function cambiar(mutacion, motivo) {
     fotoParaDeshacer();
@@ -164,6 +219,12 @@ const PanelDashboard = (() => {
     }
     if (informe.grafico_banco) html += graficoBancoHtml(informe.grafico_banco);
     else if (informe.grafico) html += graficoInformeHtml(informe);
+    // Resumen de una pantalla: la tabla exacta completa y la
+    // exportación viven plegadas en el detalle, no dentro del resumen.
+    const numFilas = (tabla.filas || []).length;
+    html += '<details class="pieza-detalle"><summary>Ver el detalle y exportar' +
+      (columnas.length ? " · tabla exacta (" + numFilas +
+        (numFilas === 1 ? " fila" : " filas") + ")" : "") + "</summary>";
     if (informe.clase_dashboard !== "texto" && columnas.length) {
       html += '<div class="tabla-envoltura" tabindex="0" role="region" ' +
         'aria-label="Tabla exacta del informe «' + escapar(pieza.titulo) + ' (detalle fuera ' +
@@ -193,7 +254,7 @@ const PanelDashboard = (() => {
           informe.copias.map((copia) => "<li>" +
             escapar(fechaLegible(copia.fecha)) + " · " +
             escapar(copia.destino) + "</li>").join("") + "</ul>"
-        : "");
+        : "") + "</details>";
     return html;
   }
   function contenidoPropia(pieza) {
@@ -236,14 +297,25 @@ const PanelDashboard = (() => {
         '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
         '». Los valores exactos están en su tabla."></div>' +
         (datos.tabla_exacta
-          ? '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla exacta">' +
-            tablaHtml(datos.tabla_exacta.columnas, datos.tabla_exacta.filas) + "</div>"
+          ? '<details class="pieza-detalle"><summary>Ver la tabla exacta (' +
+            (datos.tabla_exacta.filas || []).length + ' filas)</summary>' +
+            '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla exacta">' +
+            tablaHtml(datos.tabla_exacta.columnas, datos.tabla_exacta.filas) +
+            "</div></details>"
           : "");
     }
     if (pieza.tipo === "tabla" && datos.columnas) {
-      return '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
+      const filas = datos.filas || [];
+      let html = '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
-        tablaHtml(datos.columnas, datos.filas) + "</div>";
+        tablaHtml(datos.columnas, filas.slice(0, 5)) + "</div>";
+      if (filas.length > 5) {
+        html += '<details class="pieza-detalle"><summary>Ver todas las filas (' +
+          filas.length + ')</summary><div class="tabla-envoltura" tabindex="0" ' +
+          'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
+          '">' + tablaHtml(datos.columnas, filas) + "</div></details>";
+      }
+      return html;
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -301,8 +373,9 @@ const PanelDashboard = (() => {
       if (!pieza) return;
       const datos = pieza.datos || {};
       const puntos = datos.puntos || [];
-      const oscuro = document.documentElement.dataset.temaEfectivo === "oscuro" ||
-        definicion().modo_vista === "mando";
+      // El gráfico sigue el tema de la app en todos los modos,
+      // también en mando: nada de forzar oscuro sobre tema claro.
+      const oscuro = document.documentElement.dataset.temaEfectivo === "oscuro";
       const grafico = window.echarts.init(nodo, oscuro ? "dark" : null);
       const categorias = [...new Set(puntos.map((p) => String(p.x)))];
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
@@ -346,6 +419,49 @@ const PanelDashboard = (() => {
     return [...lista].sort((a, b) =>
       a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
   }
+  function capitulosHistoria() {
+    /* La historia se lee en capítulos siempre: si el panel trae
+       textos de capítulo («1 · Qué pasó») mandan ellos; si no, el
+       modo agrupa las piezas genéricas por la pregunta que responden. */
+    const lista = ordenLectura(piezas());
+    const esCapitulo = (pieza) =>
+      pieza.tipo === "texto" && /^\d+\s*·/.test(pieza.titulo);
+    if (lista.some(esCapitulo)) {
+      const capitulos = [];
+      let actual = { titulo: "Resumen", intro: "", piezas: [] };
+      for (const pieza of lista) {
+        if (esCapitulo(pieza)) {
+          if (actual.piezas.length) capitulos.push(actual);
+          actual = {
+            titulo: pieza.titulo.replace(/^\d+\s*·\s*/, ""),
+            intro: (pieza.datos && pieza.datos.texto) || "",
+            piezas: [],
+          };
+        } else {
+          actual.piezas.push(pieza);
+        }
+      }
+      if (actual.piezas.length || actual.intro) capitulos.push(actual);
+      return capitulos;
+    }
+    const grupos = [
+      ["Qué pasó", "Alertas y cifras con su comparación, primero.", ["alerta", "indicador"]],
+      ["Por qué", "La evolución y el reparto que lo explican.", ["grafico"]],
+      ["Qué mirar", "Conclusiones y lo que pide acción.", ["texto"]],
+      ["El detalle", "La tabla donde se comprueba que las cifras cuadran.", ["tabla", "filtro"]],
+    ];
+    const usadas = new Set();
+    const capitulos = grupos.map(([titulo, intro, tipos]) => {
+      const delGrupo = lista.filter((pieza) => tipos.includes(pieza.tipo));
+      delGrupo.forEach((pieza) => usadas.add(pieza.id));
+      return { titulo, intro, piezas: delGrupo };
+    }).filter((capitulo) => capitulo.piezas.length);
+    const resto = lista.filter((pieza) => !usadas.has(pieza.id));
+    if (resto.length) {
+      capitulos.push({ titulo: "El detalle", intro: "", piezas: resto });
+    }
+    return capitulos;
+  }
   function pintarLienzo() {
     const zona = $("dashboard-lienzo");
     if (!zona || !PD.panel) return;
@@ -371,7 +487,12 @@ const PanelDashboard = (() => {
     }
     if (modo === "historia" && !PD.editando) {
       zona.innerHTML = '<div class="dashboard-historia">' +
-        ordenLectura(piezas()).map(htmlPieza).join("") + "</div>";
+        capitulosHistoria().map((capitulo) =>
+          '<section class="capitulo-historia"><h2>' +
+          escapar(capitulo.titulo) + "</h2>" +
+          (capitulo.intro ? '<p class="suave">' + escapar(capitulo.intro) + "</p>" : "") +
+          capitulo.piezas.map(htmlPieza).join("") + "</section>").join("") +
+        "</div>";
     } else {
       let lista = piezas();
       if (modo === "mando" && !PD.editando) {
@@ -461,29 +582,74 @@ const PanelDashboard = (() => {
         }, "Quitar filtro");
       }));
   }
+  const NOMBRES_TIPO = {
+    indicador: "Indicador", grafico: "Gráfico", tabla: "Tabla de detalle",
+    texto: "Texto", alerta: "Alerta", filtro: "Filtro",
+  };
   function pintarInspector() {
     const zona = $("dashboard-inspector");
     if (!zona) return;
-    const visible = PD.editando && definicion().modo_vista === "taller";
+    // El taller enseña su inspector siempre; en lectura informa y en
+    // edición ajusta. Fuera del taller no aparece.
+    const visible = definicion().modo_vista === "taller";
     zona.hidden = !visible;
     if (!visible) return;
-    const pieza = piezaPorId(PD.seleccionada);
+    let pieza = piezaPorId(PD.seleccionada);
+    if (!pieza && piezas().length) {
+      pieza = ordenLectura(piezas())[0];
+      PD.seleccionada = pieza.id;
+    }
     if (!pieza) {
-      zona.innerHTML = "<h3>Inspector</h3><p class='suave'>Pulsa una pieza " +
-        "para ver y ajustar su posición, tamaño y bloqueo sin diálogos.</p>";
+      zona.innerHTML = "<h3>Inspector</h3><p class='suave'>Añade una pieza " +
+        "editando el panel y aquí verás su título, posición, tamaño y bloqueo.</p>";
       return;
     }
+    const editable = PD.editando;
+    const posicionBloqueada = !editable || pieza.bloqueada;
+    const origen = pieza.informe_id
+      ? "Resultado enviado al dashboard"
+      : "Pieza propia del panel";
     zona.innerHTML = "<h3>Inspector · " + escapar(pieza.titulo) + "</h3>" +
+      '<p class="suave inspector-origen">' +
+      escapar(NOMBRES_TIPO[pieza.tipo] || pieza.tipo) + " · " + origen +
+      (editable ? "" : " · Estás leyendo: pulsa «Editar panel» para ajustar.") +
+      "</p>" +
+      '<label>Título <input type="text" maxlength="200" value="' +
+      escapar(pieza.titulo) + '" data-inspector-titulo' +
+      (editable ? "" : " disabled") + "></label>" +
       ["x", "y", "ancho", "alto"].map((campo) =>
         '<label>' + campo + ' <input type="number" min="0" max="24" value="' +
-        pieza.posicion[campo] + '" data-inspector="' + campo + '"></label>').join("") +
+        pieza.posicion[campo] + '" data-inspector="' + campo + '"' +
+        (posicionBloqueada ? " disabled" : "") + "></label>").join("") +
       '<label><input type="checkbox" data-inspector-bloqueada' +
-      (pieza.bloqueada ? " checked" : "") + "> Bloqueada</label>";
+      (pieza.bloqueada ? " checked" : "") + (editable ? "" : " disabled") +
+      "> Bloqueada</label>" +
+      (pieza.bloqueada
+        ? '<p class="suave">Bloqueada: ni el lienzo ni el servidor la ' +
+          "mueven ni la redimensionan. Desbloquéala para colocarla.</p>" : "") +
+      (editable
+        ? '<span class="fila-botones">' +
+          '<button type="button" class="boton secundario" data-inspector-modificar>' +
+          "Modificar</button>" +
+          '<button type="button" class="boton secundario" data-inspector-duplicar>' +
+          "Duplicar</button></span>"
+        : "");
+    const titulo = zona.querySelector("[data-inspector-titulo]");
+    if (titulo) titulo.addEventListener("change", () => {
+      const nuevo = titulo.value.trim();
+      if (!nuevo) { mensaje("mensaje-informes", "Pon un título a la pieza.", "fallo"); return; }
+      cambiar((def) => {
+        const destino = def.piezas.find((p) => p.id === pieza.id);
+        if (destino) destino.titulo = nuevo;
+      }, "Renombrar pieza en el inspector");
+    });
     zona.querySelectorAll("[data-inspector]").forEach((entrada) =>
       entrada.addEventListener("change", () => {
         cambiar((def) => {
           const destino = def.piezas.find((p) => p.id === pieza.id);
-          if (destino) destino.posicion[entrada.dataset.inspector] = Number(entrada.value);
+          if (destino && !destino.bloqueada) {
+            destino.posicion[entrada.dataset.inspector] = Number(entrada.value);
+          }
         }, "Ajustar pieza en el inspector");
       }));
     const casilla = zona.querySelector("[data-inspector-bloqueada]");
@@ -493,6 +659,23 @@ const PanelDashboard = (() => {
         if (destino) destino.bloqueada = casilla.checked;
       }, "Bloquear o desbloquear pieza");
     });
+    const modificar = zona.querySelector("[data-inspector-modificar]");
+    if (modificar) modificar.addEventListener("click", () => abrirModificar(pieza.id));
+    const duplicar = zona.querySelector("[data-inspector-duplicar]");
+    if (duplicar) duplicar.addEventListener("click", () => duplicarPieza(pieza.id));
+  }
+  async function duplicarPieza(piezaId) {
+    // Primero lo pendiente: duplicar durante el debounce no puede
+    // revertir la edición que aún no había llegado al servidor.
+    if (!await asegurarPanelGuardado()) return;
+    try {
+      fotoParaDeshacer();
+      PD.panel = await apiJson(rutaPaneles() + "/" +
+        encodeURIComponent(PD.panel.id) + "/piezas/" +
+        encodeURIComponent(piezaId) + "/duplicar", "POST", {});
+      pintarLienzo();
+      marcarGuardado("Pieza duplicada y guardada.");
+    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
   function enlazarPiezas(zona) {
     zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
@@ -565,17 +748,8 @@ const PanelDashboard = (() => {
         }, "Bloquear o desbloquear pieza");
       }));
     zona.querySelectorAll("[data-duplicar-pieza]").forEach((boton) =>
-      boton.addEventListener("click", async () => {
-        if (!PD.panel.guardado) { await guardar("Antes de duplicar"); }
-        try {
-          fotoParaDeshacer();
-          PD.panel = await apiJson(rutaPaneles() + "/" +
-            encodeURIComponent(PD.panel.id) + "/piezas/" +
-            encodeURIComponent(boton.dataset.duplicarPieza) + "/duplicar", "POST", {});
-          pintarLienzo();
-          marcarGuardado("Pieza duplicada y guardada.");
-        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
-      }));
+      boton.addEventListener("click", () =>
+        duplicarPieza(boton.dataset.duplicarPieza)));
     zona.querySelectorAll("[data-modificar]").forEach((boton) =>
       boton.addEventListener("click", () => abrirModificar(boton.dataset.modificar)));
   }
@@ -620,7 +794,7 @@ const PanelDashboard = (() => {
           // Id de pieza saneado y único; la referencia al informe va
           // tal cual, que sanearla rompería el enlace con su tarjeta.
           id: idPiezaInforme(informe.id), tipo: "tabla", titulo: informe.nombre,
-          posicion: huecoLibre(6, 5), bloqueada: false,
+          posicion: huecoLibre(6, 4), bloqueada: false,
           informe_id: informe.id, datos: {}, opciones: {},
         });
         dialogo.close();
@@ -630,7 +804,9 @@ const PanelDashboard = (() => {
   function anadirPropia(clave) {
     const plantillas = {
       indicador: { tipo: "indicador", titulo: "Cifra importante",
-        posicion: huecoLibre(3, 2),
+        // 4×3: cifra, etiqueta y comparación visibles sin scroll
+        // interno, también con la barra de edición encima.
+        posicion: huecoLibre(4, 3),
         datos: { valor: 0, valor_anterior: 0, formato: "numero",
           etiqueta: "Edítala en «Modificar»" } },
       grafico: { tipo: "grafico", titulo: "Cómo va en el tiempo",
@@ -683,7 +859,8 @@ const PanelDashboard = (() => {
     let campos = "";
     if (pieza.informe_id) {
       campos = '<p class="suave">La cifra la calcula su resultado enviado; ' +
-        "aquí solo cambias cómo se presenta en el panel.</p>";
+        "aquí solo cambias cómo se presenta en el panel. Modificar la " +
+        "pieza desde su productor llega en la fase de interacción (F3).</p>";
     } else if (pieza.tipo === "texto") {
       campos = '<label>Texto<textarea id="modificar-texto" rows="4">' +
         escapar(datos.texto || "") + "</textarea></label>";
@@ -709,7 +886,9 @@ const PanelDashboard = (() => {
           "</option>").join("") + "</select></label>";
     } else {
       campos = '<p class="suave">Esta pieza se alimenta de su productor; ' +
-        "moverla, redimensionarla, bloquearla y renombrarla ya es componerla.</p>";
+        "moverla, redimensionarla, bloquearla y renombrarla ya es " +
+        "componerla. Modificarla desde su productor llega en la fase " +
+        "de interacción (F3).</p>";
     }
     $("modificar-pieza-campos").innerHTML = campos;
     $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
@@ -751,8 +930,14 @@ const PanelDashboard = (() => {
     zona.querySelectorAll("[data-panel]").forEach((boton) =>
       boton.addEventListener("click", () => {
         const panel = paneles.find((p) => p.id === boton.dataset.panel);
-        if (panel) { PD.panel = JSON.parse(JSON.stringify(panel)); PD.historial = [];
-          PD.seleccionada = null; pintarTodo(); }
+        if (panel) {
+          const pendiente = PD.pendientes.get(
+            claveGuardado(estado.proyectoId, panel.id));
+          PD.panel = JSON.parse(JSON.stringify(
+            pendiente ? pendiente.panel : panel));
+          PD.historial = [];
+          PD.seleccionada = null; pintarTodo();
+        }
       }));
     const titulo = $("dashboard-nombre-panel");
     if (titulo && PD.panel && document.activeElement !== titulo) {
@@ -778,7 +963,7 @@ const PanelDashboard = (() => {
   async function accionPanel(accion) {
     try {
       if (accion === "nuevo") { abrirPlantillas(); return; }
-      if (!PD.panel.guardado) await guardar("Antes de " + accion);
+      if (!await asegurarPanelGuardado()) return;
       if (accion === "duplicar") {
         const copia = await apiJson(rutaPaneles() + "/" +
           encodeURIComponent(PD.panel.id) + "/duplicar", "POST", {});
@@ -849,6 +1034,7 @@ const PanelDashboard = (() => {
     dialogo.querySelectorAll("[data-restaurar]").forEach((boton) =>
       boton.addEventListener("click", async () => {
         try {
+          if (!await vaciarGuardados()) return;
           fotoParaDeshacer();
           PD.panel = await apiJson(rutaPaneles() + "/" +
             encodeURIComponent(PD.panel.id) + "/versiones/" +
@@ -868,8 +1054,14 @@ const PanelDashboard = (() => {
       PD.panel = paneles.length ? JSON.parse(JSON.stringify(paneles[0])) : null;
       PD.historial = [];
     } else if (!PD.editando) {
-      const fresco = paneles.find((p) => p.id === PD.panel.id);
-      if (fresco) PD.panel = JSON.parse(JSON.stringify(fresco));
+      const pendiente = PD.pendientes.get(
+        claveGuardado(estado.proyectoId, PD.panel.id));
+      if (pendiente) {
+        PD.panel = JSON.parse(JSON.stringify(pendiente.panel));
+      } else {
+        const fresco = paneles.find((p) => p.id === PD.panel.id);
+        if (fresco) PD.panel = JSON.parse(JSON.stringify(fresco));
+      }
     }
     const destino = $("dashboard-copiar-destino");
     if (destino && typeof proyectosCache !== "undefined") {
@@ -895,10 +1087,11 @@ const PanelDashboard = (() => {
     const zona = $("calidad-proyecto-activo");
     if (!zona || !estado.proyectoId) { if (zona) zona.hidden = true; return; }
     try {
-      const dashboard = await api("/api/proyectos/" +
-        encodeURIComponent(estado.proyectoId) + "/dashboard");
-      estado.dashboard = dashboard;
-      pintarCalidadProyecto(dashboard);
+      // Payload propio de calidad: sin paneles ni informes, y sin
+      // pisar el dashboard cargado de la pestaña Dashboard.
+      const calidad = await api("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/dashboard/calidad");
+      pintarCalidadProyecto(calidad);
     } catch (error) { zona.hidden = true; }
   }
 
@@ -940,11 +1133,15 @@ const PanelDashboard = (() => {
     $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
     document.addEventListener("keydown", (evento) => {
       if (estado.etapa !== "informes" || !PD.panel) return;
-      const enCampo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+      const activo = document.activeElement;
+      const enCampo = activo && (/INPUT|TEXTAREA|SELECT/.test(activo.tagName) ||
+        activo.isContentEditable);
+      // Dentro de un campo, Ctrl+Z es el deshacer del texto y Supr
+      // borra caracteres: los atajos del panel no se meten en medio.
+      if (enCampo) return;
       if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "z") {
         evento.preventDefault(); deshacer(); return;
       }
-      if (enCampo) return;
       if (document.querySelector("dialog[open]")) return;
       if (evento.key.toLowerCase() === "e" && !evento.ctrlKey &&
           !evento.altKey && !evento.metaKey) { editar.click(); }

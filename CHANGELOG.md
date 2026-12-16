@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.50] - 2026-12-16
+
+### Corregido
+
+- QA ciega del Dashboard F1 (iteración 1): el guardado automático
+  lleva temporizador y cola por panel y proyecto, así editar otro
+  panel u otro proyecto ya no pierde lo pendiente, y duplicar,
+  copiar, borrar o restaurar espera a que lo pendiente se guarde.
+  Ctrl+Z dentro de un campo deshace el texto, no la composición.
+  Copiar un panel a otro proyecto ya no filtra títulos con cifras
+  ni opciones o selecciones de filtros. El servidor no mueve piezas
+  bloqueadas (ni dos bloqueadas solapadas ni un guardado que la
+  desplace) y el inspector las enseña deshabilitadas. Las
+  propiedades del proyecto viajan en su propio payload ligero para
+  Proyectos, sin duplicar paneles ni informes, y el Dashboard ya no
+  las descarga. El gráfico del centro de mando sigue el tema de la
+  app. El indicador del catálogo nace 4×3 con su comparación
+  visible. El resumen de una pantalla pliega la tabla exacta y la
+  exportación en el detalle. La historia se lee en capítulos
+  también sobre piezas genéricas y el inspector del taller se ve en
+  lectura con título, tipo, origen, modificar y duplicar al editar.
+  Modificar desde el productor declara que llega en la fase de
+  interacción (F3), como ya declaraba el recálculo de filtros.
+
 ## [0.11.49] - 2026-12-16
 
 ### Corregido

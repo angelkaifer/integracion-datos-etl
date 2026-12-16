@@ -13512,11 +13512,32 @@ class Servicio:
         nombre: str | None = None,
         definicion: dict | None = None,
         motivo: str = "Guardado automático",
+        permitir_mover_bloqueadas: bool = False,
     ) -> dict:
         """Autosave: guarda composición y foto anterior en el historial."""
         self._proyecto_o_error(proyecto_id)
         panel = self._panel_o_error(proyecto_id, panel_id)
         nueva = validar_definicion(definicion if definicion is not None else panel["definicion"])
+        # Bloqueada manda también en servidor: un guardado (PUT o
+        # inspector) no la mueve ni la redimensiona; hay que
+        # desbloquearla primero, en un guardado aparte o en el mismo.
+        anteriores = {
+            pieza["id"]: pieza
+            for pieza in validar_definicion(panel["definicion"])["piezas"]
+        }
+        for pieza in nueva["piezas"]:
+            antes = anteriores.get(pieza["id"])
+            if (
+                not permitir_mover_bloqueadas
+                and antes is not None
+                and antes["bloqueada"]
+                and pieza["bloqueada"]
+                and pieza["posicion"] != antes["posicion"]
+            ):
+                raise ValueError(
+                    f"La pieza «{antes['titulo']}» está bloqueada: el servidor "
+                    "no la mueve ni la redimensiona. Desbloquéala primero."
+                )
         if nombre is not None:
             nombre = nombre.strip()
             if not nombre or len(nombre) > 120:
@@ -13571,7 +13592,9 @@ class Servicio:
         self._proyecto_o_error(proyecto_destino_id)
         return self.crear_panel_dashboard(
             proyecto_destino_id,
-            nombre=panel["nombre"],
+            # Nombre genérico: el del origen puede llevar cifras o
+            # clientes dentro y no viaja a otro proyecto.
+            nombre="Panel copiado",
             definicion=definicion_para_otro_proyecto(validar_definicion(panel["definicion"])),
         )
 
@@ -13618,26 +13641,48 @@ class Servicio:
             panel_id,
             definicion=version["definicion"],
             motivo="Antes de restaurar una versión",
+            # Volver a una versión es la decisión explícita de la
+            # persona: restaura también dónde estaba la bloqueada.
+            permitir_mover_bloqueadas=True,
         )
 
-    def dashboard(self, proyecto_id: str) -> dict:
-        """Devuelve el dashboard: elementos por defecto e informes dinámicos.
+    def _detalles_informes_dashboard(self, proyecto_id: str) -> list[dict]:
+        """Detalle calculado de cada informe enviado al dashboard."""
+        informes = self.repo.listar_informes(proyecto_id)
+        # Una sola evaluación del banco para todas las tarjetas de
+        # pieza; sin tarjetas, el dashboard ni toca el banco.
+        evaluacion_banco = (
+            self._evaluar_banco(proyecto_id)
+            if any(informe.tipo == "pieza" for informe in informes)
+            else None
+        )
+        return [
+            self._detalle_informe(
+                proyecto_id,
+                informe,
+                {"evaluacion_banco": evaluacion_banco},
+            )
+            for informe in informes
+        ]
+
+    def calidad_proyecto_dashboard(self, proyecto_id: str) -> dict:
+        """Propiedades del proyecto: dashboard de calidad en Proyectos.
+
+        Payload propio y ligero: no lleva paneles ni informes con sus
+        tablas, y el payload del Dashboard tampoco lleva la calidad.
+        Cada pantalla descarga solo lo que pinta.
 
         Args:
             proyecto_id: id del proyecto.
 
         Returns:
-            Dict {elementos, informes, salidas}: tarjetas calculadas de las
-            fuentes y salidas, informes con su tabla calculada ahora y
-            copias congeladas, y salidas para el formulario de añadir.
+            Dict {proyecto, calidad_proyecto{elementos, cierre}}.
 
         Raises:
             ValueError: si el proyecto no existe.
         """
         proyecto = self._proyecto_o_error(proyecto_id)
         detalle = self.detalle_proyecto(proyecto_id)
-        # Salidas e informes leen el resultado guardado al ejecutar:
-        # abrir Informes nunca ejecuta la transformación en silencio.
         salidas = self.listar_salidas(proyecto_id)
         total_filas_salidas = sum(salida["num_filas"] for salida in salidas)
         total_filas_fuentes = sum(fuente["num_filas"] for fuente in detalle["fuentes"])
@@ -13709,22 +13754,7 @@ class Servicio:
                 "detalle": detalle_actividad,
             },
         ]
-        informes = self.repo.listar_informes(proyecto_id)
-        # Una sola evaluación del banco para todas las tarjetas de
-        # pieza; sin tarjetas, el dashboard ni toca el banco.
-        evaluacion_banco = (
-            self._evaluar_banco(proyecto_id)
-            if any(informe.tipo == "pieza" for informe in informes)
-            else None
-        )
-        detalles = [
-            self._detalle_informe(
-                proyecto_id,
-                informe,
-                {"evaluacion_banco": evaluacion_banco},
-            )
-            for informe in informes
-        ]
+        detalles = self._detalles_informes_dashboard(proyecto_id)
         # Cierre con logro (0.10.49), cifras reales del proyecto: filas
         # de las salidas al día (las de un resultado anterior con
         # cambios sin ejecutar no cuentan como de hoy), informes
@@ -13753,6 +13783,43 @@ class Servicio:
             )
             for detalle_informe in detalles
         )
+        return {
+            "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
+            "calidad_proyecto": {
+                "elementos": elementos,
+                "cierre": {
+                    "filas_preparadas": filas_preparadas,
+                    "informes_listos": informes_listos,
+                    "informes_total": len(detalles),
+                    "pieza_r_en_espera": pieza_r_en_espera,
+                    "mes_siguiente": self._mes_siguiente_texto(),
+                    "aviso_mensual_disponible": False,
+                },
+            },
+        }
+
+    def dashboard(self, proyecto_id: str) -> dict:
+        """Devuelve el dashboard: paneles e informes dinámicos.
+
+        Sin propiedades del proyecto: la calidad vive en Proyectos y
+        viaja en su propio payload (``calidad_proyecto_dashboard``),
+        nunca duplicada aquí.
+
+        Args:
+            proyecto_id: id del proyecto.
+
+        Returns:
+            Dict {proyecto, paneles, plantillas_panel, informes,
+            ejecucion, salidas, copias_conservadas}.
+
+        Raises:
+            ValueError: si el proyecto no existe.
+        """
+        proyecto = self._proyecto_o_error(proyecto_id)
+        # Salidas e informes leen el resultado guardado al ejecutar:
+        # abrir el Dashboard nunca ejecuta la transformación en silencio.
+        salidas = self.listar_salidas(proyecto_id)
+        detalles = self._detalles_informes_dashboard(proyecto_id)
         paneles = self.listar_paneles_dashboard(proyecto_id)
         if not paneles:
             paneles = [
@@ -13779,19 +13846,6 @@ class Servicio:
                 }
                 for clave, plantilla in PLANTILLAS_PANEL.items()
             ],
-            # Propiedades del proyecto: dashboard de calidad de datos
-            # que vive en Proyectos, nunca en la pestaña Dashboard.
-            "calidad_proyecto": {
-                "elementos": elementos,
-                "cierre": {
-                    "filas_preparadas": filas_preparadas,
-                    "informes_listos": informes_listos,
-                    "informes_total": len(detalles),
-                    "pieza_r_en_espera": pieza_r_en_espera,
-                    "mes_siguiente": self._mes_siguiente_texto(),
-                    "aviso_mensual_disponible": False,
-                },
-            },
             "informes": detalles,
             "ejecucion": self.estado_ejecucion(proyecto_id),
             "salidas": [

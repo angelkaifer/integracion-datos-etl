@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.49">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.50">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1672,7 +1672,23 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .dashboard-lienzo.editando .grid-stack{background-image:radial-gradient(
   circle,var(--punto-lienzo) 1.2px,transparent 1.2px);background-size:28px 28px;
   border:1px dashed var(--borde-control);border-radius:var(--radio);padding:.4rem}
-.pieza-dashboard{height:100%;overflow:auto;margin:0}
+.pieza-dashboard{height:100%;overflow:auto;margin:0;padding:.8rem 1rem}
+.pieza-dashboard h3{margin:.1rem 0 .4rem}
+.pieza-dashboard .boton{padding:.35rem .65rem}
+.pieza-detalle{margin-top:.6rem}
+.pieza-detalle summary{cursor:pointer;font-weight:700;color:var(--flujo-oscuro);padding:.35rem 0}
+.capitulo-historia{display:grid;gap:.8rem}
+.capitulo-historia h2{margin:1rem 0 0}
+.capitulo-historia .pieza-dashboard{height:auto}
+.dashboard-lienzo.modo-mando .pieza-dashboard{padding:.5rem .8rem}
+.dashboard-lienzo.modo-mando .pieza-dashboard h3{font-size:1rem;margin:0 0 .25rem}
+.dashboard-lienzo.modo-mando .pieza-alerta{padding:.4rem .6rem}
+.dashboard-lienzo.modo-mando .pieza-alerta p{margin:0}
+.dashboard-lienzo.modo-mando .pieza-dashboard{line-height:1.25}
+.dashboard-lienzo.modo-mando .pieza-indicador{gap:0;line-height:1.2}
+.dashboard-lienzo.modo-mando .indicador-valor{font-size:calc(1.25rem * var(--zoom-panel,1))}
+.dashboard-lienzo.modo-mando .indicador-comparacion{font-size:.85em}
+.inspector-origen{flex:1 1 100%;margin:0}
 .pieza-dashboard.seleccionada{outline:3px solid var(--flujo);outline-offset:-3px}
 .pieza-dashboard.bloqueada{border-style:dashed}
 .pieza-barra-edicion{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.4rem 0}
@@ -1681,7 +1697,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .pieza-dashboard{position:relative}
 .boton-pieza-completa{position:absolute;top:.6rem;right:.6rem;min-width:44px;padding:.3rem .6rem}
 .pieza-indicador{display:flex;flex-direction:column;gap:.25rem}
-.indicador-valor{font-size:calc(clamp(1.5rem,2.4vw,2.2rem) * var(--zoom-panel,1));font-weight:700;color:var(--titulo);line-height:1.1;white-space:nowrap}
+.indicador-valor{font-size:calc(clamp(1.4rem,2vw,1.9rem) * var(--zoom-panel,1));font-weight:700;color:var(--titulo);line-height:1.1;white-space:nowrap}
 .indicador-comparacion{font-weight:600;color:var(--tinta-suave)}
 .pieza-alerta{border-radius:var(--radio-control);padding:.8rem;border:2px solid var(--linea)}
 .pieza-alerta.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
@@ -19314,9 +19330,7 @@ function pintarCalidadProyecto(dashboard) {
   pintarCierreInformes(dashboard);
 }
 function pintarDashboard() {
-  const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
-  const cierre = (dashboard.calidad_proyecto && dashboard.calidad_proyecto.cierre) || {};
-  const listos = cierre.informes_listos || 0;
+  const dashboard = estado.dashboard || { informes: [], salidas: [] };
   const piezasPanel = ((dashboard.paneles || [])[0] || {}).definicion;
   $("informes-resumen-hoy").textContent = (dashboard.informes || []).length ||
       (piezasPanel && (piezasPanel.piezas || []).length)
@@ -19332,7 +19346,6 @@ function pintarDashboard() {
       { timeZone: "Europe/Madrid", day: "numeric", month: "long", year: "numeric" })) +
     " · Cifras tal como están hoy en tu equipo; cada pieza dice de " +
     "dónde viene y de cuándo son sus cifras.</p>";
-  pintarCalidadProyecto(dashboard);
   if (window.PanelDashboard) window.PanelDashboard.pintar(dashboard);
 }
 async function exportarCopia(informeId, formato, confirmarAntiguo) {
@@ -20319,8 +20332,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.49"></script>
-<script src="/activos/gridstack-all.js?v=0.11.49"></script>
-<script src="/activos/dashboard.js?v=0.11.49"></script>
+<script src="/activos/echarts.min.js?v=0.11.50"></script>
+<script src="/activos/gridstack-all.js?v=0.11.50"></script>
+<script src="/activos/dashboard.js?v=0.11.50"></script>
 </body>
 </html>

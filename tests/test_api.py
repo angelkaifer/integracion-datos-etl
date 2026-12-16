@@ -322,7 +322,10 @@ def test_dashboard_e_informes(cliente, proyecto):
     salida = cliente.get(f"/api/proyectos/{proyecto['id']}/salidas").json()[0]
 
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()
-    assert dashboard["calidad_proyecto"]["elementos"]
+    assert "calidad_proyecto" not in dashboard
+    calidad = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard/calidad").json()
+    assert calidad["calidad_proyecto"]["elementos"]
+    assert "paneles" not in calidad and "informes" not in calidad
     assert dashboard["informes"] == []
     assert dashboard["salidas"][0]["id"] == salida["id"]
 

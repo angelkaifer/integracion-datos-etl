@@ -36,8 +36,8 @@ def _proyecto(servicio, nombre="Tienda"):
 
 
 def test_version_01148():
-    assert __version__ == "0.11.49"
-    assert 'version = "0.11.49"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.50"
+    assert 'version = "0.11.50"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():
@@ -130,7 +130,8 @@ def test_dashboard_trae_paneles_y_calidad(servicio):
     assert dashboard["paneles"][0]["guardado"] is False
     assert dashboard["paneles"][0]["nombre"] == "Resumen"
     assert {p["clave"] for p in dashboard["plantillas_panel"]} == set(PLANTILLAS_PANEL)
-    elementos = dashboard["calidad_proyecto"]["elementos"]
+    assert "calidad_proyecto" not in dashboard
+    elementos = servicio.calidad_proyecto_dashboard(proyecto)["calidad_proyecto"]["elementos"]
     assert [e["id"] for e in elementos] == [
         "filas_salidas",
         "fuentes",
@@ -568,7 +569,10 @@ def test_d15_payload_dashboard_sin_propiedades_duplicadas(servicio):
     tablero = cliente.get(f"/api/proyectos/{proyecto}/dashboard").json()
     assert "elementos" not in tablero
     assert "cierre" not in tablero
-    assert "elementos" in tablero["calidad_proyecto"]
+    assert "calidad_proyecto" not in tablero
+    calidad = cliente.get(f"/api/proyectos/{proyecto}/dashboard/calidad").json()
+    assert "elementos" in calidad["calidad_proyecto"]
+    assert "paneles" not in calidad and "informes" not in calidad
 
 
 def _base_con_panel(tmp_path):
