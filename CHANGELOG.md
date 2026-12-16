@@ -5,6 +5,43 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.59] - 2026-12-16
+
+### Corregido
+
+- Testeo de Angel en Windows sobre la 0.11.56, antes de F3. Extra:
+  en los tres caminos, el botón principal y «Partir con un ejemplo»
+  van al mismo nivel visual (parejos, ninguno sobresale), y en el
+  proyecto activo «Abrir proyecto» y «Repetir con archivo nuevo»
+  también. Punto 1 (aviso de ejecutar y disponibles tras ejecutar):
+  correcto, sin cambio. 2: la primera visita es ahora la guía
+  superpuesta típica —fondo atenuado, pieza destacada en cada paso,
+  «Paso X de 4» con Anterior/Siguiente/Saltar y texto corto— en vez
+  de la barra en el flujo que confundía. 3: al editar aparece una
+  barra de edición visible (nombre, vista, zoom, añadir, propuestas,
+  restaurar versión, guardar) y «Modificar» cambia las cifras desde
+  la edición: indicador, gráfico, tabla, texto y alerta propios, y
+  en las piezas del arranque otra medida u otra columna con
+  recálculo real desde la salida al aplicar. 4: las propuestas se
+  ven sin abrir menús, con botón «✦ Propuestas según tus datos (n)»
+  en la barra principal y en la de edición. 5: arrastrar y
+  redimensionar confirman en la barra («sin guardar» hasta Guardar);
+  duplicar crea la copia debajo de la original, seleccionada,
+  resaltada y con aviso de dónde quedó; deshacer solo vale dentro
+  de la sesión de edición actual, sin guardado automático mientras
+  se edita, al guardar se cierra el deshacer y para volver atrás
+  está «Restaurar una versión pasada»; salir de editar guarda y la
+  vista normal no deja la sesión abierta (también «Salir sin
+  guardar», con confirmación). 6: pantalla completa entra y sale
+  con el mismo icono, con botón «Salir de pantalla completa (Esc)»
+  y vista ampliada detallada con texto («En detalle»); atajos de
+  teclado por bancos (General, Trabajo, banco de construcción y
+  Dashboard, con Ctrl+S para guardar la sesión) en Ajustes y ayuda.
+  7: R funciona y su tarjeta de instalación queda breve y clara
+  —estado, tres pasos y botones, sin el texto largo— también en el
+  aviso del banco, manteniendo enlace oficial de CRAN y «Comprobar
+  R» y sin instalación automática.
+
 ## [0.11.58] - 2026-12-16
 
 ### Corregido

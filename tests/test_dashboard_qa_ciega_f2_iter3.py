@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.58"
-    assert 'version = "0.11.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.59"
+    assert 'version = "0.11.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -179,7 +179,7 @@ def test_d4_deshacer_visible_en_lectura():
     # ocultaba fuera del modo edición.
     barra = INTERFAZ.split('id="dashboard-deshacer"')[0].rsplit("<button", 1)[1]
     assert "solo-edicion-dashboard" not in barra
-    assert 'title="Deshacer el último cambio (Ctrl+Z)"' in INTERFAZ
+    assert 'title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)"' in INTERFAZ
 
 
 def test_d5_d6_visual_sin_solapes_y_9_piezas_caben():

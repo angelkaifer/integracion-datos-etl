@@ -4,8 +4,11 @@
    densidad alta). Lienzo libre en rejilla de 12 columnas con imán
    suave (GridStack vendorizado), gráficos con ECharts vendorizado,
    sin CDN. Ver no es editar: la composición vive detrás de «Editar
-   panel». Guardado automático con historial de versiones en el
-   servidor; deshacer local con Ctrl+Z. */
+   panel». Sesión de edición (testeo Angel 0.11.56): sin guardado
+   automático mientras se edita; deshacer solo vale dentro de la
+   sesión actual y al guardar se cierra —para volver atrás después
+   se restaura una versión pasada—. Salir de editar guarda y la
+   vista normal no deja la sesión abierta. */
 "use strict";
 const PanelDashboard = (() => {
   const PD = {
@@ -15,7 +18,9 @@ const PanelDashboard = (() => {
     seleccionada: null,   // id de pieza elegida
     rejilla: null,        // instancia GridStack
     graficos: [],         // instancias ECharts vivas
-    historial: [],        // definiciones anteriores (deshacer)
+    historial: [],        // definiciones anteriores (deshacer, solo sesión)
+    sucioSesion: false,   // cambios de la sesión aún sin guardar
+    fotoInicialSesion: null, // definición+nombre al entrar/guardar
     // Guardados pendientes por proyecto+panel: editar otro panel u
     // otro proyecto nunca cancela el guardado pendiente del anterior.
     pendientes: new Map(),
@@ -47,37 +52,82 @@ const PanelDashboard = (() => {
       "/dashboard/paneles";
   }
 
-  /* ---------- Guardado automático y deshacer ---------- */
+  /* ---------- Sesión de edición, guardado y deshacer ---------- */
   function marcarGuardado(texto) {
     const zona = $("dashboard-guardado");
     if (zona) zona.textContent = texto;
   }
+  function fotoSesion() {
+    return JSON.stringify({ nombre: PD.panel.nombre,
+      definicion: definicion() });
+  }
+  function pintarEstadoSesion() {
+    const zona = $("dashboard-estado-sesion");
+    if (zona) {
+      zona.textContent = PD.sucioSesion
+        ? "● Cambios sin guardar en esta sesión"
+        : "✓ Sin cambios sin guardar";
+      zona.classList.toggle("sin-guardar", PD.sucioSesion);
+    }
+    if (PD.editando) {
+      marcarGuardado(PD.sucioSesion
+        ? "Sin guardar: pulsa «Guardar» o «Guardar y salir»"
+        : "Guardado");
+    }
+    actualizarDeshacer();
+  }
+  function marcarSucioSesion() {
+    if (!PD.editando) return;
+    PD.sucioSesion = fotoSesion() !== PD.fotoInicialSesion;
+    pintarEstadoSesion();
+  }
+  function cerrarDeshacerSesion() {
+    /* Al guardar, deshacer ya no vuelve atrás: la foto inicial pasa
+       a ser lo guardado y el historial de la sesión se vacía. Para
+       volver a un estado anterior, restaurar una versión pasada. */
+    PD.historial = [];
+    PD.sucioSesion = false;
+    if (PD.panel) PD.fotoInicialSesion = fotoSesion();
+    pintarEstadoSesion();
+  }
   function fotoParaDeshacer() {
+    // Deshacer solo dentro de la sesión de edición actual.
+    if (!PD.editando) return;
     PD.historial.push(JSON.stringify(definicion()));
     if (PD.historial.length > 50) PD.historial.shift();
     actualizarDeshacer();
   }
   function actualizarDeshacer() {
     const boton = $("dashboard-deshacer");
-    if (boton) boton.disabled = !PD.historial.length;
+    if (boton) boton.disabled = !(PD.editando && PD.historial.length);
   }
   function deshacer() {
+    if (!PD.editando) {
+      anunciar("Deshacer solo vale dentro de una sesión de edición. " +
+        "Para volver a un estado guardado, restaura una versión pasada.");
+      return;
+    }
     const anterior = PD.historial.pop();
     if (!anterior) return;
     PD.panel.definicion = JSON.parse(anterior);
-    actualizarDeshacer();
     pintarContexto();
     pintarPropuestas();
     quizaPrimeraVisita();
     pintarLienzo();
-    programarGuardado("Deshacer");
-    anunciar("Cambio deshecho.");
+    marcarSucioSesion();
+    anunciar("Cambio deshecho dentro de esta sesión de edición.");
   }
   function claveGuardado(proyectoId, panelId) {
     return String(proyectoId) + "|" + String(panelId);
   }
   function programarGuardado(motivo) {
     if (!PD.panel) return;
+    if (PD.editando) {
+      // Sin guardado automático en la sesión: se guarda al pulsar
+      // «Guardar» / «Guardar y salir» (o una acción del servidor).
+      marcarSucioSesion();
+      return;
+    }
     marcarGuardado("Guardando…");
     /* Foto del panel Y del proyecto al programar, con temporizador
        propio por proyecto+panel: cambiar de panel o de proyecto y
@@ -175,9 +225,33 @@ const PanelDashboard = (() => {
       PD.pendientes.delete(clave);
     }
     PD.panel = fusionarEdiciones(base, PD.panel, respuesta);
+    // En edición no hay autosave: queda como cambio sin guardar de
+    // la sesión; fuera de edición se guarda como antes.
     programarGuardado("Conservar ediciones hechas mientras guardaba");
   }
+  async function guardarSesion(motivo) {
+    /* Guardar de verdad la sesión: persiste y cierra el deshacer. */
+    if (!PD.panel) return false;
+    let ok = await vaciarGuardados();
+    if (ok && (PD.sucioSesion || !PD.panel.guardado)) {
+      const clave = claveGuardado(estado.proyectoId, PD.panel.id);
+      ok = await encolarGuardado({
+        panel: JSON.parse(JSON.stringify(PD.panel)),
+        proyectoId: estado.proyectoId,
+        motivo: motivo || "Guardar sesión de edición",
+        temporizador: null,
+        clave,
+        revision: PD.revisiones.get(clave) || 0,
+      });
+    }
+    if (ok) cerrarDeshacerSesion();
+    return ok;
+  }
   async function asegurarPanelGuardado() {
+    // Una acción del servidor (duplicar panel, copiar, componer,
+    // aceptar propuesta) parte de lo que se ve: si la sesión tiene
+    // cambios, se guardan antes y el deshacer de la sesión se cierra.
+    if (PD.editando && PD.sucioSesion) return guardarSesion();
     let ok = await vaciarGuardados();
     if (ok && PD.panel && !PD.panel.guardado) {
       const clave = claveGuardado(estado.proyectoId, PD.panel.id);
@@ -252,7 +326,7 @@ const PanelDashboard = (() => {
         // foto vieja encima de una edición posterior.
         pintarPestanas();
       }
-      marcarGuardado("Guardado automático · " +
+      marcarGuardado("Guardado · " +
         new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
       return true;
     } catch (error) {
@@ -485,7 +559,10 @@ const PanelDashboard = (() => {
     if (!PD.editando) {
       return '<button type="button" class="boton secundario boton-pieza-completa" ' +
         'data-completa="' + escapar(pieza.id) + '" aria-label="Pantalla completa: «' +
-        escapar(pieza.titulo) + '" title="Pantalla completa">⛶</button>';
+        escapar(pieza.titulo) + '" title="Pantalla completa (Esc para salir)">⛶</button>' +
+        '<button type="button" class="boton secundario boton-salir-completa" ' +
+        'data-salir-completa="' + escapar(pieza.id) + '">' +
+        "Salir de pantalla completa (Esc)</button>";
     }
     return '<div class="pieza-barra-edicion">' +
       '<span class="pieza-asa" aria-hidden="true">⠿ mover</span>' +
@@ -503,6 +580,9 @@ const PanelDashboard = (() => {
       (pieza.bloqueada ? "Desbloquear" : "Bloquear") + "</button>" +
       '<button type="button" class="boton secundario" data-completa="' +
       escapar(pieza.id) + '">Pantalla completa</button>' +
+      '<button type="button" class="boton secundario boton-salir-completa" ' +
+      'data-salir-completa="' + escapar(pieza.id) + '">' +
+      "Salir de pantalla completa (Esc)</button>" +
       '<button type="button" class="boton peligro" data-quitar-pieza="' +
       escapar(pieza.id) + '"' +
       (pieza.bloqueada
@@ -522,6 +602,50 @@ const PanelDashboard = (() => {
           tablaHtml(exacta.columnas, exacta.filas) + "</div>"
         : "") + "</details>";
   }
+  function detalleAmpliadoHtml(pieza) {
+    /* Vista ampliada detallada con texto: qué dice la pieza, de
+       dónde sale y sus cifras en palabras, no solo el gráfico
+       grande. Solo se ve en pantalla completa / vista ampliada. */
+    const datos = pieza.datos || {};
+    const partes = [];
+    if (pieza.informe_id) {
+      const informe = informeDe(pieza);
+      if (informe) {
+        if (informe.resumen_texto) partes.push(informe.resumen_texto);
+        if (informe.procedencia_texto) partes.push(informe.procedencia_texto);
+      }
+    } else {
+      if (datos.resumen) partes.push(datos.resumen);
+      if (pieza.tipo === "indicador" && datos.valor !== undefined &&
+          datos.valor !== null) {
+        partes.push("Valor: " + (datos.valor_formateado || datos.valor) +
+          ((datos.comparacion || {}).etiqueta
+            ? ". Comparación: " + datos.comparacion.etiqueta + "."
+            : "."));
+      }
+      if (pieza.tipo === "grafico" && (datos.puntos || []).length) {
+        partes.push("Cifras: " + datos.puntos.slice(0, 24).map((punto) =>
+          String(punto.x) + ": " +
+          (punto.y === null || punto.y === undefined
+            ? "sin datos"
+            : Number(punto.y).toLocaleString("es-ES"))).join(" · ") + ".");
+      }
+      if (pieza.tipo === "tabla" && (datos.filas || []).length) {
+        partes.push("Tabla de detalle con " + datos.filas.length +
+          " filas visibles; la tabla exacta completa está en " +
+          "«Ver el detalle y exportar».");
+      }
+      if (pieza.tipo === "alerta" && datos.detalle) {
+        partes.push(datos.detalle);
+      }
+    }
+    const procedencia = pieza.opciones && pieza.opciones.procedencia;
+    if (procedencia) partes.push("De dónde sale: " + procedencia);
+    if (!partes.length) return "";
+    return '<div class="pieza-ampliada-detalle"><h4>En detalle</h4>' +
+      partes.map((parte) => "<p>" + escapar(parte) + "</p>").join("") +
+      "</div>";
+  }
   function htmlPieza(pieza) {
     return '<article class="tarjeta pieza-dashboard' +
       (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
@@ -536,6 +660,7 @@ const PanelDashboard = (() => {
       '<div class="pieza-cuerpo">' +
       (pieza.informe_id ? contenidoInforme(pieza) : contenidoPropia(pieza)) +
       procedenciaHtml(pieza) +
+      detalleAmpliadoHtml(pieza) +
       "</div></article>";
   }
 
@@ -813,11 +938,20 @@ const PanelDashboard = (() => {
               pieza.posicion = { x: nodo.x, y: nodo.y, ancho: nodo.w, alto: nodo.h };
             }
           }
+          // Confirmación visible: la barra dice «sin guardar» hasta
+          // pulsar Guardar; nada se guarda solo mientras se arrastra.
           programarGuardado("Mover o redimensionar piezas");
+          anunciar("Pieza movida o redimensionada. Cambios sin " +
+            "guardar en esta sesión: pulsa «Guardar» cuando termines.");
         });
       }
     }
     enlazarPiezas(zona);
+    const guiaZona = $("dashboard-guia");
+    if (guiaZona && !guiaZona.hidden) {
+      const paso = pasosGuia()[PD.guiaPaso];
+      if (paso) destacarGuia(paso[2], false);
+    }
     pintarGraficos();
     // ECharts nace antes de que la rejilla asiente su altura: al
     // siguiente frame cada gráfico se ajusta a su hueco real.
@@ -1083,23 +1217,58 @@ const PanelDashboard = (() => {
     const duplicar = zona.querySelector("[data-inspector-duplicar]");
     if (duplicar) duplicar.addEventListener("click", () => duplicarPieza(pieza.id));
   }
-  async function duplicarPieza(piezaId) {
-    // Primero lo pendiente: duplicar durante el debounce no puede
-    // revertir la edición que aún no había llegado al servidor.
-    if (!await asegurarPanelGuardado()) return;
-    try {
-      fotoParaDeshacer();
-      const base = JSON.parse(JSON.stringify(PD.panel));
-      const clave = claveGuardado(estado.proyectoId, PD.panel.id);
-      const revision = PD.revisiones.get(clave) || 0;
-      const respuesta = await apiJson(rutaPaneles() + "/" +
-        encodeURIComponent(PD.panel.id) + "/piezas/" +
-        encodeURIComponent(piezaId) + "/duplicar", "POST", {});
-      // Editar mientras duplicar espera no pierde la edición.
-      adoptarRespuestaServidor(base, clave, revision, respuesta);
-      pintarLienzo();
-      marcarGuardado("Pieza duplicada y guardada.");
-    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  function huecoDebajoDe(original) {
+    // La copia nace debajo de la original si cabe; si no, en el
+    // primer hueco libre desde su fila hacia abajo, sin empujar a
+    // las demás piezas del mapa ya compuesto.
+    const ancho = original.posicion.ancho;
+    const alto = original.posicion.alto;
+    const ocupadas = piezas().map((p) => p.posicion);
+    const libre = (x, y) => !ocupadas.some((o) =>
+      x < o.x + o.ancho && o.x < x + ancho && y < o.y + o.alto && o.y < y + alto);
+    const debajo = { x: original.posicion.x,
+      y: original.posicion.y + alto, ancho, alto };
+    if (libre(debajo.x, debajo.y)) return debajo;
+    const fondo = ocupadas.reduce((max, o) => Math.max(max, o.y + o.alto), 0);
+    for (let y = original.posicion.y; y <= fondo; y += 1) {
+      for (let x = 0; x + ancho <= 12; x += 1) {
+        if (libre(x, y)) return { x, y, ancho, alto };
+      }
+    }
+    return { x: 0, y: fondo, ancho, alto };
+  }
+  function duplicarPieza(piezaId) {
+    /* Duplicar dentro de la sesión de edición: la copia nace debajo
+       de la original, seleccionada y resaltada, con aviso de dónde
+       quedó (testeo 0.11.56: antes nacía abajo y no se enteraba).
+       Sin guardar todavía: se deshace en la sesión y se persiste
+       al pulsar Guardar, como el resto de la composición. */
+    const original = piezaPorId(piezaId);
+    if (!original) return;
+    const copia = JSON.parse(JSON.stringify(original));
+    copia.id = idNuevo("copia");
+    copia.titulo = (original.titulo + " (copia)").slice(0, 200);
+    copia.bloqueada = false;
+    copia.posicion = huecoDebajoDe(original);
+    cambiar((def) => { def.piezas.push(copia); }, "Duplicar pieza");
+    PD.seleccionada = copia.id;
+    pintarLienzo();
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(copia.id) + '"]');
+    if (tarjeta) {
+      tarjeta.classList.add("pieza-recien-duplicada", "seleccionada");
+      tarjeta.scrollIntoView({ block: "center", behavior: "smooth" });
+      // La barra de edición pegajosa no debe tapar la copia.
+      setTimeout(() => window.scrollBy(0, 190), 450);
+      tarjeta.focus({ preventScroll: true });
+      setTimeout(() =>
+        tarjeta.classList.remove("pieza-recien-duplicada"), 6000);
+    }
+    const texto = "Copia creada debajo de «" + original.titulo +
+      "»: «" + copia.titulo + "», seleccionada y resaltada. " +
+      "Cambios sin guardar en esta sesión.";
+    mensaje("mensaje-informes", texto, "exito");
+    anunciar(texto);
   }
   function compactarTrasBorrar(def) {
     // Borrar no deja huecos: gravedad hacia arriba hasta punto
@@ -1143,6 +1312,55 @@ const PanelDashboard = (() => {
       compactarTrasBorrar(def);
     }, "Quitar pieza");
   }
+  function salirPantallaCompleta() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+      return;
+    }
+    document.querySelectorAll(".pieza-dashboard.vista-ampliada")
+      .forEach((tarjeta) => tarjeta.classList.remove("vista-ampliada"));
+    for (const grafico of PD.graficos) {
+      try { grafico.resize(); } catch (e) { /* fuera */ }
+    }
+  }
+  function alternarPantallaCompleta(tarjeta) {
+    /* El icono entra y sale (testeo 0.11.56: no salía al clic):
+       en pantalla completa, el mismo icono y el botón «Salir» y
+       Esc salen. Si el navegador no deja pantalla completa, vista
+       ampliada superpuesta con la misma salida. */
+    if (document.fullscreenElement === tarjeta ||
+        tarjeta.classList.contains("vista-ampliada")) {
+      salirPantallaCompleta();
+      anunciar("Has salido de la vista ampliada.");
+      return;
+    }
+    const abrirDetalle = () => {
+      tarjeta.querySelectorAll("details.pieza-detalle, details.procedencia")
+        .forEach((detalle) => { detalle.open = true; });
+      requestAnimationFrame(() => {
+        for (const grafico of PD.graficos) {
+          try { grafico.resize(); } catch (e) { /* fuera */ }
+        }
+      });
+    };
+    if (tarjeta.requestFullscreen) {
+      const promesa = tarjeta.requestFullscreen();
+      if (promesa && promesa.catch) {
+        promesa.then(abrirDetalle).catch(() => {
+          tarjeta.classList.add("vista-ampliada");
+          abrirDetalle();
+        });
+      } else {
+        abrirDetalle();
+      }
+    } else {
+      tarjeta.classList.add("vista-ampliada");
+      abrirDetalle();
+    }
+    anunciar("Vista ampliada de «" +
+      (tarjeta.getAttribute("aria-label") || "la pieza") +
+      "». Sal con el icono, con «Salir de pantalla completa» o con Esc.");
+  }
   function enlazarPiezas(zona) {
     zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
       tarjeta.addEventListener("click", () => {
@@ -1185,7 +1403,12 @@ const PanelDashboard = (() => {
         evento.stopPropagation();
         const tarjeta = zona.querySelector(
           '[data-pieza="' + CSS.escape(boton.dataset.completa) + '"]');
-        if (tarjeta && tarjeta.requestFullscreen) tarjeta.requestFullscreen();
+        if (tarjeta) alternarPantallaCompleta(tarjeta);
+      }));
+    zona.querySelectorAll("[data-salir-completa]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        salirPantallaCompleta();
       }));
     zona.querySelectorAll("[data-titulo-pieza]").forEach((entrada) =>
       entrada.addEventListener("change", () => {
@@ -1322,7 +1545,11 @@ const PanelDashboard = (() => {
       informe_id: null, opciones: {} });
   }
 
-  /* ---------- Modificar pieza ---------- */
+  /* ---------- Modificar pieza: cifras desde la edición ---------- */
+  function esArranque(pieza) {
+    return Boolean(pieza.opciones && pieza.opciones.arranque &&
+      pieza.opciones.arranque.rol);
+  }
   function abrirModificar(piezaId) {
     const pieza = piezaPorId(piezaId);
     if (!pieza) return;
@@ -1331,9 +1558,42 @@ const PanelDashboard = (() => {
     const datos = pieza.datos || {};
     let campos = "";
     if (pieza.informe_id) {
-      campos = '<p class="suave">La cifra la calcula su resultado enviado; ' +
-        "aquí solo cambias cómo se presenta en el panel. Modificar la " +
-        "pieza desde su productor llega en la fase de interacción (F3).</p>";
+      campos = '<p class="suave">La cifra la calcula su resultado ' +
+        "enviado desde el banco: para cambiarla, edita esa pieza en " +
+        "el banco y reenvíala; aquí cambias su título, su sitio y " +
+        "su tamaño.</p>" +
+        '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
+        escapar(pieza.titulo) + '"></label>';
+    } else if (esArranque(pieza)) {
+      /* Pieza de arranque: la cifra sale de tu salida. Cambiar la
+         medida o la columna cambia la cifra de verdad: el servidor
+         recalcula desde la receta al guardar (nunca se teclea una
+         cifra sobre datos reales). */
+      const receta = pieza.opciones.arranque;
+      const perfil = (arranqueActual() || {}).perfil || {};
+      const columnas = perfil.columnas || [];
+      const medidas = columnas.filter((c) => c.rol === "numerica");
+      const dimensiones = columnas.filter((c) =>
+        ["categorica", "geografica", "booleana", "identificador"]
+          .includes(c.rol));
+      const opciones = (lista, elegida) => lista.map((c) =>
+        '<option value="' + escapar(c.nombre) + '"' +
+        (c.nombre === elegida ? " selected" : "") + ">" +
+        escapar(c.nombre) + "</option>").join("");
+      campos = '<p class="suave">Esta cifra sale de tu salida final. ' +
+        "Elige otra medida u otra columna y se recalcula de verdad " +
+        "al aplicar (se guarda el panel y el deshacer de la sesión " +
+        "se cierra).</p>" +
+        '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
+        escapar(pieza.titulo) + '"></label>' +
+        (medidas.length
+          ? '<label>Cifra (medida)<select id="modificar-medida">' +
+            opciones(medidas, receta.medida || perfil.medida_principal) +
+            "</select></label>" : "") +
+        (receta.columna !== undefined && dimensiones.length
+          ? '<label>Columna<select id="modificar-columna">' +
+            opciones(dimensiones, receta.columna) +
+            "</select></label>" : "");
     } else if (pieza.tipo === "texto") {
       campos = '<label>Texto<textarea id="modificar-texto" rows="4">' +
         escapar(datos.texto || "") + "</textarea></label>";
@@ -1352,34 +1612,116 @@ const PanelDashboard = (() => {
         '<label>Valor anterior u objetivo<input id="modificar-anterior" ' +
         'type="number" step="any" value="' +
         escapar(String((datos.comparacion || {}).valor_anterior ?? 0)) + '"></label>' +
+        '<label>Etiqueta<input id="modificar-etiqueta" value="' +
+        escapar(datos.etiqueta || "") + '"></label>' +
         '<label>Formato<select id="modificar-formato">' +
         ["numero", "moneda", "porcentaje"].map((formato) =>
           '<option value="' + formato + '"' +
           (datos.formato === formato ? " selected" : "") + ">" + formato +
           "</option>").join("") + "</select></label>";
+    } else if (pieza.tipo === "grafico") {
+      const puntos = datos.puntos || [];
+      campos = '<label>Tipo de gráfico<select id="modificar-tipo-grafico">' +
+        [["linea", "Línea"], ["barras", "Barras"],
+         ["barras_apiladas", "Barras apiladas"], ["anillo", "Anillo"]]
+          .map(([valor, etiqueta]) =>
+            '<option value="' + valor + '"' +
+            (datos.tipo_grafico === valor ? " selected" : "") + ">" +
+            etiqueta + "</option>").join("") + "</select></label>" +
+        '<p class="suave">Cifras del gráfico: cambia cada valor.</p>' +
+        puntos.map((punto, indice) =>
+          '<label>' + escapar(String(punto.x)) +
+          '<input type="number" step="any" data-modificar-punto="' +
+          indice + '" value="' + escapar(String(punto.y ?? 0)) +
+          '"></label>').join("");
+    } else if (pieza.tipo === "tabla") {
+      const columnas = (datos.columnas || []).map((c) =>
+        typeof c === "string" ? { nombre: c } : c);
+      const filas = datos.filas || [];
+      campos = '<p class="suave">Cifras de la tabla: cambia cada celda.</p>' +
+        filas.map((fila, indiceFila) =>
+          columnas.map((columna) =>
+            '<label>' + escapar(columna.nombre) + " · fila " +
+            (indiceFila + 1) + '<input data-modificar-celda="' +
+            indiceFila + "|" + escapar(columna.nombre) + '" value="' +
+            escapar(String(fila[columna.nombre] ?? "")) + '"></label>'
+          ).join("")).join("");
     } else {
-      campos = '<p class="suave">Esta pieza se alimenta de su productor; ' +
-        "moverla, redimensionarla, bloquearla y renombrarla ya es " +
-        "componerla. Modificarla desde su productor llega en la fase " +
-        "de interacción (F3).</p>";
+      campos = '<p class="suave">Esta pieza se compone moviéndola, ' +
+        "redimensionándola, bloqueándola y renombrándola.</p>";
     }
     $("modificar-pieza-campos").innerHTML = campos;
     $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
     dialogo.dataset.pieza = piezaId;
     if (!dialogo.open) dialogo.showModal();
   }
-  function guardarModificar() {
+  async function guardarModificar() {
     const dialogo = $("dialogo-modificar-pieza");
     const piezaId = dialogo.dataset.pieza;
+    const pieza = piezaPorId(piezaId);
+    if (!pieza) { dialogo.close(); return; }
+    if (esArranque(pieza) && !pieza.informe_id) {
+      const medida = $("modificar-medida");
+      const columna = $("modificar-columna");
+      const titulo = $("modificar-titulo");
+      cambiar((def) => {
+        const destino = def.piezas.find((p) => p.id === piezaId);
+        if (!destino) return;
+        if (titulo && titulo.value.trim()) destino.titulo = titulo.value.trim();
+        if (medida) destino.opciones.arranque.medida = medida.value;
+        if (columna) destino.opciones.arranque.columna = columna.value;
+      }, "Cambiar la cifra de una pieza del arranque");
+      dialogo.close();
+      // Recalcular exige guardar: la cifra nueva nace en el servidor
+      // desde la salida, y el deshacer de la sesión se cierra.
+      if (await asegurarPanelGuardado()) await cargarInformes();
+      pintarEstadoSesion();
+      anunciar("Cifra recalculada desde tu salida y panel guardado.");
+      return;
+    }
     cambiar((def) => {
       const destino = def.piezas.find((p) => p.id === piezaId);
-      if (!destino || destino.informe_id) return;
+      if (!destino) return;
+      if (destino.informe_id) {
+        const titulo = $("modificar-titulo");
+        if (titulo && titulo.value.trim()) destino.titulo = titulo.value.trim();
+        return;
+      }
       if (destino.tipo === "texto") {
         destino.datos = { texto: $("modificar-texto").value };
       } else if (destino.tipo === "alerta") {
         destino.datos = { nivel: $("modificar-nivel").value,
           mensaje: $("modificar-mensaje").value,
           detalle: $("modificar-detalle").value || null };
+      } else if (destino.tipo === "grafico") {
+        const puntos = (destino.datos.puntos || []).map((punto, indice) => {
+          const entrada = dialogo.querySelector(
+            '[data-modificar-punto="' + indice + '"]');
+          return { ...punto,
+            y: entrada ? Number(entrada.value) : punto.y };
+        });
+        destino.datos = { ...destino.datos,
+          tipo_grafico: $("modificar-tipo-grafico").value, puntos };
+      } else if (destino.tipo === "tabla") {
+        const columnas = (destino.datos.columnas || []).map((c) =>
+          typeof c === "string" ? { nombre: c } : c);
+        const filas = (destino.datos.filas || []).map((fila, indiceFila) => {
+          const nueva = { ...fila };
+          for (const columna of columnas) {
+            const entrada = dialogo.querySelector(
+              '[data-modificar-celda="' + indiceFila + "|" +
+              CSS.escape(columna.nombre) + '"]');
+            if (entrada) {
+              const numero = Number(entrada.value.replace(",", "."));
+              nueva[columna.nombre] =
+                entrada.value.trim() !== "" && !Number.isNaN(numero) &&
+                columna.tipo !== "texto"
+                  ? numero : entrada.value;
+            }
+          }
+          return nueva;
+        });
+        destino.datos = { ...destino.datos, filas };
       } else if (destino.tipo === "indicador") {
         const valor = Number($("modificar-valor").value);
         const anterior = Number($("modificar-anterior").value);
@@ -1399,7 +1741,7 @@ const PanelDashboard = (() => {
         destino.datos = { valor, valor_anterior: anterior, formato,
           // La moneda solo viaja con formato moneda.
           moneda: formato === "moneda" ? "EUR" : null,
-          etiqueta: (destino.datos || {}).etiqueta || null,
+          etiqueta: $("modificar-etiqueta").value || null,
           valor_formateado: formatear(valor, false),
           comparacion: { valor_anterior: anterior,
             variacion_absoluta: valor - anterior,
@@ -1410,6 +1752,7 @@ const PanelDashboard = (() => {
       }
     }, "Modificar pieza");
     dialogo.close();
+    anunciar("Pieza modificada. Cambios sin guardar en esta sesión.");
   }
 
   /* ---------- Barra del panel: pestañas y acciones ---------- */
@@ -1434,14 +1777,25 @@ const PanelDashboard = (() => {
       String(Boolean(PD.panel && panel.id === PD.panel.id)) + '">' +
       escapar(panel.nombre) + "</button>").join("");
     zona.querySelectorAll("[data-panel]").forEach((boton) =>
-      boton.addEventListener("click", () => {
+      boton.addEventListener("click", async () => {
         const panel = paneles.find((p) => p.id === boton.dataset.panel);
+        if (panel && PD.panel && panel.id === PD.panel.id) return;
+        if (panel && PD.editando && PD.sucioSesion) {
+          // Nada se pierde en silencio al cambiar de panel editando.
+          if (!confirm("Tienes cambios sin guardar en esta sesión. " +
+              "¿Guardarlos y cambiar de panel?")) return;
+          if (!await guardarSesion()) return;
+          PD.editando = false;
+          PD.historial = [];
+        }
         if (panel) {
           const pendiente = PD.pendientes.get(
             claveGuardado(estado.proyectoId, panel.id));
           PD.panel = JSON.parse(JSON.stringify(
             pendiente ? pendiente.panel : panel));
           PD.historial = [];
+          PD.sucioSesion = false;
+          PD.fotoInicialSesion = null;
           PD.seleccionada = null;
           limpiarMensajeHeredado();
           pintarTodo();
@@ -1456,22 +1810,59 @@ const PanelDashboard = (() => {
     const zoom = $("dashboard-zoom");
     if (zoom && PD.panel) zoom.value = String(definicion().zoom || 1);
   }
+  function entrarEdicion() {
+    PD.editando = true;
+    PD.historial = [];
+    PD.sucioSesion = false;
+    PD.fotoInicialSesion = PD.panel ? fotoSesion() : null;
+    cerrarMenus();
+    pintarTodo();
+    anunciar("Editando el panel: mueve y redimensiona arrastrando, " +
+      "cambia las cifras con «Modificar» y la vista en la barra de " +
+      "edición. Sin guardado automático: guarda con «Guardar y salir».");
+  }
+  async function salirEdicion(guardar) {
+    if (!PD.editando) return;
+    if (guardar) {
+      if (!await guardarSesion("Guardar al salir de editar")) return;
+    } else if (PD.sucioSesion) {
+      if (!confirm("Salir sin guardar descarta los cambios de esta " +
+          "sesión de edición. ¿Descartarlos?")) return;
+      const inicial = JSON.parse(PD.fotoInicialSesion || "{}");
+      if (inicial.definicion) {
+        PD.panel.nombre = inicial.nombre;
+        PD.panel.definicion = inicial.definicion;
+      }
+    }
+    PD.editando = false;
+    PD.historial = [];
+    PD.sucioSesion = false;
+    PD.fotoInicialSesion = null;
+    cerrarMenus();
+    pintarTodo();
+    marcarGuardado(guardar ? "Guardado" : "");
+    anunciar(guardar
+      ? "Cambios guardados. Sesión de edición cerrada: Deshacer ya " +
+        "no vuelve atrás; para volver, restaura una versión pasada."
+      : "Has salido sin guardar: el panel queda como estaba.");
+  }
   function pintarTodo() {
     pintarPestanas();
     pintarContexto();
     pintarPropuestas();
-    // La guía entra o se va antes de medir el lienzo: la celda
-    // compacta con la cabecera real, no con la del panel anterior.
     quizaPrimeraVisita();
     pintarLienzo();
     const botonEditar = $("dashboard-editar");
     if (botonEditar) {
-      botonEditar.textContent = PD.editando ? "Terminar de editar" : "Editar panel";
+      botonEditar.textContent = PD.editando ? "Guardar y salir" : "Editar panel";
       botonEditar.setAttribute("aria-pressed", String(PD.editando));
     }
+    const barra = $("dashboard-barra-edicion");
+    if (barra) barra.hidden = !PD.editando;
     document.querySelectorAll(".solo-edicion-dashboard").forEach((nodo) => {
       nodo.hidden = !PD.editando;
     });
+    pintarEstadoSesion();
   }
   async function accionPanel(accion) {
     try {
@@ -1524,7 +1915,14 @@ const PanelDashboard = (() => {
           await cargarInformes();
           const paneles = estado.dashboard.paneles || [];
           const panel = paneles.find((p) => p.id === creado.id);
-          if (panel) { PD.panel = JSON.parse(JSON.stringify(panel)); pintarTodo(); }
+          if (panel) {
+            PD.panel = JSON.parse(JSON.stringify(panel));
+            PD.historial = [];
+            PD.editando = false;
+            PD.sucioSesion = false;
+            PD.fotoInicialSesion = null;
+            pintarTodo();
+          }
           mensaje("mensaje-informes",
             "Panel «" + creado.nombre + "» creado desde plantilla.", "exito");
         } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
@@ -1543,12 +1941,14 @@ const PanelDashboard = (() => {
           '<button type="button" class="boton secundario" data-restaurar="' +
           escapar(version.id) + '">Volver a esta versión</button></li>').join("")
       : '<li class="suave">Todavía no hay versiones anteriores: cada ' +
-        "guardado automático deja aquí la composición previa.</li>";
+        "guardado deja aquí la composición previa.</li>";
     dialogo.querySelectorAll("[data-restaurar]").forEach((boton) =>
       boton.addEventListener("click", async () => {
         try {
+          if (PD.editando && PD.sucioSesion && !confirm(
+              "Restaurar una versión descarta los cambios sin " +
+              "guardar de esta sesión. ¿Restaurar igualmente?")) return;
           if (!await vaciarGuardados()) return;
-          fotoParaDeshacer();
           const base = JSON.parse(JSON.stringify(PD.panel));
           const clave = claveGuardado(estado.proyectoId, PD.panel.id);
           const revision = PD.revisiones.get(clave) || 0;
@@ -1557,8 +1957,14 @@ const PanelDashboard = (() => {
             encodeURIComponent(boton.dataset.restaurar) + "/restaurar", "POST", {});
           adoptarRespuestaServidor(base, clave, revision, respuesta);
           dialogo.close();
+          // Restaurar es guardar un estado pasado: el deshacer de
+          // la sesión se cierra, no se vuelve con Ctrl+Z.
+          cerrarDeshacerSesion();
           pintarTodo();
-          mensaje("mensaje-informes", "Versión restaurada.", "exito");
+          mensaje("mensaje-informes",
+            "Versión restaurada y guardada. Para volver a otra, " +
+            "restaura otra versión pasada.", "exito");
+          anunciar("Versión pasada restaurada y guardada.");
         } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
       }));
     if (!dialogo.open) dialogo.showModal();
@@ -1659,11 +2065,26 @@ const PanelDashboard = (() => {
         (!columna || !columnasVistas.has(columna));
     });
   }
+  function pintarBotonPropuestas(cuenta) {
+    // Las propuestas se ven sin abrir menús (testeo 0.11.56: no se
+    // veían): botón con cuenta en la barra y en la barra de edición.
+    for (const id of ["dashboard-propuestas-boton",
+                      "dashboard-propuestas-edicion"]) {
+      const boton = $(id);
+      if (!boton) continue;
+      boton.hidden = !cuenta;
+      boton.textContent = "✦ Propuestas según tus datos (" + cuenta + ")";
+      boton.setAttribute("aria-label",
+        "Ver " + cuenta + " propuestas según tus datos para añadir, " +
+        "quitar o cambiar en el panel");
+    }
+  }
   function pintarPropuestas() {
     const zona = $("dashboard-propuestas");
     if (!zona) return;
     const arranque = arranqueActual();
     if (!arranque || !arranque.hay_datos) {
+      pintarBotonPropuestas(0);
       // Panel en blanco o manual con salidas listas: componer
       // sigue ofrecido, sin propuestas de otra salida.
       const salidasListas = ((arranque && arranque.salidas) || [])
@@ -1683,6 +2104,7 @@ const PanelDashboard = (() => {
       return;
     }
     const propuestas = propuestasVisibles();
+    pintarBotonPropuestas(propuestas.length);
     const salidas = arranque.salidas || [];
     const listaSalidas = salidas.length > 1
       ? "<h3>Tus salidas finales: componer desde…</h3>" +
@@ -1744,10 +2166,15 @@ const PanelDashboard = (() => {
         def.piezas.push(pieza);
       }
     }, propuesta.cambia ? "Cambiar desglose" : "Añadir propuesta del arranque");
-    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel.");
+    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel." +
+      (PD.editando
+        ? " Se guarda el panel para recalcular sus cifras y el " +
+          "deshacer de la sesión se cierra."
+        : ""));
     cerrarMenus();
     // La cifra se recalcula en el servidor desde la salida.
     if (await asegurarPanelGuardado()) await cargarInformes();
+    pintarEstadoSesion();
   }
   function quitarPropuesta(clave) {
     cambiar((def) => {
@@ -1761,8 +2188,10 @@ const PanelDashboard = (() => {
     pintarPropuestas();
   }
   function pasosGuia() {
-    // La visita habla de esta pantalla, no de una genérica: sin
-    // columna temporal no promete tendencia ni filtro de periodo.
+    // Visita superpuesta típica (testeo 0.11.56): tarjeta flotante
+    // sobre la pantalla ya compuesta, pieza destacada en cada paso,
+    // texto corto y Anterior / Siguiente / Saltar. Habla de esta
+    // pantalla, no de una genérica.
     const arranque = arranqueActual() || {};
     const perfil = arranque.perfil || {};
     const hayTendencia = piezas().some((pieza) =>
@@ -1775,62 +2204,92 @@ const PanelDashboard = (() => {
         pieza.opciones.arranque.rol));
     const propuestas = propuestasVisibles();
     const rota = perfil.temporal_rota;
+    const indicador = piezas().find((pieza) => pieza.tipo === "indicador");
+    const grafico = piezas().find((pieza) => pieza.tipo === "grafico");
+    const tabla = piezas().find((pieza) => pieza.tipo === "tabla");
     return [
       ["Esto es lo que importa",
        hayFiltro
-         ? "Arriba, las cifras con su comparación contra el periodo " +
-           "anterior. La cabecera dice qué miras, de qué periodo y " +
-           "cuándo se actualizó."
+         ? "Las cifras grandes, con su comparación contra el periodo " +
+           "anterior. Arriba dice qué miras y cuándo se actualizó."
          : rota
-           ? "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
-             "». La columna temporal «" + rota.nombre + "» está rota (" +
-             Math.round(rota.pct_vacios || 0) + " % vacía): sin filtro de " +
-             "periodo ni comparación fiable, y cada indicador lo declara " +
-             "en vez de inventarlo."
-           : "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
-             "». Sin columna temporal no hay periodo anterior con el " +
-             "que comparar, y cada indicador lo declara en vez de " +
-             "inventarlo. La cabecera dice qué miras y cuándo se actualizó."],
+           ? "Las cifras de «" + (perfil.nombre || "tu salida") + "». La " +
+             "columna «" + rota.nombre + "» está rota (" +
+             Math.round(rota.pct_vacios || 0) + " % vacía): sin " +
+             "comparación fiable, y se declara en vez de inventarla."
+           : "Las cifras de «" + (perfil.nombre || "tu salida") + "». " +
+             "Sin columna temporal no hay periodo anterior con el que " +
+             "comparar: se declara en vez de inventarlo.",
+       indicador ? indicador.id : null],
       ["El mapa de tu información",
        (hayTendencia
          ? "La tendencia enseña cómo va en el tiempo"
          : "Sin tendencia que enseñar, el desglose manda") +
        (desglose
-         ? " y «" + desglose.titulo + "» dice qué parte tira del resultado. "
-         : ". ") +
-       "Cada cifra dice de dónde sale a un clic, en «De dónde sale»."],
+         ? " y «" + desglose.titulo + "» dice qué parte tira del resultado."
+         : ".") +
+       " Cada cifra dice de dónde sale en «De dónde sale».",
+       (grafico || desglose) ? (grafico || desglose).id : null],
       ["Comprueba y ajusta",
        "La tabla de detalle es donde las cifras cuadran" +
-       (hayFiltro
-         ? ". El filtro de periodo recalcula la pantalla"
-         : "") +
+       (hayFiltro ? ". El filtro de periodo recalcula la pantalla" : "") +
        (propuestas.length
-         ? "; en «Calcular» hay propuestas según tus datos para " +
-           "añadir, quitar o cambiar."
-         : "; en «Calcular» puedes componer de nuevo desde tus salidas.")],
+         ? ". El botón «✦ Propuestas según tus datos» trae piezas " +
+           "nuevas para añadir, quitar o cambiar."
+         : ". En «Calcular» compones de nuevo desde tus salidas."),
+       tabla ? tabla.id : null],
       ["Haz tu primer resultado",
        propuestas.length
-         ? "Acepta una propuesta, cambia el desglose o quita una " +
-           "pieza: la pantalla pasa a ser tuya. Todo se deshace con " +
-           "Ctrl+Z y también puedes borrarlo todo y empezar en blanco."
-         : "Ya no quedan propuestas nuevas: entra en «Editar» y " +
-           "mueve, quita o añade una pieza para hacer la pantalla " +
-           "tuya. Todo se deshace con Ctrl+Z."],
+         ? "Acepta una propuesta o entra en «Editar»: mover, cambiar " +
+           "cifras y vista, y guardar cuando termines. Deshacer vale " +
+           "dentro de la sesión de edición."
+         : "Entra en «Editar» y mueve, cambia una cifra o añade una " +
+           "pieza: la pantalla pasa a ser tuya. Deshacer vale dentro " +
+           "de la sesión de edición.",
+       null],
     ];
+  }
+  function destacarGuia(piezaId, desplazar) {
+    document.querySelectorAll(".guia-destacada").forEach((nodo) =>
+      nodo.classList.remove("guia-destacada"));
+    if (!piezaId) return;
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(piezaId) + '"]');
+    if (tarjeta) {
+      tarjeta.classList.add("guia-destacada");
+      if (desplazar !== false) {
+        tarjeta.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+    }
   }
   function pintarGuia() {
     const zona = $("dashboard-guia");
     if (!zona) return;
     const pasos = pasosGuia();
     const paso = pasos[PD.guiaPaso];
-    if (!paso) { zona.hidden = true; return; }
+    const fondo = $("dashboard-guia-fondo");
+    if (!paso) {
+      zona.hidden = true;
+      if (fondo) fondo.hidden = true;
+      destacarGuia(null);
+      return;
+    }
     const ultima = PD.guiaPaso === pasos.length - 1;
     const propuesta = propuestasVisibles()[0];
     zona.hidden = false;
-    zona.innerHTML = "<h3>Primera visita · " + (PD.guiaPaso + 1) + " de " +
-      pasos.length + ": " + escapar(paso[0]) + "</h3><p>" +
-      escapar(paso[1]) + "</p>" +
+    if (fondo) fondo.hidden = false;
+    zona.innerHTML =
+      '<p class="guia-progreso">Primera visita · Paso ' +
+      (PD.guiaPaso + 1) + " de " + pasos.length + " " +
+      pasos.map((_p, indice) =>
+        '<span class="guia-punto' +
+        (indice <= PD.guiaPaso ? " hecho" : "") +
+        '" aria-hidden="true"></span>').join("") + "</p>" +
+      "<h3>" + escapar(paso[0]) + "</h3><p>" + escapar(paso[1]) + "</p>" +
       '<div class="fila-botones">' +
+      (PD.guiaPaso > 0
+        ? '<button type="button" class="boton secundario" ' +
+          'data-guia-anterior="1">Anterior</button>' : "") +
       (ultima && propuesta
         ? '<button type="button" class="boton" data-guia-aceptar="' +
           escapar(propuesta.clave) + '">' +
@@ -1845,11 +2304,14 @@ const PanelDashboard = (() => {
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
       '<button type="button" class="boton secundario" data-guia-saltar="1">' +
       "Saltar la visita</button></div>";
+    destacarGuia(paso[2]);
+    const anterior = zona.querySelector("[data-guia-anterior]");
+    if (anterior) anterior.addEventListener("click", () => {
+      PD.guiaPaso -= 1; pintarGuia();
+    });
     const siguiente = zona.querySelector("[data-guia-siguiente]");
     if (siguiente) siguiente.addEventListener("click", () => {
       PD.guiaPaso += 1; pintarGuia();
-      // El paso puede crecer (botones): el lienzo recompacta.
-      pintarLienzo();
     });
     const aceptar = zona.querySelector("[data-guia-aceptar]");
     if (aceptar) aceptar.addEventListener("click", async () => {
@@ -1859,7 +2321,7 @@ const PanelDashboard = (() => {
     const editar = zona.querySelector("[data-guia-editar]");
     if (editar) editar.addEventListener("click", () => {
       terminarGuia();
-      if (!PD.editando) $("dashboard-editar").click();
+      if (!PD.editando) entrarEdicion();
     });
     zona.querySelectorAll("[data-guia-fin],[data-guia-saltar]").forEach((boton) =>
       boton.addEventListener("click", terminarGuia));
@@ -1867,10 +2329,11 @@ const PanelDashboard = (() => {
   function terminarGuia() {
     const zona = $("dashboard-guia");
     if (zona) zona.hidden = true;
+    const fondo = $("dashboard-guia-fondo");
+    if (fondo) fondo.hidden = true;
+    destacarGuia(null);
     PD.guiaPara = null;
     PD.guiaManual = false;
-    // La guía vive en el flujo: al irse, el mapa recupera su celda.
-    pintarLienzo();
     if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
       cambiar((def) => {
         if (def.arranque) def.arranque.primera_visita_hecha = true;
@@ -1885,9 +2348,6 @@ const PanelDashboard = (() => {
     PD.guiaPara = claveGuia();
     PD.guiaManual = Boolean(manual);
     pintarGuia();
-    // Con la guía en el flujo el lienzo compacta su celda para
-    // seguir cabiendo en la primera pantalla sin tapar nada.
-    pintarLienzo();
   }
   function quizaPrimeraVisita() {
     const arranque = arranqueActual();
@@ -1901,6 +2361,9 @@ const PanelDashboard = (() => {
       if (!(PD.guiaManual && PD.guiaPara === claveGuia())) {
         const zona = $("dashboard-guia");
         if (zona) zona.hidden = true;
+        const fondo = $("dashboard-guia-fondo");
+        if (fondo) fondo.hidden = true;
+        destacarGuia(null);
         PD.guiaPara = null;
         PD.guiaManual = false;
       }
@@ -1935,6 +2398,9 @@ const PanelDashboard = (() => {
         ? JSON.parse(JSON.stringify(pendiente.panel))
         : (primero ? JSON.parse(JSON.stringify(primero)) : null);
       PD.historial = [];
+      PD.editando = false;
+      PD.sucioSesion = false;
+      PD.fotoInicialSesion = null;
       PD.seleccionada = null;
       limpiarMensajeHeredado();
     } else if (!PD.editando) {
@@ -1998,6 +2464,9 @@ const PanelDashboard = (() => {
       if (panel) {
         PD.panel = JSON.parse(JSON.stringify(panel));
         PD.historial = [];
+        PD.editando = false;
+        PD.sucioSesion = false;
+        PD.fotoInicialSesion = null;
         limpiarMensajeHeredado();
         // El mensaje empuja el lienzo: nace antes de medirlo.
         mensaje("mensaje-informes",
@@ -2011,12 +2480,24 @@ const PanelDashboard = (() => {
     if (!editar || editar.dataset.enlazado) return;
     editar.dataset.enlazado = "1";
     editar.addEventListener("click", () => {
-      PD.editando = !PD.editando;
-      pintarTodo();
-      anunciar(PD.editando
-        ? "Modo edición: rejilla de 12 columnas, catálogo y asas a la vista."
-        : "Modo lectura: el panel se lee como un informe terminado.");
+      // Salir de editar guarda y cierra la sesión (sin autosave
+      // mientras se edita y sin sesión abierta en la vista normal).
+      if (PD.editando) salirEdicion(true);
+      else entrarEdicion();
     });
+    $("dashboard-guardar-sesion").addEventListener("click", async () => {
+      if (await guardarSesion()) {
+        pintarTodo();
+        anunciar("Guardado. Deshacer de esta sesión se ha cerrado: " +
+          "para volver atrás, restaura una versión pasada.");
+      }
+    });
+    $("dashboard-guardar-salir").addEventListener("click", () =>
+      salirEdicion(true));
+    $("dashboard-salir-sin-guardar").addEventListener("click", () =>
+      salirEdicion(false));
+    $("dashboard-restaurar-version").addEventListener("click", () =>
+      accionPanel("historial"));
     $("dashboard-anadir").addEventListener("click", abrirCatalogo);
     document.querySelectorAll("[data-menu-dashboard]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
@@ -2052,6 +2533,23 @@ const PanelDashboard = (() => {
     });
     $("dashboard-arranque").addEventListener("click", () =>
       componerDesdeSalida(null));
+    for (const id of ["dashboard-propuestas-boton",
+                      "dashboard-propuestas-edicion"]) {
+      $(id).addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const menu = $("menu-dashboard-calcular");
+        const abrir = menu.hidden;
+        cerrarMenus();
+        menu.hidden = !abrir;
+        document.querySelector('[data-menu-dashboard="calcular"]')
+          .setAttribute("aria-expanded", String(abrir));
+        if (abrir) {
+          const primera = menu.querySelector(
+            "[data-aceptar-propuesta],[data-componer-salida]");
+          if (primera) primera.focus();
+        }
+      });
+    }
     $("dashboard-traer-catalogo").addEventListener("click", () => {
       cerrarMenus();
       if (!PD.editando) $("dashboard-editar").click();
@@ -2064,7 +2562,8 @@ const PanelDashboard = (() => {
     $("dashboard-borrar-todo").addEventListener("click", () => {
       cerrarMenus();
       if (!confirm("¿Borrar todas las piezas y empezar en blanco? " +
-        "Se puede deshacer con Ctrl+Z.")) return;
+        "Se puede deshacer con Ctrl+Z dentro de esta sesión, " +
+        "antes de guardar.")) return;
       cambiar((def) => {
         def.piezas = [];
         def.filtros = [];
@@ -2075,8 +2574,10 @@ const PanelDashboard = (() => {
       const nombre = evento.target.value.trim();
       if (!nombre) return;
       PD.panel.nombre = nombre;
+      // En edición queda sin guardar hasta «Guardar»; fuera, como antes.
       programarGuardado("Renombrar panel");
       pintarPestanas();
+      pintarEstadoSesion();
     });
     $("dashboard-modo").addEventListener("change", (evento) => {
       cambiar((def) => { def.modo_vista = evento.target.value; },
@@ -2094,7 +2595,16 @@ const PanelDashboard = (() => {
       }));
     $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
     document.addEventListener("keydown", (evento) => {
-      if (evento.key === "Escape") { cerrarMenus(); return; }
+      if (evento.key === "Escape") {
+        const guia = $("dashboard-guia");
+        if (guia && !guia.hidden) { terminarGuia(); return; }
+        if (document.querySelector(".pieza-dashboard.vista-ampliada")) {
+          salirPantallaCompleta();
+          return;
+        }
+        cerrarMenus();
+        return;
+      }
       if (estado.etapa !== "informes" || !PD.panel) return;
       const activo = document.activeElement;
       const enCampo = activo && (/INPUT|TEXTAREA|SELECT/.test(activo.tagName) ||
@@ -2104,6 +2614,15 @@ const PanelDashboard = (() => {
       if (enCampo) return;
       if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "z") {
         evento.preventDefault(); deshacer(); return;
+      }
+      if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
+        evento.preventDefault();
+        if (PD.editando) {
+          guardarSesion().then((ok) => {
+            if (ok) anunciar("Guardado. Deshacer de esta sesión cerrado.");
+          });
+        }
+        return;
       }
       if (document.querySelector("dialog[open]")) return;
       if (evento.key.toLowerCase() === "e" && !evento.ctrlKey &&
@@ -2128,6 +2647,13 @@ const PanelDashboard = (() => {
     });
     window.addEventListener("resize", () => {
       for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }
+    });
+    document.addEventListener("fullscreenchange", () => {
+      requestAnimationFrame(() => {
+        for (const grafico of PD.graficos) {
+          try { grafico.resize(); } catch (e) { /* fuera */ }
+        }
+      });
     });
     // El gráfico sigue el tema de la app al cambiarlo, sin esperar a
     // repintar el panel: ECharts nace con tema y no lo cambia solo.

@@ -151,8 +151,12 @@ def test_d8_indicador_catalogo_nace_con_comparacion_visible():
     assert "posicion: huecoLibre(4, 3)" in DASHBOARD_JS
 
 
-def test_d9_modificar_desde_productor_declarado_f3():
-    assert DASHBOARD_JS.count("de interacción (F3)") >= 2
+def test_d9_modificar_cifras_desde_edicion():
+    # Testeo Angel 0.11.56 punto 3: modificar cifras desde la edición
+    # (propias y medida/columna del arranque con recálculo real).
+    assert "data-modificar-punto" in DASHBOARD_JS
+    assert "data-modificar-celda" in DASHBOARD_JS
+    assert "modificar-medida" in DASHBOARD_JS
 
 
 def test_parcial_resumen_una_pantalla_detalle_plegado():

@@ -238,7 +238,7 @@ def test_d5_propuestas_sin_duplicar_geo_top10_id():
 def test_d6_d7_visual_y_guia_segun_datos():
     # Procedencia en flujo, guía en flujo, cabeceras compactas.
     assert ".pieza-dashboard .procedencia{position:static" in INTERFAZ
-    assert ".dashboard-guia{position:static" in INTERFAZ
+    assert ".dashboard-guia{position:fixed" in INTERFAZ  # superpuesta (0.11.59)
     assert "#etapa-informes .pastilla-etapa{display:none}" in INTERFAZ
     # Calcular acotado a la pantalla y celda que compacta.
     assert "menu.style.maxHeight" in DASHBOARD_JS

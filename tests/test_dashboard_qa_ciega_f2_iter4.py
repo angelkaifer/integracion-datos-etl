@@ -1,4 +1,4 @@
-"""Regresión re-QA ciega F2 iter4 (parciales 4, 8, 18 y 19) sobre 0.11.58.
+"""Regresión re-QA ciega F2 iter4 (parciales 4, 8, 18 y 19) sobre 0.11.59.
 
 El select marca su periodo caducado y una selección fuera de las
 opciones conserva filtro y receta declarando que se enseña todo; la
@@ -61,8 +61,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01158():
-    assert __version__ == "0.11.58"
-    assert 'version = "0.11.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.59"
+    assert 'version = "0.11.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_p4_select_marca_caducado_y_opciones_vivas():

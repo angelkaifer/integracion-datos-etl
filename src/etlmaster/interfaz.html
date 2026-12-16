@@ -1888,13 +1888,8 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
 .resumen-detalle{margin:.1rem 0 .25rem;font-size:.84em}
 .nota-mapa{margin:.05rem 0 .2rem;font-size:.84em}
 .indicador-comparacion.neutra{font-weight:500}
-/* La guía acompaña en el flujo, como una franja: no tapa el mapa. */
-.dashboard-guia{position:static;width:auto;margin:.25rem 0;padding:.55rem .9rem;
-  display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}
-.dashboard-guia[hidden]{display:none}
-.dashboard-guia h3{margin:0;font-size:1rem}
-.dashboard-guia p{margin:0;flex:1 1 340px}
-.dashboard-guia .fila-botones{margin:0}
+/* La guía es superpuesta típica (0.11.59, testeo 0.11.56 punto 2):
+   su CSS vive al final, junto al fondo atenuado. */
 /* Calcular cabe en 768: propuestas compactas y menú acotado. */
 .desplegable-flotante{max-height:min(72vh,calc(100dvh - 11rem))}
 .propuesta-arranque{padding:.4rem .6rem}
@@ -2112,8 +2107,90 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
 .dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) table.datos{font-size:.75em}
 .dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) th,
 .dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) td{line-height:1.15}
+/* Testeo Angel Windows 0.11.56 (0.11.59): botones parejos, guía
+   superpuesta típica, barra de edición visible, propuestas
+   descubribles, vista ampliada con salida y tarjeta R breve. */
+.boton.parejo{background:var(--superficie);color:var(--tinta);
+  border:1px solid var(--borde-control);border-radius:var(--radio-control);
+  min-height:44px;font-weight:600}
+.boton.parejo:hover{border-color:var(--flujo);color:var(--flujo-oscuro);
+  background:var(--superficie)}
+.camino .fila-botones .boton{flex:1 1 0}
+.tarjeta-proyecto.activa .fila-botones .boton{flex:1 1 0}
+#dashboard-propuestas-boton{border-color:var(--flujo);font-weight:700}
+.dashboard-barra-edicion{position:sticky;top:.5rem;z-index:45;display:flex;
+  flex-wrap:wrap;gap:.45rem .6rem;align-items:center;margin:.45rem 0;
+  padding:.55rem .8rem;border:1px solid var(--flujo);border-radius:var(--radio);
+  background:color-mix(in srgb,var(--superficie) 92%,transparent);
+  backdrop-filter:blur(6px);box-shadow:0 8px 24px -12px var(--sombra)}
+.dashboard-barra-edicion[hidden]{display:none}
+.dashboard-barra-edicion label{display:inline-flex;gap:.35rem;align-items:center;
+  font-weight:600}
+.dashboard-barra-edicion input,.dashboard-barra-edicion select{min-height:44px}
+.dashboard-barra-edicion .boton{min-height:44px;padding:.35rem .8rem}
+#dashboard-estado-sesion{font-weight:700}
+#dashboard-estado-sesion.sin-guardar{color:var(--aviso-texto,var(--tinta))}
+.dashboard-guia-fondo{position:fixed;inset:0;z-index:80;background:rgb(0 0 0/.45);
+  pointer-events:none}
+.dashboard-guia-fondo[hidden]{display:none}
+.dashboard-guia{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);
+  z-index:90;width:min(560px,94vw);margin:0;padding:1rem 1.1rem;display:block;
+  background:var(--superficie);color:var(--tinta);border:2px solid var(--flujo);
+  border-radius:var(--radio);box-shadow:0 18px 48px -12px rgb(0 0 0/.55)}
+.dashboard-guia[hidden]{display:none}
+.dashboard-guia h3{margin:.15rem 0 .45rem;font-size:1.12rem}
+.dashboard-guia p{margin:0 0 .7rem;line-height:1.45}
+.dashboard-guia .guia-progreso{display:flex;gap:.35rem;align-items:center;
+  font-weight:700;color:var(--tinta-suave)}
+.dashboard-guia .guia-punto{width:.65rem;height:.65rem;border-radius:999px;
+  border:2px solid var(--flujo);display:inline-block}
+.dashboard-guia .guia-punto.hecho{background:var(--flujo)}
+.dashboard-guia .fila-botones{margin-top:.4rem}
+.guia-destacada{outline:4px solid var(--flujo)!important;outline-offset:3px;
+  position:relative;z-index:85}
+.pieza-recien-duplicada{outline:5px solid var(--ok,var(--flujo))!important;
+  outline-offset:3px;box-shadow:0 0 0 8px color-mix(in srgb,var(--ok,var(--flujo)) 25%,transparent)}
+.pieza-ampliada-detalle{display:none}
+.boton-salir-completa{display:none}
+.pieza-dashboard:fullscreen,.pieza-dashboard.vista-ampliada{
+  overflow:auto;padding:1.4rem 1.6rem;font-size:1.12rem;background:var(--superficie)}
+.pieza-dashboard.vista-ampliada{position:fixed;inset:1rem;z-index:95;
+  border:2px solid var(--flujo);border-radius:var(--radio);
+  box-shadow:0 24px 64px -16px rgb(0 0 0/.6)}
+.pieza-dashboard:fullscreen .pieza-ampliada-detalle,
+.pieza-dashboard.vista-ampliada .pieza-ampliada-detalle{display:block;
+  margin-top:1rem;line-height:1.55;max-width:72ch}
+.pieza-dashboard:fullscreen .boton-salir-completa,
+.pieza-dashboard.vista-ampliada .boton-salir-completa{display:inline-flex;
+  position:absolute;top:3.8rem;right:1rem;z-index:6;width:auto}
+.pieza-dashboard:fullscreen .procedencia,
+.pieza-dashboard.vista-ampliada .procedencia{position:static;margin-top:1rem}
+.pieza-dashboard:fullscreen .procedencia p,
+.pieza-dashboard.vista-ampliada .procedencia p{position:static;box-shadow:none}
+.pieza-dashboard:fullscreen .pieza-grafico,
+.pieza-dashboard.vista-ampliada .pieza-grafico{height:52vh;min-height:280px}
+.pieza-dashboard:fullscreen .pieza-detalle,
+.pieza-dashboard.vista-ampliada .pieza-detalle{position:static;margin-top:1rem}
+.pieza-dashboard:fullscreen h3,.pieza-dashboard.vista-ampliada h3{
+  font-size:1.5rem;white-space:normal;padding-right:12rem}
+.tarjeta-r{border-top:6px solid var(--flujo)}
+.tarjeta-r .pasos-guia-r{display:grid;gap:.55rem;list-style:none;padding:0;
+  margin:.7rem 0;counter-reset:paso-r}
+.tarjeta-r .pasos-guia-r li{border:1px solid var(--linea);border-radius:.6rem;
+  padding:.6rem .8rem;background:var(--fila-alt)}
+.tarjeta-r .guia-r h3{margin:.6rem 0 .2rem}
+.descubrimiento-r{border-left:6px solid var(--aviso)}
+#atajos-teclado h3{margin:.8rem 0 .3rem}
+#atajos-teclado table{border-collapse:collapse;width:100%}
+#atajos-teclado th,#atajos-teclado td{border:1px solid var(--linea);
+  padding:.35rem .55rem;text-align:left}
+#atajos-teclado kbd{font-family:ui-monospace,Consolas,monospace;font-weight:700;
+  border:1px solid var(--borde-control);border-bottom-width:3px;
+  border-radius:.35rem;padding:.05rem .4rem;background:var(--fila-alt)}
 @media print{
-  .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
+  .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,
+  .dashboard-guia-fondo,.dashboard-barra-edicion,.pieza-barra-edicion,
+  .boton-pieza-completa,.boton-salir-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
 }
 </style>
@@ -2216,9 +2293,9 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           para exportar y el camino guardado para el mes siguiente.</p>
         <p class="plantilla-camino">Empieza con la plantilla general
           «Limpiar un Excel»: ajusta las columnas a las tuyas en Trabajo.</p>
-        <div class="fila-botones"><button type="button" class="boton"
+        <div class="fila-botones"><button type="button" class="boton parejo"
           data-camino="gen-limpiar-excel">Limpiar mi archivo</button>
-          <button type="button" class="boton secundario"
+          <button type="button" class="boton parejo"
           data-ejemplo-camino="gen-limpiar-excel">Partir con un ejemplo</button></div>
       </article>
       <article class="tarjeta camino">
@@ -2231,9 +2308,9 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
         <p class="plantilla-camino">Empieza con la plantilla general «Juntar dos archivos por una
           columna común»: dos huecos, uno para cada archivo, y el cruce ya
           montado para que lo veas paso a paso.</p>
-        <div class="fila-botones"><button type="button" class="boton"
+        <div class="fila-botones"><button type="button" class="boton parejo"
           data-camino="gen-juntar-dos-archivos">Juntar mis archivos</button>
-          <button type="button" class="boton secundario"
+          <button type="button" class="boton parejo"
           data-ejemplo-camino="gen-juntar-dos-archivos">Partir con un ejemplo</button></div>
       </article>
       <article class="tarjeta camino">
@@ -2246,9 +2323,9 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
         <p class="plantilla-camino">Empieza con la plantilla general
           «Hacer un gráfico de tus datos»: total por grupo, informe y
           gráfico ya preparados; cambia las columnas por las tuyas.</p>
-        <div class="fila-botones"><button type="button" class="boton"
+        <div class="fila-botones"><button type="button" class="boton parejo"
           data-camino="gen-hacer-grafico">Crear mi gráfico</button>
-          <button type="button" class="boton secundario"
+          <button type="button" class="boton parejo"
           data-ejemplo-camino="gen-hacer-grafico">Partir con un ejemplo</button></div>
       </article>
     </div>
@@ -2755,14 +2832,13 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           <span class="chip">Regresión lineal</span>
           <span class="chip">Serie temporal</span>
           <span class="chip">Mi código R</span></p>
-        <p class="suave" id="descubrimiento-r-estado" role="status">Sin R sigue funcionando todo lo demás:
-          descriptivos, frecuencias, gráficos y el resto del banco
-          calculan igual. Solo esas piezas
-          quedan en espera en ámbar («En espera: falta R»), sin inventar ningún resultado. Este aviso se queda aquí mientras falte R:
-          descarga la última versión de R desde el enlace oficial de
-          CRAN, instálala y pulsa «Comprobar R». En Docker, R debe
-          estar en el contenedor o usarse la copia local; desde el
-          móvil, hazlo en el propio equipo.</p>
+        <p class="suave" id="descubrimiento-r-estado" role="status">⏳ En espera: falta R.
+          Sin R sigue funcionando todo lo demás
+          (descriptivos, frecuencias, gráficos); solo esas piezas
+          esperan en ámbar, sin inventar ningún resultado.
+          Este aviso se queda aquí mientras falte R: descarga la última
+          versión de R desde el enlace oficial de CRAN, instálala y
+          pulsa «Comprobar R».</p>
         <div class="fila-botones" id="descubrimiento-r-accion">
           <a class="boton secundario" href="https://cran.r-project.org/bin/windows/base/" target="_blank" rel="noopener">Descargar la última versión de R desde CRAN (sitio oficial)</a> <button type="button" class="boton secundario" data-comprobar-r>Comprobar R</button>
         </div>
@@ -3085,7 +3161,7 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
        dashboard de calidad de datos. -->
   <section class="etapa" id="etapa-informes">
     <p class="pastilla-etapa">5 · Dashboard</p>
-    <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer y guardado automático. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer, Ctrl+D duplicar la pieza elegida, Supr quitarla editando. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer solo dentro de la sesión de edición y guardado al pulsar «Guardar» o «Guardar y salir» (sin guardado automático mientras editas); al guardar, Deshacer ya no vuelve atrás y para volver está «Restaurar una versión pasada». En la barra de edición cambias también la vista y, con «Modificar» en cada pieza, sus cifras. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer en la sesión, Ctrl+S guardar, Ctrl+D duplicar la pieza elegida, Supr quitarla editando, Esc salir de pantalla completa. Todos los atajos, por bancos, están en Ajustes y ayuda. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button></div>
     <p class="suave" id="informes-resumen-hoy">Tu pantalla nace compuesta con tus salidas finales; lo que envíes desde el banco se suma a tu composición.</p>
     <div class="barra-dashboard" role="group" aria-label="Paneles del dashboard">
       <span id="dashboard-paneles"></span>
@@ -3093,21 +3169,11 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
         <button type="button" class="boton secundario" data-menu-dashboard="editar" aria-expanded="false" aria-haspopup="true">Editar ▾</button>
         <div class="desplegable-flotante" id="menu-dashboard-editar" hidden>
           <button type="button" class="boton" id="dashboard-editar" aria-pressed="false">Editar panel</button>
-          <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
-          <label class="solo-edicion-dashboard" hidden>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
-          <label class="solo-edicion-dashboard" hidden>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
-            <option value="panel">Panel guiado</option>
-            <option value="historia">Historia (leer y compartir)</option>
-            <option value="mando">Centro de mando</option>
-            <option value="taller">Taller (inspector)</option>
-          </select></label>
-          <label class="solo-edicion-dashboard" hidden>Zoom <select id="dashboard-zoom" aria-label="Zoom del lienzo">
-            <option value="0.5">50 %</option><option value="0.75">75 %</option>
-            <option value="1">100 %</option><option value="1.25">125 %</option>
-            <option value="1.5">150 %</option>
-          </select></label>
+          <p class="suave">Al editar aparece la barra de edición: mover y
+            redimensionar, cambiar cifras con «Modificar» en cada pieza,
+            cambiar la vista, guardar y restaurar una versión.</p>
           <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="duplicar">Duplicar panel</button>
-          <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="historial">Historial de versiones</button>
+          <button type="button" class="boton secundario" data-accion-panel="historial">Restaurar una versión pasada…</button>
           <button type="button" class="boton secundario" id="dashboard-repetir-visita">Repetir la visita guiada</button>
           <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-borrar-todo">Borrar todo y empezar en blanco</button>
           <button type="button" class="boton peligro solo-edicion-dashboard" hidden data-accion-panel="borrar">Borrar panel</button>
@@ -3134,12 +3200,39 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           <button type="button" class="boton secundario" id="imprimir-informes">Imprimir o guardar foto</button>
         </div>
       </div>
-      <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio (Ctrl+Z)">Deshacer</button>
+      <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
+      <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
+    <div class="dashboard-barra-edicion" id="dashboard-barra-edicion" hidden role="group" aria-label="Barra de edición del panel">
+      <strong>Editando panel</strong>
+      <span id="dashboard-estado-sesion" role="status">Sin cambios sin guardar</span>
+      <label>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
+      <label>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
+        <option value="panel">Panel guiado</option>
+        <option value="historia">Historia (leer y compartir)</option>
+        <option value="mando">Centro de mando</option>
+        <option value="taller">Taller (inspector)</option>
+      </select></label>
+      <label>Zoom <select id="dashboard-zoom" aria-label="Zoom del lienzo">
+        <option value="0.5">50 %</option><option value="0.75">75 %</option>
+        <option value="1">100 %</option><option value="1.25">125 %</option>
+        <option value="1.5">150 %</option>
+      </select></label>
+      <button type="button" class="boton secundario" id="dashboard-anadir">Añadir una pieza</button>
+      <button type="button" class="boton secundario" id="dashboard-propuestas-edicion" hidden>✦ Propuestas</button>
+      <button type="button" class="boton secundario" id="dashboard-restaurar-version">Restaurar una versión…</button>
+      <button type="button" class="boton secundario" id="dashboard-guardar-sesion">Guardar</button>
+      <button type="button" class="boton" id="dashboard-guardar-salir">Guardar y salir</button>
+      <button type="button" class="boton secundario" id="dashboard-salir-sin-guardar">Salir sin guardar</button>
+      <span class="suave">Mueve y redimensiona arrastrando; cambia las cifras
+        con «Modificar» en cada pieza. Deshacer solo vale en esta sesión:
+        al guardar ya no vuelve atrás (para eso, restaura una versión).</span>
+    </div>
     <div class="dashboard-contexto" id="dashboard-contexto" hidden><span id="dashboard-contexto-texto"></span><div class="dashboard-filtros" id="dashboard-filtros" hidden></div></div>
-    <div class="dashboard-guia" id="dashboard-guia" hidden role="dialog" aria-label="Primera visita guiada"></div>
+    <div class="dashboard-guia-fondo" id="dashboard-guia-fondo" hidden></div>
+    <div class="dashboard-guia" id="dashboard-guia" hidden role="dialog" aria-modal="false" aria-label="Primera visita guiada"></div>
     <div id="cabecera-impresion-informes" aria-hidden="true"></div>
     <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
     <div id="dashboard-lienzo" class="dashboard-lienzo"></div>
@@ -3455,49 +3548,35 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
         <p class="suave">Se recuerda en este navegador. En compacta los
           botones y objetivos siguen midiendo al menos 44 px.</p>
       </div>
-      <div class="tarjeta">
+      <div class="tarjeta tarjeta-r">
         <h2>R, el lenguaje del banco</h2>
-        <p>R es el lenguaje del banco de construcción de resultados: las
-          piezas que contrastan («Comparar grupos», «Tabla de
-          contingencia», «Correlación», «Regresión lineal» y el
-          intervalo de «Serie temporal») y el código R que toques
-          calculan con R, un programa estadístico gratuito que corre
-          en tu equipo. Es un añadido opcional: sin R, descriptivos,
-          frecuencias y gráficos de investigación calculan igual, lo
-          que contrasta espera en ámbar sin cifras inventadas y el
-          dashboard funciona perfecto.</p>
+        <p><strong>Opcional y gratuito.</strong> R calcula las piezas
+          que contrastan (comparar grupos, correlación, regresión…)
+          y tu código R. Sin R, todo lo demás funciona perfecto y
+          esas piezas esperan en ámbar, sin cifras inventadas.</p>
         <p id="estado-r" role="status">Comprobando si R está en este equipo…</p>
         <p class="suave" id="explicacion-r">Qué significa este aviso: falta R,
-          un programa estadístico gratuito y opcional. Sirve para que las
-          piezas del banco que contrastan (comparar grupos, contingencia,
-          correlación, regresión, intervalo de la serie) y tu código R
-          calculen de verdad. Sin R sigue funcionando todo lo demás:
-          descriptivos, frecuencias, gráficos, dashboard e informes, y
-          esas piezas esperan en ámbar sin inventar cifras. R es una
+          un programa estadístico gratuito y opcional,
           dependencia externa guiada: no viene incluido en ETLMaster.
-          Mientras falte, este aviso se queda aquí y cada aviso de que
-          falta R lleva el enlace oficial y «Comprobar R» en el propio
-          aviso. Para tenerlo, descarga la última versión de R desde
+          Sin R sigue
+          funcionando todo lo demás. ETLMaster no lo instala
+          automáticamente: descarga la última versión de R desde
           CRAN (sitio oficial), instálala y pulsa «Comprobar R».
-          ETLMaster no lo instala automáticamente. Si ETLMaster corre
-          en Docker, R debe estar en el contenedor o usarse la copia
-          local de iniciar.bat; desde el móvil, hazlo en el propio
-          equipo.</p>
+          Tres pasos, dos minutos.
+          Mientras falte, este aviso se queda aquí y cada aviso de que
+          falta R lleva el enlace y «Comprobar R». En Docker, la copia
+          local de iniciar.bat.</p>
         <div class="fila-botones">
           <button type="button" class="boton" id="instalar-paquetes-r" hidden>
             Instalar los paquetes que faltan</button>
           <button type="button" class="boton secundario" id="comprobar-r">
             Comprobar R</button>
-          <a id="enlace-r" href="https://cran.r-project.org/bin/windows/base/"
+          <a class="boton parejo" id="enlace-r" href="https://cran.r-project.org/bin/windows/base/"
             target="_blank" rel="noopener">Descargar la última versión de R desde CRAN (sitio oficial)</a>
         </div>
         <div class="mensaje" id="mensaje-r" role="status"></div>
         <div class="guia-r" id="guia-r-manual">
-          <h3>Instalación manual guiada</h3>
-          <p class="suave">ETLMaster no instala R automáticamente.
-            Descarga tú la última versión desde el enlace oficial de
-            CRAN, instálala y pulsa «Comprobar R»: ETLMaster lo
-            detecta igual.</p>
+          <h3>Instalar R en 3 pasos</h3>
           <ol class="pasos-guia-r">
             <li><label><input type="checkbox" data-paso-r>
               <strong>Descarga R</strong> desde el sitio oficial:
@@ -3516,21 +3595,16 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
             pasos hechos.</p>
         </div>
         <div class="criterio-visible" id="verificacion-r" role="status">
-          <p><strong>Qué se comprueba antes de ejecutar la descarga de
-            R</strong> y qué opciones guiadas tienes: se carga al
-            comprobar el estado de R.</p>
+          <p><strong>Descarga oficial de R:</strong> se comprueba al
+            pulsar «Comprobar R».</p>
         </div>
         <details class="ayuda-ajustes">
           <summary>ⓘ Cómo se instala R</summary>
-          <p class="suave">R no viene incluido: es una dependencia externa
-            guiada. ETLMaster no lo instala automáticamente: descarga
-            la última versión desde el enlace oficial de CRAN,
-            instálala con doble clic y «Siguiente» y pulsa «Comprobar
-            R». Los paquetes que hagan falta van a una biblioteca
-            propia de la app, con versiones fijadas exactas. En Linux
-            o macOS usa el enlace oficial de tu sistema. Si ETLMaster
-            corre en Docker, R debe estar en el contenedor o usarse
-            la copia local de iniciar.bat.</p>
+          <p class="suave">R no viene incluido. Los paquetes que hagan
+            falta van a una biblioteca propia de la app, con versiones
+            fijadas. En Linux o macOS usa el enlace oficial de tu
+            sistema. En Docker, R debe estar en el contenedor o
+            usarse la copia local de iniciar.bat.</p>
         </details>
       </div>
       <div class="tarjeta">
@@ -3648,6 +3722,67 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           </div>
           <div class="mensaje" id="mensaje-ajustes-ejemplo" role="status"></div>
         </details>
+        <details id="atajos-teclado">
+          <summary>Atajos de teclado, por bancos</summary>
+          <p class="suave">En Mac, <kbd>⌘</kbd> vale donde dice
+            <kbd>Ctrl</kbd>. Dentro de un campo de texto los atajos no
+            se meten en medio: ahí manda el teclado de escribir.</p>
+          <h3>General</h3>
+          <table><tbody>
+            <tr><td><kbd>Tab</kbd> / <kbd>Mayús</kbd>+<kbd>Tab</kbd></td>
+              <td>Ir al siguiente / anterior control</td></tr>
+            <tr><td><kbd>Enter</kbd> o <kbd>Espacio</kbd></td>
+              <td>Activar el botón o enlace enfocado</td></tr>
+            <tr><td><kbd>Esc</kbd></td>
+              <td>Cerrar el menú, diálogo o vista ampliada abierta</td></tr>
+            <tr><td><kbd>Mayús</kbd>+<kbd>F10</kbd></td>
+              <td>Menú de la pieza o nodo enfocado (como clic derecho)</td></tr>
+          </tbody></table>
+          <h3>Banco de Trabajo (lienzo de pasos)</h3>
+          <table><tbody>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td>
+              <td>Buscar una acción para añadirla</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td>
+              <td>Deshacer / rehacer en el lienzo</td></tr>
+            <tr><td><kbd>Enter</kbd> / <kbd>Espacio</kbd> en un nodo</td>
+              <td>Ver sus datos en el panel de abajo</td></tr>
+            <tr><td><kbd>Flechas</kbd> en un nodo</td><td>Moverlo</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Espacio</kbd></td>
+              <td>Añadir o quitar de la selección múltiple</td></tr>
+            <tr><td><kbd>Supr</kbd></td>
+              <td>Eliminar lo seleccionado, tras confirmar</td></tr>
+            <tr><td><kbd>Enter</kbd> en la flecha ↓, <kbd>Tab</kbd>,
+              <kbd>Enter</kbd></td>
+              <td>Conectar sin ratón hasta el nodo destino</td></tr>
+            <tr><td><kbd>Flechas</kbd> en el asa del panel de datos</td>
+              <td>Ajustar su altura; con <kbd>Mayús</kbd>, pasos grandes</td></tr>
+            <tr><td><kbd>Escape</kbd> cierra lo que esté abierto, de uno en uno</td>
+              <td>Recoger por niveles: panel, menú, conexión, selección</td></tr>
+          </tbody></table>
+          <h3>Banco de construcción de resultados</h3>
+          <table><tbody>
+            <tr><td><kbd>Esc</kbd></td>
+              <td>Cancelar la conexión que estabas trazando</td></tr>
+            <tr><td><kbd>Mayús</kbd>+<kbd>F10</kbd></td>
+              <td>Menú de la pieza: editar, ver datos, ejecutar hasta
+                aquí, enviar a dashboard, eliminar</td></tr>
+          </tbody></table>
+          <h3>Dashboard</h3>
+          <table><tbody>
+            <tr><td><kbd>E</kbd></td><td>Editar el panel / terminar de editar</td></tr>
+            <tr><td><kbd>+</kbd></td><td>Añadir una pieza (editando)</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td>
+              <td>Deshacer, solo dentro de la sesión de edición actual</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td>
+              <td>Guardar la sesión de edición (cierra el deshacer)</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td>
+              <td>Duplicar la pieza elegida (editando)</td></tr>
+            <tr><td><kbd>Supr</kbd></td>
+              <td>Quitar la pieza elegida (editando)</td></tr>
+            <tr><td><kbd>Esc</kbd></td>
+              <td>Salir de pantalla completa o cerrar menús y la guía</td></tr>
+          </tbody></table>
+        </details>
         <details>
           <summary>Qué significa cada aviso</summary>
           <ul>
@@ -3743,35 +3878,6 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           <p>Una celda vacía no incumple el formato libre, igual que
             en el resto de comprobaciones: el patrón solo juzga los
             valores que vienen.</p>
-        </details>
-        <details>
-          <summary>Atajos de teclado</summary>
-          <ul>
-            <li><kbd>Tab</kbd> recorre botones, campos y pasos en orden;
-              <kbd>Mayús</kbd>+<kbd>Tab</kbd> va hacia atrás.</li>
-            <li>En Trabajo, <kbd>Ctrl</kbd>+<kbd>K</kbd> busca un paso.</li>
-            <li>En Trabajo, <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace y
-              <kbd>Ctrl</kbd>+<kbd>Mayús</kbd>+<kbd>Z</kbd> o
-              <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace.</li>
-            <li>En un nodo del lienzo, el primer clic solo lo selecciona
-              y, ya seleccionado, un clic abre su edición o el vistazo de
-              sus datos. <kbd>Enter</kbd> o <kbd>Espacio</kbd> abre el
-              vistazo, <kbd>Ctrl</kbd>+<kbd>Espacio</kbd> lo añade o lo
-              quita de la selección múltiple (igual que
-              <kbd>Ctrl</kbd>+arrastrar un marco en el vacío), las
-              flechas lo mueven, <kbd>Suprimir</kbd> elimina lo
-              seleccionado tras confirmar y
-              <kbd>Mayús</kbd>+<kbd>F10</kbd> abre su menú.</li>
-            <li>Para conectar sin ratón: <kbd>Enter</kbd> en la flecha ↓ de
-              un paso, <kbd>Tab</kbd> hasta el destino y <kbd>Enter</kbd>
-              otra vez. En las listas de pasos y piezas, «Conectar desde
-              aquí» y luego «Conectar aquí».</li>
-            <li><kbd>Escape</kbd> cierra lo que esté abierto, de uno en uno,
-              cancela una conexión empezada y baja el panel de datos por
-              niveles.</li>
-            <li>En el asa del panel de datos, flechas arriba y abajo ajustan
-              su altura; con <kbd>Mayús</kbd>, pasos grandes.</li>
-          </ul>
         </details>
       </div>
     </div>
@@ -5189,10 +5295,15 @@ function tarjetaProyecto(p) {
     else if ((p.num_fuentes || 0) > 0 && ultima)
       html += '<p class="suave">Listo para repetir con el archivo nuevo, ' +
         "sin rehacer los pasos.</p>";
-    html += '<div class="fila-botones"><button type="button" class="boton" data-abrir="' +
+    /* Proyecto activo (testeo 0.11.56): «Abrir proyecto» y «Repetir
+       con archivo nuevo» al mismo nivel visual, ninguno sobresale. */
+    const clasePareja = esActivo ? "boton parejo" : null;
+    html += '<div class="fila-botones"><button type="button" class="' +
+      (clasePareja || "boton") + '" data-abrir="' +
       escapar(p.id) + '">Abrir proyecto</button>' +
       ((p.num_fuentes || 0) > 0 && !p.archivado
-        ? '<button type="button" class="boton secundario" data-repetir="' +
+        ? '<button type="button" class="' + (clasePareja || "boton secundario") +
+          '" data-repetir="' +
           escapar(p.id) + '" aria-label="Repetir el proyecto ' + escapar(p.nombre) +
           ' con archivo nuevo">Repetir con archivo nuevo</button>' : "") +
       "</div>";
@@ -20177,34 +20288,24 @@ function pintarAvisoPermanenteR(estadoR, error) {
   if (!texto) return;
   if (error) {
     texto.textContent = "⏳ En espera: falta R o no se ha podido " +
-      "comprobar si está en este equipo: " + error.message + " Sin R " +
-      "sigue funcionando todo lo demás y solo esperan en ámbar las " +
-      "piezas que contrastan o ejecutan código R, sin inventar " +
-      "ningún resultado. Este aviso se queda aquí mientras falte R: " +
-      "descarga la última versión desde el enlace oficial de CRAN " +
-      "de este aviso, instálala y pulsa «Comprobar R». Hazlo en el " +
-      "propio equipo, no desde el móvil.";
+      "comprobar (" + error.message + "). Sin R todo lo demás " +
+      "funciona; descarga la última versión desde el enlace oficial " +
+      "de CRAN, instálala en este equipo y pulsa «Comprobar R».";
     return;
   }
   if (estadoR && estadoR.disponible) {
-    texto.textContent = "⚠ R está en este equipo, pero falta algún " +
-      "paquete de R en su versión fijada. " + estadoR.mensaje +
-      " En Ajustes y ayuda puedes instalar lo que falta en la " +
-      "biblioteca propia de la app, sin tocar el resto de tu R.";
+    texto.textContent = "⚠ R está, pero falta algún paquete en su " +
+      "versión fijada. " + estadoR.mensaje +
+      " En Ajustes y ayuda instalas lo que falta.";
     return;
   }
-  texto.textContent = "⏳ En espera: falta R. R es el programa " +
-    "estadístico gratuito con el que estas piezas contrastan o " +
-    "ejecutan tu código; no viene incluido en ETLMaster, es una " +
-    "dependencia externa guiada. Sin R sigue funcionando todo lo " +
-    "demás: descriptivos, frecuencias, gráficos, dashboard e " +
-    "informes calculan igual, y solo esas piezas esperan en ámbar " +
-    "sin inventar ningún resultado. Este aviso se queda aquí " +
-    "mientras falte R: descarga la última versión de R desde el " +
-    "enlace oficial de CRAN de este aviso, instálala y pulsa " +
-    "«Comprobar R». ETLMaster no lo instala automáticamente. En " +
-    "Docker, R debe estar en el contenedor o usarse la copia " +
-    "local; desde el móvil, hazlo en el propio equipo.";
+  texto.textContent = "⏳ En espera: falta R (dependencia externa guiada, " +
+    "no viene incluido en ETLMaster). " +
+    "Sin R todo lo demás calcula igual y solo estas piezas " +
+    "esperan en ámbar, sin " +
+    "inventar resultados. Descarga la última versión de R desde " +
+    "el enlace oficial de CRAN, instálala y pulsa «Comprobar R». " +
+    "ETLMaster no lo instala automáticamente.";
 }
 async function comprobarAvisoPermanenteR() {
   try {
@@ -20258,15 +20359,18 @@ function pintarEstadoR(estadoR) {
       estadoR.mensaje;
   }
   $("instalar-paquetes-r").hidden = estadoR.arreglo !== "instalar_paquetes";
+  const rListo = estadoR.disponible && estadoR.estado === "listo";
+  $("guia-r-manual").hidden = rListo;
+  $("verificacion-r").hidden = rListo;
+  $("enlace-r").hidden = rListo;
   if (estadoR.enlace_oficial) $("enlace-r").href = String(estadoR.enlace_oficial || "").startsWith("https://")
       ? estadoR.enlace_oficial : "https://cran.r-project.org/";
   const verificacion = estadoR.verificacion_descarga;
   if (verificacion) {
     $("verificacion-r").innerHTML =
-      "<p><strong>Descarga oficial de R</strong></p>" +
-      "<p>ETLMaster no instala R automáticamente. Descarga la " +
-      "última versión desde el enlace oficial de CRAN, instálala " +
-      "y pulsa «Comprobar R».</p>" +
+      "<p><strong>Descarga oficial de R:</strong> última versión " +
+      "desde CRAN, instalar y pulsar «Comprobar R». ETLMaster no " +
+      "instala R automáticamente.</p>" +
       "<p><strong>Opciones guiadas</strong></p><ul>" +
       (verificacion.opciones_guiadas || []).map((linea) =>
         "<li>" + escapar(linea) + "</li>").join("") + "</ul>";
@@ -20747,6 +20851,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.57"></script>
+<script src="/activos/dashboard.js?v=0.11.59"></script>
 </body>
 </html>

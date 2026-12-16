@@ -36,8 +36,8 @@ def _proyecto(servicio, nombre="Tienda"):
 
 
 def test_version_01148():
-    assert __version__ == "0.11.58"
-    assert 'version = "0.11.58"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.59"
+    assert 'version = "0.11.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():
@@ -204,7 +204,7 @@ def test_dashboard_js_modos_y_atajos():
         "historia",
         "mando",
         "taller",
-        "Guardado automático",
+        "Guardar y salir",
         "data-duplicar-pieza",
         "data-bloquear",
         "requestFullscreen",
@@ -371,7 +371,7 @@ def test_qa_ciega_defectos_corregidos(servicio):
     assert respuesta.status_code == 400
     # D1/D9/D10/D15: lectura sin composición, zoom CSS, mando con tema app.
     html = cliente.get("/").text
-    assert html.count("solo-edicion-dashboard") >= 7
+    assert "dashboard-barra-edicion" in html  # barra de edición (0.11.59)
     assert "font-size:calc(1rem * var(--zoom-panel))" in html
     assert "#0f2233" not in html.split("Dashboard F1")[1].split("</style>")[0]
     tablero = cliente.get(f"/api/proyectos/{proyecto}/dashboard").json()
@@ -406,21 +406,23 @@ def _pieza(id_pieza="a", tipo="texto", datos=None, x=0, **extra):
 
 
 def test_d1_lectura_sin_controles_de_composicion():
-    # Nuevo panel, Nombre, Vista, Zoom y Añadir nacen ocultos y solo
-    # se revelan al editar (solo-edicion-dashboard). Deshacer no:
-    # desde la re-QA F2 iter3 (D4) vive visible en la barra también
-    # en lectura, o tras borrarlo todo solo quedaba Ctrl+Z.
-    assert INTERFAZ.count("solo-edicion-dashboard") >= 7
+    # En lectura no hay controles de composición: la barra de
+    # edición (Nombre, Vista, Zoom, Añadir, Guardar) nace oculta y
+    # solo aparece al editar (0.11.59, testeo 0.11.56 punto 3).
+    # Deshacer vive visible en la barra, deshabilitado sin sesión.
     for fragmento in (
+        'class="dashboard-barra-edicion" id="dashboard-barra-edicion" hidden',
+        'id="dashboard-nombre-panel"',
+        'id="dashboard-modo"',
+        'id="dashboard-zoom"',
+        'id="dashboard-anadir"',
+        'id="dashboard-guardar-salir"',
+        'id="dashboard-deshacer" disabled',
         'class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo"',
-        'class="solo-edicion-dashboard" hidden>Nombre',
-        'class="solo-edicion-dashboard" hidden>Vista',
-        'class="solo-edicion-dashboard" hidden>Zoom',
-        'solo-edicion-dashboard" id="dashboard-anadir" hidden',
-        'id="dashboard-deshacer" disabled title="Deshacer el último cambio (Ctrl+Z)"',
     ):
         assert fragmento in INTERFAZ, fragmento
     assert 'querySelectorAll(".solo-edicion-dashboard")' in DASHBOARD_JS
+    assert 'barra.hidden = !PD.editando' in DASHBOARD_JS
 
 
 def test_d2_copia_a_otro_proyecto_sin_cifras_propias():
