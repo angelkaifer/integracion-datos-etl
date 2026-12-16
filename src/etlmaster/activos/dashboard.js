@@ -354,17 +354,36 @@ const PanelDashboard = (() => {
     }
     if (pieza.tipo === "indicador") {
       const comp = datos.comparacion || {};
+      if (datos.sin_datos || datos.valor === null || datos.valor === undefined) {
+        // Periodo sin valores (D2): «Sin datos», nunca un cero
+        // medido ni una caída del 100 %.
+        return '<div class="pieza-indicador"><span class="indicador-valor">' +
+          "Sin datos</span>" +
+          '<span class="indicador-comparacion neutra" title="' +
+          escapar(comp.etiqueta || datos.resumen || "") + '">— ' +
+          escapar(datos.resumen || comp.etiqueta || "sin valores en el periodo") +
+          "</span></div>";
+      }
       const ocultar = pieza.opciones && pieza.opciones.ocultar_comparacion;
       let comparacion = "";
       if (!ocultar && (comp.valor_anterior === null || comp.valor_anterior === undefined)) {
         // Sin anterior no se inventa: se declara por qué, en neutro.
-        const corta = (comp.etiqueta || "").startsWith("todo el periodo")
+        const etiquetaComp = comp.etiqueta || "";
+        const corta = etiquetaComp.startsWith("todo el periodo")
           ? "todo el periodo, sin comparación"
-          : (comp.etiqueta || "").startsWith("solo hay un periodo")
+          : etiquetaComp.startsWith("solo hay un periodo")
             ? "solo un periodo, sin anterior"
-            : (comp.etiqueta || "").startsWith("es el primer periodo")
+            : etiquetaComp.startsWith("es el primer periodo")
               ? "primer periodo, sin anterior"
-              : "sin periodo anterior";
+              : etiquetaComp.includes("muestra")
+                ? "muestra guardada, sin comparación"
+                : etiquetaComp.includes("rota")
+                  ? "temporal rota, sin comparación"
+                  : etiquetaComp.includes("no tiene valores")
+                    ? "anterior sin valores, sin comparación"
+                    : etiquetaComp.startsWith("sin columna temporal")
+                      ? "sin columna temporal"
+                      : "sin periodo anterior";
         comparacion = '<span class="indicador-comparacion neutra" title="' +
           escapar(comp.etiqueta || "sin periodo anterior con el que comparar") +
           '">— ' + corta + "</span>";
@@ -380,8 +399,11 @@ const PanelDashboard = (() => {
             ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
-            : "") + " " + escapar((comp.etiqueta || "vs. periodo anterior").replace("vs. periodo anterior", "vs. anterior")) +
-          " · " + (neutra ? "igual que el anterior" : sube ? "sube" : "baja") + "</span>";
+            : "") + (neutra
+            ? " igual que el anterior"
+            : " " + escapar((comp.etiqueta || "vs. periodo anterior")
+                .replace("vs. periodo anterior", "vs. anterior")) +
+              " · " + (sube ? "sube" : "baja")) + "</span>";
       }
       return '<div class="pieza-indicador"><span class="indicador-valor">' +
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
@@ -400,8 +422,12 @@ const PanelDashboard = (() => {
         ? '<p class="suave nota-mapa">Mapa pendiente de productor geográfico: ' +
           "barras ordenadas con cifras dicen dónde pasa, sin fingir el mapa.</p>"
         : "";
-      const notaTop = datos.extras && datos.extras.top10_otros
-        ? '<p class="suave nota-mapa">' + escapar(datos.resumen || "") + "</p>" : "";
+      const notaTexto = (datos.resumen || "").startsWith("Todo el rango")
+        ? "Todo el rango: el filtro no recorta la tendencia."
+        : datos.resumen;
+      const notaTop = datos.resumen
+        ? '<p class="suave nota-mapa" title="' + escapar(datos.resumen) + '">' +
+          escapar(notaTexto) + "</p>" : "";
       return notaMapa + notaTop +
         '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
@@ -513,7 +539,7 @@ const PanelDashboard = (() => {
       if (datos.tipo_grafico === "anillo") {
         const totalAnillo = puntos.reduce((suma, p) => suma + (Number(p.y) || 0), 0);
         opcion = { tooltip: {},
-          series: [{ type: "pie", radius: ["34%", "54%"], center: ["50%", "50%"],
+          series: [{ type: "pie", radius: ["30%", "48%"], center: ["50%", "50%"],
             label: { show: true, formatter: (param) =>
               param.name + ": " + Number(param.value).toLocaleString("es-ES") +
               (totalAnillo ? " (" + (100 * param.value / totalAnillo)
@@ -531,15 +557,20 @@ const PanelDashboard = (() => {
              (p.extras && p.extras.valor) || 0]) }] };
       } else {
         opcion = {
-          grid: { top: 14, bottom: 24, left: 42, right: 18 },
+          grid: { top: 20, bottom: categorias.length > 6 ? 34 : 22, left: 42, right: 18 },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
-          xAxis: { type: "category", data: categorias }, yAxis: { splitNumber: 3 },
+          xAxis: { type: "category", data: categorias,
+            axisLabel: categorias.length > 6
+              ? { rotate: 32, interval: 0, fontSize: 10 } : {} },
+          yAxis: { splitNumber: 3 },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
             label: datos.tipo_grafico === "linea" ? undefined
               : { show: true, position: "top", formatter: (param) =>
-                  Number(param.value).toLocaleString("es-ES") },
+                  param.value === null || param.value === undefined
+                    ? "sin datos"
+                    : Number(param.value).toLocaleString("es-ES") },
             stack: datos.tipo_grafico === "barras_apiladas" ? "total" : undefined,
             data: categorias.map((categoria) => {
               const punto = puntos.find((p) => String(p.x) === categoria &&
@@ -1454,9 +1485,17 @@ const PanelDashboard = (() => {
     }
     const contexto = arranque.contexto || {};
     const alerta = contexto.alerta || { nivel: "verde", mensaje: "Sin alertas" };
+    const salidas = arranque.salidas || [];
     zona.hidden = false;
     texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
       "<span>" + escapar(contexto.periodo || "") + "</span>" +
+      (salidas.length > 1
+        ? '<span title="Salidas finales: ' +
+          escapar(salidas.map((sal) => sal.nombre).join(" · ")) +
+          '">+' + (salidas.length - 1) +
+          (salidas.length - 1 === 1 ? " salida más" : " salidas más") +
+          " en Calcular</span>"
+        : "") +
       "<span>Frescura: " + escapar((contexto.frescura || "").replace("Ejecutado y al día", "al día")) + "</span>" +
       '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
       escapar(alerta.mensaje) + "</span>" +
@@ -1469,19 +1508,26 @@ const PanelDashboard = (() => {
     if (!arranque || !arranque.hay_datos) return [];
     const descartadas = new Set(
       (definicion().arranque && definicion().arranque.descartadas) || []);
-    const columnaEnPanel = new Map(piezas().map((pieza) => [pieza.id,
-      pieza.opciones && pieza.opciones.arranque &&
-      pieza.opciones.arranque.columna]));
-    const columnasVistas = new Set([...columnaEnPanel.values()].filter(Boolean));
+    const recetaEnPanel = new Map(piezas().map((pieza) => [pieza.id,
+      (pieza.opciones && pieza.opciones.arranque) || {}]));
+    const columnasVistas = new Set(
+      [...recetaEnPanel.values()].map((r) => r.columna).filter(Boolean));
     return (arranque.propuestas || []).filter((propuesta) => {
       if (descartadas.has(propuesta.clave)) return false;
-      const columna = propuesta.pieza.opciones &&
-        propuesta.pieza.opciones.arranque &&
-        propuesta.pieza.opciones.arranque.columna;
+      const receta = (propuesta.pieza.opciones &&
+        propuesta.pieza.opciones.arranque) || {};
+      const columna = receta.columna;
       if (propuesta.cambia) {
-        // Cambiar solo si la columna nueva no se ve ya en otra pieza.
+        // Ya aplicada (D4): la pieza destino ya tiene ese rol y esa
+        // columna (p. ej. el mapa de provincia tras «Cambiar»); la
+        // propuesta desaparece y no se puede re-aplicar.
+        const actual = recetaEnPanel.get(propuesta.cambia) || {};
+        if (actual.rol === receta.rol && actual.columna === columna) return false;
+        // Cambiar solo si la columna nueva no se ve ya en otra pieza
+        // (la misma columna en la pieza destino sí puede cambiar de
+        // desglose a mapa).
         return !columna || !columnasVistas.has(columna) ||
-          columnaEnPanel.get(propuesta.cambia) === columna;
+          actual.columna === columna;
       }
       return !piezaPorId(propuesta.pieza.id) &&
         (!columna || !columnasVistas.has(columna));
@@ -1497,7 +1543,22 @@ const PanelDashboard = (() => {
       return;
     }
     const propuestas = propuestasVisibles();
-    zona.innerHTML = propuestas.length
+    const salidas = arranque.salidas || [];
+    const listaSalidas = salidas.length > 1
+      ? "<h3>Tus salidas finales: componer desde…</h3>" +
+        '<div class="salidas-arranque">' + salidas.map((salida) =>
+          '<button type="button" class="boton secundario" data-componer-salida="' +
+          escapar(salida.id) + '"' + (salida.con_filas ? "" : " disabled") +
+          ' title="' + escapar(salida.nombre) + ": " +
+          Number(salida.num_filas || 0).toLocaleString("es-ES") + " filas" +
+          (salida.principal ? " · estás mirando esta" : "") +
+          (salida.con_filas ? "" : " · sin filas guardadas") + '">' +
+          escapar(salida.nombre) + " · " +
+          Number(salida.num_filas || 0).toLocaleString("es-ES") +
+          (salida.principal ? " ✓" : "") + "</button>"
+        ).join("") + "</div>"
+      : "";
+    zona.innerHTML = listaSalidas + (propuestas.length
       ? "<h3>Propuestas según tus datos</h3>" + propuestas.map((propuesta) =>
           '<div class="propuesta-arranque"><strong>' +
           escapar(propuesta.titulo) + "</strong><p class='suave'>" +
@@ -1510,7 +1571,10 @@ const PanelDashboard = (() => {
           escapar(propuesta.clave) + '">Quitar propuesta</button></span></div>'
         ).join("")
       : '<p class="suave">Sin propuestas nuevas: el armazón ya cubre ' +
-        "lo que tus datos dan de sí.</p>";
+        "lo que tus datos dan de sí.</p>");
+    zona.querySelectorAll("[data-componer-salida]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        componerDesdeSalida(boton.dataset.componerSalida)));
     zona.querySelectorAll("[data-aceptar-propuesta]").forEach((boton) =>
       boton.addEventListener("click", () =>
         aceptarPropuesta(boton.dataset.aceptarPropuesta)));
@@ -1570,16 +1634,23 @@ const PanelDashboard = (() => {
       ["desglose", "segunda_dimension", "geo"].includes(
         pieza.opciones.arranque.rol));
     const propuestas = propuestasVisibles();
+    const rota = perfil.temporal_rota;
     return [
       ["Esto es lo que importa",
        hayFiltro
          ? "Arriba, las cifras con su comparación contra el periodo " +
            "anterior. La cabecera dice qué miras, de qué periodo y " +
            "cuándo se actualizó."
-         : "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
-           "». Sin columna temporal no hay periodo anterior con el " +
-           "que comparar, y cada indicador lo declara en vez de " +
-           "inventarlo. La cabecera dice qué miras y cuándo se actualizó."],
+         : rota
+           ? "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
+             "». La columna temporal «" + rota.nombre + "» está rota (" +
+             Math.round(rota.pct_vacios || 0) + " % vacía): sin filtro de " +
+             "periodo ni comparación fiable, y cada indicador lo declara " +
+             "en vez de inventarlo."
+           : "Arriba, las cifras de «" + (perfil.nombre || "tu salida") +
+             "». Sin columna temporal no hay periodo anterior con el " +
+             "que comparar, y cada indicador lo declara en vez de " +
+             "inventarlo. La cabecera dice qué miras y cuándo se actualizó."],
       ["El mapa de tu información",
        (hayTendencia
          ? "La tendencia enseña cómo va en el tiempo"
@@ -1751,6 +1822,30 @@ const PanelDashboard = (() => {
   }
 
   /* ---------- Enlaces de la barra y atajos ---------- */
+  async function componerDesdeSalida(salidaId) {
+    // Componer un panel nuevo desde la salida elegida (D7): sin
+    // elección, desde la principal; el resto de salidas se ofrece
+    // en «Calcular» con su nombre y sus filas.
+    cerrarMenus();
+    try {
+      if (!await asegurarPanelGuardado()) return;
+      const creado = await apiJson(
+        "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+        "/dashboard/arranque", "POST",
+        salidaId ? { salida_id: salidaId } : {});
+      await cargarInformes();
+      const paneles = estado.dashboard.paneles || [];
+      const panel = paneles.find((p) => p.id === creado.id);
+      if (panel) {
+        PD.panel = JSON.parse(JSON.stringify(panel));
+        PD.historial = [];
+        limpiarMensajeHeredado();
+        pintarTodo();
+      }
+      mensaje("mensaje-informes",
+        "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
+    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  }
   function enlazar() {
     const editar = $("dashboard-editar");
     if (!editar || editar.dataset.enlazado) return;
@@ -1783,26 +1878,8 @@ const PanelDashboard = (() => {
     document.addEventListener("click", (evento) => {
       if (!evento.target.closest(".menu-flotante")) cerrarMenus();
     });
-    $("dashboard-arranque").addEventListener("click", async () => {
-      cerrarMenus();
-      try {
-        if (!await asegurarPanelGuardado()) return;
-        const creado = await apiJson(
-          "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-          "/dashboard/arranque", "POST", {});
-        await cargarInformes();
-        const paneles = estado.dashboard.paneles || [];
-        const panel = paneles.find((p) => p.id === creado.id);
-        if (panel) {
-          PD.panel = JSON.parse(JSON.stringify(panel));
-          PD.historial = [];
-          limpiarMensajeHeredado();
-          pintarTodo();
-        }
-        mensaje("mensaje-informes",
-          "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
-      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
-    });
+    $("dashboard-arranque").addEventListener("click", () =>
+      componerDesdeSalida(null));
     $("dashboard-traer-catalogo").addEventListener("click", () => {
       cerrarMenus();
       if (!PD.editando) $("dashboard-editar").click();

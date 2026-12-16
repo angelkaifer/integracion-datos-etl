@@ -13901,14 +13901,22 @@ class Servicio:
             )
         return finales
 
-    def _arranque_dashboard(self, proyecto_id: str) -> dict:
-        """Arranque dinámico (F2) desde la salida final principal.
+    def _arranque_dashboard(self, proyecto_id: str, salida_id: str | None = None) -> dict:
+        """Arranque dinámico (F2) desde una salida final elegida.
 
-        La principal es la primera salida con filas guardadas; sin
-        ninguna, el arranque dice el primer paso y no finge cifras.
+        Sin elección, la principal es la primera salida con filas
+        guardadas; con ``salida_id`` se compone desde esa (D7: con
+        varias salidas, todas se mencionan y se puede elegir). Sin
+        ninguna con filas, el arranque dice el primer paso y no
+        finge cifras.
         """
         finales = self._salidas_finales_para_arranque(proyecto_id)
-        principal = next((s for s in finales if s["filas"]), None)
+        if salida_id:
+            principal = next((s for s in finales if s["id"] == salida_id), None)
+            if principal is None:
+                raise ValueError("Esa salida ya no está en el proyecto.")
+        else:
+            principal = next((s for s in finales if s["filas"]), None)
         if principal is None:
             principal = finales[0] if finales else {
                 "id": None, "nombre": "Sin salidas", "columnas": [],
@@ -13928,20 +13936,31 @@ class Servicio:
             except (ValueError, TypeError, KeyError):
                 propuesta["pieza"]["datos"] = {}
         arranque["salidas"] = [
-            {"id": s["id"], "nombre": s["nombre"], "num_filas": s["num_filas"]}
+            {
+                "id": s["id"],
+                "nombre": s["nombre"],
+                "num_filas": s["num_filas"],
+                "con_filas": bool(s["filas"]),
+                "principal": s["id"] == principal["id"],
+            }
             for s in finales
         ]
+        # Para rellenar las piezas sin recargar filas de la BD ni
+        # reperfilar la principal (D9); dashboard() lo retira antes
+        # de devolver el payload.
+        arranque["_finales"] = {s["id"]: s for s in finales}
         return arranque
 
     def _rellenar_piezas_arranque(self, paneles: list[dict],
-                                  proyecto_id: str) -> list[dict]:
+                                  proyecto_id: str,
+                                  finales: dict | None = None,
+                                  perfiles: dict | None = None) -> list[dict]:
         """Recalcula al cargar las cifras de las piezas del arranque.
 
         La definición guardada solo lleva la receta; si la salida ya
         no está, la pieza lo dice en su hueco sin tumbar la pantalla.
         """
-        finales = None
-        perfiles: dict[str, dict] = {}
+        perfiles = dict(perfiles or {})
         for panel in paneles:
             definicion = panel["definicion"]
             seleccion = None
@@ -13988,10 +14007,12 @@ class Servicio:
                     }
         return paneles
 
-    def crear_panel_arranque(self, proyecto_id: str) -> dict:
-        """Panel nuevo compuesto desde las salidas finales (F2)."""
+    def crear_panel_arranque(
+        self, proyecto_id: str, salida_id: str | None = None
+    ) -> dict:
+        """Panel nuevo compuesto desde una salida final (F2, D7)."""
         self._proyecto_o_error(proyecto_id)
-        arranque = self._arranque_dashboard(proyecto_id)
+        arranque = self._arranque_dashboard(proyecto_id, salida_id)
         if not arranque["hay_datos"]:
             raise ValueError(arranque["motivo"])
         panel = self.crear_panel_dashboard(
@@ -13999,7 +14020,12 @@ class Servicio:
             nombre=f"Resumen de {arranque['perfil']['nombre']}"[:120],
             definicion=arranque["definicion"],
         )
-        return self._rellenar_piezas_arranque([panel], proyecto_id)[0]
+        return self._rellenar_piezas_arranque(
+            [panel],
+            proyecto_id,
+            finales=arranque.get("_finales"),
+            perfiles={arranque["perfil"]["salida_id"]: arranque["perfil"]},
+        )[0]
 
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: paneles e informes dinámicos.
@@ -14046,7 +14072,14 @@ class Servicio:
                     "guardado": False,
                 }
             ]
-        paneles = self._rellenar_piezas_arranque(paneles, proyecto_id)
+        paneles = self._rellenar_piezas_arranque(
+            paneles,
+            proyecto_id,
+            finales=arranque.get("_finales"),
+            perfiles={arranque["perfil"]["salida_id"]: arranque["perfil"]}
+            if arranque["perfil"].get("salida_id")
+            else None,
+        )
         return {
             "arranque": {
                 "hay_datos": arranque["hay_datos"],

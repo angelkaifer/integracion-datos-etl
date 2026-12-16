@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.56] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega F2 iter2 del Dashboard (D1-D9): con muestra guardada
+  la comparación ya no se inventa contra la muestra; un periodo sin
+  valores se declara «Sin datos» (indicador, desglose y tendencia
+  con hueco, no cero ni −100 %); el perfilado no suma lo que no es
+  medida (identificador repetido se cuenta distinto, año es
+  dimensión y porcentaje se promedia, sin dispersión contra un id);
+  la propuesta de cambiar desaparece al aplicarla; a 1366×768 la
+  cabecera compacta, el contexto y el filtro enteros, la pestaña
+  legible y el menú Calcular con las propuestas a la vista; la
+  columna temporal rota se declara rota (contexto, comparación y
+  guía), no inexistente; con varias salidas finales todas se
+  mencionan y se puede componer desde cualquiera en «Calcular»; la
+  tendencia declara en su pieza que enseña todo el rango y el
+  filtro no la recorta; y el camino completo con 20.000 filas baja
+  de 8,5 s a menos de 1 s sin BD ni red (fechas ISO y números por
+  vía rápida, parseado una vez por perfil y sin recargar filas ni
+  reperfilar al pintar).
+
 ## [0.11.55] - 2026-12-16
 
 ### Corregido

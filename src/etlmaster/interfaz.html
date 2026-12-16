@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.55">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.56">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1954,6 +1954,74 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
 .dashboard-lienzo .resumen-detalle{position:absolute;left:.75rem;bottom:.35rem;
   margin:0;max-width:58%;white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis}
+/* QA F2 iter2 D5 · 1366×768 sin recortes: cabecera compacta solo
+   en Dashboard, contexto y filtro enteros, pestaña legible y menú
+   Calcular con las propuestas a la vista sin scroll interno. */
+body:has(#etapa-informes.visible) .barra{padding-top:.3rem;padding-bottom:.3rem;
+  gap:.35rem .8rem}
+body:has(#etapa-informes.visible) .logo{font-size:1.15rem}
+body:has(#etapa-informes.visible) .barra select{max-width:190px;
+  padding-top:.3rem;padding-bottom:.3rem}
+body:has(#etapa-informes.visible) nav.etapas button{padding:.32rem .65rem}
+body:has(#etapa-informes.visible) .franja{min-height:0;padding-top:.18rem;
+  padding-bottom:.18rem;font-size:.92em}
+body:has(#etapa-informes.visible) .confianza{min-height:0;padding-top:.15rem;
+  padding-bottom:.15rem}
+main:has(#etapa-informes.visible){padding-top:.45rem}
+#etapa-informes h1{font-size:1.05rem}
+.pestana-panel{text-align:left;justify-content:flex-start;max-width:260px}
+.dashboard-contexto{font-size:.9rem;gap:.4rem .7rem}
+.dashboard-contexto #dashboard-contexto-texto{gap:.4rem .7rem;flex:1 1 auto}
+.dashboard-contexto #dashboard-contexto-texto>span{overflow:visible;
+  text-overflow:clip;white-space:nowrap}
+.dashboard-contexto .dashboard-filtros select{max-width:12rem}
+.dashboard-guia{padding:.45rem .8rem;font-size:.94rem}
+.dashboard-guia p{flex:1 1 300px}
+.dashboard-lienzo .indicador-comparacion{padding-right:0}
+.dashboard-lienzo .pieza-arranque .indicador-valor{
+  font-size:calc(clamp(1.3rem,1.8vw,1.6rem) * var(--zoom-panel,1))}
+.dashboard-lienzo .pieza-alerta{font-size:.93em;line-height:1.3}
+#menu-dashboard-calcular{min-width:min(92vw,500px);max-width:min(94vw,540px)}
+#menu-dashboard-calcular>p{margin:0;font-size:.9rem}
+.propuesta-arranque{flex-direction:row;flex-wrap:wrap;align-items:center;
+  column-gap:.6rem;padding:.35rem .55rem;font-size:.92rem}
+.propuesta-arranque strong{flex:1 1 180px}
+.propuesta-arranque p{flex:1 1 100%;order:3}
+.propuesta-arranque .fila-botones{margin-left:auto}
+.propuesta-arranque .boton{padding:.3rem .6rem}
+#dashboard-propuestas h3{margin:.35rem 0 .15rem;font-size:.98rem}
+#dashboard-propuestas{display:flex;flex-direction:column;gap:.4rem}
+/* QA F2 iter2 D5 ronda 2: el mapa manda, sin cabecera de título. */
+#etapa-informes .titulo-con-ayuda{position:absolute;width:1px;height:1px;
+  overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#menu-dashboard-calcular,#menu-dashboard-traer{left:auto;right:0}
+.desplegable-flotante{gap:.4rem;padding:.65rem}
+.propuesta-arranque{padding:.3rem .5rem;row-gap:.1rem}
+.propuesta-arranque p{font-size:.86rem;line-height:1.25}
+.propuesta-arranque .boton{min-height:38px;padding:.22rem .55rem}
+.salidas-arranque{display:flex;flex-wrap:wrap;gap:.35rem}
+.salidas-arranque .boton{min-height:38px;padding:.25rem .6rem}
+.dashboard-lienzo .pieza-cuerpo>.pieza-grafico{min-height:44px}
+.nota-mapa{font-size:.8em;line-height:1.2}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:.05rem .4rem;font-size:.96em}
+.dashboard-lienzo .pieza-alerta{scrollbar-width:thin}
+.dashboard-lienzo .indicador-comparacion{font-size:.8em}
+/* QA F2 iter2 D5 ronda 3: propuestas en dos columnas, menú entero. */
+.propuesta-arranque{display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center}
+.propuesta-arranque strong{flex:none}
+.propuesta-arranque p{flex:none;order:initial;grid-column:1}
+.propuesta-arranque .fila-botones{grid-column:2;grid-row:1 / span 2;margin-left:0}
+#menu-dashboard-calcular>p{display:none}
+/* QA F2 iter2 D5 ronda 4: menú Calcular entero también con salidas. */
+#menu-dashboard-calcular .boton{min-height:38px}
+#dashboard-propuestas h3{margin:.2rem 0 .05rem;font-size:.94rem}
+.salidas-arranque .boton{font-size:.9rem;padding:.2rem .5rem;min-height:36px}
+.propuesta-arranque{padding:.28rem .5rem}
+.propuesta-arranque strong{font-size:.95rem;line-height:1.2}
+#menu-dashboard-calcular{gap:.35rem;padding:.6rem}
 @media print{
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
@@ -2960,7 +3028,7 @@ body:has(#etapa-informes.visible) .franja{padding-top:.15rem;padding-bottom:.15r
         <button type="button" class="boton secundario" data-menu-dashboard="calcular" aria-expanded="false" aria-haspopup="true">Calcular ▾</button>
         <div class="desplegable-flotante" id="menu-dashboard-calcular" hidden>
           <button type="button" class="boton" id="dashboard-arranque">Componer desde mis salidas</button>
-          <p class="suave">La pantalla nace compuesta con tus salidas finales: indicadores, tendencia, desglose, detalle y alertas. Las propuestas de abajo se aceptan, se quitan o se cambian.</p>
+          <p class="suave">Indicadores, tendencia, desglose, detalle y alertas desde tu salida. Las propuestas se aceptan, se quitan o se cambian.</p>
           <div id="dashboard-propuestas"></div>
           <button type="button" class="boton secundario" id="ir-construir-banco">Construir en el banco</button>
         </div>
@@ -20587,8 +20655,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.55"></script>
-<script src="/activos/gridstack-all.js?v=0.11.55"></script>
-<script src="/activos/dashboard.js?v=0.11.55"></script>
+<script src="/activos/echarts.min.js?v=0.11.56"></script>
+<script src="/activos/gridstack-all.js?v=0.11.56"></script>
+<script src="/activos/dashboard.js?v=0.11.56"></script>
 </body>
 </html>

@@ -118,6 +118,12 @@ class PanelDashboardEntrada(BaseModel):
     motivo: str = Field(default="Guardado automático", max_length=200)
 
 
+class ArranqueDashboardEntrada(BaseModel):
+    """Cuerpo opcional de componer desde una salida elegida (D7)."""
+
+    salida_id: str | None = None
+
+
 class CopiarPanelEntrada(BaseModel):
     """Cuerpo de copiar un panel a otro proyecto."""
 
@@ -2245,9 +2251,15 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.post(
         "/api/proyectos/{proyecto_id}/dashboard/arranque", status_code=201
     )
-    def crear_panel_arranque(proyecto_id: str) -> Any:
-        """Panel compuesto desde las salidas finales (arranque F2)."""
-        return _a_jsonable(servicio.crear_panel_arranque(proyecto_id))
+    def crear_panel_arranque(
+        proyecto_id: str, entrada: ArranqueDashboardEntrada | None = None
+    ) -> Any:
+        """Panel compuesto desde una salida final (arranque F2, D7)."""
+        return _a_jsonable(
+            servicio.crear_panel_arranque(
+                proyecto_id, entrada.salida_id if entrada else None
+            )
+        )
 
     @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles")
     def listar_paneles_dashboard(proyecto_id: str) -> Any:
