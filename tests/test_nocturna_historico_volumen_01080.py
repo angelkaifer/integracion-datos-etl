@@ -104,8 +104,8 @@ def test_foto_antigua_sin_totales_se_suma_desde_filas(servicio):
 
 def test_version_01080():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.59"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.59"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.60"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.60"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

@@ -2148,6 +2148,69 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
 .dashboard-guia .fila-botones{margin-top:.4rem}
 .guia-destacada{outline:4px solid var(--flujo)!important;outline-offset:3px;
   position:relative;z-index:85}
+/* QA ciega final F2 + testeo (0.11.60): compactar refluyendo sin
+   truncar, edición con las cifras visibles, asa de redimensionar
+   visible, procedencia de cabecera entera y flotantes translúcidos. */
+.dashboard-contexto{flex-wrap:wrap;overflow:visible;white-space:normal}
+.dashboard-contexto #dashboard-contexto-texto{flex-wrap:wrap;overflow:visible}
+.dashboard-contexto #dashboard-contexto-texto>span{white-space:normal}
+.dashboard-contexto .procedencia{flex:0 0 auto;margin-left:0}
+.dashboard-contexto .procedencia summary{white-space:nowrap}
+.dashboard-lienzo .indicador-comparacion{white-space:normal;overflow:visible;
+  text-overflow:clip}
+.dashboard-lienzo .nota-mapa{white-space:normal;overflow:visible;
+  text-overflow:clip;max-width:none}
+.dashboard-lienzo .pieza-alerta{overflow:auto;overflow-wrap:anywhere}
+.dashboard-lienzo .resumen-detalle{white-space:normal;overflow:visible;
+  text-overflow:clip;max-width:calc(100% - 8.5rem)}
+.chip-semaforo{border-radius:999px;padding:.08rem .55rem;font-weight:700;
+  font-size:.82em;vertical-align:middle;margin-left:.5rem}
+.chip-semaforo.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
+.chip-semaforo.nivel-ambar{background:var(--aviso-fondo);color:var(--aviso-texto,var(--aviso))}
+.chip-semaforo.nivel-rojo{background:var(--error-fondo);color:var(--error)}
+.indicador-resumen{display:block;font-size:.8em;line-height:1.2;
+  color:var(--tinta-suave);overflow-wrap:anywhere}
+.detalle-herramientas{display:flex;flex-wrap:wrap;gap:.35rem .6rem;
+  align-items:center;margin:.1rem 0 .3rem}
+.buscador-detalle input{min-height:32px;padding:.15rem .55rem;
+  max-width:220px}
+.total-visible{font-weight:700;font-size:.86em;color:var(--titulo)}
+/* En edición el título vive en su campo: sin h3 duplicado y con la
+   barra compacta, la cifra y su comparación se ven sin scroll. */
+.dashboard-lienzo.editando .pieza-dashboard>h3{display:none}
+.dashboard-lienzo.editando .pieza-barra-edicion{gap:.3rem;margin:.1rem 0 .3rem}
+.dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:38px;
+  padding:.25rem .55rem}
+.dashboard-lienzo.editando .pieza-barra-edicion input{min-height:38px;
+  padding:.25rem .5rem}
+.dashboard-lienzo.editando .pieza-dashboard{overflow:hidden}
+.dashboard-lienzo.editando .pieza-cuerpo{min-height:0}
+.dashboard-lienzo.editando .pieza-dashboard .procedencia{display:none}
+.dashboard-lienzo .detalle-herramientas .resumen-detalle{position:static;
+  max-width:none}
+.dashboard-lienzo .indicador-comparacion{display:inline;margin-left:.55rem}
+.indicador-resumen{display:inline;margin-left:.4rem}
+.dashboard-lienzo .nota-mapa{padding-right:8.5rem}
+.detalle-herramientas{flex-wrap:nowrap}
+.buscador-detalle{flex:0 1 190px;min-width:120px}
+.buscador-detalle input{width:100%}
+.total-visible,.detalle-herramientas .resumen-detalle{min-width:0}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas){
+  padding-bottom:.35rem}
+/* Asa de redimensionar visible y agarrrable editando. */
+.dashboard-lienzo.editando .grid-stack-item>.ui-resizable-handle{
+  display:block!important;z-index:20}
+.dashboard-lienzo.editando .grid-stack-item>.ui-resizable-se{
+  width:26px;height:26px;cursor:nwse-resize;
+  background:color-mix(in srgb,var(--flujo) 55%,transparent);
+  border-radius:6px 0 0 0}
+.dashboard-lienzo.editando .grid-stack-item>.ui-resizable-e{width:14px;
+  cursor:ew-resize}
+.dashboard-lienzo.editando .grid-stack-item>.ui-resizable-s{height:14px;
+  cursor:ns-resize}
+/* Flotantes translúcidos de verdad sobre el mapa. */
+.desplegable-flotante{background:color-mix(in srgb,var(--superficie) 82%,transparent);
+  backdrop-filter:blur(14px) saturate(1.2)}
 .pieza-recien-duplicada{outline:5px solid var(--ok,var(--flujo))!important;
   outline-offset:3px;box-shadow:0 0 0 8px color-mix(in srgb,var(--ok,var(--flujo)) 25%,transparent)}
 .pieza-ampliada-detalle{display:none}
@@ -3200,6 +3263,7 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
           <button type="button" class="boton secundario" id="imprimir-informes">Imprimir o guardar foto</button>
         </div>
       </div>
+      <button type="button" class="boton" id="dashboard-ejecutar" hidden>▶ Ejecutar transformación</button>
       <button type="button" class="boton secundario" id="dashboard-propuestas-boton" hidden>✦ Propuestas según tus datos</button>
       <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio de esta sesión de edición (Ctrl+Z)">Deshacer</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
@@ -8971,6 +9035,7 @@ function aplicarEjecucion(datos, anunciarFin) {
         cargarDatosPanel({ conservarConsulta: true });
       }
       if (estado.etapa === "salida") cargarSalida();
+      if (estado.etapa === "informes") cargarInformes();
       if (anunciarFin && datos.resumen) anunciar(datos.resumen);
       revisarNoEncajanTrasEjecutar();
       const boton = $("boton-ejecutar");
@@ -8999,7 +9064,7 @@ async function ejecutarTransformacion(alcance) {
       ? "Ejecutando " + parcial.tipo + " «" + parcial.nodo.nombre + "»…"
       : "Ejecutando la transformación…");
     const detener = $("boton-detener");
-    if (detener && !detener.hidden) detener.focus();
+    if (detener && !detener.hidden && estado.etapa === "trabajo") detener.focus();
     else if (parcial) {
       /* Terminó antes de enseñar Detener: el foco vuelve al nodo,
          porque su menú ya se cerró. */
@@ -9008,8 +9073,10 @@ async function ejecutarTransformacion(alcance) {
       if (elemento) elemento.focus();
     }
   } catch (error) {
-    mensaje("mensaje-lienzo", error.message, "fallo");
+    mensaje(estado.etapa === "informes" ? "mensaje-informes" : "mensaje-lienzo",
+      error.message, "fallo");
     pintarEjecucion();
+    if (window.PanelDashboard && estado.etapa === "informes") cargarInformes();
     if (parcial) {
       const elemento = document.querySelector(
         '[data-nodo="' + parcial.nodo.id + '"]');
@@ -20273,6 +20340,10 @@ $("formulario-copia-bd").addEventListener("submit", async (evento) => {
    aviso lleva el enlace oficial de CRAN para descargar la última
    versión de R y el botón «Comprobar R». */
 let ultimoEstadoR = null;
+/* Una sola verdad de R: cada comprobación lleva su turno y una
+   respuesta vieja (la del arranque, lenta) nunca pisa a una nueva
+   (la de Ajustes): banner y tarjeta dicen lo mismo siempre. */
+let secuenciaComprobacionR = 0;
 function pintarAvisoPermanenteR(estadoR, error) {
   estadoRCabecera = error
     ? { disponible: false, estado: "sin_comprobar" } : estadoR;
@@ -20308,12 +20379,15 @@ function pintarAvisoPermanenteR(estadoR, error) {
     "ETLMaster no lo instala automáticamente.";
 }
 async function comprobarAvisoPermanenteR() {
+  const turno = ++secuenciaComprobacionR;
   try {
     const estadoR = await api("/api/r/estado", { timeout_ms: 25000 });
+    if (turno !== secuenciaComprobacionR) return ultimoEstadoR;
     ultimoEstadoR = estadoR;
     pintarAvisoPermanenteR(estadoR);
     return estadoR;
   } catch (error) {
+    if (turno !== secuenciaComprobacionR) return ultimoEstadoR;
     pintarAvisoPermanenteR(null, error);
     return null;
   }
@@ -20389,9 +20463,12 @@ async function cargarEstadoR() {
   mensaje("mensaje-r", "", "exito");
   const teniaFoco = boton && document.activeElement === boton;
   if (boton) boton.disabled = true;
+  const turno = ++secuenciaComprobacionR;
   try {
-    pintarEstadoR(await api("/api/r/estado", { timeout_ms: 25000 }));
+    const estadoR = await api("/api/r/estado", { timeout_ms: 25000 });
+    if (turno === secuenciaComprobacionR) pintarEstadoR(estadoR);
   } catch (error) {
+    if (turno !== secuenciaComprobacionR) return;
     $("estado-r").className = "estado-espera";
     $("estado-r").textContent =
       "⏳ En espera: falta R. El resto funciona perfecto sin él. " +
@@ -20449,6 +20526,7 @@ async function instalarPaquetesR() {
     mensaje("mensaje-r", "Instalando los paquetes de R que faltan…", "exito");
     const nuevoEstado = await apiJson("/api/r/paquetes", "POST",
       { consentimiento: true });
+    secuenciaComprobacionR += 1;
     pintarEstadoR(nuevoEstado);
     mensaje("mensaje-r", "Paquetes instalados correctamente.", "exito");
     await refrescarTrasComprobarR();
@@ -20494,8 +20572,10 @@ async function comprobarRDesdeAviso(boton) {
   feedbackComprobarR(boton, "Comprobando si R está en este equipo…");
   let textoFinal = "";
   let listo = false;
+  const turno = ++secuenciaComprobacionR;
   try {
     const estadoR = await api("/api/r/estado", { timeout_ms: 25000 });
+    if (turno !== secuenciaComprobacionR) return;
     ultimoEstadoR = estadoR;
     pintarAvisoPermanenteR(estadoR);
     if (estado.etapa === "herramientas") pintarEstadoR(estadoR);
@@ -20510,6 +20590,7 @@ async function comprobarRDesdeAviso(boton) {
       textoFinal, listo ? "exito" : "fallo");
     if (listo) await refrescarTrasComprobarR();
   } catch (error) {
+    if (turno !== secuenciaComprobacionR) return;
     pintarAvisoPermanenteR(null, error);
     textoFinal = "No se ha podido comprobar R: " + error.message +
       " Descarga la última versión desde el enlace oficial de CRAN " +
@@ -20851,6 +20932,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.59"></script>
+<script src="/activos/dashboard.js?v=0.11.60"></script>
 </body>
 </html>

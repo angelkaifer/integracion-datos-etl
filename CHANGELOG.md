@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.60] - 2026-12-16
+
+### Corregido
+
+- QA ciega final F2 + testeo sobre la 0.11.59 (30 puntos = 13 cumple
+  + 17 parcial + 0 no; 14 defectos). 1: redimensionar funciona, el
+  asa se ve siempre editando (sin autoHide, que la dejaba en 0×0) y
+  agarra por esquina, lado y base. 2: semana por días y día por
+  horas nacen con tendencia, y la comparación de rangos cortos va
+  semana a semana. 3: fecha e importe rotos dan alerta roja; el
+  perfilado los declara temporal y medida rotas, no texto sano ni
+  identificador que contar, y «cliente» con códigos C00–C29 es
+  identificador. 4: cardinalidad mayor de 20 es top 10 con «otros»
+  en barras según la columna entera, nunca anillo. 5: las propuestas
+  se calculan con todo el periodo y su motivo lo declara; al
+  añadirlas siguen el filtro. 6: compactar refluye sin truncar
+  comparaciones, alerta ni detalle (suelo de celda legible y panel
+  largo declarado si no cabe), y el detalle trae buscador y total de
+  lo visible. 7: en edición las cifras y su comparación se ven sin
+  scroll interno. 8: R dice lo mismo en el banner y en Ajustes, con
+  una sola secuencia de comprobación. 9: botón «▶ Ejecutar
+  transformación» en el propio Dashboard cuando falta ejecutar.
+  10: procedencia de cabecera entera, fechas en llano y hora de
+  Europe/Madrid también en «Guardado». 11: el aviso de «sin guardar»
+  desaparece al guardar. 12: la pestaña «Resumen» no se duplica tras
+  terminar la guía. 14: plurales («1 fila», «1 hueco»), media con
+  denominador declarado y proporción booleana con semáforo y sus
+  umbrales en la pieza.
+
 ## [0.11.59] - 2026-12-16
 
 ### Corregido

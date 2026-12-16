@@ -13927,12 +13927,13 @@ class Servicio:
                                  "ejecutado_en": None},
             }
         arranque = componer_arranque(principal)
-        # Las propuestas viajan ya calculadas para enseñarlas tal cual
-        # quedarían; al aceptarlas se guarda solo su receta.
+        # Las propuestas viajan ya calculadas con TODO el periodo y
+        # su motivo lo declara; al aceptarlas se guarda solo su
+        # receta y la pieza seguirá el filtro de periodo del panel.
         for propuesta in arranque["propuestas"]:
             try:
                 propuesta["pieza"]["datos"] = calcular_pieza_arranque(
-                    propuesta["pieza"], principal, arranque["perfil"], "ultimo"
+                    propuesta["pieza"], principal, arranque["perfil"], "todo"
                 )
             except (ValueError, TypeError, KeyError):
                 propuesta["pieza"]["datos"] = {}
@@ -13960,7 +13961,7 @@ class Servicio:
                 for propuesta in compuesto["propuestas"]:
                     try:
                         propuesta["pieza"]["datos"] = calcular_pieza_arranque(
-                            propuesta["pieza"], otra, compuesto["perfil"], "ultimo"
+                            propuesta["pieza"], otra, compuesto["perfil"], "todo"
                         )
                     except (ValueError, TypeError, KeyError):
                         propuesta["pieza"]["datos"] = {}
@@ -14027,9 +14028,10 @@ class Servicio:
                         "avisos": [], "supuestos": [], "resumen": None,
                         "cuentas": None, "cifra": None,
                         "texto": "La salida de la que salía esta pieza ya "
-                                 "no tiene filas guardadas. Ejecuta la "
-                                 "transformación en «3 · Trabajo» o quita "
-                                 "la pieza; el resto sigue igual.",
+                                 "no tiene filas guardadas. Pulsa "
+                                 "«▶ Ejecutar transformación» en este "
+                                 "Dashboard o quita la pieza; el resto "
+                                 "sigue igual.",
                         "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
                     }
                     continue

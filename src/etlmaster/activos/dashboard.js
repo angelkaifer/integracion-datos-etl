@@ -88,6 +88,13 @@ const PanelDashboard = (() => {
     PD.historial = [];
     PD.sucioSesion = false;
     if (PD.panel) PD.fotoInicialSesion = fotoSesion();
+    // El aviso verde de «sin guardar» muere al guardar: seguir
+    // enseñándolo tras Guardar y salir era un aviso obsoleto.
+    const caja = $("mensaje-informes");
+    if (caja && /sin guardar/i.test(caja.textContent)) {
+      caja.textContent = "";
+      caja.className = "mensaje";
+    }
     pintarEstadoSesion();
   }
   function fotoParaDeshacer() {
@@ -266,10 +273,16 @@ const PanelDashboard = (() => {
     }
     return ok;
   }
-  function actualizarCachePaneles(guardado, proyectoId) {
+  function actualizarCachePaneles(guardado, proyectoId, idAnterior) {
     if (proyectoId !== estado.proyectoId || !estado.dashboard) return;
     const paneles = estado.dashboard.paneles || (estado.dashboard.paneles = []);
-    const indice = paneles.findIndex((p) => p.id === guardado.id);
+    let indice = paneles.findIndex((p) => p.id === guardado.id);
+    if (indice < 0 && idAnterior && idAnterior !== guardado.id) {
+      // El «Resumen» virtual (por-defecto) nace con id real al
+      // guardarse tras la guía: su pestaña se sustituye, no se
+      // duplica en dos «Resumen».
+      indice = paneles.findIndex((p) => p.id === idAnterior);
+    }
     const copia = JSON.parse(JSON.stringify(guardado));
     if (indice >= 0) paneles[indice] = copia; else paneles.push(copia);
   }
@@ -303,7 +316,7 @@ const PanelDashboard = (() => {
           { nombre: panel.nombre, definicion: panel.definicion,
             motivo: entrada.motivo });
       }
-      actualizarCachePaneles(guardado, proyectoId);
+      actualizarCachePaneles(guardado, proyectoId, panel.id);
       const esActivo = PD.panel && PD.panel.id === guardado.id &&
         PD.proyectoId === proyectoId && proyectoId === estado.proyectoId;
       if (esActivo) {
@@ -327,7 +340,8 @@ const PanelDashboard = (() => {
         pintarPestanas();
       }
       marcarGuardado("Guardado · " +
-        new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
+        new Date().toLocaleTimeString("es-ES",
+          { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }));
       return true;
     } catch (error) {
       // Una foto ya superada por otra más nueva del mismo panel no se
@@ -428,6 +442,28 @@ const PanelDashboard = (() => {
         : "") + "</details>";
     return html;
   }
+  function totalVisibleDetalle(pieza, filasVisibles) {
+    /* Total de lo visible (bloque 4): filas que se ven y suma de
+       cada columna numérica sobre esas filas, no sobre el total. */
+    const datos = pieza.datos || {};
+    const numericas = (datos.columnas || []).filter((c) =>
+      ["entero", "numero", "porcentaje", "duracion"].includes(c.tipo));
+    const partes = [filasVisibles.length +
+      (filasVisibles.length === 1 ? " fila visible" : " filas visibles")];
+    for (const columna of numericas.slice(0, 3)) {
+      const valores = filasVisibles
+        .map((f) => typeof f[columna.nombre] === "number"
+          ? f[columna.nombre]
+          : Number(String(f[columna.nombre] ?? "").replace(",", ".")))
+        .filter((v) => Number.isFinite(v));
+      if (valores.length) {
+        partes.push(columna.nombre + ": " +
+          valores.reduce((a, b) => a + b, 0)
+            .toLocaleString("es-ES", { maximumFractionDigits: 2 }));
+      }
+    }
+    return "Total de lo visible: " + partes.join(" · ");
+  }
   function contenidoPropia(pieza) {
     const datos = pieza.datos || {};
     if (datos.aviso) {
@@ -491,10 +527,21 @@ const PanelDashboard = (() => {
                 .replace("vs. periodo anterior", "vs. anterior"))) +
           "</span>";
       }
+      const semaforo = datos.semaforo
+        ? '<span class="chip-semaforo nivel-' + escapar(datos.semaforo.nivel) +
+          '" title="Semáforo: verde desde el ' + datos.semaforo.umbral_ambar +
+          " %, ámbar desde el " + datos.semaforo.umbral_rojo + ' %">' +
+          (datos.semaforo.nivel === "rojo" ? "⛔ Rojo"
+            : datos.semaforo.nivel === "ambar" ? "⚠ Ámbar" : "✓ Verde") +
+          "</span>" : "";
       return '<div class="pieza-indicador"><span class="indicador-valor">' +
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
+        semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
-        comparacion + "</div>";
+        comparacion +
+        (datos.resumen
+          ? '<span class="indicador-resumen">' + escapar(datos.resumen) + "</span>"
+          : "") + "</div>";
     }
     if (pieza.tipo === "alerta") {
       const icono = datos.nivel === "rojo" ? "⛔" : datos.nivel === "ambar" ? "⚠" : "✓";
@@ -505,19 +552,14 @@ const PanelDashboard = (() => {
     }
     if (pieza.tipo === "grafico") {
       const notaMapa = datos.tipo_grafico === "mapa"
-        ? '<p class="suave nota-mapa">' +
-          ((datos.resumen || "").startsWith("Periodo elegido caducado")
-            ? "Mapa pendiente: barras ordenadas, sin fingir el mapa."
-            : "Mapa pendiente de productor geográfico: barras ordenadas, " +
-              "sin fingir el mapa.") + "</p>"
+        ? "Mapa pendiente: barras, sin fingir el mapa. "
         : "";
       const notaTexto = (datos.resumen || "").startsWith("Todo el rango")
         ? "Todo el rango: el filtro no recorta la tendencia."
-        : datos.resumen;
-      const notaTop = datos.resumen
-        ? '<p class="suave nota-mapa" title="' + escapar(datos.resumen) + '">' +
-          escapar(notaTexto) + "</p>" : "";
-      return notaMapa + notaTop +
+        : (datos.resumen || "");
+      const nota = notaMapa + notaTexto;
+      return (nota
+        ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
         '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
         '». Los valores exactos están en su tabla."></div>';
@@ -531,9 +573,17 @@ const PanelDashboard = (() => {
         /^El periodo elegido \(«[^»]*»\) ya no existe en los datos: se enseña todo el periodo, sin comparación\. /,
         "Periodo caducado: todo. ")
         .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
-      let html = (datos.resumen
-        ? '<p class="suave resumen-detalle" title="' + escapar(datos.resumen) +
-          '">' + escapar(resumenVisible) + "</p>" : "") +
+      let html = '<div class="detalle-herramientas">' +
+        '<label class="buscador-detalle"><span class="solo-lector">' +
+        "Buscar en el detalle</span>" +
+        '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
+        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle"></label>' +
+        '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
+        '">' + escapar(totalVisibleDetalle(pieza, filas.slice(0, 8))) +
+        "</span>" +
+        (datos.resumen && /muestra|caducado/i.test(datos.resumen)
+          ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
+            '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
         tablaHtml(datos.columnas, filas.slice(0, 8)) + "</div>";
@@ -578,11 +628,6 @@ const PanelDashboard = (() => {
       '<button type="button" class="boton secundario" data-bloquear="' +
       escapar(pieza.id) + '" aria-pressed="' + String(Boolean(pieza.bloqueada)) + '">' +
       (pieza.bloqueada ? "Desbloquear" : "Bloquear") + "</button>" +
-      '<button type="button" class="boton secundario" data-completa="' +
-      escapar(pieza.id) + '">Pantalla completa</button>' +
-      '<button type="button" class="boton secundario boton-salir-completa" ' +
-      'data-salir-completa="' + escapar(pieza.id) + '">' +
-      "Salir de pantalla completa (Esc)</button>" +
       '<button type="button" class="boton peligro" data-quitar-pieza="' +
       escapar(pieza.id) + '"' +
       (pieza.bloqueada
@@ -852,8 +897,18 @@ const PanelDashboard = (() => {
           "añade tu primera pieza: en minutos tienes un resumen para enseñar.";
       zona.innerHTML = '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
         "<p>" + escapar(primerPaso) + "</p>" +
-        '<button type="button" class="boton" id="dashboard-vacio-anadir">' +
-        (PD.editando ? "Añadir una pieza" : "Editar panel") + "</button></div>";
+        '<span class="fila-botones">' +
+        '<button type="button" class="boton" data-ejecutar-dashboard="1">' +
+        "▶ Ejecutar transformación</button>" +
+        '<button type="button" class="boton secundario" id="dashboard-vacio-anadir">' +
+        (PD.editando ? "Añadir una pieza" : "Editar panel") +
+        "</button></span></div>";
+      const ejecutar = zona.querySelector("[data-ejecutar-dashboard]");
+      if (ejecutar) ejecutar.addEventListener("click", () => {
+        if (typeof ejecutarTransformacion === "function") {
+          ejecutarTransformacion();
+        }
+      });
       const boton = $("dashboard-vacio-anadir");
       if (boton) boton.addEventListener("click", () => {
         if (PD.editando) abrirCatalogo();
@@ -906,7 +961,7 @@ const PanelDashboard = (() => {
           // ni recortar su contenido.
           cellHeight: (() => {
             const base = Math.round((modo === "mando" ? 42 : 52) *
-              (definicion().zoom || 1) * (PD.editando ? 1.4 : 1));
+              (definicion().zoom || 1) * (PD.editando ? 1.55 : 1));
             if (PD.editando || modo === "historia") return base;
             // El mapa compacta su celda para caber en la primera
             // pantalla (también con una propuesta aceptada), con
@@ -916,17 +971,20 @@ const PanelDashboard = (() => {
             if (!filas) return base;
             const disponible = window.innerHeight -
               zona.getBoundingClientRect().top - 20;
-            // La celda que cabe en una pantalla también con 9
-            // piezas (11 filas), con suelo legible: si ni así
-            // cabe, se declara panel largo.
-            return Math.max(34,
+            // Compactar refluyendo, no truncando: suelo legible
+            // de 48; si con ese suelo no cabe en una pantalla, el
+            // panel crece y se declara largo en vez de recortar
+            // comparaciones, la alerta o el detalle.
+            return Math.max(48,
               Math.min(base, Math.floor(disponible / filas)));
           })(),
           margin: 8,
           float: true,
           animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           draggable: { handle: ".pieza-asa" },
-          resizable: { handles: "se" },
+          // autoHide fuera: el asa se ve siempre editando (con
+          // autoHide medía 0×0 y redimensionar no funcionaba).
+          resizable: { handles: "se,e,s", autoHide: false },
           staticGrid: !PD.editando,
         }, "#dashboard-rejilla");
         PD.rejilla.on("change", (_evento, nodos) => {
@@ -1439,6 +1497,29 @@ const PanelDashboard = (() => {
         duplicarPieza(boton.dataset.duplicarPieza)));
     zona.querySelectorAll("[data-modificar]").forEach((boton) =>
       boton.addEventListener("click", () => abrirModificar(boton.dataset.modificar)));
+    zona.querySelectorAll("[data-buscador-detalle]").forEach((entrada) =>
+      entrada.addEventListener("input", () => {
+        const pieza = piezaPorId(entrada.dataset.buscadorDetalle);
+        if (!pieza || !pieza.datos) return;
+        const texto = entrada.value.trim().toLowerCase();
+        const todas = pieza.datos.filas || [];
+        const visibles = texto
+          ? todas.filter((fila) => Object.values(fila).some((v) =>
+              String(v ?? "").toLowerCase().includes(texto)))
+          : todas.slice(0, 8);
+        const tarjeta = entrada.closest(".pieza-dashboard");
+        const envoltura = tarjeta &&
+          tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
+        if (envoltura) {
+          envoltura.innerHTML = tablaHtml(pieza.datos.columnas, visibles);
+        }
+        const total = tarjeta &&
+          tarjeta.querySelector("[data-total-visible]");
+        if (total) {
+          total.textContent = totalVisibleDetalle(pieza, visibles) +
+            (texto ? " (buscando «" + entrada.value.trim() + "»)" : "");
+        }
+      }));
   }
 
   /* ---------- Catálogo emergente por tareas ---------- */
@@ -1846,7 +1927,28 @@ const PanelDashboard = (() => {
         "no vuelve atrás; para volver, restaura una versión pasada."
       : "Has salido sin guardar: el panel queda como estaba.");
   }
+  function pintarBotonEjecutar() {
+    /* Ejecutar desde el Dashboard cuando falta ejecutar o hay
+       cambios sin ejecutar: el aviso no manda a otra etapa sin
+       dar el botón aquí mismo. */
+    const boton = $("dashboard-ejecutar");
+    if (!boton) return;
+    const ejecucion = (estado.dashboard && estado.dashboard.ejecucion) || {};
+    const codigos = Object.values(ejecucion.nodos || {})
+      .map((nodo) => nodo && nodo.codigo);
+    const falta = codigos.some((codigo) =>
+      ["sin_ejecutar", "cambios_sin_ejecutar", "error", "parcial"]
+        .includes(codigo));
+    const arranque = estado.dashboard && estado.dashboard.arranque;
+    boton.hidden = !(falta || ejecucion.ejecutando ||
+      (arranque && !arranque.hay_datos));
+    boton.disabled = Boolean(ejecucion.ejecutando);
+    boton.textContent = ejecucion.ejecutando
+      ? "◐ Ejecutando…"
+      : "▶ Ejecutar transformación";
+  }
   function pintarTodo() {
+    pintarBotonEjecutar();
     pintarPestanas();
     pintarContexto();
     pintarPropuestas();
@@ -2533,6 +2635,12 @@ const PanelDashboard = (() => {
     });
     $("dashboard-arranque").addEventListener("click", () =>
       componerDesdeSalida(null));
+    const botonEjecutar = $("dashboard-ejecutar");
+    if (botonEjecutar) botonEjecutar.addEventListener("click", () => {
+      if (typeof ejecutarTransformacion === "function") {
+        ejecutarTransformacion();
+      }
+    });
     for (const id of ["dashboard-propuestas-boton",
                       "dashboard-propuestas-edicion"]) {
       $(id).addEventListener("click", (evento) => {
