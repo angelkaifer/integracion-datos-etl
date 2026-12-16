@@ -74,7 +74,7 @@ def test_escaparate_listo_para_ensenar_y_edicion_tras_editar():
     assert "Añadido por ti" in DASHBOARD_JS
     assert "Editar panel" in INTERFAZ
     assert 'id="dashboard-lienzo"' in INTERFAZ
-    assert "Quitar del dashboard" in DASHBOARD_JS
+    assert "Puedes deshacerlo" in DASHBOARD_JS  # quitar sin confirmación, con deshacer (F2-15)
     # Propiedades del proyecto en Proyectos, no en el Dashboard.
     assert INTERFAZ.index('id="elementos-dashboard"') < INTERFAZ.index('id="etapa-llegada"')
     assert 'id="tarjeta-formulario-informe" hidden' in INTERFAZ
@@ -239,8 +239,8 @@ def test_grafico_paleta_trama_valores_y_tabla_exacta():
 def test_version_01049():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.65"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.65"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.66"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.66"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")

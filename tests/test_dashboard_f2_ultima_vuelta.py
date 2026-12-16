@@ -1,4 +1,4 @@
-"""Regresión última vuelta F2 Dashboard sobre 0.11.65 (F3 pausada).
+"""Regresión última vuelta F2 Dashboard sobre 0.11.66 (F3 pausada).
 
 16 parciales de la re-QA ciega final4 (30 = 14 + 16 + 0):
 F2-1,5,7,10,11,14,15,17,18,20,21,22,T1,T4,T6,T7. Lo que la
@@ -42,9 +42,9 @@ def _columna(perfil, nombre):
 
 
 def test_version_01165():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.65" in INTERFAZ
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.66" in INTERFAZ
 
 
 def test_f2_10_nota_libre_un_valor_no_es_categorica():
@@ -93,7 +93,7 @@ def test_f2_10_producto_largo_repetido_es_dimension_top10():
         "ancho": 6,
         "alto": 4,
     }
-    assert piezas["arranque-detalle"]["posicion"]["alto"] == 3
+    assert piezas["arranque-detalle"]["posicion"]["alto"] == 4
 
 
 def test_f2_10_id_venta_no_es_dinero():

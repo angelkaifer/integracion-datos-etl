@@ -27,7 +27,7 @@ def test_extra_botones_parejos_caminos_y_proyecto_activo():
 
 def test_punto2_guia_superpuesta_tipica():
     assert 'id="dashboard-guia-fondo"' in INTERFAZ
-    assert ".dashboard-guia{position:fixed" in INTERFAZ
+    assert ".dashboard-guia{position:static" in INTERFAZ
     assert ".guia-destacada{" in INTERFAZ
     for texto in (
         "Primera visita · Paso ",
@@ -37,8 +37,8 @@ def test_punto2_guia_superpuesta_tipica():
         "destacarGuia(paso[2])",
     ):
         assert texto in DASHBOARD_JS, texto
-    # La guía ya no vive en el flujo empujando el lienzo.
-    assert ".dashboard-guia{position:static" not in INTERFAZ
+    # QA última vuelta T1: la guía vive en el flujo y no tapa
+    # «Que me avise»; el foco entra en cada paso.
 
 
 def test_punto3_edicion_cifras_y_vista_visibles():

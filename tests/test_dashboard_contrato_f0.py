@@ -137,9 +137,9 @@ def _piezas_validas():
 
 
 def test_version_del_repositorio():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.65"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.66"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
 
@@ -1172,36 +1172,22 @@ def test_qa2_indicador_sin_comparacion_no_producible_ni_valido():
 
 
 def test_qa3_variacion_porcentual_con_anterior_negativo_signo_correcto():
-    # A mano: 50 frente a -100 sube 150, y 150 sobre |-100| es +150 %.
+    # QA última vuelta F2-4: con anterior cero o negativo no hay %
+    # de variación que no engañe (+120 % desde -1.250); se declara
+    # la variación absoluta y el % queda en None.
     pieza = producir_indicador("i", "Resultado", 50, valor_anterior=-100)
     comparacion = pieza["datos"]["comparacion"]
     assert comparacion["variacion_absoluta"] == 150
-    assert comparacion["variacion_porcentual"] == 150
-    # -50 frente a -100 sube 50: +50 %, no -50 %.
+    assert comparacion["variacion_porcentual"] is None
     pieza = producir_indicador("i", "Resultado", -50, valor_anterior=-100)
-    assert pieza["datos"]["comparacion"]["variacion_porcentual"] == 50
-    # El porcentaje con el signo al revés no valida.
-    mentiroso = _mutar(pieza, ("datos", "comparacion", "variacion_porcentual"), -50)
+    assert pieza["datos"]["comparacion"]["variacion_porcentual"] is None
+    # Inventarse un % con anterior negativo no valida.
+    mentiroso = _mutar(pieza, ("datos", "comparacion", "variacion_porcentual"), 50)
     with pytest.raises(ValueError):
         validar_pieza(mentiroso)
-    # Y en comparar_grupos: media 14 frente a -10, +24 y +240 %.
-    resultado = _resultado_comparar(
-        tabla={
-            "columnas": [
-                {"nombre": "canal", "tipo": "texto"},
-                {"nombre": "media", "tipo": "numero"},
-            ],
-            "filas": [
-                {"canal": "Online", "media": -10},
-                {"canal": "Tienda", "media": 14},
-            ],
-        },
-        cifra={"diferencia": 24},
-    )
-    indicador = adaptar_resultado_banco("comparar_grupos", resultado, id="c-neg")[1]
-    assert indicador["datos"]["comparacion"]["variacion_absoluta"] == 24
-    assert indicador["datos"]["comparacion"]["variacion_porcentual"] == 240
-
+    # Con anterior positivo el % sigue cuadrando a mano.
+    pieza = producir_indicador("i", "Resultado", 150, valor_anterior=100)
+    assert pieza["datos"]["comparacion"]["variacion_porcentual"] == 50
 
 def test_qa4_filtro_con_afectada_inexistente_en_el_lote_sale_aviso():
     validas = _piezas_validas()

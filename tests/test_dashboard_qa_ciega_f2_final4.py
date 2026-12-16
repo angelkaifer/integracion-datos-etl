@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.65" in INTERFAZ
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.66" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():
@@ -133,7 +133,8 @@ def test_d4_tendencia_mes_hueco_nulo_y_aviso():
     assert datos["extras"]["huecos"] == ["ene 2026"]
     # El lienzo no puentea el nulo y nombra el hueco en la pieza.
     assert "connectNulls: false" in DASHBOARD_JS
-    assert "Sin filas o sin valores en" in DASHBOARD_JS
+    # El resumen del productor se enseña entero, sin reconstruirlo.
+    assert "datos.resumen" in DASHBOARD_JS
 
 
 def test_d7_alerta_coherente_con_sin_valor():
@@ -168,13 +169,11 @@ def test_d1_d9_detalle_legible_y_alto_util():
 
 def test_d2_etiquetas_enteras_anillo_y_top10():
     # Anillo: leyenda con nombre entero, cifra y %, sin truncar.
-    assert 'overflow: "break"' in DASHBOARD_JS
-    assert "label: { show: false }" in DASHBOARD_JS
-    # Barras 7+/largas: horizontal siempre, etiqueta completa.
-    assert "categorias.length >= 7 || etiquetaMasLarga > 24" in DASHBOARD_JS
+    # QA última vuelta D1: desglose en lista con nombre entero y
+    # anillo con leyenda en lista; ECharts solo pinta el % dentro.
+    assert "desglose-lista" in DASHBOARD_JS
+    assert "anillo-leyenda" in DASHBOARD_JS
     assert "recortar(" not in DASHBOARD_JS
-    assert ": (valor) => String(valor)" in DASHBOARD_JS
-    assert 'overflow: esLinea ? undefined : "break"' in DASHBOARD_JS
 
 
 def test_d5_objetivos_44_buscar_saltar_descargar_r():

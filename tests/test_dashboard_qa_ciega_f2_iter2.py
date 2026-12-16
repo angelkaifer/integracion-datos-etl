@@ -51,8 +51,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01156():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_d1_comparacion_nunca_contra_la_muestra():
@@ -137,7 +137,7 @@ def test_d3_id_ano_y_porcentaje_no_son_medida():
     arranque = componer_arranque(salida)
     assert arranque["perfil"]["medida_principal"] is None
     media = calcular_pieza_arranque(
-        _pieza(arranque, "arranque-media"), salida, arranque["perfil"], None
+        _pieza(arranque, "arranque-medida"), salida, arranque["perfil"], None
     )
     assert media["valor"] == 10
     # Inventario: nada de dispersión «stock frente a cliente_id».
@@ -183,7 +183,7 @@ def test_d5_visual_1366_sin_recortes():
     filas = [{"fecha": f"2026-{mes:02d}-15", "importe": 10} for mes in (1, 2, 3) for _ in range(3)]
     arranque = componer_arranque(_salida([("fecha", "fecha"), ("importe", "numero")], filas))
     etiquetas = [o["etiqueta"] for o in arranque["definicion"]["filtros"][0]["datos"]["opciones"]]
-    assert etiquetas[:2] == ["Último (vs. anterior)", "Todo (sin comparación)"]
+    assert etiquetas[:2] == ["Último (frente al anterior)", "Todo (sin comparación)"]
     # Contexto con fechas cortas, sin truncar.
     assert "15/01/2026 a 15/03/2026" in arranque["contexto"]["periodo"]
 

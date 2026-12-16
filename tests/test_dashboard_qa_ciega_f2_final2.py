@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.65" in INTERFAZ
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.66" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -65,8 +65,9 @@ def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
     datos = calcular_pieza_arranque(segunda, salida, arranque["perfil"], None)
     assert datos["tipo_grafico"] == "barras"
     assert len(datos["puntos"]) == 11
-    assert datos["puntos"][0] == {"x": "Cat01", "y": 250.0, "serie": None, "extras": {}}
-    assert datos["puntos"][-1]["x"] == "Otros"
+    # Otros (1.200) manda y va primero, en su sitio (F2-7).
+    assert datos["puntos"][0]["x"] == "Otros"
+    assert datos["puntos"][0]["y"] == 1200.0
     assert sum(p["y"] for p in datos["puntos"]) == 3250
     assert "Top 10 de categoria" in datos["resumen"]
 
@@ -114,7 +115,7 @@ def test_p18_visual_sin_truncar():
     # Etiquetas de barras enteras y anillo legible.
     assert 'overflow: "truncate"' not in DASHBOARD_JS
     # Final4 D2: leyenda entera en vez de etiqueta exterior.
-    assert "legend: { orient: \"vertical\"" in DASHBOARD_JS
+    assert "anillo-leyenda" in DASHBOARD_JS
     # Comparación del indicador en su línea, sin partirse.
     assert ".dashboard-lienzo .indicador-comparacion{display:block;" in INTERFAZ
     assert ".dashboard-lienzo .pieza-dashboard h3{white-space:normal;" in INTERFAZ

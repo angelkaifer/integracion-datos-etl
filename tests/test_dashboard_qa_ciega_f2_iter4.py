@@ -61,8 +61,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01158():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_p4_select_marca_caducado_y_opciones_vivas():
@@ -99,7 +99,7 @@ def test_p4_seleccion_fuera_de_opciones_conserva_receta():
                         "avisos": [],
                         "tipo_filtro": "periodo",
                         "opciones": [
-                            {"valor": "ultimo", "etiqueta": "Último (vs. anterior)"},
+                            {"valor": "ultimo", "etiqueta": "Último (frente al anterior)"},
                             {"valor": "todo", "etiqueta": "Todo (sin comparación)"},
                         ],
                         "seleccion": "1998-03",

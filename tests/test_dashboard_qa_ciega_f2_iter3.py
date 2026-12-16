@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -169,7 +169,8 @@ def test_d3_texto_30_valores_top10_otros_no_identificador():
     top = next(p for p in arranque["propuestas"] if "Top 10 de categoria" in p["titulo"])
     datos = calcular_pieza_arranque(top["pieza"], salida, arranque["perfil"], "todo")
     assert len(datos["puntos"]) == 11
-    assert datos["puntos"][-1]["x"] == "Otros"
+    assert [p["y"] for p in datos["puntos"]] == sorted(
+        (p["y"] for p in datos["puntos"]), reverse=True)
     assert sum(p["y"] for p in datos["puntos"]) == sum(f["importe"] for f in filas)
     assert "Top 10 de categoria" in datos["resumen"]
 

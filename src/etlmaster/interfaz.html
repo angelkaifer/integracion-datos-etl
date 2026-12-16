@@ -1978,7 +1978,8 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
 .dashboard-contexto #dashboard-contexto-texto{gap:.4rem .7rem;flex:1 1 auto}
 .dashboard-contexto #dashboard-contexto-texto>span{overflow:visible;
   text-overflow:clip;white-space:nowrap}
-.dashboard-contexto .dashboard-filtros select{max-width:12rem}
+.dashboard-contexto .dashboard-filtros select{max-width:14rem;flex:0 0 auto;width:auto}
+.dashboard-filtros [data-filtro-panel]{width:13rem;min-width:13rem}
 /* F3: periodo + categoría + rango + comparar no caben en una línea:
    la cabecera envuelve y la barra de filtros baja entera, sin
    cortarse por la derecha. */
@@ -2331,7 +2332,7 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
   min-width:0;min-height:36px}
 .dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;
   height:36px;padding:.2rem .45rem;font-size:.88rem;white-space:nowrap}
-/* Re-QA ciega final3 F2 + testeo (0.11.65): botones de edición
+/* Re-QA ciega final3 F2 + testeo (0.11.66): botones de edición
    de 44, selector y títulos sin truncar, modal Modificar con
    etiquetas en su línea y tabla completa sin solapes ni
    columnas partidas. */
@@ -2395,7 +2396,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
   line-height:1.05;padding-top:0;padding-bottom:0}
-/* Re-QA ciega final4 F2 + testeo (0.11.65): detalle legible,
+/* Re-QA ciega final4 F2 + testeo (0.11.66): detalle legible,
    objetivos de 44 y guía con resaltado visible. */
 .saltar{min-height:44px;display:inline-flex;align-items:center;
   box-sizing:border-box}
@@ -2432,7 +2433,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{
   outline-offset:-5px;
   box-shadow:inset 0 0 0 9px color-mix(in srgb,var(--flujo) 22%,transparent)}
 
-/* Última vuelta F2 (0.11.65): objetivos de 44 también en menús
+/* Última vuelta F2 (0.11.66): objetivos de 44 también en menús
    flotantes, propuestas y summaries de pieza; marca de
    «Actualizando…» sin tapar el ⛶; enlace de R de 44 en
    cualquier contexto (cabecera, tarjeta o texto de ayuda). */
@@ -2545,6 +2546,120 @@ body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
 .dashboard-contexto .dashboard-filtros{gap:.3rem .38rem}
 .dashboard-contexto .dashboard-filtros select{max-width:8.3rem}
 .dashboard-contexto .dashboard-filtros [data-comparar-modo]{max-width:7.9rem}
+
+/* QA ciega última vuelta F2: legibilidad de verdad a 1366×768.
+   Desglose en lista, filtros sin scroll horizontal con Comparar
+   visible, guía en el flujo sin tapar alertas, procedencia
+   flotante sin tapar la cifra ni los botones. */
+.dashboard-contexto{flex-wrap:wrap;overflow:visible;white-space:normal;
+  row-gap:.2rem}
+.dashboard-contexto #dashboard-contexto-texto{flex:1 1 360px;flex-wrap:wrap;
+  overflow:visible}
+.dashboard-contexto .dashboard-filtros{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-start;
+  overflow:visible;margin-left:0;align-items:center}
+.dashboard-contexto .dashboard-filtros>*{flex:0 1 auto;white-space:normal}
+.dashboard-filtros .comparar-dashboard{display:inline-flex;flex-wrap:nowrap;flex:0 0 auto;
+  gap:.3rem;align-items:center;margin-left:auto}
+.dashboard-filtros select{max-width:14rem;flex:0 0 auto;width:auto}
+.dashboard-filtros [data-filtro-panel]{width:13rem;min-width:13rem}
+.dashboard-filtros [data-comparar-modo]{width:9.5rem;max-width:9.5rem;min-width:9.5rem}
+.dashboard-filtros [data-comparar-objetivo]{width:7rem}
+.dashboard-filtros :focus-visible,.dashboard-guia :focus-visible,
+.desglose-lista:focus-visible,.anillo-leyenda:focus-visible,
+.pieza-asa:focus-visible{outline:3px solid var(--flujo);outline-offset:2px;
+  scroll-margin:4rem}
+.filtro-categoria{position:relative}
+.filtro-categoria>summary{min-height:44px;display:inline-flex;align-items:center;
+  padding:.35rem .7rem;border:1px solid var(--borde-control);
+  border-radius:var(--radio-control);cursor:pointer;background:var(--superficie)}
+.filtro-categoria-panel{position:absolute;z-index:60;top:calc(100% + .25rem);
+  left:0;width:min(92vw,430px);max-height:52vh;overflow:auto;
+  background:var(--superficie);border:1px solid var(--linea);
+  border-radius:var(--radio);box-shadow:0 18px 44px rgb(0 0 0 / .25);
+  padding:.4rem}
+.filtro-categoria-panel label{display:flex;align-items:center;gap:.5rem;
+  min-height:44px;white-space:normal;overflow-wrap:anywhere;padding:.15rem .3rem}
+.dashboard-filtros .filtro-categoria-panel input[type=checkbox]{
+  width:44px;height:44px;flex:0 0 44px;accent-color:var(--flujo-oscuro)}
+.dashboard-guia{position:static;width:auto;max-width:none;margin:.35rem 0;
+  padding:.55rem .8rem;backdrop-filter:none;
+  background:color-mix(in srgb,var(--superficie) 94%,transparent)}
+.dashboard-guia h3{margin:.05rem 0 .15rem}
+.dashboard-guia p{margin:.1rem 0}
+.dashboard-guia .fila-botones{margin-top:.35rem}
+.dashboard-lienzo .pieza-dashboard{overflow:hidden}
+.dashboard-lienzo .pieza-dashboard:has(.procedencia[open]){
+  overflow:visible;z-index:40;position:relative}
+.pieza-dashboard .procedencia{position:absolute;right:3.6rem;top:.15rem;
+  z-index:45;margin:0;padding:0}
+.pieza-dashboard .procedencia summary{min-height:44px;font-size:.88rem;display:inline-flex;
+  align-items:center;padding:0 .3rem;background:var(--superficie);
+  border-radius:var(--radio-control)}
+.pieza-dashboard .procedencia>p,.pieza-dashboard .procedencia>.tabla-envoltura{
+  position:absolute;right:-3rem;top:2.85rem;width:min(430px,calc(100vw - 2rem));
+  max-height:58vh;overflow:auto;white-space:normal;
+  background:color-mix(in srgb,var(--superficie) 96%,transparent);
+  backdrop-filter:blur(8px);border:1px solid var(--linea);
+  border-radius:var(--radio);padding:.65rem .8rem;
+  box-shadow:0 18px 44px rgb(0 0 0 / .28);color:var(--tinta);z-index:46}
+.pieza-dashboard .procedencia>.tabla-envoltura{top:auto}
+.dashboard-contexto .procedencia{position:relative;margin-left:0}
+.dashboard-contexto .procedencia>p{right:0;top:2.85rem}
+.dashboard-lienzo .pieza-dashboard h3{padding-right:11rem}
+.dashboard-lienzo .nota-mapa{padding-right:0;margin:.05rem 0 .2rem;
+  font-size:.82em;line-height:1.25;max-height:2.5em;overflow:hidden}
+.dashboard-lienzo .pieza-alerta strong{padding-right:0}
+.desglose-lista{overflow:auto;min-height:0;flex:1 1 auto;
+  display:flex;flex-direction:column;gap:.18rem;padding-right:.2rem}
+.desglose-fila{display:grid;grid-template-columns:minmax(10rem,52%) 1fr auto;font-size:.88rem;
+  gap:.55rem;align-items:center;width:100%;min-height:28px;
+  padding:.16rem .35rem;border:0;border-radius:.35rem;background:transparent;
+  color:inherit;font:inherit;text-align:left;box-sizing:border-box}
+button.desglose-fila,button.anillo-fila{cursor:pointer}
+button.desglose-fila:hover,button.anillo-fila:hover{
+  background:color-mix(in srgb,var(--flujo) 12%,transparent)}
+.desglose-nombre{overflow-wrap:anywhere;line-height:1.25}
+.desglose-pista{display:block;height:14px;border-radius:999px;
+  background:color-mix(in srgb,var(--flujo) 16%,transparent);overflow:hidden}
+.desglose-barra{display:block;height:100%;border-radius:999px;
+  background:var(--flujo)}
+.desglose-barra.negativa{background:var(--error)}
+.desglose-valor{font-weight:700;white-space:nowrap}
+.desglose-ayuda{margin:.15rem 0 0;font-size:.82em}
+.anillo-envoltura{display:grid;grid-template-columns:minmax(110px,36%) 1fr;
+  gap:.6rem;min-height:0;flex:1 1 auto;align-items:stretch}
+.anillo-grafico{min-height:88px}
+.anillo-leyenda{overflow:auto;min-height:0;display:flex;
+  flex-direction:column;gap:.15rem;padding-right:.2rem}
+.anillo-fila{display:grid;grid-template-columns:auto 1fr auto;gap:.45rem;font-size:.88rem;
+  align-items:center;width:100%;min-height:30px;padding:.22rem .35rem;
+  border:0;border-radius:.35rem;background:transparent;color:inherit;
+  font:inherit;text-align:left;box-sizing:border-box}
+.anillo-punto{width:14px;height:14px;border-radius:50%;flex:0 0 auto}
+.anillo-punto.serie-0{background:#5470c6}.anillo-punto.serie-1{background:#91cc75}
+.anillo-punto.serie-2{background:#fac858}.anillo-punto.serie-3{background:#ee6666}
+.anillo-punto.serie-4{background:#73c0de}.anillo-punto.serie-5{background:#3ba272}
+.pieza-asa{min-height:44px;display:inline-flex;align-items:center;
+  padding:.35rem .6rem;border:1px solid var(--borde-control);
+  border-radius:var(--radio-control);background:var(--superficie);
+  color:inherit;font:inherit;cursor:grab}
+.dashboard-lienzo .detalle-herramientas{padding-right:0;flex-wrap:wrap}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
+  line-height:1.25;padding:.22rem .5rem;font-size:.92em}
+.dashboard-lienzo .pieza-indicador [data-detalle-cifra]{max-width:none;font-size:.84rem;line-height:1.2;white-space:nowrap;padding:.35rem .55rem}
+.dashboard-lienzo .indicador-resumen{font-size:.86em;line-height:1.25}
+.dashboard-contexto{padding:.25rem .7rem;margin:.15rem 0;align-content:start;row-gap:.2rem}
+.dashboard-contexto .procedencia summary{min-height:32px}
+.dashboard-contexto #dashboard-contexto-texto{min-height:0}
+.dashboard-filtros{gap:.25rem .3rem}
+#etapa-informes .dashboard-contexto .dashboard-filtros{margin:0;padding:0}
+.dashboard-contexto #dashboard-contexto-texto{align-items:center;line-height:1.25}
+.grid-stack-item:has(.procedencia[open]),.grid-stack-item:has(.procedencia[open]) .grid-stack-item-content{overflow:visible!important;z-index:50}
+.dashboard-filtros .filtro-rango input[type=number]{width:3.4rem;padding:.35rem .3rem}
+.dashboard-lienzo .indicador-valor{font-size:calc(clamp(1.35rem,2vw,1.8rem) * var(--zoom-panel,1))}
+.dashboard-lienzo .pieza-cuerpo{display:flex;flex-direction:column;min-height:0;flex:1}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{overflow:auto;min-height:0}
 
 @media print{
 
@@ -3632,7 +3747,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
     </dialog>
     <dialog id="dialogo-detalle-cifra" aria-labelledby="detalle-cifra-titulo">
-      <h2 id="detalle-cifra-titulo">Registros detrás de la cifra</h2>
+      <h2 id="detalle-cifra-titulo">Filas detrás de la cifra</h2>
       <div id="detalle-cifra-cuerpo"></div>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
     </dialog>
@@ -7394,6 +7509,9 @@ async function abrirProyecto(id) {
   }
   cerrarAvisoNoEncajan();
   estado.proyectoId = id; estado.guardadoEn = null;
+  /* Abrir un proyecto grande dice que trabaja en el momento, sin
+     dejar la pantalla anterior como si fuera la suya (F2-22). */
+  if (estado.etapa === "informes") mostrarTrabajandoDashboard();
   if (estado.guiaPlantilla && estado.guiaPlantilla.proyectoId !== id)
     estado.guiaPlantilla = null;
   reiniciarEjecucion(); pintarEjecucion();
@@ -20059,14 +20177,37 @@ $("formulario-exportar-bd").addEventListener("submit", async (evento) => {
 });
 
 /* ---------- 5 · Informes ---------- */
+function mostrarTrabajandoDashboard() {
+  const lienzo = $("dashboard-lienzo");
+  if (lienzo) lienzo.setAttribute("aria-busy", "true");
+  const guardado = $("dashboard-guardado");
+  if (guardado) guardado.textContent = "Trabajando: cargando tu dashboard…";
+  mensaje("mensaje-informes",
+    "Trabajando: cargando tu dashboard. Con muchas filas puede " +
+    "tardar unos segundos; no es la pantalla anterior.", "aviso-msg");
+  anunciar("Trabajando: cargando tu dashboard.");
+}
+function quitarTrabajandoDashboard() {
+  const lienzo = $("dashboard-lienzo");
+  if (lienzo) lienzo.removeAttribute("aria-busy");
+  const guardado = $("dashboard-guardado");
+  if (guardado && guardado.textContent.startsWith("Trabajando")) {
+    guardado.textContent = "";
+  }
+}
 async function cargarInformes() {
+  /* Dice que trabaja antes de esperar al servidor (F2-22): con
+     100.000 filas la pantalla anterior no se queda en silencio. */
+  mostrarTrabajandoDashboard();
   try {
     await refrescarProyecto();
     estado.dashboard = await api("/api/proyectos/" +
       encodeURIComponent(estado.proyectoId) + "/dashboard");
     pintarDashboard();
     pintarFormularioInforme();
+    mensaje("mensaje-informes", "", "exito");
   } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  finally { quitarTrabajandoDashboard(); }
 }
 function tablaInformeHtml(informe, columnas, filas) {
   if (!columnas.length) return tablaHtml(columnas, filas);
@@ -21242,6 +21383,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.65"></script>
+<script src="/activos/dashboard.js?v=0.11.66"></script>
 </body>
 </html>

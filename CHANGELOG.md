@@ -5,6 +5,35 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.66] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, arreglos de la QA ciega última vuelta sobre
+  0.11.65 (30 = 8 cumple + 19 parcial + 3 no cumple, defectos
+  D1-D12; F3 pausada, sin avanzar): nota, porcentaje y año ya no
+  se suman (media, % y año más reciente), el dinero lleva €, el
+  último periodo incompleto avisa, sin % de variación con
+  anterior cero o negativo, tendencia sin recorte silencioso y
+  con formato español, propuestas sin duplicar la geográfica ni
+  dispersión inútil, fecha con huecos que avisa, total visible
+  solo con medidas sumables y alertas coherentes entre cabecera
+  y pieza (caída y semáforos, también «% devuelto»). Desglose
+  legible en lista con nombre entero a 1366×768 (9 y 20
+  categorías, «Otros» en su sitio), filtros sin scroll
+  horizontal con Comparar visible, detalle con más filas,
+  procedencia flotante sin tapar la cifra, guía en el flujo con
+  el foco dentro y sin tapar «Que me avise», y los modales ya no
+  dejan menús abiertos detrás. Edición: quitar sin confirmación
+  si hay deshacer, mover y redimensionar con el teclado,
+  «Modificar» sin guardar todo el panel ni cerrar el deshacer,
+  guardar conserva el periodo y cambiar un filtro no
+  autoguardada el panel; el objetivo de comparación ya no se
+  convierte en 0. Cabecera con «actualizado hace…», lenguaje de
+  negocio sin columnas crudas y apertura que dice «Trabajando»
+  en el momento. Parcial no es corregido: el cierre lo da la
+  QA ciega posterior hasta 0/0/0.
+
 ## [0.11.65] - 2026-12-16
 
 ### Corregido

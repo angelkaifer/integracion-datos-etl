@@ -172,7 +172,7 @@ def test_d4_comparacion_honesta_y_variacion_cero_neutra():
     )
     assert validar_pieza(pieza) == pieza
     # Variación 0 neutra en el lienzo, nunca «▲ sube».
-    assert "igual que anterior" in DASHBOARD_JS
+    assert "igual que el anterior" in DASHBOARD_JS
     assert "variacion === 0" in DASHBOARD_JS
 
 
@@ -219,11 +219,13 @@ def test_d5_propuestas_sin_duplicar_geo_top10_id():
     assert roles["producto"] == "categorica"  # 25 valores no es identificador
     titulos = [p["titulo"] for p in arranque_stock["propuestas"]]
     assert "Top 10 de producto y otros" in titulos
-    assert "Dónde pasa: mapa de ciudad" in titulos
+    # Ciudad ya es la segunda pieza del panel: no se propone otra
+    # vez como mapa (QA última vuelta F2-9, propuesta duplicada).
+    assert "Dónde pasa: mapa de ciudad" not in titulos
     top10 = next(p for p in arranque_stock["propuestas"] if "Top 10" in p["titulo"])
     datos = calcular_pieza_arranque(top10["pieza"], stock, arranque_stock["perfil"], None)
     assert len(datos["puntos"]) == 11
-    assert datos["puntos"][-1]["x"] == "Otros"
+    assert "Otros" in [p["x"] for p in datos["puntos"]]
     assert datos["extras"]["top10_otros"] is True
     # Ninguna propuesta repite columna visible sin ser «cambia».
     columnas_panel = {

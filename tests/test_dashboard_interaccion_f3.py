@@ -152,12 +152,12 @@ def test_lienzo_marca_actualizando_y_no_repinta_todo():
     # Pulsar barra/tramo/punto y bajar al detalle.
     assert 'grafico.on("click"' in DASHBOARD_JS
     assert "ponerCruce" in DASHBOARD_JS
-    assert "Ver los registros detrás" in DASHBOARD_JS
+    assert "Ver filas detrás" in DASHBOARD_JS
     assert 'id="dialogo-detalle-cifra"' in INTERFAZ
     # Comparar en un gesto y componer (arrastrar/redimensionar/deshacer).
     assert "data-comparar-aplicar" in DASHBOARD_JS
-    assert "contra un objetivo" in DASHBOARD_JS
-    assert "contra otra categoría" in DASHBOARD_JS
+    assert "un objetivo" in DASHBOARD_JS
+    assert "otra categoría" in DASHBOARD_JS
     assert "GridStack" in DASHBOARD_JS
     assert "function deshacer" in DASHBOARD_JS
     # Modificar desde el productor (diferido F1).

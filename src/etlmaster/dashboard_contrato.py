@@ -316,9 +316,9 @@ class ComparacionIndicador(_Modelo):
     valor_anterior: Numero | None
     etiqueta: Texto | None
     variacion_absoluta: Numero | None
-    # 100 * variación / |valor anterior|: el signo dice si la cifra
-    # sube o baja también con anterior negativo. None solo cuando el
-    # valor anterior es cero: no se inventa un porcentaje.
+    # 100 * variación / valor anterior, solo con anterior positivo:
+    # desde cero o desde un negativo el % engaña (de −1.250 a 250
+    # no es «+120 %»); va a null y la variación absoluta lo dice.
     variacion_porcentual: Numero | None
     variacion_formateada: Texto | None
 
@@ -413,13 +413,14 @@ class DatosIndicador(_DatosBanco):
             raise ValueError(
                 f"«variacion_absoluta» no cuadra: valor menos valor anterior es {variacion}."
             )
-        if comp.valor_anterior == 0:
+        if comp.valor_anterior <= 0:
             if comp.variacion_porcentual is not None:
-                raise ValueError("con valor anterior cero la variación porcentual debe ser null.")
+                raise ValueError(
+                    "con valor anterior cero o negativo la variación "
+                    "porcentual debe ser null: el % engañaría."
+                )
         else:
-            # Sobre |anterior|: con anterior negativo, Δ/anterior daría
-            # el signo al revés de lo que sube o baja la cifra.
-            porcentual = 100.0 * variacion / abs(float(comp.valor_anterior))
+            porcentual = 100.0 * variacion / float(comp.valor_anterior)
             if comp.variacion_porcentual is None or not _cerca(
                 comp.variacion_porcentual, porcentual
             ):
@@ -1162,10 +1163,10 @@ def producir_indicador(
             "valor_anterior": valor_anterior,
             "etiqueta": etiqueta_comparacion,
             "variacion_absoluta": variacion,
-            # Sobre |anterior|: el signo dice si sube o baja también
-            # cuando el anterior es negativo; null solo si es cero.
+            # Solo con anterior positivo: desde cero o un negativo
+            # el % engaña; la variación absoluta dice la verdad.
             "variacion_porcentual": (
-                None if valor_anterior == 0 else 100.0 * variacion / abs(float(valor_anterior))
+                None if valor_anterior <= 0 else 100.0 * variacion / float(valor_anterior)
             ),
             "variacion_formateada": formatear_valor_indicador(
                 variacion, formato, moneda, decimales, con_signo=True

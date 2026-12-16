@@ -87,8 +87,8 @@ def _salida_ventas():
 
 
 def test_version_01155():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -142,9 +142,9 @@ def test_armazon_completo_cifras_reales_y_procedencia():
         "arranque-alertas",
     ):
         assert esperado in ids
-    # Una pantalla: 9 filas que el lienzo compacta para caber a
-    # 1366×768 (detalle y alertas alto 4 para leerse, final4 D1).
-    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 9
+    # Una pantalla: 10 filas que el lienzo compacta para caber a
+    # 1366×768 (gráficos y detalle alto 4, QA última vuelta D1).
+    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 10
     # Filtro de tiempo con comparación y afectadas declaradas.
     filtro = definicion["filtros"][0]
     assert filtro["datos"]["tipo_filtro"] == "periodo"
@@ -160,14 +160,16 @@ def test_armazon_completo_cifras_reales_y_procedencia():
     # Procedencia a un clic en cada pieza y en el contexto.
     assert all(p["opciones"]["procedencia"] for p in definicion["piezas"])
     assert "Ventas limpias" in arranque["contexto"]["procedencia"]
-    assert arranque["contexto"]["alerta"]["nivel"] == "verde"
-    # Propuestas según los datos sin duplicar: provincia manda como
-    # desglose y la propuesta geográfica la cambia a mapa; canal es
-    # la segunda dimensión. Cambiar el desglose a canal duplicaría
-    # la segunda y ya no se ofrece.
+    # % pagado del último periodo: 1 de 2 = 50 %, ámbar coherente
+    # con su semáforo (QA última vuelta F2-18), no verde.
+    assert arranque["contexto"]["alerta"]["nivel"] == "ambar"
+    assert "pagado" in arranque["contexto"]["alerta"]["mensaje"]
+    # Propuestas según los datos sin duplicar: provincia ya es el
+    # desglose, así que no se propone otra vez como mapa (F2-9);
+    # canal es la segunda dimensión.
     claves = [p["clave"] for p in arranque["propuestas"]]
     assert "segunda-canal" in claves
-    assert "geo-provincia" in claves
+    assert "geo-provincia" not in claves
     assert not any(clave.startswith("cambiar-desglose") for clave in claves)
 
 

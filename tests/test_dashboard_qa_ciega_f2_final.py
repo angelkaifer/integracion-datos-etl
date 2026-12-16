@@ -45,9 +45,9 @@ def _pieza(arranque, id_):
 
 
 def test_version_01160():
-    assert __version__ == "0.11.65"
-    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.65" in INTERFAZ
+    assert __version__ == "0.11.66"
+    assert 'version = "0.11.66"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.66" in INTERFAZ
 
 
 def test_d1_asa_redimensionar_visible_y_sin_autohide():
@@ -133,7 +133,9 @@ def test_d4_cardinalidad_mayor_20_top10_otros_en_barras():
     datos = calcular_pieza_arranque(desglose, salida, arranque["perfil"], "ultimo")
     assert datos["tipo_grafico"] == "barras"
     assert len(datos["puntos"]) == 11
-    assert datos["puntos"][-1]["x"] == "Otros"
+    # Otros en su sitio por valor, no siempre al final (F2-7).
+    assert [p["y"] for p in datos["puntos"]] == sorted(
+        (p["y"] for p in datos["puntos"]), reverse=True)
     assert "35 valores en total" in datos["resumen"]
 
 

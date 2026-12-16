@@ -135,7 +135,7 @@ def test_d6_calidad_payload_propio_sin_duplicar(servicio):
 
 def test_d3_atajos_no_se_meten_en_campos():
     assert "isContentEditable" in DASHBOARD_JS
-    bloque = DASHBOARD_JS.split('addEventListener("keydown"')[1]
+    bloque = DASHBOARD_JS.split('document.addEventListener("keydown"')[1]
     assert bloque.index("if (enCampo) return;") < bloque.index('=== "z"')
 
 

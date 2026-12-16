@@ -468,5 +468,5 @@ def test_api_enviar_sin_redireccion_e_interfaz(servicio: Servicio) -> None:
     assert "data-ver-pieza-banco" in DASHBOARD_JS
     assert "Ver la pieza en el banco" in DASHBOARD_JS
     assert "bancoPiezaPendiente" in INTERFAZ
-    assert "Quitar del dashboard" in DASHBOARD_JS
+    assert "Puedes deshacerlo" in DASHBOARD_JS  # quitar sin confirmación, con deshacer (F2-15)
     assert "En el dashboard" in INTERFAZ
