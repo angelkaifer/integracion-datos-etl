@@ -985,8 +985,176 @@ def _sin_datos_indicador(etiqueta: str, motivo: str) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Interacción (F3, Bloque 5): filtrar, pulsar para filtrar, comparar
+# ---------------------------------------------------------------------------
+
+def _pasa_filtros(fila: dict, filtros_extra: list[dict] | None, perfil: dict) -> bool:
+    """¿La fila pasa los filtros de categoría/rango/cruce puestos?
+
+    El cubo «sin <columna>» del desglose también se puede pulsar:
+    casa con las filas vacías de esa columna, no con un texto real.
+    """
+    for filtro in filtros_extra or []:
+        columna = filtro.get("columna")
+        if not columna:
+            continue
+        valor = fila.get(columna)
+        valores = filtro.get("valores")
+        if valores is not None:
+            textos = {str(v) for v in valores}
+            if es_vacio(valor):
+                if f"sin {columna}" not in textos:
+                    return False
+            elif str(valor) not in textos:
+                return False
+        if filtro.get("desde") is not None or filtro.get("hasta") is not None:
+            tipo = next(
+                (c["tipo"] for c in perfil["columnas"] if c["nombre"] == columna),
+                "numero",
+            )
+            numero = _numero(valor, tipo)
+            if numero is None:
+                return False
+            if filtro.get("desde") is not None and numero < float(filtro["desde"]):
+                return False
+            if filtro.get("hasta") is not None and numero > float(filtro["hasta"]):
+                return False
+    return True
+
+
+def interaccion_de_definicion(definicion: dict) -> dict[str, Any]:
+    """Estado de interacción (F3) leído de la definición del panel.
+
+    Periodo, categoría y rango viven en la barra de filtros; el cruce
+    (pulsar una barra/tramo/punto) y el modo de comparación viven en
+    ``arranque.interaccion``. Solo estado de la persona, ninguna cifra.
+    """
+    seleccion_periodo = None
+    filtros_extra: list[dict] = []
+    for filtro in definicion.get("filtros") or []:
+        receta = (filtro.get("opciones") or {}).get("arranque") or {}
+        rol = receta.get("rol")
+        seleccion = (filtro.get("datos") or {}).get("seleccion")
+        if rol == "filtro_periodo":
+            seleccion_periodo = seleccion
+        elif rol == "filtro_categoria" and seleccion:
+            filtros_extra.append({
+                "columna": receta.get("columna"),
+                "valores": list(seleccion),
+                "origen": "categoria",
+            })
+        elif rol == "filtro_rango" and isinstance(seleccion, dict):
+            filtros_extra.append({
+                "columna": receta.get("columna"),
+                "desde": seleccion.get("desde"),
+                "hasta": seleccion.get("hasta"),
+                "origen": "rango",
+            })
+    estado = ((definicion.get("arranque") or {}).get("interaccion") or {})
+    cruce = estado.get("cruce") if isinstance(estado, dict) else None
+    if isinstance(cruce, dict) and cruce.get("columna") and cruce.get("valor") is not None:
+        filtros_extra.append({
+            "columna": cruce["columna"],
+            "valores": [cruce["valor"]],
+            "origen": "cruce",
+            "pieza_origen": cruce.get("pieza_id"),
+        })
+    else:
+        cruce = None
+    comparacion = estado.get("comparacion") if isinstance(estado, dict) else None
+    if not isinstance(comparacion, dict) or comparacion.get("modo") not in (
+        "objetivo", "categoria",
+    ):
+        comparacion = None
+    return {
+        "seleccion_periodo": seleccion_periodo,
+        "filtros_extra": filtros_extra,
+        "cruce": cruce,
+        "comparacion": comparacion,
+    }
+
+
+def filtros_para_pieza(interaccion: dict, pieza: dict) -> list[dict]:
+    """Filtros que de verdad recortan esta pieza.
+
+    Pulsar una barra filtra el RESTO: la pieza pulsada sigue enseñando
+    todo su reparto (con lo pulsado marcado en la barra de cruce), y el
+    desglose de una columna no se recorta a sí mismo con su filtro de
+    categoría. El resto de piezas sí se recalcula.
+    """
+    receta = (pieza.get("opciones") or {}).get("arranque") or {}
+    salida = []
+    for filtro in interaccion.get("filtros_extra") or []:
+        if filtro.get("origen") == "cruce" and filtro.get("pieza_origen") == pieza.get("id"):
+            continue
+        if (
+            filtro.get("origen") == "categoria"
+            and receta.get("rol") in ("desglose", "segunda_dimension", "geo", "booleana_grafico")
+            and receta.get("columna") == filtro.get("columna")
+        ):
+            continue
+        salida.append(filtro)
+    return salida
+
+
+def detalle_registros(
+    pieza: dict, salida: dict, perfil: dict, seleccion_periodo: Any = None,
+    filtros_extra: list[dict] | None = None, limite: int = 200,
+) -> dict[str, Any]:
+    """Registros detrás de una cifra (F3: bajar al detalle).
+
+    Mismo periodo y mismos filtros que la cifra pulsada, para que la
+    suma del detalle cuadre con el indicador: se devuelve el total de
+    filas y la suma de la medida de la pieza sobre TODAS las filas
+    filtradas, enseñando como mucho ``limite`` registros.
+    """
+    filas, _ant, _motivo, indices, _ia = _filas_periodo(salida, perfil, seleccion_periodo)
+    todas = salida.get("filas") or []
+    if filtros_extra:
+        indices = [i for i in indices if _pasa_filtros(todas[i], filtros_extra, perfil)]
+        filas = [todas[i] for i in indices]
+    receta = (pieza.get("opciones") or {}).get("arranque") or {}
+    medida = receta.get("medida") or perfil.get("medida_principal")
+    tipo_medida = next(
+        (c["tipo"] for c in perfil["columnas"] if c["nombre"] == medida), "numero"
+    )
+    numeros = [
+        n for n in (_numero(f.get(medida), tipo_medida) for f in filas) if n is not None
+    ] if medida else []
+    columnas = [{"nombre": c["nombre"], "tipo": c["tipo"]} for c in perfil["columnas"]]
+    registros = []
+    for fila in filas[:limite]:
+        limpia = {}
+        for columna in columnas:
+            valor = fila.get(columna["nombre"])
+            if valor is not None and columna["tipo"] == "texto" and not isinstance(valor, str):
+                valor = str(valor)
+            elif (
+                valor is not None and columna["tipo"] != "texto"
+                and not encaja(valor, columna["tipo"])
+            ):
+                valor = None
+            limpia[columna["nombre"]] = valor
+        registros.append(limpia)
+    return {
+        "pieza_id": pieza.get("id"),
+        "titulo": pieza.get("titulo"),
+        "columnas": columnas,
+        "filas": registros,
+        "total_filas": len(filas),
+        "mostradas": len(registros),
+        "medida": medida,
+        "suma_medida": sum(numeros) if numeros else None,
+        "filas_con_valor": len(numeros),
+        "completo": bool(perfil.get("completo", True)),
+    }
+
+
 def calcular_pieza_arranque(
-    pieza: dict, salida: dict, perfil: dict, seleccion_periodo: Any = None
+    pieza: dict, salida: dict, perfil: dict, seleccion_periodo: Any = None,
+    filtros_extra: list[dict] | None = None,
+    comparacion: dict | None = None,
 ) -> dict[str, Any]:
     """Datos reales de una pieza del arranque desde su receta.
 
@@ -1000,6 +1168,16 @@ def calcular_pieza_arranque(
     filas, anteriores, sin_comparacion, indices, indices_ant = _filas_periodo(
         salida, perfil, seleccion_periodo
     )
+    if filtros_extra:
+        # F3: categoría/rango/cruce recortan el periodo Y su anterior
+        # con la misma regla, o la comparación mezclaría universos.
+        todas = salida.get("filas") or []
+        indices = [i for i in indices if _pasa_filtros(todas[i], filtros_extra, perfil)]
+        indices_ant = [
+            i for i in indices_ant if _pasa_filtros(todas[i], filtros_extra, perfil)
+        ]
+        filas = [todas[i] for i in indices]
+        anteriores = [todas[i] for i in indices_ant]
     medida = receta.get("medida") or perfil.get("medida_principal")
     tipo_medida = next((p["tipo"] for p in perfil["columnas"] if p["nombre"] == medida), "numero")
     formato = "porcentaje" if tipo_medida == "porcentaje" else "numero"
@@ -1031,7 +1209,11 @@ def calcular_pieza_arranque(
         if rol == "indicador_registros":
             # Con muestra guardada el conteo exacto es el de la
             # salida, no el de las filas guardadas.
-            valor = float(perfil["num_filas"]) if muestra else float(len(filas))
+            valor = (
+                float(perfil["num_filas"])
+                if muestra and not filtros_extra
+                else float(len(filas))
+            )
             anterior = float(len(anteriores)) if anteriores and not muestra else None
             etiqueta, fmt, dec = f"filas de «{perfil['nombre']}»", "numero", 0
             if muestra:
@@ -1155,6 +1337,48 @@ def calcular_pieza_arranque(
             )
         if sin_datos is not None or valor is None:
             return _sin_datos_indicador(etiqueta, sin_datos or "sin datos en el periodo")
+        etiqueta_comparacion = None
+        if (
+            comparacion and comparacion.get("modo") == "objetivo"
+            and rol == "indicador_medida"
+        ):
+            # Real contra objetivo en un gesto (Bloque 5): el objetivo
+            # lo pone la persona; sin objetivo no se inventa ninguno.
+            try:
+                anterior = float(comparacion.get("objetivo"))
+            except (TypeError, ValueError):
+                anterior = None
+            if anterior is not None:
+                sin_comparacion = None
+                etiqueta_comparacion = f"vs. objetivo {anterior:,.0f}".replace(",", ".")
+        elif comparacion and comparacion.get("modo") == "categoria":
+            # Tienda contra tienda: la misma cifra, mismo periodo,
+            # solo las filas de la categoría elegida para comparar.
+            columna_comp = comparacion.get("columna")
+            valor_comp = comparacion.get("valor")
+            if columna_comp and valor_comp is not None:
+                resto = [
+                    f for f in (filtros_extra or [])
+                    if f.get("columna") != columna_comp
+                ]
+                otra = calcular_pieza_arranque(
+                    pieza, salida, perfil, seleccion_periodo,
+                    filtros_extra=[*resto, {
+                        "columna": columna_comp, "valores": [valor_comp],
+                    }],
+                    comparacion=None,
+                )
+                anterior = otra.get("valor")
+                if anterior is not None:
+                    sin_comparacion = None
+                    etiqueta_comparacion = (
+                        f"vs. {columna_comp} = {valor_comp} (mismo periodo)"
+                    )
+                else:
+                    sin_comparacion = (
+                        f"«{columna_comp} = {valor_comp}» no tiene valores "
+                        "en el periodo: sin comparación"
+                    )
         hay_comparacion = anterior is not None
         producida = producir_indicador(
             pieza["id"],
@@ -1165,9 +1389,12 @@ def calcular_pieza_arranque(
             etiqueta=etiqueta,
             valor_anterior=anterior,
             etiqueta_comparacion=(
-                "vs. periodo anterior"
-                if hay_comparacion
-                else (sin_comparacion or "sin periodo anterior con el que comparar")
+                etiqueta_comparacion
+                or (
+                    "vs. periodo anterior"
+                    if hay_comparacion
+                    else (sin_comparacion or "sin periodo anterior con el que comparar")
+                )
             ),
             umbral_ambar=umbrales[0] if umbrales else None,
             umbral_rojo=umbrales[1] if umbrales else None,
@@ -1183,7 +1410,10 @@ def calcular_pieza_arranque(
         temporal = perfil["temporal"]
         tipo_temporal = next(p["tipo"] for p in perfil["columnas"] if p["nombre"] == temporal)
         granularidad = (perfil.get("rango_tiempo") or {}).get("granularidad") or "mes"
-        clave_cache = ("tendencia", medida, granularidad)
+        clave_cache = (
+            "tendencia", medida, granularidad,
+            repr(sorted(repr(f) for f in filtros_extra or [])),
+        )
         if clave_cache in cache:
             ordenados = cache[clave_cache]
         else:
@@ -1195,6 +1425,8 @@ def calcular_pieza_arranque(
             # línea no puentea dic→feb fingiendo continuidad.
             grupos: dict[str, tuple[str, float, bool, datetime]] = {}
             for indice, fila in enumerate(salida.get("filas") or []):
+                if filtros_extra and not _pasa_filtros(fila, filtros_extra, perfil):
+                    continue
                 momento = (
                     fechas[indice]
                     if fechas is not None
@@ -1253,13 +1485,22 @@ def calcular_pieza_arranque(
         if rango.get("desde"):
             desde = str(rango["desde"])[:10]
             hasta = str(rango.get("hasta"))[:10]
+            recorte = (
+                "solo filas que pasan los filtros puestos; "
+                if filtros_extra else ""
+            )
             datos["resumen"] = (
                 f"Todo el rango ({desde[8:]}/{desde[5:7]}/{desde[:4]} a "
-                f"{hasta[8:]}/{hasta[5:7]}/{hasta[:4]}): "
+                f"{hasta[8:]}/{hasta[5:7]}/{hasta[:4]}): {recorte}"
                 "el filtro de periodo no recorta la tendencia."
             )
         else:
-            datos["resumen"] = "Todo el rango: el filtro de periodo no recorta la tendencia."
+            datos["resumen"] = (
+                "Todo el rango: "
+                + ("solo filas que pasan los filtros puestos; "
+                   if filtros_extra else "")
+                + "el filtro de periodo no recorta la tendencia."
+            )
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
         if huecos:
             # Aviso con nombre (D4): qué periodo falta y que la
@@ -1519,7 +1760,7 @@ def calcular_pieza_arranque(
             filas_detalle.append(limpia)
         total_periodo = len(filas)
         mostradas = len(filas_detalle)
-        if not perfil.get("completo", True):
+        if not perfil.get("completo", True) and not filtros_extra:
             # Solo se guarda una muestra: el total honesto es el de
             # la salida, no el de las filas guardadas.
             total_periodo = max(total_periodo, int(perfil["num_filas"]))
@@ -2407,6 +2648,91 @@ def _resultado(
                 },
             }
         )
+    # F3: filtro de categoría (la dimensión que más explica) y de
+    # rango (la medida), declarando sus piezas afectadas. El desglose
+    # de esa columna no se afecta a sí mismo: sigue enseñando todo el
+    # reparto para poder cambiar de categoría.
+    dimension = perfil.get("dimension_explica")
+    if dimension:
+        valores_dim: list[str] = []
+        for fila in salida.get("filas") or []:
+            valor = fila.get(dimension)
+            texto = f"sin {dimension}" if es_vacio(valor) else str(valor)
+            if texto not in valores_dim:
+                valores_dim.append(texto)
+            if len(valores_dim) > 20:
+                break
+        if 2 <= len(valores_dim) <= 20:
+            filtros.append({
+                "id": "arranque-categoria",
+                "tipo": "filtro",
+                "titulo": dimension,
+                "posicion": {"x": 0, "y": 0, "ancho": 3, "alto": 2},
+                "bloqueada": False,
+                "informe_id": None,
+                "datos": {
+                    "avisos": [],
+                    "tipo_filtro": "categoria",
+                    "seleccion": None,
+                    "limites": None,
+                    "opciones": [
+                        {"valor": v, "etiqueta": v} for v in sorted(valores_dim)
+                    ],
+                    "afectadas": [
+                        p["id"] for p in piezas
+                        if not (
+                            p["opciones"]["arranque"].get("columna") == dimension
+                            and p["opciones"]["arranque"].get("rol")
+                            in ("desglose", "segunda_dimension", "geo",
+                                "booleana_grafico")
+                        )
+                    ],
+                },
+                "opciones": {
+                    "arranque": {
+                        "rol": "filtro_categoria",
+                        "salida_id": perfil["salida_id"],
+                        "columna": dimension,
+                    }
+                },
+            })
+    medida = perfil.get("medida_principal")
+    perfil_medida = next(
+        (c for c in perfil["columnas"] if c["nombre"] == medida), None
+    )
+    if (
+        perfil_medida is not None
+        and perfil_medida.get("minimo") is not None
+        and perfil_medida.get("maximo") is not None
+        and perfil_medida["minimo"] < perfil_medida["maximo"]
+    ):
+        filtros.append({
+            "id": "arranque-rango",
+            "tipo": "filtro",
+            "titulo": medida,
+            "posicion": {"x": 0, "y": 0, "ancho": 3, "alto": 2},
+            "bloqueada": False,
+            "informe_id": None,
+            "datos": {
+                "avisos": [],
+                "tipo_filtro": "rango",
+                "seleccion": None,
+                "opciones": [],
+                "limites": {
+                    "minimo": perfil_medida["minimo"],
+                    "maximo": perfil_medida["maximo"],
+                    "paso": None,
+                },
+                "afectadas": [p["id"] for p in piezas],
+            },
+            "opciones": {
+                "arranque": {
+                    "rol": "filtro_rango",
+                    "salida_id": perfil["salida_id"],
+                    "columna": medida,
+                }
+            },
+        })
     avisos = _avisos_salud(salida, perfil)
     periodo = _periodo_contexto(perfil)
     contexto = {

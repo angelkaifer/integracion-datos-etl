@@ -124,6 +124,14 @@ class ArranqueDashboardEntrada(BaseModel):
     salida_id: str | None = None
 
 
+class InteraccionDashboardEntrada(BaseModel):
+    """Cuerpo de recalcular/detalle F3: definición tal como se ve."""
+
+    definicion: dict[str, Any]
+    afectadas: list[str] | None = None
+    pieza_id: str | None = None
+
+
 class CopiarPanelEntrada(BaseModel):
     """Cuerpo de copiar un panel a otro proyecto."""
 
@@ -2258,6 +2266,30 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return _a_jsonable(
             servicio.crear_panel_arranque(
                 proyecto_id, entrada.salida_id if entrada else None
+            )
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/recalcular")
+    def recalcular_dashboard(
+        proyecto_id: str, entrada: InteraccionDashboardEntrada
+    ) -> Any:
+        """Recalcula solo las piezas afectadas por la interacción (F3)."""
+        return _a_jsonable(
+            servicio.recalcular_interaccion_dashboard(
+                proyecto_id, entrada.definicion, entrada.afectadas
+            )
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/detalle")
+    def detalle_dashboard(
+        proyecto_id: str, entrada: InteraccionDashboardEntrada
+    ) -> Any:
+        """Registros detrás de una cifra, con sus mismos filtros (F3)."""
+        if not entrada.pieza_id:
+            raise ValueError("Falta la pieza de la que bajar al detalle.")
+        return _a_jsonable(
+            servicio.detalle_interaccion_dashboard(
+                proyecto_id, entrada.definicion, entrada.pieza_id
             )
         )
 

@@ -87,8 +87,8 @@ def _salida_ventas():
 
 
 def test_version_01155():
-    assert __version__ == "0.11.63"
-    assert 'version = "0.11.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.64"
+    assert 'version = "0.11.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -192,7 +192,9 @@ def test_sin_temporal_desglose_sustituye_tendencia():
     ids = [p["id"] for p in arranque["definicion"]["piezas"]]
     assert "arranque-tendencia" not in ids
     assert "arranque-desglose" in ids
-    assert arranque["definicion"]["filtros"] == []
+    # F3: sin temporal no hay filtro de periodo; categoría/rango sí.
+    assert all(f["datos"]["tipo_filtro"] != "periodo"
+               for f in arranque["definicion"]["filtros"])
     # Sin periodo anterior no se inventa: anterior null y la
     # etiqueta de la comparación declara por qué.
     pieza = next(p for p in arranque["definicion"]["piezas"] if p["id"] == "arranque-medida")

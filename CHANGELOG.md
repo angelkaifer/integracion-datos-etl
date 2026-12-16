@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.64] - 2026-12-16
+
+### Añadido
+
+- Dashboard F3, interacción (Bloque 5): el armazón trae filtro de
+  categoría (la dimensión que más explica) y de rango (la medida)
+  junto al de periodo, cada uno declarando sus piezas afectadas.
+  Cambiar un filtro recalcula solo las afectadas, marcadas
+  «Actualizando…» con aria-busy mientras el productor responde; el
+  resto del lienzo no se repinta ni parpadea. Pulsar una barra, un
+  tramo del anillo o un punto de la tendencia filtra el resto (la
+  pieza pulsada sigue enseñando su reparto; chip «Solo …» para
+  quitarlo). «Ver los registros detrás» baja de cualquier indicador
+  a sus filas con los mismos filtros, y la suma del detalle cuadra
+  con la cifra. Comparar en un gesto: contra el periodo anterior,
+  contra un objetivo (solo la cifra principal) o contra otra
+  categoría. Modificar desde el productor (diferido de F1): la
+  pieza enviada del banco se edita en el banco o se actualiza desde
+  él sin teclear la cifra. El estado de interacción se guarda con
+  el panel; ninguna cifra pintada se guarda.
+
 ## [0.11.63] - 2026-12-16
 
 ### Corregido

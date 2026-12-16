@@ -70,6 +70,9 @@ from etlmaster.catalogo_fase2 import (
 from etlmaster.dashboard_arranque import (
     calcular_pieza_arranque,
     componer_arranque,
+    detalle_registros,
+    filtros_para_pieza,
+    interaccion_de_definicion,
     perfilar_salida,
     refrescar_filtro_periodo,
 )
@@ -13991,11 +13994,11 @@ class Servicio:
         perfiles = dict(perfiles or {})
         for panel in paneles:
             definicion = panel["definicion"]
-            seleccion = None
+            interaccion = interaccion_de_definicion(definicion)
+            seleccion = interaccion["seleccion_periodo"]
             for filtro in definicion.get("filtros") or []:
                 receta_f = (filtro.get("opciones") or {}).get("arranque") or {}
                 if receta_f.get("rol") == "filtro_periodo":
-                    seleccion = (filtro.get("datos") or {}).get("seleccion")
                     # El select marca su caducado contra los datos de
                     # hoy: opciones vivas y «(caducado)» si el periodo
                     # guardado ya no existe, sin perder la selección.
@@ -14039,7 +14042,9 @@ class Servicio:
                     perfiles[salida["id"]] = perfilar_salida(salida)
                 try:
                     pieza["datos"] = calcular_pieza_arranque(
-                        pieza, salida, perfiles[salida["id"]], seleccion
+                        pieza, salida, perfiles[salida["id"]], seleccion,
+                        filtros_extra=filtros_para_pieza(interaccion, pieza),
+                        comparacion=interaccion["comparacion"],
                     )
                 except (ValueError, TypeError, KeyError):
                     pieza["datos"] = {
@@ -14052,6 +14057,136 @@ class Servicio:
                         "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
                     }
         return paneles
+
+    def recalcular_interaccion_dashboard(
+        self, proyecto_id: str, definicion: Any, afectadas: Any = None
+    ) -> dict:
+        """Recalcula SOLO las piezas afectadas por una interacción (F3).
+
+        El lienzo manda la definición tal como se está viendo y la
+        lista de afectadas que el filtro declara; el productor
+        recalcula esas y devuelve solo sus datos nuevos. El resto de
+        la pantalla no se toca ni parpadea (Bloque 5). Una pieza que
+        no sale de una salida (manual o enviada del banco) se declara
+        no recalculable en vez de fingir una cifra nueva.
+        """
+        self._proyecto_o_error(proyecto_id)
+        definicion = validar_definicion(definicion)
+        interaccion = interaccion_de_definicion(definicion)
+        piezas = definicion.get("piezas") or []
+        if afectadas is None:
+            ids = [p["id"] for p in piezas]
+        elif isinstance(afectadas, list) and all(
+            isinstance(i, str) for i in afectadas
+        ):
+            ids = list(dict.fromkeys(afectadas))
+        else:
+            raise ValueError("Las piezas afectadas tienen que venir en una lista.")
+        por_id = {p["id"]: p for p in piezas}
+        desconocidas = [i for i in ids if i not in por_id]
+        if desconocidas:
+            raise ValueError(
+                "Esas piezas ya no están en el panel: " + ", ".join(desconocidas)
+            )
+        finales: dict | None = None
+        perfiles: dict = {}
+        recalculadas = []
+        no_recalculables = []
+        for pieza_id in ids:
+            pieza = por_id[pieza_id]
+            receta = (pieza.get("opciones") or {}).get("arranque") or {}
+            if not receta.get("rol") or pieza.get("informe_id"):
+                no_recalculables.append({
+                    "id": pieza_id,
+                    "motivo": (
+                        "Su cifra la calcula su productor (banco o "
+                        "edición manual): el filtro no la recorta."
+                    ),
+                })
+                continue
+            if finales is None:
+                finales = {
+                    s_["id"]: s_
+                    for s_ in self._salidas_finales_para_arranque(proyecto_id)
+                }
+            salida = finales.get(receta.get("salida_id"))
+            if salida is None or not salida["filas"]:
+                recalculadas.append({
+                    "id": pieza_id,
+                    "datos": {
+                        "avisos": [], "supuestos": [], "resumen": None,
+                        "cuentas": None, "cifra": None,
+                        "texto": "La salida de la que salía esta pieza ya "
+                                 "no tiene filas guardadas; el resto "
+                                 "sigue igual.",
+                        "aviso": True, "motivo": "sin_salida",
+                        "nivel": "ambar",
+                    },
+                })
+                continue
+            if salida["id"] not in perfiles:
+                perfiles[salida["id"]] = perfilar_salida(salida)
+            try:
+                datos = calcular_pieza_arranque(
+                    pieza, salida, perfiles[salida["id"]],
+                    interaccion["seleccion_periodo"],
+                    filtros_extra=filtros_para_pieza(interaccion, pieza),
+                    comparacion=interaccion["comparacion"],
+                )
+            except (ValueError, TypeError, KeyError):
+                datos = {
+                    "avisos": [], "supuestos": [], "resumen": None,
+                    "cuentas": None, "cifra": None,
+                    "texto": "Esta pieza no se ha podido recalcular con "
+                             "los filtros puestos; el resto sigue igual.",
+                    "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
+                }
+            recalculadas.append({"id": pieza_id, "datos": datos})
+        return {
+            "piezas": recalculadas,
+            "no_recalculables": no_recalculables,
+            "afectadas": ids,
+            "cruce": interaccion["cruce"],
+            "comparacion": interaccion["comparacion"],
+        }
+
+    def detalle_interaccion_dashboard(
+        self, proyecto_id: str, definicion: Any, pieza_id: str
+    ) -> dict:
+        """Registros detrás de una cifra (F3: bajar al detalle).
+
+        Mismo periodo y filtros que la cifra: la suma devuelta cuadra
+        con el indicador pulsado.
+        """
+        self._proyecto_o_error(proyecto_id)
+        definicion = validar_definicion(definicion)
+        pieza = next(
+            (p for p in definicion.get("piezas") or [] if p["id"] == pieza_id),
+            None,
+        )
+        if pieza is None:
+            raise ValueError("Esa pieza ya no está en el panel.")
+        receta = (pieza.get("opciones") or {}).get("arranque") or {}
+        if not receta.get("rol"):
+            raise ValueError(
+                "Esta pieza no sale de una salida final: sus registros "
+                "están en su tabla de detalle o en su productor."
+            )
+        interaccion = interaccion_de_definicion(definicion)
+        finales = {
+            s_["id"]: s_ for s_ in self._salidas_finales_para_arranque(proyecto_id)
+        }
+        salida = finales.get(receta.get("salida_id"))
+        if salida is None or not salida["filas"]:
+            raise ValueError(
+                "La salida de esta pieza ya no tiene filas guardadas."
+            )
+        perfil = perfilar_salida(salida)
+        return detalle_registros(
+            pieza, salida, perfil, interaccion["seleccion_periodo"],
+            filtros_extra=filtros_para_pieza(interaccion, pieza),
+        )
+
 
     def crear_panel_arranque(
         self, proyecto_id: str, salida_id: str | None = None

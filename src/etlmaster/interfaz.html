@@ -1700,6 +1700,14 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .dashboard-lienzo.modo-mando .indicador-comparacion{font-size:.85em}
 .inspector-origen{flex:1 1 100%;margin:0}
 .pieza-dashboard.seleccionada{outline:3px solid var(--flujo);outline-offset:-3px}
+.pieza-dashboard.actualizando{opacity:.55}
+.marca-actualizando{position:absolute;top:.4rem;right:.6rem;background:var(--flujo);color:#fff;border-radius:999px;padding:.15rem .6rem;font-size:.85rem;font-weight:700}
+.chip-cruce{display:inline-flex;gap:.4rem;align-items:center;border:2px solid var(--flujo);border-radius:999px;padding:.2rem .4rem .2rem .8rem}
+.comparar-dashboard{display:inline-flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+#dialogo-detalle-cifra{max-width:min(920px,94vw)}
+.dashboard-filtros input[type=number]{width:6.5rem}
+.dashboard-filtros select{max-width:15rem}
+.filtro-rango,.filtro-categoria,.comparar-dashboard{display:inline-flex;gap:.45rem;align-items:center;flex-wrap:wrap}
 .pieza-dashboard.bloqueada{border-style:dashed}
 .pieza-barra-edicion{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.4rem 0}
 .pieza-barra-edicion input{flex:1 1 140px}
@@ -1970,6 +1978,13 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
 .dashboard-contexto #dashboard-contexto-texto>span{overflow:visible;
   text-overflow:clip;white-space:nowrap}
 .dashboard-contexto .dashboard-filtros select{max-width:12rem}
+/* F3: periodo + categoría + rango + comparar no caben en una línea:
+   la cabecera envuelve y la barra de filtros baja entera, sin
+   cortarse por la derecha. */
+.dashboard-contexto{flex-wrap:wrap;overflow:visible;white-space:normal}
+.dashboard-contexto .dashboard-filtros{flex:1 1 100%;margin-left:0;
+  flex-wrap:wrap;row-gap:.35rem}
+.dashboard-filtros input[type=number]{width:5.5rem}
 .dashboard-guia{padding:.45rem .8rem;font-size:.94rem}
 .dashboard-guia p{flex:1 1 300px}
 .dashboard-lienzo .indicador-comparacion{padding-right:0}
@@ -2315,7 +2330,7 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
   min-width:0;min-height:36px}
 .dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;
   height:36px;padding:.2rem .45rem;font-size:.88rem;white-space:nowrap}
-/* Re-QA ciega final3 F2 + testeo (0.11.63): botones de edición
+/* Re-QA ciega final3 F2 + testeo (0.11.64): botones de edición
    de 44, selector y títulos sin truncar, modal Modificar con
    etiquetas en su línea y tabla completa sin solapes ni
    columnas partidas. */
@@ -2379,7 +2394,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
   line-height:1.05;padding-top:0;padding-bottom:0}
-/* Re-QA ciega final4 F2 + testeo (0.11.63): detalle legible,
+/* Re-QA ciega final4 F2 + testeo (0.11.64): detalle legible,
    objetivos de 44 y guía con resaltado visible. */
 .saltar{min-height:44px;display:inline-flex;align-items:center;
   box-sizing:border-box}
@@ -3498,6 +3513,11 @@ body:has(#etapa-informes.visible) #selector-proyecto{
       <h2 id="titulo-historial-panel">Historial de versiones del panel</h2>
       <p class="suave">Cada guardado automático deja aquí la composición anterior.</p>
       <ul class="limpia" id="historial-panel-lista"></ul>
+      <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
+    </dialog>
+    <dialog id="dialogo-detalle-cifra" aria-labelledby="detalle-cifra-titulo">
+      <h2 id="detalle-cifra-titulo">Registros detrás de la cifra</h2>
+      <div id="detalle-cifra-cuerpo"></div>
       <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
     </dialog>
     <dialog id="dialogo-modificar-pieza" aria-labelledby="modificar-pieza-titulo">
@@ -21106,6 +21126,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.63"></script>
+<script src="/activos/dashboard.js?v=0.11.64"></script>
 </body>
 </html>

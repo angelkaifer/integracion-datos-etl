@@ -51,8 +51,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01156():
-    assert __version__ == "0.11.63"
-    assert 'version = "0.11.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.64"
+    assert 'version = "0.11.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_d1_comparacion_nunca_contra_la_muestra():
@@ -206,7 +206,9 @@ def test_d6_temporal_rota_declarada_no_inexistente():
         "pct_vacios": 60.0,
         "imposibles": 0,
     }
-    assert arranque["definicion"]["filtros"] == []
+    # F3: sin temporal no hay filtro de periodo; categoría/rango sí.
+    assert all(f["datos"]["tipo_filtro"] != "periodo"
+               for f in arranque["definicion"]["filtros"])
     assert "columna temporal «fecha» rota (60 % vacía)" in arranque["contexto"]["periodo"]
     assert "sin columna temporal" not in arranque["contexto"]["periodo"]
     indicador = calcular_pieza_arranque(

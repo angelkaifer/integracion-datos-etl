@@ -629,6 +629,7 @@ def _arranque(valor: Any) -> dict[str, Any]:
         "salida_id",
         "primera_visita_hecha",
         "descartadas",
+        "interaccion",
     }:
         raise _error("El estado del arranque del panel no se entiende.")
     salida_id = valor.get("salida_id")
@@ -649,11 +650,85 @@ def _arranque(valor: Any) -> dict[str, Any]:
         or any(not isinstance(clave, str) or not clave or len(clave) > 120 for clave in descartadas)
     ):
         raise _error("Las propuestas quitadas del arranque no se entienden.")
-    return {
+    resultado = {
         "salida_id": salida_id,
         "primera_visita_hecha": hecha,
         "descartadas": list(dict.fromkeys(descartadas)),
     }
+    interaccion = _interaccion(valor.get("interaccion"))
+    if interaccion is not None:
+        resultado["interaccion"] = interaccion
+    return resultado
+
+
+def _texto_interaccion(valor: Any, campo: str, maximo: int = 200) -> str:
+    if (
+        not isinstance(valor, str)
+        or not valor
+        or len(valor) > maximo
+        or any(ord(c) < 32 for c in valor)
+    ):
+        raise _error(f"La interacción del panel no se entiende: {campo}.")
+    return valor
+
+
+def _interaccion(valor: Any) -> dict[str, Any] | None:
+    """Estado de interacción F3 guardado con el panel.
+
+    Cruce (pulsar una barra/tramo/punto filtra el resto) y modo de
+    comparación (periodo, objetivo u otra categoría). Solo estado de
+    la persona: ninguna cifra pintada se guarda.
+    """
+    if valor is None:
+        return None
+    if not isinstance(valor, dict) or set(valor) - {"cruce", "comparacion"}:
+        raise _error("La interacción del panel no se entiende.")
+    resultado: dict[str, Any] = {}
+    cruce = valor.get("cruce")
+    if cruce is not None:
+        if not isinstance(cruce, dict) or set(cruce) - {
+            "columna", "valor", "pieza_id",
+        }:
+            raise _error("El filtro al pulsar no se entiende.")
+        valor_cruce = cruce.get("valor")
+        if isinstance(valor_cruce, bool) or not isinstance(
+            valor_cruce, str | int | float
+        ):
+            raise _error("El filtro al pulsar no se entiende.")
+        resultado["cruce"] = {
+            "columna": _texto_interaccion(cruce.get("columna"), "columna"),
+            "valor": valor_cruce,
+            "pieza_id": (
+                _texto_interaccion(cruce.get("pieza_id"), "pieza")
+                if cruce.get("pieza_id") is not None else None
+            ),
+        }
+    comparacion = valor.get("comparacion")
+    if comparacion is not None:
+        if not isinstance(comparacion, dict) or set(comparacion) - {
+            "modo", "objetivo", "columna", "valor",
+        }:
+            raise _error("La comparación del panel no se entiende.")
+        modo = comparacion.get("modo")
+        if modo == "objetivo":
+            objetivo = comparacion.get("objetivo")
+            if isinstance(objetivo, bool) or not isinstance(objetivo, int | float):
+                raise _error("El objetivo de comparación tiene que ser una cifra.")
+            resultado["comparacion"] = {"modo": "objetivo", "objetivo": objetivo}
+        elif modo == "categoria":
+            valor_comp = comparacion.get("valor")
+            if isinstance(valor_comp, bool) or not isinstance(
+                valor_comp, str | int | float
+            ):
+                raise _error("La categoría de comparación no se entiende.")
+            resultado["comparacion"] = {
+                "modo": "categoria",
+                "columna": _texto_interaccion(comparacion.get("columna"), "columna"),
+                "valor": valor_comp,
+            }
+        elif modo != "periodo":
+            raise _error("La comparación del panel no se entiende.")
+    return resultado or None
 
 
 def definicion_desde_plantilla(clave: str) -> dict[str, Any]:

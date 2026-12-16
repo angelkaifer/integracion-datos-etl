@@ -69,7 +69,8 @@ const PanelDashboard = (() => {
        tras «Salir sin guardar» (re-QA final2, T5/T6). */
     document.querySelectorAll(
       "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
-      "#dialogo-plantillas-panel, #dialogo-modificar-pieza")
+      "#dialogo-plantillas-panel, #dialogo-modificar-pieza, " +
+      "#dialogo-detalle-cifra")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
   }
   function abrirDialogoDashboard(dialogo) {
@@ -622,6 +623,12 @@ const PanelDashboard = (() => {
         comparacion +
         (datos.resumen
           ? '<span class="indicador-resumen">' + escapar(datos.resumen) + "</span>"
+          : "") +
+        (pieza.opciones && pieza.opciones.arranque &&
+            pieza.opciones.arranque.rol
+          ? '<button type="button" class="boton secundario" ' +
+            'data-detalle-cifra="' + escapar(pieza.id) +
+            '">Ver los registros detrás</button>'
           : "") + "</div>";
     }
     if (pieza.tipo === "alerta") {
@@ -640,11 +647,15 @@ const PanelDashboard = (() => {
          filas que el productor declara. */
       const notaHueco = ((datos.resumen || "").match(
         /Sin filas o sin valores en [^.]*\./) || [""])[0];
-      const notaTexto = (datos.resumen || "").startsWith("Todo el rango")
-        ? "Todo el rango: el filtro no recorta la tendencia." +
+      const notaTexto = (datos.resumen || "").startsWith("Todo el rango") &&
+          !(datos.resumen || "").includes("filtros puestos")
+        ? "Todo el rango: el filtro de periodo no recorta la tendencia." +
           (notaHueco ? " " + notaHueco : "")
         : (datos.resumen || "");
-      const nota = notaMapa + notaTexto;
+      const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
+          pieza.opciones.arranque.columna && !PD.editando
+        ? "Pulsa una barra o un tramo para filtrar el resto. " : "";
+      const nota = pistaPulsar + notaMapa + notaTexto;
       return (nota
         ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
         '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
@@ -809,14 +820,19 @@ const PanelDashboard = (() => {
   }
 
   /* ---------- Gráficos ECharts ---------- */
-  function pintarGraficos() {
-    for (const grafico of PD.graficos) {
+  function pintarGraficos(soloIds) {
+    /* Con soloIds se repintan solo esos gráficos (F3: el resto no
+       parpadea); sin él, todos, como al pintar el lienzo entero. */
+    const solo = soloIds ? new Set(soloIds) : null;
+    PD.graficos = PD.graficos.filter((grafico) => {
+      if (solo && !solo.has(grafico.__piezaId)) return true;
       try { grafico.__observador?.disconnect(); } catch (e) { /* ya fuera */ }
       try { grafico.dispose(); } catch (e) { /* ya fuera */ }
-    }
-    PD.graficos = [];
+      return false;
+    });
     if (!window.echarts) return;
     document.querySelectorAll("[data-grafico-pieza]").forEach((nodo) => {
+      if (solo && !solo.has(nodo.dataset.graficoPieza)) return;
       const pieza = piezaPorId(nodo.dataset.graficoPieza);
       if (!pieza) return;
       const datos = pieza.datos || {};
@@ -971,6 +987,39 @@ const PanelDashboard = (() => {
       opcion.textStyle = {
         fontSize: Math.round(12 * (definicion().zoom || 1)) };
       grafico.setOption(opcion);
+      grafico.__piezaId = pieza.id;
+      /* Pulsar para preguntar (Bloque 5): una barra, un tramo del
+         anillo o un punto de la tendencia filtra el resto. */
+      const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+      if (receta.rol && !PD.editando) {
+        grafico.on("click", (params) => {
+          if (receta.rol === "tendencia") {
+            const filtroPeriodo = (definicion().filtros || []).find((f) =>
+              f.opciones && f.opciones.arranque &&
+              f.opciones.arranque.rol === "filtro_periodo");
+            const opcion = filtroPeriodo &&
+              (filtroPeriodo.datos.opciones || []).find((o) =>
+                o.etiqueta === params.name);
+            if (filtroPeriodo && opcion) {
+              aplicarInteraccion((def) => {
+                const filtro = def.filtros.find(
+                  (f) => f.id === filtroPeriodo.id);
+                if (filtro) filtro.datos.seleccion = opcion.valor;
+              }, filtroPeriodo.datos.afectadas || afectadasArranque(pieza.id),
+              "Periodo " + opcion.etiqueta);
+            } else {
+              anunciar("Ese punto es " + params.name +
+                ": elige ese periodo en el filtro de arriba.");
+            }
+          } else if (receta.columna && params.name !== undefined &&
+              params.name !== "") {
+            ponerCruce(receta.columna, params.name, pieza.id);
+          } else if (receta.rol === "dispersion" && receta.columna &&
+              Array.isArray(params.value)) {
+            ponerCruce(receta.columna, params.value[0], pieza.id);
+          }
+        });
+      }
       PD.graficos.push(grafico);
       // La rejilla asienta su altura después de pintar: sin esto el
       // gráfico nace en el hueco mínimo y queda aplastado (barras
@@ -1249,11 +1298,220 @@ const PanelDashboard = (() => {
     actualizarDeshacer();
     declararUnaPantalla(zona);
   }
+  /* ---------- Interacción (F3, Bloque 5) ---------- */
+  function interaccionActual() {
+    return (definicion().arranque && definicion().arranque.interaccion) || {};
+  }
+  function afectadasArranque(excluirId) {
+    return piezas()
+      .filter((pieza) => pieza.opciones && pieza.opciones.arranque &&
+        pieza.opciones.arranque.rol && pieza.id !== excluirId)
+      .map((pieza) => pieza.id);
+  }
+  function repintarPieza(pieza) {
+    /* Solo esta tarjeta se sustituye: el resto del lienzo ni se
+       toca ni parpadea (Bloque 5). */
+    const vieja = document.querySelector(
+      '[data-pieza="' + CSS.escape(pieza.id) + '"]');
+    if (!vieja) return;
+    const plantilla = document.createElement("template");
+    plantilla.innerHTML = htmlPieza(pieza).trim();
+    const nueva = plantilla.content.firstElementChild;
+    vieja.replaceWith(nueva);
+    nueva.addEventListener("click", () => {
+      PD.seleccionada = pieza.id;
+      document.querySelectorAll("[data-pieza]").forEach((otra) =>
+        otra.classList.toggle("seleccionada", otra === nueva));
+      pintarInspector();
+    });
+    enlazarPiezas(nueva);
+    pintarGraficos([pieza.id]);
+    requestAnimationFrame(ajustarTotalesVisibles);
+  }
+  async function recalcularAfectadas(ids, motivo) {
+    /* Cada interacción responde en el momento o dice que está
+       trabajando: las afectadas se marcan «Actualizando…» con
+       aria-busy hasta que el productor devuelve sus cifras. */
+    const unicas = [...new Set(ids || [])].filter((id) => piezaPorId(id));
+    if (!unicas.length) {
+      anunciar("Ninguna pieza se recalcula con este filtro: no está " +
+        "conectado a una salida final.");
+      return false;
+    }
+    for (const id of unicas) {
+      const tarjeta = document.querySelector(
+        '[data-pieza="' + CSS.escape(id) + '"]');
+      if (tarjeta) {
+        tarjeta.classList.add("actualizando");
+        tarjeta.setAttribute("aria-busy", "true");
+        const marca = document.createElement("span");
+        marca.className = "marca-actualizando";
+        marca.textContent = "Actualizando…";
+        tarjeta.appendChild(marca);
+      }
+    }
+    anunciar("Actualizando " + unicas.length +
+      (unicas.length === 1 ? " pieza…" : " piezas…"));
+    try {
+      const respuesta = await apiJson(
+        "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/dashboard/recalcular",
+        "POST", { definicion: definicion(), afectadas: unicas });
+      for (const recalculada of respuesta.piezas || []) {
+        const pieza = piezaPorId(recalculada.id);
+        if (pieza) {
+          pieza.datos = recalculada.datos;
+          repintarPieza(pieza);
+        }
+      }
+      const noRecalculables = respuesta.no_recalculables || [];
+      anunciar((motivo || "Filtro aplicado") + ": " +
+        (respuesta.piezas || []).length + " piezas recalculadas" +
+        (noRecalculables.length
+          ? "; " + noRecalculables.length +
+            " no se recortan porque su cifra la calcula su productor"
+          : "") + ". El resto no se ha movido.");
+      return true;
+    } catch (error) {
+      for (const id of unicas) {
+        const tarjeta = document.querySelector(
+          '[data-pieza="' + CSS.escape(id) + '"]');
+        if (tarjeta) {
+          tarjeta.classList.remove("actualizando");
+          tarjeta.removeAttribute("aria-busy");
+          const marca = tarjeta.querySelector(".marca-actualizando");
+          if (marca) marca.remove();
+        }
+      }
+      mensaje("mensaje-informes",
+        "No se ha podido recalcular: " + error.message +
+        " Las cifras que ves son las de antes del filtro.", "fallo");
+      anunciar("No se ha podido recalcular. Las cifras son las de antes.");
+      return false;
+    }
+  }
+  function aplicarInteraccion(mutacion, afectadas, motivo) {
+    fotoParaDeshacer();
+    mutacion(definicion());
+    pintarFiltros();
+    programarGuardado(motivo || "Cambiar filtro");
+    return recalcularAfectadas(afectadas, motivo);
+  }
+  function ponerCruce(columna, valor, piezaId) {
+    /* Pulsar una barra, un tramo o un punto filtra el resto.
+       Pulsar lo mismo otra vez lo quita. */
+    const actual = interaccionActual().cruce;
+    const quitar = actual && actual.columna === columna &&
+      String(actual.valor) === String(valor);
+    const afectadas = afectadasArranque(piezaId);
+    aplicarInteraccion((def) => {
+      def.arranque = def.arranque || {};
+      def.arranque.interaccion = def.arranque.interaccion || {};
+      if (quitar) delete def.arranque.interaccion.cruce;
+      else def.arranque.interaccion.cruce = {
+        columna, valor, pieza_id: piezaId };
+    }, afectadas, quitar
+      ? "Filtro quitado: todo el dashboard"
+      : "Solo " + columna + " = " + valor);
+  }
+  async function bajarAlDetalle(piezaId) {
+    /* Desde cualquier cifra, a los registros que hay detrás, con
+       los mismos filtros: la suma del detalle cuadra con la cifra. */
+    const pieza = piezaPorId(piezaId);
+    const dialogo = $("dialogo-detalle-cifra");
+    if (!pieza || !dialogo) return;
+    $("detalle-cifra-titulo").textContent =
+      "Registros detrás de «" + pieza.titulo + "»";
+    $("detalle-cifra-cuerpo").innerHTML =
+      '<p class="suave" role="status">Buscando los registros…</p>';
+    abrirDialogoDashboard(dialogo);
+    try {
+      const detalle = await apiJson(
+        "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/dashboard/detalle",
+        "POST", { definicion: definicion(), pieza_id: piezaId });
+      const suma = detalle.suma_medida === null ||
+          detalle.suma_medida === undefined
+        ? "sin valores de la medida"
+        : Number(detalle.suma_medida).toLocaleString("es-ES");
+      $("detalle-cifra-cuerpo").innerHTML =
+        '<p><strong>' + detalle.total_filas + " filas</strong>" +
+        (detalle.medida
+          ? " · suma de " + escapar(detalle.medida) + ": <strong>" +
+            suma + "</strong> (" + detalle.filas_con_valor +
+            " filas con valor)"
+          : "") +
+        (detalle.mostradas < detalle.total_filas
+          ? " · se enseñan las primeras " + detalle.mostradas
+          : "") +
+        (detalle.completo ? "" :
+          " · solo se guarda una muestra de la salida") + "</p>" +
+        '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+        'aria-label="Registros detrás de la cifra">' +
+        tablaHtml(detalle.columnas, detalle.filas) + "</div>";
+      anunciar(detalle.total_filas + " registros detrás de la cifra" +
+        (detalle.medida ? "; suman " + suma + " de " + detalle.medida : "") +
+        ".");
+    } catch (error) {
+      $("detalle-cifra-cuerpo").innerHTML =
+        '<p role="alert">No se ha podido bajar al detalle: ' +
+        escapar(error.message) + "</p>";
+    }
+  }
+
+  function htmlCruceYComparar(filtros) {
+    /* Cruce puesto al pulsar y comparación en un gesto (Bloque 5):
+       periodo contra periodo, tienda contra tienda o real contra
+       objetivo, sin informe nuevo. */
+    const interaccion = interaccionActual();
+    let html = "";
+    if (interaccion.cruce) {
+      html += '<span class="chip-cruce">Solo ' +
+        escapar(interaccion.cruce.columna) + " = <strong>" +
+        escapar(String(interaccion.cruce.valor)) + "</strong> " +
+        '<button type="button" class="boton secundario" data-quitar-cruce>' +
+        "Quitar</button></span>";
+    }
+    const hayArranque = piezas().some((pieza) =>
+      pieza.opciones && pieza.opciones.arranque &&
+      pieza.opciones.arranque.rol);
+    if (!hayArranque) return html;
+    const comparacion = interaccion.comparacion || { modo: "periodo" };
+    const filtroCategoria = filtros.find((f) =>
+      f.opciones && f.opciones.arranque &&
+      f.opciones.arranque.rol === "filtro_categoria");
+    html += '<span class="comparar-dashboard"><label>Comparar ' +
+      '<select data-comparar-modo>' +
+      [["periodo", "contra el periodo anterior"],
+       ["objetivo", "contra un objetivo"],
+       ["categoria", "contra otra categoría"]].map(([valor, etiqueta]) =>
+        '<option value="' + valor + '"' +
+        (comparacion.modo === valor ? " selected" : "") + ">" +
+        etiqueta + "</option>").join("") + "</select></label>" +
+      (comparacion.modo === "objetivo"
+        ? ' <label>Objetivo <input type="number" step="any" ' +
+          'data-comparar-objetivo value="' +
+          escapar(String(comparacion.objetivo ?? "")) + '"></label>'
+        : "") +
+      (comparacion.modo === "categoria" && filtroCategoria
+        ? ' <label>' + escapar(filtroCategoria.titulo) +
+          ' <select data-comparar-categoria>' +
+          (filtroCategoria.datos.opciones || []).map((opcion) =>
+            '<option value="' + escapar(String(opcion.valor)) + '"' +
+            (String(comparacion.valor) === String(opcion.valor)
+              ? " selected" : "") + ">" + escapar(opcion.etiqueta) +
+            "</option>").join("") + "</select></label>"
+        : "") +
+      ' <button type="button" class="boton secundario" ' +
+      'data-comparar-aplicar>Aplicar comparación</button></span>';
+    return html;
+  }
+
   function pintarFiltros() {
     const barra = $("dashboard-filtros");
     if (!barra) return;
     const filtros = definicion().filtros || [];
-    barra.hidden = !filtros.length;
+    barra.hidden = !filtros.length && !interaccionActual().cruce;
     const quitar = (filtro) => PD.editando
       ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
         escapar(filtro.id) + '">Quitar filtro</button>' : "";
@@ -1330,25 +1588,16 @@ const PanelDashboard = (() => {
         (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
         opciones + "</select></label>" +
         quitar(filtro);
-    }).join("") + (filtros.length &&
-        !filtros.some((f) => f.opciones && f.opciones.arranque)
-      ? '<span class="suave">La selección se guarda con el panel; el recálculo ' +
-        "de las piezas afectadas llega en la fase de interacción.</span>" : "");
+    }).join("") + htmlCruceYComparar(filtros);
     barra.querySelectorAll("[data-filtro-panel]").forEach((selector) =>
-      selector.addEventListener("change", async () => {
+      selector.addEventListener("change", () => {
         const filtroActual = definicion().filtros.find(
           (f) => f.id === selector.dataset.filtroPanel);
-        const esArranque = filtroActual && filtroActual.opciones &&
-          filtroActual.opciones.arranque;
-        cambiar((def) => {
+        const afectadas = (filtroActual && filtroActual.datos.afectadas) || [];
+        aplicarInteraccion((def) => {
           const filtro = def.filtros.find((f) => f.id === selector.dataset.filtroPanel);
           if (filtro) filtro.datos.seleccion = selector.value || null;
-        }, "Cambiar periodo");
-        if (esArranque) {
-          // El periodo recalcula las cifras en el servidor desde la
-          // salida: se guarda y se vuelve a cargar el panel.
-          if (await asegurarPanelGuardado()) await cargarInformes();
-        }
+        }, afectadas, "Cambiar periodo");
       }));
     barra.querySelectorAll("[data-filtro-categoria]").forEach((casilla) =>
       casilla.addEventListener("change", () => {
@@ -1361,23 +1610,34 @@ const PanelDashboard = (() => {
               .find((o) => String(o.valor) === c.value);
             return opcion ? opcion.valor : c.value;
           });
-        cambiar((def) => {
+        const filtroCat = definicion().filtros.find(
+          (f) => f.id === casilla.dataset.filtroCategoria);
+        aplicarInteraccion((def) => {
           const filtro = def.filtros.find(
             (f) => f.id === casilla.dataset.filtroCategoria);
           if (filtro) filtro.datos.seleccion = marcadas.length ? marcadas : null;
-        }, "Cambiar filtro");
+        }, (filtroCat && filtroCat.datos.afectadas) || [],
+        marcadas.length
+          ? "Solo " + (filtroCat ? filtroCat.titulo : "") + ": " +
+            marcadas.join(", ")
+          : "Todas las categorías");
       }));
     const guardarRango = (idFiltro) => {
       const desde = barra.querySelector(
         '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
       const hasta = barra.querySelector(
         '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]');
-      if (!desde || !hasta || desde.value === "" || hasta.value === "") return;
-      cambiar((def) => {
+      if (!desde || !hasta || desde.value === "" || hasta.value === "") {
+        anunciar("Pon desde y hasta para filtrar por rango.");
+        return;
+      }
+      const filtroRango = definicion().filtros.find((f) => f.id === idFiltro);
+      aplicarInteraccion((def) => {
         const filtro = def.filtros.find((f) => f.id === idFiltro);
         if (filtro) filtro.datos.seleccion = {
           desde: Number(desde.value), hasta: Number(hasta.value) };
-      }, "Cambiar filtro");
+      }, (filtroRango && filtroRango.datos.afectadas) || [],
+      "Rango " + desde.value + " a " + hasta.value);
     };
     barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
       .forEach((entrada) => entrada.addEventListener("change", () =>
@@ -1385,12 +1645,81 @@ const PanelDashboard = (() => {
           entrada.dataset.filtroRangoHasta)));
     barra.querySelectorAll("[data-filtro-limpiar]").forEach((boton) =>
       boton.addEventListener("click", () => {
-        cambiar((def) => {
+        const filtroLimpiar = definicion().filtros.find(
+          (f) => f.id === boton.dataset.filtroLimpiar);
+        aplicarInteraccion((def) => {
           const filtro = def.filtros.find(
             (f) => f.id === boton.dataset.filtroLimpiar);
           if (filtro) filtro.datos.seleccion = null;
-        }, "Cambiar filtro");
+        }, (filtroLimpiar && filtroLimpiar.datos.afectadas) || [],
+        "Sin filtrar por rango");
       }));
+    const quitarCruce = barra.querySelector("[data-quitar-cruce]");
+    if (quitarCruce) quitarCruce.addEventListener("click", () => {
+      const cruce = interaccionActual().cruce || {};
+      aplicarInteraccion((def) => {
+        if (def.arranque && def.arranque.interaccion) {
+          delete def.arranque.interaccion.cruce;
+        }
+      }, afectadasArranque(cruce.pieza_id),
+      "Filtro quitado: todo el dashboard");
+    });
+    const modoComparar = barra.querySelector("[data-comparar-modo]");
+    if (modoComparar) modoComparar.addEventListener("change", () => {
+      /* Cambiar el modo enseña su campo (objetivo o categoría) sin
+         recalcular todavía: se aplica con su botón, en un gesto. */
+      const def = definicion();
+      def.arranque = def.arranque || {};
+      def.arranque.interaccion = def.arranque.interaccion || {};
+      def.arranque.interaccion.comparacion = { modo: modoComparar.value };
+      pintarFiltros();
+    });
+    const aplicarComparar = barra.querySelector("[data-comparar-aplicar]");
+    if (aplicarComparar) aplicarComparar.addEventListener("click", () => {
+      const modo = modoComparar ? modoComparar.value : "periodo";
+      const indicadores = piezas()
+        .filter((pieza) => pieza.tipo === "indicador" &&
+          pieza.opciones && pieza.opciones.arranque &&
+          pieza.opciones.arranque.rol &&
+          (modo !== "objetivo" ||
+            pieza.opciones.arranque.rol === "indicador_medida"))
+        .map((pieza) => pieza.id);
+      let comparacion = null;
+      let motivo = "Comparando contra el periodo anterior";
+      if (modo === "objetivo") {
+        const entrada = barra.querySelector("[data-comparar-objetivo]");
+        const objetivo = entrada ? Number(entrada.value) : NaN;
+        if (!Number.isFinite(objetivo)) {
+          anunciar("Pon la cifra del objetivo para comparar contra él.");
+          if (entrada) entrada.focus();
+          return;
+        }
+        comparacion = { modo: "objetivo", objetivo };
+        motivo = "Comparando contra el objetivo " + objetivo;
+      } else if (modo === "categoria") {
+        const filtroCategoria = (definicion().filtros || []).find((f) =>
+          f.opciones && f.opciones.arranque &&
+          f.opciones.arranque.rol === "filtro_categoria");
+        const selector = barra.querySelector("[data-comparar-categoria]");
+        if (!filtroCategoria || !selector) {
+          anunciar("No hay una categoría con la que comparar en este panel.");
+          return;
+        }
+        comparacion = {
+          modo: "categoria",
+          columna: filtroCategoria.opciones.arranque.columna,
+          valor: selector.value,
+        };
+        motivo = "Comparando contra " + comparacion.columna + " = " +
+          selector.value;
+      }
+      aplicarInteraccion((def) => {
+        def.arranque = def.arranque || {};
+        def.arranque.interaccion = def.arranque.interaccion || {};
+        if (comparacion) def.arranque.interaccion.comparacion = comparacion;
+        else delete def.arranque.interaccion.comparacion;
+      }, indicadores, motivo);
+    });
     barra.querySelectorAll("[data-quitar-filtro]").forEach((boton) =>
       boton.addEventListener("click", () => {
         cambiar((def) => {
@@ -1729,6 +2058,11 @@ const PanelDashboard = (() => {
         duplicarPieza(boton.dataset.duplicarPieza)));
     zona.querySelectorAll("[data-modificar]").forEach((boton) =>
       boton.addEventListener("click", () => abrirModificar(boton.dataset.modificar)));
+    zona.querySelectorAll("[data-detalle-cifra]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        bajarAlDetalle(boton.dataset.detalleCifra);
+      }));
     zona.querySelectorAll(".pieza-detalle").forEach((detalle) =>
       detalle.addEventListener("toggle", () =>
         requestAnimationFrame(ajustarTotalesVisibles)));
@@ -1877,10 +2211,23 @@ const PanelDashboard = (() => {
     const datos = pieza.datos || {};
     let campos = "";
     if (pieza.informe_id) {
-      campos = '<p class="suave">La cifra la calcula su resultado ' +
-        "enviado desde el banco: para cambiarla, edita esa pieza en " +
-        "el banco y reenvíala; aquí cambias su título, su sitio y " +
-        "su tamaño.</p>" +
+      /* Modificar desde su productor (diferido de F1 a F3): la
+         cifra no se teclea aquí; se va a la pieza del banco que la
+         produce o se actualiza la tarjeta desde esa pieza. */
+      const informe = informeDe(pieza);
+      campos = '<p class="suave">La cifra la calcula su pieza del ' +
+        "banco (su productor): aquí cambias su título, su sitio y su " +
+        "tamaño; la cifra se cambia en el banco.</p>" +
+        (informe && informe.pieza_id
+          ? '<span class="fila-botones">' +
+            '<button type="button" class="boton secundario" ' +
+            'data-productor-banco="' + escapar(informe.pieza_id) +
+            '">Editar en el banco</button>' +
+            '<button type="button" class="boton secundario" ' +
+            'data-productor-actualizar="' + escapar(informe.pieza_id) +
+            '">Actualizar desde el banco</button></span>'
+          : '<p class="suave">Este resultado no viene de una pieza ' +
+            "del banco: se edita en su informe.</p>") +
         '<label>Título<input id="modificar-titulo" maxlength="200" value="' +
         escapar(pieza.titulo) + '"></label>';
     } else if (esArranque(pieza)) {
@@ -1970,6 +2317,40 @@ const PanelDashboard = (() => {
         "redimensionándola, bloqueándola y renombrándola.</p>";
     }
     $("modificar-pieza-campos").innerHTML = campos;
+    const botonBanco = dialogo.querySelector("[data-productor-banco]");
+    if (botonBanco) botonBanco.addEventListener("click", () => {
+      dialogo.close();
+      estado.bancoPiezaPendiente = botonBanco.dataset.productorBanco;
+      mostrarEtapa("salida");
+      anunciar("Estás en el banco, en la pieza que produce esta " +
+        "cifra. Al cambiarla, vuelve al Dashboard y pulsa " +
+        "«Actualizar desde el banco» en Modificar.");
+    });
+    const botonActualizar = dialogo.querySelector(
+      "[data-productor-actualizar]");
+    if (botonActualizar) botonActualizar.addEventListener(
+      "click", async () => {
+        botonActualizar.disabled = true;
+        botonActualizar.textContent = "Actualizando desde el banco…";
+        try {
+          const respuesta = await apiJson(
+            "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+              "/banco/piezas/" +
+              encodeURIComponent(botonActualizar.dataset.productorActualizar) +
+              "/enviar-dashboard",
+            "POST", {});
+          dialogo.close();
+          anunciar(respuesta.mensaje ||
+            "Tarjeta actualizada desde su pieza del banco.");
+          await cargarInformes();
+        } catch (error) {
+          botonActualizar.disabled = false;
+          botonActualizar.textContent = "Actualizar desde el banco";
+          mensaje("mensaje-informes",
+            "No se ha podido actualizar desde el banco: " +
+            error.message, "fallo");
+        }
+      });
     $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
     dialogo.dataset.pieza = piezaId;
     abrirDialogoDashboard(dialogo);
@@ -1991,11 +2372,11 @@ const PanelDashboard = (() => {
         if (columna) destino.opciones.arranque.columna = columna.value;
       }, "Cambiar la cifra de una pieza del arranque");
       dialogo.close();
-      // Recalcular exige guardar: la cifra nueva nace en el servidor
-      // desde la salida, y el deshacer de la sesión se cierra.
-      if (await asegurarPanelGuardado()) await cargarInformes();
+      // F3: solo esta pieza se recalcula y se repinta, marcada
+      // «Actualizando…»; el resto del lienzo no parpadea.
+      await recalcularAfectadas([piezaId],
+        "Cifra recalculada desde tu salida");
       pintarEstadoSesion();
-      anunciar("Cifra recalculada desde tu salida y panel guardado.");
       return;
     }
     cambiar((def) => {
