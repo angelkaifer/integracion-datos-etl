@@ -32,8 +32,9 @@ const PanelDashboard = (() => {
     const informes = (estado.dashboard && estado.dashboard.informes) || [];
     return informes.find((i) => i.id === pieza.informe_id) || null;
   }
-  function rutaPaneles() {
-    return "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+  function rutaPaneles(proyectoId) {
+    return "/api/proyectos/" +
+      encodeURIComponent(proyectoId || estado.proyectoId) +
       "/dashboard/paneles";
   }
 
@@ -63,39 +64,55 @@ const PanelDashboard = (() => {
   function programarGuardado(motivo) {
     marcarGuardado("Guardando…");
     clearTimeout(PD.temporizador);
+    /* Foto del panel Y del proyecto al programar: cambiar de panel o de
+       proyecto durante el debounce no desvía ni pierde el guardado. */
     const panel = PD.panel ? JSON.parse(JSON.stringify(PD.panel)) : null;
-    PD.temporizador = setTimeout(() => guardar(motivo, panel), 600);
+    const proyectoId = estado.proyectoId;
+    PD.temporizador = setTimeout(() => guardar(motivo, panel, proyectoId), 600);
   }
-  async function guardar(motivo, panelCapturado) {
+  function actualizarCachePaneles(guardado, proyectoId) {
+    if (proyectoId !== estado.proyectoId || !estado.dashboard) return;
+    const paneles = estado.dashboard.paneles || (estado.dashboard.paneles = []);
+    const indice = paneles.findIndex((p) => p.id === guardado.id);
+    const copia = JSON.parse(JSON.stringify(guardado));
+    if (indice >= 0) paneles[indice] = copia; else paneles.push(copia);
+  }
+  async function guardar(motivo, panelCapturado, proyectoCapturado) {
     const panel = panelCapturado || PD.panel;
+    const proyectoId = proyectoCapturado || estado.proyectoId;
     if (!panel || PD.guardando) {
       if (PD.guardando) PD.temporizador = setTimeout(
-        () => guardar(motivo, panel), 650);
+        () => guardar(motivo, panel, proyectoId), 650);
       return;
     }
     PD.guardando = true;
     try {
       let guardado;
       if (!panel.guardado) {
-        guardado = await apiJson(rutaPaneles(), "POST", {
+        guardado = await apiJson(rutaPaneles(proyectoId), "POST", {
           nombre: panel.nombre, definicion: panel.definicion,
         });
       } else {
         guardado = await apiJson(
-          rutaPaneles() + "/" + encodeURIComponent(panel.id), "PUT",
+          rutaPaneles(proyectoId) + "/" + encodeURIComponent(panel.id), "PUT",
           { nombre: panel.nombre, definicion: panel.definicion, motivo });
       }
-      if (!PD.panel || PD.panel.id !== panel.id) {
+      actualizarCachePaneles(guardado, proyectoId);
+      if (!PD.panel || PD.panel.id !== panel.id ||
+          proyectoId !== estado.proyectoId) {
         marcarGuardado("Guardado automático · " +
           new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
         pintarPestanas();
         return;
       }
       const definicionLocal = definicion();
+      const nombreLocal = PD.panel.nombre;
       PD.panel = guardado;
       /* Si se siguió editando mientras guardaba, lo local manda y se
          vuelve a guardar; nunca se pierde un cambio en silencio. */
-      if (JSON.stringify(definicionLocal) !== JSON.stringify(guardado.definicion)) {
+      if (nombreLocal !== guardado.nombre ||
+          JSON.stringify(definicionLocal) !== JSON.stringify(guardado.definicion)) {
+        PD.panel.nombre = nombreLocal;
         PD.panel.definicion = definicionLocal;
         PD.guardando = false;
         programarGuardado(motivo);

@@ -36,8 +36,8 @@ def _proyecto(servicio, nombre="Tienda"):
 
 
 def test_version_01148():
-    assert __version__ == "0.11.48"
-    assert 'version = "0.11.48"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.49"
+    assert 'version = "0.11.49"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():
@@ -211,6 +211,24 @@ def test_dashboard_js_modos_y_atajos():
         "ctrlKey",
     ):
         assert texto in DASHBOARD_JS, texto
+
+
+def test_carrera_autosave_sonda_js():
+    """Hueco QA punto 8: cambiar de panel/proyecto en el debounce y
+    renombrar durante un guardado en curso no pierde ni desvía el cambio.
+    Ejecuta el segmento real de guardado con red/temporizadores controlados."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("sin node para la sonda JS")
+    resultado = subprocess.run(
+        [node, str(RAIZ / "tests/sonda_carrera_autosave.mjs")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert "SONDA OK" in resultado.stdout, resultado.stdout + resultado.stderr
+    assert resultado.returncode == 0
 
 
 def test_qa_ciega_defectos_corregidos(servicio):

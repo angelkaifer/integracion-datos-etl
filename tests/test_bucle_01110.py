@@ -715,9 +715,9 @@ def test_ajuste_columnas_validado(tmp_path):
 
 
 def test_version_01110():
-    assert 'version = "0.11.48"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.49"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8"
     )
-    assert '__version__ = "0.11.48"' in (
+    assert '__version__ = "0.11.49"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
