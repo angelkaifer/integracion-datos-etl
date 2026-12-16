@@ -2315,7 +2315,72 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
   min-width:0;min-height:36px}
 .dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;
   height:36px;padding:.2rem .45rem;font-size:.88rem;white-space:nowrap}
+/* Re-QA ciega final3 F2 + testeo (0.11.62): botones de edición
+   de 44, selector y títulos sin truncar, modal Modificar con
+   etiquetas en su línea y tabla completa sin solapes ni
+   columnas partidas. */
+#selector-proyecto{width:auto;max-width:min(360px,45vw);
+  field-sizing:content}
+body:has(#etapa-informes.visible) #selector-proyecto{
+  max-width:min(360px,45vw)}
+.selector-tema select{max-width:190px}
+.dashboard-lienzo.editando .pieza-barra-edicion .boton{
+  min-height:44px;height:44px;padding:.35rem .6rem;
+  display:inline-flex;align-items:center}
+.dashboard-lienzo.compacto.editando .pieza-barra-edicion .boton{
+  min-height:44px;height:44px}
+.dashboard-lienzo.editando .pieza-barra-edicion input{
+  flex:1 1 190px;min-width:min(190px,100%);min-height:44px;height:44px}
+.dashboard-lienzo.editando .pieza-asa{min-height:44px;
+  display:inline-flex;align-items:center}
+#modificar-pieza-campos label{display:flex;flex-direction:column;
+  gap:.3rem;margin:.7rem 0;font-weight:600}
+#modificar-pieza-campos input,#modificar-pieza-campos select,
+#modificar-pieza-campos textarea{width:100%;box-sizing:border-box;
+  min-height:44px}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle .tabla-envoltura{
+  width:min(920px,94vw)}
+.dashboard-lienzo .pieza-detalle .tabla-envoltura table.datos,
+.pieza-dashboard:fullscreen .tabla-envoltura table.datos,
+.pieza-dashboard.vista-ampliada .tabla-envoltura table.datos{
+  width:max-content;min-width:100%}
+.dashboard-lienzo .pieza-detalle .tabla-envoltura th,
+.dashboard-lienzo .pieza-detalle .tabla-envoltura td,
+.pieza-dashboard:fullscreen .tabla-envoltura th,
+.pieza-dashboard:fullscreen .tabla-envoltura td,
+.pieza-dashboard.vista-ampliada .tabla-envoltura th,
+.pieza-dashboard.vista-ampliada .tabla-envoltura td{
+  white-space:nowrap;overflow-wrap:normal}
+.pieza-dashboard:fullscreen .pieza-detalle .tabla-envoltura,
+.pieza-dashboard.vista-ampliada .pieza-detalle .tabla-envoltura,
+.pieza-dashboard:fullscreen .procedencia .tabla-envoltura,
+.pieza-dashboard.vista-ampliada .procedencia .tabla-envoltura{
+  position:static;width:auto;max-height:none;box-shadow:none;
+  margin-top:.5rem}
+.pieza-dashboard:fullscreen .tabla-envoltura td:last-child,
+.pieza-dashboard.vista-ampliada .tabla-envoltura td:last-child{
+  min-width:0}
+.pieza-dashboard:fullscreen .detalle-herramientas,
+.pieza-dashboard.vista-ampliada .detalle-herramientas{flex-wrap:wrap}
+.pieza-dashboard:fullscreen .detalle-herramientas .pieza-detalle,
+.pieza-dashboard.vista-ampliada .detalle-herramientas .pieza-detalle{
+  flex:1 1 100%}
+.pieza-dashboard:fullscreen .pieza-cuerpo>.tabla-envoltura,
+.pieza-dashboard.vista-ampliada .pieza-cuerpo>.tabla-envoltura{
+  flex:0 0 auto}
+/* Detalle: cabecera y herramientas justas para que las filas
+   visibles quepan enteras, sin recorte de 3 px (punto 8). */
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) h3{
+  margin:0;font-size:.92rem;line-height:1.1}
+.dashboard-lienzo .detalle-herramientas{margin:0;gap:.2rem .5rem}
+.dashboard-lienzo .buscador-detalle input{min-height:28px;padding:.1rem .5rem}
+.dashboard-lienzo .detalle-herramientas .pieza-detalle summary{
+  min-height:24px;padding:0}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
+  line-height:1.05;padding-top:0;padding-bottom:0}
 @media print{
+
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,
   .dashboard-guia-fondo,.dashboard-barra-edicion,.pieza-barra-edicion,
   .boton-pieza-completa,.boton-salir-completa,
@@ -5770,6 +5835,8 @@ async function cargarProyectos() {
   selector.innerHTML = '<option value="">Elige un proyecto…</option>' + elegibles.map((p) =>
     '<option value="' + escapar(p.id) + '">' + escapar(p.nombre) + "</option>").join("");
   if (estado.proyectoId) selector.value = estado.proyectoId;
+  selector.title = selector.selectedOptions[0]
+    ? selector.selectedOptions[0].textContent : "";
   pintarProyectos();
   return proyectosCache;
 }
@@ -21003,6 +21070,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.61"></script>
+<script src="/activos/dashboard.js?v=0.11.62"></script>
 </body>
 </html>

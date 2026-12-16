@@ -31,6 +31,7 @@ const PanelDashboard = (() => {
     guiaPaso: 0,
     guiaPara: null,       // panel cuya guía se está enseñando
     guiaManual: false,    // pedida con «Repetir la visita guiada»
+    detalleEstado: new Map(), // filas pintadas + sufijo buscador por pieza
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -70,6 +71,14 @@ const PanelDashboard = (() => {
       "#dialogo-historial-panel, #dialogo-catalogo-dashboard, " +
       "#dialogo-plantillas-panel, #dialogo-modificar-pieza")
       .forEach((dialogo) => { if (dialogo.open) dialogo.close(); });
+  }
+  function abrirDialogoDashboard(dialogo) {
+    /* Un solo modal del dashboard a la vez (re-QA final3, T5):
+       Modificar y Versiones se apilaban y al cerrar uno el otro
+       seguía debajo. Abrir uno cierra los demás. */
+    if (!dialogo) return;
+    cerrarDialogosDashboard();
+    if (!dialogo.open) dialogo.showModal();
   }
   function limpiarAvisoCopia() {
     /* El aviso «Copia creada…» muere cuando la copia ya no está
@@ -488,6 +497,45 @@ const PanelDashboard = (() => {
     }
     return "Total de lo visible: " + partes.join(" · ");
   }
+  function ajustarTotalesVisibles() {
+    /* Visibles reales (re-QA final3, punto 8): el total cuenta
+       las filas que de verdad se ven enteras en la pieza, no las
+       pintadas bajo el recorte. Con una categoría larga que
+       parte en dos líneas, la 3ª fila quedaba oculta y el total
+       decía «3 filas visibles · 900» viendo solo 2. Se mide tras
+       pintar, al buscar y al redimensionar la ventana. */
+    document.querySelectorAll("[data-total-visible]").forEach((total) => {
+      const pieza = piezaPorId(total.dataset.totalVisible);
+      const tarjeta = total.closest(".pieza-dashboard");
+      const envoltura = tarjeta &&
+        tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
+      if (!pieza || !envoltura) return;
+      const estado = PD.detalleEstado.get(pieza.id) ||
+        { filas: (pieza.datos.filas || []).slice(0, FILAS_DETALLE_VISIBLES),
+          sufijo: "" };
+      const caja = envoltura.getBoundingClientRect();
+      if (!caja.height || caja.bottom < 0 || caja.top > window.innerHeight) return;
+      const filasDom = envoltura.querySelectorAll("tbody tr");
+      let visibles = 0;
+      filasDom.forEach((filaDom) => {
+        const rect = filaDom.getBoundingClientRect();
+        if (!rect.height || rect.top < caja.top - 1) return;
+        if (rect.bottom <= caja.bottom + 2) { visibles += 1; return; }
+        /* Fila que asoma bajo el borde de la envoltura pero se
+           lee entera en la pieza: cuenta solo si el punto junto
+           a su borde inferior es de verdad esa fila (no está
+           recortada ni tapada). La oculta bajo el scroll, no. */
+        const x = Math.min(caja.left + 12, window.innerWidth - 2);
+        const y = Math.min(rect.bottom - 3, window.innerHeight - 2);
+        const encima = y > 0 ? document.elementFromPoint(x, y) : null;
+        if (encima && encima.closest("tr") === filaDom) visibles += 1;
+      });
+      visibles = Math.min(visibles, estado.filas.length);
+      const texto = totalVisibleDetalle(pieza, estado.filas.slice(0, visibles)) +
+        estado.sufijo;
+      if (total.textContent !== texto) total.textContent = texto;
+    });
+  }
   function contenidoPropia(pieza) {
     const datos = pieza.datos || {};
     if (datos.aviso) {
@@ -598,6 +646,7 @@ const PanelDashboard = (() => {
         "Periodo caducado: todo. ")
         .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
       const pintadas = filas.slice(0, FILAS_DETALLE_VISIBLES);
+      PD.detalleEstado.set(pieza.id, { filas: pintadas, sufijo: "" });
       const verTodas = (filas.length > FILAS_DETALLE_VISIBLES || esMuestra)
         ? '<details class="pieza-detalle"><summary>' +
           (esMuestra
@@ -646,6 +695,7 @@ const PanelDashboard = (() => {
       '">Título de la pieza</label>' +
       '<input type="text" id="titulo-pieza-' + escapar(pieza.id) +
       '" maxlength="200" value="' + escapar(pieza.titulo) +
+      '" title="' + escapar(pieza.titulo) +
       '" data-titulo-pieza="' + escapar(pieza.id) + '">' +
       '<button type="button" class="boton secundario" data-modificar="' +
       escapar(pieza.id) + '">Modificar</button>' +
@@ -781,26 +831,52 @@ const PanelDashboard = (() => {
         // en diagonal pisándose.
         const altoGrafico = nodo.clientHeight || 120;
         const esLinea = datos.tipo_grafico === "linea";
-        opcion = {
-          // containLabel ya reserva sitio para las etiquetas:
-          // márgenes grandes además dejaban el plot en 10 px y las
-          // barras como una raya contra el eje.
-          grid: { top: esLinea ? 6 : 14, bottom: 2, left: 2, right: 10,
-            containLabel: true },
-          tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
-          xAxis: { type: "category", data: categorias, boundaryGap: !esLinea,
-            axisLabel: { fontSize: 10.5, hideOverlap: true,
-              interval: esLinea
-                ? Math.max(0, Math.ceil(categorias.length / 6) - 1)
-                : categorias.length > 12
-                  ? Math.ceil(categorias.length / 12) - 1 : 0,
-              rotate: !esLinea && categorias.length > 6 ? 28 : 0,
-              /* Sin truncar: «Producto ga…» no dice qué producto
-                 es; la etiqueta entera, inclinada si hace falta. */
-              formatter: esLinea
-                ? (valor) => String(valor).replace(/^Sem\. /, "")
-                : undefined } },
-          yAxis: { splitNumber: altoGrafico < 90 ? 1 : altoGrafico < 140 ? 2 : 3,
+        /* Top 10 y etiquetas largas en barras horizontales
+           (re-QA final3, punto 15): en vertical, una categoría de
+           55 caracteres inclinada se comía todo el alto con
+           containLabel y las barras no se pintaban en Todo. En
+           horizontal la etiqueta va a la izquierda (recortada a
+           42 con «…» solo si es larguísima; el nombre entero está
+           en el tooltip y en la tabla exacta) y las barras pintan
+           siempre. */
+        const etiquetaMasLarga = Math.max(0, ...categorias.map((c) => c.length));
+        const esHorizontal = !esLinea &&
+          datos.tipo_grafico !== "barras_apiladas" &&
+          seriesNombres.length === 1 &&
+          (categorias.length >= 7 || etiquetaMasLarga > 24) &&
+          /* En la pieza baja del armazón (93 px) 11 etiquetas
+             horizontales se solapan: ahí vertical con etiqueta
+             recortada a 16, que pinta y se lee; horizontal cuando
+             hay alto de verdad (edición, ampliada, historia). */
+          (categorias.length < 7 || altoGrafico >= 130);
+        const recortar = (limite) => (valor) => {
+          const texto = String(valor);
+          return texto.length > limite ? texto.slice(0, limite - 1) + "…" : texto;
+        };
+        /* Tendencia (punto 6): unas seis etiquetas repartidas
+           incluyendo siempre la primera y la última; con interval
+           fijo el último punto (sem. 14/12) quedaba sin etiqueta. */
+        const indicesTendencia = new Set();
+        if (esLinea && categorias.length) {
+          const cuantas = Math.min(6, categorias.length);
+          for (let i = 0; i < cuantas; i += 1) {
+            indicesTendencia.add(cuantas === 1 ? 0
+              : Math.round(i * (categorias.length - 1) / (cuantas - 1)));
+          }
+        }
+        const ejeCategoria = { type: "category", data: categorias,
+          boundaryGap: !esLinea, inverse: esHorizontal,
+          axisLabel: { fontSize: 10.5,
+            hideOverlap: !esLinea && !esHorizontal,
+            interval: esLinea
+              ? (indice) => indicesTendencia.has(indice)
+              : categorias.length > 12 && !esHorizontal
+                ? Math.ceil(categorias.length / 12) - 1 : 0,
+            rotate: !esLinea && !esHorizontal && categorias.length > 6 ? 28 : 0,
+            formatter: esLinea
+              ? (valor) => String(valor).replace(/^Sem\. /, "")
+              : recortar(esHorizontal ? 42 : categorias.length > 6 ? 16 : 24) } };
+        const ejeValor = { splitNumber: altoGrafico < 90 ? 1 : altoGrafico < 140 ? 2 : 3,
             // Aire sobre la barra mayor para su cifra: sin él la
             // etiqueta se corta contra el borde de la pieza.
             max: (() => {
@@ -811,7 +887,17 @@ const PanelDashboard = (() => {
               const paso = 10 ** Math.max(0, Math.floor(Math.log10(bruto)) - 1);
               return Math.ceil(bruto / paso) * paso;
             })(),
-            axisLabel: { fontSize: 10.5, hideOverlap: true } },
+            axisLabel: { fontSize: 10.5, hideOverlap: true } };
+        opcion = {
+          // containLabel ya reserva sitio para las etiquetas:
+          // márgenes grandes además dejaban el plot en 10 px y las
+          // barras como una raya contra el eje.
+          grid: { top: esLinea ? 6 : esHorizontal ? 2 : 14, bottom: 2,
+            left: 2, right: esHorizontal ? 44 : esLinea ? 30 : 10,
+            containLabel: true },
+          tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
+          xAxis: esHorizontal ? ejeValor : ejeCategoria,
+          yAxis: esHorizontal ? ejeCategoria : ejeValor,
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
@@ -820,7 +906,8 @@ const PanelDashboard = (() => {
             // La cifra encima de la barra, fuera: dentro de una
             // barra corta (top 10 contra «Otros») no se leía.
             label: datos.tipo_grafico === "linea" ? undefined
-              : { show: true, position: "top", fontSize: 10.5,
+              : { show: true, position: esHorizontal ? "right" : "top",
+                  fontSize: 10.5,
                   formatter: (param) =>
                   param.value === null || param.value === undefined
                     ? "sin datos"
@@ -988,7 +1075,7 @@ const PanelDashboard = (() => {
           // ni recortar su contenido.
           cellHeight: (() => {
             const base = Math.round((modo === "mando" ? 42 : 52) *
-              (definicion().zoom || 1) * (PD.editando ? 1.75 : 1));
+              (definicion().zoom || 1) * (PD.editando ? 2 : 1));
             if (PD.editando || modo === "historia") return base;
             // El mapa compacta su celda para caber en la primera
             // pantalla (también con una propuesta aceptada), con
@@ -1018,21 +1105,60 @@ const PanelDashboard = (() => {
           resizable: { handles: "se,e,s", autoHide: false },
           staticGrid: !PD.editando,
         }, "#dashboard-rejilla");
-        PD.rejilla.on("change", (_evento, nodos) => {
+        /* Mover/redimensionar marca sin guardar (re-QA final3,
+           T5): tras redimensionar ancho 6→9 el estado seguía
+           diciendo «Sin cambios sin guardar». Las posiciones se
+           leen del DOM de la rejilla (gs-x/y/w/h y gridstackNode),
+           no solo de los nodos del evento, y si algo cambió de
+           verdad la sesión queda sucia sí o sí. */
+        const rejillaDesde = Date.now();
+        const sincronizarPosiciones = (nodos) => {
           if (!PD.editando) return;
-          fotoParaDeshacer();
+          // La compactación inicial de GridStack al pintar no es
+          // un cambio de la persona: no ensucia la sesión.
+          if (Date.now() - rejillaDesde < 250) return;
+          const antes = JSON.stringify(piezas().map((pieza) => pieza.posicion));
           for (const nodo of nodos || []) {
             const pieza = piezaPorId(nodo.id);
             if (pieza && !pieza.bloqueada) {
               pieza.posicion = { x: nodo.x, y: nodo.y, ancho: nodo.w, alto: nodo.h };
             }
           }
-          // Confirmación visible: la barra dice «sin guardar» hasta
-          // pulsar Guardar; nada se guarda solo mientras se arrastra.
+          document.querySelectorAll("#dashboard-rejilla .grid-stack-item")
+            .forEach((elemento) => {
+              const pieza = piezaPorId(elemento.getAttribute("gs-id"));
+              if (!pieza || pieza.bloqueada) return;
+              const nodo = elemento.gridstackNode || {};
+              const numero = (valor, respaldo) => {
+                const n = Number(valor);
+                return Number.isFinite(n) ? n : respaldo;
+              };
+              pieza.posicion = {
+                x: numero(nodo.x ?? elemento.getAttribute("gs-x"), pieza.posicion.x),
+                y: numero(nodo.y ?? elemento.getAttribute("gs-y"), pieza.posicion.y),
+                ancho: numero(nodo.w ?? elemento.getAttribute("gs-w"), pieza.posicion.ancho),
+                alto: numero(nodo.h ?? elemento.getAttribute("gs-h"), pieza.posicion.alto),
+              };
+            });
+          const despues = JSON.stringify(piezas().map((pieza) => pieza.posicion));
+          if (antes === despues) return;
+          PD.historial.push(JSON.stringify({
+            ...definicion(),
+            piezas: piezas().map((pieza, indice) => ({
+              ...pieza, posicion: JSON.parse(antes)[indice] })),
+          }));
+          if (PD.historial.length > 50) PD.historial.shift();
           programarGuardado("Mover o redimensionar piezas");
+          if (!PD.sucioSesion) {
+            PD.sucioSesion = true;
+            pintarEstadoSesion();
+          }
           anunciar("Pieza movida o redimensionada. Cambios sin " +
             "guardar en esta sesión: pulsa «Guardar» cuando termines.");
-        });
+          requestAnimationFrame(ajustarTotalesVisibles);
+        };
+        PD.rejilla.on("change", (_evento, nodos) => sincronizarPosiciones(nodos));
+        PD.rejilla.on("resizestop dragstop", () => sincronizarPosiciones(null));
       }
     }
     enlazarPiezas(zona);
@@ -1048,6 +1174,7 @@ const PanelDashboard = (() => {
       for (const grafico of PD.graficos) {
         try { grafico.resize(); } catch (e) { /* ya fuera */ }
       }
+      ajustarTotalesVisibles();
     });
     pintarInspector();
     actualizarDeshacer();
@@ -1434,6 +1561,7 @@ const PanelDashboard = (() => {
         for (const grafico of PD.graficos) {
           try { grafico.resize(); } catch (e) { /* fuera */ }
         }
+        ajustarTotalesVisibles();
       });
     };
     if (tarjeta.requestFullscreen) {
@@ -1532,6 +1660,9 @@ const PanelDashboard = (() => {
         duplicarPieza(boton.dataset.duplicarPieza)));
     zona.querySelectorAll("[data-modificar]").forEach((boton) =>
       boton.addEventListener("click", () => abrirModificar(boton.dataset.modificar)));
+    zona.querySelectorAll(".pieza-detalle").forEach((detalle) =>
+      detalle.addEventListener("toggle", () =>
+        requestAnimationFrame(ajustarTotalesVisibles)));
     zona.querySelectorAll("[data-buscador-detalle]").forEach((entrada) =>
       entrada.addEventListener("input", () => {
         const pieza = piezaPorId(entrada.dataset.buscadorDetalle);
@@ -1551,18 +1682,15 @@ const PanelDashboard = (() => {
         if (envoltura) {
           envoltura.innerHTML = tablaHtml(pieza.datos.columnas, visibles);
         }
-        const total = tarjeta &&
-          tarjeta.querySelector("[data-total-visible]");
-        if (total) {
-          total.textContent = totalVisibleDetalle(pieza, visibles) +
-            (texto
-              ? " (buscando «" + entrada.value.trim() + "»: " +
-                coincidencias.length +
-                (coincidencias.length === 1 ? " coincidencia" : " coincidencias") +
-                (coincidencias.length > visibles.length
-                  ? ", se enseñan " + visibles.length : "") + ")"
-              : "");
-        }
+        const sufijo = texto
+          ? " (buscando «" + entrada.value.trim() + "»: " +
+            coincidencias.length +
+            (coincidencias.length === 1 ? " coincidencia" : " coincidencias") +
+            (coincidencias.length > visibles.length
+              ? ", se enseñan " + visibles.length : "") + ")"
+          : "";
+        PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo });
+        ajustarTotalesVisibles();
       }));
   }
 
@@ -1620,7 +1748,7 @@ const PanelDashboard = (() => {
         });
         dialogo.close();
       }));
-    if (!dialogo.open) dialogo.showModal();
+    abrirDialogoDashboard(dialogo);
   }
   function anadirPropia(clave) {
     const plantillas = {
@@ -1778,7 +1906,7 @@ const PanelDashboard = (() => {
     $("modificar-pieza-campos").innerHTML = campos;
     $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
     dialogo.dataset.pieza = piezaId;
-    if (!dialogo.open) dialogo.showModal();
+    abrirDialogoDashboard(dialogo);
   }
   async function guardarModificar() {
     const dialogo = $("dialogo-modificar-pieza");
@@ -2075,7 +2203,7 @@ const PanelDashboard = (() => {
             "Panel «" + creado.nombre + "» creado desde plantilla.", "exito");
         } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
       }));
-    if (!dialogo.open) dialogo.showModal();
+    abrirDialogoDashboard(dialogo);
   }
   async function abrirHistorial() {
     const dialogo = $("dialogo-historial-panel");
@@ -2115,7 +2243,7 @@ const PanelDashboard = (() => {
           anunciar("Versión pasada restaurada y guardada.");
         } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
       }));
-    if (!dialogo.open) dialogo.showModal();
+    abrirDialogoDashboard(dialogo);
   }
 
 
@@ -2803,6 +2931,7 @@ const PanelDashboard = (() => {
     });
     window.addEventListener("resize", () => {
       for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }
+      requestAnimationFrame(ajustarTotalesVisibles);
     });
     document.addEventListener("fullscreenchange", () => {
       requestAnimationFrame(() => {

@@ -1232,10 +1232,18 @@ def calcular_pieza_arranque(
         # (suma, hay_valor) por categoría: categoría con filas pero
         # sin valores de la medida = hueco, no 0 (D2).
         reparto: dict[str, tuple[float, bool]] = {}
+        # Cubo «sin <columna>» (re-QA final3, punto 7): las filas
+        # sin valor en la dimensión no se omiten en silencio; su
+        # suma entra en el reparto y el total cuadra con el
+        # indicador (antes 120/590 quedaban ocultos y el % salía
+        # sobre el subtotal).
+        etiqueta_sin = f"sin {columna}"
+        filas_sin = 0
         for posicion, indice in enumerate(indices):
             valor = valores_col[indice] if valores_col is not None else filas[posicion].get(columna)
             if es_vacio(valor):
-                continue
+                valor = etiqueta_sin
+                filas_sin += 1
             if medida:
                 peso = (
                     numeros_medida[indice]
@@ -1333,6 +1341,26 @@ def calcular_pieza_arranque(
             )
         else:
             datos["resumen"] = periodo_txt
+        if filas_sin:
+            suma_sin, hay_sin = reparto.get(etiqueta_sin, (0.0, False))
+            valor_sin = suma_sin if hay_sin else None
+            datos.setdefault("extras", {})["sin_valor"] = {
+                "etiqueta": etiqueta_sin,
+                "filas": filas_sin,
+                "valor": valor_sin,
+            }
+            if valor_sin is not None:
+                texto_sin = (
+                    f"{int(valor_sin):,}".replace(",", ".")
+                    if float(valor_sin).is_integer()
+                    else f"{valor_sin:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                )
+                datos["resumen"] = (
+                    f"{datos.get('resumen') or ''} "
+                    f"Incluye «{etiqueta_sin}»: {texto_sin}"
+                    + ("" if etiqueta_sin in {n for n, _ in ordenado} else " (en «Otros»)")
+                    + "."
+                ).strip()
         if sin_comparacion and "ya no existe" in sin_comparacion:
             datos["avisos"] = [sin_comparacion]
             # En la pieza, corto y entero; el aviso lleva el texto

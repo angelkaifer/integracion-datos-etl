@@ -37,10 +37,10 @@ def _salida(columnas, filas, nombre="Resultado"):
     }
 
 
-def test_version_01161():
-    assert __version__ == "0.11.61"
-    assert 'version = "0.11.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.61" in INTERFAZ
+def test_version_01162():
+    assert __version__ == "0.11.62"
+    assert 'version = "0.11.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.62" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -140,9 +140,9 @@ def test_extra_botones_parejos_altura():
 
 
 def test_t3_edicion_cifras_no_tapadas():
-    assert "PD.editando ? 1.75 : 1" in DASHBOARD_JS
-    assert ".dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;" in INTERFAZ
-    assert ".dashboard-lienzo.editando .pieza-barra-edicion input{flex:1 1 80px;" in INTERFAZ
+    assert "PD.editando ? 2 : 1" in DASHBOARD_JS
+    assert ".dashboard-lienzo.editando .pieza-barra-edicion .boton{\n  min-height:44px;height:44px;" in INTERFAZ
+    assert "flex:1 1 190px;min-width:min(190px,100%);min-height:44px" in INTERFAZ
 
 
 def test_t5_t6_modal_versiones_cierra_y_aviso_copia_no_obsoleto():

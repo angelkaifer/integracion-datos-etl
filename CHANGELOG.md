@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.62] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega final3 F2 + testeo sobre la 0.11.61 (30 puntos =
+  21 cumple + 9 parcial + 0 no). El desglose ya no omite los
+  vacíos en silencio: cubo «sin <columna>» con su suma, para que
+  el reparto cuadre con el indicador y el % salga sobre el total.
+  La tendencia etiqueta siempre el primer y el último punto. El
+  detalle cuenta las filas visibles reales medidas en la pieza,
+  no las pintadas bajo el recorte. El top 10 (y las etiquetas
+  largas) se pinta en barras horizontales: en Todo ya no queda
+  un gráfico vacío. Sin truncados ni solapes: selector de
+  proyecto con sitio para el nombre entero, título de pieza en
+  edición con ancho y título completo, etiquetas del modal
+  Modificar en su línea y tabla completa en pantalla completa en
+  el flujo, sin columnas partidas. Botones de edición de 44 px,
+  también en densidad compacta. Redimensionar o mover marca
+  «Cambios sin guardar» de verdad, y los modales del dashboard
+  ya no se apilan: abrir uno cierra los demás.
+
 ## [0.11.61] - 2026-12-16
 
 ### Corregido

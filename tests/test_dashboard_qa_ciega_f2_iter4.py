@@ -61,8 +61,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01158():
-    assert __version__ == "0.11.61"
-    assert 'version = "0.11.61"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.62"
+    assert 'version = "0.11.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_p4_select_marca_caducado_y_opciones_vivas():
@@ -157,11 +157,12 @@ def test_p18_visual_9_piezas_sin_recortes_internos():
         "white-space:nowrap;" in INTERFAZ
     )
     # Tendencia con unas seis etiquetas y gráfico que sigue su hueco.
-    assert "Math.ceil(categorias.length / 6) - 1" in DASHBOARD_JS
+    assert "indicesTendencia" in DASHBOARD_JS  # seis etiquetas con la última (final3)
     assert "ResizeObserver" in DASHBOARD_JS
     assert "opcion.animation = false" in DASHBOARD_JS
-    # Top 10: cifra encima de la barra y plot sin márgenes duplicados.
-    assert 'position: "top"' in DASHBOARD_JS
+    # Top 10: cifra encima de la barra (a la derecha en horizontal,
+    # final3) y plot sin márgenes duplicados.
+    assert 'position: esHorizontal ? "right" : "top"' in DASHBOARD_JS
     assert "containLabel: true" in DASHBOARD_JS
     # La tabla exacta de la procedencia no roba alto al gráfico.
     assert (
