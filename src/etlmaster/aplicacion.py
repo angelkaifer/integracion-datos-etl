@@ -13945,6 +13945,32 @@ class Servicio:
             }
             for s in finales
         ]
+        # Contexto, perfil y propuestas de CADA salida con filas: un
+        # panel compuesto desde «clientes» habla de clientes en su
+        # cabecera, su guía y sus propuestas, no de la principal.
+        por_salida = {}
+        for otra in finales:
+            if not otra["filas"]:
+                continue
+            if otra["id"] == principal["id"]:
+                compuesto = arranque
+            else:
+                compuesto = componer_arranque(otra)
+                for propuesta in compuesto["propuestas"]:
+                    try:
+                        propuesta["pieza"]["datos"] = calcular_pieza_arranque(
+                            propuesta["pieza"], otra, compuesto["perfil"], "ultimo"
+                        )
+                    except (ValueError, TypeError, KeyError):
+                        propuesta["pieza"]["datos"] = {}
+            por_salida[otra["id"]] = {
+                "hay_datos": compuesto["hay_datos"],
+                "motivo": compuesto["motivo"],
+                "contexto": compuesto["contexto"],
+                "perfil": compuesto["perfil"],
+                "propuestas": compuesto["propuestas"],
+            }
+        arranque["por_salida"] = por_salida
         # Para rellenar las piezas sin recargar filas de la BD ni
         # reperfilar la principal (D9); dashboard() lo retira antes
         # de devolver el payload.
@@ -14088,6 +14114,7 @@ class Servicio:
                 "perfil": arranque["perfil"],
                 "propuestas": arranque["propuestas"],
                 "salidas": arranque["salidas"],
+                "por_salida": arranque.get("por_salida") or {},
             },
             "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
             "paneles": paneles,

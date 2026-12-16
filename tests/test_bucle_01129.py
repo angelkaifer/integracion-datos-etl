@@ -19,7 +19,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def test_version():
-    assert __version__ == "0.11.56"
+    assert __version__ == "0.11.57"
 
 
 # -- XLSX fuera de la rejilla, precisión YAML/ODS, BC3, HTML, cuentas ------

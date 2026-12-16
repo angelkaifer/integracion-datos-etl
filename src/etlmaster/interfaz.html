@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.56">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.57">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -2022,6 +2022,25 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
 .propuesta-arranque{padding:.28rem .5rem}
 .propuesta-arranque strong{font-size:.95rem;line-height:1.2}
 #menu-dashboard-calcular{gap:.35rem;padding:.6rem}
+/* QA F2 iter3 D5/D6 · sin solapes ni recortes a 1366×768, también
+   con 9 piezas: ⛶ pequeño que no tapa la cabecera del detalle,
+   alerta entera sin scroll interno, notas con sitio para la
+   procedencia y aviso de panel largo legible. */
+.dashboard-lienzo .boton-pieza-completa{top:.35rem;right:.45rem;
+  min-width:34px;min-height:30px;padding:.1rem .45rem}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) h3{min-height:1.75rem}
+.dashboard-lienzo .pieza-alerta{font-size:.9em;line-height:1.25;
+  padding:.45rem .6rem;overflow:hidden}
+.dashboard-lienzo .pieza-cuerpo>.pieza-alerta{overflow:hidden}
+.dashboard-lienzo .pieza-cuerpo>.pieza-grafico{min-height:30px}
+.dashboard-lienzo .pieza-dashboard:has(.pieza-grafico){padding:.3rem .7rem}
+.dashboard-lienzo .pieza-dashboard:has(.pieza-grafico) h3{font-size:.95rem;line-height:1.1}
+.dashboard-lienzo .pieza-alerta p{margin:.15rem 0 0}
+.dashboard-lienzo .nota-mapa{overflow-wrap:anywhere;
+  line-height:1.15;margin:0 0 .1rem}
+.dashboard-lienzo .resumen-detalle{max-width:calc(100% - 8.5rem)}
+#dashboard-una-pantalla{white-space:normal;overflow:visible;
+  text-overflow:clip;font-size:.84rem}
 @media print{
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
@@ -3004,7 +3023,6 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
         <div class="desplegable-flotante" id="menu-dashboard-editar" hidden>
           <button type="button" class="boton" id="dashboard-editar" aria-pressed="false">Editar panel</button>
           <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
-          <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-deshacer" disabled>Deshacer</button>
           <label class="solo-edicion-dashboard" hidden>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
           <label class="solo-edicion-dashboard" hidden>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
             <option value="panel">Panel guiado</option>
@@ -3045,6 +3063,7 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
           <button type="button" class="boton secundario" id="imprimir-informes">Imprimir o guardar foto</button>
         </div>
       </div>
+      <button type="button" class="boton secundario" id="dashboard-deshacer" disabled title="Deshacer el último cambio (Ctrl+Z)">Deshacer</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
@@ -20655,8 +20674,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.56"></script>
-<script src="/activos/gridstack-all.js?v=0.11.56"></script>
-<script src="/activos/dashboard.js?v=0.11.56"></script>
+<script src="/activos/echarts.min.js?v=0.11.57"></script>
+<script src="/activos/gridstack-all.js?v=0.11.57"></script>
+<script src="/activos/dashboard.js?v=0.11.57"></script>
 </body>
 </html>

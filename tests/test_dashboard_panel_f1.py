@@ -36,8 +36,8 @@ def _proyecto(servicio, nombre="Tienda"):
 
 
 def test_version_01148():
-    assert __version__ == "0.11.56"
-    assert 'version = "0.11.56"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.57"
+    assert 'version = "0.11.57"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():
@@ -406,8 +406,10 @@ def _pieza(id_pieza="a", tipo="texto", datos=None, x=0, **extra):
 
 
 def test_d1_lectura_sin_controles_de_composicion():
-    # Nuevo panel, Nombre, Vista, Zoom, Añadir y Deshacer nacen
-    # ocultos y solo se revelan al editar (solo-edicion-dashboard).
+    # Nuevo panel, Nombre, Vista, Zoom y Añadir nacen ocultos y solo
+    # se revelan al editar (solo-edicion-dashboard). Deshacer no:
+    # desde la re-QA F2 iter3 (D4) vive visible en la barra también
+    # en lectura, o tras borrarlo todo solo quedaba Ctrl+Z.
     assert INTERFAZ.count("solo-edicion-dashboard") >= 7
     for fragmento in (
         'class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo"',
@@ -415,7 +417,7 @@ def test_d1_lectura_sin_controles_de_composicion():
         'class="solo-edicion-dashboard" hidden>Vista',
         'class="solo-edicion-dashboard" hidden>Zoom',
         'solo-edicion-dashboard" id="dashboard-anadir" hidden',
-        'solo-edicion-dashboard" hidden id="dashboard-deshacer"',
+        'id="dashboard-deshacer" disabled title="Deshacer el último cambio (Ctrl+Z)"',
     ):
         assert fragmento in INTERFAZ, fragmento
     assert 'querySelectorAll(".solo-edicion-dashboard")' in DASHBOARD_JS

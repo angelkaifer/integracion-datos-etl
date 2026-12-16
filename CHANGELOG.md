@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.57] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega F2 iter3 del Dashboard (D1-D8): el contexto, la guía
+  y las propuestas siguen a la salida del panel que se mira (el
+  servidor manda el arranque de cada salida) y la guía no reaparece
+  al volver a un panel que ya la hizo ni tras borrarlo todo; un
+  periodo guardado que ya no existe se declara caducado en filtro,
+  indicadores, desglose y detalle en vez de caer en silencio a
+  «todo», y «Sin filtrar» ya no duplica a «Todo»; el texto corto
+  que se repite con más de 20 valores es dimensión de alta
+  cardinalidad con top 10 y «otros», no identificador; «Deshacer»
+  vive visible en la barra también en lectura; a 1366×768 el eje Y
+  no se solapa, el botón de pantalla completa no tapa la cabecera
+  del detalle, la alerta se lee entera sin scroll interno y la
+  nota del mapa no se corta; con 9 piezas la rejilla compacta
+  descontando su margen y cabe en una pantalla; las frases son
+  veraces y con su plural («1 fila», sin «del periodo» sin columna
+  temporal, verde que solo nombra lo que existe, huecos de una
+  dimensión propuesta avisados); y la salida mínima fecha+importe
+  propone «Mayor importe» para que la guía tenga acción real.
+
 ## [0.11.56] - 2026-12-16
 
 ### Corregido

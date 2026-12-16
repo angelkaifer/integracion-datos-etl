@@ -487,13 +487,22 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
     if es_id:
         return "identificador"
     textos_id = [str(v) for v in valores if isinstance(v, str)]
-    if (
-        textos_id
-        and sum(1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]?\d+", v.strip()))
-        >= len(textos_id) * 0.8
-    ):
-        # «TEC-100», «PED-42»: códigos, se cuentan distintos.
-        return "identificador"
+    if textos_id and presentes:
+        codigos = sum(
+            1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]?\d+", v.strip())
+        )
+        con_separador = sum(
+            1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]\d+", v.strip())
+        )
+        # «TEC-100», «PED-42»: códigos, se cuentan distintos. Pero un
+        # texto corto que se repite (30 valores en 60 filas, «cat0»…)
+        # es una dimensión de alta cardinalidad —top 10 con «otros»
+        # manda la definición para más de 20—, no un identificador:
+        # solo es código si casi no se repite o lleva separador.
+        if codigos >= len(textos_id) * 0.8 and (
+            distintos > presentes * 0.6 or con_separador >= len(textos_id) * 0.8
+        ):
+            return "identificador"
     if _contiene(norm, _GEO) and 2 <= distintos <= 200:
         return "geografica"
     textos = [str(v) for v in valores if isinstance(v, str)]
@@ -659,7 +668,17 @@ def _filas_periodo(
             [],
             "es el primer periodo de los datos: sin anterior con el que comparar",
         )
-    return filas, [], "todo el periodo elegido: sin comparación con un anterior", todos, []
+    # Selección guardada que ya no existe en los datos (caducada):
+    # se enseña todo, pero declarado; caer en silencio a «todo»
+    # fingiría que ese era el periodo elegido.
+    return (
+        filas,
+        [],
+        f"el periodo elegido («{seleccion}») ya no existe en los datos: "
+        "se enseña todo el periodo, sin comparación",
+        todos,
+        [],
+    )
 
 
 def _suma(filas: list[dict], columna: str | None, tipo: str = "numero") -> float:
@@ -774,6 +793,7 @@ def calcular_pieza_arranque(
         "indicador_medida",
         "indicador_registros",
         "indicador_media",
+        "indicador_maximo",
         "indicador_booleana",
         "indicador_distintos",
     ):
@@ -801,6 +821,18 @@ def calcular_pieza_arranque(
             valor = sum(presentes) / len(presentes) if presentes else None
             anterior = sum(antes_media) / len(antes_media) if antes_media else None
             etiqueta, fmt, dec = f"media de {medida} por fila", formato, 2
+            if valor is None:
+                sin_datos = f"sin valores de «{medida}» en el periodo: no es un cero"
+            elif anteriores and anterior is None:
+                sin_comparacion = (
+                    f"el periodo anterior no tiene valores de «{medida}»: sin comparación"
+                )
+        elif rol == "indicador_maximo":
+            presentes = numeros_de(indices, filas)
+            antes_max = numeros_de(indices_ant, anteriores)
+            valor = max(presentes) if presentes else None
+            anterior = max(antes_max) if antes_max else None
+            etiqueta, fmt, dec = f"mayor {medida} de una fila", formato, decimales
             if valor is None:
                 sin_datos = f"sin valores de «{medida}» en el periodo: no es un cero"
             elif anteriores and anterior is None:
@@ -899,6 +931,8 @@ def calcular_pieza_arranque(
             posicion=pieza["posicion"],
             opciones=pieza.get("opciones") or {},
         )
+        if sin_comparacion and "ya no existe" in sin_comparacion:
+            producida["datos"]["avisos"] = [sin_comparacion]
         return producida["datos"]
     if rol == "tendencia":
         temporal = perfil["temporal"]
@@ -1034,6 +1068,13 @@ def calcular_pieza_arranque(
         elif top10_otros:
             datos["extras"] = {"top10_otros": True, "categorias": cardinalidad}
             datos["resumen"] = f"Top 10 de {columna} y «Otros» ({cardinalidad - 10} más)."
+        if sin_comparacion and "ya no existe" in sin_comparacion:
+            datos["avisos"] = [sin_comparacion]
+            # En la pieza, corto y entero; el aviso lleva el texto
+            # completo con el periodo caducado nombrado.
+            datos["resumen"] = "Periodo elegido caducado: se enseña todo." + (
+                f" {datos['resumen']}" if datos.get("resumen") else ""
+            )
         return datos
     if rol == "dispersion":
         otra = receta.get("columna")
@@ -1089,14 +1130,21 @@ def calcular_pieza_arranque(
             # la salida, no el de las filas guardadas.
             total_periodo = max(total_periodo, int(perfil["num_filas"]))
         es_muestra = mostradas < total_periodo
+        # La frase debe ser verdad: sin columna temporal no hay
+        # periodo que nombrar, y 1 fila no son «1 filas».
+        donde = "del periodo" if perfil.get("temporal") else "de la salida"
         if es_muestra:
             resumen = f"Muestra de {mostradas} de {total_periodo} filas" + (
                 " de la salida (solo se guarda una muestra): no es el total."
                 if not perfil.get("completo", True)
-                else f" del periodo ({perfil['num_filas']} en la salida): no es el total."
+                else f" {donde} ({perfil['num_filas']} en la salida): no es el total."
             )
+        elif total_periodo == 1:
+            resumen = f"1 fila {donde}, en la tabla."
         else:
-            resumen = f"{total_periodo} filas del periodo, todas en la tabla."
+            resumen = f"{total_periodo} filas {donde}, todas en la tabla."
+        if sin_comparacion and "ya no existe" in sin_comparacion:
+            resumen = f"{sin_comparacion.capitalize()}. {resumen}"
         return {
             "avisos": [resumen] if es_muestra else [],
             "supuestos": [],
@@ -1118,11 +1166,19 @@ def calcular_pieza_arranque(
             if len(avisos) > 1:
                 detalle += " Además: " + "; ".join(otro[1].lower() for otro in avisos[1:]) + "."
         else:
-            nivel, mensaje, detalle = (
-                "verde",
-                "Sin alertas en estos datos",
-                "La medida y la dimensión principal están completas y la salida está al día.",
+            # Verde veraz y corto: solo se nombra lo que existe; sin
+            # medida no se dice que la medida está completa.
+            partes = []
+            if perfil.get("medida_principal"):
+                partes.append(f"«{perfil['medida_principal']}» completa")
+            if perfil.get("dimension_explica"):
+                partes.append(f"«{perfil['dimension_explica']}» completa")
+            detalle = (
+                " y ".join(partes) + "; salida al día."
+                if partes
+                else "La salida está al día."
             )
+            nivel, mensaje = "verde", "Sin alertas en estos datos"
         return producir_alerta(
             pieza["id"],
             pieza["titulo"],
@@ -1228,6 +1284,23 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                     "ambar",
                     f"«{columna['nombre']}» tiene {columna['vacios']} huecos",
                     "Las cifras suman solo las filas con valor; los huecos no cuentan como cero.",
+                )
+            )
+        elif (
+            columna["rol"] in ("geografica", "categorica")
+            and columna["pct_vacios"] >= 20
+            and columna["vacios"]
+        ):
+            # Una dimensión propuesta (p. ej. el mapa) con un cuarto
+            # de huecos no es salud verde: su reparto deja fuera
+            # esas filas y hay que decirlo.
+            avisos.append(
+                (
+                    "ambar",
+                    f"«{columna['nombre']}» está vacía en el "
+                    f"{columna['pct_vacios']:.0f} % de las filas",
+                    "Su reparto suma solo las filas con valor; las "
+                    "vacías no aparecen en ninguna categoría.",
                 )
             )
         if columna["imposibles"]:
@@ -1793,24 +1866,53 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                 }
             )
             break
-    if not propuestas and medida and "arranque-media" not in en_panel:
+    if not propuestas and medida:
         # Sin ninguna propuesta, la guía se quedaría sin acción
-        # final sobre los datos: la media de la medida principal.
-        propuestas.append(
-            {
-                "clave": f"media-{_normalizar(medida)}",
-                "titulo": f"Media de {medida}",
-                "motivo": "Por fila, con su comparación.",
-                "pieza": _pieza(
-                    "arranque-media",
-                    "indicador",
-                    f"Media de {medida}",
-                    {"x": 0, "y": 8, "ancho": 4, "alto": 2},
-                    {"rol": "indicador_media", "salida_id": perfil["salida_id"], "medida": medida},
-                    _procedencia(salida, perfil, f"media de «{medida}» por fila"),
-                ),
-            }
-        )
+        # final sobre los datos. Salida mínima (fecha+importe): la
+        # media ya está en el armazón, así que se propone el mayor
+        # valor de una fila, útil y con su comparación.
+        if "arranque-media" not in en_panel:
+            propuestas.append(
+                {
+                    "clave": f"media-{_normalizar(medida)}",
+                    "titulo": f"Media de {medida}",
+                    "motivo": "Por fila, con su comparación.",
+                    "pieza": _pieza(
+                        "arranque-media",
+                        "indicador",
+                        f"Media de {medida}",
+                        {"x": 0, "y": 8, "ancho": 4, "alto": 2},
+                        {
+                            "rol": "indicador_media",
+                            "salida_id": perfil["salida_id"],
+                            "medida": medida,
+                        },
+                        _procedencia(salida, perfil, f"media de «{medida}» por fila"),
+                    ),
+                }
+            )
+        else:
+            propuestas.append(
+                {
+                    "clave": f"maximo-{_normalizar(medida)}",
+                    "titulo": f"Mayor {medida}",
+                    "motivo": "La fila más grande del periodo, comparada.",
+                    "pieza": _pieza(
+                        "arranque-maximo",
+                        "indicador",
+                        f"Mayor {medida}",
+                        {"x": 0, "y": 8, "ancho": 4, "alto": 2},
+                        {
+                            "rol": "indicador_maximo",
+                            "salida_id": perfil["salida_id"],
+                            "medida": medida,
+                        },
+                        _procedencia(
+                            salida, perfil, f"mayor valor de «{medida}» en una fila del periodo"
+                        ),
+                    ),
+                }
+            )
     return propuestas
 
 

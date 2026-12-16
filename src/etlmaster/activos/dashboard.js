@@ -24,7 +24,8 @@ const PanelDashboard = (() => {
     revisiones: new Map(),
     colaGuardado: Promise.resolve(),
     guiaPaso: 0,
-    guiaMostradaPara: null,
+    guiaPara: null,       // panel cuya guía se está enseñando
+    guiaManual: false,    // pedida con «Repetir la visita guiada»
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -65,6 +66,9 @@ const PanelDashboard = (() => {
     if (!anterior) return;
     PD.panel.definicion = JSON.parse(anterior);
     actualizarDeshacer();
+    pintarContexto();
+    pintarPropuestas();
+    quizaPrimeraVisita();
     pintarLienzo();
     programarGuardado("Deshacer");
     anunciar("Cambio deshecho.");
@@ -271,6 +275,12 @@ const PanelDashboard = (() => {
   function cambiar(mutacion, motivo) {
     fotoParaDeshacer();
     mutacion(definicion());
+    // Contexto, propuestas y guía siguen al panel también tras
+    // cambiarlo: borrarlo todo no deja la cabecera de su salida.
+    // Antes del lienzo, para medirlo con la cabecera real.
+    pintarContexto();
+    pintarPropuestas();
+    quizaPrimeraVisita();
     pintarLienzo();
     programarGuardado(motivo || "Guardado automático");
   }
@@ -369,7 +379,9 @@ const PanelDashboard = (() => {
       if (!ocultar && (comp.valor_anterior === null || comp.valor_anterior === undefined)) {
         // Sin anterior no se inventa: se declara por qué, en neutro.
         const etiquetaComp = comp.etiqueta || "";
-        const corta = etiquetaComp.startsWith("todo el periodo")
+        const corta = etiquetaComp.includes("ya no existe")
+          ? "el periodo elegido ya no existe: todo, sin comparación"
+          : etiquetaComp.startsWith("todo el periodo")
           ? "todo el periodo, sin comparación"
           : etiquetaComp.startsWith("solo hay un periodo")
             ? "solo un periodo, sin anterior"
@@ -419,8 +431,11 @@ const PanelDashboard = (() => {
     }
     if (pieza.tipo === "grafico") {
       const notaMapa = datos.tipo_grafico === "mapa"
-        ? '<p class="suave nota-mapa">Mapa pendiente de productor geográfico: ' +
-          "barras ordenadas con cifras dicen dónde pasa, sin fingir el mapa.</p>"
+        ? '<p class="suave nota-mapa">' +
+          ((datos.resumen || "").startsWith("Periodo elegido caducado")
+            ? "Mapa pendiente: barras ordenadas, sin fingir el mapa."
+            : "Mapa pendiente de productor geográfico: barras ordenadas, " +
+              "sin fingir el mapa.") + "</p>"
         : "";
       const notaTexto = (datos.resumen || "").startsWith("Todo el rango")
         ? "Todo el rango: el filtro no recorta la tendencia."
@@ -556,18 +571,31 @@ const PanelDashboard = (() => {
             [categorias.indexOf(String(p.x)), ys.indexOf(String(p.y)),
              (p.extras && p.extras.valor) || 0]) }] };
       } else {
+        // Pieza baja (una pantalla a 768): pocas marcas en el eje Y
+        // y letra pequeña, o las etiquetas se apilan solapadas.
+        const altoGrafico = nodo.clientHeight || 120;
         opcion = {
-          grid: { top: 20, bottom: categorias.length > 6 ? 34 : 22, left: 42, right: 18 },
+          grid: { top: altoGrafico < 90 ? 8 : 22,
+            bottom: categorias.length > 6 ? 30 : 20, left: 36, right: 12 },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
           xAxis: { type: "category", data: categorias,
             axisLabel: categorias.length > 6
-              ? { rotate: 32, interval: 0, fontSize: 10 } : {} },
-          yAxis: { splitNumber: 3 },
+              ? { rotate: 32, interval: 0, fontSize: 10, hideOverlap: true }
+              : { fontSize: 10, hideOverlap: true } },
+          yAxis: { splitNumber: altoGrafico < 90 ? 1 : altoGrafico < 140 ? 2 : 3,
+            // Aire sobre la barra mayor para su cifra: sin él la
+            // etiqueta se corta contra el borde de la pieza.
+            max: datos.tipo_grafico === "linea" ? undefined
+              : Math.max(...puntos.map((p) => Number(p.y) || 0), 0) * 1.35 || undefined,
+            axisLabel: { fontSize: 10, hideOverlap: true } },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
+            // La cifra dentro de la barra, arriba: encima se
+            // cortaba contra la nota en la pieza baja del mapa.
             label: datos.tipo_grafico === "linea" ? undefined
-              : { show: true, position: "top", formatter: (param) =>
+              : { show: true, position: "insideTop", color: "#fff",
+                  fontSize: 10, formatter: (param) =>
                   param.value === null || param.value === undefined
                     ? "sin datos"
                     : Number(param.value).toLocaleString("es-ES") },
@@ -720,8 +748,12 @@ const PanelDashboard = (() => {
               Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
             if (!filas) return base;
             const disponible = window.innerHeight -
-              zona.getBoundingClientRect().top - 14;
-            return Math.max(38, Math.min(base, Math.floor(disponible / filas)));
+              zona.getBoundingClientRect().top - 20;
+            // La celda que cabe en una pantalla también con 9
+            // piezas (11 filas), con suelo legible: si ni así
+            // cabe, se declara panel largo.
+            return Math.max(34,
+              Math.min(base, Math.floor(disponible / filas)));
           })(),
           margin: 8,
           float: true,
@@ -806,13 +838,29 @@ const PanelDashboard = (() => {
           (elegidas.length ? "" : ' <span class="suave">(todas)</span>') +
           "</span>" + quitar(filtro);
       }
-      const opciones = (datos.opciones || []).map((opcion) =>
-        '<option value="' + escapar(String(opcion.valor)) + '"' +
-        (String(datos.seleccion) === String(opcion.valor) ? " selected" : "") +
-        ">" + escapar(opcion.etiqueta) + "</option>").join("");
+      const listaOpciones = datos.opciones || [];
+      const hayTodo = listaOpciones.some((opcion) =>
+        String(opcion.valor) === "todo");
+      // Sin selección guardada, «Todo» es lo que se enseña: se
+      // marca esa opción, sin un «Sin filtrar» que la duplique.
+      const seleccionEfectiva = datos.seleccion === null ||
+        datos.seleccion === undefined || datos.seleccion === ""
+        ? (hayTodo ? "todo" : "") : String(datos.seleccion);
+      const caducada = seleccionEfectiva &&
+        !listaOpciones.some((opcion) =>
+          String(opcion.valor) === seleccionEfectiva);
+      const opciones = (caducada
+        ? '<option value="' + escapar(seleccionEfectiva) + '" selected>' +
+          "El periodo elegido («" + escapar(seleccionEfectiva) +
+          "») ya no existe: se enseña todo</option>" : "") +
+        listaOpciones.map((opcion) =>
+          '<option value="' + escapar(String(opcion.valor)) + '"' +
+          (seleccionEfectiva === String(opcion.valor) ? " selected" : "") +
+          ">" + escapar(opcion.etiqueta) + "</option>").join("");
       return "<label>" + escapar(filtro.titulo) +
         ' <select data-filtro-panel="' + escapar(filtro.id) + '">' +
-        '<option value="">Sin filtrar</option>' + opciones + "</select></label>" +
+        (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
+        opciones + "</select></label>" +
         quitar(filtro);
     }).join("") + (filtros.length &&
         !filtros.some((f) => f.opciones && f.opciones.arranque)
@@ -1363,8 +1411,10 @@ const PanelDashboard = (() => {
     pintarPestanas();
     pintarContexto();
     pintarPropuestas();
-    pintarLienzo();
+    // La guía entra o se va antes de medir el lienzo: la celda
+    // compacta con la cabecera real, no con la del panel anterior.
     quizaPrimeraVisita();
+    pintarLienzo();
     const botonEditar = $("dashboard-editar");
     if (botonEditar) {
       botonEditar.textContent = PD.editando ? "Terminar de editar" : "Editar panel";
@@ -1467,8 +1517,35 @@ const PanelDashboard = (() => {
 
 
   /* ---------- Arranque F2: contexto, propuestas y primera visita ---------- */
+  function salidaDelPanel() {
+    // La salida de la que habla ESTE panel: la guardada en su
+    // memoria de arranque o la de sus piezas; tras borrarlo todo
+    // (sin piezas) no habla de ninguna.
+    const memoria = definicion().arranque;
+    if (memoria && memoria.salida_id && piezas().length) {
+      return memoria.salida_id;
+    }
+    const conReceta = piezas().find((pieza) =>
+      pieza.opciones && pieza.opciones.arranque &&
+      pieza.opciones.arranque.salida_id);
+    return conReceta ? conReceta.opciones.arranque.salida_id : null;
+  }
   function arranqueActual() {
-    return (estado.dashboard && estado.dashboard.arranque) || null;
+    const arranque = (estado.dashboard && estado.dashboard.arranque) || null;
+    if (!arranque) return null;
+    const salidaId = salidaDelPanel();
+    const propio = salidaId && arranque.por_salida
+      ? arranque.por_salida[salidaId] : null;
+    if (propio) {
+      // Contexto, perfil (guía) y propuestas de la salida del
+      // panel que se mira, no de la principal del proyecto.
+      return { ...arranque, ...propio, salidas: arranque.salidas };
+    }
+    if (salidaId) return arranque;
+    // Panel en blanco o manual: sin contexto ni propuestas de otra
+    // salida; solo el motivo si aún no hay datos que componer.
+    return { ...arranque, hay_datos: false, contexto: null,
+      perfil: null, propuestas: [] };
   }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
@@ -1538,8 +1615,22 @@ const PanelDashboard = (() => {
     if (!zona) return;
     const arranque = arranqueActual();
     if (!arranque || !arranque.hay_datos) {
-      zona.innerHTML = arranque && arranque.motivo
-        ? '<p class="suave">' + escapar(arranque.motivo) + "</p>" : "";
+      // Panel en blanco o manual con salidas listas: componer
+      // sigue ofrecido, sin propuestas de otra salida.
+      const salidasListas = ((arranque && arranque.salidas) || [])
+        .filter((salida) => salida.con_filas);
+      zona.innerHTML = salidasListas.length
+        ? "<h3>Tus salidas finales: componer desde…</h3>" +
+          '<div class="salidas-arranque">' + salidasListas.map((salida) =>
+            '<button type="button" class="boton secundario" data-componer-salida="' +
+            escapar(salida.id) + '">' + escapar(salida.nombre) + " · " +
+            Number(salida.num_filas || 0).toLocaleString("es-ES") +
+            "</button>").join("") + "</div>"
+        : arranque && arranque.motivo
+          ? '<p class="suave">' + escapar(arranque.motivo) + "</p>" : "";
+      zona.querySelectorAll("[data-componer-salida]").forEach((boton) =>
+        boton.addEventListener("click", () =>
+          componerDesdeSalida(boton.dataset.componerSalida)));
       return;
     }
     const propuestas = propuestasVisibles();
@@ -1708,6 +1799,8 @@ const PanelDashboard = (() => {
     const siguiente = zona.querySelector("[data-guia-siguiente]");
     if (siguiente) siguiente.addEventListener("click", () => {
       PD.guiaPaso += 1; pintarGuia();
+      // El paso puede crecer (botones): el lienzo recompacta.
+      pintarLienzo();
     });
     const aceptar = zona.querySelector("[data-guia-aceptar]");
     if (aceptar) aceptar.addEventListener("click", async () => {
@@ -1725,6 +1818,8 @@ const PanelDashboard = (() => {
   function terminarGuia() {
     const zona = $("dashboard-guia");
     if (zona) zona.hidden = true;
+    PD.guiaPara = null;
+    PD.guiaManual = false;
     // La guía vive en el flujo: al irse, el mapa recupera su celda.
     pintarLienzo();
     if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
@@ -1733,8 +1828,13 @@ const PanelDashboard = (() => {
       }, "Primera visita guiada");
     }
   }
-  function abrirGuia() {
+  function claveGuia() {
+    return estado.proyectoId + "|" + (PD.panel && PD.panel.id);
+  }
+  function abrirGuia(manual) {
     PD.guiaPaso = 0;
+    PD.guiaPara = claveGuia();
+    PD.guiaManual = Boolean(manual);
     pintarGuia();
     // Con la guía en el flujo el lienzo compacta su celda para
     // seguir cabiendo en la primera pantalla sin tapar nada.
@@ -1743,12 +1843,22 @@ const PanelDashboard = (() => {
   function quizaPrimeraVisita() {
     const arranque = arranqueActual();
     const memoria = definicion().arranque;
-    if (!arranque || !arranque.hay_datos || !memoria ||
-        memoria.primera_visita_hecha || !piezas().length) return;
-    const clave = estado.proyectoId + "|" + PD.panel.id;
-    if (PD.guiaMostradaPara === clave) return;
-    PD.guiaMostradaPara = clave;
-    abrirGuia();
+    const toca = Boolean(arranque && arranque.hay_datos && memoria &&
+      !memoria.primera_visita_hecha && piezas().length);
+    if (!toca) {
+      // La guía es de un panel: al cambiar a otro que ya la hizo
+      // (o a uno en blanco) se va, no reaparece con texto ajeno.
+      // Solo se queda si se pidió repetirla en este mismo panel.
+      if (!(PD.guiaManual && PD.guiaPara === claveGuia())) {
+        const zona = $("dashboard-guia");
+        if (zona) zona.hidden = true;
+        PD.guiaPara = null;
+        PD.guiaManual = false;
+      }
+      return;
+    }
+    if (PD.guiaPara === claveGuia()) return;
+    abrirGuia(false);
   }
   function cerrarMenus() {
     document.querySelectorAll("[data-menu-dashboard]").forEach((boton) => {
@@ -1840,10 +1950,11 @@ const PanelDashboard = (() => {
         PD.panel = JSON.parse(JSON.stringify(panel));
         PD.historial = [];
         limpiarMensajeHeredado();
+        // El mensaje empuja el lienzo: nace antes de medirlo.
+        mensaje("mensaje-informes",
+          "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
         pintarTodo();
       }
-      mensaje("mensaje-informes",
-        "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
   function enlazar() {
@@ -1887,7 +1998,7 @@ const PanelDashboard = (() => {
     });
     $("dashboard-repetir-visita").addEventListener("click", () => {
       cerrarMenus();
-      abrirGuia();
+      abrirGuia(true);
     });
     $("dashboard-borrar-todo").addEventListener("click", () => {
       cerrarMenus();
