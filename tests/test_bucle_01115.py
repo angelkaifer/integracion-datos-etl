@@ -83,4 +83,4 @@ def test_catalogo_excel_encuentra_general(texto):
 
 
 def test_version_01115():
-    assert __version__ == "0.11.75"
+    assert __version__ == "0.11.76"

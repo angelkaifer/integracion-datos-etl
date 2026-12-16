@@ -2446,7 +2446,7 @@ const PanelDashboard = (() => {
         if (def.arranque && def.arranque.interaccion) {
           delete def.arranque.interaccion.cruce;
         }
-      }, afectadasArranque(cruce.pieza_id),
+      }, afectadasArranque(null),
       "Filtro quitado: todo el dashboard");
     });
     const modoComparar = barra.querySelector("[data-comparar-modo]");
