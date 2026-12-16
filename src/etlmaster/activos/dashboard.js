@@ -589,7 +589,8 @@ const PanelDashboard = (() => {
       (puedeProfundizar
         ? '<button type="button" class="boton secundario" data-geo-ver="' +
           indice + '" data-geo-pieza="' + escapar(pieza.id) +
-          '">Ver dentro</button>' : "") +
+          '" aria-label="Ver dentro de ' + escapar(fila.nombre) +
+          '">Ver</button>' : "") +
       '<button type="button" class="boton secundario" data-geo-filtrar="' +
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
       '">Filtrar por ' + escapar(fila.nombre) + "</button></span></div>"
@@ -906,7 +907,8 @@ const PanelDashboard = (() => {
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
         semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
-        comparacion +
+        (datos.resumen && /extremo|imposible/.test(datos.resumen)
+          ? "" : comparacion) +
         (datos.resumen
           ? '<span class="indicador-resumen" title="' +
             escapar(datos.resumen) + '">' + escapar(datos.resumen) + "</span>"
