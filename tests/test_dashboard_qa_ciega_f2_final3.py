@@ -54,9 +54,9 @@ def _ventas_con_huecos():
 
 
 def test_version_01162():
-    assert __version__ == "0.11.62"
-    assert 'version = "0.11.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.62" in INTERFAZ
+    assert __version__ == "0.11.63"
+    assert 'version = "0.11.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.63" in INTERFAZ
 
 
 def test_p7_desglose_cubo_sin_valor_suma_cuadra():
@@ -114,7 +114,8 @@ def test_p6_tendencia_etiqueta_ultimo_punto():
 def test_p15_top10_pinta_en_todo_horizontal():
     assert "const esHorizontal" in DASHBOARD_JS
     assert "categorias.length >= 7 || etiquetaMasLarga > 24" in DASHBOARD_JS
-    assert "altoGrafico >= 130" in DASHBOARD_JS
+    # Final4 D2: horizontal siempre, sin puerta de alto.
+    assert "altoGrafico >= 130" not in DASHBOARD_JS
     assert "xAxis: esHorizontal ? ejeValor : ejeCategoria" in DASHBOARD_JS
     assert "yAxis: esHorizontal ? ejeCategoria : ejeValor" in DASHBOARD_JS
     assert 'position: esHorizontal ? "right" : "top"' in DASHBOARD_JS
@@ -127,7 +128,8 @@ def test_p8_detalle_visibles_reales_medidos():
     assert "document.elementFromPoint(x, y)" in DASHBOARD_JS
     assert "estado.filas.slice(0, visibles)" in DASHBOARD_JS
     assert 'PD.detalleEstado.set(pieza.id, { filas: pintadas, sufijo: "" });' in DASHBOARD_JS
-    assert "PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo });" in DASHBOARD_JS
+    # Final4 D1: el sufijo se compone con visibles reales.
+    assert "coincidencias: coincidencias.length" in DASHBOARD_JS
 
 
 def test_p18_t3_sin_truncar_selector_modal_tabla():
@@ -154,9 +156,9 @@ def test_extra_botones_edicion_44_tambien_compacta():
 
 
 def test_t5_redimensionar_marca_sin_guardar_y_modales_no_apilan():
-    assert "const sincronizarPosiciones = (nodos) => {" in DASHBOARD_JS
+    assert "const sincronizarPosiciones = (nodos, finGesto) => {" in DASHBOARD_JS
     assert 'elemento.getAttribute("gs-w")' in DASHBOARD_JS
-    assert 'PD.rejilla.on("resizestop dragstop"' in DASHBOARD_JS
+    assert 'PD.rejilla.on("resizestop dragstop",' in DASHBOARD_JS
     assert "PD.sucioSesion = true;" in DASHBOARD_JS
     assert "function abrirDialogoDashboard(dialogo) {" in DASHBOARD_JS
     # Solo el ayudante llama a showModal: ningún modal se apila.

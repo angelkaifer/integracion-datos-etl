@@ -531,8 +531,17 @@ const PanelDashboard = (() => {
         if (encima && encima.closest("tr") === filaDom) visibles += 1;
       });
       visibles = Math.min(visibles, estado.filas.length);
+      /* Buscador coherente (re-QA final4, D1): «se enseñan N»
+         cuenta las visibles reales medidas, no las pintadas;
+         antes decía «2 visibles (7 coincidencias, se enseñan 3)». */
+      const sufijo = estado.buscado
+        ? " (buscando «" + estado.buscado + "»: " + estado.coincidencias +
+          (estado.coincidencias === 1 ? " coincidencia" : " coincidencias") +
+          (estado.coincidencias > visibles
+            ? ", se enseñan " + visibles : "") + ")"
+        : (estado.sufijo || "");
       const texto = totalVisibleDetalle(pieza, estado.filas.slice(0, visibles)) +
-        estado.sufijo;
+        sufijo;
       if (total.textContent !== texto) total.textContent = texto;
     });
   }
@@ -626,8 +635,14 @@ const PanelDashboard = (() => {
       const notaMapa = datos.tipo_grafico === "mapa"
         ? "Mapa pendiente: barras, sin fingir el mapa. "
         : "";
+      /* El hueco de la tendencia se nombra en la pieza (D4): el
+         resumen corto no puede comerse el aviso de periodo sin
+         filas que el productor declara. */
+      const notaHueco = ((datos.resumen || "").match(
+        /Sin filas o sin valores en [^.]*\./) || [""])[0];
       const notaTexto = (datos.resumen || "").startsWith("Todo el rango")
-        ? "Todo el rango: el filtro no recorta la tendencia."
+        ? "Todo el rango: el filtro no recorta la tendencia." +
+          (notaHueco ? " " + notaHueco : "")
         : (datos.resumen || "");
       const nota = notaMapa + notaTexto;
       return (nota
@@ -641,7 +656,10 @@ const PanelDashboard = (() => {
       const cuentas = datos.cuentas || {};
       const total = cuentas.filas_entrada;
       const esMuestra = typeof total === "number" && total > filas.length;
-      const resumenVisible = (datos.resumen || "").replace(
+      const resumenVisible = (datos.resumen || "")
+        .replace(/^Muestra de (\d+) de ([\d.]+) filas.*$/,
+          "Muestra de $1 de $2: no es el total.")
+        .replace(
         /^El periodo elegido \(«[^»]*»\) ya no existe en los datos: se enseña todo el periodo, sin comparación\. /,
         "Periodo caducado: todo. ")
         .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
@@ -768,13 +786,18 @@ const PanelDashboard = (() => {
       "</div>";
   }
   function htmlPieza(pieza) {
+    /* Título veraz del periodo (D3): un top 10 con solo 5
+       valores en el periodo se titula como lo que enseña; el
+       título guardado de la pieza no se reescribe. */
+    const tituloVisible = (pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.titulo_visible) || pieza.titulo;
     return '<article class="tarjeta pieza-dashboard' +
       (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
       (pieza.bloqueada ? " bloqueada" : "") +
       (PD.seleccionada === pieza.id ? " seleccionada" : "") +
       '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
-      escapar(pieza.titulo) + '»">' +
-      "<h3>" + escapar(pieza.titulo) +
+      escapar(tituloVisible) + '»">' +
+      "<h3>" + escapar(tituloVisible) +
       (pieza.informe_id ? ' <span class="chip-anadido">Añadido por ti</span>' : "") +
       (pieza.bloqueada ? ' <span class="etiqueta">bloqueada</span>' : "") + "</h3>" +
       barraEdicion(pieza) +
@@ -806,13 +829,32 @@ const PanelDashboard = (() => {
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
       let opcion;
       if (datos.tipo_grafico === "anillo") {
+        /* Etiquetas enteras (re-QA final4, D2): la leyenda lleva
+           el nombre completo con su cifra y % (con salto de
+           línea si es largo), en vez de la etiqueta exterior que
+           ECharts truncaba a «Alimentación ecológ…». */
         const totalAnillo = puntos.reduce((suma, p) => suma + (Number(p.y) || 0), 0);
-        opcion = { tooltip: {},
-          series: [{ type: "pie", radius: ["24%", "38%"], center: ["50%", "52%"],
-            label: { show: true, fontSize: 12, formatter: (param) =>
-              param.name + "\n" + Number(param.value).toLocaleString("es-ES") +
-              (totalAnillo ? " (" + (100 * param.value / totalAnillo)
-                .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
+        const anchoNodo = nodo.clientWidth || 420;
+        const leyendaAncha = Math.max(150, Math.min(260,
+          Math.floor(anchoNodo * 0.58)));
+        opcion = { tooltip: { formatter: (param) =>
+            param.name + ": " + Number(param.value).toLocaleString("es-ES") +
+            (totalAnillo ? " (" + (100 * param.value / totalAnillo)
+              .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
+          legend: { orient: "vertical", left: 0, top: 0, bottom: 0,
+            itemWidth: 12, itemHeight: 12, itemGap: 3,
+            textStyle: { fontSize: 11, width: leyendaAncha,
+              overflow: "break", lineHeight: 12 },
+            formatter: (nombre) => {
+              const punto = puntos.find((p) => String(p.x) === nombre);
+              const valor = punto ? Number(punto.y) || 0 : 0;
+              return nombre + "  " + valor.toLocaleString("es-ES") +
+                (totalAnillo ? " (" + (100 * valor / totalAnillo)
+                  .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "");
+            } },
+          series: [{ type: "pie", radius: ["30%", "52%"],
+            center: ["76%", "50%"],
+            label: { show: false },
             data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
       } else if (datos.tipo_grafico === "dispersion") {
         opcion = { xAxis: {}, yAxis: {}, tooltip: {},
@@ -831,28 +873,24 @@ const PanelDashboard = (() => {
         // en diagonal pisándose.
         const altoGrafico = nodo.clientHeight || 120;
         const esLinea = datos.tipo_grafico === "linea";
-        /* Top 10 y etiquetas largas en barras horizontales
-           (re-QA final3, punto 15): en vertical, una categoría de
-           55 caracteres inclinada se comía todo el alto con
-           containLabel y las barras no se pintaban en Todo. En
-           horizontal la etiqueta va a la izquierda (recortada a
-           42 con «…» solo si es larguísima; el nombre entero está
-           en el tooltip y en la tabla exacta) y las barras pintan
-           siempre. */
+        /* Top 10 y etiquetas largas en barras horizontales con el
+           nombre entero (re-QA final4, D2): en vertical salían
+           diagonales truncadas a «Producto 00 edi…» en lectura,
+           mientras a 780 px el mismo top 10 pintaba horizontal
+           con etiquetas enteras. Horizontal siempre que haya
+           7+ categorías o nombres largos, con la etiqueta
+           completa a la izquierda (salto de línea si hace falta,
+           nunca «…») y alto útil de pieza (D9) para que quepan. */
         const etiquetaMasLarga = Math.max(0, ...categorias.map((c) => c.length));
         const esHorizontal = !esLinea &&
           datos.tipo_grafico !== "barras_apiladas" &&
           seriesNombres.length === 1 &&
-          (categorias.length >= 7 || etiquetaMasLarga > 24) &&
-          /* En la pieza baja del armazón (93 px) 11 etiquetas
-             horizontales se solapan: ahí vertical con etiqueta
-             recortada a 16, que pinta y se lee; horizontal cuando
-             hay alto de verdad (edición, ampliada, historia). */
-          (categorias.length < 7 || altoGrafico >= 130);
-        const recortar = (limite) => (valor) => {
-          const texto = String(valor);
-          return texto.length > limite ? texto.slice(0, limite - 1) + "…" : texto;
-        };
+          (categorias.length >= 7 || etiquetaMasLarga > 24);
+        const anchoEtiqueta = esHorizontal
+          ? Math.max(150, Math.min(340,
+              Math.floor((nodo.clientWidth || 640) * 0.44)))
+          : Math.max(56, Math.floor(
+              (nodo.clientWidth || 420) / Math.max(1, categorias.length)) - 8);
         /* Tendencia (punto 6): unas seis etiquetas repartidas
            incluyendo siempre la primera y la última; con interval
            fijo el último punto (sem. 14/12) quedaba sin etiqueta. */
@@ -866,16 +904,17 @@ const PanelDashboard = (() => {
         }
         const ejeCategoria = { type: "category", data: categorias,
           boundaryGap: !esLinea, inverse: esHorizontal,
-          axisLabel: { fontSize: 10.5,
-            hideOverlap: !esLinea && !esHorizontal,
+          axisLabel: { fontSize: 11,
+            hideOverlap: false,
+            width: esLinea ? undefined : anchoEtiqueta,
+            overflow: esLinea ? undefined : "break",
+            lineHeight: 13,
             interval: esLinea
-              ? (indice) => indicesTendencia.has(indice)
-              : categorias.length > 12 && !esHorizontal
-                ? Math.ceil(categorias.length / 12) - 1 : 0,
-            rotate: !esLinea && !esHorizontal && categorias.length > 6 ? 28 : 0,
+              ? (indice) => indicesTendencia.has(indice) : 0,
+            rotate: 0,
             formatter: esLinea
               ? (valor) => String(valor).replace(/^Sem\. /, "")
-              : recortar(esHorizontal ? 42 : categorias.length > 6 ? 16 : 24) } };
+              : (valor) => String(valor) } };
         const ejeValor = { splitNumber: altoGrafico < 90 ? 1 : altoGrafico < 140 ? 2 : 3,
             // Aire sobre la barra mayor para su cifra: sin él la
             // etiqueta se corta contra el borde de la pieza.
@@ -901,6 +940,11 @@ const PanelDashboard = (() => {
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
+            /* Hueco nulo = corte visible (D4): la línea nunca
+               puentea un periodo sin filas. */
+            connectNulls: false,
+            showSymbol: datos.tipo_grafico === "linea",
+            symbolSize: 5,
             // La cifra dentro de la barra, arriba: encima se
             // cortaba contra la nota en la pieza baja del mapa.
             // La cifra encima de la barra, fuera: dentro de una
@@ -1068,31 +1112,27 @@ const PanelDashboard = (() => {
       if (window.GridStack) {
         PD.rejilla = window.GridStack.init({
           column: 12,
-          // En lectura la celda es compacta para que las plantillas
-          // quepan en una pantalla también a 1366×768, con la cifra
-          // y su comparación visibles. Editando, la celda crece: la
-          // barra de edición de cada pieza necesita sitio sin tapar
-          // ni recortar su contenido.
+          // En lectura la celda usa el alto disponible de la
+          // pantalla (re-QA final4, D1/D9): con el tope de 52 los
+          // gráficos quedaban a 93 px y el detalle aplastado con
+          // medio lienzo en blanco debajo. Ahora la celda crece
+          // hasta 76 si la pantalla lo da, y compacta solo lo
+          // justo para seguir en una pantalla también a 1366×768.
+          // Editando, la celda crece: la barra de edición de cada
+          // pieza necesita sitio sin tapar su contenido.
           cellHeight: (() => {
             const base = Math.round((modo === "mando" ? 42 : 52) *
               (definicion().zoom || 1) * (PD.editando ? 2 : 1));
             if (PD.editando || modo === "historia") return base;
-            // El mapa compacta su celda para caber en la primera
-            // pantalla (también con una propuesta aceptada), con
-            // suelo legible: si ni así cabe, se declara largo.
             const filas = lista.reduce((max, pieza) =>
               Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
             if (!filas) return base;
             const disponible = window.innerHeight -
               zona.getBoundingClientRect().top - 20;
-            // Compactar refluyendo, no truncando: con la propuesta
-            // aceptada (10-11 filas) la celda baja a 42 y el lienzo
-            // entra en modo compacto legible (letra menor, nada
-            // recortado) para que nazca en pantalla, no debajo
-            // con aviso de panel largo (punto 20). Si ni con 42
-            // cabe, el panel crece y se declara largo.
+            const techo = modo === "mando" ? 52
+              : Math.round(76 * (definicion().zoom || 1));
             const celda = Math.max(42,
-              Math.min(base, Math.floor(disponible / filas)));
+              Math.min(techo, Math.floor(disponible / filas)));
             zona.classList.toggle("compacto", celda <= 48);
             return celda;
           })(),
@@ -1112,7 +1152,14 @@ const PanelDashboard = (() => {
            no solo de los nodos del evento, y si algo cambió de
            verdad la sesión queda sucia sí o sí. */
         const rejillaDesde = Date.now();
-        const sincronizarPosiciones = (nodos) => {
+        /* Un gesto, una foto para deshacer (re-QA final4, D6):
+           «change» salta en cada paso intermedio del arrastre y
+           apilaba fotos 4→5→6; Deshacer deshacía solo el último
+           paso y la pieza seguía en 6×2. La foto buena es la de
+           antes de empezar el gesto (dragstart/resizestart) y se
+           apila una sola vez al soltar. */
+        let fotoAntesGesto = null;
+        const sincronizarPosiciones = (nodos, finGesto) => {
           if (!PD.editando) return;
           // La compactación inicial de GridStack al pintar no es
           // un cambio de la persona: no ensucia la sesión.
@@ -1141,24 +1188,46 @@ const PanelDashboard = (() => {
               };
             });
           const despues = JSON.stringify(piezas().map((pieza) => pieza.posicion));
-          if (antes === despues) return;
-          PD.historial.push(JSON.stringify({
-            ...definicion(),
-            piezas: piezas().map((pieza, indice) => ({
-              ...pieza, posicion: JSON.parse(antes)[indice] })),
-          }));
-          if (PD.historial.length > 50) PD.historial.shift();
+          const fotoPrevia = fotoAntesGesto
+            ? JSON.stringify(JSON.parse(fotoAntesGesto).piezas
+                .map((pieza) => pieza.posicion))
+            : antes;
+          if (despues === fotoPrevia) {
+            if (finGesto) {
+              fotoAntesGesto = null;
+              marcarSucioSesion();
+            }
+            return;
+          }
+          if (!fotoAntesGesto || finGesto) {
+            PD.historial.push(fotoAntesGesto || JSON.stringify({
+              ...definicion(),
+              piezas: piezas().map((pieza, indice) => ({
+                ...pieza, posicion: JSON.parse(antes)[indice] })),
+            }));
+            if (PD.historial.length > 50) PD.historial.shift();
+            actualizarDeshacer();
+          }
+          if (finGesto) fotoAntesGesto = null;
           programarGuardado("Mover o redimensionar piezas");
           if (!PD.sucioSesion) {
             PD.sucioSesion = true;
             pintarEstadoSesion();
           }
-          anunciar("Pieza movida o redimensionada. Cambios sin " +
-            "guardar en esta sesión: pulsa «Guardar» cuando termines.");
+          if (finGesto || !fotoAntesGesto) {
+            anunciar("Pieza movida o redimensionada. Cambios sin " +
+              "guardar en esta sesión: pulsa «Guardar» cuando termines.");
+          }
           requestAnimationFrame(ajustarTotalesVisibles);
         };
+        PD.rejilla.on("dragstart resizestart", () => {
+          if (PD.editando && !fotoAntesGesto) {
+            fotoAntesGesto = JSON.stringify(definicion());
+          }
+        });
         PD.rejilla.on("change", (_evento, nodos) => sincronizarPosiciones(nodos));
-        PD.rejilla.on("resizestop dragstop", () => sincronizarPosiciones(null));
+        PD.rejilla.on("resizestop dragstop",
+          () => sincronizarPosiciones(null, true));
       }
     }
     enlazarPiezas(zona);
@@ -1682,14 +1751,11 @@ const PanelDashboard = (() => {
         if (envoltura) {
           envoltura.innerHTML = tablaHtml(pieza.datos.columnas, visibles);
         }
-        const sufijo = texto
-          ? " (buscando «" + entrada.value.trim() + "»: " +
-            coincidencias.length +
-            (coincidencias.length === 1 ? " coincidencia" : " coincidencias") +
-            (coincidencias.length > visibles.length
-              ? ", se enseñan " + visibles.length : "") + ")"
-          : "";
-        PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo });
+        /* El sufijo lo compone ajustarTotalesVisibles con las
+           visibles reales medidas (D1), no con las pintadas. */
+        PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo: "",
+          buscado: texto ? entrada.value.trim() : "",
+          coincidencias: coincidencias.length });
         ajustarTotalesVisibles();
       }));
   }

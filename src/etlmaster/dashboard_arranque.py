@@ -363,6 +363,22 @@ def _clave_periodo(momento: datetime, granularidad: str) -> tuple[str, str, date
     return str(inicio.year), str(inicio.year), inicio
 
 
+def _siguiente_periodo(inicio: datetime, granularidad: str) -> datetime:
+    """Inicio de la cubeta siguiente (para rellenar huecos, D4)."""
+    if granularidad == "hora":
+        return inicio + timedelta(hours=1)
+    if granularidad == "dia":
+        return inicio + timedelta(days=1)
+    if granularidad == "semana":
+        return inicio + timedelta(days=7)
+    if granularidad == "mes":
+        return inicio.replace(
+            year=inicio.year + (inicio.month == 12),
+            month=1 if inicio.month == 12 else inicio.month + 1,
+        )
+    return inicio.replace(year=inicio.year + 1)
+
+
 def _imposible_rapido(valor: Any, tipo: str) -> bool | None:
     """Imposible seguro sin clasificar; None = hay que preguntar a encaja."""
     if tipo in ("numero", "porcentaje"):
@@ -626,7 +642,11 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
     if (
         2 <= distintos <= 20
         and presentes
-        and largo_medio <= 40
+        # Categoría larga que se repite (re-QA final4, D3): el
+        # nombre entero no la convierte en nota libre; si cada
+        # valor vuelve en varias filas es dimensión de reparto
+        # aunque pase de 40 caracteres. La nota libre no se repite.
+        and (largo_medio <= 40 or distintos <= presentes * 0.5 or es_dimension_nombrada)
         and (distintos <= presentes * 0.5 or distintos <= 6)
         and not (distintos == presentes and largo_medio > 25)
     ):
@@ -635,7 +655,10 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
     if (
         distintos > 20
         and presentes
-        and largo_medio <= 40
+        # Ídem en alta cardinalidad: 25 productos con nombre de
+        # 70 caracteres repetidos son top 10, no texto sin
+        # desglose ni propuesta (re-QA final4, D3).
+        and (largo_medio <= 40 or distintos <= presentes * 0.6 or es_dimension_nombrada)
         and (
             distintos <= presentes * 0.6
             or es_dimension_nombrada
@@ -1165,9 +1188,12 @@ def calcular_pieza_arranque(
             ordenados = cache[clave_cache]
         else:
             fechas = cache.get("fechas", {}).get(temporal)
-            # (etiqueta, suma, hay_valor): un periodo con filas pero
-            # sin valores es hueco (None), no cero medido (D2).
-            grupos: dict[str, tuple[str, float, bool]] = {}
+            # (etiqueta, suma, hay_valor, inicio): un periodo con
+            # filas pero sin valores es hueco (None), no cero
+            # medido (D2). Y un periodo sin filas entre dos con
+            # filas también es hueco nulo (re-QA final4, D4): la
+            # línea no puentea dic→feb fingiendo continuidad.
+            grupos: dict[str, tuple[str, float, bool, datetime]] = {}
             for indice, fila in enumerate(salida.get("filas") or []):
                 momento = (
                     fechas[indice]
@@ -1176,7 +1202,7 @@ def calcular_pieza_arranque(
                 )
                 if momento is None:
                     continue
-                clave, etiqueta_p, _ = _clave_periodo(momento, granularidad)
+                clave, etiqueta_p, inicio_p = _clave_periodo(momento, granularidad)
                 if medida:
                     peso = (
                         numeros_medida[indice]
@@ -1185,18 +1211,30 @@ def calcular_pieza_arranque(
                     )
                 else:
                     peso = 1.0
-                _, acumulado, hay = grupos.get(clave, (etiqueta_p, 0.0, False))
+                _, acumulado, hay, _ = grupos.get(clave, (etiqueta_p, 0.0, False, inicio_p))
                 # Con medida, una fila sin valor no suma nada (nunca 1):
                 # el total de la tendencia cuadra con el indicador.
                 grupos[clave] = (
                     etiqueta_p,
                     acumulado + (peso if peso is not None else 0.0),
                     hay or peso is not None,
+                    inicio_p,
                 )
-            ordenados = [
-                (etiqueta_p, acumulado if hay else None)
-                for etiqueta_p, acumulado, hay in (grupos[clave] for clave in sorted(grupos))
-            ][-36:]
+            ordenados = []
+            if grupos:
+                inicios = sorted(grupo[3] for grupo in grupos.values())
+                cursor, ultimo = inicios[0], inicios[-1]
+                # Tope de seguridad: la granularidad ya acota el
+                # rango (hora ≤2 días, mes ≤5 años…), pero un dato
+                # raro no debe generar miles de cubetas.
+                for _ in range(400):
+                    clave, etiqueta_p, _ = _clave_periodo(cursor, granularidad)
+                    grupo = grupos.get(clave)
+                    ordenados.append((etiqueta_p, grupo[1] if grupo and grupo[2] else None))
+                    if cursor >= ultimo:
+                        break
+                    cursor = _siguiente_periodo(cursor, granularidad)
+            ordenados = ordenados[-36:]
             cache[clave_cache] = ordenados
         nombre_y = f"Suma de {medida}" if medida else "Filas"
         datos = _datos_grafico(
@@ -1222,9 +1260,19 @@ def calcular_pieza_arranque(
             )
         else:
             datos["resumen"] = "Todo el rango: el filtro de periodo no recorta la tendencia."
-        if any(valor is None for _, valor in ordenados):
-            datos["resumen"] += " Los huecos son periodos sin valores, no ceros."
+        huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
+        if huecos:
+            # Aviso con nombre (D4): qué periodo falta y que la
+            # línea se corta ahí, no puentea el hueco.
+            nombrados = ", ".join(huecos[:4]) + (
+                f" y {len(huecos) - 4} más" if len(huecos) > 4 else ""
+            )
+            datos["resumen"] += (
+                f" Sin filas o sin valores en {nombrados}: hueco en la "
+                "línea, no cero ni puente entre periodos."
+            )
             datos["avisos"] = [datos["resumen"]]
+            datos.setdefault("extras", {})["huecos"] = huecos
         return datos
     if rol in ("desglose", "segunda_dimension", "geo", "booleana_grafico"):
         columna = receta.get("columna")
@@ -1271,9 +1319,22 @@ def calcular_pieza_arranque(
             cardinalidad,
         )
         top10_otros = cardinalidad_total > 20 or cardinalidad > 20
-        if top10_otros and cardinalidad > 10:
-            resto = [v for _, v in ordenado[10:] if v is not None]
-            ordenado = ordenado[:10] + [("Otros", sum(resto) if resto else None)]
+        # «Sin valor» no ocupa plaza del top 10 (re-QA final4, D3):
+        # se nombran los 10 valores con nombre que más pesan, el
+        # cubo sin valor va aparte y «Otros» recoge el resto con
+        # nombre. Antes nombraba 9 + sin-valor diciendo «Top 10».
+        nombrados = [par for par in ordenado if not (filas_sin and par[0] == etiqueta_sin)]
+        cubo_sin = [par for par in ordenado if filas_sin and par[0] == etiqueta_sin]
+        hay_otros = top10_otros and len(nombrados) > 10
+        if top10_otros:
+            principales = sorted(
+                nombrados[:10] + cubo_sin,
+                key=lambda par: (par[1] is None, -(par[1] or 0.0)),
+            )
+            resto = [v for _, v in nombrados[10:] if v is not None]
+            ordenado = principales + (
+                [("Otros", sum(resto) if resto else None)] if hay_otros else []
+            )
         con_valor = [v for _, v in ordenado if v is not None]
         if rol == "geo":
             # Lo geográfico pide mapa (bloque 1): la pieza es de
@@ -1328,13 +1389,35 @@ def calcular_pieza_arranque(
             )
             datos["avisos"] = [datos["resumen"]]
         elif top10_otros:
-            datos["extras"] = {"top10_otros": True, "categorias": cardinalidad_total}
+            # Título y resumen veraces (D3): si en el periodo solo
+            # hay 5 valores con nombre, no se dice «Top 10» con 5
+            # barras; el lienzo pinta extras.titulo_visible en la pieza.
+            cuantos = min(10, len(nombrados))
+            datos["extras"] = {
+                "top10_otros": hay_otros,
+                "categorias": cardinalidad_total,
+                "nombrados": cuantos,
+            }
+            if hay_otros:
+                datos["extras"]["titulo_visible"] = (
+                    f"Top 10 de {columna}"
+                    + (f", «{etiqueta_sin}»" if cubo_sin else "")
+                    + " y otros"
+                )
+                cabecera = f"Top 10 de {columna} y «Otros»"
+            else:
+                datos["extras"]["titulo_visible"] = (
+                    f"Los {cuantos} valores de {columna} en este periodo"
+                    if cuantos != 1
+                    else f"El único valor de {columna} en este periodo"
+                )
+                cabecera = datos["extras"]["titulo_visible"]
             datos["resumen"] = (
-                f"Top 10 de {columna} y «Otros» "
+                f"{cabecera} "
                 f"({cardinalidad_total} valores en total"
                 + (
-                    f"; en este periodo, {cardinalidad}"
-                    if cardinalidad != cardinalidad_total
+                    f"; en este periodo, {len(nombrados)} con nombre"
+                    if len(nombrados) != cardinalidad_total
                     else ""
                 )
                 + f"). {periodo_txt}"
@@ -1570,6 +1653,32 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                 "revisa en «3 · Trabajo» por qué quedaron fuera.",
             )
         )
+
+    def texto_huecos(columna: dict) -> str:
+        # Coherente con el desglose (re-QA final4, D7): los huecos
+        # de la dimensión SÍ entran en el reparto como «sin X»
+        # para que el total cuadre; decir que «las cifras suman
+        # solo las filas con valor» lo contradecía en pantalla.
+        if columna["nombre"] in (
+            perfil.get("dimension_explica"),
+            perfil.get("segunda_dimension"),
+        ) or columna["rol"] in ("categorica", "geografica"):
+            return (
+                f"En el reparto entran como «sin {columna['nombre']}» "
+                "para que el total cuadre; no se reparten entre las "
+                "categorías con valor."
+            )
+        if columna["nombre"] == perfil.get("temporal"):
+            return (
+                "Un periodo sin valores se declara sin datos, no "
+                "como cero, y la línea no puentea el hueco."
+            )
+        return (
+            "Las cifras suman solo las filas con valor; los huecos "
+            "no cuentan como cero y un periodo sin valores se "
+            "declara sin datos."
+        )
+
     for columna in perfil["columnas"]:
         if columna["pct_vacios"] >= 50 and columna["vacios"]:
             # Columna rota por huecos: se avisa aunque no alimente
@@ -1589,12 +1698,9 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                     f"«{columna['nombre']}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
                     (
-                        "Las cifras suman solo las filas con valor; un "
-                        "periodo sin valores se declara sin datos, no "
-                        "como cero."
+                        texto_huecos(columna)
                         if alimenta
-                        else "No se propone ninguna pieza sobre ella; las "
-                        "cifras suman solo las filas con valor."
+                        else "No se propone ninguna pieza sobre ella. " + texto_huecos(columna)
                     ),
                 )
             )
@@ -1606,7 +1712,7 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
                 (
                     "ambar",
                     f"«{columna['nombre']}» tiene {_plural(columna['vacios'], 'hueco', 'huecos')}",
-                    "Las cifras suman solo las filas con valor; los huecos no cuentan como cero.",
+                    texto_huecos(columna),
                 )
             )
         elif (
@@ -1615,15 +1721,14 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
             and columna["vacios"]
         ):
             # Una dimensión propuesta (p. ej. el mapa) con un cuarto
-            # de huecos no es salud verde: su reparto deja fuera
-            # esas filas y hay que decirlo.
+            # de huecos no es salud verde: su reparto las enseña
+            # como «sin valor» y hay que decirlo.
             avisos.append(
                 (
                     "ambar",
                     f"«{columna['nombre']}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
-                    "Su reparto suma solo las filas con valor; las "
-                    "vacías no aparecen en ninguna categoría.",
+                    texto_huecos(columna),
                 )
             )
         if columna["imposibles"]:
@@ -1732,7 +1837,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                 "arranque-detalle",
                 "tabla",
                 "Detalle (muestra guardada)",
-                {"x": 0, "y": 2, "ancho": 12, "alto": 3},
+                {"x": 0, "y": 2, "ancho": 12, "alto": 4},
                 {"rol": "detalle", "salida_id": perfil["salida_id"]},
                 _procedencia(salida, perfil, "muestra guardada, no el total de filas"),
             ),
@@ -1875,7 +1980,9 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             "arranque-detalle",
             "tabla",
             "Detalle para comprobar",
-            {"x": 0, "y": y_detalle, "ancho": 8, "alto": 3},
+            # Alto 4 (D1): buscador de 44 + cabecera + 3 filas
+            # legibles caben enteras, no aplastadas en alto 3.
+            {"x": 0, "y": y_detalle, "ancho": 8, "alto": 4},
             {"rol": "detalle", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "filas de la salida tal cual, para cuadrar las cifras"),
         )
@@ -1885,7 +1992,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             "arranque-alertas",
             "alerta",
             "Que me avise",
-            {"x": 8, "y": y_detalle, "ancho": 4, "alto": 3},
+            {"x": 8, "y": y_detalle, "ancho": 4, "alto": 4},
             {"rol": "alertas", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "salud mínima y frescura de la salida"),
         )
@@ -1996,6 +2103,13 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             return f"Dónde pasa: mapa de {columna}"
         return f"Reparto por {columna}"
 
+    def posicion_reparto(columna: str) -> dict:
+        # Top 10 con etiquetas enteras (D2/D9): ancho y alto de
+        # verdad para 10-12 barras horizontales legibles, no 6×3.
+        if perfiles[columna]["cardinalidad"] > 20:
+            return {"x": 0, "y": 8, "ancho": 8, "alto": 4}
+        return {"x": 0, "y": 8, "ancho": 6, "alto": 3}
+
     segunda = perfil["segunda_dimension"]
     if segunda and segunda not in columnas_en_panel and "arranque-segunda" not in en_panel:
         es_geo = perfiles[segunda]["rol"] == "geografica"
@@ -2017,7 +2131,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                     "arranque-segunda",
                     "grafico",
                     titulo_reparto(segunda),
-                    {"x": 0, "y": 8, "ancho": 6, "alto": 3},
+                    posicion_reparto(segunda),
                     {
                         "rol": "geo" if es_geo else "segunda_dimension",
                         "salida_id": perfil["salida_id"],
@@ -2079,7 +2193,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
                         f"arranque-top10-{_normalizar(dimension)}",
                         "grafico",
                         f"Top 10 de {dimension} y otros",
-                        {"x": 0, "y": 8, "ancho": 6, "alto": 3},
+                        posicion_reparto(dimension),
                         {
                             "rol": "desglose",
                             "salida_id": perfil["salida_id"],

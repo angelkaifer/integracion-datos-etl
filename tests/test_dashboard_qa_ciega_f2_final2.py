@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.62"
-    assert 'version = "0.11.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.62" in INTERFAZ
+    assert __version__ == "0.11.63"
+    assert 'version = "0.11.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.63" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -113,7 +113,8 @@ def test_p12_t2_guia_overlay_clara_sin_atenuar():
 def test_p18_visual_sin_truncar():
     # Etiquetas de barras enteras y anillo legible.
     assert 'overflow: "truncate"' not in DASHBOARD_JS
-    assert "label: { show: true, fontSize: 12," in DASHBOARD_JS
+    # Final4 D2: leyenda entera en vez de etiqueta exterior.
+    assert "legend: { orient: \"vertical\"" in DASHBOARD_JS
     # Comparación del indicador en su línea, sin partirse.
     assert ".dashboard-lienzo .indicador-comparacion{display:block;" in INTERFAZ
     assert ".dashboard-lienzo .pieza-dashboard h3{white-space:normal;" in INTERFAZ

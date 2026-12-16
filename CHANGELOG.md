@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.63] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega final4 F2 + testeo sobre la 0.11.62 (30 puntos =
+  14 cumple + 16 parcial + 0 no; D8 móvil fuera de la definición
+  canónica). El detalle se lee: la celda de lectura usa el alto
+  disponible de la pantalla (gráficos con alto útil, no 93 px con
+  medio lienzo en blanco), filas con aire y buscador coherente
+  («se enseñan N» cuenta las visibles reales). Etiquetas enteras:
+  anillo con leyenda de nombre completo, cifra y %, y top 10 en
+  barras horizontales siempre, sin «Producto 00 edi…». El top 10
+  con «sin valor» nombra 10 valores con nombre (el cubo va aparte)
+  o se titula veraz si el periodo trae menos, y las categorías de
+  nombre largo que se repiten son dimensión con desglose y
+  propuesta top 10 en 8×4. La tendencia rellena el mes sin filas
+  con hueco nulo avisado por su nombre y la línea no lo puentea.
+  Objetivos de 44 px: buscar en el detalle, «Saltar al contenido»
+  y descargar R en la cabecera. Deshacer revierte el
+  redimensionado entero (un gesto, una foto de antes de empezar).
+  La alerta del hueco dice que entra como «sin <columna>» para que
+  el total cuadre, sin contradecir el desglose, y la guía resalta
+  la pieza por dentro, donde la rejilla no lo recorta.
+
 ## [0.11.62] - 2026-12-16
 
 ### Corregido

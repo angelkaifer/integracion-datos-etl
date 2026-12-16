@@ -2315,7 +2315,7 @@ main:has(#etapa-informes.visible){padding-top:.3rem}
   min-width:0;min-height:36px}
 .dashboard-lienzo.editando .pieza-barra-edicion .boton{min-height:36px;
   height:36px;padding:.2rem .45rem;font-size:.88rem;white-space:nowrap}
-/* Re-QA ciega final3 F2 + testeo (0.11.62): botones de edición
+/* Re-QA ciega final3 F2 + testeo (0.11.63): botones de edición
    de 44, selector y títulos sin truncar, modal Modificar con
    etiquetas en su línea y tabla completa sin solapes ni
    columnas partidas. */
@@ -2379,6 +2379,42 @@ body:has(#etapa-informes.visible) #selector-proyecto{
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
 .dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
   line-height:1.05;padding-top:0;padding-bottom:0}
+/* Re-QA ciega final4 F2 + testeo (0.11.63): detalle legible,
+   objetivos de 44 y guía con resaltado visible. */
+.saltar{min-height:44px;display:inline-flex;align-items:center;
+  box-sizing:border-box}
+.aviso-r-cabecera a,.aviso-r-cabecera button{min-height:44px;
+  display:inline-flex;align-items:center;padding:.35rem .6rem;
+  box-sizing:border-box}
+.dashboard-lienzo .buscador-detalle input,
+.dashboard-lienzo.compacto .buscador-detalle input{
+  min-height:44px;height:44px;padding:.35rem .6rem;box-sizing:border-box}
+.dashboard-lienzo .detalle-herramientas{align-items:center}
+.dashboard-lienzo .total-visible{flex:1 1 240px;min-width:0;
+  overflow-wrap:anywhere}
+.dashboard-lienzo .detalle-herramientas .pieza-detalle summary{
+  min-height:44px;display:inline-flex;align-items:center;padding:0 .2rem}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) table.datos{
+  font-size:.92em}
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) th,
+.dashboard-lienzo .pieza-dashboard:has(.detalle-herramientas) td{
+  line-height:1.35;padding:.38rem .55rem;vertical-align:top}
+.dashboard-lienzo.compacto .pieza-dashboard:has(.detalle-herramientas) th,
+.dashboard-lienzo.compacto .pieza-dashboard:has(.detalle-herramientas) td{
+  line-height:1.25;padding:.25rem .45rem}
+/* Filas del detalle en una línea legible (D1): sin partir
+   «2026-06-15» ni «pagado» a mitad de palabra; si no cabe, la
+   tabla se desplaza en horizontal y «Ver todas» la da entera. */
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura table.datos{
+  width:max-content;min-width:100%}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura th,
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura td{
+  white-space:nowrap;overflow-wrap:normal}
+/* El resaltado de la guía va por dentro: el contorno exterior lo
+   recortaba el hueco de la rejilla y no se veía (D7). */
+.guia-destacada{outline:5px solid var(--flujo)!important;
+  outline-offset:-5px;
+  box-shadow:inset 0 0 0 9px color-mix(in srgb,var(--flujo) 22%,transparent)}
 @media print{
 
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,
@@ -21070,6 +21106,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.62"></script>
+<script src="/activos/dashboard.js?v=0.11.63"></script>
 </body>
 </html>

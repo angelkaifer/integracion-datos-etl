@@ -87,8 +87,8 @@ def _salida_ventas():
 
 
 def test_version_01155():
-    assert __version__ == "0.11.62"
-    assert 'version = "0.11.62"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.63"
+    assert 'version = "0.11.63"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -142,9 +142,9 @@ def test_armazon_completo_cifras_reales_y_procedencia():
         "arranque-alertas",
     ):
         assert esperado in ids
-    # Una pantalla: 8 filas que el lienzo compacta para caber a
-    # 1366×768 (detalle y alertas con alto para leerse).
-    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 8
+    # Una pantalla: 9 filas que el lienzo compacta para caber a
+    # 1366×768 (detalle y alertas alto 4 para leerse, final4 D1).
+    assert max(p["posicion"]["y"] + p["posicion"]["alto"] for p in definicion["piezas"]) <= 9
     # Filtro de tiempo con comparación y afectadas declaradas.
     filtro = definicion["filtros"][0]
     assert filtro["datos"]["tipo_filtro"] == "periodo"

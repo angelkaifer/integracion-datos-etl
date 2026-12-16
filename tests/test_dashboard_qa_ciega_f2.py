@@ -83,7 +83,8 @@ def test_d1_vacio_nunca_suma_uno():
         _pieza(arranque, "arranque-tendencia"), salida, arranque["perfil"], "ultimo"
     )
     # Total tendencia = total indicador de todo el periodo: 6.000.
-    assert sum(p["y"] for p in tendencia["puntos"]) == 6000
+    # Huecos nulos (final4 D4) no suman: total de los puntos con valor.
+    assert sum(p["y"] or 0 for p in tendencia["puntos"]) == 6000
     assert tendencia["puntos"][-1]["y"] == 1000
     desglose = calcular_pieza_arranque(
         _pieza(arranque, "arranque-desglose"), salida, arranque["perfil"], "todo"
