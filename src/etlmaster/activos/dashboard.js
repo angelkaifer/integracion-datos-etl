@@ -1262,7 +1262,7 @@ const PanelDashboard = (() => {
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
               layoutCenter: ["50%", "50%"], layoutSize: "118%",
-              label: { show: estadoGeo.nivel !== "municipio", fontSize: 8,
+              label: { show: estadoGeo.nivel !== "municipio" && nodo.clientWidth >= 420, fontSize: 9,
                 formatter: (param) => {
                   if (!param.data || param.data.value === null ||
                       param.data.value === undefined) return "";
@@ -1671,7 +1671,7 @@ const PanelDashboard = (() => {
               zona.getBoundingClientRect().top - 20;
             const techo = modo === "mando" ? 52
               : Math.round(76 * (definicion().zoom || 1));
-            const celda = Math.max(42,
+            const celda = Math.max(52,
               Math.min(techo, Math.floor(disponible / filas)));
             zona.classList.toggle("compacto", celda <= 48);
             return celda;
