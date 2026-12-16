@@ -2242,6 +2242,13 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         """Propiedades del proyecto para Proyectos, sin paneles ni informes."""
         return _a_jsonable(servicio.calidad_proyecto_dashboard(proyecto_id))
 
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/arranque", status_code=201
+    )
+    def crear_panel_arranque(proyecto_id: str) -> Any:
+        """Panel compuesto desde las salidas finales (arranque F2)."""
+        return _a_jsonable(servicio.crear_panel_arranque(proyecto_id))
+
     @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles")
     def listar_paneles_dashboard(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.listar_paneles_dashboard(proyecto_id))

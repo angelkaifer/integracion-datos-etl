@@ -214,7 +214,7 @@ PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
     },
 }
 
-_CLAVES_DEFINICION = {"version", "modo_vista", "zoom", "filtros", "piezas"}
+_CLAVES_DEFINICION = {"version", "modo_vista", "zoom", "filtros", "piezas", "arranque"}
 _CLAVES_PIEZA = {
     "id",
     "tipo",
@@ -327,6 +327,20 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         raise _error("Un filtro no puede enlazar un resultado.")
     if informe_id is not None and valor.get("datos"):
         raise _error("Una pieza de resultado no guarda datos propios: los trae su resultado.")
+    # Pieza del arranque (F2): guarda solo su receta en
+    # opciones.arranque; la cifra se recalcula al cargar desde la
+    # salida final y nunca se guarda pintada. Los datos que mande el
+    # lienzo (la foto que estaba viendo) se descartan aquí.
+    receta_arranque = (
+        (valor.get("opciones") or {}).get("arranque")
+        if isinstance(valor.get("opciones"), dict)
+        else None
+    )
+    # El filtro de periodo sí guarda sus opciones y selección: no es
+    # una cifra, es la elección de la persona.
+    es_arranque = (
+        isinstance(receta_arranque, dict) and bool(receta_arranque.get("rol")) and tipo != "filtro"
+    )
     bloqueada = valor.get("bloqueada", False)
     if not isinstance(bloqueada, bool):
         raise _error("«Bloqueada» tiene que ser sí o no.")
@@ -344,7 +358,9 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         "datos": copy.deepcopy(datos),
         "opciones": copy.deepcopy(opciones),
     }
-    if informe_id is None:
+    if informe_id is None and es_arranque:
+        pieza["datos"] = {}
+    elif informe_id is None:
         # Pieza propia del lienzo: el catálogo manda datos simples y
         # los productores F0 los completan al contrato exacto; si ni
         # así encaja, entra como aviso en su hueco, nunca rota.
@@ -541,12 +557,53 @@ def validar_definicion(valor: Any) -> dict[str, Any]:
     ids_filtro = [filtro["id"] for filtro in filtros_validados]
     if len(set(ids_filtro)) != len(ids_filtro) or set(ids_filtro) & set(ids):
         raise _error("Dos filtros comparten identificador en el panel.")
-    return {
+    definicion = {
         "version": VERSION_PANEL,
         "modo_vista": modo,
         "zoom": float(zoom),
         "filtros": filtros_validados,
         "piezas": resolver_solapes(piezas),
+    }
+    arranque = valor.get("arranque")
+    if arranque is not None:
+        definicion["arranque"] = _arranque(arranque)
+    return definicion
+
+
+def _arranque(valor: Any) -> dict[str, Any]:
+    """Estado del arranque guardado con el panel (F2).
+
+    Solo memoria de la persona: de qué salida nació, si ya hizo la
+    primera visita guiada y qué propuestas quitó. Ninguna cifra.
+    """
+    if not isinstance(valor, dict) or set(valor) - {
+        "salida_id",
+        "primera_visita_hecha",
+        "descartadas",
+    }:
+        raise _error("El estado del arranque del panel no se entiende.")
+    salida_id = valor.get("salida_id")
+    if salida_id is not None and (
+        not isinstance(salida_id, str)
+        or not salida_id
+        or len(salida_id) > 200
+        or any(ord(c) < 32 for c in salida_id)
+    ):
+        raise _error("El arranque apunta a una salida que no se reconoce.")
+    hecha = valor.get("primera_visita_hecha", False)
+    if not isinstance(hecha, bool):
+        raise _error("«Primera visita hecha» tiene que ser sí o no.")
+    descartadas = valor.get("descartadas") or []
+    if (
+        not isinstance(descartadas, list)
+        or len(descartadas) > 50
+        or any(not isinstance(clave, str) or not clave or len(clave) > 120 for clave in descartadas)
+    ):
+        raise _error("Las propuestas quitadas del arranque no se entienden.")
+    return {
+        "salida_id": salida_id,
+        "primera_visita_hecha": hecha,
+        "descartadas": list(dict.fromkeys(descartadas)),
     }
 
 
@@ -642,11 +699,51 @@ def duplicar_pieza(definicion: dict[str, Any], pieza_id: str) -> dict[str, Any]:
     copia["id"] = f"{original['id'][:64]}-copia-{uuid.uuid4().hex[:8]}"[:80]
     copia["titulo"] = f"{original['titulo']} (copia)"[:200]
     copia["bloqueada"] = False
-    copia["posicion"] = {
-        **original["posicion"],
-        "y": original["posicion"]["y"] + original["posicion"]["alto"],
-    }
+    # La copia nace en el primer hueco libre (debajo de la original si
+    # cabe, si no donde quepa) sin empujar a las demás: duplicar no
+    # puede descolocar el mapa que la persona ya compuso.
+    copia["posicion"] = _hueco_libre(nueva["piezas"], original["posicion"])
     nueva["piezas"].append(copia)
+    return validar_definicion(nueva)
+
+
+def _hueco_libre(piezas: list[dict[str, Any]], preferida: dict[str, int]) -> dict[str, int]:
+    ancho, alto = preferida["ancho"], preferida["alto"]
+    candidatas = [
+        {**preferida, "y": preferida["y"] + alto},
+        {**preferida, "x": min(preferida["x"] + ancho, COLUMNAS_REJILLA - ancho)},
+    ]
+    fondo = max((p["posicion"]["y"] + p["posicion"]["alto"] for p in piezas), default=0)
+    for y in range(fondo + alto + 1):
+        for x in range(COLUMNAS_REJILLA - ancho + 1):
+            candidatas.append({"x": x, "y": y, "ancho": ancho, "alto": alto})
+    for candidata in candidatas:
+        if not any(_solapan(candidata, p["posicion"]) for p in piezas):
+            return candidata
+    return {"x": 0, "y": fondo, "ancho": ancho, "alto": alto}
+
+
+def compactar_definicion(definicion: dict[str, Any]) -> dict[str, Any]:
+    """Sube las piezas libres hasta cerrar los huecos verticales.
+
+    Al quitar una pieza, lo que la duplicación o el borrado empujó
+    hacia abajo vuelve a su sitio en vez de dejar un vacío en mitad
+    del mapa. Las bloqueadas no se mueven y actúan de suelo.
+    """
+    nueva = copy.deepcopy(definicion)
+    colocadas: list[dict[str, int]] = []
+    for pieza in sorted(
+        nueva["piezas"],
+        key=lambda p: (not p.get("bloqueada"), p["posicion"]["y"], p["posicion"]["x"], p["id"]),
+    ):
+        posicion = dict(pieza["posicion"])
+        if not pieza.get("bloqueada"):
+            while posicion["y"] > 0 and not any(
+                _solapan({**posicion, "y": posicion["y"] - 1}, otra) for otra in colocadas
+            ):
+                posicion["y"] -= 1
+        pieza["posicion"] = posicion
+        colocadas.append(posicion)
     return validar_definicion(nueva)
 
 
@@ -677,6 +774,8 @@ def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
         Definición validada lista para guardar en el destino.
     """
     nueva = copy.deepcopy(definicion)
+    # Ni la salida de origen ni la memoria del arranque viajan.
+    nueva.pop("arranque", None)
     for indice, pieza in enumerate(nueva["piezas"]):
         # Ni el id viaja: un id podría llevar un dato dentro.
         pieza["id"] = f"pieza-{indice + 1}"

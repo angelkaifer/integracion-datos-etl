@@ -23,6 +23,8 @@ const PanelDashboard = (() => {
     // foto vieja que falla no se reintenta si ya hay una más nueva.
     revisiones: new Map(),
     colaGuardado: Promise.resolve(),
+    guiaPaso: 0,
+    guiaMostradaPara: null,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -353,7 +355,8 @@ const PanelDashboard = (() => {
     if (pieza.tipo === "indicador") {
       const comp = datos.comparacion || {};
       const sube = (comp.variacion_absoluta || 0) >= 0;
-      const ocultar = pieza.opciones && pieza.opciones.ocultar_comparacion;
+      const ocultar = (pieza.opciones && pieza.opciones.ocultar_comparacion) ||
+        !comp.etiqueta;
       return '<div class="pieza-indicador"><span class="indicador-valor">' +
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
@@ -364,7 +367,7 @@ const PanelDashboard = (() => {
             ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
-            : "") + " " + escapar(comp.etiqueta || "vs. periodo anterior") +
+            : "") + " " + escapar((comp.etiqueta || "vs. periodo anterior").replace("vs. periodo anterior", "vs. anterior")) +
           " · " + (sube ? "sube" : "baja") + "</span>") + "</div>";
     }
     if (pieza.tipo === "alerta") {
@@ -382,13 +385,7 @@ const PanelDashboard = (() => {
       return '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
         '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
         '». Los valores exactos están en su tabla."></div>' +
-        (datos.tabla_exacta
-          ? '<details class="pieza-detalle"><summary>Ver la tabla exacta (' +
-            (datos.tabla_exacta.filas || []).length + ' filas)</summary>' +
-            '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla exacta">' +
-            tablaHtml(datos.tabla_exacta.columnas, datos.tabla_exacta.filas) +
-            "</div></details>"
-          : "");
+        "";
     }
     if (pieza.tipo === "tabla" && datos.columnas) {
       const filas = datos.filas || [];
@@ -437,8 +434,22 @@ const PanelDashboard = (() => {
         ? ' disabled title="Bloqueada: desbloquéala primero para quitarla"'
         : "") + ">Quitar</button></div>";
   }
+  function procedenciaHtml(pieza) {
+    const procedencia = pieza.opciones && pieza.opciones.procedencia;
+    if (!procedencia) return "";
+    const exacta = pieza.datos && pieza.datos.tabla_exacta;
+    return '<details class="procedencia"><summary>De dónde sale</summary>' +
+      "<p>" + escapar(procedencia) + "</p>" +
+      (exacta
+        ? '<p><strong>Tabla exacta (' + (exacta.filas || []).length +
+          ' filas)</strong></p><div class="tabla-envoltura" tabindex="0" ' +
+          'role="region" aria-label="Tabla exacta">' +
+          tablaHtml(exacta.columnas, exacta.filas) + "</div>"
+        : "") + "</details>";
+  }
   function htmlPieza(pieza) {
     return '<article class="tarjeta pieza-dashboard' +
+      (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
       (pieza.bloqueada ? " bloqueada" : "") +
       (PD.seleccionada === pieza.id ? " seleccionada" : "") +
       '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
@@ -449,6 +460,7 @@ const PanelDashboard = (() => {
       barraEdicion(pieza) +
       '<div class="pieza-cuerpo">' +
       (pieza.informe_id ? contenidoInforme(pieza) : contenidoPropia(pieza)) +
+      procedenciaHtml(pieza) +
       "</div></article>";
   }
 
@@ -470,8 +482,10 @@ const PanelDashboard = (() => {
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
       let opcion;
       if (datos.tipo_grafico === "anillo") {
-        opcion = { tooltip: {}, series: [{ type: "pie", radius: ["45%", "75%"],
-          data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
+        opcion = { tooltip: {}, legend: { bottom: 0 },
+          series: [{ type: "pie", radius: ["34%", "56%"], center: ["50%", "42%"],
+            label: { show: false },
+            data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
       } else if (datos.tipo_grafico === "dispersion") {
         opcion = { xAxis: {}, yAxis: {}, tooltip: {},
           series: [{ type: "scatter", data: puntos.map((p) => [p.x, p.y]) }] };
@@ -486,7 +500,7 @@ const PanelDashboard = (() => {
         opcion = {
           grid: { top: 28, bottom: 28, left: 42, right: 18 },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
-          xAxis: { type: "category", data: categorias }, yAxis: {},
+          xAxis: { type: "category", data: categorias }, yAxis: { splitNumber: 3 },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
@@ -568,9 +582,14 @@ const PanelDashboard = (() => {
     pintarFiltros();
     if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) { /* sin rejilla */ } PD.rejilla = null; }
     if (!piezas().length) {
+      const arranque = estado.dashboard && estado.dashboard.arranque;
+      const primerPaso = arranque && !arranque.hay_datos && arranque.motivo
+        ? arranque.motivo
+        : "Compone la pantalla desde tus salidas finales en «Calcular», " +
+          "envía un resultado desde el banco en «4 · Salida e informes» o " +
+          "añade tu primera pieza: en minutos tienes un resumen para enseñar.";
       zona.innerHTML = '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
-        "<p>Envía un resultado desde el banco en «4 · Salida e informes» o " +
-        "añade tu primera pieza: en minutos tienes un resumen para enseñar.</p>" +
+        "<p>" + escapar(primerPaso) + "</p>" +
         '<button type="button" class="boton" id="dashboard-vacio-anadir">' +
         (PD.editando ? "Añadir una pieza" : "Editar panel") + "</button></div>";
       const boton = $("dashboard-vacio-anadir");
@@ -624,7 +643,10 @@ const PanelDashboard = (() => {
           // barra de edición de cada pieza necesita sitio sin tapar
           // ni recortar su contenido.
           cellHeight: Math.round((modo === "mando" ? 42 : 52) *
-            (definicion().zoom || 1) * (PD.editando ? 1.4 : 1)),
+            (definicion().zoom || 1) * (PD.editando ? 1.4 : 1) *
+            // El armazón del arranque (7 filas) cabe en la primera
+            // pantalla a 1366×768 con la celda un punto más densa.
+            (!PD.editando && definicion().arranque ? 0.92 : 1)),
           margin: 8,
           float: true,
           animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -709,15 +731,25 @@ const PanelDashboard = (() => {
         ' <select data-filtro-panel="' + escapar(filtro.id) + '">' +
         '<option value="">Sin filtrar</option>' + opciones + "</select></label>" +
         quitar(filtro);
-    }).join("") + (filtros.length
+    }).join("") + (filtros.length &&
+        !filtros.some((f) => f.opciones && f.opciones.arranque)
       ? '<span class="suave">La selección se guarda con el panel; el recálculo ' +
         "de las piezas afectadas llega en la fase de interacción.</span>" : "");
     barra.querySelectorAll("[data-filtro-panel]").forEach((selector) =>
-      selector.addEventListener("change", () => {
+      selector.addEventListener("change", async () => {
+        const filtroActual = definicion().filtros.find(
+          (f) => f.id === selector.dataset.filtroPanel);
+        const esArranque = filtroActual && filtroActual.opciones &&
+          filtroActual.opciones.arranque;
         cambiar((def) => {
           const filtro = def.filtros.find((f) => f.id === selector.dataset.filtroPanel);
           if (filtro) filtro.datos.seleccion = selector.value || null;
-        }, "Cambiar filtro");
+        }, "Cambiar periodo");
+        if (esArranque) {
+          // El periodo recalcula las cifras en el servidor desde la
+          // salida: se guarda y se vuelve a cargar el panel.
+          if (await asegurarPanelGuardado()) await cargarInformes();
+        }
       }));
     barra.querySelectorAll("[data-filtro-categoria]").forEach((casilla) =>
       casilla.addEventListener("change", () => {
@@ -889,6 +921,32 @@ const PanelDashboard = (() => {
       marcarGuardado("Pieza duplicada y guardada.");
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
+  function compactarTrasBorrar(def) {
+    // Lo que duplicar empujó hacia abajo sube al hueco que deja la
+    // pieza quitada: borrar no deja un vacío en mitad del mapa.
+    // Las bloqueadas no se mueven y actúan de suelo.
+    const colocadas = [];
+    const solapan = (a, b) => a.x < b.x + b.ancho && b.x < a.x + a.ancho &&
+      a.y < b.y + b.alto && b.y < a.y + a.alto;
+    const ordenadas = [...def.piezas].sort((a, b) =>
+      (b.bloqueada ? 1 : 0) - (a.bloqueada ? 1 : 0) ||
+      a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
+    for (const pieza of ordenadas) {
+      if (!pieza.bloqueada) {
+        while (pieza.posicion.y > 0 && !colocadas.some((otra) =>
+          solapan({ ...pieza.posicion, y: pieza.posicion.y - 1 }, otra))) {
+          pieza.posicion.y -= 1;
+        }
+      }
+      colocadas.push(pieza.posicion);
+    }
+  }
+  function quitarPieza(piezaId) {
+    cambiar((def) => {
+      def.piezas = def.piezas.filter((p) => p.id !== piezaId);
+      compactarTrasBorrar(def);
+    }, "Quitar pieza");
+  }
   function enlazarPiezas(zona) {
     zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
       tarjeta.addEventListener("click", () => {
@@ -948,9 +1006,7 @@ const PanelDashboard = (() => {
         if (!confirm("¿Quitar del dashboard «" + (pieza ? pieza.titulo : "") +
           "» en este panel? El resultado sigue en el proyecto y podrás " +
           "volver a añadirlo.")) return;
-        cambiar((def) => {
-          def.piezas = def.piezas.filter((p) => p.id !== boton.dataset.quitarPieza);
-        }, "Quitar pieza");
+        quitarPieza(boton.dataset.quitarPieza);
       }));
     zona.querySelectorAll("[data-bloquear]").forEach((boton) =>
       boton.addEventListener("click", () => {
@@ -1152,6 +1208,16 @@ const PanelDashboard = (() => {
   }
 
   /* ---------- Barra del panel: pestañas y acciones ---------- */
+  function limpiarMensajeHeredado() {
+    // El mensaje (con el título del panel anterior dentro) y el
+    // «guardado» son del panel que se estaba mirando: al cambiar de
+    // panel o de proyecto no se heredan.
+    const caja = $("mensaje-informes");
+    if (caja) { caja.textContent = ""; caja.className = "mensaje"; }
+    marcarGuardado("");
+    const aviso = $("dashboard-una-pantalla");
+    if (aviso) aviso.hidden = true;
+  }
   function pintarPestanas() {
     const zona = $("dashboard-paneles");
     if (!zona || !estado.dashboard) return;
@@ -1171,7 +1237,9 @@ const PanelDashboard = (() => {
           PD.panel = JSON.parse(JSON.stringify(
             pendiente ? pendiente.panel : panel));
           PD.historial = [];
-          PD.seleccionada = null; pintarTodo();
+          PD.seleccionada = null;
+          limpiarMensajeHeredado();
+          pintarTodo();
         }
       }));
     const titulo = $("dashboard-nombre-panel");
@@ -1185,7 +1253,10 @@ const PanelDashboard = (() => {
   }
   function pintarTodo() {
     pintarPestanas();
+    pintarContexto();
+    pintarPropuestas();
     pintarLienzo();
+    quizaPrimeraVisita();
     const botonEditar = $("dashboard-editar");
     if (botonEditar) {
       botonEditar.textContent = PD.editando ? "Terminar de editar" : "Editar panel";
@@ -1286,6 +1357,195 @@ const PanelDashboard = (() => {
     if (!dialogo.open) dialogo.showModal();
   }
 
+
+  /* ---------- Arranque F2: contexto, propuestas y primera visita ---------- */
+  function arranqueActual() {
+    return (estado.dashboard && estado.dashboard.arranque) || null;
+  }
+  function pintarContexto() {
+    const zona = $("dashboard-contexto");
+    if (!zona) return;
+    const arranque = arranqueActual();
+    const esArranque = definicion().arranque ||
+      piezas().some((pieza) => pieza.opciones && pieza.opciones.arranque);
+    const texto = $("dashboard-contexto-texto");
+    if (!arranque || !arranque.hay_datos || !esArranque) {
+      // Sin contexto de arranque el filtro sigue viviendo en la fila.
+      zona.hidden = !definicion().filtros.length;
+      if (texto) texto.innerHTML = "";
+      return;
+    }
+    const contexto = arranque.contexto || {};
+    const alerta = contexto.alerta || { nivel: "verde", mensaje: "Sin alertas" };
+    zona.hidden = false;
+    texto.innerHTML = "<strong>" + escapar(contexto.que_se_mira || "") + "</strong>" +
+      "<span>" + escapar(contexto.periodo || "") + "</span>" +
+      "<span>Frescura: " + escapar(contexto.frescura || "") + "</span>" +
+      '<span class="chip-alerta nivel-' + escapar(alerta.nivel) + '">' +
+      escapar(alerta.mensaje) + "</span>" +
+      (contexto.procedencia
+        ? '<details class="procedencia"><summary>De dónde sale</summary><p>' +
+          escapar(contexto.procedencia) + "</p></details>" : "");
+  }
+  function propuestasVisibles() {
+    const arranque = arranqueActual();
+    if (!arranque || !arranque.hay_datos) return [];
+    const descartadas = new Set(
+      (definicion().arranque && definicion().arranque.descartadas) || []);
+    return (arranque.propuestas || []).filter((propuesta) =>
+      !descartadas.has(propuesta.clave) &&
+      (propuesta.cambia || !piezaPorId(propuesta.pieza.id)));
+  }
+  function pintarPropuestas() {
+    const zona = $("dashboard-propuestas");
+    if (!zona) return;
+    const arranque = arranqueActual();
+    if (!arranque || !arranque.hay_datos) {
+      zona.innerHTML = arranque && arranque.motivo
+        ? '<p class="suave">' + escapar(arranque.motivo) + "</p>" : "";
+      return;
+    }
+    const propuestas = propuestasVisibles();
+    zona.innerHTML = propuestas.length
+      ? "<h3>Propuestas según tus datos</h3>" + propuestas.map((propuesta) =>
+          '<div class="propuesta-arranque"><strong>' +
+          escapar(propuesta.titulo) + "</strong><p class='suave'>" +
+          escapar(propuesta.motivo) + "</p>" +
+          '<span class="fila-botones">' +
+          '<button type="button" class="boton secundario" data-aceptar-propuesta="' +
+          escapar(propuesta.clave) + '">' +
+          (propuesta.cambia ? "Cambiar" : "Añadir") + "</button>" +
+          '<button type="button" class="boton secundario" data-quitar-propuesta="' +
+          escapar(propuesta.clave) + '">Quitar propuesta</button></span></div>'
+        ).join("")
+      : '<p class="suave">Sin propuestas nuevas: el armazón ya cubre ' +
+        "lo que tus datos dan de sí.</p>";
+    zona.querySelectorAll("[data-aceptar-propuesta]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        aceptarPropuesta(boton.dataset.aceptarPropuesta)));
+    zona.querySelectorAll("[data-quitar-propuesta]").forEach((boton) =>
+      boton.addEventListener("click", () =>
+        quitarPropuesta(boton.dataset.quitarPropuesta)));
+  }
+  async function aceptarPropuesta(clave) {
+    const propuesta = propuestasVisibles().find((p) => p.clave === clave);
+    if (!propuesta) return;
+    const pieza = JSON.parse(JSON.stringify(propuesta.pieza));
+    cambiar((def) => {
+      def.arranque = def.arranque || {
+        salida_id: pieza.opciones.arranque.salida_id,
+        primera_visita_hecha: false, descartadas: [],
+      };
+      if (propuesta.cambia) {
+        const indice = def.piezas.findIndex((p) => p.id === propuesta.cambia);
+        if (indice >= 0) {
+          pieza.posicion = def.piezas[indice].posicion;
+          def.piezas[indice] = pieza;
+        } else {
+          def.piezas.push(pieza);
+        }
+      } else {
+        pieza.posicion = huecoLibre(pieza.posicion.ancho, pieza.posicion.alto);
+        def.piezas.push(pieza);
+      }
+    }, propuesta.cambia ? "Cambiar desglose" : "Añadir propuesta del arranque");
+    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel.");
+    cerrarMenus();
+    // La cifra se recalcula en el servidor desde la salida.
+    if (await asegurarPanelGuardado()) await cargarInformes();
+  }
+  function quitarPropuesta(clave) {
+    cambiar((def) => {
+      def.arranque = def.arranque || {
+        salida_id: null, primera_visita_hecha: false, descartadas: [],
+      };
+      if (!def.arranque.descartadas.includes(clave)) {
+        def.arranque.descartadas.push(clave);
+      }
+    }, "Quitar propuesta del arranque");
+    pintarPropuestas();
+  }
+  const PASOS_GUIA = [
+    ["Esto es lo que importa",
+     "Arriba, las cifras con su comparación contra el periodo anterior. " +
+     "La cabecera dice qué miras, de qué periodo y cuándo se actualizó."],
+    ["El mapa de tu información",
+     "La tendencia enseña cómo va en el tiempo y el desglose, qué parte " +
+     "tira del resultado. Cada cifra dice de dónde sale a un clic, en " +
+     "«De dónde sale»."],
+    ["Comprueba y ajusta",
+     "La tabla de detalle es donde las cifras cuadran. El filtro de " +
+     "periodo recalcula la pantalla; en «Calcular» hay propuestas según " +
+     "tus datos para añadir, quitar o cambiar."],
+    ["Haz tu primer resultado",
+     "Acepta una propuesta, cambia el desglose o quita una pieza: la " +
+     "pantalla pasa a ser tuya. Todo se deshace con Ctrl+Z y también " +
+     "puedes borrarlo todo y empezar en blanco."],
+  ];
+  function pintarGuia() {
+    const zona = $("dashboard-guia");
+    if (!zona) return;
+    const paso = PASOS_GUIA[PD.guiaPaso];
+    if (!paso) { zona.hidden = true; return; }
+    const ultima = PD.guiaPaso === PASOS_GUIA.length - 1;
+    const propuesta = propuestasVisibles()[0];
+    zona.hidden = false;
+    zona.innerHTML = "<h3>Primera visita · " + (PD.guiaPaso + 1) + " de " +
+      PASOS_GUIA.length + ": " + escapar(paso[0]) + "</h3><p>" +
+      escapar(paso[1]) + "</p>" +
+      '<div class="fila-botones">' +
+      (ultima && propuesta
+        ? '<button type="button" class="boton" data-guia-aceptar="' +
+          escapar(propuesta.clave) + '">Añadir «' + escapar(propuesta.titulo) +
+          "»</button>" : "") +
+      (ultima
+        ? '<button type="button" class="boton" data-guia-fin="1">Terminar</button>'
+        : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
+      '<button type="button" class="boton secundario" data-guia-saltar="1">' +
+      "Saltar la visita</button></div>";
+    const siguiente = zona.querySelector("[data-guia-siguiente]");
+    if (siguiente) siguiente.addEventListener("click", () => {
+      PD.guiaPaso += 1; pintarGuia();
+    });
+    const aceptar = zona.querySelector("[data-guia-aceptar]");
+    if (aceptar) aceptar.addEventListener("click", async () => {
+      await aceptarPropuesta(aceptar.dataset.guiaAceptar);
+      terminarGuia();
+    });
+    zona.querySelectorAll("[data-guia-fin],[data-guia-saltar]").forEach((boton) =>
+      boton.addEventListener("click", terminarGuia));
+  }
+  function terminarGuia() {
+    const zona = $("dashboard-guia");
+    if (zona) zona.hidden = true;
+    if (definicion().arranque && !definicion().arranque.primera_visita_hecha) {
+      cambiar((def) => {
+        if (def.arranque) def.arranque.primera_visita_hecha = true;
+      }, "Primera visita guiada");
+    }
+  }
+  function abrirGuia() {
+    PD.guiaPaso = 0;
+    pintarGuia();
+  }
+  function quizaPrimeraVisita() {
+    const arranque = arranqueActual();
+    const memoria = definicion().arranque;
+    if (!arranque || !arranque.hay_datos || !memoria ||
+        memoria.primera_visita_hecha || !piezas().length) return;
+    const clave = estado.proyectoId + "|" + PD.panel.id;
+    if (PD.guiaMostradaPara === clave) return;
+    PD.guiaMostradaPara = clave;
+    abrirGuia();
+  }
+  function cerrarMenus() {
+    document.querySelectorAll("[data-menu-dashboard]").forEach((boton) => {
+      boton.setAttribute("aria-expanded", "false");
+      const menu = $("menu-dashboard-" + boton.dataset.menuDashboard);
+      if (menu) menu.hidden = true;
+    });
+  }
+
   /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
   function pintar(dashboard) {
     const paneles = dashboard.paneles || [];
@@ -1305,6 +1565,7 @@ const PanelDashboard = (() => {
         : (primero ? JSON.parse(JSON.stringify(primero)) : null);
       PD.historial = [];
       PD.seleccionada = null;
+      limpiarMensajeHeredado();
     } else if (!PD.editando) {
       const pendiente = PD.pendientes.get(
         claveGuardado(estado.proyectoId, PD.panel.id));
@@ -1361,6 +1622,56 @@ const PanelDashboard = (() => {
         : "Modo lectura: el panel se lee como un informe terminado.");
     });
     $("dashboard-anadir").addEventListener("click", abrirCatalogo);
+    document.querySelectorAll("[data-menu-dashboard]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const menu = $("menu-dashboard-" + boton.dataset.menuDashboard);
+        const abrir = menu.hidden;
+        cerrarMenus();
+        menu.hidden = !abrir;
+        boton.setAttribute("aria-expanded", String(abrir));
+      }));
+    document.addEventListener("click", (evento) => {
+      if (!evento.target.closest(".menu-flotante")) cerrarMenus();
+    });
+    $("dashboard-arranque").addEventListener("click", async () => {
+      cerrarMenus();
+      try {
+        if (!await asegurarPanelGuardado()) return;
+        const creado = await apiJson(
+          "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+          "/dashboard/arranque", "POST", {});
+        await cargarInformes();
+        const paneles = estado.dashboard.paneles || [];
+        const panel = paneles.find((p) => p.id === creado.id);
+        if (panel) {
+          PD.panel = JSON.parse(JSON.stringify(panel));
+          PD.historial = [];
+          limpiarMensajeHeredado();
+          pintarTodo();
+        }
+        mensaje("mensaje-informes",
+          "Panel compuesto desde tus salidas: «" + creado.nombre + "».", "exito");
+      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    });
+    $("dashboard-traer-catalogo").addEventListener("click", () => {
+      cerrarMenus();
+      if (!PD.editando) $("dashboard-editar").click();
+      abrirCatalogo();
+    });
+    $("dashboard-repetir-visita").addEventListener("click", () => {
+      cerrarMenus();
+      abrirGuia();
+    });
+    $("dashboard-borrar-todo").addEventListener("click", () => {
+      cerrarMenus();
+      if (!confirm("¿Borrar todas las piezas y empezar en blanco? " +
+        "Se puede deshacer con Ctrl+Z.")) return;
+      cambiar((def) => {
+        def.piezas = [];
+        def.filtros = [];
+      }, "Borrar todo y empezar en blanco");
+    });
     $("dashboard-deshacer").addEventListener("click", deshacer);
     $("dashboard-nombre-panel").addEventListener("change", (evento) => {
       const nombre = evento.target.value.trim();
@@ -1385,6 +1696,7 @@ const PanelDashboard = (() => {
       }));
     $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
     document.addEventListener("keydown", (evento) => {
+      if (evento.key === "Escape") { cerrarMenus(); return; }
       if (estado.etapa !== "informes" || !PD.panel) return;
       const activo = document.activeElement;
       const enCampo = activo && (/INPUT|TEXTAREA|SELECT/.test(activo.tagName) ||
@@ -1407,9 +1719,7 @@ const PanelDashboard = (() => {
             "primero para quitarla.", "fallo");
           return;
         }
-        cambiar((def) => {
-          def.piezas = def.piezas.filter((p) => p.id !== PD.seleccionada);
-        }, "Quitar pieza");
+        quitarPieza(PD.seleccionada);
       } else if ((evento.ctrlKey || evento.metaKey) &&
           evento.key.toLowerCase() === "d" && PD.editando && PD.seleccionada) {
         evento.preventDefault();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.53">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.54">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1767,8 +1767,106 @@ main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
 .plantilla-panel{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;
   text-align:left;margin:.3rem 0;width:100%}
 #calidad-proyecto-activo{margin-top:1.6rem}
+
+/* Dashboard F2 · mapa visual: lo visual prima, controles flotantes.
+   Editar/Calcular/Traer viven en desplegables translúcidos sobre el
+   mapa; la primera pantalla enseña datos, no cabeceras ni botones. */
+.barra-dashboard{flex-wrap:nowrap}
+#dashboard-paneles{display:flex;gap:.35rem;overflow-x:auto;overflow-y:hidden;
+  max-width:min(46vw,640px);padding-bottom:.15rem;scrollbar-width:thin}
+.pestana-panel{flex:0 1 auto;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;max-width:180px}
+.menu-flotante{position:relative;flex:0 0 auto}
+.desplegable-flotante{position:absolute;top:calc(100% + .35rem);left:0;z-index:60;
+  min-width:300px;max-width:min(92vw,420px);max-height:72vh;overflow:auto;
+  display:flex;flex-direction:column;gap:.5rem;padding:.8rem;
+  border:1px solid var(--linea);border-radius:var(--radio);
+  background:color-mix(in srgb,var(--superficie) 88%,transparent);
+  backdrop-filter:blur(10px);box-shadow:0 18px 44px rgb(0 0 0 / .22)}
+.desplegable-flotante .boton{justify-content:flex-start;text-align:left}
+.desplegable-flotante label{display:flex;gap:.4rem;align-items:center;font-weight:600}
+.desplegable-flotante h3{margin:.2rem 0 0;font-size:1rem}
+.dashboard-contexto{display:flex;flex-wrap:wrap;gap:.45rem .9rem;align-items:center;
+  margin:.25rem 0;padding:.4rem .8rem;border:1px solid var(--linea);
+  border-radius:var(--radio);background:var(--superficie)}
+.dashboard-contexto strong{color:var(--titulo)}
+.chip-alerta{border-radius:999px;padding:.12rem .65rem;font-weight:700}
+.chip-alerta.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
+.chip-alerta.nivel-ambar{background:var(--aviso-fondo);color:var(--aviso)}
+.chip-alerta.nivel-rojo{background:var(--error-fondo);color:var(--error)}
+.procedencia{font-size:.82em;color:var(--tinta-suave)}
+.procedencia summary{cursor:pointer;font-weight:600;padding:.1rem 0}
+.dashboard-guia{position:fixed;right:1rem;bottom:1rem;z-index:70;
+  width:min(92vw,380px);padding:1rem;border:1px solid var(--linea);
+  border-radius:var(--radio);box-shadow:0 18px 44px rgb(0 0 0 / .25);
+  background:color-mix(in srgb,var(--superficie) 92%,transparent);
+  backdrop-filter:blur(10px)}
+.dashboard-guia h3{margin:.1rem 0 .4rem}
+.dashboard-guia .fila-botones{margin-top:.6rem}
+.propuesta-arranque{border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.55rem .7rem;display:flex;flex-direction:column;gap:.3rem}
+.propuesta-arranque p{margin:0}
+#dialogo-plantillas-panel{max-width:min(92vw,760px)}
+#plantillas-panel-lista{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.plantilla-panel{margin:0;height:100%}
+@media (max-width:720px){#plantillas-panel-lista{grid-template-columns:1fr}
+  #dashboard-paneles{max-width:38vw}}
+.dashboard-lienzo .pieza-dashboard{border-radius:var(--radio)}
+.dashboard-lienzo .indicador-valor{font-size:calc(clamp(1.6rem,2.4vw,2.2rem) * var(--zoom-panel,1))}
+
+/* Primera pantalla sin scroll de cabeceras (F2): el mapa manda. */
+#etapa-informes #informes-resumen-hoy{display:none}
+#etapa-informes .barra-escaparate{display:none}
+.barra-dashboard{gap:.45rem}
+#dashboard-paneles{flex:1 1 auto;min-width:0;max-width:none}
+.pestana-panel{flex:0 0 auto;max-width:170px}
+#dashboard-una-pantalla{flex:0 1 300px;font-size:.88rem;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dashboard-contexto{flex-wrap:nowrap;overflow:hidden;white-space:nowrap;
+  padding:.3rem .8rem;font-size:.94rem}
+.dashboard-contexto .procedencia{margin-left:auto}
+#etapa-informes .dashboard-filtros{padding:.3rem .8rem}
+.dashboard-lienzo .pieza-dashboard{padding:.4rem .75rem}
+.pieza-dashboard .procedencia{position:absolute;right:3.6rem;top:.5rem;z-index:5}
+.pieza-dashboard .procedencia summary{list-style:none}
+.pieza-dashboard .procedencia p{position:absolute;right:0;top:1.5rem;
+  width:min(300px,80vw);white-space:normal;background:var(--superficie);
+  border:1px solid var(--linea);border-radius:var(--radio-control);
+  padding:.6rem .75rem;box-shadow:0 14px 34px rgb(0 0 0 / .22);color:var(--tinta)}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) table.datos{font-size:.86em}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th{padding:.14rem .45rem}
+
+/* Sin scroll interno en lectura: cifra, comparación y gráfico enteros. */
+.dashboard-lienzo:not(.editando) .pieza-dashboard{overflow:hidden}
+#dashboard-guardado{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 170px}
+.dashboard-lienzo .pieza-indicador{display:grid;grid-template-columns:auto 1fr;
+  column-gap:.6rem;align-items:center}
+.dashboard-lienzo .indicador-valor{grid-row:1 / span 2;
+  font-size:calc(clamp(1.5rem,2.2vw,2rem) * var(--zoom-panel,1))}
+.dashboard-lienzo .indicador-comparacion{grid-column:2;font-size:.84em;padding-right:6.2rem}
+.dashboard-lienzo .pieza-grafico{min-height:0}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{position:absolute;
+  left:.7rem;bottom:.1rem;z-index:5;margin:0;background:var(--superficie);
+  padding:0 .4rem;border-radius:var(--radio-control)}
+.dashboard-lienzo .pieza-detalle summary{padding:.1rem 0;font-size:.86em}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) h3{min-height:0}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) table.datos{font-size:.82em}
+
+.dashboard-contexto #dashboard-contexto-texto{display:flex;gap:.45rem .9rem;align-items:center;min-width:0;overflow:hidden}
+.dashboard-contexto .dashboard-filtros{border:0;background:transparent;margin:0 0 0 auto;padding:0;flex:0 0 auto}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{left:auto;right:7.2rem;bottom:auto;top:.45rem}
+
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td{
+  height:auto;padding:.1rem .45rem}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th .suave{display:none}
+.dashboard-lienzo .pieza-arranque .pieza-indicador .suave{display:none}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{right:.55rem;top:2.35rem}
+.dashboard-lienzo .pieza-dashboard h3{padding-right:8.5rem;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
 @media print{
-  .barra-dashboard,.dashboard-filtros,.pieza-barra-edicion,.boton-pieza-completa,
+  .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}
 }
 </style>
@@ -2741,46 +2839,62 @@ main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
   <section class="etapa" id="etapa-informes">
     <p class="pastilla-etapa">5 · Dashboard</p>
     <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer y guardado automático. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer, Ctrl+D duplicar la pieza elegida, Supr quitarla editando. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button></div>
-    <p class="suave" id="informes-resumen-hoy">El dashboard solo recibe lo que tú envías.</p>
+    <p class="suave" id="informes-resumen-hoy">Tu pantalla nace compuesta con tus salidas finales; lo que envíes desde el banco se suma a tu composición.</p>
     <div class="barra-dashboard" role="group" aria-label="Paneles del dashboard">
       <span id="dashboard-paneles"></span>
-      <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo">Nuevo panel</button>
-      <label class="solo-edicion-dashboard" hidden>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
-      <label class="solo-edicion-dashboard" hidden>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
-        <option value="panel">Panel guiado</option>
-        <option value="historia">Historia (leer y compartir)</option>
-        <option value="mando">Centro de mando</option>
-        <option value="taller">Taller (inspector)</option>
-      </select></label>
-      <label class="solo-edicion-dashboard" hidden>Zoom <select id="dashboard-zoom" aria-label="Zoom del lienzo">
-        <option value="0.5">50 %</option><option value="0.75">75 %</option>
-        <option value="1">100 %</option><option value="1.25">125 %</option>
-        <option value="1.5">150 %</option>
-      </select></label>
-      <button type="button" class="boton" id="dashboard-editar" aria-pressed="false">Editar panel</button>
-      <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
-      <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-deshacer" disabled>Deshacer</button>
+      <div class="menu-flotante">
+        <button type="button" class="boton secundario" data-menu-dashboard="editar" aria-expanded="false" aria-haspopup="true">Editar ▾</button>
+        <div class="desplegable-flotante" id="menu-dashboard-editar" hidden>
+          <button type="button" class="boton" id="dashboard-editar" aria-pressed="false">Editar panel</button>
+          <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
+          <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-deshacer" disabled>Deshacer</button>
+          <label class="solo-edicion-dashboard" hidden>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
+          <label class="solo-edicion-dashboard" hidden>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
+            <option value="panel">Panel guiado</option>
+            <option value="historia">Historia (leer y compartir)</option>
+            <option value="mando">Centro de mando</option>
+            <option value="taller">Taller (inspector)</option>
+          </select></label>
+          <label class="solo-edicion-dashboard" hidden>Zoom <select id="dashboard-zoom" aria-label="Zoom del lienzo">
+            <option value="0.5">50 %</option><option value="0.75">75 %</option>
+            <option value="1">100 %</option><option value="1.25">125 %</option>
+            <option value="1.5">150 %</option>
+          </select></label>
+          <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="duplicar">Duplicar panel</button>
+          <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="historial">Historial de versiones</button>
+          <button type="button" class="boton secundario" id="dashboard-repetir-visita">Repetir la visita guiada</button>
+          <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-borrar-todo">Borrar todo y empezar en blanco</button>
+          <button type="button" class="boton peligro solo-edicion-dashboard" hidden data-accion-panel="borrar">Borrar panel</button>
+        </div>
+      </div>
+      <div class="menu-flotante">
+        <button type="button" class="boton secundario" data-menu-dashboard="calcular" aria-expanded="false" aria-haspopup="true">Calcular ▾</button>
+        <div class="desplegable-flotante" id="menu-dashboard-calcular" hidden>
+          <button type="button" class="boton" id="dashboard-arranque">Componer desde mis salidas</button>
+          <p class="suave">La pantalla nace compuesta con tus salidas finales: indicadores, tendencia, desglose, detalle y alertas. Las propuestas de abajo se aceptan, se quitan o se cambian.</p>
+          <div id="dashboard-propuestas"></div>
+          <button type="button" class="boton secundario" id="ir-construir-banco">Construir en el banco</button>
+        </div>
+      </div>
+      <div class="menu-flotante">
+        <button type="button" class="boton secundario" data-menu-dashboard="traer" aria-expanded="false" aria-haspopup="true">Traer ▾</button>
+        <div class="desplegable-flotante" id="menu-dashboard-traer" hidden>
+          <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo">Nuevo panel</button>
+          <button type="button" class="boton secundario" id="dashboard-traer-catalogo">Traer un resultado o una pieza</button>
+          <label><span class="solo-lector">Proyecto destino</span>
+            <select id="dashboard-copiar-destino" aria-label="Proyecto destino de la copia"></select></label>
+          <button type="button" class="boton secundario" data-accion-panel="copiar">Copiar a ese proyecto</button>
+          <button type="button" class="boton secundario" id="modo-presentacion-informes" aria-pressed="false">Modo presentación</button>
+          <button type="button" class="boton secundario" id="imprimir-informes">Imprimir o guardar foto</button>
+        </div>
+      </div>
       <span class="suave" id="dashboard-guardado" role="status"></span>
       <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
-    <div class="barra-dashboard solo-edicion-dashboard" hidden role="group" aria-label="Acciones del panel">
-      <button type="button" class="boton secundario" data-accion-panel="duplicar">Duplicar panel</button>
-      <label><span class="solo-lector">Proyecto destino</span>
-        <select id="dashboard-copiar-destino" aria-label="Proyecto destino de la copia"></select></label>
-      <button type="button" class="boton secundario" data-accion-panel="copiar">Copiar a ese proyecto</button>
-      <button type="button" class="boton secundario" data-accion-panel="historial">Historial de versiones</button>
-      <button type="button" class="boton peligro" data-accion-panel="borrar">Borrar panel</button>
-    </div>
-    <div class="barra-escaparate">
-      <button type="button" class="boton secundario" id="modo-presentacion-informes"
-        aria-pressed="false">Modo presentación</button>
-      <button type="button" class="boton secundario"
-        id="imprimir-informes">Imprimir o guardar foto</button>
-      <button type="button" class="boton secundario" id="ir-construir-banco">Construir en el banco</button>
-    </div>
+    <div class="dashboard-contexto" id="dashboard-contexto" hidden><span id="dashboard-contexto-texto"></span><div class="dashboard-filtros" id="dashboard-filtros" hidden></div></div>
+    <div class="dashboard-guia" id="dashboard-guia" hidden role="dialog" aria-label="Primera visita guiada"></div>
     <div id="cabecera-impresion-informes" aria-hidden="true"></div>
     <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
-    <div class="dashboard-filtros" id="dashboard-filtros" hidden></div>
     <div id="dashboard-lienzo" class="dashboard-lienzo"></div>
     <aside class="dashboard-inspector" id="dashboard-inspector" hidden aria-label="Inspector de la pieza elegida"></aside>
     <div id="dashboard-copias-conservadas"></div>
@@ -19385,13 +19499,12 @@ function pintarCalidadProyecto(dashboard) {
 function pintarDashboard() {
   const dashboard = estado.dashboard || { informes: [], salidas: [] };
   const piezasPanel = ((dashboard.paneles || [])[0] || {}).definicion;
-  $("informes-resumen-hoy").textContent = (dashboard.informes || []).length ||
-      (piezasPanel && (piezasPanel.piezas || []).length)
-    ? "Tu panel resumen en una pantalla, con el detalle en su tabla. " +
-      "El dashboard solo recibe lo que tú envías."
-    : "Todavía no hay resultados para enseñar. El dashboard solo recibe " +
-      "lo que tú envías: envía uno desde el banco en Salida e informes " +
-      "o añade una pieza editando el panel.";
+  $("informes-resumen-hoy").textContent =
+    dashboard.arranque && dashboard.arranque.hay_datos
+      ? "Tu pantalla nace compuesta con tus salidas finales; lo que " +
+        "envíes desde el banco se suma a tu composición."
+      : "Todavía no hay una salida final con filas: termina un flujo " +
+        "en una Salida y ejecuta la transformación en Trabajo.";
   const proyectoNombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
   $("cabecera-impresion-informes").innerHTML =
     "<h1>Dashboard de «" + escapar(proyectoNombre) + "»</h1>" +
@@ -20385,8 +20498,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.53"></script>
-<script src="/activos/gridstack-all.js?v=0.11.53"></script>
-<script src="/activos/dashboard.js?v=0.11.53"></script>
+<script src="/activos/echarts.min.js?v=0.11.54"></script>
+<script src="/activos/gridstack-all.js?v=0.11.54"></script>
+<script src="/activos/dashboard.js?v=0.11.54"></script>
 </body>
 </html>

@@ -5,6 +5,41 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.54] - 2026-12-16
+
+### Añadido
+
+- Dashboard F2, arranque dinámico: la primera pantalla nace compuesta
+  desde las salidas finales del proyecto. Se perfila cada columna
+  (temporal, categórica, numérica, booleana, geográfica, identificador
+  o texto libre, con cardinalidad, rango de tiempo, salud mínima y
+  volumen) y se compone el armazón siempre presente: contexto con
+  periodo y frescura, filtro de tiempo con comparación, indicadores,
+  tendencia (o desglose principal sin columna temporal), desglose por
+  la dimensión que más explica, tabla de detalle y alertas, más
+  propuestas según los datos aceptables, quitables o cambiables.
+  Primera visita guiada sobre la pantalla ya compuesta, sin preguntas
+  previas, saltable y repetible, que construye el primer resultado;
+  libertad total de borrarlo todo y empezar en blanco. Sin datos, el
+  estado vacío enseña el primer paso y no finge cifras. Las piezas del
+  arranque guardan solo su receta y la cifra se recalcula al cargar
+  desde la salida, con su procedencia a un clic.
+
+### Cambiado
+
+- Dashboard como mapa visual de la información: lo visual prima sobre
+  lo textual, los datos valiosos en la primera pantalla sin scroll de
+  cabeceras y Editar, Calcular y Traer en desplegables flotantes
+  translúcidos sobre el mapa.
+
+### Corregido
+
+- Pendientes del punto 9 de F1: duplicar una pieza ya no empuja a las
+  demás (busca hueco libre) y al borrar se compacta el hueco; las
+  pestañas de paneles y las plantillas caben a 1366×768; el mensaje
+  con el título del panel anterior ya no se hereda al cambiar de
+  panel o de proyecto.
+
 ## [0.11.53] - 2026-12-16
 
 ### Corregido

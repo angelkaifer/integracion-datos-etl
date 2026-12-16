@@ -67,6 +67,11 @@ from etlmaster.catalogo_fase2 import (
     metadatos_plantilla,
     plan_medicion_sesion_r,
 )
+from etlmaster.dashboard_arranque import (
+    calcular_pieza_arranque,
+    componer_arranque,
+    perfilar_salida,
+)
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
     MAX_VERSIONES_PANEL,
@@ -9565,6 +9570,14 @@ class Servicio:
         listado = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
+            if guardado is not None and not guardado.filas:
+                # Las filas se cargan bajo demanda: solo las de las
+                # salidas finales, no las de cada paso del flujo.
+                con_filas = self.repo.resultado_por_huella(
+                    proyecto_id, salida.nodo_id, guardado.huella
+                )
+                if con_filas is not None:
+                    guardado = con_filas
             estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
             esquema = tuple(salida.esquema)
             if not esquema and guardado is not None:
@@ -13497,7 +13510,9 @@ class Servicio:
             "actualizado_en": ahora,
         }
         self.repo.guardar_panel_dashboard(panel)
-        return self._panel_dashboard_dict(panel)
+        return self._rellenar_piezas_arranque(
+            [self._panel_dashboard_dict(panel)], proyecto_id
+        )[0]
 
     def _panel_o_error(self, proyecto_id: str, panel_id: str) -> dict:
         panel = self.repo.obtener_panel_dashboard(panel_id)
@@ -13568,7 +13583,12 @@ class Servicio:
         panel["definicion"] = nueva
         panel["actualizado_en"] = datetime.now(UTC)
         self.repo.guardar_panel_dashboard(panel)
-        return self._panel_dashboard_dict(panel)
+        # La respuesta lleva las cifras del arranque recalculadas:
+        # adoptar la definición guardada (solo receta) dejaría la
+        # pantalla con «undefined» hasta recargar.
+        return self._rellenar_piezas_arranque(
+            [self._panel_dashboard_dict(panel)], proyecto_id
+        )[0]
 
     def duplicar_panel_dashboard(self, proyecto_id: str, panel_id: str) -> dict:
         """Copia el panel entero dentro del mismo proyecto."""
@@ -13809,6 +13829,150 @@ class Servicio:
             },
         }
 
+
+    def _salidas_finales_para_arranque(self, proyecto_id: str) -> list[dict]:
+        """Salidas finales con sus filas guardadas, sin ejecutar nada.
+
+        Lee el resultado guardado al ejecutar (como el resto del
+        Dashboard): abrir la pantalla nunca ejecuta en silencio.
+        """
+        salidas = self.repo.listar_salidas(proyecto_id)
+        nodos, conexiones = self.repo.cargar_flujo(proyecto_id)
+        resultados = self.repo.listar_resultados_paso(proyecto_id)
+        vigencia = self._vigencia_nodos(proyecto_id, nodos, conexiones, resultados)
+        completados, _intentos = self._completados_vigentes(
+            proyecto_id, nodos, conexiones, resultados
+        )
+        visibles = self._nombres_visibles_salidas(proyecto_id, salidas, nodos, conexiones)
+        finales = []
+        for salida in salidas:
+            guardado = completados.get(salida.nodo_id)
+            if guardado is not None and not guardado.filas:
+                # Las filas se cargan bajo demanda: solo las de las
+                # salidas finales, no las de cada paso del flujo.
+                con_filas = self.repo.resultado_por_huella(
+                    proyecto_id, salida.nodo_id, guardado.huella
+                )
+                if con_filas is not None:
+                    guardado = con_filas
+            estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
+            columnas = tuple(guardado.columnas) if guardado else tuple(salida.esquema)
+            finales.append(
+                {
+                    "id": salida.id,
+                    "nombre": visibles[salida.id],
+                    "columnas": _columnas_a_dicts(columnas),
+                    "filas": [dict(fila) for fila in guardado.filas] if guardado else [],
+                    "num_filas": guardado.filas_salida if guardado else 0,
+                    "completo": bool(guardado.completo) if guardado else False,
+                    "estado_datos": {
+                        clave: estado[clave]
+                        for clave in ("codigo", "etiqueta", "ejecutado_en")
+                    },
+                }
+            )
+        return finales
+
+    def _arranque_dashboard(self, proyecto_id: str) -> dict:
+        """Arranque dinámico (F2) desde la salida final principal.
+
+        La principal es la primera salida con filas guardadas; sin
+        ninguna, el arranque dice el primer paso y no finge cifras.
+        """
+        finales = self._salidas_finales_para_arranque(proyecto_id)
+        principal = next((s for s in finales if s["filas"]), None)
+        if principal is None:
+            principal = finales[0] if finales else {
+                "id": None, "nombre": "Sin salidas", "columnas": [],
+                "filas": [], "num_filas": 0, "completo": False,
+                "estado_datos": {"codigo": "sin_ejecutar",
+                                 "etiqueta": "Sin ejecutar",
+                                 "ejecutado_en": None},
+            }
+        arranque = componer_arranque(principal)
+        # Las propuestas viajan ya calculadas para enseñarlas tal cual
+        # quedarían; al aceptarlas se guarda solo su receta.
+        for propuesta in arranque["propuestas"]:
+            try:
+                propuesta["pieza"]["datos"] = calcular_pieza_arranque(
+                    propuesta["pieza"], principal, arranque["perfil"], "ultimo"
+                )
+            except (ValueError, TypeError, KeyError):
+                propuesta["pieza"]["datos"] = {}
+        arranque["salidas"] = [
+            {"id": s["id"], "nombre": s["nombre"], "num_filas": s["num_filas"]}
+            for s in finales
+        ]
+        return arranque
+
+    def _rellenar_piezas_arranque(self, paneles: list[dict],
+                                  proyecto_id: str) -> list[dict]:
+        """Recalcula al cargar las cifras de las piezas del arranque.
+
+        La definición guardada solo lleva la receta; si la salida ya
+        no está, la pieza lo dice en su hueco sin tumbar la pantalla.
+        """
+        finales = None
+        perfiles: dict[str, dict] = {}
+        for panel in paneles:
+            definicion = panel["definicion"]
+            seleccion = None
+            for filtro in definicion.get("filtros") or []:
+                receta_f = (filtro.get("opciones") or {}).get("arranque") or {}
+                if receta_f.get("rol") == "filtro_periodo":
+                    seleccion = (filtro.get("datos") or {}).get("seleccion")
+            for pieza in definicion.get("piezas") or []:
+                receta = (pieza.get("opciones") or {}).get("arranque") or {}
+                if not receta.get("rol"):
+                    continue
+                if finales is None:
+                    finales = {
+                        s["id"]: s
+                        for s in self._salidas_finales_para_arranque(proyecto_id)
+                    }
+                salida = finales.get(receta.get("salida_id"))
+                if salida is None or not salida["filas"]:
+                    pieza["datos"] = {
+                        "avisos": [], "supuestos": [], "resumen": None,
+                        "cuentas": None, "cifra": None,
+                        "texto": "La salida de la que salía esta pieza ya "
+                                 "no tiene filas guardadas. Ejecuta la "
+                                 "transformación en «3 · Trabajo» o quita "
+                                 "la pieza; el resto sigue igual.",
+                        "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
+                    }
+                    continue
+                if salida["id"] not in perfiles:
+                    perfiles[salida["id"]] = perfilar_salida(salida)
+                try:
+                    pieza["datos"] = calcular_pieza_arranque(
+                        pieza, salida, perfiles[salida["id"]], seleccion
+                    )
+                except (ValueError, TypeError, KeyError):
+                    pieza["datos"] = {
+                        "avisos": [], "supuestos": [], "resumen": None,
+                        "cuentas": None, "cifra": None,
+                        "texto": "Esta pieza no se ha podido recalcular "
+                                 "con las columnas actuales de su salida. "
+                                 "Quítala o compone de nuevo desde "
+                                 "«Calcular»; el resto sigue igual.",
+                        "aviso": True, "motivo": "sin_salida", "nivel": "ambar",
+                    }
+        return paneles
+
+    def crear_panel_arranque(self, proyecto_id: str) -> dict:
+        """Panel nuevo compuesto desde las salidas finales (F2)."""
+        self._proyecto_o_error(proyecto_id)
+        arranque = self._arranque_dashboard(proyecto_id)
+        if not arranque["hay_datos"]:
+            raise ValueError(arranque["motivo"])
+        panel = self.crear_panel_dashboard(
+            proyecto_id,
+            nombre=f"Resumen de {arranque['perfil']['nombre']}"[:120],
+            definicion=arranque["definicion"],
+        )
+        return self._rellenar_piezas_arranque([panel], proyecto_id)[0]
+
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: paneles e informes dinámicos.
 
@@ -13832,20 +13996,38 @@ class Servicio:
         salidas = self.listar_salidas(proyecto_id)
         detalles = self._detalles_informes_dashboard(proyecto_id)
         paneles = self.listar_paneles_dashboard(proyecto_id)
+        # Arranque dinámico (F2): la primera pantalla nace compuesta
+        # desde las salidas finales; lo enviado por la persona se
+        # suma después, nunca sustituye al armazón en silencio.
+        arranque = self._arranque_dashboard(proyecto_id)
         if not paneles:
+            definicion_defecto = (
+                validar_definicion(arranque["definicion"])
+                if arranque["hay_datos"]
+                else definicion_por_defecto(detalles)
+            )
             paneles = [
                 {
                     "id": "por-defecto",
                     "proyecto_id": proyecto_id,
                     "nombre": "Resumen",
-                    "definicion": definicion_por_defecto(detalles),
+                    "definicion": definicion_defecto,
                     "orden": 1,
                     "creado_en": None,
                     "actualizado_en": None,
                     "guardado": False,
                 }
             ]
+        paneles = self._rellenar_piezas_arranque(paneles, proyecto_id)
         return {
+            "arranque": {
+                "hay_datos": arranque["hay_datos"],
+                "motivo": arranque["motivo"],
+                "contexto": arranque["contexto"],
+                "perfil": arranque["perfil"],
+                "propuestas": arranque["propuestas"],
+                "salidas": arranque["salidas"],
+            },
             "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
             "paneles": paneles,
             "plantillas_panel": [

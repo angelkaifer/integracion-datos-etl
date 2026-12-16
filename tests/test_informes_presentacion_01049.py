@@ -70,7 +70,7 @@ def test_escaparate_listo_para_ensenar_y_edicion_tras_editar():
     """Panel guiado F1: leer primero; componer tras «Editar panel»."""
     assert "5 · Dashboard" in INTERFAZ
     assert "<h1>Tu panel de resultados</h1>" in INTERFAZ
-    assert "El dashboard solo recibe lo que tú envías" in INTERFAZ
+    assert "nace compuesta con tus salidas finales" in INTERFAZ
     assert "Añadido por ti" in DASHBOARD_JS
     assert "Editar panel" in INTERFAZ
     assert 'id="dashboard-lienzo"' in INTERFAZ
@@ -239,8 +239,8 @@ def test_grafico_paleta_trama_valores_y_tabla_exacta():
 def test_version_01049():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.53"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.53"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.54"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.54"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")
