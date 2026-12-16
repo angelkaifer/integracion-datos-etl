@@ -54,9 +54,9 @@ def _ventas_con_huecos():
 
 
 def test_version_01162():
-    assert __version__ == "0.11.88"
-    assert 'version = "0.11.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.88" in INTERFAZ
+    assert __version__ == "0.11.89"
+    assert 'version = "0.11.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.89" in INTERFAZ
 
 
 def test_p7_desglose_cubo_sin_valor_suma_cuadra():

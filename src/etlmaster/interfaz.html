@@ -2911,16 +2911,19 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 /* Sin truncados importantes: título, comparación, resumen, nota,
    contexto y aviso de panel largo enteros o envolviendo. */
 .dashboard-lienzo .pieza-dashboard>h3,
-.dashboard-lienzo .indicador-comparacion,
+.dashboard-lienzo .pieza-dashboard .indicador-comparacion,
+.dashboard-lienzo .pieza-dashboard .indicador-resumen,
 .dashboard-lienzo .desglose-nombre,
 #dashboard-una-pantalla,.pestana-panel,#dashboard-guardado,
 .dashboard-contexto #dashboard-contexto-texto>span{
-  white-space:normal;overflow:visible;text-overflow:clip;
-  overflow-wrap:anywhere}
+  white-space:normal!important;overflow:visible!important;
+  text-overflow:clip!important;overflow-wrap:anywhere;
+  max-width:none!important}
 .pestana-panel{max-width:260px;height:auto;min-height:44px}
 #dashboard-una-pantalla{flex:1 1 100%}
 .dashboard-lienzo .pieza-indicador [data-detalle-cifra]{
-  position:static;float:none;clear:both;margin-top:.3rem}
+  position:static!important;float:none;clear:both;margin-top:.3rem;
+  display:inline-block}
 /* Ayuda pedida: ventana flotante opaca sobre la pestaña actual. */
 #dialogo-ayuda{background:var(--superficie);color:var(--tinta);
   max-width:min(92vw,640px);max-height:calc(100dvh - 2rem);overflow:auto}

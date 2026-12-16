@@ -45,9 +45,9 @@ def _pieza(arranque, id_):
 
 
 def test_version_01160():
-    assert __version__ == "0.11.88"
-    assert 'version = "0.11.88"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.88" in INTERFAZ
+    assert __version__ == "0.11.89"
+    assert 'version = "0.11.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.89" in INTERFAZ
 
 
 def test_d1_asa_redimensionar_visible_y_sin_autohide():

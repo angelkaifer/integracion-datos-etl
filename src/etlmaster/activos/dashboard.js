@@ -4369,7 +4369,10 @@ const PanelDashboard = (() => {
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
       "</div>";
     const destacadaGuia = destacarGuia(paso[2]);
-    requestAnimationFrame(() => posicionarGuia(destacadaGuia));
+    /* Al nacer el panel la pieza puede no estar pintada aún:
+       se vuelve a destacar y posicionar tras el pintado. */
+    requestAnimationFrame(() => posicionarGuia(destacarGuia(paso[2], false)));
+    setTimeout(() => posicionarGuia(destacarGuia(paso[2], false)), 350);
     posicionarGuia(destacadaGuia);
     /* El foco entra en la guía en cada paso (T1): antes se quedaba
        en el cuerpo de la página y el teclado no llegaba. */

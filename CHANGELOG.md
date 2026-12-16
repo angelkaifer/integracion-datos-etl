@@ -5,6 +5,14 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.89] - 2026-12-16
+
+### Corregido
+
+- Grupo 4 visual, parciales QA: comparación y resumen del
+  indicador enteros sin elipsis, botón de filas sin recorte y
+  guía recolocada junto a la pieza al nacer el panel.
+
 ## [0.11.88] - 2026-12-16
 
 ### Corregido
