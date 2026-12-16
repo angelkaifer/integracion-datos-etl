@@ -45,9 +45,9 @@ def _pieza(arranque, id_):
 
 
 def test_version_01160():
-    assert __version__ == "0.11.86"
-    assert 'version = "0.11.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.86" in INTERFAZ
+    assert __version__ == "0.11.87"
+    assert 'version = "0.11.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.87" in INTERFAZ
 
 
 def test_d1_asa_redimensionar_visible_y_sin_autohide():
@@ -178,7 +178,7 @@ def test_d5_propuestas_con_todo_el_periodo_declarado():
 
 
 def test_d6_compactacion_refluye_y_detalle_con_buscador_y_total():
-    assert "Math.max(42," in DASHBOARD_JS
+    assert "Math.max(52," in DASHBOARD_JS
     assert "white-space:normal;overflow:visible" in INTERFAZ
     assert "data-buscador-detalle" in DASHBOARD_JS
     assert "Total de lo visible" in DASHBOARD_JS

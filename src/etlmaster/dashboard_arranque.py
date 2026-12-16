@@ -2866,7 +2866,9 @@ def calcular_pieza_arranque(
         if avisos:
             nivel, mensaje, detalle = avisos[0]
             if len(avisos) > 1:
-                detalle += f" Y {len(avisos) - 1} aviso(s) más en la cabecera."
+                detalle += " Además: " + "; ".join(
+                    otro[1].split(":")[0].lower() for otro in avisos[1:]
+                ) + "."
         else:
             # Verde veraz y corto: solo se nombra lo que existe; sin
             # medida no se dice que la medida está completa.

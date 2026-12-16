@@ -95,13 +95,13 @@ def test_pulsar_barra_filtra_el_resto_no_la_pulsada():
     _salida, _arranque, definicion = _definicion()
     definicion["arranque"]["interaccion"] = {
         "cruce": {"columna": "canal", "valor": "Tienda",
-                  "pieza_id": "arranque-desglose"}
+                  "pieza_id": "arranque-tendencia"}
     }
     definicion = validar_definicion(definicion)
     interaccion = interaccion_de_definicion(definicion)
-    desglose = next(p for p in definicion["piezas"]
-                    if p["id"] == "arranque-desglose")
-    assert filtros_para_pieza(interaccion, desglose) == []
+    tendencia = next(p for p in definicion["piezas"]
+                     if p["id"] == "arranque-tendencia")
+    assert filtros_para_pieza(interaccion, tendencia) == []
     assert filtros_para_pieza(interaccion, _indicador(definicion))
 
 

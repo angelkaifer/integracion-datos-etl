@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.86"
-    assert 'version = "0.11.86"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.86" in INTERFAZ
+    assert __version__ == "0.11.87"
+    assert 'version = "0.11.87"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.87" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -122,7 +122,7 @@ def test_p18_visual_sin_truncar():
 
 
 def test_p20_compactacion_aceptada_en_pantalla():
-    assert "Math.max(42," in DASHBOARD_JS
+    assert "Math.max(52," in DASHBOARD_JS
     assert 'zona.classList.toggle("compacto", celda <= 48);' in DASHBOARD_JS
     assert ".dashboard-lienzo.compacto .pieza-alerta{" in INTERFAZ
     # Aviso de panel largo en una línea, sin estrechar la barra.
