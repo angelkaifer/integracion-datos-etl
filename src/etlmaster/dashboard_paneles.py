@@ -203,8 +203,15 @@ def _pieza(valor: Any, indice: int) -> dict[str, Any]:
     if not isinstance(id_pieza, str) or not _ID_SEGURO.match(id_pieza):
         raise _error("El identificador de una pieza no es válido.")
     informe_id = valor.get("informe_id")
+    # La referencia al informe se guarda tal cual: es el id de su
+    # tarjeta y sanearlo rompería el enlace. Solo se exige que sea
+    # texto razonable, sin caracteres de control; el id de la pieza
+    # sí va saneado porque se usa en la rejilla y en atributos.
     if informe_id is not None and (
-        not isinstance(informe_id, str) or not _ID_SEGURO.match(informe_id)
+        not isinstance(informe_id, str)
+        or not informe_id
+        or len(informe_id) > 200
+        or any(ord(caracter) < 32 for caracter in informe_id)
     ):
         raise _error("La pieza apunta a un informe que no se reconoce.")
     if informe_id is not None and tipo == "filtro":
@@ -427,6 +434,7 @@ def definicion_por_defecto(informes: list[dict[str, Any]]) -> dict[str, Any]:
         Definición validada, todavía sin persistir.
     """
     piezas = []
+    ids_usados: set[str] = set()
     y = 0
     for indice, informe in enumerate(informes[:MAX_PIEZAS_PANEL]):
         ancho = 12 if indice == 0 else 6
@@ -435,9 +443,18 @@ def definicion_por_defecto(informes: list[dict[str, Any]]) -> dict[str, Any]:
             y += 5
         if indice == 1:
             y = 5
+        # Id de pieza saneado y único: dos informes cuyos ids solo se
+        # diferencien en caracteres raros no pueden compartir pieza.
+        base_id = "informe-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(informe["id"]))[:70]
+        id_pieza = base_id
+        sufijo = 2
+        while id_pieza in ids_usados:
+            id_pieza = f"{base_id[:76]}-{sufijo}"
+            sufijo += 1
+        ids_usados.add(id_pieza)
         piezas.append(
             {
-                "id": "informe-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(informe["id"]))[:70],
+                "id": id_pieza,
                 "tipo": "tabla",
                 "titulo": str(informe.get("nombre") or "Resultado enviado"),
                 "posicion": {"x": x, "y": y, "ancho": ancho, "alto": 5},

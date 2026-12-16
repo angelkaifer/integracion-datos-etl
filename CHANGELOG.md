@@ -5,6 +5,21 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.48] - 2026-12-16
+
+### Corregido
+
+- Cierre de la QA ciega del Dashboard F1: la migración de paneles
+  repara tablas preexistentes con el esquema roto (añade las
+  columnas que faltan; si falta la clave primaria o el enlace,
+  recrea la tabla preservando las filas compatibles o falla en
+  llano sin tocar nada, nunca en silencio). Un informe cuyo id
+  lleva caracteres raros ya no rompe el primer panel ni el catálogo:
+  la referencia se guarda tal cual y el id de la pieza va saneado y
+  único. El zoom del lienzo también escala la cifra del indicador,
+  y editando la rejilla crece para que la barra de edición de cada
+  pieza no tape ni recorte su contenido.
+
 ## [0.11.47] - 2026-12-16
 
 ### Añadido

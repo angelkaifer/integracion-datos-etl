@@ -35,9 +35,9 @@ def _proyecto(servicio, nombre="Tienda"):
     return servicio.crear_proyecto(nombre)["id"]
 
 
-def test_version_01147():
-    assert __version__ == "0.11.47"
-    assert 'version = "0.11.47"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+def test_version_01148():
+    assert __version__ == "0.11.48"
+    assert 'version = "0.11.48"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():
@@ -357,3 +357,331 @@ def test_qa_ciega_defectos_corregidos(servicio):
     assert "#0f2233" not in html.split("Dashboard F1")[1].split("</style>")[0]
     tablero = cliente.get(f"/api/proyectos/{proyecto}/dashboard").json()
     assert "elementos" not in tablero and "cierre" not in tablero
+
+
+# --- Regresiones por defecto de la QA ciega F1 (D1-D15), una por
+# defecto para que cada cierre tenga su propia evidencia ejecutada.
+
+
+def _definicion(piezas=None, filtros=None, **extra):
+    return {
+        "version": 1,
+        "modo_vista": "panel",
+        "zoom": 1,
+        "piezas": piezas or [],
+        "filtros": filtros or [],
+        **extra,
+    }
+
+
+def _pieza(id_pieza="a", tipo="texto", datos=None, x=0, **extra):
+    return {
+        "id": id_pieza,
+        "tipo": tipo,
+        "titulo": f"Pieza {id_pieza}",
+        "posicion": {"x": x, "y": 0, "ancho": 4, "alto": 3},
+        "datos": datos if datos is not None else {"texto": "contenido"},
+        "opciones": {},
+        **extra,
+    }
+
+
+def test_d1_lectura_sin_controles_de_composicion():
+    # Nuevo panel, Nombre, Vista, Zoom, Añadir y Deshacer nacen
+    # ocultos y solo se revelan al editar (solo-edicion-dashboard).
+    assert INTERFAZ.count("solo-edicion-dashboard") >= 7
+    for fragmento in (
+        'class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo"',
+        'class="solo-edicion-dashboard" hidden>Nombre',
+        'class="solo-edicion-dashboard" hidden>Vista',
+        'class="solo-edicion-dashboard" hidden>Zoom',
+        'solo-edicion-dashboard" id="dashboard-anadir" hidden',
+        'solo-edicion-dashboard" hidden id="dashboard-deshacer"',
+    ):
+        assert fragmento in INTERFAZ, fragmento
+    assert 'querySelectorAll(".solo-edicion-dashboard")' in DASHBOARD_JS
+
+
+def test_d2_copia_a_otro_proyecto_sin_cifras_propias():
+    definicion = validar_definicion(
+        _definicion(
+            piezas=[
+                _pieza("cifra", "indicador", {"valor": 987654}),
+                _pieza("nota", "texto", {"texto": "SECRETO-ORIGEN"}, x=4),
+                _pieza("serie", "grafico", {"puntos": [987654]}, x=8),
+            ]
+        )
+    )
+    copia = definicion_para_otro_proyecto(definicion)
+    assert "987654" not in str(copia)
+    assert "SECRETO-ORIGEN" not in str(copia)
+    assert all(pieza["tipo"] == "texto" for pieza in copia["piezas"])
+
+
+def test_d3_bloqueada_no_se_mueve_en_servidor():
+    from etlmaster.dashboard_paneles import resolver_solapes
+
+    piezas = [
+        {**_pieza("fija"), "bloqueada": True},
+        {**_pieza("libre"), "bloqueada": False},
+    ]
+    resueltas = {pieza["id"]: pieza for pieza in resolver_solapes(piezas)}
+    assert resueltas["fija"]["posicion"]["y"] == 0
+    assert resueltas["libre"]["posicion"]["y"] >= 3
+
+
+def test_d4_duplicar_id_de_80_caracteres_no_colisiona():
+    larga = validar_definicion(_definicion(piezas=[_pieza("a" * 80)]))
+    duplicada = duplicar_pieza(larga, "a" * 80)
+    assert len(duplicada["piezas"]) == 2
+    assert len({pieza["id"] for pieza in duplicada["piezas"]}) == 2
+
+
+def test_d5_ids_de_filtro_duplicados_o_de_pieza_rechazados():
+    filtro = {
+        "id": "f",
+        "titulo": "F",
+        "posicion": {"x": 0, "y": 0, "ancho": 4, "alto": 2},
+        "datos": {"opciones": ["a"], "seleccion": None},
+    }
+    with pytest.raises(ValueError, match="identificador"):
+        validar_definicion(_definicion(filtros=[filtro, {**filtro, "titulo": "G"}]))
+    with pytest.raises(ValueError, match="identificador"):
+        validar_definicion(_definicion(piezas=[_pieza("f")], filtros=[filtro]))
+
+
+def test_d6_pieza_de_resultado_sin_datos_propios_ni_filtro_enlazado():
+    with pytest.raises(ValueError, match="no guarda datos propios"):
+        validar_definicion(
+            _definicion(
+                piezas=[
+                    _pieza(
+                        "r",
+                        "tabla",
+                        {"blob": "x" * 100000},
+                        informe_id="abc123",
+                    )
+                ]
+            )
+        )
+    with pytest.raises(ValueError, match="Un filtro no puede enlazar"):
+        validar_definicion(
+            _definicion(
+                filtros=[
+                    {
+                        "id": "f",
+                        "titulo": "F",
+                        "informe_id": "abc123",
+                        "posicion": {"x": 0, "y": 0, "ancho": 4, "alto": 2},
+                        "datos": {"opciones": "no-lista", "seleccion": None},
+                    }
+                ]
+            )
+        )
+
+
+def test_d7_version_bool_o_decimal_rechazada():
+    for version in (True, 1.0, "1"):
+        with pytest.raises(ValueError, match="versión"):
+            validar_definicion(_definicion(version=version))
+
+
+def test_d8_copiar_al_mismo_proyecto_rechazado(servicio):
+    cliente = TestClient(crear_app(servicio))
+    proyecto = _proyecto(servicio)
+    panel = cliente.post(
+        f"/api/proyectos/{proyecto}/dashboard/paneles",
+        json={"nombre": "P", "plantilla": "resumen"},
+    ).json()
+    respuesta = cliente.post(
+        f"/api/proyectos/{proyecto}/dashboard/paneles/{panel['id']}/copiar",
+        json={"proyecto_destino_id": proyecto},
+    )
+    assert respuesta.status_code == 400
+    assert "copiar al mismo" in respuesta.text
+
+
+def test_d9_zoom_escala_texto_y_alto_de_celda():
+    # El CSS usa --zoom-panel para el tamaño de letra del lienzo y el
+    # JS lo fija desde la definición guardada (50-150 %).
+    assert "font-size:calc(1rem * var(--zoom-panel))" in INTERFAZ
+    assert 'setProperty("--zoom-panel"' in DASHBOARD_JS
+    for zoom in (0.5, 1.5):
+        assert validar_definicion(_definicion(zoom=zoom))["zoom"] == zoom
+
+
+def test_d10_mando_con_tema_de_la_app():
+    seccion = INTERFAZ.split("Dashboard F1")[1].split("</style>")[0]
+    assert "#0f2233" not in seccion
+    assert ".dashboard-lienzo.modo-mando{background:var(--superficie" in seccion
+
+
+def test_d11_barra_de_filtros_oculta_sin_filtros():
+    # Sin filtros la barra se oculta entera, también editando: nada
+    # de barra vacía solo con «Filtros».
+    assert "barra.hidden = !filtros.length" in DASHBOARD_JS
+    assert "[hidden]{display:none!important}" in INTERFAZ
+
+
+def test_d13_informe_con_id_de_caracteres_raros_no_rompe():
+    definicion = definicion_por_defecto(
+        [
+            {"id": "a/b c.ñ@x", "nombre": "Raro"},
+            {"id": "a b/c.ñ@x", "nombre": "Casi igual"},
+        ]
+    )
+    piezas = definicion["piezas"]
+    # La referencia se conserva tal cual; el id de pieza va saneado
+    # y sin colisión entre ids que solo difieren en caracteres raros.
+    assert [pieza["informe_id"] for pieza in piezas] == ["a/b c.ñ@x", "a b/c.ñ@x"]
+    assert len({pieza["id"] for pieza in piezas}) == 2
+    assert "idPiezaInforme" in DASHBOARD_JS
+
+
+def test_d14_atajo_e_no_dispara_con_modificadores_ni_dialogo():
+    assert 'document.querySelector("dialog[open]")' in DASHBOARD_JS
+    assert 'evento.key.toLowerCase() === "e" && !evento.ctrlKey &&' in DASHBOARD_JS
+    assert "!evento.altKey && !evento.metaKey" in DASHBOARD_JS
+
+
+def test_d15_payload_dashboard_sin_propiedades_duplicadas(servicio):
+    cliente = TestClient(crear_app(servicio))
+    proyecto = _proyecto(servicio)
+    tablero = cliente.get(f"/api/proyectos/{proyecto}/dashboard").json()
+    assert "elementos" not in tablero
+    assert "cierre" not in tablero
+    assert "elementos" in tablero["calidad_proyecto"]
+
+
+def _base_con_panel(tmp_path):
+    """Base migrada con un proyecto y un panel, lista para romper."""
+    from sqlalchemy import create_engine
+
+    ruta = tmp_path / "d12.db"
+    repo = crear_repositorio(f"sqlite:///{ruta}")
+    servicio = Servicio(repo)
+    proyecto = servicio.crear_proyecto("Tienda")["id"]
+    panel = servicio.crear_panel_dashboard(proyecto, plantilla="resumen")
+    repo.cerrar()
+    return create_engine(f"sqlite:///{ruta}"), proyecto, panel["id"]
+
+
+def _volver_a_0014(motor):
+    from sqlalchemy import text
+
+    with motor.begin() as conexion:
+        conexion.execute(text("UPDATE alembic_version SET version_num='0014'"))
+
+
+def test_d12_migracion_anade_columnas_que_faltan(tmp_path):
+    from sqlalchemy import inspect, text
+
+    from etlmaster.persistencia import aplicar_migraciones
+
+    motor, _proyecto_id, panel_id = _base_con_panel(tmp_path)
+    with motor.begin() as conexion:
+        conexion.execute(text("DROP TABLE dashboard_versiones"))
+        conexion.execute(
+            text(
+                "CREATE TABLE dashboard_versiones ("
+                "id VARCHAR PRIMARY KEY, "
+                "panel_id VARCHAR NOT NULL REFERENCES dashboard_paneles(id) "
+                "ON DELETE CASCADE, definicion_json TEXT NOT NULL)"
+            )
+        )
+        conexion.execute(
+            text("INSERT INTO dashboard_versiones VALUES ('v1', :panel, '{}')"),
+            {"panel": panel_id},
+        )
+    _volver_a_0014(motor)
+    aplicar_migraciones(motor)
+    columnas = {c["name"] for c in inspect(motor).get_columns("dashboard_versiones")}
+    assert columnas == {
+        "id",
+        "panel_id",
+        "definicion_json",
+        "motivo",
+        "creada_en",
+        "orden",
+    }
+    with motor.connect() as conexion:
+        fila = conexion.execute(
+            text("SELECT id, panel_id, motivo, orden FROM dashboard_versiones")
+        ).one()
+    assert fila == ("v1", panel_id, "", 0)
+
+
+def test_d12_migracion_recrea_tabla_sin_clave_preservando_filas(tmp_path):
+    from sqlalchemy import inspect, text
+
+    from etlmaster.persistencia import aplicar_migraciones
+
+    motor, proyecto_id, panel_id = _base_con_panel(tmp_path)
+    with motor.begin() as conexion:
+        conexion.execute(text("DROP TABLE dashboard_versiones"))
+        conexion.execute(text("DROP TABLE dashboard_paneles"))
+        # Sin clave primaria, sin enlace correcto y sin media esquema.
+        conexion.execute(
+            text("CREATE TABLE dashboard_paneles (id VARCHAR, proyecto_id VARCHAR, nombre VARCHAR)")
+        )
+        conexion.execute(
+            text("INSERT INTO dashboard_paneles VALUES (:id, :proyecto, 'Mi panel')"),
+            {"id": panel_id, "proyecto": proyecto_id},
+        )
+        conexion.execute(
+            text(
+                "CREATE TABLE dashboard_versiones "
+                "(id VARCHAR, panel_id VARCHAR, definicion_json TEXT)"
+            )
+        )
+        conexion.execute(
+            text("INSERT INTO dashboard_versiones VALUES ('v1', :panel, '{}')"),
+            {"panel": panel_id},
+        )
+    _volver_a_0014(motor)
+    aplicar_migraciones(motor)
+    inspector = inspect(motor)
+    assert inspector.get_pk_constraint("dashboard_paneles")["constrained_columns"] == ["id"]
+    assert inspector.get_pk_constraint("dashboard_versiones")["constrained_columns"] == ["id"]
+    ajenas = inspector.get_foreign_keys("dashboard_versiones")
+    assert ajenas[0]["referred_table"] == "dashboard_paneles"
+    assert ajenas[0]["options"]["ondelete"] == "CASCADE"
+    with motor.connect() as conexion:
+        panel = conexion.execute(
+            text("SELECT id, proyecto_id, nombre, definicion_json, orden FROM dashboard_paneles")
+        ).one()
+        version = conexion.execute(
+            text("SELECT id, panel_id, motivo, orden FROM dashboard_versiones")
+        ).one()
+    assert panel == (panel_id, proyecto_id, "Mi panel", "{}", 0)
+    assert version == ("v1", panel_id, "", 0)
+    # Y la base reparada se puede seguir usando con normalidad.
+    repo = crear_repositorio(f"sqlite:///{tmp_path}/d12.db")
+    assert Servicio(repo).listar_paneles_dashboard(proyecto_id)[0]["id"] == panel_id
+    repo.cerrar()
+
+
+def test_d12_migracion_falla_en_llano_si_no_puede_preservar(tmp_path):
+    from sqlalchemy import text
+
+    from etlmaster.persistencia import aplicar_migraciones
+
+    motor, _proyecto_id, _panel_id = _base_con_panel(tmp_path)
+    with motor.begin() as conexion:
+        conexion.execute(text("DROP TABLE dashboard_versiones"))
+        conexion.execute(text("DROP TABLE dashboard_paneles"))
+        # Falta proyecto_id y hay una fila: ese enlace no se inventa.
+        conexion.execute(
+            text("CREATE TABLE dashboard_paneles (id VARCHAR PRIMARY KEY, nombre VARCHAR NOT NULL)")
+        )
+        conexion.execute(text("INSERT INTO dashboard_paneles VALUES ('p1', 'X')"))
+    _volver_a_0014(motor)
+    with pytest.raises(RuntimeError, match="proyecto_id"):
+        aplicar_migraciones(motor)
+    # Nada tocado: la fila sigue y la versión no ha avanzado.
+    with motor.connect() as conexion:
+        assert conexion.execute(text("SELECT id, nombre FROM dashboard_paneles")).one() == (
+            "p1",
+            "X",
+        )
+        assert conexion.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0014"

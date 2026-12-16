@@ -381,7 +381,10 @@ const PanelDashboard = (() => {
       if (window.GridStack) {
         PD.rejilla = window.GridStack.init({
           column: 12,
-          cellHeight: Math.round((modo === "mando" ? 56 : 76) * (definicion().zoom || 1)),
+          // Editando, la celda crece: la barra de edición de cada
+          // pieza necesita sitio sin tapar ni recortar su contenido.
+          cellHeight: Math.round((modo === "mando" ? 56 : 76) *
+            (definicion().zoom || 1) * (PD.editando ? 1.4 : 1)),
           margin: 8,
           float: true,
           animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -574,6 +577,14 @@ const PanelDashboard = (() => {
   function idNuevo(prefijo) {
     return prefijo + "-" + Math.random().toString(36).slice(2, 10);
   }
+  function idPiezaInforme(informeId) {
+    const base = "informe-" + String(informeId).replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 70);
+    const usados = new Set(piezas().map((p) => p.id));
+    let id = base;
+    let sufijo = 2;
+    while (usados.has(id)) { id = base.slice(0, 76) + "-" + sufijo; sufijo += 1; }
+    return id;
+  }
   function abrirCatalogo() {
     const dialogo = $("dialogo-catalogo-dashboard");
     const informes = (estado.dashboard && estado.dashboard.informes) || [];
@@ -589,7 +600,9 @@ const PanelDashboard = (() => {
       boton.addEventListener("click", () => {
         const informe = informes.find((i) => i.id === boton.dataset.anadirInforme);
         anadirPieza({
-          id: "informe-" + informe.id, tipo: "tabla", titulo: informe.nombre,
+          // Id de pieza saneado y único; la referencia al informe va
+          // tal cual, que sanearla rompería el enlace con su tarjeta.
+          id: idPiezaInforme(informe.id), tipo: "tabla", titulo: informe.nombre,
           posicion: huecoLibre(6, 5), bloqueada: false,
           informe_id: informe.id, datos: {}, opciones: {},
         });
