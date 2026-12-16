@@ -84,6 +84,23 @@ _DINERO = (
     "margen",
     "beneficio",
 )
+# Nombres que prometen medida sin ambigüedad: con valores de
+# texto no numéricos la columna está rota, no es una dimensión.
+_DINERO_FUERTE = (
+    "importe",
+    "total",
+    "precio",
+    "ingreso",
+    "gasto",
+    "coste",
+    "costo",
+    "facturacion",
+    "salario",
+    "sueldo",
+    "margen",
+    "beneficio",
+)
+_VOLUMEN_FUERTE = ("cantidad", "unidades", "volumen", "kilos", "litros", "horas", "minutos")
 _VOLUMEN = (
     "cantidad",
     "unidades",
@@ -451,7 +468,11 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                 buenas = sum(1 for v in presentes if _fecha(v, "fecha_hora"))
                 rol = "temporal"
                 imposibles = len(presentes) - buenas
-            elif _contiene(norm, _DINERO) or _contiene(norm, _VOLUMEN):
+            elif _contiene(norm, _DINERO_FUERTE) or _contiene(norm, _VOLUMEN_FUERTE):
+                # Nombre fuerte de medida («importe», «cantidad»):
+                # si los valores no son números, está rota. Nombre
+                # débil («venta» = tienda/web, «clientes» = nombres)
+                # puede ser dimensión y no se fuerza a medida.
                 buenas = sum(1 for v in presentes if _numero(v, "numero") is not None)
                 rol = "numerica"
                 imposibles = len(presentes) - buenas
@@ -464,9 +485,23 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             "pct_vacios": round(100 * vacios / len(valores), 1) if valores else 0.0,
             "imposibles": imposibles,
             # Salud mínima: no se propone sobre columnas rotas.
-            "sana": bool(presentes) and vacios <= len(valores) / 2 and imposibles == 0,
-            "es_dinero": _contiene(norm, _DINERO),
-            "es_volumen": _contiene(norm, _VOLUMEN),
+            # Una dimensión exactamente mitad vacía ya no es sana
+            # (última vuelta F2, F2-11): no manda como desglose.
+            # La medida al 50 % sí se propone con su alerta de
+            # huecos: sin ella no habría «Sin datos» que declarar
+            # cuando el último periodo viene vacío.
+            "sana": bool(presentes)
+            and (
+                vacios * 2 < len(valores)
+                if rol in ("categorica", "geografica")
+                else vacios * 2 <= len(valores)
+            )
+            and imposibles == 0,
+            # Dinero/volumen solo si es medida numérica: id_venta
+            # es un identificador que se cuenta, no dinero que se
+            # suma, aunque el nombre contenga «venta» (F2-10).
+            "es_dinero": rol == "numerica" and _contiene(norm, _DINERO),
+            "es_volumen": rol == "numerica" and _contiene(norm, _VOLUMEN),
             # Medida que se puede sumar (D3): un porcentaje se
             # promedia, no se suma; id y año ya no son numéricas.
             "es_medida": rol == "numerica" and tipo != "porcentaje",
@@ -647,7 +682,7 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         # valor vuelve en varias filas es dimensión de reparto
         # aunque pase de 40 caracteres. La nota libre no se repite.
         and (largo_medio <= 40 or distintos <= presentes * 0.5 or es_dimension_nombrada)
-        and (distintos <= presentes * 0.5 or distintos <= 6)
+        and (distintos <= presentes * 0.5 or distintos <= 6 or es_dimension_nombrada)
         and not (distintos == presentes and largo_medio > 25)
     ):
         return "categorica"
@@ -673,6 +708,12 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         # contar ni texto libre sin desglose.
         return "categorica"
     if distintos == 1:
+        # Un solo valor no convierte una nota libre en categoría
+        # útil (última vuelta F2, F2-10): la frase larga repetida
+        # es texto de detalle; el valor corto («activo», «España»)
+        # sí es categoría, aunque no reparta nada.
+        if largo_medio > 40 or palabras_medias > 4:
+            return "texto"
         return "categorica"
     return "texto"
 
@@ -1861,11 +1902,20 @@ def calcular_pieza_arranque(
 
 
 def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
-    avisos: list[tuple[str, str, str]] = []
+    """Avisos ordenados por lo que impide decidir, no por columna.
+
+    La medida de dinero/volumen rota y la temporal rota encabezan
+    la alerta y la cabecera (última vuelta F2, F2-11): antes un
+    «pagado» imposible en una columna anterior tapaba que el
+    importe estaba roto y no había total en la pantalla.
+    """
+    # (prioridad, nivel, mensaje, detalle); menor prioridad, antes.
+    avisos: list[tuple[int, str, str, str]] = []
     estado = (perfil.get("estado_datos") or {}).get("codigo")
     if estado and estado != "actual":
         avisos.append(
             (
+                2,
                 "ambar",
                 "Estos datos no están al día",
                 "Es el resultado anterior: pulsa «▶ Ejecutar "
@@ -1876,6 +1926,7 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
     if not perfil.get("completo", True):
         avisos.append(
             (
+                2,
                 "ambar",
                 "Volumen grande: solo se guarda una muestra",
                 f"La salida tiene {perfil['num_filas']} filas y guardadas "
@@ -1886,9 +1937,11 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
     descartadas = int(perfil.get("descartadas") or 0)
     if descartadas:
         entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + descartadas)
+        rojo = bool(entrada and descartadas * 4 >= entrada)
         avisos.append(
             (
-                "rojo" if entrada and descartadas * 4 >= entrada else "ambar",
+                0 if rojo else 2,
+                "rojo" if rojo else "ambar",
                 f"{descartadas} de {_plural(entrada, 'fila', 'filas')} descartadas al ejecutar",
                 "Esas filas no están en ninguna cifra de esta pantalla; "
                 "revisa en «3 · Trabajo» por qué quedaron fuera.",
@@ -1903,7 +1956,7 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
         if columna["nombre"] in (
             perfil.get("dimension_explica"),
             perfil.get("segunda_dimension"),
-        ) or columna["rol"] in ("categorica", "geografica"):
+        ):
             return (
                 f"En el reparto entran como «sin {columna['nombre']}» "
                 "para que el total cuadre; no se reparten entre las "
@@ -1920,29 +1973,54 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
             "declara sin datos."
         )
 
+    def es_medida_que_manda(columna: dict) -> bool:
+        return columna["rol"] == "numerica" and (
+            columna.get("es_dinero") or columna.get("es_volumen")
+        )
+
     for columna in perfil["columnas"]:
+        manda = es_medida_que_manda(columna) or columna["rol"] == "temporal"
         if columna["pct_vacios"] >= 50 and columna["vacios"]:
-            # Columna rota por huecos: se avisa aunque no alimente
-            # ninguna pieza; verde con una columna al 80 % vacía
-            # sería salud fingida.
-            # La frase debe ser verdad (D2/D6): si la columna rota
-            # es la medida o la dimensión de la pantalla, sí hay
-            # piezas sobre ella y se dice cómo cuentan los huecos.
+            # Columna rota por huecos (la mitad exacta ya no es
+            # sana, F2-11): se avisa aunque no alimente ninguna
+            # pieza; verde con una columna al 50 % vacía sería
+            # salud fingida. La frase debe ser verdad: si no
+            # alimenta piezas, no se dice que entre en el reparto.
             alimenta = columna["nombre"] in (
                 perfil.get("medida_principal"),
                 perfil.get("dimension_explica"),
                 perfil.get("temporal"),
             )
+            if es_medida_que_manda(columna) and not alimenta:
+                detalle = (
+                    f"Es la medida que debería mandar y con más de la mitad "
+                    f"de huecos no se propone el total de «{columna['nombre']}»: "
+                    "sumaría solo una parte y parecería el total. "
+                    "Corrige en «3 · Trabajo»."
+                )
+            elif es_medida_que_manda(columna):
+                detalle = texto_huecos(columna)
+            elif columna["rol"] == "temporal":
+                detalle = (
+                    "Sin filtro de periodo ni tendencia fiables: el "
+                    "desglose sustituye a la tendencia y no se inventa "
+                    "comparación. Corrige en «3 · Trabajo»."
+                )
+            elif alimenta:
+                detalle = texto_huecos(columna)
+            else:
+                detalle = (
+                    "No se propone ninguna pieza sobre ella: con la "
+                    "mitad o más de huecos no es una columna sana "
+                    "para repartir ni para sumar."
+                )
             avisos.append(
                 (
-                    "rojo" if columna["pct_vacios"] >= 75 else "ambar",
+                    0 if manda else 1 if columna["pct_vacios"] >= 75 else 2,
+                    "rojo" if columna["pct_vacios"] >= 75 or manda else "ambar",
                     f"«{columna['nombre']}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
-                    (
-                        texto_huecos(columna)
-                        if alimenta
-                        else "No se propone ninguna pieza sobre ella. " + texto_huecos(columna)
-                    ),
+                    detalle,
                 )
             )
         elif (
@@ -1951,6 +2029,7 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
         ):
             avisos.append(
                 (
+                    2,
                     "ambar",
                     f"«{columna['nombre']}» tiene {_plural(columna['vacios'], 'hueco', 'huecos')}",
                     texto_huecos(columna),
@@ -1966,24 +2045,52 @@ def _avisos_salud(salida: dict, perfil: dict) -> list[tuple[str, str, str]]:
             # como «sin valor» y hay que decirlo.
             avisos.append(
                 (
+                    2,
                     "ambar",
                     f"«{columna['nombre']}» está vacía en el "
                     f"{columna['pct_vacios']:.0f} % de las filas",
-                    texto_huecos(columna),
+                    texto_huecos(columna)
+                    if columna["nombre"]
+                    in (perfil.get("dimension_explica"), perfil.get("segunda_dimension"))
+                    else "Si se propone su reparto, los huecos entran "
+                    f"como «sin {columna['nombre']}» para que el total cuadre.",
                 )
             )
         if columna["imposibles"]:
-            avisos.append(
-                (
-                    "rojo",
-                    f"«{columna['nombre']}» trae "
-                    f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}",
-                    "No encajan en su tipo y quedan fuera de las cifras; "
-                    "corrige en el lienzo de Trabajo.",
+            if es_medida_que_manda(columna):
+                mensaje = (
+                    f"«{columna['nombre']}» está roto: "
+                    f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
                 )
-            )
+                detalle = (
+                    "Es la medida que debería mandar y esos valores no "
+                    f"encajan: no hay total de «{columna['nombre']}» en esta "
+                    "pantalla y quedan fuera de las cifras; corrige en "
+                    "«3 · Trabajo»."
+                )
+            elif columna["rol"] == "temporal":
+                mensaje = (
+                    f"«{columna['nombre']}» está rota: "
+                    f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
+                )
+                detalle = (
+                    "Sin filtro de periodo ni tendencia fiables: el "
+                    "desglose sustituye a la tendencia y no se inventa "
+                    "comparación. Corrige en «3 · Trabajo»."
+                )
+            else:
+                mensaje = (
+                    f"«{columna['nombre']}» trae "
+                    f"{_plural(columna['imposibles'], 'valor imposible', 'valores imposibles')}"
+                )
+                detalle = (
+                    "No encajan en su tipo y quedan fuera de las cifras; "
+                    "corrige en el lienzo de Trabajo."
+                )
+            avisos.append((0 if manda else 1, "rojo", mensaje, detalle))
     orden = {"rojo": 0, "ambar": 1, "verde": 2}
-    return sorted(avisos, key=lambda aviso: orden[aviso[0]])
+    avisos.sort(key=lambda aviso: (aviso[0], orden[aviso[1]]))
+    return [(nivel, mensaje, detalle) for _prio, nivel, mensaje, detalle in avisos]
 
 
 def _periodo_contexto(perfil: dict) -> str:
@@ -2118,13 +2225,42 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
     # punto, donde la tendencia sería inútil), el desglose la
     # sustituye. Una semana por días y un día por horas tienen
     # tendencia aunque la comparación sea de un solo periodo.
+    # Desglose principal top 10 (>20): 12 barras con etiqueta
+    # entera no caben en 4×3 sin diminuto (última vuelta F2,
+    # F2-7/F2-20). Tendencia y desglose comparten 6×4 y el
+    # detalle cede una fila: el armazón sigue en 9 filas.
+    cardinalidad_dimension = next(
+        (p["cardinalidad"] for p in perfil["columnas"] if p["nombre"] == dimension), 0
+    )
+    desglose_top10 = bool(dimension) and cardinalidad_dimension > 20
+    hay_tendencia = bool(temporal) and (
+        perfil.get("rango_tiempo") or {}
+    ).get("puntos_tendencia", 0) >= 2
+    cardinalidad_segunda = next(
+        (
+            p["cardinalidad"]
+            for p in perfil["columnas"]
+            if p["nombre"] == perfil.get("segunda_dimension")
+        ),
+        0,
+    )
+    # Sin tendencia, la segunda top 10 también va en el panel:
+    # mismo alto útil, detalle cede la fila.
+    alto_graficos = (
+        4 if desglose_top10 or (not hay_tendencia and cardinalidad_segunda > 20) else 3
+    )
     if temporal and (perfil.get("rango_tiempo") or {}).get("puntos_tendencia", 0) >= 2:
         piezas.append(
             _pieza(
                 "arranque-tendencia",
                 "grafico",
                 f"Cómo va {medida or 'el volumen'} en el tiempo",
-                {"x": 0, "y": 2, "ancho": 8, "alto": 3},
+                {
+                    "x": 0,
+                    "y": 2,
+                    "ancho": 6 if desglose_top10 else 8,
+                    "alto": alto_graficos,
+                },
                 {"rol": "tendencia", "salida_id": perfil["salida_id"], "medida": medida},
                 _procedencia(
                     salida,
@@ -2139,7 +2275,12 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                     "arranque-desglose",
                     "grafico",
                     f"Reparto por {dimension}",
-                    {"x": 8, "y": 2, "ancho": 4, "alto": 3},
+                    {
+                        "x": 6 if desglose_top10 else 8,
+                        "y": 2,
+                        "ancho": 6 if desglose_top10 else 4,
+                        "alto": alto_graficos,
+                    },
                     {
                         "rol": "desglose",
                         "salida_id": perfil["salida_id"],
@@ -2171,7 +2312,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                 "arranque-desglose",
                 "grafico",
                 f"Reparto por {dimension}",
-                {"x": 0, "y": 2, "ancho": ancho_desglose, "alto": 3},
+                {"x": 0, "y": 2, "ancho": ancho_desglose, "alto": alto_graficos},
                 {
                     "rol": "desglose",
                     "salida_id": perfil["salida_id"],
@@ -2197,7 +2338,12 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                     "arranque-segunda",
                     "grafico",
                     f"Reparto por {segunda}",
-                    {"x": ancho_desglose, "y": 2, "ancho": 12 - ancho_desglose, "alto": 3},
+                    {
+                        "x": ancho_desglose,
+                        "y": 2,
+                        "ancho": 12 - ancho_desglose,
+                        "alto": alto_graficos,
+                    },
                     {
                         "rol": "segunda_dimension",
                         "salida_id": perfil["salida_id"],
@@ -2215,15 +2361,17 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             )
     # Detalle y alertas cierran la pantalla, sin hueco si no hubo
     # fila de gráficos que los empuje.
-    y_detalle = 5 if any(pieza["tipo"] == "grafico" for pieza in piezas) else 2
+    y_detalle = 2 + alto_graficos if any(pieza["tipo"] == "grafico" for pieza in piezas) else 2
+    alto_detalle = 3 if alto_graficos == 4 else 4
     piezas.append(
         _pieza(
             "arranque-detalle",
             "tabla",
             "Detalle para comprobar",
-            # Alto 4 (D1): buscador de 44 + cabecera + 3 filas
-            # legibles caben enteras, no aplastadas en alto 3.
-            {"x": 0, "y": y_detalle, "ancho": 8, "alto": 4},
+            # Alto 4 (D1): buscador de 44 + cabecera + filas
+            # legibles enteras; con desglose top 10 cede a 3
+            # para que las 12 barras no queden diminutas.
+            {"x": 0, "y": y_detalle, "ancho": 8, "alto": alto_detalle},
             {"rol": "detalle", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "filas de la salida tal cual, para cuadrar las cifras"),
         )
@@ -2233,7 +2381,7 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             "arranque-alertas",
             "alerta",
             "Que me avise",
-            {"x": 8, "y": y_detalle, "ancho": 4, "alto": 4},
+            {"x": 8, "y": y_detalle, "ancho": 4, "alto": alto_detalle},
             {"rol": "alertas", "salida_id": perfil["salida_id"]},
             _procedencia(salida, perfil, "salud mínima y frescura de la salida"),
         )

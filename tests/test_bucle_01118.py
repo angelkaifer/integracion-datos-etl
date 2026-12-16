@@ -35,7 +35,7 @@ def _tabla(columnas, filas):
 
 
 def test_version():
-    assert __version__ == "0.11.64"
+    assert __version__ == "0.11.65"
 
 
 # -- 1. Programación: pausar, editar o borrar durante una ejecución -----------

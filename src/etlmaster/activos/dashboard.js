@@ -39,11 +39,11 @@ const PanelDashboard = (() => {
     mando: "Centro de mando",
     taller: "Taller (inspector)",
   };
-  /* Filas del detalle que de verdad se pintan en la tarjeta
-     (alto 3 del armazón): el total de lo visible cuenta estas,
-     no 8 recortadas por el borde (re-QA final2, punto 8). El
-     resto vive en «Ver todas las filas». */
-  const FILAS_DETALLE_VISIBLES = 3;
+  /* Se pintan 8 y se cuentan las que de verdad se ven enteras
+     (ajustarTotalesVisibles mide el DOM): con 3 fijas el detalle
+     dejaba medio hueco en blanco a 1440 y «3 filas» parecía el
+     detalle entero (última vuelta F2, F2-1/F2-17). */
+  const FILAS_DETALLE_VISIBLES = 8;
 
   function definicion() { return PD.panel.definicion; }
   function piezas() { return definicion().piezas || []; }
@@ -1283,7 +1283,7 @@ const PanelDashboard = (() => {
     const guiaZona = $("dashboard-guia");
     if (guiaZona && !guiaZona.hidden) {
       const paso = pasosGuia()[PD.guiaPaso];
-      if (paso) destacarGuia(paso[2], false);
+      if (paso) posicionarGuia(destacarGuia(paso[2], false));
     }
     pintarGraficos();
     // ECharts nace antes de que la rejilla asiente su altura: al
@@ -1529,7 +1529,7 @@ const PanelDashboard = (() => {
         const sel = datos.seleccion || {};
         const paso = limites.paso ? ' step="' + limites.paso + '"' : "";
         return '<span class="filtro-rango"><strong>' + escapar(filtro.titulo) +
-          "</strong> entre " + escapar(String(limites.minimo)) + " y " +
+          "</strong> " + escapar(String(limites.minimo)) + "–" +
           escapar(String(limites.maximo)) +
           ' <label>desde <input type="number" data-filtro-rango-desde="' +
           escapar(filtro.id) + '" min="' + limites.minimo + '" max="' +
@@ -1554,7 +1554,7 @@ const PanelDashboard = (() => {
             escapar(filtro.id) + '" value="' + escapar(String(opcion.valor)) +
             '"' + (elegidas.includes(String(opcion.valor)) ? " checked" : "") +
             "> " + escapar(opcion.etiqueta) + "</label>").join(" ") +
-          (elegidas.length ? "" : ' <span class="suave">(todas)</span>') +
+          (elegidas.length ? "" : "") +
           "</span>" + quitar(filtro);
       }
       const listaOpciones = datos.opciones || [];
@@ -1740,7 +1740,8 @@ const PanelDashboard = (() => {
     const fin = zona.getBoundingClientRect().bottom + window.scrollY -
       altoAviso;
     const crece = !PD.editando && piezas().length &&
-      fin > window.innerHeight + 4;
+      fin > window.innerHeight + 4 &&
+      document.documentElement.scrollHeight > window.innerHeight + 4;
     aviso.hidden = !crece;
     if (crece) {
       /* Una línea: el aviso no estrecha la barra ni empuja el
@@ -2969,21 +2970,63 @@ const PanelDashboard = (() => {
          : "Entra en «Editar» y mueve, cambia una cifra o añade una " +
            "pieza: la pantalla pasa a ser tuya. Deshacer vale dentro " +
            "de la sesión de edición.",
-       null],
+       propuestas.length ? "#dashboard-propuestas-boton"
+         : "[data-menu-dashboard=\"editar\"]"],
     ];
   }
   function destacarGuia(piezaId, desplazar) {
     document.querySelectorAll(".guia-destacada").forEach((nodo) =>
       nodo.classList.remove("guia-destacada"));
-    if (!piezaId) return;
-    const tarjeta = document.querySelector(
-      '[data-pieza="' + CSS.escape(piezaId) + '"]');
+    if (!piezaId) return null;
+    /* El paso puede destacar una pieza o un botón de la barra
+       (propuestas / Editar en el último paso): sin foco visual
+       la guía flotaba sin decir de qué habla (F2-14/T1). */
+    const tarjeta = piezaId.startsWith("#") || piezaId.startsWith("[")
+      ? document.querySelector(piezaId)
+      : document.querySelector(
+          '[data-pieza="' + CSS.escape(piezaId) + '"]');
     if (tarjeta) {
       tarjeta.classList.add("guia-destacada");
-      if (desplazar !== false) {
+      const rect = tarjeta.getBoundingClientRect();
+      const seVe = rect.top >= 0 && rect.bottom <= window.innerHeight;
+      if (desplazar !== false && !seVe) {
         tarjeta.scrollIntoView({ block: "center", behavior: "smooth" });
       }
     }
+    return tarjeta;
+  }
+  function posicionarGuia(destacada) {
+    /* La tarjeta de la guía no tapa lo que explica: se coloca en
+       la esquina con menos solape con la pieza destacada. */
+    const zona = $("dashboard-guia");
+    if (!zona || zona.hidden) return;
+    zona.style.left = zona.style.right = zona.style.top = "";
+    zona.style.bottom = "";
+    if (!destacada) return;
+    const rect = destacada.getBoundingClientRect();
+    const ancho = zona.offsetWidth;
+    const alto = zona.offsetHeight;
+    const esquinas = [
+      { left: window.innerWidth - ancho - 12, top: window.innerHeight - alto - 12 },
+      { left: 12, top: window.innerHeight - alto - 12 },
+      { left: window.innerWidth - ancho - 12, top: 12 },
+      { left: 12, top: 12 },
+    ];
+    let mejor = esquinas[0];
+    let menorSolape = Infinity;
+    for (const esquina of esquinas) {
+      const solapeX = Math.max(0, Math.min(esquina.left + ancho, rect.right) -
+        Math.max(esquina.left, rect.left));
+      const solapeY = Math.max(0, Math.min(esquina.top + alto, rect.bottom) -
+        Math.max(esquina.top, rect.top));
+      const solape = solapeX * solapeY;
+      if (solape < menorSolape) { menorSolape = solape; mejor = esquina; }
+    }
+    zona.style.left = mejor.left + "px";
+    zona.style.top = mejor.top + "px";
+    zona.style.right = "auto";
+    zona.style.bottom = "auto";
+    zona.style.transform = "none";
   }
   function pintarGuia() {
     const zona = $("dashboard-guia");
@@ -3029,7 +3072,7 @@ const PanelDashboard = (() => {
         : '<button type="button" class="boton" data-guia-siguiente="1">Siguiente</button>') +
       '<button type="button" class="boton secundario" data-guia-saltar="1">' +
       "Saltar la visita</button></div>";
-    destacarGuia(paso[2]);
+    posicionarGuia(destacarGuia(paso[2]));
     const anterior = zona.querySelector("[data-guia-anterior]");
     if (anterior) anterior.addEventListener("click", () => {
       PD.guiaPaso -= 1; pintarGuia();
@@ -3376,9 +3419,21 @@ const PanelDashboard = (() => {
         if (boton) boton.click();
       }
     });
+    let temporizadorResize = null;
     window.addEventListener("resize", () => {
       for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }
       requestAnimationFrame(ajustarTotalesVisibles);
+      /* La celda de lectura depende del alto de la ventana: sin
+         repintar, pasar de 1366×768 a una pantalla mayor dejaba
+         los gráficos diminutos de la ventana pequeña (F2-20). */
+      clearTimeout(temporizadorResize);
+      temporizadorResize = setTimeout(() => {
+        const etapa = $("etapa-informes");
+        if (PD.panel && !PD.editando && etapa &&
+            etapa.classList.contains("visible")) {
+          pintarLienzo();
+        }
+      }, 250);
     });
     document.addEventListener("fullscreenchange", () => {
       requestAnimationFrame(() => {

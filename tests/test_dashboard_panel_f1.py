@@ -36,8 +36,8 @@ def _proyecto(servicio, nombre="Tienda"):
 
 
 def test_version_01148():
-    assert __version__ == "0.11.64"
-    assert 'version = "0.11.64"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.65"
+    assert 'version = "0.11.65"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_plantillas_validas_sin_avisos():

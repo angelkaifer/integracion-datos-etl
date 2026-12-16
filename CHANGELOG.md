@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.65] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, última vuelta sobre los 16 parciales de la re-QA
+  ciega final4 (F3 pausada, sin avanzar): perfilado en raíz —la
+  nota libre de un solo valor ya no es categórica útil, el
+  producto largo repetido sí es dimensión top 10 con sitio
+  (6×4) e `id_venta` ya no es dinero—; salud mínima —el importe
+  roto encabeza la alerta y la cabecera diciendo que no hay
+  total, y la categoría exactamente 50 % vacía ya no es sana ni
+  manda como desglose—; detalle que pinta las filas que caben y
+  cuenta las visibles reales; guía con foco visual en cada paso
+  (también el último) colocada sin tapar lo que explica;
+  objetivos de 44 px en menús flotantes, propuestas, filtros y
+  summaries de pieza, enlace de R de 44 en cualquier contexto y
+  atajos por bancos con summary de 44; marca «Actualizando…»
+  visible sin tapar el botón de pantalla completa. Parcial no
+  es corregido: el cierre lo da la QA ciega posterior.
+
 ## [0.11.64] - 2026-12-16
 
 ### Añadido
