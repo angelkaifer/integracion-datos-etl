@@ -5,7 +5,7 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
-## [0.11.79] - 2026-12-16
+## [0.11.80] - 2026-12-16
 
 ### Corregido
 

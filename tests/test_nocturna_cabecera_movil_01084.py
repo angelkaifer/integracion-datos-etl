@@ -25,8 +25,8 @@ def test_cabecera_movil_estrecho():
 
 def test_version_01084():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.79"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.79"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.80"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.80"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

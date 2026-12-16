@@ -593,7 +593,8 @@ const PanelDashboard = (() => {
           '">Ver</button>' : "") +
       '<button type="button" class="boton secundario" data-geo-filtrar="' +
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
-      '">Filtrar por ' + escapar(fila.nombre) + "</button></span></div>"
+      '" aria-label="Filtrar por ' + escapar(fila.nombre) +
+      '">Filtrar</button></span></div>'
     ).join("");
     const noRec = (estadoGeo.nivel === "comunidad"
       ? (geo.no_reconocidos || []) : []).map((n) =>
@@ -935,7 +936,9 @@ const PanelDashboard = (() => {
         ? (datos.tipo_grafico === "mapa"
             ? "Pulsa un territorio para filtrar. "
             : "Pulsa una barra para filtrar. ") : "";
-      const nota = pistaPulsar + notaMapa + (datos.resumen || "");
+      const nota = datos.tipo_grafico === "mapa"
+        ? pistaPulsar.trim()
+        : pistaPulsar + notaMapa + (datos.resumen || "");
       const puntos = datos.puntos || [];
       const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
       const cifra = (valor) => valor === null || valor === undefined
