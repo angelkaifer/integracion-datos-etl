@@ -1,4 +1,4 @@
-"""Grupo 3 F2: semántica y salud del Dashboard (0.11.71)."""
+"""Grupo 3 F2: semántica y salud del Dashboard (0.11.72)."""
 
 from etlmaster import __version__
 from etlmaster.dashboard_arranque import (
@@ -201,7 +201,7 @@ def test_una_sola_categoria_explicada_por_filtro():
 
 
 def test_version_01171():
-    assert __version__ == "0.11.71"
+    assert __version__ == "0.11.72"
 
 
 def test_mapa_geo_niveles_codigos_ine_y_no_reconocidos():
@@ -225,3 +225,34 @@ def test_mapa_geo_niveles_codigos_ine_y_no_reconocidos():
     comunidades = emparejar_geo("comunidad", [("País Vasco", 5), ("Euskadi", 2)])
     assert comunidades["territorios"][0]["valor"] == 7
     assert "CC-BY 4.0 ign.es" in provincias["fuente"]
+
+
+def test_cruce_territorio_agregado_valido_y_afectadas_dinamicas():
+    from pathlib import Path
+
+    from etlmaster.dashboard_paneles import validar_definicion
+
+    definicion = {
+        "version": 1,
+        "piezas": [],
+        "filtros": [],
+        "arranque": {
+            "salida_id": "x",
+            "interaccion": {
+                "cruce": {
+                    "columna": "provincia",
+                    "valor": "Sevilla",
+                    "valores": ["Sevilla", "Málaga"],
+                    "etiqueta": "Andalucía",
+                    "pieza_id": "mapa",
+                }
+            },
+        },
+    }
+    validada = validar_definicion(definicion)
+    cruce = validada["arranque"]["interaccion"]["cruce"]
+    assert cruce["valores"] == ["Sevilla", "Málaga"]
+    assert cruce["etiqueta"] == "Andalucía"
+    js = Path("src/etlmaster/activos/dashboard.js").read_text(encoding="utf-8")
+    assert "function afectadasFiltro" in js
+    assert "layoutSize" in js

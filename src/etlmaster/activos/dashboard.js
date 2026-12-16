@@ -594,7 +594,8 @@ const PanelDashboard = (() => {
       indice + '" data-geo-pieza="' + escapar(pieza.id) +
       '">Filtrar por ' + escapar(fila.nombre) + "</button></span></div>"
     ).join("");
-    const noRec = (geo.no_reconocidos || []).map((n) =>
+    const noRec = (estadoGeo.nivel === "comunidad"
+      ? (geo.no_reconocidos || []) : []).map((n) =>
       '<div class="desglose-fila mapa-fila"><span class="desglose-nombre">' +
       escapar(n.nombre) + " (sin sitio en el mapa: " +
       escapar(n.motivo || "no reconocido") +
@@ -1251,10 +1252,14 @@ const PanelDashboard = (() => {
                   (formatoY === "moneda" ? " €" : "")) },
             visualMap: { min: Math.min(0, ...valores),
               max: Math.max(1, ...valores), calculable: true,
+              orient: "horizontal", itemWidth: 10, itemHeight: 60,
               text: ["Más", "Menos"], left: 0, bottom: 0 },
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
-              label: { show: estadoGeo.nivel !== "municipio", fontSize: 9 },
+              layoutCenter: ["50%", "52%"], layoutSize: "108%",
+              label: { show: estadoGeo.nivel !== "municipio", fontSize: 9,
+                formatter: (param) => (param.data &&
+                  param.data.nombreVisible) || "" },
               emphasis: { label: { show: true } },
               data: filasGeo.map((f) => ({
                 name: f.codigo, value: f.valor,
@@ -1772,6 +1777,26 @@ const PanelDashboard = (() => {
         pieza.opciones.arranque.rol && pieza.id !== excluirId)
       .map((pieza) => pieza.id);
   }
+  function afectadasFiltro(filtro) {
+    /* Toda pieza de arranque presente sigue el filtro, también
+       propuestas aceptadas y catálogo creadas después de componer:
+       la lista guardada al nacer no las conocía (QA grupo 3). */
+    if (!filtro) return afectadasArranque(null);
+    const recetaFiltro = (filtro.opciones && filtro.opciones.arranque) || {};
+    return piezas().filter((pieza) => {
+      const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+      if (!receta.rol) return false;
+      if (filtro.datos.tipo_filtro === "periodo") {
+        return receta.rol !== "tendencia";
+      }
+      if (filtro.datos.tipo_filtro === "categoria") {
+        return !(receta.columna === recetaFiltro.columna &&
+          ["desglose", "segunda_dimension", "booleana_grafico"]
+            .includes(receta.rol));
+      }
+      return true;
+    }).map((pieza) => pieza.id);
+  }
   function repintarPieza(pieza) {
     /* Solo esta tarjeta se sustituye: el resto del lienzo ni se
        toca ni parpadea (Bloque 5). */
@@ -2185,7 +2210,7 @@ const PanelDashboard = (() => {
       selector.addEventListener("change", () => {
         const filtroActual = definicion().filtros.find(
           (f) => f.id === selector.dataset.filtroPanel);
-        const afectadas = (filtroActual && filtroActual.datos.afectadas) || [];
+        const afectadas = afectadasFiltro(filtroActual);
         aplicarInteraccion((def) => {
           const filtro = def.filtros.find((f) => f.id === selector.dataset.filtroPanel);
           if (filtro) filtro.datos.seleccion = selector.value || null;
@@ -2256,7 +2281,7 @@ const PanelDashboard = (() => {
           const filtro = def.filtros.find(
             (f) => f.id === casilla.dataset.filtroCategoria);
           if (filtro) filtro.datos.seleccion = marcadas.length ? marcadas : null;
-        }, (filtroCat && filtroCat.datos.afectadas) || [],
+        }, afectadasFiltro(filtroCat),
         marcadas.length
           ? "Solo " + (filtroCat ? filtroCat.titulo : "") + ": " +
             marcadas.join(", ")
@@ -2307,7 +2332,7 @@ const PanelDashboard = (() => {
           aplicarInteraccion((def) => {
             const filtro = def.filtros.find((f) => f.id === idFiltro);
             if (filtro) filtro.datos.seleccion = null;
-          }, (filtroRango && filtroRango.datos.afectadas) || [],
+          }, afectadasFiltro(filtroRango),
           "Sin filtrar por " + titulo.toLowerCase());
         } else {
           pintarFiltros();
@@ -2318,7 +2343,7 @@ const PanelDashboard = (() => {
         const filtro = def.filtros.find((f) => f.id === idFiltro);
         if (filtro) filtro.datos.seleccion = {
           desde: valorDesde, hasta: valorHasta };
-      }, (filtroRango && filtroRango.datos.afectadas) || [],
+      }, afectadasFiltro(filtroRango),
       titulo + " " +
         (valorDesde !== null ? "desde " + formatoNumeroEspanol(valorDesde) : "") +
         (valorDesde !== null && valorHasta !== null ? " " : "") +
@@ -2388,7 +2413,7 @@ const PanelDashboard = (() => {
           const filtro = def.filtros.find(
             (f) => f.id === boton.dataset.filtroLimpiar);
           if (filtro) filtro.datos.seleccion = null;
-        }, (filtroLimpiar && filtroLimpiar.datos.afectadas) || [],
+        }, afectadasFiltro(filtroLimpiar),
         "Sin filtrar por " +
           (filtroLimpiar ? filtroLimpiar.titulo.toLowerCase() : "rango"));
       }));
@@ -3274,7 +3299,7 @@ const PanelDashboard = (() => {
           titulo = "Reparto por " + dimension;
           if (["barras_apiladas", "mapa_calor"].includes(subtipo)) {
             receta.columna2 = segunda.nombre;
-            titulo = (subtipo === "mapa_calor" ? "Cuándo pasa: " : "Composición de ") +
+            titulo = (subtipo === "mapa_calor" ? "Mapa de calor: " : "Composición de ") +
               dimension + " por " + segunda.nombre;
           }
         }

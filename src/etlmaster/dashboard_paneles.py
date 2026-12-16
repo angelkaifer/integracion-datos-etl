@@ -687,7 +687,7 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
     cruce = valor.get("cruce")
     if cruce is not None:
         if not isinstance(cruce, dict) or set(cruce) - {
-            "columna", "valor", "pieza_id",
+            "columna", "valor", "valores", "etiqueta", "pieza_id",
         }:
             raise _error("El filtro al pulsar no se entiende.")
         valor_cruce = cruce.get("valor")
@@ -695,9 +695,25 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
             valor_cruce, str | int | float
         ):
             raise _error("El filtro al pulsar no se entiende.")
+        valores_cruce = cruce.get("valores") or [valor_cruce]
+        if (
+            not isinstance(valores_cruce, list)
+            or not valores_cruce
+            or len(valores_cruce) > 200
+            or any(
+                isinstance(v, bool) or not isinstance(v, str | int | float)
+                for v in valores_cruce
+            )
+        ):
+            raise _error("El filtro al pulsar no se entiende.")
         resultado["cruce"] = {
             "columna": _texto_interaccion(cruce.get("columna"), "columna"),
             "valor": valor_cruce,
+            "valores": valores_cruce,
+            "etiqueta": (
+                _texto_interaccion(cruce.get("etiqueta"), "etiqueta")
+                if cruce.get("etiqueta") is not None else str(valor_cruce)
+            ),
             "pieza_id": (
                 _texto_interaccion(cruce.get("pieza_id"), "pieza")
                 if cruce.get("pieza_id") is not None else None

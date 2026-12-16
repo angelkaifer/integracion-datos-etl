@@ -2115,7 +2115,7 @@ def calcular_pieza_arranque(
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
         texto_ext_ind = _texto_extremos(perfil_medida) if rol != "indicador_registros" else None
         if texto_ext_ind:
-            denominador = f"{denominador} {texto_ext_ind}" if denominador else texto_ext_ind
+            denominador = f"{texto_ext_ind} {denominador}" if denominador else texto_ext_ind
             producida["datos"]["avisos"] = [texto_ext_ind]
         if denominador:
             producida["datos"]["resumen"] = denominador
@@ -2251,7 +2251,7 @@ def calcular_pieza_arranque(
         datos["extras"]["puntos"] = len(ordenados)
         texto_ext_tend = _texto_extremos(perfil_medida) if medida else None
         if texto_ext_tend:
-            datos["resumen"] += f" {texto_ext_tend}"
+            datos["resumen"] = f"{texto_ext_tend} {datos['resumen']}"
             datos["avisos"] = [texto_ext_tend]
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
         if huecos:
@@ -2641,7 +2641,7 @@ def calcular_pieza_arranque(
             datos["resumen"] = f"{datos.get('resumen') or ''} {motivo_unica}".strip()
         texto_ext_des = _texto_extremos(perfil_medida) if medida else None
         if texto_ext_des:
-            datos["resumen"] = f"{datos.get('resumen') or ''} {texto_ext_des}".strip()
+            datos["resumen"] = f"{texto_ext_des} {datos.get('resumen') or ''}".strip()
             datos["avisos"] = [texto_ext_des]
         if sin_comparacion and "ya no existe" in sin_comparacion:
             datos["avisos"] = [sin_comparacion]

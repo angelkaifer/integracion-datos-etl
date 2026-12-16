@@ -43,8 +43,8 @@ def test_busquedas_anteriores_no_se_rompen():
 
 def test_version_01078():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.71"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.71"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.72"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.72"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

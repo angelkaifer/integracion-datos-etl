@@ -1773,9 +1773,13 @@ main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
 .dashboard-inspector h3{flex:1 1 100%;margin:0}
 .catalogo-dashboard{display:grid;gap:1rem}
 .mapa-migas{display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;margin:.25rem 0}
-.mapa-geo{min-height:220px}
-.mapa-tabla{max-height:180px;overflow:auto}
-.mapa-fila{grid-template-columns:1fr auto auto}
+.mapa-geo{min-height:170px;flex:1 1 auto}
+.mapa-tabla{max-height:118px;overflow:auto;position:relative;z-index:1}
+.mapa-fila{grid-template-columns:1fr auto auto;min-height:2.6rem;align-items:center}
+.dashboard-lienzo .pieza-cuerpo>.mapa-geo{flex:1 1 auto;min-height:150px}
+.dashboard-lienzo .pieza-alerta{overflow:auto}
+.dashboard-lienzo .nota-mapa{white-space:normal;overflow:visible;text-overflow:clip}
+.pieza-dashboard>h3{padding-right:9rem}
 .catalogo-dashboard h3{margin:.2rem 0}
 .plantilla-panel{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;
   text-align:left;margin:.3rem 0;width:100%}
@@ -21542,6 +21546,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.71"></script>
+<script src="/activos/dashboard.js?v=0.11.72"></script>
 </body>
 </html>

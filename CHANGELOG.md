@@ -5,10 +5,15 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
-## [0.11.71] - 2026-12-16
+## [0.11.72] - 2026-12-16
 
 ### Corregido
 
+- Dashboard F2, grupo 3 parciales QA: mapa legible en tarjeta con
+  nombres, profundizar/filtrar con ratón y teclado, cruce por
+  territorio agregado válido al guardar, todas las piezas siguen
+  rango/categoría/periodo también tras aceptar propuestas o crear
+  desde catálogo, aviso de extremo primero y alerta legible.
 - Dashboard F2, grupo 3 semántica/salud: valores extremos e
   imposibles de negocio (p. ej. −999) se avisan incluidos tal cual
   sin marcar negativos normales; notas de texto libre van a detalle
