@@ -32,6 +32,10 @@ from test_banco_construccion_01042 import (
     _proyecto_con_salida,
 )
 
+DASHBOARD_JS = (
+    Path(__file__).resolve().parent.parent
+    / "src" / "etlmaster" / "activos" / "dashboard.js"
+).read_text(encoding="utf-8")
 INTERFAZ = (
     Path(__file__).resolve().parent.parent / "src" / "etlmaster" / "interfaz.html"
 ).read_text(encoding="utf-8")
@@ -427,7 +431,7 @@ def test_migracion_0012_compatible_e_idempotente(tmp_path: Path) -> None:
     assert "pieza_id" in columnas
     with motor.connect() as conexion:
         version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0014"
+    assert version == "0015"
     motor.dispose()
 
 
@@ -454,15 +458,15 @@ def test_api_enviar_sin_redireccion_e_interfaz(servicio: Servicio) -> None:
     assert "Enviar a dashboard" in INTERFAZ
     assert 'id="banco-enviar-dashboard"' in INTERFAZ
     assert 'id="banco-enviar-motivo"' in INTERFAZ
-    assert '"Ir a Informes"' in INTERFAZ
+    assert '"Ir a Dashboard"' in INTERFAZ
     assert "mensajeConAccion" in INTERFAZ
     enviar_js = INTERFAZ.split("async function enviarPiezaBanco")[1].split(
         "async function ejecutarBanco"
     )[0]
     assert 'mostrarEtapa("informes")' in enviar_js  # solo en el botón opcional
     assert enviar_js.count("mostrarEtapa") == 1
-    assert "data-ver-pieza-banco" in INTERFAZ
-    assert "Ver la pieza en el banco" in INTERFAZ
+    assert "data-ver-pieza-banco" in DASHBOARD_JS
+    assert "Ver la pieza en el banco" in DASHBOARD_JS
     assert "bancoPiezaPendiente" in INTERFAZ
-    assert "Quitar del dashboard" in INTERFAZ
+    assert "Quitar del dashboard" in DASHBOARD_JS
     assert "En el dashboard" in INTERFAZ

@@ -385,7 +385,7 @@ def test_borrar_proyecto_borra_sus_programaciones(servicio):
 
 def test_pestana_programar_despues_de_informes_en_nav_y_flechas():
     nav = INTERFAZ.split('<nav class="etapas"')[1].split("</nav>")[0]
-    assert nav.index("5 · Informes de datos") < nav.index("6 · Programar")
+    assert nav.index("5 · Dashboard") < nav.index("6 · Programar")
     assert nav.index("6 · Programar") < nav.index("Ajustes y ayuda")
     assert '<button type="button" data-etapa="programar">6 · Programar</button>' in INTERFAZ
     assert 'programar: "6 · Programar"' in INTERFAZ
@@ -433,8 +433,8 @@ def test_programar_objetivos_44_y_estados_con_palabras():
 
 
 def test_version_01055_en_todo():
-    assert 'version = "0.11.46"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.46"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.47"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.47"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")

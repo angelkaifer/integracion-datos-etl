@@ -1,0 +1,942 @@
+/* Dashboard F1 · Panel guiado (propuesta A) con los puntos fuertes de
+   B/C/D como modos de vista del mismo panel: taller (inspector al
+   editar), historia (lectura en capítulos) y mando (alertas primero,
+   densidad alta). Lienzo libre en rejilla de 12 columnas con imán
+   suave (GridStack vendorizado), gráficos con ECharts vendorizado,
+   sin CDN. Ver no es editar: la composición vive detrás de «Editar
+   panel». Guardado automático con historial de versiones en el
+   servidor; deshacer local con Ctrl+Z. */
+"use strict";
+const PanelDashboard = (() => {
+  const PD = {
+    panel: null,          // panel activo {id,nombre,definicion,guardado}
+    editando: false,
+    seleccionada: null,   // id de pieza elegida
+    rejilla: null,        // instancia GridStack
+    graficos: [],         // instancias ECharts vivas
+    historial: [],        // definiciones anteriores (deshacer)
+    temporizador: null,
+    guardando: false,
+  };
+  const MODOS = {
+    panel: "Panel guiado",
+    historia: "Historia (leer y compartir)",
+    mando: "Centro de mando",
+    taller: "Taller (inspector)",
+  };
+
+  function definicion() { return PD.panel.definicion; }
+  function piezas() { return definicion().piezas || []; }
+  function piezaPorId(id) { return piezas().find((p) => p.id === id) || null; }
+  function informeDe(pieza) {
+    const informes = (estado.dashboard && estado.dashboard.informes) || [];
+    return informes.find((i) => i.id === pieza.informe_id) || null;
+  }
+  function rutaPaneles() {
+    return "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+      "/dashboard/paneles";
+  }
+
+  /* ---------- Guardado automático y deshacer ---------- */
+  function marcarGuardado(texto) {
+    const zona = $("dashboard-guardado");
+    if (zona) zona.textContent = texto;
+  }
+  function fotoParaDeshacer() {
+    PD.historial.push(JSON.stringify(definicion()));
+    if (PD.historial.length > 50) PD.historial.shift();
+    actualizarDeshacer();
+  }
+  function actualizarDeshacer() {
+    const boton = $("dashboard-deshacer");
+    if (boton) boton.disabled = !PD.historial.length;
+  }
+  function deshacer() {
+    const anterior = PD.historial.pop();
+    if (!anterior) return;
+    PD.panel.definicion = JSON.parse(anterior);
+    actualizarDeshacer();
+    pintarLienzo();
+    programarGuardado("Deshacer");
+    anunciar("Cambio deshecho.");
+  }
+  function programarGuardado(motivo) {
+    marcarGuardado("Guardando…");
+    clearTimeout(PD.temporizador);
+    const panel = PD.panel ? JSON.parse(JSON.stringify(PD.panel)) : null;
+    PD.temporizador = setTimeout(() => guardar(motivo, panel), 600);
+  }
+  async function guardar(motivo, panelCapturado) {
+    const panel = panelCapturado || PD.panel;
+    if (!panel || PD.guardando) {
+      if (PD.guardando) PD.temporizador = setTimeout(
+        () => guardar(motivo, panel), 650);
+      return;
+    }
+    PD.guardando = true;
+    try {
+      let guardado;
+      if (!panel.guardado) {
+        guardado = await apiJson(rutaPaneles(), "POST", {
+          nombre: panel.nombre, definicion: panel.definicion,
+        });
+      } else {
+        guardado = await apiJson(
+          rutaPaneles() + "/" + encodeURIComponent(panel.id), "PUT",
+          { nombre: panel.nombre, definicion: panel.definicion, motivo });
+      }
+      if (!PD.panel || PD.panel.id !== panel.id) {
+        marcarGuardado("Guardado automático · " +
+          new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
+        pintarPestanas();
+        return;
+      }
+      const definicionLocal = definicion();
+      PD.panel = guardado;
+      /* Si se siguió editando mientras guardaba, lo local manda y se
+         vuelve a guardar; nunca se pierde un cambio en silencio. */
+      if (JSON.stringify(definicionLocal) !== JSON.stringify(guardado.definicion)) {
+        PD.panel.definicion = definicionLocal;
+        PD.guardando = false;
+        programarGuardado(motivo);
+        return;
+      }
+      marcarGuardado("Guardado automático · " +
+        new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }));
+      pintarPestanas();
+    } catch (error) {
+      marcarGuardado("No se ha podido guardar: " + error.message);
+      mensaje("mensaje-informes", error.message, "fallo");
+    } finally { PD.guardando = false; }
+  }
+  function cambiar(mutacion, motivo) {
+    fotoParaDeshacer();
+    mutacion(definicion());
+    pintarLienzo();
+    programarGuardado(motivo || "Guardado automático");
+  }
+
+  /* ---------- Contenido de cada pieza ---------- */
+  function contenidoInforme(pieza) {
+    const informe = informeDe(pieza);
+    if (!informe) {
+      return '<p class="suave">Esta pieza apuntaba a un resultado que ya no ' +
+        "está en el proyecto. Quítala del panel o enlaza otra desde " +
+        "«Añadir una pieza».</p>";
+    }
+    const tabla = informe.tabla || { columnas: [], filas: [] };
+    const columnas = (tabla.columnas || []).map((c) =>
+      typeof c === "string" ? { nombre: c } : c);
+    const avisos = (informe.avisos && informe.avisos.length
+      ? informe.avisos : (informe.aviso ? [informe.aviso] : []))
+      .map(avisoConAccionesRHtml).join("");
+    const estadoDatos = informe.estado_datos || {};
+    const fecha = estadoDatos.ejecutado_en ? fechaLegible(estadoDatos.ejecutado_en) : "";
+    const textoEstado = estadoDatos.codigo === "actual"
+      ? "✓ Al día" + (fecha ? " · cifras del " + fecha : "")
+      : (estadoDatos.etiqueta || "Sin ejecutar") + (fecha ? " · " + fecha : "");
+    let html = '<p class="informe-resumen">' +
+      escapar(informe.procedencia_texto || "") + "</p>" +
+      '<p><span class="distintivo estado-' + escapar(estadoDatos.codigo || "") +
+      '">' + escapar(textoEstado) + "</span></p>" + avisos;
+    if (informe.resumen_texto) {
+      html += '<p class="resumen-textual">' + escapar(informe.resumen_texto) + "</p>";
+    }
+    if (informe.texto) {
+      html += '<div class="banco-texto-resultado">' + escapar(informe.texto) + "</div>";
+    }
+    if (informe.grafico_banco) html += graficoBancoHtml(informe.grafico_banco);
+    else if (informe.grafico) html += graficoInformeHtml(informe);
+    if (informe.clase_dashboard !== "texto" && columnas.length) {
+      html += '<div class="tabla-envoltura" tabindex="0" role="region" ' +
+        'aria-label="Tabla exacta del informe «' + escapar(pieza.titulo) + ' (detalle fuera ' +
+        'del resumen)">' + tablaInformeHtml(informe, columnas, tabla.filas) + "</div>";
+    }
+    html += '<div class="fila-botones pieza-acciones-ver">' +
+      '<button type="button" class="boton secundario" data-descargar-pdf="' +
+      escapar(informe.id) + '">Descargar para enseñar (PDF)</button>' +
+      (informe.tipo === "pieza" && informe.pieza_id
+        ? '<button type="button" class="boton secundario" data-ver-pieza-banco="' +
+          escapar(informe.pieza_id) + '">Ver la pieza en el banco</button>'
+        : '<button type="button" class="boton secundario" data-editar-informe="' +
+          escapar(informe.id) + '" aria-label="Editar el informe «' +
+          escapar(informe.nombre) + '»">Editar informe</button>') +
+      (informe.roto && informe.tipo !== "pieza"
+        ? '<button type="button" class="boton secundario" data-ir-trabajo="1">' +
+          "Corregir en Trabajo</button>" : "") + "</div>" +
+      '<div class="fila-botones"><span><strong>Exportar copia fija de hoy (copia congelada):</strong></span>' +
+      FORMATOS_DESCARGA.map((formato) =>
+        '<button type="button" class="boton secundario" data-exportar-copia="' +
+        escapar(informe.id) + '" data-formato="' + formato.id + '">' +
+        etiquetaFormato(formato) + "</button>").join("") +
+      '<button type="button" class="boton secundario" data-copia-bd="' +
+      escapar(informe.id) + '">Base de datos</button></div>' +
+      ((informe.copias || []).length
+        ? "<h4>Copias fijas de hoy</h4><ul class='limpia'>" +
+          informe.copias.map((copia) => "<li>" +
+            escapar(fechaLegible(copia.fecha)) + " · " +
+            escapar(copia.destino) + "</li>").join("") + "</ul>"
+        : "");
+    return html;
+  }
+  function contenidoPropia(pieza) {
+    const datos = pieza.datos || {};
+    if (datos.aviso) {
+      return '<p class="pieza-aviso" role="alert">⚠ ' + escapar(datos.texto || "") + "</p>";
+    }
+    if (pieza.tipo === "texto") {
+      return '<p class="pieza-texto">' + escapar(datos.texto || "") + "</p>";
+    }
+    if (pieza.tipo === "indicador") {
+      const comp = datos.comparacion || {};
+      const sube = (comp.variacion_absoluta || 0) >= 0;
+      const ocultar = pieza.opciones && pieza.opciones.ocultar_comparacion;
+      return '<div class="pieza-indicador"><span class="indicador-valor">' +
+        escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
+        (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
+        (ocultar ? "" :
+          '<span class="indicador-comparacion">' + (sube ? "▲ " : "▼ ") +
+          escapar(comp.variacion_formateada || "") +
+          (comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
+            ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
+                { minimumFractionDigits: 1, maximumFractionDigits: 1 })) + " %)"
+            : "") + " " + escapar(comp.etiqueta || "vs. periodo anterior") +
+          " · " + (sube ? "sube" : "baja") + "</span>") + "</div>";
+    }
+    if (pieza.tipo === "alerta") {
+      const icono = datos.nivel === "rojo" ? "⛔" : datos.nivel === "ambar" ? "⚠" : "✓";
+      const palabra = datos.nivel === "rojo" ? "Rojo" : datos.nivel === "ambar" ? "Ámbar" : "Verde";
+      return '<div class="pieza-alerta nivel-' + escapar(datos.nivel || "ambar") +
+        '"><strong>' + icono + " " + palabra + " · " + escapar(datos.mensaje || "") +
+        "</strong>" + (datos.detalle ? "<p>" + escapar(datos.detalle) + "</p>" : "") + "</div>";
+    }
+    if (pieza.tipo === "grafico") {
+      if (datos.tipo_grafico === "mapa") {
+        return '<p class="suave">El mapa necesita un productor geográfico que ' +
+          "todavía no existe; la pieza queda declarada, sin inventar el mapa.</p>";
+      }
+      return '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
+        '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
+        '». Los valores exactos están en su tabla."></div>' +
+        (datos.tabla_exacta
+          ? '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla exacta">' +
+            tablaHtml(datos.tabla_exacta.columnas, datos.tabla_exacta.filas) + "</div>"
+          : "");
+    }
+    if (pieza.tipo === "tabla" && datos.columnas) {
+      return '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
+        escapar(pieza.titulo) + '">' +
+        tablaHtml(datos.columnas, datos.filas) + "</div>";
+    }
+    if (pieza.tipo === "filtro") {
+      return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
+        ": vive en la barra de filtros de arriba.</p>";
+    }
+    return '<p class="suave">Pieza sin contenido que enseñar todavía.</p>';
+  }
+  function barraEdicion(pieza) {
+    if (!PD.editando) {
+      return '<button type="button" class="boton secundario boton-pieza-completa" ' +
+        'data-completa="' + escapar(pieza.id) + '" aria-label="Pantalla completa: «' +
+        escapar(pieza.titulo) + '" title="Pantalla completa">⛶</button>';
+    }
+    return '<div class="pieza-barra-edicion">' +
+      '<span class="pieza-asa" aria-hidden="true">⠿ mover</span>' +
+      '<label class="solo-lector" for="titulo-pieza-' + escapar(pieza.id) +
+      '">Título de la pieza</label>' +
+      '<input type="text" id="titulo-pieza-' + escapar(pieza.id) +
+      '" maxlength="200" value="' + escapar(pieza.titulo) +
+      '" data-titulo-pieza="' + escapar(pieza.id) + '">' +
+      '<button type="button" class="boton secundario" data-modificar="' +
+      escapar(pieza.id) + '">Modificar</button>' +
+      '<button type="button" class="boton secundario" data-duplicar-pieza="' +
+      escapar(pieza.id) + '">Duplicar</button>' +
+      '<button type="button" class="boton secundario" data-bloquear="' +
+      escapar(pieza.id) + '" aria-pressed="' + String(Boolean(pieza.bloqueada)) + '">' +
+      (pieza.bloqueada ? "Desbloquear" : "Bloquear") + "</button>" +
+      '<button type="button" class="boton secundario" data-completa="' +
+      escapar(pieza.id) + '">Pantalla completa</button>' +
+      '<button type="button" class="boton peligro" data-quitar-pieza="' +
+      escapar(pieza.id) + '">Quitar</button></div>';
+  }
+  function htmlPieza(pieza) {
+    return '<article class="tarjeta pieza-dashboard' +
+      (pieza.bloqueada ? " bloqueada" : "") +
+      (PD.seleccionada === pieza.id ? " seleccionada" : "") +
+      '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
+      escapar(pieza.titulo) + '»">' +
+      "<h3>" + escapar(pieza.titulo) +
+      (pieza.informe_id ? ' <span class="chip-anadido">Añadido por ti</span>' : "") +
+      (pieza.bloqueada ? ' <span class="etiqueta">bloqueada</span>' : "") + "</h3>" +
+      barraEdicion(pieza) +
+      '<div class="pieza-cuerpo">' +
+      (pieza.informe_id ? contenidoInforme(pieza) : contenidoPropia(pieza)) +
+      "</div></article>";
+  }
+
+  /* ---------- Gráficos ECharts ---------- */
+  function pintarGraficos() {
+    for (const grafico of PD.graficos) { try { grafico.dispose(); } catch (e) { /* ya fuera */ } }
+    PD.graficos = [];
+    if (!window.echarts) return;
+    document.querySelectorAll("[data-grafico-pieza]").forEach((nodo) => {
+      const pieza = piezaPorId(nodo.dataset.graficoPieza);
+      if (!pieza) return;
+      const datos = pieza.datos || {};
+      const puntos = datos.puntos || [];
+      const oscuro = document.documentElement.dataset.temaEfectivo === "oscuro" ||
+        definicion().modo_vista === "mando";
+      const grafico = window.echarts.init(nodo, oscuro ? "dark" : null);
+      const categorias = [...new Set(puntos.map((p) => String(p.x)))];
+      const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
+      let opcion;
+      if (datos.tipo_grafico === "anillo") {
+        opcion = { tooltip: {}, series: [{ type: "pie", radius: ["45%", "75%"],
+          data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
+      } else if (datos.tipo_grafico === "dispersion") {
+        opcion = { xAxis: {}, yAxis: {}, tooltip: {},
+          series: [{ type: "scatter", data: puntos.map((p) => [p.x, p.y]) }] };
+      } else if (datos.tipo_grafico === "mapa_calor") {
+        const ys = [...new Set(puntos.map((p) => String(p.y)))];
+        opcion = { xAxis: { type: "category", data: categorias },
+          yAxis: { type: "category", data: ys }, visualMap: { calculable: true },
+          series: [{ type: "heatmap", data: puntos.map((p) =>
+            [categorias.indexOf(String(p.x)), ys.indexOf(String(p.y)),
+             (p.extras && p.extras.valor) || 0]) }] };
+      } else {
+        opcion = {
+          tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
+          xAxis: { type: "category", data: categorias }, yAxis: {},
+          series: seriesNombres.map((nombre) => ({
+            name: nombre,
+            type: datos.tipo_grafico === "linea" ? "line" : "bar",
+            stack: datos.tipo_grafico === "barras_apiladas" ? "total" : undefined,
+            data: categorias.map((categoria) => {
+              const punto = puntos.find((p) => String(p.x) === categoria &&
+                (p.serie || pieza.titulo) === nombre);
+              return punto ? punto.y : null;
+            }),
+          })),
+        };
+      }
+      grafico.setOption(opcion);
+      PD.graficos.push(grafico);
+    });
+  }
+
+  /* ---------- Lienzo ---------- */
+  function ordenLectura(lista) {
+    return [...lista].sort((a, b) =>
+      a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
+  }
+  function pintarLienzo() {
+    const zona = $("dashboard-lienzo");
+    if (!zona || !PD.panel) return;
+    const modo = definicion().modo_vista;
+    zona.className = "dashboard-lienzo modo-" + modo +
+      (PD.editando ? " editando" : "");
+    zona.style.setProperty("--zoom-panel", String(definicion().zoom || 1));
+    pintarFiltros();
+    if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) { /* sin rejilla */ } PD.rejilla = null; }
+    if (!piezas().length) {
+      zona.innerHTML = '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
+        "<p>Envía un resultado desde el banco en «4 · Salida e informes» o " +
+        "añade tu primera pieza: en minutos tienes un resumen para enseñar.</p>" +
+        '<button type="button" class="boton" id="dashboard-vacio-anadir">' +
+        (PD.editando ? "Añadir una pieza" : "Editar panel") + "</button></div>";
+      const boton = $("dashboard-vacio-anadir");
+      if (boton) boton.addEventListener("click", () => {
+        if (PD.editando) abrirCatalogo();
+        else $("dashboard-editar").click();
+      });
+      pintarInspector();
+      return;
+    }
+    if (modo === "historia" && !PD.editando) {
+      zona.innerHTML = '<div class="dashboard-historia">' +
+        ordenLectura(piezas()).map(htmlPieza).join("") + "</div>";
+    } else {
+      let lista = piezas();
+      if (modo === "mando" && !PD.editando) {
+        const ordenadas = [...piezas()].sort((a, b) =>
+          (b.tipo === "alerta") - (a.tipo === "alerta") ||
+          a.posicion.y - b.posicion.y || a.posicion.x - b.posicion.x);
+        let x = 0; let y = 0; let altoFila = 0;
+        lista = ordenadas.map((pieza) => {
+          const ancho = pieza.tipo === "alerta" ? 12 : pieza.posicion.ancho;
+          if (x + ancho > 12) { x = 0; y += altoFila; altoFila = 0; }
+          const vista = { ...pieza, posicion: { x, y, ancho, alto: pieza.posicion.alto } };
+          x += ancho; altoFila = Math.max(altoFila, pieza.posicion.alto);
+          return vista;
+        });
+      }
+      zona.innerHTML = '<div class="grid-stack" id="dashboard-rejilla">' +
+        lista.map((pieza) =>
+          '<div class="grid-stack-item" gs-id="' + escapar(pieza.id) +
+          '" gs-x="' + pieza.posicion.x + '" gs-y="' + pieza.posicion.y +
+          '" gs-w="' + pieza.posicion.ancho + '" gs-h="' + pieza.posicion.alto + '"' +
+          (pieza.bloqueada ? ' gs-locked="true" gs-no-move="true" gs-no-resize="true"' : "") +
+          '><div class="grid-stack-item-content">' + htmlPieza(pieza) +
+          "</div></div>").join("") + "</div>";
+      if (window.GridStack) {
+        PD.rejilla = window.GridStack.init({
+          column: 12,
+          cellHeight: Math.round((modo === "mando" ? 56 : 76) * (definicion().zoom || 1)),
+          margin: 8,
+          float: true,
+          animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          draggable: { handle: ".pieza-asa" },
+          resizable: { handles: "se" },
+          staticGrid: !PD.editando,
+        }, "#dashboard-rejilla");
+        PD.rejilla.on("change", (_evento, nodos) => {
+          if (!PD.editando) return;
+          fotoParaDeshacer();
+          for (const nodo of nodos || []) {
+            const pieza = piezaPorId(nodo.id);
+            if (pieza && !pieza.bloqueada) {
+              pieza.posicion = { x: nodo.x, y: nodo.y, ancho: nodo.w, alto: nodo.h };
+            }
+          }
+          programarGuardado("Mover o redimensionar piezas");
+        });
+      }
+    }
+    enlazarPiezas(zona);
+    pintarGraficos();
+    pintarInspector();
+    actualizarDeshacer();
+  }
+  function pintarFiltros() {
+    const barra = $("dashboard-filtros");
+    if (!barra) return;
+    const filtros = definicion().filtros || [];
+    barra.hidden = !filtros.length;
+    barra.innerHTML = '<strong>Filtros</strong>' + filtros.map((filtro) => {
+      const datos = filtro.datos || {};
+      const opciones = (datos.opciones || []).map((opcion) =>
+        '<option value="' + escapar(String(opcion.valor)) + '"' +
+        (String(datos.seleccion) === String(opcion.valor) ? " selected" : "") +
+        ">" + escapar(opcion.etiqueta) + "</option>").join("");
+      return '<label>' + escapar(filtro.titulo) +
+        ' <select data-filtro-panel="' + escapar(filtro.id) + '">' +
+        '<option value="">Sin filtrar</option>' + opciones + "</select></label>" +
+        (PD.editando
+          ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
+            escapar(filtro.id) + '">Quitar filtro</button>' : "");
+    }).join("") + (filtros.length
+      ? '<span class="suave">La selección se guarda con el panel; el recálculo ' +
+        "de las piezas afectadas llega en la fase de interacción.</span>" : "");
+    barra.querySelectorAll("[data-filtro-panel]").forEach((selector) =>
+      selector.addEventListener("change", () => {
+        cambiar((def) => {
+          const filtro = def.filtros.find((f) => f.id === selector.dataset.filtroPanel);
+          if (filtro) filtro.datos.seleccion = selector.value || null;
+        }, "Cambiar filtro");
+      }));
+    barra.querySelectorAll("[data-quitar-filtro]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        cambiar((def) => {
+          def.filtros = def.filtros.filter((f) => f.id !== boton.dataset.quitarFiltro);
+        }, "Quitar filtro");
+      }));
+  }
+  function pintarInspector() {
+    const zona = $("dashboard-inspector");
+    if (!zona) return;
+    const visible = PD.editando && definicion().modo_vista === "taller";
+    zona.hidden = !visible;
+    if (!visible) return;
+    const pieza = piezaPorId(PD.seleccionada);
+    if (!pieza) {
+      zona.innerHTML = "<h3>Inspector</h3><p class='suave'>Pulsa una pieza " +
+        "para ver y ajustar su posición, tamaño y bloqueo sin diálogos.</p>";
+      return;
+    }
+    zona.innerHTML = "<h3>Inspector · " + escapar(pieza.titulo) + "</h3>" +
+      ["x", "y", "ancho", "alto"].map((campo) =>
+        '<label>' + campo + ' <input type="number" min="0" max="24" value="' +
+        pieza.posicion[campo] + '" data-inspector="' + campo + '"></label>').join("") +
+      '<label><input type="checkbox" data-inspector-bloqueada' +
+      (pieza.bloqueada ? " checked" : "") + "> Bloqueada</label>";
+    zona.querySelectorAll("[data-inspector]").forEach((entrada) =>
+      entrada.addEventListener("change", () => {
+        cambiar((def) => {
+          const destino = def.piezas.find((p) => p.id === pieza.id);
+          if (destino) destino.posicion[entrada.dataset.inspector] = Number(entrada.value);
+        }, "Ajustar pieza en el inspector");
+      }));
+    const casilla = zona.querySelector("[data-inspector-bloqueada]");
+    if (casilla) casilla.addEventListener("change", () => {
+      cambiar((def) => {
+        const destino = def.piezas.find((p) => p.id === pieza.id);
+        if (destino) destino.bloqueada = casilla.checked;
+      }, "Bloquear o desbloquear pieza");
+    });
+  }
+  function enlazarPiezas(zona) {
+    zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
+      tarjeta.addEventListener("click", () => {
+        PD.seleccionada = tarjeta.dataset.pieza;
+        zona.querySelectorAll("[data-pieza]").forEach((otra) =>
+          otra.classList.toggle("seleccionada", otra === tarjeta));
+        pintarInspector();
+      });
+    });
+    zona.querySelectorAll("[data-descargar-pdf]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        exportarCopia(boton.dataset.descargarPdf, "pdf");
+      }));
+    zona.querySelectorAll("[data-editar-informe]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        editarInforme(boton.dataset.editarInforme);
+      }));
+    zona.querySelectorAll("[data-ir-trabajo]").forEach((boton) =>
+      boton.addEventListener("click", () => mostrarEtapa("trabajo")));
+    zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato);
+      }));
+    zona.querySelectorAll("[data-copia-bd]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        abrirCopiaBd(boton.dataset.copiaBd);
+      }));
+    zona.querySelectorAll("[data-ver-pieza-banco]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        estado.bancoPiezaPendiente = boton.dataset.verPiezaBanco;
+        mostrarEtapa("salida");
+      }));
+    zona.querySelectorAll("[data-completa]").forEach((boton) =>
+      boton.addEventListener("click", (evento) => {
+        evento.stopPropagation();
+        const tarjeta = zona.querySelector(
+          '[data-pieza="' + CSS.escape(boton.dataset.completa) + '"]');
+        if (tarjeta && tarjeta.requestFullscreen) tarjeta.requestFullscreen();
+      }));
+    zona.querySelectorAll("[data-titulo-pieza]").forEach((entrada) =>
+      entrada.addEventListener("change", () => {
+        const titulo = entrada.value.trim();
+        if (!titulo) { mensaje("mensaje-informes", "Pon un título a la pieza.", "fallo"); return; }
+        cambiar((def) => {
+          const destino = def.piezas.find((p) => p.id === entrada.dataset.tituloPieza);
+          if (destino) destino.titulo = titulo;
+        }, "Renombrar pieza");
+      }));
+    zona.querySelectorAll("[data-quitar-pieza]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        const pieza = piezaPorId(boton.dataset.quitarPieza);
+        if (!confirm("¿Quitar del dashboard «" + (pieza ? pieza.titulo : "") +
+          "» en este panel? El resultado sigue en el proyecto y podrás " +
+          "volver a añadirlo.")) return;
+        cambiar((def) => {
+          def.piezas = def.piezas.filter((p) => p.id !== boton.dataset.quitarPieza);
+        }, "Quitar pieza");
+      }));
+    zona.querySelectorAll("[data-bloquear]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        cambiar((def) => {
+          const destino = def.piezas.find((p) => p.id === boton.dataset.bloquear);
+          if (destino) destino.bloqueada = !destino.bloqueada;
+        }, "Bloquear o desbloquear pieza");
+      }));
+    zona.querySelectorAll("[data-duplicar-pieza]").forEach((boton) =>
+      boton.addEventListener("click", async () => {
+        if (!PD.panel.guardado) { await guardar("Antes de duplicar"); }
+        try {
+          fotoParaDeshacer();
+          PD.panel = await apiJson(rutaPaneles() + "/" +
+            encodeURIComponent(PD.panel.id) + "/piezas/" +
+            encodeURIComponent(boton.dataset.duplicarPieza) + "/duplicar", "POST", {});
+          pintarLienzo();
+          marcarGuardado("Pieza duplicada y guardada.");
+        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+      }));
+    zona.querySelectorAll("[data-modificar]").forEach((boton) =>
+      boton.addEventListener("click", () => abrirModificar(boton.dataset.modificar)));
+  }
+
+  /* ---------- Catálogo emergente por tareas ---------- */
+  function huecoLibre(ancho, alto) {
+    const y = piezas().reduce((max, p) =>
+      Math.max(max, p.posicion.y + p.posicion.alto), 0);
+    return { x: 0, y, ancho, alto };
+  }
+  function anadirPieza(pieza) {
+    cambiar((def) => { def.piezas.push(pieza); }, "Añadir pieza");
+    PD.seleccionada = pieza.id;
+    anunciar("Pieza «" + pieza.titulo + "» añadida al panel.");
+  }
+  function idNuevo(prefijo) {
+    return prefijo + "-" + Math.random().toString(36).slice(2, 10);
+  }
+  function abrirCatalogo() {
+    const dialogo = $("dialogo-catalogo-dashboard");
+    const informes = (estado.dashboard && estado.dashboard.informes) || [];
+    const enPanel = new Set(piezas().map((p) => p.informe_id).filter(Boolean));
+    const disponibles = informes.filter((i) => !enPanel.has(i.id));
+    $("catalogo-dashboard-informes").innerHTML = disponibles.length
+      ? disponibles.map((informe) =>
+          '<button type="button" class="boton secundario" data-anadir-informe="' +
+          escapar(informe.id) + '">' + escapar(informe.nombre) + "</button>").join("")
+      : '<p class="suave">No hay resultados enviados fuera del panel. ' +
+        "Constrúyelos en el banco de «4 · Salida e informes» y envíalos aquí.</p>";
+    dialogo.querySelectorAll("[data-anadir-informe]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        const informe = informes.find((i) => i.id === boton.dataset.anadirInforme);
+        anadirPieza({
+          id: "informe-" + informe.id, tipo: "tabla", titulo: informe.nombre,
+          posicion: huecoLibre(6, 5), bloqueada: false,
+          informe_id: informe.id, datos: {}, opciones: {},
+        });
+        dialogo.close();
+      }));
+    if (!dialogo.open) dialogo.showModal();
+  }
+  function anadirPropia(clave) {
+    const plantillas = {
+      indicador: { tipo: "indicador", titulo: "Cifra importante",
+        posicion: huecoLibre(3, 2),
+        datos: { valor: 0, valor_anterior: 0, formato: "numero",
+          etiqueta: "Edítala en «Modificar»" } },
+      grafico: { tipo: "grafico", titulo: "Cómo va en el tiempo",
+        posicion: huecoLibre(6, 4),
+        datos: { avisos: [], supuestos: [], resumen: null, cuentas: null,
+          cifra: null, tipo_grafico: "linea", columna_x: "Periodo",
+          columna_y: "Valor", columna_grupo: null, extras: {},
+          tabla_exacta: null,
+          puntos: [{ x: "Ene", y: 0, serie: null, extras: {} },
+                   { x: "Feb", y: 0, serie: null, extras: {} }] } },
+      tabla: { tipo: "tabla", titulo: "Detalle", posicion: huecoLibre(6, 4),
+        datos: { avisos: [], supuestos: [], resumen: null, cuentas: null,
+          cifra: null, columnas: [{ nombre: "Concepto", tipo: "texto" },
+            { nombre: "Valor", tipo: "numero" }],
+          filas: [{ Concepto: "Ejemplo", Valor: 0 }] } },
+      alerta: { tipo: "alerta", titulo: "Que me avise", posicion: huecoLibre(6, 2),
+        datos: { nivel: "ambar", mensaje: "Escribe qué hay que mirar",
+          detalle: "El semáforo avisa con icono, palabra y color." } },
+      texto: { tipo: "texto", titulo: "Conclusión", posicion: huecoLibre(12, 2),
+        datos: { texto: "Escribe la conclusión en lenguaje de negocio." } },
+    };
+    if (clave === "filtro") {
+      cambiar((def) => {
+        def.filtros = def.filtros || [];
+        def.filtros.push({
+          id: idNuevo("filtro"), tipo: "filtro", titulo: "Periodo",
+          posicion: { x: 0, y: 0, ancho: 3, alto: 2 }, bloqueada: false,
+          informe_id: null,
+          datos: { tipo_filtro: "periodo", seleccion: null, afectadas: [],
+            opciones: [{ valor: "30d", etiqueta: "Últimos 30 días" },
+                       { valor: "mes", etiqueta: "Este mes" },
+                       { valor: "trimestre", etiqueta: "Este trimestre" }] },
+          opciones: {},
+        });
+      }, "Añadir filtro");
+      return;
+    }
+    const base = plantillas[clave];
+    if (base) anadirPieza({ ...base, id: idNuevo(clave), bloqueada: false,
+      informe_id: null, opciones: {} });
+  }
+
+  /* ---------- Modificar pieza ---------- */
+  function abrirModificar(piezaId) {
+    const pieza = piezaPorId(piezaId);
+    if (!pieza) return;
+    PD.seleccionada = piezaId;
+    const dialogo = $("dialogo-modificar-pieza");
+    const datos = pieza.datos || {};
+    let campos = "";
+    if (pieza.informe_id) {
+      campos = '<p class="suave">La cifra la calcula su resultado enviado; ' +
+        "aquí solo cambias cómo se presenta en el panel.</p>";
+    } else if (pieza.tipo === "texto") {
+      campos = '<label>Texto<textarea id="modificar-texto" rows="4">' +
+        escapar(datos.texto || "") + "</textarea></label>";
+    } else if (pieza.tipo === "alerta") {
+      campos = '<label>Nivel<select id="modificar-nivel">' +
+        ["verde", "ambar", "rojo"].map((nivel) =>
+          '<option value="' + nivel + '"' +
+          (datos.nivel === nivel ? " selected" : "") + ">" + nivel + "</option>").join("") +
+        '</select></label><label>Mensaje<input id="modificar-mensaje" value="' +
+        escapar(datos.mensaje || "") + '"></label>' +
+        '<label>Detalle<input id="modificar-detalle" value="' +
+        escapar(datos.detalle || "") + '"></label>';
+    } else if (pieza.tipo === "indicador") {
+      campos = '<label>Valor<input id="modificar-valor" type="number" step="any" value="' +
+        escapar(String(datos.valor ?? 0)) + '"></label>' +
+        '<label>Valor anterior u objetivo<input id="modificar-anterior" ' +
+        'type="number" step="any" value="' +
+        escapar(String((datos.comparacion || {}).valor_anterior ?? 0)) + '"></label>' +
+        '<label>Formato<select id="modificar-formato">' +
+        ["numero", "moneda", "porcentaje"].map((formato) =>
+          '<option value="' + formato + '"' +
+          (datos.formato === formato ? " selected" : "") + ">" + formato +
+          "</option>").join("") + "</select></label>";
+    } else {
+      campos = '<p class="suave">Esta pieza se alimenta de su productor; ' +
+        "moverla, redimensionarla, bloquearla y renombrarla ya es componerla.</p>";
+    }
+    $("modificar-pieza-campos").innerHTML = campos;
+    $("modificar-pieza-titulo").textContent = "Modificar «" + pieza.titulo + "»";
+    dialogo.dataset.pieza = piezaId;
+    if (!dialogo.open) dialogo.showModal();
+  }
+  function guardarModificar() {
+    const dialogo = $("dialogo-modificar-pieza");
+    const piezaId = dialogo.dataset.pieza;
+    cambiar((def) => {
+      const destino = def.piezas.find((p) => p.id === piezaId);
+      if (!destino || destino.informe_id) return;
+      if (destino.tipo === "texto") {
+        destino.datos = { texto: $("modificar-texto").value };
+      } else if (destino.tipo === "alerta") {
+        destino.datos = { nivel: $("modificar-nivel").value,
+          mensaje: $("modificar-mensaje").value,
+          detalle: $("modificar-detalle").value || null };
+      } else if (destino.tipo === "indicador") {
+        destino.datos = { valor: Number($("modificar-valor").value),
+          valor_anterior: Number($("modificar-anterior").value),
+          formato: $("modificar-formato").value, moneda: "EUR" };
+      }
+    }, "Modificar pieza");
+    dialogo.close();
+  }
+
+  /* ---------- Barra del panel: pestañas y acciones ---------- */
+  function pintarPestanas() {
+    const zona = $("dashboard-paneles");
+    if (!zona || !estado.dashboard) return;
+    const paneles = estado.dashboard.paneles || [];
+    zona.innerHTML = paneles.map((panel) =>
+      '<button type="button" class="boton secundario pestana-panel' +
+      (PD.panel && panel.id === PD.panel.id ? " activa" : "") +
+      '" data-panel="' + escapar(panel.id) + '" aria-pressed="' +
+      String(Boolean(PD.panel && panel.id === PD.panel.id)) + '">' +
+      escapar(panel.nombre) + "</button>").join("");
+    zona.querySelectorAll("[data-panel]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        const panel = paneles.find((p) => p.id === boton.dataset.panel);
+        if (panel) { PD.panel = JSON.parse(JSON.stringify(panel)); PD.historial = [];
+          PD.seleccionada = null; pintarTodo(); }
+      }));
+    const titulo = $("dashboard-nombre-panel");
+    if (titulo && PD.panel && document.activeElement !== titulo) {
+      titulo.value = PD.panel.nombre;
+    }
+    const modo = $("dashboard-modo");
+    if (modo && PD.panel) modo.value = definicion().modo_vista;
+    const zoom = $("dashboard-zoom");
+    if (zoom && PD.panel) zoom.value = String(definicion().zoom || 1);
+  }
+  function pintarTodo() {
+    pintarPestanas();
+    pintarLienzo();
+    const botonEditar = $("dashboard-editar");
+    if (botonEditar) {
+      botonEditar.textContent = PD.editando ? "Terminar de editar" : "Editar panel";
+      botonEditar.setAttribute("aria-pressed", String(PD.editando));
+    }
+    document.querySelectorAll(".solo-edicion-dashboard").forEach((nodo) => {
+      nodo.hidden = !PD.editando;
+    });
+  }
+  async function accionPanel(accion) {
+    try {
+      if (accion === "nuevo") { abrirPlantillas(); return; }
+      if (!PD.panel.guardado) await guardar("Antes de " + accion);
+      if (accion === "duplicar") {
+        const copia = await apiJson(rutaPaneles() + "/" +
+          encodeURIComponent(PD.panel.id) + "/duplicar", "POST", {});
+        mensaje("mensaje-informes", "Panel duplicado: «" + copia.nombre + "».", "exito");
+        await cargarInformes();
+      } else if (accion === "borrar") {
+        if (!confirm("¿Borrar el panel «" + PD.panel.nombre +
+          "»? Sus piezas y su historial de versiones se van con él; " +
+          "los resultados del proyecto no se tocan.")) return;
+        await api(rutaPaneles() + "/" + encodeURIComponent(PD.panel.id),
+          { method: "DELETE" });
+        PD.panel = null;
+        await cargarInformes();
+      } else if (accion === "copiar") {
+        const destino = $("dashboard-copiar-destino").value;
+        if (!destino) {
+          mensaje("mensaje-informes", "Elige primero el proyecto destino.", "fallo");
+          return;
+        }
+        const copia = await apiJson(rutaPaneles() + "/" +
+          encodeURIComponent(PD.panel.id) + "/copiar", "POST",
+          { proyecto_destino_id: destino });
+        mensaje("mensaje-informes",
+          "Panel copiado al otro proyecto como «" + copia.nombre +
+          "», sin cifras de este proyecto.", "exito");
+      } else if (accion === "historial") {
+        await abrirHistorial();
+      }
+    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+  }
+  function abrirPlantillas() {
+    const dialogo = $("dialogo-plantillas-panel");
+    const plantillas = (estado.dashboard && estado.dashboard.plantillas_panel) || [];
+    $("plantillas-panel-lista").innerHTML = plantillas.map((plantilla) =>
+      '<button type="button" class="boton secundario plantilla-panel" ' +
+      'data-plantilla-panel="' + escapar(plantilla.clave) + '"><strong>' +
+      escapar(plantilla.nombre) + "</strong><span>" +
+      escapar(plantilla.descripcion) + "</span></button>").join("");
+    dialogo.querySelectorAll("[data-plantilla-panel]").forEach((boton) =>
+      boton.addEventListener("click", async () => {
+        try {
+          const creado = await apiJson(rutaPaneles(), "POST",
+            { plantilla: boton.dataset.plantillaPanel });
+          dialogo.close();
+          await cargarInformes();
+          const paneles = estado.dashboard.paneles || [];
+          const panel = paneles.find((p) => p.id === creado.id);
+          if (panel) { PD.panel = JSON.parse(JSON.stringify(panel)); pintarTodo(); }
+          mensaje("mensaje-informes",
+            "Panel «" + creado.nombre + "» creado desde plantilla.", "exito");
+        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+      }));
+    if (!dialogo.open) dialogo.showModal();
+  }
+  async function abrirHistorial() {
+    const dialogo = $("dialogo-historial-panel");
+    const versiones = await api(rutaPaneles() + "/" +
+      encodeURIComponent(PD.panel.id) + "/versiones");
+    $("historial-panel-lista").innerHTML = versiones.length
+      ? versiones.map((version) =>
+          "<li>" + escapar(fechaLegible(version.creada_en)) + " · " +
+          escapar(version.motivo || "Guardado automático") + " · " +
+          version.num_piezas + " piezas " +
+          '<button type="button" class="boton secundario" data-restaurar="' +
+          escapar(version.id) + '">Volver a esta versión</button></li>').join("")
+      : '<li class="suave">Todavía no hay versiones anteriores: cada ' +
+        "guardado automático deja aquí la composición previa.</li>";
+    dialogo.querySelectorAll("[data-restaurar]").forEach((boton) =>
+      boton.addEventListener("click", async () => {
+        try {
+          fotoParaDeshacer();
+          PD.panel = await apiJson(rutaPaneles() + "/" +
+            encodeURIComponent(PD.panel.id) + "/versiones/" +
+            encodeURIComponent(boton.dataset.restaurar) + "/restaurar", "POST", {});
+          dialogo.close();
+          pintarTodo();
+          mensaje("mensaje-informes", "Versión restaurada.", "exito");
+        } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+      }));
+    if (!dialogo.open) dialogo.showModal();
+  }
+
+  /* ---------- Entrada: pintar desde el dashboard cargado ---------- */
+  function pintar(dashboard) {
+    const paneles = dashboard.paneles || [];
+    if (!PD.panel || !paneles.some((p) => p.id === PD.panel.id)) {
+      PD.panel = paneles.length ? JSON.parse(JSON.stringify(paneles[0])) : null;
+      PD.historial = [];
+    } else if (!PD.editando) {
+      const fresco = paneles.find((p) => p.id === PD.panel.id);
+      if (fresco) PD.panel = JSON.parse(JSON.stringify(fresco));
+    }
+    const destino = $("dashboard-copiar-destino");
+    if (destino && typeof proyectosCache !== "undefined") {
+      destino.innerHTML = '<option value="">Copiar a otro proyecto…</option>' +
+        proyectosCache.filter((p) => !p.eliminado_en).filter((p) => p.id !== estado.proyectoId)
+          .map((p) => '<option value="' + escapar(p.id) + '">' +
+            escapar(p.nombre) + "</option>").join("");
+    }
+    const conservadas = (dashboard.copias_conservadas || []);
+    const zonaCopias = $("dashboard-copias-conservadas");
+    if (zonaCopias) {
+      zonaCopias.innerHTML = conservadas.length
+        ? '<div class="tarjeta copias-conservadas"><h3>Copias fijas de hoy conservadas</h3>' +
+          "<p class='suave'>El registro de sus copias fijas de hoy se conserva.</p><ul class='limpia'>" + conservadas.map((copia) =>
+            "<li>«" + escapar(copia.informe_nombre || "Informe eliminado") +
+            "» · " + escapar(fechaLegible(copia.fecha)) + " · " +
+            escapar(copia.destino) + "</li>").join("") + "</ul></div>"
+        : "";
+    }
+    pintarTodo();
+  }
+  async function cargarCalidad() {
+    const zona = $("calidad-proyecto-activo");
+    if (!zona || !estado.proyectoId) { if (zona) zona.hidden = true; return; }
+    try {
+      const dashboard = await api("/api/proyectos/" +
+        encodeURIComponent(estado.proyectoId) + "/dashboard");
+      estado.dashboard = dashboard;
+      pintarCalidadProyecto(dashboard);
+    } catch (error) { zona.hidden = true; }
+  }
+
+  /* ---------- Enlaces de la barra y atajos ---------- */
+  function enlazar() {
+    const editar = $("dashboard-editar");
+    if (!editar || editar.dataset.enlazado) return;
+    editar.dataset.enlazado = "1";
+    editar.addEventListener("click", () => {
+      PD.editando = !PD.editando;
+      pintarTodo();
+      anunciar(PD.editando
+        ? "Modo edición: rejilla de 12 columnas, catálogo y asas a la vista."
+        : "Modo lectura: el panel se lee como un informe terminado.");
+    });
+    $("dashboard-anadir").addEventListener("click", abrirCatalogo);
+    $("dashboard-deshacer").addEventListener("click", deshacer);
+    $("dashboard-nombre-panel").addEventListener("change", (evento) => {
+      const nombre = evento.target.value.trim();
+      if (!nombre) return;
+      PD.panel.nombre = nombre;
+      programarGuardado("Renombrar panel");
+      pintarPestanas();
+    });
+    $("dashboard-modo").addEventListener("change", (evento) => {
+      cambiar((def) => { def.modo_vista = evento.target.value; },
+        "Cambiar modo de vista");
+    });
+    $("dashboard-zoom").addEventListener("change", (evento) => {
+      cambiar((def) => { def.zoom = Number(evento.target.value); }, "Cambiar zoom");
+    });
+    document.querySelectorAll("[data-accion-panel]").forEach((boton) =>
+      boton.addEventListener("click", () => accionPanel(boton.dataset.accionPanel)));
+    document.querySelectorAll("[data-anadir-propia]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        anadirPropia(boton.dataset.anadirPropia);
+        $("dialogo-catalogo-dashboard").close();
+      }));
+    $("modificar-pieza-guardar").addEventListener("click", guardarModificar);
+    document.addEventListener("keydown", (evento) => {
+      if (estado.etapa !== "informes" || !PD.panel) return;
+      const enCampo = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+      if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "z") {
+        evento.preventDefault(); deshacer(); return;
+      }
+      if (enCampo) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (evento.key.toLowerCase() === "e" && !evento.ctrlKey &&
+          !evento.altKey && !evento.metaKey) { editar.click(); }
+      else if (evento.key === "+" && PD.editando) { abrirCatalogo(); }
+      else if (evento.key === "Delete" && PD.editando && PD.seleccionada) {
+        cambiar((def) => {
+          def.piezas = def.piezas.filter((p) => p.id !== PD.seleccionada);
+        }, "Quitar pieza");
+      } else if ((evento.ctrlKey || evento.metaKey) &&
+          evento.key.toLowerCase() === "d" && PD.editando && PD.seleccionada) {
+        evento.preventDefault();
+        const boton = document.querySelector(
+          '[data-duplicar-pieza="' + CSS.escape(PD.seleccionada) + '"]');
+        if (boton) boton.click();
+      }
+    });
+    window.addEventListener("resize", () => {
+      for (const grafico of PD.graficos) { try { grafico.resize(); } catch (e) { /* fuera */ } }
+    });
+  }
+  document.addEventListener("DOMContentLoaded", enlazar);
+  if (document.readyState !== "loading") enlazar();
+  return { pintar, cargarCalidad, MODOS };
+})();
+window.PanelDashboard = PanelDashboard;

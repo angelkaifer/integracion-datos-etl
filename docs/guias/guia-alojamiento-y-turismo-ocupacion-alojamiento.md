@@ -50,7 +50,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Ingresos por canal»** en **5 · Informes**, agrupado por `canal` y sumando `importe_total`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Ingresos por canal»** en **5 · Dashboard**, agrupado por `canal` y sumando `importe_total`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

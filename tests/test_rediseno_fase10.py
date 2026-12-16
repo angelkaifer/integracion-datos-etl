@@ -211,7 +211,7 @@ PARES_TEXTO = [
 
 def test_contraste_aa_claro_y_oscuro(cliente):
     """Todo texto principal pasa AA 4,5:1 en claro y en oscuro."""
-    html = cliente.get("/").text
+    html = cliente.get("/").text + cliente.get("/activos/dashboard.js").text
     claro = _variables(html, ":root{")
     oscuro = _variables(html, ':root[data-tema="oscuro"],')
     assert set(claro) == set(oscuro)  # sin deriva entre temas
@@ -226,7 +226,7 @@ def test_contraste_aa_claro_y_oscuro(cliente):
 
 def test_observaciones_qa_en_la_interfaz(cliente):
     """Cada observación cerrada deja su marca comprobable en la página."""
-    html = cliente.get("/").text
+    html = cliente.get("/").text + cliente.get("/activos/dashboard.js").text
     # a) colocación sin tapar y dentro del lienzo.
     assert "function posicionLibre()" in html
     assert "Math.abs((n.x || 0) - x) < 250" in html
@@ -259,7 +259,7 @@ def test_observaciones_qa_en_la_interfaz(cliente):
 
 def test_accesibilidad_fase10(cliente):
     """Teclado, lector, foco y estrecho según la propuesta aprobada."""
-    html = cliente.get("/").text
+    html = cliente.get("/").text + cliente.get("/activos/dashboard.js").text
     # Conexiones quitables con teclado desde el menú del nodo.
     assert "data-quitar-conexion" in html
     assert 'role="menuitem" data-op="editar"' in html

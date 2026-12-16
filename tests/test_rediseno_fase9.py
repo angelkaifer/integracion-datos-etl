@@ -351,7 +351,7 @@ def test_pdf_pagina_y_cabecera_repetida():
 
 def test_interfaz_fase9_textos(servicio, cliente):
     """La interfaz trae tarjeta aclarada, apartadas, previa y PDF."""
-    html = cliente.get("/").text
+    html = cliente.get("/").text + cliente.get("/activos/dashboard.js").text
     assert "filas buenas" in html
     assert "no han pasado por valores que no encajan" not in html
     assert "descargar-apartadas" not in html

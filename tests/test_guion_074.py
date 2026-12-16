@@ -163,13 +163,13 @@ def test_migracion_0004_conserva_copias_con_proyecto(tmp_path):
     assert conservadas[0].destino == "archivo CSV"
     with sqlite3.connect(ruta) as bd:
         version = bd.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert version == "0014"
+    assert version == "0015"
     repo.cerrar()
 
 
 def test_interfaz_guion_074(cliente):
     """La página trae los arreglos de interfaz del guion ejecutado."""
-    pagina = cliente.get("/").text
+    pagina = cliente.get("/").text + cliente.get("/activos/dashboard.js").text
     # Guardar columna por ejemplos conserva los ejemplos escritos.
     assert "parametros.ejemplos = leerEjemplosDialogo()" in pagina
     # Clic simple en cualquier nodo abre el panel inferior en vistazo.

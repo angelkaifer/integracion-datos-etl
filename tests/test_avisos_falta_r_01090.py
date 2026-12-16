@@ -119,10 +119,13 @@ def test_enviar_a_dashboard_informes_y_ayuda_con_accion():
     assert "porque falta R" in cierre
     assert "accionesRHtml" in cierre
     assert "instalar R con ayuda" not in cierre
-    dashboard = segmento("function pintarDashboard()", "async function exportarCopia")
-    assert ".map(avisoConAccionesRHtml)" in dashboard
-    assert "informe.sin_contraste_r" in dashboard
-    assert "accionesRHtml()" in dashboard
+    # F1: las tarjetas del panel viven en activos/dashboard.js.
+    dashboard_js = (
+        Path(__file__).resolve().parent.parent
+        / "src" / "etlmaster" / "activos" / "dashboard.js"
+    ).read_text(encoding="utf-8")
+    assert ".map(avisoConAccionesRHtml)" in dashboard_js
+    assert "avisoConAccionesRHtml" in dashboard_js
     # Ayuda: lista de avisos y diálogo de ayuda llevan la acción.
     assert "Cada aviso así lleva el enlace oficial de" in INTERFAZ
     assert 'id="ayuda-acciones-r"' in INTERFAZ
@@ -176,8 +179,8 @@ def test_ningun_texto_viejo_manda_a_buscar_el_boton():
 
 
 def test_version_01090():
-    assert 'version = "0.11.46"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.46"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.47"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.47"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.90]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

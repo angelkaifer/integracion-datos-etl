@@ -477,7 +477,8 @@ def test_sin_formulario_de_informe_debajo_del_banco_ni_creacion_fuera():
 
 
 def test_informes_orden_resumen_tus_informes_cierre():
-    resumen = INTERFAZ.index('id="titulo-resumen-general"')
-    tus = INTERFAZ.index('<h2 style="margin-top:1.6rem">Tus informes</h2>')
+    # F1: resumen y cierre en Proyectos (calidad); lienzo en Dashboard.
+    calidad = INTERFAZ.index('id="calidad-proyecto-activo"')
+    lienzo = INTERFAZ.index('id="dashboard-lienzo"')
     cierre = INTERFAZ.index('id="cierre-informes"')
-    assert resumen < tus < cierre
+    assert calidad < cierre < lienzo

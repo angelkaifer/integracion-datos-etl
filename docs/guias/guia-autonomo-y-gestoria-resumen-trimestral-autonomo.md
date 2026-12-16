@@ -47,7 +47,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Total por tipo de factura»** en **5 · Informes**, agrupado por `tipo` y sumando `total`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Total por tipo de factura»** en **5 · Dashboard**, agrupado por `tipo` y sumando `total`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

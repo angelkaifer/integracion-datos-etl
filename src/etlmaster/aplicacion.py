@@ -67,6 +67,16 @@ from etlmaster.catalogo_fase2 import (
     metadatos_plantilla,
     plan_medicion_sesion_r,
 )
+from etlmaster.dashboard_paneles import (
+    MAX_PANELES_PROYECTO,
+    MAX_VERSIONES_PANEL,
+    PLANTILLAS_PANEL,
+    definicion_desde_plantilla,
+    definicion_para_otro_proyecto,
+    definicion_por_defecto,
+    duplicar_pieza,
+    validar_definicion,
+)
 from etlmaster.dominio import (
     TIPOS_ARCHIVO,
     TIPOS_INFORME,
@@ -13431,6 +13441,185 @@ class Servicio:
             "mensaje": (f"Guardado en tu equipo a las {hora} · puedes cerrar y seguir mañana."),
         }
 
+
+    # -- Paneles del Dashboard (F1) --------------------------------------
+
+    def _panel_dashboard_dict(self, panel: dict) -> dict:
+        return {
+            "id": panel["id"],
+            "proyecto_id": panel["proyecto_id"],
+            "nombre": panel["nombre"],
+            "definicion": validar_definicion(panel["definicion"]),
+            "orden": panel["orden"],
+            "creado_en": panel["creado_en"].isoformat(),
+            "actualizado_en": panel["actualizado_en"].isoformat(),
+            "guardado": True,
+        }
+
+    def listar_paneles_dashboard(self, proyecto_id: str) -> list[dict]:
+        """Paneles guardados del proyecto, en orden de pestaña."""
+        self._proyecto_o_error(proyecto_id)
+        return [
+            self._panel_dashboard_dict(panel)
+            for panel in self.repo.listar_paneles_dashboard(proyecto_id)
+        ]
+
+    def crear_panel_dashboard(
+        self,
+        proyecto_id: str,
+        nombre: str | None = None,
+        plantilla: str | None = None,
+        definicion: dict | None = None,
+    ) -> dict:
+        """Crea un panel desde plantilla o con la composición dada."""
+        self._proyecto_o_error(proyecto_id)
+        existentes = self.repo.listar_paneles_dashboard(proyecto_id)
+        if len(existentes) >= MAX_PANELES_PROYECTO:
+            raise ValueError(
+                f"Este proyecto ya tiene {MAX_PANELES_PROYECTO} paneles; "
+                "borra uno antes de crear otro."
+            )
+        if plantilla:
+            definicion = definicion_desde_plantilla(plantilla)
+            nombre = nombre or PLANTILLAS_PANEL[plantilla]["nombre"]
+        definicion = validar_definicion(definicion or {})
+        nombre = (nombre or "Panel nuevo").strip()
+        if not nombre or len(nombre) > 120:
+            raise ValueError("Pon un nombre al panel, de hasta 120 caracteres.")
+        ahora = datetime.now(UTC)
+        panel = {
+            "id": uuid.uuid4().hex,
+            "proyecto_id": proyecto_id,
+            "nombre": nombre,
+            "definicion": definicion,
+            "orden": max((p["orden"] for p in existentes), default=0) + 1,
+            "creado_en": ahora,
+            "actualizado_en": ahora,
+        }
+        self.repo.guardar_panel_dashboard(panel)
+        return self._panel_dashboard_dict(panel)
+
+    def _panel_o_error(self, proyecto_id: str, panel_id: str) -> dict:
+        panel = self.repo.obtener_panel_dashboard(panel_id)
+        if panel is None or panel["proyecto_id"] != proyecto_id:
+            raise ValueError("Ese panel no existe en este proyecto.")
+        return panel
+
+    def guardar_panel_dashboard(
+        self,
+        proyecto_id: str,
+        panel_id: str,
+        nombre: str | None = None,
+        definicion: dict | None = None,
+        motivo: str = "Guardado automático",
+    ) -> dict:
+        """Autosave: guarda composición y foto anterior en el historial."""
+        self._proyecto_o_error(proyecto_id)
+        panel = self._panel_o_error(proyecto_id, panel_id)
+        nueva = validar_definicion(definicion if definicion is not None else panel["definicion"])
+        if nombre is not None:
+            nombre = nombre.strip()
+            if not nombre or len(nombre) > 120:
+                raise ValueError("Pon un nombre al panel, de hasta 120 caracteres.")
+            panel["nombre"] = nombre
+        if nueva != validar_definicion(panel["definicion"]):
+            self.repo.guardar_version_panel_dashboard(
+                {
+                    "id": uuid.uuid4().hex,
+                    "panel_id": panel_id,
+                    "definicion": validar_definicion(panel["definicion"]),
+                    "motivo": (motivo or "Guardado automático")[:200],
+                    "creada_en": datetime.now(UTC),
+                },
+                MAX_VERSIONES_PANEL,
+            )
+        panel["definicion"] = nueva
+        panel["actualizado_en"] = datetime.now(UTC)
+        self.repo.guardar_panel_dashboard(panel)
+        return self._panel_dashboard_dict(panel)
+
+    def duplicar_panel_dashboard(self, proyecto_id: str, panel_id: str) -> dict:
+        """Copia el panel entero dentro del mismo proyecto."""
+        panel = self._panel_o_error(proyecto_id, panel_id)
+        return self.crear_panel_dashboard(
+            proyecto_id,
+            nombre=f"{panel['nombre']} (copia)"[:120],
+            definicion=validar_definicion(panel["definicion"]),
+        )
+
+    def duplicar_pieza_dashboard(
+        self, proyecto_id: str, panel_id: str, pieza_id: str
+    ) -> dict:
+        """Duplica una pieza del panel, debajo de la original."""
+        panel = self._panel_o_error(proyecto_id, panel_id)
+        return self.guardar_panel_dashboard(
+            proyecto_id,
+            panel_id,
+            definicion=duplicar_pieza(validar_definicion(panel["definicion"]), pieza_id),
+            motivo="Duplicar pieza",
+        )
+
+    def copiar_panel_a_proyecto(
+        self, proyecto_id: str, panel_id: str, proyecto_destino_id: str
+    ) -> dict:
+        """Copia la composición a otro proyecto, sin cifras ajenas."""
+        panel = self._panel_o_error(proyecto_id, panel_id)
+        if proyecto_destino_id == proyecto_id:
+            raise ValueError(
+                "Elige otro proyecto: copiar al mismo degradaría sus piezas."
+            )
+        self._proyecto_o_error(proyecto_destino_id)
+        return self.crear_panel_dashboard(
+            proyecto_destino_id,
+            nombre=panel["nombre"],
+            definicion=definicion_para_otro_proyecto(validar_definicion(panel["definicion"])),
+        )
+
+    def borrar_panel_dashboard(self, proyecto_id: str, panel_id: str) -> None:
+        """Borra un panel; el último no se borra, se vacía editando."""
+        self._panel_o_error(proyecto_id, panel_id)
+        if len(self.repo.listar_paneles_dashboard(proyecto_id)) <= 1:
+            raise ValueError(
+                "Es el único panel del proyecto: crea otro antes de borrar este, "
+                "o déjalo en blanco desde «Editar panel»."
+            )
+        self.repo.borrar_panel_dashboard(panel_id)
+
+    def versiones_panel_dashboard(self, proyecto_id: str, panel_id: str) -> list[dict]:
+        """Historial de versiones del panel, reciente primero."""
+        self._panel_o_error(proyecto_id, panel_id)
+        return [
+            {
+                "id": version["id"],
+                "motivo": version["motivo"],
+                "creada_en": version["creada_en"].isoformat(),
+                "num_piezas": len(version["definicion"].get("piezas") or []),
+            }
+            for version in self.repo.listar_versiones_panel_dashboard(panel_id)
+        ]
+
+    def restaurar_version_panel_dashboard(
+        self, proyecto_id: str, panel_id: str, version_id: str
+    ) -> dict:
+        """Vuelve a una versión anterior, guardando la actual antes."""
+        self._panel_o_error(proyecto_id, panel_id)
+        version = next(
+            (
+                v
+                for v in self.repo.listar_versiones_panel_dashboard(panel_id)
+                if v["id"] == version_id
+            ),
+            None,
+        )
+        if version is None:
+            raise ValueError("Esa versión del panel no existe.")
+        return self.guardar_panel_dashboard(
+            proyecto_id,
+            panel_id,
+            definicion=version["definicion"],
+            motivo="Antes de restaurar una versión",
+        )
+
     def dashboard(self, proyecto_id: str) -> dict:
         """Devuelve el dashboard: elementos por defecto e informes dinámicos.
 
@@ -13564,17 +13753,45 @@ class Servicio:
             )
             for detalle_informe in detalles
         )
+        paneles = self.listar_paneles_dashboard(proyecto_id)
+        if not paneles:
+            paneles = [
+                {
+                    "id": "por-defecto",
+                    "proyecto_id": proyecto_id,
+                    "nombre": "Resumen",
+                    "definicion": definicion_por_defecto(detalles),
+                    "orden": 1,
+                    "creado_en": None,
+                    "actualizado_en": None,
+                    "guardado": False,
+                }
+            ]
         return {
             "proyecto": {"id": proyecto.id, "nombre": proyecto.nombre},
-            "cierre": {
-                "filas_preparadas": filas_preparadas,
-                "informes_listos": informes_listos,
-                "informes_total": len(detalles),
-                "pieza_r_en_espera": pieza_r_en_espera,
-                "mes_siguiente": self._mes_siguiente_texto(),
-                "aviso_mensual_disponible": False,
+            "paneles": paneles,
+            "plantillas_panel": [
+                {
+                    "clave": clave,
+                    "nombre": plantilla["nombre"],
+                    "descripcion": plantilla["descripcion"],
+                    "modo_vista": plantilla["modo_vista"],
+                }
+                for clave, plantilla in PLANTILLAS_PANEL.items()
+            ],
+            # Propiedades del proyecto: dashboard de calidad de datos
+            # que vive en Proyectos, nunca en la pestaña Dashboard.
+            "calidad_proyecto": {
+                "elementos": elementos,
+                "cierre": {
+                    "filas_preparadas": filas_preparadas,
+                    "informes_listos": informes_listos,
+                    "informes_total": len(detalles),
+                    "pieza_r_en_espera": pieza_r_en_espera,
+                    "mes_siguiente": self._mes_siguiente_texto(),
+                    "aviso_mensual_disponible": False,
+                },
             },
-            "elementos": elementos,
             "informes": detalles,
             "ejecucion": self.estado_ejecucion(proyecto_id),
             "salidas": [

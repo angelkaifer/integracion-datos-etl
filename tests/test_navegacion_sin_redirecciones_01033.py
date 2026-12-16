@@ -11,6 +11,10 @@ arranque que restaura la etapa guardada y la guarda sin proyecto.
 import re
 from pathlib import Path
 
+DASHBOARD_JS = (
+    Path(__file__).resolve().parent.parent
+    / "src" / "etlmaster" / "activos" / "dashboard.js"
+).read_text(encoding="utf-8")
 HTML = (Path(__file__).resolve().parent.parent / "src" / "etlmaster" / "interfaz.html").read_text(
     encoding="utf-8"
 )
@@ -131,17 +135,15 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
         '$("exito-repetir").addEventListener("click", () => mostrarEtapa("llegada"));',
         # «Ir a Informes» del aviso «Enviado al dashboard» (0.10.43):
         # botón opcional, enviar no redirige.
-        '"Ir a Informes", () => mostrarEtapa("informes"));',
+        '"Ir a Dashboard", () => mostrarEtapa("informes"));',
         # 0.10.64: fuera los botones «Ir a Informes»/«Ir a Programar»
         # bajo el banco en Salida; cada cosa en su pestaña.
         # «Repetir con el archivo de {mes siguiente}» del cierre de
         # Informes (0.10.49): botón explícito que va a Llegada a
         # recargar; «Guardar y cerrar» no mueve de pestaña.
         'mostrarEtapa("llegada");',
-        # «Ver la pieza en el banco» en la tarjeta (0.10.43): vuelta
-        # pedida por la persona, con la pieza seleccionada.
-        'mostrarEtapa("salida");',
-        'boton.addEventListener("click", () => mostrarEtapa("trabajo")));',
+        # F1: «Ver la pieza en el banco» y «Corregir en Trabajo» de la
+        # pieza viven en activos/dashboard.js, botones explícitos.
         # «Construir en el banco» de Informes (0.10.54): botón
         # explícito a Salida; nada navega solo.
         'mostrarEtapa("salida");',
@@ -152,6 +154,6 @@ def test_solo_navegan_los_botones_que_lo_dicen_y_el_arranque():
     ]
     # Esos dos botones explícitos dicen a dónde van.
     assert ">Enviar a exportar</button>" in HTML
-    assert ">Corregir en Trabajo</button>" in HTML
-    assert "Ver la pieza en el banco" in HTML
+    assert "Corregir en Trabajo" in DASHBOARD_JS
+    assert "Ver la pieza en el banco" in DASHBOARD_JS
     assert re.search(r'"Ir a " \+ NOMBRES_ETAPA\[etapaDestino\]', HTML)

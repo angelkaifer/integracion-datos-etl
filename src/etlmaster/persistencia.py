@@ -599,6 +599,44 @@ tabla_ejecuciones_programadas = TablaSql(
     Column("orden", Integer, nullable=False),
 )
 
+tabla_dashboard_paneles = TablaSql(
+    "dashboard_paneles",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "proyecto_id",
+        String,
+        ForeignKey("proyectos.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("nombre", String, nullable=False),
+    # Composición del lienzo: valor compuesto validado en el borde
+    # (dashboard_paneles.validar_definicion), como parámetros de nodo.
+    Column("definicion_json", Text, nullable=False),
+    Column("orden", Integer, nullable=False),
+    Column("creado_en", String, nullable=False),
+    Column("actualizado_en", String, nullable=False),
+)
+
+tabla_dashboard_versiones = TablaSql(
+    "dashboard_versiones",
+    metadatos,
+    Column("id", String, primary_key=True),
+    Column(
+        "panel_id",
+        String,
+        ForeignKey("dashboard_paneles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("definicion_json", Text, nullable=False),
+    Column("motivo", String, nullable=False, server_default=""),
+    Column("creada_en", String, nullable=False),
+    Column("orden", Integer, nullable=False),
+)
+
+
 
 def _fecha_a_texto(fecha: datetime) -> str:
     """Serializa una fecha como texto ISO en UTC.
@@ -1055,6 +1093,20 @@ def aplicar_migraciones(motor: Engine) -> None:
             nivel = "0002" if "origen" in columnas_fuentes else "0001"
             command.stamp(configuracion, nivel)
         command.upgrade(configuracion, "head")
+
+
+
+def _panel_dashboard_de_fila(fila: Any) -> dict:
+    """Fila de dashboard_paneles a dict con definición y fechas."""
+    return {
+        "id": fila.id,
+        "proyecto_id": fila.proyecto_id,
+        "nombre": fila.nombre,
+        "definicion": json.loads(fila.definicion_json),
+        "orden": fila.orden,
+        "creado_en": _fecha_de_texto(fila.creado_en),
+        "actualizado_en": _fecha_de_texto(fila.actualizado_en),
+    }
 
 
 class RepositorioSql:
@@ -2566,6 +2618,112 @@ class RepositorioSql:
                     ),
                 )
             )
+
+
+    # -- Paneles del Dashboard (F1) ------------------------------------
+
+    def guardar_panel_dashboard(self, panel: dict) -> None:
+        """Guarda un panel del Dashboard, creándolo o actualizándolo."""
+        valores = {
+            "id": panel["id"],
+            "proyecto_id": panel["proyecto_id"],
+            "nombre": panel["nombre"],
+            "definicion_json": json.dumps(panel["definicion"], ensure_ascii=False),
+            "orden": panel["orden"],
+            "creado_en": _fecha_a_texto(panel["creado_en"]),
+            "actualizado_en": _fecha_a_texto(panel["actualizado_en"]),
+        }
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            existe = conexion.execute(
+                select(tabla_dashboard_paneles.c.id).where(
+                    tabla_dashboard_paneles.c.id == panel["id"]
+                )
+            ).first()
+            if existe:
+                conexion.execute(
+                    update(tabla_dashboard_paneles)
+                    .where(tabla_dashboard_paneles.c.id == panel["id"])
+                    .values(**valores)
+                )
+            else:
+                conexion.execute(insert(tabla_dashboard_paneles).values(**valores))
+
+    def listar_paneles_dashboard(self, proyecto_id: str) -> list[dict]:
+        """Paneles de un proyecto en orden de pestaña."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_paneles)
+                .where(tabla_dashboard_paneles.c.proyecto_id == proyecto_id)
+                .order_by(tabla_dashboard_paneles.c.orden)
+            ).all()
+        return [_panel_dashboard_de_fila(fila) for fila in filas]
+
+    def obtener_panel_dashboard(self, panel_id: str) -> dict | None:
+        """Un panel por id, o None si no existe."""
+        with self.motor.connect() as conexion:
+            fila = conexion.execute(
+                select(tabla_dashboard_paneles).where(tabla_dashboard_paneles.c.id == panel_id)
+            ).first()
+        return _panel_dashboard_de_fila(fila) if fila else None
+
+    def borrar_panel_dashboard(self, panel_id: str) -> None:
+        """Borra un panel y su historial de versiones en cascada."""
+        with self.motor.begin() as conexion:
+            conexion.execute(
+                delete(tabla_dashboard_paneles).where(tabla_dashboard_paneles.c.id == panel_id)
+            )
+
+    def guardar_version_panel_dashboard(self, version: dict, maximo: int) -> None:
+        """Foto de la composición anterior, podando a las últimas."""
+        with _sin_espacio_en_llano(), self.motor.begin() as conexion:
+            orden = conexion.execute(
+                select(func.coalesce(func.max(tabla_dashboard_versiones.c.orden), 0)).where(
+                    tabla_dashboard_versiones.c.panel_id == version["panel_id"]
+                )
+            ).scalar_one()
+            conexion.execute(
+                insert(tabla_dashboard_versiones).values(
+                    id=version["id"],
+                    panel_id=version["panel_id"],
+                    definicion_json=json.dumps(version["definicion"], ensure_ascii=False),
+                    motivo=version.get("motivo", ""),
+                    creada_en=_fecha_a_texto(version["creada_en"]),
+                    orden=int(orden) + 1,
+                )
+            )
+            ids = [
+                fila.id
+                for fila in conexion.execute(
+                    select(tabla_dashboard_versiones.c.id)
+                    .where(tabla_dashboard_versiones.c.panel_id == version["panel_id"])
+                    .order_by(tabla_dashboard_versiones.c.orden.desc())
+                ).all()
+            ]
+            for id_vieja in ids[maximo:]:
+                conexion.execute(
+                    delete(tabla_dashboard_versiones).where(
+                        tabla_dashboard_versiones.c.id == id_vieja
+                    )
+                )
+
+    def listar_versiones_panel_dashboard(self, panel_id: str) -> list[dict]:
+        """Historial de versiones, la más reciente primero."""
+        with self.motor.connect() as conexion:
+            filas = conexion.execute(
+                select(tabla_dashboard_versiones)
+                .where(tabla_dashboard_versiones.c.panel_id == panel_id)
+                .order_by(tabla_dashboard_versiones.c.orden.desc())
+            ).all()
+        return [
+            {
+                "id": fila.id,
+                "panel_id": fila.panel_id,
+                "definicion": json.loads(fila.definicion_json),
+                "motivo": fila.motivo,
+                "creada_en": _fecha_de_texto(fila.creada_en),
+            }
+            for fila in filas
+        ]
 
     def espacio_libre_bytes(self) -> int | None:
         """Bytes libres en el disco del archivo SQLite, o ``None``.

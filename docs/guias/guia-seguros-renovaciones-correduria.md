@@ -47,7 +47,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Prima por estado del vencimiento»** en **5 · Informes**, agrupado por `estado del vencimiento` y sumando `prima`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Prima por estado del vencimiento»** en **5 · Dashboard**, agrupado por `estado del vencimiento` y sumando `prima`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

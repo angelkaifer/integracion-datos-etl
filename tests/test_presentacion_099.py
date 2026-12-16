@@ -116,6 +116,9 @@ def test_resumen_general_antes_que_tus_informes_y_cierre():
     html = (Path(__file__).parent.parent / "src" / "etlmaster" / "interfaz.html").read_text(
         encoding="utf-8"
     )
+    # F1: el resumen general y el cierre viven en Proyectos como
+    # dashboard de calidad de datos; el Dashboard es el lienzo.
+    assert html.index('id="elementos-dashboard"') < html.index('id="etapa-llegada"')
+    assert html.index('id="cierre-informes"') < html.index('id="etapa-llegada"')
     seccion = html.split('id="etapa-informes"', 1)[1]
-    assert seccion.index('id="elementos-dashboard"') < seccion.index('id="lista-informes"')
-    assert seccion.index('id="lista-informes"') < seccion.index('id="cierre-informes"')
+    assert 'id="dashboard-lienzo"' in seccion

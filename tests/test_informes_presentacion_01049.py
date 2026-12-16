@@ -24,6 +24,10 @@ from test_banco_construccion_01042 import (
 )
 
 AHORA = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+DASHBOARD_JS = (
+    Path(__file__).resolve().parent.parent
+    / "src" / "etlmaster" / "activos" / "dashboard.js"
+).read_text(encoding="utf-8")
 INTERFAZ = (
     Path(__file__).resolve().parent.parent / "src" / "etlmaster" / "interfaz.html"
 ).read_text(encoding="utf-8")
@@ -63,28 +67,16 @@ def _informe_media(servicio: Servicio) -> tuple[str, dict]:
 
 
 def test_escaparate_listo_para_ensenar_y_edicion_tras_editar():
-    """Tarjetas limpias: edición solo tras «Editar», sin controles antes."""
-    assert "5 · Informes y dashboard" in INTERFAZ
-    assert "<h1>Listo para enseñar</h1>" in INTERFAZ
+    """Panel guiado F1: leer primero; componer tras «Editar panel»."""
+    assert "5 · Dashboard" in INTERFAZ
+    assert "<h1>Tu panel de resultados</h1>" in INTERFAZ
     assert "El dashboard solo recibe lo que tú envías" in INTERFAZ
-    assert "Añadido por ti" in INTERFAZ
-    # La zona de edición nace oculta y se abre con el botón Editar.
-    assert 'class="zona-edicion-informe" id="' in INTERFAZ
-    assert "hidden>' +" in INTERFAZ or "hidden>" in INTERFAZ
-    assert "data-editar-tarjeta" in INTERFAZ
-    assert 'aria-expanded="false"' in INTERFAZ
-    # Título editable, quitar y demás formatos viven dentro de Editar.
-    zona = INTERFAZ.split('class="zona-edicion-informe"', 1)[1]
-    assert "tituloPieza +" in zona
-    assert "Guardar título" in INTERFAZ.split("const tituloPieza", 1)[1]
-    assert "Quitar del dashboard" in zona
-    assert "Exportar copia fija de hoy (copia congelada):" in zona
-    # Orden pedido (0.10.54, punto 14): Resumen general, Tus
-    # informes y el cierre por último.
-    seccion = INTERFAZ.split('id="etapa-informes"', 1)[1]
-    assert seccion.index('id="elementos-dashboard"') < seccion.index('id="lista-informes"')
-    assert seccion.index('id="lista-informes"') < seccion.index('id="cierre-informes"')
-    # El formulario de editar guardados también espera a su gesto.
+    assert "Añadido por ti" in DASHBOARD_JS
+    assert "Editar panel" in INTERFAZ
+    assert 'id="dashboard-lienzo"' in INTERFAZ
+    assert "Quitar del dashboard" in DASHBOARD_JS
+    # Propiedades del proyecto en Proyectos, no en el Dashboard.
+    assert INTERFAZ.index('id="elementos-dashboard"') < INTERFAZ.index('id="etapa-llegada"')
     assert 'id="tarjeta-formulario-informe" hidden' in INTERFAZ
 
 
@@ -101,10 +93,10 @@ def test_resumen_textual_reconciliado_y_procedencia_en_llano(servicio: Servicio)
     # Sin copia del mes anterior no hay variación inventada.
     assert informe["comparacion_mes_anterior"] is None
     dashboard = servicio.dashboard(proyecto_id)
-    assert dashboard["cierre"]["filas_preparadas"] == 4
-    assert dashboard["cierre"]["informes_listos"] == 1
-    assert dashboard["cierre"]["mes_siguiente"] == "enero"
-    assert dashboard["cierre"]["aviso_mensual_disponible"] is False
+    assert dashboard["calidad_proyecto"]["cierre"]["filas_preparadas"] == 4
+    assert dashboard["calidad_proyecto"]["cierre"]["informes_listos"] == 1
+    assert dashboard["calidad_proyecto"]["cierre"]["mes_siguiente"] == "enero"
+    assert dashboard["calidad_proyecto"]["cierre"]["aviso_mensual_disponible"] is False
 
 
 def test_comparar_mes_anterior_solo_con_copia_real(servicio: Servicio):
@@ -168,8 +160,8 @@ def test_presentacion_imprimir_y_pdf_para_ensenar(servicio: Servicio):
     assert "Imprimir o guardar foto" in INTERFAZ
     assert "window.print()" in INTERFAZ
     assert "#cabecera-impresion-informes{display:block!important" in INTERFAZ
-    assert "Descargar para enseñar (PDF)" in INTERFAZ
-    assert "data-descargar-pdf" in INTERFAZ
+    assert "Descargar para enseñar (PDF)" in DASHBOARD_JS
+    assert "data-descargar-pdf" in DASHBOARD_JS
     proyecto_id, informe = _informe_media(servicio)
     contenido, nombre, mime = servicio.exportar_copia_informe(proyecto_id, informe["id"], "pdf")
     assert contenido.startswith(b"%PDF-")
@@ -220,7 +212,7 @@ def test_pieza_r_en_espera_casi_esta_y_dashboard_sin_r(servicio: Servicio):
     servicio.ejecutar_banco(proyecto_id)
     servicio.enviar_pieza_dashboard(proyecto_id, "cmp1", "Comparación")
     dashboard = servicio.dashboard(proyecto_id)
-    assert dashboard["cierre"]["pieza_r_en_espera"] is True
+    assert dashboard["calidad_proyecto"]["cierre"]["pieza_r_en_espera"] is True
     tarjeta = dashboard["informes"][0]
     assert tarjeta["sin_contraste_r"] is True
     assert "pieza" in tarjeta["procedencia_texto"]
@@ -237,15 +229,15 @@ def test_grafico_paleta_trama_valores_y_tabla_exacta():
     assert "repeating-linear-gradient" in INTERFAZ
     assert "serie-' + (indice % 6)" in INTERFAZ
     assert "resumen-textual" in INTERFAZ
-    assert "Tabla exacta del informe" in INTERFAZ
+    assert "Tabla exacta del informe" in DASHBOARD_JS
     assert "valor-barra" in INTERFAZ
 
 
 def test_version_01049():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.46"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.46"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.47"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.47"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.49]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")

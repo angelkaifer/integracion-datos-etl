@@ -50,7 +50,7 @@ def test_renumeracion_1_a_5_en_la_interfaz(cliente):
         "2 · Llegada de datos",
         "3 · Trabajo con los datos",
         "4 · Salida e informes",
-        "5 · Informes de datos",
+        "5 · Dashboard",
     ):
         assert texto in raiz
     for viejo in ("1 · Llegada", "2 · Trabajo", "3 · Salida", "4 · Informes"):
@@ -254,4 +254,4 @@ def test_migracion_desde_080_conserva_datos(tmp_path):
     conexion = sqlite3.connect(ruta)
     version = conexion.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     conexion.close()
-    assert version == "0014"
+    assert version == "0015"

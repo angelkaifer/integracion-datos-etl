@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.47] - 2026-12-16
+
+### Añadido
+
+- Dashboard F1 «Panel guiado»: la pestaña «Informes de datos» pasa a
+  «Dashboard», un lienzo libre en rejilla de 12 columnas con imán
+  suave (GridStack vendorizado) y gráficos ECharts vendorizados, sin
+  CDN. Se lee como un informe terminado y «Editar panel» revela
+  catálogo emergente por tareas, asas y acciones de pieza (título
+  editable, modificar, duplicar, bloquear, pantalla completa,
+  quitar), con deshacer, atajos y guardado automático con historial
+  de versiones. Varios paneles por proyecto desde plantillas, cada
+  uno resumen de una pantalla con el detalle en su tabla, copiables
+  a otro proyecto sin cifras ajenas. Los puntos fuertes de las otras
+  propuestas entran como modos de vista del mismo panel: Historia
+  para leer y compartir, Centro de mando con alertas primero y
+  Taller con inspector al editar. Filtros arriba, zoom ajustable y
+  tema de la aplicación. Las propiedades del proyecto salen del
+  Dashboard: viven en Proyectos como dashboard de calidad de datos
+  del proyecto activo.
+
 ## [0.11.46] - 2026-12-16
 
 ### Añadido

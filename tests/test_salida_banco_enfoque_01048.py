@@ -161,7 +161,7 @@ def test_comparar_sin_r_enviable_sin_contraste_ni_p(servicio: Servicio):
     respuesta = servicio.enviar_pieza_dashboard(proyecto_id, "cmp1", "Comparación")
     assert respuesta["mensaje"]
     # Sin redirección: aviso con botón opcional, como estaba.
-    assert '"Ir a Informes"' in INTERFAZ
+    assert '"Ir a Dashboard"' in INTERFAZ
 
 
 def test_cierre_sobrio_al_exportar_y_permiso_fuera():
@@ -190,8 +190,8 @@ def test_jerga_tu_conjunto_y_errores_junto_al_campo():
 def test_version_01048():
     """Versión en pyproject, paquete, CHANGELOG y README."""
     raiz = Path(__file__).resolve().parent.parent
-    assert 'version = "0.11.46"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.46"' in (raiz / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.47"' in (raiz / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.47"' in (raiz / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.48]" in (raiz / "CHANGELOG.md").read_text(encoding="utf-8")

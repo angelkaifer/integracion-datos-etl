@@ -43,6 +43,15 @@ from etlmaster.servidor import ErrorServidor, token_csrf
 
 _RUTA_INTERFAZ = Path(__file__).with_name("interfaz.html")
 _RUTA_INTER = Path(__file__).with_name("activos") / "inter-variable.woff2"
+# Activos vendorizados del lienzo Dashboard (F1): ECharts y GridStack
+# versionados con manifiesto de huellas, servidos desde la propia
+# aplicación. Sin CDN: el panel funciona sin internet.
+_ACTIVOS_VENDOR = {
+    "echarts.min.js": "text/javascript",
+    "gridstack-all.js": "text/javascript",
+    "gridstack.min.css": "text/css",
+    "dashboard.js": "text/javascript",
+}
 
 
 class ProyectoEntrada(BaseModel):
@@ -98,6 +107,21 @@ class InformeEntrada(BaseModel):
     campo_medida: str | None = None
     tipo: str = "informe"
     campo_base: str | None = None
+
+
+class PanelDashboardEntrada(BaseModel):
+    """Cuerpo de crear/guardar un panel del Dashboard (F1)."""
+
+    nombre: str | None = Field(default=None, max_length=120)
+    plantilla: str | None = None
+    definicion: dict[str, Any] | None = None
+    motivo: str = Field(default="Guardado automático", max_length=200)
+
+
+class CopiarPanelEntrada(BaseModel):
+    """Cuerpo de copiar un panel a otro proyecto."""
+
+    proyecto_destino_id: str
 
 
 class ProgramacionEntrada(BaseModel):
@@ -871,6 +895,10 @@ def _instalar_guardia_local(app: FastAPI, gestor: Any = None) -> None:
             publicas = {
                 "/",
                 "/activos/inter-variable.woff2",
+                "/activos/echarts.min.js",
+                "/activos/gridstack-all.js",
+                "/activos/gridstack.min.css",
+                "/activos/dashboard.js",
                 "/api/salud",
                 "/api/servidor/estado",
                 "/api/cuenta/registro",
@@ -1269,6 +1297,18 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
         return FileResponse(
             _RUTA_INTER,
             media_type="font/woff2",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
+    @app.get("/activos/{nombre}")
+    def activo_vendor(nombre: str) -> FileResponse:
+        """Sirve ECharts/GridStack vendorizados, sin CDN ni internet."""
+        mime = _ACTIVOS_VENDOR.get(nombre)
+        if mime is None:
+            raise StarletteHTTPException(status_code=404)
+        return FileResponse(
+            Path(__file__).with_name("activos") / nombre,
+            media_type=mime,
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
@@ -2196,6 +2236,74 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
     @app.get("/api/proyectos/{proyecto_id}/dashboard")
     def dashboard(proyecto_id: str) -> Any:
         return _a_jsonable(servicio.dashboard(proyecto_id))
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles")
+    def listar_paneles_dashboard(proyecto_id: str) -> Any:
+        return _a_jsonable(servicio.listar_paneles_dashboard(proyecto_id))
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/paneles", status_code=201)
+    def crear_panel_dashboard(proyecto_id: str, entrada: PanelDashboardEntrada) -> Any:
+        return _a_jsonable(
+            servicio.crear_panel_dashboard(
+                proyecto_id, entrada.nombre, entrada.plantilla, entrada.definicion
+            )
+        )
+
+    @app.put("/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}")
+    def guardar_panel_dashboard(
+        proyecto_id: str, panel_id: str, entrada: PanelDashboardEntrada
+    ) -> Any:
+        """Guardado automático de la composición del panel."""
+        return _a_jsonable(
+            servicio.guardar_panel_dashboard(
+                proyecto_id, panel_id, entrada.nombre, entrada.definicion, entrada.motivo
+            )
+        )
+
+    @app.delete(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}", status_code=204
+    )
+    def borrar_panel_dashboard(proyecto_id: str, panel_id: str) -> Response:
+        servicio.borrar_panel_dashboard(proyecto_id, panel_id)
+        return Response(status_code=204)
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}/duplicar")
+    def duplicar_panel_dashboard(proyecto_id: str, panel_id: str) -> Any:
+        return _a_jsonable(servicio.duplicar_panel_dashboard(proyecto_id, panel_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/piezas/{pieza_id}/duplicar"
+    )
+    def duplicar_pieza_dashboard(proyecto_id: str, panel_id: str, pieza_id: str) -> Any:
+        return _a_jsonable(
+            servicio.duplicar_pieza_dashboard(proyecto_id, panel_id, pieza_id)
+        )
+
+    @app.post("/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}/copiar")
+    def copiar_panel_dashboard(
+        proyecto_id: str, panel_id: str, entrada: CopiarPanelEntrada
+    ) -> Any:
+        return _a_jsonable(
+            servicio.copiar_panel_a_proyecto(
+                proyecto_id, panel_id, entrada.proyecto_destino_id
+            )
+        )
+
+    @app.get("/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}/versiones")
+    def versiones_panel_dashboard(proyecto_id: str, panel_id: str) -> Any:
+        return _a_jsonable(servicio.versiones_panel_dashboard(proyecto_id, panel_id))
+
+    @app.post(
+        "/api/proyectos/{proyecto_id}/dashboard/paneles/{panel_id}"
+        "/versiones/{version_id}/restaurar"
+    )
+    def restaurar_version_panel_dashboard(
+        proyecto_id: str, panel_id: str, version_id: str
+    ) -> Any:
+        return _a_jsonable(
+            servicio.restaurar_version_panel_dashboard(proyecto_id, panel_id, version_id)
+        )
 
     @app.post("/api/proyectos/{proyecto_id}/guardar-cierre")
     def guardar_cierre(proyecto_id: str) -> Any:

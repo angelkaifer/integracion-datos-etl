@@ -49,7 +49,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Consumo por suministro»** en **5 · Informes**, agrupado por `suministro` y sumando `kwh_total`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Consumo por suministro»** en **5 · Dashboard**, agrupado por `suministro` y sumando `kwh_total`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

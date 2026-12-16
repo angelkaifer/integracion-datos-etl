@@ -250,7 +250,7 @@ def test_migracion_0011_idempotente_y_compatible(tmp_path: Path) -> None:
     } <= tablas
     with motor.connect() as conexion:
         version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    assert version == "0014"
+    assert version == "0015"
     # Segunda pasada: idempotente, sin tocar nada.
     aplicar_migraciones(motor)
     motor.dispose()

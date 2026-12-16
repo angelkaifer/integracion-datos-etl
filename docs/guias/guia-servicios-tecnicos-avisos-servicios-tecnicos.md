@@ -48,7 +48,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Avisos por estado»** en **5 · Informes**, agrupado por `estado` y sumando `avisos`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Avisos por estado»** en **5 · Dashboard**, agrupado por `estado` y sumando `avisos`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

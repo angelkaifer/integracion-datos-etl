@@ -16,6 +16,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 INTERFAZ = (RAIZ / "src" / "etlmaster" / "interfaz.html").read_text(encoding="utf-8")
+DASHBOARD_JS = (RAIZ / "src" / "etlmaster" / "activos" / "dashboard.js").read_text(encoding="utf-8")
 
 
 def _bloque_variables(selector: str) -> dict[str, str]:
@@ -128,7 +129,7 @@ def test_estados_con_palabras_y_r_en_espera_ambar() -> None:
 def test_jerga_transversal_traducida() -> None:
     assert "Tus conjuntos de pasos (componentes)" in INTERFAZ
     assert "Guardar como tu conjunto de pasos" in INTERFAZ
-    assert "Exportar copia fija de hoy (copia congelada):" in INTERFAZ
+    assert "Exportar copia fija de hoy (copia congelada):" in DASHBOARD_JS
     assert "Copia fija de hoy a base de datos" in INTERFAZ
     assert "Guardar copia fija de hoy" in INTERFAZ
     # Sin jerga suelta de cara a la usuaria en la interfaz.
@@ -146,7 +147,7 @@ def test_jerga_transversal_traducida() -> None:
 
 def test_version_01044() -> None:
     # La versión vigente la fija la última entrega (0.10.52).
-    assert 'version = "0.11.46"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.46"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.47"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.47"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )

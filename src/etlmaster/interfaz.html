@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.47">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1659,6 +1660,49 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     .fila-calidad,.fila-condicion{grid-template-columns:1fr}
   }
   dialog label, dialog legend{overflow-wrap:anywhere}
+
+/* Dashboard F1 · Panel guiado: leer primero, editar a petición. */
+.barra-dashboard{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.8rem 0}
+.barra-dashboard label{display:flex;gap:.35rem;align-items:center;font-weight:600}
+.pestana-panel.activa{background:var(--boton-fondo);color:var(--boton-texto)}
+.dashboard-filtros{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;
+  padding:.7rem .9rem;border:1px solid var(--linea);border-radius:var(--radio);
+  background:var(--superficie);margin:.6rem 0}
+.dashboard-lienzo{--zoom-panel:1;font-size:calc(1rem * var(--zoom-panel))}
+.dashboard-lienzo.editando .grid-stack{background-image:radial-gradient(
+  circle,var(--punto-lienzo) 1.2px,transparent 1.2px);background-size:28px 28px;
+  border:1px dashed var(--borde-control);border-radius:var(--radio);padding:.4rem}
+.pieza-dashboard{height:100%;overflow:auto;margin:0}
+.pieza-dashboard.seleccionada{outline:3px solid var(--flujo);outline-offset:-3px}
+.pieza-dashboard.bloqueada{border-style:dashed}
+.pieza-barra-edicion{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.4rem 0}
+.pieza-barra-edicion input{flex:1 1 140px}
+.pieza-asa{cursor:move;font-weight:700;color:var(--flujo-oscuro);padding:.4rem}
+.pieza-dashboard{position:relative}
+.boton-pieza-completa{position:absolute;top:.6rem;right:.6rem;min-width:44px;padding:.3rem .6rem}
+.pieza-indicador{display:flex;flex-direction:column;gap:.25rem}
+.indicador-valor{font-size:clamp(1.5rem,2.4vw,2.2rem);font-weight:700;color:var(--titulo);line-height:1.1;white-space:nowrap}
+.indicador-comparacion{font-weight:600;color:var(--tinta-suave)}
+.pieza-alerta{border-radius:var(--radio-control);padding:.8rem;border:2px solid var(--linea)}
+.pieza-alerta.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
+.pieza-alerta.nivel-ambar{background:var(--aviso-fondo);color:var(--aviso-texto)}
+.pieza-alerta.nivel-rojo{background:var(--error-fondo);color:var(--error)}
+.pieza-grafico{height:260px;min-height:180px}
+.dashboard-historia{display:grid;gap:1rem;max-width:900px;margin:0 auto}
+.dashboard-lienzo.modo-mando{background:var(--superficie-suave,var(--superficie));border:1px solid var(--linea);border-radius:var(--radio);padding:.8rem}
+.dashboard-inspector{border:1px solid var(--linea);border-radius:var(--radio);
+  background:var(--superficie);padding:1rem;margin:.8rem 0;display:flex;
+  flex-wrap:wrap;gap:.8rem;align-items:end}
+.dashboard-inspector h3{flex:1 1 100%;margin:0}
+.catalogo-dashboard{display:grid;gap:1rem}
+.catalogo-dashboard h3{margin:.2rem 0}
+.plantilla-panel{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;
+  text-align:left;margin:.3rem 0;width:100%}
+#calidad-proyecto-activo{margin-top:1.6rem}
+@media print{
+  .barra-dashboard,.dashboard-filtros,.pieza-barra-edicion,.boton-pieza-completa,
+  .pieza-acciones-ver,#dashboard-inspector{display:none!important}
+}
 </style>
 </head>
 <body>
@@ -1683,7 +1727,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     <button type="button" data-etapa="llegada">2 · Llegada de datos</button>
     <button type="button" data-etapa="trabajo">3 · Trabajo con los datos</button>
     <button type="button" data-etapa="salida">4 · Salida e informes</button>
-    <button type="button" data-etapa="informes">5 · Informes de datos</button>
+    <button type="button" data-etapa="informes">5 · Dashboard</button>
     <button type="button" data-etapa="programar">6 · Programar</button>
     <button type="button" data-etapa="herramientas">Ajustes y ayuda</button>
     <button type="button" id="contador-avisos" class="contador-avisos sin-avisos"
@@ -1891,6 +1935,13 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <div id="lista-papelera"></div>
     </details>
     </div>
+
+    <section id="calidad-proyecto-activo" aria-labelledby="titulo-calidad-proyecto" hidden>
+      <div class="titulo-con-ayuda"><h2 id="titulo-calidad-proyecto">Dashboard de calidad de datos del proyecto activo</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Calidad de datos del proyecto" data-ayuda-texto="Las propiedades del proyecto activo viven aquí, en Proyectos: filas en las salidas, fuentes cargadas, salidas, avisos por revisar, actividad reciente y cierre. La pestaña Dashboard es otra cosa: el panel de resultados finales que compones a tu manera." aria-label="Ayuda: Calidad de datos del proyecto">ⓘ</button></div>
+      <p class="suave" id="calidad-proyecto-nombre"></p>
+      <div class="elementos-defecto" id="elementos-dashboard"></div>
+      <div class="tarjeta cierre-informes" id="cierre-informes" hidden></div>
+    </section>
   </section>
 
   <!-- 2 · Llegada -->
@@ -2254,7 +2305,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
   <!-- 4 · Salida -->
   <section class="etapa" id="etapa-salida">
     <p class="pastilla-etapa">4 · Salida e informes</p>
-    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida e informes" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas: todo el bloque es el lienzo, con las opciones arriba como en Trabajo (buscador y grupos de piezas, Ejecutar todo, zoom, volver al centro, modo enfoque, lista de pasos alternativa y letra A−/A+) y el panel «Datos que pasan aquí» debajo, recogido hasta que eliges una pieza. Debajo del banco no hay nada más: tus informes viven en «5 · Informes» y programar, en «6 · Programar». Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida e informes">ⓘ</button></div>
+    <div class="titulo-con-ayuda"><h1>Tus resultados limpios</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Salida e informes" data-ayuda-texto="Aquí están las tablas que terminan tu flujo. Cada tarjeta es breve: con «Ver datos» ves sus filas y columnas en el panel de abajo, sin llenar la tarjeta de cifras ni de columnas. Si no renombraste la salida, se presenta con el nombre de su archivo de origen, sin extensión, y si viene de una unión, con los nombres unidos por « / ». El botón Exportar de cada tarjeta, junto a «Ver datos», reúne archivo, foto de los datos y base de datos. Justo debajo de las salidas construyes tu resultado paso a paso en el banco de piezas: todo el bloque es el lienzo, con las opciones arriba como en Trabajo (buscador y grupos de piezas, Ejecutar todo, zoom, volver al centro, modo enfoque, lista de pasos alternativa y letra A−/A+) y el panel «Datos que pasan aquí» debajo, recogido hasta que eliges una pieza. Debajo del banco no hay nada más: tu dashboard vive en «5 · Dashboard» y programar, en «6 · Programar». Al exportar se dice qué se generó, dónde está y el siguiente paso; si algo sale de este equipo a una base de datos, se pide permiso explícito antes. Las filas de la salida elegida se ven en el panel de datos fijo de abajo: al entrar queda recogido con su resumen, y «Ver datos» lo abre en grande. Los avisos de la tarjeta informan en tono suave; solo lo que impide seguir va en rojo." aria-label="Ayuda: Salida e informes">ⓘ</button></div>
     <p class="suave">Guárdalos donde quieras o construye informes,
       gráficos y resultados justo debajo.</p>
     <div class="mensaje" id="mensaje-salida" role="status" tabindex="-1"></div>
@@ -2414,7 +2465,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
             <h4>Enviar al dashboard</h4>
             <p class="suave" id="banco-enviar-estado"></p>
             <div class="campo">
-              <label for="banco-enviar-titulo">Título de la tarjeta en Informes</label>
+              <label for="banco-enviar-titulo">Título de la tarjeta en el Dashboard</label>
               <input type="text" id="banco-enviar-titulo" maxlength="200">
             </div>
             <div class="fila-botones">
@@ -2613,16 +2664,46 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </dialog>
   </section>
 
-  <!-- 5 · Informes: escaparate y cierre (0.10.49). Tarjetas limpias
-       listas para enseñar; la edición aparece solo tras «Editar» en
-       cada tarjeta y el modo presentación quita todo control de
-       edición. El dashboard solo recibe lo que la persona envía. -->
+  <!-- 5 · Dashboard (F1): Panel guiado. Se lee como un informe
+       terminado; «Editar panel» revela rejilla de 12 columnas,
+       catálogo emergente por tareas y asas. Varios paneles por
+       proyecto, cada uno resumen de una pantalla con el detalle
+       fuera. Las propiedades del proyecto viven en Proyectos como
+       dashboard de calidad de datos. -->
   <section class="etapa" id="etapa-informes">
-    <p class="pastilla-etapa">5 · Informes y dashboard</p>
-    <div class="titulo-con-ayuda"><h1>Listo para enseñar</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Informes de datos" data-ayuda-texto="Tu dashboard se calcula al momento desde tus salidas y desde las piezas que envías del banco: mientras está en la aplicación es dinámico y solo recibe lo que tú envías. Cada tarjeta dice de dónde viene y de cuándo son sus cifras; si está desactualizada lo dice con su fecha, nunca como actual. «Descargar para enseñar (PDF)» y la copia fija de hoy (copia congelada) guardan una foto con título, fecha y procedencia. Los controles de edición aparecen solo al pulsar «Editar» en cada tarjeta." aria-label="Ayuda: Informes de datos">ⓘ</button></div>
+    <p class="pastilla-etapa">5 · Dashboard</p>
+    <div class="titulo-con-ayuda"><h1>Tu panel de resultados</h1><button type="button" class="ayuda-info" data-ayuda-titulo="Dashboard" data-ayuda-texto="Panel guiado: se lee como un informe terminado, sin controles de composición a la vista. Pulsa «Editar panel» para componer en la rejilla de 12 columnas con imán suave: añadir piezas por lo que quieres ver, mover, redimensionar, duplicar, bloquear, renombrar y quitar, con deshacer y guardado automático. Puedes tener varios paneles por proyecto y copiarlos a otro proyecto; cada panel es un resumen de una pantalla y el detalle vive en su tabla. Modos de vista del mismo panel: Panel guiado, Historia para leer y compartir, Centro de mando con alertas primero y Taller con inspector al editar. Atajos: E editar, + añadir pieza editando, Ctrl+Z deshacer, Ctrl+D duplicar la pieza elegida, Supr quitarla editando. Las propiedades del proyecto no viven aquí: están en Proyectos, en su dashboard de calidad de datos." aria-label="Ayuda: Dashboard">ⓘ</button></div>
     <p class="suave" id="informes-resumen-hoy">El dashboard solo recibe lo que tú envías.</p>
+    <div class="barra-dashboard" role="group" aria-label="Paneles del dashboard">
+      <span id="dashboard-paneles"></span>
+      <button type="button" class="boton secundario solo-edicion-dashboard" hidden data-accion-panel="nuevo">Nuevo panel</button>
+      <label class="solo-edicion-dashboard" hidden>Nombre <input type="text" id="dashboard-nombre-panel" maxlength="120"></label>
+      <label class="solo-edicion-dashboard" hidden>Vista <select id="dashboard-modo" aria-label="Modo de vista del panel">
+        <option value="panel">Panel guiado</option>
+        <option value="historia">Historia (leer y compartir)</option>
+        <option value="mando">Centro de mando</option>
+        <option value="taller">Taller (inspector)</option>
+      </select></label>
+      <label class="solo-edicion-dashboard" hidden>Zoom <select id="dashboard-zoom" aria-label="Zoom del lienzo">
+        <option value="0.5">50 %</option><option value="0.75">75 %</option>
+        <option value="1">100 %</option><option value="1.25">125 %</option>
+        <option value="1.5">150 %</option>
+      </select></label>
+      <button type="button" class="boton" id="dashboard-editar" aria-pressed="false">Editar panel</button>
+      <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
+      <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-deshacer" disabled>Deshacer</button>
+      <span class="suave" id="dashboard-guardado" role="status"></span>
+    </div>
+    <div class="barra-dashboard solo-edicion-dashboard" hidden role="group" aria-label="Acciones del panel">
+      <button type="button" class="boton secundario" data-accion-panel="duplicar">Duplicar panel</button>
+      <label><span class="solo-lector">Proyecto destino</span>
+        <select id="dashboard-copiar-destino" aria-label="Proyecto destino de la copia"></select></label>
+      <button type="button" class="boton secundario" data-accion-panel="copiar">Copiar a ese proyecto</button>
+      <button type="button" class="boton secundario" data-accion-panel="historial">Historial de versiones</button>
+      <button type="button" class="boton peligro" data-accion-panel="borrar">Borrar panel</button>
+    </div>
     <div class="barra-escaparate">
-      <button type="button" class="boton" id="modo-presentacion-informes"
+      <button type="button" class="boton secundario" id="modo-presentacion-informes"
         aria-pressed="false">Modo presentación</button>
       <button type="button" class="boton secundario"
         id="imprimir-informes">Imprimir o guardar foto</button>
@@ -2630,13 +2711,50 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
     </div>
     <div id="cabecera-impresion-informes" aria-hidden="true"></div>
     <div class="mensaje" id="mensaje-informes" role="status" tabindex="-1"></div>
-    <!-- Orden pedido (0.10.54, punto 14): primero el Resumen
-         general, después Tus informes y por último el cierre. -->
-    <h2 id="titulo-resumen-general">Resumen general</h2>
-    <div class="elementos-defecto" id="elementos-dashboard"></div>
-    <h2 style="margin-top:1.6rem">Tus informes</h2>
-    <div id="lista-informes"></div>
-    <div class="tarjeta cierre-informes" id="cierre-informes" hidden></div>
+    <div class="dashboard-filtros" id="dashboard-filtros" hidden></div>
+    <div id="dashboard-lienzo" class="dashboard-lienzo"></div>
+    <aside class="dashboard-inspector" id="dashboard-inspector" hidden aria-label="Inspector de la pieza elegida"></aside>
+    <div id="dashboard-copias-conservadas"></div>
+    <dialog id="dialogo-catalogo-dashboard" aria-labelledby="titulo-catalogo-dashboard">
+      <h2 id="titulo-catalogo-dashboard">Añadir una pieza</h2>
+      <p class="suave">Elige por lo que quieres ver, no por el tipo de gráfico.</p>
+      <div class="catalogo-dashboard">
+        <div><h3>Resultados enviados al dashboard</h3>
+          <div id="catalogo-dashboard-informes" class="fila-botones"></div></div>
+        <div><h3>Ver una cifra</h3><div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="indicador">Indicador con comparación</button></div></div>
+        <div><h3>Ver cómo va en el tiempo</h3><div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="grafico">Gráfico de tendencia</button></div></div>
+        <div><h3>Ver el detalle</h3><div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="tabla">Tabla de detalle</button></div></div>
+        <div><h3>Que me avise</h3><div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="alerta">Alerta con semáforo</button></div></div>
+        <div><h3>Contar lo que significa</h3><div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="texto">Texto o conclusión</button>
+          <button type="button" class="boton secundario" data-anadir-propia="filtro">Filtro arriba</button></div></div>
+      </div>
+      <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
+    </dialog>
+    <dialog id="dialogo-plantillas-panel" aria-labelledby="titulo-plantillas-panel">
+      <h2 id="titulo-plantillas-panel">Nuevo panel desde plantilla</h2>
+      <p class="suave">Composición de partida en minutos; luego la haces tuya editando.</p>
+      <div id="plantillas-panel-lista"></div>
+      <form method="dialog"><button type="submit" class="boton secundario">Cancelar</button></form>
+    </dialog>
+    <dialog id="dialogo-historial-panel" aria-labelledby="titulo-historial-panel">
+      <h2 id="titulo-historial-panel">Historial de versiones del panel</h2>
+      <p class="suave">Cada guardado automático deja aquí la composición anterior.</p>
+      <ul class="limpia" id="historial-panel-lista"></ul>
+      <form method="dialog"><button type="submit" class="boton secundario">Cerrar</button></form>
+    </dialog>
+    <dialog id="dialogo-modificar-pieza" aria-labelledby="modificar-pieza-titulo">
+      <h2 id="modificar-pieza-titulo">Modificar pieza</h2>
+      <div id="modificar-pieza-campos"></div>
+      <div class="fila-botones">
+        <button type="button" class="boton" id="modificar-pieza-guardar">Guardar</button>
+        <form method="dialog"><button type="submit" class="boton secundario">Cancelar</button></form>
+      </div>
+    </dialog>
     <div class="tarjeta copia-bd" id="tarjeta-copia-bd" hidden>
       <div class="titulo-con-ayuda"><h2>Copia fija de hoy a base de datos</h2><button type="button" class="ayuda-info" data-ayuda-titulo="Copia fija de hoy a base de datos" data-ayuda-texto="La copia queda fija tal como está ahora y queda registrada con fecha y destino; el dashboard seguirá recalculándose." aria-label="Ayuda: Copia fija de hoy a base de datos">ⓘ</button></div>
       <p class="suave">Informe: <strong id="copia-bd-informe-nombre"></strong>.</p>
@@ -4354,7 +4472,7 @@ actualizarCamposProgramacion();
 const NOMBRES_ETAPA = {
   proyectos: "1 · Proyectos", llegada: "2 · Llegada de datos",
   trabajo: "3 · Trabajo con los datos", salida: "4 · Salida e informes",
-  informes: "5 · Informes de datos", programar: "6 · Programar",
+  informes: "5 · Dashboard", programar: "6 · Programar",
   herramientas: "Ajustes y ayuda",
 };
 /* Orden de las flechas laterales: el mismo de la navegación superior,
@@ -4426,7 +4544,7 @@ function mostrarEtapa(etapa) {
     (estado.proyecto ? " · " + estado.proyecto.nombre : "") + " · ETLMaster";
   /* Las plantillas no se abren solas al entrar: solo cuando la
      persona pulsa «Ver las plantillas». */
-  if (etapa === "proyectos") cargarProyectos().catch(() => {});
+  if (etapa === "proyectos") { cargarProyectos().catch(() => {}); if (window.PanelDashboard) window.PanelDashboard.cargarCalidad(); }
   if (etapa === "llegada") cargarLlegada();
   if (etapa === "trabajo") cargarTrabajo();
   if (etapa === "salida") cargarSalida();
@@ -18175,7 +18293,7 @@ $("banco-editar-pieza").addEventListener("click", () => {
 /* Enviar a dashboard (0.10.43): solo llega a Informes lo que la
    persona envía, una tarjeta por pieza; reenviar actualiza su
    tarjeta. Sin redirección automática: aviso en llano con botón
-   opcional «Ir a Informes». Si la pieza no es apta, el botón del
+   opcional «Ir a Dashboard». Si la pieza no es apta, el botón del
    panel queda deshabilitado con el motivo al lado. */
 function pintarEnviarBanco() {
   const zona = $("banco-enviar-zona");
@@ -18218,7 +18336,7 @@ async function enviarPiezaBanco(piezaId, titulo) {
     estado.bancoEnviarPiezaId = null;  // el título guardado manda al repintar
     await cargarBanco();
     mensajeConAccion("mensaje-banco", respuesta.mensaje, "exito",
-      "Ir a Informes", () => mostrarEtapa("informes"));
+      "Ir a Dashboard", () => mostrarEtapa("informes"));
     anunciar(respuesta.mensaje);
   } catch (error) { mensaje("mensaje-banco", error.message, "fallo"); }
 }
@@ -19115,7 +19233,7 @@ function pintarCierreInformes(dashboard) {
      sin rachas ni presión. No hay mecanismo de aviso mensual: se
      declara en vez de prometerse. */
   const zona = $("cierre-informes");
-  const cierre = dashboard.cierre || {};
+  const cierre = (dashboard.calidad_proyecto && dashboard.calidad_proyecto.cierre) || {};
   const listos = cierre.informes_listos || 0;
   if (!listos && !cierre.pieza_r_en_espera) { zona.hidden = true; zona.innerHTML = ""; return; }
   zona.hidden = false;
@@ -19167,298 +19285,55 @@ function pintarCierreInformes(dashboard) {
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   });
 }
-function pintarDashboard() {
-  const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
-  /* Resumen de hoy en la cabecera del escaparate, con cifras reales. */
-  const cierre = dashboard.cierre || {};
-  const listos = cierre.informes_listos || 0;
-  $("informes-resumen-hoy").textContent = (dashboard.informes || []).length
-    ? "Hoy: " + numeroAgrupado(cierre.filas_preparadas || 0) +
-      " filas preparadas y " +
-      (listos === 1 ? "1 informe listo" : listos + " informes listos") +
-      " para enseñar. El dashboard solo recibe lo que tú envías."
-    : "Todavía no hay informes para enseñar. El dashboard solo recibe " +
-      "lo que tú envías: añade uno o envía un resultado desde el banco en Salida e informes.";
-  const proyectoNombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
-  $("cabecera-impresion-informes").innerHTML =
-    "<h1>Informes de «" + escapar(proyectoNombre) + "»</h1>" +
-    "<p>" + escapar(new Date().toLocaleDateString("es-ES",
-      { timeZone: "Europe/Madrid", day: "numeric", month: "long", year: "numeric" })) +
-    " · Cifras tal como están hoy en tu equipo; cada tarjeta dice de " +
-    "dónde viene y de cuándo son sus cifras.</p>";
-  $("elementos-dashboard").innerHTML = (dashboard.elementos || []).map((elemento) => {
+function pintarCalidadProyecto(dashboard) {
+  /* Propiedades del proyecto activo: dashboard de calidad de datos
+     en Proyectos, nunca en la pestaña Dashboard. */
+  const zona = $("calidad-proyecto-activo");
+  if (!zona) return;
+  zona.hidden = false;
+  const nombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
+  $("calidad-proyecto-nombre").textContent =
+    "Proyecto activo: «" + nombre + "». Filas, fuentes, salidas, avisos " +
+    "y actividad de este proyecto, siempre aquí en Proyectos.";
+  const elementos = (dashboard.calidad_proyecto &&
+    dashboard.calidad_proyecto.elementos) || [];
+  $("elementos-dashboard").innerHTML = elementos.map((elemento) => {
     const detalle = elemento.id === "actividad" && elemento.detalle
       ? "<ul>" + String(elemento.detalle).split("\n").map((linea) =>
         "<li>" + escapar(linea) + "</li>").join("") + "</ul>"
       : (elemento.detalle ? '<p class="suave">' + escapar(elemento.detalle) + "</p>" : "");
-    return '<div class="tarjeta elemento-defecto"><h2>' + escapar(elemento.titulo) +
-      ' <span class="etiqueta">por defecto</span></h2>' +
-      '<div class="elemento-valor">' + escapar(
+    return '<div class="tarjeta elemento-defecto"><h3>' + escapar(elemento.titulo) +
+      '</h3><div class="elemento-valor">' + escapar(
         typeof elemento.valor === "number"
           ? (Number.isInteger(elemento.valor)
             ? numeroAgrupado(elemento.valor)
             : formatearNumeroPanel(elemento.valor, { tipo: "numero" }))
-          : valorCelda(elemento.valor)) + "</div>" +
-      detalle + "</div>";
+          : valorCelda(elemento.valor)) + "</div>" + detalle + "</div>";
   }).join("") ||
     '<div class="tarjeta"><p class="suave">Cuando tengas salidas, aquí verás sus totales.</p></div>';
-  const zona = $("lista-informes");
-  const conservadas = (dashboard.copias_conservadas || []).map((copia) =>
-    "<li>«" + escapar(copia.informe_nombre || "Informe eliminado") + "» · " +
-    escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
-    " (" + escapar(copia.formato === "base_datos"
-      ? "base de datos"
-      : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
-    ")</li>").join("");
-  const htmlConservadas = conservadas
-    ? '<div class="tarjeta copias-conservadas"><h3>Copias fijas de hoy conservadas</h3>' +
-      '<p class="suave">Registro de copias de informes ya eliminados: ' +
-      "la fecha y el destino se conservan.</p>" +
-      '<ul class="limpia">' + conservadas + "</ul></div>"
-    : "";
   pintarCierreInformes(dashboard);
-  if (!(dashboard.informes || []).length) {
-    zona.innerHTML = '<div class="tarjeta"><p class="suave">Todavía no has añadido ' +
-      "informes propios. Construye tu resultado pieza a pieza en el " +
-      "banco de «4 · Salida» y envíalo aquí con «Enviar a dashboard».</p></div>" +
-      htmlConservadas;
-    return;
-  }
-  zona.innerHTML = dashboard.informes.map((informe) => {
-    const tabla = informe.tabla || { columnas: [], filas: [] };
-    const columnas = (tabla.columnas || []).map((c) =>
-      typeof c === "string" ? { nombre: c } : c);
-    const copias = (informe.copias || []).map((copia) =>
-      "<li>" + escapar(fechaLegible(copia.fecha)) + " · " + escapar(copia.destino) +
-      " (" + escapar(copia.formato === "base_datos"
-        ? "base de datos"
-        : nombreFormatoConExtension(formatoDescarga(copia.formato))) +
-      ")</li>").join("");
-    const avisos = (informe.avisos && informe.avisos.length
-      ? informe.avisos : (informe.aviso ? [informe.aviso] : []))
-      .map(avisoConAccionesRHtml).join("");
-    const medida = informe.tipo === "estadistica"
-      ? "resumen estadístico de «" + informe.campo_medida + "»"
-      : informe.tipo === "r"
-        ? "mediana de «" + informe.campo_medida + "» por grupo y valores atípicos, con R"
-        : informe.medida === "porcentaje" && informe.campo_base
-          ? "«" + informe.campo_medida + "» como % de «" + informe.campo_base + "»"
-          : informe.medida === "media_ponderada" && informe.campo_base
-            ? "media ponderada de «" + informe.campo_medida +
-              "» según «" + informe.campo_base + "»"
-          : informe.medida === "porcentaje_total"
-            ? "«" + informe.campo_medida + "» como % del total"
-            : informe.campo_medida
-              ? informe.medida_nombre + " de «" + informe.campo_medida + "»"
-              : informe.medida_nombre;
-    const esPieza = informe.tipo === "pieza";
-    /* Procedencia en llano y fecha (0.10.49): nombre comprensible,
-       pieza o salida y proyecto; la fecha va en el distintivo de
-       estado, y lo desactualizado se etiqueta con su fecha, nunca
-       como actual. */
-    const resumen = escapar(informe.procedencia_texto || "") +
-      (esPieza ? "" :
-        " " + escapar(informe.tipo === "estadistica"
-          ? medida.charAt(0).toUpperCase() + medida.slice(1) + "."
-          : "Agrupado por " + (informe.agrupar || [])
-              .map((c) => "«" + c + "»").join(", ") + " · " + medida + "."));
-    const estadoDatos = informe.estado_datos || {};
-    const fechaDatos = estadoDatos.ejecutado_en
-      ? fechaLegible(estadoDatos.ejecutado_en) : "";
-    const textoEstado = estadoDatos.codigo === "actual"
-      ? "✓ Al día" + (fechaDatos ? " · cifras del " + fechaDatos : "")
-      : estadoDatos.codigo === "desactualizada" ||
-          estadoDatos.codigo === "cambios_sin_ejecutar"
-        ? "⚠ Desactualizada" + (fechaDatos
-            ? " · cifras del " + fechaDatos + " · no es la cifra actual" : "")
-        : informe.sin_contraste_r
-          ? "⚠ En espera: falta R · sin contraste" +
-            (fechaDatos ? " · cifras del " + fechaDatos : "")
-          : (estadoDatos.etiqueta || "") +
-            (fechaDatos ? " · " + fechaDatos : "");
-    const formatos = FORMATOS_DESCARGA.map((formato) =>
-      '<button type="button" class="boton secundario" data-exportar-copia="' +
-      escapar(informe.id) + '" data-formato="' + formato.id +
-      '" aria-label="Exportar copia fija de hoy en ' +
-      escapar(nombreFormatoConExtension(formato)) + '"' +
-      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") + '>' +
-      etiquetaFormato(formato) + "</button>").join("");
-    const contenidoPieza = esPieza
-      ? (informe.texto
-          ? '<div class="banco-texto-resultado">' + escapar(informe.texto) + "</div>" : "") +
-        (informe.grafico_banco ? graficoBancoHtml(informe.grafico_banco) : "") +
-        (informe.tabla_coeficientes &&
-            (informe.tabla_coeficientes.columnas || []).length
-          ? "<h4>Coeficientes del modelo</h4>" +
-            '<div class="tabla-envoltura" tabindex="0" role="region" ' +
-            'aria-label="Coeficientes del modelo">' +
-            tablaHtml(informe.tabla_coeficientes.columnas,
-              informe.tabla_coeficientes.filas) + "</div>"
-          : "") +
-        (informe.cifra && Object.keys(informe.cifra).length
-          ? '<dl class="banco-cifras">' + Object.entries(informe.cifra)
-              .filter(([, valor]) => valor !== null && valor !== undefined)
-              .map(([campo, valor]) => "<dt>" + escapar(etiquetaCifraBanco(campo)) +
-                "</dt><dd>" + escapar(numeroBanco(valor, campo)) + "</dd>").join("") + "</dl>"
-          : "") +
-        ((informe.supuestos || []).length
-          ? "<h4>Supuestos comprobados y frenos</h4><ul>" +
-            informe.supuestos.map((supuesto) =>
-              "<li>" + escapar(supuesto) + "</li>").join("") + "</ul>"
-          : "")
-      : "";
-    const tituloPieza = esPieza
-      ? '<div class="tarjeta-titulo-pieza"><div class="campo">' +
-        '<label for="titulo-tarjeta-' + escapar(informe.id) +
-        '">Título de la tarjeta</label>' +
-        '<input type="text" id="titulo-tarjeta-' + escapar(informe.id) +
-        '" maxlength="200" value="' + escapar(informe.nombre) + '"></div>' +
-        '<button type="button" class="boton secundario" data-titulo-tarjeta="' +
-        escapar(informe.id) + '">Guardar título</button></div>'
-      : "";
-    const idZonaEdicion = "zona-edicion-" + idSeguro(informe.id);
-    /* Tarjeta limpia (0.10.49): título, chip «Añadido por ti»,
-       procedencia y fecha, resumen textual, gráfico con valores y
-       tabla exacta. Editar, quitar y los demás formatos aparecen
-       solo tras pulsar «Editar». */
-    return '<div class="tarjeta tarjeta-informe"><div class="informe-cabecera"><div><h3>' +
-      escapar(informe.nombre) + ' <span class="chip-anadido">Añadido por ti</span>' +
-      (informe.tipo && informe.tipo !== "informe"
-        ? ' <span class="etiqueta">' + escapar(informe.tipo_nombre || "") + "</span>"
-        : "") + "</h3>" +
-      '<p class="informe-resumen">' + resumen + "</p>" +
-      (textoEstado
-        ? '<p><span class="distintivo estado-' +
-          escapar(estadoDatos.codigo || "") + '">' +
-          escapar(textoEstado) + "</span>" +
-          (informe.sin_contraste_r
-            ? ' <span class="fila-botones">' + accionesRHtml() + "</span>"
-            : "") + "</p>" : "") + "</div></div>" +
-      avisos +
-      (informe.resumen_texto
-        ? '<p class="resumen-textual">' + escapar(informe.resumen_texto) + "</p>" : "") +
-      (informe.comparacion_mes_anterior && informe.comparacion_mes_anterior.texto
-        ? '<p class="comparacion-mes">' +
-          escapar(informe.comparacion_mes_anterior.texto) + "</p>" : "") +
-      contenidoPieza +
-      (esPieza ? "" : graficoInformeHtml(informe)) +
-      (esPieza && informe.clase_dashboard === "texto" ? "" :
-        '<div class="tabla-envoltura" tabindex="0" role="region" ' +
-        'aria-label="Tabla exacta del informe «' + escapar(informe.nombre) + '»">' +
-        tablaInformeHtml(informe, columnas, tabla.filas) +
-        "</div>") +
-      '<div class="acciones-tarjeta-informe">' +
-      '<button type="button" class="boton" data-descargar-pdf="' +
-      escapar(informe.id) + '"' +
-      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
-      ">Descargar para enseñar (PDF)</button>" +
-      '<button type="button" class="boton secundario" data-editar-tarjeta="' +
-      escapar(informe.id) + '" aria-expanded="false" aria-controls="' +
-      idZonaEdicion + '" aria-label="Editar la tarjeta «' +
-      escapar(informe.nombre) + '»">Editar</button>' +
-      (informe.roto && !esPieza
-        ? '<button type="button" class="boton secundario" data-ir-trabajo-informe="' +
-          escapar(informe.id) + '">Corregir en Trabajo</button>' : "") +
-      "</div>" +
-      '<div class="zona-edicion-informe" id="' + idZonaEdicion + '" hidden>' +
-      tituloPieza +
-      '<div class="fila-botones">' +
-      (esPieza
-        ? (informe.procedencia && informe.procedencia.sin_origen ? "" :
-            '<button type="button" class="boton secundario" data-ver-pieza-banco="' +
-            escapar(informe.pieza_id || "") + '">Ver la pieza en el banco</button>')
-        : '<button type="button" class="boton secundario" data-editar-informe="' +
-          escapar(informe.id) + '" aria-label="Editar el informe «' +
-          escapar(informe.nombre) + '»">Editar informe</button>') +
-      "</div>" +
-      '<div class="fila-botones"><span><strong>Exportar copia fija de hoy (copia congelada):</strong></span>' +
-      formatos +
-      '<button type="button" class="boton secundario" data-copia-bd="' +
-      escapar(informe.id) + '"' +
-      (informe.roto ? ' disabled title="Este informe está roto: edítalo o corrige el flujo antes de congelar una copia."' : "") +
-      ">Base de datos</button></div>" +
-      (copias ? "<h3>Copias fijas de hoy</h3><ul class=\"limpia\">" + copias + "</ul>" : "") +
-      '<div class="zona-quitar-informe"><p>' +
-      (esPieza
-        ? "Quitar la tarjeta no borra la pieza: sigue en el banco y podrás volver a enviarla."
-        : "Eliminar el informe conserva el registro de sus copias fijas de hoy.") +
-      '</p><button type="button" class="boton peligro" data-eliminar-informe="' +
-      escapar(informe.id) + '" data-nombre="' + escapar(informe.nombre) +
-      '" data-es-pieza="' + (esPieza ? "1" : "") +
-      '" aria-label="' + (esPieza ? "Quitar del dashboard la tarjeta «" :
-        "Eliminar el informe «") + escapar(informe.nombre) +
-      '»">' + (esPieza ? "Quitar del dashboard" : "Eliminar informe") +
-      "</button></div></div></div>";
-  }).join("") + htmlConservadas;
-  zona.querySelectorAll("[data-descargar-pdf]").forEach((boton) =>
-    boton.addEventListener("click", () =>
-      exportarCopia(boton.dataset.descargarPdf, "pdf")));
-  zona.querySelectorAll("[data-editar-tarjeta]").forEach((boton) =>
-    boton.addEventListener("click", () => {
-      const zonaEdicion = document.getElementById(
-        boton.getAttribute("aria-controls"));
-      const abrir = zonaEdicion.hidden;
-      zonaEdicion.hidden = !abrir;
-      boton.setAttribute("aria-expanded", String(abrir));
-      boton.textContent = abrir ? "Cerrar edición" : "Editar";
-    }));
-  zona.querySelectorAll("[data-exportar-copia]").forEach((boton) =>
-    boton.addEventListener("click", () =>
-      exportarCopia(boton.dataset.exportarCopia, boton.dataset.formato)));
-  zona.querySelectorAll("[data-editar-informe]").forEach((boton) =>
-    boton.addEventListener("click", () => editarInforme(boton.dataset.editarInforme)));
-  zona.querySelectorAll("[data-ver-pieza-banco]").forEach((boton) =>
-    boton.addEventListener("click", () => {
-      /* Vuelta pedida por la persona: Salida con su pieza seleccionada. */
-      estado.bancoPiezaPendiente = boton.dataset.verPiezaBanco;
-      mostrarEtapa("salida");
-    }));
-  zona.querySelectorAll("[data-titulo-tarjeta]").forEach((boton) =>
-    boton.addEventListener("click", async () => {
-      const informeId = boton.dataset.tituloTarjeta;
-      const entrada = $("titulo-tarjeta-" + informeId);
-      const titulo = entrada ? entrada.value.trim() : "";
-      if (!titulo) {
-        mensaje("mensaje-informes", "Pon un título a la tarjeta para poder guardarla.", "fallo");
-        return;
-      }
-      try {
-        await apiJson("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-          "/informes/" + encodeURIComponent(informeId), "PUT",
-          { nombre: titulo, tipo: "pieza", medida: "pieza" });
-        await cargarInformes();
-        mensaje("mensaje-informes",
-          "Título guardado: la tarjeta sigue vinculada a su pieza.", "exito");
-      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
-    }));
-  zona.querySelectorAll("[data-ir-trabajo-informe]").forEach((boton) =>
-    boton.addEventListener("click", () => mostrarEtapa("trabajo")));
-  zona.querySelectorAll("[data-copia-bd]").forEach((boton) =>
-    boton.addEventListener("click", () => abrirCopiaBd(boton.dataset.copiaBd)));
-  zona.querySelectorAll("[data-eliminar-informe]").forEach((boton) =>
-    boton.addEventListener("click", async () => {
-      if (!confirm(boton.dataset.esPieza
-        ? "¿Quitar la tarjeta «" + boton.dataset.nombre + "» del dashboard? " +
-          "La pieza sigue en el banco de construcción y podrás volver a " +
-          "enviarla. El registro de sus copias fijas de hoy se conserva."
-        : "¿Seguro que quieres eliminar el informe «" + boton.dataset.nombre +
-          "»? El registro de sus copias fijas de hoy se conserva en el dashboard.")) return;
-      try {
-        await api("/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
-          "/informes/" + encodeURIComponent(boton.dataset.eliminarInforme),
-          { method: "DELETE" });
-        if (estado.informeEditando === boton.dataset.eliminarInforme) {
-          reiniciarFormularioInforme();
-        }
-        if (estado.copiaInformeId === boton.dataset.eliminarInforme) {
-          cerrarCopiaBd();
-        }
-        await cargarInformes();
-        mensaje("mensaje-informes", boton.dataset.esPieza
-          ? "Tarjeta quitada del dashboard; la pieza sigue en el banco."
-          : "Informe eliminado correctamente.", "exito");
-      } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
-    }));
+}
+function pintarDashboard() {
+  const dashboard = estado.dashboard || { elementos: [], informes: [], salidas: [] };
+  const cierre = (dashboard.calidad_proyecto && dashboard.calidad_proyecto.cierre) || {};
+  const listos = cierre.informes_listos || 0;
+  const piezasPanel = ((dashboard.paneles || [])[0] || {}).definicion;
+  $("informes-resumen-hoy").textContent = (dashboard.informes || []).length ||
+      (piezasPanel && (piezasPanel.piezas || []).length)
+    ? "Tu panel resumen en una pantalla, con el detalle en su tabla. " +
+      "El dashboard solo recibe lo que tú envías."
+    : "Todavía no hay resultados para enseñar. El dashboard solo recibe " +
+      "lo que tú envías: envía uno desde el banco en Salida e informes " +
+      "o añade una pieza editando el panel.";
+  const proyectoNombre = dashboard.proyecto ? dashboard.proyecto.nombre : "";
+  $("cabecera-impresion-informes").innerHTML =
+    "<h1>Dashboard de «" + escapar(proyectoNombre) + "»</h1>" +
+    "<p>" + escapar(new Date().toLocaleDateString("es-ES",
+      { timeZone: "Europe/Madrid", day: "numeric", month: "long", year: "numeric" })) +
+    " · Cifras tal como están hoy en tu equipo; cada pieza dice de " +
+    "dónde viene y de cuándo son sus cifras.</p>";
+  pintarCalidadProyecto(dashboard);
+  if (window.PanelDashboard) window.PanelDashboard.pintar(dashboard);
 }
 async function exportarCopia(informeId, formato, confirmarAntiguo) {
   try {
@@ -20444,5 +20319,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
+<script src="/activos/echarts.min.js?v=0.11.47"></script>
+<script src="/activos/gridstack-all.js?v=0.11.47"></script>
+<script src="/activos/dashboard.js?v=0.11.47"></script>
 </body>
 </html>

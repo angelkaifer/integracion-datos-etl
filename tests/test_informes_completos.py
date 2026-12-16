@@ -291,14 +291,14 @@ def test_flujo_dashboard_copia_csv_y_sqlite(cliente, tmp_path):
     informe = creado.json()
 
     dashboard = cliente.get(f"/api/proyectos/{proyecto['id']}/dashboard").json()
-    assert [elemento["id"] for elemento in dashboard["elementos"]] == [
+    assert [elemento["id"] for elemento in dashboard["calidad_proyecto"]["elementos"]] == [
         "filas_salidas",
         "fuentes",
         "salidas",
         "avisos",
         "actividad",
     ]
-    assert all(elemento["por_defecto"] for elemento in dashboard["elementos"])
+    assert all(elemento["por_defecto"] for elemento in dashboard["calidad_proyecto"]["elementos"])
     detalle = dashboard["informes"][0]
     assert detalle["id"] == informe["id"]
     filas = {fila["canal"]: fila["total de importe"] for fila in detalle["tabla"]["filas"]}
@@ -425,4 +425,4 @@ def test_interfaz_informes_completa(cliente):
         'value="distintos"',
         "uno o más campos, sin máximo",
     ):
-        assert texto in raiz.text
+        assert texto in raiz.text + cliente.get("/activos/dashboard.js").text

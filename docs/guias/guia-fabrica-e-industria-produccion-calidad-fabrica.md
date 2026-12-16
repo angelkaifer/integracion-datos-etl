@@ -48,7 +48,7 @@ Datos inventados, solo para ver el recorrido; no son tus datos.
 
 ## El informe que obtienes
 
-La plantilla deja preparado el informe **«Piezas buenas por orden»** en **5 · Informes**, agrupado por `orden` y sumando `buenas`. Al exportarlo se congela con título y fecha.
+La plantilla deja preparado el informe **«Piezas buenas por orden»** en **5 · Dashboard**, agrupado por `orden` y sumando `buenas`. Al exportarlo se congela con título y fecha.
 
 ## Problemas que resuelve
 

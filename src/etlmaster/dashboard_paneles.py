@@ -1,0 +1,513 @@
+"""Paneles del Dashboard (F1): composición guardada del lienzo.
+
+Un panel es la composición que la persona hace en la pestaña
+Dashboard: qué piezas se ven, dónde y con qué tamaño, en una rejilla
+de 12 columnas sin solapes (Panel guiado, propuesta A). Los puntos
+fuertes de las otras propuestas entran como modos de vista del mismo
+panel, no como pantallas aparte: ``historia`` (C, lectura en
+capítulos para leer/exportar), ``mando`` (D, alertas y semáforos
+primero con densidad alta para pantalla permanente) y ``taller``
+(B, inspector de la pieza elegida siempre a la vista mientras se
+edita). El modo cambia cómo se lee, nunca los datos.
+
+La definición guardada es un valor compuesto por naturaleza (como los
+parámetros de un nodo) y vive como JSON validado aquí, en el borde:
+claves de más, tipos raros, solapes o piezas fuera de la rejilla se
+corrigen de forma determinista o se rechazan en lenguaje llano, nunca
+se guardan rotos. Las piezas pueden venir de un informe/tarjeta ya
+enviado al dashboard (``informe_id``: la cifra la sigue calculando el
+productor, aquí solo se guarda la composición) o ser piezas propias
+del lienzo (texto, indicador, alerta o filtro con sus datos en el
+contrato F0). Copiar un panel a otro proyecto no copia cifras de
+informes ajenos: esas piezas quedan como texto que lo dice.
+"""
+
+import copy
+import re
+import uuid
+from typing import Any
+
+from .dashboard_contrato import (
+    TIPOS_PIEZA,
+    producir_alerta,
+    producir_filtro,
+    producir_indicador,
+    validar_lote,
+)
+
+VERSION_PANEL = 1
+COLUMNAS_REJILLA = 12
+MAX_PIEZAS_PANEL = 60
+MAX_PANELES_PROYECTO = 20
+MAX_VERSIONES_PANEL = 30
+MODOS_VISTA = ("panel", "historia", "mando", "taller")
+ZOOMS = (0.5, 0.75, 1.0, 1.25, 1.5)
+
+# Plantillas de panel: composición de partida en minutos, no datos.
+# Cada una declara su modo y las piezas propias que trae; las piezas
+# de informes se añaden desde el catálogo emergente.
+PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
+    "resumen": {
+        "nombre": "Resumen para enseñar",
+        "descripcion": "Cifras con comparación, tendencia y detalle en una pantalla.",
+        "modo_vista": "panel",
+        "piezas": [
+            {
+                "tipo": "texto",
+                "titulo": "Qué mirar primero",
+                "posicion": {"x": 0, "y": 0, "ancho": 12, "alto": 2},
+                "datos": {
+                    "texto": "Escribe aquí la conclusión: qué ha pasado y qué "
+                    "hay que mirar. Añade tus cifras con «Añadir una pieza»."
+                },
+            }
+        ],
+    },
+    "historia": {
+        "nombre": "Historia para leer y compartir",
+        "descripcion": "Capítulos qué pasó, por qué, qué mirar y el detalle.",
+        "modo_vista": "historia",
+        "piezas": [
+            {
+                "tipo": "texto",
+                "titulo": "1 · Qué pasó",
+                "posicion": {"x": 0, "y": 0, "ancho": 12, "alto": 2},
+                "datos": {"texto": "La conclusión en una frase, antes que las cifras."},
+            },
+            {
+                "tipo": "texto",
+                "titulo": "2 · Por qué",
+                "posicion": {"x": 0, "y": 2, "ancho": 12, "alto": 2},
+                "datos": {"texto": "Qué tira del resultado y qué lo frena."},
+            },
+            {
+                "tipo": "texto",
+                "titulo": "3 · Qué mirar",
+                "posicion": {"x": 0, "y": 4, "ancho": 12, "alto": 2},
+                "datos": {"texto": "Lo que pide acción esta semana."},
+            },
+        ],
+    },
+    "mando": {
+        "nombre": "Centro de mando",
+        "descripcion": "Alertas y semáforos primero, para pantalla permanente.",
+        "modo_vista": "mando",
+        "piezas": [
+            {
+                "tipo": "alerta",
+                "titulo": "Estado general",
+                "posicion": {"x": 0, "y": 0, "ancho": 12, "alto": 2},
+                "datos": {
+                    "nivel": "verde",
+                    "mensaje": "Sin alertas: añade las tuyas desde el catálogo.",
+                    "detalle": "El semáforo avisa con icono, palabra y color.",
+                },
+            }
+        ],
+    },
+    "en_blanco": {
+        "nombre": "En blanco",
+        "descripcion": "Lienzo vacío, libertad total de composición.",
+        "modo_vista": "panel",
+        "piezas": [],
+    },
+}
+
+_CLAVES_DEFINICION = {"version", "modo_vista", "zoom", "filtros", "piezas"}
+_CLAVES_PIEZA = {
+    "id",
+    "tipo",
+    "titulo",
+    "posicion",
+    "bloqueada",
+    "informe_id",
+    "datos",
+    "opciones",
+}
+_ID_SEGURO = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def _error(mensaje: str) -> ValueError:
+    return ValueError(mensaje)
+
+
+def _entero(valor: Any, campo: str, minimo: int, maximo: int) -> int:
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise _error(f"La posición de la pieza necesita un número entero en «{campo}».")
+    return max(minimo, min(maximo, valor))
+
+
+def _posicion(valor: Any) -> dict[str, int]:
+    if not isinstance(valor, dict) or set(valor) - {"x", "y", "ancho", "alto"}:
+        raise _error("Cada pieza necesita su posición en la rejilla (x, y, ancho, alto).")
+    ancho = _entero(valor.get("ancho", 6), "ancho", 2, COLUMNAS_REJILLA)
+    return {
+        "x": _entero(valor.get("x", 0), "x", 0, COLUMNAS_REJILLA - ancho),
+        "y": _entero(valor.get("y", 0), "y", 0, 200),
+        "ancho": ancho,
+        "alto": _entero(valor.get("alto", 4), "alto", 2, 24),
+    }
+
+
+def _solapan(a: dict[str, int], b: dict[str, int]) -> bool:
+    return (
+        a["x"] < b["x"] + b["ancho"]
+        and b["x"] < a["x"] + a["ancho"]
+        and a["y"] < b["y"] + b["alto"]
+        and b["y"] < a["y"] + a["alto"]
+    )
+
+
+def resolver_solapes(piezas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aparta piezas hacia abajo hasta que ninguna se solape.
+
+    El imán suave de la rejilla es cosa del lienzo; aquí se garantiza
+    el invariante guardado: sin solapes y sin piezas perdidas fuera
+    de la pantalla, moviendo solo en vertical y en orden de lectura.
+
+    Args:
+        piezas: piezas ya validadas con su posición.
+
+    Returns:
+        Las mismas piezas con posiciones sin solape.
+    """
+    colocadas: list[dict[str, int]] = []
+    # Las bloqueadas se colocan primero y no se mueven: la libre se aparta.
+    for pieza in sorted(
+        piezas,
+        key=lambda p: (not p.get("bloqueada"), p["posicion"]["y"], p["posicion"]["x"], p["id"]),
+    ):
+        posicion = pieza["posicion"]
+        while any(_solapan(posicion, otra) for otra in colocadas):
+            posicion = {**posicion, "y": posicion["y"] + 1}
+        pieza["posicion"] = posicion
+        colocadas.append(posicion)
+    return piezas
+
+
+def _pieza(valor: Any, indice: int) -> dict[str, Any]:
+    if not isinstance(valor, dict):
+        raise _error("Cada pieza del panel tiene que ser una tarjeta con título y posición.")
+    sobran = set(valor) - _CLAVES_PIEZA
+    if sobran:
+        raise _error(f"La pieza trae datos que el panel no entiende: {', '.join(sorted(sobran))}.")
+    tipo = valor.get("tipo")
+    if tipo not in TIPOS_PIEZA:
+        raise _error(
+            "El tipo de pieza tiene que ser indicador, gráfico, tabla, texto, alerta o filtro."
+        )
+    titulo = valor.get("titulo")
+    if not isinstance(titulo, str) or not titulo.strip() or len(titulo) > 200:
+        raise _error("Cada pieza necesita un título de hasta 200 caracteres.")
+    id_pieza = valor.get("id") or f"pieza-{indice + 1}"
+    if not isinstance(id_pieza, str) or not _ID_SEGURO.match(id_pieza):
+        raise _error("El identificador de una pieza no es válido.")
+    informe_id = valor.get("informe_id")
+    if informe_id is not None and (
+        not isinstance(informe_id, str) or not _ID_SEGURO.match(informe_id)
+    ):
+        raise _error("La pieza apunta a un informe que no se reconoce.")
+    if informe_id is not None and tipo == "filtro":
+        raise _error("Un filtro no puede enlazar un resultado.")
+    if informe_id is not None and valor.get("datos"):
+        raise _error("Una pieza de resultado no guarda datos propios: los trae su resultado.")
+    bloqueada = valor.get("bloqueada", False)
+    if not isinstance(bloqueada, bool):
+        raise _error("«Bloqueada» tiene que ser sí o no.")
+    datos = valor.get("datos") or {}
+    opciones = valor.get("opciones") or {}
+    if not isinstance(datos, dict) or not isinstance(opciones, dict):
+        raise _error("Los datos de una pieza tienen que venir como objeto.")
+    pieza = {
+        "id": id_pieza,
+        "tipo": tipo,
+        "titulo": titulo.strip(),
+        "posicion": _posicion(valor.get("posicion")),
+        "bloqueada": bloqueada,
+        "informe_id": informe_id,
+        "datos": copy.deepcopy(datos),
+        "opciones": copy.deepcopy(opciones),
+    }
+    if informe_id is None:
+        # Pieza propia del lienzo: el catálogo manda datos simples y
+        # los productores F0 los completan al contrato exacto; si ni
+        # así encaja, entra como aviso en su hueco, nunca rota.
+        datos = _completar_datos(
+            tipo, id_pieza, pieza["titulo"], datos, pieza["posicion"], opciones
+        )
+        validada = validar_lote(
+            [
+                {
+                    "version": 1,
+                    "id": id_pieza,
+                    "tipo": tipo,
+                    "titulo": pieza["titulo"],
+                    "posicion": pieza["posicion"],
+                    "datos": datos,
+                    "opciones": opciones,
+                }
+            ]
+        )[0]
+        pieza["tipo"] = validada["tipo"]
+        pieza["datos"] = validada["datos"]
+        pieza["opciones"] = validada["opciones"]
+    return pieza
+
+
+def _completar_datos(
+    tipo: str,
+    id_pieza: str,
+    titulo: str,
+    datos: dict[str, Any],
+    posicion: dict[str, int],
+    opciones: dict[str, Any],
+) -> dict[str, Any]:
+    """Completa datos simples del catálogo al contrato F0 exacto."""
+    if "avisos" in datos:
+        return datos
+    try:
+        if tipo == "texto":
+            return {
+                "avisos": [],
+                "supuestos": [],
+                "resumen": None,
+                "cuentas": None,
+                "cifra": None,
+                "texto": str(datos.get("texto") or ""),
+                "aviso": False,
+                "motivo": None,
+                "nivel": None,
+            }
+        if tipo == "alerta":
+            return producir_alerta(
+                id_pieza,
+                titulo,
+                str(datos.get("nivel") or "ambar"),
+                str(datos.get("mensaje") or ""),
+                detalle=datos.get("detalle"),
+                valor=datos.get("valor"),
+                umbral=datos.get("umbral"),
+                posicion=posicion,
+                opciones=opciones,
+            )["datos"]
+        if tipo == "indicador":
+            return producir_indicador(
+                id_pieza,
+                titulo,
+                datos.get("valor", 0),
+                valor_anterior=datos.get("valor_anterior", 0),
+                formato=str(datos.get("formato") or "numero"),
+                moneda=datos.get("moneda"),
+                decimales=datos.get("decimales"),
+                etiqueta=datos.get("etiqueta"),
+                posicion=posicion,
+                opciones=opciones,
+            )["datos"]
+        if tipo == "filtro":
+            return producir_filtro(
+                id_pieza,
+                titulo,
+                str(datos.get("tipo_filtro") or "periodo"),
+                datos.get("opciones") or [],
+                seleccion=datos.get("seleccion"),
+                minimo=datos.get("minimo"),
+                maximo=datos.get("maximo"),
+                paso=datos.get("paso"),
+                afectadas=datos.get("afectadas") or [],
+                posicion=posicion,
+                opciones=opciones,
+            )["datos"]
+    except (ValueError, TypeError):
+        return datos
+    return datos
+
+
+def validar_definicion(valor: Any) -> dict[str, Any]:
+    """Valida y normaliza la definición guardada de un panel.
+
+    Args:
+        valor: definición tal cual llega de la interfaz o de la BD.
+
+    Returns:
+        Definición normalizada {version, modo_vista, zoom, filtros,
+        piezas} sin solapes y dentro de la rejilla de 12 columnas.
+
+    Raises:
+        ValueError: en lenguaje llano si algo no encaja.
+    """
+    if valor is None:
+        valor = {}
+    if not isinstance(valor, dict):
+        raise _error("El panel tiene que guardarse como una composición con sus piezas.")
+    sobran = set(valor) - _CLAVES_DEFINICION
+    if sobran:
+        raise _error(f"El panel trae datos que no se entienden: {', '.join(sorted(sobran))}.")
+    if (
+        type(valor.get("version", VERSION_PANEL)) is not int
+        or valor.get("version", VERSION_PANEL) != VERSION_PANEL
+    ):
+        raise _error("Este panel viene de una versión que esta copia no sabe pintar.")
+    modo = valor.get("modo_vista", "panel")
+    if modo not in MODOS_VISTA:
+        raise _error("El modo de vista tiene que ser panel, historia, mando o taller.")
+    zoom = valor.get("zoom", 1.0)
+    if isinstance(zoom, bool) or not isinstance(zoom, (int, float)) or float(zoom) not in ZOOMS:
+        raise _error("El zoom del lienzo tiene que ser 50, 75, 100, 125 o 150 por ciento.")
+    filtros = valor.get("filtros") or []
+    if not isinstance(filtros, list) or len(filtros) > 12:
+        raise _error("La barra de filtros admite hasta 12 filtros arriba.")
+    piezas_crudas = valor.get("piezas") or []
+    if not isinstance(piezas_crudas, list):
+        raise _error("Las piezas del panel tienen que venir en una lista.")
+    if len(piezas_crudas) > MAX_PIEZAS_PANEL:
+        raise _error(
+            f"Un panel resumen admite hasta {MAX_PIEZAS_PANEL} piezas en una pantalla; "
+            "el detalle vive fuera, en su tabla."
+        )
+    piezas = [_pieza(pieza, indice) for indice, pieza in enumerate(piezas_crudas)]
+    ids = [pieza["id"] for pieza in piezas]
+    if len(set(ids)) != len(ids):
+        raise _error("Dos piezas del panel comparten identificador; duplica la pieza en su lugar.")
+    # Los filtros de arriba son piezas filtro del contrato F0.
+    filtros_validados = []
+    for indice, filtro in enumerate(filtros):
+        pieza_filtro = _pieza(
+            {**(filtro if isinstance(filtro, dict) else {}), "tipo": "filtro"},
+            indice,
+        )
+        filtros_validados.append(pieza_filtro)
+    ids_filtro = [filtro["id"] for filtro in filtros_validados]
+    if len(set(ids_filtro)) != len(ids_filtro) or set(ids_filtro) & set(ids):
+        raise _error("Dos filtros comparten identificador en el panel.")
+    return {
+        "version": VERSION_PANEL,
+        "modo_vista": modo,
+        "zoom": float(zoom),
+        "filtros": filtros_validados,
+        "piezas": resolver_solapes(piezas),
+    }
+
+
+def definicion_desde_plantilla(clave: str) -> dict[str, Any]:
+    """Composición de partida de una plantilla de panel.
+
+    Args:
+        clave: clave de ``PLANTILLAS_PANEL``.
+
+    Returns:
+        Definición validada lista para guardar.
+
+    Raises:
+        ValueError: si la plantilla no existe.
+    """
+    plantilla = PLANTILLAS_PANEL.get(clave)
+    if plantilla is None:
+        raise _error(
+            "Esa plantilla de panel no existe; elige resumen, historia, mando o en blanco."
+        )
+    piezas = []
+    for indice, pieza in enumerate(plantilla["piezas"]):
+        piezas.append({**copy.deepcopy(pieza), "id": f"plantilla-{clave}-{indice + 1}"})
+    return validar_definicion(
+        {"version": VERSION_PANEL, "modo_vista": plantilla["modo_vista"], "piezas": piezas}
+    )
+
+
+def definicion_por_defecto(informes: list[dict[str, Any]]) -> dict[str, Any]:
+    """Primer panel sin guardar: lo enviado, en pirámide de lectura.
+
+    Densidad baja inicial: la primera pieza ancha y el resto a media
+    pantalla, para que el primer vistazo se lea como un informe
+    terminado y no como una herramienta de diseño.
+
+    Args:
+        informes: tarjetas ya enviadas al dashboard (id y nombre).
+
+    Returns:
+        Definición validada, todavía sin persistir.
+    """
+    piezas = []
+    y = 0
+    for indice, informe in enumerate(informes[:MAX_PIEZAS_PANEL]):
+        ancho = 12 if indice == 0 else 6
+        x = 0 if indice == 0 or indice % 2 == 1 else 6
+        if indice > 0 and indice % 2 == 1:
+            y += 5
+        if indice == 1:
+            y = 5
+        piezas.append(
+            {
+                "id": "informe-" + re.sub(r"[^A-Za-z0-9_-]", "-", str(informe["id"]))[:70],
+                "tipo": "tabla",
+                "titulo": str(informe.get("nombre") or "Resultado enviado"),
+                "posicion": {"x": x, "y": y, "ancho": ancho, "alto": 5},
+                "informe_id": str(informe["id"]),
+            }
+        )
+    return validar_definicion({"version": VERSION_PANEL, "modo_vista": "panel", "piezas": piezas})
+
+
+def duplicar_pieza(definicion: dict[str, Any], pieza_id: str) -> dict[str, Any]:
+    """Duplica una pieza debajo de la original, con id nuevo.
+
+    Args:
+        definicion: definición validada del panel.
+        pieza_id: pieza a duplicar.
+
+    Returns:
+        Definición nueva validada, sin solapes.
+
+    Raises:
+        ValueError: si la pieza no está o el panel está lleno.
+    """
+    nueva = copy.deepcopy(definicion)
+    original = next((p for p in nueva["piezas"] if p["id"] == pieza_id), None)
+    if original is None:
+        raise _error("Esa pieza ya no está en el panel.")
+    if len(nueva["piezas"]) >= MAX_PIEZAS_PANEL:
+        raise _error(f"El panel ya tiene {MAX_PIEZAS_PANEL} piezas, el máximo de una pantalla.")
+    copia = copy.deepcopy(original)
+    copia["id"] = f"{original['id'][:64]}-copia-{uuid.uuid4().hex[:8]}"[:80]
+    copia["titulo"] = f"{original['titulo']} (copia)"[:200]
+    copia["bloqueada"] = False
+    copia["posicion"] = {
+        **original["posicion"],
+        "y": original["posicion"]["y"] + original["posicion"]["alto"],
+    }
+    nueva["piezas"].append(copia)
+    return validar_definicion(nueva)
+
+
+def definicion_para_otro_proyecto(definicion: dict[str, Any]) -> dict[str, Any]:
+    """Copia de la composición para otro proyecto, sin cifras ajenas.
+
+    Solo viaja la composición: ninguna cifra ni conclusión del origen.
+    Indicador, gráfico, tabla, texto y alerta quedan como texto que lo
+    dice, para reenlazarlos o reescribirlos allí; el filtro conserva
+    sus opciones, que no son cifras.
+
+    Args:
+        definicion: definición validada del panel origen.
+
+    Returns:
+        Definición validada lista para guardar en el destino.
+    """
+    nueva = copy.deepcopy(definicion)
+    for pieza in nueva["piezas"]:
+        if pieza.get("informe_id") or pieza["tipo"] in {
+            "indicador",
+            "grafico",
+            "tabla",
+            "texto",
+            "alerta",
+        }:
+            pieza["tipo"] = "texto"
+            pieza["datos"] = {
+                "texto": "Pieza copiada de otro proyecto sin sus cifras: "
+                "enlázala aquí con «Añadir una pieza» o escribe su "
+                "contenido para este proyecto."
+            }
+            pieza["opciones"] = {}
+            pieza["informe_id"] = None
+            pieza["bloqueada"] = False
+    return validar_definicion(nueva)
