@@ -45,14 +45,78 @@ MAX_VERSIONES_PANEL = 30
 MODOS_VISTA = ("panel", "historia", "mando", "taller")
 ZOOMS = (0.5, 0.75, 1.0, 1.25, 1.5)
 
+
 # Plantillas de panel: composición de partida en minutos, no datos.
 # Cada una declara su modo y las piezas propias que trae; las piezas
 # de informes se añaden desde el catálogo emergente.
+# Piezas de ejemplo de las plantillas: estructura real del contrato
+# con cifras de ejemplo declaradas, para sustituir por las propias.
+def _grafico_ejemplo(titulo: str, posicion: dict[str, int]) -> dict[str, Any]:
+    return {
+        "tipo": "grafico",
+        "titulo": titulo,
+        "posicion": posicion,
+        "datos": {
+            "avisos": [],
+            "supuestos": [],
+            "resumen": None,
+            "cuentas": None,
+            "cifra": None,
+            "tipo_grafico": "linea",
+            "columna_x": "Periodo",
+            "columna_y": "Valor",
+            "columna_grupo": None,
+            "extras": {},
+            "tabla_exacta": None,
+            "puntos": [
+                {"x": "Ejemplo 1", "y": 10, "serie": None, "extras": {}},
+                {"x": "Ejemplo 2", "y": 25, "serie": None, "extras": {}},
+            ],
+        },
+    }
+
+
+def _tabla_ejemplo(titulo: str, posicion: dict[str, int]) -> dict[str, Any]:
+    return {
+        "tipo": "tabla",
+        "titulo": titulo,
+        "posicion": posicion,
+        "datos": {
+            "avisos": [],
+            "supuestos": [],
+            "resumen": None,
+            "cuentas": None,
+            "cifra": None,
+            "columnas": [
+                {"nombre": "Concepto", "tipo": "texto"},
+                {"nombre": "Valor", "tipo": "numero"},
+            ],
+            "filas": [{"Concepto": "Ejemplo", "Valor": 0}],
+        },
+    }
+
+
+def _indicador_ejemplo(titulo: str, posicion: dict[str, int]) -> dict[str, Any]:
+    return {
+        "tipo": "indicador",
+        "titulo": titulo,
+        "posicion": posicion,
+        "datos": {
+            "valor": 0,
+            "valor_anterior": 0,
+            "formato": "numero",
+            "etiqueta": "Ejemplo: edítala en «Modificar»",
+        },
+    }
+
+
 PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
     "resumen": {
         "nombre": "Resumen para enseñar",
         "descripcion": "Cifras con comparación, tendencia y detalle en una pantalla.",
         "modo_vista": "panel",
+        # Una pantalla en viewport típico: conclusión, tres cifras,
+        # tendencia y detalle, sin scroll al nacer.
         "piezas": [
             {
                 "tipo": "texto",
@@ -60,9 +124,14 @@ PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
                 "posicion": {"x": 0, "y": 0, "ancho": 12, "alto": 2},
                 "datos": {
                     "texto": "Escribe aquí la conclusión: qué ha pasado y qué "
-                    "hay que mirar. Añade tus cifras con «Añadir una pieza»."
+                    "hay que mirar. Las cifras de abajo son de ejemplo."
                 },
-            }
+            },
+            _indicador_ejemplo("Cifra importante 1", {"x": 0, "y": 2, "ancho": 4, "alto": 2}),
+            _indicador_ejemplo("Cifra importante 2", {"x": 4, "y": 2, "ancho": 4, "alto": 2}),
+            _indicador_ejemplo("Cifra importante 3", {"x": 8, "y": 2, "ancho": 4, "alto": 2}),
+            _grafico_ejemplo("Tendencia", {"x": 0, "y": 4, "ancho": 8, "alto": 3}),
+            _tabla_ejemplo("Detalle", {"x": 8, "y": 4, "ancho": 4, "alto": 3}),
         ],
     },
     "historia": {
@@ -88,6 +157,13 @@ PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
                 "posicion": {"x": 0, "y": 4, "ancho": 12, "alto": 2},
                 "datos": {"texto": "Lo que pide acción esta semana."},
             },
+            {
+                "tipo": "texto",
+                "titulo": "4 · El detalle",
+                "posicion": {"x": 0, "y": 6, "ancho": 12, "alto": 2},
+                "datos": {"texto": "La tabla donde se comprueba que las cifras cuadran."},
+            },
+            _tabla_ejemplo("Detalle", {"x": 0, "y": 8, "ancho": 12, "alto": 3}),
         ],
     },
     "mando": {
@@ -104,7 +180,30 @@ PLANTILLAS_PANEL: dict[str, dict[str, Any]] = {
                     "mensaje": "Sin alertas: añade las tuyas desde el catálogo.",
                     "detalle": "El semáforo avisa con icono, palabra y color.",
                 },
-            }
+            },
+            {
+                "tipo": "alerta",
+                "titulo": "Que me avise (ejemplo)",
+                "posicion": {"x": 0, "y": 2, "ancho": 6, "alto": 2},
+                "datos": {
+                    "nivel": "ambar",
+                    "mensaje": "Ejemplo ámbar: algo pide mirar pronto.",
+                    "detalle": "Sustitúyela por tu aviso en «Modificar».",
+                },
+            },
+            {
+                "tipo": "alerta",
+                "titulo": "Que me avise ya (ejemplo)",
+                "posicion": {"x": 6, "y": 2, "ancho": 6, "alto": 2},
+                "datos": {
+                    "nivel": "rojo",
+                    "mensaje": "Ejemplo rojo: algo pide acción ya.",
+                    "detalle": "Sustitúyela por tu aviso en «Modificar».",
+                },
+            },
+            _indicador_ejemplo("Cifra importante 1", {"x": 0, "y": 4, "ancho": 4, "alto": 2}),
+            _indicador_ejemplo("Cifra importante 2", {"x": 4, "y": 4, "ancho": 4, "alto": 2}),
+            _indicador_ejemplo("Cifra importante 3", {"x": 8, "y": 4, "ancho": 4, "alto": 2}),
         ],
     },
     "en_blanco": {
@@ -341,7 +440,14 @@ def _completar_datos(
                 datos.get("valor", 0),
                 valor_anterior=datos.get("valor_anterior", 0),
                 formato=str(datos.get("formato") or "numero"),
-                moneda=datos.get("moneda"),
+                # La moneda solo vale con formato moneda: si el
+                # diálogo la manda de más, se ignora en vez de
+                # destruir el indicador convirtiéndolo en aviso.
+                moneda=(
+                    datos.get("moneda")
+                    if str(datos.get("formato") or "numero") == "moneda"
+                    else None
+                ),
                 decimales=datos.get("decimales"),
                 etiqueta=datos.get("etiqueta"),
                 posicion=posicion,
@@ -421,8 +527,13 @@ def validar_definicion(valor: Any) -> dict[str, Any]:
     # afectadas se contrastan con las piezas del panel.
     filtros_validados = []
     for indice, filtro in enumerate(filtros):
+        crudo = filtro if isinstance(filtro, dict) else {}
+        # Un filtro ya degradado a aviso (afectada inexistente) se
+        # conserva como aviso al re-guardar: forzarlo otra vez a
+        # filtro lo degradaría a «mal formada» perdiendo el motivo.
+        tipo_filtro = "texto" if (crudo.get("datos") or {}).get("aviso") else "filtro"
         pieza_filtro = _pieza(
-            {**(filtro if isinstance(filtro, dict) else {}), "tipo": "filtro"},
+            {**crudo, "tipo": tipo_filtro},
             indice,
             set(ids),
         )

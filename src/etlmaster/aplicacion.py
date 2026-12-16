@@ -13525,6 +13525,17 @@ class Servicio:
             pieza["id"]: pieza
             for pieza in validar_definicion(panel["definicion"])["piezas"]
         }
+        ids_nuevos = {pieza["id"] for pieza in nueva["piezas"]}
+        for antes in anteriores.values():
+            if (
+                not permitir_mover_bloqueadas
+                and antes["bloqueada"]
+                and antes["id"] not in ids_nuevos
+            ):
+                raise ValueError(
+                    f"La pieza «{antes['titulo']}» está bloqueada: el servidor "
+                    "no la borra. Desbloquéala primero."
+                )
         for pieza in nueva["piezas"]:
             antes = anteriores.get(pieza["id"])
             if (

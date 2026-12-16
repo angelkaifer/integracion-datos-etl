@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.52] - 2026-12-16
+
+### Corregido
+
+- QA ciega del Dashboard F1 (iteración 3): modificar un indicador en
+  formato número o porcentaje ya no lo destruye (la moneda solo viaja
+  con formato moneda). La barra de filtros pinta cada filtro según su
+  tipo: rango con desde/hasta y límites, categoría con casillas para
+  varias selecciones y aviso visible si el filtro está roto. El
+  gráfico sigue el zoom y el hueco de su pieza. Las plantillas de
+  panel traen lo que promete su descripción (resumen con cifras,
+  tendencia y detalle en una pantalla; historia con su capítulo de
+  detalle; mando con alertas y semáforos primero) y un panel libre
+  que crece más de una pantalla lo declara en la barra. Una pieza
+  bloqueada tampoco se puede borrar sin desbloquearla primero.
+
 ## [0.11.51] - 2026-12-16
 
 ### Corregido

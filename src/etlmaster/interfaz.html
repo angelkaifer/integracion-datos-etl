@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.51">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.52">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1663,6 +1663,16 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 
 /* Dashboard F1 · Panel guiado: leer primero, editar a petición. */
 .barra-dashboard{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.8rem 0}
+#etapa-informes .pastilla-etapa{margin:0 0 .15rem;padding:.12rem .7rem}
+#etapa-informes h1{font-size:1.45rem;margin:.1rem 0 .15rem}
+#etapa-informes #informes-resumen-hoy{margin:.1rem 0}
+#etapa-informes .barra-dashboard{margin:.35rem 0}
+#etapa-informes .barra-escaparate{margin:.35rem 0}
+#etapa-informes .dashboard-filtros{margin:.35rem 0;padding:.5rem .8rem}
+.capitulo-historia{gap:.4rem}
+.capitulo-historia h2{margin:.45rem 0 0}
+.dashboard-historia{gap:.6rem}
+.capitulo-historia .pieza-dashboard{padding:.55rem .9rem}
 .barra-dashboard label{display:flex;gap:.35rem;align-items:center;font-weight:600}
 .pestana-panel.activa{background:var(--boton-fondo);color:var(--boton-texto)}
 .dashboard-filtros{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;
@@ -1696,14 +1706,27 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 .pieza-asa{cursor:move;font-weight:700;color:var(--flujo-oscuro);padding:.4rem}
 .pieza-dashboard{position:relative}
 .boton-pieza-completa{position:absolute;top:.6rem;right:.6rem;min-width:44px;padding:.3rem .6rem}
-.pieza-indicador{display:flex;flex-direction:column;gap:.25rem}
+.pieza-indicador{display:flex;flex-direction:column;gap:.1rem}
+.pieza-dashboard{padding:.6rem .9rem}
+.indicador-comparacion{font-size:.9em;line-height:1.15}
+.pieza-dashboard h3{font-size:1rem;margin:0 0 .15rem}
+.indicador-valor{font-size:calc(1.55rem * var(--zoom-panel,1))}
+.dashboard-lienzo.modo-mando .pieza-dashboard{padding:.35rem .7rem}
+.dashboard-lienzo.modo-mando .pieza-alerta{padding:.35rem .6rem;line-height:1.2}
+.dashboard-lienzo.modo-mando .indicador-valor{font-size:calc(1.15rem * var(--zoom-panel,1))}
 .indicador-valor{font-size:calc(clamp(1.4rem,2vw,1.9rem) * var(--zoom-panel,1));font-weight:700;color:var(--titulo);line-height:1.1;white-space:nowrap}
 .indicador-comparacion{font-weight:600;color:var(--tinta-suave)}
 .pieza-alerta{border-radius:var(--radio-control);padding:.8rem;border:2px solid var(--linea)}
 .pieza-alerta.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
 .pieza-alerta.nivel-ambar{background:var(--aviso-fondo);color:var(--aviso-texto)}
 .pieza-alerta.nivel-rojo{background:var(--error-fondo);color:var(--error)}
-.pieza-grafico{height:260px;min-height:180px}
+.pieza-dashboard{display:flex;flex-direction:column}
+.pieza-cuerpo{flex:1;min-height:0;display:flex;flex-direction:column}
+.pieza-grafico{flex:1;min-height:calc(90px * var(--zoom-panel,1));height:auto}
+.dashboard-historia .pieza-grafico{flex:none;height:calc(260px * var(--zoom-panel,1))}
+.filtro-aviso{font-weight:700;color:var(--error)}
+.filtro-rango input{width:6.5rem}
+#dashboard-una-pantalla{flex:1 1 100%;font-weight:600}
 .dashboard-historia{display:grid;gap:1rem;max-width:900px;margin:0 auto}
 .dashboard-lienzo.modo-mando{background:var(--superficie-suave,var(--superficie));border:1px solid var(--linea);border-radius:var(--radio);padding:.8rem}
 .dashboard-inspector{border:1px solid var(--linea);border-radius:var(--radio);
@@ -2709,6 +2732,7 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
       <button type="button" class="boton secundario solo-edicion-dashboard" id="dashboard-anadir" hidden>Añadir una pieza</button>
       <button type="button" class="boton secundario solo-edicion-dashboard" hidden id="dashboard-deshacer" disabled>Deshacer</button>
       <span class="suave" id="dashboard-guardado" role="status"></span>
+      <span class="suave" id="dashboard-una-pantalla" role="status" hidden></span>
     </div>
     <div class="barra-dashboard solo-edicion-dashboard" hidden role="group" aria-label="Acciones del panel">
       <button type="button" class="boton secundario" data-accion-panel="duplicar">Duplicar panel</button>
@@ -20332,8 +20356,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.51"></script>
-<script src="/activos/gridstack-all.js?v=0.11.51"></script>
-<script src="/activos/dashboard.js?v=0.11.51"></script>
+<script src="/activos/echarts.min.js?v=0.11.52"></script>
+<script src="/activos/gridstack-all.js?v=0.11.52"></script>
+<script src="/activos/dashboard.js?v=0.11.52"></script>
 </body>
 </html>

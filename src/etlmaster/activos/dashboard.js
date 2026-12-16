@@ -424,7 +424,10 @@ const PanelDashboard = (() => {
       '<button type="button" class="boton secundario" data-completa="' +
       escapar(pieza.id) + '">Pantalla completa</button>' +
       '<button type="button" class="boton peligro" data-quitar-pieza="' +
-      escapar(pieza.id) + '">Quitar</button></div>';
+      escapar(pieza.id) + '"' +
+      (pieza.bloqueada
+        ? ' disabled title="Bloqueada: desbloquéala primero para quitarla"'
+        : "") + ">Quitar</button></div>";
   }
   function htmlPieza(pieza) {
     return '<article class="tarjeta pieza-dashboard' +
@@ -473,6 +476,7 @@ const PanelDashboard = (() => {
              (p.extras && p.extras.valor) || 0]) }] };
       } else {
         opcion = {
+          grid: { top: 28, bottom: 28, left: 42, right: 18 },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
           xAxis: { type: "category", data: categorias }, yAxis: {},
           series: seriesNombres.map((nombre) => ({
@@ -487,6 +491,8 @@ const PanelDashboard = (() => {
           })),
         };
       }
+      opcion.textStyle = {
+        fontSize: Math.round(12 * (definicion().zoom || 1)) };
       grafico.setOption(opcion);
       PD.graficos.push(grafico);
     });
@@ -603,7 +609,7 @@ const PanelDashboard = (() => {
           column: 12,
           // Editando, la celda crece: la barra de edición de cada
           // pieza necesita sitio sin tapar ni recortar su contenido.
-          cellHeight: Math.round((modo === "mando" ? 56 : 76) *
+          cellHeight: Math.round((modo === "mando" ? 48 : 64) *
             (definicion().zoom || 1) * (PD.editando ? 1.4 : 1)),
           margin: 8,
           float: true,
@@ -629,24 +635,66 @@ const PanelDashboard = (() => {
     pintarGraficos();
     pintarInspector();
     actualizarDeshacer();
+    declararUnaPantalla(zona);
   }
   function pintarFiltros() {
     const barra = $("dashboard-filtros");
     if (!barra) return;
     const filtros = definicion().filtros || [];
     barra.hidden = !filtros.length;
-    barra.innerHTML = '<strong>Filtros</strong>' + filtros.map((filtro) => {
+    const quitar = (filtro) => PD.editando
+      ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
+        escapar(filtro.id) + '">Quitar filtro</button>' : "";
+    barra.innerHTML = "<strong>Filtros</strong>" + filtros.map((filtro) => {
       const datos = filtro.datos || {};
+      // Filtro roto (p. ej. afectada inexistente): su aviso se ve
+      // en la barra, nunca un «Sin filtrar» en silencio.
+      if (datos.aviso) {
+        return '<span class="filtro-aviso" role="alert">⚠ ' +
+          escapar(filtro.titulo) + ": " + escapar(datos.texto || "") +
+          "</span>" + quitar(filtro);
+      }
+      if (datos.tipo_filtro === "rango") {
+        const limites = datos.limites || {};
+        const sel = datos.seleccion || {};
+        const paso = limites.paso ? ' step="' + limites.paso + '"' : "";
+        return '<span class="filtro-rango"><strong>' + escapar(filtro.titulo) +
+          "</strong> entre " + escapar(String(limites.minimo)) + " y " +
+          escapar(String(limites.maximo)) +
+          ' <label>desde <input type="number" data-filtro-rango-desde="' +
+          escapar(filtro.id) + '" min="' + limites.minimo + '" max="' +
+          limites.maximo + '"' + paso + ' value="' +
+          (sel.desde !== undefined ? sel.desde : "") + '"></label>' +
+          ' <label>hasta <input type="number" data-filtro-rango-hasta="' +
+          escapar(filtro.id) + '" min="' + limites.minimo + '" max="' +
+          limites.maximo + '"' + paso + ' value="' +
+          (sel.hasta !== undefined ? sel.hasta : "") + '"></label>' +
+          (datos.seleccion
+            ? ' <button type="button" class="boton secundario" ' +
+              'data-filtro-limpiar="' + escapar(filtro.id) +
+              '">Sin filtrar</button>' : "") + "</span>" + quitar(filtro);
+      }
+      if (datos.tipo_filtro === "categoria") {
+        const elegidas = Array.isArray(datos.seleccion)
+          ? datos.seleccion.map(String) : [];
+        return '<span class="filtro-categoria"><strong>' +
+          escapar(filtro.titulo) + "</strong> " +
+          (datos.opciones || []).map((opcion) =>
+            '<label><input type="checkbox" data-filtro-categoria="' +
+            escapar(filtro.id) + '" value="' + escapar(String(opcion.valor)) +
+            '"' + (elegidas.includes(String(opcion.valor)) ? " checked" : "") +
+            "> " + escapar(opcion.etiqueta) + "</label>").join(" ") +
+          (elegidas.length ? "" : ' <span class="suave">(todas)</span>') +
+          "</span>" + quitar(filtro);
+      }
       const opciones = (datos.opciones || []).map((opcion) =>
         '<option value="' + escapar(String(opcion.valor)) + '"' +
         (String(datos.seleccion) === String(opcion.valor) ? " selected" : "") +
         ">" + escapar(opcion.etiqueta) + "</option>").join("");
-      return '<label>' + escapar(filtro.titulo) +
+      return "<label>" + escapar(filtro.titulo) +
         ' <select data-filtro-panel="' + escapar(filtro.id) + '">' +
         '<option value="">Sin filtrar</option>' + opciones + "</select></label>" +
-        (PD.editando
-          ? '<button type="button" class="boton secundario" data-quitar-filtro="' +
-            escapar(filtro.id) + '">Quitar filtro</button>' : "");
+        quitar(filtro);
     }).join("") + (filtros.length
       ? '<span class="suave">La selección se guarda con el panel; el recálculo ' +
         "de las piezas afectadas llega en la fase de interacción.</span>" : "");
@@ -657,12 +705,68 @@ const PanelDashboard = (() => {
           if (filtro) filtro.datos.seleccion = selector.value || null;
         }, "Cambiar filtro");
       }));
+    barra.querySelectorAll("[data-filtro-categoria]").forEach((casilla) =>
+      casilla.addEventListener("change", () => {
+        const marcadas = [...barra.querySelectorAll(
+          '[data-filtro-categoria="' + CSS.escape(casilla.dataset.filtroCategoria) +
+          '"]:checked')].map((c) => {
+            const filtro = definicion().filtros.find(
+              (f) => f.id === casilla.dataset.filtroCategoria);
+            const opcion = ((filtro && filtro.datos.opciones) || [])
+              .find((o) => String(o.valor) === c.value);
+            return opcion ? opcion.valor : c.value;
+          });
+        cambiar((def) => {
+          const filtro = def.filtros.find(
+            (f) => f.id === casilla.dataset.filtroCategoria);
+          if (filtro) filtro.datos.seleccion = marcadas.length ? marcadas : null;
+        }, "Cambiar filtro");
+      }));
+    const guardarRango = (idFiltro) => {
+      const desde = barra.querySelector(
+        '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
+      const hasta = barra.querySelector(
+        '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]');
+      if (!desde || !hasta || desde.value === "" || hasta.value === "") return;
+      cambiar((def) => {
+        const filtro = def.filtros.find((f) => f.id === idFiltro);
+        if (filtro) filtro.datos.seleccion = {
+          desde: Number(desde.value), hasta: Number(hasta.value) };
+      }, "Cambiar filtro");
+    };
+    barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
+      .forEach((entrada) => entrada.addEventListener("change", () =>
+        guardarRango(entrada.dataset.filtroRangoDesde ||
+          entrada.dataset.filtroRangoHasta)));
+    barra.querySelectorAll("[data-filtro-limpiar]").forEach((boton) =>
+      boton.addEventListener("click", () => {
+        cambiar((def) => {
+          const filtro = def.filtros.find(
+            (f) => f.id === boton.dataset.filtroLimpiar);
+          if (filtro) filtro.datos.seleccion = null;
+        }, "Cambiar filtro");
+      }));
     barra.querySelectorAll("[data-quitar-filtro]").forEach((boton) =>
       boton.addEventListener("click", () => {
         cambiar((def) => {
           def.filtros = def.filtros.filter((f) => f.id !== boton.dataset.quitarFiltro);
         }, "Quitar filtro");
       }));
+  }
+  function declararUnaPantalla(zona) {
+    // Resumen y plantillas nacen en una pantalla; un panel libre
+    // puede crecer (libertad de composición), pero se declara.
+    const aviso = $("dashboard-una-pantalla");
+    if (!aviso) return;
+    const fin = zona.getBoundingClientRect().bottom + window.scrollY;
+    const crece = !PD.editando && piezas().length &&
+      fin > window.innerHeight + 4;
+    aviso.hidden = !crece;
+    if (crece) {
+      aviso.textContent = "Panel largo: crece más de una pantalla y se " +
+        "lee bajando (libertad de composición). El resumen en una " +
+        "pantalla es la plantilla «Resumen para enseñar».";
+    }
   }
   const NOMBRES_TIPO = {
     indicador: "Indicador", grafico: "Gráfico", tabla: "Tabla de detalle",
@@ -996,9 +1100,27 @@ const PanelDashboard = (() => {
           mensaje: $("modificar-mensaje").value,
           detalle: $("modificar-detalle").value || null };
       } else if (destino.tipo === "indicador") {
-        destino.datos = { valor: Number($("modificar-valor").value),
-          valor_anterior: Number($("modificar-anterior").value),
-          formato: $("modificar-formato").value, moneda: "EUR" };
+        const valor = Number($("modificar-valor").value);
+        const anterior = Number($("modificar-anterior").value);
+        const formato = $("modificar-formato").value;
+        const decimales = formato === "porcentaje" ? 1 : 2;
+        const formatear = (n, conSigno) => n.toLocaleString("es-ES", {
+          minimumFractionDigits: decimales, maximumFractionDigits: decimales,
+          signDisplay: conSigno ? "always" : "auto" }) +
+          (formato === "moneda" ? " €" : formato === "porcentaje" ? " %" : "");
+        // Formateado local inmediato: la cifra se lee bien sin
+        // esperar a que el servidor normalice y se repinte.
+        destino.datos = { valor, valor_anterior: anterior, formato,
+          // La moneda solo viaja con formato moneda.
+          moneda: formato === "moneda" ? "EUR" : null,
+          etiqueta: (destino.datos || {}).etiqueta || null,
+          valor_formateado: formatear(valor, false),
+          comparacion: { valor_anterior: anterior,
+            variacion_absoluta: valor - anterior,
+            variacion_formateada: formatear(valor - anterior, true),
+            variacion_porcentual: anterior
+              ? (valor - anterior) / Math.abs(anterior) * 100 : null,
+            etiqueta: "vs. periodo anterior" } };
       }
     }, "Modificar pieza");
     dialogo.close();
@@ -1253,6 +1375,13 @@ const PanelDashboard = (() => {
           !evento.altKey && !evento.metaKey) { editar.click(); }
       else if (evento.key === "+" && PD.editando) { abrirCatalogo(); }
       else if (evento.key === "Delete" && PD.editando && PD.seleccionada) {
+        const elegida = piezaPorId(PD.seleccionada);
+        if (elegida && elegida.bloqueada) {
+          mensaje("mensaje-informes",
+            "«" + elegida.titulo + "» está bloqueada: desbloquéala " +
+            "primero para quitarla.", "fallo");
+          return;
+        }
         cambiar((def) => {
           def.piezas = def.piezas.filter((p) => p.id !== PD.seleccionada);
         }, "Quitar pieza");

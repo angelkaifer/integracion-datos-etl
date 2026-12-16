@@ -95,10 +95,10 @@ def test_observacion_copia_a_otro_proyecto_regenera_ids():
     assert copia["filtros"][0]["id"] == "filtro-1"
 
 
-def test_d3_plantilla_historia_trae_los_tres_capitulos():
+def test_d3_plantilla_historia_trae_los_cuatro_capitulos():
     definicion = definicion_desde_plantilla("historia")
     titulos = [p["titulo"] for p in definicion["piezas"]]
-    assert titulos == ["1 · Qué pasó", "2 · Por qué", "3 · Qué mirar"]
+    assert titulos[:4] == ["1 · Qué pasó", "2 · Por qué", "3 · Qué mirar", "4 · El detalle"]
     # El agrupado en capítulos conserva capítulos sin piezas detrás.
     assert "deCapitulo" in DASHBOARD_JS
     assert "actual.deCapitulo || actual.piezas.length" in DASHBOARD_JS
