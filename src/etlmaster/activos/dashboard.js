@@ -1258,10 +1258,25 @@ const PanelDashboard = (() => {
               nameProperty: "codigo",
               layoutCenter: ["50%", "50%"], layoutSize: "118%",
               label: { show: estadoGeo.nivel !== "municipio", fontSize: 10,
-                formatter: (param) => (param.data &&
-                  param.data.value !== null &&
-                  param.data.value !== undefined &&
-                  param.data.nombreVisible) || "" },
+                formatter: (param) => {
+                  if (!param.data || param.data.value === null ||
+                      param.data.value === undefined) return "";
+                  const corto = {
+                    "Cataluña/Catalunya": "Cataluña",
+                    "Comunidad de Madrid": "Madrid",
+                    "Comunitat Valenciana": "Valencia",
+                    "País Vasco/Euskadi": "Euskadi",
+                    "Castilla-La Mancha": "C-La Mancha",
+                    "Castilla y León": "C. y León",
+                    "Illes Balears": "Balears",
+                    "Principado de Asturias": "Asturias",
+                    "Región de Murcia": "Murcia",
+                    "Comunidad Foral de Navarra": "Navarra",
+                    "Santa Cruz de Tenerife": "S. C. Tenerife",
+                  };
+                  return corto[param.data.nombreVisible] ||
+                    param.data.nombreVisible || "";
+                } },
               emphasis: { label: { show: true } },
               data: filasGeo.map((f) => ({
                 name: f.codigo, value: f.valor,
@@ -1910,7 +1925,7 @@ const PanelDashboard = (() => {
     const piezaCruce = piezaPorId(piezaId);
     const recetaCruce = (piezaCruce && piezaCruce.opciones &&
       piezaCruce.opciones.arranque) || {};
-    const afectadas = recetaCruce.rol === "geo" ||
+    const afectadas = quitar || recetaCruce.rol === "geo" ||
         recetaCruce.subtipo === "mapa"
       ? afectadasArranque(null) : afectadasArranque(piezaId);
     aplicarInteraccion((def) => {
