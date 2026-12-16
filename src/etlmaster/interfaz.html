@@ -2806,6 +2806,20 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .dashboard-lienzo .mapa-fila .boton{min-height:30px;padding:.1rem .45rem}
 .dashboard-lienzo .pieza-cuerpo>p.suave:last-child{font-size:.72em;
   margin:0;line-height:1.15}
+/* QA grupo 3 parciales 0.11.74: sin elipsis ni solapes. */
+.dashboard-lienzo .indicador-resumen,.dashboard-lienzo .nota-mapa{
+  white-space:normal!important;overflow:visible!important;
+  text-overflow:clip!important;max-width:none!important}
+.dashboard-lienzo .pieza-dashboard .procedencia{position:static!important;
+  margin-top:auto;align-self:flex-end}
+.dashboard-lienzo .pieza-dashboard>h3{padding-right:2.2rem}
+.dashboard-lienzo .mapa-envoltura{display:grid;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:.5rem;
+  flex:1 1 auto;min-height:0}
+.dashboard-lienzo .pieza-cuerpo>.mapa-envoltura>.mapa-geo{
+  height:100%;min-height:150px}
+.dashboard-lienzo .mapa-envoltura>.mapa-tabla{max-height:none;height:100%}
+.dashboard-lienzo .mapa-fuente{font-size:.7em;margin:0}
 </style>
 </head>
 <body>
@@ -21564,6 +21578,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.73"></script>
+<script src="/activos/dashboard.js?v=0.11.74"></script>
 </body>
 </html>

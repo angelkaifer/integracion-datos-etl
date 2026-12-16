@@ -604,14 +604,14 @@ const PanelDashboard = (() => {
     return (nota ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
       '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
       migas.join(" › ") + "</nav>" +
-      '<div class="pieza-grafico mapa-geo" data-grafico-pieza="' +
+      '<div class="mapa-envoltura"><div class="pieza-grafico mapa-geo" data-grafico-pieza="' +
       escapar(pieza.id) + '" role="img" aria-label="Mapa «' +
       escapar(pieza.titulo) +
       '». Las cifras exactas están en la tabla siguiente."></div>' +
       '<div class="desglose-lista mapa-tabla" tabindex="0" role="region" ' +
       'aria-label="Tabla del mapa «' + escapar(pieza.titulo) + '">' +
-      filas + noRec + "</div>" +
-      '<p class="suave">' + escapar(geo.fuente || "") + "</p>";
+      filas + noRec + "</div></div>" +
+      '<p class="suave mapa-fuente">' + escapar(geo.fuente || "") + "</p>";
   }
   /* ---------- Contenido de cada pieza ---------- */
   function contenidoInforme(pieza) {
@@ -1256,9 +1256,11 @@ const PanelDashboard = (() => {
               text: ["Más", "Menos"], left: 0, bottom: 0 },
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
-              layoutCenter: ["50%", "52%"], layoutSize: "108%",
-              label: { show: estadoGeo.nivel !== "municipio", fontSize: 9,
+              layoutCenter: ["50%", "50%"], layoutSize: "118%",
+              label: { show: estadoGeo.nivel !== "municipio", fontSize: 10,
                 formatter: (param) => (param.data &&
+                  param.data.value !== null &&
+                  param.data.value !== undefined &&
                   param.data.nombreVisible) || "" },
               emphasis: { label: { show: true } },
               data: filasGeo.map((f) => ({

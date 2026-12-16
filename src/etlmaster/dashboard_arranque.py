@@ -1472,11 +1472,16 @@ def filtros_para_pieza(interaccion: dict, pieza: dict) -> list[dict]:
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     salida = []
     for filtro in interaccion.get("filtros_extra") or []:
-        if filtro.get("origen") == "cruce" and filtro.get("pieza_origen") == pieza.get("id"):
+        if (
+            filtro.get("origen") == "cruce"
+            and filtro.get("pieza_origen") == pieza.get("id")
+            and receta.get("rol") != "geo"
+            and receta.get("subtipo") != "mapa"
+        ):
             continue
         if (
             filtro.get("origen") == "categoria"
-            and receta.get("rol") in ("desglose", "segunda_dimension", "geo", "booleana_grafico")
+            and receta.get("rol") in ("desglose", "segunda_dimension", "booleana_grafico")
             and receta.get("columna") == filtro.get("columna")
         ):
             continue
