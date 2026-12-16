@@ -2041,6 +2041,77 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
 .dashboard-lienzo .resumen-detalle{max-width:calc(100% - 8.5rem)}
 #dashboard-una-pantalla{white-space:normal;overflow:visible;
   text-overflow:clip;font-size:.84rem}
+/* QA F2 iter4 · 9 piezas legibles a 1366×768 sin recortes
+   internos: menos cabecera para que la celda crezca, comparación
+   en una línea, pestañas y contexto enteros, menú Editar de
+   edición sin scroll interno y detalle con filas visibles. */
+body:has(#etapa-informes.visible) .barra{padding-top:.22rem;padding-bottom:.22rem}
+body:has(#etapa-informes.visible) nav.etapas button{padding:.24rem .6rem}
+body:has(#etapa-informes.visible) .franja{padding-top:.1rem;padding-bottom:.1rem;
+  font-size:.88em}
+main:has(#etapa-informes.visible){padding-top:.3rem}
+#etapa-informes .barra-dashboard{margin:.12rem 0;gap:.4rem}
+#etapa-informes .barra-dashboard .boton{padding:.3rem .6rem}
+.pestana-panel{font-size:.94rem;max-width:none}
+#dashboard-guardado:empty{display:none}
+.dashboard-contexto{font-size:.88rem;gap:.35rem .6rem;padding:.18rem .7rem;
+  margin:.1rem 0}
+.dashboard-contexto #dashboard-contexto-texto{gap:.35rem .6rem}
+.dashboard-contexto .procedencia{flex:0 0 auto}
+.dashboard-contexto .procedencia summary{white-space:nowrap}
+.dashboard-contexto .dashboard-filtros select{max-width:13.5rem}
+.dashboard-filtros select.filtro-caducado{border:2px solid var(--aviso);
+  font-weight:700}
+/* Indicador: cifra y comparación en una línea cada una, sin corte
+   a media línea contra el borde de la pieza. */
+.dashboard-lienzo .pieza-indicador{display:block;padding-right:0}
+.dashboard-lienzo .pieza-arranque .indicador-valor{
+  font-size:calc(clamp(1.25rem,1.7vw,1.5rem) * var(--zoom-panel,1))}
+.dashboard-lienzo .indicador-comparacion{display:block;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;font-size:.82em;line-height:1.2}
+.dashboard-lienzo .pieza-dashboard h3{font-size:.96rem;line-height:1.15;
+  margin:0 0 .1rem}
+/* Detalle: cabecera y filas densas para ver 3 filas, no 0-1. */
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle){padding-bottom:1.35rem}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) h3{min-height:1.45rem}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:.02rem .4rem;line-height:1.25}
+.dashboard-lienzo .resumen-detalle{bottom:.28rem}
+.dashboard-lienzo .pieza-dashboard .pieza-detalle{bottom:.14rem}
+/* Menú Editar en edición: compacto, entero sin scroll interno. */
+#menu-dashboard-editar{gap:.3rem;padding:.55rem}
+#menu-dashboard-editar .boton{min-height:38px;padding:.3rem .6rem}
+#menu-dashboard-editar label{gap:.35rem}
+#menu-dashboard-editar input,#menu-dashboard-editar select{
+  padding:.3rem .5rem;min-height:38px}
+/* En edición la procedencia no se monta sobre la barra de la pieza. */
+.dashboard-lienzo.editando .pieza-dashboard .procedencia{
+  position:static;margin-top:.2rem}
+.dashboard-lienzo.editando .pieza-dashboard h3{padding-right:0}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) .pieza-cuerpo>.tabla-envoltura{
+  margin-bottom:0}
+/* Nota del gráfico en una línea: el gráfico se queda el alto. */
+.dashboard-lienzo .nota-mapa{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;font-size:.78em}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) table.datos{font-size:.78em}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) th,
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) td{
+  padding:0 .35rem;line-height:1.2}
+.dashboard-lienzo .pieza-dashboard:has(.tabla-envoltura) h3{min-height:1.35rem}
+.dashboard-lienzo .resumen-detalle{font-size:.8em}
+/* La tabla exacta de la procedencia no convierte un gráfico en
+   detalle: sin franja inferior reservada, el gráfico usa el alto. */
+.dashboard-lienzo .pieza-dashboard:has(.pieza-grafico){padding-bottom:.35rem}
+.dashboard-lienzo .pieza-dashboard:has(.pieza-grafico) h3{min-height:0}
+/* La nota no se monta sobre «De dónde sale» de la esquina. */
+.dashboard-lienzo .nota-mapa{max-width:calc(100% - 9.5rem)}
+/* Detalle a 9 piezas con aviso en la franja: 3 filas enteras. */
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle){padding-bottom:1.25rem}
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) h3{min-height:1.25rem}
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) table.datos{font-size:.75em}
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) th,
+.dashboard-lienzo .pieza-dashboard:has(.resumen-detalle) td{line-height:1.15}
 @media print{
   .barra-dashboard,.dashboard-filtros,.dashboard-contexto,.dashboard-guia,.pieza-barra-edicion,.boton-pieza-completa,
   .pieza-acciones-ver,#dashboard-inspector{display:none!important}

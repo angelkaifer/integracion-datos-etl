@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.58] - 2026-12-16
+
+### Corregido
+
+- Re-QA ciega F2 iter4 del Dashboard (parciales 4, 8, 18 y 19): el
+  select de periodo marca su caducado («ene 1999 (caducado)») con
+  las opciones vivas regeneradas desde los datos, y una selección
+  guardada fuera de las opciones conserva el filtro y su receta
+  declarando que se enseña todo, sin degradarse a aviso «mal
+  formada»; la frase del detalle con periodo caducado dice «filas
+  de todo el periodo» y la alerta menciona el caducado; a
+  1366×768 con 9 piezas la comparación va en una línea, la
+  tendencia enseña unas seis etiquetas enteras, el top 10 lleva la
+  cifra encima de cada barra con el plot entero, el detalle
+  muestra 3 filas y la pestaña del panel y «De dónde sale» se leen
+  enteros; y el menú Editar en edición cabe sin scroll interno,
+  con Repetir visita, Borrar todo y Borrar panel visibles.
+
 ## [0.11.57] - 2026-12-16
 
 ### Corregido

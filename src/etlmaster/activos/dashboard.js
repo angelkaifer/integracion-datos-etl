@@ -380,7 +380,7 @@ const PanelDashboard = (() => {
         // Sin anterior no se inventa: se declara por qué, en neutro.
         const etiquetaComp = comp.etiqueta || "";
         const corta = etiquetaComp.includes("ya no existe")
-          ? "el periodo elegido ya no existe: todo, sin comparación"
+          ? "periodo caducado: todo, sin comparación"
           : etiquetaComp.startsWith("todo el periodo")
           ? "todo el periodo, sin comparación"
           : etiquetaComp.startsWith("solo hay un periodo")
@@ -412,10 +412,10 @@ const PanelDashboard = (() => {
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
             : "") + (neutra
-            ? " igual que el anterior"
+            ? " igual que anterior"
             : " " + escapar((comp.etiqueta || "vs. periodo anterior")
-                .replace("vs. periodo anterior", "vs. anterior")) +
-              " · " + (sube ? "sube" : "baja")) + "</span>";
+                .replace("vs. periodo anterior", "vs. anterior"))) +
+          "</span>";
       }
       return '<div class="pieza-indicador"><span class="indicador-valor">' +
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
@@ -453,8 +453,13 @@ const PanelDashboard = (() => {
       const cuentas = datos.cuentas || {};
       const total = cuentas.filas_entrada;
       const esMuestra = typeof total === "number" && total > filas.length;
+      const resumenVisible = (datos.resumen || "").replace(
+        /^El periodo elegido \(«[^»]*»\) ya no existe en los datos: se enseña todo el periodo, sin comparación\. /,
+        "Periodo caducado: todo. ")
+        .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
       let html = (datos.resumen
-        ? '<p class="suave resumen-detalle">' + escapar(datos.resumen) + "</p>" : "") +
+        ? '<p class="suave resumen-detalle" title="' + escapar(datos.resumen) +
+          '">' + escapar(resumenVisible) + "</p>" : "") +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
         tablaHtml(datos.columnas, filas.slice(0, 8)) + "</div>";
@@ -536,7 +541,10 @@ const PanelDashboard = (() => {
 
   /* ---------- Gráficos ECharts ---------- */
   function pintarGraficos() {
-    for (const grafico of PD.graficos) { try { grafico.dispose(); } catch (e) { /* ya fuera */ } }
+    for (const grafico of PD.graficos) {
+      try { grafico.__observador?.disconnect(); } catch (e) { /* ya fuera */ }
+      try { grafico.dispose(); } catch (e) { /* ya fuera */ }
+    }
     PD.graficos = [];
     if (!window.echarts) return;
     document.querySelectorAll("[data-grafico-pieza]").forEach((nodo) => {
@@ -554,9 +562,9 @@ const PanelDashboard = (() => {
       if (datos.tipo_grafico === "anillo") {
         const totalAnillo = puntos.reduce((suma, p) => suma + (Number(p.y) || 0), 0);
         opcion = { tooltip: {},
-          series: [{ type: "pie", radius: ["30%", "48%"], center: ["50%", "50%"],
-            label: { show: true, formatter: (param) =>
-              param.name + ": " + Number(param.value).toLocaleString("es-ES") +
+          series: [{ type: "pie", radius: ["28%", "44%"], center: ["50%", "50%"],
+            label: { show: true, fontSize: 10, formatter: (param) =>
+              param.name + "\n" + Number(param.value).toLocaleString("es-ES") +
               (totalAnillo ? " (" + (100 * param.value / totalAnillo)
                 .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
             data: puntos.map((p) => ({ name: String(p.x), value: p.y })) }] };
@@ -571,31 +579,52 @@ const PanelDashboard = (() => {
             [categorias.indexOf(String(p.x)), ys.indexOf(String(p.y)),
              (p.extras && p.extras.valor) || 0]) }] };
       } else {
-        // Pieza baja (una pantalla a 768): pocas marcas en el eje Y
-        // y letra pequeña, o las etiquetas se apilan solapadas.
+        // Pieza baja (una pantalla a 768): pocas marcas en los ejes
+        // y letra pequeña, o las etiquetas se apilan solapadas. La
+        // tendencia enseña unas seis fechas en horizontal, no todas
+        // en diagonal pisándose.
         const altoGrafico = nodo.clientHeight || 120;
+        const esLinea = datos.tipo_grafico === "linea";
         opcion = {
-          grid: { top: altoGrafico < 90 ? 8 : 22,
-            bottom: categorias.length > 6 ? 30 : 20, left: 36, right: 12 },
+          // containLabel ya reserva sitio para las etiquetas:
+          // márgenes grandes además dejaban el plot en 10 px y las
+          // barras como una raya contra el eje.
+          grid: { top: esLinea ? 6 : 14, bottom: 2, left: 2, right: 10,
+            containLabel: true },
           tooltip: {}, legend: seriesNombres.length > 1 ? {} : undefined,
-          xAxis: { type: "category", data: categorias,
-            axisLabel: categorias.length > 6
-              ? { rotate: 32, interval: 0, fontSize: 10, hideOverlap: true }
-              : { fontSize: 10, hideOverlap: true } },
+          xAxis: { type: "category", data: categorias, boundaryGap: !esLinea,
+            axisLabel: { fontSize: 9.5, hideOverlap: true,
+              interval: esLinea
+                ? Math.max(0, Math.ceil(categorias.length / 6) - 1)
+                : categorias.length > 12
+                  ? Math.ceil(categorias.length / 12) - 1 : 0,
+              rotate: !esLinea && categorias.length > 6 ? 24 : 0,
+              width: esLinea ? 74 : 64, overflow: "truncate",
+              formatter: esLinea
+                ? (valor) => String(valor).replace(/^Sem\. /, "")
+                : undefined } },
           yAxis: { splitNumber: altoGrafico < 90 ? 1 : altoGrafico < 140 ? 2 : 3,
             // Aire sobre la barra mayor para su cifra: sin él la
             // etiqueta se corta contra el borde de la pieza.
-            max: datos.tipo_grafico === "linea" ? undefined
-              : Math.max(...puntos.map((p) => Number(p.y) || 0), 0) * 1.35 || undefined,
-            axisLabel: { fontSize: 10, hideOverlap: true } },
+            max: (() => {
+              const mayor = Math.max(
+                ...puntos.map((p) => Number(p.y) || 0), 0);
+              if (!mayor) return undefined;
+              const bruto = mayor * (esLinea ? 1.15 : 1.18);
+              const paso = 10 ** Math.max(0, Math.floor(Math.log10(bruto)) - 1);
+              return Math.ceil(bruto / paso) * paso;
+            })(),
+            axisLabel: { fontSize: 9.5, hideOverlap: true } },
           series: seriesNombres.map((nombre) => ({
             name: nombre,
             type: datos.tipo_grafico === "linea" ? "line" : "bar",
             // La cifra dentro de la barra, arriba: encima se
             // cortaba contra la nota en la pieza baja del mapa.
+            // La cifra encima de la barra, fuera: dentro de una
+            // barra corta (top 10 contra «Otros») no se leía.
             label: datos.tipo_grafico === "linea" ? undefined
-              : { show: true, position: "insideTop", color: "#fff",
-                  fontSize: 10, formatter: (param) =>
+              : { show: true, position: "top", fontSize: 9.5,
+                  formatter: (param) =>
                   param.value === null || param.value === undefined
                     ? "sin datos"
                     : Number(param.value).toLocaleString("es-ES") },
@@ -608,10 +637,23 @@ const PanelDashboard = (() => {
           })),
         };
       }
+      // Sin animación: la cifra se lee al instante y ninguna
+      // captura pilla las barras a medio crecer.
+      opcion.animation = false;
       opcion.textStyle = {
         fontSize: Math.round(12 * (definicion().zoom || 1)) };
       grafico.setOption(opcion);
       PD.graficos.push(grafico);
+      // La rejilla asienta su altura después de pintar: sin esto el
+      // gráfico nace en el hueco mínimo y queda aplastado (barras
+      // invisibles y etiquetas pisadas a 9 piezas).
+      if (window.ResizeObserver) {
+        const observador = new ResizeObserver(() => {
+          try { grafico.resize(); } catch (e) { observador.disconnect(); }
+        });
+        observador.observe(nodo);
+        grafico.__observador = observador;
+      }
     });
   }
 
@@ -857,8 +899,15 @@ const PanelDashboard = (() => {
           '<option value="' + escapar(String(opcion.valor)) + '"' +
           (seleccionEfectiva === String(opcion.valor) ? " selected" : "") +
           ">" + escapar(opcion.etiqueta) + "</option>").join("");
+      const opcionElegida = listaOpciones.find((opcion) =>
+        String(opcion.valor) === seleccionEfectiva);
+      const esCaducada = caducada || Boolean(opcionElegida &&
+        String(opcionElegida.etiqueta).includes("(caducado)"));
+      const avisoFiltro = (datos.avisos || [])[0] || "";
       return "<label>" + escapar(filtro.titulo) +
-        ' <select data-filtro-panel="' + escapar(filtro.id) + '">' +
+        ' <select data-filtro-panel="' + escapar(filtro.id) + '"' +
+        (esCaducada ? ' class="filtro-caducado"' : "") +
+        (avisoFiltro ? ' title="' + escapar(avisoFiltro) + '"' : "") + ">" +
         (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
         opciones + "</select></label>" +
         quitar(filtro);
@@ -1977,12 +2026,24 @@ const PanelDashboard = (() => {
         cerrarMenus();
         menu.hidden = !abrir;
         if (abrir) {
-          // Calcular cabe en 768: el desplegable se acota a la
-          // pantalla y desplaza por dentro, sin propuestas bajo
-          // el pliegue inaccesibles.
-          const alto = window.innerHeight -
-            menu.getBoundingClientRect().top - 12;
-          menu.style.maxHeight = Math.max(180, alto) + "px";
+          // El desplegable se acota a la pantalla desde donde está
+          // ahora; si la página se desplaza con el menú abierto, se
+          // reacota, o quedaría cortado con scroll interno aunque
+          // ya quepa entero (Editar en edición a 768).
+          const acotar = () => {
+            const alto = window.innerHeight -
+              menu.getBoundingClientRect().top - 12;
+            menu.style.maxHeight = Math.max(180, alto) + "px";
+          };
+          acotar();
+          const alDesplazar = () => {
+            if (menu.hidden) {
+              window.removeEventListener("scroll", alDesplazar, true);
+              return;
+            }
+            acotar();
+          };
+          window.addEventListener("scroll", alDesplazar, true);
         }
         boton.setAttribute("aria-expanded", String(abrir));
       }));

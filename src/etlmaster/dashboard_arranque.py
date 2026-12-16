@@ -681,6 +681,69 @@ def _filas_periodo(
     )
 
 
+_MESES_CORTOS = (
+    "ene", "feb", "mar", "abr", "may", "jun",
+    "jul", "ago", "sep", "oct", "nov", "dic",
+)
+
+
+def etiqueta_periodo_caducado(valor: Any) -> str:
+    """Etiqueta llana de un periodo guardado que ya no existe."""
+    texto = str(valor)
+    partes = texto.split("-")
+    if len(partes) == 2 and partes[0].isdigit() and partes[1].isdigit():
+        mes = int(partes[1])
+        if 1 <= mes <= 12:
+            return f"{_MESES_CORTOS[mes - 1]} {partes[0]} (caducado)"
+    return f"{texto} (caducado)"
+
+
+def refrescar_filtro_periodo(filtro: dict, perfil: dict) -> dict:
+    """Opciones del filtro de periodo contra los datos de hoy.
+
+    La selección guardada se conserva siempre (es la elección de la
+    persona y su receta no se pierde): si el periodo ya no existe en
+    los datos, su opción se marca «(caducado)» en el propio select y
+    el aviso declara que se enseña todo, sin comparación. Las
+    opciones vivas se regeneran desde el perfil, así un periodo
+    nuevo aparece y uno desaparecido no finge seguir ahí.
+    """
+    datos = filtro.get("datos")
+    if not isinstance(datos, dict) or datos.get("tipo_filtro") != "periodo":
+        return filtro
+    if not perfil.get("temporal"):
+        return filtro
+    seleccion = datos.get("seleccion")
+    periodos = perfil.get("periodos") or []
+    opciones = [
+        {"valor": "ultimo", "etiqueta": "Último (vs. anterior)"},
+        {"valor": "todo", "etiqueta": "Todo (sin comparación)"},
+        *[{"valor": p["valor"], "etiqueta": p["etiqueta"]} for p in periodos],
+    ]
+    caducado = (
+        isinstance(seleccion, str)
+        and seleccion not in ("ultimo", "todo", "")
+        and seleccion not in {p["valor"] for p in periodos}
+    )
+    avisos = [
+        aviso
+        for aviso in (datos.get("avisos") or [])
+        if "ya no existe" not in str(aviso)
+    ]
+    if caducado:
+        opciones.append(
+            {"valor": seleccion, "etiqueta": etiqueta_periodo_caducado(seleccion)}
+        )
+        avisos.append(
+            f"El periodo elegido («{seleccion}») ya no existe en los "
+            "datos: se enseña todo el periodo, sin comparación. "
+            "Elige otro periodo para volver a filtrar."
+        )
+    datos["opciones"] = opciones
+    datos["avisos"] = avisos
+    return filtro
+
+
 def _suma(filas: list[dict], columna: str | None, tipo: str = "numero") -> float:
     if not columna:
         return float(len(filas))
@@ -1132,7 +1195,16 @@ def calcular_pieza_arranque(
         es_muestra = mostradas < total_periodo
         # La frase debe ser verdad: sin columna temporal no hay
         # periodo que nombrar, y 1 fila no son «1 filas».
-        donde = "del periodo" if perfil.get("temporal") else "de la salida"
+        caducado = bool(sin_comparacion and "ya no existe" in sin_comparacion)
+        # Con el periodo caducado se enseña todo: la frase dice «de
+        # todo el periodo», nunca «del periodo» como si filtrara.
+        donde = (
+            "de todo el periodo"
+            if caducado
+            else "del periodo"
+            if perfil.get("temporal")
+            else "de la salida"
+        )
         if es_muestra:
             resumen = f"Muestra de {mostradas} de {total_periodo} filas" + (
                 " de la salida (solo se guarda una muestra): no es el total."
@@ -1143,7 +1215,7 @@ def calcular_pieza_arranque(
             resumen = f"1 fila {donde}, en la tabla."
         else:
             resumen = f"{total_periodo} filas {donde}, todas en la tabla."
-        if sin_comparacion and "ya no existe" in sin_comparacion:
+        if caducado:
             resumen = f"{sin_comparacion.capitalize()}. {resumen}"
         return {
             "avisos": [resumen] if es_muestra else [],
@@ -1179,6 +1251,12 @@ def calcular_pieza_arranque(
                 else "La salida está al día."
             )
             nivel, mensaje = "verde", "Sin alertas en estos datos"
+        if sin_comparacion and "ya no existe" in sin_comparacion:
+            # La alerta no calla el caducado: sin esto el verde
+            # parecería decir que el periodo elegido sigue vivo.
+            detalle = (
+                f"{detalle} Periodo caducado: se enseña todo."
+            )
         return producir_alerta(
             pieza["id"],
             pieza["titulo"],

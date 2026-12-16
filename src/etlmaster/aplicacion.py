@@ -71,6 +71,7 @@ from etlmaster.dashboard_arranque import (
     calcular_pieza_arranque,
     componer_arranque,
     perfilar_salida,
+    refrescar_filtro_periodo,
 )
 from etlmaster.dashboard_paneles import (
     MAX_PANELES_PROYECTO,
@@ -13994,6 +13995,23 @@ class Servicio:
                 receta_f = (filtro.get("opciones") or {}).get("arranque") or {}
                 if receta_f.get("rol") == "filtro_periodo":
                     seleccion = (filtro.get("datos") or {}).get("seleccion")
+                    # El select marca su caducado contra los datos de
+                    # hoy: opciones vivas y «(caducado)» si el periodo
+                    # guardado ya no existe, sin perder la selección.
+                    if finales is None:
+                        finales = {
+                            s["id"]: s
+                            for s in self._salidas_finales_para_arranque(
+                                proyecto_id
+                            )
+                        }
+                    salida_f = finales.get(receta_f.get("salida_id"))
+                    if salida_f is not None and salida_f["filas"]:
+                        if salida_f["id"] not in perfiles:
+                            perfiles[salida_f["id"]] = perfilar_salida(salida_f)
+                        refrescar_filtro_periodo(
+                            filtro, perfiles[salida_f["id"]]
+                        )
             for pieza in definicion.get("piezas") or []:
                 receta = (pieza.get("opciones") or {}).get("arranque") or {}
                 if not receta.get("rol"):

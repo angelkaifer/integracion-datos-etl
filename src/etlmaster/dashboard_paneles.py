@@ -294,6 +294,53 @@ def resolver_solapes(piezas: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return piezas
 
 
+def _conservar_seleccion_caducada(datos: dict[str, Any]) -> dict[str, Any]:
+    """Selección de filtro fuera de las opciones: caducada, no rota.
+
+    Un periodo (o categoría) guardado que ya no está entre las
+    opciones es una elección caducada, no una pieza mal formada:
+    se añade su opción marcada «(caducado)», se conserva la
+    selección y la receta, y el aviso declara que se enseña todo.
+    Degradarlo a aviso perdía el filtro y su receta al re-guardar.
+    """
+    if datos.get("tipo_filtro") not in ("periodo", "categoria"):
+        return datos
+    opciones = datos.get("opciones")
+    if not isinstance(opciones, list) or not opciones:
+        return datos
+    valores = [
+        opcion.get("valor") for opcion in opciones if isinstance(opcion, dict)
+    ]
+    seleccion = datos.get("seleccion")
+    elegidos = seleccion if isinstance(seleccion, list) else [seleccion]
+    faltan = [
+        valor
+        for valor in elegidos
+        if valor is not None and valor not in valores
+    ]
+    if not faltan:
+        return datos
+    from .dashboard_arranque import etiqueta_periodo_caducado
+
+    datos = copy.deepcopy(datos)
+    for valor in faltan:
+        etiqueta = (
+            etiqueta_periodo_caducado(valor)
+            if datos["tipo_filtro"] == "periodo"
+            else f"{valor} (caducado)"
+        )
+        datos["opciones"].append({"valor": valor, "etiqueta": etiqueta})
+    aviso = (
+        "La selección guardada («"
+        + "», «".join(str(valor) for valor in faltan)
+        + "») ya no existe entre las opciones: se enseña todo, "
+        "sin comparación. Elige otra opción para volver a filtrar."
+    )
+    avisos = [a for a in (datos.get("avisos") or []) if "ya no existe" not in str(a)]
+    datos["avisos"] = [*avisos, aviso]
+    return datos
+
+
 def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> dict[str, Any]:
     if not isinstance(valor, dict):
         raise _error("Cada pieza del panel tiene que ser una tarjeta con título y posición.")
@@ -367,6 +414,8 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         datos = _completar_datos(
             tipo, id_pieza, pieza["titulo"], datos, pieza["posicion"], opciones
         )
+        if tipo == "filtro":
+            datos = _conservar_seleccion_caducada(datos)
         contrato = {
             "version": 1,
             "id": id_pieza,
