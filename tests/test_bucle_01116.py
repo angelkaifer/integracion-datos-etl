@@ -23,7 +23,7 @@ MOMENTOS = _tabla(
 
 
 def test_version():
-    assert __version__ == "0.11.90"
+    assert __version__ == "0.11.91"
 
 
 def test_ordenar_fecha_hora_por_instante_no_por_hora_escrita():

@@ -224,8 +224,8 @@ def test_sin_redirecciones_ni_datos_precargados(cliente):
 
 
 def test_version_01052():
-    assert 'version = "0.11.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.90"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.91"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.91"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.52]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
