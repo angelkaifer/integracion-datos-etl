@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.52">
+<link rel="stylesheet" href="/activos/gridstack.min.css?v=0.11.53">
 <title>ETLMaster</title>
 <script>
 /* Tema (0.10.65, testeo 5 punto 19): cuatro preferencias —claro,
@@ -1729,6 +1729,35 @@ table.previa-antes-despues .columna-valor strong{color:var(--titulo)}
 #dashboard-una-pantalla{flex:1 1 100%;font-weight:600}
 .dashboard-historia{display:grid;gap:1rem;max-width:900px;margin:0 auto}
 .dashboard-lienzo.modo-mando{background:var(--superficie-suave,var(--superficie));border:1px solid var(--linea);border-radius:var(--radio);padding:.8rem}
+/* Una pantalla también a 1366×768 (QA F1 iter4 D1): cabeceras de la
+   etapa compactas y piezas densas sin esconder la cifra, su
+   comparación ni el mensaje de la alerta. El panel libre largo
+   sigue creciendo y declarándolo; esto solo quita aire. */
+main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
+#etapa-informes .pastilla-etapa{margin:0;vertical-align:middle}
+#etapa-informes .titulo-con-ayuda{display:inline-flex;vertical-align:middle;margin-left:.7rem}
+#etapa-informes h1{font-size:1.3rem;margin:0}
+#etapa-informes #informes-resumen-hoy{margin:.15rem 0 0;font-size:.95rem}
+#etapa-informes .barra-dashboard{margin:.3rem 0}
+#etapa-informes .barra-escaparate{margin:.3rem 0 .45rem}
+.pieza-dashboard{padding:.45rem .8rem}
+.pieza-texto{margin:.15rem 0}
+.pieza-indicador{flex-direction:row;flex-wrap:wrap;align-items:baseline;column-gap:.6rem;row-gap:0}
+.indicador-comparacion{flex:1 1 100%}
+.dashboard-lienzo.modo-mando{padding:.55rem}
+.dashboard-lienzo.modo-mando .pieza-dashboard{padding:.3rem .6rem}
+.dashboard-lienzo.modo-mando .pieza-alerta{padding:.3rem .5rem}
+.dashboard-lienzo.modo-mando .pieza-alerta p{display:inline;margin:0 0 0 .45rem}
+.dashboard-historia{gap:.55rem}
+.capitulo-historia{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.8rem;row-gap:.35rem}
+.capitulo-historia h2{margin:0;font-size:1.25rem}
+.capitulo-historia>p{margin:0}
+.capitulo-historia .pieza-dashboard{flex:1 1 100%;padding:.5rem .8rem}
+.dashboard-lienzo.modo-mando .pieza-indicador{column-gap:.6rem}
+.dashboard-lienzo.modo-mando .pieza-dashboard{padding:.25rem .6rem}
+.dashboard-lienzo.modo-mando .pieza-dashboard h3{line-height:1.15}
+/* El botón de pantalla completa no tapa la cabecera de la tabla. */
+.pieza-dashboard:has(.tabla-envoltura) h3{min-height:2.2rem}
 .dashboard-inspector{border:1px solid var(--linea);border-radius:var(--radio);
   background:var(--superficie);padding:1rem;margin:.8rem 0;display:flex;
   flex-wrap:wrap;gap:.8rem;align-items:end}
@@ -20356,8 +20385,8 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
   }
 })();
 </script>
-<script src="/activos/echarts.min.js?v=0.11.52"></script>
-<script src="/activos/gridstack-all.js?v=0.11.52"></script>
-<script src="/activos/dashboard.js?v=0.11.52"></script>
+<script src="/activos/echarts.min.js?v=0.11.53"></script>
+<script src="/activos/gridstack-all.js?v=0.11.53"></script>
+<script src="/activos/dashboard.js?v=0.11.53"></script>
 </body>
 </html>

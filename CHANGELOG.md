@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.53] - 2026-12-16
+
+### Corregido
+
+- QA ciega del Dashboard F1 (iteración 4): las plantillas Resumen,
+  Historia y Centro de mando caben en una pantalla también a
+  1366×768, con cabeceras y celdas compactas y la cifra, su
+  comparación y las alertas visibles sin scroll; el panel libre
+  largo sigue declarándolo. El aviso de «Panel largo» ya no se
+  hereda al pasar a un panel en blanco o corto. Al modificar un
+  indicador a porcentaje la cifra se lee con separador de miles
+  («1.234,5 %») desde el primer momento y el lienzo se repinta con
+  lo normalizado por el servidor al guardar.
+
 ## [0.11.52] - 2026-12-16
 
 ### Corregido

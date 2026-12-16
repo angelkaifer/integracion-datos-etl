@@ -231,8 +231,15 @@ const PanelDashboard = (() => {
           PD.panel.nombre === panel.nombre &&
           JSON.stringify(definicion()) === JSON.stringify(panel.definicion);
         if (localIgualAFoto) {
-          // Sin ediciones nuevas: se adopta lo normalizado por el servidor.
+          // Sin ediciones nuevas: se adopta lo normalizado por el
+          // servidor y se repinta si la normalización cambió algo
+          // (p. ej. el formato de una cifra): lo que se lee es lo
+          // guardado, no el formateado local provisional.
+          const normalizadoDifiere =
+            JSON.stringify(guardado.definicion) !==
+            JSON.stringify(panel.definicion);
           PD.panel = guardado;
+          if (normalizadoDifiere) pintarLienzo();
         }
         // Si se siguió editando mientras guardaba, lo local manda y su
         // propio guardado pendiente lo persiste; nunca se re-guarda una
@@ -355,7 +362,8 @@ const PanelDashboard = (() => {
           escapar(comp.variacion_formateada || "") +
           (comp.variacion_porcentual !== null && comp.variacion_porcentual !== undefined
             ? " (" + escapar(comp.variacion_porcentual.toLocaleString("es-ES",
-                { minimumFractionDigits: 1, maximumFractionDigits: 1 })) + " %)"
+                { minimumFractionDigits: 1, maximumFractionDigits: 1,
+                  useGrouping: "always" })) + " %)"
             : "") + " " + escapar(comp.etiqueta || "vs. periodo anterior") +
           " · " + (sube ? "sube" : "baja") + "</span>") + "</div>";
     }
@@ -571,6 +579,9 @@ const PanelDashboard = (() => {
         else $("dashboard-editar").click();
       });
       pintarInspector();
+      // El aviso de panel largo es de este panel, no del anterior:
+      // un lienzo en blanco (o corto) nunca lo hereda.
+      declararUnaPantalla(zona);
       return;
     }
     if (modo === "historia" && !PD.editando) {
@@ -607,9 +618,12 @@ const PanelDashboard = (() => {
       if (window.GridStack) {
         PD.rejilla = window.GridStack.init({
           column: 12,
-          // Editando, la celda crece: la barra de edición de cada
-          // pieza necesita sitio sin tapar ni recortar su contenido.
-          cellHeight: Math.round((modo === "mando" ? 48 : 64) *
+          // En lectura la celda es compacta para que las plantillas
+          // quepan en una pantalla también a 1366×768, con la cifra
+          // y su comparación visibles. Editando, la celda crece: la
+          // barra de edición de cada pieza necesita sitio sin tapar
+          // ni recortar su contenido.
+          cellHeight: Math.round((modo === "mando" ? 42 : 52) *
             (definicion().zoom || 1) * (PD.editando ? 1.4 : 1)),
           margin: 8,
           float: true,
@@ -758,7 +772,13 @@ const PanelDashboard = (() => {
     // puede crecer (libertad de composición), pero se declara.
     const aviso = $("dashboard-una-pantalla");
     if (!aviso) return;
-    const fin = zona.getBoundingClientRect().bottom + window.scrollY;
+    // El propio aviso ocupa una fila de la barra y empuja el lienzo:
+    // se mide sin su altura, o un panel que cabe seguiría declarado
+    // largo por el aviso heredado del panel anterior.
+    const altoAviso = aviso.hidden
+      ? 0 : aviso.getBoundingClientRect().height + 10;
+    const fin = zona.getBoundingClientRect().bottom + window.scrollY -
+      altoAviso;
     const crece = !PD.editando && piezas().length &&
       fin > window.innerHeight + 4;
     aviso.hidden = !crece;
@@ -1104,8 +1124,13 @@ const PanelDashboard = (() => {
         const anterior = Number($("modificar-anterior").value);
         const formato = $("modificar-formato").value;
         const decimales = formato === "porcentaje" ? 1 : 2;
+        // useGrouping «always»: en es-ES el agrupado por defecto
+        // omite el separador en cifras de cuatro dígitos («1234,5»)
+        // y el servidor normaliza a «1.234,5»; el formato local
+        // tiene que decir lo mismo que el guardado.
         const formatear = (n, conSigno) => n.toLocaleString("es-ES", {
           minimumFractionDigits: decimales, maximumFractionDigits: decimales,
+          useGrouping: "always",
           signDisplay: conSigno ? "always" : "auto" }) +
           (formato === "moneda" ? " €" : formato === "porcentaje" ? " %" : "");
         // Formateado local inmediato: la cifra se lee bien sin
