@@ -3810,6 +3810,8 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         # verdad para 10-12 barras horizontales legibles, no 6×3.
         if perfiles[columna]["cardinalidad"] > 20:
             return {"x": 0, "y": 8, "ancho": 8, "alto": 4}
+        if perfiles[columna]["rol"] == "geografica":
+            return {"x": 0, "y": 8, "ancho": 6, "alto": 4}
         return {"x": 0, "y": 8, "ancho": 6, "alto": 3}
 
     segunda = perfil["segunda_dimension"]

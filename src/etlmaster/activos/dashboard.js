@@ -1272,8 +1272,8 @@ const PanelDashboard = (() => {
               text: ["Más", "Menos"], left: 0, bottom: 0 },
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
-              layoutCenter: ["50%", "50%"], layoutSize: "118%",
-              label: { show: estadoGeo.nivel !== "municipio" && nodo.clientWidth >= 420, fontSize: 9,
+              layoutCenter: ["50%", "48%"], layoutSize: "145%",
+              label: { show: estadoGeo.nivel !== "municipio", fontSize: 8,
                 formatter: (param) => {
                   if (!param.data || param.data.value === null ||
                       param.data.value === undefined) return "";

@@ -144,8 +144,8 @@ def test_interfaz_cifras_p_sin_cero():
 
 def test_version_01079():
     """Versión de la entrega en paquete, módulo y README."""
-    assert 'version = "0.11.83"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.83"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.84"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.84"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## Estado" not in (RAIZ / "README.md").read_text(encoding="utf-8")
