@@ -38,10 +38,10 @@ def _indicadores(arranque, salida, **kwargs):
     }
 
 
-def test_version_01169():
-    assert __version__ == "0.11.69"
-    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.69" in HTML
+def test_version_01170():
+    assert __version__ == "0.11.70"
+    assert 'version = "0.11.70"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.70" in HTML
 
 
 # --- F2-3: filtros que filtran y comparación coherente ---
@@ -148,6 +148,11 @@ def test_f2_3_controles_categoria_y_rango_en_el_lienzo():
     assert "filtro-rango-error" in JS
     assert "no se ha filtrado" in JS
     assert "PD.rangoSinAplicar" in JS
+    # Tab sale del rango sin perder el foco al repintar (F2-3) y
+    # Enter conserva selección/cursor del campo.
+    assert 'evento.key === "Tab"' in JS
+    assert "selectionStart" in JS
+    assert "setSelectionRange" in JS
     assert "textoComparacionCategoria" in JS
     assert ".filtro-categoria-boton" in HTML
     assert ".orden-detalle" in HTML
@@ -252,9 +257,12 @@ def test_f2_7_orden_por_tipo_y_huecos_al_final():
     )
     with pytest.raises(ValueError):
         detalle_registros(detalle, salida, arranque["perfil"], "todo", orden_columna="no_esta")
-    # Cabeceras ordenables con aria-sort en el lienzo.
+    # Cabeceras ordenables con aria-sort en el lienzo; Enter ordena
+    # explícito sin duplicar el clic nativo (F2-7).
     assert "data-orden-detalle" in JS
     assert "aria-sort" in JS
+    assert "ordenarDesdeBoton" in JS
+    assert 'evento.key !== "Enter"' in JS
     assert "refrescarDetalle" in JS
 
 

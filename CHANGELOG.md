@@ -5,6 +5,17 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.70] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, grupo 2 (2 parciales de teclado): salir del rango
+  de importe con Tab ya no pierde el foco al recalcular —se guarda
+  y el foco pasa al siguiente control, y con rango inválido queda
+  en el campo con el error— y aplicar con Enter conserva campo,
+  valor y cursor; Enter sobre la cabecera de columna del detalle
+  ordena igual que Espacio y ratón, sin ordenar dos veces.
+
 ## [0.11.69] - 2026-12-16
 
 ### Corregido

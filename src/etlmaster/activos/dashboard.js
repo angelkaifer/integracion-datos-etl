@@ -57,7 +57,14 @@ const PanelDashboard = (() => {
         !zona.contains(activo)) return null;
     const datos = { ...activo.dataset };
     return { datos, id: activo.id || "", etiqueta: activo.tagName,
-      valor: activo.value, texto: (activo.textContent || "").trim().slice(0, 80) };
+      valor: activo.value, texto: (activo.textContent || "").trim().slice(0, 80),
+      /* Selección/cursor del campo de texto: al repintar se repone
+         tal cual (grupo 2, F2-3: Enter en el rango no mueve el
+         cursor ni pierde lo seleccionado). */
+      seleccion: typeof activo.selectionStart === "number"
+        ? { inicio: activo.selectionStart, fin: activo.selectionEnd,
+            direccion: activo.selectionDirection }
+        : null };
   }
   function restaurarFoco(zona, capturado) {
     if (!zona || !capturado) return;
@@ -82,6 +89,12 @@ const PanelDashboard = (() => {
         destino.value = capturado.valor;
       }
       destino.focus({ preventScroll: true });
+      if (capturado.seleccion && destino.setSelectionRange) {
+        try {
+          destino.setSelectionRange(capturado.seleccion.inicio,
+            capturado.seleccion.fin, capturado.seleccion.direccion);
+        } catch (e) { /* campo sin selección posible: foco basta */ }
+      }
     }
   }
   function definicion() { return PD.panel.definicion; }
@@ -2063,7 +2076,7 @@ const PanelDashboard = (() => {
         '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
       const hasta = barra.querySelector(
         '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]');
-      if (!desde || !hasta) return;
+      if (!desde || !hasta) return false;
       const filtroRango = definicion().filtros.find((f) => f.id === idFiltro);
       const titulo = filtroRango ? filtroRango.titulo : "El rango";
       const valorDesde = parseNumeroEspanol(desde.value);
@@ -2084,18 +2097,18 @@ const PanelDashboard = (() => {
       if (Number.isNaN(valorDesde)) {
         fallar(titulo + " desde: «" + desde.value +
           "» no es una cifra. Escribe por ejemplo 100 o 100,50.", "desde");
-        return;
+        return false;
       }
       if (Number.isNaN(valorHasta)) {
         fallar(titulo + " hasta: «" + hasta.value +
           "» no es una cifra. Escribe por ejemplo 200 o 200,50.", "hasta");
-        return;
+        return false;
       }
       if (valorDesde !== null && valorHasta !== null && valorDesde > valorHasta) {
         fallar(titulo + ": «desde» (" + formatoNumeroEspanol(valorDesde) +
           ") es mayor que «hasta» (" + formatoNumeroEspanol(valorHasta) +
           "). Corrige uno de los dos; no se ha filtrado.", "desde");
-        return;
+        return false;
       }
       PD.rangoSinAplicar.delete(idFiltro);
       if (valorDesde === null && valorHasta === null) {
@@ -2108,7 +2121,7 @@ const PanelDashboard = (() => {
         } else {
           pintarFiltros();
         }
-        return;
+        return true;
       }
       aplicarInteraccion((def) => {
         const filtro = def.filtros.find((f) => f.id === idFiltro);
@@ -2119,6 +2132,7 @@ const PanelDashboard = (() => {
         (valorDesde !== null ? "desde " + formatoNumeroEspanol(valorDesde) : "") +
         (valorDesde !== null && valorHasta !== null ? " " : "") +
         (valorHasta !== null ? "hasta " + formatoNumeroEspanol(valorHasta) : ""));
+      return true;
     };
     barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
       .forEach((entrada) => {
@@ -2143,10 +2157,34 @@ const PanelDashboard = (() => {
           guardarRango(entrada.dataset.filtroRangoDesde ||
             entrada.dataset.filtroRangoHasta));
         entrada.addEventListener("keydown", (evento) => {
+          const id = entrada.dataset.filtroRangoDesde ||
+            entrada.dataset.filtroRangoHasta;
           if (evento.key === "Enter") {
             evento.preventDefault();
-            guardarRango(entrada.dataset.filtroRangoDesde ||
-              entrada.dataset.filtroRangoHasta);
+            guardarRango(id);
+          } else if (evento.key === "Tab") {
+            /* Salir con Tab (QA grupo 2, F2-3): el «change» repinta
+               la barra antes de que el navegador mueva el foco y el
+               destino desaparece, dejando el foco en el cuerpo. Se
+               guarda aquí y se enfoca el siguiente/anterior control
+               de la barra ya repintada; si el rango es inválido,
+               guardarRango deja el foco en el campo con el error. */
+            evento.preventDefault();
+            const esDesde = Boolean(entrada.dataset.filtroRangoDesde);
+            if (!guardarRango(id)) return;
+            const selector = esDesde
+              ? '[data-filtro-rango-desde="' + CSS.escape(id) + '"]'
+              : '[data-filtro-rango-hasta="' + CSS.escape(id) + '"]';
+            const nuevo = barra.querySelector(selector);
+            if (!nuevo) return;
+            const enfocables = [...barra.querySelectorAll(
+              "button:not([disabled]), input:not([disabled]), " +
+              "select:not([disabled]), [tabindex]:not([tabindex='-1'])")]
+              .filter((nodo) => !nodo.hidden &&
+                !nodo.closest("[hidden]") && nodo.offsetParent !== null);
+            const destino = enfocables[
+              enfocables.indexOf(nuevo) + (evento.shiftKey ? -1 : 1)];
+            (destino || nuevo).focus({ preventScroll: true });
           }
         });
       });
@@ -2843,11 +2881,7 @@ const PanelDashboard = (() => {
     });
     if (!zona.dataset.ordenDetalleEnlazado) {
       zona.dataset.ordenDetalleEnlazado = "1";
-      zona.addEventListener("click", (evento) => {
-        if (evento.__ordenDetalleTratado) return;
-        const boton = evento.target.closest("[data-orden-detalle]");
-        if (!boton) return;
-        evento.__ordenDetalleTratado = true;
+      const ordenarDesdeBoton = (boton) => {
         const pieza = piezaPorId(boton.dataset.ordenDetalle);
         if (!pieza) return;
         const estado = PD.detalleEstado.get(pieza.id) || {};
@@ -2866,6 +2900,25 @@ const PanelDashboard = (() => {
             nuevo.focus({ preventScroll: true });
           }
         });
+      };
+      zona.addEventListener("click", (evento) => {
+        if (evento.__ordenDetalleTratado) return;
+        const boton = evento.target.closest("[data-orden-detalle]");
+        if (!boton) return;
+        evento.__ordenDetalleTratado = true;
+        ordenarDesdeBoton(boton);
+      });
+      zona.addEventListener("keydown", (evento) => {
+        /* Enter ordena (QA grupo 2, F2-7): la cabecera es botón
+           nativo con aria-sort, pero Enter no llegaba al clic
+           delegado; Espacio y ratón siguen por clic. preventDefault
+           evita que el clic nativo de Enter ordene dos veces. */
+        if (evento.key !== "Enter") return;
+        const boton = evento.target.closest &&
+          evento.target.closest("[data-orden-detalle]");
+        if (!boton) return;
+        evento.preventDefault();
+        ordenarDesdeBoton(boton);
       });
     }
   }
