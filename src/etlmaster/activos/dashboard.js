@@ -1255,6 +1255,26 @@ const PanelDashboard = (() => {
         const pintarMapa = (geojson) => {
           if (!document.body.contains(nodo)) return;
           window.echarts.registerMap(nombreMapa, geojson);
+          /* Encuadre a los territorios con datos: España entera
+             con Canarias deja la península diminuta en tarjeta. */
+          const codigosDatos = new Set(filasGeo.map((f) => f.codigo));
+          let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+          const recorrer = (coords) => {
+            if (typeof coords[0] === "number") {
+              minLon = Math.min(minLon, coords[0]);
+              maxLon = Math.max(maxLon, coords[0]);
+              minLat = Math.min(minLat, coords[1]);
+              maxLat = Math.max(maxLat, coords[1]);
+            } else coords.forEach(recorrer);
+          };
+          (geojson.features || []).forEach((feature) => {
+            if (codigosDatos.has(feature.properties.codigo)) {
+              recorrer(feature.geometry.coordinates);
+            }
+          });
+          const encuadre = minLon < maxLon
+            ? [[minLon - 0.6, maxLat + 0.4], [maxLon + 0.6, minLat - 0.4]]
+            : undefined;
           const valores = filasGeo.map((f) => f.valor)
             .filter((v) => v !== null && v !== undefined);
           const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
@@ -1272,7 +1292,8 @@ const PanelDashboard = (() => {
               text: ["Más", "Menos"], left: 0, bottom: 0 },
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
-              layoutCenter: ["50%", "48%"], layoutSize: "145%",
+              boundingCoords: encuadre,
+              layoutCenter: ["50%", "48%"], layoutSize: "96%",
               label: { show: estadoGeo.nivel !== "municipio", fontSize: 8,
                 formatter: (param) => {
                   if (!param.data || param.data.value === null ||

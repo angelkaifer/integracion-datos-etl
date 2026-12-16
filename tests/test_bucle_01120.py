@@ -17,7 +17,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version() -> None:
-    assert __version__ == "0.11.84"
+    assert __version__ == "0.11.85"
 
 
 def test_xlsx_varias_hojas_pide_elegir_y_carga_la_elegida() -> None:
