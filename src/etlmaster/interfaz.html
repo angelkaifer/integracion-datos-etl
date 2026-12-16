@@ -2922,8 +2922,11 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .pestana-panel{max-width:260px;height:auto;min-height:44px}
 #dashboard-una-pantalla{flex:1 1 100%}
 .dashboard-lienzo .pieza-indicador [data-detalle-cifra]{
-  position:static!important;float:none;clear:both;margin-top:.3rem;
-  display:inline-block}
+  position:static!important;float:none;clear:both;margin-top:.15rem;
+  display:inline-block;min-height:28px;padding:.12rem .55rem;
+  font-size:.82rem}
+.dashboard-lienzo .pieza-dashboard .indicador-valor{font-size:1.3rem}
+.dashboard-lienzo .pieza-dashboard .indicador-comparacion{font-size:.78rem}
 /* Ayuda pedida: ventana flotante opaca sobre la pestaña actual. */
 #dialogo-ayuda{background:var(--superficie);color:var(--tinta);
   max-width:min(92vw,640px);max-height:calc(100dvh - 2rem);overflow:auto}

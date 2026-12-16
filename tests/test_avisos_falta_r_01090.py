@@ -179,8 +179,8 @@ def test_ningun_texto_viejo_manda_a_buscar_el_boton():
 
 
 def test_version_01090():
-    assert 'version = "0.11.89"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.89"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert 'version = "0.11.90"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.90"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.90]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")
