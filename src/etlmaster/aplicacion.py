@@ -14159,7 +14159,13 @@ class Servicio:
         }
 
     def detalle_interaccion_dashboard(
-        self, proyecto_id: str, definicion: Any, pieza_id: str
+        self,
+        proyecto_id: str,
+        definicion: Any,
+        pieza_id: str,
+        buscar: str | None = None,
+        orden_columna: str | None = None,
+        orden_direccion: str | None = None,
     ) -> dict:
         """Registros detrás de una cifra (F3: bajar al detalle).
 
@@ -14191,8 +14197,15 @@ class Servicio:
             )
         perfil = perfilar_salida(salida)
         return detalle_registros(
-            pieza, salida, perfil, interaccion["seleccion_periodo"],
+            pieza,
+            salida,
+            perfil,
+            interaccion["seleccion_periodo"],
             filtros_extra=filtros_para_pieza(interaccion, pieza),
+            limite=100,
+            buscar=buscar,
+            orden_columna=orden_columna,
+            orden_direccion=orden_direccion,
         )
 
 

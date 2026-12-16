@@ -87,8 +87,8 @@ def _salida_ventas():
 
 
 def test_version_01155():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_perfilado_roles_cardinalidad_y_elecciones():
@@ -289,7 +289,9 @@ def test_dashboard_nace_compuesto_y_recalcula(servicio):
     panel = dashboard["paneles"][0]
     assert panel["guardado"] is False
     piezas = {p["id"]: p for p in panel["definicion"]["piezas"]}
-    assert piezas["arranque-medida"]["datos"]["valor"] == 320
+    # Pocas filas (6): nace en «Todo» con la tabla completa
+    # (grupo 2, F2-17); el total es 750, no el último mes (320).
+    assert piezas["arranque-medida"]["datos"]["valor"] == 750
     assert panel["definicion"]["arranque"]["primera_visita_hecha"] is False
     # Guardar no persiste la cifra: solo la receta.
     guardado = servicio.crear_panel_dashboard(
@@ -300,7 +302,7 @@ def test_dashboard_nace_compuesto_y_recalcula(servicio):
     # Al cargar se recalcula desde la salida.
     otra = servicio.dashboard(proyecto)
     piezas2 = {p["id"]: p for p in otra["paneles"][0]["definicion"]["piezas"]}
-    assert piezas2["arranque-medida"]["datos"]["valor"] == 320
+    assert piezas2["arranque-medida"]["datos"]["valor"] == 750
     assert guardado["nombre"] == "Mi resumen"
 
 

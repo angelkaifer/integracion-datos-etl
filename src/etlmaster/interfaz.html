@@ -2477,7 +2477,7 @@ body:has(#etapa-informes.visible) nav.etapas button{padding:.35rem .5rem;
 .dashboard-filtros label{display:inline-flex;align-items:center;gap:.3rem;
   min-height:44px;white-space:nowrap}
 .dashboard-filtros input[type=checkbox]{width:22px;height:22px;flex:0 0 auto}
-.dashboard-filtros .filtro-rango input[type=number]{width:4.6rem}
+.dashboard-filtros .filtro-rango input{width:4.6rem}
 .dashboard-filtros select{max-width:11rem}
 .dashboard-contexto{row-gap:.15rem}
 
@@ -2515,7 +2515,7 @@ body:has(#etapa-informes.visible) .contador-avisos{flex:0 0 auto;
 .dashboard-lienzo .detalle-herramientas{padding-right:3.4rem}
 .dashboard-contexto .dashboard-filtros select{max-width:9.8rem}
 .dashboard-contexto .dashboard-filtros [data-comparar-modo]{max-width:9rem}
-.dashboard-filtros .filtro-rango input[type=number]{width:4.2rem;padding:.35rem .4rem}
+.dashboard-filtros .filtro-rango input{width:4.2rem;padding:.35rem .4rem}
 body:has(#etapa-informes.visible) nav.etapas button{font-size:.82rem;padding:.32rem .36rem}
 body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
 
@@ -2537,7 +2537,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
 .dashboard-contexto .dashboard-filtros{gap:.3rem .45rem;font-size:.93rem}
 .dashboard-contexto .dashboard-filtros select{max-width:8.9rem}
 .dashboard-contexto .dashboard-filtros [data-comparar-modo]{max-width:8.4rem}
-.dashboard-filtros .filtro-rango input[type=number]{width:3.7rem}
+.dashboard-filtros .filtro-rango input{width:3.7rem}
 
 
 .dashboard-lienzo .pieza-indicador [data-detalle-cifra]{max-width:7.6rem;font-size:.86rem}
@@ -2568,10 +2568,20 @@ body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
 .desglose-lista:focus-visible,.anillo-leyenda:focus-visible,
 .pieza-asa:focus-visible{outline:3px solid var(--flujo);outline-offset:2px;
   scroll-margin:4rem}
-.filtro-categoria{position:relative}
-.filtro-categoria>summary{min-height:44px;display:inline-flex;align-items:center;
-  padding:.35rem .7rem;border:1px solid var(--borde-control);
-  border-radius:var(--radio-control);cursor:pointer;background:var(--superficie)}
+.filtro-categoria{position:relative;display:inline-flex}
+.filtro-categoria-boton{min-height:44px;display:inline-flex;align-items:center;
+  gap:.3rem;padding:.35rem .7rem;border:1px solid var(--borde-control);
+  border-radius:var(--radio-control);cursor:pointer;background:var(--superficie);
+  color:inherit;font:inherit;font-weight:600}
+.filtro-categoria-panel[hidden]{display:none}
+.filtro-rango-error{color:var(--peligro,#b00020);font-weight:600;
+  white-space:normal;max-width:26rem}
+.dashboard-filtros input[aria-invalid="true"]{border:2px solid var(--peligro,#b00020)}
+.comparar-ayuda{white-space:normal;max-width:24rem;font-size:.88em}
+.orden-detalle{background:none;border:0;color:inherit;font:inherit;
+  font-weight:inherit;cursor:pointer;padding:.2rem .1rem;text-align:left;
+  min-height:32px}
+.orden-detalle:focus-visible{outline:3px solid var(--flujo);outline-offset:1px}
 .filtro-categoria-panel{position:absolute;z-index:60;top:calc(100% + .25rem);
   left:0;width:min(92vw,430px);max-height:52vh;overflow:auto;
   background:var(--superficie);border:1px solid var(--linea);
@@ -2656,7 +2666,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 #etapa-informes .dashboard-contexto .dashboard-filtros{margin:0;padding:0}
 .dashboard-contexto #dashboard-contexto-texto{align-items:center;line-height:1.25}
 .grid-stack-item:has(.procedencia[open]),.grid-stack-item:has(.procedencia[open]) .grid-stack-item-content{overflow:visible!important;z-index:50}
-.dashboard-filtros .filtro-rango input[type=number]{width:3.4rem;padding:.35rem .3rem}
+.dashboard-filtros .filtro-rango input{width:3.4rem;padding:.35rem .3rem}
 .dashboard-lienzo .indicador-valor{font-size:calc(clamp(1.35rem,2vw,1.8rem) * var(--zoom-panel,1))}
 .dashboard-lienzo .pieza-cuerpo{display:flex;flex-direction:column;min-height:0;flex:1}
 .dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{overflow:auto;min-height:0}
@@ -21519,6 +21529,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.68"></script>
+<script src="/activos/dashboard.js?v=0.11.69"></script>
 </body>
 </html>

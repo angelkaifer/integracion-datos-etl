@@ -79,7 +79,10 @@ def test_d4_caida_90_y_pagado_rojo_alertas_coherentes():
     alertas = _datos(arranque, salida, "arranque-alertas")
     assert alertas["nivel"] == "rojo"
     assert "Sin alertas" not in alertas["mensaje"]
-    assert arranque["contexto"]["alerta"]["nivel"] == "rojo"
+    # Pocas filas (20): el panel nace en «Todo» (grupo 2, F2-17) y
+    # la cabecera habla de ese universo: pagado 11/20 = ámbar. La
+    # caída del último periodo sigue en la pieza al elegir «Último».
+    assert arranque["contexto"]["alerta"]["nivel"] == "ambar"
     assert "Sin alertas" not in arranque["contexto"]["alerta"]["mensaje"]
 
 

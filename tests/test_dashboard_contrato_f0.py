@@ -137,9 +137,9 @@ def _piezas_validas():
 
 
 def test_version_del_repositorio():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.68"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.69"' in (RAIZ / "src/etlmaster/__init__.py").read_text(
         encoding="utf-8"
     )
 
@@ -407,10 +407,9 @@ def _casos_invalidos():
             "rango con opciones",
             _mutar(rango, ("datos", "opciones"), [{"valor": "a", "etiqueta": "A"}]),
         ),
-        (
-            "rango selección fuera",
-            _mutar(rango, ("datos", "seleccion"), {"desde": 10, "hasta": 150}),
-        ),
+        # La selección fuera de los límites de hoy ya no es mal
+        # formada (grupo 2, F2-3): teclear 0..1.000 sobre datos
+        # de 50..450 es legítimo; los límites son informativos.
         (
             "rango desde mayor que hasta",
             _mutar(rango, ("datos", "seleccion"), {"desde": 60, "hasta": 50}),

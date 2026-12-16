@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.68" in INTERFAZ
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.69" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():
@@ -94,7 +94,7 @@ def test_p8_detalle_visibles_reales_y_notas_entera():
     assert "filas.slice(0, FILAS_DETALLE_VISIBLES)" in DASHBOARD_JS
     assert "totalVisibleDetalle(pieza, pintadas)" in DASHBOARD_JS
     # Buscador: pinta las que caben y declara las coincidencias.
-    assert "coincidencias.slice(0, FILAS_DETALLE_VISIBLES)" in DASHBOARD_JS
+    assert "filasMuestra.slice(0, FILAS_DETALLE_VISIBLES)" in DASHBOARD_JS
     assert "se enseñan " in DASHBOARD_JS
     # «Ver todas» en el flujo, sin tapar notas; notas con sitio.
     assert ".dashboard-lienzo .pieza-dashboard .pieza-detalle{position:static;" in INTERFAZ

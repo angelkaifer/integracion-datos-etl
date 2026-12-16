@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -211,7 +211,11 @@ def test_d7_frases_veraces_y_plurales():
     detalle = calcular_pieza_arranque(
         _pieza(arranque, "arranque-detalle"), salida, arranque["perfil"], "ultimo"
     )
-    assert detalle["resumen"] == "1 fila del periodo, en la tabla."
+    assert detalle["resumen"] == (
+        "1 de 2 filas de la salida en la tabla: los filtros puestos "
+        "dejan fuera 1. Para verlas todas, elige «Todo» en Periodo "
+        "y quita los demás filtros."
+    )
     # Sin medida ni temporal: ni «del periodo» ni «la medida».
     clientes = _salida(
         [("nombre", "texto"), ("ciudad", "texto")],

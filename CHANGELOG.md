@@ -5,6 +5,22 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.69] - 2026-12-16
+
+### Corregido
+
+- Dashboard F2, grupo 2 cifras/filtros: el filtro de categoría abre
+  con ratón, Enter y Espacio y no se cierra al marcar; el rango de
+  importe acepta formato español y un solo lado, conserva lo tecleado
+  y explica lo inválido sin filtrar; Filas y el resto de indicadores
+  siguen de verdad categoría/rango; comparar con otra categoría es
+  la elegida (o el resto, si no hay elegida) frente a ella en todos
+  los indicadores, nunca el total que la incluye; el buscador del
+  detalle busca en todas las filas filtradas (no en la muestra) con
+  total coherente y las columnas se ordenan por tipo con aria-sort;
+  con pocas filas el panel nace en «Todo» con la tabla completa y
+  cualquier recorte por filtros se declara con cómo quitarlo.
+
 ## [0.11.68] - 2026-12-16
 
 ### Corregido

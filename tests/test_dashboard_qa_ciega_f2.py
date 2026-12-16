@@ -172,7 +172,7 @@ def test_d4_comparacion_honesta_y_variacion_cero_neutra():
     )
     assert validar_pieza(pieza) == pieza
     # Variación 0 neutra en el lienzo, nunca «▲ sube».
-    assert "igual que el anterior" in DASHBOARD_JS
+    assert '"que el anterior"' in DASHBOARD_JS  # neutra según comparación
     assert "variacion === 0" in DASHBOARD_JS
 
 

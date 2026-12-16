@@ -680,12 +680,17 @@ class LimitesFiltro(_Modelo):
 
 
 class SeleccionRango(_Modelo):
-    desde: Numero
-    hasta: Numero
+    # Un solo lado vale («desde 100» sin tope, o «hasta 200»):
+    # obligar a teclear los dos perdía el valor ya puesto
+    # (QA 0.11.67, F2-3). Al menos un lado, y desde <= hasta.
+    desde: Numero | None = None
+    hasta: Numero | None = None
 
     @model_validator(mode="after")
     def _coherente(self) -> "SeleccionRango":
-        if self.desde > self.hasta:
+        if self.desde is None and self.hasta is None:
+            raise ValueError("en la selección de rango pon «desde», «hasta» o los dos.")
+        if self.desde is not None and self.hasta is not None and self.desde > self.hasta:
             raise ValueError("en la selección de rango «desde» no puede pasar de «hasta».")
         return self
 
@@ -695,7 +700,7 @@ class DatosFiltro(_DatosBase):
     opciones: list[OpcionFiltro] = Field(max_length=1_000)
     # periodo: un valor de las opciones o null (sin filtrar);
     # categoria: lista de valores de las opciones o null (todas);
-    # rango: {desde, hasta} dentro de los límites o null.
+    # rango: {desde, hasta} (un lado puede faltar) o null.
     seleccion: str | int | list[str | int] | SeleccionRango | None
     limites: LimitesFiltro | None
     # Rango de una medida constante (mínimo = máximo): se enseña
@@ -720,14 +725,13 @@ class DatosFiltro(_DatosBase):
                 )
             if self.opciones:
                 raise ValueError("un filtro de rango no lleva opciones: lleva límites.")
-            if self.seleccion is not None:
-                if not isinstance(self.seleccion, SeleccionRango):
-                    raise ValueError("la selección de un rango es {desde, hasta} o null.")
-                if not (
-                    self.limites.minimo <= self.seleccion.desde
-                    and self.seleccion.hasta <= self.limites.maximo
-                ):
-                    raise ValueError("la selección de rango sale de los límites.")
+            # Los límites son el mínimo/máximo de los datos de hoy,
+            # informativos: teclear 0..1.000 sobre datos de 50..450
+            # es legítimo y no se rechaza perdiendo el valor (F2-3).
+            if self.seleccion is not None and not isinstance(
+                self.seleccion, SeleccionRango
+            ):
+                raise ValueError("la selección de un rango es {desde, hasta} o null.")
             return self
         if self.limites is not None:
             raise ValueError("«limites» solo vale en un filtro de rango.")

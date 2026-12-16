@@ -31,7 +31,10 @@ const PanelDashboard = (() => {
     guiaPaso: 0,
     guiaPara: null,       // panel cuya guía se está enseñando
     guiaManual: false,    // pedida con «Repetir la visita guiada»
-    detalleEstado: new Map(), // filas pintadas + sufijo buscador por pieza
+    detalleEstado: new Map(), // filas pintadas + buscador/orden por pieza
+    filtrosAbiertos: new Set(), // desplegables de categoría abiertos
+    rangoSinAplicar: new Map(), // texto tecleado en rango sin aplicar
+    detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -69,6 +72,8 @@ const PanelDashboard = (() => {
       destino = [...candidatos].find((nodo) =>
         nodo.tagName === capturado.etiqueta &&
         claves.every((clave) => nodo.dataset[clave] === capturado.datos[clave]) &&
+        (capturado.etiqueta !== "INPUT" || capturado.valor === undefined ||
+          nodo.value === capturado.valor) &&
         (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto));
     }
     if (destino) {
@@ -548,7 +553,7 @@ const PanelDashboard = (() => {
         : "") + "</details>";
     return html;
   }
-  function tablaHtmlDetalle(columnas, filas, semantica) {
+  function tablaHtmlDetalle(columnas, filas, semantica, ordenable) {
     /* Detalle con el mismo formato que los indicadores (QA
        0.11.66, F2-12): nota 7,5, porcentaje 25,0 %, año 2026 sin
        punto de miles e importe en euros; nunca crudo «7.5». */
@@ -576,9 +581,33 @@ const PanelDashboard = (() => {
     };
     let html = '<table class="datos"><thead><tr>';
     for (const columna of columnas || []) {
-      html += '<th scope="col">' + escapar(columna.nombre) +
+      const orden = ordenable && ordenable.orden;
+      const esOrdenada = orden && orden.columna === columna.nombre;
+      const etiquetaCol = escapar(columna.nombre) +
         (columna.tipo ? ' <span class="suave">(' +
-          escapar(nombreTipo(columna.tipo)) + ")</span>" : "") + "</th>";
+          escapar(nombreTipo(columna.tipo)) + ")</span>" : "");
+      if (ordenable && ordenable.piezaId) {
+        /* Ordenable de verdad (bloque 4; QA 0.11.67, F2-7): botón
+           en la cabecera (ratón, Enter y Espacio), aria-sort en el
+           th y flecha visible del sentido puesto. */
+        const siguiente = esOrdenada && orden.direccion === "asc"
+          ? "descendente" : "ascendente";
+        html += '<th scope="col"' +
+          (esOrdenada
+            ? ' aria-sort="' + (orden.direccion === "desc"
+              ? "descending" : "ascending") + '"'
+            : "") + '><button type="button" class="orden-detalle" ' +
+          'data-orden-detalle="' + escapar(ordenable.piezaId) +
+          '" data-orden-columna="' + escapar(columna.nombre) +
+          '" aria-label="Ordenar por ' + escapar(columna.nombre) +
+          " " + siguiente + '">' + etiquetaCol +
+          (esOrdenada
+            ? ' <span aria-hidden="true">' +
+              (orden.direccion === "desc" ? "▼" : "▲") + "</span>"
+            : "") + "</button></th>";
+      } else {
+        html += '<th scope="col">' + etiquetaCol + "</th>";
+      }
     }
     html += "</tr></thead><tbody>";
     for (const fila of filas || []) {
@@ -600,7 +629,10 @@ const PanelDashboard = (() => {
     const buscando = estado && estado.buscado;
     let numFilas;
     let sumas;
-    if (buscando && estado.filasCoincidentes) {
+    if (estado && estado.totalesBusqueda) {
+      numFilas = estado.totalesBusqueda.filas;
+      sumas = estado.totalesBusqueda.sumas || {};
+    } else if (buscando && estado.filasCoincidentes) {
       numFilas = estado.filasCoincidentes.length;
       sumas = {};
       for (const columna of datos.columnas || []) {
@@ -641,11 +673,16 @@ const PanelDashboard = (() => {
       const pieza = piezaPorId(total.dataset.totalVisible);
       if (!pieza) return;
       const estado = PD.detalleEstado.get(pieza.id) || {};
-      const sufijo = estado.buscado
+      const sufijo = (estado.buscado
         ? " (buscando «" + estado.buscado + "»" +
           (estado.coincidencias > (estado.filas || []).length
-            ? ", se enseñan " + (estado.filas || []).length : "") + ")"
-        : "";
+            ? ", se enseñan " + (estado.filas || []).length +
+              " de " + Number(estado.coincidencias).toLocaleString("es-ES")
+            : "") + ")"
+        : "") + (estado.orden
+          ? " · ordenado por " + estado.orden.columna + " " +
+            (estado.orden.direccion === "desc" ? "de mayor a menor" : "de menor a mayor")
+          : "");
       const texto = totalVisibleDetalle(pieza) + sufijo;
       if (total.textContent !== texto) total.textContent = texto;
     });
@@ -695,7 +732,9 @@ const PanelDashboard = (() => {
                     ? "anterior sin valores, sin comparación"
                     : etiquetaComp.startsWith("sin columna temporal")
                       ? "sin columna temporal"
-                      : "sin periodo anterior";
+                      : /sin comparación|ya es «/.test(etiquetaComp)
+                        ? etiquetaComp
+                        : "sin periodo anterior";
         comparacion = '<span class="indicador-comparacion neutra" title="' +
           escapar(comp.etiqueta || "sin periodo anterior con el que comparar") +
           '">— ' + corta + "</span>";
@@ -714,7 +753,11 @@ const PanelDashboard = (() => {
                 { minimumFractionDigits: 1, maximumFractionDigits: 1,
                   useGrouping: "always" })) + " %)"
             : "") + (neutra
-            ? " igual que el anterior"
+            ? " igual " + escapar((comp.etiqueta || "frente al periodo anterior")
+                .replace("frente al periodo anterior", "que el anterior")
+                .replace(/^.* frente a /, "que ")
+                .replace("frente al objetivo", "que el objetivo")
+                .replace(/ \(mismo periodo\)$/, ""))
             : " " + escapar((comp.etiqueta || "frente al periodo anterior").replace("frente al periodo anterior", "frente al anterior"))) +
           "</span>";
       }
@@ -859,33 +902,52 @@ const PanelDashboard = (() => {
         "Periodo caducado: todo. ")
         .replace(/ de todo el periodo \(\d+ en la salida\)/, "");
       const pintadas = filas.slice(0, FILAS_DETALLE_VISIBLES);
-      PD.detalleEstado.set(pieza.id, { filas: pintadas, sufijo: "" });
+      /* Buscador y orden sobreviven al recálculo por filtros: se
+         conservan y repintarPieza vuelve a pedirlos al productor
+         con el universo nuevo (F2-7). */
+      const previo = PD.detalleEstado.get(pieza.id) || {};
+      const estadoDetalle = {
+        filas: pintadas, sufijo: "",
+        buscado: previo.buscado || "", orden: previo.orden || null,
+        coincidencias: previo.coincidencias,
+        totalesBusqueda: previo.totalesBusqueda,
+      };
+      PD.detalleEstado.set(pieza.id, estadoDetalle);
+      const ordenable = { piezaId: pieza.id, orden: estadoDetalle.orden };
+      const semantica = datos.extras && datos.extras.columnas_semantica;
       const verTodas = (filas.length > FILAS_DETALLE_VISIBLES || esMuestra)
-        ? '<details class="pieza-detalle"><summary>' +
+        ? '<details class="pieza-detalle"><summary data-ver-todas="' +
+          escapar(pieza.id) + '">' +
           (esMuestra
             ? "Ver la muestra guardada (" + filas.length + " de " +
               Number(total).toLocaleString("es-ES") + " filas)"
             : "Ver todas las filas (" + filas.length + ")") +
-          '</summary><div class="tabla-envoltura" tabindex="0" ' +
+          '</summary><div class="tabla-envoltura" data-tabla-completa="' +
+          escapar(pieza.id) + '" tabindex="0" ' +
           'role="region" aria-label="Tabla completa «' + escapar(pieza.titulo) +
-          '">' + tablaHtmlDetalle(datos.columnas, filas, (datos.extras && datos.extras.columnas_semantica)) + "</div></details>"
+          '">' + tablaHtmlDetalle(datos.columnas, filas, semantica, ordenable) + "</div></details>"
         : "";
+      const recorte = datos.extras && datos.extras.recorte;
+      const ensenarResumen = datos.resumen &&
+        (/muestra|caducado|pocas filas/i.test(datos.resumen) ||
+          (recorte && recorte.deja_fuera > 0 && recorte.filas_salida <= 50));
       /* «Ver todas» vive en la fila de herramientas, en el flujo:
          absoluto abajo tapaba el final de la columna de notas. */
       return '<div class="detalle-herramientas">' +
         '<label class="buscador-detalle"><span class="solo-lector">' +
         "Buscar en el detalle</span>" +
         '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
-        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle"></label>' +
+        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle" value="' +
+        escapar(estadoDetalle.buscado) + '"></label>' +
         '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
         '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
         "</span>" + verTodas +
-        (datos.resumen && /muestra|caducado/i.test(datos.resumen)
+        (ensenarResumen
           ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
             '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
-        tablaHtmlDetalle(datos.columnas, pintadas, (datos.extras && datos.extras.columnas_semantica)) + "</div>";
+        tablaHtmlDetalle(datos.columnas, pintadas, semantica, ordenable) + "</div>";
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -1527,6 +1589,11 @@ const PanelDashboard = (() => {
     });
     enlazarPiezas(nueva);
     restaurarFoco(nueva, focoCapturado);
+    const estadoDetalle = PD.detalleEstado.get(pieza.id);
+    if (pieza.tipo === "tabla" && estadoDetalle &&
+        (estadoDetalle.buscado || estadoDetalle.orden)) {
+      refrescarDetalle(pieza);
+    }
     pintarGraficos([pieza.id]);
     requestAnimationFrame(ajustarTotalesVisibles);
   }
@@ -1672,6 +1739,29 @@ const PanelDashboard = (() => {
     }
   }
 
+  function textoComparacionCategoria(filtroCategoria, valorComp) {
+    /* Semántica en llano, la misma que calcula el productor
+       (F2-3): con categoría elegida en el filtro, elegida frente
+       a otra; sin elegida, resto frente a esa categoría. Nunca
+       el total que la incluye frente a ella. */
+    if (!filtroCategoria || valorComp === undefined || valorComp === null) {
+      return "";
+    }
+    const titulo = filtroCategoria.titulo.toLowerCase();
+    const elegidas = Array.isArray(filtroCategoria.datos.seleccion)
+      ? filtroCategoria.datos.seleccion.map(String) : [];
+    const propias = elegidas.filter((v) => v !== String(valorComp));
+    if (elegidas.length && !propias.length) {
+      return "La categoría elegida ya es «" + valorComp +
+        "»: elige otra para comparar.";
+    }
+    if (propias.length) {
+      return titulo + " = " + propias.join(", ") + " frente a " +
+        titulo + " = " + valorComp + ", mismo periodo.";
+    }
+    return "Resto de " + titulo + " (todo lo que no es " + valorComp +
+      ") frente a " + titulo + " = " + valorComp + ", mismo periodo.";
+  }
   function htmlCruceYComparar(filtros) {
     /* Cruce puesto al pulsar y comparación en un gesto (Bloque 5):
        periodo contra periodo, tienda contra tienda o real contra
@@ -1703,7 +1793,7 @@ const PanelDashboard = (() => {
         (comparacion.modo === valor ? " selected" : "") + ">" +
         etiqueta + "</option>").join("") + "</select></label>" +
       (comparacion.modo === "objetivo"
-        ? ' <label>Objetivo <input type="number" step="any" ' +
+        ? ' <label>Objetivo <input type="text" inputmode="decimal" ' +
           'data-comparar-objetivo value="' +
           escapar(String(comparacion.objetivo ?? "")) + '"></label>'
         : "") +
@@ -1717,10 +1807,44 @@ const PanelDashboard = (() => {
             "</option>").join("") + "</select></label>"
         : "") +
       ' <button type="button" class="boton secundario" ' +
-      'data-comparar-aplicar aria-label="Aplicar comparación">Aplicar</button></span>';
+      'data-comparar-aplicar aria-label="Aplicar comparación">Aplicar</button>' +
+      (comparacion.modo === "categoria" && filtroCategoria
+        ? ' <span class="suave comparar-ayuda">' +
+          escapar(textoComparacionCategoria(
+            filtroCategoria,
+            comparacion.valor ??
+              ((filtroCategoria.datos.opciones || [])[0] || {}).valor)) +
+          "</span>"
+        : "") + "</span>";
     return html;
   }
 
+  function parseNumeroEspanol(texto) {
+    /* «1.234,56», «100,5», «100.5» y «1.234» (miles) valen; el
+       input type=number perdía la coma española en silencio
+       (QA 0.11.67, F2-3). Vacío = sin lado; basura = NaN. */
+    const limpio = String(texto ?? "").trim().replace(/\s/g, "")
+      .replace(/€$/, "");
+    if (!limpio) return null;
+    let normalizado;
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(limpio)) {
+      normalizado = limpio.replaceAll(".", "").replace(",", ".");
+    } else if (/^-?\d+,\d+$/.test(limpio)) {
+      normalizado = limpio.replace(",", ".");
+    } else if (/^-?\d+(\.\d+)?$/.test(limpio)) {
+      normalizado = limpio;
+    } else {
+      return NaN;
+    }
+    const numero = Number(normalizado);
+    return Number.isFinite(numero) ? numero : NaN;
+  }
+  function formatoNumeroEspanol(valor) {
+    if (valor === null || valor === undefined || valor === "") return "";
+    return Number(valor).toLocaleString("es-ES", {
+      minimumFractionDigits: 0, maximumFractionDigits: 2,
+      useGrouping: "always" });
+  }
   function pintarFiltros() {
     const barra = $("dashboard-filtros");
     if (!barra) return;
@@ -1757,23 +1881,39 @@ const PanelDashboard = (() => {
             ": sin rango que filtrar</span>" + quitar(filtro);
         }
         const sel = datos.seleccion || {};
-        const paso = limites.paso ? ' step="' + limites.paso + '"' : "";
-        return '<span class="filtro-rango" title="Entre ' +
-          escapar(String(limites.minimo)) + " y " +
-          escapar(String(limites.maximo)) + '"><strong>' +
+        const sinAplicar = PD.rangoSinAplicar.get(filtro.id) || {};
+        const valorDesde = sinAplicar.desde !== undefined
+          ? sinAplicar.desde : formatoNumeroEspanol(sel.desde);
+        const valorHasta = sinAplicar.hasta !== undefined
+          ? sinAplicar.hasta : formatoNumeroEspanol(sel.hasta);
+        const errorRango = sinAplicar.error || "";
+        const idError = "error-rango-" + filtro.id;
+        return '<span class="filtro-rango" title="En los datos, ' +
+          escapar(filtro.titulo.toLowerCase()) + " va de " +
+          escapar(formatoNumeroEspanol(limites.minimo)) + " a " +
+          escapar(formatoNumeroEspanol(limites.maximo)) +
+          '. Puedes poner un solo lado."><strong>' +
           escapar(filtro.titulo) + "</strong>" +
-          ' <label>desde <input type="number" data-filtro-rango-desde="' +
-          escapar(filtro.id) + '" min="' + limites.minimo + '" max="' +
-          limites.maximo + '"' + paso + ' value="' +
-          (sel.desde !== undefined ? sel.desde : "") + '"></label>' +
-          ' <label>hasta <input type="number" data-filtro-rango-hasta="' +
-          escapar(filtro.id) + '" min="' + limites.minimo + '" max="' +
-          limites.maximo + '"' + paso + ' value="' +
-          (sel.hasta !== undefined ? sel.hasta : "") + '"></label>' +
-          (datos.seleccion
+          ' <label>desde <input type="text" inputmode="decimal" ' +
+          'data-filtro-rango-desde="' + escapar(filtro.id) +
+          '" aria-label="' + escapar(filtro.titulo) + ' desde" value="' +
+          escapar(valorDesde) + '"' +
+          (errorRango ? ' aria-invalid="true" aria-describedby="' +
+            escapar(idError) + '"' : "") + '></label>' +
+          ' <label>hasta <input type="text" inputmode="decimal" ' +
+          'data-filtro-rango-hasta="' + escapar(filtro.id) +
+          '" aria-label="' + escapar(filtro.titulo) + ' hasta" value="' +
+          escapar(valorHasta) + '"' +
+          (errorRango ? ' aria-invalid="true" aria-describedby="' +
+            escapar(idError) + '"' : "") + '></label>' +
+          (datos.seleccion || valorDesde || valorHasta
             ? ' <button type="button" class="boton secundario" ' +
               'data-filtro-limpiar="' + escapar(filtro.id) +
-              '">Sin filtrar</button>' : "") + "</span>" + quitar(filtro);
+              '">Sin filtrar</button>' : "") +
+          (errorRango
+            ? ' <span class="filtro-rango-error" role="alert" id="' +
+              escapar(idError) + '">' + escapar(errorRango) + "</span>"
+            : "") + "</span>" + quitar(filtro);
       }
       if (datos.tipo_filtro === "categoria") {
         const elegidas = Array.isArray(datos.seleccion)
@@ -1783,16 +1923,27 @@ const PanelDashboard = (() => {
         const resumenCategoria = elegidas.length
           ? elegidas.length + (elegidas.length === 1 ? " elegida" : " elegidas")
           : "todas";
-        return '<details class="filtro-categoria"><summary>' +
-          escapar(filtro.titulo) + ": " + resumenCategoria + "</summary>" +
-          '<div class="filtro-categoria-panel" role="group" aria-label="' +
-          escapar(filtro.titulo) + '">' +
+        const abierto = PD.filtrosAbiertos.has(filtro.id);
+        const idPanel = "panel-categoria-" + filtro.id;
+        /* Botón con aria-expanded, no <details>: abre con ratón,
+           Enter y Espacio de verdad y no se cierra al recalcular
+           tras marcar una categoría (QA 0.11.67, F2-3). */
+        return '<span class="filtro-categoria">' +
+          '<button type="button" class="filtro-categoria-boton" ' +
+          'data-filtro-categoria-boton="' + escapar(filtro.id) +
+          '" aria-expanded="' + (abierto ? "true" : "false") +
+          '" aria-haspopup="true" aria-controls="' + escapar(idPanel) + '">' +
+          escapar(filtro.titulo) + ": " + resumenCategoria +
+          ' <span aria-hidden="true">▾</span></button>' +
+          '<span class="filtro-categoria-panel" id="' + escapar(idPanel) +
+          '" role="group" aria-label="' + escapar(filtro.titulo) + '"' +
+          (abierto ? "" : " hidden") + ">" +
           (datos.opciones || []).map((opcion) =>
             '<label><input type="checkbox" data-filtro-categoria="' +
             escapar(filtro.id) + '" value="' + escapar(String(opcion.valor)) +
             '"' + (elegidas.includes(String(opcion.valor)) ? " checked" : "") +
             "> <span>" + escapar(opcion.etiqueta) + "</span></label>").join("") +
-          "</div></details>" + quitar(filtro);
+          "</span></span>" + quitar(filtro);
       }
       const listaOpciones = datos.opciones || [];
       const hayTodo = listaOpciones.some((opcion) =>
@@ -1836,6 +1987,54 @@ const PanelDashboard = (() => {
           if (filtro) filtro.datos.seleccion = selector.value || null;
         }, afectadas, "Cambiar periodo");
       }));
+    barra.querySelectorAll("[data-filtro-categoria-boton]").forEach((boton) => {
+      const alternar = () => {
+        const id = boton.dataset.filtroCategoriaBoton;
+        if (PD.filtrosAbiertos.has(id)) PD.filtrosAbiertos.delete(id);
+        else PD.filtrosAbiertos.add(id);
+        pintarFiltros();
+        const nuevo = barra.querySelector(
+          '[data-filtro-categoria-boton="' + CSS.escape(id) + '"]');
+        if (nuevo) nuevo.focus({ preventScroll: true });
+      };
+      boton.addEventListener("click", (evento) => {
+        /* El clic de teclado (detail 0) ya lo alterna keydown:
+           sin esto Enter abría y cerraba en el mismo gesto. */
+        if (evento.detail === 0) return;
+        alternar();
+      });
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          alternar();
+        } else if (evento.key === "Escape" &&
+            PD.filtrosAbiertos.has(boton.dataset.filtroCategoriaBoton)) {
+          evento.preventDefault();
+          alternar();
+        }
+      });
+    });
+    if (!barra.dataset.cierreCategoriaEnlazado) {
+      barra.dataset.cierreCategoriaEnlazado = "1";
+      document.addEventListener("click", (evento) => {
+        if (!PD.filtrosAbiertos.size) return;
+        if (evento.target.closest(".filtro-categoria")) return;
+        PD.filtrosAbiertos.clear();
+        if (barra.isConnected) pintarFiltros();
+      });
+      barra.addEventListener("keydown", (evento) => {
+        if (evento.key !== "Escape" || !PD.filtrosAbiertos.size) return;
+        if (!evento.target.closest || !evento.target.closest(".filtro-categoria")) return;
+        const id = [...PD.filtrosAbiertos][0];
+        PD.filtrosAbiertos.clear();
+        if (barra.isConnected) {
+          pintarFiltros();
+          const boton = barra.querySelector(
+            '[data-filtro-categoria-boton="' + CSS.escape(id) + '"]');
+          if (boton) boton.focus({ preventScroll: true });
+        }
+      });
+    }
     barra.querySelectorAll("[data-filtro-categoria]").forEach((casilla) =>
       casilla.addEventListener("change", () => {
         const marcadas = [...barra.querySelectorAll(
@@ -1864,24 +2063,96 @@ const PanelDashboard = (() => {
         '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
       const hasta = barra.querySelector(
         '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]');
-      if (!desde || !hasta || desde.value === "" || hasta.value === "") {
-        anunciar("Pon desde y hasta para filtrar por rango.");
+      if (!desde || !hasta) return;
+      const filtroRango = definicion().filtros.find((f) => f.id === idFiltro);
+      const titulo = filtroRango ? filtroRango.titulo : "El rango";
+      const valorDesde = parseNumeroEspanol(desde.value);
+      const valorHasta = parseNumeroEspanol(hasta.value);
+      const fallar = (mensaje, entrada) => {
+        /* Inválido explicado junto al campo y valor conservado:
+           nunca se pierde lo tecleado ni se filtra en silencio. */
+        PD.rangoSinAplicar.set(idFiltro, {
+          desde: desde.value, hasta: hasta.value, error: mensaje });
+        pintarFiltros();
+        const destino = barra.querySelector(
+          entrada === "hasta"
+            ? '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]'
+            : '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
+        if (destino) destino.focus({ preventScroll: true });
+        anunciar(mensaje);
+      };
+      if (Number.isNaN(valorDesde)) {
+        fallar(titulo + " desde: «" + desde.value +
+          "» no es una cifra. Escribe por ejemplo 100 o 100,50.", "desde");
         return;
       }
-      const filtroRango = definicion().filtros.find((f) => f.id === idFiltro);
+      if (Number.isNaN(valorHasta)) {
+        fallar(titulo + " hasta: «" + hasta.value +
+          "» no es una cifra. Escribe por ejemplo 200 o 200,50.", "hasta");
+        return;
+      }
+      if (valorDesde !== null && valorHasta !== null && valorDesde > valorHasta) {
+        fallar(titulo + ": «desde» (" + formatoNumeroEspanol(valorDesde) +
+          ") es mayor que «hasta» (" + formatoNumeroEspanol(valorHasta) +
+          "). Corrige uno de los dos; no se ha filtrado.", "desde");
+        return;
+      }
+      PD.rangoSinAplicar.delete(idFiltro);
+      if (valorDesde === null && valorHasta === null) {
+        if (filtroRango && filtroRango.datos.seleccion) {
+          aplicarInteraccion((def) => {
+            const filtro = def.filtros.find((f) => f.id === idFiltro);
+            if (filtro) filtro.datos.seleccion = null;
+          }, (filtroRango && filtroRango.datos.afectadas) || [],
+          "Sin filtrar por " + titulo.toLowerCase());
+        } else {
+          pintarFiltros();
+        }
+        return;
+      }
       aplicarInteraccion((def) => {
         const filtro = def.filtros.find((f) => f.id === idFiltro);
         if (filtro) filtro.datos.seleccion = {
-          desde: Number(desde.value), hasta: Number(hasta.value) };
+          desde: valorDesde, hasta: valorHasta };
       }, (filtroRango && filtroRango.datos.afectadas) || [],
-      "Rango " + desde.value + " a " + hasta.value);
+      titulo + " " +
+        (valorDesde !== null ? "desde " + formatoNumeroEspanol(valorDesde) : "") +
+        (valorDesde !== null && valorHasta !== null ? " " : "") +
+        (valorHasta !== null ? "hasta " + formatoNumeroEspanol(valorHasta) : ""));
     };
     barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
-      .forEach((entrada) => entrada.addEventListener("change", () =>
-        guardarRango(entrada.dataset.filtroRangoDesde ||
-          entrada.dataset.filtroRangoHasta)));
+      .forEach((entrada) => {
+        entrada.addEventListener("input", () => {
+          /* Lo tecleado sin aplicar sobrevive a cualquier repintado. */
+          const id = entrada.dataset.filtroRangoDesde ||
+            entrada.dataset.filtroRangoHasta;
+          const previo = PD.rangoSinAplicar.get(id) || {};
+          if (entrada.dataset.filtroRangoDesde) previo.desde = entrada.value;
+          else previo.hasta = entrada.value;
+          const otro = barra.querySelector(
+            entrada.dataset.filtroRangoDesde
+              ? '[data-filtro-rango-hasta="' + CSS.escape(id) + '"]'
+              : '[data-filtro-rango-desde="' + CSS.escape(id) + '"]');
+          if (otro) {
+            if (entrada.dataset.filtroRangoDesde) previo.hasta = otro.value;
+            else previo.desde = otro.value;
+          }
+          PD.rangoSinAplicar.set(id, previo);
+        });
+        entrada.addEventListener("change", () =>
+          guardarRango(entrada.dataset.filtroRangoDesde ||
+            entrada.dataset.filtroRangoHasta));
+        entrada.addEventListener("keydown", (evento) => {
+          if (evento.key === "Enter") {
+            evento.preventDefault();
+            guardarRango(entrada.dataset.filtroRangoDesde ||
+              entrada.dataset.filtroRangoHasta);
+          }
+        });
+      });
     barra.querySelectorAll("[data-filtro-limpiar]").forEach((boton) =>
       boton.addEventListener("click", () => {
+        PD.rangoSinAplicar.delete(boton.dataset.filtroLimpiar);
         const filtroLimpiar = definicion().filtros.find(
           (f) => f.id === boton.dataset.filtroLimpiar);
         aplicarInteraccion((def) => {
@@ -1889,7 +2160,8 @@ const PanelDashboard = (() => {
             (f) => f.id === boton.dataset.filtroLimpiar);
           if (filtro) filtro.datos.seleccion = null;
         }, (filtroLimpiar && filtroLimpiar.datos.afectadas) || [],
-        "Sin filtrar por rango");
+        "Sin filtrar por " +
+          (filtroLimpiar ? filtroLimpiar.titulo.toLowerCase() : "rango"));
       }));
     const quitarCruce = barra.querySelector("[data-quitar-cruce]");
     if (quitarCruce) quitarCruce.addEventListener("click", () => {
@@ -1924,6 +2196,22 @@ const PanelDashboard = (() => {
       /* Lo tecleado sin aplicar no se pierde al repintar (D2). */
       PD.objetivoSinAplicar = entradaObjetivo.value;
     });
+    const selectorCategoriaComparar =
+      barra.querySelector("[data-comparar-categoria]");
+    if (selectorCategoriaComparar) {
+      selectorCategoriaComparar.addEventListener("change", () => {
+        const def = definicion();
+        def.arranque = def.arranque || {};
+        def.arranque.interaccion = def.arranque.interaccion || {};
+        const previa = def.arranque.interaccion.comparacion || {};
+        def.arranque.interaccion.comparacion = {
+          ...previa, modo: "categoria",
+          valor: selectorCategoriaComparar.value };
+        pintarFiltros();
+        const nuevo = barra.querySelector("[data-comparar-categoria]");
+        if (nuevo) nuevo.focus({ preventScroll: true });
+      });
+    }
     const aplicarComparar = barra.querySelector("[data-comparar-aplicar]");
     if (aplicarComparar) aplicarComparar.addEventListener("click", () => {
       const modo = modoComparar ? modoComparar.value : "periodo";
@@ -1941,7 +2229,7 @@ const PanelDashboard = (() => {
         const textoObjetivo = entrada ? entrada.value.trim() : "";
         /* Vacío no es cero: Number("") === 0 aplicaba objetivo 0. */
         const objetivo = textoObjetivo === "" ? NaN
-          : Number(textoObjetivo.replace(",", "."));
+          : parseNumeroEspanol(textoObjetivo);
         if (!Number.isFinite(objetivo)) {
           anunciar("Pon la cifra del objetivo para comparar contra él.");
           if (entrada) entrada.focus();
@@ -1965,8 +2253,7 @@ const PanelDashboard = (() => {
           columna: filtroCategoria.opciones.arranque.columna,
           valor: selector.value,
         };
-        motivo = "Comparando contra " + comparacion.columna + " = " +
-          selector.value;
+        motivo = textoComparacionCategoria(filtroCategoria, selector.value);
       }
       aplicarInteraccion((def) => {
         def.arranque = def.arranque || {};
@@ -2270,6 +2557,135 @@ const PanelDashboard = (() => {
       (tarjeta.getAttribute("aria-label") || "la pieza") +
       "». Sal con el icono, con «Salir de pantalla completa» o con Esc.");
   }
+  function textoBusquedaLocal(valor) {
+    return String(valor ?? "").toLowerCase()
+      .normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  }
+  function pintarFilasDetalle(pieza, filasMuestra, totalCoincidencias, sumas) {
+    const tarjeta = document.querySelector(
+      '[data-pieza="' + CSS.escape(pieza.id) + '"]');
+    if (!tarjeta) return;
+    const estadoDetalle = PD.detalleEstado.get(pieza.id) || {};
+    const visibles = filasMuestra.slice(0, FILAS_DETALLE_VISIBLES);
+    const ordenable = { piezaId: pieza.id, orden: estadoDetalle.orden || null };
+    const semantica = pieza.datos.extras &&
+      pieza.datos.extras.columnas_semantica;
+    const envoltura = tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
+    if (envoltura) {
+      envoltura.innerHTML = tablaHtmlDetalle(
+        pieza.datos.columnas, visibles, semantica, ordenable);
+    }
+    const completa = tarjeta.querySelector("[data-tabla-completa]");
+    if (completa) {
+      completa.innerHTML = tablaHtmlDetalle(
+        pieza.datos.columnas, filasMuestra, semantica, ordenable);
+    }
+    const resumenDetalle = tarjeta.querySelector(".resumen-detalle");
+    if (resumenDetalle) {
+      resumenDetalle.hidden = Boolean(estadoDetalle.buscado);
+    }
+    const verTodas = tarjeta.querySelector("[data-ver-todas]");
+    if (verTodas) {
+      verTodas.textContent = filasMuestra.length < totalCoincidencias
+        ? "Ver la muestra de coincidencias (" + filasMuestra.length +
+          " de " + Number(totalCoincidencias).toLocaleString("es-ES") + " filas)"
+        : "Ver todas las filas (" + totalCoincidencias + ")";
+    }
+    PD.detalleEstado.set(pieza.id, { ...estadoDetalle, filas: visibles,
+      coincidencias: totalCoincidencias,
+      totalesBusqueda: (estadoDetalle.buscado || estadoDetalle.orden)
+        ? { filas: totalCoincidencias, sumas: sumas || {} } : undefined });
+    ajustarTotalesVisibles();
+  }
+  async function refrescarDetalle(pieza) {
+    /* Buscador y orden del detalle (bloque 4; QA 0.11.67, F2-7):
+       el productor busca y ordena sobre TODAS las filas que pasan
+       periodo y filtros y devuelve el total de coincidencias; el
+       lienzo solo pinta la muestra que cabe. Antes se buscaba
+       sobre las 100 filas de la muestra y el total mentía. */
+    if (!pieza || !pieza.datos || !pieza.datos.columnas) return;
+    const estadoDetalle = PD.detalleEstado.get(pieza.id) || {};
+    const buscado = estadoDetalle.buscado || "";
+    const orden = estadoDetalle.orden || null;
+    const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    if (!buscado && !orden) {
+      pintarFilasDetalle(pieza, pieza.datos.filas || [],
+        (pieza.datos.cuentas && pieza.datos.cuentas.filas_entrada) ??
+          (pieza.datos.filas || []).length, null);
+      return;
+    }
+    if (receta.rol === "detalle") {
+      const secuencia = (PD.detalleSeq.get(pieza.id) || 0) + 1;
+      PD.detalleSeq.set(pieza.id, secuencia);
+      try {
+        const detalle = await apiJson(
+          "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
+            "/dashboard/detalle",
+          "POST", { definicion: definicion(), pieza_id: pieza.id,
+            buscar: buscado || null,
+            orden_columna: orden ? orden.columna : null,
+            orden_direccion: orden ? orden.direccion : null });
+        if (PD.detalleSeq.get(pieza.id) !== secuencia) return;
+        pintarFilasDetalle(pieza, detalle.filas || [],
+          detalle.total_filas, detalle.sumas || {});
+        anunciar(detalle.total_filas +
+          (detalle.total_filas === 1 ? " fila coincide" : " filas coinciden") +
+          (buscado ? " con «" + buscado + "»" : "") +
+          (orden ? "; ordenado por " + orden.columna + " " +
+            (orden.direccion === "desc" ? "de mayor a menor" : "de menor a mayor") : "") +
+          ".");
+      } catch (error) {
+        anunciar("No se ha podido buscar en el detalle: " + error.message);
+      }
+      return;
+    }
+    /* Pieza que no sale del arranque: sus filas son las que trae;
+       se busca y ordena sobre ellas y el total lo dice. */
+    const aguja = textoBusquedaLocal(buscado);
+    let coincidencias = (pieza.datos.filas || []).filter((fila) =>
+      !aguja || Object.values(fila).some((v) =>
+        textoBusquedaLocal(v).includes(aguja)));
+    if (orden) {
+      const columna = (pieza.datos.columnas || [])
+        .find((c) => c.nombre === orden.columna) || {};
+      const clave = (fila) => {
+        const valor = fila[orden.columna];
+        if (valor === null || valor === undefined || valor === "") return null;
+        if (["entero", "numero", "porcentaje"].includes(columna.tipo)) {
+          const numero = Number(String(valor).replace(",", "."));
+          return Number.isFinite(numero) ? numero : null;
+        }
+        if (["fecha", "fecha_hora", "hora"].includes(columna.tipo)) {
+          const fecha = Date.parse(String(valor).replace(
+            /^(\d{2})\/(\d{2})\/(\d{4})/, "$3-$2-$1"));
+          return Number.isFinite(fecha) ? fecha : null;
+        }
+        if (columna.tipo === "si_no") {
+          return valor === true || valor === "si" || valor === "sí" ? 1 : 0;
+        }
+        return textoBusquedaLocal(valor);
+      };
+      const conValor = coincidencias.filter((f) => clave(f) !== null);
+      const sinValor = coincidencias.filter((f) => clave(f) === null);
+      conValor.sort((a, b) => {
+        const ka = clave(a); const kb = clave(b);
+        const cmp = ka < kb ? -1 : ka > kb ? 1 : 0;
+        return orden.direccion === "desc" ? -cmp : cmp;
+      });
+      coincidencias = conValor.concat(sinValor);
+    }
+    const semantica = (pieza.datos.extras &&
+      pieza.datos.extras.columnas_semantica) || {};
+    const sumas = {};
+    for (const columna of pieza.datos.columnas || []) {
+      if ((semantica[columna.nombre] || {}).agregacion !== "suma") continue;
+      const valores = coincidencias
+        .map((f) => Number(f[columna.nombre]))
+        .filter((v) => Number.isFinite(v));
+      if (valores.length) sumas[columna.nombre] = valores.reduce((a, b) => a + b, 0);
+    }
+    pintarFilasDetalle(pieza, coincidencias, coincidencias.length, sumas);
+  }
   function enlazarPiezas(zona) {
     zona.querySelectorAll("[data-pieza]").forEach((tarjeta) => {
       tarjeta.addEventListener("click", () => {
@@ -2405,33 +2821,53 @@ const PanelDashboard = (() => {
     zona.querySelectorAll(".pieza-detalle").forEach((detalle) =>
       detalle.addEventListener("toggle", () =>
         requestAnimationFrame(ajustarTotalesVisibles)));
-    zona.querySelectorAll("[data-buscador-detalle]").forEach((entrada) =>
+    zona.querySelectorAll("[data-buscador-detalle]").forEach((entrada) => {
+      let temporizador = null;
       entrada.addEventListener("input", () => {
         const pieza = piezaPorId(entrada.dataset.buscadorDetalle);
         if (!pieza || !pieza.datos) return;
-        const texto = entrada.value.trim().toLowerCase();
-        const todas = pieza.datos.filas || [];
-        const coincidencias = texto
-          ? todas.filter((fila) => Object.values(fila).some((v) =>
-              String(v ?? "").toLowerCase().includes(texto)))
-          : todas;
-        /* Se pintan las que caben; el total cuenta las pintadas
-           y las coincidencias que quedan fuera se declaran. */
-        const visibles = coincidencias.slice(0, FILAS_DETALLE_VISIBLES);
-        const tarjeta = entrada.closest(".pieza-dashboard");
-        const envoltura = tarjeta &&
-          tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
-        if (envoltura) {
-          envoltura.innerHTML = tablaHtmlDetalle(pieza.datos.columnas, visibles, (pieza.datos.extras && pieza.datos.extras.columnas_semantica));
+        const estado = PD.detalleEstado.get(pieza.id) || {};
+        PD.detalleEstado.set(pieza.id,
+          { ...estado, buscado: entrada.value.trim() });
+        clearTimeout(temporizador);
+        temporizador = setTimeout(() => refrescarDetalle(pieza), 250);
+      });
+      entrada.addEventListener("search", () => {
+        const pieza = piezaPorId(entrada.dataset.buscadorDetalle);
+        if (pieza && entrada.value === "") {
+          const estado = PD.detalleEstado.get(pieza.id) || {};
+          PD.detalleEstado.set(pieza.id, { ...estado, buscado: "" });
+          refrescarDetalle(pieza);
         }
-        /* El sufijo lo compone ajustarTotalesVisibles con las
-           visibles reales medidas (D1), no con las pintadas. */
-        PD.detalleEstado.set(pieza.id, { filas: visibles, sufijo: "",
-          buscado: texto ? entrada.value.trim() : "",
-          filasCoincidentes: coincidencias,
-          coincidencias: coincidencias.length });
-        ajustarTotalesVisibles();
-      }));
+      });
+    });
+    if (!zona.dataset.ordenDetalleEnlazado) {
+      zona.dataset.ordenDetalleEnlazado = "1";
+      zona.addEventListener("click", (evento) => {
+        if (evento.__ordenDetalleTratado) return;
+        const boton = evento.target.closest("[data-orden-detalle]");
+        if (!boton) return;
+        evento.__ordenDetalleTratado = true;
+        const pieza = piezaPorId(boton.dataset.ordenDetalle);
+        if (!pieza) return;
+        const estado = PD.detalleEstado.get(pieza.id) || {};
+        const columna = boton.dataset.ordenColumna;
+        const direccion = estado.orden &&
+          estado.orden.columna === columna &&
+          estado.orden.direccion === "asc" ? "desc" : "asc";
+        PD.detalleEstado.set(pieza.id,
+          { ...estado, orden: { columna, direccion } });
+        refrescarDetalle(pieza).then(() => {
+          const nuevo = document.querySelector(
+            '[data-pieza="' + CSS.escape(pieza.id) + '"] ' +
+            '.pieza-cuerpo>.tabla-envoltura ' +
+            '[data-orden-columna="' + CSS.escape(columna) + '"]');
+          if (nuevo && document.activeElement === document.body) {
+            nuevo.focus({ preventScroll: true });
+          }
+        });
+      });
+    }
   }
 
   /* ---------- Catálogo emergente por tareas ---------- */

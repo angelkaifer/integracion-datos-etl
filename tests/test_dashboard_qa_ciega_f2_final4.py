@@ -49,9 +49,9 @@ def _pieza(rol, columna=None):
 
 
 def test_version_01163():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.68" in INTERFAZ
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.69" in INTERFAZ
 
 
 def test_d3_top10_con_sin_valor_nombra_diez():
@@ -162,7 +162,7 @@ def test_d1_d9_detalle_legible_y_alto_util():
     # Buscador: total sobre coincidencias enteras y «se enseñan»
     # las pintadas (QA 0.11.66, F2-6).
     assert '", se enseñan " + (estado.filas || []).length' in DASHBOARD_JS
-    assert "coincidencias: coincidencias.length" in DASHBOARD_JS
+    assert "coincidencias: totalCoincidencias" in DASHBOARD_JS
     # Filas con aire y letra legible, cabecera sin aplastar.
     assert "line-height:1.35;padding:.38rem .55rem" in INTERFAZ
     assert "font-size:.92em" in INTERFAZ

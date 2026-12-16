@@ -54,9 +54,9 @@ def _ventas_con_huecos():
 
 
 def test_version_01162():
-    assert __version__ == "0.11.68"
-    assert 'version = "0.11.68"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.68" in INTERFAZ
+    assert __version__ == "0.11.69"
+    assert 'version = "0.11.69"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.69" in INTERFAZ
 
 
 def test_p7_desglose_cubo_sin_valor_suma_cuadra():
@@ -129,7 +129,7 @@ def test_p8_detalle_visibles_reales_medidos():
     assert "function ajustarTotalesVisibles()" in DASHBOARD_JS
     assert "totales_filtrado" in DASHBOARD_JS
     assert "filasCoincidentes" in DASHBOARD_JS
-    assert "coincidencias: coincidencias.length" in DASHBOARD_JS
+    assert "coincidencias: totalCoincidencias" in DASHBOARD_JS
 
 
 def test_p18_t3_sin_truncar_selector_modal_tabla():

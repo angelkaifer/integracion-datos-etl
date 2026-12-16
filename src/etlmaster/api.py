@@ -130,6 +130,11 @@ class InteraccionDashboardEntrada(BaseModel):
     definicion: dict[str, Any]
     afectadas: list[str] | None = None
     pieza_id: str | None = None
+    # Buscador y orden de la tabla de detalle (F2-7): el productor
+    # busca/ordena sobre todas las filas filtradas, no la muestra.
+    buscar: str | None = None
+    orden_columna: str | None = None
+    orden_direccion: str | None = None
 
 
 class CopiarPanelEntrada(BaseModel):
@@ -2289,7 +2294,12 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
             raise ValueError("Falta la pieza de la que bajar al detalle.")
         return _a_jsonable(
             servicio.detalle_interaccion_dashboard(
-                proyecto_id, entrada.definicion, entrada.pieza_id
+                proyecto_id,
+                entrada.definicion,
+                entrada.pieza_id,
+                buscar=entrada.buscar,
+                orden_columna=entrada.orden_columna,
+                orden_direccion=entrada.orden_direccion,
             )
         )
 
