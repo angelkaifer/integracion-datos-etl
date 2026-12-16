@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.46] - 2026-12-16
+
+### Añadido
+
+- Contrato productor-lienzo del dashboard (F0): pieza JSON
+  versionada con tipos indicador, gráfico, tabla, texto, alerta y
+  filtro, validación estricta y pieza aviso en su hueco cuando algo
+  viene mal formado, sin tumbar el resto. Las 49 piezas del banco
+  quedan mapeadas como datos (44 directo, 2 con adaptador —
+  comparar grupos a tabla e indicador y «Mi código R» a tabla
+  validada— y los 3 comodines fuera con aviso explícito), con
+  productores nuevos en Python para indicador, alerta y filtro.
+  Todavía no se pinta ningún lienzo nuevo: la interfaz no cambia.
+
 ## [0.11.45] - 2026-12-15
 
 ### Cambiado
