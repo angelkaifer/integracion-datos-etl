@@ -1257,7 +1257,7 @@ const PanelDashboard = (() => {
             series: [{ type: "map", map: nombreMapa, roam: true,
               nameProperty: "codigo",
               layoutCenter: ["50%", "50%"], layoutSize: "118%",
-              label: { show: estadoGeo.nivel !== "municipio", fontSize: 10,
+              label: { show: estadoGeo.nivel !== "municipio", fontSize: 8,
                 formatter: (param) => {
                   if (!param.data || param.data.value === null ||
                       param.data.value === undefined) return "";
@@ -1277,6 +1277,7 @@ const PanelDashboard = (() => {
                   return corto[param.data.nombreVisible] ||
                     param.data.nombreVisible || "";
                 } },
+              labelLayout: { hideOverlap: true },
               emphasis: { label: { show: true } },
               data: filasGeo.map((f) => ({
                 name: f.codigo, value: f.valor,

@@ -2120,7 +2120,7 @@ def calcular_pieza_arranque(
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
         texto_ext_ind = _texto_extremos(perfil_medida) if rol != "indicador_registros" else None
         if texto_ext_ind:
-            denominador = f"{texto_ext_ind} {denominador}" if denominador else texto_ext_ind
+            denominador = texto_ext_ind
             producida["datos"]["avisos"] = [texto_ext_ind]
         if denominador:
             producida["datos"]["resumen"] = denominador

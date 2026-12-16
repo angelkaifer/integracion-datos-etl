@@ -2806,7 +2806,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .dashboard-lienzo .mapa-fila .boton{min-height:30px;padding:.1rem .45rem}
 .dashboard-lienzo .pieza-cuerpo>p.suave:last-child{font-size:.72em;
   margin:0;line-height:1.15}
-/* QA grupo 3 parciales 0.11.76: sin elipsis ni solapes. */
+/* QA grupo 3 parciales 0.11.77: sin elipsis ni solapes. */
 .dashboard-lienzo .indicador-resumen,.dashboard-lienzo .nota-mapa{
   white-space:normal!important;overflow:visible!important;
   text-overflow:clip!important;max-width:none!important}
@@ -2820,14 +2820,14 @@ button.desglose-fila:hover,button.anillo-fila:hover{
   height:100%;min-height:150px}
 .dashboard-lienzo .mapa-envoltura>.mapa-tabla{max-height:none;height:100%}
 .dashboard-lienzo .mapa-fuente{font-size:.7em;margin:0}
-/* QA grupo 3 parciales 0.11.76. */
+/* QA grupo 3 parciales 0.11.77. */
 .dashboard-lienzo .indicador-resumen{padding-right:8.2rem}
 .dashboard-lienzo .pieza-alerta{font-size:.86em;line-height:1.25}
 .dashboard-lienzo .mapa-envoltura{height:128px;flex:0 0 128px}
 .dashboard-lienzo .mapa-envoltura>.mapa-geo{min-height:128px}
 .dashboard-lienzo .mapa-tabla{display:block}
 .dashboard-lienzo .mapa-fila{height:42px;min-height:42px;overflow:hidden}
-/* QA grupo 3 parciales 0.11.76: especificidad ganadora. */
+/* QA grupo 3 parciales 0.11.77: especificidad ganadora. */
 .dashboard-lienzo .pieza-dashboard .indicador-resumen{
   white-space:normal!important;overflow:visible!important;
   text-overflow:clip!important;max-width:none!important;
@@ -2841,6 +2841,11 @@ button.desglose-fila:hover,button.anillo-fila:hover{
 .dashboard-lienzo .mapa-fila .boton{font-size:.78rem;padding:.1rem .35rem}
 .dashboard-lienzo .pieza-cuerpo>.mapa-envoltura>.mapa-geo{
   min-height:128px;height:128px}
+/* QA grupo 3 parciales 0.11.77. */
+.dashboard-lienzo .desglose-fila.mapa-fila{flex:0 0 42px}
+.dashboard-lienzo .pieza-alerta strong{padding-right:2.6rem;
+  white-space:normal;overflow:visible}
+.dashboard-lienzo .pieza-alerta{font-size:.8em}
 </style>
 </head>
 <body>
@@ -21599,6 +21604,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.76"></script>
+<script src="/activos/dashboard.js?v=0.11.77"></script>
 </body>
 </html>

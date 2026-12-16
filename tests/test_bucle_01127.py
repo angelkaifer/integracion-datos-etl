@@ -28,7 +28,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def test_version():
-    assert __version__ == "0.11.76"
+    assert __version__ == "0.11.77"
 
 
 @pytest.mark.parametrize("escritor", [escribir_xml, escribir_ods, escribir_xlsx, escribir_html])

@@ -51,8 +51,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01156():
-    assert __version__ == "0.11.76"
-    assert 'version = "0.11.76"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.77"
+    assert 'version = "0.11.77"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def test_d1_comparacion_nunca_contra_la_muestra():
