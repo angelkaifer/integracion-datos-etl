@@ -5,6 +5,31 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.124] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 4 tras la primera QA de
+  0.11.123 (18 puntos: 13 cumple + 5 parcial + 0 defecto),
+  solo Grupo 4 de la pieza más chica a la más grande. Puntos
+  8, 9 y 10 (parciales): comparar «otra categoría» ya no se
+  limita a la categoría principal compuesta; la ventana
+  flotante ofrece Columna (toda categórica, geográfica o
+  booleana utilizable con 2–20 valores), «Cifra de» (el resto
+  o una elegida) y «Frente a», para que Sevilla frente a
+  Cádiz, resto frente a Cádiz y el aviso de misma categoría
+  sean alcanzables en un gesto. La elegida se guarda como
+  configuración, sin cifras; sin tocarla manda filtro/cruce
+  como siempre y las definiciones guardadas se leen igual.
+  Punto 11 (parcial): con otra categoría puesta, cada pieza
+  que no recorta declara en su texto visible que sigue en el
+  total (tendencia, desglose, apiladas, mapa de calor,
+  dispersión, mapa de puntos y alertas); indicadores y
+  detalle siguen declarando de quién es la cifra y el detalle
+  cuadra con ella, también al bajar al detalle. Resumen de
+  barra veraz con elegida o resto frente a valor. Esencia
+  E3A y ventana C intactas.
+
 ## [0.11.123] - 2026-12-17
 
 ### Corregido

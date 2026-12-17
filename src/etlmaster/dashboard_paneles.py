@@ -844,7 +844,7 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
     comparacion = valor.get("comparacion")
     if comparacion is not None:
         if not isinstance(comparacion, dict) or set(comparacion) - {
-            "modo", "objetivo", "columna", "valor",
+            "modo", "objetivo", "columna", "valor", "elegida",
         }:
             raise _error("La comparación del panel no se entiende.")
         modo = comparacion.get("modo")
@@ -860,10 +860,19 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
                 resultado["comparacion"] = {"modo": "objetivo", "objetivo": objetivo}
         elif modo == "categoria":
             valor_comp = comparacion.get("valor")
+            # Elegida opcional (G4 F3): el lado de la cifra cuando
+            # se elige en la ventana (Sevilla frente a Cádiz);
+            # ausente, resto o elegidas del filtro como siempre.
+            # Es configuración de la persona, ninguna cifra.
+            elegida_comp = comparacion.get("elegida")
             if valor_comp is None or not comparacion.get("columna"):
                 pass
             elif isinstance(valor_comp, bool) or not isinstance(
                 valor_comp, str | int | float
+            ) or (
+                elegida_comp is not None
+                and (isinstance(elegida_comp, bool) or not isinstance(
+                    elegida_comp, str | int | float))
             ):
                 raise _error("La categoría de comparación no se entiende.")
             else:
@@ -872,6 +881,8 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
                     "columna": _texto_interaccion(
                         comparacion.get("columna"), "columna"),
                     "valor": valor_comp,
+                    **({"elegida": elegida_comp}
+                       if elegida_comp is not None else {}),
                 }
         elif modo != "periodo":
             raise _error("La comparación del panel no se entiende.")

@@ -724,6 +724,53 @@ def _texto_extremos_en(perfil_columna: dict, valores_presentes) -> str | None:
     )
 
 
+def _categorias_comparables(
+    perfiles: list[dict[str, Any]],
+    dimensiones: list[str],
+    cache: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Columnas que la ventana Comparar puede ofrecer (G4 F3).
+
+    Comparar «otra categoría» no puede limitarse a la dimensión
+    principal compuesta (QA Grupo 4 F3 0.11.123, parciales
+    8/9/10: con `cliente` principal, Sevilla frente a Cádiz no
+    era alcanzable). Toda columna categórica, geográfica o
+    booleana utilizable con 2–20 valores —el mismo límite que
+    el filtro de categoría— viaja en el perfil con sus valores
+    para que la ventana ofrezca columna y valor; la principal
+    primero, para que el defecto de hoy no se mueva. El cubo
+    vacío se nombra «sin <columna>», como en el desglose. Es
+    dato de la salida de hoy, no configuración: no se guarda
+    en la definición.
+    """
+    orden = {nombre: indice for indice, nombre in enumerate(dimensiones)}
+    comparables: list[dict[str, Any]] = []
+    for perfil in perfiles:
+        if perfil["rol"] not in ("categorica", "geografica", "booleana"):
+            continue
+        if perfil.get("es_parte_fecha"):
+            continue
+        if not perfil.get("utilizable", perfil["sana"]):
+            continue
+        nombre = perfil["nombre"]
+        valores_col = cache.get("valores", {}).get(nombre) or []
+        valores = sorted({
+            str(v) for v in valores_col if not es_vacio(v)
+        })
+        if any(es_vacio(v) for v in valores_col):
+            valores.append(f"sin {_nombre_llano(nombre)}")
+        if not 2 <= len(valores) <= 20:
+            continue
+        comparables.append({
+            "columna": nombre,
+            "titulo": _nombre_llano(nombre).capitalize(),
+            "valores": valores,
+        })
+    comparables.sort(
+        key=lambda c: (orden.get(c["columna"], len(orden)),))
+    return comparables
+
+
 def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
     """Perfila una salida final: forma de columnas, no valores sueltos.
 
@@ -1088,6 +1135,8 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
         "dimension_explica": dimensiones[0] if dimensiones else None,
         "segunda_dimension": dimensiones[1] if len(dimensiones) > 1 else None,
         "dimensiones": dimensiones,
+        "categorias_comparables": _categorias_comparables(
+            perfiles, dimensiones, cache),
         "volumen": "pocas" if total <= 50 else "muchas",
         "duplicadas": duplicadas,
     }
@@ -1948,6 +1997,7 @@ def detalle_registros(
     buscar: str | None = None,
     orden_columna: str | None = None,
     orden_direccion: str | None = None,
+    comparacion: dict | None = None,
 ) -> dict[str, Any]:
     """Registros detrás de una cifra (F3: bajar al detalle).
 
@@ -1964,8 +2014,27 @@ def detalle_registros(
     """
     filas, _ant, _motivo, indices, _ia = _filas_periodo(salida, perfil, seleccion_periodo)
     todas = salida.get("filas") or []
+    indices_periodo_det = list(indices)
     if filtros_extra:
         indices = [i for i in indices if _pasa_filtros(todas[i], filtros_extra, perfil)]
+        filas = [todas[i] for i in indices]
+    if comparacion:
+        # Bajar al detalle de una cifra comparada con otra
+        # categoría: las filas son las del resto o la elegida,
+        # como el indicador y la pieza detalle, o la suma del
+        # diálogo contradice la cifra pulsada (G4 F3).
+        base_det = indices_periodo_det
+        if comparacion.get("columna"):
+            resto_det = [
+                f for f in (filtros_extra or [])
+                if f.get("columna") != comparacion["columna"]]
+            base_det = [
+                i for i in indices_periodo_det
+                if not resto_det
+                or _pasa_filtros(todas[i], resto_det, perfil)]
+        indices, _actual_det = _recorte_otra_categoria(
+            indices, salida, perfil, filtros_extra, comparacion,
+            indices_base=base_det)
         filas = [todas[i] for i in indices]
     total_sin_buscar = len(filas)
     buscado = (buscar or "").strip()
@@ -2287,19 +2356,73 @@ def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
     return None
 
 
+def _es_cubo_sin(columna: str, valor: Any) -> bool:
+    """¿El valor es el cubo vacío «sin <columna>» del desglose?"""
+    return str(valor) in (
+        f"sin {_nombre_llano(columna)}", f"sin {columna}")
+
+
+def _lado_actual_comparacion(
+    comparacion: dict,
+    filtros_extra: list[dict] | None,
+) -> tuple[str, list[Any]]:
+    """De quién es la cifra con «otra categoría» (G4 F3).
+
+    Devuelve (tipo, valores): «elegida» si la comparación trae
+    elegida guardada en la ventana (Sevilla frente a Cádiz en
+    un gesto, sin depender del filtro principal); si no,
+    «elegidas» de filtro/cruce de esa columna sin la de
+    comparación (regla de siempre, definiciones guardadas
+    incluidas); «misma» si la elegida ya es la de comparación
+    (aviso en llano, sin delta cero fingido); «resto» si nadie
+    ha elegido lado. Un cruce «Otros» que excluye no elige
+    lado: excluye, no nombra la cifra.
+    """
+    columna_comp = str(comparacion["columna"])
+    valor_comp = comparacion["valor"]
+    elegida = comparacion.get("elegida")
+    if elegida is not None:
+        # "" es resto elegido a propósito en la ventana: gana a
+        # las elegidas de filtro/cruce, no es un valor vacío.
+        if elegida == "":
+            return "resto", []
+        if str(elegida) == str(valor_comp):
+            return "misma", [elegida]
+        return "elegida", [elegida]
+    elegidas: list[Any] = []
+    for filtro_comp in filtros_extra or []:
+        if (
+            filtro_comp.get("columna") == columna_comp
+            and filtro_comp.get("valores")
+            and not filtro_comp.get("excluir")
+        ):
+            elegidas = list(filtro_comp["valores"])
+    if elegidas:
+        propias = [v for v in elegidas if str(v) != str(valor_comp)]
+        if not propias:
+            return "misma", elegidas
+        return "elegidas", propias
+    return "resto", []
+
+
 def _recorte_otra_categoria(
     indices: list[int],
     salida: dict,
     perfil: dict,
     filtros_extra: list[dict] | None,
     comparacion: dict | None,
+    indices_base: list[int] | None = None,
 ) -> tuple[list[int], str | None]:
     """Universo de la cifra con «otra categoría» (D3 re-QA 0.11.103).
 
-    Misma regla que el indicador: con categorías elegidas, la
-    cifra es de las elegidas sin la de comparación; sin elegidas,
+    Misma regla que el indicador: con elegida guardada o
+    categorías elegidas, la cifra es de ese lado; sin elegida,
     del resto. Devuelve (índices recortados, de quién es la
     cifra) o (índices, None) si no hay recorte que aplicar.
+    Con elegida guardada manda la comparación: ``indices_base``
+    es el periodo sin los filtros de la propia columna, para
+    que un filtro/cruce de esa columna no recorte un lado sí y
+    el otro no (el chip sigue declarado en la barra).
     """
     if (
         not comparacion
@@ -2310,18 +2433,28 @@ def _recorte_otra_categoria(
         return indices, None
     columna_comp = str(comparacion["columna"])
     valor_comp = comparacion["valor"]
-    elegidas: list[Any] = []
-    for filtro_comp in filtros_extra or []:
-        if filtro_comp.get("columna") == columna_comp and filtro_comp.get("valores"):
-            elegidas = list(filtro_comp["valores"])
+    tipo, propias = _lado_actual_comparacion(comparacion, filtros_extra)
     todas = salida.get("filas") or []
-    if elegidas:
-        propias = [v for v in elegidas if str(v) != str(valor_comp)]
-        if not propias:
-            return indices, None
+    if tipo == "misma":
+        # La cifra sigue siendo de la elegida (Sevilla), aunque
+        # no haya comparación que hacer contra ella misma: el
+        # detalle cuadra con el indicador y lo declara.
+        if comparacion.get("elegida") is not None and indices_base is not None:
+            indices = [
+                i for i in indices_base
+                if _pasa_filtros(
+                    todas[i],
+                    [{"columna": columna_comp, "valores": [valor_comp]}],
+                    perfil,
+                )
+            ]
+        return indices, f"{_nombre_llano(columna_comp)} = {valor_comp}"
+    if tipo in ("elegida", "elegidas"):
+        base = indices_base if (
+            tipo == "elegida" and indices_base is not None) else indices
         recortados = [
             i
-            for i in indices
+            for i in base
             if _pasa_filtros(
                 todas[i],
                 [{"columna": columna_comp, "valores": propias}],
@@ -2335,16 +2468,56 @@ def _recorte_otra_categoria(
             + ", ".join(str(v) for v in propias)
         )
         return recortados, actual
+    # Resto: todo lo que no es el valor de comparación; si ese
+    # valor es el cubo «sin <columna>», las vacías son el lado
+    # comparado y quedan fuera del resto, no dentro.
+    cubo_sin = _es_cubo_sin(columna_comp, valor_comp)
+    # Resto elegido a propósito («»): manda la comparación
+    # sobre filtro/cruce de su columna, como la elegida.
+    base_resto = indices_base if (
+        comparacion.get("elegida") == ""
+        and indices_base is not None) else indices
     recortados = [
         i
-        for i in indices
-        if es_vacio(todas[i].get(columna_comp))
-        or str(todas[i].get(columna_comp)) != str(valor_comp)
+        for i in base_resto
+        if (
+            not es_vacio(todas[i].get(columna_comp))
+            if cubo_sin
+            else es_vacio(todas[i].get(columna_comp))
+            or str(todas[i].get(columna_comp)) != str(valor_comp)
+        )
     ]
     return recortados, (
         f"resto de {_nombre_llano(columna_comp)} "
         f"(todo lo que no es {valor_comp})"
     )
+
+
+def _nota_alcance_comparacion(comparacion: dict | None) -> str | None:
+    """Alcance visible de la pieza que no recorta (punto 11 G4).
+
+    Con «otra categoría» puesta, indicadores y detalle miran
+    el resto o la elegida; el resto de piezas sigue en su
+    universo (total con los filtros puestos, todo el rango en
+    la tendencia, salud en alertas) y lo dice en su texto
+    visible, no solo en la procedencia: ninguna pieza enseña
+    el total sin decirlo mientras el indicador dice «resto».
+    """
+    if (
+        not comparacion
+        or comparacion.get("modo") != "categoria"
+        or not comparacion.get("columna")
+        or comparacion.get("valor") is None
+    ):
+        return None
+    return (
+        "Sigue en el total: la comparación con otra categoría "
+        "recorta los indicadores y el detalle, no esta pieza."
+    )
+
+
+_NOTA_ALCANCE_CORTA = (
+    "Sigue en el total, sin recortar por la comparación.")
 
 
 def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
@@ -2464,10 +2637,17 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
     # D5 re-QA 0.11.102: las filas que forman la cifra, no solo
     # las de la salida (282) cuando el periodo mira 22. Mismo
     # universo que calcula la pieza: periodo + filtros extra.
+    if rol == "alertas" and _nota_alcance_comparacion(comparacion):
+        texto += (
+            " La comparación con otra categoría recorta los "
+            "indicadores y el detalle; las alertas miran la salud "
+            "de la salida con los filtros puestos."
+        )
     if rol not in ("alertas", "contexto"):
         _filas_p, _ant, _sin, indices_p, _indices_ant = _filas_periodo(
             salida, perfil, seleccion_periodo)
         todas_p = salida.get("filas") or []
+        indices_periodo_p = list(indices_p)
         if filtros_extra:
             indices_p = [
                 i for i in indices_p
@@ -2475,10 +2655,21 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         # D3 re-QA 0.11.103: con «otra categoría» la cifra es del
         # resto (20 filas), no del periodo entero (22): la
         # procedencia recorta igual que el indicador y el detalle.
-        # Tendencia y desglose enseñan el periodo entero y lo dicen.
+        # Tendencia y desglose enseñan el total y lo dicen también
+        # en su texto visible (punto 11 G4 F3).
         if rol and (rol.startswith("indicador") or rol == "detalle"):
+            base_p = indices_periodo_p
+            if comparacion and comparacion.get("columna"):
+                resto_p = [
+                    f for f in (filtros_extra or [])
+                    if f.get("columna") != comparacion["columna"]]
+                base_p = [
+                    i for i in indices_periodo_p
+                    if not resto_p
+                    or _pasa_filtros(todas_p[i], resto_p, perfil)]
             indices_p, actual_comp = _recorte_otra_categoria(
-                indices_p, salida, perfil, filtros_extra, comparacion)
+                indices_p, salida, perfil, filtros_extra, comparacion,
+                indices_base=base_p)
             if actual_comp:
                 texto += (
                     f" Comparación con otra categoría: la cifra es de "
@@ -2489,8 +2680,9 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         elif comparacion and comparacion.get("modo") == "categoria":
             texto += (
                 " La comparación con otra categoría recorta los "
-                "indicadores y el detalle; esta pieza enseña el "
-                "periodo entero."
+                "indicadores y el detalle; esta pieza sigue en el "
+                + ("total de todo el rango." if rol == "tendencia"
+                   else "total del periodo con los filtros puestos.")
             )
         total_salida = int(perfil.get("num_filas") or len(todas_p))
         if rol == "tendencia":
@@ -2656,6 +2848,10 @@ def _calcular_pieza_arranque(
     filas, anteriores, sin_comparacion, indices, indices_ant = _filas_periodo(
         salida, perfil, seleccion_periodo
     )
+    # Periodo sin filtros: base de la comparación con elegida
+    # guardada, donde manda la comparación y no un filtro/cruce
+    # de la propia columna comparada (G4 F3).
+    indices_periodo = list(indices)
     if filtros_extra:
         # F3: categoría/rango/cruce recortan el periodo Y su anterior
         # con la misma regla, o la comparación mezclaría universos.
@@ -2732,61 +2928,48 @@ def _calcular_pieza_arranque(
         ):
             columna_comp = str(comparacion["columna"])
             valor_comp = comparacion["valor"]
-            elegidas: list[Any] = []
-            for filtro_comp in filtros_extra or []:
-                if filtro_comp.get("columna") == columna_comp and filtro_comp.get("valores"):
-                    elegidas = list(filtro_comp["valores"])
             resto_filtros = [f for f in (filtros_extra or []) if f.get("columna") != columna_comp]
             todas_comp = salida.get("filas") or []
-            if elegidas:
-                propias = [v for v in elegidas if str(v) != str(valor_comp)]
-                if propias:
+            # Base sin filtros de la propia columna: con elegida
+            # guardada en la ventana manda la comparación en los
+            # dos lados (G4 F3); sin ella, la regla de siempre.
+            base_comp = [
+                i for i in indices_periodo
+                if not resto_filtros
+                or _pasa_filtros(todas_comp[i], resto_filtros, perfil)
+            ]
+            tipo_lado, _propias = _lado_actual_comparacion(
+                comparacion, filtros_extra)
+            if tipo_lado == "misma":
+                if comparacion.get("elegida") is not None:
                     indices = [
-                        i
-                        for i in indices
+                        i for i in base_comp
                         if _pasa_filtros(
                             todas_comp[i],
-                            [{"columna": columna_comp, "valores": propias}],
+                            [{"columna": columna_comp,
+                              "valores": [valor_comp]}],
                             perfil,
                         )
                     ]
                     filas = [todas_comp[i] for i in indices]
-                    actual_llano = (
-                        f"{_nombre_llano(columna_comp)} = {propias[0]}"
-                        if len(propias) == 1
-                        else f"{_nombre_llano(columna_comp)} en "
-                        + ", ".join(str(v) for v in propias)
-                    )
-                    comp_categoria = {
-                        "columna": columna_comp,
-                        "valor": valor_comp,
-                        "actual": actual_llano,
-                        "resto_filtros": resto_filtros,
-                    }
-                else:
-                    comp_categoria = {
-                        "columna": columna_comp,
-                        "valor": valor_comp,
-                        "actual": f"{_nombre_llano(columna_comp)} = {valor_comp}",
-                        "sin_comparacion": (
-                            f"la categoría elegida ya es «{valor_comp}»: "
-                            "elige otra para comparar, sin comparación"
-                        ),
-                    }
+                comp_categoria = {
+                    "columna": columna_comp,
+                    "valor": valor_comp,
+                    "actual": f"{_nombre_llano(columna_comp)} = {valor_comp}",
+                    "sin_comparacion": (
+                        f"la categoría elegida ya es «{valor_comp}»: "
+                        "elige otra para comparar, sin comparación"
+                    ),
+                }
             else:
-                indices = [
-                    i
-                    for i in indices
-                    if es_vacio(todas_comp[i].get(columna_comp))
-                    or str(todas_comp[i].get(columna_comp)) != str(valor_comp)
-                ]
+                indices, actual_llano = _recorte_otra_categoria(
+                    indices, salida, perfil, filtros_extra,
+                    comparacion, indices_base=base_comp)
                 filas = [todas_comp[i] for i in indices]
                 comp_categoria = {
                     "columna": columna_comp,
                     "valor": valor_comp,
-                    "actual": (
-                        f"resto de {_nombre_llano(columna_comp)} (todo lo que no es {valor_comp})"
-                    ),
+                    "actual": actual_llano,
                     "resto_filtros": resto_filtros,
                 }
         denominador: str | None = None
@@ -3318,6 +3501,14 @@ def _calcular_pieza_arranque(
             datos["avisos"] = [datos["resumen"]]
             datos.setdefault("extras", {})["huecos"] = huecos
             corto_tend.append(f"Hueco en {nombrados}: no es cero.")
+        nota_alcance = _nota_alcance_comparacion(comparacion)
+        if nota_alcance:
+            # Punto 11 G4 F3: la línea sigue en el total de todo
+            # el rango mientras el indicador dice resto/elegida;
+            # se declara en el resumen visible, no solo en la
+            # procedencia.
+            datos["resumen"] += f" {nota_alcance}"
+            corto_tend.append(_NOTA_ALCANCE_CORTA)
         datos.setdefault("extras", {})["resumen_corto"] = " ".join(
             parte for parte in corto_tend if parte
         )
@@ -3409,6 +3600,11 @@ def _calcular_pieza_arranque(
                 {"nombre": nombre_y, "tipo": "numero"},
             ]
             datos_calor.setdefault("extras", {})["formato_y"] = formato
+            nota_alcance = _nota_alcance_comparacion(comparacion)
+            if nota_alcance:
+                datos_calor["resumen"] += f" {nota_alcance}"
+                datos_calor["extras"]["resumen_corto"] = (
+                    _NOTA_ALCANCE_CORTA)
             return datos_calor
         puntos_apiladas = []
         for c1 in xs:
@@ -3448,6 +3644,11 @@ def _calcular_pieza_arranque(
             {"nombre": nombre_y, "tipo": "numero"},
         ]
         datos_apiladas.setdefault("extras", {})["formato_y"] = formato
+        nota_alcance = _nota_alcance_comparacion(comparacion)
+        if nota_alcance:
+            datos_apiladas["resumen"] += f" {nota_alcance}"
+            datos_apiladas["extras"]["resumen_corto"] = (
+                _NOTA_ALCANCE_CORTA)
         return datos_apiladas
     if rol in ("desglose", "segunda_dimension", "geo", "booleana_grafico"):
         columna = receta.get("columna")
@@ -3799,6 +4000,14 @@ def _calcular_pieza_arranque(
         # empujaba la última fila de territorios fuera (F2-6).
         if rol != "geo":
             partes_cortas.append(periodo_corto)
+        nota_alcance = _nota_alcance_comparacion(comparacion)
+        if nota_alcance:
+            # Punto 11 G4 F3: el reparto sigue en el total del
+            # periodo con los filtros puestos (incluye la
+            # categoría comparada) y lo declara en visible.
+            datos["resumen"] = (
+                f"{datos.get('resumen') or ''} {nota_alcance}").strip()
+            partes_cortas.append(_NOTA_ALCANCE_CORTA)
         datos.setdefault("extras", {})["resumen_corto"] = " ".join(
             parte for parte in partes_cortas if parte
         )
@@ -3842,6 +4051,10 @@ def _calcular_pieza_arranque(
             )
         else:
             datos_mp["resumen"] = "Sin puntos con latitud y longitud válidas en el periodo que miras."
+        nota_alcance = _nota_alcance_comparacion(comparacion)
+        if nota_alcance:
+            datos_mp["resumen"] += f" {nota_alcance}"
+            datos_mp["extras"]["resumen_corto"] = _NOTA_ALCANCE_CORTA
         return datos_mp
     if rol == "dispersion":
         otra = receta.get("columna")
@@ -3895,13 +4108,31 @@ def _calcular_pieza_arranque(
                 else "Del periodo elegido en el filtro."
             )
         )
+        nota_alcance = _nota_alcance_comparacion(comparacion)
+        if nota_alcance:
+            datos_dispersion["resumen"] += f" {nota_alcance}"
+            datos_dispersion["extras"]["resumen_corto"] = (
+                _NOTA_ALCANCE_CORTA)
         return datos_dispersion
     if rol == "detalle":
         # D3 re-QA 0.11.103: con «otra categoría» el detalle mira
         # el mismo universo que la cifra grande (el resto), o su
         # total (2.894 €) contradecía al indicador (3.713 €).
+        # Con elegida guardada manda la comparación (G4 F3):
+        # base del periodo sin filtros de la columna comparada.
+        base_detalle = indices_periodo
+        if comparacion and comparacion.get("columna"):
+            resto_detalle = [
+                f for f in (filtros_extra or [])
+                if f.get("columna") != comparacion["columna"]]
+            todas_base = salida.get("filas") or []
+            base_detalle = [
+                i for i in indices_periodo
+                if not resto_detalle
+                or _pasa_filtros(todas_base[i], resto_detalle, perfil)]
         indices, actual_comp_detalle = _recorte_otra_categoria(
-            indices, salida, perfil, filtros_extra, comparacion)
+            indices, salida, perfil, filtros_extra, comparacion,
+            indices_base=base_detalle)
         # Orden por defecto por fecha (D7′ re-QA 0.11.104): la
         # rota abría 26, 27, 27, 26 por orden de llegada.
         indices, orden_defecto = _orden_defecto_detalle(
@@ -3997,7 +4228,19 @@ def _calcular_pieza_arranque(
                 resumen += (
                     f" Los filtros puestos dejan fuera {_miles(recortadas)} de "
                     f"{_miles(num_salida)} filas de la salida."
+                    if not actual_comp_detalle else
+                    f" El recorte puesto deja fuera {_miles(recortadas)} de "
+                    f"{_miles(num_salida)} filas de la salida."
                 )
+        elif recortadas and actual_comp_detalle:
+            # El recorte es la comparación, no un filtro: quitar
+            # filtros no devuelve las filas y decirlo sería mentir.
+            resumen = (
+                f"{_miles(total_periodo)} de {_miles(num_salida)} filas de la salida en la tabla: "
+                f"la comparación puesta deja fuera {_miles(recortadas)}. "
+                "Para verlas todas, vuelve a comparar contra el "
+                "periodo anterior."
+            )
         elif recortadas:
             resumen = (
                 f"{_miles(total_periodo)} de {_miles(num_salida)} filas de la salida en la tabla: "
@@ -4097,6 +4340,16 @@ def _calcular_pieza_arranque(
             # La alerta no calla el caducado: sin esto el verde
             # parecería decir que el periodo elegido sigue vivo.
             detalle = f"{detalle} Periodo caducado: se enseña todo."
+        if _nota_alcance_comparacion(comparacion):
+            # Punto 11 G4 F3: las alertas miran la salud de la
+            # salida con los filtros puestos; la comparación con
+            # otra categoría no las recorta y se dice en visible.
+            nota_alertas = (
+                "Las alertas miran la salida con los filtros "
+                "puestos: la comparación no las recorta.")
+            detalle = f"{detalle} {nota_alertas}"
+            if detalle_corto:
+                detalle_corto = f"{detalle_corto} {nota_alertas}"
         datos_alerta = producir_alerta(
             pieza["id"],
             pieza["titulo"],

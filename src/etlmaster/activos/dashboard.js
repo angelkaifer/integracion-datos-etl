@@ -47,6 +47,9 @@ const PanelDashboard = (() => {
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     compararAbierta: false, // ventana flotante de comparar (opción C)
     objetivoSinAplicar: undefined,
+    columnaSinAplicar: undefined, // columna de otra categoría sin aplicar
+    categoriaSinAplicar: undefined, // valor frente a, sin aplicar
+    elegidaSinAplicar: undefined, // cifra de: "" resto, valor elegida
     compararErrorObjetivo: "", // texto en llano dentro de la ventana
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
     avisoFiltrosSuprimir: false,
@@ -3499,6 +3502,25 @@ const PanelDashboard = (() => {
       puestos.push(String(cruce.columna).replaceAll("_", " ") +
         " = " + (cruce.etiqueta || cruce.valor));
     }
+    /* Comparación con otra categoría (G4 F3): sin contexto de
+       cifra concreta, el detalle de indicador/detalle mira el
+       resto o la elegida y el diálogo lo declara, espejo del
+       servidor. */
+    const comparacionDetalle = interaccionActual().comparacion || {};
+    if (comparacionDetalle.modo === "categoria" &&
+        !(contexto && contexto.columna) &&
+        receta.rol &&
+        (receta.rol.startsWith("indicador") ||
+          receta.rol === "detalle")) {
+      puestos.push("comparación: " +
+        textoComparacionCategoria(
+          definicion().filtros || [], comparacionDetalle.columna,
+          comparacionDetalle.valor,
+          comparacionDetalle.elegida !== undefined &&
+            comparacionDetalle.elegida !== null
+            ? String(comparacionDetalle.elegida) : undefined)
+          .replace(/\.$/, "").toLowerCase());
+    }
     return puestos;
   }
   async function bajarAlDetalle(piezaId, contexto, etiqueta, cifraTexto) {
@@ -3767,17 +3789,89 @@ const PanelDashboard = (() => {
     }
   }
 
-  function textoComparacionCategoria(filtroCategoria, valorComp) {
-    /* Semántica en llano, la misma que calcula el productor
-       (F2-3): con categoría elegida en el filtro, elegida frente
-       a otra; sin elegida, resto frente a esa categoría. Nunca
-       el total que la incluye frente a ella. */
-    if (!filtroCategoria || valorComp === undefined || valorComp === null) {
+  function columnasComparables(filtros) {
+    /* Columnas que la ventana Comparar puede ofrecer (G4 F3):
+       toda categórica/geográfica/booleana utilizable con
+       2-20 valores, no solo la principal compuesta (con
+       cliente principal, Sevilla frente a Cádiz no era
+       alcanzable). Las trae el perfil del servidor; sin perfil
+       (panel viejo) se cae al filtro de categoría de siempre.
+       La columna ya aplicada sigue presente aunque los datos
+       de hoy ya no la traigan: la ventana no finge otra. */
+    const perfil = (arranqueActual() || {}).perfil || {};
+    let comparables = Array.isArray(perfil.categorias_comparables)
+      ? perfil.categorias_comparables.filter((c) =>
+          c && c.columna && Array.isArray(c.valores) &&
+          c.valores.length >= 2)
+      : [];
+    if (!comparables.length) {
+      const filtroCategoria = (filtros || []).find((f) =>
+        f.opciones && f.opciones.arranque &&
+        f.opciones.arranque.rol === "filtro_categoria");
+      if (filtroCategoria) {
+        comparables = [{
+          columna: filtroCategoria.opciones.arranque.columna,
+          titulo: filtroCategoria.titulo,
+          valores: (filtroCategoria.datos.opciones || [])
+            .map((opcion) => String(opcion.valor)),
+        }];
+      }
+    }
+    const aplicada = interaccionActual().comparacion || {};
+    if (aplicada.modo === "categoria" && aplicada.columna &&
+        !comparables.some((c) => c.columna === aplicada.columna)) {
+      comparables = [...comparables, {
+        columna: aplicada.columna,
+        titulo: String(aplicada.columna).replaceAll("_", " "),
+        valores: [...new Set(
+          [aplicada.elegida, aplicada.valor]
+            .filter((v) => v !== undefined && v !== null)
+            .map(String))],
+      }];
+    }
+    return comparables;
+  }
+  function elegidasDeColumna(filtros, columna) {
+    /* Lado de la cifra que ya viene elegido por filtro o cruce
+       de esa columna, espejo del servidor: un cruce «Otros»
+       que excluye no elige lado. */
+    const filtroCategoria = (filtros || []).find((f) =>
+      f.opciones && f.opciones.arranque &&
+      f.opciones.arranque.rol === "filtro_categoria" &&
+      f.opciones.arranque.columna === columna);
+    if (filtroCategoria &&
+        Array.isArray(filtroCategoria.datos.seleccion) &&
+        filtroCategoria.datos.seleccion.length) {
+      return filtroCategoria.datos.seleccion.map(String);
+    }
+    const cruce = interaccionActual().cruce;
+    if (cruce && cruce.columna === columna && !cruce.excluir) {
+      return (cruce.valores || [cruce.valor]).map(String);
+    }
+    return [];
+  }
+  function textoComparacionCategoria(filtros, columna, valorComp,
+      elegidaPendiente) {
+    /* Semántica en llano, la misma que calcula el productor:
+       elegida de la ventana (Sevilla) frente a otra (Cádiz);
+       sin elegida en la ventana, elegidas de filtro/cruce; sin
+       ninguna, resto frente a esa categoría. Nunca el total
+       que la incluye frente a ella. elegidaPendiente: undefined
+       = lo que venga de filtro/cruce, "" = resto elegido,
+       texto = elegida elegida. */
+    if (!columna || valorComp === undefined || valorComp === null) {
       return "";
     }
-    const titulo = filtroCategoria.titulo.toLowerCase();
-    const elegidas = Array.isArray(filtroCategoria.datos.seleccion)
-      ? filtroCategoria.datos.seleccion.map(String) : [];
+    if (elegidaPendiente !== undefined && elegidaPendiente !== "") {
+      return String(elegidaPendiente) === String(valorComp)
+        ? "La categoría elegida ya es «" + valorComp +
+          "»: elige otra para comparar."
+        : elegidaPendiente + " frente a " + valorComp + ".";
+    }
+    if (elegidaPendiente === "") {
+      return "Resto frente a " + valorComp + ".";
+    }
+    const elegidas = elegidasDeColumna(filtros, columna);
     const propias = elegidas.filter((v) => v !== String(valorComp));
     if (elegidas.length && !propias.length) {
       return "La categoría elegida ya es «" + valorComp +
@@ -3837,12 +3931,53 @@ const PanelDashboard = (() => {
               PD.objetivoSinAplicar !== ""
               ? PD.objetivoSinAplicar
               : (interaccion.comparacion || {}).objetivo,
+          columna: PD.columnaSinAplicar ??
+            (interaccion.comparacion || {}).columna,
           valor: PD.categoriaSinAplicar ??
-            (interaccion.comparacion || {}).valor }
+            (interaccion.comparacion || {}).valor,
+          elegida: PD.elegidaSinAplicar !== undefined
+            ? PD.elegidaSinAplicar
+            : (interaccion.comparacion || {}).elegida }
       : interaccion.comparacion || { modo: "periodo" };
     const filtroCategoria = filtros.find((f) =>
       f.opciones && f.opciones.arranque &&
       f.opciones.arranque.rol === "filtro_categoria");
+    /* Otra categoría elige columna y valor, no solo la
+       principal compuesta (G4 F3): provincia/canal/cliente… */
+    const comparables = columnasComparables(filtros);
+    const columnaComparable = comparables.find((c) =>
+      c.columna === comparacion.columna) ||
+      comparables.find((c) => filtroCategoria &&
+        c.columna === filtroCategoria.opciones.arranque.columna) ||
+      comparables[0] || null;
+    const valoresComparables = columnaComparable
+      ? columnaComparable.valores.map(String) : [];
+    const valorComparable = valoresComparables.includes(
+        String(comparacion.valor))
+      ? String(comparacion.valor)
+      : valoresComparables[0];
+    /* Cifra de: elegida pendiente o aplicada; si nadie la ha
+       tocado y filtro/cruce ya elige una sola, esa; si no, el
+       resto. Con varias elegidas de filtro, el select enseña
+       resto pero la nota dice las elegidas y aplicar sin
+       tocar cifra conserva la regla del filtro. */
+    const elegidasVentana = columnaComparable
+      ? elegidasDeColumna(filtros, columnaComparable.columna)
+        .filter((v) => v !== valorComparable)
+      : [];
+    const elegidaAplicada = (interaccion.comparacion || {}).elegida;
+    const elegidaNota = PD.elegidaSinAplicar !== undefined
+      ? PD.elegidaSinAplicar
+      : elegidaAplicada !== undefined && elegidaAplicada !== null &&
+          (interaccion.comparacion || {}).columna ===
+            (columnaComparable || {}).columna
+        ? String(elegidaAplicada)
+        : undefined;
+    const elegidaVentana = elegidaNota !== undefined &&
+        valoresComparables.includes(String(elegidaNota))
+      ? String(elegidaNota)
+      : elegidaNota === "" ? ""
+        : elegidasVentana.length === 1 ? elegidasVentana[0] : "";
     /* Sin columna temporal no hay periodo anterior que ofrecer
        (D4 re-QA 0.11.106): comparar sigue siendo objetivo u
        otra categoría, y un modo guardado «periodo» se lee como
@@ -3852,7 +3987,7 @@ const PanelDashboard = (() => {
       filtros.some((f) => f.opciones && f.opciones.arranque &&
         f.opciones.arranque.rol === "filtro_periodo");
     if (!hayTemporalComparar && comparacion.modo === "periodo") {
-      comparacion.modo = filtroCategoria ? "categoria" : "objetivo";
+      comparacion.modo = comparables.length ? "categoria" : "objetivo";
     }
     const modosComparar = hayTemporalComparar
       ? [["periodo", "periodo anterior"],
@@ -3873,17 +4008,32 @@ const PanelDashboard = (() => {
       pieza.opciones.arranque.rol === "indicador_medida");
     const esMoneda = principalComparar && principalComparar.datos &&
       principalComparar.datos.formato === "moneda";
+    /* Resumen veraz de otra categoría: de quién es la cifra
+       (elegida o resto) frente a quién, no solo el frente a. */
+    const ladoAplicado = aplicada.modo === "categoria"
+      ? aplicada.elegida
+        ? String(aplicada.elegida)
+        : aplicada.elegida === "" ? "resto"
+        : (() => {
+            const propias = elegidasDeColumna(
+              filtros, aplicada.columna)
+              .filter((v) => v !== String(aplicada.valor));
+            return propias.length ? propias.join(", ") : "resto";
+          })()
+      : "";
     const resumenComparar = aplicada.modo === "objetivo"
       ? "Comparar: objetivo " +
         formatoNumeroEspanol(aplicada.objetivo) + (esMoneda ? " €" : "")
       : aplicada.modo === "categoria"
-        ? "Comparar: frente a " + String(aplicada.valor ?? "")
+        ? "Comparar: " + ladoAplicado + " frente a " +
+          String(aplicada.valor ?? "")
         : "Comparar: periodo anterior";
-    const notaComparar = comparacion.modo === "categoria" && filtroCategoria
-      ? textoComparacionCategoria(
-          filtroCategoria,
-          comparacion.valor ??
-            ((filtroCategoria.datos.opciones || [])[0] || {}).valor)
+    const notaComparar = comparacion.modo === "categoria"
+      ? columnaComparable
+        ? textoComparacionCategoria(
+            filtros, columnaComparable.columna, valorComparable,
+            elegidaNota)
+        : "No hay una categoría con la que comparar en este panel."
       : comparacion.modo === "objetivo"
         ? textoComparacionObjetivo() +
           " Se compara con el objetivo; el resto sigue frente " +
@@ -3925,14 +4075,32 @@ const PanelDashboard = (() => {
               escapar(PD.compararErrorObjetivo) + "</span>"
             : "")
         : "") +
-      (comparacion.modo === "categoria" && filtroCategoria
-        ? '<label>' + escapar(filtroCategoria.titulo) +
-          ' <select data-comparar-categoria aria-label="Categoría con la que comparar">' +
-          (filtroCategoria.datos.opciones || []).map((opcion) =>
-            '<option value="' + escapar(String(opcion.valor)) + '"' +
-            (String(comparacion.valor) === String(opcion.valor)
-              ? " selected" : "") + ">" + escapar(opcion.etiqueta) +
-            "</option>").join("") + "</select></label>"
+      (comparacion.modo === "categoria" && columnaComparable
+        ? '<label>Columna ' +
+          '<select data-comparar-columna aria-label="Columna de la categoría con la que comparar">' +
+          comparables.map((comparable) =>
+            '<option value="' + escapar(comparable.columna) + '"' +
+            (comparable.columna === columnaComparable.columna
+              ? " selected" : "") + ">" +
+            escapar(comparable.titulo) + "</option>").join("") +
+          "</select></label>" +
+          '<label>Cifra de ' +
+          '<select data-comparar-elegida aria-label="Cifra de qué categoría">' +
+          '<option value=""' +
+          (elegidaVentana === "" ? " selected" : "") +
+          ">El resto</option>" +
+          valoresComparables.map((valor) =>
+            '<option value="' + escapar(valor) + '"' +
+            (elegidaVentana === valor ? " selected" : "") + ">" +
+            escapar(valor) + "</option>").join("") +
+          "</select></label>" +
+          '<label>Frente a ' +
+          '<select data-comparar-categoria aria-label="Categoría con la que comparar">' +
+          valoresComparables.map((valor) =>
+            '<option value="' + escapar(valor) + '"' +
+            (valorComparable === valor ? " selected" : "") + ">" +
+            escapar(valor) + "</option>").join("") +
+          "</select></label>"
         : "") +
       '<span class="suave comparar-ayuda">' +
       escapar(notaComparar) + "</span>" +
@@ -4017,7 +4185,13 @@ const PanelDashboard = (() => {
         comparacion.objetivo !== null && comparacion.objetivo !== undefined) {
       puestos.push("objetivo " + formatoNumeroEspanol(comparacion.objetivo));
     } else if (comparacion.modo === "categoria" && comparacion.valor) {
-      puestos.push("comparar con " + comparacion.valor);
+      puestos.push("comparar " +
+        (comparacion.elegida ? comparacion.elegida : "resto") +
+        " frente a " + comparacion.valor +
+        (comparacion.columna
+          ? " (" + String(comparacion.columna)
+              .replaceAll("_", " ") + ")"
+          : ""));
     }
     return puestos;
   }
@@ -4345,6 +4519,12 @@ const PanelDashboard = (() => {
       if (datos.compararModo !== undefined) return "[data-comparar-modo]";
       if (datos.compararObjetivo !== undefined) {
         return "[data-comparar-objetivo]";
+      }
+      if (datos.compararColumna !== undefined) {
+        return "[data-comparar-columna]";
+      }
+      if (datos.compararElegida !== undefined) {
+        return "[data-comparar-elegida]";
       }
       if (datos.compararCategoria !== undefined) {
         return "[data-comparar-categoria]";
@@ -4705,6 +4885,8 @@ const PanelDashboard = (() => {
       PD.compararModoPendiente = null;
       PD.objetivoSinAplicar = undefined;
       PD.categoriaSinAplicar = undefined;
+      PD.columnaSinAplicar = undefined;
+      PD.elegidaSinAplicar = undefined;
       PD.compararErrorObjetivo = "";
       pintarFiltros();
       const resumen = barra.querySelector("[data-comparar-resumen]");
@@ -4771,10 +4953,10 @@ const PanelDashboard = (() => {
       PD.compararErrorObjetivo = "";
       pintarFiltros();
       const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
-      const selectorCategoria =
-        barra.querySelector("[data-comparar-categoria]");
+      const selectorColumna =
+        barra.querySelector("[data-comparar-columna]");
       if (entradaObjetivo) entradaObjetivo.focus();
-      else if (selectorCategoria) selectorCategoria.focus();
+      else if (selectorColumna) selectorColumna.focus();
     });
     const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
     if (entradaObjetivo) entradaObjetivo.addEventListener("input", () => {
@@ -4796,6 +4978,34 @@ const PanelDashboard = (() => {
         PD.categoriaSinAplicar = selectorCategoriaComparar.value;
         pintarFiltros();
         const nuevo = barra.querySelector("[data-comparar-categoria]");
+        if (nuevo) nuevo.focus({ preventScroll: true });
+      });
+    }
+    /* Columna y cifra de otra categoría (G4 F3): cambiar de
+       columna reinicia valor y cifra a los de esa columna, sin
+       aplicar ni guardar hasta Aplicar; Cancelar/Escape lo
+       descarta todo como el resto de la ventana. */
+    const selectorColumnaComparar =
+      barra.querySelector("[data-comparar-columna]");
+    if (selectorColumnaComparar) {
+      selectorColumnaComparar.addEventListener("change", () => {
+        PD.compararModoPendiente = "categoria";
+        PD.columnaSinAplicar = selectorColumnaComparar.value;
+        PD.categoriaSinAplicar = undefined;
+        PD.elegidaSinAplicar = undefined;
+        pintarFiltros();
+        const nuevo = barra.querySelector("[data-comparar-columna]");
+        if (nuevo) nuevo.focus({ preventScroll: true });
+      });
+    }
+    const selectorElegidaComparar =
+      barra.querySelector("[data-comparar-elegida]");
+    if (selectorElegidaComparar) {
+      selectorElegidaComparar.addEventListener("change", () => {
+        PD.compararModoPendiente = "categoria";
+        PD.elegidaSinAplicar = selectorElegidaComparar.value;
+        pintarFiltros();
+        const nuevo = barra.querySelector("[data-comparar-elegida]");
         if (nuevo) nuevo.focus({ preventScroll: true });
       });
     }
@@ -4857,23 +5067,41 @@ const PanelDashboard = (() => {
           objetivo.toLocaleString("es-ES") + ". " +
           textoComparacionObjetivo();
       } else if (modo === "categoria") {
-        const filtroCategoria = (definicion().filtros || []).find((f) =>
-          f.opciones && f.opciones.arranque &&
-          f.opciones.arranque.rol === "filtro_categoria");
+        const selectorColumna =
+          barra.querySelector("[data-comparar-columna]");
         const selector = barra.querySelector("[data-comparar-categoria]");
-        if (!filtroCategoria || !selector) {
+        if (!selectorColumna || !selector) {
           anunciar("No hay una categoría con la que comparar en este panel.");
           return;
         }
+        /* Elegida guardada solo si la cifra se tocó en la
+           ventana o ya venía guardada en esta columna: sin
+           tocarla manda filtro/cruce como siempre. "" es resto
+           elegido a propósito y también gana al filtro. */
+        const aplicadaComp = interaccionActual().comparacion || {};
+        const elegidaGuardar = PD.elegidaSinAplicar !== undefined
+          ? PD.elegidaSinAplicar
+          : aplicadaComp.modo === "categoria" &&
+              aplicadaComp.columna === selectorColumna.value &&
+              aplicadaComp.elegida !== undefined &&
+              aplicadaComp.elegida !== null
+            ? String(aplicadaComp.elegida)
+            : undefined;
         comparacion = {
           modo: "categoria",
-          columna: filtroCategoria.opciones.arranque.columna,
+          columna: selectorColumna.value,
           valor: selector.value,
+          ...(elegidaGuardar !== undefined
+            ? { elegida: elegidaGuardar } : {}),
         };
-        motivo = textoComparacionCategoria(filtroCategoria, selector.value);
+        motivo = textoComparacionCategoria(
+          definicion().filtros || [], selectorColumna.value,
+          selector.value, elegidaGuardar);
       }
       PD.compararModoPendiente = null;
       PD.categoriaSinAplicar = undefined;
+      PD.columnaSinAplicar = undefined;
+      PD.elegidaSinAplicar = undefined;
       PD.compararErrorObjetivo = "";
       /* Aplicar con Enter no pasa por el clic de documento que
          cierra el desplegable de categoría: sin esto quedaba
@@ -8096,6 +8324,7 @@ const PanelDashboard = (() => {
     PD.filtrosAbiertos.clear();
     PD.compararAbierta = false; PD.compararModoPendiente = null;
     PD.objetivoSinAplicar = undefined; PD.categoriaSinAplicar = undefined;
+    PD.columnaSinAplicar = undefined; PD.elegidaSinAplicar = undefined;
     PD.compararErrorObjetivo = "";
     cerrarDialogosDashboard(); cerrarMenus();
     for (const id of ["dashboard-lienzo", "dashboard-paneles",

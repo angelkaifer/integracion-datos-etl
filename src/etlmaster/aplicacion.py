@@ -14315,6 +14315,19 @@ class Servicio:
                     "El contexto del detalle necesita columna y valores, "
                     "o un periodo."
                 )
+        # Sin contexto de cifra concreta, el detalle de un
+        # indicador o de la pieza detalle mira el mismo universo
+        # que la cifra: con «otra categoría» puesta, el resto o
+        # la elegida, no el total (G4 F3).
+        rol_detalle = receta.get("rol")
+        comparacion_detalle = (
+            interaccion.get("comparacion")
+            if not (isinstance(contexto, dict) and contexto.get("columna"))
+            and rol_detalle
+            and (rol_detalle.startswith("indicador")
+                 or rol_detalle == "detalle")
+            else None
+        )
         return detalle_registros(
             pieza,
             salida,
@@ -14325,6 +14338,7 @@ class Servicio:
             buscar=buscar,
             orden_columna=orden_columna,
             orden_direccion=orden_direccion,
+            comparacion=comparacion_detalle,
         )
 
 
