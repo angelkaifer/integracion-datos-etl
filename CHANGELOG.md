@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.110] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3 grupo 1, cuatro parciales de la QA ciega sobre la
+  0.11.109. Enter y Espacio sobre la × del chip «Filtro activo»
+  ya lo quitan (antes solo el ratón). Al filtrar desde el mapa
+  por una comunidad, el anuncio dice lo pulsado («Solo provincia
+  = Andalucía»), no la primera provincia que la compone. Tras
+  pulsar «Filtrar» en el mapa o una barra del desglose, el foco
+  vuelve a ese botón ya repintado, nunca a BODY. El mensaje de
+  error de recálculo flota sobre el lienzo: aparecer ya no
+  desplaza las piezas.
+
 ## [0.11.109] - 2026-12-17
 
 ### Corregido

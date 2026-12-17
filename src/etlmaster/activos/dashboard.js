@@ -118,6 +118,30 @@ const PanelDashboard = (() => {
       }
     }
   }
+  function enlazarActivacion(boton, accion) {
+    /* Ratón, Enter y Espacio activan una sola vez: keydown actúa
+       y marca el gesto para que el clic sintético de teclado no
+       lo repita (en un cruce, repetir lo quitaría). El clic
+       programático sin tecla previa sí actúa: detail 0 no
+       distingue teclado de programa (QA F3 G1). */
+    boton.addEventListener("click", (evento) => {
+      if (boton.dataset.activadoPorTeclado) {
+        delete boton.dataset.activadoPorTeclado;
+        return;
+      }
+      accion(evento);
+    });
+    boton.addEventListener("keydown", (evento) => {
+      if (evento.key === "Enter" || evento.key === " ") {
+        evento.preventDefault();
+        boton.dataset.activadoPorTeclado = "1";
+        setTimeout(() => {
+          delete boton.dataset.activadoPorTeclado;
+        }, 400);
+        accion(evento);
+      }
+    });
+  }
   function nombreLegible(nombre) {
     /* Nombre de columna en lenguaje de negocio (D9 re-QA
        0.11.106): la cabecera del detalle decía «importe_eur» y
@@ -2876,7 +2900,7 @@ const PanelDashboard = (() => {
     const afectadas = quitar || recetaCruce.rol === "geo" ||
         recetaCruce.subtipo === "mapa"
       ? afectadasArranque(null) : afectadasArranque(piezaId);
-    aplicarInteraccion((def) => {
+    return aplicarInteraccion((def) => {
       def.arranque = def.arranque || {};
       def.arranque.interaccion = def.arranque.interaccion || {};
       if (quitar) delete def.arranque.interaccion.cruce;
@@ -2885,7 +2909,10 @@ const PanelDashboard = (() => {
         etiqueta: etiqueta || valor, pieza_id: piezaId };
     }, afectadas, quitar
       ? "Filtro quitado: todo el dashboard"
-      : "Solo " + columna + " = " + valor);
+      /* Geo: se anuncia lo pulsado (Andalucía), no el primer
+         valor original que lo compone (Sevilla) (QA F3 G1). */
+      : "Solo " + String(columna).replaceAll("_", " ") + " = " +
+        (etiqueta || valor));
   }
   async function bajarAlDetalle(piezaId) {
     /* Desde cualquier cifra, a los registros que hay detrás, con
@@ -3613,7 +3640,8 @@ const PanelDashboard = (() => {
           (filtroLimpiar ? filtroLimpiar.titulo.toLowerCase() : "rango"));
       }));
     const quitarCruce = barra.querySelector("[data-quitar-cruce]");
-    if (quitarCruce) quitarCruce.addEventListener("click", () => {
+    if (quitarCruce) {
+      const quitarCruceAccion = () => {
       aplicarInteraccion((def) => {
         if (def.arranque && def.arranque.interaccion) {
           delete def.arranque.interaccion.cruce;
@@ -3626,7 +3654,11 @@ const PanelDashboard = (() => {
         barra.querySelector("[data-filtro-categoria-boton]") ||
         barra.querySelector("button,input,select");
       if (destino) destino.focus({ preventScroll: true });
-    });
+      };
+      /* Enter/Espacio de verdad, sin depender del clic sintético
+         (QA F3 G1: Enter sobre la × no quitaba el chip). */
+      enlazarActivacion(quitarCruce, quitarCruceAccion);
+    }
     const modoComparar = barra.querySelector("[data-comparar-modo]");
     if (modoComparar) modoComparar.addEventListener("change", () => {
       /* Cambiar el modo enseña su campo (objetivo o categoría) sin
@@ -4239,15 +4271,30 @@ const PanelDashboard = (() => {
         pintarInspector();
       });
     });
-    zona.querySelectorAll("[data-cruce-valor]").forEach((boton) =>
-      boton.addEventListener("click", (evento) => {
+    zona.querySelectorAll("[data-cruce-valor]").forEach((boton) => {
+      const cruzar = (evento) => {
         evento.stopPropagation();
         const pieza = piezaPorId(boton.dataset.crucePieza);
         const receta = (pieza && pieza.opciones && pieza.opciones.arranque) || {};
-        if (receta.columna) {
-          ponerCruce(receta.columna, boton.dataset.cruceValor, pieza.id);
-        }
-      }));
+        if (!receta.columna) return;
+        /* Foco en el botón pulsado y de vuelta a su equivalente
+           tras repintar: nunca a BODY (QA F3 G1). */
+        boton.focus({ preventScroll: true });
+        const etiquetaBoton = boton.getAttribute("aria-label");
+        const promesa = ponerCruce(
+          receta.columna, boton.dataset.cruceValor, pieza.id);
+        if (promesa && promesa.then) promesa.then(() => {
+          if (document.activeElement !== document.body) return;
+          const tarjeta = document.querySelector(
+            '[data-pieza="' + CSS.escape(pieza.id) + '"]');
+          const equivalente = tarjeta && [...tarjeta.querySelectorAll(
+            "[data-cruce-valor]")].find((nodo) =>
+            nodo.getAttribute("aria-label") === etiquetaBoton);
+          if (equivalente) equivalente.focus({ preventScroll: true });
+        });
+      };
+      enlazarActivacion(boton, cruzar);
+    });
     zona.querySelectorAll("[data-geo-nivel]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
         evento.stopPropagation();
@@ -4275,8 +4322,8 @@ const PanelDashboard = (() => {
         if (!pieza || !fila) return;
         profundizarGeo(pieza, fila);
       }));
-    zona.querySelectorAll("[data-geo-filtrar]").forEach((boton) =>
-      boton.addEventListener("click", (evento) => {
+    zona.querySelectorAll("[data-geo-filtrar]").forEach((boton) => {
+      const filtrarGeo = (evento) => {
         evento.stopPropagation();
         const pieza = piezaPorId(boton.dataset.geoPieza);
         const fila = (PD.geoFilas.get(pieza.id) || [])[
@@ -4284,9 +4331,25 @@ const PanelDashboard = (() => {
         const receta = (pieza && pieza.opciones &&
           pieza.opciones.arranque) || {};
         if (!pieza || !fila || !receta.columna) return;
-        ponerCruce(receta.columna, fila.valoresOriginales[0], pieza.id,
+        /* Foco en «Filtrar» y de vuelta a su equivalente tras
+           repintar la pieza: nunca a BODY (QA F3 G1). */
+        boton.focus({ preventScroll: true });
+        const etiquetaBoton = boton.getAttribute("aria-label");
+        const promesa = ponerCruce(receta.columna,
+          fila.valoresOriginales[0], pieza.id,
           fila.valoresOriginales, fila.nombre);
-      }));
+        if (promesa && promesa.then) promesa.then(() => {
+          if (document.activeElement !== document.body) return;
+          const tarjeta = document.querySelector(
+            '[data-pieza="' + CSS.escape(pieza.id) + '"]');
+          const equivalente = tarjeta && [...tarjeta.querySelectorAll(
+            "[data-geo-filtrar]")].find((nodo) =>
+            nodo.getAttribute("aria-label") === etiquetaBoton);
+          if (equivalente) equivalente.focus({ preventScroll: true });
+        });
+      };
+      enlazarActivacion(boton, filtrarGeo);
+    });
     zona.querySelectorAll("[data-asa-pieza]").forEach((asa) =>
       asa.addEventListener("keydown", (evento) => {
         const flechas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0],

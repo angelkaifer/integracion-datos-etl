@@ -23,7 +23,7 @@ from test_bucle_01110 import _ejecutar_plantilla
 
 
 def test_version():
-    assert __version__ == "0.11.109"
+    assert __version__ == "0.11.110"
 
 
 def test_cuota_zip_xlsx_ods_cuenta_descomprimido():

@@ -3743,6 +3743,13 @@ body:has(#etapa-informes.visible) .selector-tema select{
 .chip-cruce-quitar:hover{background:#fde68a}
 .chip-cruce-quitar:focus-visible{outline:3px solid #92400e;
   outline-offset:1px}
+/* El mensaje del dashboard flota sobre el lienzo: aparecer un
+   error no desplaza las piezas ni la nota (QA F3 G1: 57 px). */
+#mensaje-informes.exito,#mensaje-informes.fallo,
+#mensaje-informes.aviso-msg{position:fixed;left:50%;bottom:1rem;
+  transform:translateX(-50%);z-index:60;margin:0;
+  width:max-content;max-width:min(92vw,44rem);
+  box-shadow:0 .5rem 1.5rem var(--sombra)}
 </style>
 </head>
 <body>
@@ -22594,6 +22601,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.109"></script>
+<script src="/activos/dashboard.js?v=0.11.110"></script>
 </body>
 </html>

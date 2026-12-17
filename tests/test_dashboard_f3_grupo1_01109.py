@@ -1,4 +1,4 @@
-"""F3 grupo 1: estado de filtros y recálculo de afectadas (0.11.109).
+"""F3 grupo 1: estado de filtros y recálculo de afectadas (0.11.110).
 
 Auditoría en app real sobre 0.11.108 (datos a mano 24 filas,
 total 2.250 €): cifras cruzadas, peticiones solo afectadas y
