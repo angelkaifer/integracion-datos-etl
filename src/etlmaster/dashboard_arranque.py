@@ -3229,11 +3229,16 @@ def _aviso_periodo_parcial(perfil: dict, seleccion: Any) -> str | None:
     fin = _fin_periodo(inicio, granularidad)
     if hasta.date() >= fin.date():
         return None
-    nombres = {"mes": "mes", "semana": "semana", "ano": "año", "dia": "día"}
+    # Concordancia (observado QA67): «la semana», no «el semana»;
+    # mes, año y día van con «el».
+    nombres = {
+        "mes": "el mes", "semana": "la semana",
+        "ano": "el año", "dia": "el día",
+    }
     return (
         f"El último periodo ({etiqueta}) está incompleto: los datos "
-        f"llegan hasta el {hasta.strftime('%d/%m/%Y')} y el "
-        f"{nombres.get(granularidad, 'periodo')} termina el "
+        f"llegan hasta el {hasta.strftime('%d/%m/%Y')} y "
+        f"{nombres.get(granularidad, 'el periodo')} termina el "
         f"{fin.strftime('%d/%m/%Y')}. Su comparación con el periodo "
         "anterior completo no es una caída ni una subida todavía."
     )

@@ -609,6 +609,72 @@ const PanelDashboard = (() => {
     };
     return corto[nombre] || nombre;
   }
+  function conclusionGrafico(pieza, datos, cifra) {
+    /* G6A (F2-22): conclusión en llano desde los mismos puntos
+       exactos que pinta el gráfico y que lleva su tabla; nunca
+       una cifra nueva ni un total donde la agregación no suma. */
+    const puntos = (datos.puntos || []).filter((punto) =>
+      punto.y !== null && punto.y !== undefined &&
+      Number.isFinite(Number(punto.y)));
+    if (!puntos.length) return "Sin valores que resumir en el periodo que miras.";
+    const mayor = puntos.reduce((a, b) => Number(b.y) > Number(a.y) ? b : a);
+    const menor = puntos.reduce((a, b) => Number(b.y) < Number(a.y) ? b : a);
+    const nombre = (punto) => String(punto.x) +
+      (punto.serie && punto.serie !== pieza.titulo ? " · " + punto.serie : "");
+    if (datos.tipo_grafico === "linea") {
+      const primero = puntos[0]; const ultimo = puntos[puntos.length - 1];
+      const direccion = Number(ultimo.y) > Number(primero.y) ? "Sube"
+        : Number(ultimo.y) < Number(primero.y) ? "Baja" : "Se mantiene";
+      return direccion + " de " + cifra(primero.y) + " (" + nombre(primero) +
+        ") a " + cifra(ultimo.y) + " (" + nombre(ultimo) + "); máximo " +
+        cifra(mayor.y) + " en " + nombre(mayor) + " y mínimo " +
+        cifra(menor.y) + " en " + nombre(menor) + ".";
+    }
+    if (datos.tipo_grafico === "dispersion") {
+      const xs = puntos.map((punto) => Number(punto.x)).filter(Number.isFinite);
+      const numeroX = (valor) => Number(valor).toLocaleString("es-ES",
+        { maximumFractionDigits: 2 });
+      const rangoX = xs.length
+        ? " entre " + numeroX(Math.min(...xs)) + " y " +
+          numeroX(Math.max(...xs)) : "";
+      return puntos.length + (puntos.length === 1 ? " punto" : " puntos") +
+        rangoX + "; el mayor valor es " + cifra(mayor.y) + ".";
+    }
+    if (datos.tipo_grafico === "anillo") {
+      const total = puntos.reduce((suma, punto) => suma + Number(punto.y), 0);
+      const pct = total ? " (" + (100 * Number(mayor.y) / total)
+        .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " % del total)" : "";
+      return nombre(mayor) + " lidera con " + cifra(mayor.y) + pct +
+        " de " + cifra(total) + " en " + puntos.length + " partes.";
+    }
+    const categorias = new Set(puntos.map((punto) => String(punto.x))).size;
+    return nombre(mayor) + " es el mayor con " + cifra(mayor.y) +
+      " y " + nombre(menor) + " el menor con " + cifra(menor.y) +
+      (categorias > 1 ? ", en " + categorias + " categorías." : ".");
+  }
+  function resumenGraficoHtml(pieza, datos, cifra, pista) {
+    /* datos puede traer puntos del nivel que se está mirando
+       (mapa por comunidad/provincia): la conclusión sale de ahí. */
+    /* Resumen textual visible (G6A): conclusión + nota veraz del
+       productor entera, sin truncar, y cifras exactas a un clic
+       en la tabla de «De dónde sale». */
+    const partes = [conclusionGrafico(pieza, datos, cifra)];
+    if (datos.resumen) partes.push(datos.resumen);
+    if (pista) partes.push(pista.trim());
+    return '<p class="resumen-grafico" id="resumen-grafico-' +
+      escapar(pieza.id) + '"><strong>Resumen del gráfico:</strong> ' +
+      escapar(partes.join(" ")) +
+      ' <button type="button" class="boton-cifras-exactas" ' +
+      'data-cifras-exactas="' + escapar(pieza.id) +
+      '" aria-haspopup="dialog" aria-label="Ver cifras exactas en tabla de «' +
+      escapar(pieza.titulo) + '»">Ver cifras exactas en tabla</button></p>';
+  }
+  function etiquetaGrafico(pieza, datos, cifra) {
+    return "Gráfico «" + pieza.titulo + "». " +
+      conclusionGrafico(pieza, datos, cifra) +
+      (datos.resumen ? " " + datos.resumen : "") +
+      " Las cifras exactas están en la tabla de «Ver cifras exactas en tabla» y de «De dónde sale».";
+  }
   function geoHtml(pieza, nota, cifra) {
     const { geo, nivelDatos, estadoGeo, filasGeo, orden } =
       geoAgregacion(pieza);
@@ -647,16 +713,19 @@ const PanelDashboard = (() => {
       escapar(n.motivo || "no reconocido") +
       ')</span><span class="desglose-valor">' + escapar(cifra(n.valor)) +
       "</span></div>").join("");
-    return (nota ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
-      '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
+    const datosNivel = { ...(pieza.datos || {}), tipo_grafico: "mapa",
+      puntos: filasGeo.map((fila) => ({ x: fila.nombre, y: fila.valor })) };
+    return '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
       migas.join(" › ") + "</nav>" +
       '<div class="mapa-envoltura"><div class="pieza-grafico mapa-geo" data-grafico-pieza="' +
-      escapar(pieza.id) + '" role="img" aria-label="Mapa «' +
-      escapar(pieza.titulo) +
-      '». Las cifras exactas están en la tabla siguiente."></div>' +
+      escapar(pieza.id) + '" role="img" aria-label="' +
+      escapar(etiquetaGrafico(pieza, datosNivel, cifra)
+        .replace(/^Gráfico/, "Mapa")) +
+      ' Las cifras exactas también están en la tabla siguiente."></div>' +
       '<div class="desglose-lista mapa-tabla" tabindex="0" role="region" ' +
       'aria-label="Tabla del mapa «' + escapar(pieza.titulo) + '">' +
       filas + noRec + "</div></div>" +
+      resumenGraficoHtml(pieza, datosNivel, cifra, nota) +
       '<p class="suave mapa-fuente">' + escapar(geo.fuente || "") + "</p>";
   }
   /* ---------- Contenido de cada pieza ---------- */
@@ -973,16 +1042,13 @@ const PanelDashboard = (() => {
         "</strong>" + (datos.detalle ? "<p>" + escapar(datos.detalle) + "</p>" : "") + "</div>";
     }
     if (pieza.tipo === "grafico") {
-      const notaMapa = "";
       const pistaPulsar = pieza.opciones && pieza.opciones.arranque &&
           pieza.opciones.arranque.columna && !PD.editando &&
           ["barras", "anillo", "mapa"].includes(datos.tipo_grafico)
         ? (datos.tipo_grafico === "mapa"
             ? "Pulsa un territorio para filtrar. "
             : "Pulsa una barra para filtrar. ") : "";
-      const nota = datos.tipo_grafico === "mapa"
-        ? pistaPulsar.trim()
-        : pistaPulsar + notaMapa + (datos.resumen || "");
+      const nota = pistaPulsar;
       const puntos = datos.puntos || [];
       const formatoY = (datos.extras && datos.extras.formato_y) || "numero";
       const cifra = (valor) => valor === null || valor === undefined
@@ -997,7 +1063,7 @@ const PanelDashboard = (() => {
          etiquetas se solapaban y no se leía qué barra era qué. */
       const nombreLargo = puntos.some((punto) => String(punto.x).length > 24);
       if (datos.tipo_grafico === "mapa" && datos.extras && datos.extras.geo) {
-        return geoHtml(pieza, pistaPulsar + (datos.resumen || ""), cifra);
+        return geoHtml(pieza, pistaPulsar, cifra);
       }
       if (datos.tipo_grafico === "barras" &&
           (puntos.length >= 5 || nombreLargo)) {
@@ -1022,13 +1088,11 @@ const PanelDashboard = (() => {
               '">' + interior + "</button>"
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
-        return (nota
-          ? '<p class="suave nota-mapa" title="' + escapar(nota) + '">' +
-            escapar(nota) + "</p>" : "") +
-          '<div class="desglose-lista" tabindex="0" role="region" ' +
+        return '<div class="desglose-lista" tabindex="0" role="region" ' +
           'aria-label="Reparto «' + escapar(pieza.titulo) + "»: " +
           puntos.length + ' categorías, desplaza para verlas todas">' +
           filas + "</div>" +
+          resumenGraficoHtml(pieza, datos, cifra, nota) +
           (puntos.length > 6
             ? '<p class="suave desglose-ayuda">Desplaza la lista para ver ' +
               "las " + puntos.length + " categorías.</p>" : "");
@@ -1051,25 +1115,25 @@ const PanelDashboard = (() => {
           return pulsable
             ? '<button type="button" class="anillo-fila" data-cruce-valor="' +
               escapar(String(punto.x)) + '" data-cruce-pieza="' +
-              escapar(pieza.id) + '">' + interior + "</button>"
+              escapar(pieza.id) + '" aria-label="Filtrar por ' +
+              escapar(String(punto.x)) + ": " + escapar(cifra(punto.y)) +
+              " (" + pct + ' %)">' + interior + "</button>"
             : '<div class="anillo-fila">' + interior + "</div>";
         }).join("");
-        return (nota
-          ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
-          '<div class="anillo-envoltura">' +
+        return '<div class="anillo-envoltura">' +
           '<div class="pieza-grafico anillo-grafico" data-grafico-pieza="' +
-          escapar(pieza.id) + '" role="img" aria-label="Gráfico «' +
-          escapar(pieza.titulo) +
-          '». Los valores exactos están en su leyenda y en su tabla."></div>' +
+          escapar(pieza.id) + '" role="img" aria-label="' +
+          escapar(etiquetaGrafico(pieza, datos, cifra)) +
+          ' Los valores exactos también están en su leyenda."></div>' +
           '<div class="anillo-leyenda" tabindex="0" role="region" ' +
           'aria-label="Leyenda de «' + escapar(pieza.titulo) + '">' +
-          leyenda + "</div></div>";
+          leyenda + "</div></div>" +
+          resumenGraficoHtml(pieza, datos, cifra, nota);
       }
-      return (nota
-        ? '<p class="suave nota-mapa">' + escapar(nota) + "</p>" : "") +
-        '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
-        '" role="img" aria-label="Gráfico «' + escapar(pieza.titulo) +
-        '». Los valores exactos están en su tabla."></div>';
+      return '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
+        '" role="img" aria-label="' +
+        escapar(etiquetaGrafico(pieza, datos, cifra)) + '"></div>' +
+        resumenGraficoHtml(pieza, datos, cifra, nota);
     }
     if (pieza.tipo === "tabla" && datos.columnas) {
       const filas = datos.filas || [];
@@ -1344,6 +1408,24 @@ const PanelDashboard = (() => {
       // también en mando: nada de forzar oscuro sobre tema claro.
       const oscuro = document.documentElement.dataset.temaEfectivo === "oscuro";
       const grafico = window.echarts.init(nodo, oscuro ? "dark" : null);
+      /* F2-22/G6A: el rol y la etiqueta viven en el canvas real
+         que crea ECharts, con título, resumen y dónde están las
+         cifras exactas; el contenedor deja de anunciar lo mismo
+         dos veces. Sin ECharts, el contenedor conserva su rol. */
+      const etiquetaContenedor = nodo.getAttribute("aria-label") ||
+        ("Gráfico «" + pieza.titulo + "»");
+      const accesibleCanvas = () => {
+        /* El canvas nace en setOption, no en init: se llama tras
+           pintar (y tras cargar el mapa) y es idempotente. */
+        const lienzo = nodo.querySelector("canvas");
+        if (!lienzo) return;
+        lienzo.setAttribute("role", "img");
+        lienzo.setAttribute("aria-label", etiquetaContenedor);
+        lienzo.setAttribute("aria-describedby", "resumen-grafico-" + pieza.id);
+        nodo.removeAttribute("role");
+        nodo.removeAttribute("aria-label");
+      };
+      accesibleCanvas();
       const categorias = [...new Set(puntos.map((p) => String(p.x)))];
       const seriesNombres = [...new Set(puntos.map((p) => p.serie || pieza.titulo))];
       let opcion;
@@ -1426,6 +1508,7 @@ const PanelDashboard = (() => {
                 name: f.codigo, value: f.valor,
                 nombreVisible: f.nombre })) }],
           });
+          accesibleCanvas();
           grafico.off("click");
           grafico.on("click", (param) => {
             const fila = filasGeo.find((f) =>
@@ -1613,6 +1696,7 @@ const PanelDashboard = (() => {
       opcion.textStyle = {
         fontSize: Math.round(12 * (definicion().zoom || 1)) };
       grafico.setOption(opcion);
+      accesibleCanvas();
       grafico.__piezaId = pieza.id;
       /* Pulsar para preguntar (Bloque 5): una barra, un tramo del
          anillo o un punto de la tendencia filtra el resto. */
@@ -1723,6 +1807,11 @@ const PanelDashboard = (() => {
     zona.style.setProperty("--zoom-panel", String(definicion().zoom || 1));
     pintarFiltros();
     if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) { /* sin rejilla */ } PD.rejilla = null; }
+    /* H1 etapa → H2 panel → H3 pieza → H4 detalle (F2-22/G6A):
+       el nombre del panel ya se ve en pestaña y contexto, así
+       que el H2 es solo para lector y no roba alto al panel. */
+    const tituloPanelHtml = '<h2 class="solo-lector">Panel «' +
+      escapar(PD.panel.nombre || "Resumen") + '»</h2>';
     if (!piezas().length) {
       const arranque = estado.dashboard && estado.dashboard.arranque;
       const primerPaso = arranque && !arranque.hay_datos && arranque.motivo
@@ -1730,7 +1819,8 @@ const PanelDashboard = (() => {
         : "Compone la pantalla desde tus salidas finales en «Calcular», " +
           "envía un resultado desde el banco en «4 · Salida e informes» o " +
           "añade tu primera pieza: en minutos tienes un resumen para enseñar.";
-      zona.innerHTML = '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
+      zona.innerHTML = tituloPanelHtml +
+        '<div class="tarjeta dashboard-vacio"><h3>Panel en blanco</h3>' +
         "<p>" + escapar(primerPaso) + "</p>" +
         '<span class="fila-botones">' +
         '<button type="button" class="boton" data-ejecutar-dashboard="1">' +
@@ -1757,7 +1847,7 @@ const PanelDashboard = (() => {
       return;
     }
     if (modo === "historia" && !PD.editando) {
-      zona.innerHTML = '<div class="dashboard-historia">' +
+      zona.innerHTML = tituloPanelHtml + '<div class="dashboard-historia">' +
         capitulosHistoria().map((capitulo) =>
           '<section class="capitulo-historia"><h2>' +
           escapar(capitulo.titulo) + "</h2>" +
@@ -1779,7 +1869,8 @@ const PanelDashboard = (() => {
           return vista;
         });
       }
-      zona.innerHTML = '<div class="grid-stack" id="dashboard-rejilla">' +
+      zona.innerHTML = tituloPanelHtml +
+        '<div class="grid-stack" id="dashboard-rejilla">' +
         lista.map((pieza) =>
           '<div class="grid-stack-item" gs-id="' + escapar(pieza.id) +
           '" gs-x="' + pieza.posicion.x + '" gs-y="' + pieza.posicion.y +
@@ -2284,19 +2375,22 @@ const PanelDashboard = (() => {
           ? sinAplicar.hasta : formatoNumeroEspanol(sel.hasta);
         const errorRango = sinAplicar.error || "";
         const idError = "error-rango-" + filtro.id;
-        return '<span class="filtro-rango" title="En los datos, ' +
+        return '<span class="filtro-rango" role="group" aria-label="Filtro por ' +
+          escapar(filtro.titulo) + '" title="En los datos, ' +
           escapar(filtro.titulo.toLowerCase()) + " va de " +
           escapar(formatoNumeroEspanol(limites.minimo)) + " a " +
           escapar(formatoNumeroEspanol(limites.maximo)) +
           '. Puedes poner un solo lado."><strong>' +
           escapar(filtro.titulo) + "</strong>" +
-          ' <label>desde <input type="text" inputmode="decimal" ' +
+          ' <label><span class="solo-lector">' + escapar(filtro.titulo) +
+          ' </span>desde <input type="text" inputmode="decimal" ' +
           'data-filtro-rango-desde="' + escapar(filtro.id) +
           '" aria-label="' + escapar(filtro.titulo) + ' desde" value="' +
           escapar(valorDesde) + '"' +
           (errorRango ? ' aria-invalid="true" aria-describedby="' +
             escapar(idError) + '"' : "") + '></label>' +
-          ' <label>hasta <input type="text" inputmode="decimal" ' +
+          ' <label><span class="solo-lector">' + escapar(filtro.titulo) +
+          ' </span>hasta <input type="text" inputmode="decimal" ' +
           'data-filtro-rango-hasta="' + escapar(filtro.id) +
           '" aria-label="' + escapar(filtro.titulo) + ' hasta" value="' +
           escapar(valorHasta) + '"' +
@@ -3244,6 +3338,19 @@ const PanelDashboard = (() => {
         estado.bancoPiezaPendiente = boton.dataset.verPiezaBanco;
         mostrarEtapa("salida");
       }));
+    zona.querySelectorAll("[data-cifras-exactas]").forEach((boton) => {
+      const abrir = (evento) => {
+        evento.stopPropagation();
+        abrirProcedencia(boton.dataset.cifrasExactas, boton);
+      };
+      boton.addEventListener("click", abrir);
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          abrir(evento);
+        }
+      });
+    });
     zona.querySelectorAll("[data-procedencia]").forEach((boton) => {
       boton.addEventListener("click", (evento) => {
         evento.stopPropagation();
@@ -4507,7 +4614,7 @@ const PanelDashboard = (() => {
       const salidasListas = ((arranque && arranque.salidas) || [])
         .filter((salida) => salida.con_filas);
       zona.innerHTML = salidasListas.length
-        ? "<h3>Tus salidas finales: componer desde…</h3>" +
+        ? "<h2>Tus salidas finales: componer desde…</h2>" +
           '<div class="salidas-arranque">' + salidasListas.map((salida) =>
             '<button type="button" class="boton secundario" data-componer-salida="' +
             escapar(salida.id) + '">' + escapar(salida.nombre) + " · " +
@@ -4524,7 +4631,7 @@ const PanelDashboard = (() => {
     pintarBotonPropuestas(propuestas.length);
     const salidas = arranque.salidas || [];
     const listaSalidas = salidas.length > 1
-      ? "<h3>Tus salidas finales: componer desde…</h3>" +
+      ? "<h2>Tus salidas finales: componer desde…</h2>" +
         '<div class="salidas-arranque">' + salidas.map((salida) =>
           '<button type="button" class="boton secundario" data-componer-salida="' +
           escapar(salida.id) + '"' + (salida.con_filas ? "" : " disabled") +
@@ -4538,7 +4645,7 @@ const PanelDashboard = (() => {
         ).join("") + "</div>"
       : "";
     zona.innerHTML = listaSalidas + (propuestas.length
-      ? "<h3>Propuestas según tus datos</h3>" + propuestas.map((propuesta) =>
+      ? "<h2>Propuestas según tus datos</h2>" + propuestas.map((propuesta) =>
           '<div class="propuesta-arranque"><strong>' +
           escapar(propuesta.titulo) + "</strong><p class='suave'>" +
           escapar(propuesta.motivo) + "</p>" +
@@ -4783,8 +4890,8 @@ const PanelDashboard = (() => {
         '<span class="guia-punto' +
         (indice <= PD.guiaPaso ? " hecho" : "") +
         '" aria-hidden="true"></span>').join("") + "</p>" +
-      '<h3 tabindex="-1" data-guia-titulo>' + escapar(paso[0]) +
-      "</h3><p>" + escapar(paso[1]) + "</p>" +
+      '<h2 tabindex="-1" data-guia-titulo>' + escapar(paso[0]) +
+      "</h2><p>" + escapar(paso[1]) + "</p>" +
       '<div class="fila-botones">' +
       (PD.guiaPaso > 0
         ? '<button type="button" class="boton secundario" ' +

@@ -2988,6 +2988,28 @@ button.desglose-fila:hover,button.anillo-fila:hover{
   .dashboard-procedencia-flotante{left:.5rem!important;right:.5rem!important;
     width:auto}
 }
+/* Grupo 6 G6A (F2-22): foco grueso ámbar nunca tapado y resumen
+   textual visible por gráfico. --aviso es #92400e en claro
+   (6,30:1 sobre crema) y #fcd34d en oscuro. */
+#etapa-informes :focus-visible{outline:4px solid var(--aviso);
+  outline-offset:2px;scroll-margin:5rem;position:relative;z-index:8}
+#etapa-informes .pieza-dashboard:focus-visible,
+#etapa-informes .tabla-envoltura:focus-visible,
+#etapa-informes .desglose-lista:focus-visible,
+#etapa-informes .anillo-leyenda:focus-visible{outline-offset:-4px}
+.dashboard-lienzo .resumen-grafico{margin:.05rem 0 .25rem;
+  font-size:.84em;line-height:1.3;white-space:normal;
+  overflow:visible;text-overflow:clip;max-width:none;
+  overflow-wrap:anywhere;color:var(--tinta)}
+.boton-cifras-exactas{background:none;border:0;padding:.15rem .25rem;
+  min-height:32px;color:var(--flujo-oscuro);font:inherit;
+  font-weight:600;text-decoration:underline;cursor:pointer}
+.dashboard-guia h2{margin:.05rem 0 .15rem;font-size:1.0625rem}
+#dashboard-propuestas h2{margin:.2rem 0 .05rem;font-size:.94rem}
+.desplegable-flotante h2{margin:.2rem 0 0;font-size:1rem}
+@media (forced-colors:active){
+  #etapa-informes :focus-visible{outline:4px solid Highlight}
+}
 </style>
 </head>
 <body>
@@ -21766,6 +21788,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.93"></script>
+<script src="/activos/dashboard.js?v=0.11.94"></script>
 </body>
 </html>

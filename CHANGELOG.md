@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.94] - 2026-12-17
+
+### Añadido
+
+- Dashboard F2, grupo 6 accesibilidad y verificación (G6A):
+  foco visible grueso ámbar en todo el dashboard, nunca
+  recortado por las tarjetas; títulos sin saltos (H1 etapa,
+  H2 panel, H3 pieza, H4 detalle); cada gráfico enseña su
+  resumen textual visible con la conclusión en llano y el
+  botón «Ver cifras exactas en tabla»; el canvas de cada
+  gráfico lleva rol y etiqueta con título, resumen y dónde
+  están las cifras exactas; las etiquetas «desde/hasta» del
+  filtro de rango nombran la medida; y el aviso de periodo
+  incompleto concuerda («la semana termina», «el mes»,
+  «el año»). El estado sin R se verifica en entorno separado
+  simulando la detección por PATH/entorno, sin desinstalar R:
+  tarjeta breve con enlace oficial de CRAN y «Comprobar R»,
+  y el dashboard funciona sin R.
+
 ## [0.11.93] - 2026-12-17
 
 ### Corregido
