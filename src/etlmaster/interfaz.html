@@ -3997,6 +3997,28 @@ button.desglose-otros:hover{
   grid-template-columns:repeat(3,minmax(0,1fr))}
 .dashboard-lienzo.compacto .desglose-lista.dos-columnas .desglose-fila{
   grid-template-columns:minmax(0,44%) minmax(0,1fr) auto}
+
+/* ===== 0.11.125 · corrección 2 Grupo 4 F3 (re-QA acotada 0.11.124) ===== */
+/* Parcial vecino detalle G3/punto 17: con otra categoría puesta,
+   la nota larga de alcance del detalle competía por ancho en la
+   fila de herramientas (columna de ~153 px, ~14 líneas) y la
+   tabla de la pieza, único hijo flexible, quedaba aplastada a
+   ~3 px visibles. La nota larga baja a su propia fila a ancho
+   completo (2-3 líneas, entera y legible) y la tabla recupera
+   el alto; la nota corta no cambia. El alto máximo con scroll
+   propio es solo guardia ante textos aún mayores: nunca vuelve
+   a aplastar la tabla. */
+.dashboard-lienzo .detalle-herramientas:has(.resumen-detalle-largo){
+  flex-wrap:wrap}
+.dashboard-lienzo .detalle-herramientas .resumen-detalle-largo{
+  /* La reserva derecha de la fila (9.5rem para «De dónde sale»)
+     es de la primera fila; la nota, ya debajo, usa también ese
+     ancho y pasa de 4 a 3 líneas, devolviendo alto a la tabla. */
+  flex:0 0 calc(100% + 9.5rem);margin-right:-9.5rem;
+  max-height:5.2em;overflow:auto;line-height:1.25}
+.dashboard-lienzo .pieza-dashboard:fullscreen .resumen-detalle-largo,
+.dashboard-lienzo .pieza-dashboard.vista-ampliada .resumen-detalle-largo{
+  flex-basis:100%;margin-right:0}
 </style>
 </head>
 <body>
@@ -22865,6 +22887,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.124"></script>
+<script src="/activos/dashboard.js?v=0.11.125"></script>
 </body>
 </html>

@@ -1753,7 +1753,17 @@ const PanelDashboard = (() => {
         '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
         "</span>" + verTodas + chipVacias +
         (ensenarResumen
-          ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
+          ? '<span class="suave resumen-detalle' +
+            /* Nota larga (alcance de otra categoría, ~230
+               caracteres): en la fila de herramientas se quedaba
+               en una columna de ~153 px y aplastaba la tabla de
+               la pieza a ~3 px (parcial vecino re-QA 0.11.124,
+               punto 17). Marcada larga, el CSS la baja a su
+               propia fila a ancho completo y se lee entera sin
+               robar la tabla; la corta queda como cerró G3. */
+            (resumenVisible.length > 90
+              ? " resumen-detalle-largo" : "") +
+            '" title="' + escapar(datos.resumen) +
             '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
@@ -3850,6 +3860,21 @@ const PanelDashboard = (() => {
     }
     return [];
   }
+  function ladoComparacionAplicada(comparacion, filtros) {
+    /* De quién es la cifra con la comparación ya aplicada:
+       elegida guardada en la ventana, resto elegido a propósito
+       ("") o, sin guardar, las propias de filtro/cruce de esa
+       columna (chip Sevilla: la cifra es de Sevilla aunque la
+       elegida no se guarde). Una sola derivación para el
+       resumen de barra y el aviso de reentrada: decir «resto»
+       en el aviso mientras resumen y cifra dicen Sevilla era
+       el parcial de vecino de la re-QA 0.11.124 (punto 14). */
+    if (comparacion.elegida) return String(comparacion.elegida);
+    if (comparacion.elegida === "") return "resto";
+    const propias = elegidasDeColumna(filtros, comparacion.columna)
+      .filter((v) => v !== String(comparacion.valor));
+    return propias.length ? propias.join(", ") : "resto";
+  }
   function textoComparacionCategoria(filtros, columna, valorComp,
       elegidaPendiente) {
     /* Semántica en llano, la misma que calcula el productor:
@@ -4011,15 +4036,7 @@ const PanelDashboard = (() => {
     /* Resumen veraz de otra categoría: de quién es la cifra
        (elegida o resto) frente a quién, no solo el frente a. */
     const ladoAplicado = aplicada.modo === "categoria"
-      ? aplicada.elegida
-        ? String(aplicada.elegida)
-        : aplicada.elegida === "" ? "resto"
-        : (() => {
-            const propias = elegidasDeColumna(
-              filtros, aplicada.columna)
-              .filter((v) => v !== String(aplicada.valor));
-            return propias.length ? propias.join(", ") : "resto";
-          })()
+      ? ladoComparacionAplicada(aplicada, filtros)
       : "";
     const resumenComparar = aplicada.modo === "objetivo"
       ? "Comparar: objetivo " +
@@ -4186,7 +4203,8 @@ const PanelDashboard = (() => {
       puestos.push("objetivo " + formatoNumeroEspanol(comparacion.objetivo));
     } else if (comparacion.modo === "categoria" && comparacion.valor) {
       puestos.push("comparar " +
-        (comparacion.elegida ? comparacion.elegida : "resto") +
+        ladoComparacionAplicada(
+          comparacion, definicion().filtros || []) +
         " frente a " + comparacion.valor +
         (comparacion.columna
           ? " (" + String(comparacion.columna)

@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.125] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 2 del Grupo 4 tras la re-QA acotada
+  de 0.11.124 (11 juzgados: 9 cumple + 2 parcial de vecino +
+  0 defecto; los 5 parciales originales ya cumplen), solo G4 y
+  vecinos tocados. Parcial detalle G3/punto 17: con otra
+  categoría puesta, la nota larga de alcance del detalle se
+  maquetaba en una columna de ~153 px dentro de la fila de
+  herramientas y aplastaba la tabla de la pieza a ~3 px
+  visibles; ahora la nota larga baja a su propia fila a ancho
+  completo, se lee entera en 2-3 líneas y la tabla recupera su
+  alto, sin cambiar las notas cortas ni el diálogo de filas.
+  Parcial recarga/punto 14: con chip Sevilla y elegida Sevilla
+  frente a Cádiz, el aviso al reentrar decía «comparar resto
+  frente a Cádiz» mientras resumen y cifra decían «Sevilla
+  frente a Cádiz»; resumen y aviso derivan ahora el lado de la
+  cifra con la misma lógica (elegida guardada, resto elegido o
+  propias del chip), sin cambiar qué se guarda: al quitar el
+  chip sigue pasando a resto. Esencia E3A, ventana C, chip E1A
+  y detalle E2A intactos.
+
 ## [0.11.124] - 2026-12-17
 
 ### Corregido
