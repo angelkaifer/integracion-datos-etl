@@ -80,7 +80,7 @@ def test_p15_esencia_guia_intacta():
 
 
 def test_version_01118():
-    assert __version__ == "0.11.120"
-    assert 'version = "0.11.120"' in (
+    assert __version__ == "0.11.121"
+    assert 'version = "0.11.121"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.120" in HTML
+    assert "dashboard.js?v=0.11.121" in HTML

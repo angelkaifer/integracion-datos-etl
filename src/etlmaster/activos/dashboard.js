@@ -3286,8 +3286,17 @@ const PanelDashboard = (() => {
     } catch (error) {
       if (secuencia !== PD.recalculoSeq) return "superada";
       for (const id of unicas) desmarcar(id);
+      /* Sin texto técnico crudo en el banner (re-QA Grupo 2 F3
+         0.11.120, punto 12): «Failed to fetch» no le dice nada a
+         nadie. Solo se enseña el detalle llano que manda el
+         servidor (estadoHttp); sin respuesta, se dice en llano
+         qué ha pasado y qué puede hacer la persona. */
+      const detalleLlano = error && error.estadoHttp
+        ? error.message
+        : "la aplicación no ha respondido. Comprueba que sigue " +
+          "en marcha en este equipo y vuelve a intentarlo.";
       mensaje("mensaje-informes",
-        "No se ha podido recalcular: " + error.message +
+        "No se ha podido recalcular: " + detalleLlano +
         " El filtro no se ha aplicado: las cifras y los filtros " +
         "que ves son los de antes.", "fallo");
       anunciar("No se ha podido recalcular. El filtro no se ha " +
@@ -3393,8 +3402,20 @@ const PanelDashboard = (() => {
     const piezaCruce = piezaPorId(piezaId);
     const recetaCruce = (piezaCruce && piezaCruce.opciones &&
       piezaCruce.opciones.arranque) || {};
-    const afectadas = quitar || recetaCruce.rol === "geo" ||
-        recetaCruce.subtipo === "mapa"
+    /* Cambio de cruce desde otra pieza (re-QA Grupo 2 F3
+       0.11.120, punto 1): la pieza pulsada nueva traía sus
+       cifras recortadas por el cruce anterior, así que excluirla
+       la dejaba enseñando el reparto viejo (barras dentro de
+       Online con el chip ya en zona, y simétrico en el anillo).
+       Al cambiar, también se recalcula: el servidor no le aplica
+       su propio cruce (pieza_origen) y devuelve su reparto
+       completo con los demás filtros, como al pulsar sola.
+       Sin cruce previo, o cambiando dentro de la misma pieza,
+       la pulsada ya enseña su reparto y no se recalcula. */
+    const cambioDeCruce = !quitar && actual && actual.pieza_id &&
+      actual.pieza_id !== piezaId;
+    const afectadas = quitar || cambioDeCruce ||
+        recetaCruce.rol === "geo" || recetaCruce.subtipo === "mapa"
       ? afectadasArranque(null) : afectadasArranque(piezaId);
     PD.ultimaPiezaCruce = piezaId;
     const promesa = aplicarInteraccion((def) => {

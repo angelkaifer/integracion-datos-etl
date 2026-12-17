@@ -97,6 +97,6 @@ def test_p15_barra_con_chip_sin_truncar_y_pastilla_sin_tapar():
 
 
 def test_version_01113():
-    assert __version__ == "0.11.120"
-    assert 'version = "0.11.120"' in (
+    assert __version__ == "0.11.121"
+    assert 'version = "0.11.121"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")

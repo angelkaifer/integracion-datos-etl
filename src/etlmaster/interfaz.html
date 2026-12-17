@@ -3977,6 +3977,26 @@ button.desglose-otros:hover{
   font-weight:600;line-height:1.35}
 .dashboard-filtros .comparar-ventana input[aria-invalid="true"]{
   border:2px solid var(--peligro,#b00020)}
+/* ===== 0.11.121 · corrección 2 Grupo 2 F3 (re-QA acotada 0.11.120) ===== */
+/* Punto 7: en barras/top 10 a ancho completo las filas van en 3
+   columnas, pero la fila pedía width:100% y además su botón
+   «Filas»: cada celda desbordaba sobre la siguiente, la lista
+   tenía scroll horizontal interno y «Filas» tapaba las etiquetas
+   (Zona-2, CLI-02…). La fila encoge dentro de su celda
+   (minmax(0,1fr) y width:auto, el flex manda), la etiqueta
+   recorta con «…» si no cabe y «Filas» queda en su hueco. */
+.fila-con-filas{min-width:0}
+.dashboard-lienzo .desglose-lista .fila-con-filas>.desglose-fila{
+  flex:1 1 auto}
+.fila-con-filas>.desglose-fila,.fila-con-filas>.anillo-fila,
+.fila-con-filas>button.desglose-otros{width:auto;min-width:0}
+.dashboard-lienzo .desglose-lista{overflow-x:hidden}
+.dashboard-lienzo .desglose-lista.dos-columnas{
+  grid-template-columns:repeat(2,minmax(0,1fr))}
+.dashboard-lienzo.compacto .desglose-lista.dos-columnas{
+  grid-template-columns:repeat(3,minmax(0,1fr))}
+.dashboard-lienzo.compacto .desglose-lista.dos-columnas .desglose-fila{
+  grid-template-columns:minmax(0,44%) minmax(0,1fr) auto}
 </style>
 </head>
 <body>
@@ -22844,6 +22864,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.120"></script>
+<script src="/activos/dashboard.js?v=0.11.121"></script>
 </body>
 </html>

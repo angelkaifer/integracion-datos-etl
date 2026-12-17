@@ -14,7 +14,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo5():
-    assert __version__ == "0.11.120"
+    assert __version__ == "0.11.121"
 
 
 def test_d1_blanco_solo_local_hasta_guardar():

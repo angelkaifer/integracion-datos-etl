@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.121] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 2 del Grupo 2 tras la re-QA acotada
+  de 0.11.120 (13 puntos: 10 cumple + 3 parcial + 0 defecto),
+  solo Grupo 2 de la pieza más chica a la más grande. Punto 12
+  (parcial): el banner de error de recálculo ya no enseña texto
+  técnico crudo («Failed to fetch»); sin respuesta se dice en
+  llano que la aplicación no ha respondido y qué comprobar, y
+  solo se enseña el detalle llano que manda el servidor.
+  Punto 1 (parcial): al cambiar de cruce desde otra pieza, la
+  pieza pulsada nueva se recalcula y enseña su reparto completo
+  con las cifras del estado nuevo, no el reparto recortado por
+  el cruce anterior; simétrico barra/anillo. Punto 7 (parcial):
+  las filas de barras y top 10 ya no desbordan en horizontal ni
+  los botones «Filas» tapan las etiquetas siguientes a 1366; la
+  fila encoge dentro de su columna. Esencia E1A intacta.
+
 ## [0.11.120] - 2026-12-17
 
 ### Corregido

@@ -37,8 +37,8 @@ def _salida(filas, columnas):
 
 
 def test_version_parciales_grupo6():
-    assert __version__ == "0.11.120"
-    assert "dashboard.js?v=0.11.120" in HTML
+    assert __version__ == "0.11.121"
+    assert "dashboard.js?v=0.11.121" in HTML
 
 
 def test_foco_procedencia_no_cae_en_body():
