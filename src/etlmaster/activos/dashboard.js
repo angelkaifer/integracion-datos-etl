@@ -3445,6 +3445,62 @@ const PanelDashboard = (() => {
     }
     return promesa;
   }
+  function filtrosQueRecortanDetalle(pieza, contexto) {
+    /* Los filtros vigentes que de verdad recortan estas filas
+       (QA Grupo 3 F3 punto 9), espejo del servidor: periodo,
+       categoría y rango de la barra más el cruce, salvo el cruce
+       nacido en esta misma pieza (el servidor no se lo aplica a
+       su pieza origen, geo/mapa aparte) y salvo el periodo de
+       la barra cuando la cifra pulsada trae el suyo (punto de
+       tendencia: manda el periodo del punto, no el del filtro).
+       Declarar un filtro que no recorta sería mentir igual que
+       callar uno que sí recorta. */
+    const puestos = [];
+    for (const filtro of definicion().filtros || []) {
+      const datos = filtro.datos || {};
+      if (datos.tipo_filtro === "periodo") {
+        if (contexto && contexto.periodo) continue;
+        const seleccion = datos.seleccion;
+        if (!seleccion || seleccion === "todo") continue;
+        const opcion = (datos.opciones || []).find((o) =>
+          String(o.valor) === String(seleccion));
+        puestos.push("periodo: " + (seleccion === "ultimo"
+          ? "último"
+          : opcion ? opcion.etiqueta : seleccion));
+      } else if (datos.tipo_filtro === "categoria" &&
+          Array.isArray(datos.seleccion) && datos.seleccion.length) {
+        puestos.push(filtro.titulo.toLowerCase() + " = " +
+          datos.seleccion.join(", "));
+      } else if (datos.tipo_filtro === "rango" && datos.seleccion &&
+          (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined ||
+           datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined)) {
+        const partes = [];
+        if (datos.seleccion.desde !== null &&
+            datos.seleccion.desde !== undefined) {
+          partes.push("desde " +
+            formatoNumeroEspanol(datos.seleccion.desde));
+        }
+        if (datos.seleccion.hasta !== null &&
+            datos.seleccion.hasta !== undefined) {
+          partes.push("hasta " +
+            formatoNumeroEspanol(datos.seleccion.hasta));
+        }
+        puestos.push(filtro.titulo.toLowerCase() + " " +
+          partes.join(" "));
+      }
+    }
+    const cruce = interaccionActual().cruce;
+    const receta = (pieza.opciones && pieza.opciones.arranque) || {};
+    const cruceExcluido = cruce && cruce.pieza_id === pieza.id &&
+      receta.rol !== "geo" && receta.subtipo !== "mapa";
+    if (cruce && !cruceExcluido) {
+      puestos.push(String(cruce.columna).replaceAll("_", " ") +
+        " = " + (cruce.etiqueta || cruce.valor));
+    }
+    return puestos;
+  }
   async function bajarAlDetalle(piezaId, contexto, etiqueta, cifraTexto) {
     /* E2A (Angel 2026-12-17): ventana flotante opaca grande con
        título de cifra y alcance, buscador/orden sobre todas las
@@ -3463,6 +3519,15 @@ const PanelDashboard = (() => {
       : "«" + pieza.titulo + "»";
     $("detalle-cifra-titulo").textContent =
       "Filas detrás de " + alcance;
+    /* El diálogo declara los filtros vigentes que recortan
+       estas filas (punto 9), también mientras busca o si
+       falla: la declaración no depende de la respuesta. */
+    const filtrosDetalle = filtrosQueRecortanDetalle(pieza, contexto);
+    const textoFiltrosDetalle = filtrosDetalle.length
+      ? "Con los filtros puestos: " + filtrosDetalle.join(" · ") + "."
+      : "Sin filtros puestos en la barra.";
+    const zonaFiltros = $("detalle-cifra-filtros");
+    if (zonaFiltros) zonaFiltros.textContent = textoFiltrosDetalle;
     const estadoDetalle = { buscar: "", ordenColumna: null,
       ordenDireccion: null, secuencia: 0 };
     const pintar = async () => {
@@ -3578,13 +3643,44 @@ const PanelDashboard = (() => {
         }
         anunciar(detalle.total_filas + " filas detrás de " + alcance +
           (detalle.medida ? "; " + suma + " de " +
-            (detalle.medida_llana || detalle.medida) : "") + ".");
+            (detalle.medida_llana || detalle.medida) : "") + ". " +
+          textoFiltrosDetalle);
       } catch (error) {
         if (secuencia !== estadoDetalle.secuencia) return;
+        /* Error en llano, sin texto técnico crudo (QA Grupo 3
+           F3 punto 12): «Failed to fetch» sin red y el detail
+           de un 500 no le dicen nada a nadie. Solo se enseña
+           el detalle llano de un rechazo del servidor (4xx,
+           redactado para la persona); sin respuesta o con
+           fallo del servidor se dice en llano qué comprobar.
+           Y reintento dentro del diálogo, sin cerrar y reabrir:
+           conserva buscador y orden pedidos. */
+        const detalleLlano = error && error.estadoHttp &&
+            error.estadoHttp < 500
+          ? error.message
+          : "la aplicación no ha respondido. Comprueba que sigue " +
+            "en marcha en este equipo y vuelve a intentarlo.";
         cuerpo.innerHTML =
           '<p role="alert">No se ha podido bajar al detalle: ' +
-          escapar(error.message) + "</p>";
-        anunciar("No se ha podido bajar al detalle: " + error.message);
+          escapar(detalleLlano) + "</p>" +
+          '<p><button type="button" class="boton secundario" ' +
+          'data-reintentar-detalle>Volver a intentarlo</button></p>';
+        anunciar("No se ha podido bajar al detalle: " + detalleLlano);
+        const botonReintento = cuerpo.querySelector(
+          "[data-reintentar-detalle]");
+        if (botonReintento) {
+          botonReintento.addEventListener("click", async () => {
+            cuerpo.innerHTML =
+              '<p class="suave" role="status">Buscando las filas…</p>';
+            await pintar();
+            const buscador = cuerpo.querySelector(
+              "[data-buscador-dialogo]");
+            if (buscador && dialogo.open) {
+              buscador.focus({ preventScroll: true });
+            }
+          });
+          botonReintento.focus({ preventScroll: true });
+        }
       }
     };
     $("detalle-cifra-cuerpo").innerHTML =
@@ -3599,6 +3695,67 @@ const PanelDashboard = (() => {
           destino.focus({ preventScroll: true });
         }
       });
+      /* Clic fuera cierra (QA Grupo 3 F3 punto 5), igual que
+         Escape y con la misma vuelta de foco. Solo si la
+         pulsación empieza y termina fuera: seleccionar texto
+         dentro y soltar fuera no cierra la ventana. */
+      const fueraDeDialogo = (evento) => {
+        const rect = dialogo.getBoundingClientRect();
+        return evento.clientX < rect.left ||
+          evento.clientX > rect.right ||
+          evento.clientY < rect.top ||
+          evento.clientY > rect.bottom;
+      };
+      let pulsacionFuera = false;
+      dialogo.addEventListener("pointerdown", (evento) => {
+        pulsacionFuera = fueraDeDialogo(evento);
+      });
+      dialogo.addEventListener("click", (evento) => {
+        if (pulsacionFuera && fueraDeDialogo(evento) && dialogo.open) {
+          dialogo.close();
+        }
+        pulsacionFuera = false;
+      });
+      /* Foco atrapado con Tab (punto 5): el modal nativo dejaba
+         escapar el foco a «Saltar al contenido» en cada ciclo.
+         La trampa vive en el documento, no en el diálogo: si
+         el foco ya está fuera, el keydown no llega al diálogo.
+         Shift+Tab desde el primero va al último y Tab desde
+         el último (o desde fuera) vuelve al primero. */
+      const enfocablesDialogo = () =>
+        [...dialogo.querySelectorAll(
+          'a[href], button:not([disabled]), ' +
+          'input:not([disabled]), select:not([disabled]), ' +
+          'textarea:not([disabled]), ' +
+          '[tabindex]:not([tabindex="-1"])')]
+          .filter((el) => el.offsetParent !== null);
+      dialogo.ownerDocument.addEventListener("keydown", (evento) => {
+        if (evento.key !== "Tab" || !dialogo.open) return;
+        const enfocables = enfocablesDialogo();
+        if (!enfocables.length) return;
+        const primero = enfocables[0];
+        const ultimo = enfocables[enfocables.length - 1];
+        const dentro = enfocables.includes(document.activeElement);
+        if (evento.shiftKey &&
+            (!dentro || document.activeElement === primero)) {
+          evento.preventDefault();
+          ultimo.focus({ preventScroll: true });
+        } else if (!evento.shiftKey &&
+            (!dentro || document.activeElement === ultimo)) {
+          evento.preventDefault();
+          primero.focus({ preventScroll: true });
+        }
+      }, true);
+      dialogo.ownerDocument.addEventListener("focusin", (evento) => {
+        /* Ningún foco fuera mientras la ventana está abierta:
+           si algo lo mueve fuera, vuelve al buscador (o al
+           primer enfocable). Al cerrar, dialogo.open ya es
+           falso y la vuelta al botón origen no se toca. */
+        if (!dialogo.open || dialogo.contains(evento.target)) return;
+        const destino = dialogo.querySelector(
+          "[data-buscador-dialogo]") || enfocablesDialogo()[0];
+        if (destino) destino.focus({ preventScroll: true });
+      }, true);
     }
     PD.detalleOrigenFoco = origenFoco;
     await pintar();

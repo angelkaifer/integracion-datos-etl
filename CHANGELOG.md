@@ -5,6 +5,27 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.122] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 3 tras la primera QA de
+  0.11.121 (14 puntos: 11 cumple + 3 parcial + 0 defecto),
+  solo Grupo 3 de la pieza más chica a la más grande. Punto 12
+  (parcial): el error al bajar al detalle ya no enseña texto
+  técnico crudo («Failed to fetch» sin red ni el `detail` de
+  un 500); solo se enseña el detalle llano de un rechazo del
+  servidor y el diálogo trae «Volver a intentarlo» dentro,
+  sin cerrar y reabrir, conservando buscador y orden. Punto 9
+  (parcial): el diálogo declara los filtros vigentes que
+  recortan esas filas (periodo, categoría, rango y cruce),
+  espejo del servidor: no declara el cruce nacido en la
+  propia pieza ni el periodo de la barra cuando la cifra
+  trae el suyo. Punto 5 (parcial): clic fuera de la ventana
+  E2A cierra y devuelve el foco al botón origen, como
+  Escape, y el foco con Tab queda atrapado dentro sin
+  escapar a «Saltar al contenido». Esencia E2A intacta.
+
 ## [0.11.121] - 2026-12-17
 
 ### Corregido

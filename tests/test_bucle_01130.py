@@ -381,4 +381,4 @@ def test_validar_decimal_entero_enorme_error_en_llano():
 
 
 def test_version_01130():
-    assert __version__ == "0.11.121"
+    assert __version__ == "0.11.122"
