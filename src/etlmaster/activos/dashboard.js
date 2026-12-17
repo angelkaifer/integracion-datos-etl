@@ -1097,6 +1097,8 @@ const PanelDashboard = (() => {
                de persistencia, la nota se cortaba (F2-4/Extra
                re-QA entera 0.11.99). */
             : " " + escapar((comp.etiqueta || "frente al periodo anterior")
+                .replace("frente al tramo equivalente del periodo anterior",
+                  "frente al tramo equivalente anterior")
                 .replace("frente al periodo anterior", "frente al anterior")
                 .replace(/^.* frente a (?:[^=]+ = )?/, "frente a ")
                 .replace(/ \(mismo periodo\)$/, ""))) +
@@ -1116,6 +1118,15 @@ const PanelDashboard = (() => {
           "</span>" : "";
       return '<div class="pieza-indicador"><span class="indicador-valor">' +
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
+        /* «Ver filas detrás» flota en flujo junto a la cifra y la
+           nota envuelve a su alrededor: absoluto tapaba la nota
+           «Incompleto hasta…» (QA entera 0.11.101, F2-20/Extra). */
+        (pieza.opciones && pieza.opciones.arranque &&
+            pieza.opciones.arranque.rol
+          ? '<button type="button" class="boton secundario" ' +
+            'data-detalle-cifra="' + escapar(pieza.id) +
+            '" aria-label="Ver las filas detrás de esta cifra">Ver filas detrás</button>'
+          : "") +
         semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
         /* Comparación y nota en un solo párrafo (indicador-nota):
@@ -1131,12 +1142,6 @@ const PanelDashboard = (() => {
                 escapar((datos.extras && datos.extras.resumen_corto) ||
                   datos.resumen) + "</span>"
               : "") + "</span>"
-          : "") +
-        (pieza.opciones && pieza.opciones.arranque &&
-            pieza.opciones.arranque.rol
-          ? '<button type="button" class="boton secundario" ' +
-            'data-detalle-cifra="' + escapar(pieza.id) +
-            '" aria-label="Ver las filas detrás de esta cifra">Ver filas detrás</button>'
           : "") + "</div>";
     }
     if (pieza.tipo === "alerta") {
@@ -5657,26 +5662,45 @@ const PanelDashboard = (() => {
        en el cuerpo de la página y el teclado no llegaba. */
     const tituloGuia = zona.querySelector("[data-guia-titulo]");
     if (tituloGuia) tituloGuia.focus({ preventScroll: true });
-    const anterior = zona.querySelector("[data-guia-anterior]");
-    if (anterior) anterior.addEventListener("click", () => {
+    /* Teclado de la guía (QA entera 0.11.101, F2-10/22): Enter y
+       Espacio ejecutan el botón enfocado igual que el ratón, sin
+       depender del clic sintético; Enter sobre el título (donde
+       entra el foco en cada paso) avanza como «Siguiente». Sin
+       «Saltar»: la serie breve se recorre entera. */
+    const conTeclado = (boton, accion) => {
+      if (!boton) return;
+      boton.addEventListener("click", accion);
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          evento.stopPropagation();
+          accion(evento);
+        }
+      });
+    };
+    const avanzarGuia = () => { PD.guiaPaso += 1; pintarGuia(); };
+    if (tituloGuia) tituloGuia.addEventListener("keydown", (evento) => {
+      if (evento.key !== "Enter") return;
+      evento.preventDefault();
+      const destino = zona.querySelector("[data-guia-siguiente]") ||
+        zona.querySelector("[data-guia-fin]");
+      if (destino) destino.click();
+    });
+    conTeclado(zona.querySelector("[data-guia-anterior]"), () => {
       PD.guiaPaso -= 1; pintarGuia();
     });
-    const siguiente = zona.querySelector("[data-guia-siguiente]");
-    if (siguiente) siguiente.addEventListener("click", () => {
-      PD.guiaPaso += 1; pintarGuia();
-    });
+    conTeclado(zona.querySelector("[data-guia-siguiente]"), avanzarGuia);
     const aceptar = zona.querySelector("[data-guia-aceptar]");
-    if (aceptar) aceptar.addEventListener("click", async () => {
+    conTeclado(aceptar, async () => {
       await aceptarPropuesta(aceptar.dataset.guiaAceptar);
       terminarGuia();
     });
-    const editar = zona.querySelector("[data-guia-editar]");
-    if (editar) editar.addEventListener("click", () => {
+    conTeclado(zona.querySelector("[data-guia-editar]"), () => {
       terminarGuia();
       if (!PD.editando) entrarEdicion();
     });
     zona.querySelectorAll("[data-guia-fin]").forEach((boton) =>
-      boton.addEventListener("click", terminarGuia));
+      conTeclado(boton, terminarGuia));
   }
   function terminarGuia() {
     const zona = $("dashboard-guia");

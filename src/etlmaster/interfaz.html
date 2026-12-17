@@ -3445,6 +3445,35 @@ button.desglose-fila:hover,button.anillo-fila:hover{
     flex-wrap:wrap}
   .aviso-filtros-texto{flex:1 1 100%}
 }
+/* QA entera F2 0.11.101: títulos de propuestas enteros, recortes
+   1366 y comparación equivalente legible. El desplegable que abre
+   la persona va por encima de la guía C (opaca, sin «Saltar»:
+   decisión Angel intacta); la guía sigue tapando solo en la
+   primera visita cuando nadie abre nada. «Ver filas detrás»
+   flota en flujo junto a la cifra y la nota envuelve sin quedar
+   tapada; controles ≥24 px (AA). */
+.desplegable-flotante{z-index:92}
+.propuesta-arranque strong{white-space:normal;overflow:visible;
+  text-overflow:clip;overflow-wrap:anywhere;min-width:0}
+.propuesta-arranque p{white-space:normal;overflow:visible;
+  overflow-wrap:anywhere}
+/* La pieza era grid y el float se ignoraba: bloque, y la nota
+   envuelve al botón sin quedar debajo. */
+.dashboard-lienzo .pieza-indicador{display:block}
+.dashboard-lienzo .indicador-valor{grid-row:auto}
+.dashboard-lienzo .pieza-indicador [data-detalle-cifra],
+.dashboard-lienzo.compacto .pieza-indicador [data-detalle-cifra]{
+  position:static!important;float:right!important;
+  margin:0 0 .15rem .5rem;min-height:24px;max-width:none}
+.dashboard-lienzo.compacto .indicador-valor,
+.dashboard-lienzo.compacto .indicador-comparacion{max-width:none}
+.dashboard-lienzo.compacto .pieza-indicador{padding-right:0}
+.dashboard-lienzo .indicador-nota{display:block}
+@media (max-width:1400px) and (max-height:820px){
+  .dashboard-lienzo.compacto .pieza-dashboard .indicador-valor{
+    font-size:.98rem}
+  .dashboard-lienzo.compacto .indicador-nota{font-size:.66em}
+}
 </style>
 </head>
 <body>
@@ -22253,6 +22282,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.101"></script>
+<script src="/activos/dashboard.js?v=0.11.102"></script>
 </body>
 </html>

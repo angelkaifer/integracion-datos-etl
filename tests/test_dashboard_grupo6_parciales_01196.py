@@ -21,8 +21,8 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo6_01196():
-    assert __version__ == "0.11.101"
-    assert "dashboard.js?v=0.11.101" in HTML
+    assert __version__ == "0.11.102"
+    assert "dashboard.js?v=0.11.102" in HTML
 
 
 def _salida_geo():

@@ -919,8 +919,12 @@ def _fila_de_json(texto: str, columnas: list[str] | None = None) -> dict:
     """Recupera una fila guardada con ``_fila_a_json`` o como dict."""
     datos = json.loads(texto)
     if type(datos) is list and columnas is not None:
+        # Camino caliente 100k: la celda simple no pasa por la
+        # decodificación de marcas especiales.
         return {
-            nombre: _decodificar_valor(valor)
+            nombre: valor
+            if valor is None or type(valor) in (str, int, float, bool)
+            else _decodificar_valor(valor)
             for nombre, valor in zip(columnas, datos, strict=False)
         }
     return _decodificar_valor(datos)

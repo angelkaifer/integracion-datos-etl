@@ -79,10 +79,10 @@ def test_celda_sube_si_una_tarjeta_compacta_recorta():
 
 
 def test_version_0_11_101():
-    assert 'version = "0.11.101"' in (
+    assert 'version = "0.11.102"' in (
         RAIZ / "pyproject.toml"
     ).read_text(encoding="utf-8")
-    assert '__version__ = "0.11.101"' in (
+    assert '__version__ = "0.11.102"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.101" in HTML
+    assert "dashboard.js?v=0.11.102" in HTML

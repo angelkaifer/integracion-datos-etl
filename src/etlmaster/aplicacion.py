@@ -9586,14 +9586,10 @@ class Servicio:
         listado = []
         for salida in salidas:
             guardado = completados.get(salida.nodo_id)
-            if guardado is not None and not guardado.filas:
-                # Las filas se cargan bajo demanda: solo las de las
-                # salidas finales, no las de cada paso del flujo.
-                con_filas = self.repo.resultado_por_huella(
-                    proyecto_id, salida.nodo_id, guardado.huella
-                )
-                if con_filas is not None:
-                    guardado = con_filas
+            # Sin cargar las filas (QA entera 0.11.101, 100k): el
+            # listado solo usa metadatos (columnas, avisos, conteos);
+            # cargar 100.000 filas JSON aquí y otra vez en el
+            # arranque duplicaba la espera de la primera pantalla.
             estado = vigencia.get(salida.nodo_id, _estado_datos("sin_ejecutar"))
             esquema = tuple(salida.esquema)
             if not esquema and guardado is not None:

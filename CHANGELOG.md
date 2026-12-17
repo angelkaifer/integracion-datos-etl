@@ -5,6 +5,33 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.102] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, defectos válidos de la QA entera sobre la
+  0.11.101. El periodo incompleto se compara con el tramo
+  equivalente del anterior (1-16 dic contra 1-16 nov; lunes
+  contra lunes), nunca contra el periodo completo: el recorte
+  ya no declara «Caída fuerte −73 %» ni en el indicador ni en
+  la alerta, y si el anterior está recortado por el inicio de
+  los datos se declara sin comparación fiable. Los datos por
+  horas tienden por hora (día por horas) y se comparan día
+  contra día equivalente. La dimensión principal es la que más
+  varianza de la medida explica (eta² ajustado), no un canal de
+  valores parecidos. Salud: huecos ≥20 % avisan en cualquier
+  columna que alimenta o se propone, las filas repetidas
+  exactas y los negativos en dinero/volumen avisan contando tal
+  cual, y no se propone el mayor de una fila sobre una medida
+  con huecos o negativos. La guía avanza con Enter/Espacio
+  (opaca, sin «Saltar», como decidió Angel), los títulos de
+  propuestas ya no quedan tras la guía cuando la persona abre
+  el desplegable, y «Ver filas detrás» flota en flujo sin tapar
+  la nota del indicador a 1366×768. Velocidad con 100.000
+  filas: listar salidas ya no carga las filas para metadatos,
+  vías rápidas de número/booleano y de fila guardada; abrir el
+  Dashboard baja de ~5,5 s a ~3,1 s medidos en local.
+
 ## [0.11.101] - 2026-12-17
 
 ### Corregido
