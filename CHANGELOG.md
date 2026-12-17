@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.100] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, parciales F2-4 y Extra de la re-QA entera sobre
+  la 0.11.99 (28 cumple + 2 parcial + 0 no cumple): con la banda
+  de persistencia «De la vez anterior» puesta y comparación
+  contra otra categoría, la tarjeta indicador bajaba a 76 px y
+  la tercera línea de la nota («Cifra de categoria = Hogar.»)
+  se cortaba a mitad. La comparación por categoría ya no repite
+  «categoria = Hogar frente a categoria = …» (de quién es la
+  cifra lo dice la nota y la frase entera sigue en title y
+  procedencia), comparación y nota fluyen como un solo párrafo
+  en compacto en vez de nota en tercera línea, y la banda de
+  persistencia va como última fila de filtros a todo ancho en
+  vez de envolver a dos filas con sus botones robando alto al
+  lienzo; controles de filtro a 26 px en pantalla baja, sobre
+  el mínimo de 24.
+
 ## [0.11.99] - 2026-12-17
 
 ### Corregido

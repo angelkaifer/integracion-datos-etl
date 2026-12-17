@@ -3384,6 +3384,38 @@ button.desglose-fila:hover,button.anillo-fila:hover{
    dos líneas no se corta por 3 px. */
 .dashboard-lienzo:not(.compacto) .pieza-dashboard{
   padding-top:.25rem;padding-bottom:.25rem}
+/* F2-4/Extra re-QA entera 0.11.99: con la banda de persistencia
+   y comparación contra otra categoría la tarjeta bajaba a 76 px
+   y la nota del indicador se cortaba a mitad (76 < 84).
+   Comparación y nota fluyen como un solo párrafo en compacto
+   (indicador-nota) en vez de comparación de 2 líneas + nota en
+   tercera, y la línea de la cifra no hereda el interlineado del
+   cuerpo. Sin bajar controles de 24 px ni esconder texto. */
+.dashboard-lienzo.compacto .pieza-indicador{line-height:1.05}
+.dashboard-lienzo.compacto .indicador-nota{display:block;
+  line-height:1.06;margin-top:.08rem}
+.dashboard-lienzo.compacto .indicador-comparacion,
+.dashboard-lienzo.compacto .indicador-resumen{display:inline;
+  margin:0;padding-right:0!important}
+/* La banda de persistencia, última fila de filtros a todo
+   ancho: delante envolvía a dos filas con sus botones y robaba
+   alto al lienzo hasta cortar la nota del indicador.
+   Controles de filtro a 26 px en pantalla baja, sobre el
+   mínimo de 24. */
+.dashboard-contexto .dashboard-filtros .aviso-filtros-persistidos{
+  flex:1 1 100%;min-width:0;font-size:.8rem}
+.aviso-filtros-persistidos .boton{flex:0 0 auto;min-height:24px}
+@media (max-height:820px){
+  .dashboard-filtros select,.dashboard-filtros input,
+  .dashboard-filtros button{min-height:26px}
+}
+.pieza-dashboard:fullscreen .indicador-nota,
+.pieza-dashboard.vista-ampliada .indicador-nota{display:block}
+.pieza-dashboard:fullscreen .indicador-comparacion,
+.pieza-dashboard.vista-ampliada .indicador-comparacion,
+.pieza-dashboard:fullscreen .indicador-resumen,
+.pieza-dashboard.vista-ampliada .indicador-resumen{display:block;
+  font-size:1.05rem;margin:0;padding-right:0!important}
 </style>
 </head>
 <body>
@@ -22192,6 +22224,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.99"></script>
+<script src="/activos/dashboard.js?v=0.11.100"></script>
 </body>
 </html>

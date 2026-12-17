@@ -38,9 +38,9 @@ def _salida(columnas, filas, nombre="Resultado"):
 
 
 def test_version_01162():
-    assert __version__ == "0.11.99"
-    assert 'version = "0.11.99"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.99" in INTERFAZ
+    assert __version__ == "0.11.100"
+    assert 'version = "0.11.100"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.100" in INTERFAZ
 
 
 def test_p7_p14_categoria_unica_mas_de_20_desglose_top10():

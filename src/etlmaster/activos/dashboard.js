@@ -1086,9 +1086,20 @@ const PanelDashboard = (() => {
             ? " igual " + escapar((comp.etiqueta || "frente al periodo anterior")
                 .replace("frente al periodo anterior", "que el anterior")
                 .replace(/^.* frente a /, "que ")
+                .replace(/^que [^=]+ = /, "que ")
                 .replace("frente al objetivo", "que el objetivo")
                 .replace(/ \(mismo periodo\)$/, ""))
-            : " " + escapar((comp.etiqueta || "frente al periodo anterior").replace("frente al periodo anterior", "frente al anterior"))) +
+            /* Otra categoría sin repetir «categoria = Hogar frente
+               a categoria = …»: de quién es la cifra lo dice la
+               nota («Cifra de categoria = Hogar.») y la frase
+               entera sigue en title/procedencia. Repetirlo
+               envolvía la comparación a 2 líneas y, con la banda
+               de persistencia, la nota se cortaba (F2-4/Extra
+               re-QA entera 0.11.99). */
+            : " " + escapar((comp.etiqueta || "frente al periodo anterior")
+                .replace("frente al periodo anterior", "frente al anterior")
+                .replace(/^.* frente a (?:[^=]+ = )?/, "frente a ")
+                .replace(/ \(mismo periodo\)$/, ""))) +
           "</span>";
       }
       const semaforo = datos.semaforo
@@ -1107,12 +1118,19 @@ const PanelDashboard = (() => {
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
         semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
-        comparacion +
-        (datos.resumen
-          ? '<span class="indicador-resumen" title="' +
-            escapar(datos.resumen) + '">' +
-            escapar((datos.extras && datos.extras.resumen_corto) ||
-              datos.resumen) + "</span>"
+        /* Comparación y nota en un solo párrafo (indicador-nota):
+           en compacto fluyen juntas y la nota no queda como
+           tercera línea cortada cuando la banda de persistencia
+           baja la celda (F2-4/Extra re-QA entera 0.11.99). */
+        (comparacion || datos.resumen
+          ? '<span class="indicador-nota">' + comparacion +
+            (datos.resumen
+              ? (comparacion ? " " : "") +
+                '<span class="indicador-resumen" title="' +
+                escapar(datos.resumen) + '">' +
+                escapar((datos.extras && datos.extras.resumen_corto) ||
+                  datos.resumen) + "</span>"
+              : "") + "</span>"
           : "") +
         (pieza.opciones && pieza.opciones.arranque &&
             pieza.opciones.arranque.rol
@@ -2714,7 +2732,12 @@ const PanelDashboard = (() => {
         ' <button type="button" class="boton secundario" ' +
         'data-entendido-filtros>Entendido</button></span>'
       : "";
-    barra.innerHTML = "<strong>Filtros</strong>" + avisoPuestosHtml +
+    /* La banda de persistencia va tras los filtros, en su propia
+       fila a todo ancho: delante envolvía a dos filas con sus
+       botones y robaba alto al lienzo hasta cortar la nota del
+       indicador (F2-4/Extra re-QA entera 0.11.99). Sigue visible
+       con Quitar/Entendido y se anuncia igual (role=status). */
+    barra.innerHTML = "<strong>Filtros</strong>" +
       filtros.map((filtro) => {
       const datos = filtro.datos || {};
       // Filtro roto (p. ej. afectada inexistente): su aviso se ve
@@ -2833,7 +2856,7 @@ const PanelDashboard = (() => {
         (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
         opciones + "</select></label>" +
         quitar(filtro);
-    }).join("") + htmlCruceYComparar(filtros);
+    }).join("") + htmlCruceYComparar(filtros) + avisoPuestosHtml;
     barra.querySelectorAll("[data-filtro-panel]").forEach((selector) =>
       selector.addEventListener("change", () => {
         const filtroActual = definicion().filtros.find(
