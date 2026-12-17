@@ -21,6 +21,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from functools import lru_cache
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -172,8 +173,13 @@ _TEXTO_LIBRE_NOMBRES = (
 _CENTINELAS = {-99999.0, -9999.0, -999.0, 999.0, 9999.0, 99999.0}
 
 
+def _miles(n: int | float) -> str:
+    """Entero con separador de miles español: 100.000, no 100000."""
+    return f"{int(n):,}".replace(",", ".")
+
+
 def _plural(n: int, singular: str, plural: str) -> str:
-    return f"{n} {singular if n == 1 else plural}"
+    return f"{_miles(n)} {singular if n == 1 else plural}"
 
 
 def _fecha_llana(valor: Any) -> str:
@@ -484,23 +490,42 @@ def _granularidad_comparacion(inicio: datetime, fin: datetime, tipo: str) -> str
     return "ano"
 
 
+@lru_cache(maxsize=8192)
 def _clave_periodo(momento: datetime, granularidad: str) -> tuple[str, str, datetime]:
     """(clave ordenable, etiqueta llana, inicio del periodo)."""
+    # Sin strftime: se llama por fila al perfilar 100k y era el
+    # cuello de botella del arranque (QA entera F2-17).
     if granularidad == "hora":
         inicio = momento.replace(minute=0, second=0, microsecond=0)
-        return inicio.strftime("%Y-%m-%dT%H"), inicio.strftime("%d/%m %H:00"), inicio
+        return (
+            f"{inicio.year:04d}-{inicio.month:02d}-{inicio.day:02d}T{inicio.hour:02d}",
+            f"{inicio.day:02d}/{inicio.month:02d} {inicio.hour:02d}:00",
+            inicio,
+        )
     if granularidad == "dia":
         inicio = momento.replace(hour=0, minute=0, second=0, microsecond=0)
-        return inicio.strftime("%Y-%m-%d"), inicio.strftime("%d/%m/%Y"), inicio
+        return (
+            f"{inicio.year:04d}-{inicio.month:02d}-{inicio.day:02d}",
+            f"{inicio.day:02d}/{inicio.month:02d}/{inicio.year:04d}",
+            inicio,
+        )
     if granularidad == "semana":
         inicio = (momento - timedelta(days=momento.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        return inicio.strftime("%Y-%m-%d"), "semana del " + inicio.strftime("%d/%m"), inicio
+        return (
+            f"{inicio.year:04d}-{inicio.month:02d}-{inicio.day:02d}",
+            f"semana del {inicio.day:02d}/{inicio.month:02d}",
+            inicio,
+        )
     if granularidad == "mes":
         inicio = momento.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         meses = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-        return inicio.strftime("%Y-%m"), f"{meses[inicio.month - 1]} {inicio.year}", inicio
+        return (
+            f"{inicio.year:04d}-{inicio.month:02d}",
+            f"{meses[inicio.month - 1]} {inicio.year}",
+            inicio,
+        )
     inicio = momento.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
     return str(inicio.year), str(inicio.year), inicio
 
@@ -568,7 +593,8 @@ def _extremos_columna(norm: str, tipo: str, valores: list[float]) -> dict[str, A
     se marca: la regla es por significado y aislamiento, no signo.
     """
     if not valores:
-        return {"cuantos": 0, "ejemplos": [], "imposibles": 0}
+        return {"cuantos": 0, "ejemplos": [], "imposibles": 0,
+                "valores": [], "valores_imposibles": []}
     imposibles: list[float] = []
     partes = set(norm.split("_"))
     for valor in valores:
@@ -608,6 +634,11 @@ def _extremos_columna(norm: str, tipo: str, valores: list[float]) -> dict[str, A
         "cuantos": len(extremos),
         "ejemplos": ejemplos,
         "imposibles": len(imposibles),
+        # Valores extremos concretos: el aviso de cada pieza se
+        # acota a si están en el subconjunto que esa pieza mira
+        # (QA entera F2-5/F2-16), no a toda la columna siempre.
+        "valores": sorted(set(extremos)),
+        "valores_imposibles": sorted(set(imposibles)),
     }
 
 
@@ -628,6 +659,36 @@ def _texto_extremos(perfil_columna: dict) -> str | None:
         f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
         + (f" ({ejemplos})" if ejemplos else "")
         + ": incluido tal cual."
+    )
+
+
+def _texto_extremos_en(perfil_columna: dict, valores_presentes) -> str | None:
+    """Aviso de extremo solo si está en el subconjunto mirado.
+
+    Antes cada pieza repetía el aviso de toda la columna: el
+    −999 de mayo salía en el indicador de diciembre, en el
+    % pagado y con filtros que lo excluían (QA entera F2-5/8/16).
+    """
+    extremos = perfil_columna.get("extremos") or {}
+    buscados = set(extremos.get("valores") or extremos.get("ejemplos") or [])
+    if not buscados:
+        return None
+    presentes = [v for v in valores_presentes if v is not None and v in buscados]
+    if not presentes:
+        return None
+    imposibles = set(extremos.get("valores_imposibles") or [])
+    clase = "imposible" if any(v in imposibles for v in presentes) else "extremo"
+    ejemplos = ", ".join(
+        f"{valor:,.0f}".replace(",", ".").replace("-", "−")
+        if float(valor).is_integer()
+        else f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        for valor in sorted(set(presentes), key=abs, reverse=True)[:3]
+    )
+    cuantos = len(presentes)
+    return (
+        f"{_plural(cuantos, 'valor', 'valores')} {clase}"
+        f"{'s' if cuantos != 1 else ''} en «{perfil_columna['nombre']}»"
+        f" ({ejemplos}): incluido tal cual."
     )
 
 
@@ -664,13 +725,39 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             {v if isinstance(v, str | int | float | bool) else repr(v) for v in presentes}
         )
         imposibles = 0
-        if tipo != "texto":
+        if tipo in ("fecha", "fecha_hora", "hora"):
+            # Fechas parseadas una sola vez y reutilizadas abajo:
+            # antes se parseaban para imposibles y otra vez para
+            # el rango, 200k parseos con 100k filas (F2-17).
+            memo_fecha: dict[Any, Any] = {}
+            fechas_col: list[Any] = []
+            for v in valores:
+                clave_memo = v if isinstance(v, str | int | float | bool | date) else repr(v)
+                if clave_memo not in memo_fecha:
+                    memo_fecha[clave_memo] = _fecha(v, tipo)
+                fechas_col.append(memo_fecha[clave_memo])
+            cache["fechas"][nombre] = fechas_col
+            imposibles = sum(
+                1 for v, f in zip(valores, fechas_col, strict=True)
+                if not es_vacio(v) and f is None
+            )
+        elif tipo != "texto":
+            # Por valores distintos ponderados, no por fila.
+            conteo: Counter = Counter()
             for v in presentes:
+                conteo[v if isinstance(v, str | int | float | bool) else repr(v)] += 1
+            ejemplo_por_clave = {}
+            for v in presentes:
+                ejemplo_por_clave.setdefault(
+                    v if isinstance(v, str | int | float | bool) else repr(v), v)
+            for clave_conteo, cuantos in conteo.items():
+                v = ejemplo_por_clave[clave_conteo]
                 rapido = _imposible_rapido(v, tipo)
                 if rapido is None:
                     rapido = not encaja(v, tipo)
-                imposibles += rapido
-        rol = _rol_columna(norm, tipo, distintos, len(presentes), presentes)
+                imposibles += cuantos if rapido else 0
+        rol = _rol_columna(norm, tipo, distintos, len(presentes), presentes,
+                           total=len(valores))
         if tipo == "texto" and presentes:
             # El nombre promete y el tipo no: «fecha» con
             # «no-es-fecha0» e «importe» con «tampoco0» no son texto
@@ -716,7 +803,8 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
                 )
             )
             and imposibles == 0,
-            "extremos": {"cuantos": 0, "ejemplos": [], "imposibles": 0},
+            "extremos": {"cuantos": 0, "ejemplos": [], "imposibles": 0,
+                         "valores": [], "valores_imposibles": []},
             # Dinero/volumen solo si es medida numérica: id_venta
             # es un identificador que se cuenta, no dinero que se
             # suma, aunque el nombre contenga «venta» (F2-10).
@@ -733,7 +821,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
             "escala_porcentaje": 1,
         }
         if rol == "temporal":
-            fechas = [_fecha(v, tipo) for v in valores]
+            fechas = cache["fechas"].get(nombre) or [_fecha(v, tipo) for v in valores]
             cache["fechas"][nombre] = fechas
             buenas = [f for f in fechas if f]
             if buenas:
@@ -875,7 +963,7 @@ def perfilar_salida(salida: dict[str, Any]) -> dict[str, Any]:
     periodos: list[dict[str, str]] = []
     if temporal:
         vistos: dict[str, str] = {}
-        for momento in cache["fechas"].get(temporal["nombre"]) or []:
+        for momento in set(cache["fechas"].get(temporal["nombre"]) or []):
             if momento is None:
                 continue
             clave, etiqueta_p, _ = _clave_periodo(
@@ -942,7 +1030,8 @@ def _texto_temporal_rota(perfil: dict) -> str | None:
     return f"columna temporal «{rota['nombre']}» rota{detalle}"
 
 
-def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: list[Any]) -> str:
+def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int,
+                 valores: list[Any], total: int = 0) -> str:
     if tipo in ("fecha", "fecha_hora", "hora"):
         return "temporal"
     if tipo == "si_no":
@@ -964,7 +1053,12 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
     # texto: con nombre de código es identificador aunque se repita.
     if es_id:
         return "identificador"
-    textos_id = [str(v) for v in valores if isinstance(v, str)]
+    # Conteos ponderados por valor distinto: regex y largos no se
+    # calculan por fila con 100k filas (QA entera F2-17).
+    conteo_textos: Counter = Counter(
+        str(v) for v in valores if isinstance(v, str))
+    n_textos = sum(conteo_textos.values())
+    textos_id = conteo_textos
     if (
         textos_id
         and presentes
@@ -982,14 +1076,17 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         # cuenta distinto, no una dimensión de reparto; «cliente»
         # con nombres que se repiten sí es dimensión.
         codigos_persona = sum(
-            1 for v in textos_id if re.fullmatch(r"[A-Za-z]{1,3}[-_]?\d+", v.strip())
+            c for v, c in textos_id.items()
+            if re.fullmatch(r"[A-Za-z]{1,3}[-_]?\d+", v.strip())
         )
-        if codigos_persona >= len(textos_id) * 0.8:
+        if codigos_persona >= n_textos * 0.8:
             return "identificador"
     es_dimension_nombrada = bool(set(norm.split("_")) & set(_DIMENSION_NOMBRES))
     if textos_id and presentes and not es_dimension_nombrada:
-        codigos = sum(1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]?\d+", v.strip()))
-        con_separador = sum(1 for v in textos_id if re.fullmatch(r"[A-Za-z]{2,}[-_]\d+", v.strip()))
+        codigos = sum(c for v, c in textos_id.items()
+                      if re.fullmatch(r"[A-Za-z]{2,}[-_]?\d+", v.strip()))
+        con_separador = sum(c for v, c in textos_id.items()
+                            if re.fullmatch(r"[A-Za-z]{2,}[-_]\d+", v.strip()))
         # «TEC-100», «PED-42»: códigos, se cuentan distintos. Pero un
         # texto corto que se repite (30 valores en 60 filas, «cat0»…)
         # es una dimensión de alta cardinalidad —top 10 con «otros»
@@ -997,22 +1094,26 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         # solo es código si casi no se repite o lleva separador.
         # Y si el nombre promete dimensión («categoria» Cat01…Cat25
         # sin repetir), manda el nombre: es el desglose top 10.
-        if codigos >= len(textos_id) * 0.8 and (
-            distintos > presentes * 0.6 or con_separador >= len(textos_id) * 0.8
+        if codigos >= n_textos * 0.8 and (
+            distintos > presentes * 0.6 or con_separador >= n_textos * 0.8
         ):
             return "identificador"
-    textos_libres = [str(v) for v in valores if isinstance(v, str)]
-    if textos_libres and presentes and set(norm.split("_")) & set(_TEXTO_LIBRE_NOMBRES):
-        largo = sum(len(v) for v in textos_libres) / len(textos_libres)
-        palabras = sum(len(v.split()) for v in textos_libres) / len(textos_libres)
+    if n_textos and presentes and set(norm.split("_")) & set(_TEXTO_LIBRE_NOMBRES):
+        # «notas» casi vacía (89 % huecos, QA entera F2-12) es
+        # texto de detalle aunque el único valor sea corto: no
+        # reparte nada y no es una categórica no sana.
+        if total and presentes * 2 < total:
+            return "texto"
+        largo = sum(len(v) * c for v, c in conteo_textos.items()) / n_textos
+        palabras = sum(len(v.split()) * c for v, c in conteo_textos.items()) / n_textos
         # Nota corta que se repite mucho («ok», «pendiente») sí
         # puede repartir; nota única o frase va a detalle.
         if not (distintos <= presentes * 0.34 and largo <= 25 and palabras <= 3):
             return "texto"
     if _contiene(norm, _GEO) and 2 <= distintos <= 200:
         return "geografica"
-    textos = [str(v) for v in valores if isinstance(v, str)]
-    largo_medio = sum(len(v) for v in textos) / len(textos) if textos else 0
+    largo_medio = (sum(len(v) * c for v, c in conteo_textos.items()) / n_textos
+                   if n_textos else 0)
     if (
         2 <= distintos <= 20
         and presentes
@@ -1025,7 +1126,8 @@ def _rol_columna(norm: str, tipo: str, distintos: int, presentes: int, valores: 
         and not (distintos == presentes and largo_medio > 25)
     ):
         return "categorica"
-    palabras_medias = sum(len(v.split()) for v in textos) / len(textos) if textos else 0
+    palabras_medias = (sum(len(v.split()) * c for v, c in conteo_textos.items())
+                       / n_textos if n_textos else 0)
     if (
         distintos > 20
         and presentes
@@ -1488,9 +1590,11 @@ def filtros_para_pieza(interaccion: dict, pieza: dict) -> list[dict]:
     """Filtros que de verdad recortan esta pieza.
 
     Pulsar una barra filtra el RESTO: la pieza pulsada sigue enseñando
-    todo su reparto (con lo pulsado marcado en la barra de cruce), y el
-    desglose de una columna no se recorta a sí mismo con su filtro de
-    categoría. El resto de piezas sí se recalcula.
+    todo su reparto (con lo pulsado marcado en la barra de cruce).
+    El filtro de categoría de la barra sí recorta también el
+    desglose de esa columna: todas las piezas miran el mismo
+    subconjunto y el reparto cuadra con el Total (QA entera F2-6;
+    antes ignoraba el filtro sin decirlo y descuadraba).
     """
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     salida = []
@@ -1500,12 +1604,6 @@ def filtros_para_pieza(interaccion: dict, pieza: dict) -> list[dict]:
             and filtro.get("pieza_origen") == pieza.get("id")
             and receta.get("rol") != "geo"
             and receta.get("subtipo") != "mapa"
-        ):
-            continue
-        if (
-            filtro.get("origen") == "categoria"
-            and receta.get("rol") in ("desglose", "segunda_dimension", "booleana_grafico")
-            and receta.get("columna") == filtro.get("columna")
         ):
             continue
         salida.append(filtro)
@@ -1925,12 +2023,37 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         if modo == "ninguna":
             calculo += "; sin comparación, elegido en «Modificar»"
         elif modo == "objetivo":
-            calculo += f"; frente al objetivo {comp.get('objetivo')} puesto en «Modificar»"
+            objetivo_txt = comp.get("objetivo")
+            objetivo_llano = (
+                f"{float(objetivo_txt):,.2f}".replace(",", "X")
+                .replace(".", ",").replace("X", ".")
+                if isinstance(objetivo_txt, int | float) else "sin cifra"
+            )
+            calculo += (f"; frente al objetivo {objetivo_llano} "
+                        "puesto en «Modificar»")
         elif modo == "periodo_anterior":
             calculo += "; frente al periodo anterior, elegido en «Modificar»"
     texto = _procedencia(salida, perfil, calculo)
-    if seleccion_periodo and seleccion_periodo != "todo":
-        texto += f" Filtro de periodo puesto: {seleccion_periodo}."
+    # Estado vigente en llano, nunca la clave interna («ultimo»)
+    # ni un «None» por el lado vacío del rango (QA entera F2-20).
+    if perfil.get("temporal"):
+        if not seleccion_periodo or seleccion_periodo == "todo":
+            texto += " Filtro de periodo: todo el periodo."
+        elif seleccion_periodo == "ultimo":
+            texto += " Filtro de periodo puesto: último periodo."
+        else:
+            etiqueta_sel = next(
+                (pp["etiqueta"] for pp in perfil.get("periodos") or []
+                 if pp["valor"] == seleccion_periodo),
+                str(seleccion_periodo),
+            )
+            texto += f" Filtro de periodo puesto: {etiqueta_sel}."
+    def _cifra_llana(valor: Any) -> str:
+        numero = float(valor)
+        if numero.is_integer():
+            return _miles(numero)
+        return (f"{numero:,.2f}".replace(",", "X")
+                .replace(".", ",").replace("X", "."))
     for filtro in filtros_extra or []:
         columna_f = filtro.get("columna")
         if not columna_f:
@@ -1938,9 +2061,16 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         if filtro.get("valores"):
             texto += (f" Filtro puesto: {_nombre_llano(columna_f)} = "
                       + ", ".join(str(v) for v in filtro["valores"]) + ".")
-        elif filtro.get("desde") is not None or filtro.get("hasta") is not None:
+        elif filtro.get("desde") is not None and filtro.get("hasta") is not None:
             texto += (f" Filtro puesto: {_nombre_llano(columna_f)} entre "
-                      f"{filtro.get('desde')} y {filtro.get('hasta')}.")
+                      f"{_cifra_llana(filtro['desde'])} y "
+                      f"{_cifra_llana(filtro['hasta'])}.")
+        elif filtro.get("desde") is not None:
+            texto += (f" Filtro puesto: {_nombre_llano(columna_f)} desde "
+                      f"{_cifra_llana(filtro['desde'])}.")
+        elif filtro.get("hasta") is not None:
+            texto += (f" Filtro puesto: {_nombre_llano(columna_f)} hasta "
+                      f"{_cifra_llana(filtro['hasta'])}.")
     return texto
 
 
@@ -2362,7 +2492,14 @@ def _calcular_pieza_arranque(
         if anterior is not None and anterior <= 0 and valor != anterior:
             nota_signo = "Sin % de variación: el valor anterior era cero o negativo."
             denominador = f"{denominador} {nota_signo}" if denominador else nota_signo
-        texto_ext_ind = _texto_extremos(perfil_medida) if rol != "indicador_registros" else None
+        # Extremo acotado: solo indicadores que agregan la medida
+        # y solo si el extremo está en el periodo mirado; el
+        # % pagado no hereda el aviso de importe (F2-8).
+        texto_ext_ind = (
+            _texto_extremos_en(perfil_medida, numeros_de(indices, filas))
+            if rol in ("indicador_medida", "indicador_media", "indicador_maximo")
+            and medida else None
+        )
         if texto_ext_ind:
             denominador = f"{texto_ext_ind} {denominador}" if denominador else texto_ext_ind
             producida["datos"]["avisos"] = [texto_ext_ind, *(producida["datos"].get("avisos") or [])]
@@ -2494,10 +2631,26 @@ def _calcular_pieza_arranque(
             )
         datos.setdefault("extras", {})["formato_y"] = formato
         datos["extras"]["puntos"] = len(ordenados)
-        texto_ext_tend = _texto_extremos(perfil_medida) if medida else None
+        # La tendencia mira todo el rango con los filtros puestos:
+        # el extremo se anuncia solo si pasa esos filtros.
+        if medida and numeros_medida is not None:
+            valores_tend = (
+                numeros_medida[i]
+                for i, fila_t in enumerate(salida.get("filas") or [])
+                if not filtros_extra or _pasa_filtros(fila_t, filtros_extra, perfil)
+            )
+        elif medida:
+            valores_tend = (
+                _numero(fila_t.get(medida), tipo_medida)
+                for fila_t in salida.get("filas") or []
+                if not filtros_extra or _pasa_filtros(fila_t, filtros_extra, perfil)
+            )
+        else:
+            valores_tend = ()
+        texto_ext_tend = _texto_extremos_en(perfil_medida, valores_tend) if medida else None
         if texto_ext_tend:
             datos["resumen"] = f"{texto_ext_tend} {datos['resumen']}"
-            datos["avisos"] = [texto_ext_tend]
+            datos["avisos"] = [texto_ext_tend, *(datos.get("avisos") or [])]
         parcial_tend = _aviso_periodo_parcial(perfil, seleccion_periodo)
         if parcial_tend and parcial_tend not in datos["resumen"]:
             # La tendencia pinta su resumen entero (sin ellipsis):
@@ -2889,10 +3042,13 @@ def _calcular_pieza_arranque(
                     f"(«{unica}») en los datos: no hay reparto que comparar."
                 )
             datos["resumen"] = f"{datos.get('resumen') or ''} {motivo_unica}".strip()
-        texto_ext_des = _texto_extremos(perfil_medida) if medida else None
+        texto_ext_des = (
+            _texto_extremos_en(perfil_medida, numeros_de(indices, filas))
+            if medida and rol != "booleana_grafico" else None
+        )
         if texto_ext_des:
             datos["resumen"] = f"{texto_ext_des} {datos.get('resumen') or ''}".strip()
-            datos["avisos"] = [texto_ext_des]
+            datos["avisos"] = [texto_ext_des, *(datos.get("avisos") or [])]
         if sin_comparacion and "ya no existe" in sin_comparacion:
             datos["avisos"] = [sin_comparacion]
             # En la pieza, corto y entero; el aviso lleva el texto
@@ -3076,20 +3232,20 @@ def _calcular_pieza_arranque(
             else 0
         )
         if es_muestra:
-            resumen = f"Muestra de {mostradas} de {total_periodo} filas" + (
+            resumen = f"Muestra de {_miles(mostradas)} de {_miles(total_periodo)} filas" + (
                 " de la salida (solo se guarda una muestra): no es el total."
                 if not perfil.get("completo", True)
-                else f" {donde} ({num_salida} en la salida): no es el total."
+                else f" {donde} ({_miles(num_salida)} en la salida): no es el total."
             )
             if recortadas:
                 resumen += (
-                    f" Los filtros puestos dejan fuera {recortadas} de "
-                    f"{num_salida} filas de la salida."
+                    f" Los filtros puestos dejan fuera {_miles(recortadas)} de "
+                    f"{_miles(num_salida)} filas de la salida."
                 )
         elif recortadas:
             resumen = (
-                f"{total_periodo} de {num_salida} filas de la salida en la tabla: "
-                f"los filtros puestos dejan fuera {recortadas}. "
+                f"{_miles(total_periodo)} de {_miles(num_salida)} filas de la salida en la tabla: "
+                f"los filtros puestos dejan fuera {_miles(recortadas)}. "
                 "Para verlas todas, elige «Todo» en Periodo y quita "
                 "los demás filtros."
             )
@@ -3101,12 +3257,12 @@ def _calcular_pieza_arranque(
             and seleccion_periodo in (None, "todo", "")
         ):
             resumen = (
-                f"{total_periodo} filas {donde}, todas en la tabla "
+                f"{_miles(total_periodo)} filas {donde}, todas en la tabla "
                 "(pocas filas: se enseña todo el periodo; elige "
                 "«Último» en Periodo para comparar con el anterior)."
             )
         else:
-            resumen = f"{total_periodo} filas {donde}, todas en la tabla."
+            resumen = f"{_miles(total_periodo)} filas {donde}, todas en la tabla."
         if caducado:
             resumen = f"{sin_comparacion.capitalize()}. {resumen}"
         return {
@@ -3478,8 +3634,8 @@ def _avisos_salud(
                 2,
                 "ambar",
                 "Volumen grande: solo se guarda una muestra",
-                f"La salida tiene {perfil['num_filas']} filas y guardadas "
-                f"{perfil['filas_guardadas']}: los agregados del arranque no "
+                f"La salida tiene {_miles(perfil['num_filas'])} filas y guardadas "
+                f"{_miles(perfil['filas_guardadas'])}: los agregados del arranque no "
                 "se presentan como totales.",
             )
         )
@@ -3491,7 +3647,7 @@ def _avisos_salud(
             (
                 0 if rojo else 2,
                 "rojo" if rojo else "ambar",
-                f"{descartadas} de {_plural(entrada, 'fila', 'filas')} descartadas al ejecutar",
+                f"{_miles(descartadas)} de {_plural(entrada, 'fila', 'filas')} descartadas al ejecutar",
                 "Esas filas no están en ninguna cifra de esta pantalla; "
                 "revisa en «3 · Trabajo» por qué quedaron fuera.",
             )
@@ -3683,7 +3839,7 @@ def _periodo_contexto(perfil: dict) -> str:
         periodo += " · sin columna temporal"
     if perfil.get("descartadas"):
         entrada = int(perfil.get("filas_entrada") or perfil["num_filas"] + perfil["descartadas"])
-        periodo += f" · {perfil['descartadas']} de {entrada} descartadas"
+        periodo += f" · {_miles(perfil['descartadas'])} de {_miles(entrada)} descartadas"
     return periodo
 
 
@@ -4143,7 +4299,7 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
         # Top 10 con etiquetas enteras (D2/D9): ancho y alto de
         # verdad para 10-12 barras horizontales legibles, no 6×3.
         if perfiles[columna]["cardinalidad"] > 20:
-            return {"x": 0, "y": 8, "ancho": 8, "alto": 4}
+            return {"x": 0, "y": 8, "ancho": 8, "alto": 7}
         if perfiles[columna]["rol"] == "geografica":
             return {"x": 0, "y": 8, "ancho": 6, "alto": 4}
         return {"x": 0, "y": 8, "ancho": 6, "alto": 3}
@@ -4250,12 +4406,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     dims_calor = [d for d in perfil["dimensiones"]
                   if perfiles[d]["rol"] in ("categorica", "geografica")
                   and perfiles[d]["sana"] and 2 <= perfiles[d]["cardinalidad"] <= 12]
-    # La primera dimensión no se ve ya en el panel (invariante de
-    # propuestas: ninguna repite columna visible sin ser «cambia»);
-    # la segunda sí puede ser la del desglose: cruzarla es la gracia.
-    fuera_panel = [d for d in dims_calor if d not in columnas_en_panel]
-    if medida and fuera_panel and len(dims_calor) >= 2 and "arranque-mapa-calor" not in en_panel:
-        c1 = fuera_panel[0]
+    # Cruzar dos dimensiones ya visibles es la gracia del calor:
+    # exigir una fuera del panel hacía que añadir el mapa
+    # consumiera también la propuesta de calor (QA entera F2-9).
+    if medida and len(dims_calor) >= 2 and "arranque-mapa-calor" not in en_panel:
+        fuera_panel = [d for d in dims_calor if d not in columnas_en_panel]
+        c1 = fuera_panel[0] if fuera_panel else dims_calor[0]
         c2 = next(d for d in dims_calor if d != c1)
         propuestas.append({
             "clave": f"mapa-calor-{_normalizar(c1)}-{_normalizar(c2)}",
@@ -4601,9 +4757,7 @@ def _resultado(
                             for periodo in (perfil.get("periodos") or [])
                         ],
                     ],
-                    "afectadas": [
-                        p["id"] for p in piezas if p["opciones"]["arranque"]["rol"] != "tendencia"
-                    ],
+                    "afectadas": [p["id"] for p in piezas],
                 },
                 "opciones": {
                     "arranque": {"rol": "filtro_periodo", "salida_id": perfil["salida_id"]}
@@ -4611,19 +4765,23 @@ def _resultado(
             }
         )
     # F3: filtro de categoría (la dimensión que más explica) y de
-    # rango (la medida), declarando sus piezas afectadas. El desglose
-    # de esa columna no se afecta a sí mismo: sigue enseñando todo el
-    # reparto para poder cambiar de categoría.
+    # rango (la medida), declarando sus piezas afectadas. Todas
+    # miran el mismo subconjunto, también el desglose de esa
+    # columna (QA entera F2-6): el reparto cuadra con el Total.
     dimension = perfil.get("dimension_explica")
     if dimension:
-        valores_dim: list[str] = []
-        for fila in salida.get("filas") or []:
-            valor = fila.get(dimension)
-            texto = f"sin {dimension}" if es_vacio(valor) else str(valor)
-            if texto not in valores_dim:
-                valores_dim.append(texto)
-            if len(valores_dim) > 20:
-                break
+        valores_cache = _cache_de(perfil).get("valores", {}).get(dimension)
+        if valores_cache is not None:
+            valores_dim = list({
+                f"sin {dimension}" if es_vacio(v) else str(v)
+                for v in valores_cache
+            })
+        else:
+            valores_dim = list({
+                f"sin {dimension}" if es_vacio(fila.get(dimension))
+                else str(fila.get(dimension))
+                for fila in salida.get("filas") or []
+            })
         if 2 <= len(valores_dim) <= 20:
             filtros.append(
                 {
@@ -4639,15 +4797,7 @@ def _resultado(
                         "seleccion": None,
                         "limites": None,
                         "opciones": [{"valor": v, "etiqueta": v} for v in sorted(valores_dim)],
-                        "afectadas": [
-                            p["id"]
-                            for p in piezas
-                            if not (
-                                p["opciones"]["arranque"].get("columna") == dimension
-                                and p["opciones"]["arranque"].get("rol")
-                                in ("desglose", "segunda_dimension", "geo", "booleana_grafico")
-                            )
-                        ],
+                        "afectadas": [p["id"] for p in piezas],
                     },
                     "opciones": {
                         "arranque": {

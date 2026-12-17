@@ -13581,7 +13581,31 @@ class Servicio:
                 raise ValueError("Pon un nombre al panel, de hasta 120 caracteres.")
             panel["nombre"] = nombre
         anterior = validar_definicion(panel["definicion"])
-        if nueva != anterior:
+        # Cambiar solo filtros/periodo/objetivo es memoria de la
+        # persona, no una versión del panel: antes cada cambio
+        # dejaba una versión «Recordar periodo, filtros y
+        # objetivo» idéntica en piezas (QA entera T4).
+        def _sin_estado_filtros(definicion: dict) -> dict:
+            copia = deepcopy(definicion)
+            for filtro in copia.get("filtros") or []:
+                if isinstance(filtro.get("datos"), dict):
+                    filtro["datos"].pop("seleccion", None)
+            if isinstance(copia.get("arranque"), dict):
+                copia["arranque"].pop("interaccion", None)
+                # Los valores por defecto que añade la validación al
+                # guardar la interacción no son un cambio de panel.
+                if copia["arranque"] == {
+                    "salida_id": None,
+                    "primera_visita_hecha": False,
+                    "descartadas": [],
+                }:
+                    copia.pop("arranque")
+            return copia
+        solo_filtros = (
+            nueva != anterior
+            and _sin_estado_filtros(nueva) == _sin_estado_filtros(anterior)
+        )
+        if nueva != anterior and not solo_filtros:
             versiones = self.repo.listar_versiones_panel_dashboard(panel_id)
             # Nunca dos versiones seguidas idénticas con motivos
             # distintos: si la última ya guarda esta composición,

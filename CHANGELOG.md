@@ -5,6 +5,39 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.97] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, defectos de la QA entera sobre la 0.11.96:
+  comparar contra un objetivo aplica al indicador de la medida
+  y declara que el resto sigue frente al periodo anterior; la
+  comparación del indicador ya no desaparece por el aviso de
+  extremo, y ese aviso se acota a las piezas y subconjuntos
+  donde el extremo está de verdad; el desglose mira el mismo
+  subconjunto de categoría y rango que el total; la cabecera de
+  cada pieza reserva sitio a «De dónde sale» y pantalla
+  completa sin tapar leyenda, primera barra ni alerta; Enter
+  ordena el detalle una sola vez; el mapa de calor sigue
+  propuesto tras añadir el mapa y las propuestas aceptadas se
+  recalculan con periodo y filtros vigentes; la guía ya no
+  habla de periodo anterior sin fecha ni con todo el periodo;
+  «notas» casi vacía es texto de detalle y «Modificar» no
+  ofrece columnas rotas; 100.000 filas se escribe con separador
+  de miles y el arranque perfila por valores distintos; el mapa
+  titula el nivel que enseña y usa un solo nombre por
+  territorio; la procedencia dice el estado vigente en llano
+  sin «ultimo» ni «None»; periodo, comparación, objetivo y
+  categoría llevan etiqueta accesible; cambiar solo filtros ya
+  no crea versiones duplicadas en el historial ni una
+  comparación incompleta envenena el guardado; el icono de
+  pantalla completa sale de la vista ampliada; una pieza de
+  tipo inventado se pinta como aviso en su hueco sin rechazar
+  el panel; y el resumen del top 10 ya no trata «Otros» como
+  una categoría. La guía C flotante sin «Saltar» y los
+  desplegables opacos se mantienen por decisión de Angel.
+  Parcial no es corregido: la QA ciega decide el cierre.
+
 ## [0.11.96] - 2026-12-17
 
 ### Corregido

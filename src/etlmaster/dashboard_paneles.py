@@ -423,9 +423,41 @@ def _pieza(valor: Any, indice: int, ids_conocidos: set[str] | None = None) -> di
         raise _error(f"La pieza trae datos que el panel no entiende: {', '.join(sorted(sobran))}.")
     tipo = valor.get("tipo")
     if tipo not in TIPOS_PIEZA:
-        raise _error(
-            "El tipo de pieza tiene que ser indicador, gráfico, tabla, texto, alerta o filtro."
+        # Tipo inventado por API: aviso en su hueco, no panel
+        # entero rechazado (QA entera F2, «Además»). El catálogo
+        # sigue cerrado: no se pinta como si existiera.
+        titulo_aviso = valor.get("titulo")
+        if not isinstance(titulo_aviso, str) or not titulo_aviso.strip():
+            titulo_aviso = "Pieza no reconocida"
+        id_aviso = valor.get("id")
+        if not isinstance(id_aviso, str) or not _ID_SEGURO.match(id_aviso):
+            id_aviso = f"pieza-{indice + 1}"
+        try:
+            posicion_aviso = _posicion(valor.get("posicion"))
+        except Exception:
+            posicion_aviso = {"x": 0, "y": 0, "ancho": 4, "alto": 2}
+        aviso = pieza_aviso(
+            id_aviso,
+            titulo_aviso.strip()[:200],
+            f"El tipo de pieza «{tipo}» no existe en el catálogo "
+            "cerrado (indicador, gráfico, tabla, texto, alerta o "
+            "filtro): esta pieza no se pinta como si funcionara. "
+            "Quítala o cámbiala por una del catálogo; el resto del "
+            "panel sigue igual.",
+            motivo="tipo_no_reconocido",
+            nivel="rojo",
+            posicion=posicion_aviso,
         )
+        return {
+            "id": aviso["id"],
+            "tipo": aviso["tipo"],
+            "titulo": aviso["titulo"],
+            "posicion": aviso["posicion"],
+            "bloqueada": False,
+            "informe_id": None,
+            "datos": aviso["datos"],
+            "opciones": {},
+        }
     titulo = valor.get("titulo")
     if not isinstance(titulo, str) or not titulo.strip() or len(titulo) > 200:
         raise _error("Cada pieza necesita un título de hasta 200 caracteres.")
@@ -804,20 +836,29 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
         modo = comparacion.get("modo")
         if modo == "objetivo":
             objetivo = comparacion.get("objetivo")
-            if isinstance(objetivo, bool) or not isinstance(objetivo, int | float):
+            if objetivo is None:
+                # Modo elegido sin cifra todavía: no es comparación
+                # puesta y no envenena el guardado (QA entera T4).
+                pass
+            elif isinstance(objetivo, bool) or not isinstance(objetivo, int | float):
                 raise _error("El objetivo de comparación tiene que ser una cifra.")
-            resultado["comparacion"] = {"modo": "objetivo", "objetivo": objetivo}
+            else:
+                resultado["comparacion"] = {"modo": "objetivo", "objetivo": objetivo}
         elif modo == "categoria":
             valor_comp = comparacion.get("valor")
-            if isinstance(valor_comp, bool) or not isinstance(
+            if valor_comp is None or not comparacion.get("columna"):
+                pass
+            elif isinstance(valor_comp, bool) or not isinstance(
                 valor_comp, str | int | float
             ):
                 raise _error("La categoría de comparación no se entiende.")
-            resultado["comparacion"] = {
-                "modo": "categoria",
-                "columna": _texto_interaccion(comparacion.get("columna"), "columna"),
-                "valor": valor_comp,
-            }
+            else:
+                resultado["comparacion"] = {
+                    "modo": "categoria",
+                    "columna": _texto_interaccion(
+                        comparacion.get("columna"), "columna"),
+                    "valor": valor_comp,
+                }
         elif modo != "periodo":
             raise _error("La comparación del panel no se entiende.")
     return resultado or None

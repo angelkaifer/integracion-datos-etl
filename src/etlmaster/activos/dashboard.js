@@ -41,6 +41,8 @@ const PanelDashboard = (() => {
     rangoSinAplicar: new Map(), // texto tecleado en rango sin aplicar
     rangoDestinoFoco: null, // control pulsado al salir del rango
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
+    compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
+    objetivoSinAplicar: undefined,
   };
   const MODOS = {
     panel: "Panel guiado",
@@ -603,10 +605,11 @@ const PanelDashboard = (() => {
   function nombreCortoGeo(nombre) {
     const corto = {
       "Cataluña/Catalunya": "Cataluña", "País Vasco/Euskadi": "Euskadi",
-      "Comunidad de Madrid": "Madrid", "Comunitat Valenciana": "Valencia",
+      "Comunidad de Madrid": "Madrid",
       "Castilla-La Mancha": "C-La Mancha", "Castilla y León": "C. y León",
       "Illes Balears": "Balears", "Principado de Asturias": "Asturias",
       "Región de Murcia": "Murcia", "Comunidad Foral de Navarra": "Navarra",
+      "Santa Cruz de Tenerife": "S. C. Tenerife",
     };
     return corto[nombre] || nombre;
   }
@@ -680,6 +683,21 @@ const PanelDashboard = (() => {
       return nombre(mayor) + " lidera con " + cifra(mayor.y) + pct +
         " de " + cifra(total) + " en " + puntos.length + " partes.";
     }
+    /* «Otros» es el resto agrupado, no una categoría: mayor y
+       menor salen de las nombradas y «Otros» se dice aparte
+       (QA entera, «Además»). */
+    const nombradas = puntos.filter((punto) => String(punto.x) !== "Otros");
+    const otros = puntos.find((punto) => String(punto.x) === "Otros");
+    if (otros && nombradas.length) {
+      const mayorN = nombradas.reduce((a, b) =>
+        Number(b.y) > Number(a.y) ? b : a);
+      const menorN = nombradas.reduce((a, b) =>
+        Number(b.y) < Number(a.y) ? b : a);
+      return nombre(mayorN) + " es el mayor con " + cifra(mayorN.y) +
+        " y " + nombre(menorN) + " el menor con " + cifra(menorN.y) +
+        ", entre las " + nombradas.length + " nombradas; «Otros» " +
+        "agrupa el resto con " + cifra(otros.y) + ".";
+    }
     const categorias = new Set(puntos.map((punto) => String(punto.x))).size;
     return nombre(mayor) + " es el mayor con " + cifra(mayor.y) +
       " y " + nombre(menor) + " el menor con " + cifra(menor.y) +
@@ -720,7 +738,7 @@ const PanelDashboard = (() => {
     if (estadoGeo.comunidadNombre) {
       migas.push('<button type="button" class="boton secundario" ' +
         'data-geo-nivel="provincia" data-geo-pieza="' + escapar(pieza.id) +
-        '">' + escapar(estadoGeo.comunidadNombre) + "</button>");
+        '">' + escapar(nombreCortoGeo(estadoGeo.comunidadNombre)) + "</button>");
     }
     if (estadoGeo.provinciaNombre && nivelDatos === "municipio") {
       migas.push('<span aria-current="page">' +
@@ -749,7 +767,8 @@ const PanelDashboard = (() => {
       ')</span><span class="desglose-valor">' + escapar(cifra(n.valor)) +
       "</span></div>").join("");
     const datosNivel = { ...(pieza.datos || {}), tipo_grafico: "mapa",
-      puntos: filasGeo.map((fila) => ({ x: fila.nombre, y: fila.valor })) };
+      puntos: filasGeo.map((fila) => ({
+        x: nombreCortoGeo(fila.nombre), y: fila.valor })) };
     return '<nav class="mapa-migas" aria-label="Nivel del mapa">' +
       migas.join(" › ") + "</nav>" +
       '<div class="mapa-envoltura"><div class="pieza-grafico mapa-geo" data-grafico-pieza="' +
@@ -1073,8 +1092,7 @@ const PanelDashboard = (() => {
         escapar(datos.valor_formateado || String(datos.valor)) + "</span>" +
         semaforo +
         (datos.etiqueta ? '<span class="suave">' + escapar(datos.etiqueta) + "</span>" : "") +
-        (datos.resumen && /extremo|imposible/.test(datos.resumen)
-          ? "" : comparacion) +
+        comparacion +
         (datos.resumen
           ? '<span class="indicador-resumen" title="' +
             escapar(datos.resumen) + '">' + escapar(datos.resumen) + "</span>"
@@ -1236,7 +1254,7 @@ const PanelDashboard = (() => {
         '<label class="buscador-detalle"><span class="solo-lector">' +
         "Buscar en el detalle</span>" +
         '<input type="search" data-buscador-detalle="' + escapar(pieza.id) +
-        '" placeholder="Buscar en el detalle…" aria-label="Buscar en el detalle" value="' +
+        '" placeholder="Buscar…" aria-label="Buscar en el detalle" value="' +
         escapar(estadoDetalle.buscado) + '"></label>' +
         '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
         '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
@@ -1458,21 +1476,37 @@ const PanelDashboard = (() => {
     /* Título veraz del periodo (D3): un top 10 con solo 5
        valores en el periodo se titula como lo que enseña; el
        título guardado de la pieza no se reescribe. */
-    const tituloVisible = (pieza.datos && pieza.datos.extras &&
+    let tituloVisible = (pieza.datos && pieza.datos.extras &&
       pieza.datos.extras.titulo_visible) || pieza.titulo;
+    /* Mapa: el título dice el nivel que se está mirando, no el
+       de la columna («mapa de provincia» enseñando comunidades,
+       QA entera F2-18). Título manual se respeta. */
+    const recetaTitulo = (pieza.opciones && pieza.opciones.arranque) || {};
+    if (pieza.datos && pieza.datos.extras && pieza.datos.extras.geo &&
+        !recetaTitulo.titulo_manual) {
+      const nivelGeo = (PD.geoEstado.get(pieza.id) || {}).nivel || "comunidad";
+      tituloVisible = "Dónde pasa: mapa por " +
+        (nivelGeo === "provincia" ? "provincias"
+          : nivelGeo === "municipio" ? "municipios" : "comunidades");
+    }
+    /* Cabecera en flujo: título, «De dónde sale» y ⛶ con su
+       sitio reservado. Flotando absolutos tapaban la leyenda,
+       la primera barra del top 10 y la alerta (QA entera
+       F2-6/F2-13/Extra). */
     return '<article class="tarjeta pieza-dashboard' +
       (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
       (pieza.bloqueada ? " bloqueada" : "") +
       (PD.seleccionada === pieza.id ? " seleccionada" : "") +
       '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
       escapar(tituloVisible) + '»">' +
-      "<h3>" + escapar(tituloVisible) +
+      '<div class="pieza-cabecera"><h3>' + escapar(tituloVisible) +
       (pieza.informe_id ? ' <span class="chip-anadido">Añadido por ti</span>' : "") +
       (pieza.bloqueada ? ' <span class="etiqueta">bloqueada</span>' : "") + "</h3>" +
+      procedenciaHtml(pieza) +
       barraEdicion(pieza) +
+      "</div>" +
       '<div class="pieza-cuerpo">' +
       (pieza.informe_id ? contenidoInforme(pieza) : contenidoPropia(pieza)) +
-      procedenciaHtml(pieza) +
       detalleAmpliadoHtml(pieza) +
       "</div></article>";
   }
@@ -1577,21 +1611,7 @@ const PanelDashboard = (() => {
                 formatter: (param) => {
                   if (!param.data || param.data.value === null ||
                       param.data.value === undefined) return "";
-                  const corto = {
-                    "Cataluña/Catalunya": "Cataluña",
-                    "Comunidad de Madrid": "Madrid",
-                    "Comunitat Valenciana": "Valencia",
-                    "País Vasco/Euskadi": "Euskadi",
-                    "Castilla-La Mancha": "C-La Mancha",
-                    "Castilla y León": "C. y León",
-                    "Illes Balears": "Balears",
-                    "Principado de Asturias": "Asturias",
-                    "Región de Murcia": "Murcia",
-                    "Comunidad Foral de Navarra": "Navarra",
-                    "Santa Cruz de Tenerife": "S. C. Tenerife",
-                  };
-                  return corto[param.data.nombreVisible] ||
-                    param.data.nombreVisible || "";
+                  return nombreCortoGeo(param.data.nombreVisible || "");
                 } },
               labelLayout: { hideOverlap: true },
               emphasis: { label: { show: true } },
@@ -1645,9 +1665,9 @@ const PanelDashboard = (() => {
             (formatoY === "moneda" ? " €" : "") +
             (totalAnillo ? " (" + (100 * param.value / totalAnillo)
               .toLocaleString("es-ES", { maximumFractionDigits: 1 }) + " %)" : "") },
-          series: [{ type: "pie", radius: ["42%", "72%"],
+          series: [{ type: "pie", radius: ["38%", "64%"],
             center: ["50%", "50%"],
-            label: { show: true, fontSize: 11,
+            label: { show: false,
               formatter: (param) => totalAnillo
                 ? (100 * param.value / totalAnillo).toLocaleString("es-ES",
                     { maximumFractionDigits: 0 }) + " %" : "" },
@@ -2047,12 +2067,15 @@ const PanelDashboard = (() => {
               Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
             if (!filas) return base;
             const disponible = window.innerHeight -
-              zona.getBoundingClientRect().top - 20;
+              zona.getBoundingClientRect().top - 12;
             const techo = modo === "mando" ? 52
               : Math.round(76 * (definicion().zoom || 1));
-            const celda = Math.max(52,
+            /* Sin suelo de 52: a 1366×768 impedía caber en una
+               pantalla y el modo compacto era inalcanzable
+               (QA entera Extra). Suelo 38 legible en compacto. */
+            const celda = Math.max(38,
               Math.min(techo, Math.floor(disponible / filas)));
-            zona.classList.toggle("compacto", celda <= 48);
+            zona.classList.toggle("compacto", celda <= 56);
             return celda;
           })(),
           margin: 8,
@@ -2184,18 +2207,13 @@ const PanelDashboard = (() => {
        propuestas aceptadas y catálogo creadas después de componer:
        la lista guardada al nacer no las conocía (QA grupo 3). */
     if (!filtro) return afectadasArranque(null);
-    const recetaFiltro = (filtro.opciones && filtro.opciones.arranque) || {};
     return piezas().filter((pieza) => {
       const receta = (pieza.opciones && pieza.opciones.arranque) || {};
       if (!receta.rol) return false;
-      if (filtro.datos.tipo_filtro === "periodo") {
-        return receta.rol !== "tendencia";
-      }
-      if (filtro.datos.tipo_filtro === "categoria") {
-        return !(receta.columna === recetaFiltro.columna &&
-          ["desglose", "segunda_dimension", "booleana_grafico"]
-            .includes(receta.rol));
-      }
+      /* Todas miran el mismo subconjunto (QA entera F2-6) y la
+         tendencia se recalcula al cambiar periodo para que su
+         procedencia y resumen no queden con el estado viejo
+         (F2-20), aunque su línea enseñe todo el rango. */
       return true;
     }).map((pieza) => pieza.id);
   }
@@ -2398,6 +2416,19 @@ const PanelDashboard = (() => {
     return "Resto de " + titulo + " (todo lo que no es " + valorComp +
       ") frente a " + titulo + " = " + valorComp + ", mismo periodo.";
   }
+  function textoComparacionObjetivo() {
+    /* Alcance declarado (QA entera F2-3): el objetivo compara
+       el indicador de la medida principal; el resto sigue
+       frente al periodo anterior, no se queda sin decir. */
+    const principal = piezas().find((pieza) =>
+      pieza.tipo === "indicador" && pieza.opciones &&
+      pieza.opciones.arranque &&
+      pieza.opciones.arranque.rol === "indicador_medida");
+    return principal
+      ? "El objetivo compara «" + principal.titulo +
+        "»; el resto sigue frente al periodo anterior."
+      : "Sin indicador de medida principal al que aplicar el objetivo.";
+  }
   function htmlCruceYComparar(filtros) {
     /* Cruce puesto al pulsar y comparación en un gesto (Bloque 5):
        periodo contra periodo, tienda contra tienda o real contra
@@ -2417,12 +2448,23 @@ const PanelDashboard = (() => {
       pieza.opciones && pieza.opciones.arranque &&
       pieza.opciones.arranque.rol);
     if (!hayArranque) return html;
-    const comparacion = interaccion.comparacion || { modo: "periodo" };
+    /* Modo elegido sin aplicar vive solo en pantalla: guardarlo
+       en la definición sin cifra/columna envenenaba el autosave
+       y cada guardado fallaba (QA entera T4). */
+    const comparacion = PD.compararModoPendiente
+      ? { modo: PD.compararModoPendiente,
+          objetivo: PD.objetivoSinAplicar !== undefined &&
+            PD.objetivoSinAplicar !== ""
+            ? PD.objetivoSinAplicar
+            : (interaccion.comparacion || {}).objetivo,
+          valor: PD.categoriaSinAplicar ??
+            (interaccion.comparacion || {}).valor }
+      : interaccion.comparacion || { modo: "periodo" };
     const filtroCategoria = filtros.find((f) =>
       f.opciones && f.opciones.arranque &&
       f.opciones.arranque.rol === "filtro_categoria");
     html += '<span class="comparar-dashboard"><label>Comparar ' +
-      '<select data-comparar-modo>' +
+      '<select data-comparar-modo aria-label="Comparar contra">' +
       [["periodo", "periodo anterior"],
        ["objetivo", "un objetivo"],
        ["categoria", "otra categoría"]].map(([valor, etiqueta]) =>
@@ -2431,12 +2473,12 @@ const PanelDashboard = (() => {
         etiqueta + "</option>").join("") + "</select></label>" +
       (comparacion.modo === "objetivo"
         ? ' <label>Objetivo <input type="text" inputmode="decimal" ' +
-          'data-comparar-objetivo value="' +
+          'data-comparar-objetivo aria-label="Objetivo de comparación" value="' +
           escapar(String(comparacion.objetivo ?? "")) + '"></label>'
         : "") +
       (comparacion.modo === "categoria" && filtroCategoria
         ? ' <label>' + escapar(filtroCategoria.titulo) +
-          ' <select data-comparar-categoria>' +
+          ' <select data-comparar-categoria aria-label="Categoría con la que comparar">' +
           (filtroCategoria.datos.opciones || []).map((opcion) =>
             '<option value="' + escapar(String(opcion.valor)) + '"' +
             (String(comparacion.valor) === String(opcion.valor)
@@ -2452,7 +2494,10 @@ const PanelDashboard = (() => {
             comparacion.valor ??
               ((filtroCategoria.datos.opciones || [])[0] || {}).valor)) +
           "</span>"
-        : "") + "</span>";
+        : comparacion.modo === "objetivo"
+          ? ' <span class="suave comparar-ayuda">' +
+            escapar(textoComparacionObjetivo()) + "</span>"
+          : "") + "</span>";
     return html;
   }
 
@@ -2610,7 +2655,8 @@ const PanelDashboard = (() => {
         String(opcionElegida.etiqueta).includes("(caducado)"));
       const avisoFiltro = (datos.avisos || [])[0] || "";
       return "<label>" + escapar(filtro.titulo) +
-        ' <select data-filtro-panel="' + escapar(filtro.id) + '"' +
+        ' <select data-filtro-panel="' + escapar(filtro.id) +
+        '" aria-label="' + escapar(filtro.titulo) + '"' +
         (esCaducada ? ' class="filtro-caducado"' : "") +
         (avisoFiltro ? ' title="' + escapar(avisoFiltro) + '"' : "") + ">" +
         (hayTodo ? "" : '<option value="">Sin filtrar</option>') +
@@ -2906,17 +2952,8 @@ const PanelDashboard = (() => {
     const modoComparar = barra.querySelector("[data-comparar-modo]");
     if (modoComparar) modoComparar.addEventListener("change", () => {
       /* Cambiar el modo enseña su campo (objetivo o categoría) sin
-         recalcular todavía: se aplica con su botón, en un gesto. */
-      const def = definicion();
-      def.arranque = def.arranque || {};
-      def.arranque.interaccion = def.arranque.interaccion || {};
-      const previa = def.arranque.interaccion.comparacion || {};
-      def.arranque.interaccion.comparacion = modoComparar.value === "objetivo"
-        ? { modo: "objetivo",
-            objetivo: previa.objetivo ?? (PD.objetivoSinAplicar !== undefined &&
-              PD.objetivoSinAplicar !== "" ? Number(PD.objetivoSinAplicar)
-              : undefined) }
-        : { modo: modoComparar.value };
+         recalcular ni guardar todavía: se aplica con su botón. */
+      PD.compararModoPendiente = modoComparar.value;
       pintarFiltros();
       const entradaObjetivo = barra.querySelector("[data-comparar-objetivo]");
       if (entradaObjetivo) entradaObjetivo.focus();
@@ -2930,13 +2967,8 @@ const PanelDashboard = (() => {
       barra.querySelector("[data-comparar-categoria]");
     if (selectorCategoriaComparar) {
       selectorCategoriaComparar.addEventListener("change", () => {
-        const def = definicion();
-        def.arranque = def.arranque || {};
-        def.arranque.interaccion = def.arranque.interaccion || {};
-        const previa = def.arranque.interaccion.comparacion || {};
-        def.arranque.interaccion.comparacion = {
-          ...previa, modo: "categoria",
-          valor: selectorCategoriaComparar.value };
+        PD.compararModoPendiente = "categoria";
+        PD.categoriaSinAplicar = selectorCategoriaComparar.value;
         pintarFiltros();
         const nuevo = barra.querySelector("[data-comparar-categoria]");
         if (nuevo) nuevo.focus({ preventScroll: true });
@@ -2965,10 +2997,17 @@ const PanelDashboard = (() => {
           if (entrada) entrada.focus();
           return;
         }
+        if (!indicadores.length) {
+          anunciar(textoComparacionObjetivo() +
+            " Añade el indicador de la medida o compara contra " +
+            "el periodo anterior.");
+          return;
+        }
         comparacion = { modo: "objetivo", objetivo };
         PD.objetivoSinAplicar = String(objetivo);
         motivo = "Comparando contra el objetivo " +
-          objetivo.toLocaleString("es-ES");
+          objetivo.toLocaleString("es-ES") + ". " +
+          textoComparacionObjetivo();
       } else if (modo === "categoria") {
         const filtroCategoria = (definicion().filtros || []).find((f) =>
           f.opciones && f.opciones.arranque &&
@@ -2985,6 +3024,8 @@ const PanelDashboard = (() => {
         };
         motivo = textoComparacionCategoria(filtroCategoria, selector.value);
       }
+      PD.compararModoPendiente = null;
+      PD.categoriaSinAplicar = undefined;
       aplicarInteraccion((def) => {
         def.arranque = def.arranque || {};
         def.arranque.interaccion = def.arranque.interaccion || {};
@@ -3584,8 +3625,12 @@ const PanelDashboard = (() => {
     zona.querySelectorAll("[data-completa]").forEach((boton) => {
       const alternar = (evento) => {
         evento.stopPropagation();
-        const tarjeta = document.querySelector(
-          '[data-pieza="' + CSS.escape(boton.dataset.completa) + '"]');
+        /* La tarjeta del propio icono: buscar por id encontraba
+           el duplicado del lienzo tras repintar y el icono de la
+           ampliada no salía (QA entera T5). */
+        const tarjeta = boton.closest("[data-pieza]") ||
+          document.querySelector(
+            '[data-pieza="' + CSS.escape(boton.dataset.completa) + '"]');
         if (tarjeta) alternarPantallaCompleta(tarjeta);
       };
       boton.addEventListener("click", alternar);
@@ -3705,9 +3750,14 @@ const PanelDashboard = (() => {
            delegado; Espacio y ratón siguen por clic. preventDefault
            evita que el clic nativo de Enter ordene dos veces. */
         if (evento.key !== "Enter") return;
+        if (evento.__ordenDetalleTratado) return;
         const boton = evento.target.closest &&
           evento.target.closest("[data-orden-detalle]");
         if (!boton) return;
+        /* La tarjeta repintada y el lienzo delegan los dos: sin
+           guarda, Enter ordenaba dos veces y anunciaba desc
+           quedando asc (QA entera F2-7). */
+        evento.__ordenDetalleTratado = true;
         evento.preventDefault();
         ordenarDesdeBoton(boton);
       });
@@ -4036,18 +4086,29 @@ const PanelDashboard = (() => {
         : receta.rol;
       const perfil = (arranqueActual() || {}).perfil || {};
       const columnas = perfil.columnas || [];
+      /* Solo columnas sanas elegibles: la rota (80 % huecos) no
+         se ofrece como medida ni dimensión (QA entera F2-16).
+         Si la actual ya es la rota, se enseña marcada para que
+         se vea qué hay, sin ofrecer otras rotas. */
+      const medidaActualPrevia = receta.medida ||
+        perfil.medida_principal || perfil.medida_media;
       const medidas = columnas.filter((c) =>
         c.rol === "numerica" && ["suma", "media", "porcentaje"]
-          .includes(c.agregacion || "suma"));
+          .includes(c.agregacion || "suma") &&
+        (c.sana || c.nombre === medidaActualPrevia));
       const dimensiones = columnas.filter((c) =>
         ["categorica", "geografica", "booleana", "identificador"]
-          .includes(c.rol));
+          .includes(c.rol) &&
+        (c.sana || c.nombre === receta.columna ||
+          c.nombre === receta.columna2));
       const opciones = (lista, elegida) => lista.map((c) =>
         '<option value="' + escapar(c.nombre) + '"' +
         ' data-es-dinero="' + String(Boolean(c.es_dinero)) + '"' +
         ' data-tipo="' + escapar(c.tipo || "") + '"' +
         (c.nombre === elegida ? " selected" : "") + ">" +
         escapar(c.nombre_llano || c.nombre.replaceAll("_", " ")) +
+        (c.sana ? "" : " (rota: " +
+          Math.round(c.pct_vacios || 0) + " % vacía)") +
         "</option>").join("");
       const conAgregacion = ["indicador_medida", "indicador_media",
         "indicador_maximo", "tendencia", "desglose",
@@ -4877,6 +4938,12 @@ const PanelDashboard = (() => {
         return !columna || !columnasVistas.has(columna) ||
           actual.columna === columna;
       }
+      /* Calor y puntos cruzan columnas ya visibles: añadir el
+         mapa no consume la propuesta de calor (QA entera F2-9). */
+      if (["mapa_calor", "mapa_puntos", "dispersion",
+           "barras_apiladas"].includes(receta.rol)) {
+        return !piezaPorId(propuesta.pieza.id);
+      }
       return !piezaPorId(propuesta.pieza.id) &&
         (!columna || !columnasVistas.has(columna));
     });
@@ -4988,6 +5055,12 @@ const PanelDashboard = (() => {
       "Cambios sin guardar en esta sesión: pulsa «Guardar» cuando termines.");
     cerrarMenus();
     pintarEstadoSesion();
+    /* La propuesta viajaba calculada con todo el periodo: al
+       entrar sigue el periodo y los filtros puestos, como
+       anuncia su motivo (mapa de puntos con 72 puntos de todo
+       el periodo, QA entera F2-9). */
+    recalcularAfectadas([pieza.id],
+      "Propuesta «" + propuesta.titulo + "» con el filtro puesto");
   }
   function quitarPropuesta(clave) {
     if (!PD.editando) entrarEdicion();
@@ -5013,6 +5086,11 @@ const PanelDashboard = (() => {
       pieza.opciones && pieza.opciones.arranque &&
       pieza.opciones.arranque.rol === "tendencia");
     const hayFiltro = (definicion().filtros || []).length > 0;
+    const hayPeriodo = (definicion().filtros || []).some((filtro) =>
+      filtro.opciones && filtro.opciones.arranque &&
+      filtro.opciones.arranque.rol === "filtro_periodo" &&
+      filtro.datos && filtro.datos.seleccion &&
+      filtro.datos.seleccion !== "todo");
     const desglose = piezas().find((pieza) =>
       pieza.opciones && pieza.opciones.arranque &&
       ["desglose", "segunda_dimension", "geo"].includes(
@@ -5033,7 +5111,7 @@ const PanelDashboard = (() => {
     const tabla = piezas().find((pieza) => pieza.tipo === "tabla");
     return [
       ["Esto es lo que importa",
-       hayFiltro
+       hayPeriodo
          ? "Las cifras grandes" + fechas + ", con su comparación " +
            "contra el periodo anterior. Arriba dice qué miras y " +
            "cuándo se actualizó."
@@ -5042,9 +5120,14 @@ const PanelDashboard = (() => {
              "columna «" + rota.nombre + "» está rota (" +
              Math.round(rota.pct_vacios || 0) + " % vacía): sin " +
              "comparación fiable, y se declara en vez de inventarla."
-           : "Las cifras de «" + (perfil.nombre || "tu salida") + "». " +
-             "Sin columna temporal no hay periodo anterior con el que " +
-             "comparar: se declara en vez de inventarlo.",
+           : perfil.temporal
+             ? "Las cifras grandes" + fechas + ", de todo el periodo: " +
+               "sin comparación contra un anterior hasta que elijas " +
+               "un periodo en el filtro. Arriba dice qué miras y " +
+               "cuándo se actualizó."
+             : "Las cifras de «" + (perfil.nombre || "tu salida") + "». " +
+               "Sin columna temporal no hay periodo anterior con el que " +
+               "comparar: se declara en vez de inventarlo.",
        indicador ? indicador.id : null],
       ["El mapa de tu información",
        (hayTendencia
@@ -5057,7 +5140,11 @@ const PanelDashboard = (() => {
        (grafico || desglose) ? (grafico || desglose).id : null],
       ["Comprueba y ajusta",
        "La tabla de detalle es donde las cifras cuadran" +
-       (hayFiltro ? ". El filtro de periodo recalcula la pantalla" : "") +
+       ((definicion().filtros || []).some((filtro) =>
+          filtro.opciones && filtro.opciones.arranque &&
+          filtro.opciones.arranque.rol === "filtro_periodo")
+         ? ". El filtro de periodo recalcula la pantalla"
+         : hayFiltro ? ". Los filtros recalculan la pantalla" : "") +
        (propuestas.length
          ? ". El botón «✦ Propuestas según tus datos» trae piezas " +
            "nuevas para añadir, quitar o cambiar."
@@ -5693,6 +5780,10 @@ const PanelDashboard = (() => {
       clearTimeout(temporizadorResize);
       temporizadorResize = setTimeout(() => {
         const etapa = $("etapa-informes");
+        /* Con vista ampliada/pantalla completa no se repinta el
+           lienzo: duplicaba la pieza y el icono dejaba de salir. */
+        if (document.querySelector(".pieza-dashboard.vista-ampliada") ||
+            document.fullscreenElement) return;
         if (PD.panel && !PD.editando && etapa &&
             etapa.classList.contains("visible")) {
           pintarLienzo();

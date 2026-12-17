@@ -106,7 +106,7 @@ def test_d2_detalle_volumen_declara_muestra_y_total():
     )
     assert detalle["cuentas"]["filas_entrada"] == 2000
     assert detalle["cuentas"]["ausentes"] == 2000 - len(detalle["filas"])
-    assert "Muestra de" in detalle["resumen"] and "2000" in detalle["resumen"]
+    assert "Muestra de" in detalle["resumen"] and "2.000" in detalle["resumen"]
     assert "Ver la muestra guardada" in DASHBOARD_JS
 
 
@@ -227,14 +227,20 @@ def test_d5_propuestas_sin_duplicar_geo_top10_id():
     assert len(datos["puntos"]) == 11
     assert "Otros" in [p["x"] for p in datos["puntos"]]
     assert datos["extras"]["top10_otros"] is True
-    # Ninguna propuesta repite columna visible sin ser «cambia».
+    # Ninguna propuesta repite columna visible sin ser «cambia»,
+    # salvo cruces (calor/puntos/dispersión/apiladas): cruzar dos
+    # columnas ya visibles es su gracia y añadir el mapa no debe
+    # consumir el calor (QA entera F2-9).
     columnas_panel = {
         (p.get("opciones") or {}).get("arranque", {}).get("columna")
         for p in arranque_stock["definicion"]["piezas"]
     }
     for propuesta in arranque_stock["propuestas"]:
-        columna = propuesta["pieza"]["opciones"]["arranque"].get("columna")
-        if columna in columnas_panel:
+        receta = propuesta["pieza"]["opciones"]["arranque"]
+        columna = receta.get("columna")
+        if columna in columnas_panel and receta.get("rol") not in (
+            "mapa_calor", "mapa_puntos", "dispersion", "barras_apiladas"
+        ):
             assert propuesta.get("cambia")
 
 

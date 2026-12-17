@@ -22,7 +22,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_grupo6():
-    assert __version__ == "0.11.96"
+    assert __version__ == "0.11.97"
 
 
 @pytest.mark.parametrize(
@@ -125,7 +125,7 @@ def test_g6a_titulos_h1_h2_h3_sin_saltos():
     # caminos del lienzo: blanco, historia y rejilla.
     assert JS.count("tituloPanelHtml") >= 4
     assert "'<h2 class=\"solo-lector\">Panel «'" in JS
-    assert '"<h3>" + escapar(tituloVisible)' in JS
+    assert "'<div class=\"pieza-cabecera\"><h3>' + escapar(tituloVisible)" in JS
     assert "<h4>En detalle</h4>" in JS
     # Guía y propuestas nacen antes del lienzo: H2, no H3.
     assert "'<h2 tabindex=\"-1\" data-guia-titulo>'" in JS

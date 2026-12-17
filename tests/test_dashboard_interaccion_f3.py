@@ -55,12 +55,13 @@ def test_armazon_trae_filtros_categoria_y_rango_con_afectadas():
     _salida, _arranque, definicion = _definicion()
     tipos = {f["datos"]["tipo_filtro"]: f for f in definicion["filtros"]}
     assert set(tipos) == {"periodo", "categoria", "rango"}
-    # El desglose de la columna no se afecta a sí mismo.
+    # QA entera F2 0.11.96: el desglose mira el mismo subconjunto
+    # que el total; excluirlo descuadraba las cifras.
     desglose = next(
         p for p in definicion["piezas"]
         if p["opciones"]["arranque"]["rol"] in ("desglose", "geo")
     )
-    assert desglose["id"] not in tipos["categoria"]["datos"]["afectadas"]
+    assert desglose["id"] in tipos["categoria"]["datos"]["afectadas"]
     assert _indicador(definicion)["id"] in tipos["categoria"]["datos"]["afectadas"]
     assert tipos["rango"]["datos"]["limites"]["minimo"] < (
         tipos["rango"]["datos"]["limites"]["maximo"]
