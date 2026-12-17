@@ -5572,7 +5572,12 @@ const PanelDashboard = (() => {
     }
     const resumenDetalle = tarjeta.querySelector(".resumen-detalle");
     if (resumenDetalle) {
-      resumenDetalle.hidden = Boolean(estadoDetalle.buscado);
+      /* La nota de alcance no desaparece al buscar (parcial
+         vecino re-QA2 0.11.125): con comparación puesta, el
+         alcance se sigue declarando en la pieza mientras se
+         busca dentro de ella. Antes se ocultaba con texto en
+         el buscador y el alcance dejaba de decirse justo ahí. */
+      resumenDetalle.hidden = false;
     }
     const verTodas = tarjeta.querySelector("[data-ver-todas]");
     if (verTodas) {
@@ -8668,14 +8673,20 @@ const PanelDashboard = (() => {
           cerrarInspector();
           return;
         }
+        /* Salir de la vista ampliada va antes que la guía
+           (parcial vecino re-QA2 0.11.125): la guía de primera
+           visita nace visible y consumía Escape, así que la
+           ampliada no salía pese a prometer «(Esc)». La guía
+           puede tapar un momento; no atrapar la salida. */
+        if (document.querySelector(".pieza-dashboard.vista-ampliada")) {
+          salirPantallaCompleta();
+          anunciar("Has salido de la vista ampliada.");
+          return;
+        }
         /* La visita guiada no se salta de inmediato, tampoco con
            Escape: serie breve de Siguiente hasta Terminar. */
         const guia = $("dashboard-guia");
         if (guia && !guia.hidden) return;
-        if (document.querySelector(".pieza-dashboard.vista-ampliada")) {
-          salirPantallaCompleta();
-          return;
-        }
         if (PD.menuAbiertoId) {
           cerrarMenus(true);
           return;

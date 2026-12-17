@@ -5,6 +5,32 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.126] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 3 del Grupo 4 tras la re-QA2 acotada
+  de 0.11.125 (12 juzgados: 9 cumple + 3 parcial de vecino +
+  0 defecto; los 2 parciales originales ya cumplen), solo G4 y
+  vecinos tocados. Parcial detalle con resto frente a otra
+  categoría: «Ver todas las filas (16)» sumaba una fila más a
+  las herramientas del detalle y la tabla volvía a quedar
+  aplastada a solo la cabecera; con nota larga de alcance, el
+  total visible encoge ahora dentro de la fila del buscador y
+  «Ver todas» se queda en esa misma fila, así la tabla recupera
+  cabecera y filas sin cambiar el detalle sin comparación.
+  Parcial buscador del detalle con comparación: la nota de
+  alcance desaparecía de la pieza al buscar y «Total de lo
+  visible» quedaba semitapada por arriba; la nota ya no se
+  esconde mientras se busca y el total va en la fila del
+  buscador con alto de línea legible. Parcial vista ampliada:
+  Escape no salía pese a «Salir de pantalla completa (Esc)»
+  porque la guía de primera visita, visible, consumía la tecla;
+  salir de la ampliada va ahora antes que la guía en Escape,
+  con el mismo anuncio y vuelta de foco que el botón, y sin
+  ampliada Escape sigue sin saltar la guía. Esencia E3A,
+  ventana C, chip E1A y detalle E2A intactos.
+
 ## [0.11.125] - 2026-12-17
 
 ### Corregido

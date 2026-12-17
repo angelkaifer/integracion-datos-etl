@@ -4019,6 +4019,28 @@ button.desglose-otros:hover{
 .dashboard-lienzo .pieza-dashboard:fullscreen .resumen-detalle-largo,
 .dashboard-lienzo .pieza-dashboard.vista-ampliada .resumen-detalle-largo{
   flex-basis:100%;margin-right:0}
+
+/* ===== 0.11.126 · corrección 3 Grupo 4 F3 (re-QA2 0.11.125) ===== */
+/* Parciales vecinos detalle G3/punto 17: con resto frente a otra
+   categoría, «Ver todas las filas (16)» sumaba una fila más a las
+   herramientas (buscador / total / ver todas / nota larga) y la
+   tabla volvía a quedar aplastada, solo cabecera. Y al buscar, el
+   total bajaba a su propia fila pegado bajo la caja del buscador,
+   semitapado por arriba (caja de línea de 13 px para la fuente).
+   Con nota larga, el total encoge dentro de la fila del buscador
+   (su texto envuelve entero en 2 líneas con alto de línea
+   legible) y «Ver todas» se queda en esa misma fila: herramientas
+   en 2 filas como en el caso elegida que ya cumplía, y la tabla
+   recupera cabecera + filas. Sin nota larga nada cambia. */
+.dashboard-lienzo .detalle-herramientas:has(.resumen-detalle-largo)
+  .total-visible{flex:1 1 0;min-width:0;line-height:1.4}
+.dashboard-lienzo .detalle-herramientas:has(.resumen-detalle-largo)
+  .pieza-detalle{flex:0 0 auto}
+.dashboard-lienzo .pieza-dashboard:fullscreen
+  .detalle-herramientas:has(.resumen-detalle-largo) .total-visible,
+.dashboard-lienzo .pieza-dashboard.vista-ampliada
+  .detalle-herramientas:has(.resumen-detalle-largo) .total-visible{
+  flex:1 1 auto}
 </style>
 </head>
 <body>
@@ -22887,6 +22909,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.125"></script>
+<script src="/activos/dashboard.js?v=0.11.126"></script>
 </body>
 </html>
