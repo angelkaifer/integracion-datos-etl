@@ -43,6 +43,7 @@ const PanelDashboard = (() => {
     rangoDestinoFoco: null, // control pulsado al salir del rango
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
     recalculoSeq: 0, // secuencia anti-respuestas viejas al filtrar (F3 G1)
+    actualizando: new Map(), // pieza -> secuencia que la marcó (F3 G1 p.6)
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     objetivoSinAplicar: undefined,
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
@@ -1973,12 +1974,22 @@ const PanelDashboard = (() => {
        sitio reservado. Flotando absolutos tapaban la leyenda,
        la primera barra del top 10 y la alerta (QA entera
        F2-6/F2-13/Extra). */
+    /* «Actualizando…» vive en el estado, no solo en el DOM: si el
+       guardado automático (u otro repintado) reconstruye la tarjeta
+       con la petición aún en curso, la marca y el aria-busy vuelven
+       con ella hasta que responde su secuencia (QA G1 F3 punto 6:
+       desaparecían a los <350 ms con la red pausada). */
+    const actualizando = PD.actualizando.has(pieza.id);
     return '<article class="tarjeta pieza-dashboard' +
       (pieza.opciones && pieza.opciones.arranque ? " pieza-arranque" : "") +
       (pieza.bloqueada ? " bloqueada" : "") +
       (PD.seleccionada === pieza.id ? " seleccionada" : "") +
+      (actualizando ? " actualizando" : "") +
       '" data-pieza="' + escapar(pieza.id) + '" tabindex="0" aria-label="Pieza «' +
-      escapar(tituloVisible) + '»">' +
+      escapar(tituloVisible) + '»"' +
+      (actualizando ? ' aria-busy="true"' : "") + ">" +
+      (actualizando
+        ? '<span class="marca-actualizando">Actualizando…</span>' : "") +
       '<div class="pieza-cabecera"><h3>' + escapar(tituloVisible) +
       (pieza.informe_id ? ' <span class="chip-anadido">Añadido por ti</span>' : "") +
       (pieza.bloqueada ? ' <span class="etiqueta">bloqueada</span>' : "") + "</h3>" +
@@ -3087,6 +3098,11 @@ const PanelDashboard = (() => {
        elegidas enseñando las cifras de 1). */
     const secuencia = ++PD.recalculoSeq;
     const desmarcar = (id) => {
+      /* Solo desmarca quien marcó: una respuesta superada no quita
+         la marca que puso el recálculo que la superó. */
+      if (PD.actualizando.get(id) !== secuencia &&
+          PD.actualizando.get(id) > secuencia) return;
+      PD.actualizando.delete(id);
       const tarjeta = document.querySelector(
         '[data-pieza="' + CSS.escape(id) + '"]');
       if (!tarjeta) return;
@@ -3095,7 +3111,13 @@ const PanelDashboard = (() => {
       tarjeta.querySelectorAll(".marca-actualizando")
         .forEach((marca) => marca.remove());
     };
+    /* Marcas de secuencias anteriores ya superadas: su respuesta se
+       ignorará, así que no quedan «Actualizando…» para siempre. */
+    for (const [id, seq] of [...PD.actualizando]) {
+      if (seq < secuencia && !unicas.includes(id)) desmarcar(id);
+    }
     for (const id of unicas) {
+      PD.actualizando.set(id, secuencia);
       const tarjeta = document.querySelector(
         '[data-pieza="' + CSS.escape(id) + '"]');
       if (tarjeta) {
@@ -3122,6 +3144,11 @@ const PanelDashboard = (() => {
         if (pieza) {
           pieza.datos = recalculada.datos;
           if (recalculada.titulo) pieza.titulo = recalculada.titulo;
+          /* La marca muere antes de repintar: la tarjeta nueva nace
+             ya con sus cifras y sin «Actualizando…». */
+          if (PD.actualizando.get(pieza.id) === secuencia) {
+            PD.actualizando.delete(pieza.id);
+          }
           repintarPieza(pieza);
         }
       }
@@ -4011,7 +4038,7 @@ const PanelDashboard = (() => {
       destino.focus({ preventScroll: true });
       return document.activeElement === destino;
     };
-    const guardarRango = (idFiltro, destinoFoco) => {
+    const guardarRango = (idFiltro, destinoFoco, origen, enfocarOrigen) => {
       const desde = barra.querySelector(
         '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
       const hasta = barra.querySelector(
@@ -4021,52 +4048,106 @@ const PanelDashboard = (() => {
       const titulo = filtroRango ? filtroRango.titulo : "El rango";
       const valorDesde = parseNumeroEspanol(desde.value);
       const valorHasta = parseNumeroEspanol(hasta.value);
-      const fallar = (mensaje, entrada) => {
-        /* Inválido explicado junto al campo y valor conservado:
-           nunca se pierde lo tecleado ni se filtra en silencio. */
-        PD.rangoSinAplicar.set(idFiltro, {
-          desde: desde.value, hasta: hasta.value, error: mensaje });
-        pintarFiltros();
-        /* Con destino elegido (clic en «hasta» o Tab hacia él)
-           el foco va allí aunque haya error; sin destino
-           (Enter), al campo del error. Nunca a BODY. */
-        if (!enfocarDestinoRango(destinoFoco)) {
-          const destino = barra.querySelector(
-            entrada === "hasta"
-              ? '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]'
-              : '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
+      const campoOrigen = () => barra.querySelector(
+        origen === "hasta"
+          ? '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]'
+          : '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
+      const enfocar = () => {
+        /* Destino elegido manda; sin destino, el campo desde el que
+           se confirmó (Enter/Tab). Nunca salta al otro campo ni a
+           BODY (QA G1 F3 punto 8: de «hasta» saltaba a «desde»). */
+        if (enfocarDestinoRango(destinoFoco)) return;
+        if (enfocarOrigen) {
+          const destino = campoOrigen();
           if (destino) destino.focus({ preventScroll: true });
         }
-        anunciar(mensaje);
+      };
+      /* Moverse entre «desde» y «hasta» es el mismo gesto: no se
+         aplica a medias con el otro lado anterior (QA G1 F3 punto
+         4: quedaban cifras intermedias sin declarar). Lo tecleado
+         se conserva y se aplica al salir del grupo o con Enter. */
+      const destinoMismoGrupo = destinoFoco &&
+        (destinoFoco.includes("data-filtro-rango-desde") ||
+         destinoFoco.includes("data-filtro-rango-hasta")) &&
+        destinoFoco.includes('"' + idFiltro + '"');
+      if (destinoMismoGrupo && !enfocarOrigen) {
+        const previo = PD.rangoSinAplicar.get(idFiltro) || {};
+        const yaValido = !Number.isNaN(valorDesde) &&
+          !Number.isNaN(valorHasta) &&
+          !(valorDesde !== null && valorHasta !== null &&
+            valorDesde > valorHasta);
+        PD.rangoSinAplicar.set(idFiltro, {
+          desde: desde.value, hasta: hasta.value,
+          error: yaValido ? "" : (previo.error || "") });
+        if (previo.error && yaValido) pintarFiltros();
+        enfocarDestinoRango(destinoFoco);
+        return true;
+      }
+      const textoSiguePuesto = () => {
+        const sel = filtroRango && filtroRango.datos
+          ? filtroRango.datos.seleccion : null;
+        if (!sel || (sel.desde === null || sel.desde === undefined) &&
+            (sel.hasta === null || sel.hasta === undefined)) {
+          return "Sigue sin filtrar por " + titulo.toLowerCase() +
+            ": las cifras que ves son las de antes de este intento.";
+        }
+        return "Sigue puesto el filtro anterior: " +
+          titulo.toLowerCase() +
+          (sel.desde !== null && sel.desde !== undefined
+            ? " desde " + formatoNumeroEspanol(sel.desde) : "") +
+          (sel.hasta !== null && sel.hasta !== undefined
+            ? " hasta " + formatoNumeroEspanol(sel.hasta) : "") +
+          "; las cifras que ves son con ese filtro.";
+      };
+      const fallar = (mensaje) => {
+        /* Inválido explicado y valor conservado: nunca se pierde lo
+           tecleado ni se filtra en silencio, y se dice qué filtro
+           sigue puesto tras las cifras que quedan (punto 4). */
+        const completo = mensaje + " " + textoSiguePuesto();
+        PD.rangoSinAplicar.set(idFiltro, {
+          desde: desde.value, hasta: hasta.value, error: completo });
+        pintarFiltros();
+        enfocar();
+        anunciar(completo);
       };
       if (Number.isNaN(valorDesde)) {
         fallar(titulo + " desde: «" + desde.value +
-          "» no es una cifra. Escribe por ejemplo 100 o 100,50.", "desde");
+          "» no es una cifra. Escribe por ejemplo 100 o 100,50.");
         return false;
       }
       if (Number.isNaN(valorHasta)) {
         fallar(titulo + " hasta: «" + hasta.value +
-          "» no es una cifra. Escribe por ejemplo 200 o 200,50.", "hasta");
+          "» no es una cifra. Escribe por ejemplo 200 o 200,50.");
         return false;
       }
       if (valorDesde !== null && valorHasta !== null && valorDesde > valorHasta) {
         fallar(titulo + ": «desde» (" + formatoNumeroEspanol(valorDesde) +
           ") es mayor que «hasta» (" + formatoNumeroEspanol(valorHasta) +
-          "). Corrige uno de los dos; no se ha filtrado.", "desde");
+          "). Corrige uno de los dos; no se ha filtrado.");
         return false;
       }
+      /* Lo tecleado ya es lo puesto (salir del campo tras Enter, o
+         change + focusout del mismo gesto): no se recalcula otra
+         vez ni se re-anuncia lo mismo. */
+      const selVigente = filtroRango && filtroRango.datos
+        ? filtroRango.datos.seleccion : null;
+      const vigenteDesde = selVigente ? (selVigente.desde ?? null) : null;
+      const vigenteHasta = selVigente ? (selVigente.hasta ?? null) : null;
+      const habiaError = Boolean(
+        (PD.rangoSinAplicar.get(idFiltro) || {}).error);
       PD.rangoSinAplicar.delete(idFiltro);
+      if (valorDesde === vigenteDesde && valorHasta === vigenteHasta) {
+        if (habiaError) pintarFiltros();
+        enfocar();
+        return true;
+      }
       if (valorDesde === null && valorHasta === null) {
-        if (filtroRango && filtroRango.datos.seleccion) {
-          aplicarInteraccion((def) => {
-            const filtro = def.filtros.find((f) => f.id === idFiltro);
-            if (filtro) filtro.datos.seleccion = null;
-          }, afectadasFiltro(filtroRango),
-          "Sin filtrar por " + titulo.toLowerCase());
-        } else {
-          pintarFiltros();
-        }
-        enfocarDestinoRango(destinoFoco);
+        aplicarInteraccion((def) => {
+          const filtro = def.filtros.find((f) => f.id === idFiltro);
+          if (filtro) filtro.datos.seleccion = null;
+        }, afectadasFiltro(filtroRango),
+        "Sin filtrar por " + titulo.toLowerCase());
+        enfocar();
         return true;
       }
       aplicarInteraccion((def) => {
@@ -4078,7 +4159,7 @@ const PanelDashboard = (() => {
         (valorDesde !== null ? "desde " + formatoNumeroEspanol(valorDesde) : "") +
         (valorDesde !== null && valorHasta !== null ? " " : "") +
         (valorHasta !== null ? "hasta " + formatoNumeroEspanol(valorHasta) : ""));
-      enfocarDestinoRango(destinoFoco);
+      enfocar();
       return true;
     };
     barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
@@ -4106,14 +4187,39 @@ const PanelDashboard = (() => {
           guardarRango(entrada.dataset.filtroRangoDesde ||
             entrada.dataset.filtroRangoHasta,
           destino && Date.now() - destino.cuando < 1000
-            ? destino.selector : null);
+            ? destino.selector : null,
+          entrada.dataset.filtroRangoDesde ? "desde" : "hasta", false);
+        });
+        entrada.addEventListener("focusout", () => {
+          /* Salir del grupo aplica el gesto entero aunque el segundo
+             campo no haya cambiado (sin change que lo dispare); ir
+             al otro campo o a «Sin filtrar» no aplica a medias. Se
+             decide un tick después con el foco real: al enfocar el
+             destino desde el change, el navegador dispara un
+             focusout sin relatedTarget que aplicaba a medias. */
+          const id = entrada.dataset.filtroRangoDesde ||
+            entrada.dataset.filtroRangoHasta;
+          const origen = entrada.dataset.filtroRangoDesde
+            ? "desde" : "hasta";
+          setTimeout(() => {
+            const activo = document.activeElement;
+            const campo = barra.querySelector(
+              '[data-filtro-rango-desde="' + CSS.escape(id) + '"]');
+            const grupo = campo ? campo.closest(".filtro-rango") : null;
+            if (activo && grupo && grupo.contains(activo)) return;
+            if (activo && activo.dataset &&
+                activo.dataset.filtroLimpiar) return;
+            if (!PD.rangoSinAplicar.has(id)) return;
+            guardarRango(id, selectorDestinoBarra(activo), origen, false);
+          }, 0);
         });
         entrada.addEventListener("keydown", (evento) => {
           const id = entrada.dataset.filtroRangoDesde ||
             entrada.dataset.filtroRangoHasta;
           if (evento.key === "Enter") {
             evento.preventDefault();
-            guardarRango(id);
+            guardarRango(id, null,
+              entrada.dataset.filtroRangoDesde ? "desde" : "hasta", true);
           } else if (evento.key === "Tab") {
             /* Salir con Tab: el «change» repintaría la barra
                antes de que el navegador mueva el foco y el
@@ -4130,7 +4236,12 @@ const PanelDashboard = (() => {
                 !nodo.closest("[hidden]") && nodo.offsetParent !== null);
             const destino = enfocables[
               enfocables.indexOf(entrada) + (evento.shiftKey ? -1 : 1)];
-            guardarRango(id, selectorDestinoBarra(destino || entrada));
+            /* Tab al otro campo del grupo tampoco aplica a medias:
+               destinoMismoGrupo lo difiere; Tab fuera aplica y el
+               foco va al destino calculado. */
+            guardarRango(id, selectorDestinoBarra(destino || entrada),
+              entrada.dataset.filtroRangoDesde ? "desde" : "hasta",
+              !destino);
           }
         });
       });
@@ -4146,6 +4257,12 @@ const PanelDashboard = (() => {
         }, afectadasFiltro(filtroLimpiar),
         "Sin filtrar por " +
           (filtroLimpiar ? filtroLimpiar.titulo.toLowerCase() : "rango"));
+        /* El botón desaparece al repintar: el foco va al «desde»
+           del mismo grupo, nunca a BODY (QA G1 F3 punto 8). */
+        const desde = barra.querySelector(
+          '[data-filtro-rango-desde="' +
+          CSS.escape(boton.dataset.filtroLimpiar) + '"]');
+        if (desde) desde.focus({ preventScroll: true });
       }));
     const quitarCruce = barra.querySelector("[data-quitar-cruce]");
     if (quitarCruce) {
@@ -6781,16 +6898,59 @@ const PanelDashboard = (() => {
     if (PD.guiaMinimizada) {
       zona.classList.add("guia-minimizada");
       zona.style.width = "auto";
-      zona.style.left = "auto";
-      zona.style.right = "12px";
       zona.style.bottom = "auto";
       const contexto = $("dashboard-contexto");
       const cajaContexto = contexto && !contexto.hidden
         ? contexto.getBoundingClientRect() : null;
+      /* La pastilla no tapa controles (QA G1 F3 punto 15: tapaba
+         parte de «Aplicar»): candidatos sobre el contexto y justo
+         encima de él, a derecha e izquierda, puntuados por solape
+         con controles interactivos; a igualdad, el sitio de
+         siempre (derecha del contexto). */
+      zona.style.left = "auto";
+      zona.style.right = "12px";
       zona.style.top = Math.max(8,
         cajaContexto ? cajaContexto.top : 64) + "px";
+      const anchoP = zona.offsetWidth || 288;
+      const altoP = zona.offsetHeight || 51;
+      const controles = [...document.querySelectorAll(
+        "#dashboard-contexto button, #dashboard-contexto select, " +
+        "#dashboard-contexto input, .barra-dashboard button, " +
+        ".barra-dashboard select")]
+        .filter((el) => !zona.contains(el) && el.offsetParent !== null)
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width && r.height);
+      const solapeControles = (x, y) => controles.reduce((suma, r) => {
+        const ax = Math.min(x + anchoP, r.right) - Math.max(x, r.left);
+        const ay = Math.min(y + altoP, r.bottom) - Math.max(y, r.top);
+        return suma + (ax > 0 && ay > 0 ? ax * ay : 0);
+      }, 0);
+      const topContexto = cajaContexto ? cajaContexto.top : 64;
+      const xs = [window.innerWidth - anchoP - 12,
+        (window.innerWidth - anchoP) / 2, 12];
+      const candidatos = [];
+      /* Sobre el contexto o justo encima, nunca sobre el lienzo:
+         la pastilla vive en la zona de contexto (decisión D1). */
+      for (const y of [topContexto, topContexto - altoP - 8]) {
+        for (const x of xs) candidatos.push([x, y]);
+      }
+      for (let i = 0; i < candidatos.length; i += 1) {
+        candidatos[i] = [Math.max(8, candidatos[i][0]),
+          Math.max(8, candidatos[i][1])];
+      }
+      let mejor = candidatos[0];
+      let mejorSolape = solapeControles(mejor[0], mejor[1]);
+      for (const candidato of candidatos.slice(1)) {
+        const solape = solapeControles(candidato[0], candidato[1]);
+        if (solape < mejorSolape) {
+          mejor = candidato; mejorSolape = solape;
+        }
+      }
+      zona.style.right = "auto";
+      zona.style.left = mejor[0] + "px";
+      zona.style.top = mejor[1] + "px";
       zona.dataset.lado = "contexto";
-      zona.dataset.areaTapada = "0";
+      zona.dataset.areaTapada = String(Math.round(mejorSolape));
       return;
     }
     zona.classList.remove("guia-minimizada");
@@ -7181,6 +7341,8 @@ const PanelDashboard = (() => {
     PD.editando = false; PD.historial = []; PD.sucioSesion = false;
     PD.fotoInicialSesion = null; PD.seleccionada = null;
     PD.detalleEstado.clear(); PD.guiaPara = null; PD.guiaManual = false;
+    PD.actualizando.clear(); PD.rangoSinAplicar.clear();
+    PD.filtrosAbiertos.clear();
     cerrarDialogosDashboard(); cerrarMenus();
     for (const id of ["dashboard-lienzo", "dashboard-paneles",
       "dashboard-propuestas", "dashboard-contexto-texto",
@@ -7202,6 +7364,11 @@ const PanelDashboard = (() => {
     if (cambioProyecto) {
       PD.blancoSinGuardar = false;
       PD.panelAnteriorBlanco = null;
+      /* Ni marcas ni tecleado de rango del proyecto anterior: los id
+         de pieza se repiten entre proyectos (punto 14). */
+      PD.actualizando.clear();
+      PD.rangoSinAplicar.clear();
+      PD.filtrosAbiertos.clear();
     }
     /* El blanco local no está en la API: recargar informes en su
        sesión no lo pisa ni cierra la edición (D1 grupo 5). */

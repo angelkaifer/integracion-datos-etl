@@ -148,8 +148,8 @@ def test_objetivos_y_caminos_intactos_debajo() -> None:
 
 def test_version_01051() -> None:
     """Versión en pyproject, paquete, CHANGELOG y README."""
-    assert 'version = "0.11.112"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.112"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
+    assert 'version = "0.11.113"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert '__version__ = "0.11.113"' in (RAIZ / "src" / "etlmaster" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert "## [0.10.51]" in (RAIZ / "CHANGELOG.md").read_text(encoding="utf-8")

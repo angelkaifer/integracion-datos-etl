@@ -261,8 +261,8 @@ def test_d11_edicion_titulo_y_rombo():
 
 
 def test_version_01104():
-    assert 'version = "0.11.112"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.113"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.112"' in (
+    assert '__version__ = "0.11.113"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.112" in HTML
+    assert "dashboard.js?v=0.11.113" in HTML

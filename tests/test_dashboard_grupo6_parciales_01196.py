@@ -21,8 +21,8 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_parciales_grupo6_01196():
-    assert __version__ == "0.11.112"
-    assert "dashboard.js?v=0.11.112" in HTML
+    assert __version__ == "0.11.113"
+    assert "dashboard.js?v=0.11.113" in HTML
 
 
 def _salida_geo():
@@ -71,7 +71,8 @@ def test_rango_destino_clic_y_tab_no_cae_en_body():
     assert "function enfocarDestinoRango" not in JS  # es const local
     assert "const enfocarDestinoRango" in JS
     assert "enfocarDestinoRango(destinoFoco)" in JS
-    assert "guardarRango(id, selectorDestinoBarra(destino || entrada))" in JS
+    # 0.11.113: guardarRango lleva origen y si enfocar origen.
+    assert "guardarRango(id, selectorDestinoBarra(destino || entrada)," in JS
     assert "Date.now() - destino.cuando < 1000" in JS
 
 

@@ -1997,7 +1997,7 @@ main:has(#etapa-informes.visible){padding-top:.45rem}
 .dashboard-contexto #dashboard-contexto-texto>span{overflow:visible;
   text-overflow:clip;white-space:nowrap}
 .dashboard-contexto .dashboard-filtros select{max-width:14rem;flex:0 0 auto;width:auto}
-.dashboard-filtros [data-filtro-panel]{width:13rem;min-width:13rem}
+.dashboard-filtros [data-filtro-panel]{width:13.4rem;min-width:13.4rem}
 /* F3: periodo + categoría + rango + comparar no caben en una línea:
    la cabecera envuelve y la barra de filtros baja entera, sin
    cortarse por la derecha. */
@@ -2579,7 +2579,7 @@ body:has(#etapa-informes.visible) #selector-proyecto{max-width:168px}
 .dashboard-filtros .comparar-dashboard{display:inline-flex;flex-wrap:nowrap;flex:0 0 auto;
   gap:.3rem;align-items:center;margin-left:auto}
 .dashboard-filtros select{max-width:14rem;flex:0 0 auto;width:auto}
-.dashboard-filtros [data-filtro-panel]{width:13rem;min-width:13rem}
+.dashboard-filtros [data-filtro-panel]{width:13.4rem;min-width:13.4rem}
 .dashboard-filtros [data-comparar-modo]{width:9.5rem;max-width:9.5rem;min-width:9.5rem}
 .dashboard-filtros [data-comparar-objetivo]{width:7rem}
 .dashboard-filtros :focus-visible,.dashboard-guia :focus-visible,
@@ -3852,6 +3852,79 @@ body:has(#etapa-informes.visible) .selector-tema select{
   background:#fef3c7;color:#92400e}
 .cruce-teclado-opcion.cruce-atenuada{opacity:.45}
 .cruce-teclado-opcion.cruce-atenuada:focus-within{opacity:1}
+/* ===== 0.11.113 · corrección Grupo 1 F3 (QA ciega 0.11.112) ===== */
+/* P3: el panel de categorías flota sobre las tarjetas. Sin capa
+   propia en el contexto, las tarjetas GridStack (transformadas y
+   posteriores en el DOM) pintaban encima y se quedaban el clic de
+   la casilla. La pieza destacada por la guía va a 85; guía (90) y
+   desplegables (92) siguen por encima del contexto. */
+.dashboard-contexto{position:relative;z-index:88}
+.filtro-categoria-panel{z-index:89}
+/* P7: el aviso de rango flota opaco abajo, misma familia que el
+   banner de error y «De la vez anterior»: aparecer no crece la
+   barra ni baja el lienzo. Texto entero, role=alert intacto. */
+.dashboard-filtros .filtro-rango-error{position:fixed;left:50%;
+  bottom:1rem;transform:translateX(-50%);z-index:61;
+  width:max-content;max-width:min(94vw,46rem);white-space:normal;
+  background:var(--aviso-fondo);color:var(--aviso-texto);
+  border:1px solid var(--aviso-borde);border-radius:1rem;
+  padding:.45rem .8rem;box-shadow:0 .5rem 1.5rem var(--sombra);
+  line-height:1.3;text-align:center}
+/* P15: con chip/aviso/comparar-extra la barra sigue en una fila a
+   1366 sin truncar: los anchos salen del texto entero de cada
+   control (periodo «Último (frente al anterior)», comparar
+   «periodo anterior», rango con cifras reales) y el sitio se
+   recupera de huecos y rellenos de la propia barra compacta,
+   no recortando textos. Chip E1A intacto. */
+.dashboard-filtros.con-chip,.dashboard-filtros.con-aviso,
+.dashboard-filtros.con-comparar-extra{
+  gap:.15rem .12rem;font-size:.78rem}
+.dashboard-filtros.con-chip [data-filtro-panel],
+.dashboard-filtros.con-aviso [data-filtro-panel],
+.dashboard-filtros.con-comparar-extra [data-filtro-panel]{
+  width:13.4rem;min-width:13.4rem}
+.dashboard-filtros.con-chip [data-comparar-modo],
+.dashboard-filtros.con-aviso [data-comparar-modo],
+.dashboard-filtros.con-comparar-extra [data-comparar-modo]{
+  width:9.6rem;min-width:9.6rem;max-width:9.6rem}
+.dashboard-filtros.con-chip .filtro-rango input,
+.dashboard-filtros.con-aviso .filtro-rango input,
+.dashboard-filtros.con-comparar-extra .filtro-rango input{
+  width:3.6rem}
+.dashboard-filtros.con-chip select,.dashboard-filtros.con-aviso select,
+.dashboard-filtros.con-comparar-extra select{
+  padding:.3rem 1.45rem .3rem .5rem}
+.dashboard-filtros.con-chip .boton,.dashboard-filtros.con-aviso .boton,
+.dashboard-filtros.con-comparar-extra .boton{
+  padding:.35rem .35rem}
+.dashboard-filtros.con-chip .filtro-categoria-boton,
+.dashboard-filtros.con-aviso .filtro-categoria-boton,
+.dashboard-filtros.con-comparar-extra .filtro-categoria-boton{
+  padding:.35rem .35rem}
+.dashboard-filtros.con-chip .filtro-rango,
+.dashboard-filtros.con-chip .comparar-dashboard,
+.dashboard-filtros.con-aviso .filtro-rango,
+.dashboard-filtros.con-aviso .comparar-dashboard,
+.dashboard-filtros.con-comparar-extra .filtro-rango,
+.dashboard-filtros.con-comparar-extra .comparar-dashboard{
+  gap:.12rem}
+.dashboard-contexto:has(.dashboard-filtros.con-chip),
+.dashboard-contexto:has(.dashboard-filtros.con-aviso),
+.dashboard-contexto:has(.dashboard-filtros.con-comparar-extra){
+  padding-left:.3rem;padding-right:.3rem}
+.dashboard-filtros.con-chip .chip-cruce{
+  padding:.1rem .25rem .1rem .5rem;gap:.25rem}
+/* En la barra compacta la palabra «Filtros» cede su sitio a los
+   controles (chip + «Sin filtrar» + comparar no cabían enteros):
+   sigue en el árbol de accesibilidad, solo deja de verse ahí. */
+.dashboard-filtros.con-chip>strong,.dashboard-filtros.con-aviso>strong,
+.dashboard-filtros.con-comparar-extra>strong{
+  position:absolute;width:1px;height:1px;overflow:hidden;
+  clip-path:inset(50%);white-space:nowrap}
+.dashboard-filtros.con-chip .comparar-dashboard,
+.dashboard-filtros.con-aviso .comparar-dashboard,
+.dashboard-filtros.con-comparar-extra .comparar-dashboard{
+  flex:1 1 auto}
 </style>
 </head>
 <body>
@@ -22719,6 +22792,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.112"></script>
+<script src="/activos/dashboard.js?v=0.11.113"></script>
 </body>
 </html>

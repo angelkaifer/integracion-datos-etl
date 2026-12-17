@@ -1,4 +1,4 @@
-"""F3 grupos 2-6 (0.11.112): E1A/E2A/E3A de Angel (2026-12-17).
+"""F3 grupos 2-6 (0.11.113): E1A/E2A/E3A de Angel (2026-12-17).
 
 Grupo 2 pulsar para filtrar con selección E1A y teclado en
 gráficos; grupo 3 bajar al detalle E2A desde cualquier cifra con
@@ -83,6 +83,6 @@ def test_g6_anuncio_listo_y_atajos():
 
 
 def test_version_01111():
-    assert 'version = "0.11.112"' in (
+    assert 'version = "0.11.113"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.112" in HTML
+    assert "dashboard.js?v=0.11.113" in HTML

@@ -5,6 +5,24 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.113] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 1 tras su primera QA ciega
+  (15 puntos: 9 cumple + 6 parcial). El panel de categorías flota
+  sobre las tarjetas y su casilla se pulsa con ratón. El rango se
+  escribe como un solo gesto (desde/hasta no aplica a medias) y
+  si es invertido o no es cifra, el aviso dice qué filtro sigue
+  puesto tras las cifras. «Actualizando…» y su aria-busy duran
+  todo el recálculo, también si la tarjeta se repinta con la
+  petición en curso. El aviso de rango flota sin crecer la barra
+  ni bajar el lienzo. El foco tras un error de rango se queda en
+  el campo que confirmó y tras «Sin filtrar» va al «desde». Con
+  el chip E1A a 1366×768 la barra se lee entera sin truncar
+  periodo, comparar ni campos de rango, y la pastilla de la
+  visita guiada elige sitio sin tapar «Aplicar».
+
 ## [0.11.112] - 2026-12-17
 
 ### Corregido
