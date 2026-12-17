@@ -5,6 +5,26 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.118] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 6 del Grupo 1 tras la QA final2 entera
+  de 0.11.117 (15 puntos: 14 cumple + 1 parcial), solo el resto
+  del parcial 15. En modo edición, la visita guiada expandida
+  tapaba el texto del aviso ámbar «Falta R» y parte de la ayuda
+  de edición: la banda de falta de R es un aviso fijo en flujo y
+  al elegir sitio la guía solo la contaba como tarjeta blanda,
+  mientras los avisos flotantes ya eran intocables. Ahora los
+  avisos fijos (banda «Falta R» en vista y edición, aviso R de
+  cabecera, ayuda y estado de sesión de la barra de edición,
+  aviso de panel largo, texto de guardado y aviso dentro de
+  pieza) son intocables enteros, texto incluido, como los
+  flotantes y los controles, con la guía expandida y minimizada;
+  si la banda aparece al refrescarse el estado de R, la guía se
+  recoloca. Guía opaca sin «Saltar» y Escape sin saltar, como
+  estaba.
+
 ## [0.11.117] - 2026-12-17
 
 ### Corregido

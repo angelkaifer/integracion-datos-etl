@@ -6738,6 +6738,10 @@ const PanelDashboard = (() => {
       zona.dataset.clave = "";
       if (!estabaOculta && PD.panel) {
         requestAnimationFrame(() => pintarLienzo());
+        /* Corrección 6 G1 F3: la banda es intocable para la
+           guía; al desaparecer, la guía se recoloca sin taparla
+           ni quedar desplazada por un aviso que ya no está. */
+        recolocarGuiaVisible();
       }
       return;
     }
@@ -6763,6 +6767,10 @@ const PanelDashboard = (() => {
       "Descargar R desde CRAN (oficial)</a>" +
       '<button type="button" class="boton secundario" ' +
       "data-comprobar-r>Comprobar R</button></span>";
+    /* Corrección 6 G1 F3: si la banda acaba de aparecer (p. ej.
+       refresco del estado de R sin repintar filtros), la guía
+       visible se recoloca para no tapar su texto. */
+    if (estabaOculta) recolocarGuiaVisible();
   }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
@@ -7140,6 +7148,23 @@ const PanelDashboard = (() => {
     }
     return tarjeta;
   }
+  function recolocarGuiaVisible() {
+    /* Corrección 6 G1 F3: recoloca la guía visible (expandida o
+       minimizada) cuando algo intocable aparece o desaparece sin
+       repintar la barra de filtros (la banda «Falta R» al
+       refrescarse el estado de R). Sin desplazar el lienzo. */
+    const guia = $("dashboard-guia");
+    if (!guia || guia.hidden) return;
+    requestAnimationFrame(() => {
+      if (guia.hidden) return;
+      if (PD.guiaMinimizada) {
+        posicionarGuia(null);
+        return;
+      }
+      const paso = pasosGuia()[PD.guiaPaso];
+      posicionarGuia(paso ? destacarGuia(paso[2], false) : null);
+    });
+  }
   function posicionarGuia(destacada) {
     /* Propuesta C: la ventana flotante no vive anclada en una
        posición; se mueve y adopta la forma que mejor convenga al
@@ -7184,10 +7209,26 @@ const PanelDashboard = (() => {
             estilo.visibility !== "hidden";
         })
         .map((el) => el.getBoundingClientRect());
+    /* Corrección 6 G1 F3 (parcial 15): los avisos FIJOS en flujo
+       son intocables igual que los flotantes. La banda «Falta R»
+       solo pesaba 2 como tarjeta blanda y en edición, con la
+       barra de edición llena de controles, taparla salía barato
+       frente a tapar piezas: la guía expandida cubría su texto
+       y parte de la ayuda de edición. Inventario fijo bajo la
+       guía: banda R (vista y edición), aviso R de cabecera,
+       ayuda y estado de sesión de la barra de edición, aviso de
+       panel largo, texto de guardado y aviso dentro de pieza
+       (espera de R). El texto de contexto no es un aviso: la
+       guía vive sobre el contexto por decisión D1 y sus
+       controles ya intocan. */
     const avisosFlotantes = rectsVisibles(
       ".aviso-filtros-persistidos, .filtro-rango-error, " +
       "#mensaje-informes, .comparar-ventana, " +
-      ".filtro-categoria-panel, .filtro-aviso, .aviso-no-encajan");
+      ".filtro-categoria-panel, .filtro-aviso, .aviso-no-encajan, " +
+      "#dashboard-banda-r, .aviso-r-cabecera, " +
+      ".dashboard-barra-edicion > .suave, " +
+      "#dashboard-estado-sesion, #dashboard-una-pantalla, " +
+      "#dashboard-guardado, .pieza-aviso");
     /* D1 re-QA 0.11.107: tarjeta ancha y baja sobre la zona de
        contexto (barra/banda/contexto no son piezas del lienzo)
        en vez de alta sobre piezas no enseñadas; y minimizable a
@@ -7389,11 +7430,18 @@ const PanelDashboard = (() => {
     /* Adopta forma solo si hace falta: primero el ancho de
        siempre (560); si ningún sitio tiene solape duro 0 sobre
        controles y avisos (paso 4 a 1366×768), anchos menores
-       hasta encontrar sitio libre. Sin sitio libre en ningún
-       ancho se queda el de menor solape duro, declarado en
-       dataset.solapeControles/dataset.solapeAvisos. */
+       hasta encontrar sitio libre. Corrección 6 G1 F3: la
+       escalera baja a 300 (en vista paso 4 a 380 tapaba un botón
+       de orden del detalle y a 300 hay sitio libre) y sin sitio
+       libre en ningún ancho se queda el menor solape duro de
+       TODOS los anchos, no el del último probado, declarado en
+       dataset.solapeControles/dataset.solapeAvisos. En edición
+       con la banda R puesta no hay sitio con solape duro 0 a
+       ningún ancho (pantalla llena de controles de pieza):
+       queda el menor solape, con los avisos a 0, a la espera de
+       la medida que decida Angel. */
     let mejor = null;
-    for (const anchoPedido of [560, 500, 440, 380]) {
+    for (const anchoPedido of [560, 500, 440, 380, 340, 300]) {
       const ancho = Math.min(anchoPedido,
         Math.floor(window.innerWidth * 0.94));
       zona.style.width = anchoPedido === 560
@@ -7455,9 +7503,16 @@ const PanelDashboard = (() => {
           }
         }
       }
-      mejor = mejorAncho;
+      if (mejorAncho && (!mejor ||
+          mejorAncho.solapeDuro < mejor.solapeDuro ||
+          (mejorAncho.solapeDuro === mejor.solapeDuro &&
+           mejorAncho.puntos < mejor.puntos))) {
+        mejor = mejorAncho;
+      }
       if (mejor && mejor.solapeDuro === 0) break;
     }
+    zona.style.width = mejor.ancho >= 560
+      ? "min(560px, 94vw)" : mejor.ancho + "px";
     zona.dataset.lado = "rejilla";
     /* Evidencia medible: solape con controles y con avisos
        flotantes (0 y 0 es lo exigido) y cuánto tapa de lo no

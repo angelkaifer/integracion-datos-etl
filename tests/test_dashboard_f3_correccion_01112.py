@@ -21,7 +21,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 def test_g1_entendido_cierra_con_enter_espacio_y_raton():
     # Ancla en la búsqueda del botón: el selector destino del
-    # rango (0.11.117) nombra antes [data-entendido-filtros].
+    # rango (0.11.118) nombra antes [data-entendido-filtros].
     bloque = JS.split('querySelector("[data-entendido-filtros]")')[1]
     assert "enlazarActivacion(botonEntendido" in bloque[:600]
     assert "PD.avisoFiltrosVisto = clavePuestos" in bloque[:600]
@@ -80,8 +80,8 @@ def test_g4_comparar_sin_desplazar_ni_truncar():
 
 
 def test_version_01112():
-    assert 'version = "0.11.117"' in (
+    assert 'version = "0.11.118"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.117"' in (
+    assert '__version__ = "0.11.118"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.117" in HTML
+    assert "dashboard.js?v=0.11.118" in HTML

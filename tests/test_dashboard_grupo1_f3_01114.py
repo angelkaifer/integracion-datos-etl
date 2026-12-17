@@ -54,7 +54,7 @@ def test_p15_pildora_se_recoloca_al_repintar_y_busca_sitio_libre():
         "if (PD.guiaMinimizada)")[1].split(
         "zona.classList.remove")[0]
     # Puntúa también inputs, etiquetas y chip, no solo botones.
-    # Desde 0.11.117 puntúa todos los controles visibles y los
+    # Desde 0.11.118 puntúa todos los controles visibles y los
     # avisos flotantes enteros (corrección 4, parcial 15).
     assert '"button, select, input, a[href], label, .chip-cruce"' in guia
     assert "solapeAvisosP" in guia
@@ -94,7 +94,7 @@ def test_p7_p15_opcion_c_comparar_en_ventana_flotante():
 
 
 def test_version_01114():
-    assert __version__ == "0.11.117"
-    assert 'version = "0.11.117"' in (
+    assert __version__ == "0.11.118"
+    assert 'version = "0.11.118"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.117" in HTML
+    assert "dashboard.js?v=0.11.118" in HTML
