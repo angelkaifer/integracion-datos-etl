@@ -917,11 +917,38 @@ const PanelDashboard = (() => {
         maximumFractionDigits: 2, useGrouping: "always" }) +
         (s.es_dinero ? " €" : "");
     };
-    let html = '<table class="datos"><thead><tr>';
+    /* Compacta en el lienzo (D7′ re-QA 0.11.104): anchos fijos
+       repartidos por rol, con sitio reservado al texto libre,
+       para que la nota se lea envuelta sin scroll horizontal.
+       La tabla completa y la ampliada siguen a ancho natural. */
+    const compacta = Boolean(ordenable && ordenable.compacta);
+    let html = '<table class="datos' +
+      (compacta ? " detalle-compacta" : "") + '">';
+    if (compacta && (columnas || []).length) {
+      const peso = (columna) => {
+        const s = sem[columna.nombre] || {};
+        if (s.vacia_en_detalle) return 1;
+        return { texto: 2.6, temporal: 1.3, numerica: 1.2,
+          categorica: 1.3, geografica: 1.3, identificador: 1.1,
+          booleana: 0.9 }[s.rol] || 1.1;
+      };
+      const totalPeso = columnas.reduce(
+        (suma, columna) => suma + peso(columna), 0) || 1;
+      html += "<colgroup>" + columnas.map((columna) =>
+        '<col style="width:' +
+        (100 * peso(columna) / totalPeso).toFixed(1) + '%">').join("") +
+        "</colgroup>";
+    }
+    html += "<thead><tr>";
     for (const columna of columnas || []) {
       const orden = ordenable && ordenable.orden;
       const esOrdenada = orden && orden.columna === columna.nombre;
+      const vacia = sem[columna.nombre] &&
+        sem[columna.nombre].vacia_en_detalle;
       const etiquetaCol = escapar(columna.nombre) +
+        /* Vacía declarada en la propia cabecera (D15′), no solo
+           en un title: «vacio · vacía». */
+        (vacia ? " · vacía" : "") +
         (columna.tipo ? ' <span class="suave">(' +
           escapar(nombreTipo(columna.tipo)) + ")</span>" : "");
       if (ordenable && ordenable.piezaId) {
@@ -944,7 +971,15 @@ const PanelDashboard = (() => {
               (orden.direccion === "desc" ? "▼" : "▲") + "</span>"
             : "") + "</button></th>";
       } else {
-        html += '<th scope="col">' + etiquetaCol + "</th>";
+        html += '<th scope="col"' +
+          (esOrdenada
+            ? ' aria-sort="' + (orden.direccion === "desc"
+              ? "descending" : "ascending") + '"'
+            : "") + ">" + etiquetaCol +
+          (esOrdenada
+            ? ' <span aria-hidden="true">' +
+              (orden.direccion === "desc" ? "▼" : "▲") + "</span>"
+            : "") + "</th>";
       }
     }
     html += "</tr></thead><tbody>";
@@ -1025,7 +1060,10 @@ const PanelDashboard = (() => {
         : "") + (estado.orden
           ? " · ordenado por " + estado.orden.columna + " " +
             (estado.orden.direccion === "desc" ? "de mayor a menor" : "de menor a mayor")
-          : "");
+          : (pieza.datos.extras && pieza.datos.extras.orden_defecto
+            /* Orden de nacimiento declarado en corto (D7′). */
+            ? " · por " + pieza.datos.extras.orden_defecto.columna + " ↑"
+            : ""));
       const texto = totalVisibleDetalle(pieza) + sufijo;
       if (total.textContent !== texto) total.textContent = texto;
     });
@@ -1076,8 +1114,11 @@ const PanelDashboard = (() => {
           ? "periodo caducado: todo, sin comparación"
           : etiquetaComp.startsWith("todo el periodo")
           ? "todo el periodo, sin comparación"
-          : etiquetaComp.startsWith("solo hay un periodo")
-            ? "solo un periodo, sin anterior"
+          : etiquetaComp.startsWith("solo hay un")
+            /* En llano según el grano (D21′): «solo hay un día
+               de datos, sin día anterior». */
+            ? etiquetaComp.replace(": aún no hay", ", sin")
+                .replace(" con el que comparar", "")
             : etiquetaComp.startsWith("es el primer periodo")
               ? "primer periodo, sin anterior"
               : etiquetaComp.includes("muestra")
@@ -1309,8 +1350,26 @@ const PanelDashboard = (() => {
           ? previo.totalesBusqueda : undefined,
       };
       PD.detalleEstado.set(pieza.id, estadoDetalle);
-      const ordenable = { piezaId: pieza.id, orden: estadoDetalle.orden };
+      /* Sin orden pedido, el de nacimiento por fecha se declara
+         con su flecha (D7′): no es orden de llegada disfrazado. */
+      const ordenVisible = estadoDetalle.orden ||
+        (datos.extras && datos.extras.orden_defecto) || null;
+      const ordenable = { piezaId: pieza.id, orden: ordenVisible };
       const semantica = datos.extras && datos.extras.columnas_semantica;
+      const columnasVacias = (datos.extras &&
+        datos.extras.columnas_vacias) || [];
+      const chipVacias = columnasVacias.length
+        ? '<span class="chip-columna-vacia" title="' +
+          escapar(columnasVacias.map((vacia) =>
+            "«" + vacia.nombre + "» viene vacía en las " +
+            Number(vacia.filas).toLocaleString("es-ES") +
+            " filas que miras: se enseña declarada, no se esconde."
+          ).join(" ")) + '">' +
+          escapar(columnasVacias.map((vacia) =>
+            "«" + vacia.nombre + "»: vacía en las " +
+            Number(vacia.filas).toLocaleString("es-ES") +
+            " filas que miras").join(" · ")) + "</span>"
+        : "";
       const verTodas = (filas.length > FILAS_DETALLE_VISIBLES || esMuestra)
         ? '<details class="pieza-detalle"><summary data-ver-todas="' +
           escapar(pieza.id) + '">' +
@@ -1337,13 +1396,14 @@ const PanelDashboard = (() => {
         escapar(estadoDetalle.buscado) + '"></label>' +
         '<span class="total-visible" data-total-visible="' + escapar(pieza.id) +
         '">' + escapar(totalVisibleDetalle(pieza, pintadas)) +
-        "</span>" + verTodas +
+        "</span>" + verTodas + chipVacias +
         (ensenarResumen
           ? '<span class="suave resumen-detalle" title="' + escapar(datos.resumen) +
             '">' + escapar(resumenVisible) + "</span>" : "") + "</div>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" aria-label="Tabla «' +
         escapar(pieza.titulo) + '">' +
-        tablaHtmlDetalle(datos.columnas, pintadas, semantica, ordenable) + "</div>";
+        tablaHtmlDetalle(datos.columnas, pintadas, semantica,
+          { ...ordenable, compacta: true }) + "</div>";
     }
     if (pieza.tipo === "filtro") {
       return '<p class="suave">Filtro de ' + escapar(datos.tipo_filtro || "") +
@@ -2070,15 +2130,42 @@ const PanelDashboard = (() => {
   function celdaEsCompacta(celda) {
     return celda < techoCeldaLienzo() || celda <= 56;
   }
+  /* Filas de la primera pantalla (DT7′ re-QA 0.11.104): el
+     armazón cierra en detalle/alertas (10 filas); las piezas
+     añadidas debajo hacen el panel largo declarado, pero no
+     encogen la celda ni empujan el detalle bajo el pliegue
+     cuando la banda «Falta R» está puesta. */
+  function filasPrimeraPantalla(lista) {
+    const total = (lista || []).reduce((max, pieza) =>
+      Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
+    if (!total) return 0;
+    const cierre = (lista || [])
+      .filter((pieza) => pieza.opciones && pieza.opciones.arranque &&
+        ["detalle", "alertas"].includes(pieza.opciones.arranque.rol))
+      .reduce((max, pieza) =>
+        Math.max(max, pieza.posicion.y + pieza.posicion.alto), 0);
+    if (cierre) return Math.min(total, Math.min(cierre, 12));
+    return Math.min(total, 10);
+  }
   /* Cuánto hay que subir la celda para que ninguna tarjeta
      compacta recorte su contenido (scrollHeight > clientHeight
      con overflow hidden). Las piezas con scroll interno propio
      (tabla, desglose) miden sh == ch: su contenido se alcanza
      dentro y no fuerzan la subida. */
-  function subidaPorRecorte(zona) {
+  function subidaPorRecorte(zona, filasPrimera) {
     let subida = 0;
     zona.querySelectorAll(".pieza-dashboard").forEach((pieza) => {
       if (pieza.classList.contains("vista-ampliada")) return;
+      /* Solo la primera pantalla fuerza la celda (DT7′): una
+         pieza añadida bajo el pliegue se lee bajando y su
+         recorte no empuja el detalle fuera de pantalla. */
+      const itemPrevio = pieza.closest(".grid-stack-item");
+      const nodoPrevio = itemPrevio && itemPrevio.gridstackNode;
+      const yPrevia = nodoPrevio
+        ? nodoPrevio.y
+        : parseInt((itemPrevio &&
+            itemPrevio.getAttribute("gs-y")) || "0", 10) || 0;
+      if (filasPrimera && yPrevia >= filasPrimera) return;
       /* D9 re-QA 0.11.102: alerta e indicador desbordan con
          overflow visible y scrollHeight de la tarjeta no lo
          veía: se mide el fondo real del contenido. */
@@ -2112,8 +2199,9 @@ const PanelDashboard = (() => {
       (zona.getBoundingClientRect().top + window.scrollY) -
       RESERVA_PIE_LIENZO;
     const techo = techoCeldaLienzo();
+    const filasPrimera = PD.filasPrimeraPantalla || PD.filasRejilla;
     let celda = Math.max(38,
-      Math.min(techo, Math.floor(disponible / PD.filasRejilla)));
+      Math.min(techo, Math.floor(disponible / filasPrimera)));
     const compacto = celdaEsCompacta(celda);
     /* Una pantalla manda hasta donde el contenido cabe: con
        banda de persistencia larga (2 líneas) o muchos filtros
@@ -2141,7 +2229,7 @@ const PanelDashboard = (() => {
         aplicada = celda;
       }
       if (!compacto || celda >= celdaMaxima) break;
-      const subida = subidaPorRecorte(zona);
+      const subida = subidaPorRecorte(zona, filasPrimera);
       if (!subida) break;
       celda = Math.min(celdaMaxima, celda + subida);
     }
@@ -2264,14 +2352,18 @@ const PanelDashboard = (() => {
               (zona.getBoundingClientRect().top + window.scrollY) -
               RESERVA_PIE_LIENZO;
             const techo = techoCeldaLienzo();
+            /* La celda manda sobre la primera pantalla del
+               armazón (DT7′), no sobre el total con añadidas. */
+            const filasPrimera = filasPrimeraPantalla(lista) || filas;
             /* Sin suelo de 52: a 1366×768 impedía caber en una
                pantalla y el modo compacto era inalcanzable
                (QA entera Extra). Suelo 38 legible en compacto. */
             const celda = Math.max(38,
-              Math.min(techo, Math.floor(disponible / filas)));
+              Math.min(techo, Math.floor(disponible / filasPrimera)));
             zona.classList.toggle("compacto", celdaEsCompacta(celda));
             PD.celdaActual = celda;
             PD.filasRejilla = filas;
+            PD.filasPrimeraPantalla = filasPrimera;
             return celda;
           })(),
           margin: 8,
@@ -2603,10 +2695,18 @@ const PanelDashboard = (() => {
           ? " · se enseñan las primeras " + detalle.mostradas
           : "") +
         (detalle.completo ? "" :
-          " · solo se guarda una muestra de la salida") + "</p>" +
+          " · solo se guarda una muestra de la salida") +
+        ((detalle.columnas_vacias || []).length
+          ? " · " + detalle.columnas_vacias.map((vacia) =>
+              "«" + escapar(vacia.nombre) + "»: vacía en las " +
+              Number(vacia.filas).toLocaleString("es-ES") +
+              " filas que miras").join(" · ")
+          : "") + "</p>" +
         '<div class="tabla-envoltura" tabindex="0" role="region" ' +
         'aria-label="Filas detrás de la cifra">' +
-        tablaHtmlDetalle(detalle.columnas, detalle.filas, detalle.columnas_semantica) + "</div>";
+        tablaHtmlDetalle(detalle.columnas, detalle.filas,
+          detalle.columnas_semantica,
+          { orden: detalle.orden || null }) + "</div>";
       anunciar(detalle.total_filas + " filas detrás de la cifra" +
         (detalle.medida ? "; " + suma + " de " +
           (detalle.medida_llana || detalle.medida) : "") + ".");
@@ -3737,13 +3837,16 @@ const PanelDashboard = (() => {
     if (!tarjeta) return;
     const estadoDetalle = PD.detalleEstado.get(pieza.id) || {};
     const visibles = filasMuestra.slice(0, FILAS_DETALLE_VISIBLES);
-    const ordenable = { piezaId: pieza.id, orden: estadoDetalle.orden || null };
+    const ordenable = { piezaId: pieza.id,
+      orden: estadoDetalle.orden ||
+        (pieza.datos.extras && pieza.datos.extras.orden_defecto) || null };
     const semantica = pieza.datos.extras &&
       pieza.datos.extras.columnas_semantica;
     const envoltura = tarjeta.querySelector(".pieza-cuerpo>.tabla-envoltura");
     if (envoltura) {
       envoltura.innerHTML = tablaHtmlDetalle(
-        pieza.datos.columnas, visibles, semantica, ordenable);
+        pieza.datos.columnas, visibles, semantica,
+        { ...ordenable, compacta: true });
     }
     const completa = tarjeta.querySelector("[data-tabla-completa]");
     if (completa) {
@@ -5605,16 +5708,41 @@ const PanelDashboard = (() => {
       "Propuesta «" + propuesta.titulo + "» con el filtro puesto");
   }
   function quitarPropuesta(clave) {
-    if (!PD.editando) entrarEdicion();
-    cambiar((def) => {
+    const propuesta = propuestasVisibles().find((p) => p.clave === clave);
+    const anotarDescartada = (def) => {
       def.arranque = def.arranque || {
         salida_id: null, primera_visita_hecha: false, descartadas: [],
       };
+      def.arranque.descartadas = def.arranque.descartadas || [];
       if (!def.arranque.descartadas.includes(clave)) {
         def.arranque.descartadas.push(clave);
       }
-    }, "Quitar propuesta del arranque");
+    };
+    if (PD.editando) {
+      /* Ya editando, quitar es un cambio más de la sesión:
+         deshacible y sin guardar hasta «Guardar». */
+      cambiar(anotarDescartada, "Quitar propuesta del arranque");
+      pintarPropuestas();
+      return;
+    }
+    /* Fuera de edición, quitar una propuesta no es editar el
+       panel (DT3′ re-QA 0.11.104): no abre sesión ni deja
+       «Cambios sin guardar». Solo se anota la descartada y se
+       guarda como la memoria de filtros y de la guía, para
+       que no vuelva al recargar. */
+    anotarDescartada(definicion());
     pintarPropuestas();
+    programarGuardado("Quitar propuesta del arranque");
+    anunciar("Propuesta" +
+      (propuesta ? " «" + propuesta.titulo + "»" : "") +
+      " quitada: no volverá a proponerse. El panel no se ha " +
+      "editado; se guarda solo esta elección.");
+    const zona = $("dashboard-propuestas");
+    const siguiente = zona && zona.querySelector(
+      "[data-quitar-propuesta],[data-aceptar-propuesta]");
+    const boton = $("dashboard-propuestas-boton");
+    if (siguiente) siguiente.focus({ preventScroll: true });
+    else if (boton && !boton.hidden) boton.focus({ preventScroll: true });
   }
   function pasosGuia() {
     // Visita guiada propuesta C (decisión Angel, grupo 4): ventana
@@ -5651,9 +5779,16 @@ const PanelDashboard = (() => {
     const indicador = piezas().find((pieza) => pieza.tipo === "indicador");
     const grafico = piezas().find((pieza) => pieza.tipo === "grafico");
     const tabla = piezas().find((pieza) => pieza.tipo === "tabla");
+    /* Un solo día/mes de datos: la guía no promete comparación
+       contra un anterior que no existe (D21′). */
+    const soloUnPeriodo = (perfil.periodos || []).length === 1;
     return [
       ["Esto es lo que importa",
-       hayPeriodo
+       soloUnPeriodo && hayPeriodo
+         ? "Las cifras grandes" + fechas + ": solo hay ese tramo " +
+           "de datos, aún sin anterior con el que comparar. " +
+           "Arriba dice qué miras y cuándo se actualizó."
+         : hayPeriodo
          ? "Las cifras grandes" + fechas + ", con su comparación " +
            "contra el periodo anterior. Arriba dice qué miras y " +
            "cuándo se actualizó."

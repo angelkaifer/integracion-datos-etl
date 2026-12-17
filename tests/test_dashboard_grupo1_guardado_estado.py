@@ -20,7 +20,10 @@ def test_propuestas_entran_en_sesion_sin_autoguardar():
     assert "asegurarPanelGuardado" not in aceptar
     assert "Cambios sin guardar en esta sesión" in aceptar
     quitar=JS.split("function quitarPropuesta")[1].split("function pasosGuia")[0]
-    assert "entrarEdicion()" in quitar
+    # DT3′ re-QA 0.11.104: quitar fuera de edición ya no abre
+    # sesión ni deja cambios sin guardar; solo guarda la elección.
+    assert "entrarEdicion" not in quitar
+    assert 'programarGuardado("Quitar propuesta del arranque")' in quitar
     assert "Cada guardado automático" not in JS
     assert "Cada guardado automático" not in HTML
 

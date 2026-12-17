@@ -254,13 +254,15 @@ def test_d12_banner_r_unico_en_dashboard():
 def test_d11_edicion_titulo_y_rombo():
     assert 'title="\' + escapar(pieza.titulo)' in JS
     assert ".dashboard-lienzo.editando .pieza-barra-edicion input{" in HTML
-    assert "order:-1;flex:1 1 14rem" in HTML
+    # D21′ re-QA 0.11.104: fila entera, en tarjetas anchas el
+    # título ya no comparte fila con los botones ni se trunca.
+    assert "order:-1;flex:1 1 100%" in HTML
     assert ".dashboard-lienzo.editando .indicador-nota{padding-right:1.6rem}" in HTML
 
 
 def test_version_01104():
-    assert 'version = "0.11.104"' in (RAIZ / "pyproject.toml").read_text(
+    assert 'version = "0.11.105"' in (RAIZ / "pyproject.toml").read_text(
         encoding="utf-8")
-    assert '__version__ = "0.11.104"' in (
+    assert '__version__ = "0.11.105"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.104" in HTML
+    assert "dashboard.js?v=0.11.105" in HTML

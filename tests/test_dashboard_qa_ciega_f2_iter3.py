@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.104"
-    assert 'version = "0.11.104"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.105"
+    assert 'version = "0.11.105"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()
@@ -195,7 +195,9 @@ def test_d5_d6_visual_sin_solapes_y_9_piezas_caben():
         assert texto in INTERFAZ, texto
     # Eje Y según la altura real y celda compacta para 11 filas.
     assert "splitNumber: altoGrafico < 90 ? 1" in DASHBOARD_JS
-    assert "Math.floor(disponible / filas)" in DASHBOARD_JS
+    # DT7′ re-QA 0.11.104: la celda manda sobre la primera
+    # pantalla del armazón, no sobre el total con añadidas.
+    assert "Math.floor(disponible / filasPrimera)" in DASHBOARD_JS
     # Cambiar o deshacer repinta contexto/propuestas/guía: el
     # blanco no hereda la cabecera de la salida anterior.
     assert DASHBOARD_JS.count("pintarContexto();\n    pintarPropuestas();") >= 2

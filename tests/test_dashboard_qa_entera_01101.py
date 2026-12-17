@@ -60,13 +60,13 @@ def test_celda_sube_si_una_tarjeta_compacta_recorta():
     # clientHeight en compacto, la celda sube el déficit
     # repartido por el alto de la pieza y el panel crece
     # declarado largo en vez de esconder texto.
-    assert "function subidaPorRecorte(zona)" in JS
+    assert "function subidaPorRecorte(zona, filasPrimera)" in JS
     # D9 re-QA 0.11.102: el déficit mide también el desborde visible
     assert "pieza.scrollHeight - pieza.clientHeight, desborde" in JS
     assert "Math.ceil((deficit + 2) / alto)" in JS
     # El caso QA: déficit 6 en pieza de alto 2 -> celda +4.
     assert math.ceil((76 - 70 + 2) / 2) == 4
-    assert "const subida = subidaPorRecorte(zona);" in JS
+    assert "const subida = subidaPorRecorte(zona, filasPrimera);" in JS
     assert "celda = Math.min(celdaMaxima, celda + subida);" in JS
     # Medir sin la transición de GridStack: a mitad de
     # animación el mismo déficit se sumaba en cada vuelta.
@@ -80,10 +80,10 @@ def test_celda_sube_si_una_tarjeta_compacta_recorta():
 
 
 def test_version_0_11_101():
-    assert 'version = "0.11.104"' in (
+    assert 'version = "0.11.105"' in (
         RAIZ / "pyproject.toml"
     ).read_text(encoding="utf-8")
-    assert '__version__ = "0.11.104"' in (
+    assert '__version__ = "0.11.105"' in (
         RAIZ / "src/etlmaster/__init__.py"
     ).read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.104" in HTML
+    assert "dashboard.js?v=0.11.105" in HTML

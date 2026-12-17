@@ -1468,10 +1468,24 @@ def _filas_periodo(
         if len(claves) > 1:
             anteriores, motivo = anterior_de_calendario(claves[-1])
             return resultado(periodos[claves[-1]], anteriores, motivo)
+        # En llano según el grano (D21′ re-QA 0.11.104): un día
+        # por horas no es «un periodo», es un día sin día anterior.
+        nombres_grano = {
+            "dia": ("un día", "día anterior"),
+            "semana": ("una semana", "semana anterior"),
+            "mes": ("un mes", "mes anterior"),
+            "ano": ("un año", "año anterior"),
+            "hora": ("una hora", "hora anterior"),
+        }
+        grano = (perfil.get("rango_tiempo") or {}).get(
+            "granularidad_comparacion") or "mes"
+        unico, anterior_llano = nombres_grano.get(
+            grano, ("un periodo", "periodo anterior"))
         return resultado(
             periodos[claves[-1]],
             [],
-            "solo hay un periodo en los datos: sin anterior con el que comparar",
+            f"solo hay {unico} de datos: aún no hay {anterior_llano} "
+            "con el que comparar",
         )
     if seleccion in periodos:
         anteriores, motivo = anterior_de_calendario(seleccion)
@@ -1806,6 +1820,81 @@ def _clave_orden_detalle(valor: Any, tipo: str) -> tuple[int, Any]:
     return (0, _texto_busqueda(valor))
 
 
+def _orden_defecto_detalle(
+    indices: list[int], salida: dict, perfil: dict
+) -> tuple[list[int], dict | None]:
+    """Orden de nacimiento del detalle: por su fecha, no por llegada.
+
+    La rota abría 26, 27, 27, 26 porque la última semana llegaba
+    así en la salida (D7′ re-QA 0.11.104). Con columna temporal
+    utilizable se ordena ascendente y estable (misma fecha, orden
+    de llegada; huecos al final); sin temporal se respeta la
+    llegada, que es el único orden que los datos traen.
+    """
+    temporal = perfil.get("temporal")
+    if not temporal or not indices:
+        return indices, None
+    fechas = _cache_de(perfil).get("fechas", {}).get(temporal)
+    tipo = next(
+        (p["tipo"] for p in perfil["columnas"] if p["nombre"] == temporal),
+        "fecha",
+    )
+    todas = salida.get("filas") or []
+
+    def clave(indice: int) -> tuple[bool, datetime]:
+        momento = (
+            fechas[indice] if fechas is not None
+            else _fecha(todas[indice].get(temporal), tipo)
+        )
+        return (momento is None, momento or datetime.min)
+
+    return sorted(indices, key=clave), {
+        "columna": temporal, "direccion": "asc", "defecto": True,
+    }
+
+
+def _columnas_vacias_detalle(
+    indices: list[int], salida: dict, perfil: dict
+) -> list[dict]:
+    """Columnas sin ningún valor en las filas que se miran (D15′).
+
+    «vacio» 40/40 se enseñaba sin declarar. Se declara con su
+    cuenta sobre el universo mirado (periodo y filtros), nunca
+    afirmando de la salida entera si el filtro la dejó vacía.
+    """
+    if not indices:
+        return []
+    todas = salida.get("filas") or []
+    valores_cache = _cache_de(perfil).get("valores", {})
+    vacias = []
+    for columna in perfil["columnas"]:
+        nombre = columna["nombre"]
+        valores = valores_cache.get(nombre)
+        if valores is not None:
+            vacia = all(es_vacio(valores[i]) for i in indices)
+        else:
+            vacia = all(es_vacio(todas[i].get(nombre)) for i in indices)
+        if vacia:
+            vacias.append({"nombre": nombre, "filas": len(indices)})
+    return vacias
+
+
+def _columnas_semantica_detalle(perfil: dict, vacias: list[dict]) -> dict:
+    nombres_vacias = {vacia["nombre"] for vacia in vacias}
+    return {
+        c["nombre"]: {
+            "agregacion": c.get("agregacion"),
+            "rol": c.get("rol"),
+            "es_dinero": bool(c.get("es_dinero")),
+            "es_medida": bool(c.get("es_medida")),
+            "escala_porcentaje": c.get("escala_porcentaje") or 1,
+            "nombre_llano": c.get("nombre_llano") or _nombre_llano(c["nombre"]),
+            "vacia_en_detalle": c["nombre"] in nombres_vacias,
+        }
+        for c in perfil["columnas"]
+    }
+
+
 def detalle_registros(
     pieza: dict,
     salida: dict,
@@ -1872,6 +1961,12 @@ def detalle_registros(
             "columna": orden_columna,
             "direccion": "desc" if descendente else "asc",
         }
+    else:
+        # Sin orden pedido manda la fecha (D7′): la rota no abre
+        # desordenada por orden de llegada.
+        indices, orden = _orden_defecto_detalle(indices, salida, perfil)
+        filas = [todas[i] for i in indices]
+    columnas_vacias = _columnas_vacias_detalle(indices, salida, perfil)
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     medida = receta.get("medida") or perfil.get("medida_principal") or perfil.get("medida_media")
     tipo_medida = next((c["tipo"] for c in perfil["columnas"] if c["nombre"] == medida), "numero")
@@ -1951,17 +2046,9 @@ def detalle_registros(
         "suma_medida": valor_medida,
         "filas_con_valor": len(numeros),
         "completo": bool(perfil.get("completo", True)),
-        "columnas_semantica": {
-            c["nombre"]: {
-                "agregacion": c.get("agregacion"),
-                "rol": c.get("rol"),
-                "es_dinero": bool(c.get("es_dinero")),
-                "es_medida": bool(c.get("es_medida")),
-                "escala_porcentaje": c.get("escala_porcentaje") or 1,
-                "nombre_llano": c.get("nombre_llano") or _nombre_llano(c["nombre"]),
-            }
-            for c in perfil["columnas"]
-        },
+        "columnas_vacias": columnas_vacias,
+        "columnas_semantica": _columnas_semantica_detalle(
+            perfil, columnas_vacias),
     }
 
 
@@ -2249,6 +2336,10 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
         calculo = f"«{columna or medida}» más reciente (un año no se suma)"
     elif rol == "detalle":
         calculo = "filas de la salida tal cual, para cuadrar las cifras"
+        if perfil.get("temporal"):
+            calculo += (
+                f", ordenadas por «{perfil['temporal']}» de menor a mayor"
+            )
     elif rol == "alertas":
         calculo = "salud mínima y frescura de la salida"
     elif rol == "mapa_puntos" and columna and receta.get("columna2"):
@@ -2953,15 +3044,29 @@ def _calcular_pieza_arranque(
         # D8: la tendencia enseña todo el rango y lo declara en la
         # pieza; el filtro de periodo no la recorta en silencio.
         rango = perfil.get("rango_tiempo") or {}
+        # Un solo día por horas se dice en llano (D21′): no hay
+        # rango de fechas que recorrer ni anterior que comparar.
+        unico_dia_horas = (
+            len(perfil.get("periodos") or []) == 1
+            and rango.get("granularidad_comparacion") == "dia"
+            and granularidad == "hora"
+        )
         if rango.get("desde"):
             desde = str(rango["desde"])[:10]
             hasta = str(rango.get("hasta"))[:10]
             recorte = "solo filas que pasan los filtros puestos; " if filtros_extra else ""
-            datos["resumen"] = (
-                f"Todo el rango ({desde[8:]}/{desde[5:7]}/{desde[:4]} a "
-                f"{hasta[8:]}/{hasta[5:7]}/{hasta[:4]}): {recorte}"
-                "el filtro de periodo no recorta la tendencia."
-            )
+            if unico_dia_horas:
+                datos["resumen"] = (
+                    f"El único día de datos "
+                    f"({desde[8:]}/{desde[5:7]}/{desde[:4]}), por horas: "
+                    f"{recorte}sin día anterior con el que comparar."
+                )
+            else:
+                datos["resumen"] = (
+                    f"Todo el rango ({desde[8:]}/{desde[5:7]}/{desde[:4]} a "
+                    f"{hasta[8:]}/{hasta[5:7]}/{hasta[:4]}): {recorte}"
+                    "el filtro de periodo no recorta la tendencia."
+                )
         else:
             datos["resumen"] = (
                 "Todo el rango: "
@@ -3019,9 +3124,15 @@ def _calcular_pieza_arranque(
         corto_tend = [
             _extremo_corto(texto_ext_tend),
             "Primera cubeta parcial." if primera_parcial else None,
-            "Todo el rango"
-            + (" con los filtros puestos" if filtros_extra else "")
-            + "; el periodo no la recorta.",
+            (
+                "El único día de datos, por horas"
+                + (" con los filtros puestos" if filtros_extra else "")
+                + "; sin día anterior."
+            ) if unico_dia_horas else (
+                "Todo el rango"
+                + (" con los filtros puestos" if filtros_extra else "")
+                + "; el periodo no la recorta."
+            ),
             _aviso_periodo_parcial_corto(perfil, seleccion_periodo),
         ]
         huecos = [etiqueta_p for etiqueta_p, valor in ordenados if valor is None]
@@ -3354,7 +3465,22 @@ def _calcular_pieza_arranque(
         elif not seleccion_periodo or seleccion_periodo == "todo":
             periodo_txt = "De todo el periodo."
         elif seleccion_periodo == "ultimo":
-            periodo_txt = "Del último periodo (filtro de periodo)."
+            periodos_perfil = perfil.get("periodos") or []
+            if len(periodos_perfil) == 1:
+                # Un solo día/mes de datos se dice en llano (D21′),
+                # no «último periodo» como si hubiera anteriores.
+                grano = (perfil.get("rango_tiempo") or {}).get(
+                    "granularidad_comparacion") or "mes"
+                unico = {
+                    "dia": "único día", "semana": "única semana",
+                    "mes": "único mes", "ano": "único año",
+                }.get(grano, "único periodo")
+                periodo_txt = (
+                    f"Del {unico} de datos "
+                    f"({periodos_perfil[0]['etiqueta']})."
+                )
+            else:
+                periodo_txt = "Del último periodo (filtro de periodo)."
         else:
             etiqueta_sel = next(
                 (
@@ -3587,6 +3713,11 @@ def _calcular_pieza_arranque(
         # total (2.894 €) contradecía al indicador (3.713 €).
         indices, actual_comp_detalle = _recorte_otra_categoria(
             indices, salida, perfil, filtros_extra, comparacion)
+        # Orden por defecto por fecha (D7′ re-QA 0.11.104): la
+        # rota abría 26, 27, 27, 26 por orden de llegada.
+        indices, orden_defecto = _orden_defecto_detalle(
+            indices, salida, perfil)
+        columnas_vacias = _columnas_vacias_detalle(indices, salida, perfil)
         columnas = [{"nombre": p["nombre"], "tipo": p["tipo"]} for p in perfil["columnas"]]
         limite = 100
         filas_detalle = []
@@ -3703,6 +3834,14 @@ def _calcular_pieza_arranque(
                 f"otra categoría recorta el detalle como a los "
                 f"indicadores, para que el total cuadre con la cifra."
             )
+        for vacia in columnas_vacias:
+            # Declarada, no escondida (D15′): la columna viene así
+            # en las filas que miras y se enseña tal cual.
+            resumen += (
+                f" «{vacia['nombre']}» viene vacía en las "
+                f"{_miles(vacia['filas'])} filas que miras: se enseña "
+                "declarada, no se esconde."
+            )
         return {
             "avisos": [resumen] if es_muestra else [],
             "supuestos": [],
@@ -3720,17 +3859,10 @@ def _calcular_pieza_arranque(
                     # se declara, no se presenta la muestra como total.
                     "completo": bool(perfil.get("completo", True)),
                 },
-                "columnas_semantica": {
-                    c["nombre"]: {
-                        "agregacion": c.get("agregacion"),
-                        "rol": c.get("rol"),
-                        "es_dinero": bool(c.get("es_dinero")),
-                        "es_medida": bool(c.get("es_medida")),
-                        "escala_porcentaje": c.get("escala_porcentaje") or 1,
-                        "nombre_llano": c.get("nombre_llano") or _nombre_llano(c["nombre"]),
-                    }
-                    for c in perfil["columnas"]
-                },
+                "orden_defecto": orden_defecto,
+                "columnas_vacias": columnas_vacias,
+                "columnas_semantica": _columnas_semantica_detalle(
+                    perfil, columnas_vacias),
             },
             "cuentas": {
                 "filas_entrada": total_periodo,
@@ -3898,6 +4030,12 @@ def _aviso_periodo_parcial(perfil: dict, seleccion: Any) -> str | None:
         # del mes, no un periodo a medias (QA 0.11.66, F2-13).
         return None
     if seleccion is None:
+        return None
+    if perfil.get("periodos") is not None and len(perfil["periodos"]) <= 1:
+        # Sin periodo anterior no hay comparación equivalente que
+        # declarar (D21′ re-QA 0.11.104): un solo día por horas
+        # decía «solo un periodo» y a la vez «incompleto;
+        # comparación equivalente», contradiciéndose.
         return None
     if seleccion != "ultimo":
         # Un periodo concreto que no es el último ya cerró; si es

@@ -3529,6 +3529,31 @@ body:has(#etapa-informes.visible) .selector-tema select{
 .dashboard-banda-r{padding:.28rem .6rem;margin:.25rem 0;
   font-size:.88rem;line-height:1.2}
 .dashboard-banda-r .boton{min-height:28px;padding:.12rem .55rem}
+/* Parciales re-QA entera F2 0.11.104 (D7′/D15′/D21′): detalle
+   sin scroll horizontal con la nota envuelta, columna vacía
+   declarada y título de edición entero en su fila. */
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura{overflow-x:hidden}
+/* Con la misma fuerza que la regla D1 de ancho natural
+   (width:max-content + nowrap): si no, la tabla compacta
+   desbordaba y la nota quedaba cortada por la derecha. */
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura
+  table.datos.detalle-compacta{
+  table-layout:fixed;width:100%;min-width:0}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura
+  table.datos.detalle-compacta th,
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura
+  table.datos.detalle-compacta td{
+  white-space:normal;overflow-wrap:anywhere;min-width:0}
+.dashboard-lienzo .pieza-cuerpo>.tabla-envoltura
+  table.datos.detalle-compacta td:last-child{
+  min-width:0}
+.chip-columna-vacia{flex:1 1 100%;font-size:.82em;font-weight:600;
+  color:var(--titulo)}
+/* El título ocupa su fila entera y los botones envuelven debajo:
+   en tarjetas anchas compartía fila y se truncaba
+   («¿Cómo va importe en el tiem…», mapa añadido). */
+.dashboard-lienzo.editando .pieza-barra-edicion input{
+  order:-1;flex:1 1 100%;min-width:0}
 </style>
 </head>
 <body>
@@ -22380,6 +22405,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.104"></script>
+<script src="/activos/dashboard.js?v=0.11.105"></script>
 </body>
 </html>

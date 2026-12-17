@@ -22,7 +22,7 @@ HTML = (RAIZ / "src/etlmaster/interfaz.html").read_text(encoding="utf-8")
 
 
 def test_version_grupo6():
-    assert __version__ == "0.11.104"
+    assert __version__ == "0.11.105"
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,30 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.105] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, 5 parciales de la re-QA entera sobre la
+  0.11.104. El detalle abre ordenado por su columna temporal
+  («por fecha ↑» en el total) y la tabla compacta reparte el
+  ancho por rol: la nota larga se lee envuelta entera, sin
+  scroll horizontal. Una columna vacía en las filas miradas se
+  declara —«vacio · vacía» en la cabecera y aviso con el
+  número de filas— en vez de enseñarse sin decir nada. Con un
+  solo día de datos ya no se habla de periodo incompleto ni de
+  comparación equivalente sin anterior: «solo hay un día de
+  datos, sin día anterior», también en tendencia, desglose y
+  guía. En edición el título de la pieza ocupa su fila entera
+  y no se trunca en tarjetas anchas ni en el mapa añadido.
+  «Quitar propuesta» fuera de edición ya no abre sesión ni
+  deja cambios sin guardar: guarda solo esa elección y la
+  propuesta no vuelve al recargar; dentro de edición sigue
+  siendo un cambio deshacible de la sesión. Sin R, la celda
+  del lienzo se calcula sobre la primera pantalla del armazón:
+  las piezas añadidas debajo ya no encogen el panel ni empujan
+  el detalle fuera de la pantalla con la banda «Falta R».
+
 ## [0.11.104] - 2026-12-17
 
 ### Corregido
