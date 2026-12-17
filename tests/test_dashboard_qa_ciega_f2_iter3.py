@@ -45,8 +45,8 @@ def _pieza(arranque, id_):
 
 
 def test_version_01157():
-    assert __version__ == "0.11.92"
-    assert 'version = "0.11.92"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert __version__ == "0.11.93"
+    assert 'version = "0.11.93"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
 
 
 @pytest.fixture()

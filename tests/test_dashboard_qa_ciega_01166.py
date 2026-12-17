@@ -41,7 +41,7 @@ def _datos(arranque, salida, rol, seleccion="ultimo"):
 
 
 def test_version_01167():
-    assert __version__ == "0.11.92"
+    assert __version__ == "0.11.93"
 
 
 def test_f2_2_y_18_texto_con_sitio_reservado():
@@ -175,9 +175,11 @@ def test_f2_8_propuestas_nota_porcentaje_y_anio():
 
 
 def test_f2_9_guia_junto_a_la_pieza_sin_empujar():
+    # Guía C (grupo 4/5): flotante fija al lado con más sitio de la
+    # pieza destacada, acotada a la pantalla, sin empujar el lienzo.
     assert 'zona.style.position = "fixed"' in JS
-    assert "rect.bottom + altoGuia" in JS
-    assert "rect.top - altoGuia" in JS
+    assert "rect.bottom + 14" in JS
+    assert "rect.top - alto - 14" in JS
 
 
 def test_f2_11_ciudad_es_mapa_no_anillo():
@@ -261,7 +263,10 @@ def test_f2_20_tab_no_pierde_el_foco():
 def test_f2_21_pantalla_completa_portal_limpia():
     assert "huecoVistaAmpliada" in JS
     assert "document.body.appendChild(tarjeta)" in JS
-    assert 'details.procedencia")\n        .forEach((detalle) => { detalle.open = false; })' in JS
+    # Grupo 5: la procedencia ya no es un details en la tarjeta;
+    # al ampliar se cierra el flotante y su texto vive en detalle.
+    assert "details.procedencia" not in JS
+    assert "cerrarProcedencia();" in JS
     assert ".pieza-dashboard.vista-ampliada{position:fixed;inset:1rem" in INTERFAZ
 
 

@@ -21,6 +21,8 @@ const PanelDashboard = (() => {
     historial: [],        // definiciones anteriores (deshacer, solo sesión)
     sucioSesion: false,   // cambios de la sesión aún sin guardar
     fotoInicialSesion: null, // definición+nombre al entrar/guardar
+    blancoSinGuardar: false, // panel en blanco solo local (D1 grupo 5)
+    panelAnteriorBlanco: null, // al que volver si se sale sin guardar
     // Guardados pendientes por proyecto+panel: editar otro panel u
     // otro proyecto nunca cancela el guardado pendiente del anterior.
     pendientes: new Map(),
@@ -170,7 +172,10 @@ const PanelDashboard = (() => {
   }
   function marcarSucioSesion() {
     if (!PD.editando) return;
-    PD.sucioSesion = fotoSesion() !== PD.fotoInicialSesion;
+    /* El blanco local aún no existe en la API: sucio hasta guardar,
+       aunque su foto no cambie (D1 grupo 5). */
+    PD.sucioSesion = PD.blancoSinGuardar ||
+      fotoSesion() !== PD.fotoInicialSesion;
     pintarEstadoSesion();
   }
   function cerrarDeshacerSesion() {
@@ -421,6 +426,11 @@ const PanelDashboard = (() => {
             motivo: entrada.motivo });
       }
       actualizarCachePaneles(guardado, proyectoId, panel.id);
+      if (PD.blancoSinGuardar && proyectoId === estado.proyectoId) {
+        /* El blanco ya existe en la API: deja de ser solo local. */
+        PD.blancoSinGuardar = false;
+        PD.panelAnteriorBlanco = null;
+      }
       const esActivo = PD.panel && PD.panel.id === guardado.id &&
         PD.proyectoId === proyectoId && proyectoId === estado.proyectoId;
       if (esActivo) {
@@ -1190,7 +1200,11 @@ const PanelDashboard = (() => {
        taparla, acotado a la pantalla (G5A adaptativo). */
     elemento.style.left = ""; elemento.style.right = "";
     elemento.style.top = "0.5rem";
-    const ancho = Math.min(380, window.innerWidth - 16);
+    /* Ancho real ya visible: procedencia mide 400 e inspector 380;
+       suponer 380 sacaba la procedencia 8 px por la derecha a
+       1366 (QA grupo 5, D2). Se mide y se acota a la pantalla. */
+    const ancho = elemento.getBoundingClientRect().width ||
+      Math.min(400, window.innerWidth - 16);
     let izquierda = window.innerWidth - ancho - 12;
     if (tarjeta) {
       const caja = tarjeta.getBoundingClientRect();
@@ -1202,6 +1216,8 @@ const PanelDashboard = (() => {
       elemento.style.top = Math.max(8,
         Math.min(caja.top, window.innerHeight - alto - 8)) + "px";
     }
+    izquierda = Math.max(8,
+      Math.min(izquierda, window.innerWidth - ancho - 8));
     elemento.style.left = izquierda + "px";
   }
   let focoAntesProcedencia = null;
@@ -3243,13 +3259,23 @@ const PanelDashboard = (() => {
         }
       });
     });
-    zona.querySelectorAll("[data-completa]").forEach((boton) =>
-      boton.addEventListener("click", (evento) => {
+    zona.querySelectorAll("[data-completa]").forEach((boton) => {
+      const alternar = (evento) => {
         evento.stopPropagation();
-        const tarjeta = zona.querySelector(
+        const tarjeta = document.querySelector(
           '[data-pieza="' + CSS.escape(boton.dataset.completa) + '"]');
         if (tarjeta) alternarPantallaCompleta(tarjeta);
-      }));
+      };
+      boton.addEventListener("click", alternar);
+      /* Enter y Espacio entran igual que el ratón (QA grupo 5,
+         D3): sin depender del clic sintético del botón. */
+      boton.addEventListener("keydown", (evento) => {
+        if (evento.key === "Enter" || evento.key === " ") {
+          evento.preventDefault();
+          alternar(evento);
+        }
+      });
+    });
     zona.querySelectorAll("[data-salir-completa]").forEach((boton) =>
       boton.addEventListener("click", (evento) => {
         evento.stopPropagation();
@@ -3655,6 +3681,8 @@ const PanelDashboard = (() => {
           .includes(c.rol));
       const opciones = (lista, elegida) => lista.map((c) =>
         '<option value="' + escapar(c.nombre) + '"' +
+        ' data-es-dinero="' + String(Boolean(c.es_dinero)) + '"' +
+        ' data-tipo="' + escapar(c.tipo || "") + '"' +
         (c.nombre === elegida ? " selected" : "") + ">" +
         escapar(c.nombre_llano || c.nombre.replaceAll("_", " ")) +
         "</option>").join("");
@@ -3725,6 +3753,8 @@ const PanelDashboard = (() => {
             (esNotaOPorcentaje
               ? '<p class="suave">Es una nota o un porcentaje: no se ' +
                 "suma, se promedia o se cuenta.</p>" : "") +
+            '<p class="suave" id="modificar-formato-aviso" ' +
+            'role="status" hidden></p>' +
             '<label>Formato<select id="modificar-formato">' +
             [["numero", "Número"], ["moneda", "Moneda €"],
              ["porcentaje", "Porcentaje %"]]
@@ -3850,6 +3880,46 @@ const PanelDashboard = (() => {
         if (campoTitulo.value.trim() !== pieza.titulo) {
           casillaAuto.checked = false;
         }
+      });
+    }
+    /* Formato coherente al cambiar medida o agregación (QA grupo
+       5, D4): unidades no heredan el € de importe en silencio. Se
+       ajusta y se avisa; después se puede re-elegir a mano. */
+    const selMedida = $("modificar-medida");
+    const selAgregacion = $("modificar-agregacion");
+    const selFormato = $("modificar-formato");
+    const avisoFormato = $("modificar-formato-aviso");
+    if (selMedida && selFormato && avisoFormato) {
+      const ajustarFormato = () => {
+        const opcion = selMedida.selectedOptions[0];
+        if (!opcion) return;
+        const coherente =
+          (selAgregacion && selAgregacion.value === "conteo")
+            ? "numero"
+            : opcion.dataset.tipo === "porcentaje" ? "porcentaje"
+            : opcion.dataset.esDinero === "true" ? "moneda" : "numero";
+        if (![...selFormato.options].some((o) => o.value === coherente)) {
+          const nueva = document.createElement("option");
+          nueva.value = coherente;
+          nueva.textContent = coherente === "porcentaje"
+            ? "Porcentaje %" : coherente === "moneda" ? "Moneda €" : "Número";
+          selFormato.appendChild(nueva);
+        }
+        if (selFormato.value !== coherente) {
+          selFormato.value = coherente;
+          avisoFormato.textContent = "Formato ajustado a «" +
+            selFormato.selectedOptions[0].textContent + "» para «" +
+            opcion.textContent.trim() + "»: no hereda el formato de " +
+            "la medida anterior. Puedes cambiarlo aquí mismo.";
+          avisoFormato.hidden = false;
+        }
+      };
+      selMedida.addEventListener("change", ajustarFormato);
+      if (selAgregacion) {
+        selAgregacion.addEventListener("change", ajustarFormato);
+      }
+      selFormato.addEventListener("change", () => {
+        avisoFormato.hidden = true;
       });
     }
     const botonBanco = dialogo.querySelector("[data-productor-banco]");
@@ -4050,7 +4120,13 @@ const PanelDashboard = (() => {
   function pintarPestanas() {
     const zona = $("dashboard-paneles");
     if (!zona || !estado.dashboard) return;
-    const paneles = estado.dashboard.paneles || [];
+    const paneles = [...(estado.dashboard.paneles || [])];
+    /* Blanco solo local: su pestaña vive en esta sesión y se va
+       si se sale sin guardar; no existe en la API (D1 grupo 5). */
+    if (PD.blancoSinGuardar && PD.panel &&
+        !paneles.some((p) => p.id === PD.panel.id)) {
+      paneles.push({ id: PD.panel.id, nombre: PD.panel.nombre });
+    }
     zona.innerHTML = paneles.map((panel) =>
       '<button type="button" class="boton secundario pestana-panel' +
       (PD.panel && panel.id === PD.panel.id ? " activa" : "") +
@@ -4106,13 +4182,27 @@ const PanelDashboard = (() => {
     if (!PD.editando) return;
     if (guardar) {
       if (!await guardarSesion("Guardar al salir de editar")) return;
-    } else if (PD.sucioSesion) {
-      if (!confirm("Salir sin guardar descarta los cambios de esta " +
-          "sesión de edición. ¿Descartarlos?")) return;
-      const inicial = JSON.parse(PD.fotoInicialSesion || "{}");
-      if (inicial.definicion) {
-        PD.panel.nombre = inicial.nombre;
-        PD.panel.definicion = inicial.definicion;
+    } else if (PD.sucioSesion || PD.blancoSinGuardar) {
+      if (!confirm(PD.blancoSinGuardar
+          ? "Salir sin guardar retira este panel en blanco: nunca " +
+            "se creó en el servidor. ¿Retirarlo?"
+          : "Salir sin guardar descarta los cambios de esta " +
+            "sesión de edición. ¿Descartarlos?")) return;
+      if (PD.blancoSinGuardar) {
+        /* El blanco nunca llegó a la API: se retira y se vuelve
+           al panel anterior (D1 grupo 5). */
+        PD.panel = PD.panelAnteriorBlanco
+          ? JSON.parse(JSON.stringify(PD.panelAnteriorBlanco)) : null;
+        PD.blancoSinGuardar = false;
+        PD.panelAnteriorBlanco = null;
+        PD.seleccionada = null;
+        limpiarMensajeHeredado();
+      } else {
+        const inicial = JSON.parse(PD.fotoInicialSesion || "{}");
+        if (inicial.definicion) {
+          PD.panel.nombre = inicial.nombre;
+          PD.panel.definicion = inicial.definicion;
+        }
       }
     }
     PD.editando = false;
@@ -4809,6 +4899,7 @@ const PanelDashboard = (() => {
     if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) {} PD.rejilla = null; }
     for (const grafico of PD.graficos) { try { grafico.dispose(); } catch (e) {} }
     PD.graficos = []; PD.panel = null; PD.proyectoId = proyectoId;
+    PD.blancoSinGuardar = false; PD.panelAnteriorBlanco = null;
     PD.editando = false; PD.historial = []; PD.sucioSesion = false;
     PD.fotoInicialSesion = null; PD.seleccionada = null;
     PD.detalleEstado.clear(); PD.guiaPara = null; PD.guiaManual = false;
@@ -4830,8 +4921,15 @@ const PanelDashboard = (() => {
     // defecto con el mismo id «por-defecto» (contaminaría el destino
     // con piezas del origen al editar y guardar allí).
     const cambioProyecto = PD.proyectoId !== estado.proyectoId;
-    if (cambioProyecto || !PD.panel ||
-        !paneles.some((p) => p.id === PD.panel.id)) {
+    if (cambioProyecto) {
+      PD.blancoSinGuardar = false;
+      PD.panelAnteriorBlanco = null;
+    }
+    /* El blanco local no está en la API: recargar informes en su
+       sesión no lo pisa ni cierra la edición (D1 grupo 5). */
+    const blancoVivo = PD.blancoSinGuardar && PD.editando && !cambioProyecto;
+    if (!blancoVivo && (cambioProyecto || !PD.panel ||
+        !paneles.some((p) => p.id === PD.panel.id))) {
       const primero = paneles.length ? paneles[0] : null;
       const pendiente = primero
         ? PD.pendientes.get(claveGuardado(estado.proyectoId, primero.id))
@@ -4918,35 +5016,46 @@ const PanelDashboard = (() => {
     } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
   }
   async function crearPanelEnBlanco() {
-    /* F2-11: panel nuevo en blanco a un clic, sin heredar piezas,
-       filtros ni memoria de guía del panel anterior. Crear el panel
-       es la acción explícita; componer en él sigue la sesión. */
+    /* F2-11/D1: panel nuevo en blanco a un clic, sin heredar
+       piezas, filtros ni memoria de guía, y sin tocar la API: nace
+       solo en esta sesión y solo existe en el servidor al pulsar
+       «Guardar». Salir sin guardar lo retira. */
     cerrarMenus();
     cerrarDialogosDashboard();
+    if (PD.blancoSinGuardar) {
+      anunciar("Ya estás en un panel en blanco sin guardar: " +
+        "guárdalo o sal sin guardar para retirarlo.");
+      return;
+    }
     if (PD.editando && PD.sucioSesion) {
       if (!confirm("Tienes cambios sin guardar en esta sesión. " +
           "¿Guardarlos y crear el panel en blanco?")) return;
       if (!await guardarSesion()) return;
     }
-    try {
-      const creado = await apiJson(rutaPaneles(), "POST",
-        { plantilla: "en_blanco", nombre: "Panel en blanco" });
-      await cargarInformes();
-      const panel = (estado.dashboard.paneles || [])
-        .find((p) => p.id === creado.id);
-      if (panel) {
-        PD.panel = JSON.parse(JSON.stringify(panel));
-        PD.historial = [];
-        PD.seleccionada = null;
-        limpiarMensajeHeredado();
-        entrarEdicion();
-      }
-      mensaje("mensaje-informes",
-        "Panel en blanco creado: añade tu primera pieza o compone " +
-        "desde tus salidas en «Calcular».", "exito");
-      anunciar("Panel en blanco creado y en edición. Nada se guarda " +
-        "solo: guarda el panel cuando quieras.");
-    } catch (error) { mensaje("mensaje-informes", error.message, "fallo"); }
+    PD.panelAnteriorBlanco = PD.panel
+      ? JSON.parse(JSON.stringify(PD.panel)) : null;
+    PD.panel = {
+      id: "blanco-sin-guardar-" + Date.now(),
+      nombre: "Panel en blanco",
+      guardado: false,
+      definicion: { version: 1, modo_vista: "panel", zoom: 1,
+        filtros: [], piezas: [] },
+    };
+    PD.blancoSinGuardar = true;
+    PD.historial = [];
+    PD.seleccionada = null;
+    limpiarMensajeHeredado();
+    entrarEdicion();
+    PD.sucioSesion = true;
+    pintarEstadoSesion();
+    mensaje("mensaje-informes",
+      "Panel en blanco en esta sesión, aún sin guardar: añade tu " +
+      "primera pieza o compone desde tus salidas en «Calcular». " +
+      "No existirá en el servidor hasta que pulses «Guardar».",
+      "exito");
+    anunciar("Panel en blanco en edición, sin guardar. Nada se " +
+      "guarda solo: guarda el panel cuando quieras; salir sin " +
+      "guardar lo retira.");
   }
   function borrarTodoPanel() {
     /* F2-11: borrar todo dentro de la sesión: piezas, filtros y

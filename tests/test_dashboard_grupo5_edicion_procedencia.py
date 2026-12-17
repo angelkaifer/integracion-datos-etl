@@ -1,4 +1,4 @@
-"""Grupo 5 F2: edición y procedencia, inspector G5A (0.11.92).
+"""Grupo 5 F2: edición y procedencia, inspector G5A (0.11.93).
 
 F2-11 blanco/borrar, F2-20 «De dónde sale», T2 Modificar completo
 (medida/agregación/formato/comparación/título auto-manual) y T5
@@ -60,7 +60,7 @@ def pieza(rol, tipo="indicador", **receta):
 
 
 def test_version_grupo5():
-    assert __version__ == "0.11.92"
+    assert __version__ == "0.11.93"
 
 
 @pytest.mark.parametrize(

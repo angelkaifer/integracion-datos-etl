@@ -372,7 +372,8 @@ def test_t4_filtro_no_autoguardada_y_guardar_conserva_periodo():
 
 
 def test_t2_modificar_no_guarda_todo_ni_cierra_deshacer():
-    assert "No se guarda todo el panel ni se cierra el" in JS
+    assert "Pieza modificada. Cambios sin guardar en esta" in JS
+    assert "el deshacer sigue disponible" in JS
     assert "se guarda el panel y el deshacer de la sesión" not in JS
     assert "Solo hay una cifra que se puede" in JS
     assert '"media", "porcentaje"' in JS

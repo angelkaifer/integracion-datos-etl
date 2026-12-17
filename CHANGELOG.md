@@ -5,6 +5,20 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.93] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, parciales QA grupo 5: «Nuevo panel en blanco» ya
+  no se crea en el servidor al abrirlo —vive solo en la sesión,
+  se crea al pulsar «Guardar» y «Salir sin guardar» lo retira y
+  vuelve al panel anterior—; el inspector de procedencia entra
+  entero a 1366 px; el icono de pantalla completa de los
+  indicadores entra (ratón, Enter y Espacio) y sale devolviendo
+  foco y hueco; y al cambiar la medida en «Modificar» el formato
+  se ajusta a la nueva cifra con aviso (unidades ya no heredan
+  el € de importe).
+
 ## [0.11.92] - 2026-12-17
 
 ### Añadido

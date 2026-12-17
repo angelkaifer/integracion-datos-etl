@@ -54,9 +54,9 @@ def _ventas_con_huecos():
 
 
 def test_version_01162():
-    assert __version__ == "0.11.92"
-    assert 'version = "0.11.92"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.92" in INTERFAZ
+    assert __version__ == "0.11.93"
+    assert 'version = "0.11.93"' in (RAIZ / "pyproject.toml").read_text(encoding="utf-8")
+    assert "dashboard.js?v=0.11.93" in INTERFAZ
 
 
 def test_p7_desglose_cubo_sin_valor_suma_cuadra():
@@ -163,8 +163,9 @@ def test_t5_redimensionar_marca_sin_guardar_y_modales_no_apilan():
     assert "function abrirDialogoDashboard(dialogo) {" in DASHBOARD_JS
     # Solo el ayudante llama a showModal: ningún modal se apila.
     assert DASHBOARD_JS.count("dialogo.showModal()") == 1
-    # F3 suma el diálogo de detalle detrás de la cifra: 5 aperturas.
-    assert DASHBOARD_JS.count("abrirDialogoDashboard(dialogo);") == 5
+    # Grupo 5: el inspector Modificar es flotante no modal (show),
+    # quedan 4 aperturas modales por el ayudante.
+    assert DASHBOARD_JS.count("abrirDialogoDashboard(dialogo);") == 4
 
 
 def test_t6_pantalla_completa_tabla_sin_solape():
