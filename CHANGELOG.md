@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.109] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3 grupo 1, estado de filtros y recálculo de
+  afectadas, auditado en app real sobre la 0.11.108. Filtrar dos
+  veces seguidas ya no deja las cifras del primer filtro: solo
+  la última respuesta de recálculo manda. Si el recálculo falla,
+  el filtro no se aplica: estado y cifras vuelven a los de
+  antes, también al recargar. El autosave de filtros ya no
+  repinta el lienzo entero al llegar antes que el recálculo: el
+  resto no parpadea y la pieza manual ni se toca. El foco del
+  rango se conserva al aplicar con Enter («1000» se repinta
+  «1.000» sin perderlo) y el anuncio dice «Sin datos con los
+  filtros puestos: 0 filas» cuando el filtro deja el panel
+  vacío. Chip de cruce E1A elegido por Angel: ámbar en la barra
+  de filtros, «Filtro activo: canal = Online ×», quitable en un
+  gesto con el foco devuelto al primer filtro.
+
 ## [0.11.108] - 2026-12-17
 
 ### Corregido

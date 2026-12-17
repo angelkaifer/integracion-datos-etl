@@ -42,6 +42,7 @@ const PanelDashboard = (() => {
     rangoSinAplicar: new Map(), // texto tecleado en rango sin aplicar
     rangoDestinoFoco: null, // control pulsado al salir del rango
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
+    recalculoSeq: 0, // secuencia anti-respuestas viejas al filtrar (F3 G1)
     compararModoPendiente: null, // modo elegido sin aplicar (no se guarda)
     objetivoSinAplicar: undefined,
     avisoFiltrosVisto: null, // clave ya anunciada (persistencia T4)
@@ -89,12 +90,19 @@ const PanelDashboard = (() => {
       const claves = Object.keys(capturado.datos);
       const candidatos = zona.querySelectorAll(
         "button,input,select,summary,[tabindex]");
+      /* El rango se repinta formateado («1000» -> «1.000»): casar
+         por valor perdía el foco a BODY al aplicar con Enter
+         (F3 G1). Su dataset ya lo identifica sin ambigüedad. */
+      const esRango = claves.includes("filtroRangoDesde") ||
+        claves.includes("filtroRangoHasta");
       destino = [...candidatos].find((nodo) =>
         nodo.tagName === capturado.etiqueta &&
         claves.every((clave) => nodo.dataset[clave] === capturado.datos[clave]) &&
-        (capturado.etiqueta !== "INPUT" || capturado.valor === undefined ||
+        (esRango || capturado.etiqueta !== "INPUT" ||
+          capturado.valor === undefined ||
           nodo.value === capturado.valor) &&
         (claves.length || (nodo.textContent || "").trim().slice(0, 80) === capturado.texto));
+      if (destino && esRango) capturado.valor = undefined;
     }
     if (destino) {
       if (capturado.valor !== undefined && destino.value !== undefined &&
@@ -535,10 +543,25 @@ const PanelDashboard = (() => {
           // Sin ediciones nuevas: se adopta lo normalizado por el
           // servidor y se repinta si la normalización cambió algo
           // (p. ej. el formato de una cifra): lo que se lee es lo
-          // guardado, no el formateado local provisional.
+          // guardado, no el formateado local provisional. Las
+          // cifras de arranque que la respuesta trae recalculadas
+          // no cuentan: al filtrar, el autosave llegaba antes que
+          // el recálculo y repintaba el lienzo entero —la pieza
+          // manual incluida— contra el «resto sin parpadeo» del
+          // Bloque 5 (F3 G1). Esas cifras las repinta el recálculo
+          // solo en las afectadas.
+          const sinCifrasArranque = (def) => {
+            const copia = JSON.parse(JSON.stringify(def || {}));
+            for (const pieza of copia.piezas || []) {
+              const receta = (pieza.opciones &&
+                pieza.opciones.arranque) || {};
+              if (receta.rol) delete pieza.datos;
+            }
+            return JSON.stringify(copia);
+          };
           const normalizadoDifiere =
-            JSON.stringify(guardado.definicion) !==
-            JSON.stringify(panel.definicion);
+            sinCifrasArranque(guardado.definicion) !==
+            sinCifrasArranque(panel.definicion);
           PD.panel = guardado;
           if (normalizadoDifiere) pintarLienzo();
         }
@@ -2716,16 +2739,32 @@ const PanelDashboard = (() => {
         "conectado a una salida final.");
       return false;
     }
+    /* Filtrar dos veces seguidas: solo la última respuesta manda.
+       Sin secuencia, la primera (lenta) llegaba después y pisaba
+       las cifras del filtro ya puesto (F3 G1: 2 provincias
+       elegidas enseñando las cifras de 1). */
+    const secuencia = ++PD.recalculoSeq;
+    const desmarcar = (id) => {
+      const tarjeta = document.querySelector(
+        '[data-pieza="' + CSS.escape(id) + '"]');
+      if (!tarjeta) return;
+      tarjeta.classList.remove("actualizando");
+      tarjeta.removeAttribute("aria-busy");
+      tarjeta.querySelectorAll(".marca-actualizando")
+        .forEach((marca) => marca.remove());
+    };
     for (const id of unicas) {
       const tarjeta = document.querySelector(
         '[data-pieza="' + CSS.escape(id) + '"]');
       if (tarjeta) {
         tarjeta.classList.add("actualizando");
         tarjeta.setAttribute("aria-busy", "true");
-        const marca = document.createElement("span");
-        marca.className = "marca-actualizando";
-        marca.textContent = "Actualizando…";
-        tarjeta.appendChild(marca);
+        if (!tarjeta.querySelector(".marca-actualizando")) {
+          const marca = document.createElement("span");
+          marca.className = "marca-actualizando";
+          marca.textContent = "Actualizando…";
+          tarjeta.appendChild(marca);
+        }
       }
     }
     anunciar("Actualizando " + unicas.length +
@@ -2735,6 +2774,7 @@ const PanelDashboard = (() => {
         "/api/proyectos/" + encodeURIComponent(estado.proyectoId) +
           "/dashboard/recalcular",
         "POST", { definicion: definicion(), afectadas: unicas });
+      if (secuencia !== PD.recalculoSeq) return "superada";
       for (const recalculada of respuesta.piezas || []) {
         const pieza = piezaPorId(recalculada.id);
         if (pieza) {
@@ -2743,9 +2783,25 @@ const PanelDashboard = (() => {
           repintarPieza(pieza);
         }
       }
+      /* Las no devueltas (no recalculables) no quedan marcadas
+         «Actualizando…» para siempre (F3 G1). */
+      const devueltas = new Set(
+        (respuesta.piezas || []).map((pieza) => pieza.id));
+      for (const id of unicas) {
+        if (!devueltas.has(id)) desmarcar(id);
+      }
       pintarContexto();
       const noRecalculables = respuesta.no_recalculables || [];
       const cuantasRecalculadas = (respuesta.piezas || []).length;
+      /* Filtro sin datos lo dice también el anuncio, no solo la
+         tarjeta (F3 G1): 0 filas en el indicador de registros. */
+      const sinDatos = (respuesta.piezas || []).some((recalculada) => {
+        const pieza = piezaPorId(recalculada.id);
+        const receta = (pieza && pieza.opciones &&
+          pieza.opciones.arranque) || {};
+        return receta.rol === "indicador_registros" &&
+          recalculada.datos && recalculada.datos.valor === 0;
+      });
       anunciar(String(motivo || "Filtro aplicado")
         .replace(/\.+\s*$/, "") + ": " +
         cuantasRecalculadas +
@@ -2756,23 +2812,19 @@ const PanelDashboard = (() => {
             (noRecalculables.length === 1
               ? " no se recorta porque su cifra la calcula su productor"
               : " no se recortan porque su cifra la calcula su productor")
-          : "") + ". El resto no se ha movido.");
+          : "") + (sinDatos
+          ? ". Sin datos con los filtros puestos: 0 filas."
+          : ". El resto no se ha movido."));
       return true;
     } catch (error) {
-      for (const id of unicas) {
-        const tarjeta = document.querySelector(
-          '[data-pieza="' + CSS.escape(id) + '"]');
-        if (tarjeta) {
-          tarjeta.classList.remove("actualizando");
-          tarjeta.removeAttribute("aria-busy");
-          const marca = tarjeta.querySelector(".marca-actualizando");
-          if (marca) marca.remove();
-        }
-      }
+      if (secuencia !== PD.recalculoSeq) return "superada";
+      for (const id of unicas) desmarcar(id);
       mensaje("mensaje-informes",
         "No se ha podido recalcular: " + error.message +
-        " Las cifras que ves son las de antes del filtro.", "fallo");
-      anunciar("No se ha podido recalcular. Las cifras son las de antes.");
+        " El filtro no se ha aplicado: las cifras y los filtros " +
+        "que ves son los de antes.", "fallo");
+      anunciar("No se ha podido recalcular. El filtro no se ha " +
+        "aplicado: cifras y filtros son los de antes.");
       return false;
     }
   }
@@ -2783,11 +2835,34 @@ const PanelDashboard = (() => {
        queda como cambio de la sesión hasta «Guardar». */
     fotoParaDeshacer();
     PD.avisoFiltrosSuprimir = true;
+    /* Estado anterior de filtros/cruce/comparación: si el
+       recálculo falla, el estado vuelve a él. Antes el filtro
+       quedaba puesto (y guardado) con las cifras viejas y al
+       recargar aparecían otras sin haber tocado nada (F3 G1). */
+    const antes = JSON.parse(JSON.stringify({
+      filtros: definicion().filtros || [],
+      interaccion: (definicion().arranque || {}).interaccion || null,
+    }));
     mutacion(definicion());
     if (PD.editando) marcarSucioSesion();
     else programarGuardado("Recordar periodo, filtros y objetivo");
     pintarFiltros();
-    return recalcularAfectadas(afectadas, motivo);
+    return recalcularAfectadas(afectadas, motivo).then((resultado) => {
+      if (resultado === false) {
+        definicion().filtros = antes.filtros;
+        definicion().arranque = definicion().arranque || {};
+        if (antes.interaccion) {
+          definicion().arranque.interaccion = antes.interaccion;
+        } else {
+          delete definicion().arranque.interaccion;
+        }
+        if (!PD.editando) {
+          programarGuardado("Recordar periodo, filtros y objetivo");
+        }
+        pintarFiltros();
+      }
+      return resultado;
+    });
   }
   function ponerCruce(columna, valor, piezaId, valores, etiqueta) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
@@ -2910,13 +2985,20 @@ const PanelDashboard = (() => {
     const interaccion = interaccionActual();
     let html = "";
     if (interaccion.cruce) {
-      html += '<span class="chip-cruce">Solo ' +
-        escapar(String(interaccion.cruce.columna).replaceAll("_", " ")) +
-        " = <strong>" +
-        escapar(String(interaccion.cruce.etiqueta ||
-          interaccion.cruce.valor)) + "</strong> " +
-        '<button type="button" class="boton secundario" data-quitar-cruce>' +
-        "Quitar</button></span>";
+      /* E1A (decisión de Angel 2026-12-17): chip ámbar en la
+         barra de filtros, «Filtro activo: … ×», quitar en un
+         gesto. No solo color: el texto lo dice (WCAG 1.4.1). */
+      const columnaLlana = String(interaccion.cruce.columna)
+        .replaceAll("_", " ");
+      const valorCruce = String(interaccion.cruce.etiqueta ||
+        interaccion.cruce.valor);
+      html += '<span class="chip-cruce">Filtro activo: ' +
+        escapar(columnaLlana) + " = <strong>" +
+        escapar(valorCruce) + "</strong> " +
+        '<button type="button" class="chip-cruce-quitar" ' +
+        'data-quitar-cruce aria-label="Quitar filtro activo: ' +
+        escapar(columnaLlana) + " = " + escapar(valorCruce) +
+        '" title="Quitar este filtro">×</button></span>';
     }
     const hayArranque = piezas().some((pieza) =>
       pieza.opciones && pieza.opciones.arranque &&
@@ -3532,13 +3614,18 @@ const PanelDashboard = (() => {
       }));
     const quitarCruce = barra.querySelector("[data-quitar-cruce]");
     if (quitarCruce) quitarCruce.addEventListener("click", () => {
-      const cruce = interaccionActual().cruce || {};
       aplicarInteraccion((def) => {
         if (def.arranque && def.arranque.interaccion) {
           delete def.arranque.interaccion.cruce;
         }
       }, afectadasArranque(null),
       "Filtro quitado: todo el dashboard");
+      /* El chip desaparece con su botón: el foco va al primer
+         filtro de la barra, nunca a BODY (E1A, F3 G1). */
+      const destino = barra.querySelector("[data-filtro-panel]") ||
+        barra.querySelector("[data-filtro-categoria-boton]") ||
+        barra.querySelector("button,input,select");
+      if (destino) destino.focus({ preventScroll: true });
     });
     const modoComparar = barra.querySelector("[data-comparar-modo]");
     if (modoComparar) modoComparar.addEventListener("change", () => {

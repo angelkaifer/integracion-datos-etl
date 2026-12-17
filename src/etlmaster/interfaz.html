@@ -3729,6 +3729,20 @@ body:has(#etapa-informes.visible) .selector-tema select{
 .dashboard-guia .fila-botones [data-guia-aceptar],
 .dashboard-guia .fila-botones [data-guia-editar]{
   grid-column:1/-1;order:-1}
+/* ===== 0.11.109 · F3 grupo 1 estado filtros/recálculo ===== */
+/* E1A chip ámbar (Angel 2026-12-17): ámbar oscuro #92400e sobre
+   crema #fef3c7 = 6,30:1 (maqueta); texto «Filtro activo», no
+   solo color; × con objetivo de 24×24 px (WCAG 2.5.8). */
+.chip-cruce{display:inline-flex;gap:.35rem;align-items:center;
+  background:#fef3c7;color:#92400e;border:2px solid #d97706;
+  border-radius:999px;padding:.15rem .35rem .15rem .8rem;
+  font-weight:600}
+.chip-cruce-quitar{min-width:24px;min-height:24px;padding:0 .3rem;
+  border:0;border-radius:999px;background:transparent;color:#92400e;
+  font-size:1.05rem;font-weight:800;line-height:1;cursor:pointer}
+.chip-cruce-quitar:hover{background:#fde68a}
+.chip-cruce-quitar:focus-visible{outline:3px solid #92400e;
+  outline-offset:1px}
 </style>
 </head>
 <body>
@@ -22580,6 +22594,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.108"></script>
+<script src="/activos/dashboard.js?v=0.11.109"></script>
 </body>
 </html>
