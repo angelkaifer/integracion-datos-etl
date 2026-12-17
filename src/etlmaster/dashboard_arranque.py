@@ -2157,9 +2157,70 @@ def titulo_automatico_pieza(pieza: dict, perfil: dict) -> str | None:
     return None
 
 
+def _recorte_otra_categoria(
+    indices: list[int],
+    salida: dict,
+    perfil: dict,
+    filtros_extra: list[dict] | None,
+    comparacion: dict | None,
+) -> tuple[list[int], str | None]:
+    """Universo de la cifra con «otra categoría» (D3 re-QA 0.11.103).
+
+    Misma regla que el indicador: con categorías elegidas, la
+    cifra es de las elegidas sin la de comparación; sin elegidas,
+    del resto. Devuelve (índices recortados, de quién es la
+    cifra) o (índices, None) si no hay recorte que aplicar.
+    """
+    if (
+        not comparacion
+        or comparacion.get("modo") != "categoria"
+        or not comparacion.get("columna")
+        or comparacion.get("valor") is None
+    ):
+        return indices, None
+    columna_comp = str(comparacion["columna"])
+    valor_comp = comparacion["valor"]
+    elegidas: list[Any] = []
+    for filtro_comp in filtros_extra or []:
+        if filtro_comp.get("columna") == columna_comp and filtro_comp.get("valores"):
+            elegidas = list(filtro_comp["valores"])
+    todas = salida.get("filas") or []
+    if elegidas:
+        propias = [v for v in elegidas if str(v) != str(valor_comp)]
+        if not propias:
+            return indices, None
+        recortados = [
+            i
+            for i in indices
+            if _pasa_filtros(
+                todas[i],
+                [{"columna": columna_comp, "valores": propias}],
+                perfil,
+            )
+        ]
+        actual = (
+            f"{_nombre_llano(columna_comp)} = {propias[0]}"
+            if len(propias) == 1
+            else f"{_nombre_llano(columna_comp)} en "
+            + ", ".join(str(v) for v in propias)
+        )
+        return recortados, actual
+    recortados = [
+        i
+        for i in indices
+        if es_vacio(todas[i].get(columna_comp))
+        or str(todas[i].get(columna_comp)) != str(valor_comp)
+    ]
+    return recortados, (
+        f"resto de {_nombre_llano(columna_comp)} "
+        f"(todo lo que no es {valor_comp})"
+    )
+
+
 def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
                         seleccion_periodo: Any = None,
-                        filtros_extra: list[dict] | None = None) -> str:
+                        filtros_extra: list[dict] | None = None,
+                        comparacion: dict | None = None) -> str:
     """Procedencia regenerada de la receta vigente (grupo 5, F2-20).
 
     Antes el texto nacía al componer y quedaba obsoleto al cambiar
@@ -2277,6 +2338,26 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
             indices_p = [
                 i for i in indices_p
                 if _pasa_filtros(todas_p[i], filtros_extra, perfil)]
+        # D3 re-QA 0.11.103: con «otra categoría» la cifra es del
+        # resto (20 filas), no del periodo entero (22): la
+        # procedencia recorta igual que el indicador y el detalle.
+        # Tendencia y desglose enseñan el periodo entero y lo dicen.
+        if rol and (rol.startswith("indicador") or rol == "detalle"):
+            indices_p, actual_comp = _recorte_otra_categoria(
+                indices_p, salida, perfil, filtros_extra, comparacion)
+            if actual_comp:
+                texto += (
+                    f" Comparación con otra categoría: la cifra es de "
+                    f"{actual_comp}, frente a "
+                    f"{_nombre_llano(str(comparacion['columna']))} = "
+                    f"{comparacion['valor']} (mismo periodo)."
+                )
+        elif comparacion and comparacion.get("modo") == "categoria":
+            texto += (
+                " La comparación con otra categoría recorta los "
+                "indicadores y el detalle; esta pieza enseña el "
+                "periodo entero."
+            )
         total_salida = int(perfil.get("num_filas") or len(todas_p))
         if rol == "tendencia":
             texto += (
@@ -3145,6 +3226,39 @@ def _calcular_pieza_arranque(
             cardinalidad,
         )
         top10_otros = cardinalidad_total > 20 or cardinalidad > 20
+        # D10 re-QA 0.11.103: categorías de la salida ausentes de
+        # lo mirado (Tienda/Teléfono en el último periodo de
+        # 100k) se declaran sin datos, no desaparecen. En top 10
+        # el resumen ya cuenta los valores en total y en este
+        # periodo; aquí se nombran cuando la lista es legible.
+        ausentes: list[str] = []
+        if not top10_otros and rol != "geo" and valores_col is not None:
+            presentes = set(reparto)
+            vistos_ausentes: set[str] = set()
+            for valor_total in valores_col:
+                if es_vacio(valor_total):
+                    continue
+                nombre_total = str(valor_total)
+                if nombre_total not in presentes and nombre_total not in vistos_ausentes:
+                    vistos_ausentes.add(nombre_total)
+                    ausentes.append(nombre_total)
+            ausentes.sort()
+        texto_ausentes = None
+        if ausentes:
+            if len(ausentes) <= 6:
+                lista_ausentes = (
+                    ", ".join(ausentes[:-1]) + " y " + ausentes[-1]
+                    if len(ausentes) > 1
+                    else ausentes[0]
+                )
+                texto_ausentes = (
+                    f"{lista_ausentes}: sin datos con el filtro puesto."
+                )
+            else:
+                texto_ausentes = (
+                    f"{len(ausentes)} categorías más sin datos "
+                    "con el filtro puesto."
+                )
         # «Sin valor» no ocupa plaza del top 10 (re-QA final4, D3):
         # se nombran los 10 valores con nombre que más pesan, el
         # cubo sin valor va aparte y «Otros» recoge el resto con
@@ -3331,6 +3445,11 @@ def _calcular_pieza_arranque(
                     f"(«{unica}») en los datos: no hay reparto que comparar."
                 )
             datos["resumen"] = f"{datos.get('resumen') or ''} {motivo_unica}".strip()
+        if texto_ausentes:
+            datos["resumen"] = (
+                f"{datos.get('resumen') or ''} {texto_ausentes}"
+            ).strip()
+            datos.setdefault("extras", {})["categorias_sin_datos"] = ausentes
         texto_ext_des = (
             _texto_extremos_en(perfil_medida, numeros_de(indices, filas))
             if medida and rol != "booleana_grafico" else None
@@ -3359,6 +3478,8 @@ def _calcular_pieza_arranque(
             partes_cortas.append(f"Solo queda «{ordenado[0][0]}» con el filtro.")
         if filas_sin:
             partes_cortas.append(f"Incluye «{etiqueta_sin}».")
+        if texto_ausentes:
+            partes_cortas.append(texto_ausentes)
         # En el mapa el periodo ya lo dicen contexto y filtro; repetirlo
         # empujaba la última fila de territorios fuera (F2-6).
         if rol != "geo":
@@ -3461,6 +3582,11 @@ def _calcular_pieza_arranque(
         )
         return datos_dispersion
     if rol == "detalle":
+        # D3 re-QA 0.11.103: con «otra categoría» el detalle mira
+        # el mismo universo que la cifra grande (el resto), o su
+        # total (2.894 €) contradecía al indicador (3.713 €).
+        indices, actual_comp_detalle = _recorte_otra_categoria(
+            indices, salida, perfil, filtros_extra, comparacion)
         columnas = [{"nombre": p["nombre"], "tipo": p["tipo"]} for p in perfil["columnas"]]
         limite = 100
         filas_detalle = []
@@ -3571,6 +3697,12 @@ def _calcular_pieza_arranque(
             resumen = f"{_miles(total_periodo)} filas {donde}, todas en la tabla."
         if caducado:
             resumen = f"{sin_comparacion.capitalize()}. {resumen}"
+        if actual_comp_detalle:
+            resumen += (
+                f" Filas de {actual_comp_detalle}: la comparación con "
+                f"otra categoría recorta el detalle como a los "
+                f"indicadores, para que el total cuadre con la cifra."
+            )
         return {
             "avisos": [resumen] if es_muestra else [],
             "supuestos": [],
@@ -3707,7 +3839,8 @@ def calcular_pieza_arranque(
         extras = {}
         datos["extras"] = extras
     extras["procedencia"] = _procedencia_receta(
-        pieza, salida, perfil, seleccion_periodo, filtros_extra)
+        pieza, salida, perfil, seleccion_periodo, filtros_extra,
+        comparacion)
     receta = (pieza.get("opciones") or {}).get("arranque") or {}
     automatico = titulo_automatico_pieza(pieza, perfil)
     if automatico:
@@ -3976,6 +4109,37 @@ def _avisos_salud(
     """
     # (prioridad, nivel, mensaje, detalle); menor prioridad, antes.
     avisos: list[tuple[int, str, str, str]] = []
+    # D9 re-QA 0.11.103: extremo y negativos se cuentan en el
+    # universo que se mira (periodo + filtros). Con rango ≥200 el
+    # −999 quedaba fuera y la alerta seguía «extremo incluido en
+    # todas las cifras». Sin filas guardadas completas no se
+    # acota: la salud es de la salida entera declarada.
+    indices_mirados: list[int] | None = None
+    if perfil.get("completo", True):
+        _f, _a, _s, indices_mirados, _ia = _filas_periodo(
+            salida, perfil, seleccion)
+        todas_miradas = salida.get("filas") or []
+        if filtros_extra:
+            indices_mirados = [
+                i for i in indices_mirados
+                if _pasa_filtros(todas_miradas[i], filtros_extra, perfil)]
+
+    def valores_mirados(columna: dict) -> list[float] | None:
+        if indices_mirados is None:
+            return None
+        cache_num = _cache_de(perfil).get("numeros", {}).get(columna["nombre"])
+        if cache_num is not None:
+            return [
+                cache_num[i] for i in indices_mirados
+                if cache_num[i] is not None]
+        todas_miradas = salida.get("filas") or []
+        return [
+            n for n in (
+                _numero(todas_miradas[i].get(columna["nombre"]),
+                        columna["tipo"])
+                for i in indices_mirados)
+            if n is not None]
+
     estado = (perfil.get("estado_datos") or {}).get("codigo")
     if estado and estado != "actual":
         avisos.append(
@@ -4155,22 +4319,31 @@ def _avisos_salud(
                 )
             )
         # Negativos en dinero/volumen: pueden ser devoluciones,
-        # pero no pasan en silencio ni se excluyen (F2-16).
+        # pero no pasan en silencio ni se excluyen (F2-16). Se
+        # cuentan en lo mirado: filtrados fuera no entran en las
+        # cifras y no se afirma que cuentan (D9).
         if (
             (columna.get("es_dinero") or columna.get("es_volumen"))
             and columna.get("negativos")
         ):
-            avisos.append(
-                (
-                    3,
-                    "ambar",
-                    f"«{columna['nombre']}» trae "
-                    f"{_plural(columna['negativos'], 'valor negativo', 'valores negativos')}",
-                    "Cuentan tal cual en todas las cifras (pueden ser "
-                    "devoluciones o ajustes); si no esperabas negativos, "
-                    "revísalos en «3 · Trabajo».",
-                )
+            mirados_neg = valores_mirados(columna)
+            negativos_mirados = (
+                sum(1 for v in mirados_neg if v < 0)
+                if mirados_neg is not None
+                else int(columna["negativos"])
             )
+            if negativos_mirados:
+                avisos.append(
+                    (
+                        3,
+                        "ambar",
+                        f"«{columna['nombre']}» trae "
+                        f"{_plural(negativos_mirados, 'valor negativo', 'valores negativos')}",
+                        "Cuentan tal cual en las cifras que miras (pueden ser "
+                        "devoluciones o ajustes); si no esperabas negativos, "
+                        "revísalos en «3 · Trabajo».",
+                    )
+                )
         if columna["imposibles"]:
             if es_medida_que_manda(columna):
                 mensaje = (
@@ -4204,7 +4377,14 @@ def _avisos_salud(
                 )
             avisos.append((0 if manda else 1, "rojo", mensaje, detalle))
     for columna in perfil["columnas"]:
-        texto_ext = _texto_extremos(columna)
+        # D9: solo si el extremo está en lo mirado; fuera del
+        # filtro no entra en ninguna cifra de la pantalla.
+        mirados_ext = valores_mirados(columna)
+        texto_ext = (
+            _texto_extremos_en(columna, mirados_ext)
+            if mirados_ext is not None
+            else _texto_extremos(columna)
+        )
         if texto_ext:
             imposible = bool((columna.get("extremos") or {}).get("imposibles"))
             avisos.append(
@@ -4212,7 +4392,7 @@ def _avisos_salud(
                     0 if imposible else 1,
                     "rojo" if imposible else "ambar",
                     texto_ext.split(":")[0],
-                    "Incluido tal cual en todas las cifras para que "
+                    "Incluido tal cual en las cifras que miras para que "
                     "cuadren; corrígelo en «3 · Trabajo» si es error.",
                 )
             )
@@ -4340,6 +4520,22 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
     medida_efectiva = medida or perfil.get("medida_media")
     agregacion_efectiva = _agregacion_de(perfil, medida_efectiva)
     dimension = perfil["dimension_explica"]
+    if not dimension:
+        # D6 re-QA 0.11.103: dimensión única (canal «Único» en la
+        # constante) no era dimensión y la mitad derecha quedaba
+        # vacía sin desglose. Entra como desglose declarado de un
+        # solo valor; sin ninguna, la tendencia ocupa todo el ancho.
+        unica = next(
+            (
+                p["nombre"]
+                for p in perfil["columnas"]
+                if p["rol"] in ("categorica", "geografica", "booleana")
+                and p.get("utilizable", p["sana"])
+                and p["cardinalidad"] == 1
+            ),
+            None,
+        )
+        dimension = unica
     temporal = perfil["temporal"]
     roles_columna = {p["nombre"]: p["rol"] for p in perfil["columnas"]}
 
@@ -4426,7 +4622,9 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
                 {
                     "x": 0,
                     "y": 2,
-                    "ancho": 6 if desglose_top10 else 8,
+                    # Sin desglose que la acompañe, todo el ancho:
+                    # media pantalla vacía no es armazón (D6).
+                    "ancho": 12 if not dimension else 6 if desglose_top10 else 8,
                     "alto": alto_graficos,
                 },
                 {
@@ -4484,7 +4682,11 @@ def componer_arranque(salida: dict) -> dict[str, Any]:
             and cardinalidades.get(perfil["segunda_dimension"], 0) > 20
             and cardinalidades.get(dimension, 0) <= 20
         )
-        ancho_desglose = 4 if segunda_top10 else 8
+        ancho_desglose = (
+            4 if segunda_top10
+            else 8 if perfil["segunda_dimension"]
+            else 12
+        )
         piezas.append(
             _pieza(
                 "arranque-desglose",
@@ -4713,8 +4915,22 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             return {"x": 0, "y": 8, "ancho": 6, "alto": 4}
         return {"x": 0, "y": 8, "ancho": 6, "alto": 3}
 
+    # D4 re-QA 0.11.103: si el panel ya trae un mapa por
+    # comunidades (desglose geo), ninguna propuesta añade otro,
+    # aunque sea de otra columna geográfica (municipio frente a
+    # provincia): el mapa agregado es el mismo y duplicarlo era
+    # el único no cumple de la re-QA.
+    geo_ya_en_panel = any(
+        (pieza.get("opciones") or {}).get("arranque", {}).get("rol") == "geo"
+        for pieza in piezas_panel
+    )
     segunda = perfil["segunda_dimension"]
-    if segunda and segunda not in columnas_en_panel and "arranque-segunda" not in en_panel:
+    if (
+        segunda
+        and segunda not in columnas_en_panel
+        and "arranque-segunda" not in en_panel
+        and not (geo_ya_en_panel and perfiles[segunda]["rol"] == "geografica")
+    ):
         es_geo = perfiles[segunda]["rol"] == "geografica"
         propuestas.append(
             {
@@ -4750,10 +4966,6 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
     geo = next(
         (p for p in perfil["columnas"] if p["rol"] == "geografica" and p.get("utilizable", p["sana"])),
         None,
-    )
-    geo_ya_en_panel = any(
-        (pieza.get("opciones") or {}).get("arranque", {}).get("rol") == "geo"
-        for pieza in piezas_panel
     )
     if geo and not geo_ya_en_panel and geo["nombre"] not in columnas_propuestas:
         # Lo geográfico pide mapa solo si no se ve ya: proponer el
@@ -4952,6 +5164,12 @@ def _propuestas(salida: dict, perfil: dict, piezas_panel: list[dict]) -> list[di
             dimension != perfil["dimension_explica"]
             and dimension not in columnas_en_panel
             and dimension not in columnas_propuestas
+            # Cambiar el desglose a otro mapa por comunidades
+            # cuando ya hay uno es la misma duplicación (D4).
+            and not (
+                geo_ya_en_panel
+                and perfiles[dimension]["rol"] == "geografica"
+            )
         ):
             propuestas.append(
                 {

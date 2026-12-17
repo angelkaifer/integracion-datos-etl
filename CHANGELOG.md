@@ -5,6 +5,36 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.104] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, defectos D1-D12 de la re-QA entera sobre la
+  0.11.103. Si el panel ya trae «Mapa por comunidades» ninguna
+  propuesta añade otro mapa, sea de la columna geográfica que
+  sea. La guía de primera visita ya no recorta su progreso
+  («Primera visita» entero) ni tapa la pieza de alerta: taparla
+  pesa casi como tapar la destacada. La diferencia entre dos
+  porcentajes se dice en puntos porcentuales («+1,8 pp
+  (2,3 %)»), no como otro %. Con «otra categoría», «De dónde
+  sale» declara las filas del resto y el detalle totaliza ese
+  mismo resto, cuadrando con la cifra grande. El aviso de
+  extremo y el de negativos siguen el filtro: fuera de lo
+  mirado ya no se afirma que entran en las cifras. El catálogo
+  dice «Mapa de calor: cómo cruzan dos categorías», que es lo
+  que crea. La constante con una sola categoría trae su
+  desglose declarado y no deja media pantalla vacía. En
+  pantalla completa «Ver filas detrás» ya no se solapa con la
+  etiqueta de la cifra. Añadir una propuesta o pieza lleva la
+  vista a ella y la marca, en vez de nacer bajo el pliegue sin
+  verse. Las categorías ausentes de lo mirado se declaran sin
+  datos por nombre (Tienda y Teléfono en el último periodo de
+  100.000 filas). En Dashboard la banda «Falta R» es el único
+  aviso de R —el contador de cabecera no lo duplica— y cabe en
+  una línea baja sin empujar el panel a largo. En edición el
+  título de la pieza manda en su fila y la nota deja hueco al
+  rombo de redimensionar.
+
 ## [0.11.103] - 2026-12-17
 
 ### Corregido

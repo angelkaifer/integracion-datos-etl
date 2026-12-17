@@ -310,6 +310,27 @@ def formatear_valor_indicador(
     return texto
 
 
+def formatear_variacion_indicador(
+    variacion: int | float,
+    formato: str = "numero",
+    moneda: str | None = None,
+    decimales: int = 2,
+) -> str:
+    """Variación absoluta con signo, en su unidad de verdad.
+
+    La diferencia entre dos porcentajes son puntos porcentuales,
+    no un porcentaje (D2 re-QA 0.11.103: «+1,8 % (2,3 %)» decía
+    dos veces % y la primera cifra eran pp). El % relativo va
+    aparte en ``variacion_porcentual``.
+    """
+    if formato == "porcentaje":
+        texto = formatear_valor_indicador(
+            variacion, "numero", None, decimales, con_signo=True)
+        return texto + " pp"
+    return formatear_valor_indicador(
+        variacion, formato, moneda, decimales, con_signo=True)
+
+
 class ComparacionIndicador(_Modelo):
     # None cuando no hay anterior con el que comparar: no se inventa
     # un anterior igual al valor ni un cero; la etiqueta lo declara.
@@ -425,12 +446,11 @@ class DatosIndicador(_DatosBanco):
                 comp.variacion_porcentual, porcentual
             ):
                 raise ValueError(f"«variacion_porcentual» no cuadra: debe ser {porcentual}.")
-        formateada = formatear_valor_indicador(
+        formateada = formatear_variacion_indicador(
             comp.variacion_absoluta,
             self.formato,
             self.moneda,
             self.decimales,
-            con_signo=True,
         )
         if comp.variacion_formateada != formateada:
             raise ValueError(f"«variacion_formateada» debe ser «{formateada}».")
@@ -1192,8 +1212,8 @@ def producir_indicador(
             "variacion_porcentual": (
                 None if valor_anterior <= 0 else 100.0 * variacion / float(valor_anterior)
             ),
-            "variacion_formateada": formatear_valor_indicador(
-                variacion, formato, moneda, decimales, con_signo=True
+            "variacion_formateada": formatear_variacion_indicador(
+                variacion, formato, moneda, decimales
             ),
         }
     if (umbral_ambar is None) != (umbral_rojo is None):

@@ -3344,12 +3344,20 @@ const PanelDashboard = (() => {
       }
       PD.compararModoPendiente = null;
       PD.categoriaSinAplicar = undefined;
+      /* D3 re-QA 0.11.103: «otra categoría» también recorta el
+         detalle y la procedencia del resto de piezas; recalcular
+         solo indicadores dejaba el detalle en 22 filas/2.894 €
+         frente al indicador de 20/3.713 € hasta recargar. */
+      const afectadas = piezas()
+        .filter((pieza) => pieza.opciones && pieza.opciones.arranque &&
+          pieza.opciones.arranque.rol)
+        .map((pieza) => pieza.id);
       aplicarInteraccion((def) => {
         def.arranque = def.arranque || {};
         def.arranque.interaccion = def.arranque.interaccion || {};
         if (comparacion) def.arranque.interaccion.comparacion = comparacion;
         else delete def.arranque.interaccion.comparacion;
-      }, indicadores, motivo);
+      }, afectadas.length ? afectadas : indicadores, motivo);
     });
     barra.querySelectorAll("[data-quitar-filtro]").forEach((boton) =>
       boton.addEventListener("click", () => {
@@ -4162,10 +4170,28 @@ const PanelDashboard = (() => {
     }
     return { x: 0, y: fondo, ancho, alto };
   }
+  /* D8 re-QA 0.11.103: la pieza añadida nacía bajo el pliegue
+     y no se veía al añadirla. Se lleva la vista a ella y se
+     marca; sigue sin guardar, como anuncia la barra. */
+  function mostrarPiezaNueva(id) {
+    PD.seleccionada = id;
+    const llevar = () => {
+      const tarjeta = document.querySelector(
+        '[data-pieza="' + CSS.escape(id) + '"]');
+      if (!tarjeta) return;
+      tarjeta.scrollIntoView({ block: "center", behavior: "auto" });
+      tarjeta.classList.add("guia-destacada");
+      setTimeout(() => tarjeta.classList.remove("guia-destacada"), 2400);
+    };
+    requestAnimationFrame(llevar);
+    setTimeout(llevar, 350);
+  }
   function anadirPieza(pieza) {
     cambiar((def) => { def.piezas.push(pieza); }, "Añadir pieza");
     PD.seleccionada = pieza.id;
-    anunciar("Pieza «" + pieza.titulo + "» añadida al panel.");
+    anunciar("Pieza «" + pieza.titulo + "» añadida al panel: " +
+      "te llevo a ella. Cambios sin guardar en esta sesión.");
+    mostrarPiezaNueva(pieza.id);
   }
   function idNuevo(prefijo) {
     return prefijo + "-" + Math.random().toString(36).slice(2, 10);
@@ -4895,6 +4921,14 @@ const PanelDashboard = (() => {
           useGrouping: "always",
           signDisplay: conSigno ? "always" : "auto" }) +
           (formato === "moneda" ? " €" : formato === "porcentaje" ? " %" : "");
+        /* D2 re-QA 0.11.103: la diferencia entre dos % son
+           puntos porcentuales (pp), no otro %. */
+        const formatearVariacion = (n) => formato === "porcentaje"
+          ? n.toLocaleString("es-ES", {
+              minimumFractionDigits: decimales,
+              maximumFractionDigits: decimales,
+              useGrouping: "always", signDisplay: "always" }) + " pp"
+          : formatear(n, true);
         destino.opciones = destino.opciones || {};
         destino.opciones.ocultar_comparacion = modo === "ninguna";
         destino.datos = { ...destino.datos, valor,
@@ -4904,7 +4938,7 @@ const PanelDashboard = (() => {
           valor_formateado: formatear(valor, false),
           comparacion: { valor_anterior: anterior,
             variacion_absoluta: valor - anterior,
-            variacion_formateada: formatear(valor - anterior, true),
+            variacion_formateada: formatearVariacion(valor - anterior),
             variacion_porcentual: anterior
               ? (valor - anterior) / Math.abs(anterior) * 100 : null,
             etiqueta: modo === "objetivo"
@@ -5412,11 +5446,26 @@ const PanelDashboard = (() => {
       (pieza.opciones && pieza.opciones.arranque) || {}]));
     const columnasVistas = new Set(
       [...recetaEnPanel.values()].map((r) => r.columna).filter(Boolean));
+    /* D4 re-QA 0.11.103: ya hay mapa por comunidades en el
+       panel; ninguna propuesta añade otro, sea de la columna
+       geográfica que sea (municipio duplicaba provincia). */
+    const geoYaEnPanel = [...recetaEnPanel.values()]
+      .some((r) => r.rol === "geo");
     return (arranque.propuestas || []).filter((propuesta) => {
       if (descartadas.has(propuesta.clave)) return false;
       const receta = (propuesta.pieza.opciones &&
         propuesta.pieza.opciones.arranque) || {};
       const columna = receta.columna;
+      if (geoYaEnPanel && receta.rol === "geo" &&
+          !(propuesta.cambia &&
+            (recetaEnPanel.get(propuesta.cambia) || {}).rol === "geo" &&
+            (recetaEnPanel.get(propuesta.cambia) || {}).columna === columna)) {
+        /* Cambiar el propio mapa por sí mismo ya lo filtra el
+           bloque de abajo; añadir/cambiar a otro mapa, no. */
+        if (!propuesta.cambia) return false;
+        const destino = recetaEnPanel.get(propuesta.cambia) || {};
+        if (destino.rol !== "geo") return false;
+      }
       if (propuesta.cambia) {
         // Ya aplicada (D4): la pieza destino ya tiene ese rol y esa
         // columna (p. ej. el mapa de provincia tras «Cambiar»); la
@@ -5542,10 +5591,12 @@ const PanelDashboard = (() => {
         def.piezas.push(pieza);
       }
     }, propuesta.cambia ? "Cambiar desglose" : "Añadir propuesta del arranque");
-    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel. " +
-      "Cambios sin guardar en esta sesión: pulsa «Guardar» cuando termines.");
+    anunciar("Propuesta «" + propuesta.titulo + "» en tu panel: " +
+      "te llevo a ella. Cambios sin guardar en esta sesión: " +
+      "pulsa «Guardar» cuando termines.");
     cerrarMenus();
     pintarEstadoSesion();
+    mostrarPiezaNueva(pieza.id);
     /* La propuesta viajaba calculada con todo el periodo: al
        entrar sigue el periodo y los filtros puestos, como
        anuncia su motivo (mapa de puntos con 72 puntos de todo
@@ -5720,12 +5771,36 @@ const PanelDashboard = (() => {
       ["esquina-superior-derecha",
         acotarX(window.innerWidth - ancho - 8), 8],
       ["esquina-superior-izquierda", 8, 8],
+      ["centro-inferior",
+        acotarX((window.innerWidth - ancho) / 2),
+        acotarY(window.innerHeight - alto - 8)],
+      ["centro-superior",
+        acotarX((window.innerWidth - ancho) / 2), 8],
     ];
+    /* D1 re-QA 0.11.103: tapar la alerta pesa casi como tapar
+       la destacada; el detalle es lo menos crítico de tapar.
+       Antes la esquina inferior derecha tapaba «¿Algo que
+       avisar?» en el paso 1. */
+    const pesoTarjeta = (tarjeta) => {
+      if (tarjeta.classList.contains("pieza-dashboard")) {
+        const pieza = piezaPorId(tarjeta.dataset.pieza);
+        const rol = pieza && pieza.opciones && pieza.opciones.arranque
+          ? pieza.opciones.arranque.rol : null;
+        if (rol === "alertas" || (pieza && pieza.tipo === "alerta")) return 6;
+        if (pieza && pieza.tipo === "indicador") return 3;
+        if (pieza && pieza.tipo === "grafico") return 2;
+        return 1;
+      }
+      return 3;
+    };
     const tarjetas = [...document.querySelectorAll(
       "#dashboard-lienzo .pieza-dashboard, header, " +
       ".barra-dashboard, #dashboard-banda-r, #dashboard-contexto")]
-      .map((tarjeta) => tarjeta.getBoundingClientRect())
-      .filter((caja) => caja.width && caja.height);
+      .map((tarjeta) => ({
+        caja: tarjeta.getBoundingClientRect(),
+        peso: pesoTarjeta(tarjeta),
+      }))
+      .filter(({ caja }) => caja.width && caja.height);
     const solape = (x, y, caja) => {
       const anchoSolape = Math.min(x + ancho, caja.right) -
         Math.max(x, caja.left);
@@ -5737,7 +5812,9 @@ const PanelDashboard = (() => {
     let mejor = null;
     for (const [lado, x, y] of candidatos) {
       let puntos = solape(x, y, rect) * 10;
-      for (const caja of tarjetas) puntos += solape(x, y, caja);
+      for (const { caja, peso } of tarjetas) {
+        puntos += solape(x, y, caja) * peso;
+      }
       if (!mejor || puntos < mejor.puntos) {
         mejor = { lado, x, y, puntos };
       }

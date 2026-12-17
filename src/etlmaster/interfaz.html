@@ -3494,6 +3494,41 @@ body:has(#etapa-informes.visible) .selector-tema select{
 @media (max-width:900px){
   .dashboard-banda-r{flex-wrap:wrap}
 }
+/* Re-QA entera F2 0.11.103 (D1/D7/D11/D12): guía sin recorte,
+   ampliada sin solape, edición legible y banda R compacta.
+   Controles ≥24 px (AA); guía C opaca sin «Saltar» intacta. */
+/* La flecha solo existe en lados con posición: en esquinas
+   nacía sobre el progreso («imera visita»). */
+.dashboard-guia::before{display:none}
+.dashboard-guia[data-lado="debajo"]::before,
+.dashboard-guia[data-lado="encima"]::before,
+.dashboard-guia[data-lado="derecha"]::before,
+.dashboard-guia[data-lado="izquierda"]::before{display:block}
+.dashboard-guia .guia-progreso{white-space:normal;overflow:visible}
+/* Ampliada: «Ver filas detrás» en flujo junto a la cifra, sin
+   flotar sobre la etiqueta «suma de importe». */
+.pieza-dashboard:fullscreen .pieza-indicador [data-detalle-cifra],
+.pieza-dashboard.vista-ampliada .pieza-indicador [data-detalle-cifra],
+.dashboard-lienzo .pieza-dashboard:fullscreen .pieza-indicador [data-detalle-cifra],
+.dashboard-lienzo .pieza-dashboard.vista-ampliada .pieza-indicador [data-detalle-cifra]{
+  position:static!important;float:none!important;
+  display:inline-block;vertical-align:middle;
+  margin:0 0 0 .6rem;min-height:36px}
+.pieza-dashboard:fullscreen .pieza-indicador .suave,
+.pieza-dashboard.vista-ampliada .pieza-indicador .suave{
+  display:inline-block;margin-left:.6rem;vertical-align:middle}
+.pieza-dashboard:fullscreen .indicador-valor,
+.pieza-dashboard.vista-ampliada .indicador-valor{max-width:none}
+/* Edición: el título manda en la fila (los botones envuelven
+   antes) y la nota deja hueco al rombo de redimensionar. */
+.dashboard-lienzo.editando .pieza-barra-edicion input{
+  order:-1;flex:1 1 14rem;min-width:0}
+.dashboard-lienzo.editando .indicador-nota{padding-right:1.6rem}
+/* Banda sin R en una línea baja: no empuja el armazón a panel
+   largo a 1366×768. */
+.dashboard-banda-r{padding:.28rem .6rem;margin:.25rem 0;
+  font-size:.88rem;line-height:1.2}
+.dashboard-banda-r .boton{min-height:28px;padding:.12rem .55rem}
 </style>
 </head>
 <body>
@@ -4560,7 +4595,7 @@ body:has(#etapa-informes.visible) .selector-tema select{
           <button type="button" class="boton secundario" data-anadir-grafico="barras_apiladas">Barras apiladas: composición</button>
           <button type="button" class="boton secundario" data-anadir-grafico="dispersion">Dispersión: relación entre dos cifras</button>
           <button type="button" class="boton secundario" data-anadir-grafico="mapa">Mapa: dónde pasa</button>
-          <button type="button" class="boton secundario" data-anadir-grafico="mapa_calor">Mapa de calor: cuándo pasa</button>
+          <button type="button" class="boton secundario" data-anadir-grafico="mapa_calor">Mapa de calor: cómo cruzan dos categorías</button>
           </div><p class="suave" id="catalogo-dashboard-graficos-motivos"></p></div>
         <div><h3>Ver el detalle</h3><div class="fila-botones">
           <button type="button" class="boton secundario" data-anadir-propia="tabla">Tabla de detalle</button></div></div>
@@ -6539,7 +6574,10 @@ function pintarFranja() {
   /* «Sin avisos» es de la llegada: si falta R la cabecera no
      lo dice a secas, que en Dashboard la franja está oculta y
      era lo único que se leía (QA 0.11.95). */
-  const faltaR = Boolean(avisoR);
+  /* D12 re-QA 0.11.103: en Dashboard la banda «Falta R» ya lo
+     dice con sus acciones; el contador no lo duplica. Fuera de
+     Dashboard sí avisa en cabecera. */
+  const faltaR = Boolean(avisoR) && estado.etapa !== "informes";
   contador.textContent = avisos > 0
     ? "⚠ " + avisos + (avisos === 1 ? " aviso" : " avisos") +
       (faltaR ? " · falta R" : "")
@@ -22342,6 +22380,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.103"></script>
+<script src="/activos/dashboard.js?v=0.11.104"></script>
 </body>
 </html>
