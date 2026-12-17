@@ -4065,6 +4065,27 @@ button.desglose-otros:hover{
 .dashboard-lienzo.compacto:not(.editando)
   .pieza-dashboard:has(.detalle-herramientas):not(.vista-ampliada):not(:fullscreen)
   .pieza-cuerpo>.tabla-envoltura{min-height:3.125rem}
+
+/* ===== 0.11.128 · corrección 5 Grupo 4 F3 (QA final entera 0.11.127) ===== */
+/* Parcial P17: en la ventana Comparar, modo «periodo anterior» sin
+   chip en la barra, el select de modo medía 126 px y se leía
+   «periodo ante» truncado; con chip u objetivo/categoría medía
+   346 px entero. Causa: las capas históricas de la barra (cuando
+   comparar vivía en ella) fijan [data-comparar-modo] con
+   especificidad 0-3-0 (max-width:7.9rem sin chip; 9.6rem con
+   chip/aviso/extra) y la regla de la ventana C (0.11.114, controles
+   al 100 %) solo tenía 0-2-1: perdía en el estado ordinario y solo
+   ganaba donde había selector reforzado con-chip/con-extra (0-4-0).
+   Con aviso sin chip ni extra quedaba a 9.6rem, también truncado.
+   Los controles de la ventana mandan ahora en todo estado de la
+   barra (0-3-1 gana al 0-3-0 de barra): misma declaración que la
+   ventana ya pretendía, select de modo entero a 346 px a 1366.
+   La ventana sigue min(92vw,380px) opaca y absoluta (esencia C):
+   la barra no cambia de fila ni el lienzo se desplaza, y fuera de
+   la ventana las reglas de barra siguen mandando igual. */
+.dashboard-contexto .dashboard-filtros .comparar-ventana select,
+.dashboard-contexto .dashboard-filtros .comparar-ventana input{
+  width:100%;min-width:0;max-width:none;box-sizing:border-box}
 </style>
 </head>
 <body>
@@ -22933,6 +22954,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.127"></script>
+<script src="/activos/dashboard.js?v=0.11.128"></script>
 </body>
 </html>

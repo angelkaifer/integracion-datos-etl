@@ -5,6 +5,25 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.128] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección 5 del Grupo 4 tras la QA final entera
+  de 0.11.127 (18 = 17 cumple + 1 parcial + 0 defecto), solo G4.
+  Parcial P17: en la ventana Comparar, modo «periodo anterior»
+  sin chip en la barra, el select de modo medía 126 px y se leía
+  «periodo ante» truncado; con chip u objetivo/otra categoría
+  medía 346 px y se leía entero. Causa: las capas históricas de
+  la barra fijan ese select con más especificidad CSS que la
+  regla de la ventana flotante (controles a ancho completo), que
+  solo ganaba en los estados con selector reforzado; con aviso
+  de reentrada sin chip también quedaba truncado. Los controles
+  de la ventana mandan ahora en todo estado de la barra: el
+  select de modo se lee entero siempre, la ventana sigue
+  flotante opaca de 380 px (esencia C) y la barra a 1366 no
+  cambia de fila ni desplaza el lienzo.
+
 ## [0.11.127] - 2026-12-17
 
 ### Corregido
