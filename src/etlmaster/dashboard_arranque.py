@@ -4045,6 +4045,10 @@ def _tercer_indicador(salida: dict, perfil: dict, medida: str | None) -> dict | 
             and p.get("agregacion") in ("media", "porcentaje")
             and p["sana"]
             and p["nombre"] != medida
+            # Una coordenada del par latitud/longitud lleva
+            # agregación «media» solo para no sumarse: nunca es
+            # el tercer indicador («Media de latitud», QA 0.11.95).
+            and not p.get("coordenada_par")
         ),
         None,
     )

@@ -39,6 +39,7 @@ const PanelDashboard = (() => {
     geoJsonCache: new Map(),
     filtrosAbiertos: new Set(), // desplegables de categoría abiertos
     rangoSinAplicar: new Map(), // texto tecleado en rango sin aplicar
+    rangoDestinoFoco: null, // control pulsado al salir del rango
     detalleSeq: new Map(), // secuencia anti-respuestas viejas del detalle
   };
   const MODOS = {
@@ -1667,20 +1668,34 @@ const PanelDashboard = (() => {
       } else if (datos.tipo_grafico === "mapa_calor") {
         const ys = [...new Set(puntos.map((p) => String(p.y)))];
         const valoresCalor = puntos.map((p) =>
-          Number(p.extras && p.extras.valor) || 0);
+          Number(p.extras && p.extras.valor) || 0)
+          .filter((valor) => Number.isFinite(valor));
         /* Escala con min/max reales y sitio reservado: sin ellos
-           todo salía rojo y la escala tapaba las etiquetas. */
+           todo salía rojo y la escala tapaba las etiquetas.
+           Sin celdas (filtro que lo deja vacío) o con todas
+           iguales, min=max/Infinity hacía que ECharts
+           interpolara un color «undefined» y el recálculo entero
+           se presentaba como fallido (CanvasGradient, QA
+           0.11.95 en edición): tramo real siempre. La escala va
+           abajo del todo y el grid reserva etiquetas + escala,
+           para que Menos/Más no tape las columnas. */
+        const minCalor = valoresCalor.length ? Math.min(...valoresCalor) : 0;
+        const maxCalor = valoresCalor.length
+          ? Math.max(...valoresCalor) : 1;
         opcion = {
-          grid: { top: 8, bottom: 46, left: 8, right: 8, containLabel: true },
+          grid: { top: 8, bottom: 72, left: 8, right: 8, containLabel: true },
           xAxis: { type: "category", data: categorias,
-            axisLabel: { fontSize: 11, interval: 0, hideOverlap: true },
+            axisLabel: { fontSize: 11, interval: 0, hideOverlap: true,
+              margin: 6 },
             splitArea: { show: true } },
           yAxis: { type: "category", data: ys,
             axisLabel: { fontSize: 11, interval: 0 }, splitArea: { show: true } },
-          visualMap: { min: Math.min(...valoresCalor),
-            max: Math.max(...valoresCalor), calculable: false,
+          visualMap: { min: minCalor,
+            max: maxCalor > minCalor ? maxCalor : minCalor + 1,
+            calculable: false,
             orient: "horizontal", left: "center", bottom: 0,
             itemWidth: 60, itemHeight: 8, text: ["Más", "Menos"],
+            textGap: 6,
             inRange: { color: ["#fef3c7", "#f59e0b", "#92400e"] } },
           tooltip: { formatter: (param) => categorias[param.value[0]] +
             " · " + ys[param.value[1]] + ": " +
@@ -1817,7 +1832,19 @@ const PanelDashboard = (() => {
       opcion.animation = false;
       opcion.textStyle = {
         fontSize: Math.round(12 * (definicion().zoom || 1)) };
-      grafico.setOption(opcion);
+      try {
+        grafico.setOption(opcion);
+      } catch (error) {
+        /* Un gráfico que no pinta no tumba el recálculo entero
+           ni se disfraza de «no se ha podido recalcular»: su
+           hueco lo dice y las cifras siguen en la tabla. */
+        nodo.textContent = "Este gráfico no se ha podido pintar (" +
+          error.message + "); las cifras están en «Ver cifras " +
+          "exactas en tabla».";
+        grafico.__piezaId = pieza.id;
+        PD.graficos.push(grafico);
+        return;
+      }
       accesibleCanvas();
       grafico.__piezaId = pieza.id;
       /* Pulsar para preguntar (Bloque 5): una barra, un tramo del
@@ -1927,6 +1954,7 @@ const PanelDashboard = (() => {
     zona.className = "dashboard-lienzo modo-" + modo +
       (PD.editando ? " editando" : "");
     zona.style.setProperty("--zoom-panel", String(definicion().zoom || 1));
+    pintarBandaR();
     pintarFiltros();
     if (PD.rejilla) { try { PD.rejilla.destroy(false); } catch (e) { /* sin rejilla */ } PD.rejilla = null; }
     /* H1 etapa → H2 panel → H3 pieza → H4 detalle (F2-22/G6A):
@@ -2670,7 +2698,66 @@ const PanelDashboard = (() => {
             marcadas.join(", ")
           : "Todas las categorías");
       }));
-    const guardarRango = (idFiltro) => {
+    /* Destino del clic al salir del rango (QA 0.11.95): el
+       pointerdown llega antes que el «change» que repinta la
+       barra y destruye el control pulsado («hasta»); sin
+       recordar el destino, el primer clic se perdía y el foco
+       caía en BODY. Se guarda su selector y guardarRango enfoca
+       el equivalente ya repintado, también si el rango es
+       inválido: el error se anuncia y se marca, pero no atrapa
+       a la persona en «desde» cuando va a «hasta» a corregirlo. */
+    const selectorDestinoBarra = (nodo) => {
+      if (!nodo || !nodo.dataset) return null;
+      const datos = nodo.dataset;
+      const pares = [
+        ["filtroRangoDesde", "data-filtro-rango-desde"],
+        ["filtroRangoHasta", "data-filtro-rango-hasta"],
+        ["filtroPanel", "data-filtro-panel"],
+        ["filtroCategoriaBoton", "data-filtro-categoria-boton"],
+        ["filtroLimpiar", "data-filtro-limpiar"],
+        ["quitarFiltro", "data-quitar-filtro"],
+      ];
+      for (const [clave, atributo] of pares) {
+        if (datos[clave]) {
+          return "[" + atributo + "=\"" + CSS.escape(datos[clave]) + "\"]";
+        }
+      }
+      if (datos.compararModo !== undefined) return "[data-comparar-modo]";
+      if (datos.compararObjetivo !== undefined) {
+        return "[data-comparar-objetivo]";
+      }
+      if (datos.compararCategoria !== undefined) {
+        return "[data-comparar-categoria]";
+      }
+      if (datos.compararAplicar !== undefined) {
+        return "[data-comparar-aplicar]";
+      }
+      if (datos.quitarCruce !== undefined) return "[data-quitar-cruce]";
+      return nodo.id ? "#" + CSS.escape(nodo.id) : null;
+    };
+    if (!barra.dataset.destinoRangoEnlazado) {
+      barra.dataset.destinoRangoEnlazado = "1";
+      barra.addEventListener("pointerdown", (evento) => {
+        let nodo = evento.target.closest(
+          "button,input,select,[tabindex]");
+        if (!nodo) {
+          const etiqueta = evento.target.closest("label");
+          nodo = etiqueta
+            ? etiqueta.querySelector("input,select,button") : null;
+        }
+        const selector = selectorDestinoBarra(nodo);
+        PD.rangoDestinoFoco = selector
+          ? { selector, cuando: Date.now() } : null;
+      }, true);
+    }
+    const enfocarDestinoRango = (selector) => {
+      if (!selector) return false;
+      const destino = barra.querySelector(selector);
+      if (!destino) return false;
+      destino.focus({ preventScroll: true });
+      return document.activeElement === destino;
+    };
+    const guardarRango = (idFiltro, destinoFoco) => {
       const desde = barra.querySelector(
         '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
       const hasta = barra.querySelector(
@@ -2686,11 +2773,16 @@ const PanelDashboard = (() => {
         PD.rangoSinAplicar.set(idFiltro, {
           desde: desde.value, hasta: hasta.value, error: mensaje });
         pintarFiltros();
-        const destino = barra.querySelector(
-          entrada === "hasta"
-            ? '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]'
-            : '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
-        if (destino) destino.focus({ preventScroll: true });
+        /* Con destino elegido (clic en «hasta» o Tab hacia él)
+           el foco va allí aunque haya error; sin destino
+           (Enter), al campo del error. Nunca a BODY. */
+        if (!enfocarDestinoRango(destinoFoco)) {
+          const destino = barra.querySelector(
+            entrada === "hasta"
+              ? '[data-filtro-rango-hasta="' + CSS.escape(idFiltro) + '"]'
+              : '[data-filtro-rango-desde="' + CSS.escape(idFiltro) + '"]');
+          if (destino) destino.focus({ preventScroll: true });
+        }
         anunciar(mensaje);
       };
       if (Number.isNaN(valorDesde)) {
@@ -2720,6 +2812,7 @@ const PanelDashboard = (() => {
         } else {
           pintarFiltros();
         }
+        enfocarDestinoRango(destinoFoco);
         return true;
       }
       aplicarInteraccion((def) => {
@@ -2731,6 +2824,7 @@ const PanelDashboard = (() => {
         (valorDesde !== null ? "desde " + formatoNumeroEspanol(valorDesde) : "") +
         (valorDesde !== null && valorHasta !== null ? " " : "") +
         (valorHasta !== null ? "hasta " + formatoNumeroEspanol(valorHasta) : ""));
+      enfocarDestinoRango(destinoFoco);
       return true;
     };
     barra.querySelectorAll("[data-filtro-rango-desde],[data-filtro-rango-hasta]")
@@ -2752,9 +2846,14 @@ const PanelDashboard = (() => {
           }
           PD.rangoSinAplicar.set(id, previo);
         });
-        entrada.addEventListener("change", () =>
+        entrada.addEventListener("change", () => {
+          const destino = PD.rangoDestinoFoco;
+          PD.rangoDestinoFoco = null;
           guardarRango(entrada.dataset.filtroRangoDesde ||
-            entrada.dataset.filtroRangoHasta));
+            entrada.dataset.filtroRangoHasta,
+          destino && Date.now() - destino.cuando < 1000
+            ? destino.selector : null);
+        });
         entrada.addEventListener("keydown", (evento) => {
           const id = entrada.dataset.filtroRangoDesde ||
             entrada.dataset.filtroRangoHasta;
@@ -2762,28 +2861,22 @@ const PanelDashboard = (() => {
             evento.preventDefault();
             guardarRango(id);
           } else if (evento.key === "Tab") {
-            /* Salir con Tab (QA grupo 2, F2-3): el «change» repinta
-               la barra antes de que el navegador mueva el foco y el
-               destino desaparece, dejando el foco en el cuerpo. Se
-               guarda aquí y se enfoca el siguiente/anterior control
-               de la barra ya repintada; si el rango es inválido,
-               guardarRango deja el foco en el campo con el error. */
+            /* Salir con Tab: el «change» repintaría la barra
+               antes de que el navegador mueva el foco y el
+               destino desaparecería (foco en BODY). Se calcula
+               el destino antes de guardar y guardarRango enfoca
+               su equivalente ya repintado; con rango invertido
+               Tab desde «desde» llega a «hasta» para corregirlo
+               en vez de quedar atrapado en el error (QA 0.11.95). */
             evento.preventDefault();
-            const esDesde = Boolean(entrada.dataset.filtroRangoDesde);
-            if (!guardarRango(id)) return;
-            const selector = esDesde
-              ? '[data-filtro-rango-desde="' + CSS.escape(id) + '"]'
-              : '[data-filtro-rango-hasta="' + CSS.escape(id) + '"]';
-            const nuevo = barra.querySelector(selector);
-            if (!nuevo) return;
             const enfocables = [...barra.querySelectorAll(
               "button:not([disabled]), input:not([disabled]), " +
               "select:not([disabled]), [tabindex]:not([tabindex='-1'])")]
               .filter((nodo) => !nodo.hidden &&
                 !nodo.closest("[hidden]") && nodo.offsetParent !== null);
             const destino = enfocables[
-              enfocables.indexOf(nuevo) + (evento.shiftKey ? -1 : 1)];
-            (destino || nuevo).focus({ preventScroll: true });
+              enfocables.indexOf(entrada) + (evento.shiftKey ? -1 : 1)];
+            guardarRango(id, selectorDestinoBarra(destino || entrada));
           }
         });
       });
@@ -3765,6 +3858,35 @@ const PanelDashboard = (() => {
     });
     const zonaMotivos = $("catalogo-dashboard-graficos-motivos");
     if (zonaMotivos) zonaMotivos.textContent = motivosCat.join(" ");
+    /* Pieza en espera de R: con R listo no se añade un aviso
+       que diría «falta R» mintiendo; se dice el camino real. */
+    const botonR = dialogo.querySelector(
+      '[data-anadir-propia="espera_r"]');
+    const notaR = $("catalogo-dashboard-r-nota");
+    const estadoR = estadoRDashboard();
+    const rListo = estadoR && estadoR.disponible &&
+      estadoR.estado === "listo";
+    if (botonR) {
+      botonR.disabled = Boolean(rListo);
+      botonR.title = rListo
+        ? "R listo: construye el contraste en el banco y envíalo aquí"
+        : "Añade la pieza en espera ámbar, sin cifra inventada";
+    }
+    if (notaR) {
+      notaR.textContent = rListo
+        ? "R listo en este equipo: construye el contraste en " +
+          "el banco de «4 · Salida e informes» y envíalo a este panel."
+        : "El contraste se construye en el banco de «4 · " +
+          "Salida e informes» y se envía aquí. Sin R, su pieza " +
+          "queda en espera en ámbar, sin cifra inventada; " +
+          "puedes añadirla ya desde aquí.";
+    }
+    if (!estadoR && typeof comprobarAvisoPermanenteR === "function") {
+      comprobarAvisoPermanenteR().then(() => {
+        pintarBandaR();
+        if (dialogo.open) abrirCatalogo();
+      }).catch(() => {});
+    }
     abrirDialogoDashboard(dialogo);
   }
   function anadirPropia(clave) {
@@ -3793,6 +3915,20 @@ const PanelDashboard = (() => {
           detalle: "El semáforo avisa con icono, palabra y color." } },
       texto: { tipo: "texto", titulo: "Conclusión", posicion: huecoLibre(12, 2),
         datos: { texto: "Escribe la conclusión en lenguaje de negocio." } },
+      /* Pieza en espera de R alcanzable desde el catálogo
+         (QA 0.11.95): aviso ámbar guardable, sin cifra
+         inventada; el contraste se construye en el banco. */
+      espera_r: { tipo: "texto",
+        titulo: "Contraste estadístico (en espera de R)",
+        posicion: huecoLibre(6, 3),
+        datos: { avisos: [], supuestos: [], resumen: null,
+          cuentas: null, cifra: null,
+          texto: "En espera: falta R. El contraste estadístico " +
+            "se construye en el banco de «4 · Salida e informes» " +
+            "y se envía a este panel; sin R esta pieza espera " +
+            "en ámbar, sin cifra inventada. El resto del panel " +
+            "funciona perfecto sin R.",
+          aviso: true, motivo: "espera_r", nivel: "ambar" } },
     };
     if (clave === "filtro") {
       cambiar((def) => {
@@ -4622,6 +4758,42 @@ const PanelDashboard = (() => {
     // salida; solo el motivo si aún no hay datos que componer.
     return { ...arranque, hay_datos: false, contexto: null,
       perfil: null, propuestas: [] };
+  }
+  function estadoRDashboard() {
+    /* Una sola verdad de R: la de la cabecera/Ajustes. */
+    if (typeof estadoRCabecera !== "undefined" && estadoRCabecera) {
+      return estadoRCabecera;
+    }
+    if (typeof ultimoEstadoR !== "undefined" && ultimoEstadoR) {
+      return ultimoEstadoR;
+    }
+    return null;
+  }
+  function pintarBandaR() {
+    /* Banda falta R donde se trabaja (QA 0.11.95): en
+       Dashboard la franja de estado está oculta y la cabecera
+       decía «Sin avisos»; sin R el panel lo declara en ámbar
+       con enlace oficial y «Comprobar R». Con R listo o sin
+       comprobar todavía, no se pinta nada. */
+    const zona = $("dashboard-banda-r");
+    if (!zona) return;
+    const estadoR = estadoRDashboard();
+    const listo = estadoR && estadoR.disponible &&
+      estadoR.estado === "listo";
+    if (!estadoR || listo) {
+      zona.hidden = true;
+      zona.dataset.clave = "";
+      return;
+    }
+    const clave = "falta-r";
+    if (zona.dataset.clave === clave && !zona.hidden) return;
+    zona.dataset.clave = clave;
+    zona.hidden = false;
+    zona.innerHTML = "<span>⏳ En espera: falta R. El resto " +
+      "del panel funciona perfecto sin él; las piezas de " +
+      "contraste estadístico esperan en ámbar, sin cifra " +
+      "inventada.</span>" +
+      '<span class="fila-botones">' + accionesRHtml() + "</span>";
   }
   function pintarContexto() {
     const zona = $("dashboard-contexto");
@@ -5555,6 +5727,7 @@ const PanelDashboard = (() => {
   }
   document.addEventListener("DOMContentLoaded", enlazar);
   if (document.readyState !== "loading") enlazar();
-  return { pintar, cargarCalidad, limpiarParaProyecto, MODOS };
+  return { pintar, cargarCalidad, limpiarParaProyecto, MODOS,
+    pintarBandaR };
 })();
 window.PanelDashboard = PanelDashboard;

@@ -1808,6 +1808,14 @@ main:has(#etapa-informes.visible){padding-top:.7rem;padding-bottom:1rem}
 .dashboard-contexto{display:flex;flex-wrap:wrap;gap:.45rem .9rem;align-items:center;
   margin:.25rem 0;padding:.4rem .8rem;border:1px solid var(--linea);
   border-radius:var(--radio);background:var(--superficie)}
+/* Banda falta R en el propio dashboard (QA 0.11.95): la franja
+   de estado está oculta en esta etapa (una pantalla), así que
+   sin R el panel lo dice aquí, en ámbar y con sus acciones. */
+.dashboard-banda-r{display:flex;flex-wrap:wrap;gap:.4rem .8rem;
+  align-items:center;margin:.25rem 0;padding:.4rem .8rem;
+  border:1px solid var(--aviso-borde);border-radius:var(--radio);
+  background:var(--aviso-fondo);color:var(--aviso-texto);font-weight:600}
+.dashboard-banda-r[hidden]{display:none}
 .dashboard-contexto strong{color:var(--titulo)}
 .chip-alerta{border-radius:999px;padding:.12rem .65rem;font-weight:700}
 .chip-alerta.nivel-verde{background:var(--ok-fondo);color:var(--ok)}
@@ -4049,6 +4057,7 @@ button.desglose-fila:hover,button.anillo-fila:hover{
         con «Modificar» en cada pieza. Deshacer solo vale en esta sesión:
         al guardar ya no vuelve atrás (para eso, restaura una versión).</span>
     </div>
+    <div class="dashboard-banda-r" id="dashboard-banda-r" role="status" hidden></div>
     <div class="dashboard-contexto" id="dashboard-contexto" hidden><span id="dashboard-contexto-texto"></span><div class="dashboard-filtros" id="dashboard-filtros" hidden></div></div>
     <div class="dashboard-guia-fondo" id="dashboard-guia-fondo" hidden></div>
     <div class="dashboard-guia" id="dashboard-guia" hidden role="dialog" aria-modal="false" aria-label="Primera visita guiada"></div>
@@ -4078,6 +4087,10 @@ button.desglose-fila:hover,button.anillo-fila:hover{
           </div><p class="suave" id="catalogo-dashboard-graficos-motivos"></p></div>
         <div><h3>Ver el detalle</h3><div class="fila-botones">
           <button type="button" class="boton secundario" data-anadir-propia="tabla">Tabla de detalle</button></div></div>
+        <div><h3>Contraste estadístico con R</h3>
+          <p class="suave" id="catalogo-dashboard-r-nota">El contraste se construye en el banco de «4 · Salida e informes» y se envía aquí. Sin R, su pieza queda en espera en ámbar, sin cifra inventada.</p>
+          <div class="fila-botones">
+          <button type="button" class="boton secundario" data-anadir-propia="espera_r">Pieza en espera de R: contraste estadístico</button></div></div>
         <div><h3>Que me avise</h3><div class="fila-botones">
           <button type="button" class="boton secundario" data-anadir-propia="alerta">Alerta con semáforo</button></div></div>
         <div><h3>Contar lo que significa</h3><div class="fila-botones">
@@ -6009,11 +6022,18 @@ function pintarFranja() {
   }
   $("franja-estado").innerHTML = partes.join("");
   const contador = $("contador-avisos");
+  /* «Sin avisos» es de la llegada: si falta R la cabecera no
+     lo dice a secas, que en Dashboard la franja está oculta y
+     era lo único que se leía (QA 0.11.95). */
+  const faltaR = Boolean(avisoR);
   contador.textContent = avisos > 0
-    ? "⚠ " + avisos + (avisos === 1 ? " aviso" : " avisos") : "Sin avisos";
-  contador.classList.toggle("sin-avisos", avisos === 0);
+    ? "⚠ " + avisos + (avisos === 1 ? " aviso" : " avisos") +
+      (faltaR ? " · falta R" : "")
+    : faltaR ? "⚠ Falta R" : "Sin avisos";
+  contador.classList.toggle("sin-avisos", avisos === 0 && !faltaR);
   contador.setAttribute("aria-label", contador.textContent +
-    ". Ver los avisos en la llegada de datos");
+    ". Ver los avisos en la llegada de datos" +
+    (faltaR ? "; falta R, con su banda en el dashboard y en Ajustes" : ""));
   ajustarAltoCabecera();
 }
 function ajustarAltoCabecera() {
@@ -21192,6 +21212,9 @@ function pintarAvisoPermanenteR(estadoR, error) {
   estadoRCabecera = error
     ? { disponible: false, estado: "sin_comprobar" } : estadoR;
   pintarFranja();
+  if (window.PanelDashboard && PanelDashboard.pintarBandaR) {
+    PanelDashboard.pintarBandaR();
+  }
   const zona = $("descubrimiento-r");
   if (!zona) return;
   const listo = estadoR && estadoR.disponible && estadoR.estado === "listo";
@@ -21788,6 +21811,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.95"></script>
+<script src="/activos/dashboard.js?v=0.11.96"></script>
 </body>
 </html>

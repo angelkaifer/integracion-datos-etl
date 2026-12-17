@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.96] - 2026-12-17
+
+### Corregido
+
+- Dashboard F2, parciales QA grupo 6 sobre la 0.11.95: al
+  teclear en «Importe desde» y pulsar «Importe hasta» el primer
+  clic ya no se pierde ni el foco cae en el cuerpo de la página,
+  y Tab desde «desde» llega a «hasta» también con el rango
+  invertido para poder corregirlo (el error se sigue anunciando
+  junto al campo); recalcular en edición con un mapa de calor
+  vacío o de una sola cifra ya no da el error de gradiente de
+  canvas, y la escala Menos/Más del calor ya no tapa las
+  etiquetas de columna; sin R, el propio dashboard enseña la
+  banda ámbar «En espera: falta R» con el enlace oficial de
+  CRAN y «Comprobar R» y la cabecera ya no dice «Sin avisos» a
+  secas, y la pieza en espera de R se puede añadir desde el
+  catálogo «Añadir una pieza» (ámbar, sin cifra inventada); y
+  con latitud/longitud el tercer indicador ya no es «Media de
+  latitud», vuelve a la medida que manda. Esc de pantalla
+  completa en headless y un equipo limpio sin R siguen sin
+  verificar: huecos declarados, no dados por buenos.
+
 ## [0.11.95] - 2026-12-17
 
 ### Corregido

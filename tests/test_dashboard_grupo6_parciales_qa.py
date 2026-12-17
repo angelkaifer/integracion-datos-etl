@@ -1,4 +1,4 @@
-"""Parciales QA ciega grupo 6 (0.11.95 -> 0.11.95).
+"""Parciales QA ciega grupo 6 (0.11.94 -> 0.11.95, versión 0.11.96).
 
 Cuatro focos: foco que caía en BODY al tabular saliendo del
 inspector «De dónde sale»; mapa/calor sin propuesta ni conclusión
@@ -37,8 +37,8 @@ def _salida(filas, columnas):
 
 
 def test_version_parciales_grupo6():
-    assert __version__ == "0.11.95"
-    assert "dashboard.js?v=0.11.95" in HTML
+    assert __version__ == "0.11.96"
+    assert "dashboard.js?v=0.11.96" in HTML
 
 
 def test_foco_procedencia_no_cae_en_body():
