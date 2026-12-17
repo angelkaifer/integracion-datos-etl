@@ -5,6 +5,29 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.111] - 2026-12-17
+
+### Añadido
+
+- Dashboard F3 grupos 2 a 6, con las esencias visuales E1A, E2A
+  y E3A elegidas el 2026-12-17. Pulsar una barra, un tramo, un
+  punto o un territorio filtra el resto y lo elegido queda
+  resaltado en ámbar con el resto atenuado, también por teclado
+  en los gráficos y con el chip en la barra sin alto nuevo;
+  pulsar lo mismo otra vez lo quita. «Filas» junto a cualquier
+  cifra baja a sus registros en un detalle flotante opaco con
+  buscador, orden, total real y muestra declarada, y al cerrar
+  el foco vuelve a la cifra. Comparar enseña el delta, el
+  porcentaje, «Antes …» entero, la palabra mejor o peor y una
+  mini-tendencia con los mismos filtros. Componer (añadir,
+  quitar, mover, duplicar, deshacer de sesión y guardar) no
+  pierde el filtro ni el cruce puestos, y copiar un panel a otro
+  proyecto lleva solo la composición, sin cifras ni selección.
+  Al terminar de cargar se anuncia «Dashboard listo» y la ayuda
+  de atajos recoge filtrar, bajar a filas y comparar.
+- Re-QA del grupo 1: el error de recálculo ya no reaparece la
+  banda de filtros de la vez anterior ni desplaza el lienzo.
+
 ## [0.11.110] - 2026-12-17
 
 ### Corregido

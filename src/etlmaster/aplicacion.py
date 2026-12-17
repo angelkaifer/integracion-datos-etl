@@ -14228,11 +14228,15 @@ class Servicio:
         buscar: str | None = None,
         orden_columna: str | None = None,
         orden_direccion: str | None = None,
+        contexto: Any = None,
     ) -> dict:
         """Registros detrás de una cifra (F3: bajar al detalle).
 
         Mismo periodo y filtros que la cifra: la suma devuelta cuadra
-        con el indicador pulsado.
+        con el indicador pulsado. Con contexto (barra, tramo, punto
+        o territorio pulsado, F3 G3) se recorta además a esa cifra
+        concreta: el total cuadra con la barra/punto, no con la
+        pieza entera. Contexto inválido se rechaza, no se ignora.
         """
         self._proyecto_o_error(proyecto_id)
         definicion = validar_definicion(definicion)
@@ -14258,12 +14262,53 @@ class Servicio:
                 "La salida de esta pieza ya no tiene filas guardadas."
             )
         perfil = perfilar_salida(salida)
+        seleccion_periodo = interaccion["seleccion_periodo"]
+        filtros_extra = filtros_para_pieza(interaccion, pieza)
+        if contexto is not None:
+            if not isinstance(contexto, dict):
+                raise ValueError("El contexto del detalle tiene que ser un objeto.")
+            columna_ctx = contexto.get("columna")
+            valores_ctx = contexto.get("valores")
+            periodo_ctx = contexto.get("periodo")
+            if columna_ctx is not None:
+                columnas_perfil = {c["nombre"] for c in perfil["columnas"]}
+                if columna_ctx not in columnas_perfil:
+                    raise ValueError(
+                        f"No hay una columna «{columna_ctx}» en esta salida."
+                    )
+                if (
+                    not isinstance(valores_ctx, list)
+                    or not valores_ctx
+                    or len(valores_ctx) > 100
+                    or not all(
+                        isinstance(v, str | int | float | bool)
+                        for v in valores_ctx
+                    )
+                ):
+                    raise ValueError(
+                        "El contexto del detalle necesita los valores "
+                        "de la cifra pulsada."
+                    )
+                filtros_extra = [
+                    *filtros_extra,
+                    {"columna": columna_ctx, "valores": list(valores_ctx),
+                     "origen": "detalle"},
+                ]
+            elif periodo_ctx is not None:
+                if not isinstance(periodo_ctx, str) or not periodo_ctx:
+                    raise ValueError("El periodo del detalle no vale.")
+                seleccion_periodo = periodo_ctx
+            else:
+                raise ValueError(
+                    "El contexto del detalle necesita columna y valores, "
+                    "o un periodo."
+                )
         return detalle_registros(
             pieza,
             salida,
             perfil,
-            interaccion["seleccion_periodo"],
-            filtros_extra=filtros_para_pieza(interaccion, pieza),
+            seleccion_periodo,
+            filtros_extra=filtros_extra,
             limite=100,
             buscar=buscar,
             orden_columna=orden_columna,

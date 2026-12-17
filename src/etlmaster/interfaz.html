@@ -3750,6 +3750,52 @@ body:has(#etapa-informes.visible) .selector-tema select{
   transform:translateX(-50%);z-index:60;margin:0;
   width:max-content;max-width:min(92vw,44rem);
   box-shadow:0 .5rem 1.5rem var(--sombra)}
+/* ===== F3 grupos 2-6 · E1A/E2A/E3A (Angel 2026-12-17) ===== */
+/* E1A: elegido fuerte con borde ámbar y resto atenuado sin
+   desaparecer; el texto y aria-pressed lo dicen también. */
+.fila-con-filas{display:flex;align-items:center;gap:.3rem}
+.fila-con-filas>.desglose-fila,.fila-con-filas>.anillo-fila{
+  flex:1 1 auto;min-width:0}
+.fila-con-filas.cruce-elegida,.mapa-fila.cruce-elegida{
+  outline:2px solid #d97706;outline-offset:-2px;border-radius:.35rem;
+  background:#fef3c7;color:#92400e}
+.fila-con-filas.cruce-atenuada,.mapa-fila.cruce-atenuada{opacity:.45}
+.fila-con-filas.cruce-atenuada:focus-within,
+.mapa-fila.cruce-atenuada:focus-within{opacity:1}
+.boton-filas{min-height:32px;padding:.15rem .5rem;font-size:.85em;
+  flex:0 0 auto}
+/* Chip en la barra sin alto nuevo (E1A): con chip, la barra se
+   compacta y sigue en una fila a 1366; el lienzo no baja. */
+.dashboard-filtros.con-chip{gap:.15rem .25rem;font-size:.84rem;
+  flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.dashboard-filtros.con-chip [data-filtro-panel]{
+  width:7.4rem;min-width:7.4rem}
+.dashboard-filtros.con-chip [data-comparar-modo]{
+  width:6.6rem;min-width:6.6rem;max-width:6.6rem}
+.dashboard-filtros.con-chip .filtro-rango input{width:2.3rem}
+.dashboard-filtros.con-chip .comparar-dashboard{margin-left:0}
+.dashboard-filtros.con-chip .chip-cruce{white-space:nowrap;
+  padding:.1rem .3rem .1rem .6rem}
+/* Teclado del gráfico: visible solo al recibir el foco, sin
+   robar alto en reposo; objetivos de 44 px al aparecer. */
+.cruce-teclado{height:0;overflow:hidden}
+.cruce-teclado:focus-within{height:auto;overflow:visible;
+  display:flex;flex-wrap:wrap;gap:.3rem;padding:.3rem 0}
+.cruce-teclado-opcion{display:inline-flex;gap:.2rem;align-items:center}
+.cruce-teclado .boton{min-height:44px}
+/* E2A: detalle flotante opaco grande, pedido por la persona. */
+#dialogo-detalle-cifra{width:min(920px,94vw);
+  max-height:min(88vh,760px);overflow:auto}
+#dialogo-detalle-cifra::backdrop{background:rgb(15 23 42 / .45)}
+#dialogo-detalle-cifra .tabla-envoltura{max-height:46vh;overflow:auto}
+/* E3A: mini-tendencia y «Antes» entero junto al delta. */
+.mini-tendencia{display:inline-flex;vertical-align:middle;
+  margin:.1rem 0}
+.mini-tendencia svg polyline{fill:none;stroke:var(--flujo);
+  stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.mini-tendencia svg circle{fill:var(--flujo)}
+.comparacion-antes{font-weight:600;white-space:nowrap}
+.comparacion-palabra{font-weight:700}
 </style>
 </head>
 <body>
@@ -5395,6 +5441,19 @@ body:has(#etapa-informes.visible) .selector-tema select{
               <td>Quitar la pieza elegida (editando)</td></tr>
             <tr><td><kbd>Esc</kbd></td>
               <td>Salir de pantalla completa o cerrar menús y la guía</td></tr>
+            <tr><td><kbd>Tab</kbd> hasta una barra, tramo o territorio,
+              <kbd>Enter</kbd> o <kbd>Espacio</kbd></td>
+              <td>Filtrar el resto por eso; otra vez lo quita. En
+              gráficos, los botones de filtrar aparecen al llegar
+              con Tab</td></tr>
+            <tr><td>Botón «Filas» junto a una cifra</td>
+              <td>Bajar a los registros detrás de esa cifra, con
+              buscador y orden; <kbd>Esc</kbd> vuelve a la cifra</td></tr>
+            <tr><td><kbd>Mayús</kbd>+clic en una barra o punto</td>
+              <td>Ver sus filas sin filtrar</td></tr>
+            <tr><td>Comparar en la barra de filtros</td>
+              <td>Periodo anterior, un objetivo u otra categoría,
+              con «Aplicar»</td></tr>
           </tbody></table>
         </details>
         <details>
@@ -21383,6 +21442,9 @@ async function cargarInformes() {
     if (secuencia !== secuenciaCargaDashboard ||
         proyectoId !== estado.proyectoId) return;
     estado.dashboard = dashboard;
+    /* El «Trabajando…» se sustituye por «listo» (F3 G6): si hay
+       filtros heredados, su aviso se anuncia después y manda. */
+    anunciar("Dashboard listo.");
     pintarDashboard();
     pintarFormularioInforme();
     mensaje("mensaje-informes", "", "exito");
@@ -22601,6 +22663,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.110"></script>
+<script src="/activos/dashboard.js?v=0.11.111"></script>
 </body>
 </html>

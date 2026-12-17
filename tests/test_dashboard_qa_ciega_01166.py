@@ -41,7 +41,7 @@ def _datos(arranque, salida, rol, seleccion="ultimo"):
 
 
 def test_version_01167():
-    assert __version__ == "0.11.110"
+    assert __version__ == "0.11.111"
 
 
 def test_f2_2_y_18_texto_con_sitio_reservado():

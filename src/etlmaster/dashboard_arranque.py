@@ -2504,6 +2504,104 @@ def _procedencia_receta(pieza: dict, salida: dict, perfil: dict,
     return texto
 
 
+def _mini_tendencia_indicador(
+    salida: dict,
+    perfil: dict,
+    medida: str | None,
+    agregacion: str,
+    escala: float,
+    filtros_extra: list[dict] | None,
+    cache: dict,
+) -> list[dict[str, Any]]:
+    """Mini-tendencia E3A del indicador: últimos 12 periodos.
+
+    Misma agregación y mismos filtros que la cifra grande (el
+    periodo elegido no recorta la mini-tendencia: es el contexto
+    de dónde viene la cifra). Un periodo sin valores es hueco
+    (``valor: None``), nunca un cero inventado ni un puente.
+    Sin columna temporal o con un solo periodo no hay mini:
+    se devuelve vacío y el lienzo no pinta nada.
+    """
+    temporal = perfil.get("temporal")
+    if not temporal:
+        return []
+    tipo_temporal = next(
+        (c["tipo"] for c in perfil["columnas"] if c["nombre"] == temporal),
+        "fecha",
+    )
+    tipo_medida = next(
+        (c["tipo"] for c in perfil["columnas"] if c["nombre"] == medida),
+        "numero",
+    )
+    granularidad = (perfil.get("rango_tiempo") or {}).get(
+        "granularidad_comparacion"
+    ) or "mes"
+    fechas = cache.get("fechas", {}).get(temporal)
+    numeros = cache.get("numeros", {}).get(medida) if medida else None
+    grupos: dict[str, tuple] = {}
+    for indice, fila in enumerate(salida.get("filas") or []):
+        if filtros_extra and not _pasa_filtros(fila, filtros_extra, perfil):
+            continue
+        momento = (
+            fechas[indice]
+            if fechas is not None
+            else _fecha(fila.get(temporal), tipo_temporal)
+        )
+        if momento is None:
+            continue
+        clave, etiqueta_p, inicio_p = _clave_periodo(momento, granularidad)
+        if medida:
+            peso = (
+                numeros[indice]
+                if numeros is not None
+                else _numero(fila.get(medida), tipo_medida)
+            )
+        else:
+            peso = 1.0
+        _, acumulado, hay, _, cuantos, mayor, menor = grupos.get(
+            clave, (etiqueta_p, 0.0, False, inicio_p, 0, None, None)
+        )
+        grupos[clave] = (
+            etiqueta_p,
+            acumulado + (peso if peso is not None else 0.0),
+            hay or peso is not None,
+            inicio_p,
+            cuantos + (1 if peso is not None else 0),
+            peso if mayor is None else max(mayor, peso)
+            if peso is not None else mayor,
+            peso if menor is None else min(menor, peso)
+            if peso is not None else menor,
+        )
+    if len(grupos) < 2:
+        return []
+    ordenados = sorted(grupos.values(), key=lambda grupo: grupo[3])
+    # Huecos entre el primero y el último también en la mini:
+    # la línea se corta, no puentea (mismo criterio que tendencia).
+    completos: list[tuple] = []
+    por_inicio = {grupo[3]: grupo for grupo in ordenados}
+    cursor, ultimo = ordenados[0][3], ordenados[-1][3]
+    for _ in range(400):
+        grupo = por_inicio.get(cursor)
+        if grupo is None:
+            _clave, etiqueta_p, _inicio = _clave_periodo(cursor, granularidad)
+            completos.append((etiqueta_p, None))
+        else:
+            completos.append((
+                grupo[0],
+                _valor_agregado(
+                    grupo[1], grupo[2], grupo[4], grupo[5], grupo[6],
+                    agregacion, escala,
+                ),
+            ))
+        if cursor >= ultimo:
+            break
+        cursor = _siguiente_periodo(cursor, granularidad)
+    return [
+        {"etiqueta": etiqueta_p, "valor": valor}
+        for etiqueta_p, valor in completos[-12:]
+    ]
+
+
 def _calcular_pieza_arranque(
     pieza: dict,
     salida: dict,
@@ -2982,6 +3080,22 @@ def _calcular_pieza_arranque(
                 )
         if sin_comparacion and "ya no existe" in sin_comparacion:
             producida["datos"]["avisos"] = [sin_comparacion]
+        # E3A (Angel 2026-12-17): delta + % + mini-tendencia y
+        # palabra mejor/peor además de flecha y color. La
+        # dirección viaja en extras (el contrato no cambia) y la
+        # mini sale de los mismos filtros que la cifra.
+        extras_ind = producida["datos"].setdefault("extras", {})
+        extras_ind["direccion_comparacion"] = direccion_semaforo
+        if rol in ("indicador_medida", "indicador_registros",
+                   "indicador_media", "indicador_maximo"):
+            mini = _mini_tendencia_indicador(
+                salida, perfil,
+                medida if rol != "indicador_registros" else None,
+                agregacion if rol != "indicador_registros" else "suma",
+                escala, filtros_extra, cache,
+            )
+            if mini:
+                extras_ind["mini_tendencia"] = mini
         return producida["datos"]
     if rol == "tendencia":
         temporal = perfil["temporal"]

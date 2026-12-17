@@ -135,6 +135,10 @@ class InteraccionDashboardEntrada(BaseModel):
     buscar: str | None = None
     orden_columna: str | None = None
     orden_direccion: str | None = None
+    # Contexto de la cifra pulsada (F3 G3): barra/tramo/territorio
+    # (columna + valores) o punto de tendencia (periodo). Se valida
+    # en el servicio contra el perfil; nunca se ignora en silencio.
+    contexto: dict[str, Any] | None = None
 
 
 class CopiarPanelEntrada(BaseModel):
@@ -2327,6 +2331,7 @@ def crear_app(servicio: Any = None, servidor: Any = None) -> FastAPI:
                 buscar=entrada.buscar,
                 orden_columna=entrada.orden_columna,
                 orden_direccion=entrada.orden_direccion,
+                contexto=entrada.contexto,
             )
         )
 

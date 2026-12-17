@@ -35,7 +35,7 @@ def test_anuncio_geo_dice_lo_pulsado_no_el_primer_valor():
     # Andalucía (etiqueta), nunca Sevilla (valoresOriginales[0]).
     assert '(etiqueta || valor)' in bloque
     assert '"Solo " + columna + " = " + valor' not in bloque
-    assert "return aplicarInteraccion" in bloque
+    assert "const promesa = aplicarInteraccion" in bloque
 
 
 def test_foco_filtrar_geo_y_cruce_no_cae_a_body():
@@ -59,7 +59,7 @@ def test_error_no_desplaza_el_lienzo():
 
 
 def test_version_01110():
-    assert 'version = "0.11.110"' in (
+    assert 'version = "0.11.111"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert '__version__ = "0.11.110"' in (
+    assert '__version__ = "0.11.111"' in (
         RAIZ / "src/etlmaster/__init__.py").read_text(encoding="utf-8")
