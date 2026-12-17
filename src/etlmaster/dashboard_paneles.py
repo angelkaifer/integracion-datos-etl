@@ -796,7 +796,13 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
     if cruce is not None:
         if not isinstance(cruce, dict) or set(cruce) - {
             "columna", "valor", "valores", "etiqueta", "pieza_id",
+            "excluir",
         }:
+            raise _error("El filtro al pulsar no se entiende.")
+        # «Otros» del top 10 (QA Grupo 2 F3 punto 6): filtra el
+        # resto agrupado excluyendo las nombradas; guardar las
+        # restantes sería una lista sin cota en la definición.
+        if "excluir" in cruce and not isinstance(cruce["excluir"], bool):
             raise _error("El filtro al pulsar no se entiende.")
         valor_cruce = cruce.get("valor")
         if isinstance(valor_cruce, bool) or not isinstance(
@@ -818,14 +824,22 @@ def _interaccion(valor: Any) -> dict[str, Any] | None:
             "columna": _texto_interaccion(cruce.get("columna"), "columna"),
             "valor": valor_cruce,
             "valores": valores_cruce,
+            # Etiqueta numérica (dispersión, unidades = 3) se
+            # declara como texto, no se rechaza (QA Grupo 2 F3
+            # punto 4): el lienzo ya la manda texto, y una
+            # definición guardada con número no envenena.
             "etiqueta": (
-                _texto_interaccion(cruce.get("etiqueta"), "etiqueta")
+                _texto_interaccion(str(cruce["etiqueta"]), "etiqueta")
+                if isinstance(cruce.get("etiqueta"), int | float)
+                and not isinstance(cruce.get("etiqueta"), bool)
+                else _texto_interaccion(cruce.get("etiqueta"), "etiqueta")
                 if cruce.get("etiqueta") is not None else str(valor_cruce)
             ),
             "pieza_id": (
                 _texto_interaccion(cruce.get("pieza_id"), "pieza")
                 if cruce.get("pieza_id") is not None else None
             ),
+            **({"excluir": True} if cruce.get("excluir") else {}),
         }
     comparacion = valor.get("comparacion")
     if comparacion is not None:

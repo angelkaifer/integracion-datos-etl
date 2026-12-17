@@ -29,7 +29,7 @@ def test_p15_guia_expandida_puntua_todos_los_controles():
         expandida)
     # Un sitio que tape un control pierde contra cualquier sitio
     # libre; entre libres manda destacada/piezas como siempre.
-    # Desde 0.11.119 el solape que manda es el duro: controles +
+    # Desde 0.11.120 el solape que manda es el duro: controles +
     # avisos flotantes enteros (corrección 4, parcial 15).
     assert "solapeDuro > mejorAncho.solapeDuro" in expandida
     assert "solape(x, y, rect) * 50" in expandida
@@ -38,7 +38,7 @@ def test_p15_guia_expandida_puntua_todos_los_controles():
     assert "acotarX(caja.right + 2)" in expandida
     assert "acotarY(caja.top - alto - 2)" in expandida
     # Adopta forma solo si con 560 no hay sitio libre (desde
-    # 0.11.119 la escalera baja a 300: en vista paso 4 a 380
+    # 0.11.120 la escalera baja a 300: en vista paso 4 a 380
     # tapaba un botón del detalle y a 300 hay sitio).
     assert "[560, 500, 440, 380, 340, 300]" in expandida
     assert "mejor.solapeDuro === 0" in expandida
@@ -85,7 +85,7 @@ def test_p15_objetivo_invalido_texto_en_llano_dentro():
 
 
 def test_version_01115():
-    assert __version__ == "0.11.119"
-    assert 'version = "0.11.119"' in (
+    assert __version__ == "0.11.120"
+    assert 'version = "0.11.120"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.119" in HTML
+    assert "dashboard.js?v=0.11.120" in HTML

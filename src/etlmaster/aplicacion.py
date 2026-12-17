@@ -14289,10 +14289,22 @@ class Servicio:
                         "El contexto del detalle necesita los valores "
                         "de la cifra pulsada."
                     )
+                # «Otros» del top 10: las filas detrás son las del
+                # resto agrupado, excluyendo las nombradas (QA
+                # Grupo 2 F3 punto 6); excluir no booleano se
+                # rechaza, no se ignora.
+                excluir_ctx = contexto.get("excluir")
+                if excluir_ctx is not None and not isinstance(
+                    excluir_ctx, bool
+                ):
+                    raise ValueError(
+                        "El contexto del detalle no se entiende."
+                    )
                 filtros_extra = [
                     *filtros_extra,
                     {"columna": columna_ctx, "valores": list(valores_ctx),
-                     "origen": "detalle"},
+                     "origen": "detalle",
+                     **({"excluir": True} if excluir_ctx else {})},
                 ]
             elif periodo_ctx is not None:
                 if not isinstance(periodo_ctx, str) or not periodo_ctx:

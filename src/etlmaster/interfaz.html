@@ -3770,6 +3770,18 @@ body:has(#etapa-informes.visible) .selector-tema select{
 .fila-con-filas.cruce-atenuada,.mapa-fila.cruce-atenuada{opacity:.45}
 .fila-con-filas.cruce-atenuada:focus-within,
 .mapa-fila.cruce-atenuada:focus-within{opacity:1}
+/* «Otros» del top 10 es botón que filtra el resto agrupado y
+   entra en E1A como una fila más (QA Grupo 2 F3 puntos 6 y 7):
+   atenuada con otra elegida, ámbar cuando es la elegida. */
+button.desglose-otros{cursor:pointer;border:0;border-radius:.35rem;
+  background:transparent;color:inherit;font:inherit;text-align:left;
+  flex:1 1 auto;min-width:0}
+button.desglose-otros:hover{
+  background:color-mix(in srgb,var(--flujo) 12%,transparent)}
+.desglose-otros.cruce-atenuada{opacity:.45}
+.desglose-otros.cruce-elegida{outline:2px solid #d97706;
+  outline-offset:-2px;border-radius:.35rem;
+  background:#fef3c7;color:#92400e}
 .boton-filas{min-height:32px;padding:.15rem .5rem;font-size:.85em;
   flex:0 0 auto}
 /* Chip en la barra sin alto nuevo (E1A): con chip, la barra se
@@ -22832,6 +22844,6 @@ $("restaurar-copia-cuenta").addEventListener("change", async (evento) => {
 </script>
 <script src="/activos/echarts.min.js?v=0.11.57"></script>
 <script src="/activos/gridstack-all.js?v=0.11.57"></script>
-<script src="/activos/dashboard.js?v=0.11.119"></script>
+<script src="/activos/dashboard.js?v=0.11.120"></script>
 </body>
 </html>

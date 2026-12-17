@@ -1454,7 +1454,7 @@ const PanelDashboard = (() => {
           ["barras", "anillo", "mapa", "linea", "dispersion",
            "barras_apiladas", "mapa_calor"].includes(datos.tipo_grafico)
         ? (datos.tipo_grafico === "mapa"
-            ? "Pulsa un territorio para filtrar; «Filas» baja a sus registros. "
+            ? "Pulsa un territorio para filtrar y ver dentro; «Ver» baja sin filtrar, «Filtrar» filtra sin bajar y «Filas» baja a sus registros. "
             : datos.tipo_grafico === "linea"
               ? "Pulsa un punto para ver ese periodo; otro clic vuelve a todo. Mayús+clic: sus filas. "
               : "Pulsa para filtrar el resto; otro clic lo quita. Mayús+clic: sus filas. ")
@@ -1525,17 +1525,38 @@ const PanelDashboard = (() => {
                 String(punto.x), cifra(punto.y)) + "</div>"
             : '<div class="desglose-fila">' + interior + "</div>";
         }).join("");
-        const filaOtros = otrosPunto
-          ? '<div class="desglose-otros" title="Suma de las ' +
-            'categorías que no entran en el top 10: no se puede ' +
-            'filtrar por «Otros» porque no es una categoría">' +
-            '<span class="desglose-nombre">Otros (suma de las ' +
-            'restantes)</span>' +
-            '<span class="desglose-pista"><span class="desglose-barra' +
-            ' otros" style="width:100%"></span></span>' +
-            '<span class="desglose-valor">' +
-            escapar(cifra(otrosPunto.y)) + "</span></div>"
-          : "";
+        /* «Otros» filtra el resto agrupado y se atenúa/resalta
+           como una fila más (QA Grupo 2 F3 puntos 6 y 7): antes
+           era un div mudo, sin efecto ni anuncio al pulsarlo, y
+           quedaba a plena opacidad con otra fila elegida. */
+        const interiorOtros = '<span class="desglose-nombre">Otros ' +
+          '(suma de las restantes)</span>' +
+          '<span class="desglose-pista"><span class="desglose-barra' +
+          ' otros" style="width:100%"></span></span>' +
+          '<span class="desglose-valor">' +
+          escapar(cifra(otrosPunto ? otrosPunto.y : null)) + "</span>";
+        const filaOtros = !otrosPunto ? ""
+          : pulsable && esOtrosAgrupado(pieza)
+            ? '<div class="fila-con-filas desglose-otros-envoltura' +
+              claseCruce(receta.columna, "Otros", ETIQUETA_OTROS) + '">' +
+              '<button type="button" class="desglose-otros" ' +
+              'data-cruce-valor="Otros" data-cruce-pieza="' +
+              escapar(pieza.id) + '" aria-pressed="' +
+              String(esCruceElegido(receta.columna, "Otros",
+                ETIQUETA_OTROS)) +
+              '" aria-label="Filtrar por Otros, suma de las ' +
+              'categorías que no entran en el top 10: ' +
+              escapar(cifra(otrosPunto.y)) + '">' + interiorOtros +
+              "</button>" +
+              htmlBotonFilas(pieza.id,
+                { columna: receta.columna,
+                  valores: nombrados.map((punto) => String(punto.x)),
+                  excluir: true },
+                ETIQUETA_OTROS, cifra(otrosPunto.y)) + "</div>"
+            : '<div class="desglose-otros' +
+              claseCruce(receta.columna, "Otros", ETIQUETA_OTROS) +
+              '" title="Suma de las categorías que no entran en ' +
+              'el top 10">' + interiorOtros + "</div>";
         return '<div class="desglose-lista' +
           (nombrados.length > 6 ? " dos-columnas" : "") +
           '" tabindex="0" role="region" ' +
@@ -1619,7 +1640,7 @@ const PanelDashboard = (() => {
           if (previo) previo.y += Number(punto.y) || 0;
           else porX.set(clave, { x: punto.x, y: Number(punto.y) || 0 });
         }
-        return [...porX.values()].map((punto) => ({
+        const opciones = [...porX.values()].map((punto) => ({
           valor: punto.x,
           etiqueta: datos.tipo_grafico === "dispersion"
             ? String(receta.columna).replaceAll("_", " ") + " = " +
@@ -1630,6 +1651,21 @@ const PanelDashboard = (() => {
           elegida: esCruceElegido(receta.columna, punto.x),
           contexto: { columna: receta.columna, valores: [punto.x] },
         }));
+        /* «Otros» también por teclado (QA Grupo 2 F3 puntos
+           6 y 11): misma exclusión que el clic. */
+        const puntoOtros = puntos.find(
+          (punto) => String(punto.x) === "Otros");
+        if (puntoOtros && esOtrosAgrupado(pieza)) {
+          opciones.push({
+            valor: "Otros", etiqueta: ETIQUETA_OTROS,
+            cifra: cifra(puntoOtros.y),
+            elegida: esCruceElegido(receta.columna, "Otros",
+              ETIQUETA_OTROS),
+            contexto: { columna: receta.columna,
+              valores: excluidosOtros(pieza), excluir: true },
+          });
+        }
+        return opciones;
       })();
       return avisosRPropiaHtml(datos) +
         '<div class="pieza-grafico" data-grafico-pieza="' + escapar(pieza.id) +
@@ -2154,11 +2190,20 @@ const PanelDashboard = (() => {
               String(f.codigo) === String(param.name));
             if (!fila) return;
             const { nivelDatos, orden } = geoAgregacion(pieza);
+            const receta = (pieza.opciones &&
+              pieza.opciones.arranque) || {};
             if (orden[estadoGeo.nivel] < orden[nivelDatos]) {
+              /* Primer clic filtra Y profundiza (QA Grupo 2 F3
+                 punto 5): el resumen promete «Pulsa un
+                 territorio para filtrar» y antes solo bajaba de
+                 nivel sin filtrar. Profundizar sin filtrar sigue
+                 en el botón «Ver»; «Filtrar» filtra sin bajar. */
               profundizarGeo(pieza, fila);
+              if (receta.columna) {
+                ponerCruce(receta.columna, fila.valoresOriginales[0],
+                  pieza.id, fila.valoresOriginales, fila.nombre);
+              }
             } else {
-              const receta = (pieza.opciones &&
-                pieza.opciones.arranque) || {};
               if (receta.columna) {
                 ponerCruce(receta.columna, fila.valoresOriginales[0],
                   pieza.id, fila.valoresOriginales, fila.nombre);
@@ -2483,9 +2528,19 @@ const PanelDashboard = (() => {
             } else {
               ponerCruce(receta.columna, params.name, pieza.id);
             }
+          } else if (params.name === "Otros" &&
+              esOtrosAgrupado(pieza) && receta.columna) {
+            if (conMayus) {
+              bajarAlDetalle(pieza.id,
+                { columna: receta.columna,
+                  valores: excluidosOtros(pieza), excluir: true },
+                ETIQUETA_OTROS);
+            } else {
+              cruzarPorOtros(pieza, receta);
+            }
           } else if (params.name === "Otros") {
             anunciar("«Otros» es la suma de las categorías que no " +
-              "entran en el top 10: no se puede filtrar por ella.");
+              "entran en el top 10.");
           }
         });
       }
@@ -2966,6 +3021,15 @@ const PanelDashboard = (() => {
   function esCruceElegido(columna, valor, etiqueta, valores) {
     const cruce = cruceDeColumna(columna);
     if (!cruce) return false;
+    /* «Otros» por exclusión (QA Grupo 2 F3 punto 6): valores
+       son las nombradas excluidas, no las elegidas; solo la
+       fila «Otros» (su etiqueta) está elegida y las nombradas
+       quedan atenuadas. */
+    if (cruce.excluir) {
+      return String(cruce.etiqueta || cruce.valor) ===
+          String(etiqueta ?? valor) ||
+        String(cruce.valor) === String(valor);
+    }
     if (etiqueta !== undefined && etiqueta !== null &&
         String(cruce.etiqueta || cruce.valor) === String(etiqueta)) {
       return true;
@@ -2982,6 +3046,27 @@ const PanelDashboard = (() => {
     return esCruceElegido(columna, valor, etiqueta, valores)
       ? " cruce-elegida" : " cruce-atenuada";
   }
+  const ETIQUETA_OTROS = "Otros (suma de las restantes)";
+  function esOtrosAgrupado(pieza) {
+    /* «Otros» agrupado solo cuando el productor lo declara
+       top 10; una categoría real llamada Otros no se disfraza. */
+    return Boolean(pieza && pieza.datos && pieza.datos.extras &&
+      pieza.datos.extras.top10_otros &&
+      (pieza.datos.puntos || []).some(
+        (punto) => String(punto.x) === "Otros"));
+  }
+  function excluidosOtros(pieza) {
+    return (pieza.datos.puntos || [])
+      .map((punto) => String(punto.x))
+      .filter((nombre) => nombre !== "Otros");
+  }
+  function cruzarPorOtros(pieza, receta) {
+    /* Filtra el resto agrupado excluyendo las nombradas del
+       top 10: lista acotada (10) en la definición, sin guardar
+       las restantes una a una (QA Grupo 2 F3 punto 6). */
+    return ponerCruce(receta.columna, "Otros", pieza.id,
+      excluidosOtros(pieza), ETIQUETA_OTROS, true);
+  }
   function htmlBotonFilas(piezaId, contexto, etiqueta, cifraTexto) {
     /* Bajar al detalle desde esta cifra concreta (F3 G3, E2A):
        el contexto viaja en el botón y se valida en el servidor. */
@@ -2990,7 +3075,8 @@ const PanelDashboard = (() => {
       (contexto && contexto.columna
         ? 'data-detalle-columna="' + escapar(contexto.columna) + '" ' +
           'data-detalle-valores="' +
-          escapar(JSON.stringify(contexto.valores || [])) + '" '
+          escapar(JSON.stringify(contexto.valores || [])) + '" ' +
+          (contexto.excluir ? 'data-detalle-excluir="1" ' : "")
         : "") +
       (contexto && contexto.periodo
         ? 'data-detalle-periodo="' + escapar(contexto.periodo) + '" '
@@ -3297,7 +3383,8 @@ const PanelDashboard = (() => {
       return resultado;
     });
   }
-  function ponerCruce(columna, valor, piezaId, valores, etiqueta) {
+  function ponerCruce(columna, valor, piezaId, valores, etiqueta,
+                      excluir) {
     /* Pulsar una barra, un tramo o un punto filtra el resto.
        Pulsar lo mismo otra vez lo quita. */
     const actual = interaccionActual().cruce;
@@ -3316,7 +3403,12 @@ const PanelDashboard = (() => {
       if (quitar) delete def.arranque.interaccion.cruce;
       else def.arranque.interaccion.cruce = {
         columna, valor, valores: valores || [valor],
-        etiqueta: etiqueta || valor, pieza_id: piezaId };
+        /* La etiqueta es texto siempre (QA Grupo 2 F3 punto 4):
+           en dispersión el valor es número (unidades = 3) y
+           viajar numérica hacía que el servidor rechazara el
+           recálculo con 400; por teclado ya viajaba texto. */
+        etiqueta: String(etiqueta ?? valor), pieza_id: piezaId,
+        ...(excluir ? { excluir: true } : {}) };
     }, afectadas, quitar
       ? "Filtro quitado: todo el dashboard"
       /* Geo: se anuncia lo pulsado (Andalucía), no el primer
@@ -5179,8 +5271,11 @@ const PanelDashboard = (() => {
            tras repintar: nunca a BODY (QA F3 G1). */
         boton.focus({ preventScroll: true });
         const etiquetaBoton = boton.getAttribute("aria-label");
-        const promesa = ponerCruce(
-          receta.columna, boton.dataset.cruceValor, pieza.id);
+        const promesa = boton.dataset.cruceValor === "Otros" &&
+            esOtrosAgrupado(pieza)
+          ? cruzarPorOtros(pieza, receta)
+          : ponerCruce(
+            receta.columna, boton.dataset.cruceValor, pieza.id);
         if (promesa && promesa.then) promesa.then(() => {
           if (document.activeElement !== document.body) return;
           const tarjeta = document.querySelector(
@@ -5429,7 +5524,8 @@ const PanelDashboard = (() => {
           try {
             valores = JSON.parse(boton.dataset.detalleValores || "[]");
           } catch (e) { valores = []; }
-          contexto = { columna: boton.dataset.detalleColumna, valores };
+          contexto = { columna: boton.dataset.detalleColumna, valores,
+            ...(boton.dataset.detalleExcluir ? { excluir: true } : {}) };
         } else if (boton.dataset.detallePeriodo) {
           contexto = { periodo: boton.dataset.detallePeriodo };
         }

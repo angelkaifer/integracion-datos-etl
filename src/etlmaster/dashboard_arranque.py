@@ -1704,10 +1704,29 @@ def _pasa_filtros(fila: dict, filtros_extra: list[dict] | None, perfil: dict) ->
         valores = filtro.get("valores")
         if valores is not None:
             textos = {str(v) for v in valores}
-            if es_vacio(valor):
-                if f"sin {columna}" not in textos:
+            # Nombre efectivo: el cubo vacío se llama «sin
+            # <columna en llano>» en el desglose, como lo pulsa
+            # la persona; el nombre crudo también casa.
+            nombre = (
+                str(valor) if not es_vacio(valor) else None
+            )
+            if filtro.get("excluir"):
+                # «Otros» del top 10: pasa todo menos las
+                # nombradas excluidas (QA Grupo 2 F3 punto 6).
+                if nombre is not None and nombre in textos:
                     return False
-            elif str(valor) not in textos:
+                if nombre is None and (
+                    f"sin {_nombre_llano(columna)}" in textos
+                    or f"sin {columna}" in textos
+                ):
+                    return False
+            elif nombre is None:
+                if (
+                    f"sin {_nombre_llano(columna)}" not in textos
+                    and f"sin {columna}" not in textos
+                ):
+                    return False
+            elif nombre not in textos:
                 return False
         if filtro.get("desde") is not None or filtro.get("hasta") is not None:
             tipo = next(
@@ -1769,6 +1788,7 @@ def interaccion_de_definicion(definicion: dict) -> dict[str, Any]:
                 "valores": list(cruce.get("valores") or [cruce["valor"]]),
                 "origen": "cruce",
                 "pieza_origen": cruce.get("pieza_id"),
+                **({"excluir": True} if cruce.get("excluir") else {}),
             }
         )
     else:

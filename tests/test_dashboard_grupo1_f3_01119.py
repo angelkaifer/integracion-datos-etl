@@ -1,5 +1,5 @@
 """Corrección 7 Grupo 1 F3 tras la re-QA acotada 6 de 0.11.118
-(0.11.119).
+(0.11.120).
 
 Alcance acotado 5 = 4 cumple + 1 parcial (15) + 0 defecto + 0 no
 cumple. Solo la pieza del parcial: en edición, el asa de
@@ -55,7 +55,7 @@ def test_p15_esencia_guia_intacta():
 
 
 def test_version_01119():
-    assert __version__ == "0.11.119"
-    assert 'version = "0.11.119"' in (
+    assert __version__ == "0.11.120"
+    assert 'version = "0.11.120"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.119" in HTML
+    assert "dashboard.js?v=0.11.120" in HTML

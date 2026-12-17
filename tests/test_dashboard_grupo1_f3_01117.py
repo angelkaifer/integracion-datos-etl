@@ -1,5 +1,5 @@
 """Corrección 5 Grupo 1 F3 tras QA final entera de 0.11.116
-(0.11.119).
+(0.11.120).
 
 Alcance 15 = 14 cumple + 1 parcial (8) + 0 defectos + 0 no
 cumple. Solo el parcial: con el rango vacío, Tab desde «Importe
@@ -79,7 +79,7 @@ def test_p8_enter_y_sin_filtrar_intactos():
 
 
 def test_version_01117():
-    assert __version__ == "0.11.119"
-    assert 'version = "0.11.119"' in (
+    assert __version__ == "0.11.120"
+    assert 'version = "0.11.120"' in (
         RAIZ / "pyproject.toml").read_text(encoding="utf-8")
-    assert "dashboard.js?v=0.11.119" in HTML
+    assert "dashboard.js?v=0.11.120" in HTML

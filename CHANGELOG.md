@@ -5,6 +5,28 @@ Todos los cambios relevantes de ETLMaster se anotan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y las versiones siguen [versionado semántico](https://semver.org/lang/es/).
 
+## [0.11.120] - 2026-12-17
+
+### Corregido
+
+- Dashboard F3, corrección del Grupo 2 tras la primera QA de
+  0.11.119 (15 puntos: 11 cumple + 3 parcial + 1 defecto), solo
+  Grupo 2 de la pieza más chica a la más grande. Punto 4
+  (defecto): el clic en un punto de dispersión ya filtra; la
+  etiqueta del cruce viaja siempre como texto (unidades = 3) y
+  el servidor declara una etiqueta numérica guardada en vez de
+  rechazar el recálculo con 400. Punto 7 (parcial): la fila
+  «Otros» del top 10 entra en E1A como una fila más, atenuada
+  con otra elegida y resaltada cuando es la elegida. Punto 6
+  (parcial): «Otros» filtra de verdad el resto agrupado
+  excluyendo las categorías nombradas del top 10 (lista acotada
+  en la definición, sin guardar las restantes una a una), con
+  su «Filas», por ratón, canvas y teclado; nunca silencio.
+  Punto 5 (parcial): el primer clic en un territorio del mapa
+  filtra y profundiza a la vez, como promete el resumen;
+  «Ver» sigue bajando sin filtrar y «Filtrar» filtrando sin
+  bajar. Esencia E1A intacta.
+
 ## [0.11.119] - 2026-12-17
 
 ### Corregido

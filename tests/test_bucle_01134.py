@@ -16,7 +16,7 @@ from etlmaster.tipos import Columna, Tabla
 
 
 def test_version():
-    assert __version__ == "0.11.119"
+    assert __version__ == "0.11.120"
 
 
 def _pieza(tipo, parametros):
